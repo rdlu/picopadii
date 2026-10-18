@@ -49,8 +49,9 @@ Items 1 to 3 go on the fork. After that the fork gets only bug fixes.
 Items 4 to 6 are nice to have; each one adds exposure to the risks below,
 so each needs its own decision.
 
-Start the picopadii phase 0 spike when item 1 ships. The spike is small
-and answers the question that decides everything else.
+The picopadii spike (M0) starts now, in parallel with item 1 (decided
+2026-10-18). The spike does not touch the protocol. Only M2, the control
+channel v2, waits for item 1 to ship. See [ROADMAP.md](ROADMAP.md).
 
 ## 4. Risks of staying on the fork
 

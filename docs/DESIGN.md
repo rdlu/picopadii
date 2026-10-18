@@ -718,48 +718,13 @@ would be the only exception.
 
 ## 11. The plan
 
-Each phase ends with the S16 as a daily pad for that phase's modes.
+The plan is in [ROADMAP.md](ROADMAP.md) (decided 2026-10-18). It splits
+the old phase 1 into three milestones (M1 to M3), so that each milestone
+ends with the S16 doing something new. The old phases 2, 3 and 4 become
+M4, M5 and M6. The spike (M0) comes first, as before.
 
-**Phase 0, the spike (2–3 weeks).** A Rust binary on the S16 with
-embassy-rp and embassy-usb that reads the 16 buttons, enumerates as
-XInput, sends reports at 1 kHz, and shows button presses on the LEDs
-from core 1. Measure: loop time, report latency with a logic analyser on
-one button and the USB line, binary size, RAM. Compare with the C++
-firmware on the same pad. This confirms the stack of §10 or sends us to
-rp-hal.
-
-**Phase 1, the PC pad.** `pad-core` complete with tests against captures
-from the C++ pad; XInput, HID and keyboard identities; profiles, hotkeys, SOCD,
-D-pad modes, debounce; the config schema, the flash map storage, the
-import from GP2040-CE; the control channel v2 over EP0 with `Status`,
-`SetProfile`, `SetMode`, `Restart`, `Get/PutSection`; gamepadii talking
-to it; the OLED main screen with the Haute42 layout and the status row;
-LEDs with static colour, pressed colour, rainbow and chase; brightness
-hotkeys. The S16 replaces the C++ fork on the user's desk.
-
-**Phase 2, Switch and PS3, and the config identity.** The Pokken and
-PS3 identities, and the PS4 identity without authentication; the config
-identity with bulk endpoints and WebUSB descriptors; full backup and
-restore in gamepadii; the OLED menu; the splash; the display saver; the
-input history; the remaining LED effects and the LED profiles; the
-on-board LED, the buzzer. Build (not test) the other five Haute42
-configs; add the two ADC stick pairs for the analog models.
-
-**Phase 3, extras.** Switch Pro; turbo, macros, focus mode, dual
-directional, tilt; Pico and Pico 2 board files and the RP2350 build; the
-WebUSB page. Each item is independent, so the order follows demand.
-
-**Phase 4, authentication (low priority).** A spike first:
-`rp-pio-usb-host` on a Pico with a DualShock 4 as the dongle,
-enumerating it and reading feature report 0x03. Then the USB host port
-(per §10's choice); dongle authentication for PS4/PS5; the Xbox One
-identity with relay authentication; rumble and player LEDs from these
-hosts; the keyboard host add-on on the same port. Test on a PS4 or PS5
-and an Xbox with a dongle.
-
-Phases 1 and 2 are a few months of part-time work. Phase 4 depends on the
-host stack decision and on access to the consoles, and nothing waits for
-it.
+One proposal from the roadmap changes this design: the GP2040-CE config
+importer of §7.3 moves into gamepadii. It is not decided yet.
 
 ## 12. Glossary (new words for this design)
 

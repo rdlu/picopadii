@@ -7,7 +7,8 @@ UI in the firmware.
 
 **Status: research.** No code exists yet. The design draft is in
 [docs/DESIGN.md](docs/DESIGN.md), and the assessment of the C++ fork in
-[docs/FORK-ASSESSMENT.md](docs/FORK-ASSESSMENT.md). The words that are new are in the design's
+[docs/FORK-ASSESSMENT.md](docs/FORK-ASSESSMENT.md), and the milestones in
+[docs/ROADMAP.md](docs/ROADMAP.md). The words that are new are in the design's
 glossary.
 
 ## Rules for implementers
