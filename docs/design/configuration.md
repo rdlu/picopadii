@@ -88,11 +88,13 @@ The Fn key is a tap-hold key:
 | Gesture | Action | Stored |
 |---|---|---|
 | Hold for the long-hold time | the **system layer**: the OLED menu, profile switch, BOOTSEL, go to a safe profile | global, never in a profile |
-| Fn + Start (the exact combo is open) | opens the system layer at once | global |
+| Fn + Start (the keys at the two ends of the top row) | opens the system layer at once | global |
 | Hold for less, with other keys | the **shift layer**: Fn + key gives an action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
 | Tap alone | an assignable action; turbo by default | each profile |
 
-- The long-hold time is a global setting. The default is **2 s**.
+- The long-hold time is a global setting. The default is **5 s**
+  (changed from 2 s on 2026-10-25): Fn + Start is the fast way, and a
+  long default keeps a slow shift-layer hold from opening the menu.
 - A tap is known only when the key goes up before the long-hold time. So
   the tap action always comes late. gamepadii must not offer a game
   button for the tap, or must offer an "immediate" mode that has no tap

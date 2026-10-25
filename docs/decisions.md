@@ -64,8 +64,9 @@ decision. Each line links to the section that has the details.
 
 **Configuration** ([§7](design/configuration.md))
 
-- The Fn key (the turbo key on the S16) is tap-hold: a long hold (2 s
-  default, adjustable) opens the global system layer; a short hold with
+- The Fn key (the turbo key on the S16) is tap-hold: Fn + Start (the
+  keys at the two ends of the top row) or a long hold (5 s default,
+  adjustable) opens the global system layer; a short hold with
   other keys is the per-profile shift layer; a tap is assignable (turbo
   by default). Profiles cannot change the system layer.
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
