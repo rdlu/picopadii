@@ -58,9 +58,12 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     PS, the neutral name where the plate has no label).
   - Keys pressed together (in the same short window, proposal: 16 ms, one
     game frame) form one entry joined with `+`: `↓+LB`.
-  - An entry that is still held is drawn inverted, so the line also
-    shows what is held now. Entries older than a time (proposal: 2 s)
-    fade out; a new input after a pause starts with a gap.
+  - An entry that is still held is marked, so the line also shows what
+    is held now. Inverted with the box tight on the ink was hard to read
+    in every font; proposal: a one pixel frame one pixel away from the
+    ink (the mockups compare tight, padded, frame and underline).
+    Entries older than a time (proposal: 2 s) fade out; a new input
+    after a pause starts with a gap.
 - **Later, as an option:** fighting-game numpad notation for the history
   (`236A`: 2 = down, 3 = down-right, 6 = right; 5 = neutral).
 
@@ -76,15 +79,19 @@ under its own licence. Each font costs a few KB of flash.
 
 | Theme | Fonts (bar / small) | Status |
 |---|---|---|
-| iPod / classic Mac | ChiKareGo2 / FindersKeepers | the bar font: CC Attribution, version to confirm; the small font: no licence found, needs a licensed replacement |
-| DOS | IBM VGA 8×14 / IBM BIOS 8×8 (Oldschool PC Font Pack) | CC BY-SA 4.0: ships with credit |
-| Unix | misc-fixed 6x13B / 5x8 | public domain: ships |
-| Modern | to choose | candidates with open licences (OFL, MIT, BSD, CC0) |
-| Amiga | Topaz style | to check: the original belongs to the AmigaOS owners |
-| Commodore | Pet Me | not allowed (no derivatives, no selling): preview only |
+| iPod / classic Mac (`mac`) | ChiKareGo2 / Pixel Operator 8 | CC Attribution (version to confirm) / CC0: ships with credit |
+| DOS (`dos`) | IBM VGA 8×14 / IBM BIOS 8×8 (Oldschool PC Font Pack) | CC BY-SA 4.0: ships with credit, in its own file |
+| Unix (`unix`) | misc-fixed 6x13B / 5x8 | public domain: ships |
+| Modern A (`modern-a`) | Departure Mono / Tiny5 | OFL 1.1: ships with credit, in its own file |
+| Modern B (`modern-b`) | Cozette / Spleen 5x8 | MIT / BSD 2-Clause: ships with credit |
+| Commodore (`commodore`) | BESCII Mono (both) | CC0: ships; a C64 lookalike that keeps about half of the ROM glyphs, the ROM belongs to Amiga Corporation (small risk, see `FONTS.md`) |
+| Amiga (`amiga`) | Topaz Unicode 8×8 (both) | ISC from the redrawer, but the ASCII glyphs are the Kickstart Topaz pixel for pixel, owned by Amiga Corporation and not licensed: preview only, the owner decides |
+| Mac, first fonts (`mac-original`) | ChiKareGo2 / FindersKeepers | no licence found for FindersKeepers: preview only |
+| Commodore, Pet Me (`commodore-petme`) | Pet Me 64 / Pet Me | not allowed (no derivatives, no selling): preview only |
 
 Mockups: `mise run screen-preview` (`tools/screen-preview`, fonts list
-and licence quotes in its `FONTS.md`).
+and licence quotes in its `FONTS.md`): `target/screen-preview/overview.png`
+shows the themes that may ship, `overview-preview-only.png` the rest.
 
 ### 6.8.3 Open
 

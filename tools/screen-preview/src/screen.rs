@@ -22,6 +22,43 @@ pub struct Fonts<'a> {
     pub small: &'a BdfFont,
 }
 
+/// How the history marks an entry that is still held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// Inverted, the box tight on the ink (the first mockups): the ink
+    /// touches the box edge, so the text is hard to read.
+    Tight,
+    /// Inverted, with one lit pixel around the ink on every side.
+    Padded,
+    /// Normal text in a one pixel frame, one pixel away from the ink.
+    Framed,
+    /// Normal text with a line one pixel below the ink.
+    Underlined,
+}
+
+impl Held {
+    pub const ALL: [Held; 4] = [Held::Tight, Held::Padded, Held::Framed, Held::Underlined];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Held::Tight => "tight",
+            Held::Padded => "pad",
+            Held::Framed => "frame",
+            Held::Underlined => "line",
+        }
+    }
+
+    /// The rows the mark needs above and below the ink.
+    fn margins(self) -> (i32, i32) {
+        match self {
+            Held::Tight => (0, 1),
+            Held::Padded => (1, 1),
+            Held::Framed => (2, 2),
+            Held::Underlined => (0, 2),
+        }
+    }
+}
+
 /// One history entry: its text, and whether it is still held.
 pub struct Entry<'a> {
     pub text: &'a str,
@@ -39,17 +76,20 @@ pub struct MainScreen<'a> {
     pub history: &'a [Entry<'a>],
     /// Draw the profile bar inverted (lit bar, dark text).
     pub inverted_bar: bool,
+    pub held: Held,
 }
 
+/// The history of the mockup.
+pub const HISTORY: [Entry<'static>; 5] = [
+    Entry { text: "↓", held: false, after_pause: false },
+    Entry { text: "↘", held: false, after_pause: false },
+    Entry { text: "→", held: false, after_pause: false },
+    Entry { text: "A", held: false, after_pause: false },
+    Entry { text: "↓+LB", held: true, after_pause: true },
+];
+
 /// The mockup content of §6.8.1.
-pub fn sample(inverted_bar: bool) -> MainScreen<'static> {
-    const HISTORY: [Entry<'static>; 5] = [
-        Entry { text: "↓", held: false, after_pause: false },
-        Entry { text: "↘", held: false, after_pause: false },
-        Entry { text: "→", held: false, after_pause: false },
-        Entry { text: "A", held: false, after_pause: false },
-        Entry { text: "↓+LB", held: true, after_pause: true },
-    ];
+pub fn sample(inverted_bar: bool, held: Held) -> MainScreen<'static> {
     MainScreen {
         profile: "P1 Tekken *",
         keys: &S16,
@@ -58,6 +98,7 @@ pub fn sample(inverted_bar: bool) -> MainScreen<'static> {
         sidebar: &["XInput", "SOCD N", "DPAD", "LED 60%"],
         history: &HISTORY,
         inverted_bar,
+        held,
     }
 }
 
@@ -75,6 +116,8 @@ pub struct Layout {
     /// The key-map area.
     pub map: Rectangle,
     pub shapes: ShapeKind,
+    /// False when even the compact shapes touch: the area is too short.
+    pub keys_fit: bool,
     /// Key centres, in screen pixels, in the order of the key table.
     pub centres: Vec<Point>,
     /// Sidebar lines that fit.
@@ -99,6 +142,86 @@ impl ShapeKind {
 const ENTRY_GAP: i32 = 3;
 const PAUSE_GAP: i32 = 7;
 
+/// The history band that ends at row `bottom` (exclusive): its top (the
+/// rule) and its baseline. A rule, 1 px, the held mark's top margin, the
+/// ink, the mark's bottom margin.
+fn history_band(font: &BdfFont, history: &[Entry], held: Held, bottom: i32) -> (i32, i32) {
+    let text: String = history.iter().map(|e| e.text).collect();
+    let (up, down) = font.ink(&text);
+    let (above, below) = held.margins();
+    let baseline = bottom - below - down;
+    (baseline - up - above - 2, baseline)
+}
+
+/// Draw the history band that ends at row `bottom`, newest on the right.
+fn draw_history<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    font: &BdfFont,
+    history: &[Entry],
+    held: Held,
+    bottom: i32,
+) -> Result<(), D::Error> {
+    let on = PrimitiveStyle::with_fill(BinaryColor::On);
+    let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    let (top, baseline) = history_band(font, history, held, bottom);
+    let text: String = history.iter().map(|e| e.text).collect();
+    let (up, down) = font.ink(&text);
+    let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
+    Line::new(Point::new(0, top), Point::new(WIDTH - 1, top)).into_styled(rule).draw(target)?;
+    let mut x = 2;
+    for e in history {
+        if e.after_pause {
+            x += PAUSE_GAP - ENTRY_GAP;
+        }
+        let w = font.width(e.text);
+        let (l, r) = font.ink_x(e.text).map_or((x, x), |(a, b)| (x + a, x + b - 1));
+        let around =
+            |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
+        let color = match (e.held, held) {
+            (false, _) => BinaryColor::On,
+            (true, Held::Tight) => {
+                let t = top + 2;
+                Rectangle::new(Point::new(x - 1, t), Size::new((w + 1) as u32, (bottom - t) as u32))
+                    .into_styled(on)
+                    .draw(target)?;
+                BinaryColor::Off
+            }
+            (true, Held::Padded) => {
+                around(1).into_styled(on).draw(target)?;
+                BinaryColor::Off
+            }
+            (true, Held::Framed) => {
+                around(2).into_styled(rule).draw(target)?;
+                BinaryColor::On
+            }
+            (true, Held::Underlined) => {
+                let y = ink_bottom + 2;
+                Line::new(Point::new(l, y), Point::new(r, y)).into_styled(rule).draw(target)?;
+                BinaryColor::On
+            }
+        };
+        Text::with_baseline(e.text, Point::new(x, baseline), font.style(color), Baseline::Alphabetic).draw(target)?;
+        x += w + ENTRY_GAP;
+    }
+    Ok(())
+}
+
+/// The four ways to mark a held entry, one history band each, in the
+/// theme's small font, with the name of each on the right.
+pub fn draw_held_styles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, font: &BdfFont) -> Result<(), D::Error> {
+    use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_4X6};
+    let label = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
+    for (i, held) in Held::ALL.into_iter().enumerate() {
+        let bottom = (i as i32 + 1) * HEIGHT / 4;
+        draw_history(target, font, &HISTORY, held, bottom)?;
+        let (top, _) = history_band(font, &HISTORY, held, bottom);
+        let x = WIDTH - 4 * held.name().len() as i32;
+        Text::with_baseline(held.name(), Point::new(x, (top + 1 + bottom) / 2), label, Baseline::Middle)
+            .draw(target)?;
+    }
+    Ok(())
+}
+
 pub fn layout(s: &MainScreen, f: &Fonts) -> Layout {
     // Bar: 1 px above the ink, 1 px below, then a rule (or a gap under
     // an inverted bar).
@@ -106,11 +229,7 @@ pub fn layout(s: &MainScreen, f: &Fonts) -> Layout {
     let bar_baseline = 1 + up;
     let bar_h = bar_baseline + down + 2;
 
-    // History: a rule, 1 px, the ink, 1 px at the bottom edge.
-    let hist_text: String = s.history.iter().map(|e| e.text).collect();
-    let (hup, hdown) = f.small.ink(&hist_text);
-    let hist_baseline = HEIGHT - 1 - hdown;
-    let hist_top = hist_baseline - hup - 2;
+    let (hist_top, hist_baseline) = history_band(f.small, s.history, s.held, HEIGHT);
 
     // Sidebar: as wide as its longest line, at least 40 px.
     let side_w = s.sidebar.iter().map(|l| f.small.width(l)).max().unwrap_or(0).max(40) + 1;
@@ -121,7 +240,7 @@ pub fn layout(s: &MainScreen, f: &Fonts) -> Layout {
     let sidebar_lines = (((mid_h - 1) / sidebar_pitch.max(1)) as usize).min(s.sidebar.len());
 
     let map = Rectangle::new(Point::new(0, mid_top), Size::new((sidebar_x - 2) as u32, mid_h as u32));
-    let (shapes, centres) = place_keys(s.keys, map);
+    let (shapes, centres, keys_fit) = place_keys(s.keys, map);
     Layout {
         bar_h,
         bar_baseline,
@@ -131,6 +250,7 @@ pub fn layout(s: &MainScreen, f: &Fonts) -> Layout {
         sidebar_pitch,
         map,
         shapes,
+        keys_fit,
         centres,
         sidebar_lines,
     }
@@ -139,7 +259,7 @@ pub fn layout(s: &MainScreen, f: &Fonts) -> Layout {
 /// Fit the key centres into `area`, keeping the aspect ratio. Use the
 /// roomy shapes when no two keys touch (a one pixel gap at least),
 /// otherwise the compact ones.
-fn place_keys(keys: &[Key], area: Rectangle) -> (ShapeKind, Vec<Point>) {
+fn place_keys(keys: &[Key], area: Rectangle) -> (ShapeKind, Vec<Point>, bool) {
     let mut last = None;
     for kind in [ShapeKind::Roomy, ShapeKind::Compact] {
         let set = kind.set();
@@ -164,19 +284,30 @@ fn place_keys(keys: &[Key], area: Rectangle) -> (ShapeKind, Vec<Point>) {
                 )
             })
             .collect();
-        let fits = keys.iter().enumerate().all(|(i, a)| {
-            keys.iter().enumerate().skip(i + 1).all(|(j, b)| {
-                let need = (set.shape(a.size).size() + set.shape(b.size).size()) / 2 + 1;
-                let d = centres[i] - centres[j];
-                d.x.abs() >= need || d.y.abs() >= need
-            })
-        });
+        let fits = keys_keep_a_gap(keys, set, &centres);
         if fits {
-            return (kind, centres);
+            return (kind, centres, true);
         }
         last = Some((kind, centres));
     }
-    last.unwrap()
+    let (kind, centres) = last.unwrap();
+    (kind, centres, false)
+}
+
+/// Whether every two keys have at least one dark pixel between them,
+/// diagonals included, on the shapes' real pixels (not their boxes).
+fn keys_keep_a_gap(keys: &[Key], set: &ShapeSet, centres: &[Point]) -> bool {
+    use std::collections::HashMap;
+    let filled = KeyState { pressed: true, turbo: false };
+    let mut owner: HashMap<Point, usize> = HashMap::new();
+    for (i, (k, c)) in keys.iter().zip(centres).enumerate() {
+        for Pixel(p, _) in set.shape(k.size).pixels(*c, filled) {
+            owner.insert(p, i);
+        }
+    }
+    owner.iter().all(|(p, &i)| {
+        (-1..=1).all(|dy| (-1..=1).all(|dx| owner.get(&(*p + Point::new(dx, dy))).is_none_or(|&j| j == i)))
+    })
 }
 
 pub fn draw<D: DrawTarget<Color = BinaryColor>>(target: &mut D, s: &MainScreen, f: &Fonts) -> Result<Layout, D::Error> {
@@ -209,27 +340,8 @@ pub fn draw<D: DrawTarget<Color = BinaryColor>>(target: &mut D, s: &MainScreen, 
             .draw(target)?;
     }
 
-    // Bottom: the history, newest on the right.
-    Line::new(Point::new(0, l.hist_top), Point::new(WIDTH - 1, l.hist_top)).into_styled(rule).draw(target)?;
-    let mut x = 2;
-    for e in s.history {
-        if e.after_pause {
-            x += PAUSE_GAP - ENTRY_GAP;
-        }
-        let w = f.small.width(e.text);
-        let color = if e.held {
-            let top = l.hist_top + 2;
-            Rectangle::new(Point::new(x - 1, top), Size::new((w + 1) as u32, (HEIGHT - top) as u32))
-                .into_styled(on)
-                .draw(target)?;
-            BinaryColor::Off
-        } else {
-            BinaryColor::On
-        };
-        Text::with_baseline(e.text, Point::new(x, l.hist_baseline), f.small.style(color), Baseline::Alphabetic)
-            .draw(target)?;
-        x += w + ENTRY_GAP;
-    }
+    // Bottom: the history.
+    draw_history(target, f.small, s.history, s.held, HEIGHT)?;
     Ok(l)
 }
 
@@ -290,11 +402,12 @@ ENDPROPERTIES
         for w in [6, 8] {
             let f = block_font(w);
             let fonts = Fonts { bar: &f, small: &f };
-            for inv in [false, true] {
-                let s = sample(inv);
+            for (inv, held) in [false, true].into_iter().flat_map(|i| Held::ALL.map(|h| (i, h))) {
+                let s = sample(inv, held);
                 let l = layout(&s, &fonts);
                 assert!(l.bar_h < l.hist_top);
                 assert!(l.sidebar_lines >= 3, "{l:?}");
+                assert!(l.keys_fit, "{l:?}");
                 let set = l.shapes.set();
                 for (k, c) in s.keys.iter().zip(&l.centres) {
                     let half = set.shape(k.size).size() / 2;
@@ -302,6 +415,20 @@ ENDPROPERTIES
                     assert!(c.y - half >= l.bar_h && c.y + half < l.hist_top, "{} {c:?} {l:?}", k.name);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn held_mark_keeps_clear_of_the_rule() {
+        let f = block_font(6);
+        for held in Held::ALL {
+            let mut m = crate::image::Mono::new(WIDTH as u32, HEIGHT as u32);
+            draw_history(&mut m, &f, &HISTORY, held, HEIGHT).unwrap();
+            let (top, _) = history_band(&f, &HISTORY, held, HEIGHT);
+            let row = |y: i32| (0..WIDTH as u32).filter(|&x| m.get(x, y as u32)).count();
+            assert_eq!(row(top), WIDTH as usize, "{held:?}: the rule");
+            assert_eq!(row(top + 1), 0, "{held:?}: the gap under the rule");
+            assert!(row(top + 2) > 0, "{held:?}: the band starts right after the gap");
         }
     }
 }

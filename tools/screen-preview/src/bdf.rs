@@ -185,6 +185,21 @@ impl BdfFont {
         (up, down)
     }
 
+    /// The horizontal ink extent of `text` from the pen start: the first
+    /// lit column and one past the last. `None` for blank text.
+    pub fn ink_x(&self, text: &str) -> Option<(i32, i32)> {
+        let mut x = 0;
+        let mut span: Option<(i32, i32)> = None;
+        for g in text.chars().filter_map(|c| self.glyph(c)) {
+            if g.width > 0 {
+                let (a, b) = (x + g.x_off, x + g.x_off + g.width as i32);
+                span = Some(span.map_or((a, b), |(l, r)| (l.min(a), r.max(b))));
+            }
+            x += g.advance;
+        }
+        span
+    }
+
     pub fn width(&self, text: &str) -> i32 {
         text.chars().filter_map(|c| self.glyph(c)).map(|g| g.advance).sum()
     }
@@ -323,6 +338,8 @@ ENDFONT
         assert_eq!(g.rows, vec![0b010, 0b101, 0b111]);
         assert_eq!((f.ascent, f.descent), (3, 1));
         assert_eq!(f.ink("A"), (3, 0));
+        assert_eq!(f.ink_x("AA"), Some((0, 7)));
+        assert_eq!(f.ink_x(""), None);
     }
 
     #[test]
