@@ -94,15 +94,6 @@ fetch bescii Bescii-Mono.ttf "$bescii/fonts/Bescii-Mono.ttf" \
 fetch bescii LICENCE "$bescii/LICENCE" \
   f53b6e7b6643701772f2a85eb2ef5f38ce346806d90894a5ef4e0824de2d13fe
 
-# 9. Amiga, preview only: Topaz Unicode (Screwtapello) at a fixed commit,
-#    through the GitLab API (the raw URLs refuse curl).
-topaz='https://gitlab.com/api/v4/projects/Screwtapello%2Ftopaz-unicode/repository/files'
-topaz_ref=cd250227581720b52233292763ef5d7379196e11
-fetch topaz-unicode regular-glyphs.bdf "$topaz/src%2Fregular-glyphs.bdf/raw?ref=$topaz_ref" \
-  2100c1b66a8e74866e7358d658bb3f2b41225125a7a74587b8b24e9a1042c720
-fetch topaz-unicode LICENSE "$topaz/LICENSE/raw?ref=$topaz_ref" \
-  a453572389c34962f05f9a2821ad202336342f3cc11f36454a37d8e52bbd6768
-
 # Extract only the named members, flat, into fonts/src/NAME/.
 mkdir -p "$src/oldschool" "$src/petme" "$src/misc-fixed" "$src/departure-mono" "$src/spleen" "$src/pixel-operator"
 unzip -o -j -q "$dl/oldschool/oldschool_pc_font_pack_v2.2_linux.zip" -d "$src/oldschool" \
@@ -133,6 +124,5 @@ cp "$dl/cozette/cozette.bdf" "$bdf/cozette.bdf"
 cp "$src/spleen/spleen-5x8.bdf" "$bdf/spleen-5x8.bdf"
 "${conv[@]}" "$src/pixel-operator/PixelOperator8.ttf" 8 "$bdf/pixel-operator-8.bdf"
 "${conv[@]}" "$dl/bescii/Bescii-Mono.ttf" 8 "$bdf/bescii-mono.bdf"
-python3 -I "$here/bdfhalve.py" "$dl/topaz-unicode/regular-glyphs.bdf" "$bdf/topaz-unicode-8x8.bdf"
 
 echo "fonts ready in $bdf"

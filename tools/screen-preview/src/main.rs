@@ -32,22 +32,34 @@ struct Theme {
     /// Whether both fonts have a licence that allows them in the MIT
     /// firmware (FONTS.md). The others are drawn for comparison only.
     ships: bool,
+    /// The built-in 5×5 history arrows even where the small font has its
+    /// own (owner feedback: Tiny5's arrows look odd).
+    builtin_arrows: bool,
 }
 
 const fn theme(id: &'static str, title: &'static str, bar: &'static str, small: &'static str, ships: bool) -> Theme {
-    Theme { id, title, bar, small, ships }
+    Theme { id, title, bar, small, ships, builtin_arrows: false }
 }
 
-const THEMES: [Theme; 9] = [
+const fn with_builtin_arrows(t: Theme) -> Theme {
+    Theme { builtin_arrows: true, ..t }
+}
+
+const THEMES: [Theme; 8] = [
     theme("mac", "iPod / Mac: ChiKareGo2 + Pixel Operator 8", "chikarego2.bdf", "pixel-operator-8.bdf", true),
     theme("dos", "DOS: IBM VGA 8x14 + IBM BIOS 8x8", "ibm-vga-8x14.bdf", "ibm-bios-8x8.bdf", true),
     theme("unix", "Unix: misc-fixed 6x13B + 5x8", "misc-fixed-6x13B.bdf", "misc-fixed-5x8.bdf", true),
-    theme("modern-a", "Modern A: Departure Mono + Tiny5", "departure-mono-11.bdf", "tiny5.bdf", true),
+    with_builtin_arrows(theme(
+        "modern-a",
+        "Modern A: Departure Mono + Tiny5",
+        "departure-mono-11.bdf",
+        "tiny5.bdf",
+        true,
+    )),
     theme("modern-b", "Modern B: Cozette + Spleen 5x8", "cozette.bdf", "spleen-5x8.bdf", true),
     theme("commodore", "Commodore: BESCII Mono", "bescii-mono.bdf", "bescii-mono.bdf", true),
     theme("mac-original", "iPod / Mac: ChiKareGo2 + FindersKeepers", "chikarego2.bdf", "finderskeepers.bdf", false),
     theme("commodore-petme", "Commodore: Pet Me 64 + Pet Me (PET)", "petme64.bdf", "petme.bdf", false),
-    theme("amiga", "Amiga: Topaz Unicode 8x8", "topaz-unicode-8x8.bdf", "topaz-unicode-8x8.bdf", false),
 ];
 
 /// How the main-screen mockups mark a held history entry; the held-styles
@@ -104,7 +116,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
     let mut missing = 0;
     for theme in &THEMES {
         let (bar, small) = match (load(&fonts_dir, theme.bar), load(&fonts_dir, theme.small)) {
-            (Ok(b), Ok(s)) => (b, s),
+            (Ok(b), Ok(mut s)) => {
+                if theme.builtin_arrows {
+                    s.use_builtin_arrows();
+                }
+                (b, s)
+            }
             (b, s) => {
                 for e in [b.err(), s.err()].into_iter().flatten() {
                     eprintln!("skip {}: {e}", theme.id);
@@ -131,7 +148,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 l.sidebar_lines,
                 l.shapes,
                 if l.keys_fit { "" } else { " (TOUCHING: the key area is too short)" },
-                if small.fallback_arrows { ", 5x5 fallback arrows" } else { "" }
+                if small.fallback_arrows { ", 5x5 built-in arrows" } else { "" }
             );
             let label = if inverted { "inverted bar".into() } else { theme.title.to_string() };
             tiles.push((label, big));

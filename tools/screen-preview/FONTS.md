@@ -12,8 +12,9 @@ verdicts are a first reading, not legal advice.
 Arrows: when a small font lacks any of the eight history arrows
 (`←↑→↓↖↗↘↙`), the preview draws all eight from built-in 5×5 bitmaps
 (`src/bdf.rs`), so one line never mixes two arrow styles. Today that is
-the case for Pixel Operator 8, FindersKeepers, IBM BIOS, Spleen 5x8 and
-Topaz.
+the case for Pixel Operator 8, FindersKeepers, IBM BIOS and Spleen 5x8.
+`modern-a` uses them too, in place of Tiny5's own arrows (owner feedback:
+they look odd).
 
 ## Themes
 
@@ -27,7 +28,6 @@ Topaz.
 | `commodore` | BESCII Mono / BESCII Mono | ships (see the ROM note) |
 | `mac-original` | ChiKareGo2 / FindersKeepers | preview only |
 | `commodore-petme` | Pet Me 64 / Pet Me | preview only |
-| `amiga` | Topaz Unicode 8x8 / Topaz Unicode 8x8 | preview only (owner's call) |
 
 ## Licences
 
@@ -44,7 +44,6 @@ Topaz.
 | **Spleen 5x8** 2.2.0 by Frederic Cambus (`modern-b` small) | `https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz` (the BDF) | LICENSE: "Copyright (c) 2018-2026, Frederic Cambus / All rights reserved. / Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: … Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution." (BSD 2-Clause) | **Yes.** The binary condition is met by the third-party notice. |
 | **BESCII Mono** by Damian Vila (`commodore`, both sizes) | Codeberg at commit `fc8604e`: `https://codeberg.org/Dmian/font-bescii/raw/commit/fc8604e7147891d60c2b57ce70e2e4647905a382/fonts/Bescii-Mono.ttf` and `…/LICENCE` | LICENCE: the full "Creative Commons Legal Code / CC0 1.0 Universal". README: "This font was inspired by the Commodore 64 font (PETSCII), but with some modifications to correct a few flaws … This project is licensed under a CC0 1.0 Universal licence." Name table: "Copyright © 2025 by Damian Vila." / "CC0 1.0 Universal". | **Yes, with a residual risk.** CC0 from its author. But it is a C64 lookalike that keeps many ROM glyphs: 42 of the 94 printable ASCII glyphs are pixel-identical to the C64 character ROM (as drawn by Pet Me 64). See the ROM note. |
 | **Pet Me 64** (`commodore-petme` bar) and **Pet Me** (PET, small) by Kreative Software (Rebecca Bettencourt) | `https://www.kreativekorp.com/swdownload/fonts/retro/petme.zip` | FreeLicense.txt, "KREATIVE SOFTWARE RELAY FONTS FREE USE LICENSE version 1.2f": "Permission is hereby granted … to utilize, display, embed, or redistribute the Software, subject to the following conditions: 1. The User may not sell copies of the Software for a fee. … 2. The User may not modify, reverse-engineer, or create any derivative works of the Software. … 5. Kreative Software reserves the right to change this license at any time without notice." | **No.** Converting the TTF to a bitmap table is likely a derivative work (clause 2), "may not sell" conflicts with MIT (anyone may sell the firmware), and the licence can change without notice. Also, the glyph shapes are Commodore's character ROM. Preview only. |
-| **Topaz Unicode** (KS 1.3) by Screwtapello (`amiga`, both sizes) | GitLab API at commit `cd25022`: `https://gitlab.com/api/v4/projects/Screwtapello%2Ftopaz-unicode/repository/files/src%2Fregular-glyphs.bdf/raw?ref=cd250227581720b52233292763ef5d7379196e11` and `LICENSE` (the raw URLs refuse curl) | LICENSE: "It is my understanding that bitmap fonts cannot practically be copyrighted, so you do not need any kind of licence to use this font. However, if you would like to be safe, and to cover the non-font contents of this repository (such as the README and build scripts), you can consider it under the ISC licence: Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies. …" README: "All the original Topaz glyphs are present and unmodified" (started from `amiga-ks13-topaz-08.yaff` in Rob Hagemans' Hoard of Bitfonts). | **Owner's call; preview only for now.** The ISC grant is MIT-compatible, but it only covers Screwtapello's own work; the ASCII glyphs are the Kickstart 1.3 Topaz, pixel for pixel, and nobody with rights to it has licensed it. See the ROM note. Published at 8×16 (doubled rows); `bdfhalve.py` takes every other row to get the 8×8 font (12 added glyphs drawn at full height are left out). |
 
 ### The ROM note (Commodore and Amiga)
 
@@ -60,18 +59,17 @@ Topaz.
   Corporation.
 - **Whether that reaches a bitmap font.** In the US, typeface designs are
   not protected by copyright (37 CFR 202.1(e)), and bitmap font data is
-  widely treated as the design itself, which is Screwtapello's reading
-  above. Elsewhere it differs: the UK and the EU protect typefaces as
-  artistic works or designs, but for a limited time (in the UK 25 years
-  after marketing; registered designs at most 25 years), which a 1982 or
-  1985 font has passed. ScummVM, for example, declined to ship the
-  original Topaz "because that could be a copyright violation" and uses a
-  recreation.
+  widely treated as the design itself, which is also the reading of the
+  Topaz Unicode author. Elsewhere it differs: the UK and the EU protect
+  typefaces as artistic works or designs, but for a limited time (in the
+  UK 25 years after marketing; registered designs at most 25 years),
+  which a 1982 or 1985 font has passed. ScummVM, for example, declined
+  to ship the original Topaz "because that could be a copyright
+  violation" and uses a recreation.
 - **So:** a font redrawn by someone who licenses it (BESCII) is a much
-  smaller risk than a pixel copy (Topaz Unicode), and the overview puts
-  them on the two sides of the line. Moving `amiga` to the shipping
-  side is a decision for the owner: accept the risk, or ask Amiga
-  Corporation.
+  smaller risk than a pixel copy. The Amiga theme was dropped
+  (2026-10-25, owner's decision): the only free Topaz (Screwtapello's
+  Topaz Unicode, ISC) keeps the Kickstart 1.3 glyphs pixel for pixel.
 
 ## Candidates not used
 
@@ -79,6 +77,7 @@ Topaz.
 |---|---|---|
 | Amiga fonts by dMG (Topaz, TopazPlus, MicroKnight, P0T-NOoDLE, mO'sOul; `github.com/rewtnull/amigafonts`) | README: "These fonts are released under the GPL-FE license: http://www.gnu.org/licenses/gpl-faq.html#FontException", and "Topaz is © AmigaInc." | GPL with the font exception: the exception covers documents, not a firmware that embeds a converted font, so the firmware would fall under the GPL. And dMG cannot license Amiga's Topaz, nor (without their word) MicroKnight, P0T-NOoDLE and mO'sOul, which are credited to their original authors. |
 | C64 Pro, C64 Pro Mono and the rest of Style's C64 TrueType (`style64.org/c64-truetype`) | "You MAY NOT: sell this font; include/redistribute this font in any font collection …; You MAY: … include this font without any modification and using the same filenames they were provided with as part of a software package but ONLY if said software package is freely provided to end users." | **No:** no modification (a bitmap table is one), and only in free packages. |
+| Topaz Unicode (Screwtapello, `gitlab.com/Screwtapello/topaz-unicode`) | ISC, with "bitmap fonts cannot practically be copyrighted" | The ASCII glyphs are the Kickstart 1.3 Topaz, unmodified (its README); the Amiga theme was dropped. |
 | BA67 (`github.com/KungPhoo/ba67-font`) | — | "a merge of the original CBM fonts from the Commodore C64/C128": a ROM copy. |
 | DePixel (ingoFonts; a Geneva 9 lookalike) | EULA: "Such converted font software may be used for your own customary internal business or personal use exclusively and may not be distributed or transferred for any purpose." | **No.** |
 | Press Start 2P (OFL, google/fonts) | OFL 1.1 | Fine licence, but a Namco arcade look, not C64; lacks `↘`. A possible extra theme. |
@@ -94,7 +93,6 @@ Topaz.
 ## Conversion
 
 - misc-fixed, Cozette, Spleen: used as BDF, unchanged.
-- Topaz Unicode: its 8×16 BDF halved to 8×8 by `bdfhalve.py`.
 - The others: `ttf2bdf.py` (Python, fontTools for the cmap, Pillow/FreeType
   for the pixels, anti-aliasing off) at the native pixel size: 16 for
   ChiKareGo2, FindersKeepers and the VGA 8x14 `.otb` (its bitmap strike is

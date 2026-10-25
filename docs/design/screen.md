@@ -82,10 +82,10 @@ under its own licence. Each font costs a few KB of flash.
 | iPod / classic Mac (`mac`) | ChiKareGo2 / Pixel Operator 8 | CC Attribution (version to confirm) / CC0: ships with credit |
 | DOS (`dos`) | IBM VGA 8×14 / IBM BIOS 8×8 (Oldschool PC Font Pack) | CC BY-SA 4.0: ships with credit, in its own file |
 | Unix (`unix`) | misc-fixed 6x13B / 5x8 | public domain: ships |
-| Modern A (`modern-a`) | Departure Mono / Tiny5 | OFL 1.1: ships with credit, in its own file |
+| Modern A (`modern-a`) | Departure Mono / Tiny5, with the built-in arrows (Tiny5's look odd) | OFL 1.1: ships with credit, in its own file |
 | Modern B (`modern-b`) | Cozette / Spleen 5x8 | MIT / BSD 2-Clause: ships with credit |
 | Commodore (`commodore`) | BESCII Mono (both) | CC0: ships; a C64 lookalike that keeps about half of the ROM glyphs, the ROM belongs to Amiga Corporation (small risk, see `FONTS.md`) |
-| Amiga (`amiga`) | Topaz Unicode 8×8 (both) | ISC from the redrawer, but the ASCII glyphs are the Kickstart Topaz pixel for pixel, owned by Amiga Corporation and not licensed: preview only, the owner decides |
+| Amiga | — | dropped (owner, 2026-10-25): the only free Topaz keeps the Kickstart glyphs pixel for pixel, owned by Amiga Corporation and not licensed |
 | Mac, first fonts (`mac-original`) | ChiKareGo2 / FindersKeepers | no licence found for FindersKeepers: preview only |
 | Commodore, Pet Me (`commodore-petme`) | Pet Me 64 / Pet Me | not allowed (no derivatives, no selling): preview only |
 

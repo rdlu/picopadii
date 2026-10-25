@@ -64,8 +64,8 @@ pub struct BdfFont {
     pub ascent: i32,
     pub descent: i32,
     pub glyphs: BTreeMap<char, Glyph>,
-    /// True when the history arrows were missing and are drawn from the
-    /// built-in 5×5 bitmaps.
+    /// True when the history arrows are drawn from the built-in 5×5
+    /// bitmaps: the font lacks some, or the theme asks for them.
     pub fallback_arrows: bool,
 }
 
@@ -151,9 +151,13 @@ impl BdfFont {
     /// If any of the eight arrows is missing, use the built-in bitmaps for
     /// all eight, so the history line does not mix two arrow styles.
     fn add_fallback_arrows(&mut self) {
-        if ARROWS.iter().all(|c| self.glyphs.contains_key(c)) {
-            return;
+        if !ARROWS.iter().all(|c| self.glyphs.contains_key(c)) {
+            self.use_builtin_arrows();
         }
+    }
+
+    /// Replaces the font's eight arrows with the built-in bitmaps.
+    pub fn use_builtin_arrows(&mut self) {
         self.fallback_arrows = true;
         let cap = self.glyphs.get(&'A').map_or(self.ascent, |g| g.y_off + g.height as i32);
         let adv = self.glyphs.get(&'A').map_or(6, |g| g.advance).max(6);
