@@ -1,0 +1,114 @@
+# Tasks only: the tools come from pacman (picotool, hugo, python) and
+# rustup (rust-toolchain.toml). `mise tasks` lists them.
+
+[vars]
+backups = "{{env.HOME}}/.local/share/picopadii/backups"
+reports = "{{env.HOME}}/.local/share/picopadii/hwtest"
+fixture = "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin"
+
+# --- code ---------------------------------------------------------------
+
+[tasks.check]
+description = "The commit gates: fmt, clippy, host tests, hwtest unit tests"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo test --workspace",
+  "cd tools/hwtest && python3 -I -m unittest -q",
+]
+
+[tasks.firmware]
+description = "Clippy and build the firmware for the RP2040 and the RP2350"
+dir = "pad-rp"
+run = [
+  "cargo clippy --release -- -D warnings",
+  "cargo build --release",
+  "cargo build --release --no-default-features --features rp235x",
+]
+
+[tasks.uf2]
+description = "Build the M0 UF2 files into pad-rp/target/uf2/"
+run = "bash tools/build-uf2.sh"
+
+[tasks.docs]
+description = "Serve the docs at http://localhost:1313/"
+run = "hugo server --source site --port 1313 --bind 127.0.0.1"
+
+# --- the pad (S16). Flash and restore write to the pad. ----------------
+
+[tasks."pad:info"]
+description = "Show what is on the pad (BOOTSEL mode, read-only)"
+run = "picotool info -a"
+
+[tasks."pad:backup"]
+description = "Save the whole 2 MB flash of the pad to the backups folder (BOOTSEL mode, read-only)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "{{vars.backups}}"
+f="{{vars.backups}}/s16-full-$(date +%Y%m%d-%H%M).bin"
+picotool info -a | sed -n '1,6p'
+picotool save -a "$f"
+sha256sum "$f"
+'''
+
+[tasks."pad:restore"]
+description = "Write a full flash backup back to the pad (BOOTSEL mode). Overwrites the pad."
+usage = 'arg "<file>" help="a .bin from mise run pad:backup"'
+confirm = "Overwrite the whole flash of the pad with {{usage.file}}?"
+run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
+
+[tasks."pad:flash"]
+description = "Flash a UF2 to the pad (BOOTSEL mode) and run it"
+usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp2040-m0.uf2"'
+confirm = "Flash {{usage.uf2}} to the pad?"
+run = 'picotool load -v -x "${usage_uf2}"'
+
+# --- host setup (root, through pkexec; lost at reboot) -----------------
+
+[tasks."host:usbmon"]
+description = "Load usbmon and give read access to the bus of the pad"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+bus=""
+for d in /sys/bus/usb/devices/*; do
+  [ -f "$d/idVendor" ] || continue
+  case "$(cat "$d/idVendor"):$(cat "$d/idProduct")" in
+    045e:028e|1209:000[1-4]|10c4:82c0|0f0d:0092|cafe:*) bus=$(cat "$d/busnum"); break ;;
+  esac
+done
+[ -n "$bus" ] || { echo "no pad found; plug it in (not in BOOTSEL)"; exit 1; }
+[ -e "/dev/usbmon$bus" ] || pkexec modprobe usbmon
+pkexec setfacl -m "u:$USER:r" "/dev/usbmon$bus"
+echo "usbmon ready on bus $bus: /dev/usbmon$bus"
+'''
+
+[tasks."host:vpad"]
+description = "Load dummy_hcd and raw_gadget and give access to /dev/raw-gadget (for the virtual pad)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+pkexec sh -c "modprobe -a dummy_hcd raw_gadget && setfacl -m u:$USER:rw /dev/raw-gadget"
+ls -l /dev/raw-gadget
+'''
+
+# --- tests on hardware and on the virtual pad ---------------------------
+
+[tasks.hwtest]
+description = "The guided hardware round; the report goes to ~/.local/share/picopadii/hwtest"
+usage = '''
+arg "<label>" help="the firmware on the pad, e.g. gp2040 or picopadii-m0-inject"
+arg "[args]..." var=#true help="more hwtest options, e.g. --measure --skip keys"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "{{vars.reports}}"
+eval "extra=(${usage_args:-})"
+python3 tools/hwtest/hwtest.py --label "${usage_label}" --fixture "{{vars.fixture}}" --out "{{vars.reports}}" "${extra[@]}"
+'''
+
+[tasks.vpad-test]
+description = "The XInput identity through the kernel's xpad driver, on the virtual pad"
+run = "cargo test -p vpad --test xpad -- --nocapture"

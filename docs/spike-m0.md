@@ -231,7 +231,27 @@ in the USB task, not in the input path.
 
 Example with pyusb: `dev.ctrl_transfer(0xC0, 0x4D, 0, page, 64)`.
 
-## Checks on hardware
+## The hardware round, step by step
+
+The commands are mise tasks (`mise.toml`; `mise tasks` lists them).
+Backups go to `~/.local/share/picopadii/backups`, reports to
+`~/.local/share/picopadii/hwtest`.
+
+| Step | Pad state | Command |
+|---|---|---|
+| 1. Full flash backup (read-only) | BOOTSEL | `mise run pad:backup` |
+| 2. usbmon access (once per boot) | running | `mise run host:usbmon` |
+| 3. Baseline on GP2040-CE | running | `mise run hwtest gp2040` |
+| 4. Build the UF2 files | any | `mise run uf2` |
+| 5. Flash the inject build | BOOTSEL | `mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m0-inject.uf2` |
+| 6. The round on this firmware | running | `mise run hwtest picopadii-m0-inject --measure` |
+| 7. Optional: the smaller XInput sets | BOOTSEL, then running | `pad:flash` with `-if0` or `-if01`, then `hwtest` |
+| 8. Put GP2040-CE back | BOOTSEL | `mise run pad:restore <backup.bin>` |
+
+BOOTSEL on the S16: hold the button under the back plate while you plug
+in the cable. `pad:flash` and `pad:restore` ask before they write.
+
+
 
 1. `lsusb` shows `045e:028e`, and the sysfs `descriptors` file equals the
    fixture.

@@ -52,6 +52,10 @@ Three layers. Only the last one needs the owner.
    second with usbmon, and writes a report file. The manager reads the
    report and updates the docs. No builder reports a hardware result.
 
+The commands for these layers are mise tasks: `mise run check`,
+`mise run vpad-test` (after `mise run host:vpad`), and the hardware round
+in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) page.
+
 The S16 has no debug probe, so there are no defmt logs on it. Timing on
 the S16 is measured from the host with usbmon.
 
