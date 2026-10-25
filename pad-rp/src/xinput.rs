@@ -80,3 +80,19 @@ impl embassy_usb::Handler for Strings {
         DESCRIPTORS.interface_string(index.into())
     }
 }
+
+/// The endpoint number of the gamepad's IN endpoint (0x81 in every set).
+const GAMEPAD_IN: usize = (DESCRIPTORS.interfaces[0].endpoints[0].address & 0x0F) as usize;
+const _: () = assert!(DESCRIPTORS.interfaces[0].endpoints[0].address & 0x80 != 0);
+
+/// The gamepad's IN endpoint is enabled (the host has configured the pad).
+pub fn in_enabled() -> bool {
+    embassy_rp::pac::USB_DPRAM.ep_in_control(GAMEPAD_IN - 1).read().enable()
+}
+
+/// The report armed last on the gamepad's IN endpoint has gone to the
+/// host, or none is armed. Then a `write` arms at once and does not wait.
+/// The driver has no call for this; the bit is the one its `write` waits on.
+pub fn in_free() -> bool {
+    !embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(GAMEPAD_IN).read().available(0)
+}

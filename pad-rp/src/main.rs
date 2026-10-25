@@ -149,9 +149,12 @@ async fn usb_task(mut usb: UsbDevice<'static, xinput::UsbDriver>) -> ! {
     usb.run().await
 }
 
-/// Reads and debounces the keys, maps them, and writes one report per
-/// host poll. A write waits until the host has taken the report before,
-/// so the loop runs at the poll rate (1 kHz with `bInterval` 1).
+/// Reads and debounces the keys each [`board::SCAN_US`], and sends a
+/// report when the state changes (design §9.6). The IN endpoint stays
+/// empty between changes, so the host gets a NAK; a change is armed at
+/// once and goes out at the next poll. While a report waits for the host,
+/// newer changes wait and the newest state goes out next. The loop never
+/// blocks on the host, so the lights and the hotkeys work without polls.
 #[embassy_executor::task]
 async fn input_task(
     pins: [Input<'static>; 20],
@@ -162,11 +165,15 @@ async fn input_task(
     let mut frame = Frame::default();
     let mut debounce = Debouncer::new(board::DEBOUNCE_US);
     let mut timing = measure::Timing::new();
+    let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_micros(board::SCAN_US));
+    // The frame of the report sent last, without its counter.
+    let mut sent: Option<Frame> = None;
+    let mut in_flight = false;
     let mut reports: u32 = 0;
     let mut since = embassy_time::Instant::now();
     let mut bootsel_since = None;
     loop {
-        ep_in.wait_enabled().await;
+        ticker.next().await;
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
         let sample = debounce.update(read_pins(&pins, &gpios), now);
@@ -181,21 +188,36 @@ async fn input_task(
         }
         map(sample, &board::PIN_MAP, &mut frame);
         frame.buttons |= timing.sampled(sample);
-        frame.counter = frame.counter.wrapping_add(1);
         snapshot::publish(|s| s.pins = sample);
 
-        let report = pad_identity::xinput::encode(&frame);
-        timing.encoded();
-        if cfg!(feature = "measure") {
-            measure_pin.toggle();
-        }
-        let written = ep_in.write(&report).await.is_ok();
-        timing.written(written);
-        if !written {
+        if !xinput::in_enabled() {
+            // Not configured, or a bus reset: send the state again later.
+            sent = None;
+            in_flight = false;
+            timing.pass_end();
             continue;
         }
+        if in_flight && xinput::in_free() {
+            in_flight = false;
+            timing.taken(now);
+            reports += 1;
+        }
+        let state = Frame { counter: 0, ..frame };
+        if !in_flight && sent != Some(state) {
+            frame.counter = frame.counter.wrapping_add(1);
+            let report = pad_identity::xinput::encode(&frame);
+            // The buffer is free, so the write arms the report and returns.
+            if ep_in.write(&report).await.is_ok() {
+                timing.armed(embassy_time::Instant::now().as_micros());
+                if cfg!(feature = "measure") {
+                    measure_pin.toggle();
+                }
+                sent = Some(state);
+                in_flight = true;
+            }
+        }
+        timing.pass_end();
 
-        reports += 1;
         if since.elapsed().as_secs() >= 5 {
             info!("{} reports/s", reports / 5);
             reports = 0;

@@ -49,3 +49,7 @@ pub const BOOTSEL_HOLD_MS: u64 = 2000;
 /// The debounce window (design §9.5): presses show at once, releases
 /// after this long with no pressed read.
 pub const DEBOUNCE_US: u32 = pad_core::debounce::DEFAULT_WINDOW_US;
+
+/// The key scan interval, in µs: a change waits at most this long before
+/// it is armed (design §9.6).
+pub const SCAN_US: u64 = 50;

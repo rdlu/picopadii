@@ -2,10 +2,11 @@
 //! `inject` builds. Without `measure`, [`Timing`] does nothing and costs
 //! nothing.
 //!
-//! The RP2040 driver's `write` waits until the host has taken the report
-//! before, then arms the new one and returns. So when a write returns, it
-//! is both the time the previous report was taken and the time this one
-//! was armed. Each edge waits in flight for the write after its own.
+//! The input loop sends on change: it arms a report when the state
+//! changes and the IN buffer is free, and it sees the report taken when
+//! the buffer is free again, at most one scan later (`board::SCAN_US`).
+//! An edge is timed from the scan that saw it to the scan that saw its
+//! report taken.
 //!
 //! The stats go out through a test-only vendor request on EP0, laid out
 //! by `pad_core::latency` and documented in `docs/spike-m0.md` ("Measure
@@ -30,8 +31,9 @@ mod off {
         pub fn sampled(&mut self, _sample: PinSample) -> Buttons {
             Buttons::NONE
         }
-        pub fn encoded(&mut self) {}
-        pub fn written(&mut self, _ok: bool) {}
+        pub fn armed(&mut self, _now_us: u64) {}
+        pub fn taken(&mut self, _now_us: u64) {}
+        pub fn pass_end(&mut self) {}
     }
 }
 
@@ -63,7 +65,6 @@ mod imp {
     /// The timing state of the input task.
     pub struct Timing {
         pass_start: u64,
-        pass_us: u32,
         last_pins: PinSample,
         /// The edges of this pass: the time of the edge.
         key_edge: Option<u64>,
@@ -79,7 +80,6 @@ mod imp {
         pub fn new() -> Self {
             Self {
                 pass_start: 0,
-                pass_us: 0,
                 last_pins: PinSample(0),
                 key_edge: None,
                 inject_edge: None,
@@ -96,17 +96,18 @@ mod imp {
         }
 
         /// Notes a key edge in the debounced sample, and returns the
-        /// virtual buttons to add to the frame.
+        /// virtual buttons to add to the frame. Edges that come while a
+        /// report waits go out in the next report; the first one is timed.
         pub fn sampled(&mut self, sample: PinSample) -> Buttons {
             if sample != self.last_pins {
                 self.last_pins = sample;
-                self.key_edge = Some(self.pass_start);
+                self.key_edge.get_or_insert(self.pass_start);
             }
             #[cfg(feature = "inject")]
             {
                 let injected = INJECTED.lock(|i| i.get());
                 if injected.is_some() && injected != self.last_injected {
-                    self.inject_edge = injected;
+                    self.inject_edge.get_or_insert(injected.unwrap_or_default());
                 }
                 self.last_injected = injected;
                 if injected.is_some() {
@@ -116,34 +117,31 @@ mod imp {
             Buttons::NONE
         }
 
-        /// The report is encoded: the end of the input pass.
-        pub fn encoded(&mut self) {
-            self.pass_us = now_us().saturating_sub(self.pass_start).min(u32::MAX as u64) as u32;
+        /// A report with the edges of this pass is armed.
+        pub fn armed(&mut self, now_us: u64) {
+            self.key_in_flight = self.key_edge.take().map(|edge| (edge, now_us));
+            self.inject_in_flight = self.inject_edge.take().map(|edge| (edge, now_us));
         }
 
-        /// The write returned: the report before was taken, this one armed.
-        pub fn written(&mut self, ok: bool) {
-            let now = now_us();
+        /// The armed report has gone to the host.
+        pub fn taken(&mut self, now_us: u64) {
             let (key, inject) = (self.key_in_flight.take(), self.inject_in_flight.take());
             STATS.lock(|s| {
                 let mut s = s.borrow_mut();
-                s.pass.record(self.pass_us);
-                if !ok {
-                    return;
-                }
                 s.reports = s.reports.wrapping_add(1);
                 if let Some((edge, armed)) = key {
-                    s.keys.record(edge, armed, now);
+                    s.keys.record(edge, armed, now_us);
                 }
                 if let Some((edge, armed)) = inject {
-                    s.injected.record(edge, armed, now);
+                    s.injected.record(edge, armed, now_us);
                 }
             });
-            let (key, inject) = (self.key_edge.take(), self.inject_edge.take());
-            if ok {
-                self.key_in_flight = key.map(|edge| (edge, now));
-                self.inject_in_flight = inject.map(|edge| (edge, now));
-            }
+        }
+
+        /// The end of an input pass.
+        pub fn pass_end(&mut self) {
+            let us = now_us().saturating_sub(self.pass_start).min(u32::MAX as u64) as u32;
+            STATS.lock(|s| s.borrow_mut().pass.record(us));
         }
     }
 
