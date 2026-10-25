@@ -79,8 +79,9 @@ minimal one for proto2 varints, strings and submessages is small.
 Decided 2026-10-25. Profiles own their hotkeys (gamepadii wish 8), so a
 profile could remove the hotkey that leaves it. To prevent that, the
 system functions live on one **Fn key**, outside every profile. On the
-S16 the Fn key is the turbo key (GPIO 14 in GP2040-CE data, not verified;
-the learn wizard confirms it). This follows the fork today, where a hold
+S16 the Fn key is the turbo key (GPIO 14 in GP2040-CE data; in the board
+file as `turbo` since 2026-10-25, not yet checked on the S16; the learn
+wizard confirms it). This follows the fork today, where a hold
 of the turbo key opens the menu.
 
 The model says which key is the Fn key. Newer Haute42 models have a

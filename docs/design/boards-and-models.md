@@ -7,7 +7,8 @@ weight: 5
 
 One PCB is sold in many cases. The GP2040-CE `Haute42COSMOX` config is one
 UF2 for the G13/S13, T13/M13, G16/S16, T16/M16, R16 and E16. The S16 has
-16 large keys and 4 small keys in a top row. The S13 has 13 large keys and
+16 large keys and 5 small keys in a top row (the Turbo key at its left
+end, above Left; see below). The S13 has 13 large keys and
 6 small keys: L3 and R3 move to the top row, and the second L3 is not
 there. Other models put the function keys on the front panel (HauteBox
 Zero, reported by a review, not checked).
@@ -49,7 +50,9 @@ format is below, under *The files today*):
   printed labels, and the LED indexes under it. The printed labels are
   what the plate shows, per platform (`xbox = "X"`, `ps = "Square"`), and
   can be empty: on the S16 the D-pad and the four S16-only keys have no
-  print. The printed label is a fact of the model; the action is part of
+  print. The S16's Turbo key is printed "Turbo", but it is no platform
+  button, so the file has no label for it (the format has no plain plate
+  label yet). The printed label is a fact of the model; the action is part of
   the profile. gamepadii and the OLED show the printed label where it
   exists, and the current action otherwise
 - the LED chain: the count, the case LED range
@@ -125,6 +128,25 @@ GP2040-CE actions, not from the plate. The thumb Up key is `jumbo`,
 S16, and GP2040-CE draws it bigger in both layouts (radius 5 against 4
 on the S16, 7 against 6 on the S13), 30 mm at each file's scale. The S13 file is all `unverified`
 (the GP2040-CE "G13/S13" layout; its LED indexes are a guess).
+
+**The Turbo key** (added 2026-10-25, not yet checked on the S16). The
+S16 has a key printed Turbo, small and in line with the four small keys,
+at the left end of that row above Left (the owner). GP2040-CE reads it
+on GPIO 14 (`GPIO_PIN_14 = BUTTON_PRESS_TURBO`), but its S16 screen
+layout does not draw it, and the board file had no GPIO 14 input: the
+firmware never pulled the pin up or read it, so the M0 round ("20 of
+20") and the learn wizard (round 6) missed it. The board file now has
+input 20, `turbo`, on GPIO 14 (the other IDs stay as they were), and the
+S16 file a small key at Left's x and the row's y (30, 30 mm), with no
+LED (GP2040-CE's 16-LED chain has none on GPIO 14) and no platform
+label. It is not a common key: GP2040-CE's S13 layout does not draw it,
+so the S13 file leaves it out until someone checks an S13. The board's
+`inputs` and the S16's `keys` are `unverified` until a learn round finds
+it. The firmware reads it with the other keys; the compiled profile does
+not map it (no turbo yet; M2 makes it the Fn key, configuration §7.4),
+so learn mode reports it as bit 14 and names it `TURBO` in the history,
+and in the game modes it sends nothing, but the key map draws it when
+held.
 
 **A wrong or missing model** (decided 2026-10-25). Haute42 ships one UF2
 for the whole family, so today a user sets the OLED layout by hand, and
@@ -216,7 +238,8 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
   which N). For good, a udev rule:
   `KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", TAG+="uaccess"`.
 
-The S16 is the first `measured` model. The other models in the six
+The S16 was the first `measured` model (round 6), and is again once a
+learn round finds the Turbo key. The other models in the six
 GP2040-CE Haute42 configs ship as `unverified` until someone with that pad
 confirms them. Boards whose chip and firmware are not known (HauteBox Zero
 and One) are out of scope.

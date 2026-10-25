@@ -20,6 +20,11 @@ const fn pin(id: KeyId) -> usize {
 
 /// The pin map: GP2040-CE's default action of each COSMOX pin, as the M0
 /// round checked on the S16 (20 of 20 keys).
+///
+/// Not the Turbo key ([`keys::TURBO`], GPIO 14): there is no turbo yet,
+/// and M2 makes it the Fn key. The input loop still reads it, so learn
+/// mode reports it (bit 14) and the screen's key map draws it held; in
+/// the game modes it sends nothing.
 pub const PIN_MAP: PinMap = PinMap::empty()
     .with(pin(keys::UP), Action::Dpad(Dpad::UP))
     .with(pin(keys::DOWN), Action::Dpad(Dpad::DOWN))

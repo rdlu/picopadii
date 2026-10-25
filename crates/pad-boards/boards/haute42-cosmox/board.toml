@@ -6,6 +6,10 @@
 # LED order, the OLED. A section that the round did not check says
 # `unverified` in [status].
 #
+# The turbo key (GPIO 14, input 20) came later: GP2040-CE reads it
+# (`GPIO_PIN_14 = BUTTON_PRESS_TURBO`), but the M0 firmware had no input
+# on GPIO 14, so the round never saw it. Not yet checked on the S16.
+#
 # TOML: the plain keys come first; after a [table] header, a key belongs
 # to that table.
 
@@ -19,7 +23,10 @@ models = ["s16", "s13"]
 default_model = "s16"
 
 # The keys that every model of this board has. Checked against each
-# model; the BOOTSEL combos may use only these.
+# model; the BOOTSEL combos may use only these. Not `turbo`: the
+# GP2040-CE config reads GPIO 14 on every COSMOX case, but its S13
+# screen layout does not draw it, and no case has shown it yet. It joins
+# the list once a learn round finds it on each model.
 common_keys = [
   "left", "down", "right", "up", "up2",
   "b1", "b2", "b3", "b4", "r1", "r2", "l1", "l2",
@@ -27,7 +34,7 @@ common_keys = [
 ]
 
 [status]
-inputs = "verified"   # the 20 GPIOs: each key gave its event (M0 round)
+inputs = "unverified" # 20 of the 21 GPIOs gave their event (M0 round); turbo (GPIO 14) not checked
 leds = "verified"     # GPIO 28, 16 LEDs, GRB: the right colour under the pressed key
 screen = "verified"   # SSD1306 at 0x3C on I2C0, GPIO 0 and 1
 bootsel = "verified"  # S1 + S2 at plug-in, S1 + S2 + A1 held: both used in the M0 rounds
@@ -136,6 +143,14 @@ gpio = 26
 id = 19
 name = "up2"    # the second up, above the left hand
 gpio = 27
+
+# The key printed Turbo on the S16 plate. From GP2040-CE
+# (`GPIO_PIN_14 = BUTTON_PRESS_TURBO`), NOT yet checked on the S16.
+# No LED: GP2040-CE's 16-LED chain has none on GPIO 14.
+[[input]]
+id = 20
+name = "turbo"
+gpio = 14
 
 # GPIOs that no input may take. 23 and 24: the USB host port (D+ is 23 in
 # the GP2040-CE config, D- next to it), not checked.

@@ -469,3 +469,34 @@ build, `hwtest --measure`).
 | Tiny8 theme, inverted bar, icon sidebar | reads well on the panel |
 | Jumbo Up key | drawn one size bigger, matches the real button |
 | History action names | both L3 keys show `LS` in XInput; Switch mode shows the Switch names |
+
+## Next round: the Turbo key (GPIO 14)
+
+The S16 has a small key printed Turbo at the left end of the small-key
+row, above Left. GP2040-CE reads it on GPIO 14, but the board file had
+no GPIO 14 input, so the firmware never pulled the pin up or read it:
+M0's "20 of 20" and round 6's wizard missed it. Now the board file has
+input 20, `turbo`, on GPIO 14, and the S16 file a small key at (30, 30)
+mm with no LED and no label. It is not a common key (the S13 file leaves
+it out), and the board's `inputs` and the S16's `keys` are `unverified`
+until this round.
+
+The firmware: the pin gets its pull-up and is read with the others. The
+compiled profile does not map it (no turbo yet; M2 makes it the Fn
+key). In learn mode it is bit 14 of the report and `TURBO` in the
+history; in the game modes it sends nothing (the report goes out once
+more on its edges, unchanged), and the key map draws it when held.
+
+| Step | Action | Expected |
+|---|---|---|
+| T1. Learn mode | unplug; hold R3; plug in; release; press Turbo | the key map lights the small key above Left; the history shows `TURBO`; `evtest`: 0x13E (`BTN_THUMBR`, 0x130 + 14) |
+| T2. The wizard | `mise run learn -- --base s16`; press Turbo; Enter, Enter | GPIO 14, name `turbo`; then press the other 20 keys: "the same keys on the same GPIOs", never pressed: none |
+| T3. Game modes | XInput (no key at plug-in); press and hold Turbo | no button in `evtest`/`jstest`; the key map draws Turbo held; the history shows nothing |
+| T4. Every COSMOX case | (if an S13 or another case is at hand) T1 there | whether GPIO 14 is on every model: then `turbo` joins `common_keys` |
+
+If T1 and T2 pass: set `inputs = "verified"` in `board.toml` and
+`keys = "measured"` in `s16.toml` again (and the tests in
+`crates/pad-boards/tests/s16.rs` that pin them). If GPIO 14 gives
+nothing: find the pin with the wizard (any pin it reports that the board
+does not have), and the Fn key falls back to S1 + S2 held for 1 s
+(configuration §7.4).

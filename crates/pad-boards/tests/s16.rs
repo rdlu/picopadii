@@ -2,6 +2,9 @@
 //! verified on the S16 on 2026-10-25), so pad-rp can switch to
 //! `pad-boards` with no change in behaviour. The M0 values are copied
 //! here: pad-boards does not depend on the firmware.
+//!
+//! One addition since M0: the Turbo key on GPIO 14 (GP2040-CE data, not
+//! yet checked on the S16). M0 had no input there.
 
 use pad_boards::haute42_cosmox::{BOARD, INPUT_GPIOS, LED_COUNT, S13, S16, keys};
 use pad_boards::{BOARDS, ColorOrder, KeyId, Platform, Size, Status};
@@ -42,14 +45,43 @@ const M0_SCREEN_KEYS: [(u8, i32, i32, u32); 20] = [
     (9, 89, 37, 4),
 ];
 
+/// The Turbo key, added after M0 (GP2040-CE: `GPIO_PIN_14 =
+/// BUTTON_PRESS_TURBO`).
+const TURBO_GPIO: u8 = 14;
+
 #[test]
-fn input_pins_match_m0() {
-    assert_eq!(INPUT_GPIOS, M0_INPUT_PINS);
-    let mask = M0_INPUT_PINS.iter().fold(0u64, |m, p| m | 1 << p);
+fn input_pins_are_m0_and_turbo() {
+    // The M0 keys keep their key IDs 0 to 19; Turbo is the next one.
+    let mut pins = M0_INPUT_PINS.to_vec();
+    pins.push(TURBO_GPIO);
+    pins.sort();
+    assert_eq!(INPUT_GPIOS[..], pins);
+    assert_eq!(BOARD.input(keys::TURBO).unwrap().gpio, TURBO_GPIO);
+    assert_eq!(keys::TURBO, KeyId(20));
+    let mask = M0_INPUT_PINS.iter().fold(1u64 << TURBO_GPIO, |m, p| m | 1 << p);
     assert_eq!(BOARD.input_mask(), mask);
     // Every board input is a key of the S16.
     assert_eq!(S16.mask(), mask);
-    assert_eq!(S16.keys.len(), 20);
+    assert_eq!(S16.keys.len(), 21);
+    // Not a common key until a round finds it on every model.
+    assert!(!BOARD.common_keys.contains(&keys::TURBO));
+}
+
+/// Turbo: a small key in the small-key row (same y), above Left, with
+/// no LED and no platform label (the owner: small, in that row).
+#[test]
+fn s16_turbo_key() {
+    let turbo = S16.key(keys::TURBO).unwrap();
+    let left = S16.key(keys::LEFT).unwrap();
+    let a2 = S16.key(keys::A2).unwrap();
+    assert_eq!(turbo.size, Size::Small);
+    assert_eq!(turbo.y, a2.y);
+    assert_eq!(turbo.x, left.x);
+    assert!(turbo.y < left.y);
+    assert!(turbo.leds.is_empty());
+    for p in [Platform::Xbox, Platform::Ps, Platform::Switch] {
+        assert_eq!(turbo.labels.get(p), None);
+    }
 }
 
 #[test]
@@ -96,12 +128,14 @@ fn s16_positions_are_the_m0_screen_layout() {
 
 #[test]
 fn statuses() {
-    assert_eq!(S16.status.keys, Status::Measured); // the learn wizard, round 6
+    // Round 6 measured 20 keys; Turbo is not measured yet.
+    assert_eq!(S16.status.keys, Status::Unverified);
     assert_eq!(S16.status.leds, Status::Verified);
     assert_eq!(S16.status.positions, Status::Unverified);
     assert_eq!(S16.status.overall(), Status::Unverified);
     assert_eq!(S13.status.overall(), Status::Unverified);
-    assert_eq!(BOARD.status.inputs, Status::Verified);
+    // 20 of 21 inputs verified in M0; Turbo not yet.
+    assert_eq!(BOARD.status.inputs, Status::Unverified);
 }
 
 #[test]
@@ -134,11 +168,13 @@ fn the_thumb_up_key_is_jumbo() {
 }
 
 /// The S13: no second L3, and L3 and R3 are small keys in the top row.
+/// No Turbo either: GP2040-CE's S13 layout does not draw GPIO 14.
 #[test]
 fn s13_shape() {
     assert_eq!(S13.keys.len(), 19);
     assert_eq!(S13.key(keys::L3B), None);
-    assert_eq!(S13.mask(), BOARD.input_mask() & !(1 << 26));
+    assert_eq!(S13.key(keys::TURBO), None);
+    assert_eq!(S13.mask(), BOARD.input_mask() & !(1 << 26 | 1 << 14));
     let small = S13.keys.iter().filter(|k| k.size == Size::Small).count();
     assert_eq!((S13.keys.len() - small, small), (13, 6));
     assert_eq!(S13.key(keys::L3).unwrap().size, Size::Small);

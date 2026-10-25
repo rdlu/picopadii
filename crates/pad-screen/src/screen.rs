@@ -775,6 +775,31 @@ mod tests {
         }
     }
 
+    /// The S16's Turbo key (GPIO 14): drawn in every shipping theme and
+    /// sidebar, in the small-key row above Left, the keys still keeping
+    /// their gap. It sits on the corner of the map's span (Left's x, the
+    /// row's y), so it does not change the scale.
+    #[test]
+    fn the_s16_turbo_key_fits_in_every_theme() {
+        use pad_boards::haute42_cosmox::keys;
+        let at = |id| S16.keys.iter().position(|k| k.id == id).unwrap();
+        let (turbo, left, a2) = (at(keys::TURBO), at(keys::LEFT), at(keys::A2));
+        for s in screens().filter(|s| s.model.id == "haute42-s16") {
+            let l = &s.layout;
+            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.names);
+            assert!(l.keys_fit, "{who:?}");
+            let (t, lf, a) = (l.centres[turbo], l.centres[left], l.centres[a2]);
+            assert_eq!(t.y, a.y, "{who:?}: in the small-key row");
+            assert_eq!(t.x, lf.x, "{who:?}: above Left");
+            assert!(t.y < lf.y, "{who:?}");
+            // Drawn pressed: its centre is lit.
+            let mut fb = FrameBuffer::new();
+            let h = History::default();
+            s.draw(&mut fb, &View { pressed: 1 << turbo, turbo: 0, ..view(&h) }).unwrap();
+            assert!(fb.get(t.x, t.y), "{who:?}");
+        }
+    }
+
     /// A model with no jumbo key never gets the no-jumbo fallback, and
     /// one whose jumbo key does not fit falls back to it.
     #[test]

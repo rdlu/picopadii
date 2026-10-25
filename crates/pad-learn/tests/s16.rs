@@ -79,7 +79,9 @@ fn sorted(mut v: Vec<(String, u8)>) -> Vec<(String, u8)> {
 #[test]
 fn the_s16_keys_come_out_as_in_s16_toml() {
     let keys = s16_keys();
-    assert_eq!(keys.len(), 20);
+    // 20 keys measured in round 6, and Turbo (GPIO 14).
+    assert_eq!(keys.len(), 21);
+    assert!(keys.contains(&("turbo".into(), 14)));
 
     // A key held at plug-in (R3, the boot key) is ignored until released.
     let r3 = keys.iter().find(|(n, _)| n == "r3").unwrap().1;
@@ -94,8 +96,9 @@ fn the_s16_keys_come_out_as_in_s16_toml() {
     pad.wait(500);
     assert_eq!(pad.s.phase, Phase::Learning, "a release of a held key is no press");
 
-    // In a shuffled order (every 7th key, mod 20), with mistakes.
-    let order: Vec<usize> = (0..keys.len()).map(|i| (i * 7) % keys.len()).collect();
+    // In a shuffled order (every 8th key, mod 21: 8 and 21 share no
+    // factor, so each key comes once), with mistakes.
+    let order: Vec<usize> = (0..keys.len()).map(|i| (i * 8) % keys.len()).collect();
     for (step, &i) in order.iter().enumerate() {
         let (name, gpio) = &keys[i];
         match step {

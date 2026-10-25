@@ -1,9 +1,11 @@
-# The Haute42 S16: 16 large keys and 4 small keys in a top row
+# The Haute42 S16: 16 large keys and 5 small keys in a top row
 # (design §6.7, the model).
 #
 # Keys and LEDs: checked on the S16 in the M0 round (2026-10-25): each
 # key gives its event, and the LED under it lights. The learn wizard
-# (round 6, 2026-10-25) found the same 20 keys on the same GPIOs.
+# (round 6, 2026-10-25) found the same 20 keys on the same GPIOs. It
+# missed the Turbo key: the board file had no GPIO 14 input then. So
+# `keys` is `unverified` again until a learn round finds Turbo.
 #
 # Positions: NOT measured. They are the GP2040-CE OLED layout
 # "Haute42|COSMOX G16/S16" (the one the M0 screen drew, with each circle
@@ -19,7 +21,7 @@ id = "haute42-s16"
 name = "Haute42 S16"
 
 [status]
-keys = "measured"
+keys = "unverified"  # 20 measured (round 6); turbo not yet
 leds = "verified"
 positions = "unverified"
 labels = "unverified"
@@ -163,6 +165,7 @@ leds = [11]
 labels = { xbox = "LT", ps = "L2", switch = "ZL" }
 
 # The small keys of the top row, no LEDs.
+
 [[key]]
 name = "a2"
 x = 165.0
@@ -190,3 +193,15 @@ x = 228.0
 y = 30.0
 size = "small"
 labels = { xbox = "Start", ps = "Start", switch = "Plus" }
+
+# Turbo: small and in line with the other small keys, at the left end
+# of the row above the Left key (the owner, 2026-10-25). So y is the
+# row's y and x is Left's x; neither is measured. Printed "Turbo" on
+# the plate; the format has labels per platform only, and Turbo is no
+# platform button, so it has none. GP2040-CE's S16 screen layout does
+# not draw it (its E16 layout does: a small key at the end of the row).
+[[key]]
+name = "turbo"
+x = 30.0
+y = 30.0
+size = "small"

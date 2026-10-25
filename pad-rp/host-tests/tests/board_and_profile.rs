@@ -2,9 +2,15 @@
 //! what the M0 firmware had (verified on the S16 on 2026-10-25): the same
 //! pins, the same pin map, the same LED order, the same key combos. And
 //! the boot keys pick the modes as `profile::BOOT_KEYS` says.
+//!
+//! One input more than M0: the Turbo key on GPIO 14 (GP2040-CE data, not
+//! yet checked on the S16). It gets its pull-up and is read with the
+//! others, but the profile does not map it: in learn mode it is bit 14,
+//! in the game modes it sends nothing.
 
 use pad_boards::KeyId;
-use pad_core::{Action, Buttons, Dpad, PinMap, PinSample, SocdMode};
+use pad_core::{Action, Buttons, Dpad, Frame, PinMap, PinSample, Pipeline, SocdMode};
+use pad_identity::learn;
 use pad_rp_host_tests::board::{self, keys};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::profile::{self, BOOT_KEYS, DEFAULT_MODE, boot_mode};
@@ -40,9 +46,13 @@ fn held(keys: &[KeyId]) -> PinSample {
 }
 
 #[test]
-fn the_board_data_is_the_m0_data() {
-    assert_eq!(board::INPUT_GPIOS, M0_INPUT_PINS);
-    assert_eq!(board::INPUT_MASK, M0_INPUT_PINS.iter().fold(0, |m, p| m | 1 << p));
+fn the_board_data_is_the_m0_data_and_turbo() {
+    let mut pins = M0_INPUT_PINS.to_vec();
+    pins.push(14);
+    pins.sort();
+    assert_eq!(board::INPUT_GPIOS[..], pins);
+    assert_eq!(board::gpio(keys::TURBO), 14);
+    assert_eq!(board::INPUT_MASK, M0_INPUT_PINS.iter().fold(1 << 14, |m, p| m | 1 << p));
     assert_eq!(board::LED_COUNT, 16);
     assert_eq!(board::LED_PINS, M0_LED_PINS);
     assert_eq!(board::BOOTSEL_AT_BOOT, 1 << 16 | 1 << 17);
@@ -55,6 +65,22 @@ fn the_board_data_is_the_m0_data() {
 #[test]
 fn the_pin_map_is_the_m0_pin_map() {
     assert_eq!(profile::PIN_MAP.0, M0_PIN_MAP.0);
+    // Turbo has no action yet (M2 makes it the Fn key).
+    assert_eq!(profile::PIN_MAP.0[usize::from(board::gpio(keys::TURBO))], Action::None);
+}
+
+/// Turbo held: the game modes send a neutral frame, learn mode bit 14.
+#[test]
+fn turbo_is_read_but_not_mapped() {
+    let turbo = PinSample(1 << board::gpio(keys::TURBO));
+    for mode in Mode::ALL {
+        let mut p = Pipeline::new(profile::settings_for(mode), profile::DEBOUNCE_US);
+        let mut frame = Frame::default();
+        let pins = p.run(turbo, 1000, profile::pin_map_for(mode), &mut frame);
+        assert_eq!(pins, turbo, "{mode:?}: the debounced pins have it");
+        assert_eq!(frame, Frame::default(), "{mode:?}: no action");
+    }
+    assert_eq!(learn::decode(&learn::encode(turbo)), Some(1 << 14));
 }
 
 #[test]
