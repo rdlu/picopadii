@@ -413,3 +413,11 @@ The file the wizard wrote is the measurement of the S16 keys. The
 manager decides whether it replaces `s16.toml` (the positions on the
 grid are coarser than the GP2040-CE layout, so probably only the
 statuses change: keys `measured`).
+
+## Round 6 results (2026-10-25)
+
+| Item | Result |
+|---|---|
+| Learn mode (R3 at plug-in) | `1209:0003`; the wizard found the pad through hidraw (with the uaccess rule) |
+| Keys | the wizard's file has the same 20 keys on the same GPIOs, sizes and LEDs as `s16.toml`: keys are now `measured` |
+| Positions | not used: the 12 mm grid is too coarse for the S16, and placing by eye squeezed the layout (keys touch on the screen). `s16.toml` keeps its positions, which draw right on the OLED. To do: a finer grid (3 mm) and a "keys touch" warning in the wizard; real positions from a ruler or a photo |

@@ -88,7 +88,7 @@ fn s16_positions_are_the_m0_screen_layout() {
 
 #[test]
 fn statuses() {
-    assert_eq!(S16.status.keys, Status::Verified);
+    assert_eq!(S16.status.keys, Status::Measured); // the learn wizard, round 6
     assert_eq!(S16.status.leds, Status::Verified);
     assert_eq!(S16.status.positions, Status::Unverified);
     assert_eq!(S16.status.overall(), Status::Unverified);

@@ -2,7 +2,8 @@
 # (design §6.7, the model).
 #
 # Keys and LEDs: checked on the S16 in the M0 round (2026-10-25): each
-# key gives its event, and the LED under it lights.
+# key gives its event, and the LED under it lights. The learn wizard
+# (round 6, 2026-10-25) found the same 20 keys on the same GPIOs.
 #
 # Positions: NOT measured. They are the GP2040-CE OLED layout
 # "Haute42|COSMOX G16/S16" (the one the M0 screen drew, with each circle
@@ -18,7 +19,7 @@ id = "haute42-s16"
 name = "Haute42 S16"
 
 [status]
-keys = "verified"
+keys = "measured"
 leds = "verified"
 positions = "unverified"
 labels = "unverified"
