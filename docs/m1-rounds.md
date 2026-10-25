@@ -461,3 +461,11 @@ Start pressed together give `Back+Start`; a short tap still shows; in
 Switch mode B1 gives `B` and S2 gives `(+)`; in learn mode each key
 shows its name; the input pass mean stays about 6.5 µs (`inject`
 build, `hwtest --measure`).
+
+## Round 7 results (2026-10-25, the Tiny8 build)
+
+| Item | Result |
+|---|---|
+| Tiny8 theme, inverted bar, icon sidebar | reads well on the panel |
+| Jumbo Up key | drawn one size bigger, matches the real button |
+| History action names | both L3 keys show `LS` in XInput; Switch mode shows the Switch names |
