@@ -192,3 +192,29 @@ or the fork's UF2, then free the lease.
   endpoints.
 - Boot keys and SOCD last wins are decided (2026-10-25); A3 and A11
   check them.
+
+## Round 4 results (2026-10-25, the S16 on Linux)
+
+| Step | Result |
+|---|---|
+| A1 XInput | `045e:028e`; descriptors equal the capture; 20 of 20 keys; OLED line 2 `XInput USB on`. Capture gives no event (an Xbox 360 pad has no such button; as expected). |
+| A3 XInput SOCD | last wins on both axes; releasing the second key gives back the first |
+| A4 XInput feedback | rumble turns the LEDs red (`fftest` is not in the repos; a small Python rumble script did the same); no xpad warning |
+| A5, A6 HID gamepad | `1209:0001`, hid-generic "USB HID v1.11 Gamepad"; **descriptors equal the fixture**; 20 of 20 keys with the planned codes (Capture `BTN_TRIGGER_HAPPY1`, L2/R2 button and full axis) |
+| A7–A9 Keyboard | `1209:0002`; **descriptors equal the fixture**; 20 of 20 keys with the planned keys; Caps Lock turns the LEDs green (SET_REPORT works) |
+| A10, A11 Switch on Linux | `0f0d:0092` "HORI CO.,LTD. POKKEN CONTROLLER"; **descriptors equal the fixture**; 20 of 20 keys in HORI order (Y B A X L R ZL ZR − + LS RS Home Capture); SOCD last wins |
+| A13 crash request | answers in XInput and Switch mode (the HORI node needed a `setfacl`: the desktop gives the seat user no access to that ID) |
+
+Found in the round:
+
+- `hwtest` looked for the evdev node only under the interface; usbhid
+  puts it one level down. Fixed.
+- `hwtest` took the rest of a 0..255 axis as 0; HID sticks rest at 128,
+  so a walk never saw the keys released. It now takes the position at
+  the start. Fixed.
+- The pad sends no report until the first change, so Linux shows the
+  HID and HORI sticks at 0 until the first key. A real pad sends one
+  report after configuration; to do.
+
+Still to do: A2, A12, A14 (boot keys and BOOTSEL), C (timing in each
+mode), B (the Switch 1 and 2).
