@@ -7,8 +7,8 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
-**Status (2026-10-25): design review, M0 starting.** No firmware code
-exists yet.
+**Status (2026-10-25): design review, M0 in progress.** The M0 spike
+builds for the RP2040 and the RP2350; it is not tested on hardware yet.
 
 ## How to read this
 

@@ -52,7 +52,9 @@ GP2040-CE settings stay in flash during M0, but keep a backup anyway:
    combos above are faster, but they depend on S1 and S2 being GPIO 16
    and 17, which is not verified. Then copy the GP2040-CE UF2 again.
 
-Test on the Pico first if you can; it is easier to reach.
+The test pad is the S16, flashed with its BOOTSEL button. There is no
+debug probe, so there are no defmt logs: the measurements come from the
+host (usbmon, evtest) through `tools/hwtest`.
 
 ## How to build and flash
 
@@ -85,7 +87,7 @@ host test checks the chosen set, and the capture stays a reference.
 2. `evtest` on the xpad device: each key gives its button or direction.
 3. The LEDs: blue, and white under a pressed key. `fftest` rumble turns
    them red.
-4. Reports per second in the defmt log (Pico with a probe): about 1000.
+4. Reports per second with usbmon: about 1000.
 5. Latency: the synthetic tests of [design §9.6](design/hard-parts.md#96-measuring-input-latency).
    Report rate and jitter with usbmon, for this firmware and for
    GP2040-CE on the same S16. Self-timing and injected presses come with
