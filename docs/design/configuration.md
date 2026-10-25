@@ -105,3 +105,36 @@ The Fn key is a tap-hold key:
   model of the board has open the system layer (§6.7).
 - A profile cannot change the system layer. It can change only the tap
   and the shift layer.
+
+**The system layer** (decided 2026-10-25, except the fixed key
+assignments, which are a proposal). While the layer is open, the pad
+sends a neutral report to the host (no buttons, sticks centred), so
+nothing reaches the game. The OLED draws the pad from the model data
+with the label of each key.
+
+*Fixed keys* (the function-key row; not configurable; every Haute42
+model has these keys):
+
+| Key | Xbox / PS name | Action in the system layer (proposal) |
+|---|---|---|
+| S2 | Start / Options | close the layer (Fn + Start opens it) |
+| S1 | Back / Share | back one level in the OLED menu |
+| A1 | Guide / PS | open the full OLED menu; confirm inside it |
+| A2 | Capture / Touchpad | save: write the current settings to flash |
+
+The save key is the only way to keep a change without a computer,
+because nothing saves to flash as a side effect: quick changes are RAM
+only until saved. BOOTSEL and factory reset are only in the full menu,
+with a confirmation.
+
+*Quick functions* (the large keys; global; gamepadii can change them;
+the defaults come from the model data):
+
+- favorite profiles: 2 or 4 keys, each goes to one profile;
+- LED colour (next, previous) and brightness (up, down);
+- SOCD mode (cycle);
+- D-pad mode (digital, left stick, right stick).
+
+In the menu, the D-pad keys move the selection. By default the layer
+closes after one quick function; a global setting keeps it open for
+several changes.

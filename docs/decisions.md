@@ -69,6 +69,12 @@ decision. Each line links to the section that has the details.
   adjustable) opens the global system layer; a short hold with
   other keys is the per-profile shift layer; a tap is assignable (turbo
   by default). Profiles cannot change the system layer.
+- The system layer: the function keys have fixed actions (proposal:
+  Start closes, Back goes back, Guide/PS opens the menu, Capture/Touchpad
+  saves to flash); the large keys are global quick functions (favorite
+  profiles, LED colour and brightness, SOCD, D-pad mode). The host sees a
+  neutral report while the layer is open.
+  ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
 - Up to 16 profile slots on the pad; the cycle hotkey uses only the
   enabled ones; the RAM-only game slot is extra.
