@@ -36,8 +36,12 @@ run = [
 ]
 
 [tasks.uf2]
-description = "Build the M0 UF2 files into pad-rp/target/uf2/"
+description = "Build the UF2 files of the hardware round into pad-rp/target/uf2/"
 run = "bash tools/build-uf2.sh"
+
+[tasks.descriptors]
+description = "Write the descriptors of each input mode, as sysfs shows them, to target/descriptors/ (hwtest --fixture)"
+run = "cargo run -q -p pad-rp-host-tests --bin descriptors -- target/descriptors"
 
 [tasks.docs]
 description = "Serve the docs at http://localhost:1313/"
@@ -69,7 +73,7 @@ run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
 
 [tasks."pad:flash"]
 description = "Flash a UF2 to the pad (BOOTSEL mode) and run it"
-usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp2040-m0.uf2"'
+usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp2040-m1.uf2"'
 confirm = "Flash {{usage.uf2}} to the pad?"
 run = 'picotool load -v -x "${usage_uf2}"'
 
@@ -111,7 +115,7 @@ ls -l /dev/raw-gadget
 [tasks.hwtest]
 description = "The guided hardware round; the report goes to ~/.local/share/picopadii/hwtest"
 usage = '''
-arg "<label>" help="the firmware on the pad, e.g. gp2040 or picopadii-m0-inject"
+arg "<label>" help="the firmware on the pad, e.g. gp2040 or picopadii-m1-xinput"
 arg "[args]..." var=#true help="more hwtest options, e.g. --measure --skip keys"
 '''
 run = '''

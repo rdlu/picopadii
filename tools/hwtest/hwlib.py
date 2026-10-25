@@ -22,7 +22,7 @@ KNOWN_IDS = {
     (0x1209, 0x0003): "picopadii learn",
     (0x1209, 0x0004): "picopadii config",
     (0x10C4, 0x82C0): "GP2040-CE HID",
-    (0x0F0D, 0x0092): "GP2040-CE Switch",
+    (0x0F0D, 0x0092): "Switch, HORI (GP2040-CE or picopadii)",
     (0xCAFE, None): "GP2040-CE (other mode)",
 }
 
@@ -76,8 +76,9 @@ def event_token(etype, code, value, rest=0, span=2, key_names=KEY_NAMES, abs_nam
 
 Key = namedtuple("Key", "label gpio action xinput")
 
-# The 20 inputs of pad-rp/src/board.rs (GP2040-CE Haute42COSMOX data, not
-# verified on the S16). `xinput` is the token set that xpad gives for the
+# The 20 inputs of the COSMOX board and the pin map of pad-rp/src/profile.rs
+# (GP2040-CE Haute42COSMOX data, verified on the S16 in the M0 round).
+# `xinput` is the token set that xpad gives for the
 # key in XInput mode: the dpad is a hat, L2/R2 are the Z/RZ axes, and xpad
 # calls XInput X (bit 0x40) BTN_X and XInput Y (bit 0x80) BTN_Y. A2 has
 # no XInput bit, so it gives nothing. GPIO 26 and 27 repeat L3 and Up.

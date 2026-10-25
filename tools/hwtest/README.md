@@ -15,7 +15,7 @@ Steps:
    `0f0d:0092`, `cafe:*`). Use `--device 3-1` if more than one is found.
 2. **Descriptors** from sysfs, parsed; with `--fixture`, compared byte
    for byte, with a hex diff of the first mismatches.
-3. **Key walk**: asks for the 20 S16 keys in turn (`pad-rp/src/board.rs`)
+3. **Key walk**: asks for the 20 S16 keys in turn (`pad-rp/src/profile.rs`)
    and reads evdev. In XInput mode it checks the xpad events; in other
    modes it records them. Enter skips a key; `--key-timeout` (8 s).
    After a result that is not ok, it shows what xpad should give and asks:

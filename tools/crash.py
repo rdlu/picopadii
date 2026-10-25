@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read and print the crash record of the pad (docs/spike-m0.md, "Crash record").
 
-The pad running (045e:028e): the crash record request, which also clears
-the record. The pad in BOOTSEL (2e8a:0003): `picotool save -r` of the
+The pad running, in any input mode (XInput 045e:028e, HID 1209:0001,
+keyboard 1209:0002, Switch 0f0d:0092): the crash record request, which
+also clears the record. The pad in BOOTSEL (2e8a:0003): `picotool save -r` of the
 record's RAM, which leaves it in place.
 
 Usage: crash.py [--file record.bin]   (--file decodes a saved record)
@@ -28,6 +29,9 @@ RECORD_LEN = 128
 MAGIC = b"PCRA"
 VERSION = 1
 KINDS = {1: "panic", 2: "HardFault"}
+
+# The USB IDs of the input modes (pad-rp/src/mode.rs).
+RUNNING_IDS = [("045e", "028e"), ("1209", "0001"), ("1209", "0002"), ("0f0d", "0092")]
 
 # bmRequestType, bRequest, wValue, wIndex, wLength
 CRASH_REQUEST = (0xC0, 0x4D, 0, 0x43, RECORD_LEN)
@@ -117,14 +121,15 @@ def main():
     args = ap.parse_args()
     if args.file:
         record = Path(args.file).read_bytes()
-    elif dev := find("045e", "028e"):
+    elif dev := next(filter(None, (find(vid, pid) for vid, pid in RUNNING_IDS)), None):
         print(f"the pad is running ({dev.name}): the crash record request (it clears the record)")
         record = read_running(dev)
     elif find("2e8a", "0003"):
         print(f"the pad is in BOOTSEL: picotool save -r {RECORD_ADDR:#x} (the record stays)")
         record = read_bootsel()
     else:
-        sys.exit("no pad found: plug it in, running (045e:028e) or in BOOTSEL (2e8a:0003)")
+        ids = ", ".join(f"{v}:{p}" for v, p in RUNNING_IDS)
+        sys.exit(f"no pad found: plug it in, running ({ids}) or in BOOTSEL (2e8a:0003)")
     for line in decode(record):
         print(line)
 
