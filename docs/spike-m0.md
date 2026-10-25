@@ -69,6 +69,8 @@ screen (`board::SCREEN_KEYS`; each circle fills for its key).
 | Injected press → host took the report | p50 ≤ 640 µs, p99 ≤ 1.6 ms, nearly even over 0–1.1 ms (620 presses) | |
 | Round 3 (stats v2, reset before a 10 s capture) | key edge → taken mean 712 µs, p50 ≤ 704 µs, p99 ≤ 2.86 ms (95 edges); injected mean 622 µs, p50 ≤ 640 µs, p99 ≤ 1.15 ms (488); edge → armed mean 68–78 µs; 0 usbmon drops | |
 | Crash record | survives a watchdog reset and BOOTSEL; read over USB (clears) and with picotool; crashes counted; xpad's request answered (no warning) | |
+| Windows (owner's PC, 2026-10-25) | all three sets (4 interfaces, `if0`, `if01`): "Xbox 360 Controller for Windows", every input in `joy.cpl`, the browser tester sees an XInput pad and its rumble turns the LEDs red; no flicker or crash with the capabilities replies. Steam not tried. | |
+| `if01` on Linux | xpad binds interface 0; all 11 buttons, the D-pad and both triggers give events | |
 
 History of the latency numbers:
 
@@ -198,7 +200,8 @@ and sends no data stage.
 
 The firmware answers both (`pad_identity::xinput::capabilities`, in every
 build), with the values `XInputGetCapabilities` is said to give for a
-wired pad (not checked on Windows yet):
+wired pad (on Windows, the pad works with them; the values themselves
+were not read back):
 
 | `wValue` | Reply |
 |---|---|
