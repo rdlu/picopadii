@@ -421,3 +421,43 @@ statuses change: keys `measured`).
 | Learn mode (R3 at plug-in) | `1209:0003`; the wizard found the pad through hidraw (with the uaccess rule) |
 | Keys | the wizard's file has the same 20 keys on the same GPIOs, sizes and LEDs as `s16.toml`: keys are now `measured` |
 | Positions | not used: the 12 mm grid is too coarse for the S16, and placing by eye squeezed the layout (keys touch on the screen). `s16.toml` keeps its positions, which draw right on the OLED. To do: a finer grid (3 mm) and a "keys touch" warning in the wizard; real positions from a ruler or a photo |
+
+## Next round: the history names the host's actions
+
+The OLED history now shows the **action the host receives**, named for
+the mode's platform, not the physical key (owner, 2026-10-25;
+[design §6.8.1](design/screen.md#681-the-main-screen)). The key map is
+unchanged: it shows the physical keys.
+
+- **Core 0** publishes the buttons after the map (what the identity
+  encodes) with a sticky latch like the pins: one more store and OR in
+  the lock it already takes. The `measure` build's virtual button is
+  added after the publish, so it never shows.
+- **XInput, HID, keyboard:** the Xbox names (`A B X Y LB RB LT RT Back
+  Start LS RS Guide`, and `A2`). The keyboard shows the Xbox names, not
+  the keys it types. The S16's L3 and L3B both show `LS`.
+- **Switch:** `B A Y X L R ZL ZR (-) (+) LS RS Home Capture`, by
+  position.
+- **Learn:** no map, so the history names the keys (`B1`, `L1`, `L3B`,
+  `UP2`, …) and has no arrows: round 6's F4 showed plate labels for
+  the keys that have one (`A`, `LB`); now every key shows its input
+  name.
+
+Size (RP2040, release, `arm-none-eabi-size`), against 919b993:
+
+| Build | Before: text, data, bss | After: text, data, bss | Change |
+|---|---|---|---|
+| default | 77 304, 56, 15 888 | 78 116, 56, 15 904 | +812 B flash, +16 B RAM |
+| `measure` | 79 612, 720, 15 984 | 80 432, 720, 16 000 | +820 B flash, +16 B RAM |
+| `inject` | 80 240, 720, 16 088 | 81 068, 720, 16 104 | +828 B flash, +16 B RAM |
+| default, RP2350 | 78 580, 56, 15 920 | 79 376, 56, 15 936 | +796 B flash, +16 B RAM |
+
+The flash is mostly the four name tables (the PS and neutral ones
+included: the table is chosen at run time); the RAM the two button
+words in the snapshot.
+
+To check in the round: in XInput, L3 and L3B both give `LS`; Back +
+Start pressed together give `Back+Start`; a short tap still shows; in
+Switch mode B1 gives `B` and S2 gives `(+)`; in learn mode each key
+shows its name; the input pass mean stays about 6.5 µs (`inject`
+build, `hwtest --measure`).
