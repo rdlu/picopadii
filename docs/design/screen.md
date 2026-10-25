@@ -89,6 +89,9 @@ under its own licence. Each font costs a few KB of flash.
 | Mac, first fonts (`mac-original`) | ChiKareGo2 / FindersKeepers | no licence found for FindersKeepers: preview only |
 | Commodore, Pet Me (`commodore-petme`) | Pet Me 64 / Pet Me | not allowed (no derivatives, no selling): preview only |
 
+The default theme is **Modern B** (owner, 2026-10-25): it reads well
+and has the simplest licences (MIT, BSD).
+
 Mockups: `mise run screen-preview` (`tools/screen-preview`, fonts list
 and licence quotes in its `FONTS.md`): `target/screen-preview/overview.png`
 shows the themes that may ship, `overview-preview-only.png` the rest.
