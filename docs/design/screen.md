@@ -63,9 +63,34 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   12 entries.
   - Directions are arrows, diagonals included (`↘`), after SOCD and the
     D-pad mode, as the host sees them.
-  - Buttons use the label printed on the plate for the active platform
-    (model file: Xbox labels in XInput, PS labels where the platform is
-    PS, the neutral name where the plate has no label).
+  - Buttons are named by the **action the host receives**, for the
+    active platform, not by the key (owner, 2026-10-25): what the
+    profile's map sends, after the pipeline. Two keys mapped to one
+    button (the S16's L3 and L3B) show the same name, and a remapped key
+    shows its new action. The key map above keeps showing the physical
+    keys. The names are pad-screen's (`names.rs`), by logical button
+    (§4.1), in the fonts' ASCII:
+
+    | Platform | B1 B2 B3 B4 | L1 R1 L2 R2 | S1 S2 | L3 R3 | A1 A2 |
+    |---|---|---|---|---|---|
+    | Xbox (XInput, HID, keyboard) | `A B X Y` | `LB RB LT RT` | `Back Start` | `LS RS` | `Guide A2` |
+    | Switch (by position, as the HORI identity) | `B A Y X` | `L R ZL ZR` | `(-) (+)` | `LS RS` | `Home Capture` |
+    | PS (later) | `X O [] /\` | `L1 R1 L2 R2` | `Share Options` | `L3 R3` | `PS A2` |
+    | neutral (no platform) | `B1 B2 B3 B4` | `L1 R1 L2 R2` | `S1 S2` | `L3 R3` | `A1 A2` |
+
+    The Switch's − and + are in parentheses: a bare `+` reads as the
+    joiner (`↓++`). A2 has no Xbox 360 button (XInput drops it; the HID
+    gamepad sends it as button 14) and no PS action yet, so it keeps its
+    logical name there. The keyboard mode shows the Xbox names for now,
+    not the keys it types. **Learn mode** has no map, so no action: the
+    history names the keys by the board's input names (`B1`, `L1`,
+    `L3B`) and has no directions.
+
+    ![The history names of each platform, and learn mode (Modern B)](screen-images/modern-b-names-x4.png)
+
+    The band is as tall as the ink of every name of the platform; an
+    entry wider than the screen (many buttons at once) shows alone, cut
+    at the right edge.
   - Keys pressed together (within 50 ms, three game frames) form one
     entry joined with `+`: `↓+LB`. The first proposal, 16 ms, split real
     combos on the S16 (round 5): people press "together" 20 to 50 ms

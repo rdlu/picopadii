@@ -60,29 +60,6 @@ pub const fn pin_map_for(mode: Mode) -> &'static PinMap {
 pub const PROFILE: u8 = 1;
 pub const PROFILE_NAME: &str = "Default";
 
-/// The pins that [`PIN_MAP`] maps to a direction: the screen's history
-/// shows the direction keys as the D-pad, the other keys by name.
-pub const DPAD_PINS: u64 = {
-    let mut mask = 0u64;
-    let mut pin = 0;
-    while pin < PIN_MAP.0.len() {
-        if let Action::Dpad(_) = PIN_MAP.0[pin] {
-            mask |= 1 << pin;
-        }
-        pin += 1;
-    }
-    mask
-};
-
-/// The pins that the screen's history shows as the D-pad in `mode`: in
-/// learn mode none (the frame has no D-pad), so every key shows by name.
-pub const fn history_dpad_pins(mode: Mode) -> u64 {
-    match mode {
-        Mode::Learn => 0,
-        _ => DPAD_PINS,
-    }
-}
-
 /// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
 /// the D-pad, no 4-way, no invert. [`settings_for`] adapts it to the host.
 pub const SETTINGS: Settings = Settings { socd: SocdMode::LastWins, ..Settings::new() };

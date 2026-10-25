@@ -59,14 +59,15 @@ impl Mode {
         }
     }
 
-    /// Whose plate labels the screen's history shows: the Xbox ones on
-    /// the PC modes (the keyboard too: no plate has key names), the
-    /// Switch ones for the HORI pad. Learn mode shows the Xbox ones: the
-    /// history names the keys, and no host reads them as actions.
-    pub const fn platform(self) -> Platform {
+    /// Whose action names the screen's history shows (design §6.8.1):
+    /// the Xbox ones on the PC modes (the keyboard too, for now: not the
+    /// keys it types), the Switch ones for the HORI pad. `None` in learn
+    /// mode: no map, so no action; the history names the keys.
+    pub const fn platform(self) -> Option<Platform> {
         match self {
-            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Learn => Platform::Xbox,
-            Mode::Switch => Platform::Switch,
+            Mode::XInput | Mode::Hid | Mode::Keyboard => Some(Platform::Xbox),
+            Mode::Switch => Some(Platform::Switch),
+            Mode::Learn => None,
         }
     }
 

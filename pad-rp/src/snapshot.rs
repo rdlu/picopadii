@@ -7,12 +7,15 @@
 
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use pad_core::{Dpad, PinSample};
+use pad_core::{Buttons, Dpad, PinSample};
 
 #[derive(Clone, Copy)]
 pub struct Snapshot {
-    /// The debounced pins of the last pass.
+    /// The debounced pins of the last pass (the screen's key map).
     pub pins: PinSample,
+    /// The buttons of the last pass, after the map: what the identity
+    /// encodes (the screen's history). Empty in learn mode (no map).
+    pub buttons: Buttons,
     /// The D-pad of the last pass, after SOCD and the D-pad mode, as the
     /// host sees it (empty when the D-pad mode sends a stick).
     pub dpad: Dpad,
@@ -20,6 +23,8 @@ pub struct Snapshot {
     /// [`take`]s the snapshot, so a press shorter than a screen frame
     /// still shows. The inputs are below GPIO 32 (`board` checks).
     pub pins_seen: u32,
+    /// Sticky, the same way: every button of [`Snapshot::buttons`].
+    pub buttons_seen: Buttons,
     /// Sticky, the same way: every direction of [`Snapshot::dpad`].
     pub dpad_seen: Dpad,
     /// Rumble from the host, left and right (XInput).
@@ -32,18 +37,22 @@ pub struct Snapshot {
 impl Snapshot {
     /// The input loop's part, each pass.
     #[inline(always)]
-    pub fn input(&mut self, pins: PinSample, dpad: Dpad) {
+    pub fn input(&mut self, pins: PinSample, buttons: Buttons, dpad: Dpad) {
         self.pins = pins;
+        self.buttons = buttons;
         self.dpad = dpad;
         self.pins_seen |= pins.0 as u32;
+        self.buttons_seen |= buttons;
         self.dpad_seen |= dpad;
     }
 }
 
 static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(RefCell::new(Snapshot {
     pins: PinSample(0),
+    buttons: Buttons::NONE,
     dpad: Dpad::NONE,
     pins_seen: 0,
+    buttons_seen: Buttons::NONE,
     dpad_seen: Dpad::NONE,
     rumble: (0, 0),
     host_leds: 0,
@@ -64,6 +73,7 @@ pub fn take() -> Snapshot {
         let mut s = s.borrow_mut();
         let v = *s;
         s.pins_seen = 0;
+        s.buttons_seen = Buttons::NONE;
         s.dpad_seen = Dpad::NONE;
         v
     })

@@ -140,14 +140,6 @@ fn socd_off_becomes_neutral_on_the_switch_only() {
     }
 }
 
-/// The screen's history shows the keys that map to a direction as the
-/// D-pad, and the others by name.
-#[test]
-fn dpad_pins_are_the_direction_keys() {
-    let want = board::BOARD.mask(&[keys::UP, keys::DOWN, keys::LEFT, keys::RIGHT, keys::UP2]);
-    assert_eq!(profile::DPAD_PINS, want);
-}
-
 /// Learn mode's boot key is outside the eight keys that GP2040-CE reads
 /// at boot (B1-B4, L1, L2, R1, R2), so every platform mode keeps its slot.
 #[test]
@@ -159,15 +151,13 @@ fn the_learn_key_is_outside_the_gp2040_boot_keys() {
 
 /// Learn mode runs no map: the frame stays neutral whatever is pressed,
 /// and the report is the debounced pins. The other modes keep the
-/// profile's map, and the history its D-pad pins.
+/// profile's map.
 #[test]
 fn learn_mode_has_no_pin_map() {
     use pad_core::{Frame, Pipeline};
     for mode in Mode::ALL {
         let want: &PinMap = if mode == Mode::Learn { &PinMap::empty() } else { &profile::PIN_MAP };
         assert_eq!(profile::pin_map_for(mode), want, "{mode:?}");
-        let dpad = if mode == Mode::Learn { 0 } else { profile::DPAD_PINS };
-        assert_eq!(profile::history_dpad_pins(mode), dpad, "{mode:?}");
     }
     let mut pipeline = Pipeline::new(profile::settings_for(Mode::Learn), profile::DEBOUNCE_US);
     let mut frame = Frame::default();

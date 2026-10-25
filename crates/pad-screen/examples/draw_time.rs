@@ -9,21 +9,24 @@ use std::time::Instant;
 
 use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S16};
-use pad_core::{Dpad, DpadMode, SocdMode};
+use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 use pad_screen::themes::THEMES;
-use pad_screen::{FrameBuffer, History, Led, MainScreen, SidebarStyle, Theme, View};
+use pad_screen::{FrameBuffer, History, Led, MainScreen, Names, SidebarStyle, Theme, View};
 
 fn main() {
     const N: u32 = 20_000;
     let mut h = History::default();
-    for (t, d, k) in
-        [(0, Dpad::DOWN, 0), (100, Dpad::RIGHT, 0), (150, Dpad::NONE, 1 << 12), (1500, Dpad::DOWN, 1 << 11)]
-    {
-        h.update(t, d, k);
+    for (t, d, b) in [
+        (0, Dpad::DOWN, Buttons::NONE),
+        (100, Dpad::RIGHT, Buttons::NONE),
+        (150, Dpad::NONE, Buttons::SOUTH),
+        (1500, Dpad::DOWN, Buttons::TL),
+    ] {
+        h.update(t, d, b);
     }
     for theme in THEMES {
         for sidebar in [SidebarStyle::Text, SidebarStyle::Icons] {
-            let s = MainScreen::new(&BOARD, &S16, Theme { sidebar, ..**theme }, Some(Platform::Xbox));
+            let s = MainScreen::new(&BOARD, &S16, Theme { sidebar, ..**theme }, Names::Platform(Platform::Xbox));
             let view = View {
                 profile: 1,
                 profile_name: "Tekken",
@@ -43,7 +46,7 @@ fn main() {
             }
             let per = start.elapsed() / N;
             let layout = Instant::now();
-            let _ = black_box(MainScreen::new(&BOARD, &S16, **theme, Some(Platform::Xbox)));
+            let _ = black_box(MainScreen::new(&BOARD, &S16, **theme, Names::Platform(Platform::Xbox)));
             println!("{:<10} {:?}: draw {per:?}, layout {:?}", theme.id, sidebar, layout.elapsed());
         }
     }

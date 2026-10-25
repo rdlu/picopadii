@@ -222,8 +222,10 @@ async fn input_task(
         } else {
             panic_since = None;
         }
+        // The screen gets the buttons before the `measure` build's
+        // virtual button: no history entry for it.
+        snapshot::publish(|s| s.input(sample, frame.buttons, frame.dpad));
         frame.buttons |= timing.sampled(sample);
-        snapshot::publish(|s| s.input(sample, frame.dpad));
 
         if !usb::in_enabled() {
             // Not configured, or a bus reset: send the state again later.

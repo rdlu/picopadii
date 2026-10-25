@@ -166,14 +166,19 @@ fn the_active_mode_round_trips() {
 }
 
 /// The screen: the mode names are the sidebar's (design §6.8.1), and the
-/// history shows the Switch labels on the Switch only.
+/// history names the Switch actions on the Switch only, the Xbox ones on
+/// the PC modes, and the keys in learn mode (no platform).
 #[test]
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
     assert_eq!(names, ["XInput", "HID", "Kbd", "Switch", "Learn"]);
     for mode in Mode::ALL {
-        let want = if mode == Mode::Switch { Platform::Switch } else { Platform::Xbox };
+        let want = match mode {
+            Mode::Switch => Some(Platform::Switch),
+            Mode::Learn => None,
+            _ => Some(Platform::Xbox),
+        };
         assert_eq!(mode.platform(), want, "{mode:?}");
     }
 }

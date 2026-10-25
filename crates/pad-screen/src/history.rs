@@ -1,15 +1,18 @@
 //! The input history of the bottom line (design §6.8.1).
 //!
 //! Fed with the state the host sees, once per pass or whenever it
-//! changes: the D-pad after SOCD and the D-pad mode, and the other keys
-//! as a mask over the model's keys. A new direction or a newly pressed
-//! key starts an entry; inputs within [`Timing::combine_ms`] of the
+//! changes: the D-pad after SOCD and the D-pad mode, and the buttons
+//! after the map ([`History::update`]). Learn mode has no map: there the
+//! history takes the keys, as a mask over the model's keys
+//! ([`History::update_keys`]); the screen names them by
+//! [`crate::Names::Keys`]. A new direction or a newly pressed input
+//! starts an entry; inputs within [`Timing::combine_ms`] of the
 //! entry's start join it (`↓+LB`). An entry stays *held* while one of
 //! its inputs is still down; a released entry fades out after
 //! [`Timing::fade_ms`]. An entry that comes after a pause gets a gap.
 //! Fixed capacity: the oldest entry goes when a new one does not fit.
 
-use pad_core::Dpad;
+use pad_core::{Buttons, Dpad};
 
 /// How many entries the history keeps (design: about 10 to 12).
 pub const CAPACITY: usize = 12;
@@ -41,8 +44,9 @@ impl Default for Timing {
 pub struct Entry {
     /// The direction, or [`Dpad::NONE`].
     pub dpad: Dpad,
-    /// The other keys, as a mask over the model's keys (bit i: `keys[i]`).
-    pub keys: u32,
+    /// The other inputs: [`Buttons`] bits, or in learn mode a mask over
+    /// the model's keys (bit i: `keys[i]`).
+    pub inputs: u32,
     /// Whether one of its inputs is still down.
     pub held: bool,
     /// A pause came before it: drawn with a wider gap.
@@ -53,20 +57,20 @@ pub struct Entry {
     pub last: u32,
     /// Its direction is still the current one.
     dpad_held: bool,
-    /// Its keys that are still down.
-    keys_held: u32,
+    /// Its inputs that are still down.
+    inputs_held: u32,
 }
 
 impl Entry {
     const EMPTY: Entry = Entry {
         dpad: Dpad::NONE,
-        keys: 0,
+        inputs: 0,
         held: false,
         after_pause: false,
         start: 0,
         last: 0,
         dpad_held: false,
-        keys_held: 0,
+        inputs_held: 0,
     };
 }
 
@@ -77,7 +81,7 @@ pub struct History {
     entries: [Entry; CAPACITY],
     len: usize,
     prev_dpad: Dpad,
-    prev_keys: u32,
+    prev_inputs: u32,
     /// Since when nothing is held; `None` while something is.
     idle_since: Option<u32>,
 }
@@ -100,7 +104,7 @@ impl History {
             entries: [Entry::EMPTY; CAPACITY],
             len: 0,
             prev_dpad: Dpad::NONE,
-            prev_keys: 0,
+            prev_inputs: 0,
             idle_since: None,
         }
     }
@@ -115,24 +119,34 @@ impl History {
     }
 
     /// Takes the state at `now` (milliseconds, wrapping): the direction
-    /// as the host sees it, and the other keys that are down.
-    pub fn update(&mut self, now: u32, dpad: Dpad, keys: u32) {
+    /// and the buttons as the host sees them.
+    pub fn update(&mut self, now: u32, dpad: Dpad, buttons: Buttons) {
+        self.feed(now, dpad, buttons.0);
+    }
+
+    /// Learn mode: the direction (none, with no map) and the pressed
+    /// keys, a mask over the model's keys.
+    pub fn update_keys(&mut self, now: u32, dpad: Dpad, keys: u32) {
+        self.feed(now, dpad, keys);
+    }
+
+    fn feed(&mut self, now: u32, dpad: Dpad, inputs: u32) {
         let dpad = dpad & Dpad::ALL;
         // 1. What is still held.
         for e in &mut self.entries[..self.len] {
             e.dpad_held &= e.dpad == dpad;
-            e.keys_held &= keys;
-            let held = e.dpad_held || e.keys_held != 0;
+            e.inputs_held &= inputs;
+            let held = e.dpad_held || e.inputs_held != 0;
             if e.held {
                 e.last = now;
             }
             e.held = held;
         }
 
-        // 2. New inputs: a new direction, newly pressed keys.
+        // 2. New inputs: a new direction, newly pressed inputs.
         let new_dpad = dpad != self.prev_dpad && !dpad.is_empty();
-        let new_keys = keys & !self.prev_keys;
-        if new_dpad || new_keys != 0 {
+        let new_inputs = inputs & !self.prev_inputs;
+        if new_dpad || new_inputs != 0 {
             let combine = self.len > 0 && elapsed(now, self.entries[self.len - 1].start) < self.timing.combine_ms;
             if combine {
                 let e = &mut self.entries[self.len - 1];
@@ -140,21 +154,21 @@ impl History {
                     e.dpad = dpad;
                     e.dpad_held = true;
                 }
-                e.keys |= new_keys;
-                e.keys_held |= new_keys;
+                e.inputs |= new_inputs;
+                e.inputs_held |= new_inputs;
                 e.held = true;
                 e.last = now;
             } else {
                 let after_pause = self.idle_since.is_some_and(|t| elapsed(now, t) >= self.timing.pause_ms);
                 let e = Entry {
                     dpad: if new_dpad { dpad } else { Dpad::NONE },
-                    keys: new_keys,
+                    inputs: new_inputs,
                     held: true,
                     after_pause,
                     start: now,
                     last: now,
                     dpad_held: new_dpad,
-                    keys_held: new_keys,
+                    inputs_held: new_inputs,
                 };
                 self.push(e);
             }
@@ -164,14 +178,14 @@ impl History {
         let fade = self.timing.fade_ms;
         self.retain(|e| e.held || elapsed(now, e.last) < fade);
 
-        let anything = !dpad.is_empty() || keys != 0;
+        let anything = !dpad.is_empty() || inputs != 0;
         match (anything, self.idle_since) {
             (true, _) => self.idle_since = None,
             (false, None) => self.idle_since = Some(now),
             (false, Some(_)) => {}
         }
         self.prev_dpad = dpad;
-        self.prev_keys = keys;
+        self.prev_inputs = inputs;
     }
 
     fn push(&mut self, e: Entry) {
@@ -202,28 +216,29 @@ mod tests {
     const DOWN: Dpad = Dpad::DOWN;
     const DOWN_RIGHT: Dpad = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
     const RIGHT: Dpad = Dpad::RIGHT;
-    const A: u32 = 1 << 3;
-    const LB: u32 = 1 << 5;
+    const A: Buttons = Buttons::SOUTH;
+    const LB: Buttons = Buttons::TL;
+    const NO: Buttons = Buttons::NONE;
 
-    fn summary(h: &History) -> std::vec::Vec<(u8, u32, bool, bool)> {
-        h.entries().iter().map(|e| (e.dpad.0, e.keys, e.held, e.after_pause)).collect()
+    fn summary(h: &History) -> std::vec::Vec<(u8, Buttons, bool, bool)> {
+        h.entries().iter().map(|e| (e.dpad.0, Buttons(e.inputs), e.held, e.after_pause)).collect()
     }
 
     #[test]
     fn a_motion_then_a_button() {
         let mut h = History::default();
-        h.update(0, DOWN, 0);
-        h.update(100, DOWN_RIGHT, 0);
-        h.update(200, RIGHT, 0);
-        h.update(250, Dpad::NONE, 0);
+        h.update(0, DOWN, NO);
+        h.update(100, DOWN_RIGHT, NO);
+        h.update(200, RIGHT, NO);
+        h.update(250, Dpad::NONE, NO);
         h.update(300, Dpad::NONE, A);
-        h.update(350, Dpad::NONE, 0);
+        h.update(350, Dpad::NONE, NO);
         assert_eq!(
             summary(&h),
             [
-                (DOWN.0, 0, false, false),
-                (DOWN_RIGHT.0, 0, false, false),
-                (RIGHT.0, 0, false, false),
+                (DOWN.0, NO, false, false),
+                (DOWN_RIGHT.0, NO, false, false),
+                (RIGHT.0, NO, false, false),
                 (0, A, false, false)
             ]
         );
@@ -232,18 +247,18 @@ mod tests {
     #[test]
     fn inputs_in_one_frame_join_and_stay_held() {
         let mut h = History::default();
-        h.update(1000, DOWN, 0);
+        h.update(1000, DOWN, NO);
         h.update(1010, DOWN, LB);
         assert_eq!(summary(&h), [(DOWN.0, LB, true, false)]);
         // Still held while either is down.
         h.update(1500, Dpad::NONE, LB);
         assert_eq!(summary(&h), [(DOWN.0, LB, true, false)]);
-        h.update(1600, Dpad::NONE, 0);
+        h.update(1600, Dpad::NONE, NO);
         assert_eq!(summary(&h), [(DOWN.0, LB, false, false)]);
         // Too late to join: a new entry.
-        h.update(1620, DOWN, 0);
+        h.update(1620, DOWN, NO);
         h.update(1680, DOWN, A);
-        assert_eq!(summary(&h)[1..], [(DOWN.0, 0, true, false), (0, A, true, false)]);
+        assert_eq!(summary(&h)[1..], [(DOWN.0, NO, true, false), (0, A, true, false)]);
     }
 
     #[test]
@@ -251,11 +266,11 @@ mod tests {
         // The screen samples each 20 ms: keys pressed 30 ms apart land two
         // frames apart and still join.
         let mut h = History::default();
-        h.update(1000, DOWN, 0);
-        h.update(1020, DOWN, 0);
+        h.update(1000, DOWN, NO);
+        h.update(1020, DOWN, NO);
         h.update(1040, DOWN, LB);
         assert_eq!(summary(&h), [(DOWN.0, LB, true, false)]);
-        h.update(1060, Dpad::NONE, 0);
+        h.update(1060, Dpad::NONE, NO);
         h.update(2000, Dpad::NONE, A);
         h.update(2060, Dpad::NONE, A | LB);
         assert_eq!(summary(&h)[1..], [(0, A, true, true), (0, LB, true, false)]);
@@ -264,12 +279,12 @@ mod tests {
     #[test]
     fn a_direction_change_releases_the_old_direction() {
         let mut h = History::default();
-        h.update(0, DOWN, 0);
-        h.update(100, DOWN_RIGHT, 0);
-        assert_eq!(summary(&h), [(DOWN.0, 0, false, false), (DOWN_RIGHT.0, 0, true, false)]);
+        h.update(0, DOWN, NO);
+        h.update(100, DOWN_RIGHT, NO);
+        assert_eq!(summary(&h), [(DOWN.0, NO, false, false), (DOWN_RIGHT.0, NO, true, false)]);
         // Back to down: a new entry, not the old one held again.
-        h.update(200, DOWN, 0);
-        assert_eq!(summary(&h)[2], (DOWN.0, 0, true, false));
+        h.update(200, DOWN, NO);
+        assert_eq!(summary(&h)[2], (DOWN.0, NO, true, false));
         assert!(!h.entries()[0].held);
     }
 
@@ -277,9 +292,9 @@ mod tests {
     fn a_pause_gives_a_gap() {
         let mut h = History::default();
         h.update(0, Dpad::NONE, A);
-        h.update(50, Dpad::NONE, 0);
+        h.update(50, Dpad::NONE, NO);
         h.update(400, Dpad::NONE, A);
-        h.update(450, Dpad::NONE, 0);
+        h.update(450, Dpad::NONE, NO);
         h.update(1500, DOWN, LB);
         assert_eq!(summary(&h), [(0, A, false, false), (0, A, false, false), (DOWN.0, LB, true, true)]);
     }
@@ -297,10 +312,10 @@ mod tests {
         assert_eq!(h.entries().len(), 2);
         h.update(2070, Dpad::NONE, LB);
         assert_eq!(summary(&h), [(0, LB | A, true, false)]);
-        h.update(3000, Dpad::NONE, 0);
-        h.update(4999, Dpad::NONE, 0);
+        h.update(3000, Dpad::NONE, NO);
+        h.update(4999, Dpad::NONE, NO);
         assert_eq!(h.entries().len(), 1);
-        h.update(5000, Dpad::NONE, 0);
+        h.update(5000, Dpad::NONE, NO);
         assert!(h.entries().is_empty());
     }
 
@@ -308,11 +323,11 @@ mod tests {
     fn keeps_the_newest_when_full() {
         let mut h = History::default();
         for i in 0..20u32 {
-            h.update(i * 100, Dpad::NONE, 1 << (i % 8));
-            h.update(i * 100 + 50, Dpad::NONE, 0);
+            h.update(i * 100, Dpad::NONE, Buttons(1 << (i % 8)));
+            h.update(i * 100 + 50, Dpad::NONE, NO);
         }
         assert_eq!(h.entries().len(), CAPACITY);
-        assert_eq!(h.entries()[CAPACITY - 1].keys, 1 << (19 % 8));
+        assert_eq!(h.entries()[CAPACITY - 1].inputs, 1 << (19 % 8));
         assert_eq!(h.entries()[0].start, (20 - CAPACITY as u32) * 100);
     }
 
@@ -320,13 +335,13 @@ mod tests {
     fn the_clock_may_wrap() {
         let mut h = History::default();
         let t = u32::MAX - 5;
-        h.update(t, DOWN, 0);
+        h.update(t, DOWN, NO);
         h.update(t.wrapping_add(10), DOWN, A);
         assert_eq!(summary(&h), [(DOWN.0, A, true, false)]);
-        h.update(t.wrapping_add(20), Dpad::NONE, 0);
-        h.update(t.wrapping_add(2019), Dpad::NONE, 0);
+        h.update(t.wrapping_add(20), Dpad::NONE, NO);
+        h.update(t.wrapping_add(2019), Dpad::NONE, NO);
         assert_eq!(h.entries().len(), 1);
-        h.update(t.wrapping_add(2020), Dpad::NONE, 0);
+        h.update(t.wrapping_add(2020), Dpad::NONE, NO);
         assert!(h.entries().is_empty());
     }
 }

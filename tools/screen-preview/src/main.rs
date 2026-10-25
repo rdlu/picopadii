@@ -5,7 +5,8 @@
 //! `target/screen-preview/`: per theme and bar variant one at 1:1 and one
 //! at ×4 with an OLED-like pixel grid, per theme a sheet of the ways to
 //! mark a held history entry, per theme the icon sidebar
-//! (`<theme>-icons`), a key-states sheet, and three overviews:
+//! (`<theme>-icons`), per theme the history names of each platform
+//! (`<theme>-names`), a key-states sheet, and three overviews:
 //! `overview.png` with the themes that ship, `overview-icons.png` with
 //! their icon sidebars, and `overview-preview-only.png` with the rest. The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
@@ -25,7 +26,7 @@ use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_screen::bdf::BdfFont;
 use pad_screen::themes::{self, Theme};
-use pad_screen::{Font, HEIGHT, Layout, MainScreen, ShapeKind, SidebarStyle, WIDTH};
+use pad_screen::{Font, HEIGHT, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
 
 use image::{LABEL, Mono, PAGE, Rgb};
 
@@ -54,6 +55,8 @@ const PREVIEW_ONLY: [PreviewOnly; 2] = [
 ];
 
 const SCALE: u32 = 4;
+/// The mockups name the actions for the Xbox (the XInput mode).
+const XBOX: Names = Names::Platform(Platform::Xbox);
 const COLUMNS: u32 = 3;
 
 fn load(dir: &Path, file: &str) -> Result<&'static Font, String> {
@@ -105,8 +108,8 @@ fn overview(tiles: &[(String, Rgb)], path: &Path) -> Result<(), String> {
 /// inverted bar, and the held-entry sheet.
 fn theme_tiles(out: &Path, theme: Theme, tiles: &mut Vec<(String, Rgb)>) -> Result<(), String> {
     for inverted in [false, true] {
-        let s = MainScreen::new(&BOARD, &S16, Theme { inverted_bar: inverted, ..theme }, Some(Platform::Xbox));
-        let history = screen::history(&s);
+        let s = MainScreen::new(&BOARD, &S16, Theme { inverted_bar: inverted, ..theme }, XBOX);
+        let history = screen::history();
         let m = render(|m| s.draw(m, &screen::view(&s, &history)).unwrap());
         let variant = if inverted { "inverted" } else { "normal" };
         let big = save_pair(out, &format!("{}-{variant}", theme.id), &m)?;
@@ -125,11 +128,13 @@ fn theme_tiles(out: &Path, theme: Theme, tiles: &mut Vec<(String, Rgb)>) -> Resu
         let label = if inverted { "inverted bar".into() } else { theme.name.to_string() };
         tiles.push((label, big));
     }
-    let s = MainScreen::new(&BOARD, &S16, theme, Some(Platform::Xbox));
-    let history = screen::history(&s);
+    let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+    let history = screen::history();
     let held = render(|m| screen::draw_held_styles(m, &s, &history).unwrap());
     let big = save_pair(out, &format!("{}-held", theme.id), &held)?;
     tiles.push(("held entry: tight, pad, frame, line".into(), big));
+    let names = render(|m| screen::draw_names(m, theme).unwrap());
+    save_pair(out, &format!("{}-names", theme.id), &names)?;
     Ok(())
 }
 
@@ -151,8 +156,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
     let mut icons = Vec::new();
     for theme in themes::THEMES {
         let theme = Theme { sidebar: SidebarStyle::Icons, ..**theme };
-        let s = MainScreen::new(&BOARD, &S16, theme, Some(Platform::Xbox));
-        let history = screen::history(&s);
+        let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+        let history = screen::history();
         let m = render(|m| s.draw(m, &screen::view(&s, &history)).unwrap());
         let big = save_pair(&out, &format!("{}-icons", theme.id), &m)?;
         let l = &s.layout;

@@ -2,7 +2,7 @@
 //! the history line, on any embedded-graphics target.
 //!
 //! [`MainScreen::new`] works out the layout once (per model, theme and
-//! platform); [`MainScreen::draw`] redraws the whole screen from a
+//! history names); [`MainScreen::draw`] redraws the whole screen from a
 //! [`View`]. Nothing allocates.
 
 use core::fmt::Write;
@@ -10,7 +10,7 @@ use core::fmt::Write;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
-use pad_boards::{Board, Face, Model, Platform};
+use pad_boards::{Board, Face, Model};
 use pad_core::{Dpad, DpadMode, SocdMode};
 
 use crate::buffer::StrBuf;
@@ -18,6 +18,7 @@ use crate::font::ARROWS;
 use crate::history::{Entry, History};
 use crate::icons::{self, BARS_W, ICON_GAP, ICON_W};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
+use crate::names::Names;
 use crate::themes::{HeldMark, SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
 
@@ -189,7 +190,7 @@ impl ShapeKind {
     }
 }
 
-/// Where things go, from the fonts, the model and the platform.
+/// Where things go, from the fonts, the model and the history names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     /// The icon sidebar's text choice; `None`: the text sidebar.
@@ -223,8 +224,9 @@ pub struct MainScreen {
     pub board: &'static Board,
     pub model: &'static Model,
     pub theme: Theme,
-    /// Whose labels the history shows; `None`: the key names.
-    pub platform: Option<Platform>,
+    /// What the history calls its inputs: the actions for a platform
+    /// (the history takes buttons), or the keys (learn mode).
+    pub names: Names,
     pub layout: Layout,
 }
 
@@ -239,12 +241,12 @@ fn scale(a: i32, num: i32, den: i32) -> i32 {
 }
 
 impl MainScreen {
-    pub fn new(board: &'static Board, model: &'static Model, theme: Theme, platform: Option<Platform>) -> Self {
+    pub fn new(board: &'static Board, model: &'static Model, theme: Theme, names: Names) -> Self {
         let mut s = MainScreen {
             board,
             model,
             theme,
-            platform,
+            names,
             layout: Layout {
                 icon_text: None,
                 bar_h: 0,
@@ -270,32 +272,59 @@ impl MainScreen {
         self.model.keys.iter().enumerate().take(MAX_KEYS)
     }
 
-    /// The history label of model key `i`: the plate label for the
-    /// platform, else the key's name in capitals.
-    pub fn label(&self, i: usize) -> StrBuf<12> {
+    /// The history name of model key `i` (learn mode, [`Names::Keys`]):
+    /// the board's input name in capitals (`B1`, `L3B`).
+    pub fn key_name(&self, i: usize) -> StrBuf<12> {
         let mut s = StrBuf::new();
         let Some(key) = self.model.keys.get(i) else { return s };
-        match (self.platform.and_then(|p| key.labels.get(p)), self.board.input(key.id)) {
-            (Some(l), _) => s.push_str(l),
-            (None, Some(input)) => input.name.chars().for_each(|c| s.push(c.to_ascii_uppercase())),
-            (None, None) => s.push('?'),
+        match self.board.input(key.id) {
+            Some(input) => input.name.chars().for_each(|c| s.push(c.to_ascii_uppercase())),
+            None => s.push('?'),
         }
         s
     }
 
-    /// The text of a history entry: the arrow, then the key labels, joined with `+`.
-    pub fn entry_text(&self, e: &Entry) -> StrBuf<48> {
+    /// The name of input bit `bit` of a history entry: the action of a
+    /// [`pad_core::Buttons`] bit, or in learn mode model key `bit`. Empty
+    /// for a bit with no name (a virtual button of the `measure` build).
+    pub fn input_name(&self, bit: usize) -> StrBuf<12> {
+        match self.names.table() {
+            Some(t) => {
+                let mut s = StrBuf::new();
+                s.push_str(t.get(bit).copied().unwrap_or(""));
+                s
+            }
+            None => self.key_name(bit),
+        }
+    }
+
+    /// Every name the history may show, for the band's height.
+    fn input_names(&self) -> impl Iterator<Item = StrBuf<12>> + '_ {
+        let n = match self.names.table() {
+            Some(t) => t.len(),
+            None => self.model.keys.len().min(MAX_KEYS),
+        };
+        (0..n).map(|i| self.input_name(i))
+    }
+
+    /// The text of a history entry: the arrow, then the input names,
+    /// joined with `+`.
+    pub fn entry_text(&self, e: &Entry) -> StrBuf<64> {
         let mut s = StrBuf::new();
         let mut first = true;
         if let Some(a) = arrow(e.dpad) {
             s.push(a);
             first = false;
         }
-        for (i, _) in self.keys().filter(|&(i, _)| e.keys >> i & 1 == 1) {
+        for bit in (0..32).filter(|&b| e.inputs >> b & 1 == 1) {
+            let name = self.input_name(bit);
+            if name.as_str().is_empty() {
+                continue;
+            }
             if !first {
                 s.push('+');
             }
-            s.push_str(self.label(i).as_str());
+            s.push_str(name.as_str());
             first = false;
         }
         s
@@ -317,8 +346,8 @@ impl MainScreen {
         ARROWS.iter().for_each(|&c| tokens.push(c));
         tokens.push('+');
         let mut hist_ink = small.ink(tokens.as_str());
-        for (i, _) in self.keys() {
-            hist_ink = ink_max(hist_ink, small.ink(self.label(i).as_str()));
+        for name in self.input_names() {
+            hist_ink = ink_max(hist_ink, small.ink(name.as_str()));
         }
         let (hist_top, hist_baseline) = band(hist_ink, self.theme.held, HEIGHT);
 
@@ -550,7 +579,8 @@ impl MainScreen {
 
     /// Draws the history band that ends at row `bottom` (exclusive),
     /// newest on the right; the oldest entries that do not fit are left
-    /// out. The main screen draws it at the bottom with the theme's mark;
+    /// out. A newest entry wider than the screen (a combo of many
+    /// buttons) is drawn alone, cut at the right edge. The main screen draws it at the bottom with the theme's mark;
     /// the preview draws the four marks.
     pub fn draw_history<D: DrawTarget<Color = BinaryColor>>(
         &self,
@@ -581,7 +611,7 @@ impl MainScreen {
                 ENTRY_GAP
             };
             // 2 px each side: the margin, and room for the held mark.
-            if 2 + used + gap + w + 2 > WIDTH {
+            if 2 + used + gap + w + 2 > WIDTH && first < entries.len() {
                 break;
             }
             used += gap + w;
@@ -643,16 +673,24 @@ mod tests {
     use super::*;
     use crate::buffer::FrameBuffer;
     use crate::themes::THEMES;
+    use pad_boards::Platform;
     use pad_boards::haute42_cosmox::{BOARD, S13, S16};
+    use pad_core::Buttons;
     use std::string::String;
     use std::vec::Vec;
 
-    const PLATFORMS: [Option<Platform>; 4] = [None, Some(Platform::Xbox), Some(Platform::Ps), Some(Platform::Switch)];
+    const NAMES: [Names; 5] = [
+        Names::Neutral,
+        Names::Platform(Platform::Xbox),
+        Names::Platform(Platform::Ps),
+        Names::Platform(Platform::Switch),
+        Names::Keys,
+    ];
 
     fn screens() -> impl Iterator<Item = MainScreen> {
         THEMES.iter().flat_map(|t| {
             [&S16, &S13].into_iter().flat_map(move |m| {
-                PLATFORMS.into_iter().flat_map(move |p| {
+                NAMES.into_iter().flat_map(move |p| {
                     [(false, SidebarStyle::Text), (true, SidebarStyle::Text), (false, SidebarStyle::Icons)]
                         .into_iter()
                         .map(move |(inv, sidebar)| {
@@ -668,7 +706,7 @@ mod tests {
         assert!(!THEMES.is_empty());
         for s in screens() {
             let l = &s.layout;
-            let who = (s.theme.id, s.model.id, s.platform);
+            let who = (s.theme.id, s.model.id, s.names);
             // Bar, middle, history: in order.
             let (up, down) = s.theme.bar.ink(BAR_INK);
             assert!(l.bar_baseline - up >= 1 && l.bar_baseline + down.max(1) < l.bar_h, "{who:?}: bar ink");
@@ -721,7 +759,7 @@ mod tests {
         assert_eq!(S16.keys[up].size, KeySize::Jumbo);
         for s in screens().filter(|s| s.model.id == "haute42-s16") {
             let l = &s.layout;
-            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.platform);
+            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.names);
             assert!(l.keys_fit, "{who:?}");
             assert_ne!(l.shapes, ShapeKind::CompactNoJumbo, "{who:?}");
             let set = l.shapes.set();
@@ -753,20 +791,19 @@ mod tests {
 
     /// The history the preview shows: ↓ ↘ → A, a pause, ↓+LB held.
     fn sample_history() -> History {
-        let a = 1 << S16.keys.iter().position(|k| k.labels.xbox == Some("A")).unwrap();
-        let lb = 1 << S16.keys.iter().position(|k| k.labels.xbox == Some("LB")).unwrap();
+        let (a, lb, none) = (Buttons::SOUTH, Buttons::TL, Buttons::NONE);
         let mut h = History::default();
         let dr = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
-        for (t, d, k) in [
-            (0, Dpad::DOWN, 0),
-            (100, dr, 0),
-            (200, Dpad::RIGHT, 0),
-            (250, Dpad::NONE, 0),
+        for (t, d, b) in [
+            (0, Dpad::DOWN, none),
+            (100, dr, none),
+            (200, Dpad::RIGHT, none),
+            (250, Dpad::NONE, none),
             (300, Dpad::NONE, a),
-            (350, Dpad::NONE, 0),
+            (350, Dpad::NONE, none),
             (1500, Dpad::DOWN, lb),
         ] {
-            h.update(t, d, k);
+            h.update(t, d, b);
         }
         h
     }
@@ -786,17 +823,67 @@ mod tests {
         }
     }
 
+    fn texts(names: Names, h: &History) -> Vec<String> {
+        let s = MainScreen::new(&BOARD, &S16, *THEMES[0], names);
+        h.entries().iter().map(|e| String::from(s.entry_text(e).as_str())).collect()
+    }
+
     #[test]
-    fn history_text_uses_the_platform_labels() {
+    fn history_text_names_the_actions_for_the_platform() {
         let h = sample_history();
-        let texts = |p| {
-            let s = MainScreen::new(&BOARD, &S16, *THEMES[0], p);
-            h.entries().iter().map(|e| String::from(s.entry_text(e).as_str())).collect::<Vec<_>>()
-        };
-        assert_eq!(texts(Some(Platform::Xbox)), ["↓", "↘", "→", "A", "↓+LB"]);
-        assert_eq!(texts(Some(Platform::Ps)), ["↓", "↘", "→", "Cross", "↓+L1"]);
-        assert_eq!(texts(None), ["↓", "↘", "→", "B1", "↓+L1"]);
+        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["↓", "↘", "→", "A", "↓+LB"]);
+        assert_eq!(texts(Names::Platform(Platform::Switch), &h), ["↓", "↘", "→", "B", "↓+L"]);
+        assert_eq!(texts(Names::Platform(Platform::Ps), &h), ["↓", "↘", "→", "X", "↓+L1"]);
+        assert_eq!(texts(Names::Neutral, &h), ["↓", "↘", "→", "B1", "↓+L1"]);
         assert!(h.entries()[4].held && h.entries()[4].after_pause);
+    }
+
+    /// The S16's two L3 keys send the same action: the history names the
+    /// action, so both show as `LS`; learn mode names the keys apart.
+    #[test]
+    fn history_text_names_the_action_not_the_key() {
+        let mut h = History::default();
+        h.update(0, Dpad::NONE, Buttons::THUMBL);
+        h.update(100, Dpad::NONE, Buttons::NONE);
+        h.update(200, Dpad::NONE, Buttons::SELECT | Buttons::START);
+        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["LS", "Back+Start"]);
+        assert_eq!(texts(Names::Platform(Platform::Switch), &h), ["LS", "(-)+(+)"]);
+        // A bit with no name (the `measure` build's virtual button) shows nothing.
+        let mut h = History::default();
+        h.update(0, Dpad::NONE, Buttons(1 << 31 | Buttons::MODE.0));
+        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["Guide"]);
+
+        let key = |name: &str| {
+            let id = BOARD.input_by_name(name).unwrap().id;
+            1 << S16.keys.iter().position(|k| k.id == id).unwrap()
+        };
+        let mut h = History::default();
+        h.update_keys(0, Dpad::NONE, key("l3"));
+        h.update_keys(100, Dpad::NONE, 0);
+        h.update_keys(200, Dpad::NONE, key("l3b"));
+        assert_eq!(texts(Names::Keys, &h), ["L3", "L3B"]);
+    }
+
+    /// Every button at once, the longest entry of each platform: the
+    /// newest entry still shows, cut at the right edge, and its ink stays
+    /// in the band.
+    #[test]
+    fn the_longest_entry_shows_cut() {
+        for names in NAMES.into_iter().filter(|&n| n != Names::Keys) {
+            for t in THEMES {
+                let s = MainScreen::new(&BOARD, &S16, **t, names);
+                let mut h = History::default();
+                h.update(0, Dpad::NONE, Buttons::SOUTH);
+                h.update(100, Dpad(Dpad::DOWN.0 | Dpad::LEFT.0), Buttons((1 << crate::names::NAMED) - 1));
+                let mut fb = FrameBuffer::new();
+                s.draw_history(&mut fb, &h, t.held, HEIGHT).unwrap();
+                let (top, _) = s.history_band(t.held, HEIGHT);
+                let lit = (0..WIDTH).filter(|&x| (top + 1..HEIGHT).any(|y| fb.get(x, y))).count();
+                assert!(lit > WIDTH as usize / 2, "{} {names:?}: {lit}", t.id);
+                // Nothing above the band's rule.
+                assert!((0..top).all(|y| (0..WIDTH).all(|x| !fb.get(x, y))), "{} {names:?}", t.id);
+            }
+        }
     }
 
     #[test]
@@ -818,12 +905,12 @@ mod tests {
     #[test]
     fn a_long_history_keeps_the_newest_on_the_screen() {
         for t in THEMES {
-            let s = MainScreen::new(&BOARD, &S16, **t, Some(Platform::Ps));
-            let tri = 1 << S16.keys.iter().position(|k| k.labels.ps == Some("Triangle")).unwrap();
+            let s = MainScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Ps));
+            let tri = Buttons::NORTH;
             let mut h = History::default();
             for i in 0..12 {
                 h.update(i * 100, Dpad::NONE, tri);
-                h.update(i * 100 + 50, Dpad::NONE, 0);
+                h.update(i * 100 + 50, Dpad::NONE, Buttons::NONE);
             }
             h.update(1300, Dpad::NONE, tri);
             let mut fb = FrameBuffer::new();

@@ -8,11 +8,14 @@
 //! With no display it logs that and ends; the rest of the firmware does
 //! not wait for it.
 //!
-//! The history runs here, at the screen's rate, from the snapshot. A
-//! press shorter than a frame still counts: core 0 keeps the keys and
-//! directions pressed since the last frame ([`snapshot::take`]). The
-//! history's timing (the 50 ms combine window, the fades) has the
-//! resolution of a frame.
+//! The history runs here, at the screen's rate, from the snapshot. It
+//! shows what the host gets: the buttons after the map, named for the
+//! mode's platform ([`Mode::platform`]), and the directions after SOCD.
+//! Learn mode has no map: there it names the keys. A press shorter than
+//! a frame still counts: core 0 keeps the buttons, keys and directions
+//! pressed since the last frame ([`snapshot::take`]). The history's
+//! timing (the 50 ms combine window, the fades) has the resolution of a
+//! frame.
 //!
 //! The driver is ours and covers both controllers: they take the same
 //! page writes, and differ in the init bytes and the column offset (the
@@ -34,8 +37,8 @@ use embassy_rp::{Peri, bind_interrupts};
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use pad_core::Dpad;
-use pad_screen::{FrameBuffer, History, Led, MainScreen, StrBuf, Theme, View, key_mask, themes};
+use pad_core::{Buttons, Dpad};
+use pad_screen::{FrameBuffer, History, Led, MainScreen, Names, StrBuf, Theme, View, key_mask, themes};
 
 bind_interrupts!(struct Irqs {
     I2C0_IRQ => i2c::InterruptHandler<I2C0>;
@@ -278,7 +281,7 @@ struct Main {
 impl Main {
     fn new(mode: Mode) -> Self {
         Self {
-            screen: MainScreen::new(&board::BOARD, &board::MODEL, THEME, Some(mode.platform())),
+            screen: MainScreen::new(&board::BOARD, &board::MODEL, THEME, names(mode)),
             history: History::default(),
             mode,
         }
@@ -292,7 +295,10 @@ impl Main {
         let dpad = seen_dpad(s.dpad, s.dpad | s.dpad_seen);
         let model = &board::MODEL;
         let now_ms = Instant::now().as_millis() as u32;
-        self.history.update(now_ms, dpad, key_mask(model, pins & !profile::history_dpad_pins(self.mode)));
+        match self.mode.platform() {
+            Some(_) => self.history.update(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0)),
+            None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
+        }
 
         let settings = profile::settings_for(self.mode);
         let view = View {
@@ -314,6 +320,15 @@ impl Main {
         let usb = if usb::in_enabled() { "USB" } else { "no USB" };
         let x = pad_screen::WIDTH - 1 - THEME.small.width(usb);
         let _ = THEME.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
+    }
+}
+
+/// What the history calls its inputs in `mode`: the actions for its
+/// platform, or in learn mode the keys.
+fn names(mode: Mode) -> Names {
+    match mode.platform() {
+        Some(p) => Names::Platform(p),
+        None => Names::Keys,
     }
 }
 

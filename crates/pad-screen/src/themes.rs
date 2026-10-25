@@ -154,7 +154,7 @@ mod tests {
             }
         }
         // The icon sidebar keeps the full text (`SOCD:L`, `LED 60%`).
-        let s = crate::MainScreen::new(&BOARD, &S16, TINY8, None);
+        let s = crate::MainScreen::new(&BOARD, &S16, TINY8, crate::Names::Neutral);
         assert_eq!(s.layout.icon_text, Some(crate::IconText::Full));
     }
 
