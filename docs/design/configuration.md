@@ -83,6 +83,13 @@ S16 the Fn key is the turbo key (GPIO 14 in GP2040-CE data, not verified;
 the learn wizard confirms it). This follows the fork today, where a hold
 of the turbo key opens the menu.
 
+The model says which key is the Fn key. Newer Haute42 models have a
+dedicated one: the Emotion-17 has an Fn key at the top left with Turbo
+next to it (owner, from photos, 2026-10-25). There the Fn key is only
+Fn, and Turbo is a normal key that a profile maps (to turbo by
+default). On a model like the S16, with no Fn key, the Turbo key
+doubles as Fn, and its tap is turbo.
+
 The Fn key is a tap-hold key:
 
 | Gesture | Action | Stored |
