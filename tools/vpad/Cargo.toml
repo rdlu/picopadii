@@ -12,3 +12,7 @@ publish = false
 pad-core.workspace = true
 pad-identity.workspace = true
 libc.workspace = true
+
+# The learn test reads the learn identity through the wizard's reader.
+[dev-dependencies]
+pad-learn.workspace = true

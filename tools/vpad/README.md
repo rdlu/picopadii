@@ -9,8 +9,9 @@ the result through evdev with no board. This is layer 2 of the tests in
 [docs/process.md](../../docs/process.md).
 
 The identities: `xinput` (045e:028e, through xpad), `hid` (the HID
-gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap) and
-`hori` (the Switch pad, 0f0d:0092); the last three through hid-generic.
+gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
+(the Switch pad, 0f0d:0092) and `learn` (button *n* is GPIO *n*,
+1209:0003); the last four through hid-generic.
 
 ## Set up (each boot)
 
@@ -69,7 +70,8 @@ The keyboard identity types into the desktop like a real keyboard:
 A state is a `+` list of names: `south east west north tl tr tl2 tr2
 select start thumbl thumbr mode misc1 dpad-up dpad-down dpad-left
 dpad-right`, or the aliases `a b x y lb rb lt rt back l3 r3 guide`
-(Xbox X is West, Xbox Y is North). `none` releases all. On stdin, each
+(Xbox X is West, Xbox Y is North), and `gpio0` to `gpio47` for the
+`learn` identity, which sends pins, not buttons. `none` releases all. On stdin, each
 line holds its state until the next line; `quit` or end of input stops
 the pad. A script step `state@time` holds the state for the time
 (`100ms`, `2s`). The script starts after the host configures the pad
@@ -83,12 +85,12 @@ for it.
 ## Test
 
 ```sh
-mise run vpad-test        # all four, or one:
+mise run vpad-test        # all five, or one:
 cargo test -p vpad --test xpad -- --nocapture
 ```
 
 Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
-`hori`): cargo runs test binaries one at a time, so only one virtual pad
+`hori`, `learn`): cargo runs test binaries one at a time, so only one virtual pad
 is on the dummy UDC at once.
 
 The keyboard test presses keys only when it can open the evdev node and
@@ -96,6 +98,13 @@ grab it (`EVIOCGRAB`), so nothing reaches the desktop. Keyboard nodes are
 not given to the seat user by default: without the dummy_hcd rule above,
 the test checks hid-generic and the declared keys in sysfs, says `SKIP`
 for the presses and passes.
+
+The learn test checks all 48 pins through evdev, then reads the
+masks through hidraw with the learn wizard's own reader
+(`pad_learn::hidraw`). hidraw nodes are root-only unless a rule opens
+them: without access it says `SKIP the hidraw part` with the `setfacl`
+line, and passes. For good, a udev rule
+(`KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", TAG+="uaccess"`).
 
 The xpad test starts `vpad xinput`, waits for the new 045e:028e evdev node on
 `dummy_hcd`, checks full speed, presses each input in turn and checks

@@ -1,7 +1,8 @@
 //! The input source: what the virtual pad holds, and when.
 //!
 //! A state is a `+` list of names: `south+dpad-up`. `none` (or an empty
-//! state) releases all. A script is a `,` list of steps `state@time`:
+//! state) releases all. `gpioN` (N from 0 to 47) holds a pin, for the
+//! learn identity, which sends the pins and no frame. A script is a `,` list of steps `state@time`:
 //! hold the state for that time, then go to the next step. After the last
 //! step all is released. `south@100ms,none@50ms,dpad-up@200ms` presses
 //! south for 100 ms, releases for 50 ms, then holds up for 200 ms.
@@ -9,21 +10,30 @@
 //! The stdin protocol takes one state per line and holds it until the
 //! next line. `quit` (or end of input) stops the pad.
 
-use pad_core::{Buttons, Dpad, Frame};
+use pad_core::{Buttons, Dpad, Frame, PinSample};
 use std::time::Duration;
 
-/// What the pad holds: buttons and D-pad directions, all digital.
+/// What the pad holds: buttons and D-pad directions, all digital, and
+/// pins (for the learn identity).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Held {
     pub buttons: Buttons,
     pub dpad: Dpad,
+    pub pins: u64,
 }
 
 impl Held {
     pub fn frame(&self) -> Frame {
         Frame { buttons: self.buttons, dpad: self.dpad, ..Frame::default() }
     }
+
+    pub fn pins(&self) -> PinSample {
+        PinSample(self.pins)
+    }
 }
+
+/// The pins `gpioN` can name: the learn identity's 48.
+const PINS: u32 = pad_identity::learn::PINS as u32;
 
 /// One step of a script.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,6 +90,8 @@ pub fn parse_held(s: &str) -> Result<Held, String> {
             held.buttons |= *b;
         } else if let Some((_, d)) = DIRECTIONS.iter().find(|(n, _)| *n == lower) {
             held.dpad |= *d;
+        } else if let Some(pin) = lower.strip_prefix("gpio").and_then(|n| n.parse::<u32>().ok()).filter(|n| *n < PINS) {
+            held.pins |= 1 << pin;
         } else {
             return Err(format!("unknown input `{name}`"));
         }
@@ -147,6 +159,10 @@ mod tests {
         assert_eq!(parse_held("x").unwrap().buttons, Buttons::WEST);
         assert_eq!(parse_held("y").unwrap().buttons, Buttons::NORTH);
         assert!(parse_held("south+nope").unwrap_err().contains("nope"));
+        let h = parse_held("gpio0+gpio47+south").unwrap();
+        assert_eq!((h.pins, h.buttons), (1 | 1 << 47, Buttons::SOUTH));
+        assert!(parse_held("gpio48").is_err());
+        assert!(parse_held("gpio").is_err());
     }
 
     #[test]

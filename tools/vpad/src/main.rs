@@ -13,7 +13,8 @@ usage: vpad IDENTITY [options]
 
 Presents an identity on dummy_hcd through /dev/raw-gadget. IDENTITY is
 xinput (045e:028e), hid (the HID gamepad, 1209:0001), keyboard
-(1209:0002, the default keymap) or hori (the Switch pad, 0f0d:0092).
+(1209:0002, the default keymap), hori (the Switch pad, 0f0d:0092) or
+learn (button n is GPIO n, 1209:0003).
 
 options:
   --script STEPS     hold each state for its time, then release all.
@@ -28,7 +29,7 @@ options:
   -v                 log every control request
 
 Without --script, stdin holds one state per line (`south+dpad-up`,
-`none`), until `quit` or end of input.";
+`gpio5+gpio27`, `none`), until `quit` or end of input.";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -81,6 +82,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
 
 fn hold(shared: &Shared, held: Held) {
     *shared.frame.lock().unwrap() = held.frame();
+    *shared.pins.lock().unwrap() = held.pins();
 }
 
 fn play(shared: &Shared, steps: &[Step], delay: Duration, once: bool) {

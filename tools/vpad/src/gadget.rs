@@ -4,8 +4,8 @@
 use crate::endpoints::{endpoint_descriptors, patch_config, plan};
 use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
-use pad_core::Frame;
-use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, xinput};
+use pad_core::{Frame, PinSample};
+use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,8 @@ use std::time::Duration;
 pub struct Identity {
     pub name: &'static str,
     pub descriptors: Descriptors,
-    pub encode: fn(&Frame) -> Vec<u8>,
+    /// The report from the held frame and pins.
+    pub encode: fn(&Frame, PinSample) -> Vec<u8>,
     pub feedback: fn(&[u8]) -> Option<Feedback>,
     /// The replies to vendor IN requests to an interface (the firmware
     /// gives the same); `None` stalls them.
@@ -29,7 +30,7 @@ pub struct Identity {
 pub const XINPUT: Identity = Identity {
     name: "xinput",
     descriptors: xinput::DESCRIPTORS,
-    encode: |f| xinput::encode(f).to_vec(),
+    encode: |f, _| xinput::encode(f).to_vec(),
     feedback: xinput::feedback,
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
@@ -38,7 +39,7 @@ pub const XINPUT: Identity = Identity {
 pub const HID_GAMEPAD: Identity = Identity {
     name: "hid",
     descriptors: hid_gamepad::DESCRIPTORS,
-    encode: |f| hid_gamepad::encode(f).to_vec(),
+    encode: |f, _| hid_gamepad::encode(f).to_vec(),
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hid_gamepad::REPORT_DESCRIPTOR),
@@ -47,7 +48,7 @@ pub const HID_GAMEPAD: Identity = Identity {
 pub const KEYBOARD: Identity = Identity {
     name: "keyboard",
     descriptors: keyboard::DESCRIPTORS,
-    encode: |f| keyboard::encode(f).to_vec(),
+    encode: |f, _| keyboard::encode(f).to_vec(),
     feedback: keyboard::feedback,
     vendor_in: None,
     hid_report: Some(keyboard::REPORT_DESCRIPTOR),
@@ -56,14 +57,23 @@ pub const KEYBOARD: Identity = Identity {
 pub const HORI: Identity = Identity {
     name: "hori",
     descriptors: hori::DESCRIPTORS,
-    encode: |f| hori::encode(f).to_vec(),
+    encode: |f, _| hori::encode(f).to_vec(),
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hori::REPORT_DESCRIPTOR),
 };
 
+pub const LEARN: Identity = Identity {
+    name: "learn",
+    descriptors: learn::DESCRIPTORS,
+    encode: |_, pins| learn::encode(pins).to_vec(),
+    feedback: |_| None,
+    vendor_in: None,
+    hid_report: Some(learn::REPORT_DESCRIPTOR),
+};
+
 /// Every identity, by the name on the command line.
-pub const IDENTITIES: [Identity; 4] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI];
+pub const IDENTITIES: [Identity; 5] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN];
 
 pub struct Options {
     /// The UDC driver and device: `dummy_udc` and `dummy_udc.0`.
@@ -83,6 +93,8 @@ impl Default for Options {
 #[derive(Clone, Default)]
 pub struct Shared {
     pub frame: Arc<Mutex<Frame>>,
+    /// The held pins, for the learn identity.
+    pub pins: Arc<Mutex<PinSample>>,
     /// Set when the host has configured the device.
     pub configured: Arc<AtomicBool>,
 }
@@ -220,12 +232,13 @@ fn start_endpoints(g: &Arc<RawGadget>, id: Identity, config: &[u8], shared: &Sha
     let feedback_out = (0..first).find(|&i| descriptors[i][2] & 0x80 == 0);
 
     if let Some(i) = report_in {
-        let (g, h, frame, encode) = (g.clone(), handles[i], shared.frame.clone(), id.encode);
+        let (g, h, frame, pins, encode) = (g.clone(), handles[i], shared.frame.clone(), shared.pins.clone(), id.encode);
         thread::spawn(move || {
             let mut failing = false;
             let mut sent = 0u64;
             loop {
-                let report = encode(&frame.lock().unwrap());
+                let pins = *pins.lock().unwrap();
+                let report = encode(&frame.lock().unwrap(), pins);
                 match g.ep_write(h, &report) {
                     Ok(_) => {
                         if failing || (verbose && sent == 0) {
