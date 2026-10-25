@@ -1,0 +1,114 @@
+---
+title: "Decisions"
+weight: 1
+---
+
+The decisions so far, newest first, and the proposals that wait for a
+decision. Each line links to the section that has the details.
+
+## Open proposals
+
+| Topic | Proposal | Section |
+|---|---|---|
+| Windows | A WinUSB vendor interface in the PC identities, never in console identities. Decide in M4. | [§8.1](design/control-channel.md#81-two-transports-one-protocol) |
+| Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
+| Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
+| Embassy | Go or no-go after the M0 measurements. | [roadmap](roadmap.md) |
+
+## 2026-10-25
+
+**Process**
+
+- Working model: the main session manages; subagent builders work in
+  local worktrees; everything is local, no GitHub. Tests: host tests,
+  a virtual USB pad on Linux, and hardware rounds by the owner with
+  `tools/hwtest`. ([How we work](process.md))
+- Priorities: PC and Nintendo Switch 1 and 2 first. PlayStation, Xbox,
+  authentication and the host port are parked: no work until there is a
+  console to test on. The design keeps room for them.
+  ([§5](design/platforms.md))
+- An identity must work on its host; it does not need to copy GP2040-CE.
+  XInput uses the smallest descriptors that pass on Windows, Linux and
+  Steam. ([§5](design/platforms.md))
+- The Switch (HORI) identity moves into M1, with a test on the Switch 1
+  and the Switch 2. The Switch 2 Pro identity comes in M4 only if HORI is
+  not enough. ([roadmap](roadmap.md))
+- The GP2040-CE fork is frozen at control channel 1.16; new features only
+  when essential. ([fork assessment](fork-assessment.md))
+- GP2040-CE is a reference that we read with skepticism. We design our own
+  architecture for the same goals.
+- gamepadii is a sister project. The two projects agree on changes in a
+  joint session. Public gamepadii text does not name this project.
+- Tool scope: the tools in this repository flash the right UF2, give
+  essential diagnostics, and bring a pad back to a working state. The
+  user experience (profiles, import, model choice) is gamepadii's.
+- Rust 1.99 everywhere: the toolchain is pinned, every crate declares
+  `rust-version = "1.99"`, and gamepadii uses the same version. The two
+  projects raise it together. ([§10.8](design/rust-stack.md#108-tooling-and-tests))
+
+**Boards and models** ([§6.7](design/boards-and-models.md))
+
+- Three layers: board (the PCB, one UF2), model (the case, stored as
+  `model_id`), profile (key → action).
+- Model files have key IDs, positions in mm, a face (top, front, side),
+  printed labels per platform (which can be empty), and
+  `source: measured | unverified`.
+- The model data and the learn wizard (a TUI) are in this repository. The
+  learn identity (HID button *n* = GPIO *n*) lets the wizard work in M1.
+- A new pad starts with the model unset. A press on a key that the model
+  does not have flags the model as wrong. Until the model is confirmed,
+  the BOOTSEL and configuration combos use only the keys that all models
+  of the board have.
+- Scope: the COSMOX family. The S16 is the only `measured` model; the
+  others are `unverified`. HauteBox Zero/One are out of scope.
+
+**Configuration** ([§7](design/configuration.md))
+
+- The Fn key (the turbo key on the S16) is tap-hold: a long hold (2 s
+  default, adjustable) opens the global system layer; a short hold with
+  other keys is the per-profile shift layer; a tap is assignable (turbo
+  by default). Profiles cannot change the system layer.
+  ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
+- Up to 16 profile slots on the pad; the cycle hotkey uses only the
+  enabled ones; the RAM-only game slot is extra.
+- CBOR with `minicbor` for the flash records and the channel messages.
+- No GP2040-CE import. Profiles move through the gamepadii library
+  (`gamepadii library pull`); global settings are set again.
+- The firmware does not keep the old GP2040-CE config. It formats that
+  flash range at the first boot. The user backs up before the first
+  flash.
+
+**Control channel** ([§8](design/control-channel.md))
+
+- USB IDs: pid.codes test PIDs `1209:0001`–`0004` (HID, keyboard,
+  learn, config) while the project is private; our own PIDs when it goes
+  public. ([§8.6](design/control-channel.md#86-usb-ids))
+- The EP0 channel is the main transport, in every mode. A bulk config
+  identity comes in M4.
+- The setup packet and HELLO keep the shape of the fork's v1, so one
+  probe finds both firmwares.
+- Direct reads (Hello, Status, Events, InputState) take one IN transfer.
+  Writes and slow work use submit-then-collect, with safe retries by seq.
+- CBOR with a CDDL spec (RFC 8610) in `pad-proto`, checked in CI against
+  golden fixtures, so clients in other languages are possible.
+- Capabilities are a CBOR set. Logical buttons use the Linux gamepad
+  names (`south`, `east`, …).
+- `ListProfiles` returns a hash for each profile, computed by the pad;
+  gamepadii stores it and does not compute its own.
+- `InputState` resyncs after lost events. Input events carry the key ID
+  and the logical result.
+- Version guardrails: the firmware describes itself and validates every
+  write; gamepadii selects the backend, gates features, and keeps a
+  minimal deny list of bad releases by `build_id`.
+  ([§8.7](design/control-channel.md#87-version-guardrails-who-does-what))
+
+## 2026-10-18
+
+- Continue the GP2040-CE fork for what gamepadii needs; start this
+  firmware in parallel. ([fork assessment](fork-assessment.md))
+- Console authentication is low priority; it is the last milestone (M6).
+  ([§5](design/platforms.md))
+- The roadmap: milestones M0 to M6, each with an exit test on hardware.
+  ([roadmap](roadmap.md))
+- embassy-rp and embassy-usb for the draft, to confirm in M0.
+  ([§10](design/rust-stack.md))

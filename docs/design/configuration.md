@@ -1,0 +1,105 @@
+---
+title: "Configuration"
+weight: 6
+---
+
+## 7. Configuration
+
+### 7.1 Schema
+
+A Rust struct tree, derived from today's `Config` but cleaned:
+
+- no deprecated fields, no migration booleans, no "zapped on write"
+  PS4 private key fields in the exported form
+- one `schema_version: u16` at the top
+- `model_id`: the model of this pad (§6.7); the board's default model
+  until the user chooses one
+- profiles as a list of up to 16 slots (decided 2026-10-25). A profile
+  is about 300–600 bytes of CBOR, so 16 use less than 10 KB of the
+  storage. The profile-cycle hotkey goes only through the slots marked
+  enabled; the OLED menu can choose any slot. gamepadii decides how many
+  slots it fills. The RAM-only game slot is in addition to the 16.
+- the lights, layouts and splash as references to board presets when
+  they are unchanged, and as full data only when the user changed them
+  (this keeps a typical config under 4 KB)
+- per-identity sections only for the identities we build
+
+### 7.2 Codec and storage
+
+- Encoding: CBOR with `minicbor` (decided 2026-10-25, see §8.4). Each
+  field has a fixed index (`#[n(1)]`), so a firmware reads the records of
+  an older or a newer firmware: an unknown field is skipped, a missing
+  field is "not set". The same Rust types are the config in RAM, the
+  flash records and the channel messages. No migration code is needed
+  for an added field.
+- Flash: a key-value map over the last 64 KB of flash with
+  `sequential-storage` (§10.5). One key per config section, so a profile
+  save rewrites one small record. The crate gives wear levelling, a CRC
+  per record and power-fail safety. The hand-written alternative is two
+  slots with a generation counter; it is simpler to reason about, but it
+  rewrites everything on each save and it is more code to test. The
+  draft takes the crate.
+- The PS4 key material (if a user has it) is a separate record, never
+  exported over the channel.
+
+### 7.3 Import from GP2040-CE
+
+Decided 2026-10-25: **no import tool, and no protobuf in the firmware.**
+The user's profiles go into the gamepadii profile library on the computer
+(`gamepadii library pull`, KDL files), and gamepadii writes them to the
+new firmware. Global settings (LEDs, OLED, hotkeys, add-ons) are not
+carried over; the user sets them again in gamepadii.
+
+Decided 2026-10-25: **the firmware does not keep the old config.**
+Flashing a UF2 does not erase the 32 KB at `0x101F8000`, but the firmware
+owns that range: at the first boot it finds no valid storage there and
+formats it. The backup is the user's job, before the flash:
+
+Our flashing tool and our docs say this before a first flash over
+GP2040-CE:
+
+1. Run `gamepadii library pull`, to keep the profiles.
+2. For a way back to GP2040-CE, also keep a full backup: `gamepadii
+   backup`, a web-config backup, or `picotool save -r 0x101F8000
+   0x10200000 old-config.bin` in BOOTSEL.
+
+The text below is the earlier plan, an import in the firmware. It stays
+as a reference only.
+
+On first boot, if neither slot is valid and the 32 KB at `0x101F8000` end
+with the magic `0xD2F1E365` and the CRC matches, decode the nanopb
+`Config` and convert what we keep: profiles, hotkeys, keyboard map,
+gamepad options, the LED options and animation profiles, the display
+options, the analog options. Then write our slot. The user keeps their
+settings. This is the only place where a protobuf decoder is needed; a
+minimal one for proto2 varints, strings and submessages is small.
+
+### 7.4 Hotkeys and the Fn key
+
+Decided 2026-10-25. Profiles own their hotkeys (gamepadii wish 8), so a
+profile could remove the hotkey that leaves it. To prevent that, the
+system functions live on one **Fn key**, outside every profile. On the
+S16 the Fn key is the turbo key (GPIO 14 in GP2040-CE data, not verified;
+the learn wizard confirms it). This follows the fork today, where a hold
+of the turbo key opens the menu.
+
+The Fn key is a tap-hold key:
+
+| Gesture | Action | Stored |
+|---|---|---|
+| Hold for the long-hold time | the **system layer**: the OLED menu, profile switch, BOOTSEL, go to a safe profile | global, never in a profile |
+| Fn + Start (the exact combo is open) | opens the system layer at once | global |
+| Hold for less, with other keys | the **shift layer**: Fn + key gives an action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
+| Tap alone | an assignable action; turbo by default | each profile |
+
+- The long-hold time is a global setting. The default is **2 s**.
+- A tap is known only when the key goes up before the long-hold time. So
+  the tap action always comes late. gamepadii must not offer a game
+  button for the tap, or must offer an "immediate" mode that has no tap
+  and no long hold (then the fallback combo below opens the system
+  layer).
+- A model with no Fn key uses a fallback combo (S1 + S2 held) for the
+  system layer. Until the model is confirmed, only the keys that every
+  model of the board has open the system layer (§6.7).
+- A profile cannot change the system layer. It can change only the tap
+  and the shift layer.

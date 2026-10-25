@@ -5,11 +5,14 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
-**Status: research.** No code exists yet. The design draft is in
-[docs/DESIGN.md](docs/DESIGN.md), and the assessment of the C++ fork in
-[docs/FORK-ASSESSMENT.md](docs/FORK-ASSESSMENT.md), and the milestones in
-[docs/ROADMAP.md](docs/ROADMAP.md). The words that are new are in the design's
-glossary.
+**Status: design review, M0 starting.** The documentation is in
+[docs/](docs/): the [design](docs/design/), the
+[decisions](docs/decisions.md), the [roadmap](docs/roadmap.md) and the
+[fork assessment](docs/fork-assessment.md). The words that are new are in
+the [glossary](docs/design/glossary.md).
+
+To read it as a site: `hugo server --source site`, then open
+<http://localhost:1313/>.
 
 ## Rules for implementers
 

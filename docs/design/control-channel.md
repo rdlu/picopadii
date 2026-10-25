@@ -1,0 +1,294 @@
+---
+title: "Control channel"
+weight: 7
+---
+
+## 8. The control channel, version 2
+
+gamepadii is ours, so the protocol is ours. gamepadii is a sister
+project: the two repositories agree on changes in a joint session, and
+`pad-proto` is the shared spec. What gamepadii asks for is in its
+`docs/research/new-firmware-wishlist.md`. The rules that stay:
+
+- In a console mode, the console sees the identity byte for byte. No new
+  interface, no new string, no new endpoint.
+- Nothing slow runs in a USB control callback.
+- Any change that does not need a restart happens live and RAM only
+  unless the host asks to save. Nothing saves to flash as a side effect,
+  a hotkey included.
+
+### 8.1 Two transports, one protocol
+
+| Transport | When | Speed | What it is for |
+|---|---|---|---|
+| **EP0 channel** | every mode, while the user plays | control transfers of up to 512 bytes, tens of KB/s | everything gamepadii does each day: status, profiles, sections, transactions, events, the learn tools |
+| **Config identity** | a dedicated boot mode (replaces web-config) | bulk endpoints, hundreds of KB/s | firmware update, full backup and restore, Windows and macOS, a WebUSB page later |
+
+The EP0 channel is the main transport. On Linux a device-level vendor
+request needs no interface claim, so the kernel driver (xpad, usbhid)
+stays bound and the pad keeps working (gamepadii
+`docs/design/control-channel.md` §2.2). On Windows a program cannot send
+it to a device that xusb22 or HID owns, so Windows uses the config
+identity.
+
+The config identity is a vendor-class interface with two bulk endpoints,
+plus WebUSB and MS OS 2.0 descriptors so Windows binds WinUSB with no
+driver install. It is a normal USB identity in the table of §5; it has
+no network stack.
+
+Open: a WinUSB vendor interface in the PC identities (HID, keyboard,
+maybe XInput), so that Windows gets the channel with no restart. Never in
+a console identity. Decide in M4, not before.
+
+### 8.2 The link and the framing
+
+**Setup packet.** The same shape as the fork's v1: `bmRequestType`
+`0xC0` (IN) or `0x40` (OUT), `bRequest 0x47`, `wIndex 0x50nn`. One HELLO
+probe then finds a fork pad and a picopadii pad; the reply magic and the
+major version tell them apart. The v1 safety rules stay: a magic plus the
+echo of a host nonce, a session token in each OUT, no OUT before a valid
+HELLO. They are still necessary, because the XInput identity borrows
+`045e:028e`, the ID of real Xbox 360 pads.
+
+The cost of a request is the number of USB round trips (about 1 ms each
+through Linux usbfs, an estimate), not the encoding (microseconds). So
+there are two kinds of request (proposed by gamepadii, 2026-10-25):
+
+**Direct reads: one IN transfer.** The argument is in `wValue` (and the
+low byte of `wIndex` if necessary). The pad answers at once with a copy
+of data that is already in RAM: `Hello`, `Status`, `Events { since }`
+(the seq in `wValue`), `InputState`. These reads only copy, so they keep
+the callback rule. A direct read needs a valid HELLO first (except
+HELLO itself), but no token, as in v1. Data that core 0 writes while the
+USB handler reads it (the event ring, the input state) must be safe to
+read at any time: if the USB handler and the input loop are tasks of the
+same core 0 executor, they cannot interrupt each other; if the USB
+handler runs at interrupt priority, use a seqlock or a double buffer.
+
+**Submit, then collect: for writes and slow work.** `Begin`, `Put`,
+`Apply`, `Save`, `Revert`, `SetProfile`, `SetMode`, `Restart`,
+`FactoryReset`, and every read that needs work on core 0 (for example
+`GetSection`, which encodes a section into a buffer).
+
+1. `OUT` carries one request: an 8-byte header (token `u32`, seq `u16`,
+   flags `u16`) and the CBOR message, at most 512 bytes.
+2. The USB handler only copies the request into a queue. The core 0 loop
+   does the work at a safe point (§6.5 step 8).
+3. `IN` collects the reply for that seq. If the work is not finished, the
+   reply is `Pending` and the host asks again.
+
+embassy-usb must answer an IN at once, with no blocking, so this shape
+keeps the callback rule by construction.
+
+**Safe retries.** The pad keeps the reply to the last seq. A request with
+the same seq again returns that reply and does not do the work again.
+This matters for `Apply`, `Save` and `Restart` after a host timeout.
+
+**Large data.** A section over 512 bytes moves in parts, by offset. A
+transaction ends with the length and a CRC-32 of all staged data, so a
+host bug cannot reach the flash.
+
+On the config identity the same header and messages go over the bulk
+endpoints, with no 512-byte limit.
+
+### 8.3 Messages
+
+Rust types in `pad-proto`, encoded as CBOR with `minicbor`. The groups:
+
+- `Hello { nonce } → { magic, major, minor, capabilities, build_id,
+  token, board, model_id, model_hash, modes }`. `build_id` is the git
+  hash plus a dirty flag; it changes with each fix.
+- `Status → { mode, profile, flags, uptime, change_counter, last_result }`.
+  waybar compares `change_counter` and reads more only when it changed.
+- Sections: `GetSection { id, offset }` for the model, the board
+  defaults, each profile, the global settings.
+- Transactions: `Begin`, `Put { section, offset, bytes }`,
+  `Apply { target: Ram | Flash, len, crc }`, `Save` (RAM to flash),
+  `Revert` (flash to RAM, with no restart). Each reply that changes
+  something says its effect: `Live`, `NeedsRestart` or `Reenumerates`.
+- Profiles: `ListProfiles → [{ id, name, hash }]`, `SetProfile { n,
+  persist }`, and the RAM-only game slot. The pad computes the hash of
+  each stored profile and returns it after each write; gamepadii keeps
+  that value and does not compute its own. Then a different hash always
+  means that the profile on the pad changed.
+- `InputState`: the full state now (keys held, logical buttons, sticks,
+  triggers). The host reads it after a gap in the event seq.
+- `SetMode { mode, one_boot }`, `Restart { into: Pad | ConfigIdentity |
+  Bootsel }`, `FactoryReset { confirm_token }`.
+- `Events { since: seq }` (§8.5).
+- Learn and test tools: `Identify { key }` (blink the LED under a key),
+  `HeldPins`, `AdcSample { pin }`.
+- `Log` and `CrashRecord`: a structured event log (not `defmt` frames,
+  which need the ELF of that exact build), and the panic message and
+  reset reason from RAM that survives a reset.
+
+**Errors** are structured: a code, the section, and the path of the
+field, for example `profile[3].hotkeys[2]: key not on this model`.
+
+### 8.4 Encoding and evolution
+
+The firmware, gamepadii and the flash records are each a different
+version on a user's desk. Syncing the two projects does not sync what is
+installed. So the encoding must have tagged fields. CBOR with `minicbor`
+(decided 2026-10-25) gives that with no code generation: the domain
+types are the wire types and the record types.
+
+Rules:
+
+- Each field has a fixed index (`#[n(k)]`). An index is never reused;
+  a removed field leaves its index unused.
+- Each setting field is optional. A write changes only the fields that
+  are present. "Not sent" never means "zero".
+- A new feature is a new field or a new message, and a new capability.
+  Capabilities are a CBOR set of small numbers, not a fixed bitmap, so
+  they do not run out. A host uses a message only when `Hello` lists its
+  capability.
+- Logical buttons on the wire have neutral names, the Linux gamepad
+  names (`south`, `east`, `west`, `north`, `tl`, `tr`, `tl2`, `tr2`,
+  `select`, `start`, `thumbl`, `thumbr`, `mode`, and `misc1` for the
+  capture key), not B1/B2. The bit positions in the frame stay as today.
+- Every list and string has a fixed maximum length (`heapless`), so each
+  buffer has a size known at build time and the firmware needs no
+  allocator.
+- `pad-proto` ships golden byte fixtures for each message. Both
+  repositories test against them.
+
+**The CDDL spec (decided 2026-10-25).** A client in another language
+(a Python script, a web page, a third-party tool) must be possible. CBOR
+has a library in every common language; what such a client needs is the
+schema. `pad-proto` ships a CDDL file (RFC 8610) that lists every
+message, field index and type. The Rust types stay the source of truth:
+CI checks that each golden fixture validates against the CDDL, and that
+the CDDL covers each Rust type, so the spec cannot drift from the code.
+A browser page can also use `pad-proto` compiled to WebAssembly.
+
+We considered postcard (no field tags, so each schema change needs
+versioned decoders) and protobuf (tagged, but a `.proto` file, generated
+types and conversion code in the firmware). Protobuf's advantage is
+generated classes for clients in other languages; CBOR plus the CDDL
+spec and the fixtures covers that need with less firmware code.
+
+### 8.5 Events
+
+On EP0 the pad cannot push. It keeps one ring of events, each with a
+`seq` and a time in µs: an input edge (with the time the report was
+queued), profile changed, setting changed, restart pending. An input
+edge gives both sides: the key ID and the logical result.
+`Events { since }` returns a batch; a gap in `seq` shows lost events,
+and the host then reads `InputState` to resync.
+The TUI polls each 10–15 ms while a live screen is visible. On the
+config identity the same events stream. gamepadii's `InputStream` hides
+the difference.
+
+### 8.6 USB IDs
+
+Decided 2026-10-25: **pid.codes test IDs while the project is private.**
+pid.codes gives open-source projects a free product ID under its vendor
+ID `0x1209`, and keeps `0x0001`–`0x0010` as shared test PIDs. Anyone can
+use a test PID, so it is not unique to us, but it is free, needs no
+public request, and is not the ID of a real product.
+
+| Identity | VID:PID |
+|---|---|
+| HID gamepad | `1209:0001` |
+| Keyboard | `1209:0002` |
+| Learn identity | `1209:0003` |
+| Config identity | `1209:0004` |
+
+Each identity has its own PID, because Windows keeps the driver choice
+for each VID:PID. The console identities and XInput keep the IDs that
+their hosts expect (XInput: `045E:028E`).
+
+When the project goes public, we ask pid.codes for our own PIDs (a pull
+request on its GitHub repository, with the project name and the
+licence; MIT qualifies) and move to them. gamepadii's udev rule then
+matches only our pads.
+
+For comparison, GP2040-CE has no ID of its own: each mode borrows a real
+product's ID (Silicon Labs `10C4:82C0` for HID, HORI `0F0D:0092` for
+Switch, Sony and Razer IDs for PlayStation), and the keyboard and
+web-config modes use `CAFE`, the unregistered TinyUSB example vendor.
+
+### 8.7 Version guardrails: who does what
+
+A user can have any firmware with any gamepadii, and flash records from
+an older or a newer firmware. The rule for the split: **the firmware
+tells the truth about itself and refuses what is unsafe or invalid; the
+host knows about many firmwares and decides what to do with the user.**
+The firmware never depends on a check that only the host does.
+
+**In the firmware (this repository):**
+
+1. **Self-description.** `Hello` gives major, minor, capabilities,
+   `build_id`, `model_id` and `model_hash`. The firmware speaks one major
+   version only.
+2. **Capabilities are the only feature switch.** A fix that changes
+   behaviour a host depends on adds a capability. The aim: a host never
+   needs a table of picopadii builds with known problems. A capability
+   cannot fix a build that users already have, so gamepadii keeps a
+   minimal deny list by `build_id` for a bad release (gamepadii item 3).
+   Each entry in that list is a firmware bug to fix.
+3. **Validation of every write**, whatever the host checked before:
+   ranges, keys that exist on the model, hotkeys and boot keys that do not
+   lock the user out of BOOTSEL (§6.7), sizes, the CRC of a transaction.
+   A failed transaction changes nothing.
+4. **No silent loss in a write.** A newer host can send a field that this
+   firmware does not know. The firmware does not apply the write as if it
+   were complete: the reply lists the paths of the fields it did not
+   apply (`ignored`). The host decides what to tell the user.
+5. **No silent loss in flash.** Each record keeps the schema minor of
+   the firmware that wrote it. After a downgrade, an older firmware reads
+   a newer record and skips the fields it does not know. If it then saved
+   that record, the newer settings would be lost. So it refuses a save
+   over a record from a newer minor, unless the host sends `force`, and
+   `Status` shows a flag "config from a newer firmware".
+6. **Confirmation for destructive commands.** `FactoryReset` and a save
+   with `force` need a confirmation token from a previous reply. A
+   command needs a session token from `Hello`.
+
+**In gamepadii:**
+
+1. **Backend selection.** One HELLO probe; the magic and the major choose
+   the `gp2040` backend (channel v1) or the `picopadii` backend (v2). An
+   unknown major means read-only status at most, and a message to update
+   gamepadii.
+2. **Feature gating by capability.** The UI shows only what the pad can
+   do. For picopadii, gamepadii does not compare version numbers.
+3. **The quirk table for GP2040-CE** (the `git describe` checks, the
+   `getConfig` fix, the two firmware lines) stays in the `gp2040` backend.
+   The `picopadii` backend has no quirk table, only the minimal deny
+   list of bad releases by `build_id` (firmware guardrail 2).
+4. **Telling the user what to do:** update gamepadii, update the
+   firmware, the right UF2 for the board, what a downgrade means.
+5. **The `ignored` list and the "newer config" flag:** turn them into
+   warnings and choices for the user.
+6. **Profiles across models and versions:** a library profile that names
+   a key the model does not have, or a field the firmware does not know,
+   is applied without it, with a warning.
+7. **Backups** record `build_id` and `model_id`. A restore to another
+   version or model warns first.
+8. **Checks before a write** are for a better message only. The firmware
+   checks again.
+
+**Shared (`pad-proto`):** the golden fixtures of each released minor stay
+in the crate. CI tests the current gamepadii against the fixtures of
+every released firmware minor, and the current firmware against records
+and messages from older minors.
+
+### 8.8 The plan by milestone
+
+| Milestone | Transport |
+|---|---|
+| M1 | none; the learn identity is read through hidraw |
+| M2 | the EP0 channel with the M2 message set; a `picopadii` backend in gamepadii next to the `gp2040` backend |
+| M4 | the config identity |
+| later | maybe the WinUSB interface in the PC identities (§8.1) |
+
+### 8.9 The platforms gamepadii runs on
+
+gamepadii is Linux-only today, and the Tauri GUI comes later. Until it
+exists, a Windows or macOS user of our firmware can only use the hotkeys
+and the OLED menu. A tiny WebUSB page (served from gamepadii.dlu.one,
+not from the pad) is the cheapest cross-platform fallback and reuses
+`pad-proto` compiled to WebAssembly. Keep it in mind; do not build it
+first.

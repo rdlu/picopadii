@@ -1,0 +1,40 @@
+---
+title: "Glossary"
+weight: 10
+---
+
+## 12. Glossary (new words for this design)
+
+| Term | Meaning |
+|---|---|
+| identity | One USB device personality for one platform: the descriptors, the report format, the feedback format, the control requests. GP2040-CE calls it an input mode driver. |
+| frame | The logical state of the pad after the pipeline, for one pass: buttons, D-pad, sticks, triggers, aux. |
+| pin sample | The debounced state of every GPIO as one 64-bit mask. |
+| pin map | One profile: the action of each GPIO. |
+| stage | One step of the input pipeline. It changes a frame and nothing else. |
+| intent | A small value a stage emits when the pad must do something outside the frame, for example load profile 3 or restart. |
+| feedback | Data the host sends to the pad: rumble, player number, light bar colour. |
+| snapshot | The frame plus the feedback plus the mode and the profile, published from core 0 to core 1. |
+| service | A task on core 1 that consumes snapshots and drives an output: lights, screen, rumble, storage. GP2040-CE calls these add-ons too. |
+| lights | The list of LEDs on the pad with their positions and types. One LED frame is the RGB value for each. |
+| board file | The data file that describes one PCB: pins, peripherals, boot defaults, and the models the UF2 carries. It replaces the electrical part of `BoardConfig.h`. |
+| model | One case that uses a board: which keys exist, where they are, the LED chain. Chosen by the user and kept in the config, because the firmware cannot detect it. |
+| key | One physical switch on a model. It has a key ID that is stable within a board, a GPIO, a face, a position in mm and a label. |
+| face | The side of the case where a key is: top, front or side. |
+| learn identity | A HID identity where button *n* is GPIO *n*. The learn wizard uses it to find which GPIO each key is on. |
+| learn wizard | The TUI in this repository that makes a model file from a real pad. |
+| record | One stored config section in the flash map: a key, the CBOR bytes, a CRC. |
+| section | One top-level part of the config (gamepad options, a profile, the lights, …). The channel reads and writes whole sections. |
+| config identity | The USB identity the pad uses in the configuration boot mode: a vendor interface with bulk endpoints, no network. It replaces web-config. |
+| oracle | The source of the expected result in a test. The console is the final oracle. A capture from a GP2040-CE pad is the next best one. The C++ source itself is a reference for quirks, not an oracle. |
+| host port | The second USB-C port of the pad, driven by PIO, where a dongle or a controller for authentication is plugged in. |
+| dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
+| tier | A group of identities with the same cost and the same hardware need (§5). |
+
+Words from the gamepadii glossary keep their meaning here: control
+channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,
+stock, HELLO, STALL, RAM only, OLED, LED.
+
+Words not to use: driver (say identity for USB, or HAL driver for a
+peripheral), add-on (say stage or service), web-config (say config
+identity, or configuration mode).

@@ -1,7 +1,10 @@
-# The C++ fork while picopadii is not ready: what gamepadii needs, and the risks
+---
+title: "Fork assessment"
+weight: 5
+---
 
 Status: assessment (2026-10-18). This is a best guess from the surveys in
-[DESIGN.md](DESIGN.md) and from the gamepadii design notes. A later
+[the design](design/_index.md) and from the gamepadii design notes. A later
 session can investigate each point and correct it.
 
 ## 1. The decision
@@ -18,7 +21,7 @@ wants, which lowers the risk of the picopadii protocol design.
 
 In order of value. Everything here fits the EP0 control channel with
 64-byte frames. A full backup over EP0 takes a few seconds, which is
-acceptable. The bulk config identity of DESIGN.md §8 can wait for the
+acceptable. The bulk config identity of [design §8](design/control-channel.md) can wait for the
 Tauri GUI.
 
 1. **Config sections over the channel.** The v2 sketch of the control
@@ -45,13 +48,22 @@ Tauri GUI.
 
 ## 3. The boundary
 
+**Update 2026-10-25: the fork is frozen at control channel 1.16.** New
+features go in only when they are essential. The boundary below was
+passed: the fork also got the lights, the log, the input snapshot,
+keymaps, hotkeys, input options, one-boot modes and turbo. The risks of
+§4 happened as predicted (the Fn+Right freeze, the `getConfig`
+out-of-memory panic, version checks by `git describe`). The protocol
+lessons are in gamepadii's `docs/research/new-firmware-wishlist.md` and
+in [design §8](design/control-channel.md).
+
 Items 1 to 3 go on the fork. After that the fork gets only bug fixes.
 Items 4 to 6 are nice to have; each one adds exposure to the risks below,
 so each needs its own decision.
 
 The picopadii spike (M0) starts now, in parallel with item 1 (decided
 2026-10-18). The spike does not touch the protocol. Only M2, the control
-channel v2, waits for item 1 to ship. See [ROADMAP.md](ROADMAP.md).
+channel v2, waits for item 1 to ship. See [the roadmap](roadmap.md).
 
 ## 4. Risks of staying on the fork
 

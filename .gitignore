@@ -3,3 +3,9 @@
 *.uf2
 *.elf
 *.bin
+
+# Hugo
+/site/public/
+/site/resources/
+.hugo_build.lock
+/pad-rp/target/

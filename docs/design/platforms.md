@@ -1,0 +1,60 @@
+---
+title: "Platforms and tiers"
+weight: 3
+---
+
+## 5. Platform scope and the priorities
+
+**Priorities (decided 2026-10-25): PC and Nintendo Switch first.** The
+user's daily platforms are the PC, a Switch 1 and a Switch 2. The user
+owns no PlayStation and no Xbox, so those identities are **parked**: no
+work and no milestone until there is a need (design room only, see
+below).
+
+**The goal of an identity is to work on its host, not to copy another
+firmware.** The test of the XInput identity is Windows (xusb22), Linux
+(xpad) and Steam/SDL, not a byte-for-byte match with GP2040-CE. We use
+the smallest descriptors that pass on those hosts (M0 tests this). A
+GP2040-CE capture is a reference, not a requirement.
+
+| Priority | Identity | USB class | Needs | Difficulty |
+|---|---|---|---|---|
+| 1 | XInput (for the PC) | vendor 0xFF/0x5D | the gamepad interface, maybe the security interface for Windows (M0 decides); 20-byte report; rumble and LED input | medium |
+| 1 | HID gamepad (DInput) | HID | 9-byte report, VID:PID override | small |
+| 1 | Keyboard | HID boot keyboard | 32-byte bitmap report plus media keys | small |
+| 1 | Switch (HORI Pokken) | HID | 8-byte report, 1 ms. Test on the Switch 1 **and** the Switch 2 | small |
+| 2 | Switch 2 Pro | HID (+ bulk) | the C button, GL/GR, the controller image. Only if the HORI identity is not enough on the Switch 2. GP2040-CE added it on 2026-10-11, partly a draft | medium-large |
+| 3 | Switch Pro (Switch 1) | HID | handshake, subcommands, SPI flash emulation, 5 ms rate rule. A hitbox gains little: rumble and the Pro layout | medium-large |
+| 3 | SInput | HID | an open protocol that SDL 3 knows | later, if wanted |
+| parked | PS3 | HID | 49-byte report, canned feature reports, Linux quirk | medium |
+| parked | PS4 / PS5 | HID | 64-byte report, feature reports 0xF0–0xF3, authentication through the host port (PS5: mandatory), 5 ms keep-alive | large |
+| parked | Xbox 360 (the console) | as XInput | XSM3 authentication (LGPL reference) or a real 360 pad on the host port | large, licence question |
+| parked | Xbox One / Series (GIP) | vendor 0xFF/0x47/0xD0 | GIP framing, authentication relay through the host port | large |
+
+Priority 1 needs no host port and no cryptography.
+
+**What parked means.** The design keeps room, at almost no cost: the
+host port's PIO block and pins stay reserved in the board file, and the
+`Identity` trait keeps its `tick` and `control` hooks (§6.6, §9.1). No
+code is written. A parked identity comes back if the user gets the
+console, or if a friend's console makes a test worth it. A quick win for
+a test evening: the PS4 identity without authentication works for about
+8 minutes, which is enough for a check.
+
+What each platform gets:
+
+| Platform | Now | Parked work would add |
+|---|---|---|
+| PC (Windows, Linux, macOS, Steam) | full: XInput, DInput, keyboard | — |
+| Nintendo Switch 1 | full, with the HORI identity | Switch Pro: rumble and the Pro layout |
+| Nintendo Switch 2 | the HORI identity, if the console accepts it (test in M1) | Switch 2 Pro: the C button, GL/GR |
+| PlayStation 3 | no | full |
+| PlayStation 4 | no | about 8 minutes without authentication; full with a dongle |
+| PlayStation 5 | no | full, through a dongle |
+| Xbox 360 | no (the PC XInput identity does not pass the console's authentication) | with a real 360 pad as the dongle |
+| Xbox One / Series | no | full, through a dongle |
+
+The Haute42 defaults today are: boot with B4 held gives PS5, R1 held gives
+Xbox One, both with USB authentication through the second USB-C port. An
+S16 user who moves to our firmware loses these two boot buttons. gamepadii
+should say so when it installs the firmware.

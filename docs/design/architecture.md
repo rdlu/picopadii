@@ -1,0 +1,155 @@
+---
+title: "Architecture"
+weight: 4
+---
+
+## 6. The ideal architecture
+
+### 6.1 Principles
+
+1. **Everything that can run on the computer, runs on the computer.** The
+   pipeline, the report encoders, the LED composer, the OLED screens, the
+   config codec and the protocol are `no_std` library crates with no
+   hardware types. We test them with `cargo test` on Linux, and gamepadii
+   reuses them.
+2. **One owner for each piece of state.** Core 0 owns the input frame and
+   the USB device. Core 1 owns the lights, the display and the feedback
+   outputs. Nothing is shared by a plain write. Core 0 publishes a frame;
+   core 1 reads the newest one.
+3. **The config is immutable while it runs.** A change makes a new config
+   value. The firmware swaps the active pointer at a safe point in the
+   loop. No code reads a half-written setting.
+4. **No blocking call in the input loop.** No sleep, no flash write, no
+   synchronous USB host transfer. Slow work goes to core 1 or to a queue.
+5. **Data, not macros.** A board is a data file. A layout is data. A
+   lights preset is data. The build validates them.
+6. **GP2040-CE is a reference for quirks, not a source of truth.** We use
+   the C++ to learn what a console expects on the wire: descriptors,
+   report bytes, timing rules, canned feature reports. We capture those
+   bytes as expected values in tests. We do not port its logic. The C++
+   can have problems nobody has found yet (§3.3 lists the ones we found),
+   so each feature is written from this design and from the goal in §2.
+   When the C++ and the design disagree, the design wins until a console
+   test shows otherwise. The console is the final oracle.
+
+### 6.2 Crates
+
+```
+firmware/                          (workspace)
+  pad-core/        no_std, no alloc   the pipeline: pin sample → frame
+  pad-identity/    no_std             USB identities: descriptors, report
+                                      encode, feedback decode (no USB stack
+                                      types; byte arrays in and out)
+  pad-config/      no_std + std feat  the config schema, defaults, codec,
+                                      validation, import of the old format
+  pad-proto/       no_std + std feat  the control channel: messages, framing,
+                                      capability table (shared with gamepadii)
+  pad-lights/      no_std             lights layout + effects → RGB frame
+  pad-screen/      no_std             OLED screens on embedded-graphics
+  pad-boards/      build-time data    one file per board; generates Rust
+  pad-rp/          the binary         embassy-rp (or rp-hal), tasks, storage,
+                                      USB stack glue, PIO drivers
+  pad-sim/         std binary         runs pad-core + pad-identity + pad-proto
+                                      on Linux as a fake pad for gamepadii
+```
+
+gamepadii-core adds `pad-config` and `pad-proto` as dependencies with the
+`std` feature. The two projects then agree on every byte by construction.
+
+### 6.3 The data types that everything agrees on
+
+- **`PinSample`**: a `u64` mask, one bit per GPIO, 1 = pressed, after
+  debounce. 64 bits cover the 48 GPIOs of the RP2350B.
+- **`PinMap`**: for each GPIO, an `Action` (the GP2040-CE `GpioAction`
+  set, trimmed to what we keep) plus the custom combo masks. One `PinMap`
+  is one profile.
+- **`Frame`**: the logical state. Buttons `u32` (the same bit positions as
+  today), D-pad `u8`, the raw D-pad before cleaning, two sticks as
+  `u16` pairs, two triggers as `u8`, the aux mask (Fn), and a frame
+  counter. Plain old data, `Copy`, about 24 bytes.
+- **`Feedback`**: what the host sent back. Rumble left and right, a player
+  number or an LED pattern, a light bar colour, with an "is fresh" flag.
+- **`Snapshot`**: `Frame` plus `Feedback` plus the active profile number
+  and the mode, published from core 0 to core 1.
+
+### 6.4 The pipeline (pad-core)
+
+A `Stage` is a function `fn(&mut Frame, &Ctx)`. The pipeline is a fixed
+array of stages, in this order:
+
+1. `map`: `PinSample` × `PinMap` → `Frame` (buttons, D-pad, Fn, sustain
+   pins, digital directions, analog directions, custom combos).
+2. `external inputs`: analog sticks from the ADC (deadzones, calibration,
+   smoothing), later encoders and host-port gamepads. They write only the
+   stick and trigger fields.
+3. `direction modifiers`: dual directional merge, invert X/Y, 4-way.
+4. `socd`: the five modes, with the rule that bypass becomes neutral on
+   PS3, PS4, Switch, Switch Pro, Neo Geo (today's `resolveSOCDMode`).
+5. `dpad mode`: digital, left stick or right stick.
+6. `button modifiers`: focus mode, reverse, turbo (with its own
+   `turboState`), macros. Turbo and macros run last, as today.
+7. `hotkeys`: the 16 slots; a match removes the combo's buttons from the
+   frame and emits an `Intent` (change SOCD, load profile 3, restart to
+   web-config, LED brightness up, …). Intents are small enum values that
+   the firmware acts on outside the stage.
+
+Each stage is pure given a `Ctx` (the config, the clock, the stage's own
+small state). This is what makes the pipeline testable on Linux and
+re-usable in `pad-sim`.
+
+### 6.5 The cores and the tasks (pad-rp)
+
+**Core 0, the input core.** One loop, in this order each pass:
+
+1. Read the GPIO bank, debounce (per-pin timestamps as today).
+2. Run the pipeline → `Frame` + intents.
+3. Give the `Frame` to the active identity → report bytes, if changed or
+   if the identity's keep-alive rule says so.
+4. Hand the bytes to the USB device stack (IN endpoint, 1 ms).
+5. Drain the identity's output reports → `Feedback`.
+6. Publish the `Snapshot` (one writer, a sequence-locked double buffer).
+7. Act on intents: profile change (rebuild the `PinMap`, re-init pins),
+   setting changes (make a new config value), restart requests (set a
+   flag), save requests (push to the save queue).
+8. Service the control channel's EP0 requests (they only read the
+   snapshot, write a command to a queue, or copy a chunk of a buffer).
+
+The USB host stack, when present, also runs on core 0 but only in its
+own task with no blocking calls. The authentication state machines run as
+async state machines there.
+
+**Core 1, the service core.** An async executor with these tasks:
+
+- `lights`: each 25 ms, read the newest `Snapshot`, compose the RGB frame
+  (pad-lights), push it to the WS2812 PIO program through DMA.
+- `screen`: each 33–50 ms, read the `Snapshot`, draw the current screen
+  (pad-screen), send the 1 KB framebuffer over I2C with DMA. Only when
+  something changed.
+- `feedback`: rumble PWM, player LEDs PWM, the on-board LED, the buzzer.
+- `storage`: receives "save this config" from a queue, serialises, and
+  writes the flash (pauses core 0 only for the erase and program, see
+  §9.4).
+- `control`: executes control channel commands that take time: build a
+  config section into a buffer, validate a written section, apply it.
+
+Core 0 never waits for core 1. Core 1 only reads what core 0 published.
+
+### 6.6 Identities (pad-identity)
+
+One trait, one struct per platform:
+
+```
+trait Identity {
+    fn descriptors(&self, cfg: &UsbNames) -> Descriptors;   // device, config, strings, HID reports, MS OS
+    fn encode(&mut self, f: &Frame, now: Instant) -> Option<&[u8]>;  // None = nothing to send
+    fn feedback(&mut self, out: &[u8]) -> Option<Feedback>;
+    fn control(&mut self, req: &SetupPacket, data: &[u8]) -> ControlReply; // vendor and class requests
+    fn feature_report(&mut self, id: u8) -> Option<&[u8]>;
+    fn tick(&mut self, now: Instant) -> Vec<HostAction, 4>;  // auth steps, keep-alives
+}
+```
+
+The USB stack glue in `pad-rp` is the only code that knows the USB
+library. The identity code knows only bytes. That is what lets us test
+"PS4 report for this frame equals these 64 bytes" on Linux against a
+capture from the current firmware.
