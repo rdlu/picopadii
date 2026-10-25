@@ -1,6 +1,6 @@
 ---
 title: "Glossary"
-weight: 10
+weight: 11
 ---
 
 ## 12. Glossary (new words for this design)

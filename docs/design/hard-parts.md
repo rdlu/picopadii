@@ -1,6 +1,6 @@
 ---
 title: "The hard parts"
-weight: 8
+weight: 9
 ---
 
 ## 9. The hard parts

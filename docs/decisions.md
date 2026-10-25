@@ -79,6 +79,13 @@ decision. Each line links to the section that has the details.
 - Scope: the COSMOX family. The S16 is the only `measured` model; the
   others are `unverified`. HauteBox Zero/One are out of scope.
 
+**The screen** ([§6.8](design/screen.md))
+
+- Main screen: the profile alone on top; the key map on the left and a
+  status sidebar (mode, SOCD, D-pad, LEDs) on the right; a short input
+  history at the bottom, with arrows and the printed labels, keys held
+  together joined with `+`. Numpad notation maybe later, as an option.
+
 **Configuration** ([§7](design/configuration.md))
 
 - The Fn key (the turbo key on the S16) is tap-hold: Fn + Start (the

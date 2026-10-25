@@ -1,6 +1,6 @@
 ---
 title: "Control channel"
-weight: 7
+weight: 8
 ---
 
 ## 8. The control channel, version 2

@@ -1,6 +1,6 @@
 ---
 title: "The Rust stack"
-weight: 9
+weight: 10
 ---
 
 ## 10. The Rust stack

@@ -1,6 +1,6 @@
 ---
 title: "Configuration"
-weight: 6
+weight: 7
 ---
 
 ## 7. Configuration

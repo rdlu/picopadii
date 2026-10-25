@@ -22,6 +22,7 @@ gamepadii design notes (`docs/DESIGN.md`, `docs/design/control-channel.md`,
 | §5 | [Platforms and tiers](platforms.md) |
 | §6.1–6.6 | [Architecture](architecture.md) |
 | §6.7 | [Boards, models and profiles](boards-and-models.md) |
+| §6.8 | [The screen](screen.md) |
 | §7 | [Configuration](configuration.md) |
 | §8 | [Control channel](control-channel.md) |
 | §9 | [The hard parts](hard-parts.md) |

@@ -1,0 +1,66 @@
+---
+title: "The screen"
+weight: 6
+---
+
+## 6.8 The screen (pad-screen)
+
+The S16 has a 128 × 64 monochrome OLED on I2C. The screen is a service on
+core 1: it reads the snapshot and never touches the input path (§6.5).
+All drawing comes from the model file (§6.7): key positions and printed
+labels. Decided 2026-10-25, except the parts marked proposal or open.
+
+### 6.8.1 The main screen
+
+```
+ 128 × 64
+┌──────────────────────────────────┐
+│ P1 Tekken *                      │  top, 8 px: the profile only
+├──────────────────────┬───────────┤
+│  ○ ○ ○     ● ○ ○ ○   │ XInput    │
+│     ○      ○ ○ ○ ○   │ SOCD N    │  middle, about 46 px:
+│        ○             │ DPAD      │  left about 88 px: the key map
+│                      │ LED 60%   │  right about 40 px: the sidebar
+├──────────────────────┴───────────┤
+│ ↓ ↘ → A   ↓+LB                   │  bottom, about 10 px: the history
+└──────────────────────────────────┘
+```
+
+- **Top:** the profile only: its number and name. A `*` shows that some
+  settings are changed in RAM and not saved (§7.4, the save key).
+- **Key map (middle, left):** one shape per key at the model's position,
+  scaled to the area. A pressed key is filled.
+- **Sidebar (middle, right):** short status lines, about 6 or 7
+  characters each. Proposal, in this order: the input mode (`XInput`,
+  `HID`, `Kbd`, `Switch`), SOCD (`SOCD N` neutral, `SOCD L` last wins,
+  `SOCD U` up priority, …), the D-pad mode (`DPAD`, `LS`, `RS`), the LED
+  state (`LED 60%`, `LED off`). What does not fit is left out; the order
+  is a setting later.
+- **History (bottom):** the last inputs, newest on the right, about 10 to
+  12 entries.
+  - Directions are arrows, diagonals included (`↘`), after SOCD and the
+    D-pad mode, as the host sees them.
+  - Buttons use the label printed on the plate for the active platform
+    (model file: Xbox labels in XInput, PS labels where the platform is
+    PS, the neutral name where the plate has no label).
+  - Keys pressed together (in the same short window, proposal: 16 ms, one
+    game frame) form one entry joined with `+`: `↓+LB`.
+  - An entry that is still held is drawn inverted, so the line also
+    shows what is held now. Entries older than a time (proposal: 2 s)
+    fade out; a new input after a pause starts with a gap.
+- **Later, as an option:** fighting-game numpad notation for the history
+  (`236A`: 2 = down, 3 = down-right, 6 = right; 5 = neutral).
+
+### 6.8.2 Open
+
+- The system layer screen (which-key, §7.4): how the labels of the quick
+  functions show on 128 × 64.
+- The confirmation after a quick function: a short banner, or only the
+  sidebar change.
+- Burn-in: dim or off after a time with no input.
+
+### 6.8.3 Milestones
+
+M0: smoke test (the I2C pins, SSD1306 or SH1106, the pressed keys). M1:
+this main screen, simple. M2: the system layer screen. M3: the polished
+main screen. M4: the full menu, splash, saver ([roadmap](../roadmap.md)).
