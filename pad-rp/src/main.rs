@@ -92,7 +92,10 @@ async fn main(spawner: Spawner) {
     static CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
     static BOS_DESC: StaticCell<[u8; 64]> = StaticCell::new();
     static MSOS_DESC: StaticCell<[u8; 0]> = StaticCell::new();
-    static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
+    // EP0 replies are built in this buffer, string descriptors too. A
+    // string descriptor can be 255 bytes (the XInput security string is
+    // 178), and embassy-usb panics on a smaller buffer.
+    static CONTROL_BUF: StaticCell<[u8; 256]> = StaticCell::new();
     static STRINGS: StaticCell<xinput::Strings> = StaticCell::new();
 
     let driver = usb::Driver::new(p.USB, Irqs);
@@ -102,7 +105,7 @@ async fn main(spawner: Spawner) {
         CONFIG_DESC.init([0; 256]),
         BOS_DESC.init([0; 64]),
         MSOS_DESC.init([]),
-        CONTROL_BUF.init([0; 64]),
+        CONTROL_BUF.init([0; 256]),
     );
     builder.handler(STRINGS.init(xinput::Strings));
     #[cfg(feature = "measure")]

@@ -132,3 +132,19 @@ fn the_variants_share_the_device_descriptor() {
     assert_eq!(DESCRIPTORS_IF0.device_descriptor(), device);
     assert_eq!(DESCRIPTORS_IF01.device_descriptor(), device);
 }
+
+/// The firmware builds each string descriptor in its EP0 control buffer
+/// (256 bytes in pad-rp), and embassy-usb panics when it does not fit. The
+/// security string is 178 bytes: a 64-byte buffer hung the M0 spike after
+/// SET_CONFIGURATION (2026-10-25).
+#[test]
+fn every_string_descriptor_fits_the_control_buffer() {
+    const PAD_RP_CONTROL_BUF: usize = 256;
+    let d = &DESCRIPTORS.device;
+    let interface_strings = (4..=255).map_while(|i| DESCRIPTORS.interface_string(i));
+    let strings = [d.manufacturer, d.product, d.serial].into_iter().chain(interface_strings);
+    let longest = strings.map(|s| 2 + 2 * s.encode_utf16().count()).max().unwrap();
+    assert_eq!(longest, 178);
+    // embassy-usb needs one byte more than the descriptor (`pos + 2 < len`).
+    assert!(longest < PAD_RP_CONTROL_BUF);
+}
