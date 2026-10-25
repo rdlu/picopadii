@@ -335,7 +335,7 @@ firmware.
 
 ### What the firmware does
 
-- **The boot key is R3** (proposal): hold it at plug-in. Two boot keys
+- **The boot key is R3** (decided 2026-10-25): hold it at plug-in. Two boot keys
   held still give the default (XInput); after a crash the keys are not
   read.
 - **The learn identity**, `1209:0003` "picopadii Learn": one HID

@@ -178,7 +178,7 @@ With no key held, the pad starts in the default mode of the profile
 | B2 (B / Circle) | XInput | `045E:028E` |
 | B3 (X / Square) | HID gamepad | `1209:0001` |
 | R2 (RT / R2) | keyboard | `1209:0002` |
-| R3 (proposal, M1 round 6) | learn (button *n* is GPIO *n*, for the learn wizard, §6.7) | `1209:0003` |
+| R3 (decided 2026-10-25) | learn (button *n* is GPIO *n*, for the learn wizard, §6.7) | `1209:0003` |
 
 - B1, B2 and B3 are where the GP2040-CE defaults put the same kinds of
   mode (B1 Switch, B2 XInput, B3 the HID mode that GP2040-CE calls
