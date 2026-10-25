@@ -57,20 +57,17 @@ the new firmware on it.
 
 ## Decisions for the owner
 
-1. **The Fn key on the S16.** §7.4 says it is the turbo key (GPIO 14 in
-   GP2040-CE's COSMOX config). But the M0 round and the learn wizard
-   found 20 keys and none on GPIO 14: the S16 seems to have no turbo
-   key. Options:
-   - **S1 + S2 held for 1 s** opens the system layer (design §7.4's
-     fallback for a model with no Fn key). No per-profile shift layer
-     and no tap action on the S16. *Recommended*: two keys that games
-     rarely hold together, and every model has them. The BOOTSEL combo
-     (S1 + S2 + A1, 2 s) moves into the layer: there it is A1 held.
-   - A1 (Guide) as the Fn key: tap is Guide, hold is the layer. The tap
-     comes late (on release), which Guide can afford, but A1 is then
-     not free for the full menu key of §7.4.
-   - Is there a key I missed? If the S16 has a turbo button somewhere,
-     the learn wizard can find it.
+1. **The Fn key on the S16** (updated 2026-10-25). "Fn key" is only
+   the design's name for a role; no key is printed "Fn". The S16 has a
+   key printed **Turbo** on the plate. GP2040-CE reads it on GPIO 14
+   (`GPIO_PIN_14 = BUTTON_PRESS_TURBO`), but its S16 screen layout does
+   not draw it, and our board file has no GPIO 14 input: the firmware
+   never sets a pull-up on it or reads it. That is why the M0 round
+   ("20 of 20") and the learn wizard did not find it. To do in the next
+   round: add GPIO 14 to the board file as `turbo`, confirm it on the
+   S16 (learn mode), and put it in the S16 model with its position.
+   Then the turbo key is the Fn key, as §7.4 says. If it is not on
+   GPIO 14, the fallback is S1 + S2 held for 1 s (§7.4).
 2. **The theme in M2.** A global setting set from gamepadii, plus a
    quick function that cycles it? *Recommended*: both; the full OLED
    menu stays in M4.
