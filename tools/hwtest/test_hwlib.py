@@ -1,0 +1,150 @@
+"""Unit tests for hwlib. Run from tools/hwtest: python3 -m unittest"""
+
+import struct
+import unittest
+from pathlib import Path
+
+import hwlib
+
+FIXTURE = (Path(__file__).resolve().parents[2]
+           / "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin")
+
+
+def mon_hdr(etype="C", xfer=hwlib.XFER_INT, epnum=0x81, devnum=13, busnum=3,
+            ts_sec=100, ts_usec=250, status=0, len_urb=20, len_cap=20):
+    """Builds a synthetic 64-byte usbmon header."""
+    head = struct.pack("<QcBBBHbbqiiII", 0xDEAD, etype.encode(), xfer, epnum, devnum, busnum,
+                       0, 0, ts_sec, ts_usec, status, len_urb, len_cap)
+    return head + bytes(64 - len(head))
+
+
+class Descriptors(unittest.TestCase):
+    def test_real_fixture(self):
+        dev = hwlib.parse_descriptors(FIXTURE.read_bytes())
+        self.assertEqual((dev["idVendor"], dev["idProduct"]), (0x045E, 0x028E))
+        self.assertEqual(dev["bcdDevice"], 0x0114)
+        self.assertEqual(dev["bMaxPacketSize0"], 64)
+        (cfg,) = dev["configs"]
+        self.assertEqual(cfg["bNumInterfaces"], 4)
+        self.assertEqual(cfg["wTotalLength"], 153)
+        self.assertEqual([i["bInterfaceNumber"] for i in cfg["interfaces"]], [0, 1, 2, 3])
+        eps = cfg["interfaces"][0]["endpoints"]
+        self.assertEqual([(e["address"], e["type"], e["bInterval"]) for e in eps],
+                         [(0x81, "interrupt", 1), (0x02, "interrupt", 8)])
+        self.assertEqual(cfg["interfaces"][0]["extra"], [(0x21, 17)])
+        self.assertEqual(cfg["interfaces"][3]["endpoints"], [])
+        self.assertTrue(any("bInterval 1" in line for line in hwlib.describe(dev)))
+
+    def test_synthetic(self):
+        devd = bytes([18, 1, 0, 2, 0, 0, 0, 64, 0x09, 0x12, 0x01, 0x00, 0, 1, 1, 2, 3, 1])
+        cfg = bytes([9, 2, 25, 0, 1, 1, 0, 0x80, 50])
+        ifd = bytes([9, 4, 0, 0, 1, 3, 0, 0, 0])
+        epd = bytes([7, 5, 0x81, 3, 8, 0, 4])
+        dev = hwlib.parse_descriptors(devd + cfg + ifd + epd)
+        self.assertEqual(dev["idVendor"], 0x1209)
+        ep = dev["configs"][0]["interfaces"][0]["endpoints"][0]
+        self.assertEqual((ep["dir"], ep["wMaxPacketSize"], ep["bInterval"]), ("IN", 8, 4))
+
+    def test_bad_length(self):
+        blob = FIXTURE.read_bytes()
+        with self.assertRaises(ValueError):
+            hwlib.parse_descriptors(blob[:20])  # a config cut in half
+        with self.assertRaises(ValueError):
+            hwlib.parse_descriptors(b"\x00" * 18)
+
+
+class HexDiff(unittest.TestCase):
+    def test_equal(self):
+        self.assertEqual(hwlib.hex_diff(b"abc", b"abc"), [])
+
+    def test_mismatch_and_length(self):
+        blob = FIXTURE.read_bytes()
+        other = bytearray(blob)
+        other[0x0C] = 0x15  # bcdDevice low byte
+        lines = hwlib.hex_diff(blob, bytes(other) + b"\x00")
+        self.assertIn("length: expected 171, actual 172", lines[0])
+        self.assertIn("offset 0x00c: expected 14, actual 15", lines[1])
+
+    def test_limit(self):
+        lines = hwlib.hex_diff(bytes(20), bytes([1]) * 20, limit=3)
+        self.assertEqual(len(lines), 4)
+        self.assertIn("17 more", lines[-1])
+
+
+class Usbmon(unittest.TestCase):
+    def test_parse(self):
+        ev = hwlib.parse_mon_hdr(mon_hdr(ts_sec=2, ts_usec=5))
+        self.assertEqual((ev.type, ev.xfer_type, ev.epnum, ev.devnum, ev.busnum),
+                         ("C", hwlib.XFER_INT, 0x81, 13, 3))
+        self.assertEqual(ev.ts_us, 2_000_005)
+        self.assertEqual((ev.len_urb, ev.len_cap), (20, 20))
+
+    def test_filter(self):
+        ok = hwlib.parse_mon_hdr(mon_hdr())
+        self.assertTrue(hwlib.is_report(ok, 13))
+        self.assertTrue(hwlib.is_report(ok, 13, 0x81))
+        self.assertFalse(hwlib.is_report(ok, 13, 0x83))
+        for bad in (mon_hdr(etype="S"), mon_hdr(devnum=12), mon_hdr(epnum=0x02),
+                    mon_hdr(xfer=hwlib.XFER_BULK), mon_hdr(status=-104), mon_hdr(len_urb=0)):
+            self.assertFalse(hwlib.is_report(hwlib.parse_mon_hdr(bad), 13))
+
+    def test_short(self):
+        with self.assertRaises(ValueError):
+            hwlib.parse_mon_hdr(bytes(10))
+
+
+class Stats(unittest.TestCase):
+    def test_steady_1khz(self):
+        s = hwlib.interval_stats([i * 1000 for i in range(1001)])
+        self.assertAlmostEqual(s["rate_hz"], 1000.0)
+        self.assertEqual((s["p50_ms"], s["p99_ms"], s["max_ms"], s["gaps"]), (1.0, 1.0, 1.0, 0))
+
+    def test_gaps(self):
+        ts = [i * 1000 for i in range(100)] + [101_000, 104_000]  # gaps of 2 ms and 3 ms
+        s = hwlib.interval_stats(ts)
+        self.assertEqual(s["gaps"], 2)
+        self.assertEqual(s["max_ms"], 3.0)
+        self.assertEqual(s["p50_ms"], 1.0)
+        self.assertEqual(s["p99_ms"], 2.0)
+
+    def test_too_few(self):
+        self.assertIsNone(hwlib.interval_stats([5]))
+
+    def test_percentile(self):
+        v = list(range(1, 101))
+        self.assertEqual(hwlib.percentile(v, 50), 50)
+        self.assertEqual(hwlib.percentile(v, 99), 99)
+        self.assertEqual(hwlib.percentile(v, 100), 100)
+        self.assertEqual(hwlib.percentile([7], 99), 7)
+
+
+class Keys(unittest.TestCase):
+    def test_tokens(self):
+        self.assertEqual(hwlib.event_token(hwlib.EV_KEY, 0x130, 1), "BTN_A")
+        self.assertIsNone(hwlib.event_token(hwlib.EV_KEY, 0x130, 0))
+        self.assertEqual(hwlib.event_token(hwlib.EV_ABS, 0x11, -1, 0, 2), "ABS_HAT0Y-")
+        self.assertEqual(hwlib.event_token(hwlib.EV_ABS, 0x02, 255, 0, 255), "ABS_Z+")
+        self.assertIsNone(hwlib.event_token(hwlib.EV_ABS, 0x02, 20, 0, 255))
+        self.assertIsNone(hwlib.event_token(hwlib.EV_SYN, 0, 0))
+
+    def test_key_table(self):
+        self.assertEqual(len(hwlib.S16_KEYS), 20)
+        self.assertEqual(len({k.gpio for k in hwlib.S16_KEYS}), 20)
+
+    def test_judge(self):
+        self.assertEqual(hwlib.judge_key({"BTN_A"}, {"BTN_A"}), "ok")
+        self.assertEqual(hwlib.judge_key(set(), {"BTN_A"}), "no event")
+        self.assertEqual(hwlib.judge_key({"BTN_B"}, {"BTN_A"}), "unexpected")
+        self.assertEqual(hwlib.judge_key(set(), set()), "ok")
+        self.assertEqual(hwlib.judge_key({"KEY_A"}, None), "recorded")
+
+
+class Measure(unittest.TestCase):
+    def test_hexdump(self):
+        lines = hwlib.decode_measure(bytes(range(20)))
+        self.assertEqual(lines[1], "0000: " + bytes(range(16)).hex(" "))
+        self.assertEqual(lines[2], "0010: 10 11 12 13")
+
+
+if __name__ == "__main__":
+    unittest.main()

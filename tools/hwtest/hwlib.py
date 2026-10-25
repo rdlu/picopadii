@@ -1,0 +1,297 @@
+"""Pure functions for hwtest: no device access, so the unit tests run anywhere.
+
+- the known USB IDs of the pad, per firmware and mode;
+- the S16 key list and the evdev events that xpad gives for each key;
+- the USB descriptor parser and the byte diff against a fixture;
+- the usbmon binary header parser (struct mon_bin_hdr, 64 bytes);
+- the interval statistics for the report rate and jitter;
+- the decoder for the vendor "measure" request (a hex dump for now).
+"""
+
+import struct
+from collections import namedtuple
+
+# --- USB IDs -----------------------------------------------------------------
+
+# (vid, pid or None for any pid) -> what it is.
+KNOWN_IDS = {
+    (0x045E, 0x028E): "XInput (GP2040-CE or picopadii)",
+    (0x1209, 0x0001): "picopadii HID",
+    (0x1209, 0x0002): "picopadii keyboard",
+    (0x1209, 0x0003): "picopadii learn",
+    (0x1209, 0x0004): "picopadii config",
+    (0x10C4, 0x82C0): "GP2040-CE HID",
+    (0x0F0D, 0x0092): "GP2040-CE Switch",
+    (0xCAFE, None): "GP2040-CE (other mode)",
+}
+
+
+def identify(vid, pid):
+    """Returns the name of a known pad ID, or None."""
+    return KNOWN_IDS.get((vid, pid)) or KNOWN_IDS.get((vid, None))
+
+
+# --- evdev codes ---------------------------------------------------------------
+
+EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+
+# The names of the codes that xpad uses. hwtest.py adds the python-evdev
+# names when that module is installed (for keyboard modes).
+KEY_NAMES = {
+    0x130: "BTN_A", 0x131: "BTN_B", 0x133: "BTN_X", 0x134: "BTN_Y",
+    0x136: "BTN_TL", 0x137: "BTN_TR", 0x138: "BTN_TL2", 0x139: "BTN_TR2",
+    0x13A: "BTN_SELECT", 0x13B: "BTN_START", 0x13C: "BTN_MODE",
+    0x13D: "BTN_THUMBL", 0x13E: "BTN_THUMBR",
+    0x220: "BTN_DPAD_UP", 0x221: "BTN_DPAD_DOWN", 0x222: "BTN_DPAD_LEFT", 0x223: "BTN_DPAD_RIGHT",
+}
+ABS_NAMES = {
+    0x00: "ABS_X", 0x01: "ABS_Y", 0x02: "ABS_Z", 0x03: "ABS_RX", 0x04: "ABS_RY", 0x05: "ABS_RZ",
+    0x10: "ABS_HAT0X", 0x11: "ABS_HAT0Y",
+}
+
+
+def event_token(etype, code, value, rest=0, span=2, key_names=KEY_NAMES, abs_names=ABS_NAMES):
+    """Converts one evdev event to a press token, or None.
+
+    A key press gives its name ("BTN_A"). An axis gives its name and the
+    direction away from rest ("ABS_HAT0Y-", "ABS_Z+") when it moves more
+    than a quarter of its span. Releases, repeats and EV_SYN give None.
+    """
+    if etype == EV_KEY:
+        if value != 1:
+            return None
+        return key_names.get(code, f"KEY_0x{code:03x}")
+    if etype == EV_ABS:
+        threshold = max(1, span // 4)
+        name = abs_names.get(code, f"ABS_0x{code:02x}")
+        if value >= rest + threshold:
+            return name + "+"
+        if value <= rest - threshold:
+            return name + "-"
+    return None
+
+
+# --- the S16 keys --------------------------------------------------------------
+
+Key = namedtuple("Key", "label gpio action xinput")
+
+# The 20 inputs of pad-rp/src/board.rs (GP2040-CE Haute42COSMOX data, not
+# verified on the S16). `xinput` is the token set that xpad gives for the
+# key in XInput mode: the dpad is a hat, L2/R2 are the Z/RZ axes, and xpad
+# calls XInput X (bit 0x40) BTN_X and XInput Y (bit 0x80) BTN_Y. A2 has
+# no XInput bit, so it gives nothing. GPIO 26 and 27 repeat L3 and Up.
+S16_KEYS = [
+    Key("Up", 2, "Dpad UP", {"ABS_HAT0Y-"}),
+    Key("Down", 3, "Dpad DOWN", {"ABS_HAT0Y+"}),
+    Key("Right", 4, "Dpad RIGHT", {"ABS_HAT0X+"}),
+    Key("Left", 5, "Dpad LEFT", {"ABS_HAT0X-"}),
+    Key("B1 (A / Cross)", 6, "SOUTH", {"BTN_A"}),
+    Key("B2 (B / Circle)", 7, "EAST", {"BTN_B"}),
+    Key("R2 (RT)", 8, "TR2", {"ABS_RZ+"}),
+    Key("L2 (LT)", 9, "TL2", {"ABS_Z+"}),
+    Key("B3 (X / Square)", 10, "WEST", {"BTN_X"}),
+    Key("B4 (Y / Triangle)", 11, "NORTH", {"BTN_Y"}),
+    Key("R1 (RB)", 12, "TR", {"BTN_TR"}),
+    Key("L1 (LB)", 13, "TL", {"BTN_TL"}),
+    Key("S1 (Back / Select)", 16, "SELECT", {"BTN_SELECT"}),
+    Key("S2 (Start)", 17, "START", {"BTN_START"}),
+    Key("L3 (LS)", 18, "THUMBL", {"BTN_THUMBL"}),
+    Key("R3 (RS)", 19, "THUMBR", {"BTN_THUMBR"}),
+    Key("A1 (Guide / Home)", 20, "MODE", {"BTN_MODE"}),
+    Key("A2 (Capture)", 21, "MISC1", set()),
+    Key("L3, second key", 26, "THUMBL", {"BTN_THUMBL"}),
+    Key("Up, second key", 27, "Dpad UP", {"ABS_HAT0Y-"}),
+]
+
+
+def judge_key(observed, expected):
+    """Returns the status of one key: 'ok', 'no event', 'unexpected' or 'recorded'.
+
+    `expected` None means no expectation (not XInput): any event is
+    'recorded'. An empty expected set means the key gives nothing.
+    """
+    if expected is None:
+        return "recorded" if observed else "no event"
+    if observed == expected:
+        return "ok"
+    if not observed:
+        return "no event"
+    return "unexpected"
+
+
+# --- USB descriptors ---------------------------------------------------------------
+
+DT_DEVICE, DT_CONFIG, DT_INTERFACE, DT_ENDPOINT = 1, 2, 4, 5
+EP_TYPES = ("control", "isochronous", "bulk", "interrupt")
+
+
+def parse_descriptors(blob):
+    """Parses the sysfs `descriptors` file: the device descriptor, then each
+    configuration with its interfaces and endpoints.
+
+    Returns a dict. Other descriptors (class or vendor) are kept as
+    (type, length) in the `extra` list of their interface. Raises
+    ValueError on a bad length.
+    """
+    if len(blob) < 18 or blob[0] != 18 or blob[1] != DT_DEVICE:
+        raise ValueError("no device descriptor at offset 0")
+    (bcd_usb, dclass, dsub, dproto, mps0, vid, pid, bcd_dev,
+     _imf, _ipr, _isn, nconf) = struct.unpack_from("<HBBBBHHHBBBB", blob, 2)
+    dev = {
+        "bcdUSB": bcd_usb, "class": dclass, "subclass": dsub, "protocol": dproto,
+        "bMaxPacketSize0": mps0, "idVendor": vid, "idProduct": pid,
+        "bcdDevice": bcd_dev, "bNumConfigurations": nconf, "configs": [],
+    }
+    config = iface = None
+    off = 18
+    while off < len(blob):
+        if off + 2 > len(blob):
+            raise ValueError(f"truncated descriptor at offset {off}")
+        length, dtype = blob[off], blob[off + 1]
+        if length < 2 or off + length > len(blob):
+            raise ValueError(f"bad descriptor length {length} at offset {off}")
+        d = blob[off:off + length]
+        if dtype == DT_CONFIG and length >= 9:
+            total, nif, value, _ic, attrs, maxpower = struct.unpack_from("<HBBBBB", d, 2)
+            config = {"wTotalLength": total, "bNumInterfaces": nif, "bConfigurationValue": value,
+                      "bmAttributes": attrs, "bMaxPower": maxpower, "interfaces": []}
+            dev["configs"].append(config)
+            iface = None
+        elif dtype == DT_INTERFACE and length >= 9 and config is not None:
+            num, alt, neps, icls, isub, iproto = struct.unpack_from("<BBBBBB", d, 2)
+            iface = {"bInterfaceNumber": num, "bAlternateSetting": alt, "bNumEndpoints": neps,
+                     "class": icls, "subclass": isub, "protocol": iproto,
+                     "endpoints": [], "extra": []}
+            config["interfaces"].append(iface)
+        elif dtype == DT_ENDPOINT and length >= 7 and iface is not None:
+            addr, attrs, mps, interval = struct.unpack_from("<BBHB", d, 2)
+            iface["endpoints"].append({
+                "address": addr, "dir": "IN" if addr & 0x80 else "OUT",
+                "type": EP_TYPES[attrs & 3], "wMaxPacketSize": mps, "bInterval": interval})
+        elif iface is not None:
+            iface["extra"].append((dtype, length))
+        off += length
+    return dev
+
+
+def describe(dev):
+    """Formats a parsed descriptor dict as text lines."""
+    lines = [
+        f"device: USB {dev['bcdUSB'] >> 8}.{dev['bcdUSB'] & 0xFF:02x}, "
+        f"class {dev['class']:02x}/{dev['subclass']:02x}/{dev['protocol']:02x}, "
+        f"ep0 {dev['bMaxPacketSize0']} bytes, {dev['idVendor']:04x}:{dev['idProduct']:04x}, "
+        f"bcdDevice {dev['bcdDevice']:04x}, {dev['bNumConfigurations']} config(s)"]
+    for c in dev["configs"]:
+        lines.append(f"config {c['bConfigurationValue']}: {c['bNumInterfaces']} interface(s), "
+                     f"wTotalLength {c['wTotalLength']}, attributes {c['bmAttributes']:02x}, "
+                     f"{c['bMaxPower'] * 2} mA")
+        for i in c["interfaces"]:
+            extra = ", ".join(f"type {t:02x} ({n} B)" for t, n in i["extra"])
+            lines.append(f"  interface {i['bInterfaceNumber']} alt {i['bAlternateSetting']}: "
+                         f"class {i['class']:02x}/{i['subclass']:02x}/{i['protocol']:02x}, "
+                         f"{i['bNumEndpoints']} endpoint(s)" + (f"; extra: {extra}" if extra else ""))
+            for e in i["endpoints"]:
+                lines.append(f"    ep 0x{e['address']:02x} {e['dir']} {e['type']}, "
+                             f"{e['wMaxPacketSize']} bytes, bInterval {e['bInterval']}")
+    return lines
+
+
+def hex_diff(expected, actual, limit=8, context=4):
+    """Compares two byte strings. Returns [] when equal, else text lines:
+    the lengths, then up to `limit` mismatches, each with a few bytes of
+    context on each side."""
+    if expected == actual:
+        return []
+    lines = []
+    if len(expected) != len(actual):
+        lines.append(f"length: expected {len(expected)}, actual {len(actual)}")
+    n = min(len(expected), len(actual))
+    bad = [i for i in range(n) if expected[i] != actual[i]]
+    for i in bad[:limit]:
+        lo, hi = max(0, i - context), i + context + 1
+        lines.append(f"offset 0x{i:03x}: expected {expected[i]:02x}, actual {actual[i]:02x}"
+                     f"   (expected {expected[lo:hi].hex(' ')} | actual {actual[lo:hi].hex(' ')})")
+    if len(bad) > limit:
+        lines.append(f"... and {len(bad) - limit} more mismatched bytes")
+    return lines
+
+
+# --- usbmon ------------------------------------------------------------------------
+
+MON_HDR_LEN = 64
+XFER_ISO, XFER_INT, XFER_CTRL, XFER_BULK = 0, 1, 2, 3
+
+MonEvent = namedtuple("MonEvent", "id type xfer_type epnum devnum busnum ts_us status len_urb len_cap")
+
+
+def parse_mon_hdr(raw):
+    """Parses the 64-byte struct mon_bin_hdr of the binary usbmon interface
+    (Documentation/usb/usbmon.rst). `type` is 'S', 'C' or 'E'; `epnum`
+    has bit 7 set for IN; `ts_us` is the time in microseconds."""
+    if len(raw) < MON_HDR_LEN:
+        raise ValueError("short usbmon header")
+    (eid, etype, xfer, epnum, devnum, busnum, _fs, _fd, ts_sec, ts_usec,
+     status, len_urb, len_cap) = struct.unpack_from("<QcBBBHbbqiiII", raw, 0)
+    return MonEvent(eid, etype.decode("latin-1"), xfer, epnum, devnum, busnum,
+                    ts_sec * 1_000_000 + ts_usec, status, len_urb, len_cap)
+
+
+def is_report(ev, devnum, epnum=None):
+    """True for a successful interrupt IN completion with data from the device."""
+    return (ev.type == "C" and ev.xfer_type == XFER_INT and ev.epnum & 0x80
+            and ev.devnum == devnum and ev.status == 0 and ev.len_urb > 0
+            and (epnum is None or ev.epnum == epnum))
+
+
+def percentile(sorted_values, p):
+    """The nearest-rank percentile of a sorted list (p in 0..100)."""
+    if not sorted_values:
+        raise ValueError("no values")
+    rank = max(1, -(-len(sorted_values) * p // 100))  # ceil
+    return sorted_values[min(len(sorted_values), int(rank)) - 1]
+
+
+def interval_stats(ts_us, gap_us=1500):
+    """Statistics of a list of report times in microseconds.
+
+    Returns None for fewer than two reports. Otherwise: the count, the
+    rate (reports per second over the span), and the inter-report
+    interval mean, p50, p99, min and max in ms, and the number of gaps
+    longer than `gap_us`.
+    """
+    if len(ts_us) < 2:
+        return None
+    ts = sorted(ts_us)
+    iv = sorted(b - a for a, b in zip(ts, ts[1:]))
+    span = ts[-1] - ts[0]
+    return {
+        "reports": len(ts),
+        "span_s": span / 1e6,
+        "rate_hz": (len(ts) - 1) / (span / 1e6) if span else float("inf"),
+        "mean_ms": sum(iv) / len(iv) / 1000,
+        "p50_ms": percentile(iv, 50) / 1000,
+        "p99_ms": percentile(iv, 99) / 1000,
+        "min_ms": iv[0] / 1000,
+        "max_ms": iv[-1] / 1000,
+        "gaps": sum(1 for v in iv if v > gap_us),
+    }
+
+
+# --- measure stats (vendor request 'M') -----------------------------------------
+
+MEASURE_REQUEST = (0xC0, 0x4D, 0, 0, 64)  # bmRequestType, bRequest, wValue, wIndex, wLength
+
+
+def hexdump(data, width=16):
+    """Formats bytes as hex dump lines with offsets."""
+    return [f"{i:04x}: {data[i:i + width].hex(' ')}" for i in range(0, len(data), width)] or ["(no data)"]
+
+
+def decode_measure(data):
+    """Decodes the reply of the measure request as text lines.
+
+    docs/spike-m0.md has no layout for this reply yet, so this is a hex
+    dump. When the firmware documents its struct, decode the fields here
+    (struct.unpack_from) and keep the hex dump at the end.
+    """
+    return ["layout not documented yet; raw reply:"] + hexdump(data)
