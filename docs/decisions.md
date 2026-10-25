@@ -75,6 +75,11 @@ decision. Each line links to the section that has the details.
   profiles, LED colour and brightness, SOCD, D-pad mode). The host sees a
   neutral report while the layer is open.
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
+- Default quick functions: favorites 1–4 on the right top row; LED
+  colour and brightness on the right bottom row; input mode picker,
+  SOCD (cycle), D-pad mode (cycle), LEDs on/off and LED effect on the
+  left hand. Only keys that the S13 also has. A mode change uses a
+  picker, lasts one boot, and the save key makes it the default.
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
 - Up to 16 profile slots on the pad; the cycle hotkey uses only the
   enabled ones; the RAM-only game slot is extra.

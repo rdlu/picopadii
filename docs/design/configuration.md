@@ -128,13 +128,44 @@ only until saved. BOOTSEL and factory reset are only in the full menu,
 with a confirmation.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
-the defaults come from the model data):
+the defaults come from the model data). Decided 2026-10-25. When the
+layer opens, all large keys are quick functions; the D-pad keys move a
+selection only inside the full menu (opened with Guide/PS).
 
-- favorite profiles: 2 or 4 keys, each goes to one profile;
-- LED colour (next, previous) and brightness (up, down);
-- SOCD mode (cycle);
-- D-pad mode (digital, left stick, right stick).
+Default layout for the S16 and the S13. It uses only keys that both
+models have, so the same defaults work on both:
 
-In the menu, the D-pad keys move the selection. By default the layer
-closes after one quick function; a global setting keeps it open for
-several changes.
+```
+ Right hand, top row:     X/□      Y/△      RB/R1    LB/L1
+                         Fav 1    Fav 2    Fav 3    Fav 4
+
+ Right hand, bottom row:  A/×      B/○      RT/R2    LT/L2
+                         Colour−  Colour+  Bright−  Bright+
+
+ Left hand:  extra Up  = input mode (picker)
+             Left      = SOCD mode (cycle)
+             Down      = D-pad mode (cycle)
+             Right     = LEDs on/off
+             thumb Up  = LED effect (cycle)
+
+ Free on the S16: the second L3, L3, R3 (the S16-only keys)
+```
+
+- SOCD and the D-pad mode are cycle keys: one press goes to the next
+  mode. After a cycle key, the OLED shows the new value (for example
+  "SOCD: last wins").
+- Favorite profiles: four keys, each goes to one profile slot.
+- By default the layer closes after one quick function; a global setting
+  keeps it open for several changes.
+
+**The input mode picker.** A change of input mode makes the pad
+re-enumerate (it leaves the bus and comes back as another device), so it
+is not a cycle key. The input mode key opens a picker: the OLED shows one
+mode on each large key (XInput, HID, Keyboard, Switch, …), and a press
+on a mode's key switches to it. The new mode lasts until the next
+plug-in, as the fork's one-boot mode; the save key makes it the default.
+Two other ways stay: a key held at plug-in (M1, it does not change the
+saved default) and gamepadii (`SetMode`).
+
+The layer works like a prefix key in Emacs (`C-x`, then a key), and the
+OLED labels are its which-key: they show what each key does now.
