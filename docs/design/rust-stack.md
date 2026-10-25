@@ -110,7 +110,7 @@ then the embassy host stack will have had a release or two.
 | Need | Crate | Status |
 |---|---|---|
 | WS2812 chain | `embassy_rp::pio_programs::ws2812` with DMA, `smart-leds` 0.4 | ready; colour order configurable |
-| SSD1306 / SH1106 OLED | `embedded-graphics` 0.8 and our own driver (M0 `pad-rp/src/screen.rs`: one page-write path for both, init bytes and the SH1106 column offset apart; embassy-rp async I2C) | M0 smoke test; `ssd1306` 0.10 was not used: it covers one of the two controllers and adds `display-interface` |
+| SSD1306 / SH1106 OLED | `embedded-graphics` 0.8 and our own driver (`pad-rp/src/screen.rs`: one page-write path for both, init bytes and the SH1106 column offset apart, only the changed columns sent; embassy-rp async I2C); `pad-screen` draws | the M1 main screen on the S16; `ssd1306` 0.10 was not used: it covers one of the two controllers and adds `display-interface` |
 | ADC sticks | embassy-rp `Adc::read_many_multichannel` (DMA round-robin) | ready |
 | PWM (buzzer, player LEDs, rumble) | embassy-rp `pwm` | ready |
 | Rotary encoder | `pio_programs::rotary_encoder` | ready |

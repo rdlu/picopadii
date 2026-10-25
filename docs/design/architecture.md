@@ -34,6 +34,11 @@ weight: 4
 
 ### 6.2 Crates
 
+The target layout. Built so far (M1): `pad-core`, `pad-identity`,
+`pad-boards`, `pad-screen` and `pad-rp` (in the repository root, not
+under `firmware/`); the M1 learn wizard adds `pad-learn`. The others come
+with their milestones.
+
 ```
 firmware/                          (workspace)
   pad-core/        no_std, no alloc   the pipeline: pin sample → frame

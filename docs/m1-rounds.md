@@ -40,7 +40,7 @@ button) still has its own report, and the measure build times each
 edge against the right report. The pins are now read from the GPIO
 bank in one read, not pin by pin.
 
-## The boot keys (proposal)
+## The boot keys (decided 2026-10-25)
 
 Hold one key while you plug in the pad. Details and the reasons are in
 [design §7.4](design/configuration.md#74-hotkeys-and-the-fn-key).

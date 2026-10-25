@@ -5,7 +5,11 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
-**Status: design review, M0 starting.** The documentation is in
+**Status: M0 done (embassy: go), M1 nearly done.** The S16 runs this
+firmware: XInput, HID gamepad, keyboard and Switch (HORI) modes, SOCD,
+the main screen on the OLED. See the [M0 spike](docs/spike-m0.md) and
+the [M1 rounds](docs/m1-rounds.md). Commands are mise tasks: `mise tasks`.
+The documentation is in
 [docs/](docs/): the [design](docs/design/), the
 [decisions](docs/decisions.md), the [roadmap](docs/roadmap.md) and the
 [fork assessment](docs/fork-assessment.md). The words that are new are in
