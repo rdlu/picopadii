@@ -8,6 +8,10 @@ firmware. Exit test ([roadmap](roadmap.md)): the S16 works as XInput on
 Linux and Windows; loop time, binary size, RAM and latency are recorded
 against the C++ firmware; then a go or no-go for embassy.
 
+**Outcome (2026-10-25):** the exit test passes, and the decision is
+**go** for embassy ([decisions](decisions.md)). The XInput default keeps
+the four interfaces; the smaller sets stay build options.
+
 ## What the spike has
 
 - `pad-core`: the logical buttons (neutral names on the GP2040-CE bit
@@ -166,8 +170,11 @@ tries smaller sets:
 2. interface 0 and the security interface;
 3. all four (the capture).
 
-M0 keeps the smallest set that passes on Linux and on Windows. Then the
-host test checks the chosen set, and the capture stays a reference.
+The plan was to keep the smallest set that passes on Linux and on
+Windows. All three work on Windows, and set 2 on Linux too (set 1 is not
+tried on Linux). M0 keeps the full set as the default anyway: Steam and
+games are not tested with the smaller ones, and the full set costs
+nothing ([decisions](decisions.md)).
 
 The three sets are data in `pad-identity` (`DESCRIPTORS`,
 `DESCRIPTORS_IF01`, `DESCRIPTORS_IF0`); a build feature picks one. In

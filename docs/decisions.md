@@ -13,9 +13,21 @@ decision. Each line links to the section that has the details.
 | Windows | A WinUSB vendor interface in the PC identities, never in console identities. Decide in M4. | [§8.1](design/control-channel.md#81-two-transports-one-protocol) |
 | Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
-| Embassy | Go or no-go after the M0 measurements. | [roadmap](roadmap.md) |
 
 ## 2026-10-25
+
+**M0 closed**
+
+- Embassy: **go**. embassy-rp and embassy-usb carry the firmware: the S16
+  works as XInput on Linux and Windows; key edge → host took the report
+  is a mean of about 0.7 ms (injected presses 0.6 ms); one input pass is
+  about 6 µs; 32 KB of flash and 12 KB of RAM.
+  ([M0 results](spike-m0.md#results-2026-10-25-the-s16-on-linux-xpad))
+- The XInput default keeps all four interfaces of a wired Xbox 360 pad.
+  The smaller sets (gamepad only; gamepad and security) work on Windows,
+  and the second on Linux too, but Steam and games are not tested with
+  them, and the four interfaces cost nothing. They stay build options
+  (`xinput-if0`, `xinput-if01`). ([descriptor test](spike-m0.md#the-xinput-descriptor-test))
 
 **Process**
 
@@ -46,7 +58,8 @@ decision. Each line links to the section that has the details.
   transport. ([§5.1](design/platforms.md#51-wireless-parked))
 - An identity must work on its host; it does not need to copy GP2040-CE.
   XInput uses the smallest descriptors that pass on Windows, Linux and
-  Steam. ([§5](design/platforms.md))
+  Steam (M0 kept the four interfaces for now, see "M0 closed").
+  ([§5](design/platforms.md))
 - The Switch (HORI) identity moves into M1, with a test on the Switch 1
   and the Switch 2. The Switch 2 Pro identity comes in M4 only if HORI is
   not enough. ([roadmap](roadmap.md))

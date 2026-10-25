@@ -14,8 +14,11 @@ below).
 **The goal of an identity is to work on its host, not to copy another
 firmware.** The test of the XInput identity is Windows (xusb22), Linux
 (xpad) and Steam/SDL, not a byte-for-byte match with GP2040-CE. We use
-the smallest descriptors that pass on those hosts (M0 tests this). A
-GP2040-CE capture is a reference, not a requirement.
+descriptors that pass on those hosts. M0 found that the smaller XInput
+sets work on Windows and Linux, but kept the four interfaces of a wired
+Xbox 360 pad as the default until Steam and games are tested with less
+([decisions](../decisions.md)). A GP2040-CE capture is a reference, not
+a requirement.
 
 | Priority | Identity | USB class | Needs | Difficulty |
 |---|---|---|---|---|
