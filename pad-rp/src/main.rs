@@ -221,7 +221,7 @@ async fn input_task(
             panic_since = None;
         }
         frame.buttons |= timing.sampled(sample);
-        snapshot::publish(|s| s.pins = sample);
+        snapshot::publish(|s| s.input(sample, frame.dpad));
 
         if !usb::in_enabled() {
             // Not configured, or a bus reset: send the state again later.

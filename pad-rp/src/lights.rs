@@ -9,6 +9,10 @@ use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_time::{Duration, Ticker};
 use smart_leds::RGB8;
 
+/// The LED level that the screen shows, in percent. The lights have no
+/// brightness setting yet: this is the white of a pressed key, 96 of 255.
+pub const LEVEL_PERCENT: u8 = (PRESSED.r as u16 * 100 / 255) as u8;
+
 const IDLE: RGB8 = RGB8::new(0, 0, 24);
 const PRESSED: RGB8 = RGB8::new(96, 96, 96);
 /// The idle colour while the host has Caps Lock on (keyboard mode).

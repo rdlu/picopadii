@@ -8,6 +8,7 @@
 //! this file.
 
 use core::sync::atomic::{AtomicU8, Ordering};
+use pad_boards::Platform;
 use pad_core::Frame;
 use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, xinput};
 
@@ -42,14 +43,25 @@ impl Mode {
     #[allow(dead_code)]
     pub const ALL: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
 
-    /// The name on the OLED and in the logs: at most 6 characters, so the
-    /// screen's status line keeps its width.
+    /// The name on the OLED (the sidebar's first line, design §6.8.1)
+    /// and in the logs: at most 6 characters, so the sidebar keeps its
+    /// width.
     pub const fn name(self) -> &'static str {
         match self {
             Mode::XInput => "XInput",
             Mode::Hid => "HID",
-            Mode::Keyboard => "Keybd",
+            Mode::Keyboard => "Kbd",
             Mode::Switch => "Switch",
+        }
+    }
+
+    /// Whose plate labels the screen's history shows: the Xbox ones on
+    /// the PC modes (the keyboard too: no plate has key names), the
+    /// Switch ones for the HORI pad.
+    pub const fn platform(self) -> Platform {
+        match self {
+            Mode::XInput | Mode::Hid | Mode::Keyboard => Platform::Xbox,
+            Mode::Switch => Platform::Switch,
         }
     }
 

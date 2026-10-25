@@ -121,7 +121,7 @@ fn the_inject_button_is_invisible() {
     }
 }
 
-/// The OLED status line has room for six characters of mode name.
+/// The OLED sidebar has room for six characters of mode name.
 #[test]
 fn mode_names_are_short_and_distinct() {
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
@@ -160,4 +160,17 @@ fn the_active_mode_round_trips() {
         assert_eq!(active(), mode);
     }
     set_active(Mode::XInput);
+}
+
+/// The screen: the mode names are the sidebar's (design §6.8.1), and the
+/// history shows the Switch labels on the Switch only.
+#[test]
+fn the_screen_names_and_labels_of_each_mode() {
+    use pad_boards::Platform;
+    let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
+    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch"]);
+    for mode in Mode::ALL {
+        let want = if mode == Mode::Switch { Platform::Switch } else { Platform::Xbox };
+        assert_eq!(mode.platform(), want, "{mode:?}");
+    }
 }

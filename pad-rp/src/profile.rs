@@ -42,6 +42,25 @@ pub const PIN_MAP: PinMap = PinMap::empty()
     .with(pin(keys::L3B), Action::Button(Buttons::THUMBL))
     .with(pin(keys::UP2), Action::Dpad(Dpad::UP));
 
+/// The profile's number and name, for the screen's profile bar. One
+/// profile for now; storage brings more (configuration §7).
+pub const PROFILE: u8 = 1;
+pub const PROFILE_NAME: &str = "Default";
+
+/// The pins that [`PIN_MAP`] maps to a direction: the screen's history
+/// shows the direction keys as the D-pad, the other keys by name.
+pub const DPAD_PINS: u64 = {
+    let mut mask = 0u64;
+    let mut pin = 0;
+    while pin < PIN_MAP.0.len() {
+        if let Action::Dpad(_) = PIN_MAP.0[pin] {
+            mask |= 1 << pin;
+        }
+        pin += 1;
+    }
+    mask
+};
+
 /// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
 /// the D-pad, no 4-way, no invert. [`settings_for`] adapts it to the host.
 pub const SETTINGS: Settings = Settings { socd: SocdMode::LastWins, ..Settings::new() };

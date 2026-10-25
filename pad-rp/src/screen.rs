@@ -1,9 +1,18 @@
-//! Core 1: the OLED smoke test (roadmap M0), drawn from the snapshot.
+//! Core 1: the OLED main screen (design §6.8.1, pad-screen), drawn from
+//! the snapshot.
 //!
-//! It finds the display, tells an SSD1306 from an SH1106, and draws the
-//! controller, the USB state and one circle per key, with a spinner so a
-//! frozen screen shows. With no display it logs that and ends; the rest
-//! of the firmware does not wait for it.
+//! It finds the display and tells an SSD1306 from an SH1106, shows a
+//! splash with the result for a second, then draws pad-screen's
+//! [`MainScreen`] each [`FRAME_MS`]: the profile, the pressed keys over
+//! the model's layout, the mode and the settings, and the input history.
+//! With no display it logs that and ends; the rest of the firmware does
+//! not wait for it.
+//!
+//! The history runs here, at the screen's rate, from the snapshot. A
+//! press shorter than a frame still counts: core 0 keeps the keys and
+//! directions pressed since the last frame ([`snapshot::take`]). The
+//! history's timing (the 16 ms combine window, the fades) has the
+//! resolution of a frame.
 //!
 //! The driver is ours and covers both controllers: they take the same
 //! page writes, and differ in the init bytes and the column offset (the
@@ -11,21 +20,22 @@
 //!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
-//! pages go out, each in one transfer (about 3 ms at 400 kHz).
+//! columns of each page go out, a page in one transfer (a whole page
+//! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
-use crate::{board, mode, snapshot, usb};
-use core::convert::Infallible;
+use crate::mode::Mode;
+use crate::{board, lights, mode, profile, snapshot, usb};
+use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::peripherals::{I2C0, PIN_0, PIN_1};
 use embassy_rp::{Peri, bind_interrupts};
-use embassy_time::{Duration, Ticker, Timer, with_timeout};
-use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_5X7};
+use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle};
-use embedded_graphics::text::{Baseline, Text};
+use pad_core::Dpad;
+use pad_screen::{FrameBuffer, History, Led, MainScreen, StrBuf, Theme, View, key_mask, themes};
 
 bind_interrupts!(struct Irqs {
     I2C0_IRQ => i2c::InterruptHandler<I2C0>;
@@ -38,16 +48,20 @@ bind_interrupts!(struct Irqs {
 /// [`MAX_ERRORS`] failed frames in a row.
 pub static DETECTED: AtomicU32 = AtomicU32::new(0);
 
-/// One frame each 50 ms (design §6.5: 33–50 ms).
-const FRAME_MS: u64 = 50;
+/// One frame each 20 ms, 50 Hz (design §6.5 asks 33–50 ms; the history
+/// samples at this rate, so faster is better while core 1 keeps up).
+const FRAME_MS: u64 = 20;
+/// The splash with the detection result, at boot.
+const SPLASH_MS: u64 = 1000;
 /// Any one transfer; a page takes about 3 ms.
 const TIMEOUT: Duration = Duration::from_millis(20);
 const MAX_ERRORS: u32 = 20;
 
-const WIDTH: usize = 128;
-const PAGES: usize = 8;
-/// [`board::SCREEN_KEYS`] moves down by this much, under the text lines.
-const KEYS_DY: i32 = 8;
+const WIDTH: usize = pad_screen::WIDTH as usize;
+const PAGES: usize = pad_screen::HEIGHT as usize / 8;
+
+/// The default theme (owner, 2026-10-25): Modern B, the text sidebar.
+const THEME: Theme = themes::MODERN_B;
 
 /// The I2C control bytes: one command, a run of commands, a run of data.
 const ONE_CMD: u8 = 0x80;
@@ -193,139 +207,162 @@ async fn echoes(bus: &mut Bus, address: u8) -> bool {
     true
 }
 
-/// The 1 KB frame, in the controllers' page layout: one byte holds eight
-/// rows of one column, the lowest bit on top.
-struct Canvas([[u8; WIDTH]; PAGES]);
-
-impl OriginDimensions for Canvas {
-    fn size(&self) -> Size {
-        Size::new(WIDTH as u32, PAGES as u32 * 8)
-    }
+/// The display: the bus, what was found, and what its RAM holds.
+struct Display {
+    bus: Bus,
+    found: Found,
+    /// The frame as the display has it, and which pages of it are known
+    /// (false: at boot, and after a failed transfer).
+    shown: FrameBuffer,
+    known: [bool; PAGES],
 }
 
-impl DrawTarget for Canvas {
-    type Color = BinaryColor;
-    type Error = Infallible;
-
-    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(&mut self, pixels: I) -> Result<(), Infallible> {
-        for Pixel(p, color) in pixels {
-            let (Ok(x), Ok(y)) = (usize::try_from(p.x), usize::try_from(p.y)) else { continue };
-            if x >= WIDTH || y >= PAGES * 8 {
-                continue;
-            }
-            let byte = &mut self.0[y / 8][x];
-            let bit = 1 << (y % 8);
-            if color.is_on() {
-                *byte |= bit;
+impl Display {
+    /// Sends what differs between `frame` and the display: per page, the
+    /// columns from the first changed one to the last, in one transfer
+    /// (the page and column commands, then the data).
+    async fn flush(&mut self, frame: &FrameBuffer) -> Result<(), Error> {
+        for page in 0..PAGES {
+            let (new, old) = (&frame.pages()[page], &self.shown.pages()[page]);
+            let (first, last) = if self.known[page] {
+                let Some(first) = (0..WIDTH).find(|&x| new[x] != old[x]) else { continue };
+                let last = (first..WIDTH).rfind(|&x| new[x] != old[x]).unwrap_or(first);
+                (first, last)
             } else {
-                *byte &= !bit;
-            }
+                (0, WIDTH - 1)
+            };
+            let col = self.found.controller.column() + first as u8;
+            let mut buf = [0u8; 7 + WIDTH];
+            buf[..7].copy_from_slice(&[
+                ONE_CMD,
+                0xB0 | page as u8,
+                ONE_CMD,
+                col & 0x0F,
+                ONE_CMD,
+                0x10 | col >> 4,
+                DATA,
+            ]);
+            let n = last + 1 - first;
+            buf[7..7 + n].copy_from_slice(&new[first..=last]);
+            self.known[page] = false;
+            write(&mut self.bus, self.found.address, &buf[..7 + n]).await?;
+            self.shown.0[page][first..=last].copy_from_slice(&new[first..=last]);
+            self.known[page] = true;
         }
         Ok(())
     }
-
-    fn clear(&mut self, color: BinaryColor) -> Result<(), Infallible> {
-        let fill = if color.is_on() { 0xFF } else { 0 };
-        self.0 = [[fill; WIDTH]; PAGES];
-        Ok(())
-    }
 }
 
-/// FNV-1a over one page: a page goes out when this changes.
-fn page_hash(page: &[u8; WIDTH]) -> u32 {
-    page.iter().fold(0x811C_9DC5, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+/// The boot splash: the name, and the display found.
+fn draw_splash(fb: &mut FrameBuffer, found: &Found) {
+    let _ = fb.clear(BinaryColor::Off);
+    let centred = |font: &pad_screen::Font, text: &str| (pad_screen::WIDTH - font.width(text)) / 2;
+    let name = "picopadii";
+    let _ = THEME.bar.draw(fb, name, Point::new(centred(THEME.bar, name), 26), BinaryColor::On);
+    let mut line = StrBuf::<24>::new();
+    let _ = write!(line, "{} 0x{:02X}", found.controller.name(), found.address);
+    let _ = THEME.small.draw(fb, line.as_str(), Point::new(centred(THEME.small, line.as_str()), 44), BinaryColor::On);
 }
 
-/// Writes one page in one transfer: the page and column commands, then
-/// the 128 data bytes.
-async fn send_page(bus: &mut Bus, found: &Found, page: usize, data: &[u8; WIDTH]) -> Result<(), Error> {
-    let col = found.controller.column();
-    let mut buf = [0u8; 7 + WIDTH];
-    buf[..7].copy_from_slice(&[ONE_CMD, 0xB0 | page as u8, ONE_CMD, col & 0x0F, ONE_CMD, 0x10 | col >> 4, DATA]);
-    buf[7..].copy_from_slice(data);
-    write(bus, found.address, &buf).await
+/// The main screen of this boot's mode, and its history.
+struct Main {
+    screen: MainScreen,
+    history: History,
+    mode: Mode,
 }
 
-/// A line of text for the 5x7 font: 25 characters fill the 128 pixels.
-struct TextLine {
-    buf: [u8; 25],
-    len: usize,
-}
-
-impl TextLine {
-    fn new() -> Self {
-        Self { buf: [b' '; 25], len: 0 }
-    }
-
-    fn push(&mut self, s: &str) -> &mut Self {
-        for &b in s.as_bytes() {
-            if self.len < self.buf.len() {
-                self.buf[self.len] = b;
-                self.len += 1;
-            }
+impl Main {
+    fn new(mode: Mode) -> Self {
+        Self {
+            screen: MainScreen::new(&board::BOARD, &board::MODEL, THEME, Some(mode.platform())),
+            history: History::default(),
+            mode,
         }
-        self
     }
 
-    fn hex(&mut self, v: u8) -> &mut Self {
-        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-        let s = [DIGITS[usize::from(v >> 4)], DIGITS[usize::from(v & 0xF)]];
-        self.push(core::str::from_utf8(&s).unwrap_or("??"))
-    }
+    /// Takes the snapshot, feeds the history and draws the frame.
+    fn draw(&mut self, fb: &mut FrameBuffer) {
+        let s = snapshot::take();
+        // What was pressed during the frame, so that a short tap shows.
+        let pins = s.pins.0 | u64::from(s.pins_seen);
+        let dpad = seen_dpad(s.dpad, s.dpad | s.dpad_seen);
+        let model = &board::MODEL;
+        let now_ms = Instant::now().as_millis() as u32;
+        self.history.update(now_ms, dpad, key_mask(model, pins & !profile::DPAD_PINS));
 
-    /// `v` in four decimal digits (mod 10000).
-    fn dec4(&mut self, v: u32) -> &mut Self {
-        let s = [3, 2, 1, 0].map(|i| b'0' + (v / 10u32.pow(i) % 10) as u8);
-        self.push(core::str::from_utf8(&s).unwrap_or("????"))
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
-    }
-}
-
-/// Line 1: the build and the display. Line 2: the input mode, the USB
-/// state, the status byte and the frame number, then the spinner. Below,
-/// one circle per key, filled while pressed.
-fn draw(canvas: &mut Canvas, found: &Found, frame: u32) {
-    let s = snapshot::read();
-    let style = MonoTextStyle::new(&FONT_5X7, BinaryColor::On);
-    let _ = canvas.clear(BinaryColor::Off);
-
-    let mut line = TextLine::new();
-    line.push("picopadii M0 ").push(found.controller.name()).push(" 0x").hex(found.address);
-    let _ = Text::with_baseline(line.as_str(), Point::zero(), style, Baseline::Top).draw(canvas);
-
-    let mut line = TextLine::new();
-    line.push(mode::active().name()).push(" USB ").push(if usb::in_enabled() { "on " } else { "-- " });
-    match found.status {
-        Some(st) => line.push("s").hex(st),
-        None => line.push("s--"),
-    };
-    line.push(" ").dec4(frame);
-    let _ = Text::with_baseline(line.as_str(), Point::new(0, 8), style, Baseline::Top).draw(canvas);
-
-    // One step of eight each frame: a full turn each 400 ms.
-    const SPOKES: [(i32, i32); 8] = [(0, -4), (3, -3), (4, 0), (3, 3), (0, 4), (-3, 3), (-4, 0), (-3, -3)];
-    let centre = Point::new(122, 11);
-    let (dx, dy) = SPOKES[frame as usize % SPOKES.len()];
-    let _ = Line::new(centre, centre + Point::new(dx, dy))
-        .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-        .draw(canvas);
-
-    for (gpio, x, y, r) in board::SCREEN_KEYS {
-        let style = if s.pins.is_pressed(usize::from(gpio)) {
-            PrimitiveStyle::with_fill(BinaryColor::On)
-        } else {
-            PrimitiveStyle::with_stroke(BinaryColor::On, 1)
+        let settings = profile::settings_for(self.mode);
+        let view = View {
+            profile: profile::PROFILE,
+            profile_name: profile::PROFILE_NAME,
+            unsaved: false,
+            mode: self.mode.name(),
+            socd: settings.socd,
+            dpad_mode: settings.dpad_mode,
+            led: Led::Level(lights::LEVEL_PERCENT),
+            pressed: key_mask(model, pins),
+            turbo: 0,
+            history: &self.history,
         };
-        let _ = Circle::with_center(Point::new(x, y + KEYS_DY), 2 * r + 1).into_styled(style).draw(canvas);
+        let _ = self.screen.draw(fb, &view);
+
+        // The USB state, at the right end of the profile bar: the main
+        // screen has no slot for it, and the rounds check it.
+        let usb = if usb::in_enabled() { "USB" } else { "no USB" };
+        let x = pad_screen::WIDTH - 1 - THEME.small.width(usb);
+        let _ = THEME.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
     }
 }
 
-/// Finds the display, then draws a frame each [`FRAME_MS`] and sends the
-/// pages that changed. The lights share this core: a frame's drawing
-/// takes well under a millisecond, and the transfers wait on interrupts.
+/// The directions of a frame: all those pressed during it, but on an
+/// axis where both were (two taps within one frame, or the one SOCD
+/// let through after the other), the current one, if any.
+fn seen_dpad(now: Dpad, seen: Dpad) -> Dpad {
+    let mut d = seen;
+    for axis in [Dpad::VERTICAL, Dpad::HORIZONTAL] {
+        if d.contains(axis) {
+            d = (d & !axis) | (now & axis);
+        }
+    }
+    d
+}
+
+/// The draw and flush times, logged each 5 s in `probe` builds.
+#[cfg(feature = "probe")]
+#[derive(Default)]
+struct FrameTimes {
+    frames: u32,
+    draw_max: u64,
+    draw_sum: u64,
+    flush_max: u64,
+    flush_sum: u64,
+}
+
+#[cfg(feature = "probe")]
+impl FrameTimes {
+    fn record(&mut self, draw_us: u64, flush_us: u64) {
+        self.frames += 1;
+        self.draw_max = self.draw_max.max(draw_us);
+        self.draw_sum += draw_us;
+        self.flush_max = self.flush_max.max(flush_us);
+        self.flush_sum += flush_us;
+        if self.frames == (5000 / FRAME_MS) as u32 {
+            let n = u64::from(self.frames);
+            info!(
+                "screen: draw mean {} max {} us, flush mean {} max {} us",
+                self.draw_sum / n,
+                self.draw_max,
+                self.flush_sum / n,
+                self.flush_max
+            );
+            *self = Self::default();
+        }
+    }
+}
+
+/// Finds the display, shows the splash, then draws a frame each
+/// [`FRAME_MS`] and sends what changed. The lights share this core: a
+/// frame's drawing takes well under a millisecond, and the transfers
+/// wait on interrupts.
 #[embassy_executor::task]
 pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<'static, PIN_0>) {
     // Made here, on core 1: embassy-rp enables the I2C0 interrupt in the
@@ -345,28 +382,33 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     DETECTED.store(found.packed(), Ordering::Relaxed);
     info!("screen: {} at {=u8:#04x}, status byte {=?}", found.controller, found.address, found.status);
 
-    let mut canvas = Canvas([[0; WIDTH]; PAGES]);
-    // The hash of each page as the display has it; None: send it.
-    let mut sent: [Option<u32>; PAGES] = [None; PAGES];
+    let mut display = Display { bus, found, shown: FrameBuffer::new(), known: [false; PAGES] };
+    let mut fb = FrameBuffer::new();
+    let mut main = Main::new(mode::active());
+    let splash_until = Instant::now() + Duration::from_millis(SPLASH_MS);
     let mut init = true;
     let mut errors = 0u32;
     let mut frame = 0u32;
+    #[cfg(feature = "probe")]
+    let mut times = FrameTimes::default();
     let mut ticker = Ticker::every(Duration::from_millis(FRAME_MS));
     loop {
         let result = async {
             if init {
-                write(&mut bus, found.address, found.controller.init()).await?;
+                write(&mut display.bus, found.address, found.controller.init()).await?;
                 init = false;
             }
-            draw(&mut canvas, &found, frame);
-            for (page, data) in canvas.0.iter().enumerate() {
-                let hash = page_hash(data);
-                if sent[page] != Some(hash) {
-                    sent[page] = None;
-                    send_page(&mut bus, &found, page, data).await?;
-                    sent[page] = Some(hash);
-                }
+            let start = Instant::now();
+            if start < splash_until {
+                draw_splash(&mut fb, &found);
+            } else {
+                main.draw(&mut fb);
             }
+            let drawn = Instant::now();
+            display.flush(&fb).await?;
+            #[cfg(feature = "probe")]
+            times.record((drawn - start).as_micros(), drawn.elapsed().as_micros());
+            let _ = drawn;
             Ok::<(), Error>(())
         }
         .await;

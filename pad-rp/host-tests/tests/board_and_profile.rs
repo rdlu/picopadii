@@ -133,3 +133,11 @@ fn socd_off_becomes_neutral_on_the_switch_only() {
         assert_eq!(off, want, "{mode:?}");
     }
 }
+
+/// The screen's history shows the keys that map to a direction as the
+/// D-pad, and the others by name.
+#[test]
+fn dpad_pins_are_the_direction_keys() {
+    let want = board::BOARD.mask(&[keys::UP, keys::DOWN, keys::LEFT, keys::RIGHT, keys::UP2]);
+    assert_eq!(profile::DPAD_PINS, want);
+}

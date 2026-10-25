@@ -1058,10 +1058,20 @@ dependencies = [
  "pad-boards",
  "pad-core",
  "pad-identity",
+ "pad-screen",
  "panic-probe",
  "portable-atomic",
  "smart-leds",
  "static_cell",
+]
+
+[[package]]
+name = "pad-screen"
+version = "0.0.0"
+dependencies = [
+ "embedded-graphics",
+ "pad-boards",
+ "pad-core",
 ]
 
 [[package]]

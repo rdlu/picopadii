@@ -45,13 +45,13 @@ bank in one read, not pin by pin.
 Hold one key while you plug in the pad. Details and the reasons are in
 [design §7.4](design/configuration.md#74-hotkeys-and-the-fn-key).
 
-| Hold at plug-in | Mode | USB ID | Linux driver | OLED line 2 |
+| Hold at plug-in | Mode | USB ID | Linux driver | OLED sidebar (round 5) |
 |---|---|---|---|---|
 | nothing | XInput (the profile default) | `045e:028e` | xpad | `XInput` |
 | B1 (A / Cross) | Switch (HORI) | `0f0d:0092` | hid-generic | `Switch` |
 | B2 (B / Circle) | XInput | `045e:028e` | xpad | `XInput` |
 | B3 (X / Square) | HID gamepad | `1209:0001` | hid-generic | `HID` |
-| R2 (RT / R2) | keyboard | `1209:0002` | hid-generic (usbhid) | `Keybd` |
+| R2 (RT / R2) | keyboard | `1209:0002` | hid-generic (usbhid) | `Kbd` (round 4: `Keybd`) |
 | two or more of these | XInput (the default) | | | |
 | S1 + S2 | BOOTSEL (checked first) | `2e8a:0003` | | |
 
@@ -227,3 +227,93 @@ Found in the round:
 
 Still to do: C2–C4 (timing in the other modes, optional: the loop is
 the same).
+
+## Round 5: the main screen
+
+The OLED shows pad-screen's main screen ([design §6.8.1](design/screen.md#681-the-main-screen))
+in place of the M0 smoke test. Nothing else changes; the USB side is
+the round 4 firmware.
+
+### What the firmware does
+
+- **Core 1's screen task** draws the main screen each 20 ms (50 Hz) in
+  the default theme, Modern B with the text sidebar (the only theme in
+  the build: each theme's fonts cost flash). It draws into pad-screen's
+  `FrameBuffer` and sends, per page, only the columns from the first
+  changed one to the last: a key press is a few columns, not a 3 ms
+  page. The SSD1306 and SH1106 detection and `screen::DETECTED` are as
+  before.
+- **At boot**, for one second: `picopadii` and the display found
+  (`SSD1306 0x3C`).
+- **The bar:** `P1 Default` (profile 1, `profile::PROFILE_NAME`; never
+  `*` yet: nothing can change in RAM). At its right end, small: `USB`
+  once the host has configured the pad, `no USB` before. The main
+  screen has no slot for it; it stays because the rounds check it.
+- **The key map:** the S16's keys at the model file's positions, filled
+  while pressed (the debounced pins).
+- **The sidebar:** the mode (`XInput`, `HID`, `Kbd`, `Switch`), `SOCD:L`
+  (last wins), `DPAD`, `LED 37%`. The LED line is fixed: the lights have
+  no brightness setting yet, and 37% is the white of a pressed key (96
+  of 255).
+- **The history:** the D-pad after SOCD as arrows, the other keys by
+  the plate label of the mode's platform: the Xbox labels in XInput,
+  HID and keyboard mode (A, B, X, Y, LB, RB, LT, RT, Back, Start,
+  Guide), the Switch labels in Switch mode (B, A, Y, X, L, R, ZL, ZR,
+  Minus, Plus, Home, Capture). A key with no label shows its name (L3,
+  R3, L3B, and A2 outside the Switch). Keys within 16 ms join with `+`;
+  a held entry has a frame; a released one fades after 2 s; an entry
+  after a 0.5 s pause has a wider gap.
+- **Short presses.** The history and the key map run at the screen's
+  rate. So that a tap shorter than a frame still shows, core 0 keeps a
+  sticky mask of the pins and the directions pressed since the screen's
+  last read (`snapshot::take`): two ORs per pass, in the lock it
+  already took. A tap shows for one frame; the combine window has the
+  resolution of a frame (20 ms), so two keys 5 ms apart may land in two
+  frames and two entries.
+- **The cost to core 0:** the pass writes the post-SOCD D-pad and the
+  two sticky masks into the snapshot, in place (it used to copy the
+  whole snapshot out and back). No drawing, no formatting.
+- `probe` builds log the draw and flush times each 5 s (`screen: draw
+  mean … max … us, flush mean … max … us`).
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 4 (c480772): text, data, bss | Round 5: text, data, bss | Change |
+|---|---|---|---|
+| default | 64 060, 56, 14 216 | 75 688, 56, 15 880 | +11.4 KB flash, +1.6 KB RAM |
+| `measure` | 66 556, 720, 14 312 | 78 012, 720, 15 976 | +11.2 KB flash, +1.6 KB RAM |
+| `inject` | 67 164, 720, 14 416 | 78 656, 720, 16 080 | +11.2 KB flash, +1.6 KB RAM |
+| default, RP2350 | 65 152, 56, 14 248 | 77 080, 56, 15 912 | +11.7 KB flash, +1.6 KB RAM |
+
+The flash is pad-screen (the Modern B fonts, the key shapes, the
+layout and the history) and the formatting it uses; the RAM is the
+second frame buffer (what the display shows), the layout and the
+history.
+
+### Round 5, step by step
+
+Take the hardware lease. `mise run uf2`, then BOOTSEL and
+`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`.
+
+| Step | Action | Expected |
+|---|---|---|
+| E1. Splash | plug in, no key held | for about a second: `picopadii`, then `SSD1306 0x3C` under it |
+| E2. Main screen | wait | top: `P1 Default`, a rule, `USB` at the right end (`no USB` for a moment before the host configures the pad); left: the 20 keys as outlines, laid out as on the pad; right: `XInput`, `SOCD:L`, `DPAD`, `LED 37%`; bottom: a rule, an empty history |
+| E3. The key map | press each key | its shape fills while it is held, and only its own; a quick tap still flashes |
+| E4. A button | press and hold B1, then release | the history gets `A` in a frame while held; the frame goes on release; the entry disappears about 2 s later |
+| E5. Combos | press B1 and B2 together (within a game frame); then Down and B1 together | `A+B`, then `↓+A` (if a pair splits into two entries now and then, write down how often: the combine window has the screen's 20 ms resolution) |
+| E6. Directions | Down, Down-Right, Right in a roll (a quarter circle) | `↓ ↘ →` as three entries |
+| E7. SOCD | hold Left, then Right too | the history shows `←`, then `→` (last wins), and the key map shows both keys filled |
+| E8. Pause gap | press A, wait 1 s, press A | the second `A` is further from the first than the entries of E6 are from each other |
+| E9. Overflow | press keys fast, more than a line holds | the newest entry is on the right; the oldest drop off the left |
+| E10. Fading | stop | every entry is gone 2 s after its release |
+| E11. HID | plug in with B3 | sidebar `HID`; the history labels as in E4 (Xbox) |
+| E12. Keyboard | plug in with R2 | sidebar `Kbd`; Xbox labels |
+| E13. Switch | plug in with B1 | sidebar `Switch`, `SOCD:L`; B1 shows `B`, B2 `A`, B3 `Y`, B4 `X`, L2 `ZL`, S1 `Minus`, A1 `Home`, A2 `Capture` |
+| E14. Labels, Xbox | XInput: each key once | B1 `A`, B2 `B`, B3 `X`, B4 `Y`, L1 `LB`, R1 `RB`, L2 `LT`, R2 `RT`, S1 `Back`, S2 `Start`, A1 `Guide`, A2 `A2`, L3 `L3`, R3 `R3`, the second L3 `L3B`; the four directions and the second Up as arrows |
+| E15. Still a pad | XInput: `mise run hwtest picopadii-m1-xinput` | 20 of 20 keys, as in round 4 |
+| E16. The pass time | flash `pad-rp-rp2040-m1-inject.uf2`; `mise run hwtest picopadii-m1-inject-xinput --measure` | input pass mean about 6.5 µs as in round 4 (the screen must not move it); injected presses as in round 4 |
+| E17. Look | — | whether the screen flickers, whether the text is readable at arm's length, whether 50 Hz looks smooth in the history |
+
+With a probe (`cargo run --release --features probe`), write down the
+draw and flush times the log prints, idle and while pressing keys.
