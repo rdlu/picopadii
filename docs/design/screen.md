@@ -29,7 +29,20 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 - **Top:** the profile only: its number and name. A `*` shows that some
   settings are changed in RAM and not saved (§7.4, the save key).
 - **Key map (middle, left):** one shape per key at the model's position,
-  scaled to the area. A pressed key is filled.
+  scaled to the area. Large and small keys have different sizes. The
+  shapes must be symmetric (owner feedback on the M0 smoke test: plain
+  `embedded-graphics` circles look unbalanced on the panel): odd
+  diameters or hand-drawn bitmaps. Each key shows its state:
+
+  | State | Drawing |
+  |---|---|
+  | normal | outline |
+  | pressed | filled |
+  | turbo on (later) | outline and an inner ring |
+  | turbo on, pressed | filled, the inner ring inverted |
+
+  So the key size must leave room for an outline, a gap and an inner
+  ring.
 - **Sidebar (middle, right):** short status lines, about 6 or 7
   characters each. Proposal, in this order: the input mode (`XInput`,
   `HID`, `Kbd`, `Switch`), SOCD (`SOCD N` neutral, `SOCD L` last wins,

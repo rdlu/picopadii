@@ -57,7 +57,7 @@ screen (`board::SCREEN_KEYS`; each circle fills for its key).
 | Descriptors | equal to the capture, byte for byte | the capture |
 | Pin map (20 keys, xpad events) | 20 of 20 correct: the COSMOX data is right for the S16 | not checked (a profile was active) |
 | LED order | correct (white under the pressed key) | |
-| OLED | SSD1306 at 0x3C on I2C0 (GPIO 0, 1); key circles correct | |
+| OLED | SSD1306 at 0x3C on I2C0 (GPIO 0, 1); key circles correct, but they look unbalanced; the LEDs stay instant with the screen on core 1 | |
 | Input pass | mean 6.1 µs, max 203 µs; one scan each 50 µs | |
 | Sending | on change (since `68e7387`) | on change |
 | Key edge → host took the report | p50 ≤ 768 µs, p99 ≤ 2.24 ms (124 edges) | not measurable from the host |
