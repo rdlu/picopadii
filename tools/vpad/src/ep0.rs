@@ -69,19 +69,25 @@ pub struct Ep0 {
     descriptors: Descriptors,
     /// The configuration descriptor as served, endpoint addresses patched.
     config: Vec<u8>,
-    /// The reply to the XInput "magic" vendor request; `None` stalls it.
-    vendor_report: Option<Box<dyn Fn() -> Vec<u8> + Send>>,
+    /// The replies to vendor IN requests to an interface, by `bRequest`,
+    /// `wValue` and `wIndex`; `None` stalls them.
+    vendor_in: Option<VendorIn>,
 }
+
+/// An identity's vendor IN requests to an interface: `bRequest`, `wValue`,
+/// `wIndex` to the reply, or `None` to stall.
+pub type VendorIn = fn(u8, u16, u16) -> Option<&'static [u8]>;
 
 impl Ep0 {
     pub fn new(descriptors: Descriptors, config: Vec<u8>) -> Self {
-        Self { descriptors, config, vendor_report: None }
+        Self { descriptors, config, vendor_in: None }
     }
 
-    /// Answers the vendor IN request that xpad sends when the evdev node
-    /// opens (`0xC1 0x01 0x0100`, 20 bytes; see [`Self::handle`]).
-    pub fn with_vendor_report(mut self, report: impl Fn() -> Vec<u8> + Send + 'static) -> Self {
-        self.vendor_report = Some(Box::new(report));
+    /// Answers vendor IN requests to an interface, such as the XInput
+    /// capabilities request that xpad sends when the pad opens
+    /// (`0xC1 0x01 0x0100`, 20 bytes; see [`Self::handle`]).
+    pub fn with_vendor_in(mut self, vendor_in: VendorIn) -> Self {
+        self.vendor_in = Some(vendor_in);
         self
     }
 
@@ -121,11 +127,11 @@ impl Ep0 {
                 1 | 2 => Reply::Data(vec![0, 0]),
                 _ => Reply::Stall,
             },
-            // xpad asks for this on open; some third-party pads need it to
-            // start. A real pad's answer is not captured yet: this sends
-            // the current input report. Uncertain.
-            (0x40, 0x01) if s.request_type == 0xC1 && s.value == 0x0100 => match &self.vendor_report {
-                Some(report) => Reply::Data(report()),
+            // The identity's own requests: for XInput, the capabilities
+            // (xpad asks for the input ones on open), as the firmware
+            // answers them.
+            (0x40, _) if s.request_type == 0xC1 => match self.vendor_in.and_then(|f| f(s.request, s.value, s.index)) {
+                Some(reply) => Reply::Data(reply.to_vec()),
                 None => Reply::Stall,
             },
             _ => Reply::Stall,
@@ -177,8 +183,7 @@ mod tests {
     fn ep0() -> Ep0 {
         let mut config = [0u8; 512];
         let n = DESCRIPTORS.write_config(&mut config).unwrap();
-        Ep0::new(DESCRIPTORS, config[..n].to_vec())
-            .with_vendor_report(|| vec![0x00, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        Ep0::new(DESCRIPTORS, config[..n].to_vec()).with_vendor_in(pad_identity::xinput::capabilities)
     }
 
     fn setup(bytes: [u8; 8]) -> Setup {
@@ -290,8 +295,12 @@ mod tests {
     fn xpad_vendor_request() {
         let e = ep0();
         let r = data(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 20, 0]), 1));
-        assert_eq!(r.len(), 20);
-        assert_eq!(r[..2], [0x00, 0x14]);
+        assert_eq!(r, pad_identity::xinput::CAPS_INPUT);
+        // The rumble capabilities, and a short wLength.
+        let r = data(e.handle(&setup([0xC1, 0x01, 0x00, 0x00, 0, 0, 8, 0]), 1));
+        assert_eq!(r, pad_identity::xinput::CAPS_RUMBLE);
+        assert_eq!(data(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 4, 0]), 1)).len(), 4);
+        assert_eq!(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 1, 0, 20, 0]), 1), Reply::Stall);
         let bare = Ep0::new(DESCRIPTORS, e.config().to_vec());
         assert_eq!(bare.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 20, 0]), 1), Reply::Stall);
     }

@@ -96,8 +96,9 @@ Bugs found on the hardware:
 
 To do from this round: a way to see a panic with no probe (done: the
 [crash record](#crash-record)); an answer to xpad's vendor request
-`0xC1 0x01` (now a STALL; xpad logs a warning); the hwtest usbmon reader
-drops events at 1 kHz.
+`0xC1 0x01` (was a STALL; xpad logs a warning; done: [the XInput
+capabilities](#the-xinput-capabilities-requests)); the hwtest usbmon
+reader drops events at 1 kHz.
 
 ## Before a flash on the S16
 
@@ -169,6 +170,41 @@ string 4, as in the capture. The device descriptor is the same in all
 three. Host tests: the full set equals the capture byte for byte; each
 set parses as a valid configuration (wTotalLength, bNumInterfaces, the
 interface numbers, bNumEndpoints, the string indexes).
+
+## The XInput capabilities requests
+
+At probe, Linux xpad sends `bmRequestType 0xC1, bRequest 0x01, wValue
+0x0100, wIndex 0, wLength 20` and drops the reply
+(`xpad_start_input` in `drivers/input/joystick/xpad.c`): some
+third-party pads wait for it before they send reports (Linux commit
+05e632944373, Vicki Pfau, 2023). `usb_control_msg_recv` wants exactly 20 bytes; anything
+else logs `unable to receive magic message`. The M0 firmware stalled it
+(`-32`, EPIPE).
+
+The request is the XInput **input capabilities** request: the Windows
+driver (xusb22) sends it, and `wValue 0x0000` (the rumble capabilities,
+8 bytes), for `XInputGetCapabilities`. The reply has the input report
+layout, each field a mask of what the pad can report (Santroller's notes,
+santroller.github.io, "Xbox 360 - Controller Identification and
+Capabilities"). A first-party wired pad stalls both, and xusb22 then
+fills the capabilities itself (a USBlyzer capture in ViGEm's "Rogue
+XInput Capabilities Bug – Part 2"); third-party pads answer them.
+GP2040-CE does not answer: its XInput class driver accepts the request
+and sends no data stage.
+
+The firmware answers both (`pad_identity::xinput::capabilities`, in every
+build), with the values `XInputGetCapabilities` is said to give for a
+wired pad (not checked on Windows yet):
+
+| `wValue` | Reply |
+|---|---|
+| `0x0100` | `00 14 FF F7 FF FF C0 FF C0 FF C0 FF C0 FF 00 00 00 00 00 00`: every button of the report, full triggers, 10-bit sticks, no flags |
+| `0x0000` | `00 08 00 FF FF 00 00 00`: both rumble motors |
+
+Any other `wValue`, or a `wIndex` other than 0, stalls. The virtual pad
+(`tools/vpad`) gives the same replies from the same data. On Linux the
+warning goes away; on Windows, `XInputGetCapabilities` should show the
+values above (to check in the hardware round).
 
 ## Self-timing and injected presses
 

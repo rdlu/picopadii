@@ -98,6 +98,7 @@ example Steam) can also hide the events.
   `ep-m` endpoints take any number). On another UDC an endpoint can move;
   `vpad` then logs it and patches the configuration descriptor, but not
   the addresses inside the XInput class descriptor.
-- The answer to xpad's vendor request (`0xC1 0x01 0x0100`) is the
-  current input report. A capture from a real pad does not exist yet.
+- xpad's vendor request (`0xC1 0x01 0x0100`) gets the XInput input
+  capabilities, as from the firmware (`pad_identity::xinput::capabilities`).
+  A first-party wired pad stalls it.
 - `vpad` sends a report each time the host polls, not only on change.

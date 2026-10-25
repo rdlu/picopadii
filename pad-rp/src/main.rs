@@ -103,7 +103,7 @@ async fn main(spawner: Spawner) {
     // string descriptor can be 255 bytes (the XInput security string is
     // 178), and embassy-usb panics on a smaller buffer.
     static CONTROL_BUF: StaticCell<[u8; 256]> = StaticCell::new();
-    static STRINGS: StaticCell<xinput::Strings> = StaticCell::new();
+    static REQUESTS: StaticCell<xinput::Requests> = StaticCell::new();
 
     let driver = usb::Driver::new(p.USB, Irqs);
     let mut builder = Builder::new(
@@ -114,7 +114,7 @@ async fn main(spawner: Spawner) {
         MSOS_DESC.init([]),
         CONTROL_BUF.init([0; 256]),
     );
-    builder.handler(STRINGS.init(xinput::Strings));
+    builder.handler(REQUESTS.init(xinput::Requests));
     // Before the stats handler: both answer bRequest 0x4D.
     static CRASH_REQUEST: StaticCell<crash::CrashRequest> = StaticCell::new();
     builder.handler(CRASH_REQUEST.init(crash::CrashRequest));

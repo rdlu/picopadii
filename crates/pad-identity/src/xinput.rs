@@ -136,6 +136,42 @@ fn axis_inverted(v: u16) -> i16 {
     (0x8000 - v as i32).min(i16::MAX as i32) as i16
 }
 
+/// `bRequest` of the XInput capabilities requests: vendor, to the
+/// interface, device to host, `wIndex` 0 (the gamepad).
+///
+/// The Windows driver (xusb22) sends both for `XInputGetCapabilities`:
+/// `wValue` 0x0100 asks for [`CAPS_INPUT`] (20 bytes), `wValue` 0x0000 for
+/// [`CAPS_RUMBLE`] (8 bytes). Linux xpad sends the input one when the pad
+/// opens (its "magic message", `0xC1 0x01 0x0100`, 20 bytes), because
+/// some third-party pads wait for it before they send reports; it drops
+/// the reply, and logs a warning if the request fails or comes back
+/// short. A first-party wired pad stalls both, and xusb22 then fills the
+/// capabilities itself; third-party pads answer them.
+pub const CAPS_REQUEST: u8 = 0x01;
+
+/// The input capabilities: the input report layout, each field the mask
+/// of what the pad can report. All the buttons of the report, full
+/// triggers, and 10-bit sticks (0xFFC0), the values `XInputGetCapabilities`
+/// is said to give for a wired Xbox 360 pad (not checked on Windows). Bytes 14–17 are reserved, 18–19 the
+/// flags (`XINPUT_CAPS_*`): none.
+pub const CAPS_INPUT: [u8; REPORT_LEN] =
+    [0x00, 0x14, 0xFF, 0xF7, 0xFF, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0, 0, 0, 0, 0, 0];
+
+/// The rumble capabilities: the rumble report layout, both motors with
+/// full resolution.
+pub const CAPS_RUMBLE: [u8; 8] = [0x00, 0x08, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00];
+
+/// The reply to a vendor, interface, IN request, or `None` to stall it.
+/// The glue checks the request type; the stack cuts the reply to
+/// `wLength`.
+pub fn capabilities(request: u8, value: u16, interface: u16) -> Option<&'static [u8]> {
+    match (request, value, interface) {
+        (CAPS_REQUEST, 0x0100, 0) => Some(&CAPS_INPUT),
+        (CAPS_REQUEST, 0x0000, 0) => Some(&CAPS_RUMBLE),
+        _ => None,
+    }
+}
+
 /// Decodes an output report from the host: rumble or the player LED.
 pub fn feedback(out: &[u8]) -> Option<Feedback> {
     match out {
@@ -187,6 +223,30 @@ mod tests {
         assert_eq!(at(12), -0x7FFF); // right Y: full down
         let c = Frame { left: (STICK_CENTER, STICK_CENTER), ..Frame::default() };
         assert_eq!(encode(&c)[6..10], [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn input_capabilities_cover_the_report() {
+        // Every button and direction that the report can carry.
+        let all = Frame { buttons: Buttons(u32::MAX), dpad: Dpad(0x0F), ..Frame::default() };
+        let r = encode(&all);
+        assert_eq!(CAPS_INPUT[..4], r[..4]);
+        assert_eq!(CAPS_INPUT[4..6], [0xFF, 0xFF]);
+        for at in [6, 8, 10, 12] {
+            assert_eq!(i16::from_le_bytes([CAPS_INPUT[at], CAPS_INPUT[at + 1]]), -64, "stick at {at}: 10 bits");
+        }
+        assert_eq!(CAPS_INPUT[14..], [0; 6]);
+    }
+
+    #[test]
+    fn capabilities_requests() {
+        // xpad's probe request: wValue 0x0100, wIndex 0, 20 bytes back.
+        assert_eq!(capabilities(0x01, 0x0100, 0).map(<[u8]>::len), Some(20));
+        assert_eq!(capabilities(0x01, 0x0000, 0), Some(&CAPS_RUMBLE[..]));
+        assert_eq!(CAPS_RUMBLE[..2], [0x00, 0x08]);
+        assert_eq!(capabilities(0x01, 0x0100, 1), None);
+        assert_eq!(capabilities(0x01, 0x0200, 0), None);
+        assert_eq!(capabilities(0x02, 0x0100, 0), None);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use embassy_rp::peripherals::USB;
 use embassy_rp::usb::Driver;
+use embassy_usb::control::{InResponse, Recipient, Request, RequestType};
 use embassy_usb::driver::{Direction, EndpointAddress};
 use embassy_usb::{Builder, Config, UsbVersion};
 use pad_identity::descriptors::{Descriptors, EndpointKind};
@@ -72,12 +73,25 @@ pub fn build(builder: &mut Builder<'static, UsbDriver>) -> (EpIn, EpOut) {
     gamepad.expect("XInput interface 0 has an IN and an OUT endpoint")
 }
 
-/// The string of each interface that has one, by string index.
-pub struct Strings;
+/// The XInput answers on EP0: the string of each interface that has one,
+/// and the capabilities requests, xpad's probe request among them
+/// (`pad_identity::xinput::capabilities`). One handler: embassy-usb takes
+/// four.
+pub struct Requests;
 
-impl embassy_usb::Handler for Strings {
+impl embassy_usb::Handler for Requests {
     fn get_string(&mut self, index: embassy_usb::types::StringIndex, _lang_id: u16) -> Option<&str> {
         DESCRIPTORS.interface_string(index.into())
+    }
+
+    fn control_in<'a>(&'a mut self, req: Request, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
+        if req.request_type != RequestType::Vendor || req.recipient != Recipient::Interface {
+            return None;
+        }
+        let reply = pad_identity::xinput::capabilities(req.request, req.value, req.index)?;
+        let out = buf.get_mut(..reply.len())?;
+        out.copy_from_slice(reply);
+        Some(InResponse::Accepted(out))
     }
 }
 

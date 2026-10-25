@@ -2,7 +2,7 @@
 //! each for the report endpoint (IN) and the feedback endpoint (OUT).
 
 use crate::endpoints::{endpoint_descriptors, patch_config, plan};
-use crate::ep0::{Ep0, Reply, Setup};
+use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::Frame;
 use pad_identity::{Descriptors, Endpoint, Feedback, xinput};
@@ -19,8 +19,9 @@ pub struct Identity {
     pub descriptors: Descriptors,
     pub encode: fn(&Frame) -> Vec<u8>,
     pub feedback: fn(&[u8]) -> Option<Feedback>,
-    /// Answer the XInput vendor request with the current report.
-    pub vendor_report: bool,
+    /// The replies to vendor IN requests to an interface (the firmware
+    /// gives the same); `None` stalls them.
+    pub vendor_in: Option<VendorIn>,
 }
 
 pub const XINPUT: Identity = Identity {
@@ -28,7 +29,7 @@ pub const XINPUT: Identity = Identity {
     descriptors: xinput::DESCRIPTORS,
     encode: |f| xinput::encode(f).to_vec(),
     feedback: xinput::feedback,
-    vendor_report: true,
+    vendor_in: Some(xinput::capabilities),
 };
 
 pub struct Options {
@@ -72,7 +73,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
         match e.kind {
             event::CONNECT => {
                 eprintln!("vpad: connect");
-                ep0 = Some(build_ep0(&g, id, &endpoints, &shared)?);
+                ep0 = Some(build_ep0(&g, id, &endpoints)?);
             }
             event::CONTROL => {
                 let Some(setup) = Setup::parse(&e.data) else {
@@ -80,7 +81,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                     continue;
                 };
                 if ep0.is_none() {
-                    ep0 = Some(build_ep0(&g, id, &endpoints, &shared)?);
+                    ep0 = Some(build_ep0(&g, id, &endpoints)?);
                 }
                 let reply = ep0.as_ref().unwrap().handle(&setup, configuration);
                 if opts.verbose {
@@ -135,7 +136,7 @@ fn ack(g: &RawGadget, s: &Setup) -> io::Result<()> {
 }
 
 /// Fits the endpoints on the UDC and builds the EP0 view.
-fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint], shared: &Shared) -> io::Result<Ep0> {
+fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint]) -> io::Result<Ep0> {
     let udc = g.eps_info()?;
     let addresses = plan(&udc, endpoints).map_err(io::Error::other)?;
     let mut config = vec![0u8; 1024];
@@ -148,12 +149,9 @@ fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint], shared: &Share
         }
     }
     let ep0 = Ep0::new(id.descriptors, config);
-    Ok(if id.vendor_report {
-        let frame = shared.frame.clone();
-        let encode = id.encode;
-        ep0.with_vendor_report(move || encode(&frame.lock().unwrap()))
-    } else {
-        ep0
+    Ok(match id.vendor_in {
+        Some(f) => ep0.with_vendor_in(f),
+        None => ep0,
     })
 }
 
