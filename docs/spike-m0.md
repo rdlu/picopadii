@@ -38,16 +38,49 @@ against the C++ firmware; then a go or no-go for embassy.
 The pin map and the LED order are GP2040-CE data for the COSMOX board,
 **not verified** on the S16.
 
-## Results so far (2026-10-25, build only)
+## Results (2026-10-25, the S16 on Linux, xpad)
 
-| Item | picopadii M0 | GP2040-CE |
+| Item | picopadii M0 | GP2040-CE (fork v0.7.12-174) |
 |---|---|---|
 | Flash (text) | 31.5 KB (RP2040), 32.0 KB (RP2350); `inject` 35.0 KB | about 1.2 MB |
 | RAM (data + bss) | 12.0 KB, of which 8 KB is the core 1 stack; `inject` 12.8 KB | |
-| Host tests | 29 pass | |
-| Loop time (one input pass) | to measure (`measure` build) | |
-| Report rate and jitter (usbmon) | to measure | to measure, same method |
-| Press-to-report latency (synthetic, b + c) | to measure | |
+| Descriptors | equal to the capture, byte for byte | the capture |
+| Pin map (20 keys, xpad events) | 20 of 20 correct: the COSMOX data is right for the S16 | not checked (a profile was active) |
+| LED order | correct (white under the pressed key) | |
+| Input pass | mean 6.1 µs, max 203 µs; one scan each 50 µs | |
+| Sending | on change (since `68e7387`) | on change |
+| Key edge → host took the report | p50 ≤ 768 µs, p99 ≤ 2.24 ms (124 edges) | not measurable from the host |
+| Injected press → host took the report | p50 ≤ 640 µs, p99 ≤ 1.6 ms, nearly even over 0–1.1 ms (620 presses) | |
+
+History of the latency numbers:
+
+1. The first M0 loop armed a report each poll and waited until the host
+   took it. Key edge → taken: 2.9–4.0 ms, mean 3.8 ms. A report held pins
+   one poll old and waited one more poll, and this host took a report
+   only each 2 ms: xpad sends its next request after a report comes in,
+   and the next request waits for a later frame.
+2. Send on change: the endpoint stays empty, so the host asks each 1 ms
+   (NAK), and a change goes out at the next request. Key edge → taken is
+   now spread over 0–1.1 ms, as expected for a 1 ms poll.
+
+Known faults in the numbers: the means and maxima show 65535 (the 16-bit
+limit). Edges made while no program had the pad open waited many seconds
+for the host, and they are counted. The stats must skip such edges or
+reset (to do). The p50 and p99 are correct.
+
+Bugs found on the hardware:
+
+- **EP0 hang after configuration.** The 64-byte EP0 buffer was too small
+  for the 178-byte XInput security string (string 4), which the host
+  reads after SET_CONFIGURATION. embassy-usb asserts, core 0 halts, and
+  with no probe the panic is silent. Fixed in `c23d9c7` (256 bytes, a
+  host test). Found by a bisect and usbmon.
+- **The loop stopped without host polls,** so the LEDs and the hotkeys
+  did not work with no program open. Fixed by send on change.
+
+To do from this round: a way to see a panic with no probe; an answer to
+xpad's vendor request `0xC1 0x01` (now a STALL; xpad logs a warning);
+the hwtest usbmon reader drops events at 1 kHz.
 
 ## Before a flash on the S16
 
@@ -184,7 +217,7 @@ fields saturate at 65535.
 | 4 | u16 | `debounce_us`: the debounce window (5000) |
 | 6 | u16 | `bucket_us`: the histogram bucket width (64) |
 | 8 | u32 | `uptime_ms`: time since boot, in ms (wraps) |
-| 12 | u32 | `reports`: reports written, each after the host took the one before (wraps) |
+| 12 | u32 | `reports`: reports the host took (wraps) |
 | 16 | u32 | `pass_count`: input passes timed |
 | 20 | u16 | `pass_mean_ns`: the mean input pass, in **ns** |
 | 22 | u16 | `pass_min_us` |

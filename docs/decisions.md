@@ -19,6 +19,11 @@ decision. Each line links to the section that has the details.
 
 **Process**
 
+- Reports go out on change: the input loop scans each 50 µs, arms a
+  report when the state changes, and never waits for the host. Key edge
+  → taken on the S16: 0–1.1 ms (was a mean of 3.8 ms).
+  ([§9.6](design/hard-parts.md#96-measuring-input-latency),
+  [M0 results](spike-m0.md#results-2026-10-25-the-s16-on-linux-xpad))
 - Input latency is measured: synthetic tests now (self-timing, injected
   presses, usbmon report rate and jitter); an external tester on a spare
   Pico before a public announcement. Eager debounce; sample late in the

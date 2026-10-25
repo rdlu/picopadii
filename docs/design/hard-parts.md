@@ -117,6 +117,16 @@ A second Pico that pulses a pin while usbmon timestamps the reports does
 not work: the two clocks are not synchronised. The tester above avoids
 that.
 
+**Send on change** (decided 2026-10-25, after the M0 round). The input
+loop scans the keys each 50 µs and never waits for the host. It arms a
+report only when the state changes and the IN buffer is free; between
+changes the endpoint is empty and the host gets a NAK each poll. So a
+change goes out at the next poll: on the S16 with a 1 ms poll, key edge →
+taken is spread over 0–1.1 ms. The first M0 loop (a report each poll,
+waiting for the host) gave a mean of 3.8 ms on the same pad. This replaces
+rule 2 below for interrupt endpoints; prediction of the poll time is not
+needed.
+
 **Design rules for low latency:**
 
 1. **Eager debounce.** A press is reported on its first edge; bounces
