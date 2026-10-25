@@ -94,17 +94,17 @@ pub const MODERN_B: Theme =
 pub const COMMODORE: Theme =
     theme("commodore", "Commodore: BESCII Mono", &fonts::bescii_mono::FONT, &fonts::bescii_mono::FONT);
 
-/// The kids' theme: PICO-8 capitals (lowercase draws as the capitals,
+/// The kids' theme, Tiny8: the PICO-8 font's capitals (lowercase draws as the capitals,
 /// as on PICO-8), and the icon sidebar by default (§6.8.2).
-#[cfg(feature = "pico8")]
-pub const PICO8: Theme = Theme {
+#[cfg(feature = "tiny8")]
+pub const TINY8: Theme = Theme {
     sidebar: SidebarStyle::Icons,
-    ..theme("pico8", "PICO-8: PICO-8 x2 + PICO-8", &fonts::pico8_x2::FONT, &fonts::pico8::FONT)
+    ..theme("tiny8", "Tiny8: Tiny8 x2 + Tiny8", &fonts::tiny8_x2::FONT, &fonts::tiny8::FONT)
 };
 /// The bar font is a renamed derivative of an OFL font with a Reserved
 /// Font Name; see the header of `fonts/arcade.rs`.
 #[cfg(feature = "arcade")]
-pub const ARCADE: Theme = theme("arcade", "Arcade: Arcade + PICO-8", &fonts::arcade::FONT, &fonts::pico8::FONT);
+pub const ARCADE: Theme = theme("arcade", "Arcade: Arcade + Tiny8", &fonts::arcade::FONT, &fonts::tiny8::FONT);
 
 /// The themes in this build, in settings order.
 pub const THEMES: &[&Theme] = &[
@@ -120,8 +120,8 @@ pub const THEMES: &[&Theme] = &[
     &MODERN_B,
     #[cfg(feature = "commodore")]
     &COMMODORE,
-    #[cfg(feature = "pico8")]
-    &PICO8,
+    #[cfg(feature = "tiny8")]
+    &TINY8,
     #[cfg(feature = "arcade")]
     &ARCADE,
 ];
@@ -139,22 +139,22 @@ pub fn default_theme() -> Option<&'static Theme> {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports, reason = "unused when the pico8 and arcade features are off")]
+    #[allow(unused_imports, reason = "unused when the tiny8 and arcade features are off")]
     use super::*;
 
-    #[cfg(feature = "pico8")]
+    #[cfg(feature = "tiny8")]
     #[test]
-    fn pico8_draws_lowercase_as_its_capitals_with_icons() {
+    fn tiny8_draws_lowercase_as_its_capitals_with_icons() {
         use pad_boards::haute42_cosmox::{BOARD, S16};
 
-        assert_eq!(PICO8.sidebar, SidebarStyle::Icons);
-        for font in [PICO8.bar, PICO8.small] {
+        assert_eq!(TINY8.sidebar, SidebarStyle::Icons);
+        for font in [TINY8.bar, TINY8.small] {
             for (lower, upper) in ('a'..='z').zip('A'..='Z') {
                 assert_eq!(font.glyph(lower).glyph, font.glyph(upper).glyph, "{}: {lower}", font.name);
             }
         }
         // The icon sidebar keeps the full text (`SOCD:L`, `LED 60%`).
-        let s = crate::MainScreen::new(&BOARD, &S16, PICO8, None);
+        let s = crate::MainScreen::new(&BOARD, &S16, TINY8, None);
         assert_eq!(s.layout.icon_text, Some(crate::IconText::Full));
     }
 

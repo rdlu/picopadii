@@ -15,8 +15,8 @@ https://creativecommons.org/publicdomain/zero/1.0/ :
     -- zep
 
 So the font is under CC0 1.0 Universal, whose legal code follows. The
-tables made from it (crates/pad-screen/src/fonts/pico8.rs and
-pico8_x2.rs) are under CC0 too, not under the MIT licence of the rest
+tables made from it (crates/pad-screen/src/fonts/tiny8.rs and
+tiny8_x2.rs, the Tiny8 theme) are under CC0 too, not under the MIT licence of the rest
 of the firmware. CC0 asks for nothing; the credit is polite.
 
 Changes: the sheet was read into a bitmap font
