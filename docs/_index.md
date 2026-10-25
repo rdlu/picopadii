@@ -7,8 +7,8 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
-**Status (2026-10-25): design review, M0 in progress.** The M0 spike
-builds for the RP2040 and the RP2350; it is not tested on hardware yet.
+**Status (2026-10-25): M1 done on the S16; the [M2 plan](m2-plan.md) is a
+draft for review.**
 
 ## How to read this
 
@@ -19,6 +19,7 @@ builds for the RP2040 and the RP2350; it is not tested on hardware yet.
 | [Roadmap](roadmap.md) | The milestones M0 to M5, the parked work, their exit tests, the epics. |
 | [M0 spike](spike-m0.md) | The first build: what it has, results, how to test it. |
 | [M1 rounds](m1-rounds.md) | The M1 firmware on the S16: the input modes and their boot keys, the hardware rounds step by step. |
+| [M2 plan](m2-plan.md) | The plan for M2 (configurable): the parts, the order, the decisions for the owner. Draft. |
 | [How we work](process.md) | Roles, tests, and how the hardware is shared. |
 | [Fork assessment](fork-assessment.md) | The GP2040-CE fork while this firmware is not ready. |
 
