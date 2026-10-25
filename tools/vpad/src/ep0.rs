@@ -1,0 +1,298 @@
+//! The EP0 dispatcher: a setup packet in, a reply out. No kernel.
+//!
+//! `dummy_hcd` answers SET_ADDRESS, and the feature and status requests
+//! that it knows, by itself; the rest come here.
+
+use pad_identity::Descriptors;
+
+/// A setup packet (`struct usb_ctrlrequest`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Setup {
+    pub request_type: u8,
+    pub request: u8,
+    pub value: u16,
+    pub index: u16,
+    pub length: u16,
+}
+
+impl Setup {
+    pub fn parse(b: &[u8]) -> Option<Self> {
+        let b: &[u8; 8] = b.get(..8)?.try_into().ok()?;
+        Some(Self {
+            request_type: b[0],
+            request: b[1],
+            value: u16::from_le_bytes([b[2], b[3]]),
+            index: u16::from_le_bytes([b[4], b[5]]),
+            length: u16::from_le_bytes([b[6], b[7]]),
+        })
+    }
+
+    /// True if the reply is a data stage to the host (EP0 write). An IN
+    /// request with no data is acked like an OUT one, as `raw_gadget`
+    /// expects.
+    pub fn is_in(&self) -> bool {
+        self.request_type & 0x80 != 0 && self.length > 0
+    }
+}
+
+/// What to do with a setup packet.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Reply {
+    /// Send these bytes (already cut to `wLength`).
+    Data(Vec<u8>),
+    /// Ack the status stage (or read and drop an OUT data stage).
+    Ack,
+    Stall,
+    /// SET_CONFIGURATION: enable the endpoints for this value (0 is
+    /// unconfigured), then ack.
+    Configure(u8),
+}
+
+// Standard requests.
+const GET_STATUS: u8 = 0x00;
+const GET_DESCRIPTOR: u8 = 0x06;
+const GET_CONFIGURATION: u8 = 0x08;
+const SET_CONFIGURATION: u8 = 0x09;
+const GET_INTERFACE: u8 = 0x0A;
+const SET_INTERFACE: u8 = 0x0B;
+
+// Descriptor types.
+const DT_DEVICE: u8 = 0x01;
+const DT_CONFIG: u8 = 0x02;
+const DT_STRING: u8 = 0x03;
+
+/// US English, the only language.
+const LANG_EN_US: u16 = 0x0409;
+
+/// The EP0 view of one identity.
+pub struct Ep0 {
+    descriptors: Descriptors,
+    /// The configuration descriptor as served, endpoint addresses patched.
+    config: Vec<u8>,
+    /// The reply to the XInput "magic" vendor request; `None` stalls it.
+    vendor_report: Option<Box<dyn Fn() -> Vec<u8> + Send>>,
+}
+
+impl Ep0 {
+    pub fn new(descriptors: Descriptors, config: Vec<u8>) -> Self {
+        Self { descriptors, config, vendor_report: None }
+    }
+
+    /// Answers the vendor IN request that xpad sends when the evdev node
+    /// opens (`0xC1 0x01 0x0100`, 20 bytes; see [`Self::handle`]).
+    pub fn with_vendor_report(mut self, report: impl Fn() -> Vec<u8> + Send + 'static) -> Self {
+        self.vendor_report = Some(Box::new(report));
+        self
+    }
+
+    /// The configuration descriptor as served.
+    pub fn config(&self) -> &[u8] {
+        &self.config
+    }
+
+    /// The string for a string index, in the order of
+    /// [`pad_identity::descriptors`]: 1 manufacturer, 2 product, 3 serial,
+    /// then one per interface string.
+    pub fn string(&self, index: u8) -> Option<&'static str> {
+        let d = &self.descriptors.device;
+        match index {
+            1 => Some(d.manufacturer),
+            2 => Some(d.product),
+            3 => Some(d.serial),
+            n => self.descriptors.interfaces.iter().filter_map(|i| i.string).nth(n.checked_sub(4)? as usize),
+        }
+    }
+
+    /// The reply to `s` while the device is in `configuration`.
+    pub fn handle(&self, s: &Setup, configuration: u8) -> Reply {
+        let kind = s.request_type & 0x60;
+        let recipient = s.request_type & 0x1F;
+        let reply = match (kind, s.request) {
+            (0x00, GET_DESCRIPTOR) if s.request_type & 0x80 != 0 => self.descriptor(s.value),
+            (0x00, GET_CONFIGURATION) => Reply::Data(vec![configuration]),
+            (0x00, SET_CONFIGURATION) if s.value <= 1 => Reply::Configure(s.value as u8),
+            (0x00, GET_INTERFACE) if self.has_interface(s.index) => Reply::Data(vec![0]),
+            (0x00, SET_INTERFACE) if self.has_interface(s.index) && s.value == 0 => Reply::Ack,
+            (0x00, GET_STATUS) => match recipient {
+                0 => {
+                    let d = &self.descriptors.device;
+                    Reply::Data(vec![d.self_powered as u8, 0])
+                }
+                1 | 2 => Reply::Data(vec![0, 0]),
+                _ => Reply::Stall,
+            },
+            // xpad asks for this on open; some third-party pads need it to
+            // start. A real pad's answer is not captured yet: this sends
+            // the current input report. Uncertain.
+            (0x40, 0x01) if s.request_type == 0xC1 && s.value == 0x0100 => match &self.vendor_report {
+                Some(report) => Reply::Data(report()),
+                None => Reply::Stall,
+            },
+            _ => Reply::Stall,
+        };
+        match reply {
+            Reply::Data(mut d) => {
+                d.truncate(s.length as usize);
+                Reply::Data(d)
+            }
+            r => r,
+        }
+    }
+
+    fn has_interface(&self, index: u16) -> bool {
+        (index as usize) < self.descriptors.interfaces.len()
+    }
+
+    fn descriptor(&self, value: u16) -> Reply {
+        let [index, kind] = value.to_le_bytes();
+        match (kind, index) {
+            (DT_DEVICE, 0) => Reply::Data(self.descriptors.device_descriptor().to_vec()),
+            (DT_CONFIG, 0) => Reply::Data(self.config.clone()),
+            (DT_STRING, 0) => Reply::Data(vec![4, DT_STRING, LANG_EN_US as u8, (LANG_EN_US >> 8) as u8]),
+            (DT_STRING, n) => match self.string(n) {
+                Some(s) => Reply::Data(string_descriptor(s)),
+                None => Reply::Stall,
+            },
+            // Device qualifier and the rest: a full-speed-only device stalls.
+            _ => Reply::Stall,
+        }
+    }
+}
+
+/// A string descriptor: UTF-16LE, cut at 126 code units to fit `bLength`.
+pub fn string_descriptor(s: &str) -> Vec<u8> {
+    let units: Vec<u16> = s.encode_utf16().take(126).collect();
+    let mut out = vec![(2 + 2 * units.len()) as u8, DT_STRING];
+    for u in units {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pad_identity::xinput::DESCRIPTORS;
+
+    fn ep0() -> Ep0 {
+        let mut config = [0u8; 512];
+        let n = DESCRIPTORS.write_config(&mut config).unwrap();
+        Ep0::new(DESCRIPTORS, config[..n].to_vec())
+            .with_vendor_report(|| vec![0x00, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    fn setup(bytes: [u8; 8]) -> Setup {
+        Setup::parse(&bytes).unwrap()
+    }
+
+    fn data(r: Reply) -> Vec<u8> {
+        match r {
+            Reply::Data(d) => d,
+            other => panic!("expected data, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_setup() {
+        let s = setup([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00]);
+        assert_eq!(s, Setup { request_type: 0x80, request: 0x06, value: 0x0100, index: 0, length: 64 });
+        assert!(s.is_in());
+        assert!(!setup([0x00, 0x09, 1, 0, 0, 0, 0, 0]).is_in());
+        assert_eq!(Setup::parse(&[0; 7]), None);
+    }
+
+    #[test]
+    fn device_descriptor_whole_and_first_8() {
+        let e = ep0();
+        let d = data(e.handle(&setup([0x80, 0x06, 0x00, 0x01, 0, 0, 0x40, 0]), 0));
+        assert_eq!(d, DESCRIPTORS.device_descriptor());
+        assert_eq!(&d[8..12], &[0x5E, 0x04, 0x8E, 0x02]);
+        let d = data(e.handle(&setup([0x80, 0x06, 0x00, 0x01, 0, 0, 0x08, 0]), 0));
+        assert_eq!(d.len(), 8);
+    }
+
+    #[test]
+    fn config_descriptor_header_then_whole() {
+        let e = ep0();
+        let head = data(e.handle(&setup([0x80, 0x06, 0x00, 0x02, 0, 0, 9, 0]), 0));
+        assert_eq!(head.len(), 9);
+        let total = u16::from_le_bytes([head[2], head[3]]);
+        assert_eq!(total as usize, e.config().len());
+        let whole = data(e.handle(&setup([0x80, 0x06, 0x00, 0x02, 0, 0, 0xFF, 0xFF]), 0));
+        assert_eq!(whole, e.config());
+        assert_eq!(whole[4], 4, "four interfaces");
+    }
+
+    #[test]
+    fn strings() {
+        let e = ep0();
+        let langs = data(e.handle(&setup([0x80, 0x06, 0x00, 0x03, 0, 0, 0xFF, 0]), 0));
+        assert_eq!(langs, [4, 3, 0x09, 0x04]);
+        let product = data(e.handle(&setup([0x80, 0x06, 0x02, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
+        assert_eq!(product, string_descriptor("Controller"));
+        assert_eq!(product[..4], [22, 3, b'C', 0]);
+        let maker = data(e.handle(&setup([0x80, 0x06, 0x01, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
+        assert_eq!(maker[2..4], [0xA9, 0x00], "the copyright sign is one UTF-16 unit");
+        // Index 4 is the XSM3 interface string.
+        let xsm3 = data(e.handle(&setup([0x80, 0x06, 0x04, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
+        assert_eq!(xsm3, string_descriptor(DESCRIPTORS.interfaces[3].string.unwrap()));
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
+        // The Microsoft OS string descriptor is not part of this identity.
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0xEE, 0x03, 0, 0, 0x12, 0]), 0), Reply::Stall);
+    }
+
+    #[test]
+    fn the_config_string_index_matches_the_strings() {
+        // The interface descriptor of the XSM3 interface points at 4.
+        let e = ep0();
+        let c = e.config();
+        let mut at = 0;
+        let mut found = None;
+        while at < c.len() {
+            if c[at + 1] == 0x04 && c[at + 2] == 3 {
+                found = Some(c[at + 8]);
+            }
+            at += c[at] as usize;
+        }
+        assert_eq!(found, Some(4));
+        assert!(e.string(4).unwrap().starts_with("Xbox Security Method 3"));
+    }
+
+    #[test]
+    fn qualifier_and_unknown_stall() {
+        let e = ep0();
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x00, 0x06, 0, 0, 10, 0]), 0), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x21, 0x0A, 0, 0, 0, 0, 0, 0]), 0), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x01, 0x01, 0, 0, 18, 0]), 0), Reply::Stall);
+    }
+
+    #[test]
+    fn configuration_and_interface() {
+        let e = ep0();
+        assert_eq!(e.handle(&setup([0x00, 0x09, 1, 0, 0, 0, 0, 0]), 0), Reply::Configure(1));
+        assert_eq!(e.handle(&setup([0x00, 0x09, 0, 0, 0, 0, 0, 0]), 1), Reply::Configure(0));
+        assert_eq!(e.handle(&setup([0x00, 0x09, 2, 0, 0, 0, 0, 0]), 0), Reply::Stall);
+        assert_eq!(data(e.handle(&setup([0x80, 0x08, 0, 0, 0, 0, 1, 0]), 1)), [1]);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 2, 0, 0, 0]), 1), Reply::Ack);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 1, 0, 0, 0, 0, 0]), 1), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 4, 0, 0, 0]), 1), Reply::Stall);
+        assert_eq!(data(e.handle(&setup([0x81, 0x0A, 0, 0, 1, 0, 1, 0]), 1)), [0]);
+    }
+
+    #[test]
+    fn get_status() {
+        let e = ep0();
+        assert_eq!(data(e.handle(&setup([0x80, 0x00, 0, 0, 0, 0, 2, 0]), 1)), [0, 0]);
+        assert_eq!(data(e.handle(&setup([0x82, 0x00, 0, 0, 0x81, 0, 2, 0]), 1)), [0, 0]);
+    }
+
+    #[test]
+    fn xpad_vendor_request() {
+        let e = ep0();
+        let r = data(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 20, 0]), 1));
+        assert_eq!(r.len(), 20);
+        assert_eq!(r[..2], [0x00, 0x14]);
+        let bare = Ep0::new(DESCRIPTORS, e.config().to_vec());
+        assert_eq!(bare.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 20, 0]), 1), Reply::Stall);
+    }
+}

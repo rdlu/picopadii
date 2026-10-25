@@ -1,0 +1,14 @@
+[package]
+name = "vpad"
+description = "The virtual pad: a pad-identity identity as a real USB device on Linux, through raw_gadget and dummy_hcd."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pad-core.workspace = true
+pad-identity.workspace = true
+libc.workspace = true

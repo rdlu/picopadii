@@ -1,0 +1,112 @@
+//! `vpad`: the virtual pad. See `tools/vpad/README.md`.
+
+use std::io::BufRead;
+use std::process::ExitCode;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::Duration;
+use vpad::gadget::{self, Options, Shared, XINPUT};
+use vpad::script::{self, Held, Line, Step};
+
+const USAGE: &str = "\
+usage: vpad xinput [options]
+
+Presents the XInput identity on dummy_hcd through /dev/raw-gadget.
+
+options:
+  --script STEPS     hold each state for its time, then release all.
+                     STEPS is `state@time,...`, for example
+                     `south@100ms,none@50ms,dpad-up+east@200ms`.
+                     The script starts when the host configures the pad.
+  --delay TIME       wait this long after configuration before the
+                     script (default 1s)
+  --once             exit when the script ends
+  --udc-driver NAME  default dummy_udc
+  --udc-device NAME  default dummy_udc.0
+  -v                 log every control request
+
+Without --script, stdin holds one state per line (`south+dpad-up`,
+`none`), until `quit` or end of input.";
+
+fn main() -> ExitCode {
+    match run(std::env::args().skip(1).collect()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("vpad: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: Vec<String>) -> Result<(), String> {
+    let mut args = args.into_iter();
+    match args.next().as_deref() {
+        Some("xinput") => {}
+        Some("-h" | "--help") | None => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Some(other) => return Err(format!("unknown identity `{other}`\n\n{USAGE}")),
+    }
+
+    let mut opts = Options::default();
+    let mut steps: Option<Vec<Step>> = None;
+    let mut delay = Duration::from_secs(1);
+    let mut once = false;
+    while let Some(a) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
+        match a.as_str() {
+            "--script" => steps = Some(script::parse_script(&value()?)?),
+            "--delay" => delay = script::parse_duration(&value()?)?,
+            "--once" => once = true,
+            "--udc-driver" => opts.driver = value()?,
+            "--udc-device" => opts.device = value()?,
+            "-v" => opts.verbose = true,
+            other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
+        }
+    }
+
+    let shared = Shared::default();
+    let input = shared.clone();
+    match steps {
+        Some(steps) => thread::spawn(move || play(&input, &steps, delay, once)),
+        None => thread::spawn(move || read_stdin(&input)),
+    };
+    gadget::run(XINPUT, &opts, shared).map_err(|e| e.to_string())
+}
+
+fn hold(shared: &Shared, held: Held) {
+    *shared.frame.lock().unwrap() = held.frame();
+}
+
+fn play(shared: &Shared, steps: &[Step], delay: Duration, once: bool) {
+    while !shared.configured.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    thread::sleep(delay);
+    for step in steps {
+        eprintln!("vpad: hold {:?} {:?} for {:?}", step.held.buttons, step.held.dpad, step.hold);
+        hold(shared, step.held);
+        thread::sleep(step.hold);
+    }
+    hold(shared, Held::default());
+    eprintln!("vpad: script done");
+    if once {
+        // Let the release reach the host before the gadget goes away.
+        thread::sleep(Duration::from_millis(100));
+        std::process::exit(0);
+    }
+}
+
+fn read_stdin(shared: &Shared) {
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        match script::parse_line(&line) {
+            Ok(Line::Hold(held)) => hold(shared, held),
+            Ok(Line::Nothing) => {}
+            Ok(Line::Quit) => break,
+            Err(e) => eprintln!("vpad: {e}"),
+        }
+    }
+    std::process::exit(0);
+}

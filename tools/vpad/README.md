@@ -1,0 +1,103 @@
+# vpad: the virtual pad
+
+`vpad` presents a `pad-identity` identity to this PC as a real USB
+device. It uses two Linux modules: `dummy_hcd` (a USB host and device
+controller in software, connected to each other) and `raw_gadget` (a
+USB device written in user space, through `/dev/raw-gadget`). The real
+host driver binds to the device (xpad for XInput), so a test can read
+the result through evdev with no board. This is layer 2 of the tests in
+[docs/process.md](../../docs/process.md).
+
+Only the XInput identity is available now.
+
+## Set up (each boot)
+
+Load the modules. This needs root:
+
+```sh
+pkexec modprobe dummy_hcd
+pkexec modprobe raw_gadget
+```
+
+The pad must run at full speed (12 Mb/s), as the RP2040 does. `vpad`
+asks `raw_gadget` for full speed, and `dummy_hcd` connects the gadget at
+that speed even when its root hub is high speed. The test checks the
+`speed` file in sysfs. To make the whole bus USB 1.1, load
+`dummy_hcd is_high_speed=0` instead.
+
+Give your user access to `/dev/raw-gadget`. For this boot only:
+
+```sh
+pkexec setfacl -m u:$USER:rw /dev/raw-gadget
+```
+
+Or for all boots, a udev rule
+(`/etc/udev/rules.d/70-raw-gadget.rules`):
+
+```
+KERNEL=="raw-gadget", SUBSYSTEM=="misc", TAG+="uaccess"
+```
+
+then `pkexec udevadm control --reload` and load the module again.
+`uaccess` gives access to the user at the local seat.
+
+The evdev node of the virtual pad is a joystick, so systemd's
+`uaccess` rules usually give the seat user read access already. If the
+test cannot open `/dev/input/eventN`, add a rule for the dummy bus:
+
+```
+SUBSYSTEM=="input", KERNEL=="event*", DEVPATH=="*dummy_hcd*", TAG+="uaccess"
+```
+
+`vpad` touches only the dummy UDC (`dummy_udc.0`). It does not touch
+real USB devices.
+
+## Run
+
+```sh
+cargo run -p vpad -- xinput                 # states from stdin
+cargo run -p vpad -- xinput --script 'south@100ms,none@50ms,dpad-up+east@200ms'
+cargo run -p vpad -- xinput --script 'start@1s' --once -v
+```
+
+A state is a `+` list of names: `south east west north tl tr tl2 tr2
+select start thumbl thumbr mode misc1 dpad-up dpad-down dpad-left
+dpad-right`, or the aliases `a b x y lb rb lt rt back l3 r3 guide`
+(Xbox X is West, Xbox Y is North). `none` releases all. On stdin, each
+line holds its state until the next line; `quit` or end of input stops
+the pad. A script step `state@time` holds the state for the time
+(`100ms`, `2s`). The script starts after the host configures the pad
+and `--delay` (1 s by default), and releases all at the end.
+
+Look at the result with `evtest` (the device is "Microsoft X-Box 360
+pad" on the dummy bus). `vpad` logs the output reports from the host:
+xpad sends the player LED when it binds, and rumble when a game asks
+for it.
+
+## Test
+
+```sh
+cargo test -p vpad --test xpad -- --nocapture
+```
+
+The test starts `vpad xinput`, waits for the new 045e:028e evdev node on
+`dummy_hcd`, checks full speed, presses each input in turn and checks
+the evdev events. Without `/dev/raw-gadget` it prints `SKIP` and passes,
+so `cargo test` stays green on machines without the modules.
+
+The expectations are those of xpad for 045e:028e with the default module
+parameters. Xbox X reads as `BTN_X` (0x133) and Xbox Y as `BTN_Y`
+(0x134); the kernel header also calls these codes `BTN_NORTH` and
+`BTN_WEST`. If xpad has `dpad_to_buttons` or `triggers_to_buttons` set,
+the D-pad and trigger cases fail. A program that grabs the device (for
+example Steam) can also hide the events.
+
+## Differences from a real pad
+
+- The endpoints keep their addresses on `dummy_hcd` (its `ep-a`...
+  `ep-m` endpoints take any number). On another UDC an endpoint can move;
+  `vpad` then logs it and patches the configuration descriptor, but not
+  the addresses inside the XInput class descriptor.
+- The answer to xpad's vendor request (`0xC1 0x01 0x0100`) is the
+  current input report. A capture from a real pad does not exist yet.
+- `vpad` sends a report each time the host polls, not only on change.

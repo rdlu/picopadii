@@ -1,8 +1,9 @@
-# The host-testable library crates. The firmware binary (pad-rp) is a
-# separate package: it builds only for the thumb targets.
+# The host-testable library crates and the host tools. The firmware
+# binary (pad-rp) is a separate package: it builds only for the thumb
+# targets.
 [workspace]
 resolver = "3"
-members = ["crates/pad-core", "crates/pad-identity"]
+members = ["crates/pad-core", "crates/pad-identity", "tools/vpad"]
 exclude = ["pad-rp"]
 
 [workspace.package]
@@ -15,3 +16,4 @@ repository = "https://github.com/rdlu/picopadii"
 [workspace.dependencies]
 pad-core = { path = "crates/pad-core" }
 pad-identity = { path = "crates/pad-identity" }
+libc = "0.2"
