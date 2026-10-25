@@ -21,7 +21,8 @@ Steps:
    After a result that is not ok, it shows what xpad should give and asks:
    Enter keeps the result, `r` redoes the key, `b` goes back one key.
 4. **Report rate and jitter**: usbmon on the pad's bus for `--duration`
-   seconds (10) while you hold one key. Per interrupt IN endpoint:
+   seconds (10) while you tap keys. The event nodes stay open during the
+   capture: xpad polls the pad only while a program has them open. Per interrupt IN endpoint:
    reports/s, interval mean, p50, p99, max, gaps over 1.5 ms.
 5. **Measure stats**: the vendor request `0xC0 0x4D` ('M'), 64 bytes.
    Skipped when the pad stalls it (GP2040-CE). The reply is a hex dump

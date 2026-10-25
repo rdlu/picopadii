@@ -362,7 +362,7 @@ MON_IOCX_GETX = _ioc(1, 0x92, 10, ctypes.sizeof(MonGetArg))
 MON_IOCG_STATS = _ior(0x92, 3, ctypes.sizeof(MonStats))
 
 
-def step_usbmon(info, duration, report):
+def step_usbmon(dev, info, duration, report):
     mon_path = f"/dev/usbmon{info['bus']}"
     fix = [f"pkexec modprobe usbmon", f"pkexec setfacl -m u:{USER}:r {mon_path}"]
     if not os.path.exists(mon_path):
@@ -378,8 +378,19 @@ def step_usbmon(info, duration, report):
                    [f"skipped: no read access to `{mon_path}`", "", f"Fix: `{fix[1]}`"])
         return
 
+    # xpad (and usbhid) poll the pad only while a program has its event
+    # node open, so keep the nodes open during the capture.
+    held = []
+    for p in event_paths(dev):
+        try:
+            held.append(os.open(p, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+    if not held:
+        say("  warning: no event node open; the host may not poll the pad")
     if sys.stdin.isatty():
-        say("  Hold one key down (B1 is good) for the whole capture. Press Enter to start.")
+        say("  Tap keys during the whole capture (a firmware that sends only on a change\n"
+            "  sends nothing while a key is held). Press Enter to start.")
         sys.stdin.readline()
     say(f"  capturing {duration:g} s on bus {info['bus']}, address {info['address']} ...")
     hdr = ctypes.create_string_buffer(hwlib.MON_HDR_LEN)
@@ -406,13 +417,15 @@ def step_usbmon(info, duration, report):
             dropped = stats.dropped
         except OSError:
             dropped = None
+    for fd in held:
+        os.close(fd)
 
     lines = [f"Bus {info['bus']}, address {info['address']}, {duration:g} s capture, "
              f"interrupt IN completions with data. Gap: an interval over 1.5 ms.",
              f"usbmon dropped events: {dropped if dropped is not None else 'unknown'}"
              + (" (the numbers below are not valid)" if dropped else ""), ""]
     if not per_ep:
-        lines.append("No interrupt IN reports. Was the key held? Is a driver bound (xpad)?")
+        lines.append("No interrupt IN reports. Were keys tapped? Is a driver bound (xpad)?")
     else:
         lines += ["| Endpoint | Reports | Distinct payloads | Reports/s | Mean ms | p50 ms "
                   "| p99 ms | Max ms | Gaps > 1.5 ms |", "|---|---|---|---|---|---|---|---|---|"]
@@ -516,7 +529,7 @@ def main():
     steps = [
         ("descriptors", "2. descriptors", lambda: step_descriptors(dev, args.fixture, report)),
         ("keys", "3. key walk (evdev)", lambda: step_keys(dev, info, args.key_timeout, report)),
-        ("usbmon", "4. report rate and jitter (usbmon)", lambda: step_usbmon(info, args.duration, report)),
+        ("usbmon", "4. report rate and jitter (usbmon)", lambda: step_usbmon(dev, info, args.duration, report)),
         ("measure", "5. measure stats", lambda: step_measure(info, report)),
     ]
     for name, title, run in steps:
