@@ -222,5 +222,8 @@ Found in the round:
 | A14 BOOTSEL | S1 + S2 at plug-in (seen in round 2 and 4); **S1 + S2 + A1 held 2 s while running: BOOTSEL after exactly 2 s**, its first run on hardware |
 | C1 timing, XInput | input pass mean 6.48 µs (M0 6.67), max 258 µs; injected press → taken mean 624 µs, p50 ≤ 640 µs, p99 ≤ 1.73 ms; key edges mean 797 µs; 0 usbmon drops: the pipeline costs nothing measurable |
 
+| B Switch 1 | the HORI identity (B1 at plug-in) is accepted; all buttons work |
+| B Switch 2 | accepted as on the Switch 1, like a Switch 1 wired pad; all buttons work |
+
 Still to do: C2–C4 (timing in the other modes, optional: the loop is
-the same), B (the Switch 1 and 2).
+the same).
