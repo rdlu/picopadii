@@ -24,6 +24,10 @@ decision. Each line links to the section that has the details.
   held, the default. The keys GP2040-CE uses for the same modes.
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
+- The HORI identity works on the Switch 1 and the Switch 2 (round 4).
+  The Switch 2 Pro identity stays in M4 because the owner wants its
+  extras (the C button, GL/GR, wake, the Pro prompts), not as a fallback.
+  ([roadmap](roadmap.md))
 
 **M0 closed**
 

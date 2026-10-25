@@ -26,7 +26,7 @@ a requirement.
 | 1 | HID gamepad (DInput) | HID | 9-byte report: 14 buttons, hat, two sticks, two analog triggers; `1209:0001` | small |
 | 1 | Keyboard | HID boot keyboard | 8-byte boot report, 6 keys and the modifiers (6KRO); an NKRO bitmap and media keys only if a profile needs them; `1209:0002` | small |
 | 1 | Switch (HORI Pokken) | HID | 8-byte report in, 8 out, 1 ms; `0F0D:0092`. Test on the Switch 1 **and** the Switch 2 | small |
-| 2 | Switch 2 Pro | HID (+ bulk) | the C button, GL/GR, the controller image. Only if the HORI identity is not enough on the Switch 2. GP2040-CE added it on 2026-10-11, partly a draft | medium-large |
+| 2 | Switch 2 Pro | HID (+ bulk) | the C button, GL/GR, the controller image. Wanted (owner, 2026-10-25), in M4; the HORI identity already works on the Switch 2. GP2040-CE added it on 2026-10-11, partly a draft | medium-large |
 | 3 | Switch Pro (Switch 1) | HID | handshake, subcommands, SPI flash emulation, 5 ms rate rule. A hitbox gains little: rumble and the Pro layout | medium-large |
 | 3 | SInput | HID | an open protocol that SDL 3 knows | later, if wanted |
 | parked | PS3 | HID | 49-byte report, canned feature reports, Linux quirk | medium |
@@ -50,7 +50,7 @@ What each platform gets:
 |---|---|---|
 | PC (Windows, Linux, macOS, Steam) | full: XInput, DInput, keyboard | — |
 | Nintendo Switch 1 | full, with the HORI identity | Switch Pro: rumble and the Pro layout |
-| Nintendo Switch 2 | the HORI identity, if the console accepts it (test in M1) | Switch 2 Pro: the C button, GL/GR |
+| Nintendo Switch 2 | the HORI identity (works, M1 round 4) | Switch 2 Pro: the C button, GL/GR |
 | PlayStation 3 | no | full |
 | PlayStation 4 | no | about 8 minutes without authentication; full with a dongle |
 | PlayStation 5 | no | full, through a dongle |
