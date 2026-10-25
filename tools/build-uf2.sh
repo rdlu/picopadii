@@ -7,6 +7,7 @@
 #   pad-rp-rp2040-m0-inject.uf2    + injected presses (implies measure)
 #   pad-rp-rp2040-m0-if0.uf2       XInput interface 0 only
 #   pad-rp-rp2040-m0-if01.uf2      XInput interface 0 and the security interface
+#   pad-rp-rp2040-m0-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
 #
 # Needs picotool. Usage: tools/build-uf2.sh
 
@@ -27,6 +28,7 @@ variants=(
   "-inject"  "inject"
   "-if0"     "xinput-if0"
   "-if01"    "xinput-if01"
+  "-panic-test" "panic-test"
 )
 
 for ((i = 0; i < ${#variants[@]}; i += 2)); do

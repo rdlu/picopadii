@@ -65,6 +65,10 @@ usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp204
 confirm = "Flash {{usage.uf2}} to the pad?"
 run = 'picotool load -v -x "${usage_uf2}"'
 
+[tasks."pad:crash"]
+description = "Print the crash record of the pad: running (reads and clears it) or in BOOTSEL (read-only)"
+run = "python3 -I tools/crash.py"
+
 # --- host setup (root, through pkexec; lost at reboot) -----------------
 
 [tasks."host:usbmon"]

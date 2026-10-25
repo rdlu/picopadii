@@ -2,7 +2,8 @@
 //!
 //! M0 has the eager debounce and the `map` stage. The other stages of
 //! design §6.4 (SOCD, D-pad modes, modifiers, hotkeys) come in M1.
-//! [`latency`] holds the statistics of the self-timing test builds.
+//! [`latency`] holds the statistics of the self-timing test builds, and
+//! [`crash`] the record a panic leaves for the next boot.
 
 #![no_std]
 
@@ -10,6 +11,7 @@
 extern crate std;
 
 pub mod buttons;
+pub mod crash;
 pub mod debounce;
 pub mod frame;
 pub mod latency;

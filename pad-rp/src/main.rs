@@ -5,13 +5,15 @@
 #![no_main]
 
 mod board;
+mod crash;
 mod lights;
 mod measure;
 mod screen;
 mod snapshot;
 mod xinput;
 
-use defmt::{info, unwrap};
+use defmt::info;
+use defmt_rtt as _;
 use embassy_executor::{Executor, Spawner};
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::multicore::{Stack, spawn_core1};
@@ -24,8 +26,9 @@ use embassy_usb::driver::EndpointIn as _;
 use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
 use pad_core::{Debouncer, Frame, PinSample, map};
+#[cfg(feature = "probe")]
+use panic_probe as _;
 use static_cell::StaticCell;
-use {defmt_rtt as _, panic_probe as _};
 
 #[cfg(feature = "rp235x")]
 #[unsafe(link_section = ".start_block")]
@@ -53,8 +56,8 @@ async fn main(spawner: Spawner) {
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
-            spawner.spawn(unwrap!(lights::run(ws)));
-            spawner.spawn(unwrap!(screen::run(p.I2C0, p.PIN_1, p.PIN_0)));
+            spawner.spawn(lights::run(ws).unwrap());
+            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).unwrap());
         });
     });
 
@@ -112,6 +115,9 @@ async fn main(spawner: Spawner) {
         CONTROL_BUF.init([0; 256]),
     );
     builder.handler(STRINGS.init(xinput::Strings));
+    // Before the stats handler: both answer bRequest 0x4D.
+    static CRASH_REQUEST: StaticCell<crash::CrashRequest> = StaticCell::new();
+    builder.handler(CRASH_REQUEST.init(crash::CrashRequest));
     #[cfg(feature = "measure")]
     {
         static STATS_REQUEST: StaticCell<measure::StatsRequest> = StaticCell::new();
@@ -120,11 +126,11 @@ async fn main(spawner: Spawner) {
     let (ep_in, ep_out) = xinput::build(&mut builder);
     let usb = builder.build();
 
-    spawner.spawn(unwrap!(usb_task(usb)));
-    spawner.spawn(unwrap!(feedback_task(ep_out)));
-    spawner.spawn(unwrap!(input_task(pins, board::INPUT_PINS, ep_in, measure_pin)));
+    spawner.spawn(usb_task(usb).unwrap());
+    spawner.spawn(feedback_task(ep_out).unwrap());
+    spawner.spawn(input_task(pins, board::INPUT_PINS, ep_in, measure_pin).unwrap());
     #[cfg(feature = "inject")]
-    spawner.spawn(unwrap!(measure::inject_task()));
+    spawner.spawn(measure::inject_task().unwrap());
 }
 
 /// The pressed keys: the keys pull the pins low.
@@ -176,6 +182,8 @@ async fn input_task(
     let mut reports: u32 = 0;
     let mut since = embassy_time::Instant::now();
     let mut bootsel_since = None;
+    #[cfg(feature = "panic-test")]
+    let mut panic_since = None;
     loop {
         ticker.next().await;
         let now = embassy_time::Instant::now().as_micros();
@@ -189,6 +197,15 @@ async fn input_task(
             }
         } else {
             bootsel_since = None;
+        }
+        #[cfg(feature = "panic-test")]
+        if sample.0 & board::PANIC_TEST_KEYS == board::PANIC_TEST_KEYS {
+            let held = *panic_since.get_or_insert_with(embassy_time::Instant::now);
+            if held.elapsed().as_millis() >= board::PANIC_TEST_HOLD_MS {
+                panic!("panic-test");
+            }
+        } else {
+            panic_since = None;
         }
         map(sample, &board::PIN_MAP, &mut frame);
         frame.buttons |= timing.sampled(sample);

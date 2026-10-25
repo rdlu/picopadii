@@ -42,6 +42,11 @@ against the C++ firmware; then a go or no-go for embassy.
 - `inject` feature (implies `measure`): injected presses, timed the same
   way.
 - `xinput-if0` and `xinput-if01` features: the smaller descriptor sets.
+- Crashes with no probe: a panic or a HardFault leaves a crash record in
+  RAM and restarts the pad ([below](#crash-record)). The `probe` feature
+  keeps panic-probe instead, for a board with a debug probe.
+- `panic-test` feature: hold **S1 + S2 + A2** (GPIO 16 + 17 + 21) for
+  2 s to panic, to try the crash record.
 
 The board data came from GP2040-CE's COSMOX config. **Verified on the
 S16 on 2026-10-25:** the pin map (20 keys), the LED order, the OLED (an
@@ -89,9 +94,10 @@ Bugs found on the hardware:
 - **The loop stopped without host polls,** so the LEDs and the hotkeys
   did not work with no program open. Fixed by send on change.
 
-To do from this round: a way to see a panic with no probe; an answer to
-xpad's vendor request `0xC1 0x01` (now a STALL; xpad logs a warning);
-the hwtest usbmon reader drops events at 1 kHz.
+To do from this round: a way to see a panic with no probe (done: the
+[crash record](#crash-record)); an answer to xpad's vendor request
+`0xC1 0x01` (now a STALL; xpad logs a warning); the hwtest usbmon reader
+drops events at 1 kHz.
 
 ## Before a flash on the S16
 
@@ -128,6 +134,7 @@ tools/build-uf2.sh
 | `pad-rp-rp2040-m0-inject.uf2` | `inject` | Injected presses, plus all of `measure`. |
 | `pad-rp-rp2040-m0-if0.uf2` | `xinput-if0` | The descriptor test, set 1. |
 | `pad-rp-rp2040-m0-if01.uf2` | `xinput-if01` | The descriptor test, set 2. |
+| `pad-rp-rp2040-m0-panic-test.uf2` | `panic-test` | S1 + S2 + A2 held for 2 s panics: the crash record test. |
 
 On the S16: hold the BOOTSEL button while you plug in, then copy one
 UF2 file to the `RPI-RP2` drive. The pad restarts into it.
@@ -138,7 +145,7 @@ One build by hand:
 cd pad-rp
 cargo build --release --features inject
 picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/pad-rp-rp2040.uf2
-# Pico with a debug probe: cargo run --release  (probe-rs, defmt logs)
+# Pico with a debug probe: cargo run --release --features probe  (probe-rs, defmt logs)
 ```
 
 ## The XInput descriptor test
@@ -275,6 +282,91 @@ for a window. The request copies the stats in a short critical section,
 in the USB task, not in the input path.
 
 Example with pyusb: `dev.ctrl_transfer(0xC0, 0x4D, 0, page, 64)`.
+
+## Crash record
+
+The S16 has no debug probe, so a panic (an `assert!` in embassy-usb, an
+`unwrap!`) must leave a trace the host can read. In every build without
+the `probe` feature, the panic handler and the HardFault handler write a
+128-byte record to RAM and reset the chip with the watchdog. The pad
+comes back as a pad, and `mise run pad:crash` prints the record.
+
+**Where the record lives.** At `0x20040000`, the first 256 bytes of
+SRAM4, in a NOLOAD section of `pad-rp/memory-rp2040.x` (`.crash`; the
+link fails if it moves). It survives because:
+
+- SRAM has no reset: a watchdog reset and the bootrom's reset into
+  BOOTSEL keep its content. Only a power loss clears it, so **do not
+  unplug the pad** between the crash and the read.
+- No startup code writes it: cortex-m-rt zeroes `.bss` and copies
+  `.data` in the 256 KB striped RAM, and the main stack starts below
+  `0x20040000` and grows down. The RP2040 bootrom (`bootrom.ld` and
+  `bootrom_main.c` in raspberrypi/pico-bootrom-rp2040) copies boot2 to
+  the top 256 bytes of SRAM5 (`0x20041F00`) and runs its stack below
+  that; in BOOTSEL it keeps its data and its stack in the USB RAM
+  (`0x50100400`) and the flash bitmaps in the XIP SRAM. None of it is in
+  SRAM4.
+
+On the RP2350 the record is at `0x20080000`; its bootrom is not checked.
+
+**Two ways to read it**, both in `pad:crash` (`tools/crash.py`):
+
+1. The pad running (`045e:028e`): the crash record request below. It
+   answers in every build, and reading it clears the record.
+2. The pad in BOOTSEL (`2e8a:0003`): `picotool save -r 0x20040000
+   0x20040080`. The bootrom's PICOBOOT READ copies straight from SRAM
+   (`is_address_ram` in `usb_boot_device.h`), and picotool allows an SRAM
+   range. The record stays.
+
+**Crash loops.** A panic at each boot never gets to the request. The
+record counts the crashes since it was last read; at the third, the
+handler resets into BOOTSEL instead, and way 2 reads it. To leave
+BOOTSEL, flash a UF2 or plug the pad in again.
+
+A panic inside the handler skips to the reset. If both cores crash at
+once, the record holds one of the two.
+
+**Messages without a probe.** defmt's `assert!` and `panic!` lose the
+file, the line and the message (the embassy crates use them when their
+`defmt` feature is on), so the `defmt` features of the embassy crates
+are on only in the `probe` build. The other builds get core's `assert!`
+and `panic!`, whose text goes into the record. The cost is flash: the
+default build is 44.6 KB of text (34.1 KB with `probe`).
+
+**The crash record request.** A vendor control IN request on EP0, in
+every build (the `measure` builds too):
+
+| Field | Value |
+|---|---|
+| `bmRequestType` | `0xC0` (device to host, vendor, device) |
+| `bRequest` | `0x4D` (as the measure stats request) |
+| `wValue` | `0` |
+| `wIndex` | `0x43` (`'C'`) |
+| `wLength` | `128` |
+
+The reply is the record as it is in RAM (`pad_core::crash::Record`),
+little-endian, 128 bytes, all zero when there is no record:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 4 bytes | `magic`: `PCRA` (`50 43 52 41`); anything else means no record |
+| 4 | u8 | `version`: 1. A new layout bumps it. |
+| 5 | u8 | `kind`: 1 a panic, 2 a HardFault |
+| 6 | u8 | `count`: the crashes since the record was last read (saturating); the other fields are of the last one |
+| 7 | u8 | `len`: the bytes of `message` in use (at most 108) |
+| 8 | u32 | `pc`: HardFault, the stacked PC; 0 for a panic |
+| 12 | u32 | `lr`: HardFault, the stacked LR; 0 for a panic |
+| 16 | u32 | `uptime_ms`: from boot to the crash (wraps) |
+| 20 | 108 bytes | `message`: UTF-8, `file:line: message` for a panic, cut at 108 bytes on a character boundary; the file keeps its last three path parts (`embassy-usb-0.6.0/src/lib.rs`) |
+
+For a HardFault, `llvm-addr2line -e <the ELF of that build> -f -C <pc>`
+finds the function; `tools/build-uf2.sh` keeps the ELF next to each UF2.
+
+**The test (`panic-test` build).** Hold S1 + S2 + A2 for 2 s: the pad
+panics with `panic-test` and restarts (the pad leaves the bus for a
+moment), and `mise run pad:crash` prints `kind: panic`, `count: 1` and
+`src/main.rs:<line>: panic-test`. A second `pad:crash` prints `no crash
+record`.
 
 ## The hardware round, step by step
 
