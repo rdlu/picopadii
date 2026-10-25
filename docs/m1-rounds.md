@@ -317,3 +317,10 @@ Take the hardware lease. `mise run uf2`, then BOOTSEL and
 
 With a probe (`cargo run --release --features probe`), write down the
 draw and flush times the log prints, idle and while pressing keys.
+
+## Round 5 results (2026-10-25)
+
+| Item | Result |
+|---|---|
+| Main screen | works: the key map, the sidebar, the history with combos |
+| Combos | with a 16 ms window, keys pressed together joined only when pressed very precisely (two framed entries otherwise); with 50 ms (`59157ad`) they join at a normal pace |
