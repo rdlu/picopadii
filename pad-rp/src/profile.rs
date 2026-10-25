@@ -42,6 +42,19 @@ pub const PIN_MAP: PinMap = PinMap::empty()
     .with(pin(keys::L3B), Action::Button(Buttons::THUMBL))
     .with(pin(keys::UP2), Action::Dpad(Dpad::UP));
 
+/// The pin map of learn mode: none. The learn identity sends the
+/// debounced pins themselves, so `map` and the direction stages have
+/// nothing to do, and the frame stays neutral.
+pub const LEARN_PIN_MAP: PinMap = PinMap::empty();
+
+/// The pin map to run in `mode`. Chosen once, before the input loop.
+pub const fn pin_map_for(mode: Mode) -> &'static PinMap {
+    match mode {
+        Mode::Learn => &LEARN_PIN_MAP,
+        _ => &PIN_MAP,
+    }
+}
+
 /// The profile's number and name, for the screen's profile bar. One
 /// profile for now; storage brings more (configuration §7).
 pub const PROFILE: u8 = 1;
@@ -60,6 +73,15 @@ pub const DPAD_PINS: u64 = {
     }
     mask
 };
+
+/// The pins that the screen's history shows as the D-pad in `mode`: in
+/// learn mode none (the frame has no D-pad), so every key shows by name.
+pub const fn history_dpad_pins(mode: Mode) -> u64 {
+    match mode {
+        Mode::Learn => 0,
+        _ => DPAD_PINS,
+    }
+}
 
 /// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
 /// the D-pad, no 4-way, no invert. [`settings_for`] adapts it to the host.
@@ -90,8 +112,19 @@ pub const DEFAULT_MODE: Mode = Mode::XInput;
 /// defaults use them for PS5 and Xbox One, which are parked. None is S1,
 /// S2, A1 or A2, the keys of the BOOTSEL and panic-test combos, and all
 /// are common keys of the board (every model has them).
-pub const BOOT_KEYS: [(KeyId, Mode); 4] =
-    [(keys::B1, Mode::Switch), (keys::B2, Mode::XInput), (keys::B3, Mode::Hid), (keys::R2, Mode::Keyboard)];
+///
+/// R3 is learn mode. It is outside the eight keys that GP2040-CE reads
+/// at boot (B1–B4, L1, L2, R1, R2), so the platform modes keep all eight
+/// (L1 and L2 are free there too, and stay free for platform modes to
+/// come). It is a thumb key on the S16 and a top-row key on the S13,
+/// so it is not held by accident at plug-in, and it is a common key.
+pub const BOOT_KEYS: [(KeyId, Mode); 5] = [
+    (keys::B1, Mode::Switch),
+    (keys::B2, Mode::XInput),
+    (keys::B3, Mode::Hid),
+    (keys::R2, Mode::Keyboard),
+    (keys::R3, Mode::Learn),
+];
 
 /// The mode for the keys held at plug-in. One boot key held: its mode.
 /// None, or several boot keys at once: the default. Keys that are not

@@ -1,6 +1,6 @@
 //! picopadii firmware: the input loop and USB on core 0, the WS2812 chain
-//! and the OLED on core 1. The input mode (XInput, HID, keyboard, Switch)
-//! is chosen at boot by a held key (`profile::BOOT_KEYS`), and the USB
+//! and the OLED on core 1. The input mode (XInput, HID, keyboard, Switch,
+//! learn) is chosen at boot by a held key (`profile::BOOT_KEYS`), and the USB
 //! device is built for that mode only.
 
 #![no_std]
@@ -183,8 +183,10 @@ async fn input_task(
 ) {
     let mut frame = Frame::default();
     let mut pipeline = Pipeline::new(profile::settings_for(mode), profile::DEBOUNCE_US);
+    // Learn mode: no map, the report is the debounced pins.
+    let pin_map = profile::pin_map_for(mode);
     let mut report = [0u8; MAX_REPORT];
-    let len = mode.encode(&frame, &mut report);
+    let len = mode.encode(&frame, PinSample(0), &mut report);
     usb::set_last_report(&report, len);
     let mut timing = measure::Timing::new();
     let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_micros(profile::SCAN_US));
@@ -201,7 +203,7 @@ async fn input_task(
         ticker.next().await;
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
-        let sample = pipeline.run(read_pins(), now, &profile::PIN_MAP, &mut frame);
+        let sample = pipeline.run(read_pins(), now, pin_map, &mut frame);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {
@@ -238,7 +240,7 @@ async fn input_task(
         let state = (Frame { counter: 0, ..frame }, sample);
         if !in_flight && sent != Some(state) {
             frame.counter = frame.counter.wrapping_add(1);
-            let len = mode.encode(&frame, &mut report);
+            let len = mode.encode(&frame, sample, &mut report);
             // The buffer is free, so the write arms the report and returns.
             if ep_in.write(&report[..len]).await.is_ok() {
                 timing.armed(embassy_time::Instant::now().as_micros());

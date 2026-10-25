@@ -3,11 +3,11 @@
 //! configuration buffer, its reports go out on IN 1, and the encoder of
 //! each mode is the identity's.
 
-use pad_core::{Buttons, Dpad, Frame};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, xinput};
+use pad_core::{Buttons, Dpad, Frame, PinSample};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, xinput};
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, CONTROL_BUF_LEN, MAX_REPORT, Mode};
 
-/// Every set of descriptors a build can serve: the four modes, and the
+/// Every set of descriptors a build can serve: the five modes, and the
 /// two smaller XInput sets of the descriptor test features.
 fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     let mut sets: Vec<_> = Mode::ALL.iter().map(|m| (m.name(), m.descriptors())).collect();
@@ -79,7 +79,7 @@ fn the_reports_go_out_on_in_1() {
     for mode in Mode::ALL {
         let first = mode.descriptors().interfaces[0].endpoints.iter().find(|e| e.is_in()).unwrap();
         assert_eq!(first.address, 0x81, "{mode:?}");
-        assert!(first.max_packet_size as usize >= mode.encode(&Frame::default(), &mut [0; MAX_REPORT]));
+        assert!(first.max_packet_size as usize >= mode.encode(&Frame::default(), PinSample(0), &mut [0; MAX_REPORT]));
     }
 }
 
@@ -91,20 +91,23 @@ fn each_mode_encodes_with_its_identity() {
         Frame { buttons: Buttons::SOUTH | Buttons::START | Buttons::MISC1, dpad: Dpad::LEFT, ..Frame::default() },
         Frame { buttons: Buttons(0x3FFF), dpad: Dpad::UP, left: (0, 0xFFFF), ..Frame::default() },
     ];
+    let pins = PinSample(1 << 2 | 1 << 19 | 1 << 27);
     for f in &frames {
         let mut out = [0u8; MAX_REPORT];
         let check = |mode: Mode, want: &[u8]| {
             let mut out = [0u8; MAX_REPORT];
-            let n = mode.encode(f, &mut out);
+            let n = mode.encode(f, pins, &mut out);
             assert_eq!(&out[..n], want, "{mode:?}");
         };
         check(Mode::XInput, &xinput::encode(f));
         check(Mode::Hid, &hid_gamepad::encode(f));
         check(Mode::Keyboard, &keyboard::encode(f));
         check(Mode::Switch, &hori::encode(f));
-        assert_eq!(Mode::XInput.encode(f, &mut out), xinput::REPORT_LEN);
+        // Learn mode sends the pins, whatever the frame.
+        check(Mode::Learn, &learn::encode(pins));
+        assert_eq!(Mode::XInput.encode(f, pins, &mut out), xinput::REPORT_LEN);
     }
-    let lens = [xinput::REPORT_LEN, hid_gamepad::REPORT_LEN, keyboard::REPORT_LEN, hori::REPORT_LEN];
+    let lens = [xinput::REPORT_LEN, hid_gamepad::REPORT_LEN, keyboard::REPORT_LEN, hori::REPORT_LEN, learn::REPORT_LEN];
     assert_eq!(lens.into_iter().max(), Some(MAX_REPORT));
 }
 
@@ -115,8 +118,8 @@ fn the_inject_button_is_invisible() {
     let virtual_button = Buttons(1 << 31);
     for mode in Mode::ALL {
         let (mut a, mut b) = ([0u8; MAX_REPORT], [0u8; MAX_REPORT]);
-        mode.encode(&Frame::default(), &mut a);
-        mode.encode(&Frame { buttons: virtual_button, ..Frame::default() }, &mut b);
+        mode.encode(&Frame::default(), PinSample(0), &mut a);
+        mode.encode(&Frame { buttons: virtual_button, ..Frame::default() }, PinSample(0), &mut b);
         assert_eq!(a, b, "{mode:?}");
     }
 }
@@ -168,7 +171,7 @@ fn the_active_mode_round_trips() {
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch"]);
+    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch", "Learn"]);
     for mode in Mode::ALL {
         let want = if mode == Mode::Switch { Platform::Switch } else { Platform::Xbox };
         assert_eq!(mode.platform(), want, "{mode:?}");

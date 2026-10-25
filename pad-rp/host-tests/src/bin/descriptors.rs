@@ -8,7 +8,7 @@
 //! Usage: `mise run descriptors`, or `cargo run -p pad-rp-host-tests
 //! --bin descriptors -- [dir]` (default `target/descriptors`). The files
 //! are `xinput.bin` (the default four-interface set), `hid.bin`,
-//! `keyboard.bin` and `switch.bin`.
+//! `keyboard.bin`, `switch.bin` and `learn.bin`.
 
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, Mode};
 use std::path::PathBuf;
@@ -27,6 +27,7 @@ fn main() -> std::io::Result<()> {
             Mode::Hid => "hid",
             Mode::Keyboard => "keyboard",
             Mode::Switch => "switch",
+            Mode::Learn => "learn",
         };
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &bytes)?;

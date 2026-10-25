@@ -288,7 +288,7 @@ impl Main {
         let dpad = seen_dpad(s.dpad, s.dpad | s.dpad_seen);
         let model = &board::MODEL;
         let now_ms = Instant::now().as_millis() as u32;
-        self.history.update(now_ms, dpad, key_mask(model, pins & !profile::DPAD_PINS));
+        self.history.update(now_ms, dpad, key_mask(model, pins & !profile::history_dpad_pins(self.mode)));
 
         let settings = profile::settings_for(self.mode);
         let view = View {

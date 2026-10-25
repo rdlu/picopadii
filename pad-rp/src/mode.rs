@@ -9,8 +9,8 @@
 
 use core::sync::atomic::{AtomicU8, Ordering};
 use pad_boards::Platform;
-use pad_core::Frame;
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, xinput};
+use pad_core::{Frame, PinSample};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, xinput};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -23,6 +23,9 @@ pub enum Mode {
     Keyboard,
     /// The HORI Pokkén pad for the Switch, `0F0D:0092`.
     Switch,
+    /// The learn identity, `1209:0003`: button *n* is GPIO *n*, the
+    /// debounced pins with no map (design §6.7). For the learn wizard.
+    Learn,
 }
 
 /// The longest input report of any mode.
@@ -41,7 +44,7 @@ pub const CONFIG_DESC_LEN: usize = 256;
 impl Mode {
     /// Every mode (the host tests).
     #[allow(dead_code)]
-    pub const ALL: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
+    pub const ALL: [Mode; 5] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn];
 
     /// The name on the OLED (the sidebar's first line, design §6.8.1)
     /// and in the logs: at most 6 characters, so the sidebar keeps its
@@ -52,15 +55,17 @@ impl Mode {
             Mode::Hid => "HID",
             Mode::Keyboard => "Kbd",
             Mode::Switch => "Switch",
+            Mode::Learn => "Learn",
         }
     }
 
     /// Whose plate labels the screen's history shows: the Xbox ones on
     /// the PC modes (the keyboard too: no plate has key names), the
-    /// Switch ones for the HORI pad.
+    /// Switch ones for the HORI pad. Learn mode shows the Xbox ones: the
+    /// history names the keys, and no host reads them as actions.
     pub const fn platform(self) -> Platform {
         match self {
-            Mode::XInput | Mode::Hid | Mode::Keyboard => Platform::Xbox,
+            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Learn => Platform::Xbox,
             Mode::Switch => Platform::Switch,
         }
     }
@@ -73,6 +78,7 @@ impl Mode {
             Mode::Hid => &hid_gamepad::DESCRIPTORS,
             Mode::Keyboard => &keyboard::DESCRIPTORS,
             Mode::Switch => &hori::DESCRIPTORS,
+            Mode::Learn => &learn::DESCRIPTORS,
         }
     }
 
@@ -83,6 +89,7 @@ impl Mode {
             Mode::Hid => Some(hid_gamepad::REPORT_DESCRIPTOR),
             Mode::Keyboard => Some(keyboard::REPORT_DESCRIPTOR),
             Mode::Switch => Some(hori::REPORT_DESCRIPTOR),
+            Mode::Learn => Some(learn::REPORT_DESCRIPTOR),
         }
     }
 
@@ -94,8 +101,10 @@ impl Mode {
         matches!(self, Mode::Switch)
     }
 
-    /// Encodes a frame into `out` and returns the report length.
-    pub fn encode(self, f: &Frame, out: &mut [u8; MAX_REPORT]) -> usize {
+    /// Encodes a frame into `out` and returns the report length. `pins`
+    /// is the debounced sample of the same pass: learn mode sends it, and
+    /// ignores the frame.
+    pub fn encode(self, f: &Frame, pins: PinSample, out: &mut [u8; MAX_REPORT]) -> usize {
         fn put<const N: usize>(r: [u8; N], out: &mut [u8; MAX_REPORT]) -> usize {
             out[..N].copy_from_slice(&r);
             N
@@ -105,6 +114,7 @@ impl Mode {
             Mode::Hid => put(hid_gamepad::encode(f), out),
             Mode::Keyboard => put(keyboard::encode(f), out),
             Mode::Switch => put(hori::encode(f), out),
+            Mode::Learn => put(learn::encode(pins), out),
         }
     }
 
@@ -113,6 +123,7 @@ impl Mode {
             1 => Mode::Hid,
             2 => Mode::Keyboard,
             3 => Mode::Switch,
+            4 => Mode::Learn,
             _ => Mode::XInput,
         }
     }

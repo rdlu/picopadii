@@ -71,7 +71,13 @@ fn nothing_held_gives_the_default() {
 
 #[test]
 fn each_boot_key_gives_its_mode() {
-    let want = [(keys::B1, Mode::Switch), (keys::B2, Mode::XInput), (keys::B3, Mode::Hid), (keys::R2, Mode::Keyboard)];
+    let want = [
+        (keys::B1, Mode::Switch),
+        (keys::B2, Mode::XInput),
+        (keys::B3, Mode::Hid),
+        (keys::R2, Mode::Keyboard),
+        (keys::R3, Mode::Learn),
+    ];
     assert_eq!(BOOT_KEYS, want);
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
@@ -140,4 +146,36 @@ fn socd_off_becomes_neutral_on_the_switch_only() {
 fn dpad_pins_are_the_direction_keys() {
     let want = board::BOARD.mask(&[keys::UP, keys::DOWN, keys::LEFT, keys::RIGHT, keys::UP2]);
     assert_eq!(profile::DPAD_PINS, want);
+}
+
+/// Learn mode's boot key is outside the eight keys that GP2040-CE reads
+/// at boot (B1-B4, L1, L2, R1, R2), so every platform mode keeps its slot.
+#[test]
+fn the_learn_key_is_outside_the_gp2040_boot_keys() {
+    let gp2040 = [keys::B1, keys::B2, keys::B3, keys::B4, keys::L1, keys::L2, keys::R1, keys::R2];
+    let (learn, _) = BOOT_KEYS.iter().find(|(_, m)| *m == Mode::Learn).unwrap();
+    assert!(!gp2040.contains(learn));
+}
+
+/// Learn mode runs no map: the frame stays neutral whatever is pressed,
+/// and the report is the debounced pins. The other modes keep the
+/// profile's map, and the history its D-pad pins.
+#[test]
+fn learn_mode_has_no_pin_map() {
+    use pad_core::{Frame, Pipeline};
+    for mode in Mode::ALL {
+        let want: &PinMap = if mode == Mode::Learn { &PinMap::empty() } else { &profile::PIN_MAP };
+        assert_eq!(profile::pin_map_for(mode), want, "{mode:?}");
+        let dpad = if mode == Mode::Learn { 0 } else { profile::DPAD_PINS };
+        assert_eq!(profile::history_dpad_pins(mode), dpad, "{mode:?}");
+    }
+    let mut pipeline = Pipeline::new(profile::settings_for(Mode::Learn), profile::DEBOUNCE_US);
+    let mut frame = Frame::default();
+    let all = PinSample(board::INPUT_MASK);
+    let sample = pipeline.run(all, 1000, profile::pin_map_for(Mode::Learn), &mut frame);
+    assert_eq!(sample, all);
+    assert_eq!(frame, Frame::default());
+    let mut out = [0u8; pad_rp_host_tests::mode::MAX_REPORT];
+    let n = Mode::Learn.encode(&frame, sample, &mut out);
+    assert_eq!(&out[..n], &pad_identity::learn::encode(all));
 }
