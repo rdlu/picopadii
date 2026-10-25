@@ -3,7 +3,7 @@
 # targets.
 [workspace]
 resolver = "3"
-members = ["crates/pad-core", "crates/pad-identity", "tools/screen-preview", "tools/vpad"]
+members = ["crates/pad-core", "crates/pad-identity", "crates/pad-boards", "tools/screen-preview", "tools/vpad"]
 exclude = ["pad-rp"]
 
 [workspace.package]
@@ -16,4 +16,5 @@ repository = "https://github.com/rdlu/picopadii"
 [workspace.dependencies]
 pad-core = { path = "crates/pad-core" }
 pad-identity = { path = "crates/pad-identity" }
+pad-boards = { path = "crates/pad-boards" }
 libc = "0.2"

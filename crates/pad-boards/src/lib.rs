@@ -1,0 +1,332 @@
+//! Boards and models (design §6.7): the hardware data, as Rust consts.
+//!
+//! The data lives in TOML files under `boards/<board>/`: `board.toml` for
+//! the PCB (the GPIO of each input, the LED chain, the screen bus, the
+//! BOOTSEL keys) and `models/<model>.toml` for each case (which keys
+//! exist, where, their size, their printed labels and their LEDs).
+//! `build.rs` checks the files and turns them into the consts below; a
+//! broken file fails the build. No allocation, no hardware types.
+//!
+//! Each board is a module named after its directory (`haute42_cosmox`)
+//! with a `BOARD` const and one const per model (`S16`, `S13`).
+
+#![no_std]
+
+/// How far a piece of data is checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    /// Measured on a real pad with the learn wizard.
+    Measured,
+    /// Checked on a real pad in a hardware round.
+    Verified,
+    /// From photos, product pages or GP2040-CE data; not checked.
+    Unverified,
+}
+
+impl Status {
+    /// The weaker of two statuses.
+    pub const fn weakest(self, other: Status) -> Status {
+        if other as u8 > self as u8 { other } else { self }
+    }
+}
+
+/// A key ID: stable within a board, the same switch input in every
+/// model. On the wire and in the gamepadii library, keys are named by
+/// this, not by GPIO.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct KeyId(pub u8);
+
+/// One key input of the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub id: KeyId,
+    pub name: &'static str,
+    pub gpio: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorOrder {
+    Grb,
+    Rgb,
+}
+
+/// The WS2812 chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Leds {
+    pub pin: u8,
+    pub count: u8,
+    pub order: ColorOrder,
+}
+
+/// The OLED bus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// The I2C block: 0 or 1.
+    pub i2c: u8,
+    pub sda: u8,
+    pub scl: u8,
+    /// The addresses to try, in order.
+    pub addresses: &'static [u8],
+}
+
+/// The BOOTSEL key combos. All their keys are common keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bootsel {
+    /// Held at plug-in.
+    pub at_boot: &'static [KeyId],
+    /// Held for `hold_ms` while running.
+    pub hotkey: &'static [KeyId],
+    pub hold_ms: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoardStatus {
+    pub inputs: Status,
+    pub leds: Status,
+    pub screen: Status,
+    pub bootsel: Status,
+    pub reserved: Status,
+}
+
+/// A PCB: the electrical facts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Board {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub chip: &'static str,
+    pub flash_bytes: u32,
+    pub status: BoardStatus,
+    /// In key ID order.
+    pub inputs: &'static [Input],
+    /// GPIOs that no input may take.
+    pub reserved: &'static [u8],
+    pub leds: Leds,
+    pub screen: Screen,
+    pub bootsel: Bootsel,
+    /// The keys that every model of this board has.
+    pub common_keys: &'static [KeyId],
+    pub models: &'static [&'static Model],
+    pub default_model: &'static Model,
+}
+
+impl Board {
+    pub const fn input(&self, id: KeyId) -> Option<&Input> {
+        let mut i = 0;
+        while i < self.inputs.len() {
+            if self.inputs[i].id.0 == id.0 {
+                return Some(&self.inputs[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    pub fn input_by_name(&self, name: &str) -> Option<&Input> {
+        self.inputs.iter().find(|i| i.name == name)
+    }
+
+    pub const fn input_by_gpio(&self, gpio: u8) -> Option<&Input> {
+        let mut i = 0;
+        while i < self.inputs.len() {
+            if self.inputs[i].gpio == gpio {
+                return Some(&self.inputs[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The GPIO mask of some keys, as a pin sample sees them. Unknown
+    /// keys are left out.
+    pub const fn mask(&self, keys: &[KeyId]) -> u64 {
+        let mut mask = 0;
+        let mut i = 0;
+        while i < keys.len() {
+            if let Some(input) = self.input(keys[i]) {
+                mask |= 1 << input.gpio;
+            }
+            i += 1;
+        }
+        mask
+    }
+
+    /// The GPIO mask of every input.
+    pub const fn input_mask(&self) -> u64 {
+        let mut mask = 0;
+        let mut i = 0;
+        while i < self.inputs.len() {
+            mask |= 1 << self.inputs[i].gpio;
+            i += 1;
+        }
+        mask
+    }
+
+    pub const fn bootsel_at_boot_mask(&self) -> u64 {
+        self.mask(self.bootsel.at_boot)
+    }
+
+    pub const fn bootsel_hotkey_mask(&self) -> u64 {
+        self.mask(self.bootsel.hotkey)
+    }
+
+    pub fn model(&self, id: &str) -> Option<&'static Model> {
+        self.models.iter().copied().find(|m| m.id == id)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Large,
+    Small,
+}
+
+/// The face of the case a key is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Top,
+    Front,
+    Side,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Xbox,
+    Ps,
+    Switch,
+}
+
+/// The labels printed on the plate, per platform. `None`: no print; the
+/// screen and gamepadii show the current action instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Labels {
+    pub xbox: Option<&'static str>,
+    pub ps: Option<&'static str>,
+    pub switch: Option<&'static str>,
+}
+
+impl Labels {
+    pub const fn get(&self, platform: Platform) -> Option<&'static str> {
+        match platform {
+            Platform::Xbox => self.xbox,
+            Platform::Ps => self.ps,
+            Platform::Switch => self.switch,
+        }
+    }
+}
+
+/// One key of a model. Positions are the key centre in tenths of a mm
+/// on its face; origin top left, x to the right, y down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub id: KeyId,
+    /// The board's GPIO for this key, copied here for convenience.
+    pub gpio: u8,
+    pub face: Face,
+    pub x: u16,
+    pub y: u16,
+    pub size: Size,
+    /// The LED indexes under the key.
+    pub leds: &'static [u8],
+    pub labels: Labels,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelStatus {
+    pub keys: Status,
+    pub leds: Status,
+    pub positions: Status,
+    pub labels: Status,
+}
+
+impl ModelStatus {
+    /// The weakest status of the file: what design §6.7 calls `source`.
+    pub const fn overall(&self) -> Status {
+        self.keys.weakest(self.leds).weakest(self.positions).weakest(self.labels)
+    }
+}
+
+/// A case: which keys exist, and where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Model {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub status: ModelStatus,
+    /// The top face, in tenths of a mm.
+    pub plate_width: u16,
+    pub plate_height: u16,
+    /// Key diameters, in tenths of a mm.
+    pub large: u16,
+    pub small: u16,
+    /// In file order.
+    pub keys: &'static [Key],
+}
+
+impl Model {
+    pub const fn key(&self, id: KeyId) -> Option<&Key> {
+        let mut i = 0;
+        while i < self.keys.len() {
+            if self.keys[i].id.0 == id.0 {
+                return Some(&self.keys[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    pub const fn key_by_gpio(&self, gpio: u8) -> Option<&Key> {
+        let mut i = 0;
+        while i < self.keys.len() {
+            if self.keys[i].gpio == gpio {
+                return Some(&self.keys[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The GPIO mask of the keys this model has.
+    pub const fn mask(&self) -> u64 {
+        let mut mask = 0;
+        let mut i = 0;
+        while i < self.keys.len() {
+            mask |= 1 << self.keys[i].gpio;
+            i += 1;
+        }
+        mask
+    }
+
+    /// The key above LED `index` of the chain, if any.
+    pub const fn led_key(&self, index: u8) -> Option<&Key> {
+        let mut i = 0;
+        while i < self.keys.len() {
+            let leds = self.keys[i].leds;
+            let mut j = 0;
+            while j < leds.len() {
+                if leds[j] == index {
+                    return Some(&self.keys[i]);
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The GPIO of the key above LED `index`, if any.
+    pub const fn led_gpio(&self, index: u8) -> Option<u8> {
+        match self.led_key(index) {
+            Some(key) => Some(key.gpio),
+            None => None,
+        }
+    }
+
+    /// The diameter of a key size, in tenths of a mm.
+    pub const fn diameter(&self, size: Size) -> u16 {
+        match size {
+            Size::Large => self.large,
+            Size::Small => self.small,
+        }
+    }
+}
+
+include!(concat!(env!("OUT_DIR"), "/boards.rs"));

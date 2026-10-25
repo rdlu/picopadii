@@ -28,8 +28,8 @@ layers that do not overlap:
 | **Model** | the case: which keys exist and where | a model file, chosen by `model_id` in the config | first setup; can change live |
 | **Profile** | the user: key → action | gamepadii, hotkeys | any time |
 
-**Board file** (for example `boards/haute42-cosmox/board.toml`; the format
-is open):
+**Board file** (for example `boards/haute42-cosmox/board.toml`; the
+format is below, under *The files today*):
 
 - chip, flash size, the config region
 - each GPIO: `input`, `adc`, `reserved`, or `peripheral(i2c0.sda)`
@@ -75,6 +75,43 @@ gamepadii shows a warning.
 
 A model change reinitialises the pins (digital or ADC), the LED chain and
 the screen. It needs no restart.
+
+**The files today (M1, proposal).** TOML under
+`crates/pad-boards/boards/<board>/`: `board.toml` and
+`models/<model>.toml`, the models listed in the board file. `build.rs`
+parses them with serde (unknown fields are errors), checks them, and
+writes Rust consts; the crate itself is `no_std` with no TOML parser.
+Each board is a module (`pad_boards::haute42_cosmox`) with `BOARD`, one
+const per model (`S16`, `S13`), `keys::*` (the key IDs by name),
+`INPUT_GPIOS` and `LED_COUNT`. Positions and sizes are stored in tenths
+of a mm (`u16`), so the firmware needs no floats.
+
+- The status is per section, not per file: the board has one for the
+  inputs, the LEDs, the screen, the BOOTSEL keys and the reserved pins;
+  a model has one for the keys, the LEDs, the positions and the labels,
+  each `measured`, `verified` (checked in a hardware round) or
+  `unverified`. The `source` above is the weakest of the model's four.
+- A board input has a key ID (a number, the one on the wire), a name
+  (for people and the model files) and a GPIO. Model keys name the
+  input.
+- The board file has the BOOTSEL keys and `common_keys`.
+- Not there yet: ADC pins, the boot defaults, the splash, the config
+  region, the default pin map per model, analog modules, key shapes.
+- The checks, each a build error with the file and the key: a GPIO used
+  twice (inputs, reserved, the LED pin, the I2C pins) or not on the
+  chip; I2C pins in the wrong bank; key IDs or names used twice; a model
+  key that is not a board input, or listed twice; an LED index outside
+  the chain or under two keys; a key not inside the plate; mm values with
+  more than one decimal; a BOOTSEL key that is not a common key; a model
+  without a common key; labels that are empty or not printable ASCII; a
+  listed model with no file.
+
+The S16 files: the pins, the LED order and the screen bus are
+`verified` (M0 round). The S16 positions are not measured: they are the
+GP2040-CE OLED layout that the M0 screen drew correctly, scaled at 3 mm
+per pixel, so `unverified`; so are the labels, which come from the
+GP2040-CE actions, not from the plate. The S13 file is all `unverified`
+(the GP2040-CE "G13/S13" layout; its LED indexes are a guess).
 
 **A wrong or missing model** (decided 2026-10-25). Haute42 ships one UF2
 for the whole family, so today a user sets the OLED layout by hand, and

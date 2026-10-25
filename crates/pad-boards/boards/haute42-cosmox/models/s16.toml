@@ -1,0 +1,187 @@
+# The Haute42 S16: 16 large keys and 4 small keys in a top row
+# (design §6.7, the model).
+#
+# Keys and LEDs: checked on the S16 in the M0 round (2026-10-25): each
+# key gives its event, and the LED under it lights.
+#
+# Positions: NOT measured. They are the GP2040-CE OLED layout
+# "Haute42|COSMOX G16/S16" (the one the M0 screen drew, with each circle
+# in the right place for its key), scaled at 3 mm per pixel:
+# x = (px - 22) * 3, y = (py - 5) * 3. The plate size is a guess around
+# them. The learn wizard replaces them with a measurement.
+#
+# Labels: from the GP2040-CE action of each pin, NOT read from the plate.
+# The D-pad and the four S16-only keys (up2, l3, r3, l3b) have no print
+# (design §6.7).
+
+id = "haute42-s16"
+name = "Haute42 S16"
+
+[status]
+keys = "verified"
+leds = "verified"
+positions = "unverified"
+labels = "unverified"
+
+# The top face, in mm. Origin top left, x to the right, y down.
+[plate]
+width = 252.0
+height = 165.0
+
+# Key diameters in mm (the GP2040-CE layout draws 8 and 4 pixels).
+[sizes]
+large = 24.0
+small = 12.0
+
+# Left hand.
+[[key]]
+name = "left"
+x = 30.0
+y = 66.0
+size = "large"
+leds = [0]
+
+[[key]]
+name = "down"
+x = 60.0
+y = 66.0
+size = "large"
+leds = [1]
+
+[[key]]
+name = "right"
+x = 84.0
+y = 81.0
+size = "large"
+leds = [2]
+
+[[key]]
+name = "up2"
+x = 75.0
+y = 42.0
+size = "large"
+leds = [12]
+
+[[key]]
+name = "l3"
+x = 126.0
+y = 36.0
+size = "large"
+leds = [13]
+
+# Thumbs.
+[[key]]
+name = "l3b"
+x = 54.0
+y = 120.0
+size = "large"
+leds = [15]
+
+[[key]]
+name = "up"
+x = 93.0
+y = 132.0
+size = "large"
+leds = [3]
+
+[[key]]
+name = "r3"
+x = 132.0
+y = 120.0
+size = "large"
+leds = [14]
+
+# Right hand, top row.
+[[key]]
+name = "b3"
+x = 111.0
+y = 66.0
+size = "large"
+leds = [4]
+labels = { xbox = "X", ps = "Square", switch = "Y" }
+
+[[key]]
+name = "b4"
+x = 141.0
+y = 60.0
+size = "large"
+leds = [5]
+labels = { xbox = "Y", ps = "Triangle", switch = "X" }
+
+[[key]]
+name = "r1"
+x = 171.0
+y = 60.0
+size = "large"
+leds = [6]
+labels = { xbox = "RB", ps = "R1", switch = "R" }
+
+[[key]]
+name = "l1"
+x = 201.0
+y = 66.0
+size = "large"
+leds = [7]
+labels = { xbox = "LB", ps = "L1", switch = "L" }
+
+# Right hand, bottom row.
+[[key]]
+name = "b1"
+x = 111.0
+y = 96.0
+size = "large"
+leds = [8]
+labels = { xbox = "A", ps = "Cross", switch = "B" }
+
+[[key]]
+name = "b2"
+x = 141.0
+y = 90.0
+size = "large"
+leds = [9]
+labels = { xbox = "B", ps = "Circle", switch = "A" }
+
+[[key]]
+name = "r2"
+x = 171.0
+y = 90.0
+size = "large"
+leds = [10]
+labels = { xbox = "RT", ps = "R2", switch = "ZR" }
+
+[[key]]
+name = "l2"
+x = 201.0
+y = 96.0
+size = "large"
+leds = [11]
+labels = { xbox = "LT", ps = "L2", switch = "ZL" }
+
+# The small keys of the top row, no LEDs.
+[[key]]
+name = "a2"
+x = 165.0
+y = 30.0
+size = "small"
+labels = { switch = "Capture" }
+
+[[key]]
+name = "a1"
+x = 186.0
+y = 30.0
+size = "small"
+labels = { xbox = "Guide", ps = "PS", switch = "Home" }
+
+[[key]]
+name = "s1"
+x = 207.0
+y = 30.0
+size = "small"
+labels = { xbox = "Back", ps = "Select", switch = "Minus" }
+
+[[key]]
+name = "s2"
+x = 228.0
+y = 30.0
+size = "small"
+labels = { xbox = "Start", ps = "Start", switch = "Plus" }

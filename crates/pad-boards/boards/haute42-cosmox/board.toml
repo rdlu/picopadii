@@ -1,0 +1,161 @@
+# The Haute42 COSMOX PCB: the electrical facts (design §6.7, the board).
+# One UF2 per board.
+#
+# Source: GP2040-CE's `Haute42COSMOX` config, checked on the S16 in the
+# M0 hardware round (2026-10-25, docs/spike-m0.md): 20 of 20 keys, the
+# LED order, the OLED. A section that the round did not check says
+# `unverified` in [status].
+#
+# TOML: the plain keys come first; after a [table] header, a key belongs
+# to that table.
+
+id = "haute42-cosmox"
+name = "Haute42 COSMOX"
+chip = "rp2040"
+flash_mb = 2
+
+# The model files in models/, by file name, and the default.
+models = ["s16", "s13"]
+default_model = "s16"
+
+# The keys that every model of this board has. Checked against each
+# model; the BOOTSEL combos may use only these.
+common_keys = [
+  "left", "down", "right", "up", "up2",
+  "b1", "b2", "b3", "b4", "r1", "r2", "l1", "l2",
+  "s1", "s2", "a1", "a2", "l3", "r3",
+]
+
+[status]
+inputs = "verified"   # the 20 GPIOs: each key gave its event (M0 round)
+leds = "verified"     # GPIO 28, 16 LEDs, GRB: the right colour under the pressed key
+screen = "verified"   # SSD1306 at 0x3C on I2C0, GPIO 0 and 1
+bootsel = "verified"  # S1 + S2 at plug-in, S1 + S2 + A1 held: both used in the M0 rounds
+reserved = "unverified"
+
+# The key inputs. `id` is the key ID: stable on this board, used on the
+# wire and in the gamepadii library. `name` is for people and for the
+# model files; it follows the GP2040-CE default action of the pin, which
+# is what the M0 round checked on the S16.
+[[input]]
+id = 0
+name = "left"
+gpio = 5
+
+[[input]]
+id = 1
+name = "down"
+gpio = 3
+
+[[input]]
+id = 2
+name = "right"
+gpio = 4
+
+[[input]]
+id = 3
+name = "up"     # the thumb key
+gpio = 2
+
+[[input]]
+id = 4
+name = "b1"
+gpio = 6
+
+[[input]]
+id = 5
+name = "b2"
+gpio = 7
+
+[[input]]
+id = 6
+name = "r2"
+gpio = 8
+
+[[input]]
+id = 7
+name = "l2"
+gpio = 9
+
+[[input]]
+id = 8
+name = "b3"
+gpio = 10
+
+[[input]]
+id = 9
+name = "b4"
+gpio = 11
+
+[[input]]
+id = 10
+name = "r1"
+gpio = 12
+
+[[input]]
+id = 11
+name = "l1"
+gpio = 13
+
+[[input]]
+id = 12
+name = "s1"
+gpio = 16
+
+[[input]]
+id = 13
+name = "s2"
+gpio = 17
+
+[[input]]
+id = 14
+name = "l3"
+gpio = 18
+
+[[input]]
+id = 15
+name = "r3"
+gpio = 19
+
+[[input]]
+id = 16
+name = "a1"
+gpio = 20
+
+[[input]]
+id = 17
+name = "a2"
+gpio = 21
+
+[[input]]
+id = 18
+name = "l3b"    # the second L3 (S16 only)
+gpio = 26
+
+[[input]]
+id = 19
+name = "up2"    # the second up, above the left hand
+gpio = 27
+
+# GPIOs that no input may take. 23 and 24: the USB host port (D+ is 23 in
+# the GP2040-CE config, D- next to it), not checked.
+[reserved]
+pins = [23, 24]
+
+[leds]
+pin = 28
+count = 16
+order = "grb"
+
+[screen]
+i2c = 0
+sda = 0
+scl = 1
+addresses = [0x3C, 0x3D]   # tried in order; the S16 answers at 0x3C
+
+# The keys of each BOOTSEL combo. They must be common keys, so a wrong
+# model never locks the user out of the bootloader.
+[bootsel]
+at_boot = ["s1", "s2"]
+hotkey = ["s1", "s2", "a1"]
+hold_ms = 2000

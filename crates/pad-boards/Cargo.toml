@@ -1,0 +1,19 @@
+[package]
+name = "pad-boards"
+description = "Boards and models: the hardware data, checked at build time and turned into consts. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+# The tests run the build-time checks on broken files.
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
