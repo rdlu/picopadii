@@ -43,10 +43,10 @@ against the C++ firmware; then a go or no-go for embassy.
   way.
 - `xinput-if0` and `xinput-if01` features: the smaller descriptor sets.
 
-The pin map and the LED order are GP2040-CE data for the COSMOX board,
-**not verified** on the S16. So are the OLED bus (I2C0 on GPIO 0 and 1)
-and the key positions on the screen (GP2040-CE's "COSMOX G16/S16"
-layout, `board::SCREEN_KEYS`).
+The board data came from GP2040-CE's COSMOX config. **Verified on the
+S16 on 2026-10-25:** the pin map (20 keys), the LED order, the OLED (an
+SSD1306 at 0x3C on I2C0, GPIO 0 and 1), and the key positions on the
+screen (`board::SCREEN_KEYS`; each circle fills for its key).
 
 ## Results (2026-10-25, the S16 on Linux, xpad)
 
@@ -57,6 +57,7 @@ layout, `board::SCREEN_KEYS`).
 | Descriptors | equal to the capture, byte for byte | the capture |
 | Pin map (20 keys, xpad events) | 20 of 20 correct: the COSMOX data is right for the S16 | not checked (a profile was active) |
 | LED order | correct (white under the pressed key) | |
+| OLED | SSD1306 at 0x3C on I2C0 (GPIO 0, 1); key circles correct | |
 | Input pass | mean 6.1 µs, max 203 µs; one scan each 50 µs | |
 | Sending | on change (since `68e7387`) | on change |
 | Key edge → host took the report | p50 ≤ 768 µs, p99 ≤ 2.24 ms (124 edges) | not measurable from the host |
