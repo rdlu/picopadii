@@ -131,7 +131,9 @@ host (usbmon, evtest) through `tools/hwtest`.
 
 ## How to build and flash
 
-The hardware round needs five UF2 files. One script builds them all into
+Since M1 the files are named `pad-rp-rp2040-m1*` and hold the M1
+firmware ([M1 rounds](m1-rounds.md)); the names below are those of the
+M0 rounds. The hardware round needs five UF2 files. One script builds them all into
 `pad-rp/target/uf2/` (it needs `picotool`):
 
 ```sh

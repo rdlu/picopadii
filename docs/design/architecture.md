@@ -175,11 +175,14 @@ keyboard and Switch (HORI) identities are there; the virtual pad
 (`tools/vpad`) serves each of them to the real kernel drivers. A device
 with an empty serial string has `iSerialNumber` 0. The HID class
 requests (SET_IDLE, SET_PROTOCOL, SET_REPORT, GET_IDLE, GET_PROTOCOL) are
-answered by the glue: vpad does it in its EP0 handler, the firmware by
-embassy-usb's HID class or its own handler. If the firmware uses
-embassy-usb's HID class, that class writes the HID descriptor itself
-(`bcdHID` 1.10 there, 1.11 here), so the bytes on the wire are not
-exactly `DESCRIPTORS`; a host test should pin whichever the glue sends.
+answered by the glue: vpad does it in its EP0 handler, the firmware in
+its own handler (`pad-rp/src/usb.rs`, M1). The firmware does not use
+embassy-usb's HID class: that class writes the HID descriptor itself
+(`bcdHID` 1.10 there, 1.11 here), so the bytes on the wire would not be
+exactly `DESCRIPTORS`. With the identity's interfaces and our handler,
+the wire is `Descriptors::write_config`; `mise run descriptors` writes
+it per mode for the hardware round to compare ([M1
+rounds](../m1-rounds.md)).
 
 The USB stack glue in `pad-rp` is the only code that knows the USB
 library. The identity code knows only bytes. That is what lets us test

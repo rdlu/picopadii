@@ -167,5 +167,35 @@ plug-in, as the fork's one-boot mode; the save key makes it the default.
 Two other ways stay: a key held at plug-in (M1, it does not change the
 saved default) and gamepadii (`SetMode`).
 
+**Boot keys** (proposal, built in M1, `pad-rp/src/profile.rs`). Hold one
+key while you plug in the pad; the pad starts in that mode for this boot.
+With no key held, the pad starts in the default mode of the profile
+(XInput in the compiled profile).
+
+| Key (Xbox / PS name) | Input mode | USB ID |
+|---|---|---|
+| B1 (A / Cross) | Switch (HORI) | `0F0D:0092` |
+| B2 (B / Circle) | XInput | `045E:028E` |
+| B3 (X / Square) | HID gamepad | `1209:0001` |
+| R2 (RT / R2) | keyboard | `1209:0002` |
+
+- B1, B2 and B3 are where the GP2040-CE defaults put the same kinds of
+  mode (B1 Switch, B2 XInput, B3 the HID mode that GP2040-CE calls
+  DInput), and R2 is its keyboard key. A player who comes from the fork
+  keeps the habit.
+- B4 and R1 stay free: the Haute42 defaults use them for PS5 and Xbox
+  One, which are parked (§5).
+- No boot key is S1, S2, A1 or A2. S1 + S2 at plug-in is BOOTSEL (it is
+  checked first), and S1 + S2 + A1 and S1 + S2 + A2 are the BOOTSEL and
+  panic-test combos. All four boot keys are common keys of the board, so
+  every model has them.
+- Two or more boot keys held at once: the default mode. Other keys held
+  do not count.
+- After a crash reset the boot keys are not read (the keys may still be
+  held from the game), so the pad comes back in the default mode.
+- Later the boot keys become profile data (design §6.7: "the default
+  pin map, hotkeys and boot keys for this model"), and gamepadii can
+  change them.
+
 The layer works like a prefix key in Emacs (`C-x`, then a key), and the
 OLED labels are its which-key: they show what each key does now.
