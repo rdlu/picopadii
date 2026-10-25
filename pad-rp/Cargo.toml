@@ -34,6 +34,9 @@ probe = [
 # Holding S1 + S2 + A2 (GPIO 16, 17, 21) for 2 s panics, to try the crash
 # record.
 panic-test = []
+# The screen theme until M2 has a theme setting: Tiny8 with the inverted
+# bar (and its icon sidebar) in place of Modern B.
+theme-tiny8 = ["pad-screen/tiny8"]
 # Self-timing (design §9.6): toggles GPIO 22 each time a report is queued,
 # times each key edge and the input pass, and answers the measure stats
 # request on EP0 (docs/spike-m0.md).

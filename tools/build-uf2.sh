@@ -10,6 +10,7 @@
 #   pad-rp-rp2040-m1-if0.uf2       XInput interface 0 only
 #   pad-rp-rp2040-m1-if01.uf2      XInput interface 0 and the security interface
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
+#   pad-rp-rp2040-m1-tiny8.uf2       the Tiny8 screen theme, inverted bar (until M2 has a theme setting)
 #
 # Needs picotool. Usage: tools/build-uf2.sh
 
@@ -31,6 +32,7 @@ variants=(
   "-if0"     "xinput-if0"
   "-if01"    "xinput-if01"
   "-panic-test" "panic-test"
+  "-tiny8"   "theme-tiny8"
 )
 
 for ((i = 0; i < ${#variants[@]}; i += 2)); do

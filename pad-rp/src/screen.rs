@@ -61,7 +61,11 @@ const WIDTH: usize = pad_screen::WIDTH as usize;
 const PAGES: usize = pad_screen::HEIGHT as usize / 8;
 
 /// The default theme (owner, 2026-10-25): Modern B, the text sidebar.
+#[cfg(not(feature = "theme-tiny8"))]
 const THEME: Theme = themes::MODERN_B;
+/// The `theme-tiny8` build: Tiny8 with the inverted bar (owner, 2026-10-25).
+#[cfg(feature = "theme-tiny8")]
+const THEME: Theme = Theme { inverted_bar: true, ..themes::TINY8 };
 
 /// The I2C control bytes: one command, a run of commands, a run of data.
 const ONE_CMD: u8 = 0x80;
