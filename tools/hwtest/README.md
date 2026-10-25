@@ -22,11 +22,25 @@ Steps:
    Enter keeps the result, `r` redoes the key, `b` goes back one key.
 4. **Report rate and jitter**: usbmon on the pad's bus for `--duration`
    seconds (10) while you tap keys. The event nodes stay open during the
-   capture: xpad polls the pad only while a program has them open. Per interrupt IN endpoint:
-   reports/s, interval mean, p50, p99, max, gaps over 1.5 ms.
-5. **Measure stats**: the vendor request `0xC0 0x4D` ('M'), 64 bytes.
-   Skipped when the pad stalls it (GP2040-CE). The reply is a hex dump
-   until its layout is documented (`hwlib.decode_measure`).
+   capture: xpad polls the pad only while a program has them open. Per
+   interrupt IN endpoint: reports/s, interval mean, p50, p99, min, max,
+   gaps over 1.5 ms, and the share of intervals that are a whole number
+   of ms (within 0.1 ms). The pad sends only on a change, so reports/s
+   and the gaps follow your tapping; the minimum and the whole-ms share
+   show whether the reports follow the host's 1 ms poll.
+
+   The reader enlarges the usbmon ring to 1200 KiB (`MON_IOCT_RING_SIZE`),
+   maps it, and takes the events in batches with `MON_IOCX_MFETCH`, so it
+   keeps up with a report each 1 ms. Events queued before the capture
+   starts are flushed. The report gives the events usbmon dropped: with
+   any, the numbers are not valid.
+5. **Measure stats** (`--measure` only): right before the usbmon capture,
+   the reset request `0x40 0x4D`, `wValue` 1, so the stats cover only the
+   capture window (a STALL, from an older build, is noted and ignored);
+   after it, the vendor request `0xC0 0x4D` ('M'), 64 bytes per page.
+   Skipped when the pad stalls it (GP2040-CE). Layout version 1 is
+   decoded; another version gives a hex dump of the pages
+   (`hwlib.decode_measure`).
 
 The report goes to `--out` (the current directory) as
 `hwtest-<date>-<time>-<label>.md`. `--skip keys,usbmon` skips steps
@@ -34,7 +48,8 @@ The report goes to `--out` (the current directory) as
 
 ## Access
 
-The script only reads, and changes no permissions. When it has no
+The script changes no permissions. It writes nothing to the pad,
+except the measure reset with `--measure`. When it has no
 access, it prints the command and skips the step:
 
 ```sh
@@ -55,5 +70,5 @@ keyboard modes.
 The parsers and the statistics are in `hwlib.py`, with no device access:
 
 ```sh
-cd tools/hwtest && python3 -m unittest
+cd tools/hwtest && python3 -I -m unittest
 ```

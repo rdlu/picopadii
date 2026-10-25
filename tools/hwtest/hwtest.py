@@ -8,9 +8,11 @@ Steps (each one can be skipped with --skip):
   usbmon       the interrupt IN reports for --duration seconds: rate, jitter
   measure      the vendor request 'M' (0xC0 0x4D); only with --measure
 
-The script only reads. The one request that goes to the pad is the
-measure control IN request. It does not load modules or change
-permissions: when it needs access, it prints the command to run.
+The script only reads, with two requests to the pad, both only with
+--measure: the measure reset (control OUT 0x40 0x4D, right before the
+usbmon capture) and the measure control IN request. It does not load
+modules or change permissions: when it needs access, it prints the
+command to run.
 
 Usage: hwtest.py [--label L] [--fixture F] [--duration S] [--out DIR]
                  [--skip keys,usbmon,...] [--device 3-1] [--key-timeout S]
@@ -23,6 +25,7 @@ import datetime
 import errno
 import fcntl
 import getpass
+import mmap
 import os
 import select
 import struct
@@ -50,6 +53,10 @@ def say(msg=""):
 
 def _ioc(direction, magic, nr, size):
     return (direction << 30) | (size << 16) | (ord(magic) << 8 if isinstance(magic, str) else magic << 8) | nr
+
+
+def _io(magic, nr):
+    return _ioc(0, magic, nr, 0)
 
 
 def _ior(magic, nr, size):
@@ -350,19 +357,73 @@ def step_keys(dev, info, key_timeout, report):
 
 # --- 4. report rate and jitter (usbmon) -------------------------------------------
 
-class MonGetArg(ctypes.Structure):
-    _fields_ = [("hdr", ctypes.c_void_p), ("data", ctypes.c_void_p), ("alloc", ctypes.c_size_t)]
+# The binary usbmon API (Documentation/usb/usbmon.rst, drivers/usb/mon/mon_bin.c).
+class MonMfetchArg(ctypes.Structure):
+    _fields_ = [("offvec", ctypes.c_void_p), ("nfetch", ctypes.c_uint32), ("nflush", ctypes.c_uint32)]
 
 
 class MonStats(ctypes.Structure):
     _fields_ = [("queued", ctypes.c_uint32), ("dropped", ctypes.c_uint32)]
 
 
-MON_IOCX_GETX = _ioc(1, 0x92, 10, ctypes.sizeof(MonGetArg))
-MON_IOCG_STATS = _ior(0x92, 3, ctypes.sizeof(MonStats))
+MON_IOC_MAGIC = 0x92
+MON_IOCG_STATS = _ior(MON_IOC_MAGIC, 3, ctypes.sizeof(MonStats))
+MON_IOCT_RING_SIZE = _io(MON_IOC_MAGIC, 4)
+MON_IOCQ_RING_SIZE = _io(MON_IOC_MAGIC, 5)
+MON_IOCX_MFETCH = _ioc(3, MON_IOC_MAGIC, 7, ctypes.sizeof(MonMfetchArg))
+MON_IOCH_MFLUSH = _io(MON_IOC_MAGIC, 8)
+MON_RING_BYTES = 1200 * 1024  # BUFF_MAX in mon_bin.c: about 4 s of a 1 kHz pad
+MON_BATCH = 4096              # offsets fetched per MFETCH
+MON_BATCH_WAIT = 0.02         # seconds between batches
 
 
-def step_usbmon(dev, info, duration, report):
+class MonRing:
+    """The mmap'd usbmon ring, read in batches with MON_IOCX_MFETCH.
+
+    One ioctl hands back the offsets of up to MON_BATCH events and frees
+    the events of the previous batch; the headers and data are read from
+    the mapping, with no ioctl per event.
+    """
+
+    def __init__(self, f):
+        self.f = f
+        try:
+            fcntl.ioctl(f, MON_IOCT_RING_SIZE, MON_RING_BYTES)
+        except OSError as e:
+            say(f"  could not enlarge the usbmon ring: {os.strerror(e.errno)}")
+        self.size = fcntl.ioctl(f, MON_IOCQ_RING_SIZE, 0)
+        self.map = mmap.mmap(f.fileno(), self.size, mmap.MAP_SHARED, mmap.PROT_READ)
+        self.offvec = (ctypes.c_uint32 * MON_BATCH)()
+
+    def flush_all(self):
+        """Frees every queued event, and clears the dropped count."""
+        while fcntl.ioctl(self.f, MON_IOCH_MFLUSH, MON_BATCH) > 0:
+            pass
+        self.stats()
+
+    def fetch(self):
+        """Returns the (MonEvent, data) pairs of the next batch, and frees
+        them in the ring. Call it only when poll() says the ring has events:
+        the kernel blocks in MFETCH on an empty ring. The batch is freed
+        here, not in the next MFETCH, so that poll() sees only unread events."""
+        arg = MonMfetchArg(ctypes.addressof(self.offvec), MON_BATCH, 0)
+        fcntl.ioctl(self.f, MON_IOCX_MFETCH, arg)
+        events = hwlib.mon_events(self.map, self.offvec[:arg.nfetch])  # copies out
+        fcntl.ioctl(self.f, MON_IOCH_MFLUSH, arg.nfetch)
+        return events
+
+    def stats(self):
+        """(queued, dropped); the kernel clears dropped on each call."""
+        st = MonStats()
+        fcntl.ioctl(self.f, MON_IOCG_STATS, st)
+        return st.queued, st.dropped
+
+    def close(self):
+        self.map.close()
+
+
+def step_usbmon(dev, info, duration, report, before=None):
+    """`before`, when given, runs right before the capture (the measure reset)."""
     mon_path = f"/dev/usbmon{info['bus']}"
     fix = [f"pkexec modprobe usbmon", f"pkexec setfacl -m u:{USER}:r {mon_path}"]
     if not os.path.exists(mon_path):
@@ -388,57 +449,88 @@ def step_usbmon(dev, info, duration, report):
             pass
     if not held:
         say("  warning: no event node open; the host may not poll the pad")
-    if sys.stdin.isatty():
-        say("  Tap keys during the whole capture (a firmware that sends only on a change\n"
-            "  sends nothing while a key is held). Press Enter to start.")
-        sys.stdin.readline()
-    say(f"  capturing {duration:g} s on bus {info['bus']}, address {info['address']} ...")
-    hdr = ctypes.create_string_buffer(hwlib.MON_HDR_LEN)
-    data = ctypes.create_string_buffer(64)
-    arg = MonGetArg(ctypes.addressof(hdr), ctypes.addressof(data), 64)
     per_ep = {}  # epnum -> [(ts_us, payload)]
-    poller = select.poll()
-    poller.register(mon, select.POLLIN)
-    t0 = time.monotonic()
-    with mon:
-        while time.monotonic() - t0 < duration:
-            if not poller.poll(100):
-                continue
+    dropped = None
+    try:
+        with mon:
             try:
-                fcntl.ioctl(mon, MON_IOCX_GETX, arg)
-            except InterruptedError:
-                continue
-            ev = hwlib.parse_mon_hdr(hdr.raw)
-            if hwlib.is_report(ev, info["address"]):
-                per_ep.setdefault(ev.epnum, []).append((ev.ts_us, data.raw[:min(ev.len_cap, 64)]))
-        stats = MonStats()
-        try:
-            fcntl.ioctl(mon, MON_IOCG_STATS, stats)
-            dropped = stats.dropped
-        except OSError:
-            dropped = None
-    for fd in held:
-        os.close(fd)
+                ring = MonRing(mon)
+            except OSError as e:
+                say(f"  usbmon ring setup failed: {os.strerror(e.errno)}; skipped")
+                report.add("Report rate and jitter (usbmon)",
+                           [f"skipped: usbmon ring setup (mmap) failed: {os.strerror(e.errno)}"])
+                return
+            try:
+                if sys.stdin.isatty():
+                    say("  Tap keys during the whole capture (a firmware that sends only on a change\n"
+                        "  sends nothing while a key is held). Press Enter to start.")
+                    sys.stdin.readline()
+                if before:
+                    before()
+                ring.flush_all()  # only the capture window counts
+                say(f"  capturing {duration:g} s on bus {info['bus']}, address {info['address']}, "
+                    f"ring {ring.size // 1024} KiB ...")
+                poller = select.poll()
+                poller.register(mon, select.POLLIN)
+                t0 = time.monotonic()
+                while time.monotonic() - t0 < duration:
+                    if not poller.poll(100):
+                        continue
+                    try:
+                        events = ring.fetch()
+                    except InterruptedError:
+                        continue
+                    for ev, payload in events:
+                        if hwlib.is_report(ev, info["address"]):
+                            per_ep.setdefault(ev.epnum, []).append((ev.ts_us, payload))
+                    time.sleep(MON_BATCH_WAIT)  # let a batch build up
+                try:
+                    dropped = ring.stats()[1]
+                except OSError:
+                    pass
+            finally:
+                ring.close()
+    finally:
+        for fd in held:
+            os.close(fd)
 
     lines = [f"Bus {info['bus']}, address {info['address']}, {duration:g} s capture, "
-             f"interrupt IN completions with data. Gap: an interval over 1.5 ms.",
+             f"interrupt IN completions with data, by their usbmon time.",
              f"usbmon dropped events: {dropped if dropped is not None else 'unknown'}"
              + (" (the numbers below are not valid)" if dropped else ""), ""]
     if not per_ep:
         lines.append("No interrupt IN reports. Were keys tapped? Is a driver bound (xpad)?")
     else:
         lines += ["| Endpoint | Reports | Distinct payloads | Reports/s | Mean ms | p50 ms "
-                  "| p99 ms | Max ms | Gaps > 1.5 ms |", "|---|---|---|---|---|---|---|---|---|"]
+                  "| p99 ms | Min ms | Max ms | Gaps > 1.5 ms | Whole ms |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
         for ep, recs in sorted(per_ep.items()):
             s = hwlib.interval_stats([t for t, _ in recs])
             distinct = len({p for _, p in recs})
             if s is None:
-                lines.append(f"| 0x{ep:02x} | {len(recs)} | {distinct} | - | - | - | - | - | - |")
+                lines.append(f"| 0x{ep:02x} | {len(recs)} | {distinct} | - | - | - | - | - | - | - | - |")
                 continue
             lines.append(f"| 0x{ep:02x} | {s['reports']} | {distinct} | {s['rate_hz']:.1f} | "
                          f"{s['mean_ms']:.3f} | {s['p50_ms']:.3f} | {s['p99_ms']:.3f} | "
-                         f"{s['max_ms']:.3f} | {s['gaps']} |")
-        lines += ["", "A pad that sends only on a change gives few reports while a key is held."]
+                         f"{s['min_ms']:.3f} | {s['max_ms']:.3f} | {s['gaps']} | "
+                         f"{s['whole_ms'] * 100:.1f} % |")
+        lines += ["",
+                  "How to read this: a pad that sends only on a change (this firmware and",
+                  "GP2040-CE) sends a report when a key changes, not at each poll. Reports/s,",
+                  "the mean, p50, p99, max and the gaps over 1.5 ms then follow how fast",
+                  "the keys were tapped, not the firmware: few reports and many gaps are",
+                  "normal. The two columns that show the firmware's timing:",
+                  "",
+                  "- Min ms: the shortest interval. With a 1 ms poll (bInterval 1), no two",
+                  "  reports come much closer than 1 ms; less means the host polled faster,",
+                  "  or its timestamps are off.",
+                  "- Whole ms: the share of the intervals that are a whole number of ms",
+                  "  (within 0.1 ms). Near 100 % means each report went out at one of the",
+                  "  host's 1 ms polls; the rest is host timestamp jitter.",
+                  "",
+                  "For a pad that sends at each poll, Reports/s near 1000 and no gaps are",
+                  "the target. The times are when the host saw each completion (usbmon),",
+                  "not when the pad made the report."]
     for line in lines:
         say("  " + line)
     report.add("Report rate and jitter (usbmon)", lines)
@@ -456,16 +548,53 @@ class CtrlTransfer(ctypes.Structure):
 USBDEVFS_CONTROL = _ioc(3, "U", 0, ctypes.sizeof(CtrlTransfer))
 
 
-def step_measure(info, report):
-    path = f"/dev/bus/usb/{info['bus']:03d}/{info['address']:03d}"
-    req_type, req, value, index, length = hwlib.MEASURE_REQUEST
-    fd = None
+def usbdev_path(info):
+    return f"/dev/bus/usb/{info['bus']:03d}/{info['address']:03d}"
+
+
+def open_usbdev(info):
+    """Opens the pad's usbdevfs node, or returns None with no access."""
     for flags in (os.O_RDWR, os.O_RDONLY):
         try:
-            fd = os.open(path, flags)
-            break
+            return os.open(usbdev_path(info), flags)
         except PermissionError:
             continue
+    return None
+
+
+def control(fd, request, index=None):
+    """One control transfer; `index` overrides wIndex. Returns the data read
+    (b"" for OUT). Raises OSError (EPIPE for a STALL)."""
+    req_type, req, value, idx, length = request
+    idx = idx if index is None else index
+    buf = ctypes.create_string_buffer(max(length, 1))
+    ctl = CtrlTransfer(req_type, req, value, idx, length, 1000,
+                       ctypes.addressof(buf) if length else None)
+    n = fcntl.ioctl(fd, USBDEVFS_CONTROL, ctl)
+    return buf.raw[:n] if req_type & 0x80 else b""
+
+
+def measure_reset(info, state):
+    """Sends the measure reset; records the outcome in state["reset"]."""
+    fd = open_usbdev(info)
+    if fd is None:
+        state["reset"] = "not reset (no access to the device node): they count from boot"
+    else:
+        try:
+            control(fd, hwlib.MEASURE_RESET)
+            state["reset"] = "reset right before the usbmon capture: they cover its window"
+        except OSError as e:
+            state["reset"] = ("not reset (the reset request stalls, an older build): "
+                              "they count from boot" if e.errno == errno.EPIPE
+                              else f"not reset ({os.strerror(e.errno)}): they count from boot")
+        finally:
+            os.close(fd)
+    say(f"  measure stats {state['reset']}")
+
+
+def step_measure(info, report, state):
+    path = usbdev_path(info)
+    fd = open_usbdev(info)
     if fd is None:
         cmd = f"pkexec setfacl -m u:{USER}:rw {path}"
         say(f"  no access to {path}; measure stats skipped. To enable:\n    {cmd}")
@@ -474,10 +603,8 @@ def step_measure(info, report):
     pages = []
     try:
         for page in range(hwlib.MEASURE_PAGES):
-            buf = ctypes.create_string_buffer(length)
-            ctl = CtrlTransfer(req_type, req, value, page, length, 1000, ctypes.addressof(buf))
             try:
-                n = fcntl.ioctl(fd, USBDEVFS_CONTROL, ctl)
+                pages.append(control(fd, hwlib.MEASURE_REQUEST, index=page))
             except OSError as e:
                 if e.errno == errno.EPIPE and page == 0:
                     say("  the firmware has no measure request (STALL); skipped")
@@ -485,10 +612,10 @@ def step_measure(info, report):
                     return
                 say(f"  measure request page {page} failed: {os.strerror(e.errno)}")
                 break
-            pages.append(buf.raw[:n])
     finally:
         os.close(fd)
-    lines = hwlib.decode_measure(pages)
+    lines = [f"Stats {state.get('reset', 'not reset (no usbmon capture): they count from boot')}.",
+             ""] + hwlib.decode_measure(pages)
     for line in lines:
         say("  " + line)
     report.add("Measure stats", lines, code=True)
@@ -504,7 +631,8 @@ def main():
     ap.add_argument("--out", default=".", help="directory for the report")
     ap.add_argument("--skip", default="", help="comma list of: " + ",".join(STEPS))
     ap.add_argument("--measure", action="store_true",
-                    help="send the measure request (picopadii measure/inject builds only)")
+                    help="reset the measure stats before the usbmon capture, and read them "
+                         "after (measure/inject builds only)")
     ap.add_argument("--device", help="sysfs name (e.g. 3-1) when more than one pad is found")
     ap.add_argument("--key-timeout", type=float, default=8.0, help="seconds to wait for each key")
     args = ap.parse_args()
@@ -526,11 +654,13 @@ def main():
     dev = pads[0]
     info = step_ids(dev, report)
 
+    measure_state = {}
+    reset = (lambda: measure_reset(info, measure_state)) if "measure" not in skip else None
     steps = [
         ("descriptors", "2. descriptors", lambda: step_descriptors(dev, args.fixture, report)),
         ("keys", "3. key walk (evdev)", lambda: step_keys(dev, info, args.key_timeout, report)),
-        ("usbmon", "4. report rate and jitter (usbmon)", lambda: step_usbmon(dev, info, args.duration, report)),
-        ("measure", "5. measure stats", lambda: step_measure(info, report)),
+        ("usbmon", "4. report rate and jitter (usbmon)", lambda: step_usbmon(dev, info, args.duration, report, reset)),
+        ("measure", "5. measure stats", lambda: step_measure(info, report, measure_state)),
     ]
     for name, title, run in steps:
         say(f"== {title}")

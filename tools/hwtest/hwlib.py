@@ -3,7 +3,8 @@
 - the known USB IDs of the pad, per firmware and mode;
 - the S16 key list and the evdev events that xpad gives for each key;
 - the USB descriptor parser and the byte diff against a fixture;
-- the usbmon binary header parser (struct mon_bin_hdr, 64 bytes);
+- the usbmon binary header parser (struct mon_bin_hdr, 64 bytes) and the
+  walk over the mmap'd usbmon ring;
 - the interval statistics for the report rate and jitter;
 - the decoder for the vendor "measure" request (docs/spike-m0.md).
 """
@@ -236,6 +237,62 @@ def parse_mon_hdr(raw):
                     ts_sec * 1_000_000 + ts_usec, status, len_urb, len_cap)
 
 
+# The ring of the binary usbmon interface (drivers/usb/mon/mon_bin.c). Each
+# event is a 64-byte header, then its iso descriptors (16 bytes each), then
+# len_cap bytes of data, padded to 64 bytes. The kernel never splits an
+# event at the end of the ring: it fills the rest with a filler event of
+# type '@' (len_cap = the rest - 64) and starts again at offset 0.
+MON_PKT_ALIGN = 64
+MON_ISODESC_LEN = 16
+MON_FILLER = "@"
+
+
+def mon_event_size(raw, off=0):
+    """The ring size of the event whose header is at `off`: the header, the
+    iso descriptors and the data, rounded up to 64 (mon_bin_flush)."""
+    len_cap, = struct.unpack_from("<I", raw, off + 36)
+    ndesc, = struct.unpack_from("<I", raw, off + 60)
+    size = MON_HDR_LEN + len_cap + ndesc * MON_ISODESC_LEN
+    return (size + MON_PKT_ALIGN - 1) & ~(MON_PKT_ALIGN - 1)
+
+
+def mon_walk(ring, start, count):
+    """The offsets of `count` events from `start`, as MON_IOCX_MFETCH gives
+    them: each next offset is the previous plus its size, modulo the ring
+    size. For tests and checks; the reader uses the kernel's offsets."""
+    offs, off = [], start
+    for _ in range(count):
+        if off + MON_HDR_LEN > len(ring):
+            raise ValueError(f"usbmon offset {off} past the ring ({len(ring)} bytes)")
+        offs.append(off)
+        off = (off + mon_event_size(ring, off)) % len(ring)
+    return offs
+
+
+def mon_events(ring, offsets, max_data=64):
+    """Reads the events at `offsets` in the ring (an mmap or bytes).
+
+    Returns (MonEvent, data) pairs; skips the '@' fillers. `data` is the
+    first `max_data` captured bytes (after the iso descriptors). Raises
+    ValueError on an offset or a length past the end of the ring.
+    """
+    out = []
+    size = len(ring)
+    for off in offsets:
+        if off < 0 or off + MON_HDR_LEN > size:
+            raise ValueError(f"usbmon offset {off} past the ring ({size} bytes)")
+        ev = parse_mon_hdr(ring[off:off + MON_HDR_LEN])
+        if ev.type == MON_FILLER:
+            continue
+        if off + mon_event_size(ring, off) > size:  # the kernel never splits one
+            raise ValueError(f"usbmon event at {off} runs past the ring")
+        ndesc, = struct.unpack_from("<I", ring, off + 60)
+        start = off + MON_HDR_LEN + ndesc * MON_ISODESC_LEN
+        n = min(ev.len_cap, max_data)
+        out.append((ev, bytes(ring[start:start + n])))
+    return out
+
+
 def is_report(ev, devnum, epnum=None):
     """True for a successful interrupt IN completion with data from the device."""
     return (ev.type == "C" and ev.xfer_type == XFER_INT and ev.epnum & 0x80
@@ -251,13 +308,25 @@ def percentile(sorted_values, p):
     return sorted_values[min(len(sorted_values), int(rank)) - 1]
 
 
-def interval_stats(ts_us, gap_us=1500):
+def on_whole_ms(interval_us, tol_us=100):
+    """True when an interval is a whole number (>= 1) of ms, within `tol_us`."""
+    k = round(interval_us / 1000)
+    return k >= 1 and abs(interval_us - k * 1000) <= tol_us
+
+
+def interval_stats(ts_us, gap_us=1500, tol_us=100):
     """Statistics of a list of report times in microseconds.
 
     Returns None for fewer than two reports. Otherwise: the count, the
     rate (reports per second over the span), and the inter-report
-    interval mean, p50, p99, min and max in ms, and the number of gaps
-    longer than `gap_us`.
+    interval mean, p50, p99, min and max in ms, the number of gaps
+    longer than `gap_us`, and `whole_ms`: the share (0..1) of the
+    intervals that are a whole number of ms within `tol_us`.
+
+    With a firmware that sends only on a change, the rate and the gaps
+    follow the owner's tapping. `whole_ms` and `min_ms` do not: reports
+    taken at the host's 1 ms poll are whole ms apart, and none closer
+    than 1 ms.
     """
     if len(ts_us) < 2:
         return None
@@ -274,12 +343,15 @@ def interval_stats(ts_us, gap_us=1500):
         "min_ms": iv[0] / 1000,
         "max_ms": iv[-1] / 1000,
         "gaps": sum(1 for v in iv if v > gap_us),
+        "whole_ms": sum(1 for v in iv if on_whole_ms(v, tol_us)) / len(iv),
     }
 
 
 # --- measure stats (vendor request 'M') -----------------------------------------
 
 MEASURE_REQUEST = (0xC0, 0x4D, 0, 0, 64)  # bmRequestType, bRequest, wValue, wIndex, wLength
+# Control OUT, no data: resets the measure stats (measure builds; others STALL).
+MEASURE_RESET = (0x40, 0x4D, 1, 0, 0)
 
 
 def hexdump(data, width=16):
@@ -299,9 +371,20 @@ def decode_edges(block):
             "taken_p50": p50, "taken_p99": p99, "armed_mean": armed_mean, "armed_max": armed_max}
 
 
+MEASURE_VERSIONS = (1,)
+
+
 def decode_summary(page):
-    """Decodes page 0 of the measure request (layout version 1)."""
-    if len(page) < 64 or page[0] != 1:
+    """Decodes page 0 of the measure request (layout version 1).
+
+    Returns None for a short page or a version it does not know; the
+    caller then shows a hex dump.
+
+    TODO: layout version 2 (a field for the skipped edges) is being
+    added. Decode it from the "Measure stats request" section of
+    docs/spike-m0.md (the page 0 table) once that lands; do not guess.
+    """
+    if len(page) < 64 or page[0] not in MEASURE_VERSIONS:
         return None
     (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
      pass_count, pass_mean_ns, pass_min_us, pass_max_us, _) = _SUMMARY.unpack_from(page)
@@ -321,7 +404,13 @@ def decode_measure(pages):
     """Text lines for the measure pages: the summary, then the histograms."""
     summary = decode_summary(pages[0]) if pages else None
     if summary is None:
-        return ["unknown layout; raw page 0:"] + (hexdump(pages[0]) if pages else [])
+        if not pages or not pages[0]:
+            return ["unknown layout; no data"]
+        lines = [f"unknown layout (version {pages[0][0]}, {len(pages[0])} bytes); "
+                 f"known: {', '.join(map(str, MEASURE_VERSIONS))}. Raw pages:"]
+        for i, page in enumerate(pages):
+            lines += [f"page {i}:"] + hexdump(page)
+        return lines
     s = summary
     lines = [f"layout v{s['version']}, {s['interfaces']} interface(s), "
              f"{'inject build' if s['inject'] else 'measure build'}, debounce {s['debounce_us']} us",

@@ -93,11 +93,91 @@ class Usbmon(unittest.TestCase):
             hwlib.parse_mon_hdr(bytes(10))
 
 
+def ring_event(ts_usec, data=b"", **kw):
+    """One ring event: a header, then the data padded to 64 bytes."""
+    hdr = mon_hdr(ts_sec=0, ts_usec=ts_usec, len_cap=len(data), **kw)
+    body = hdr + data
+    return body + bytes(-len(body) % 64)
+
+
+def filler(size):
+    """The kernel's filler at the end of the ring (mon_buff_area_fill)."""
+    return mon_hdr(etype="@", xfer=0, epnum=0, devnum=0, busnum=0, ts_sec=0, ts_usec=0,
+                   len_urb=0, len_cap=size - 64) + bytes(size - 64)
+
+
+class UsbmonRing(unittest.TestCase):
+    def test_sizes(self):
+        self.assertEqual(hwlib.mon_event_size(mon_hdr(len_cap=0)), 64)
+        self.assertEqual(hwlib.mon_event_size(mon_hdr(len_cap=20)), 128)
+        self.assertEqual(hwlib.mon_event_size(mon_hdr(len_cap=64)), 128)
+        self.assertEqual(hwlib.mon_event_size(mon_hdr(len_cap=65)), 192)
+        iso = bytearray(mon_hdr(len_cap=8))
+        struct.pack_into("<I", iso, 60, 2)  # two iso descriptors
+        self.assertEqual(hwlib.mon_event_size(bytes(iso)), 128)  # 64 + 32 + 8
+
+    def test_offsets_in_ring(self):
+        ring = bytearray(1024)
+        a = ring_event(1000, bytes(range(20)))
+        b = ring_event(2000, bytes([7] * 20), etype="S")
+        ring[256:256 + len(a)] = a
+        ring[384:384 + len(b)] = b
+        evs = hwlib.mon_events(ring, [256, 384])
+        self.assertEqual([(e.type, e.ts_us) for e, _ in evs], [("C", 1000), ("S", 2000)])
+        self.assertEqual(evs[0][1], bytes(range(20)))
+        self.assertEqual(evs[1][1], bytes([7] * 20))
+        self.assertEqual(hwlib.mon_events(ring, [256], max_data=4)[0][1], bytes(range(4)))
+
+    def test_wrap_around(self):
+        # Three events of 128 bytes in a 512-byte ring, from offset 320:
+        # the second does not fit in the last 64 bytes, so the kernel puts
+        # a filler there and the event at offset 0.
+        ring = bytearray(512)
+        ring[320:448] = ring_event(1000, b"\x01" * 20)
+        ring[448:512] = filler(64)
+        ring[0:128] = ring_event(2000, b"\x02" * 20)
+        ring[128:256] = ring_event(3000, b"\x03" * 20)
+        offs = hwlib.mon_walk(ring, 320, 4)
+        self.assertEqual(offs, [320, 448, 0, 128])
+        evs = hwlib.mon_events(ring, offs)
+        self.assertEqual([e.ts_us for e, _ in evs], [1000, 2000, 3000])
+        self.assertEqual([d[0] for _, d in evs], [1, 2, 3])
+        self.assertTrue(all(hwlib.is_report(e, 13) for e, _ in evs))
+
+    def test_bad_offsets(self):
+        ring = bytearray(256)
+        with self.assertRaises(ValueError):
+            hwlib.mon_events(ring, [224])  # header past the end
+        ring[128:256] = ring_event(1, b"x" * 20)
+        struct.pack_into("<I", ring, 128 + 36, 200)  # len_cap past the end
+        with self.assertRaises(ValueError):
+            hwlib.mon_events(ring, [128])
+        with self.assertRaises(ValueError):
+            hwlib.mon_walk(ring, 256, 1)
+
+
 class Stats(unittest.TestCase):
     def test_steady_1khz(self):
         s = hwlib.interval_stats([i * 1000 for i in range(1001)])
         self.assertAlmostEqual(s["rate_hz"], 1000.0)
         self.assertEqual((s["p50_ms"], s["p99_ms"], s["max_ms"], s["gaps"]), (1.0, 1.0, 1.0, 0))
+        self.assertEqual((s["min_ms"], s["whole_ms"]), (1.0, 1.0))
+
+    def test_send_on_change(self):
+        # Taps: reports at whole ms with host jitter, then one off the grid.
+        ts = [0, 1_050, 9_020, 10_500, 149_910]
+        s = hwlib.interval_stats(ts)
+        # intervals 1050 and 7970 are whole ms (within 0.1); 1480 and 139410 are not
+        self.assertAlmostEqual(s["whole_ms"], 2 / 4)
+        self.assertEqual(s["min_ms"], 1.05)
+
+    def test_whole_ms(self):
+        self.assertTrue(hwlib.on_whole_ms(1000))
+        self.assertTrue(hwlib.on_whole_ms(2900))
+        self.assertTrue(hwlib.on_whole_ms(3100))
+        self.assertFalse(hwlib.on_whole_ms(3101))
+        self.assertFalse(hwlib.on_whole_ms(1500))
+        self.assertFalse(hwlib.on_whole_ms(50))  # 0 ms is not a poll interval
 
     def test_gaps(self):
         ts = [i * 1000 for i in range(100)] + [101_000, 104_000]  # gaps of 2 ms and 3 ms
@@ -171,8 +251,26 @@ class Measure(unittest.TestCase):
 
     def test_hexdump(self):
         lines = hwlib.decode_measure([bytes(range(20))])
-        self.assertEqual(lines[1], "0000: " + bytes(range(16)).hex(" "))
-        self.assertEqual(lines[2], "0010: 10 11 12 13")
+        self.assertEqual(lines[1], "page 0:")
+        self.assertEqual(lines[2], "0000: " + bytes(range(16)).hex(" "))
+        self.assertEqual(lines[3], "0010: 10 11 12 13")
+
+    def test_unknown_version(self):
+        # Version 2 is not decoded yet: a hex dump of every page, no guess.
+        pages = self.pages()
+        pages[0] = bytes([2]) + pages[0][1:]
+        self.assertIsNone(hwlib.decode_summary(pages[0]))
+        lines = hwlib.decode_measure(pages)
+        self.assertIn("unknown layout (version 2, 64 bytes)", lines[0])
+        self.assertEqual(sum(1 for line in lines if line.startswith("page ")), 5)
+        self.assertNotIn("edges", "\n".join(lines))
+
+    def test_no_data(self):
+        self.assertEqual(hwlib.decode_measure([]), ["unknown layout; no data"])
+        self.assertEqual(hwlib.decode_measure([b""]), ["unknown layout; no data"])
+
+    def test_reset_request(self):
+        self.assertEqual(hwlib.MEASURE_RESET, (0x40, 0x4D, 1, 0, 0))
 
 
 if __name__ == "__main__":
