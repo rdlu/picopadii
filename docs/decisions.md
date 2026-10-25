@@ -27,6 +27,9 @@ decision. Each line links to the section that has the details.
   authentication and the host port are parked: no work until there is a
   console to test on. The design keeps room for them.
   ([§5](design/platforms.md))
+- Wireless (Bluetooth, 2.4 GHz) is parked. If it comes back, the first
+  target is a Pico W style board (CYW43439). Identities stay free of any
+  transport. ([§5.1](design/platforms.md#51-wireless-parked))
 - An identity must work on its host; it does not need to copy GP2040-CE.
   XInput uses the smallest descriptors that pass on Windows, Linux and
   Steam. ([§5](design/platforms.md))

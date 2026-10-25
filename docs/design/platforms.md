@@ -54,6 +54,30 @@ What each platform gets:
 | Xbox 360 | no (the PC XInput identity does not pass the console's authentication) | with a real 360 pad as the dongle |
 | Xbox One / Series | no | full, through a dongle |
 
+### 5.1 Wireless (parked)
+
+Parked 2026-10-25. Wireless is mainly a question of transports and
+protocols. The RP2040 and the RP2350 have no radio, and the Haute42
+COSMOX boards (the S16 too) have none, so those pads stay wired. The
+first target, if this comes back, is a Pico W style board: an RP2040 or
+RP2350 with the Infineon CYW43439 (Wi-Fi, Bluetooth Classic and LE).
+embassy has a driver for it (`cyw43`) and a Rust BLE host (`trouble`);
+their Bluetooth maturity is not checked yet.
+
+| Transport | Hosts | Notes |
+|---|---|---|
+| Bluetooth LE HID (HID over GATT) | PC, Steam, phones | the connection interval is at least 7.5 ms, often more and less steady than USB |
+| Bluetooth Classic as a Switch Pro Controller | Switch 1 (Switch 2 not checked) | the Switch does not accept generic Bluetooth gamepads; it needs the Switch Pro protocol (§5, priority 3) |
+| 2.4 GHz radio with a USB dongle | every host | the dongle is a normal USB pad and can use our identities; two devices and a custom radio link |
+
+Wired USB gives a report each 1 ms, so a fighting-game pad stays wired
+first. The design keeps room at no cost:
+
+- identities are free of any transport: `pad-identity` turns a frame
+  into bytes, so a Bluetooth HID transport can reuse the report encoders;
+- the board file can declare a radio later, as it declares the LED pin
+  or the host port.
+
 The Haute42 defaults today are: boot with B4 held gives PS5, R1 held gives
 Xbox One, both with USB authentication through the second USB-C port. An
 S16 user who moves to our firmware loses these two boot buttons. gamepadii
