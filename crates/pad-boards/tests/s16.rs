@@ -75,14 +75,22 @@ fn screen_and_bootsel_match_m0() {
 
 /// The S16 positions are the M0 screen layout at 3 mm per pixel, offset
 /// by (22, 5) pixels (s16.toml), so a screen that scales them draws what
-/// the M0 round checked.
+/// the M0 round checked. The sizes follow its radii too: 2 small, 4
+/// large, 5 jumbo (the thumb Up key).
 #[test]
 fn s16_positions_are_the_m0_screen_layout() {
     for (gpio, px, py, r) in M0_SCREEN_KEYS {
         let key = S16.key_by_gpio(gpio).unwrap();
         assert_eq!(i32::from(key.x), (px - 22) * 30, "GPIO {gpio} x");
         assert_eq!(i32::from(key.y), (py - 5) * 30, "GPIO {gpio} y");
-        assert_eq!(key.size == Size::Small, r == 2, "GPIO {gpio} size");
+        let size = match r {
+            2 => Size::Small,
+            4 => Size::Large,
+            _ => Size::Jumbo,
+        };
+        assert_eq!(key.size, size, "GPIO {gpio} size");
+        // The diameter is the M0 one at 3 mm per pixel.
+        assert_eq!(u32::from(S16.diameter(key.size)), r * 2 * 30, "GPIO {gpio} diameter");
     }
 }
 
@@ -113,14 +121,26 @@ fn lookups() {
     assert_eq!(S16.diameter(Size::Large), 240);
 }
 
+/// The big thumb Up key is the only jumbo key, in both models.
+#[test]
+fn the_thumb_up_key_is_jumbo() {
+    for model in [&S16, &S13] {
+        let jumbo: Vec<_> = model.keys.iter().filter(|k| k.size == Size::Jumbo).map(|k| k.id).collect();
+        assert_eq!(jumbo, [keys::UP], "{}", model.id);
+        assert_eq!(model.diameter(Size::Jumbo), 300, "{}", model.id);
+        assert_eq!(model.jumbo, Some(300));
+    }
+    assert_eq!(S16.key(keys::UP).unwrap().gpio, 2);
+}
+
 /// The S13: no second L3, and L3 and R3 are small keys in the top row.
 #[test]
 fn s13_shape() {
     assert_eq!(S13.keys.len(), 19);
     assert_eq!(S13.key(keys::L3B), None);
     assert_eq!(S13.mask(), BOARD.input_mask() & !(1 << 26));
-    let large = S13.keys.iter().filter(|k| k.size == Size::Large).count();
-    assert_eq!((large, S13.keys.len() - large), (13, 6));
+    let small = S13.keys.iter().filter(|k| k.size == Size::Small).count();
+    assert_eq!((S13.keys.len() - small, small), (13, 6));
     assert_eq!(S13.key(keys::L3).unwrap().size, Size::Small);
     // Every common key is in every model.
     for model in BOARD.models {

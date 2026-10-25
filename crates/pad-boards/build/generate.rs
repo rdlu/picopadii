@@ -126,6 +126,10 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
         writeln!(out, "        plate_width: {},\n        plate_height: {},", t(m.plate.width), t(m.plate.height))
             .unwrap();
         writeln!(out, "        large: {},\n        small: {},", t(m.sizes.large), t(m.sizes.small)).unwrap();
+        match m.sizes.jumbo {
+            Some(j) => writeln!(out, "        jumbo: Some({}),", t(j)).unwrap(),
+            None => writeln!(out, "        jumbo: None,").unwrap(),
+        }
         out.push_str("        keys: &[\n");
         for k in &m.key {
             let input = b.input.iter().find(|i| i.name == k.name).unwrap();
@@ -137,6 +141,7 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
             let size = match k.size {
                 Size::Large => "Size::Large",
                 Size::Small => "Size::Small",
+                Size::Jumbo => "Size::Jumbo",
             };
             writeln!(
                 out,

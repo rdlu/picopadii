@@ -233,6 +233,13 @@ impl Draft {
         let (width, height) = self.grid.plate();
         let base = ctx.base.as_ref();
         let (large, small) = base.map_or((2.0 * self.grid.pitch, self.grid.pitch), |b| (b.sizes.large, b.sizes.small));
+        // Written only when a key is jumbo: the base's, else 1.25 x large
+        // (the S16's 30 mm next to 24 mm).
+        let jumbo = self
+            .keys
+            .iter()
+            .any(|k| k.size == Size::Jumbo)
+            .then(|| base.and_then(|b| b.sizes.jumbo).unwrap_or((large * 12.5).round() / 10.0));
         let carried = |f: fn(&KeyFile) -> bool| self.keys.iter().filter_map(|k| ctx.base_key(&k.name)).any(f);
         let leds_from_base = carried(|k| !k.leds.is_empty());
         let labels_from_base =
@@ -283,6 +290,9 @@ impl Draft {
         let _ = writeln!(w, "[sizes]");
         let _ = writeln!(w, "large = {}", fmt_mm(large));
         let _ = writeln!(w, "small = {}", fmt_mm(small));
+        if let Some(jumbo) = jumbo {
+            let _ = writeln!(w, "jumbo = {}", fmt_mm(jumbo));
+        }
         for k in &self.keys {
             let (x, y) = self.grid.centre(k.cell);
             let _ = writeln!(w);
@@ -293,11 +303,7 @@ impl Draft {
             let _ = writeln!(w, "name = {}", quote(&k.name));
             let _ = writeln!(w, "x = {}", fmt_mm(x));
             let _ = writeln!(w, "y = {}", fmt_mm(y));
-            let size = match k.size {
-                Size::Large => "large",
-                Size::Small => "small",
-            };
-            let _ = writeln!(w, "size = \"{size}\"");
+            let _ = writeln!(w, "size = \"{}\"", k.size.name());
             if let Some(b) = ctx.base_key(&k.name) {
                 if !b.leds.is_empty() {
                     let leds: Vec<String> = b.leds.iter().map(u8::to_string).collect();
@@ -429,7 +435,7 @@ pub fn summary(draft: &Draft) -> Vec<String> {
         .keys
         .iter()
         .map(|k| {
-            let size = if k.size == Size::Large { "large" } else { "small" };
+            let size = k.size.name();
             let bounce = if k.bounces > 0 { format!(", bounced {}x", k.bounces) } else { String::new() };
             format!("GPIO {:>2}  {:<8} cell {:>2},{:<2} {size}{bounce}", k.gpio, k.name, k.cell.0, k.cell.1)
         })
@@ -498,10 +504,25 @@ mod tests {
         assert_eq!(m.status.leds, Status::Unverified);
         assert_eq!((m.key[0].x, m.key[0].y), (48.0, 60.0));
         assert_eq!(m.key[1].size, Size::Small);
+        assert!(!d.to_toml(&ctx).contains("jumbo"));
         assert!(d.to_toml(&ctx).contains("# GPIO 40, bounced 2 times while learning"));
         let inputs = d.board_inputs_toml();
         assert!(inputs.contains("id = 1\nname = \"start\"\ngpio = 40"), "{inputs}");
         assert!(d.missing(&ctx).is_empty());
+    }
+
+    /// A jumbo key brings `jumbo` into `[sizes]`: 1.25 x large with no base.
+    #[test]
+    fn a_jumbo_key_writes_its_size() {
+        let ctx = Context::default();
+        let mut d = Draft::new(&ctx, Some("diy-pad"), None, Grid::default());
+        d.keys.push(LearnedKey { size: Size::Jumbo, ..key(2, "up", (3, 4)) });
+        let toml = d.to_toml(&ctx);
+        assert!(toml.contains("large = 24.0\nsmall = 12.0\njumbo = 30.0\n"), "{toml}");
+        assert!(toml.contains("size = \"jumbo\""), "{toml}");
+        let m = d.check(&ctx).unwrap();
+        assert_eq!((m.key[0].size, m.sizes.jumbo), (Size::Jumbo, Some(30.0)));
+        assert!(summary(&d)[0].ends_with("jumbo"), "{:?}", summary(&d));
     }
 
     #[test]

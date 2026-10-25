@@ -220,6 +220,23 @@ fn positions_inside_the_plate() {
 }
 
 #[test]
+fn jumbo_keys_need_a_jumbo_size() {
+    model_fails("size = \"large\"", "size = \"jumbo\"", "key `a` is jumbo, but [sizes] has no jumbo");
+    // With the size, it passes, and the plate check uses it.
+    let jumbo =
+        MODEL.replacen("size = \"large\"", "size = \"jumbo\"", 1).replace("small = 12.0", "small = 12.0\njumbo = 30.0");
+    let c = check(BOARD, &jumbo).unwrap();
+    assert_eq!(c.models[0].1.sizes.jumbo, Some(30.0));
+    let jumbo = jumbo.replace("x = 20.0", "x = 14.0");
+    let errors = check(BOARD, &jumbo).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("key `a` at (14, 20) with diameter 30 is not inside")), "{errors:?}");
+    // A jumbo size no key uses is fine; one not above large is not.
+    check(BOARD, &MODEL.replace("small = 12.0", "small = 12.0\njumbo = 30.0")).unwrap();
+    model_fails("small = 12.0", "small = 12.0\njumbo = 24.0", "sizes.jumbo = 24 must be more than sizes.large (24)");
+    model_fails("small = 12.0", "small = 12.0\njumbo = 30.05", "sizes.jumbo = 30.05: use mm");
+}
+
+#[test]
 fn labels_are_printable() {
     model_fails("xbox = \"A\"", "xbox = \"\"", "the xbox label `` must be printable ASCII");
     model_fails("xbox = \"A\"", "xbox = \"✕\"", "must be printable ASCII");

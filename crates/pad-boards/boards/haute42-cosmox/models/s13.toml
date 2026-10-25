@@ -30,9 +30,13 @@ labels = "unverified"
 width = 230.0
 height = 135.0
 
+# Jumbo: the thumb Up key, which that layout draws 14 pixels across
+# (12 for the other large keys): 30 mm at the scale above, as on the
+# S16 file. An estimate.
 [sizes]
 large = 24.0
 small = 12.0
+jumbo = 30.0
 
 # Left hand.
 [[key]]
@@ -63,12 +67,12 @@ y = 21.4
 size = "large"
 leds = [12]
 
-# Thumb.
+# Thumb: the jumbo key.
 [[key]]
 name = "up"
 x = 94.3
 y = 107.1
-size = "large"
+size = "jumbo"
 leds = [3]
 
 # Right hand, top row.

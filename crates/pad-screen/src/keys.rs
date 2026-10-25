@@ -172,22 +172,28 @@ impl Shape {
 pub struct ShapeSet {
     pub small: &'static Shape,
     pub large: &'static Shape,
+    /// The next shape above large, or large itself when it cannot fit.
+    pub jumbo: &'static Shape,
 }
 
-/// Large keys 9 px, small keys 5 px.
-pub const ROOMY: ShapeSet = ShapeSet { small: &SHAPE_5, large: &SHAPE_9 };
-/// For a short key-map area: large keys 7 px, small keys 5 px.
-pub const COMPACT: ShapeSet = ShapeSet { small: &SHAPE_5, large: &SHAPE_7 };
+/// Jumbo keys 11 px, large keys 9 px, small keys 5 px.
+pub const ROOMY: ShapeSet = ShapeSet { small: &SHAPE_5, large: &SHAPE_9, jumbo: &SHAPE_11 };
+/// For a short key-map area: jumbo keys 9 px, large keys 7 px, small keys 5 px.
+pub const COMPACT: ShapeSet = ShapeSet { small: &SHAPE_5, large: &SHAPE_7, jumbo: &SHAPE_9 };
+/// The last resort: jumbo keys drawn as large ones, 7 px.
+pub const COMPACT_NO_JUMBO: ShapeSet = ShapeSet { small: &SHAPE_5, large: &SHAPE_7, jumbo: &SHAPE_7 };
 
 impl ShapeSet {
     pub fn shape(&self, size: Size) -> &'static Shape {
         match size {
             Size::Small => self.small,
             Size::Large => self.large,
+            Size::Jumbo => self.jumbo,
         }
     }
 
-    /// The largest shape of the set.
+    /// The larger of the small and large shapes: the room the key map
+    /// leaves at its edges. A jumbo key that needs more moves in instead.
     pub fn max(&self) -> i32 {
         self.small.size().max(self.large.size())
     }
@@ -240,6 +246,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn jumbo_is_the_next_shape_up() {
+        for set in [&ROOMY, &COMPACT] {
+            assert_eq!(set.shape(Size::Jumbo).size(), set.shape(Size::Large).size() + 2);
+            assert_eq!(set.max(), set.large.size());
+        }
+        assert_eq!(COMPACT_NO_JUMBO.shape(Size::Jumbo).size(), COMPACT.shape(Size::Large).size());
     }
 
     #[test]

@@ -187,11 +187,16 @@ impl Session {
         k.cell = (clamp(k.cell.0, dx, g.cols), clamp(k.cell.1, dy, g.rows));
     }
 
-    /// Switches the key being placed between large and small.
-    pub fn toggle_size(&mut self) {
+    /// Gives the key being placed the next size: small, large, jumbo,
+    /// small again.
+    pub fn cycle_size(&mut self) {
         let Phase::Placing { index } = self.phase else { return };
         let k = &mut self.draft.keys[index];
-        k.size = if k.size == Size::Large { Size::Small } else { Size::Large };
+        k.size = match k.size {
+            Size::Small => Size::Large,
+            Size::Large => Size::Jumbo,
+            Size::Jumbo => Size::Small,
+        };
     }
 
     /// Back to learning, with the pins held now ignored until released.

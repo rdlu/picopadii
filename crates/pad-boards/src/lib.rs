@@ -196,6 +196,8 @@ impl Board {
 pub enum Size {
     Large,
     Small,
+    /// Bigger than large: the S16's thumb Up key.
+    Jumbo,
 }
 
 /// The face of the case a key is on.
@@ -275,6 +277,8 @@ pub struct Model {
     /// Key diameters, in tenths of a mm.
     pub large: u16,
     pub small: u16,
+    /// `None` when no key is jumbo.
+    pub jumbo: Option<u16>,
     /// In file order.
     pub keys: &'static [Key],
 }
@@ -343,6 +347,11 @@ impl Model {
         match size {
             Size::Large => self.large,
             Size::Small => self.small,
+            // The build checks that a model with a jumbo key has the size.
+            Size::Jumbo => match self.jumbo {
+                Some(d) => d,
+                None => self.large,
+            },
         }
     }
 }

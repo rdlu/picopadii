@@ -17,7 +17,7 @@ use crate::buffer::StrBuf;
 use crate::font::ARROWS;
 use crate::history::{Entry, History};
 use crate::icons::{self, BARS_W, ICON_GAP, ICON_W};
-use crate::keys::{COMPACT, KeyState, ROOMY, ShapeSet};
+use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
 use crate::themes::{HeldMark, SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
 
@@ -168,17 +168,23 @@ pub fn arrow(d: Dpad) -> Option<char> {
 /// The key shapes in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
-    /// Large keys 9 px.
+    /// Large keys 9 px, jumbo keys 11 px.
     Roomy,
-    /// Large keys 7 px, for a short key-map area.
+    /// Large keys 7 px, jumbo keys 9 px, for a short key-map area.
     Compact,
+    /// Large and jumbo keys 7 px: the jumbo keys do not fit bigger.
+    CompactNoJumbo,
 }
 
 impl ShapeKind {
+    /// From the roomiest to the last resort.
+    pub const ALL: [ShapeKind; 3] = [ShapeKind::Roomy, ShapeKind::Compact, ShapeKind::CompactNoJumbo];
+
     pub fn set(self) -> &'static ShapeSet {
         match self {
             ShapeKind::Roomy => &ROOMY,
             ShapeKind::Compact => &COMPACT,
+            ShapeKind::CompactNoJumbo => &COMPACT_NO_JUMBO,
         }
     }
 }
@@ -203,7 +209,7 @@ pub struct Layout {
     /// The key-map area.
     pub map: Rectangle,
     pub shapes: ShapeKind,
-    /// False when even the compact shapes touch: the area is too short.
+    /// False when even the smallest shapes touch: the area is too short.
     pub keys_fit: bool,
     /// The keys drawn (those on the top face), a mask over the model's keys.
     pub drawn: u32,
@@ -321,12 +327,14 @@ impl MainScreen {
         let text_pitch = (small.ascent as i32 + small.descent as i32).max(1);
         // Sidebar: as wide as its widest line, at least 40 px. Icons: the
         // most text that fits, widening the sidebar only while the keys
-        // still keep their gap; the last choice stays, fitting or not.
+        // still keep their gap, jumbo keys at their own size first; the
+        // last choice stays, fitting or not.
         let choices: &[Option<IconText>] = match self.theme.sidebar {
             SidebarStyle::Text => &[None],
             SidebarStyle::Icons => &[Some(IconText::Full), Some(IconText::Bars), Some(IconText::Short)],
         };
         let mut found = None;
+        let mut fits_without_jumbo = None;
         for (n, &icons) in choices.iter().enumerate() {
             let widest = sidebar_samples(icons).map(|l| small.width(l)).max().unwrap_or(0);
             let widest = match icons {
@@ -339,11 +347,20 @@ impl MainScreen {
             let map =
                 Rectangle::new(Point::new(0, bar_h), Size::new((sidebar_x - 2).max(0) as u32, mid_h.max(0) as u32));
             let (shapes, centres, keys_fit) = self.place_keys(map, drawn);
-            if keys_fit || n == choices.len() - 1 {
-                found = Some((icons, sidebar_x, map, shapes, centres, keys_fit));
-                break;
+            let choice = (icons, sidebar_x, map, shapes, centres, keys_fit);
+            if keys_fit && shapes == ShapeKind::CompactNoJumbo {
+                fits_without_jumbo = fits_without_jumbo.or(Some(choice));
+            } else if keys_fit || n == choices.len() - 1 {
+                found = Some(choice);
+                if keys_fit {
+                    break;
+                }
             }
         }
+        let found = match found {
+            Some(f) if f.5 => Some(f),
+            f => fits_without_jumbo.or(f),
+        };
         let (icon_text, sidebar_x, map, shapes, centres, keys_fit) = found.expect("one choice at least");
         let sidebar_pitch = if icon_text.is_some() { text_pitch.max(ICON_PITCH) } else { text_pitch };
         // Text lines from the row under the bar; icon rows (8 px) centred.
@@ -371,15 +388,24 @@ impl MainScreen {
     }
 
     /// Fits the key centres into `area`, keeping the aspect ratio. Uses
-    /// the roomy shapes when no two keys touch (a one pixel gap at
-    /// least), otherwise the compact ones.
+    /// the first shapes of [`ShapeKind::ALL`] with which no two keys
+    /// touch (a one pixel gap at least): roomy, compact, then compact
+    /// with the jumbo keys drawn as large ones. A model with no jumbo key
+    /// never gets the last one (it is the same as compact).
+    ///
+    /// The scale leaves room for the small and large shapes only, so a
+    /// jumbo key costs the rest of the map nothing: a jumbo key that would
+    /// stick out of the area moves in (1 px), the others stay put.
     fn place_keys(&self, area: Rectangle, drawn: u32) -> (ShapeKind, [Point; MAX_KEYS], bool) {
         let keys = || self.keys().filter(move |&(i, _)| drawn >> i & 1 == 1).map(|(i, k)| (i, k.x as i32, k.y as i32));
         let (min_x, max_x) = (keys().map(|k| k.1).min().unwrap_or(0), keys().map(|k| k.1).max().unwrap_or(0));
         let (min_y, max_y) = (keys().map(|k| k.2).min().unwrap_or(0), keys().map(|k| k.2).max().unwrap_or(0));
         let (span_x, span_y) = ((max_x - min_x).max(1), (max_y - min_y).max(1));
+        let has_jumbo = keys().any(|(i, _, _)| self.model.keys[i].size == pad_boards::Size::Jumbo);
         let mut centres = [Point::zero(); MAX_KEYS];
-        for kind in [ShapeKind::Roomy, ShapeKind::Compact] {
+        let mut last = ShapeKind::Compact;
+        for kind in ShapeKind::ALL.into_iter().filter(|&k| has_jumbo || k != ShapeKind::CompactNoJumbo) {
+            last = kind;
             let set = kind.set();
             let (w, h) = (area.size.width as i32, area.size.height as i32);
             let avail_w = (w - set.max()).max(0);
@@ -392,14 +418,21 @@ impl MainScreen {
             };
             let ox = area.top_left.x + (w - scale(span_x, num, den)) / 2;
             let oy = area.top_left.y + (h - scale(span_y, num, den)) / 2;
+            let (right, bottom) = (area.top_left.x + w - 1, area.top_left.y + h - 1);
             for (i, x, y) in keys() {
-                centres[i] = Point::new(ox + scale(x - min_x, num, den), oy + scale(y - min_y, num, den));
+                let r = set.shape(self.model.keys[i].size).size() / 2;
+                let (cx, cy) = (ox + scale(x - min_x, num, den), oy + scale(y - min_y, num, den));
+                // `max` then `min`: an area too small for the shape keeps it
+                // on the top left edge rather than panicking in `clamp`.
+                let cx = cx.max(area.top_left.x + r).min(right - r);
+                let cy = cy.max(area.top_left.y + r).min(bottom - r);
+                centres[i] = Point::new(cx, cy);
             }
             if self.keys_keep_a_gap(set, &centres, drawn) {
                 return (kind, centres, true);
             }
         }
-        (ShapeKind::Compact, centres, false)
+        (last, centres, false)
     }
 
     /// Whether every two drawn keys have at least one dark pixel between
@@ -674,6 +707,47 @@ mod tests {
                 let short = l.icon_text.is_some_and(|t| t != IconText::Full) && line.starts_with("LED");
                 assert!(short || text_x + s.theme.small.width(line) <= WIDTH, "{who:?}: {line} cut");
             }
+        }
+    }
+
+    /// The S16's thumb Up key is jumbo: in every shipping theme and
+    /// sidebar it gets the shape above the large one, and the keys keep
+    /// their gap.
+    #[test]
+    fn the_s16_jumbo_key_is_bigger_in_every_theme() {
+        use pad_boards::Size as KeySize;
+        use pad_boards::haute42_cosmox::keys;
+        let up = S16.keys.iter().position(|k| k.id == keys::UP).unwrap();
+        assert_eq!(S16.keys[up].size, KeySize::Jumbo);
+        for s in screens().filter(|s| s.model.id == "haute42-s16") {
+            let l = &s.layout;
+            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.platform);
+            assert!(l.keys_fit, "{who:?}");
+            assert_ne!(l.shapes, ShapeKind::CompactNoJumbo, "{who:?}");
+            let set = l.shapes.set();
+            assert_eq!(set.shape(KeySize::Jumbo).size(), set.shape(KeySize::Large).size() + 2, "{who:?}");
+            // Drawn: pressed, the jumbo key fills its whole shape.
+            let mut fb = FrameBuffer::new();
+            let h = History::default();
+            s.draw(&mut fb, &View { pressed: 1 << up, turbo: 0, ..view(&h) }).unwrap();
+            let c = l.centres[up];
+            let r = set.shape(KeySize::Jumbo).size() / 2;
+            assert!(fb.get(c.x, c.y - r) && fb.get(c.x, c.y + r), "{who:?}");
+            assert!(fb.get(c.x - r, c.y) && fb.get(c.x + r, c.y), "{who:?}");
+        }
+    }
+
+    /// A model with no jumbo key never gets the no-jumbo fallback, and
+    /// one whose jumbo key does not fit falls back to it.
+    #[test]
+    fn jumbo_fallback() {
+        for s in screens().filter(|s| s.model.id == "haute42-s13") {
+            // The S13 keys touch anyway (see above): the last resort.
+            assert_eq!(s.layout.shapes, ShapeKind::CompactNoJumbo, "{}", s.theme.id);
+        }
+        for s in screens() {
+            let has_jumbo = s.model.keys.iter().any(|k| k.size == pad_boards::Size::Jumbo);
+            assert!(has_jumbo || s.layout.shapes != ShapeKind::CompactNoJumbo);
         }
     }
 

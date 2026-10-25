@@ -30,9 +30,13 @@ width = 252.0
 height = 165.0
 
 # Key diameters in mm (the GP2040-CE layout draws 8 and 4 pixels).
+# Jumbo: the big thumb Up key. An estimate, not measured: the layout
+# draws it 10 pixels, so 30 mm at 3 mm per pixel; the owner sees a
+# bigger button on the S16.
 [sizes]
 large = 24.0
 small = 12.0
+jumbo = 30.0
 
 # Left hand.
 [[key]]
@@ -82,7 +86,7 @@ leds = [15]
 name = "up"
 x = 93.0
 y = 132.0
-size = "large"
+size = "jumbo"
 leds = [3]
 
 [[key]]

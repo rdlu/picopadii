@@ -159,6 +159,9 @@ fn the_s16_keys_come_out_as_in_s16_toml() {
         assert!((k.x - b.x).abs() <= 12.0 && (k.y - b.y).abs() <= 12.0, "{} moved too far", k.name);
     }
     assert_eq!(model.status.leds, base.status.leds);
+    // The thumb Up key keeps its jumbo size, and the file its diameter.
+    assert_eq!(model.key.iter().find(|k| k.name == "up").unwrap().size, Size::Jumbo);
+    assert_eq!(model.sizes.jumbo, Some(30.0));
     // The whole build.rs check, as if the file replaced s16.toml.
     let s13 = std::fs::read_to_string(cosmox("models/s13.toml")).unwrap();
     let checked = spec::check(
@@ -245,7 +248,16 @@ fn placing_on_the_grid() {
     assert_eq!(pad.s.draft.keys[0].cell, (0, 0));
     pad.s.move_key(100, 3);
     assert_eq!(pad.s.draft.keys[0].cell, (19, 3));
-    pad.s.toggle_size();
+    // `s` cycles small, large, jumbo; a new key starts large.
+    assert_eq!(pad.s.draft.keys[0].size, Size::Large);
+    pad.s.cycle_size();
+    assert_eq!(pad.s.draft.keys[0].size, Size::Jumbo);
+    pad.s.cycle_size();
+    assert_eq!(pad.s.draft.keys[0].size, Size::Small);
+    pad.s.cycle_size();
+    assert_eq!(pad.s.draft.keys[0].size, Size::Large);
+    pad.s.cycle_size();
+    pad.s.cycle_size();
     assert_eq!(pad.s.draft.keys[0].size, Size::Small);
     pad.s.place().unwrap();
 

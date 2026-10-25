@@ -321,7 +321,7 @@ impl Ui {
                             KeyCode::Right | KeyCode::Char('l') => self.session.move_key(1, 0),
                             KeyCode::Up | KeyCode::Char('k') => self.session.move_key(0, -1),
                             KeyCode::Down | KeyCode::Char('j') => self.session.move_key(0, 1),
-                            KeyCode::Char('s') => self.session.toggle_size(),
+                            KeyCode::Char('s') => self.session.cycle_size(),
                             KeyCode::Enter => {
                                 let _ = self.session.place();
                             }
@@ -447,10 +447,12 @@ impl Ui {
                         let text = format!("{:<3}", k.name.chars().take(3).collect::<String>());
                         if Some(i) == placing {
                             Span::reverse(text)
-                        } else if k.size == Size::Large {
-                            Span::bold(text)
                         } else {
-                            Span::underline(text)
+                            match k.size {
+                                Size::Large => Span::bold(text),
+                                Size::Jumbo => Span::bold(text.to_uppercase()),
+                                Size::Small => Span::underline(text),
+                            }
                         }
                     }
                 });
@@ -468,10 +470,14 @@ impl Ui {
         let help = match s.phase {
             Phase::Learning => "press a key on the pad | d done | u drop the last key | q quit",
             Phase::Naming { .. } => "type the name, Enter to take it | Esc drop this key",
-            Phase::Placing { .. } => "arrows or hjkl move | s large/small | Enter place | Esc drop this key",
+            Phase::Placing { .. } => {
+                "arrows or hjkl move | s size (small, large, jumbo) | Enter place | Esc drop this key"
+            }
         };
         lines.push(vec![Span::dim(help)]);
-        lines.push(vec![Span::dim("cells: bold large, underlined small; the key being placed is reversed")]);
+        lines.push(vec![Span::dim(
+            "cells: bold large, BOLD CAPITALS jumbo, underlined small; the key being placed is reversed",
+        )]);
     }
 
     fn summary_lines(&self, r: &Report, lines: &mut Vec<Line>) {

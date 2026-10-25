@@ -130,6 +130,8 @@ pub struct Plate {
 pub struct Sizes {
     pub large: f64,
     pub small: f64,
+    /// Only for a model with a jumbo key.
+    pub jumbo: Option<f64>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +139,19 @@ pub struct Sizes {
 pub enum Size {
     Large,
     Small,
+    /// Bigger than large: the S16's thumb Up key.
+    Jumbo,
+}
+
+impl Size {
+    /// The name in the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Size::Large => "large",
+            Size::Small => "small",
+            Size::Jumbo => "jumbo",
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -382,6 +397,12 @@ pub fn check_model(path: &str, b: &BoardFile, m: &ModelFile) -> Vec<String> {
     mm("plate.height", m.plate.height, &mut err);
     mm("sizes.large", m.sizes.large, &mut err);
     mm("sizes.small", m.sizes.small, &mut err);
+    if let Some(jumbo) = m.sizes.jumbo {
+        mm("sizes.jumbo", jumbo, &mut err);
+        if jumbo <= m.sizes.large {
+            err(format!("sizes.jumbo = {jumbo} must be more than sizes.large ({})", m.sizes.large));
+        }
+    }
     if m.sizes.large <= 0.0 || m.sizes.small <= 0.0 {
         err("sizes must be more than 0".into());
     }
@@ -413,6 +434,10 @@ pub fn check_model(path: &str, b: &BoardFile, m: &ModelFile) -> Vec<String> {
         let r = match k.size {
             Size::Large => m.sizes.large,
             Size::Small => m.sizes.small,
+            Size::Jumbo => m.sizes.jumbo.unwrap_or_else(|| {
+                err(format!("key `{name}` is jumbo, but [sizes] has no jumbo"));
+                m.sizes.large
+            }),
         } / 2.0;
         if k.x - r < 0.0 || k.x + r > m.plate.width || k.y - r < 0.0 || k.y + r > m.plate.height {
             err(format!(

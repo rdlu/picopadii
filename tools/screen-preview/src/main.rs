@@ -25,7 +25,7 @@ use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_screen::bdf::BdfFont;
 use pad_screen::themes::{self, Theme};
-use pad_screen::{Font, HEIGHT, MainScreen, SidebarStyle, WIDTH};
+use pad_screen::{Font, HEIGHT, Layout, MainScreen, ShapeKind, SidebarStyle, WIDTH};
 
 use image::{LABEL, Mono, PAGE, Rgb};
 
@@ -60,6 +60,15 @@ fn load(dir: &Path, file: &str) -> Result<&'static Font, String> {
     let path = dir.join(file);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     BdfFont::parse(file, &text)?.leak(file, true)
+}
+
+/// What the log says about the key shapes when they are not all at their size.
+fn keys_note(l: &Layout) -> &'static str {
+    match (l.keys_fit, l.shapes) {
+        (false, _) => " (TOUCHING: the key area is too short)",
+        (true, ShapeKind::CompactNoJumbo) => " (jumbo keys drawn large: no room)",
+        _ => "",
+    }
 }
 
 fn render(f: impl FnOnce(&mut Mono)) -> Mono {
@@ -110,7 +119,7 @@ fn theme_tiles(out: &Path, theme: Theme, tiles: &mut Vec<(String, Rgb)>) -> Resu
             l.sidebar_x,
             l.sidebar_lines,
             l.shapes,
-            if l.keys_fit { "" } else { " (TOUCHING: the key area is too short)" },
+            keys_note(l),
             if theme.small.has_arrows() { "" } else { ", 5x5 built-in arrows" }
         );
         let label = if inverted { "inverted bar".into() } else { theme.name.to_string() };
@@ -154,7 +163,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
             l.sidebar_x,
             l.sidebar_lines,
             l.shapes,
-            if l.keys_fit { "" } else { " (TOUCHING)" }
+            keys_note(l)
         );
         icons.push((format!("{}, icon sidebar", theme.id), big));
     }
