@@ -11,18 +11,29 @@ against the C++ firmware; then a go or no-go for embassy.
 ## What the spike has
 
 - `pad-core`: the logical buttons (neutral names on the GP2040-CE bit
-  positions), the frame, and the `map` stage. Host tests.
+  positions), the frame, the eager debounce, and the `map` stage. Host
+  tests, with a randomised bounce test for the debounce.
 - `pad-identity`: the descriptor model with no USB stack types, and the
   XInput identity: descriptors, the 20-byte report, rumble and LED
   feedback. The descriptors equal, byte for byte, the descriptors of the
   S16 on GP2040-CE (read from sysfs on 2026-10-25, fixture
-  `crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin`).
-- `pad-rp`: the binary. Core 0 reads 20 GPIOs, maps them, and writes one
-  report each host poll. Core 1 drives 16 WS2812 LEDs on GPIO 28 from the
+  `crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin`). Two
+  smaller sets for the descriptor test below.
+- `pad-rp`: the binary. Core 0 reads 20 GPIOs, debounces them, maps
+  them, and writes one report each host poll. Core 1 drives 16 WS2812 LEDs on GPIO 28 from the
   snapshot (blue when idle, white when pressed, red for rumble).
 - BOOTSEL: hold **S1 + S2** (GPIO 16 + 17) at plug-in, or hold
   **S1 + S2 + A1** (GPIO 16 + 17 + 20) for 2 s while the pad runs.
-- `measure` feature: toggles GPIO 22 each time a report is queued.
+- Debounce (design §9.5, §9.6 rule 1): a press shows on the first read
+  that sees it; a release shows once the pin has read released for 5 ms
+  with no pressed read in between. Bounces never end a press; only
+  releases wait.
+- `measure` feature: toggles GPIO 22 each time a report is queued, times
+  each key edge and the input pass, and answers the measure stats
+  request below.
+- `inject` feature (implies `measure`): injected presses, timed the same
+  way.
+- `xinput-if0` and `xinput-if01` features: the smaller descriptor sets.
 
 The pin map and the LED order are GP2040-CE data for the COSMOX board,
 **not verified** on the S16.
@@ -31,10 +42,10 @@ The pin map and the LED order are GP2040-CE data for the COSMOX board,
 
 | Item | picopadii M0 | GP2040-CE |
 |---|---|---|
-| Flash (text) | 31.0 KB (RP2040), 31.5 KB (RP2350) | about 1.2 MB |
-| RAM (data + bss) | 11.8 KB, of which 8 KB is the core 1 stack | |
-| Host tests | 11 pass | |
-| Loop time | to measure | |
+| Flash (text) | 31.5 KB (RP2040), 32.0 KB (RP2350); `inject` 35.0 KB | about 1.2 MB |
+| RAM (data + bss) | 12.0 KB, of which 8 KB is the core 1 stack; `inject` 12.8 KB | |
+| Host tests | 29 pass | |
+| Loop time (one input pass) | to measure (`measure` build) | |
 | Report rate and jitter (usbmon) | to measure | to measure, same method |
 | Press-to-report latency (synthetic, b + c) | to measure | |
 
@@ -58,12 +69,31 @@ host (usbmon, evtest) through `tools/hwtest`.
 
 ## How to build and flash
 
+The hardware round needs five UF2 files. One script builds them all into
+`pad-rp/target/uf2/` (it needs `picotool`):
+
+```sh
+tools/build-uf2.sh
+```
+
+| File | Features | What it is for |
+|---|---|---|
+| `pad-rp-rp2040-m0.uf2` | (default) | The four interfaces of the capture. The checks below. |
+| `pad-rp-rp2040-m0-measure.uf2` | `measure` | Self-timing of real key presses; GPIO 22 toggles. |
+| `pad-rp-rp2040-m0-inject.uf2` | `inject` | Injected presses, plus all of `measure`. |
+| `pad-rp-rp2040-m0-if0.uf2` | `xinput-if0` | The descriptor test, set 1. |
+| `pad-rp-rp2040-m0-if01.uf2` | `xinput-if01` | The descriptor test, set 2. |
+
+On the S16: hold the BOOTSEL button while you plug in, then copy one
+UF2 file to the `RPI-RP2` drive. The pad restarts into it.
+
+One build by hand:
+
 ```sh
 cd pad-rp
-cargo build --release
+cargo build --release --features inject
 picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/pad-rp-rp2040.uf2
 # Pico with a debug probe: cargo run --release  (probe-rs, defmt logs)
-# S16: BOOTSEL, then copy target/pad-rp-rp2040.uf2 to the RPI-RP2 drive
 ```
 
 ## The XInput descriptor test
@@ -80,6 +110,127 @@ tries smaller sets:
 M0 keeps the smallest set that passes on Linux and on Windows. Then the
 host test checks the chosen set, and the capture stays a reference.
 
+The three sets are data in `pad-identity` (`DESCRIPTORS`,
+`DESCRIPTORS_IF01`, `DESCRIPTORS_IF0`); a build feature picks one. In
+set 2 the security interface is interface 1, not 3; its string is
+string 4, as in the capture. The device descriptor is the same in all
+three. Host tests: the full set equals the capture byte for byte; each
+set parses as a valid configuration (wTotalLength, bNumInterfaces, the
+interface numbers, bNumEndpoints, the string indexes).
+
+## Self-timing and injected presses
+
+Design §9.6, synthetic tests 1, 2 and 4, in the `measure` and `inject`
+builds. There is no probe on the S16, so the results stay on the pad,
+and the host reads them with the measure stats request below.
+
+**What a write means.** The RP2040 USB driver's `write` waits until the
+host has taken the report before, then arms the new report and returns.
+So the moment a write returns is both *taken* for the report before and
+*armed* for this one. The loop reads the pins right after a write
+returns, so a report holds pins read about 1 ms before it is armed, and
+the host takes it about 1 ms after that: about 2 ms from the read to the
+host, not the 1 ms of design §9.6 rule 2.
+
+**Self-timing (`measure`).** For each pass in which the debounced pins
+change (a press or a release; several keys in one pass count once), the
+firmware records:
+
+- *edge*: the time of the pin read (the debounce adds no time to a
+  press; a release is timed from the read that shows it);
+- *armed*: the write of that report returned;
+- *taken*: the next write returned.
+
+It keeps edge → taken (count, mean, min, max, a histogram) and edge →
+armed (mean, max). It also times one input pass: from the pin read to the
+encoded report (read, debounce, map, snapshot, encode).
+
+**Injected presses (`inject`).** A task presses a virtual button for
+10 ms, every 20 ms plus a random 0–999 µs, so the presses fall evenly
+over the host's 1 ms frame. The edge time is the moment of the injection.
+The virtual button is **MISC1** (A2, Capture): it has no bit in the
+XInput report, so the host and the games see nothing. The timing is the
+same, since a report goes out at each poll whether it changed or not.
+The real MISC1 key (GPIO 21) still works. The stats go in their own
+slot.
+
+### Measure stats request
+
+Only in `measure` (and `inject`) builds. A vendor control IN request on
+EP0:
+
+| Field | Value |
+|---|---|
+| `bmRequestType` | `0xC0` (device to host, vendor, device) |
+| `bRequest` | `0x4D` (`'M'`; the control channel will use `0x47`) |
+| `wValue` | `0` |
+| `wIndex` | the page: `0` the summary, `1` to `4` the histograms |
+| `wLength` | `64` |
+
+Each page is 64 bytes. Any other `wValue` or `wIndex` stalls, and a
+build without `measure` stalls the request. All fields are
+little-endian, with no padding. Times are in µs unless the name says
+otherwise. Counters saturate, except the two that wrap; 16-bit time
+fields saturate at 65535.
+
+**Page 0, the summary** (`pad_core::latency::Stats::page`):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | `version`: 1. A new layout bumps it. |
+| 1 | u8 | `flags`: bit 0 = an `inject` build. Other bits 0. |
+| 2 | u8 | `interfaces`: the XInput set of this build, as bNumInterfaces (4, 2 or 1) |
+| 3 | u8 | reserved, 0 |
+| 4 | u16 | `debounce_us`: the debounce window (5000) |
+| 6 | u16 | `bucket_us`: the histogram bucket width (64) |
+| 8 | u32 | `uptime_ms`: time since boot, in ms (wraps) |
+| 12 | u32 | `reports`: reports written, each after the host took the one before (wraps) |
+| 16 | u32 | `pass_count`: input passes timed |
+| 20 | u16 | `pass_mean_ns`: the mean input pass, in **ns** |
+| 22 | u16 | `pass_min_us` |
+| 24 | u16 | `pass_max_us` |
+| 26 | u16 | reserved, 0 |
+| 28 | 18 bytes | `keys`: the key edges, layout below |
+| 46 | 18 bytes | `injected`: the injected presses, same layout (all 0 without `inject`) |
+
+Each of the two edge blocks, offsets from the start of the block:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u32 | `count`: edges timed |
+| 4 | u16 | `taken_mean` |
+| 6 | u16 | `taken_min` |
+| 8 | u16 | `taken_max` |
+| 10 | u16 | `taken_p50`: the upper edge of the histogram bucket that holds the median, capped at `taken_max` (an upper bound, within 64 µs) |
+| 12 | u16 | `taken_p99`: the same for the 99th percentile |
+| 14 | u16 | `armed_mean` |
+| 16 | u16 | `armed_max` |
+
+`taken_*` is edge → taken, `armed_*` is edge → armed. With `count` 0,
+all the fields of the block are 0.
+
+**Pages 1 to 4, the edge → taken histograms:** 32 buckets each, u16
+counts (saturating at 65535):
+
+| `wIndex` | Histogram | Buckets |
+|---|---|---|
+| 1 | `keys` | 0–31 |
+| 2 | `keys` | 32–63 |
+| 3 | `injected` | 0–31 |
+| 4 | `injected` | 32–63 |
+
+Bucket `i` is the u16 at offset `2 × (i mod 32)` of its page. It counts
+the times in `[64 i, 64 (i + 1))` µs; bucket 63 also counts everything
+above, from 4032 µs. The histograms go to 4 ms, not 2: by the order
+above, edge → taken is about 2 ms for a key edge and 2 to 3 ms for an
+injected press.
+
+The stats count from boot and never reset: read them twice and subtract
+for a window. The request copies the stats in a short critical section,
+in the USB task, not in the input path.
+
+Example with pyusb: `dev.ctrl_transfer(0xC0, 0x4D, 0, page, 64)`.
+
 ## Checks on hardware
 
 1. `lsusb` shows `045e:028e`, and the sysfs `descriptors` file equals the
@@ -90,7 +241,8 @@ host test checks the chosen set, and the capture stays a reference.
 4. Reports per second with usbmon: about 1000.
 5. Latency: the synthetic tests of [design §9.6](design/hard-parts.md#96-measuring-input-latency).
    Report rate and jitter with usbmon, for this firmware and for
-   GP2040-CE on the same S16. Self-timing and injected presses come with
-   the event ring.
+   GP2040-CE on the same S16. Self-timing (the `measure` build, with key
+   presses) and injected presses (the `inject` build), read with the
+   measure stats request.
 6. Windows: the pad works in the Game Controllers panel.
 7. Both BOOTSEL ways work.

@@ -96,6 +96,13 @@ impl Descriptors {
         ]
     }
 
+    /// The string of the interface that has string index `index`, in the
+    /// numbering of the module comment.
+    pub fn interface_string(&self, index: u8) -> Option<&'static str> {
+        let n = index.checked_sub(4)? as usize;
+        self.interfaces.iter().filter_map(|i| i.string).nth(n)
+    }
+
     /// Writes the full configuration descriptor into `out` and returns its
     /// length, or `None` if `out` is too small.
     pub fn write_config(&self, out: &mut [u8]) -> Option<usize> {

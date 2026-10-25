@@ -45,3 +45,7 @@ pub const BOOTSEL_AT_BOOT: u64 = 1 << 16 | 1 << 17;
 /// S1 + S2 + A1 (GPIO 16, 17, 20).
 pub const BOOTSEL_HOTKEY: u64 = 1 << 16 | 1 << 17 | 1 << 20;
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
+
+/// The debounce window (design §9.5): presses show at once, releases
+/// after this long with no pressed read.
+pub const DEBOUNCE_US: u32 = pad_core::debounce::DEFAULT_WINDOW_US;

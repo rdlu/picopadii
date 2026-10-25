@@ -5,7 +5,17 @@ use embassy_rp::usb::Driver;
 use embassy_usb::driver::{Direction, EndpointAddress};
 use embassy_usb::{Builder, Config, UsbVersion};
 use pad_identity::descriptors::{Descriptors, EndpointKind};
-use pad_identity::xinput::DESCRIPTORS;
+
+/// The set of interfaces of this build (the descriptor test of
+/// `docs/spike-m0.md`).
+#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01")))]
+pub const DESCRIPTORS: &Descriptors = &pad_identity::xinput::DESCRIPTORS;
+#[cfg(feature = "xinput-if0")]
+pub const DESCRIPTORS: &Descriptors = &pad_identity::xinput::DESCRIPTORS_IF0;
+#[cfg(all(feature = "xinput-if01", not(feature = "xinput-if0")))]
+pub const DESCRIPTORS: &Descriptors = &pad_identity::xinput::DESCRIPTORS_IF01;
+#[cfg(all(feature = "xinput-if0", feature = "xinput-if01"))]
+compile_error!("choose one of the features xinput-if0 and xinput-if01");
 
 pub type UsbDriver = Driver<'static, USB>;
 pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
@@ -67,15 +77,6 @@ pub struct Strings;
 
 impl embassy_usb::Handler for Strings {
     fn get_string(&mut self, index: embassy_usb::types::StringIndex, _lang_id: u16) -> Option<&str> {
-        let mut next = 4u8;
-        for i in DESCRIPTORS.interfaces {
-            if let Some(s) = i.string {
-                if u8::from(index) == next {
-                    return Some(s);
-                }
-                next += 1;
-            }
-        }
-        None
+        DESCRIPTORS.interface_string(index.into())
     }
 }

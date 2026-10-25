@@ -6,6 +6,7 @@
 
 mod board;
 mod lights;
+mod measure;
 mod snapshot;
 mod xinput;
 
@@ -21,7 +22,7 @@ use embassy_usb::driver::Endpoint as _;
 use embassy_usb::driver::EndpointIn as _;
 use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
-use pad_core::{Frame, PinSample, map};
+use pad_core::{Debouncer, Frame, PinSample, map};
 use static_cell::StaticCell;
 use {defmt_rtt as _, panic_probe as _};
 
@@ -85,7 +86,7 @@ async fn main(spawner: Spawner) {
 
     // A free pin on the S16 and on the Pico, for the latency method of
     // roadmap §2. It toggles only with the `measure` feature.
-    let measure = Output::new(p.PIN_22, Level::Low);
+    let measure_pin = Output::new(p.PIN_22, Level::Low);
 
     // Core 0: USB.
     static CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
@@ -97,19 +98,26 @@ async fn main(spawner: Spawner) {
     let driver = usb::Driver::new(p.USB, Irqs);
     let mut builder = Builder::new(
         driver,
-        xinput::config(&pad_identity::xinput::DESCRIPTORS),
+        xinput::config(xinput::DESCRIPTORS),
         CONFIG_DESC.init([0; 256]),
         BOS_DESC.init([0; 64]),
         MSOS_DESC.init([]),
         CONTROL_BUF.init([0; 64]),
     );
     builder.handler(STRINGS.init(xinput::Strings));
+    #[cfg(feature = "measure")]
+    {
+        static STATS_REQUEST: StaticCell<measure::StatsRequest> = StaticCell::new();
+        builder.handler(STATS_REQUEST.init(measure::StatsRequest));
+    }
     let (ep_in, ep_out) = xinput::build(&mut builder);
     let usb = builder.build();
 
     spawner.spawn(unwrap!(usb_task(usb)));
     spawner.spawn(unwrap!(feedback_task(ep_out)));
-    spawner.spawn(unwrap!(input_task(pins, board::INPUT_PINS, ep_in, measure)));
+    spawner.spawn(unwrap!(input_task(pins, board::INPUT_PINS, ep_in, measure_pin)));
+    #[cfg(feature = "inject")]
+    spawner.spawn(unwrap!(measure::inject_task()));
 }
 
 /// The pressed keys: the keys pull the pins low.
@@ -138,23 +146,27 @@ async fn usb_task(mut usb: UsbDevice<'static, xinput::UsbDriver>) -> ! {
     usb.run().await
 }
 
-/// Reads the keys, maps them, and writes one report per host poll. The
-/// write completes when the host takes the report, so the loop runs at
-/// the poll rate (1 kHz with `bInterval` 1).
+/// Reads and debounces the keys, maps them, and writes one report per
+/// host poll. A write waits until the host has taken the report before,
+/// so the loop runs at the poll rate (1 kHz with `bInterval` 1).
 #[embassy_executor::task]
 async fn input_task(
     pins: [Input<'static>; 20],
     gpios: [u8; 20],
     mut ep_in: xinput::EpIn,
-    mut measure: Output<'static>,
+    mut measure_pin: Output<'static>,
 ) {
     let mut frame = Frame::default();
+    let mut debounce = Debouncer::new(board::DEBOUNCE_US);
+    let mut timing = measure::Timing::new();
     let mut reports: u32 = 0;
     let mut since = embassy_time::Instant::now();
     let mut bootsel_since = None;
     loop {
         ep_in.wait_enabled().await;
-        let sample = read_pins(&pins, &gpios);
+        let now = embassy_time::Instant::now().as_micros();
+        timing.start(now);
+        let sample = debounce.update(read_pins(&pins, &gpios), now);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {
@@ -165,14 +177,18 @@ async fn input_task(
             bootsel_since = None;
         }
         map(sample, &board::PIN_MAP, &mut frame);
+        frame.buttons |= timing.sampled(sample);
         frame.counter = frame.counter.wrapping_add(1);
         snapshot::publish(|s| s.pins = sample);
 
         let report = pad_identity::xinput::encode(&frame);
+        timing.encoded();
         if cfg!(feature = "measure") {
-            measure.toggle();
+            measure_pin.toggle();
         }
-        if ep_in.write(&report).await.is_err() {
+        let written = ep_in.write(&report).await.is_ok();
+        timing.written(written);
+        if !written {
             continue;
         }
 

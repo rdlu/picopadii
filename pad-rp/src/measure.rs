@@ -1,0 +1,202 @@
+//! Self-timing and injected presses (design §9.6), for the `measure` and
+//! `inject` builds. Without `measure`, [`Timing`] does nothing and costs
+//! nothing.
+//!
+//! The RP2040 driver's `write` waits until the host has taken the report
+//! before, then arms the new one and returns. So when a write returns, it
+//! is both the time the previous report was taken and the time this one
+//! was armed. Each edge waits in flight for the write after its own.
+//!
+//! The stats go out through a test-only vendor request on EP0, laid out
+//! by `pad_core::latency` and documented in `docs/spike-m0.md` ("Measure
+//! stats request").
+
+#[cfg(feature = "measure")]
+pub use imp::*;
+#[cfg(not(feature = "measure"))]
+pub use off::*;
+
+#[cfg(not(feature = "measure"))]
+mod off {
+    use pad_core::{Buttons, PinSample};
+
+    pub struct Timing;
+
+    impl Timing {
+        pub fn new() -> Self {
+            Self
+        }
+        pub fn start(&mut self, _now_us: u64) {}
+        pub fn sampled(&mut self, _sample: PinSample) -> Buttons {
+            Buttons::NONE
+        }
+        pub fn encoded(&mut self) {}
+        pub fn written(&mut self, _ok: bool) {}
+    }
+}
+
+#[cfg(feature = "measure")]
+mod imp {
+    use core::cell::RefCell;
+    use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+    use embassy_time::Instant;
+    use embassy_usb::control::{InResponse, Recipient, Request as Setup, RequestType};
+    use pad_core::latency::{FLAG_INJECT, Stats};
+    use pad_core::{Buttons, PinSample};
+
+    /// `bRequest` of the measure stats request ('M'). The control channel
+    /// will use 0x47 ('G').
+    pub const REQUEST: u8 = 0x4D;
+
+    const FLAGS: u8 = if cfg!(feature = "inject") { FLAG_INJECT } else { 0 };
+
+    static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> = Mutex::new(RefCell::new(Stats::new(
+        FLAGS,
+        crate::xinput::DESCRIPTORS.interfaces.len() as u8,
+        crate::board::DEBOUNCE_US as u16,
+    )));
+
+    fn now_us() -> u64 {
+        Instant::now().as_micros()
+    }
+
+    /// The timing state of the input task.
+    pub struct Timing {
+        pass_start: u64,
+        pass_us: u32,
+        last_pins: PinSample,
+        /// The edges of this pass: the time of the edge.
+        key_edge: Option<u64>,
+        inject_edge: Option<u64>,
+        /// The edges of the report armed last: `(edge, armed)`.
+        key_in_flight: Option<(u64, u64)>,
+        inject_in_flight: Option<(u64, u64)>,
+        #[cfg(feature = "inject")]
+        last_injected: Option<u64>,
+    }
+
+    impl Timing {
+        pub fn new() -> Self {
+            Self {
+                pass_start: 0,
+                pass_us: 0,
+                last_pins: PinSample(0),
+                key_edge: None,
+                inject_edge: None,
+                key_in_flight: None,
+                inject_in_flight: None,
+                #[cfg(feature = "inject")]
+                last_injected: None,
+            }
+        }
+
+        /// The pass starts: `now_us` is the time of the pin read.
+        pub fn start(&mut self, now_us: u64) {
+            self.pass_start = now_us;
+        }
+
+        /// Notes a key edge in the debounced sample, and returns the
+        /// virtual buttons to add to the frame.
+        pub fn sampled(&mut self, sample: PinSample) -> Buttons {
+            if sample != self.last_pins {
+                self.last_pins = sample;
+                self.key_edge = Some(self.pass_start);
+            }
+            #[cfg(feature = "inject")]
+            {
+                let injected = INJECTED.lock(|i| i.get());
+                if injected.is_some() && injected != self.last_injected {
+                    self.inject_edge = injected;
+                }
+                self.last_injected = injected;
+                if injected.is_some() {
+                    return VIRTUAL;
+                }
+            }
+            Buttons::NONE
+        }
+
+        /// The report is encoded: the end of the input pass.
+        pub fn encoded(&mut self) {
+            self.pass_us = now_us().saturating_sub(self.pass_start).min(u32::MAX as u64) as u32;
+        }
+
+        /// The write returned: the report before was taken, this one armed.
+        pub fn written(&mut self, ok: bool) {
+            let now = now_us();
+            let (key, inject) = (self.key_in_flight.take(), self.inject_in_flight.take());
+            STATS.lock(|s| {
+                let mut s = s.borrow_mut();
+                s.pass.record(self.pass_us);
+                if !ok {
+                    return;
+                }
+                s.reports = s.reports.wrapping_add(1);
+                if let Some((edge, armed)) = key {
+                    s.keys.record(edge, armed, now);
+                }
+                if let Some((edge, armed)) = inject {
+                    s.injected.record(edge, armed, now);
+                }
+            });
+            let (key, inject) = (self.key_edge.take(), self.inject_edge.take());
+            if ok {
+                self.key_in_flight = key.map(|edge| (edge, now));
+                self.inject_in_flight = inject.map(|edge| (edge, now));
+            }
+        }
+    }
+
+    /// Answers the measure stats request: `bmRequestType` 0xC0,
+    /// `bRequest` [`REQUEST`], `wValue` 0, `wIndex` the page.
+    pub struct StatsRequest;
+
+    impl embassy_usb::Handler for StatsRequest {
+        fn control_in<'a>(&'a mut self, req: Setup, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
+            if req.request_type != RequestType::Vendor || req.recipient != Recipient::Device || req.request != REQUEST {
+                return None;
+            }
+            let stats = STATS.lock(|s| *s.borrow());
+            let page = (req.value == 0).then(|| stats.page(req.index, Instant::now().as_millis() as u32)).flatten();
+            match page {
+                Some(p) if buf.len() >= p.len() => {
+                    buf[..p.len()].copy_from_slice(&p);
+                    Some(InResponse::Accepted(&buf[..p.len()]))
+                }
+                _ => Some(InResponse::Rejected),
+            }
+        }
+    }
+
+    /// The virtual button of the injected presses. MISC1 (A2, Capture) has
+    /// no bit in the XInput report, so the host sees no press: the report
+    /// goes out each poll anyway, and the timing is the same.
+    #[cfg(feature = "inject")]
+    pub const VIRTUAL: Buttons = Buttons::MISC1;
+
+    /// The time of the current injected press, while it is held.
+    #[cfg(feature = "inject")]
+    static INJECTED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<u64>>> =
+        Mutex::new(core::cell::Cell::new(None));
+
+    /// Presses [`VIRTUAL`] for 10 ms, every 20 ms plus a random 0–999 µs,
+    /// so the presses fall evenly over the host's 1 ms frame.
+    #[cfg(feature = "inject")]
+    #[embassy_executor::task]
+    pub async fn inject_task() -> ! {
+        use embassy_time::{Duration, Timer};
+        let mut rng = (now_us() as u32) | 1;
+        let mut next = Instant::now() + Duration::from_secs(1);
+        loop {
+            Timer::at(next).await;
+            INJECTED.lock(|i| i.set(Some(now_us())));
+            Timer::after_millis(10).await;
+            INJECTED.lock(|i| i.set(None));
+            // xorshift32
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            next += Duration::from_millis(20) + Duration::from_micros((rng % 1000) as u64);
+        }
+    }
+}

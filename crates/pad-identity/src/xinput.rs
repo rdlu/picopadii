@@ -1,8 +1,9 @@
 //! XInput: the Xbox 360 controller identity, for the PC (tier 1).
 //!
 //! The descriptors are those of a GP2040-CE S16 in XInput mode, read from
-//! sysfs (fixture `tests/fixtures/xinput-s16-gp2040.bin`). The report is
-//! the 20-byte Xbox 360 input report.
+//! sysfs (fixture `tests/fixtures/xinput-s16-gp2040.bin`), and two
+//! smaller sets of interfaces for the descriptor test of
+//! `docs/spike-m0.md`. The report is the 20-byte Xbox 360 input report.
 
 use crate::Feedback;
 use crate::descriptors::{Descriptors, Device, Endpoint, EndpointKind::Interrupt, Interface};
@@ -11,71 +12,82 @@ use pad_core::{Buttons, Dpad, Frame};
 /// The input report length.
 pub const REPORT_LEN: usize = 20;
 
-pub const DESCRIPTORS: Descriptors = Descriptors {
-    device: Device {
-        usb_version: 0x0200,
-        class: 0xFF,
-        subclass: 0xFF,
-        protocol: 0xFF,
-        max_packet_size_0: 64,
-        vendor_id: 0x045E,
-        product_id: 0x028E,
-        release: 0x0114,
-        manufacturer: "©Microsoft Corporation",
-        product: "Controller",
-        serial: "035362E",
-        max_power_ma: 500,
-        self_powered: false,
-        remote_wakeup: true,
-    },
-    interfaces: &[
-        // The gamepad: reports in, rumble and LED out.
-        Interface {
-            class: 0xFF,
-            subclass: 0x5D,
-            protocol: 0x01,
-            string: None,
-            class_descriptors: &[(
-                0x21,
-                &[0x00, 0x01, 0x01, 0x25, 0x81, 0x14, 0x00, 0x00, 0x00, 0x00, 0x13, 0x02, 0x08, 0x00, 0x00],
-            )],
-            endpoints: &[ep(0x81, 1), ep(0x02, 8)],
-        },
-        // The headset port. No traffic, but xusb22 expects it.
-        Interface {
-            class: 0xFF,
-            subclass: 0x5D,
-            protocol: 0x03,
-            string: None,
-            class_descriptors: &[(
-                0x21,
-                &[
-                    0x00, 0x01, 0x01, 0x01, 0x83, 0x40, 0x01, 0x04, 0x20, 0x16, 0x85, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x16, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                ],
-            )],
-            endpoints: &[ep(0x83, 2), ep(0x04, 4), ep(0x85, 64), ep(0x06, 16)],
-        },
-        // The plug-in module port.
-        Interface {
-            class: 0xFF,
-            subclass: 0x5D,
-            protocol: 0x02,
-            string: None,
-            class_descriptors: &[(0x21, &[0x00, 0x01, 0x01, 0x22, 0x86, 0x03, 0x00])],
-            endpoints: &[ep(0x86, 16)],
-        },
-        // The security interface (XSM3). No endpoints.
-        Interface {
-            class: 0xFF,
-            subclass: 0xFD,
-            protocol: 0x13,
-            string: Some("Xbox Security Method 3, Version 1.00, © 2005 Microsoft Corporation. All rights reserved."),
-            class_descriptors: &[(0x41, &[0x00, 0x01, 0x01, 0x03])],
-            endpoints: &[],
-        },
-    ],
+/// The device descriptor fields of the capture.
+const DEVICE: Device = Device {
+    usb_version: 0x0200,
+    class: 0xFF,
+    subclass: 0xFF,
+    protocol: 0xFF,
+    max_packet_size_0: 64,
+    vendor_id: 0x045E,
+    product_id: 0x028E,
+    release: 0x0114,
+    manufacturer: "©Microsoft Corporation",
+    product: "Controller",
+    serial: "035362E",
+    max_power_ma: 500,
+    self_powered: false,
+    remote_wakeup: true,
 };
+
+/// The gamepad: reports in, rumble and LED out.
+const GAMEPAD: Interface = Interface {
+    class: 0xFF,
+    subclass: 0x5D,
+    protocol: 0x01,
+    string: None,
+    class_descriptors: &[(
+        0x21,
+        &[0x00, 0x01, 0x01, 0x25, 0x81, 0x14, 0x00, 0x00, 0x00, 0x00, 0x13, 0x02, 0x08, 0x00, 0x00],
+    )],
+    endpoints: &[ep(0x81, 1), ep(0x02, 8)],
+};
+
+/// The headset port. No traffic, but xusb22 may expect it.
+const HEADSET: Interface = Interface {
+    class: 0xFF,
+    subclass: 0x5D,
+    protocol: 0x03,
+    string: None,
+    class_descriptors: &[(
+        0x21,
+        &[
+            0x00, 0x01, 0x01, 0x01, 0x83, 0x40, 0x01, 0x04, 0x20, 0x16, 0x85, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16,
+            0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ],
+    )],
+    endpoints: &[ep(0x83, 2), ep(0x04, 4), ep(0x85, 64), ep(0x06, 16)],
+};
+
+/// The plug-in module port.
+const MODULE: Interface = Interface {
+    class: 0xFF,
+    subclass: 0x5D,
+    protocol: 0x02,
+    string: None,
+    class_descriptors: &[(0x21, &[0x00, 0x01, 0x01, 0x22, 0x86, 0x03, 0x00])],
+    endpoints: &[ep(0x86, 16)],
+};
+
+/// The security interface (XSM3). No endpoints.
+const SECURITY: Interface = Interface {
+    class: 0xFF,
+    subclass: 0xFD,
+    protocol: 0x13,
+    string: Some("Xbox Security Method 3, Version 1.00, © 2005 Microsoft Corporation. All rights reserved."),
+    class_descriptors: &[(0x41, &[0x00, 0x01, 0x01, 0x03])],
+    endpoints: &[],
+};
+
+/// The four interfaces of the capture.
+pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD, HEADSET, MODULE, SECURITY] };
+
+/// The descriptor test of `docs/spike-m0.md`, set 1: only the gamepad.
+pub const DESCRIPTORS_IF0: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD] };
+
+/// The descriptor test, set 2: the gamepad and the security interface,
+/// which becomes interface 1.
+pub const DESCRIPTORS_IF01: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD, SECURITY] };
 
 const fn ep(address: u8, interval: u8) -> Endpoint {
     Endpoint { address, kind: Interrupt, max_packet_size: 32, interval }

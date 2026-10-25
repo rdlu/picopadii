@@ -8,12 +8,25 @@ license = "MIT"
 repository = "https://github.com/rdlu/picopadii"
 publish = false
 
+# Its own workspace: the root workspace excludes it, and this keeps cargo
+# from looking further up (a worktree inside another checkout).
+[workspace]
+
 [features]
 default = ["rp2040"]
 rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-generic-03h"]
 rp235x = ["embassy-rp/rp235xa"]
-# Pulses MEASURE_PIN each time a report is queued (M0 latency, roadmap §2).
+# Self-timing (design §9.6): toggles GPIO 22 each time a report is queued,
+# times each key edge and the input pass, and answers the measure stats
+# request on EP0 (docs/spike-m0.md).
 measure = []
+# Injected presses: a virtual MISC1 press every ~20 ms at a random moment,
+# timed until the host takes it.
+inject = ["measure"]
+# The XInput descriptor test (docs/spike-m0.md): only interface 0, or
+# interface 0 and the security interface. Default: the four of the capture.
+xinput-if0 = []
+xinput-if01 = []
 
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
