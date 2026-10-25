@@ -56,8 +56,10 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   - Buttons use the label printed on the plate for the active platform
     (model file: Xbox labels in XInput, PS labels where the platform is
     PS, the neutral name where the plate has no label).
-  - Keys pressed together (in the same short window, proposal: 16 ms, one
-    game frame) form one entry joined with `+`: `↓+LB`.
+  - Keys pressed together (within 50 ms, three game frames) form one
+    entry joined with `+`: `↓+LB`. The first proposal, 16 ms, split real
+    combos on the S16 (round 5): people press "together" 20 to 50 ms
+    apart, and the screen samples each 20 ms.
   - An entry that is still held is marked, so the line also shows what
     is held now. Inverted with the box tight on the ink was hard to read
     in every font; proposal: a one pixel frame one pixel away from the

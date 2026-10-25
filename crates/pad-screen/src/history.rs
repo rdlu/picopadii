@@ -17,7 +17,8 @@ pub const CAPACITY: usize = 12;
 /// The time rules, in milliseconds. Proposals of §6.8.1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timing {
-    /// Inputs within this time of an entry's start join it (one game frame).
+    /// Inputs within this time of an entry's start join it (three game
+    /// frames: a 16 ms window, smaller than a screen frame, split real combos).
     pub combine_ms: u32,
     /// A released entry goes after this time.
     pub fade_ms: u32,
@@ -26,7 +27,7 @@ pub struct Timing {
 }
 
 impl Timing {
-    pub const DEFAULT: Timing = Timing { combine_ms: 16, fade_ms: 2000, pause_ms: 500 };
+    pub const DEFAULT: Timing = Timing { combine_ms: 50, fade_ms: 2000, pause_ms: 500 };
 }
 
 impl Default for Timing {
@@ -241,8 +242,23 @@ mod tests {
         assert_eq!(summary(&h), [(DOWN.0, LB, false, false)]);
         // Too late to join: a new entry.
         h.update(1620, DOWN, 0);
-        h.update(1640, DOWN, A);
+        h.update(1680, DOWN, A);
         assert_eq!(summary(&h)[1..], [(DOWN.0, 0, true, false), (0, A, true, false)]);
+    }
+
+    #[test]
+    fn keys_pressed_up_to_50_ms_apart_join() {
+        // The screen samples each 20 ms: keys pressed 30 ms apart land two
+        // frames apart and still join.
+        let mut h = History::default();
+        h.update(1000, DOWN, 0);
+        h.update(1020, DOWN, 0);
+        h.update(1040, DOWN, LB);
+        assert_eq!(summary(&h), [(DOWN.0, LB, true, false)]);
+        h.update(1060, Dpad::NONE, 0);
+        h.update(2000, Dpad::NONE, A);
+        h.update(2060, Dpad::NONE, A | LB);
+        assert_eq!(summary(&h)[1..], [(0, A, true, true), (0, LB, true, false)]);
     }
 
     #[test]
@@ -274,12 +290,12 @@ mod tests {
         h.update(0, Dpad::NONE, LB);
         h.update(10, Dpad::NONE, LB | A);
         h.update(30, Dpad::NONE, LB);
-        h.update(40, DOWN, LB);
-        h.update(50, Dpad::NONE, LB);
-        // LB+A is held (LB down), the down entry was released at 50.
-        h.update(2049, Dpad::NONE, LB);
+        h.update(60, DOWN, LB);
+        h.update(70, Dpad::NONE, LB);
+        // LB+A is held (LB down), the down entry was released at 70.
+        h.update(2069, Dpad::NONE, LB);
         assert_eq!(h.entries().len(), 2);
-        h.update(2050, Dpad::NONE, LB);
+        h.update(2070, Dpad::NONE, LB);
         assert_eq!(summary(&h), [(0, LB | A, true, false)]);
         h.update(3000, Dpad::NONE, 0);
         h.update(4999, Dpad::NONE, 0);

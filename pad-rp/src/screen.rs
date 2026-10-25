@@ -11,7 +11,7 @@
 //! The history runs here, at the screen's rate, from the snapshot. A
 //! press shorter than a frame still counts: core 0 keeps the keys and
 //! directions pressed since the last frame ([`snapshot::take`]). The
-//! history's timing (the 16 ms combine window, the fades) has the
+//! history's timing (the 50 ms combine window, the fades) has the
 //! resolution of a frame.
 //!
 //! The driver is ours and covers both controllers: they take the same

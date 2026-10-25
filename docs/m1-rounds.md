@@ -260,7 +260,7 @@ the round 4 firmware.
   HID and keyboard mode (A, B, X, Y, LB, RB, LT, RT, Back, Start,
   Guide), the Switch labels in Switch mode (B, A, Y, X, L, R, ZL, ZR,
   Minus, Plus, Home, Capture). A key with no label shows its name (L3,
-  R3, L3B, and A2 outside the Switch). Keys within 16 ms join with `+`;
+  R3, L3B, and A2 outside the Switch). Keys within 50 ms join with `+`;
   a held entry has a frame; a released one fades after 2 s; an entry
   after a 0.5 s pause has a wider gap.
 - **Short presses.** The history and the key map run at the screen's
