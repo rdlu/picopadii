@@ -1,0 +1,29 @@
+[package]
+name = "pad-screen"
+description = "The OLED main screen (design §6.8): fonts, themes, key map, history. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The code is MIT. Each font file in src/fonts/ is under its font's own
+# licence (its header, fonts-licences/, and THIRD-PARTY-NOTICES.md).
+license = "MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2"
+repository.workspace = true
+publish = false
+
+[features]
+# One feature per theme: a build can leave themes (and their fonts) out.
+default = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore"]
+mac = []
+dos = []
+unix = []
+modern-a = []
+modern-b = []
+commodore = []
+# Host only (needs std): read BDF fonts, for the font generator and the
+# preview's preview-only themes.
+bdf = []
+
+[dependencies]
+embedded-graphics.workspace = true
+pad-boards.workspace = true
+pad-core.workspace = true

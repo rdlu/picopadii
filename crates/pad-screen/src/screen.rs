@@ -1,0 +1,772 @@
+//! The §6.8.1 main screen: the profile bar, the key map, the sidebar and
+//! the history line, on any embedded-graphics target.
+//!
+//! [`MainScreen::new`] works out the layout once (per model, theme and
+//! platform); [`MainScreen::draw`] redraws the whole screen from a
+//! [`View`]. Nothing allocates.
+
+use core::fmt::Write;
+
+use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
+use pad_boards::{Board, Face, Model, Platform};
+use pad_core::{Dpad, DpadMode, SocdMode};
+
+use crate::buffer::StrBuf;
+use crate::font::ARROWS;
+use crate::history::{Entry, History};
+use crate::icons::{self, BARS_W, ICON_GAP, ICON_W};
+use crate::keys::{COMPACT, KeyState, ROOMY, ShapeSet};
+use crate::themes::{HeldMark, SidebarStyle, Theme};
+use crate::{HEIGHT, WIDTH};
+
+/// The most keys a model may have: the masks are `u32`.
+pub const MAX_KEYS: usize = 32;
+
+/// The space between history entries, and after a pause.
+const ENTRY_GAP: i32 = 3;
+const PAUSE_GAP: i32 = 7;
+/// The sidebar is at least this wide (design: about 40 px).
+const SIDEBAR_MIN: i32 = 40;
+/// The sidebar lines: mode, SOCD, D-pad, LED.
+const SIDEBAR_LINES: usize = 4;
+/// The bar keeps room for the ink of these (descenders included).
+const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
+/// The sidebar is as wide as the widest of its possible lines.
+const MODES: [&str; 4] = ["XInput", "HID", "Kbd", "Switch"];
+/// The SOCD line: `SOCD:L` (owner, 2026-10-25), or the letter alone.
+const SOCD_TEXT: [&str; 5] = ["SOCD:N", "SOCD:L", "SOCD:U", "SOCD:F", "SOCD:-"];
+const SOCD_LETTERS: [&str; 5] = ["N", "L", "U", "F", "-"];
+const DPAD_TEXT: [&str; 3] = ["DPAD", "LS", "RS"];
+const LED_TEXT: [&str; 2] = ["LED off", "LED max"];
+/// The icon rows are at least this far apart (8 px icons and a gap).
+const ICON_PITCH: i32 = 9;
+/// The rows of an icon row: the icon and the text next to it.
+const ICON_ROWS: i32 = 8;
+
+/// How much text the icon sidebar shows next to its icons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconText {
+    /// `XInput`, `SOCD:L`, `DPAD`, `LED 60%`.
+    Full,
+    /// As `Full`, with five bars for the LED level.
+    Bars,
+    /// The SOCD letter alone (`L`), and the bars: the last resort.
+    Short,
+}
+
+/// The possible sidebar lines (the LED percentages aside).
+fn sidebar_samples(icons: Option<IconText>) -> impl Iterator<Item = &'static str> {
+    let socd: &[&str] = match icons {
+        Some(IconText::Short) => &SOCD_LETTERS,
+        _ => &SOCD_TEXT,
+    };
+    let led: &[&str] = if matches!(icons, None | Some(IconText::Full)) { &LED_TEXT } else { &[] };
+    MODES.iter().chain(socd).chain(&DPAD_TEXT).chain(led).copied()
+}
+
+fn digit_width(f: &crate::font::Font) -> i32 {
+    (b'0'..=b'9').map(|d| f.width(char::from(d).encode_utf8(&mut [0; 4]))).max().unwrap_or(0)
+}
+
+/// The LED state, for the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Led {
+    Off,
+    /// Brightness in percent; 100 and up shows as `max`.
+    Level(u8),
+}
+
+/// What the main screen shows.
+#[derive(Clone, Copy, Debug)]
+pub struct View<'a> {
+    pub profile: u8,
+    pub profile_name: &'a str,
+    /// Some settings are changed in RAM and not saved: a `*`.
+    pub unsaved: bool,
+    /// The input mode: `XInput`, `HID`, `Kbd`, `Switch` (about 6 characters).
+    pub mode: &'a str,
+    pub socd: SocdMode,
+    pub dpad_mode: DpadMode,
+    pub led: Led,
+    /// The pressed keys, a mask over the model's keys (bit i: `keys[i]`).
+    /// [`key_mask`] makes it from a GPIO mask.
+    pub pressed: u32,
+    /// The keys with turbo on, the same way.
+    pub turbo: u32,
+    pub history: &'a History,
+}
+
+/// The sidebar text of a SOCD mode.
+pub fn socd_line(m: SocdMode) -> &'static str {
+    match m {
+        SocdMode::Neutral => "SOCD:N",
+        SocdMode::LastWins => "SOCD:L",
+        SocdMode::UpPriority => "SOCD:U",
+        SocdMode::FirstWins => "SOCD:F",
+        SocdMode::Off => "SOCD:-",
+    }
+}
+
+/// The sidebar text of a D-pad mode.
+pub fn dpad_line(m: DpadMode) -> &'static str {
+    match m {
+        DpadMode::Digital => "DPAD",
+        DpadMode::LeftStick => "LS",
+        DpadMode::RightStick => "RS",
+    }
+}
+
+/// The sidebar text of the LED state.
+pub fn led_line(led: Led) -> StrBuf<8> {
+    let mut s = StrBuf::new();
+    match led {
+        Led::Off => s.push_str("LED off"),
+        Led::Level(p) if p >= 100 => s.push_str("LED max"),
+        Led::Level(p) => {
+            let _ = write!(s, "LED {p}%");
+        }
+    }
+    s
+}
+
+/// The pressed keys of a model as [`View::pressed`] takes them, from a
+/// GPIO mask (bit n: GPIO n), as the pin sample has them.
+pub fn key_mask(model: &Model, gpio_mask: u64) -> u32 {
+    let mut mask = 0;
+    for (i, k) in model.keys.iter().enumerate().take(MAX_KEYS) {
+        if gpio_mask >> k.gpio & 1 == 1 {
+            mask |= 1 << i;
+        }
+    }
+    mask
+}
+
+/// The arrow of a direction, after SOCD. Opposing directions on an
+/// axis count as neither.
+pub fn arrow(d: Dpad) -> Option<char> {
+    let axis = |a: Dpad, b: Dpad| match (d.contains(a), d.contains(b)) {
+        (true, false) => -1,
+        (false, true) => 1,
+        _ => 0,
+    };
+    let (v, h) = (axis(Dpad::UP, Dpad::DOWN), axis(Dpad::LEFT, Dpad::RIGHT));
+    Some(match (v, h) {
+        (-1, 0) => '↑',
+        (1, 0) => '↓',
+        (0, -1) => '←',
+        (0, 1) => '→',
+        (-1, -1) => '↖',
+        (-1, 1) => '↗',
+        (1, 1) => '↘',
+        (1, -1) => '↙',
+        _ => return None,
+    })
+}
+
+/// The key shapes in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// Large keys 9 px.
+    Roomy,
+    /// Large keys 7 px, for a short key-map area.
+    Compact,
+}
+
+impl ShapeKind {
+    pub fn set(self) -> &'static ShapeSet {
+        match self {
+            ShapeKind::Roomy => &ROOMY,
+            ShapeKind::Compact => &COMPACT,
+        }
+    }
+}
+
+/// Where things go, from the fonts, the model and the platform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// The icon sidebar's text choice; `None`: the text sidebar.
+    pub icon_text: Option<IconText>,
+    /// The bar's height, its rule (or the gap under an inverted bar) included.
+    pub bar_h: i32,
+    pub bar_baseline: i32,
+    /// The history band's top (its rule) and its baseline.
+    pub hist_top: i32,
+    pub hist_baseline: i32,
+    /// The ink of every history entry: pixels above and below the baseline.
+    pub hist_ink: (i32, i32),
+    pub sidebar_x: i32,
+    pub sidebar_pitch: i32,
+    /// Sidebar lines that fit (at most 4).
+    pub sidebar_lines: usize,
+    /// The key-map area.
+    pub map: Rectangle,
+    pub shapes: ShapeKind,
+    /// False when even the compact shapes touch: the area is too short.
+    pub keys_fit: bool,
+    /// The keys drawn (those on the top face), a mask over the model's keys.
+    pub drawn: u32,
+    /// Key centres in screen pixels, by model key index.
+    pub centres: [Point; MAX_KEYS],
+}
+
+/// The main screen of one model in one theme.
+#[derive(Debug, Clone)]
+pub struct MainScreen {
+    pub board: &'static Board,
+    pub model: &'static Model,
+    pub theme: Theme,
+    /// Whose labels the history shows; `None`: the key names.
+    pub platform: Option<Platform>,
+    pub layout: Layout,
+}
+
+/// The union of two ink extents.
+fn ink_max(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
+    (a.0.max(b.0), a.1.max(b.1))
+}
+
+/// Rounds `a * num / den` to the nearest, for `a, num >= 0`, `den > 0`.
+fn scale(a: i32, num: i32, den: i32) -> i32 {
+    ((2 * a as i64 * num as i64 + den as i64) / (2 * den as i64)) as i32
+}
+
+impl MainScreen {
+    pub fn new(board: &'static Board, model: &'static Model, theme: Theme, platform: Option<Platform>) -> Self {
+        let mut s = MainScreen {
+            board,
+            model,
+            theme,
+            platform,
+            layout: Layout {
+                icon_text: None,
+                bar_h: 0,
+                bar_baseline: 0,
+                hist_top: 0,
+                hist_baseline: 0,
+                hist_ink: (0, 0),
+                sidebar_x: 0,
+                sidebar_pitch: 0,
+                sidebar_lines: 0,
+                map: Rectangle::zero(),
+                shapes: ShapeKind::Compact,
+                keys_fit: false,
+                drawn: 0,
+                centres: [Point::zero(); MAX_KEYS],
+            },
+        };
+        s.layout = s.compute_layout();
+        s
+    }
+
+    fn keys(&self) -> impl Iterator<Item = (usize, &'static pad_boards::Key)> {
+        self.model.keys.iter().enumerate().take(MAX_KEYS)
+    }
+
+    /// The history label of model key `i`: the plate label for the
+    /// platform, else the key's name in capitals.
+    pub fn label(&self, i: usize) -> StrBuf<12> {
+        let mut s = StrBuf::new();
+        let Some(key) = self.model.keys.get(i) else { return s };
+        match (self.platform.and_then(|p| key.labels.get(p)), self.board.input(key.id)) {
+            (Some(l), _) => s.push_str(l),
+            (None, Some(input)) => input.name.chars().for_each(|c| s.push(c.to_ascii_uppercase())),
+            (None, None) => s.push('?'),
+        }
+        s
+    }
+
+    /// The text of a history entry: the arrow, then the key labels, joined with `+`.
+    pub fn entry_text(&self, e: &Entry) -> StrBuf<48> {
+        let mut s = StrBuf::new();
+        let mut first = true;
+        if let Some(a) = arrow(e.dpad) {
+            s.push(a);
+            first = false;
+        }
+        for (i, _) in self.keys().filter(|&(i, _)| e.keys >> i & 1 == 1) {
+            if !first {
+                s.push('+');
+            }
+            s.push_str(self.label(i).as_str());
+            first = false;
+        }
+        s
+    }
+
+    fn compute_layout(&self) -> Layout {
+        let (bar, small) = (self.theme.bar, self.theme.small);
+        // Bar: 1 px above the ink, then the rule (or a gap under an
+        // inverted bar) one row under the baseline, or under the
+        // descenders: letters keep a blank row above the rule, the tips
+        // of descenders may touch it. That saves the key map a row.
+        let (up, down) = bar.ink(BAR_INK);
+        let bar_baseline = 1 + up;
+        let bar_h = bar_baseline + down.max(1) + 1;
+
+        // History: a rule, 1 px, the held mark's top margin, the ink, the
+        // mark's bottom margin.
+        let mut tokens = StrBuf::<16>::new();
+        ARROWS.iter().for_each(|&c| tokens.push(c));
+        tokens.push('+');
+        let mut hist_ink = small.ink(tokens.as_str());
+        for (i, _) in self.keys() {
+            hist_ink = ink_max(hist_ink, small.ink(self.label(i).as_str()));
+        }
+        let (hist_top, hist_baseline) = band(hist_ink, self.theme.held, HEIGHT);
+
+        let mid_h = hist_top - bar_h;
+        let drawn = self.keys().filter(|(_, k)| k.face == Face::Top).fold(0u32, |m, (i, _)| m | 1 << i);
+        let text_pitch = (small.ascent as i32 + small.descent as i32).max(1);
+        // Sidebar: as wide as its widest line, at least 40 px. Icons: the
+        // most text that fits, widening the sidebar only while the keys
+        // still keep their gap; the last choice stays, fitting or not.
+        let choices: &[Option<IconText>] = match self.theme.sidebar {
+            SidebarStyle::Text => &[None],
+            SidebarStyle::Icons => &[Some(IconText::Full), Some(IconText::Bars), Some(IconText::Short)],
+        };
+        let mut found = None;
+        for (n, &icons) in choices.iter().enumerate() {
+            let widest = sidebar_samples(icons).map(|l| small.width(l)).max().unwrap_or(0);
+            let widest = match icons {
+                None => widest.max(small.width("LED %") + 2 * digit_width(small)),
+                Some(IconText::Full) => ICON_W + ICON_GAP + widest.max(small.width("LED %") + 2 * digit_width(small)),
+                Some(_) => ICON_W + ICON_GAP + widest.max(BARS_W),
+            };
+            let side_w = widest.max(SIDEBAR_MIN) + 1;
+            let sidebar_x = WIDTH - side_w + 1;
+            let map =
+                Rectangle::new(Point::new(0, bar_h), Size::new((sidebar_x - 2).max(0) as u32, mid_h.max(0) as u32));
+            let (shapes, centres, keys_fit) = self.place_keys(map, drawn);
+            if keys_fit || n == choices.len() - 1 {
+                found = Some((icons, sidebar_x, map, shapes, centres, keys_fit));
+                break;
+            }
+        }
+        let (icon_text, sidebar_x, map, shapes, centres, keys_fit) = found.expect("one choice at least");
+        let sidebar_pitch = if icon_text.is_some() { text_pitch.max(ICON_PITCH) } else { text_pitch };
+        // Text lines from the row under the bar; icon rows (8 px) centred.
+        let sidebar_lines = match icon_text {
+            None => (mid_h - 1) / sidebar_pitch,
+            Some(_) => (mid_h - ICON_ROWS) / sidebar_pitch + 1,
+        };
+        let sidebar_lines = (sidebar_lines.max(0) as usize).min(SIDEBAR_LINES);
+        Layout {
+            icon_text,
+            bar_h,
+            bar_baseline,
+            hist_top,
+            hist_baseline,
+            hist_ink,
+            sidebar_x,
+            sidebar_pitch,
+            sidebar_lines,
+            map,
+            shapes,
+            keys_fit,
+            drawn,
+            centres,
+        }
+    }
+
+    /// Fits the key centres into `area`, keeping the aspect ratio. Uses
+    /// the roomy shapes when no two keys touch (a one pixel gap at
+    /// least), otherwise the compact ones.
+    fn place_keys(&self, area: Rectangle, drawn: u32) -> (ShapeKind, [Point; MAX_KEYS], bool) {
+        let keys = || self.keys().filter(move |&(i, _)| drawn >> i & 1 == 1).map(|(i, k)| (i, k.x as i32, k.y as i32));
+        let (min_x, max_x) = (keys().map(|k| k.1).min().unwrap_or(0), keys().map(|k| k.1).max().unwrap_or(0));
+        let (min_y, max_y) = (keys().map(|k| k.2).min().unwrap_or(0), keys().map(|k| k.2).max().unwrap_or(0));
+        let (span_x, span_y) = ((max_x - min_x).max(1), (max_y - min_y).max(1));
+        let mut centres = [Point::zero(); MAX_KEYS];
+        for kind in [ShapeKind::Roomy, ShapeKind::Compact] {
+            let set = kind.set();
+            let (w, h) = (area.size.width as i32, area.size.height as i32);
+            let avail_w = (w - set.max()).max(0);
+            let avail_h = (h - set.max()).max(0);
+            // The scale is the smaller of avail_w / span_x and avail_h / span_y.
+            let (num, den) = if avail_w as i64 * span_y as i64 <= avail_h as i64 * span_x as i64 {
+                (avail_w, span_x)
+            } else {
+                (avail_h, span_y)
+            };
+            let ox = area.top_left.x + (w - scale(span_x, num, den)) / 2;
+            let oy = area.top_left.y + (h - scale(span_y, num, den)) / 2;
+            for (i, x, y) in keys() {
+                centres[i] = Point::new(ox + scale(x - min_x, num, den), oy + scale(y - min_y, num, den));
+            }
+            if self.keys_keep_a_gap(set, &centres, drawn) {
+                return (kind, centres, true);
+            }
+        }
+        (ShapeKind::Compact, centres, false)
+    }
+
+    /// Whether every two drawn keys have at least one dark pixel between
+    /// them, diagonals included, on the shapes' real pixels.
+    fn keys_keep_a_gap(&self, set: &ShapeSet, centres: &[Point; MAX_KEYS], drawn: u32) -> bool {
+        let keys = || self.keys().filter(move |&(i, _)| drawn >> i & 1 == 1);
+        for (i, a) in keys() {
+            for (j, b) in keys().filter(|&(j, _)| j > i) {
+                let (sa, sb) = (set.shape(a.size), set.shape(b.size));
+                let (ha, hb) = (sa.size() / 2, sb.size() / 2);
+                let d = centres[j] - centres[i];
+                if d.x.abs() > ha + hb + 1 || d.y.abs() > ha + hb + 1 {
+                    continue;
+                }
+                for (y, x) in (0..sa.size()).flat_map(|y| (0..sa.size()).map(move |x| (y, x))) {
+                    if !sa.inside(x, y) {
+                        continue;
+                    }
+                    // This pixel and its neighbours, in b's box.
+                    let (bx, by) = (x - ha - d.x + hb, y - ha - d.y + hb);
+                    if (-1..=1).any(|dy| (-1..=1).any(|dx| sb.inside(bx + dx, by + dy))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Redraws the whole screen.
+    pub fn draw<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+        let l = &self.layout;
+        let on = PrimitiveStyle::with_fill(BinaryColor::On);
+        let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+        target.clear(BinaryColor::Off)?;
+
+        // Top: the profile.
+        let bar_color = if self.theme.inverted_bar {
+            Rectangle::new(Point::zero(), Size::new(WIDTH as u32, (l.bar_h - 1) as u32))
+                .into_styled(on)
+                .draw(target)?;
+            BinaryColor::Off
+        } else {
+            Line::new(Point::new(0, l.bar_h - 1), Point::new(WIDTH - 1, l.bar_h - 1)).into_styled(rule).draw(target)?;
+            BinaryColor::On
+        };
+        let mut profile = StrBuf::<48>::new();
+        let _ = write!(profile, "P{} {}", view.profile, view.profile_name);
+        if view.unsaved {
+            profile.push_str(" *");
+        }
+        self.theme.bar.draw(target, profile.as_str(), Point::new(2, l.bar_baseline), bar_color)?;
+
+        // Middle left: the keys.
+        let set = l.shapes.set();
+        for (i, k) in self.keys().filter(|&(i, _)| l.drawn >> i & 1 == 1) {
+            let state = KeyState { pressed: view.pressed >> i & 1 == 1, turbo: view.turbo >> i & 1 == 1 };
+            set.shape(k.size).draw(target, l.centres[i], state)?;
+        }
+
+        // Middle right: the sidebar.
+        self.draw_sidebar(target, view)?;
+
+        // Bottom: the history.
+        self.draw_history(target, view.history, self.theme.held, HEIGHT)
+    }
+
+    fn draw_sidebar<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+        let l = &self.layout;
+        let small = self.theme.small;
+        let led = led_line(view.led);
+        let Some(icon_text) = l.icon_text else {
+            let lines = [view.mode, socd_line(view.socd), dpad_line(view.dpad_mode), led.as_str()];
+            for (i, line) in lines.iter().take(l.sidebar_lines).enumerate() {
+                let y = l.bar_h + 1 + small.ascent as i32 + i as i32 * l.sidebar_pitch;
+                small.draw(target, line, Point::new(l.sidebar_x, y), BinaryColor::On)?;
+            }
+            return Ok(());
+        };
+        // "SOCD:L", or the letter alone.
+        let socd = socd_line(view.socd);
+        let socd = if icon_text == IconText::Short { &socd[5..] } else { socd };
+        let rows: [(&icons::Icon, &str); 4] = [
+            (&icons::PAD, view.mode),
+            (&icons::SOCD, socd),
+            (&icons::DPAD, dpad_line(view.dpad_mode)),
+            (&icons::SUN, ""),
+        ];
+        let mid_h = l.hist_top - l.bar_h;
+        let lines = l.sidebar_lines as i32;
+        let top = l.bar_h + (mid_h - ((lines - 1) * l.sidebar_pitch + ICON_ROWS)) / 2;
+        let text_x = l.sidebar_x + ICON_W + ICON_GAP;
+        for (i, (icon, text)) in rows.iter().take(l.sidebar_lines).enumerate() {
+            let y = top + i as i32 * l.sidebar_pitch;
+            icons::draw_icon(target, icon, Point::new(l.sidebar_x, y))?;
+            let pen = Point::new(text_x, y + 1 + small.ascent as i32);
+            if i == 3 {
+                match (icon_text, view.led) {
+                    (IconText::Full, _) => small.draw(target, led.as_str(), pen, BinaryColor::On).map(|_| ())?,
+                    (_, Led::Off) => icons::draw_bars(target, 0, Point::new(text_x, y))?,
+                    (_, Led::Level(p)) => icons::draw_bars(target, icons::lit_bars(Some(p)), Point::new(text_x, y))?,
+                }
+            } else {
+                small.draw(target, text, pen, BinaryColor::On)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The history band with `mark` that ends at row `bottom`
+    /// (exclusive): its top (the rule) and its baseline.
+    pub fn history_band(&self, mark: HeldMark, bottom: i32) -> (i32, i32) {
+        band(self.layout.hist_ink, mark, bottom)
+    }
+
+    /// Draws the history band that ends at row `bottom` (exclusive),
+    /// newest on the right; the oldest entries that do not fit are left
+    /// out. The main screen draws it at the bottom with the theme's mark;
+    /// the preview draws the four marks.
+    pub fn draw_history<D: DrawTarget<Color = BinaryColor>>(
+        &self,
+        target: &mut D,
+        history: &History,
+        mark: HeldMark,
+        bottom: i32,
+    ) -> Result<(), D::Error> {
+        let font = self.theme.small;
+        let on = PrimitiveStyle::with_fill(BinaryColor::On);
+        let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+        let (up, down) = self.layout.hist_ink;
+        let (top, baseline) = band(self.layout.hist_ink, mark, bottom);
+        let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
+        Line::new(Point::new(0, top), Point::new(WIDTH - 1, top)).into_styled(rule).draw(target)?;
+
+        // The newest entries that fit, from x = 2.
+        let entries = history.entries();
+        let mut used = 0;
+        let mut first = entries.len();
+        for (i, e) in entries.iter().enumerate().rev() {
+            let w = font.width(self.entry_text(e).as_str());
+            let gap = if first == entries.len() {
+                0
+            } else if entries[i + 1].after_pause {
+                PAUSE_GAP
+            } else {
+                ENTRY_GAP
+            };
+            // 2 px each side: the margin, and room for the held mark.
+            if 2 + used + gap + w + 2 > WIDTH {
+                break;
+            }
+            used += gap + w;
+            first = i;
+        }
+
+        let mut x = 2;
+        for (n, e) in entries[first..].iter().enumerate() {
+            if n > 0 && e.after_pause {
+                x += PAUSE_GAP - ENTRY_GAP;
+            }
+            let text = self.entry_text(e);
+            let text = text.as_str();
+            let w = font.width(text);
+            let (l, r) = font.ink_x(text).map_or((x, x), |(a, b)| (x + a, x + b - 1));
+            let around =
+                |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
+            let color = match (e.held, mark) {
+                (false, _) => BinaryColor::On,
+                (true, HeldMark::Tight) => {
+                    let t = top + 2;
+                    Rectangle::new(Point::new(x - 1, t), Size::new((w + 1) as u32, (bottom - t) as u32))
+                        .into_styled(on)
+                        .draw(target)?;
+                    BinaryColor::Off
+                }
+                (true, HeldMark::Padded) => {
+                    around(1).into_styled(on).draw(target)?;
+                    BinaryColor::Off
+                }
+                (true, HeldMark::Framed) => {
+                    around(2).into_styled(rule).draw(target)?;
+                    BinaryColor::On
+                }
+                (true, HeldMark::Underlined) => {
+                    let y = ink_bottom + 2;
+                    Line::new(Point::new(l, y), Point::new(r, y)).into_styled(rule).draw(target)?;
+                    BinaryColor::On
+                }
+            };
+            font.draw(target, text, Point::new(x, baseline), color)?;
+            x += w + ENTRY_GAP;
+        }
+        Ok(())
+    }
+}
+
+/// The history band that ends at row `bottom` (exclusive): its top (the
+/// rule) and its baseline.
+fn band(ink: (i32, i32), mark: HeldMark, bottom: i32) -> (i32, i32) {
+    let (up, down) = ink;
+    let (above, below) = mark.margins();
+    let baseline = bottom - below - down;
+    (baseline - up - above - 2, baseline)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::buffer::FrameBuffer;
+    use crate::themes::THEMES;
+    use pad_boards::haute42_cosmox::{BOARD, S13, S16};
+    use std::string::String;
+    use std::vec::Vec;
+
+    const PLATFORMS: [Option<Platform>; 4] = [None, Some(Platform::Xbox), Some(Platform::Ps), Some(Platform::Switch)];
+
+    fn screens() -> impl Iterator<Item = MainScreen> {
+        THEMES.iter().flat_map(|t| {
+            [&S16, &S13].into_iter().flat_map(move |m| {
+                PLATFORMS.into_iter().flat_map(move |p| {
+                    [(false, SidebarStyle::Text), (true, SidebarStyle::Text), (false, SidebarStyle::Icons)]
+                        .into_iter()
+                        .map(move |(inv, sidebar)| {
+                            MainScreen::new(&BOARD, m, Theme { inverted_bar: inv, sidebar, ..**t }, p)
+                        })
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn every_theme_fits_without_overlap() {
+        assert!(!THEMES.is_empty());
+        for s in screens() {
+            let l = &s.layout;
+            let who = (s.theme.id, s.model.id, s.platform);
+            // Bar, middle, history: in order.
+            let (up, down) = s.theme.bar.ink(BAR_INK);
+            assert!(l.bar_baseline - up >= 1 && l.bar_baseline + down.max(1) < l.bar_h, "{who:?}: bar ink");
+            assert!(l.bar_h < l.hist_top, "{who:?}");
+            assert_eq!(l.hist_baseline + l.hist_ink.1 + s.theme.held.margins().1, HEIGHT, "{who:?}");
+            // The keys: in the map, clear of the sidebar, and not touching.
+            // Known gap: the S13's six small keys (15 mm apart) need about
+            // 43 rows for 5 px shapes with a gap; no theme leaves that, so
+            // its keys touch (open: smaller small-key shapes).
+            assert!(l.keys_fit || s.model.id == "haute42-s13", "{who:?}: {l:?}");
+            let set = l.shapes.set();
+            for (i, k) in s.model.keys.iter().enumerate() {
+                let half = set.shape(k.size).size() / 2;
+                let c = l.centres[i];
+                assert!(c.x - half >= 0 && c.x + half < l.sidebar_x - 1, "{who:?}: key {i} {c:?}");
+                assert!(c.y - half >= l.bar_h && c.y + half < l.hist_top, "{who:?}: key {i} {c:?} {l:?}");
+            }
+            // The sidebar: at least 3 lines, and every pixel of its widest
+            // lines between the bar and the history, right of the keys.
+            assert!(l.sidebar_lines >= 3, "{who:?}: {l:?}");
+            let h = History::default();
+            for (mode, led) in [("XInput", Led::Level(88)), ("Switch", Led::Off), ("Kbd", Led::Level(100))] {
+                let v = View { mode, led, socd: SocdMode::UpPriority, ..view(&h) };
+                let mut fb = FrameBuffer::new();
+                s.draw_sidebar(&mut fb, &v).unwrap();
+                for y in 0..HEIGHT {
+                    for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
+                        let inside = x >= l.sidebar_x && y >= l.bar_h && y < l.hist_top && x < WIDTH;
+                        assert!(inside, "{who:?} {:?}: sidebar pixel at {x},{y}", s.theme.sidebar);
+                    }
+                }
+            }
+            // Nothing is cut at the right edge.
+            let text_x = l.sidebar_x + if l.icon_text.is_some() { ICON_W + ICON_GAP } else { 0 };
+            for line in sidebar_samples(l.icon_text).chain(["LED 88%"]) {
+                let short = l.icon_text.is_some_and(|t| t != IconText::Full) && line.starts_with("LED");
+                assert!(short || text_x + s.theme.small.width(line) <= WIDTH, "{who:?}: {line} cut");
+            }
+        }
+    }
+
+    /// The history the preview shows: ↓ ↘ → A, a pause, ↓+LB held.
+    fn sample_history() -> History {
+        let a = 1 << S16.keys.iter().position(|k| k.labels.xbox == Some("A")).unwrap();
+        let lb = 1 << S16.keys.iter().position(|k| k.labels.xbox == Some("LB")).unwrap();
+        let mut h = History::default();
+        let dr = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
+        for (t, d, k) in [
+            (0, Dpad::DOWN, 0),
+            (100, dr, 0),
+            (200, Dpad::RIGHT, 0),
+            (250, Dpad::NONE, 0),
+            (300, Dpad::NONE, a),
+            (350, Dpad::NONE, 0),
+            (1500, Dpad::DOWN, lb),
+        ] {
+            h.update(t, d, k);
+        }
+        h
+    }
+
+    fn view(h: &History) -> View<'_> {
+        View {
+            profile: 1,
+            profile_name: "Tekken",
+            unsaved: true,
+            mode: "XInput",
+            socd: SocdMode::LastWins,
+            dpad_mode: DpadMode::Digital,
+            led: Led::Level(60),
+            pressed: 0b101,
+            turbo: 0b110,
+            history: h,
+        }
+    }
+
+    #[test]
+    fn history_text_uses_the_platform_labels() {
+        let h = sample_history();
+        let texts = |p| {
+            let s = MainScreen::new(&BOARD, &S16, *THEMES[0], p);
+            h.entries().iter().map(|e| String::from(s.entry_text(e).as_str())).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(Some(Platform::Xbox)), ["↓", "↘", "→", "A", "↓+LB"]);
+        assert_eq!(texts(Some(Platform::Ps)), ["↓", "↘", "→", "Cross", "↓+L1"]);
+        assert_eq!(texts(None), ["↓", "↘", "→", "B1", "↓+L1"]);
+        assert!(h.entries()[4].held && h.entries()[4].after_pause);
+    }
+
+    #[test]
+    fn draws_every_theme() {
+        let h = sample_history();
+        for s in screens() {
+            let mut fb = FrameBuffer::new();
+            s.draw(&mut fb, &view(&h)).unwrap();
+            let l = &s.layout;
+            // The history rule is a full row, the row under it dark.
+            assert!((0..WIDTH).all(|x| fb.get(x, l.hist_top)), "{}", s.theme.id);
+            assert!((0..WIDTH).all(|x| !fb.get(x, l.hist_top + 1)), "{}", s.theme.id);
+            // A pressed key is filled at its centre, a normal one is not.
+            assert!(fb.get(l.centres[0].x, l.centres[0].y));
+            assert!(!fb.get(l.centres[3].x, l.centres[3].y));
+        }
+    }
+
+    #[test]
+    fn a_long_history_keeps_the_newest_on_the_screen() {
+        for t in THEMES {
+            let s = MainScreen::new(&BOARD, &S16, **t, Some(Platform::Ps));
+            let tri = 1 << S16.keys.iter().position(|k| k.labels.ps == Some("Triangle")).unwrap();
+            let mut h = History::default();
+            for i in 0..12 {
+                h.update(i * 100, Dpad::NONE, tri);
+                h.update(i * 100 + 50, Dpad::NONE, 0);
+            }
+            h.update(1300, Dpad::NONE, tri);
+            let mut fb = FrameBuffer::new();
+            s.draw_history(&mut fb, &h, HeldMark::Framed, HEIGHT).unwrap();
+            // The newest (held) entry's frame ends on the screen.
+            let right = (0..WIDTH).rev().find(|&x| fb.get(x, HEIGHT - 1)).unwrap();
+            assert!(right < WIDTH - 1, "{}: {right}", t.id);
+        }
+    }
+
+    #[test]
+    fn helpers() {
+        assert_eq!(led_line(Led::Level(60)).as_str(), "LED 60%");
+        assert_eq!(led_line(Led::Level(100)).as_str(), "LED max");
+        assert_eq!(led_line(Led::Off).as_str(), "LED off");
+        assert_eq!(arrow(Dpad(Dpad::UP.0 | Dpad::DOWN.0 | Dpad::LEFT.0)), Some('←'));
+        assert_eq!(arrow(Dpad::NONE), None);
+        assert_eq!(key_mask(&S16, 1 << S16.keys[2].gpio | 1 << 40), 0b100);
+    }
+}

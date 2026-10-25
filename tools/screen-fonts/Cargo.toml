@@ -1,0 +1,14 @@
+[package]
+name = "screen-fonts"
+description = "Turns the BDF fonts of the shipping screen themes into pad-screen's Rust font tables."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+# No theme features: the generator must build even when the font files
+# it writes are missing or broken.
+pad-screen = { workspace = true, features = ["bdf"] }

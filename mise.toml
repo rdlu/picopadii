@@ -22,8 +22,12 @@ description = "Download the screen-preview fonts and convert them to BDF (tools/
 run = "bash tools/screen-preview/fetch-fonts.sh"
 
 [tasks.screen-preview]
-description = "Render the OLED main-screen mockups to target/screen-preview/ (needs screen-preview:fonts once)"
+description = "Render the OLED main-screen mockups to target/screen-preview/ (the preview-only themes need screen-preview:fonts)"
 run = "cargo run -p screen-preview"
+
+[tasks.screen-fonts]
+description = "Regenerate pad-screen's font tables and licence copies from the BDF files (needs screen-preview:fonts)"
+run = "cargo run -p screen-fonts"
 
 [tasks.firmware]
 description = "Clippy and build the firmware for the RP2040 and the RP2350"

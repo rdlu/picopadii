@@ -1,16 +1,18 @@
 //! Mockups of the OLED main screen (§6.8.1) in the §6.8.2 themes.
 //!
-//! `cargo run -p screen-preview` reads the BDF fonts made by
-//! `tools/screen-preview/fetch-fonts.sh` and writes PNG files to
+//! `cargo run -p screen-preview` draws through `pad-screen`, the same code
+//! and font tables as the firmware, and writes PNG files to
 //! `target/screen-preview/`: per theme and bar variant one at 1:1 and one
 //! at ×4 with an OLED-like pixel grid, per theme a sheet of the ways to
-//! mark a held history entry, a key-states sheet, and two overviews:
-//! `overview.png` with the themes whose fonts may ship, and
-//! `overview-preview-only.png` with the rest.
+//! mark a held history entry, per theme the icon sidebar
+//! (`<theme>-icons`), a key-states sheet, and three overviews:
+//! `overview.png` with the themes that ship, `overview-icons.png` with
+//! their icon sidebars, and `overview-preview-only.png` with the rest. The shipping themes need no
+//! downloads; the preview-only ones read their BDF fonts (made by
+//! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
+//! without them.
 
-mod bdf;
 mod image;
-mod keys;
 mod screen;
 
 use std::path::{Path, PathBuf};
@@ -19,60 +21,45 @@ use std::process::ExitCode;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X13_BOLD};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
+use pad_boards::Platform;
+use pad_boards::haute42_cosmox::{BOARD, S16};
+use pad_screen::bdf::BdfFont;
+use pad_screen::themes::{self, Theme};
+use pad_screen::{Font, HEIGHT, MainScreen, SidebarStyle, WIDTH};
 
-use bdf::BdfFont;
 use image::{LABEL, Mono, PAGE, Rgb};
-use screen::{Fonts, HEIGHT, Held, WIDTH};
 
-struct Theme {
+/// A theme whose fonts may not ship (FONTS.md): drawn from BDF files.
+struct PreviewOnly {
     id: &'static str,
     title: &'static str,
+    /// A BDF file, or the shipped font of that name.
     bar: &'static str,
     small: &'static str,
-    /// Whether both fonts have a licence that allows them in the MIT
-    /// firmware (FONTS.md). The others are drawn for comparison only.
-    ships: bool,
-    /// The built-in 5×5 history arrows even where the small font has its
-    /// own (owner feedback: Tiny5's arrows look odd).
-    builtin_arrows: bool,
 }
 
-const fn theme(id: &'static str, title: &'static str, bar: &'static str, small: &'static str, ships: bool) -> Theme {
-    Theme { id, title, bar, small, ships, builtin_arrows: false }
-}
-
-const fn with_builtin_arrows(t: Theme) -> Theme {
-    Theme { builtin_arrows: true, ..t }
-}
-
-const THEMES: [Theme; 8] = [
-    theme("mac", "iPod / Mac: ChiKareGo2 + Pixel Operator 8", "chikarego2.bdf", "pixel-operator-8.bdf", true),
-    theme("dos", "DOS: IBM VGA 8x14 + IBM BIOS 8x8", "ibm-vga-8x14.bdf", "ibm-bios-8x8.bdf", true),
-    theme("unix", "Unix: misc-fixed 6x13B + 5x8", "misc-fixed-6x13B.bdf", "misc-fixed-5x8.bdf", true),
-    with_builtin_arrows(theme(
-        "modern-a",
-        "Modern A: Departure Mono + Tiny5",
-        "departure-mono-11.bdf",
-        "tiny5.bdf",
-        true,
-    )),
-    theme("modern-b", "Modern B: Cozette + Spleen 5x8", "cozette.bdf", "spleen-5x8.bdf", true),
-    theme("commodore", "Commodore: BESCII Mono", "bescii-mono.bdf", "bescii-mono.bdf", true),
-    theme("mac-original", "iPod / Mac: ChiKareGo2 + FindersKeepers", "chikarego2.bdf", "finderskeepers.bdf", false),
-    theme("commodore-petme", "Commodore: Pet Me 64 + Pet Me (PET)", "petme64.bdf", "petme.bdf", false),
+const PREVIEW_ONLY: [PreviewOnly; 2] = [
+    PreviewOnly {
+        id: "mac-original",
+        title: "iPod / Mac: ChiKareGo2 + FindersKeepers",
+        bar: "chikarego2.bdf",
+        small: "finderskeepers.bdf",
+    },
+    PreviewOnly {
+        id: "commodore-petme",
+        title: "Commodore: Pet Me 64 + Pet Me (PET)",
+        bar: "petme64.bdf",
+        small: "petme.bdf",
+    },
 ];
-
-/// How the main-screen mockups mark a held history entry; the held-styles
-/// sheet shows all four.
-const HELD: Held = Held::Framed;
 
 const SCALE: u32 = 4;
 const COLUMNS: u32 = 3;
 
-fn load(dir: &Path, file: &str) -> Result<BdfFont, String> {
+fn load(dir: &Path, file: &str) -> Result<&'static Font, String> {
     let path = dir.join(file);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    BdfFont::parse(file, &text)
+    BdfFont::parse(file, &text)?.leak(file, true)
 }
 
 fn render(f: impl FnOnce(&mut Mono)) -> Mono {
@@ -105,68 +92,93 @@ fn overview(tiles: &[(String, Rgb)], path: &Path) -> Result<(), String> {
     ov.save(path)
 }
 
+/// One row of three tiles: the main screen with a normal and with an
+/// inverted bar, and the held-entry sheet.
+fn theme_tiles(out: &Path, theme: Theme, tiles: &mut Vec<(String, Rgb)>) -> Result<(), String> {
+    for inverted in [false, true] {
+        let s = MainScreen::new(&BOARD, &S16, Theme { inverted_bar: inverted, ..theme }, Some(Platform::Xbox));
+        let history = screen::history(&s);
+        let m = render(|m| s.draw(m, &screen::view(&s, &history)).unwrap());
+        let variant = if inverted { "inverted" } else { "normal" };
+        let big = save_pair(out, &format!("{}-{variant}", theme.id), &m)?;
+        let l = &s.layout;
+        println!(
+            "{}-{variant}: bar {} px, history from y {}, sidebar x {} ({} lines), keys {:?}{}{}",
+            theme.id,
+            l.bar_h,
+            l.hist_top,
+            l.sidebar_x,
+            l.sidebar_lines,
+            l.shapes,
+            if l.keys_fit { "" } else { " (TOUCHING: the key area is too short)" },
+            if theme.small.has_arrows() { "" } else { ", 5x5 built-in arrows" }
+        );
+        let label = if inverted { "inverted bar".into() } else { theme.name.to_string() };
+        tiles.push((label, big));
+    }
+    let s = MainScreen::new(&BOARD, &S16, theme, Some(Platform::Xbox));
+    let history = screen::history(&s);
+    let held = render(|m| screen::draw_held_styles(m, &s, &history).unwrap());
+    let big = save_pair(out, &format!("{}-held", theme.id), &held)?;
+    tiles.push(("held entry: tight, pad, frame, line".into(), big));
+    Ok(())
+}
+
 fn run() -> Result<Vec<PathBuf>, String> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let fonts_dir = here.join("fonts/bdf");
     let out = here.ancestors().nth(2).unwrap_or(here).join("target/screen-preview");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
 
-    // Per overview: one row of three tiles per theme.
-    let (mut ships, mut preview): (Vec<(String, Rgb)>, Vec<_>) = (Vec::new(), Vec::new());
-    let mut missing = 0;
-    for theme in &THEMES {
-        let (bar, small) = match (load(&fonts_dir, theme.bar), load(&fonts_dir, theme.small)) {
-            (Ok(b), Ok(mut s)) => {
-                if theme.builtin_arrows {
-                    s.use_builtin_arrows();
-                }
-                (b, s)
-            }
-            (b, s) => {
-                for e in [b.err(), s.err()].into_iter().flatten() {
-                    eprintln!("skip {}: {e}", theme.id);
-                }
-                missing += 1;
-                continue;
-            }
-        };
-        let tiles = if theme.ships { &mut ships } else { &mut preview };
-        let fonts = Fonts { bar: &bar, small: &small };
-        for inverted in [false, true] {
-            let s = screen::sample(inverted, HELD);
-            let mut layout = None;
-            let m = render(|m| layout = Some(screen::draw(m, &s, &fonts).unwrap()));
-            let variant = if inverted { "inverted" } else { "normal" };
-            let big = save_pair(&out, &format!("{}-{variant}", theme.id), &m)?;
-            let l = layout.unwrap();
-            println!(
-                "{}-{variant}: bar {} px, history from y {}, sidebar x {} ({} lines), keys {:?}{}{}",
-                theme.id,
-                l.bar_h,
-                l.hist_top,
-                l.sidebar_x,
-                l.sidebar_lines,
-                l.shapes,
-                if l.keys_fit { "" } else { " (TOUCHING: the key area is too short)" },
-                if small.fallback_arrows { ", 5x5 built-in arrows" } else { "" }
-            );
-            let label = if inverted { "inverted bar".into() } else { theme.title.to_string() };
-            tiles.push((label, big));
-        }
-        let held = render(|m| screen::draw_held_styles(m, &small).unwrap());
-        let big = save_pair(&out, &format!("{}-held", theme.id), &held)?;
-        tiles.push(("held entry: tight, pad, frame, line".into(), big));
+    let mut ships = Vec::new();
+    for theme in themes::THEMES {
+        theme_tiles(&out, **theme, &mut ships)?;
     }
-    if missing == THEMES.len() {
-        return Err("no fonts found; run tools/screen-preview/fetch-fonts.sh first".into());
-    }
-
     let states = render(|m| screen::draw_key_states(m).unwrap());
     let big = save_pair(&out, "key-states", &states)?;
     ships.push(("Key states; sizes 11, 9, 7, 5".into(), big));
 
+    // The icon sidebar in every theme.
+    let mut icons = Vec::new();
+    for theme in themes::THEMES {
+        let theme = Theme { sidebar: SidebarStyle::Icons, ..**theme };
+        let s = MainScreen::new(&BOARD, &S16, theme, Some(Platform::Xbox));
+        let history = screen::history(&s);
+        let m = render(|m| s.draw(m, &screen::view(&s, &history)).unwrap());
+        let big = save_pair(&out, &format!("{}-icons", theme.id), &m)?;
+        let l = &s.layout;
+        println!(
+            "{}-icons: text {:?}, sidebar x {} ({} lines), keys {:?}{}",
+            theme.id,
+            l.icon_text,
+            l.sidebar_x,
+            l.sidebar_lines,
+            l.shapes,
+            if l.keys_fit { "" } else { " (TOUCHING)" }
+        );
+        icons.push((format!("{}, icon sidebar", theme.id), big));
+    }
+
+    let mut preview = Vec::new();
+    for p in &PREVIEW_ONLY {
+        let (bar, small) = match (load(&fonts_dir, p.bar), load(&fonts_dir, p.small)) {
+            (Ok(b), Ok(s)) => (b, s),
+            (b, s) => {
+                for e in [b.err(), s.err()].into_iter().flatten() {
+                    eprintln!("skip {}: {e} (run `mise run screen-preview:fonts`)", p.id);
+                }
+                continue;
+            }
+        };
+        let base = themes::default_theme().ok_or("no theme in this build")?;
+        let theme = Theme { id: p.id, name: p.title, bar, small, ..*base };
+        theme_tiles(&out, theme, &mut preview)?;
+    }
+
     let mut written = Vec::new();
-    for (tiles, name) in [(ships, "overview.png"), (preview, "overview-preview-only.png")] {
+    for (tiles, name) in
+        [(ships, "overview.png"), (icons, "overview-icons.png"), (preview, "overview-preview-only.png")]
+    {
         if tiles.is_empty() {
             continue;
         }

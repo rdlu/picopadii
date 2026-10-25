@@ -191,6 +191,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pad-screen"
+version = "0.0.0"
+dependencies = [
+ "embedded-graphics",
+ "pad-boards",
+ "pad-core",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -222,10 +231,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "screen-fonts"
+version = "0.0.0"
+dependencies = [
+ "pad-screen",
+]
+
+[[package]]
 name = "screen-preview"
 version = "0.0.0"
 dependencies = [
  "embedded-graphics",
+ "pad-boards",
+ "pad-core",
+ "pad-screen",
  "png",
 ]
 

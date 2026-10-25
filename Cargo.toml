@@ -7,8 +7,10 @@ members = [
   "crates/pad-core",
   "crates/pad-identity",
   "crates/pad-boards",
+  "crates/pad-screen",
   "pad-rp/host-tests",
   "tools/screen-preview",
+  "tools/screen-fonts",
   "tools/vpad",
 ]
 exclude = ["pad-rp"]
@@ -24,4 +26,6 @@ repository = "https://github.com/rdlu/picopadii"
 pad-core = { path = "crates/pad-core" }
 pad-identity = { path = "crates/pad-identity" }
 pad-boards = { path = "crates/pad-boards" }
+pad-screen = { path = "crates/pad-screen", default-features = false }
+embedded-graphics = "=0.8.2"
 libc = "0.2"
