@@ -236,8 +236,12 @@ class EventNode:
 
 
 def event_paths(dev):
-    """The /dev/input/event* nodes of the device's interfaces."""
-    return sorted("/dev/input/" + p.name for p in dev.glob(f"{dev.name}:*/input/input*/event*"))
+    """The /dev/input/event* nodes of the device's interfaces: under the
+    interface (xpad), or one level down under the HID device (usbhid)."""
+    nodes = set()
+    for pattern in (f"{dev.name}:*/input/input*/event*", f"{dev.name}:*/*/input/input*/event*"):
+        nodes.update("/dev/input/" + p.name for p in dev.glob(pattern))
+    return sorted(nodes)
 
 
 def stdin_line_ready(timeout):
