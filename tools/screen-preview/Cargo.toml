@@ -1,0 +1,13 @@
+[package]
+name = "screen-preview"
+description = "Host mockups of the OLED main screen (§6.8) in several font styles, as PNG files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+embedded-graphics = "=0.8.2"
+png = "=0.18.1"

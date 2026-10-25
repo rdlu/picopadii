@@ -17,6 +17,14 @@ run = [
   "cd tools/hwtest && python3 -I -m unittest -q",
 ]
 
+[tasks."screen-preview:fonts"]
+description = "Download the screen-preview fonts and convert them to BDF (tools/screen-preview/fonts/, gitignored)"
+run = "bash tools/screen-preview/fetch-fonts.sh"
+
+[tasks.screen-preview]
+description = "Render the OLED main-screen mockups to target/screen-preview/ (needs screen-preview:fonts once)"
+run = "cargo run -p screen-preview"
+
 [tasks.firmware]
 description = "Clippy and build the firmware for the RP2040 and the RP2350"
 dir = "pad-rp"

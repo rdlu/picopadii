@@ -12,3 +12,6 @@
 !**/tests/fixtures/*.bin
 __pycache__/
 /.claude/worktrees/
+
+# screen-preview: downloaded fonts, licences not cleared (FONTS.md)
+/tools/screen-preview/fonts/

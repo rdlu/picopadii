@@ -3,7 +3,7 @@
 # targets.
 [workspace]
 resolver = "3"
-members = ["crates/pad-core", "crates/pad-identity", "tools/vpad"]
+members = ["crates/pad-core", "crates/pad-identity", "tools/screen-preview", "tools/vpad"]
 exclude = ["pad-rp"]
 
 [workspace.package]
