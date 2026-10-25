@@ -5,7 +5,9 @@
 //! valid configurations. When M0 chooses a set, these tests check that
 //! set and the capture stays as a reference.
 
-use pad_identity::Descriptors;
+mod common;
+
+use common::{check_strings, config, parse};
 use pad_identity::xinput::{DESCRIPTORS, DESCRIPTORS_IF0, DESCRIPTORS_IF01};
 
 const CAPTURE: &[u8] = include_bytes!("fixtures/xinput-s16-gp2040.bin");
@@ -20,76 +22,6 @@ fn config_descriptor_matches_the_capture() {
     let mut buf = [0u8; 256];
     let n = DESCRIPTORS.write_config(&mut buf).unwrap();
     assert_eq!(buf[..n], CAPTURE[18..], "\nours:    {:02x?}\ncapture: {:02x?}", &buf[..n], &CAPTURE[18..]);
-}
-
-/// What a host learns from a configuration descriptor: for each
-/// interface, `(bInterfaceSubClass, bInterfaceProtocol, iInterface, the
-/// endpoint addresses)`.
-#[derive(Debug, PartialEq)]
-struct Parsed {
-    interfaces: Vec<(u8, u8, u8, Vec<u8>)>,
-}
-
-/// Walks a configuration descriptor as a host does, and checks its
-/// framing: the lengths, wTotalLength, bNumInterfaces, the interface
-/// numbers in order, bNumEndpoints, and no endpoint address twice.
-fn parse(config: &[u8]) -> Parsed {
-    assert_eq!(config[..2], [9, 0x02]);
-    assert_eq!(u16::from_le_bytes([config[2], config[3]]) as usize, config.len(), "wTotalLength");
-    let mut interfaces: Vec<(u8, u8, u8, Vec<u8>)> = Vec::new();
-    let mut endpoint_counts = Vec::new();
-    let mut at = config[0] as usize;
-    while at < config.len() {
-        let (len, kind) = (config[at] as usize, config[at + 1]);
-        assert!(len >= 2 && at + len <= config.len(), "descriptor at {at}");
-        let d = &config[at..at + len];
-        match kind {
-            0x04 => {
-                assert_eq!(len, 9);
-                assert_eq!(d[2] as usize, interfaces.len(), "bInterfaceNumber");
-                assert_eq!(d[3], 0, "bAlternateSetting");
-                interfaces.push((d[6], d[7], d[8], Vec::new()));
-                endpoint_counts.push(d[4] as usize);
-            }
-            0x05 => {
-                assert_eq!(len, 7);
-                interfaces.last_mut().expect("an endpoint before any interface").3.push(d[2]);
-            }
-            _ => assert!(!interfaces.is_empty(), "a class descriptor before any interface"),
-        }
-        at += len;
-    }
-    assert_eq!(config[4] as usize, interfaces.len(), "bNumInterfaces");
-    let counts: Vec<usize> = interfaces.iter().map(|i| i.3.len()).collect();
-    assert_eq!(counts, endpoint_counts, "bNumEndpoints");
-    let mut addresses: Vec<u8> = interfaces.iter().flat_map(|i| i.3.iter().copied()).collect();
-    let n = addresses.len();
-    addresses.sort();
-    addresses.dedup();
-    assert_eq!(addresses.len(), n, "an endpoint address twice");
-    Parsed { interfaces }
-}
-
-fn config(d: &Descriptors) -> Vec<u8> {
-    let mut buf = [0u8; 256];
-    let n = d.write_config(&mut buf).unwrap();
-    buf[..n].to_vec()
-}
-
-/// Each iInterface leads to the interface's own string (the lookup that
-/// the firmware's string handler uses), and only interfaces with a string
-/// have one.
-fn check_strings(d: &Descriptors, p: &Parsed) {
-    for (i, parsed) in d.interfaces.iter().zip(&p.interfaces) {
-        match i.string {
-            Some(s) => assert_eq!(d.interface_string(parsed.2), Some(s)),
-            None => assert_eq!(parsed.2, 0),
-        }
-    }
-    let strings = d.interfaces.iter().filter(|i| i.string.is_some()).count() as u8;
-    for index in [0, 1, 2, 3, 4 + strings] {
-        assert_eq!(d.interface_string(index), None, "string {index}");
-    }
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //!
 //! String indexes follow the order in which the glue allocates them:
 //! 1 manufacturer, 2 product, 3 serial, then one per interface string in
-//! interface order.
+//! interface order. An empty serial means none: `iSerialNumber` is 0, and
+//! index 3 stays unused.
 
 /// The device descriptor fields that an identity chooses.
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +20,7 @@ pub struct Device {
     pub release: u16,
     pub manufacturer: &'static str,
     pub product: &'static str,
+    /// Empty for no serial number.
     pub serial: &'static str,
     pub max_power_ma: u16,
     pub self_powered: bool,
@@ -91,7 +93,7 @@ impl Descriptors {
             rel_hi,
             1,
             2,
-            3,
+            if d.serial.is_empty() { 0 } else { 3 },
             1,
         ]
     }

@@ -167,6 +167,20 @@ trait Identity {
 }
 ```
 
+Now (M1), before the trait: each identity is a module with its
+`DESCRIPTORS` (device, interfaces, class descriptors as bytes), a
+`REPORT_DESCRIPTOR` for the HID ones, `encode(&Frame) -> [u8; N]` and,
+where the host sends something back, `feedback`. The XInput, HID gamepad,
+keyboard and Switch (HORI) identities are there; the virtual pad
+(`tools/vpad`) serves each of them to the real kernel drivers. A device
+with an empty serial string has `iSerialNumber` 0. The HID class
+requests (SET_IDLE, SET_PROTOCOL, SET_REPORT, GET_IDLE, GET_PROTOCOL) are
+answered by the glue: vpad does it in its EP0 handler, the firmware by
+embassy-usb's HID class or its own handler. If the firmware uses
+embassy-usb's HID class, that class writes the HID descriptor itself
+(`bcdHID` 1.10 there, 1.11 here), so the bytes on the wire are not
+exactly `DESCRIPTORS`; a host test should pin whichever the glue sends.
+
 The USB stack glue in `pad-rp` is the only code that knows the USB
 library. The identity code knows only bytes. That is what lets us test
 "PS4 report for this frame equals these 64 bytes" on Linux against a

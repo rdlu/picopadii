@@ -23,9 +23,9 @@ a requirement.
 | Priority | Identity | USB class | Needs | Difficulty |
 |---|---|---|---|---|
 | 1 | XInput (for the PC) | vendor 0xFF/0x5D | the gamepad interface, maybe the security interface for Windows (M0 decides); 20-byte report; rumble and LED input | medium |
-| 1 | HID gamepad (DInput) | HID | 9-byte report, VID:PID override | small |
-| 1 | Keyboard | HID boot keyboard | 32-byte bitmap report plus media keys | small |
-| 1 | Switch (HORI Pokken) | HID | 8-byte report, 1 ms. Test on the Switch 1 **and** the Switch 2 | small |
+| 1 | HID gamepad (DInput) | HID | 9-byte report: 14 buttons, hat, two sticks, two analog triggers; `1209:0001` | small |
+| 1 | Keyboard | HID boot keyboard | 8-byte boot report, 6 keys and the modifiers (6KRO); an NKRO bitmap and media keys only if a profile needs them; `1209:0002` | small |
+| 1 | Switch (HORI Pokken) | HID | 8-byte report in, 8 out, 1 ms; `0F0D:0092`. Test on the Switch 1 **and** the Switch 2 | small |
 | 2 | Switch 2 Pro | HID (+ bulk) | the C button, GL/GR, the controller image. Only if the HORI identity is not enough on the Switch 2. GP2040-CE added it on 2026-10-11, partly a draft | medium-large |
 | 3 | Switch Pro (Switch 1) | HID | handshake, subcommands, SPI flash emulation, 5 ms rate rule. A hitbox gains little: rumble and the Pro layout | medium-large |
 | 3 | SInput | HID | an open protocol that SDL 3 knows | later, if wanted |
@@ -56,6 +56,34 @@ What each platform gets:
 | PlayStation 5 | no | full, through a dongle |
 | Xbox 360 | no (the PC XInput identity does not pass the console's authentication) | with a real 360 pad as the dongle |
 | Xbox One / Series | no | full, through a dongle |
+
+### The HID identities (M1)
+
+The three HID identities are in `crates/pad-identity` (`hid_gamepad`,
+`keyboard`, `hori`); each module comment gives the report layout and the
+source of each byte. In short:
+
+- **HID gamepad** (`1209:0001`). Button usages are picked so that Linux
+  `hid-input` gives each logical button the evdev code that xpad gives an
+  Xbox 360 pad (`BTN_SOUTH`… `BTN_THUMBR`, Misc1 as
+  `BTN_TRIGGER_HAPPY1`), and the axes are xpad's too (sticks `ABS_X/Y`,
+  `ABS_RX/RY`; triggers `ABS_Z/RZ`). So SDL's evdev guess maps it with no
+  database entry. Checked through hid-generic on the virtual pad. Not
+  checked yet: the button numbers that Windows shows (the usages skip 3,
+  6 and 16).
+- **Keyboard** (`1209:0002`). The boot report of HID 1.11, 6KRO with
+  `ErrorRollOver`, the keys of a keymap (a default until the profile
+  gives one). NKRO is not worth it now: with SOCD cleaning, a profile needs
+  seven keys at once only for a seven-button chord, and an NKRO report
+  needs a second interface to keep the boot report for BIOS and KVMs.
+- **Switch (HORI)** (`0F0D:0092`, "HORI CO.,LTD." / "POKKEN
+  CONTROLLER"). No public byte dump of a real pad was found. The 86-byte
+  report descriptor is the widened one (16 buttons) of
+  progmem/Switch-Fightstick, which Switch 1 consoles take since 2017; SDL's
+  reader for this ID agrees on every byte of the report; GP2040-CE has the
+  same descriptor. Our choices: 1 ms endpoints (Switch-Fightstick: 5 ms),
+  no serial. On Linux it binds hid-generic (checked on the virtual pad).
+  **The Switch 1 and the Switch 2 must confirm it** (M1 hardware round).
 
 ### 5.1 Wireless (parked)
 
