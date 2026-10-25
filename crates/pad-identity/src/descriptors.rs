@@ -1,0 +1,150 @@
+//! A USB device and its interfaces, as data.
+//!
+//! String indexes follow the order in which the glue allocates them:
+//! 1 manufacturer, 2 product, 3 serial, then one per interface string in
+//! interface order.
+
+/// The device descriptor fields that an identity chooses.
+#[derive(Clone, Copy, Debug)]
+pub struct Device {
+    /// `bcdUSB`.
+    pub usb_version: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub protocol: u8,
+    pub max_packet_size_0: u8,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    /// `bcdDevice`.
+    pub release: u16,
+    pub manufacturer: &'static str,
+    pub product: &'static str,
+    pub serial: &'static str,
+    pub max_power_ma: u16,
+    pub self_powered: bool,
+    pub remote_wakeup: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EndpointKind {
+    Interrupt,
+    Bulk,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Endpoint {
+    /// The address with the direction bit: `0x81` is IN 1, `0x02` is OUT 2.
+    pub address: u8,
+    pub kind: EndpointKind,
+    pub max_packet_size: u16,
+    /// `bInterval`, in frames (ms at full speed).
+    pub interval: u8,
+}
+
+impl Endpoint {
+    pub const fn is_in(&self) -> bool {
+        self.address & 0x80 != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Interface {
+    pub class: u8,
+    pub subclass: u8,
+    pub protocol: u8,
+    pub string: Option<&'static str>,
+    /// Class-specific descriptors that come after the interface
+    /// descriptor: `(bDescriptorType, the bytes after the type)`.
+    pub class_descriptors: &'static [(u8, &'static [u8])],
+    pub endpoints: &'static [Endpoint],
+}
+
+/// One identity's device and interfaces.
+#[derive(Clone, Copy, Debug)]
+pub struct Descriptors {
+    pub device: Device,
+    pub interfaces: &'static [Interface],
+}
+
+impl Descriptors {
+    /// The 18-byte device descriptor.
+    pub fn device_descriptor(&self) -> [u8; 18] {
+        let d = &self.device;
+        let [usb_lo, usb_hi] = d.usb_version.to_le_bytes();
+        let [vid_lo, vid_hi] = d.vendor_id.to_le_bytes();
+        let [pid_lo, pid_hi] = d.product_id.to_le_bytes();
+        let [rel_lo, rel_hi] = d.release.to_le_bytes();
+        [
+            18,
+            0x01,
+            usb_lo,
+            usb_hi,
+            d.class,
+            d.subclass,
+            d.protocol,
+            d.max_packet_size_0,
+            vid_lo,
+            vid_hi,
+            pid_lo,
+            pid_hi,
+            rel_lo,
+            rel_hi,
+            1,
+            2,
+            3,
+            1,
+        ]
+    }
+
+    /// Writes the full configuration descriptor into `out` and returns its
+    /// length, or `None` if `out` is too small.
+    pub fn write_config(&self, out: &mut [u8]) -> Option<usize> {
+        let mut w = Writer { out, len: 0 };
+        let d = &self.device;
+        let attributes = 0x80 | if d.self_powered { 0x40 } else { 0 } | if d.remote_wakeup { 0x20 } else { 0 };
+        // wTotalLength is patched at the end.
+        w.put(&[9, 0x02, 0, 0, self.interfaces.len() as u8, 1, 0, attributes, (d.max_power_ma / 2) as u8])?;
+        let mut next_string = 4u8;
+        for (n, i) in self.interfaces.iter().enumerate() {
+            let string = match i.string {
+                Some(_) => {
+                    next_string += 1;
+                    next_string - 1
+                }
+                None => 0,
+            };
+            w.put(&[9, 0x04, n as u8, 0, i.endpoints.len() as u8, i.class, i.subclass, i.protocol, string])?;
+            for (kind, body) in i.class_descriptors {
+                w.put(&[body.len() as u8 + 2, *kind])?;
+                w.put(body)?;
+            }
+            for e in i.endpoints {
+                let kind = match e.kind {
+                    EndpointKind::Bulk => 0x02,
+                    EndpointKind::Interrupt => 0x03,
+                };
+                let [mps_lo, mps_hi] = e.max_packet_size.to_le_bytes();
+                w.put(&[7, 0x05, e.address, kind, mps_lo, mps_hi, e.interval])?;
+            }
+        }
+        let len = w.len;
+        let [lo, hi] = (len as u16).to_le_bytes();
+        w.out[2] = lo;
+        w.out[3] = hi;
+        Some(len)
+    }
+}
+
+struct Writer<'a> {
+    out: &'a mut [u8],
+    len: usize,
+}
+
+impl Writer<'_> {
+    fn put(&mut self, bytes: &[u8]) -> Option<()> {
+        let end = self.len + bytes.len();
+        self.out.get_mut(self.len..end)?.copy_from_slice(bytes);
+        self.len = end;
+        Some(())
+    }
+}

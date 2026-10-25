@@ -9,3 +9,4 @@
 /site/resources/
 .hugo_build.lock
 /pad-rp/target/
+!**/tests/fixtures/*.bin

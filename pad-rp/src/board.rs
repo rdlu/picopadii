@@ -1,0 +1,47 @@
+//! The S16 data for the M0 spike, written by hand.
+//!
+//! M1 replaces this with `pad-boards` and the S16 model file. The pins
+//! and the LED order come from GP2040-CE's `Haute42COSMOX` config and are
+//! not verified on the S16 yet (design §6.7: `source: unverified`).
+
+use pad_core::{Action, Buttons, Dpad, PinMap};
+
+/// The input GPIOs, in the order that `main` configures them.
+pub const INPUT_PINS: [u8; 20] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 26, 27];
+
+pub const PIN_MAP: PinMap = PinMap::empty()
+    .with(2, Action::Dpad(Dpad::UP))
+    .with(3, Action::Dpad(Dpad::DOWN))
+    .with(4, Action::Dpad(Dpad::RIGHT))
+    .with(5, Action::Dpad(Dpad::LEFT))
+    .with(6, Action::Button(Buttons::SOUTH))
+    .with(7, Action::Button(Buttons::EAST))
+    .with(8, Action::Button(Buttons::TR2))
+    .with(9, Action::Button(Buttons::TL2))
+    .with(10, Action::Button(Buttons::WEST))
+    .with(11, Action::Button(Buttons::NORTH))
+    .with(12, Action::Button(Buttons::TR))
+    .with(13, Action::Button(Buttons::TL))
+    .with(16, Action::Button(Buttons::SELECT))
+    .with(17, Action::Button(Buttons::START))
+    .with(18, Action::Button(Buttons::THUMBL))
+    .with(19, Action::Button(Buttons::THUMBR))
+    .with(20, Action::Button(Buttons::MODE))
+    .with(21, Action::Button(Buttons::MISC1))
+    .with(26, Action::Button(Buttons::THUMBL))
+    .with(27, Action::Dpad(Dpad::UP));
+
+/// The number of LEDs in the chain (one under each large key).
+pub const LED_COUNT: usize = 16;
+
+/// The GPIO of the key above each LED, in chain order.
+pub const LED_PINS: [u8; LED_COUNT] = [5, 3, 4, 2, 10, 11, 12, 13, 6, 7, 8, 9, 27, 18, 19, 26];
+
+/// Held at plug-in: restart into BOOTSEL. S1 + S2 (GP2040-CE GPIO 16 and
+/// 17, the Select and Start keys of the top row).
+pub const BOOTSEL_AT_BOOT: u64 = 1 << 16 | 1 << 17;
+
+/// Held for [`BOOTSEL_HOLD_MS`] while running: restart into BOOTSEL.
+/// S1 + S2 + A1 (GPIO 16, 17, 20).
+pub const BOOTSEL_HOTKEY: u64 = 1 << 16 | 1 << 17 | 1 << 20;
+pub const BOOTSEL_HOLD_MS: u64 = 2000;

@@ -1,0 +1,81 @@
+//! The glue between `pad_identity::xinput` and embassy-usb.
+
+use embassy_rp::peripherals::USB;
+use embassy_rp::usb::Driver;
+use embassy_usb::driver::{Direction, EndpointAddress};
+use embassy_usb::{Builder, Config, UsbVersion};
+use pad_identity::descriptors::{Descriptors, EndpointKind};
+use pad_identity::xinput::DESCRIPTORS;
+
+pub type UsbDriver = Driver<'static, USB>;
+pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
+pub type EpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
+
+/// The embassy-usb config for an identity's device descriptor.
+pub fn config(d: &Descriptors) -> Config<'static> {
+    let dev = &d.device;
+    let mut c = Config::new(dev.vendor_id, dev.product_id);
+    c.bcd_usb = if dev.usb_version == 0x0210 { UsbVersion::TwoOne } else { UsbVersion::Two };
+    c.device_class = dev.class;
+    c.device_sub_class = dev.subclass;
+    c.device_protocol = dev.protocol;
+    c.device_release = dev.release;
+    c.max_packet_size_0 = dev.max_packet_size_0;
+    c.manufacturer = Some(dev.manufacturer);
+    c.product = Some(dev.product);
+    c.serial_number = Some(dev.serial);
+    c.max_power = dev.max_power_ma;
+    c.self_powered = dev.self_powered;
+    c.supports_remote_wakeup = dev.remote_wakeup;
+    c.composite_with_iads = false;
+    c
+}
+
+/// Adds the XInput interfaces. Returns the gamepad's IN and OUT endpoints;
+/// the other endpoints are allocated for the descriptors and stay unused.
+pub fn build(builder: &mut Builder<'static, UsbDriver>) -> (EpIn, EpOut) {
+    let mut gamepad = None;
+    let mut func = builder.function(0xFF, 0xFF, 0xFF);
+    for (n, i) in DESCRIPTORS.interfaces.iter().enumerate() {
+        let mut iface = func.interface();
+        let string = i.string.map(|_| iface.string());
+        let mut alt = iface.alt_setting(i.class, i.subclass, i.protocol, string);
+        for (kind, body) in i.class_descriptors {
+            alt.descriptor(*kind, body);
+        }
+        let (mut ep_in, mut ep_out) = (None, None);
+        for e in i.endpoints {
+            debug_assert_eq!(e.kind, EndpointKind::Interrupt);
+            let index = (e.address & 0x0F) as usize;
+            if e.is_in() {
+                let addr = EndpointAddress::from_parts(index, Direction::In);
+                ep_in.get_or_insert(alt.endpoint_interrupt_in(Some(addr), e.max_packet_size, e.interval));
+            } else {
+                let addr = EndpointAddress::from_parts(index, Direction::Out);
+                ep_out.get_or_insert(alt.endpoint_interrupt_out(Some(addr), e.max_packet_size, e.interval));
+            }
+        }
+        if n == 0 {
+            gamepad = ep_in.zip(ep_out);
+        }
+    }
+    gamepad.expect("XInput interface 0 has an IN and an OUT endpoint")
+}
+
+/// The string of each interface that has one, by string index.
+pub struct Strings;
+
+impl embassy_usb::Handler for Strings {
+    fn get_string(&mut self, index: embassy_usb::types::StringIndex, _lang_id: u16) -> Option<&str> {
+        let mut next = 4u8;
+        for i in DESCRIPTORS.interfaces {
+            if let Some(s) = i.string {
+                if u8::from(index) == next {
+                    return Some(s);
+                }
+                next += 1;
+            }
+        }
+        None
+    }
+}

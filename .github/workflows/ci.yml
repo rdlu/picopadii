@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  host:
+    name: Library crates (host tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: The library crates build for the RP2040
+        run: cargo build -p pad-core -p pad-identity --target thumbv6m-none-eabi
+
+  firmware:
+    name: Firmware (${{ matrix.chip }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - chip: rp2040
+            args: ""
+          - chip: rp235x
+            args: --no-default-features --features rp235x --target thumbv8m.main-none-eabihf
+    defaults:
+      run:
+        working-directory: pad-rp
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --release ${{ matrix.args }} -- -D warnings
+      - run: cargo build --release ${{ matrix.args }}
+
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: "0.168.0"
+          extended: true
+      - run: hugo --source site --gc --minify

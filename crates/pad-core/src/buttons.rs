@@ -1,0 +1,84 @@
+//! The logical buttons.
+//!
+//! The bit positions are the same as in GP2040-CE (design §4.1), so
+//! hotkey masks and captures stay comparable. The names are the neutral
+//! Linux gamepad names that go on the wire (design §8.4).
+
+/// The logical buttons, one bit each. The D-pad is separate ([`Dpad`]).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Buttons(pub u32);
+
+impl Buttons {
+    pub const NONE: Self = Self(0);
+    /// B1: A on Xbox, Cross on PlayStation.
+    pub const SOUTH: Self = Self(1 << 0);
+    /// B2: B on Xbox, Circle on PlayStation.
+    pub const EAST: Self = Self(1 << 1);
+    /// B3: X on Xbox, Square on PlayStation.
+    pub const WEST: Self = Self(1 << 2);
+    /// B4: Y on Xbox, Triangle on PlayStation.
+    pub const NORTH: Self = Self(1 << 3);
+    /// L1.
+    pub const TL: Self = Self(1 << 4);
+    /// R1.
+    pub const TR: Self = Self(1 << 5);
+    /// L2.
+    pub const TL2: Self = Self(1 << 6);
+    /// R2.
+    pub const TR2: Self = Self(1 << 7);
+    /// S1: Back, Select, Minus.
+    pub const SELECT: Self = Self(1 << 8);
+    /// S2: Start, Plus.
+    pub const START: Self = Self(1 << 9);
+    /// L3.
+    pub const THUMBL: Self = Self(1 << 10);
+    /// R3.
+    pub const THUMBR: Self = Self(1 << 11);
+    /// A1: Guide, Home, PS.
+    pub const MODE: Self = Self(1 << 12);
+    /// A2: Capture.
+    pub const MISC1: Self = Self(1 << 13);
+
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl core::ops::BitOr for Buttons {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl core::ops::BitOrAssign for Buttons {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
+
+/// The D-pad directions, one bit each, before any cleaning.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Dpad(pub u8);
+
+impl Dpad {
+    pub const NONE: Self = Self(0);
+    pub const UP: Self = Self(1 << 0);
+    pub const DOWN: Self = Self(1 << 1);
+    pub const LEFT: Self = Self(1 << 2);
+    pub const RIGHT: Self = Self(1 << 3);
+
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl core::ops::BitOrAssign for Dpad {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
