@@ -360,39 +360,49 @@ def hexdump(data, width=16):
 
 
 MEASURE_PAGES = 5  # 0 the summary, 1-4 the histograms (docs/spike-m0.md)
-_EDGE = struct.Struct("<I7H")
-_SUMMARY = struct.Struct("<4B2H3IH3H")
+_EDGE_V1 = struct.Struct("<I7H")  # 18 bytes
+_EDGE_V2 = struct.Struct("<I8H")  # 20 bytes: `skipped` at offset 4
+_SUMMARY_V1 = struct.Struct("<4B2H3IH3H")  # up to offset 28
+_SUMMARY_V2 = struct.Struct("<4B2H3I2H")  # up to offset 24
 
 
-def decode_edges(block):
-    """Decodes one 18-byte edge block of the summary page."""
-    count, mean, mn, mx, p50, p99, armed_mean, armed_max = _EDGE.unpack(block)
-    return {"count": count, "taken_mean": mean, "taken_min": mn, "taken_max": mx,
+def decode_edges(block, version=2):
+    """Decodes one edge block of the summary page (18 bytes in v1, 20 in v2)."""
+    if version == 1:
+        count, mean, mn, mx, p50, p99, armed_mean, armed_max = _EDGE_V1.unpack(block)
+        skipped = None
+    else:
+        count, skipped, mean, mn, mx, p50, p99, armed_mean, armed_max = _EDGE_V2.unpack(block)
+    return {"count": count, "skipped": skipped, "taken_mean": mean, "taken_min": mn, "taken_max": mx,
             "taken_p50": p50, "taken_p99": p99, "armed_mean": armed_mean, "armed_max": armed_max}
 
 
-MEASURE_VERSIONS = (1,)
+MEASURE_VERSIONS = (1, 2)
 
 
 def decode_summary(page):
-    """Decodes page 0 of the measure request (layout version 1).
+    """Decodes page 0 of the measure request (layout versions 1 and 2,
+    docs/spike-m0.md "Measure stats request").
 
     Returns None for a short page or a version it does not know; the
     caller then shows a hex dump.
-
-    TODO: layout version 2 (a field for the skipped edges) is being
-    added. Decode it from the "Measure stats request" section of
-    docs/spike-m0.md (the page 0 table) once that lands; do not guess.
     """
     if len(page) < 64 or page[0] not in MEASURE_VERSIONS:
         return None
-    (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
-     pass_count, pass_mean_ns, pass_min_us, pass_max_us, _) = _SUMMARY.unpack_from(page)
+    if page[0] == 1:
+        (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
+         pass_count, pass_mean_ns, pass_min_us, pass_max_us, _) = _SUMMARY_V1.unpack_from(page)
+        keys, injected = decode_edges(page[28:46], 1), decode_edges(page[46:64], 1)
+    else:
+        (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
+         pass_count, pass_mean_ns, pass_max_us) = _SUMMARY_V2.unpack_from(page)
+        pass_min_us = None
+        keys, injected = decode_edges(page[24:44]), decode_edges(page[44:64])
     return {"version": version, "inject": bool(flags & 1), "interfaces": interfaces,
             "debounce_us": debounce_us, "bucket_us": bucket_us, "uptime_ms": uptime_ms,
             "reports": reports, "pass_count": pass_count, "pass_mean_ns": pass_mean_ns,
             "pass_min_us": pass_min_us, "pass_max_us": pass_max_us,
-            "keys": decode_edges(page[28:46]), "injected": decode_edges(page[46:64])}
+            "keys": keys, "injected": injected}
 
 
 def decode_histogram(lo, hi):
@@ -416,10 +426,12 @@ def decode_measure(pages):
              f"{'inject build' if s['inject'] else 'measure build'}, debounce {s['debounce_us']} us",
              f"uptime {s['uptime_ms'] / 1000:.1f} s, reports {s['reports']}",
              f"input pass: {s['pass_count']} timed, mean {s['pass_mean_ns'] / 1000:.2f} us, "
-             f"min {s['pass_min_us']} us, max {s['pass_max_us']} us"]
+             + (f"min {s['pass_min_us']} us, " if s["pass_min_us"] is not None else "")
+             + f"max {s['pass_max_us']} us"]
     for name, page_lo in (("keys", 1), ("injected", 3)):
         e = s[name]
-        lines.append(f"{name}: {e['count']} edges; edge->taken mean {e['taken_mean']} us, "
+        skipped = f" ({e['skipped']} skipped: waited over 20 ms for the host)" if e["skipped"] else ""
+        lines.append(f"{name}: {e['count']} edges{skipped}; edge->taken mean {e['taken_mean']} us, "
                      f"min {e['taken_min']}, p50 <= {e['taken_p50']}, p99 <= {e['taken_p99']}, "
                      f"max {e['taken_max']}; edge->armed mean {e['armed_mean']}, max {e['armed_max']}")
         if e["count"] and len(pages) > page_lo + 1:

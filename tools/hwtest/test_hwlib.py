@@ -255,13 +255,27 @@ class Measure(unittest.TestCase):
         self.assertEqual(lines[2], "0000: " + bytes(range(16)).hex(" "))
         self.assertEqual(lines[3], "0010: 10 11 12 13")
 
+    def test_version_2(self):
+        keys = struct.pack("<I8H", 10, 3, 700, 64, 2200, 768, 2240, 30, 60)
+        summary = struct.pack("<4B2H3I2H", 2, 1, 4, 0, 5000, 64, 12345, 999, 1000, 6100, 203)
+        page0 = summary + keys + bytes(20)
+        self.assertEqual(len(page0), 64)
+        s = hwlib.decode_summary(page0)
+        self.assertIsNone(s["pass_min_us"])
+        self.assertEqual(s["pass_max_us"], 203)
+        self.assertEqual(s["keys"]["skipped"], 3)
+        self.assertEqual(s["keys"]["taken_p99"], 2240)
+        text = "\n".join(hwlib.decode_measure([page0] + [bytes(64)] * 4))
+        self.assertIn("keys: 10 edges (3 skipped", text)
+        self.assertIn("mean 6.10 us, max 203 us", text)
+
     def test_unknown_version(self):
-        # Version 2 is not decoded yet: a hex dump of every page, no guess.
+        # An unknown version: a hex dump of every page, no guess.
         pages = self.pages()
-        pages[0] = bytes([2]) + pages[0][1:]
+        pages[0] = bytes([9]) + pages[0][1:]
         self.assertIsNone(hwlib.decode_summary(pages[0]))
         lines = hwlib.decode_measure(pages)
-        self.assertIn("unknown layout (version 2, 64 bytes)", lines[0])
+        self.assertIn("unknown layout (version 9, 64 bytes)", lines[0])
         self.assertEqual(sum(1 for line in lines if line.startswith("page ")), 5)
         self.assertNotIn("edges", "\n".join(lines))
 
