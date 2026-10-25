@@ -48,6 +48,10 @@ run = [
 description = "Build the UF2 files of the hardware round into pad-rp/target/uf2/"
 run = "bash tools/build-uf2.sh"
 
+[tasks.learn]
+description = "The learn wizard: a model file from the pad in learn mode (hold R3 at plug-in). Options after --, e.g. -- --base s16"
+run = "cargo run -q --release -p learn --"
+
 [tasks.descriptors]
 description = "Write the descriptors of each input mode, as sysfs shows them, to target/descriptors/ (hwtest --fixture)"
 run = "cargo run -q -p pad-rp-host-tests --bin descriptors -- target/descriptors"
@@ -136,5 +140,5 @@ python3 tools/hwtest/hwtest.py --label "${usage_label}" --fixture "{{vars.fixtur
 '''
 
 [tasks.vpad-test]
-description = "The identities through the kernel's drivers (xpad, hid-generic), on the virtual pad"
-run = "cargo test -p vpad --test xpad --test hid_gamepad --test keyboard --test hori -- --nocapture"
+description = "The identities through the kernel's drivers (xpad, hid-generic, hidraw), on the virtual pad"
+run = "cargo test -p vpad --test xpad --test hid_gamepad --test keyboard --test hori --test learn -- --nocapture"

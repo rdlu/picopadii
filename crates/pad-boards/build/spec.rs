@@ -1,14 +1,18 @@
 //! The board and model file format: parsing and validation (design §6.7).
 //!
 //! Used by `build.rs`, which turns the checked files into Rust consts,
-//! and by the host tests, which feed it broken files. std only: it never
-//! reaches the firmware.
+//! by the host tests, which feed it broken files, and by host tools as
+//! `pad_boards::spec` (feature `spec`). std only: it never reaches the
+//! firmware.
 
 // The tests use the checks but not every field.
 #![allow(dead_code)]
 
 use serde::Deserialize;
+// The std prelude: as `pad_boards::spec` this file is in a no_std crate.
 use std::collections::{BTreeMap, BTreeSet};
+#[allow(unused_imports)]
+use std::prelude::rust_2024::*;
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]

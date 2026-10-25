@@ -1,0 +1,13 @@
+[package]
+name = "pad-learn"
+description = "The learn wizard's logic: read the learn identity through hidraw, find the GPIO of each key, and write a model file. std, host only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pad-boards = { workspace = true, features = ["spec"] }
+pad-identity.workspace = true
+libc.workspace = true

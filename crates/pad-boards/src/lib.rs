@@ -12,6 +12,24 @@
 
 #![no_std]
 
+// `format!` and `vec!` for the spec module.
+#[cfg(feature = "spec")]
+#[macro_use]
+extern crate std;
+
+/// The file format and its checks: the code that `build.rs` runs, for
+/// host tools that read or write board and model files (feature `spec`,
+/// std only).
+#[cfg(feature = "spec")]
+#[path = "../build/spec.rs"]
+pub mod spec;
+
+/// The directory of the board files in this source tree:
+/// `boards/<board>/board.toml` and `boards/<board>/models/<model>.toml`
+/// (feature `spec`).
+#[cfg(feature = "spec")]
+pub const BOARDS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/boards");
+
 /// How far a piece of data is checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
