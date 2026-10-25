@@ -6,7 +6,7 @@ Steps (each one can be skipped with --skip):
   descriptors  the sysfs `descriptors` file, parsed; compared to --fixture
   keys         ask for each S16 key in turn, and read evdev
   usbmon       the interrupt IN reports for --duration seconds: rate, jitter
-  measure      the vendor request 'M' (0xC0 0x4D), if the firmware has it
+  measure      the vendor request 'M' (0xC0 0x4D); only with --measure
 
 The script only reads. The one request that goes to the pad is the
 measure control IN request. It does not load modules or change
@@ -467,10 +467,14 @@ def main():
     ap.add_argument("--duration", type=float, default=10.0, help="usbmon capture seconds")
     ap.add_argument("--out", default=".", help="directory for the report")
     ap.add_argument("--skip", default="", help="comma list of: " + ",".join(STEPS))
+    ap.add_argument("--measure", action="store_true",
+                    help="send the measure request (picopadii measure/inject builds only)")
     ap.add_argument("--device", help="sysfs name (e.g. 3-1) when more than one pad is found")
     ap.add_argument("--key-timeout", type=float, default=8.0, help="seconds to wait for each key")
     args = ap.parse_args()
     skip = {s for s in args.skip.split(",") if s}
+    if not args.measure:
+        skip.add("measure")
     if skip - set(STEPS):
         ap.error(f"unknown step(s) in --skip: {','.join(sorted(skip - set(STEPS)))}")
 
