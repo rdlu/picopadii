@@ -1,5 +1,7 @@
-//! picopadii firmware, M0 spike: XInput at the host's poll rate on core 0,
-//! the WS2812 chain and the OLED on core 1 (roadmap M0).
+//! picopadii firmware: the input loop and USB on core 0, the WS2812 chain
+//! and the OLED on core 1. The input mode (XInput, HID, keyboard, Switch)
+//! is chosen at boot by a held key (`profile::BOOT_KEYS`), and the USB
+//! device is built for that mode only.
 
 #![no_std]
 #![no_main]
@@ -8,24 +10,27 @@ mod board;
 mod crash;
 mod lights;
 mod measure;
+mod mode;
+mod profile;
 mod screen;
 mod snapshot;
-mod xinput;
+mod usb;
 
 use defmt::info;
 use defmt_rtt as _;
 use embassy_executor::{Executor, Spawner};
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
 use embassy_rp::multicore::{Stack, spawn_core1};
 use embassy_rp::peripherals::{DMA_CH0, PIO1, USB};
 use embassy_rp::pio::Pio;
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
-use embassy_rp::{bind_interrupts, dma, pio, usb};
+use embassy_rp::{bind_interrupts, dma, pio};
 use embassy_usb::driver::Endpoint as _;
 use embassy_usb::driver::EndpointIn as _;
 use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
-use pad_core::{Debouncer, Frame, PinSample, map};
+use mode::{MAX_REPORT, Mode};
+use pad_core::{Frame, PinSample, Pipeline};
 #[cfg(feature = "probe")]
 use panic_probe as _;
 use static_cell::StaticCell;
@@ -36,7 +41,7 @@ use static_cell::StaticCell;
 pub static IMAGE_DEF: embassy_rp::block::ImageDef = embassy_rp::block::ImageDef::secure_exe();
 
 bind_interrupts!(struct Irqs {
-    USBCTRL_IRQ => usb::InterruptHandler<USB>;
+    USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
     PIO1_IRQ_0 => pio::InterruptHandler<PIO1>;
     DMA_IRQ_0 => dma::InterruptHandler<DMA_CH0>;
 });
@@ -47,9 +52,10 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
-    info!("picopadii M0");
+    info!("picopadii M1");
 
-    // Core 1: the lights and the screen.
+    // Core 1: the lights and the screen. The pins are typed here; `board`
+    // checks at build time that the board data agrees.
     let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
     let program = PioWs2812Program::new(&mut common);
     let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
@@ -61,63 +67,58 @@ async fn main(spawner: Spawner) {
         });
     });
 
-    // Core 0: the inputs. The keys pull the pins low.
-    let pins = [
-        Input::new(p.PIN_2, Pull::Up),
-        Input::new(p.PIN_3, Pull::Up),
-        Input::new(p.PIN_4, Pull::Up),
-        Input::new(p.PIN_5, Pull::Up),
-        Input::new(p.PIN_6, Pull::Up),
-        Input::new(p.PIN_7, Pull::Up),
-        Input::new(p.PIN_8, Pull::Up),
-        Input::new(p.PIN_9, Pull::Up),
-        Input::new(p.PIN_10, Pull::Up),
-        Input::new(p.PIN_11, Pull::Up),
-        Input::new(p.PIN_12, Pull::Up),
-        Input::new(p.PIN_13, Pull::Up),
-        Input::new(p.PIN_16, Pull::Up),
-        Input::new(p.PIN_17, Pull::Up),
-        Input::new(p.PIN_18, Pull::Up),
-        Input::new(p.PIN_19, Pull::Up),
-        Input::new(p.PIN_20, Pull::Up),
-        Input::new(p.PIN_21, Pull::Up),
-        Input::new(p.PIN_26, Pull::Up),
-        Input::new(p.PIN_27, Pull::Up),
-    ];
-    // The way back to BOOTSEL: the spike has no other one on the S16. Not
-    // after a crash: the keys may still be held from before the reset (a
-    // crash loop goes to BOOTSEL by itself, `crash::BOOTSEL_AFTER`).
+    // Core 0: the inputs, from the board data. The keys pull the pins
+    // low. The loop reads them all at once from the GPIO bank
+    // (`read_pins`); the `Input`s keep the pins configured.
+    let pins = board::INPUT_GPIOS.map(|gpio| {
+        // SAFETY: each input GPIO is taken once, here, and no other code
+        // uses it: `board` checks at build time that no input is one of
+        // the typed pins that `main` and the core 1 tasks take.
+        Input::new(unsafe { AnyPin::steal(gpio) }, Pull::Up)
+    });
+    // The keys held at plug-in: the way back to BOOTSEL, and the input
+    // mode. Not after a crash: the keys may still be held from before the
+    // reset (a crash loop goes to BOOTSEL by itself, `crash::BOOTSEL_AFTER`),
+    // so the pad comes back in the default mode.
     embassy_time::Timer::after_millis(1).await;
-    if !crash::pending() && read_pins(&pins, &board::INPUT_PINS).0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
+    let held = read_pins();
+    let after_crash = crash::pending();
+    if !after_crash && held.0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
         info!("BOOTSEL keys held at boot");
         bootsel();
     }
+    let mode = if after_crash { profile::DEFAULT_MODE } else { profile::boot_mode(held) };
+    mode::set_active(mode);
+    info!("input mode: {}", mode.name());
 
     // A free pin on the S16 and on the Pico, for the latency method of
     // roadmap §2. It toggles only with the `measure` feature.
     let measure_pin = Output::new(p.PIN_22, Level::Low);
 
-    // Core 0: USB.
-    static CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+    // Core 0: USB, for the mode of this boot only.
+    static CONFIG_DESC: StaticCell<[u8; mode::CONFIG_DESC_LEN]> = StaticCell::new();
     static BOS_DESC: StaticCell<[u8; 64]> = StaticCell::new();
     static MSOS_DESC: StaticCell<[u8; 0]> = StaticCell::new();
-    // EP0 replies are built in this buffer, string descriptors too. A
-    // string descriptor can be 255 bytes (the XInput security string is
-    // 178), and embassy-usb panics on a smaller buffer.
-    static CONTROL_BUF: StaticCell<[u8; 256]> = StaticCell::new();
-    static REQUESTS: StaticCell<xinput::Requests> = StaticCell::new();
+    // EP0 replies are built in this buffer, string descriptors too. Every
+    // mode's longest reply fits (a host test checks it); embassy-usb
+    // panics on a smaller buffer.
+    static CONTROL_BUF: StaticCell<[u8; mode::CONTROL_BUF_LEN]> = StaticCell::new();
+    static REQUESTS: StaticCell<usb::Requests> = StaticCell::new();
 
-    let driver = usb::Driver::new(p.USB, Irqs);
+    let descriptors = mode.descriptors();
+    let driver = embassy_rp::usb::Driver::new(p.USB, Irqs);
     let mut builder = Builder::new(
         driver,
-        xinput::config(xinput::DESCRIPTORS),
-        CONFIG_DESC.init([0; 256]),
+        usb::config(descriptors),
+        CONFIG_DESC.init([0; mode::CONFIG_DESC_LEN]),
         BOS_DESC.init([0; 64]),
         MSOS_DESC.init([]),
-        CONTROL_BUF.init([0; 256]),
+        CONTROL_BUF.init([0; mode::CONTROL_BUF_LEN]),
     );
-    builder.handler(REQUESTS.init(xinput::Requests));
-    // Before the stats handler: both answer bRequest 0x4D.
+    builder.handler(REQUESTS.init(usb::Requests::new(mode)));
+    // Before the stats handler: both answer bRequest 0x4D. Both are vendor
+    // requests to the device, which no identity uses, so they answer in
+    // every mode.
     static CRASH_REQUEST: StaticCell<crash::CrashRequest> = StaticCell::new();
     builder.handler(CRASH_REQUEST.init(crash::CrashRequest));
     #[cfg(feature = "measure")]
@@ -125,25 +126,24 @@ async fn main(spawner: Spawner) {
         static STATS_REQUEST: StaticCell<measure::StatsRequest> = StaticCell::new();
         builder.handler(STATS_REQUEST.init(measure::StatsRequest));
     }
-    let (ep_in, ep_out) = xinput::build(&mut builder);
+    measure::set_interfaces(descriptors.interfaces.len() as u8);
+    let (ep_in, ep_out) = usb::build(&mut builder, descriptors);
     let usb = builder.build();
 
     spawner.spawn(usb_task(usb).unwrap());
-    spawner.spawn(feedback_task(ep_out).unwrap());
-    spawner.spawn(input_task(pins, board::INPUT_PINS, ep_in, measure_pin).unwrap());
+    if let Some(ep_out) = ep_out {
+        spawner.spawn(feedback_task(ep_out, mode).unwrap());
+    }
+    spawner.spawn(input_task(pins, mode, ep_in, measure_pin).unwrap());
     #[cfg(feature = "inject")]
     spawner.spawn(measure::inject_task().unwrap());
 }
 
-/// The pressed keys: the keys pull the pins low.
-fn read_pins(pins: &[Input<'static>], gpios: &[u8]) -> PinSample {
-    let mut sample = 0u64;
-    for (pin, gpio) in pins.iter().zip(gpios) {
-        if pin.is_low() {
-            sample |= 1 << gpio;
-        }
-    }
-    PinSample(sample)
+/// The pressed keys, from GPIO bank 0 in one read: the keys pull the pins
+/// low. Only the board's inputs count (all below GPIO 32, `board` checks).
+fn read_pins() -> PinSample {
+    let bank = embassy_rp::pac::SIO.gpio_in(0).read();
+    PinSample(!u64::from(bank) & board::INPUT_MASK)
 }
 
 /// Restarts into the ROM's USB bootloader (BOOTSEL), both interfaces on.
@@ -157,29 +157,40 @@ fn bootsel() -> ! {
 }
 
 #[embassy_executor::task]
-async fn usb_task(mut usb: UsbDevice<'static, xinput::UsbDriver>) -> ! {
+async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
     usb.run().await
 }
 
-/// Reads and debounces the keys each [`board::SCAN_US`], and sends a
-/// report when the state changes (design §9.6). The IN endpoint stays
-/// empty between changes, so the host gets a NAK; a change is armed at
-/// once and goes out at the next poll. While a report waits for the host,
-/// newer changes wait and the newest state goes out next. The loop never
-/// blocks on the host, so the lights and the hotkeys work without polls.
+/// Reads the keys each [`profile::SCAN_US`], runs the pipeline (debounce,
+/// map, the direction stages), and sends a report when the state changes
+/// (design §9.6). The IN endpoint stays empty between changes, so the
+/// host gets a NAK; a change is armed at once and goes out at the next
+/// poll. While a report waits for the host, newer changes wait and the
+/// newest state goes out next. The loop never blocks on the host, so the
+/// lights and the hotkeys work without polls.
+///
+/// "Changed" is the frame or the debounced pins, not the report bytes: an
+/// edge that the report does not show (a second key on the same button,
+/// a direction that SOCD cancels, the injected virtual button) still
+/// sends a report, so each timed edge has its own report.
 #[embassy_executor::task]
 async fn input_task(
-    pins: [Input<'static>; 20],
-    gpios: [u8; 20],
-    mut ep_in: xinput::EpIn,
+    // Held to keep the pins configured; `read_pins` reads the bank.
+    _pins: [Input<'static>; board::INPUT_GPIOS.len()],
+    mode: Mode,
+    mut ep_in: usb::EpIn,
     mut measure_pin: Output<'static>,
 ) {
     let mut frame = Frame::default();
-    let mut debounce = Debouncer::new(board::DEBOUNCE_US);
+    let mut pipeline = Pipeline::new(profile::settings_for(mode), profile::DEBOUNCE_US);
+    let mut report = [0u8; MAX_REPORT];
+    let len = mode.encode(&frame, &mut report);
+    usb::set_last_report(&report, len);
     let mut timing = measure::Timing::new();
-    let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_micros(board::SCAN_US));
-    // The frame of the report sent last, without its counter.
-    let mut sent: Option<Frame> = None;
+    let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_micros(profile::SCAN_US));
+    // What the report sent last was made from: the frame without its
+    // counter, and the debounced pins.
+    let mut sent: Option<(Frame, PinSample)> = None;
     let mut in_flight = false;
     let mut reports: u32 = 0;
     let mut since = embassy_time::Instant::now();
@@ -190,7 +201,7 @@ async fn input_task(
         ticker.next().await;
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
-        let sample = debounce.update(read_pins(&pins, &gpios), now);
+        let sample = pipeline.run(read_pins(), now, &profile::PIN_MAP, &mut frame);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {
@@ -201,40 +212,40 @@ async fn input_task(
             bootsel_since = None;
         }
         #[cfg(feature = "panic-test")]
-        if sample.0 & board::PANIC_TEST_KEYS == board::PANIC_TEST_KEYS {
+        if sample.0 & profile::PANIC_TEST_KEYS == profile::PANIC_TEST_KEYS {
             let held = *panic_since.get_or_insert_with(embassy_time::Instant::now);
-            if held.elapsed().as_millis() >= board::PANIC_TEST_HOLD_MS {
+            if held.elapsed().as_millis() >= profile::PANIC_TEST_HOLD_MS {
                 panic!("panic-test");
             }
         } else {
             panic_since = None;
         }
-        map(sample, &board::PIN_MAP, &mut frame);
         frame.buttons |= timing.sampled(sample);
         snapshot::publish(|s| s.pins = sample);
 
-        if !xinput::in_enabled() {
+        if !usb::in_enabled() {
             // Not configured, or a bus reset: send the state again later.
             sent = None;
             in_flight = false;
             timing.pass_end();
             continue;
         }
-        if in_flight && xinput::in_free() {
+        if in_flight && usb::in_free() {
             in_flight = false;
             timing.taken(now);
             reports += 1;
         }
-        let state = Frame { counter: 0, ..frame };
+        let state = (Frame { counter: 0, ..frame }, sample);
         if !in_flight && sent != Some(state) {
             frame.counter = frame.counter.wrapping_add(1);
-            let report = pad_identity::xinput::encode(&frame);
+            let len = mode.encode(&frame, &mut report);
             // The buffer is free, so the write arms the report and returns.
-            if ep_in.write(&report).await.is_ok() {
+            if ep_in.write(&report[..len]).await.is_ok() {
                 timing.armed(embassy_time::Instant::now().as_micros());
                 if cfg!(feature = "measure") {
                     measure_pin.toggle();
                 }
+                usb::set_last_report(&report, len);
                 sent = Some(state);
                 in_flight = true;
             }
@@ -249,13 +260,19 @@ async fn input_task(
     }
 }
 
-/// Rumble and the player LED from the host.
+/// The identity's OUT endpoint. XInput: rumble and the player LED. The
+/// Switch: the 8-byte output report, read and dropped (nothing is known
+/// to need an answer; `pad_identity::hori`). The HID gamepad and the
+/// keyboard have no OUT endpoint (the keyboard LEDs come on EP0).
 #[embassy_executor::task]
-async fn feedback_task(mut ep_out: xinput::EpOut) {
-    let mut buf = [0u8; 32];
+async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
+    let mut buf = [0u8; 64];
     loop {
         ep_out.wait_enabled().await;
         let Ok(n) = ep_out.read(&mut buf).await else { continue };
+        if mode != Mode::XInput {
+            continue;
+        }
         if let Some(fb) = pad_identity::xinput::feedback(&buf[..n]) {
             if let Some(r) = fb.rumble {
                 snapshot::publish(|s| s.rumble = r);

@@ -10,12 +10,15 @@ use pad_core::PinSample;
 #[derive(Clone, Copy, Default)]
 pub struct Snapshot {
     pub pins: PinSample,
-    /// Rumble from the host, left and right.
+    /// Rumble from the host, left and right (XInput).
     pub rumble: (u8, u8),
+    /// The keyboard LEDs from the host (keyboard mode): bit 0 Num Lock,
+    /// 1 Caps Lock, 2 Scroll Lock.
+    pub host_leds: u8,
 }
 
 static SNAPSHOT: Mutex<CriticalSectionRawMutex, Cell<Snapshot>> =
-    Mutex::new(Cell::new(Snapshot { pins: PinSample(0), rumble: (0, 0) }));
+    Mutex::new(Cell::new(Snapshot { pins: PinSample(0), rumble: (0, 0), host_leds: 0 }));
 
 pub fn publish(f: impl FnOnce(&mut Snapshot)) {
     SNAPSHOT.lock(|s| {

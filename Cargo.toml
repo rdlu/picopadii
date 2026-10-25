@@ -1,9 +1,16 @@
 # The host-testable library crates and the host tools. The firmware
 # binary (pad-rp) is a separate package: it builds only for the thumb
-# targets.
+# targets; its pure modules are tested on the host by pad-rp/host-tests.
 [workspace]
 resolver = "3"
-members = ["crates/pad-core", "crates/pad-identity", "crates/pad-boards", "tools/screen-preview", "tools/vpad"]
+members = [
+  "crates/pad-core",
+  "crates/pad-identity",
+  "crates/pad-boards",
+  "pad-rp/host-tests",
+  "tools/screen-preview",
+  "tools/vpad",
+]
 exclude = ["pad-rp"]
 
 [workspace.package]

@@ -1,4 +1,6 @@
-//! Core 1: the WS2812 chain, driven from the newest snapshot.
+//! Core 1: the WS2812 chain, driven from the newest snapshot: blue when
+//! idle, white under a pressed key, red for rumble (XInput), green idle
+//! while the host has Caps Lock on (keyboard mode).
 
 use crate::board::{LED_COUNT, LED_PINS};
 use crate::snapshot;
@@ -9,6 +11,9 @@ use smart_leds::RGB8;
 
 const IDLE: RGB8 = RGB8::new(0, 0, 24);
 const PRESSED: RGB8 = RGB8::new(96, 96, 96);
+/// The idle colour while the host has Caps Lock on (keyboard mode).
+const IDLE_CAPS: RGB8 = RGB8::new(0, 24, 0);
+const CAPS_LOCK: u8 = 1 << 1;
 
 /// One frame each 25 ms, as in design §6.5.
 #[embassy_executor::task]
@@ -17,8 +22,9 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>) {
     let mut frame = [IDLE; LED_COUNT];
     loop {
         let s = snapshot::read();
+        let idle = if s.host_leds & CAPS_LOCK != 0 { IDLE_CAPS } else { IDLE };
         for (led, pin) in frame.iter_mut().zip(LED_PINS) {
-            *led = if s.pins.is_pressed(pin as usize) { PRESSED } else { IDLE };
+            *led = if s.pins.is_pressed(pin as usize) { PRESSED } else { idle };
         }
         if s.rumble != (0, 0) {
             let r = s.rumble.0.max(s.rumble.1);

@@ -13,7 +13,7 @@
 //! interrupt, so the lights run between the refills. Only the changed
 //! pages go out, each in one transfer (about 3 ms at 400 kHz).
 
-use crate::{board, snapshot, xinput};
+use crate::{board, mode, snapshot, usb};
 use core::convert::Infallible;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -297,7 +297,7 @@ fn draw(canvas: &mut Canvas, found: &Found, frame: u32) {
     let _ = Text::with_baseline(line.as_str(), Point::zero(), style, Baseline::Top).draw(canvas);
 
     let mut line = TextLine::new();
-    line.push("XInput USB ").push(if xinput::in_enabled() { "on " } else { "-- " });
+    line.push(mode::active().name()).push(" USB ").push(if usb::in_enabled() { "on " } else { "-- " });
     match found.status {
         Some(st) => line.push("s").hex(st),
         None => line.push("s--"),

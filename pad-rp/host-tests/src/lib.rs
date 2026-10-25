@@ -1,0 +1,13 @@
+//! The pure modules of the firmware, compiled for the host: the same
+//! files as in `pad-rp/src`, so the tests in `tests/` check what the
+//! firmware builds. They have no hardware types; the rest of `pad-rp`
+//! (embassy, the PAC) builds only for the thumb targets.
+
+#![no_std]
+
+#[path = "../../src/board.rs"]
+pub mod board;
+#[path = "../../src/mode.rs"]
+pub mod mode;
+#[path = "../../src/profile.rs"]
+pub mod profile;

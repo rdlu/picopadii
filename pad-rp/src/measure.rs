@@ -4,7 +4,7 @@
 //!
 //! The input loop sends on change: it arms a report when the state
 //! changes and the IN buffer is free, and it sees the report taken when
-//! the buffer is free again, at most one scan later (`board::SCAN_US`).
+//! the buffer is free again, at most one scan later (`profile::SCAN_US`).
 //! An edge is timed from the scan that saw it to the scan that saw its
 //! report taken.
 //!
@@ -22,6 +22,8 @@ mod off {
     use pad_core::{Buttons, PinSample};
 
     pub struct Timing;
+
+    pub fn set_interfaces(_n: u8) {}
 
     impl Timing {
         pub fn new() -> Self {
@@ -52,11 +54,16 @@ mod imp {
 
     const FLAGS: u8 = if cfg!(feature = "inject") { FLAG_INJECT } else { 0 };
 
-    static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> = Mutex::new(RefCell::new(Stats::new(
-        FLAGS,
-        crate::xinput::DESCRIPTORS.interfaces.len() as u8,
-        crate::board::DEBOUNCE_US as u16,
-    )));
+    /// `interfaces` is set at boot, for the mode of this boot
+    /// ([`set_interfaces`]).
+    static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> =
+        Mutex::new(RefCell::new(Stats::new(FLAGS, 0, crate::profile::DEBOUNCE_US as u16)));
+
+    /// The `interfaces` field of the stats: `bNumInterfaces` of the
+    /// identity of this boot (4, 2 or 1 for XInput; 1 for the HID modes).
+    pub fn set_interfaces(n: u8) {
+        STATS.lock(|s| s.borrow_mut().interfaces = n);
+    }
 
     fn now_us() -> u64 {
         Instant::now().as_micros()
@@ -182,11 +189,16 @@ mod imp {
         }
     }
 
-    /// The virtual button of the injected presses. MISC1 (A2, Capture) has
-    /// no bit in the XInput report, so the host sees no press: the report
-    /// goes out each poll anyway, and the timing is the same.
+    /// The virtual button of the injected presses: the top bit of
+    /// [`Buttons`], which no identity encodes (XInput, the HID gamepad and
+    /// the Switch have 14 buttons, the keyboard's keymap has no key for
+    /// it), so the host and the games see nothing in any mode. The report
+    /// still goes out: the input loop sends when the frame changes, not
+    /// only when the report bytes do. (M0 used MISC1, which has no XInput
+    /// bit but is Capture on the Switch and a button or a key in the HID
+    /// modes.)
     #[cfg(feature = "inject")]
-    pub const VIRTUAL: Buttons = Buttons::MISC1;
+    pub const VIRTUAL: Buttons = Buttons(1 << 31);
 
     /// The time of the current injected press, while it is held.
     #[cfg(feature = "inject")]

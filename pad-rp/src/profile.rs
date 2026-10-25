@@ -1,0 +1,98 @@
+//! The profile compiled into the build (roadmap M1: "a config compiled
+//! into the build"): the pin map, the direction settings, the timing, the
+//! default input mode and the boot keys. Storage and gamepadii replace
+//! the constants later; the shapes stay.
+//!
+//! Keys are named by their board key ID ([`board::keys`]), not by GPIO,
+//! as on the wire (design §6.7).
+//!
+//! Pure: no hardware types. The host tests in `pad-rp/host-tests`
+//! include this file.
+
+use crate::board::{self, gpio, keys};
+use crate::mode::Mode;
+use pad_boards::KeyId;
+use pad_core::{Action, Buttons, Dpad, PinMap, PinSample, Settings};
+
+const fn pin(id: KeyId) -> usize {
+    gpio(id) as usize
+}
+
+/// The pin map: GP2040-CE's default action of each COSMOX pin, as the M0
+/// round checked on the S16 (20 of 20 keys).
+pub const PIN_MAP: PinMap = PinMap::empty()
+    .with(pin(keys::UP), Action::Dpad(Dpad::UP))
+    .with(pin(keys::DOWN), Action::Dpad(Dpad::DOWN))
+    .with(pin(keys::RIGHT), Action::Dpad(Dpad::RIGHT))
+    .with(pin(keys::LEFT), Action::Dpad(Dpad::LEFT))
+    .with(pin(keys::B1), Action::Button(Buttons::SOUTH))
+    .with(pin(keys::B2), Action::Button(Buttons::EAST))
+    .with(pin(keys::R2), Action::Button(Buttons::TR2))
+    .with(pin(keys::L2), Action::Button(Buttons::TL2))
+    .with(pin(keys::B3), Action::Button(Buttons::WEST))
+    .with(pin(keys::B4), Action::Button(Buttons::NORTH))
+    .with(pin(keys::R1), Action::Button(Buttons::TR))
+    .with(pin(keys::L1), Action::Button(Buttons::TL))
+    .with(pin(keys::S1), Action::Button(Buttons::SELECT))
+    .with(pin(keys::S2), Action::Button(Buttons::START))
+    .with(pin(keys::L3), Action::Button(Buttons::THUMBL))
+    .with(pin(keys::R3), Action::Button(Buttons::THUMBR))
+    .with(pin(keys::A1), Action::Button(Buttons::MODE))
+    .with(pin(keys::A2), Action::Button(Buttons::MISC1))
+    .with(pin(keys::L3B), Action::Button(Buttons::THUMBL))
+    .with(pin(keys::UP2), Action::Dpad(Dpad::UP));
+
+/// The direction stages: neutral SOCD, the D-pad as the D-pad, no 4-way,
+/// no invert. [`settings_for`] adapts it to the host.
+pub const SETTINGS: Settings = Settings::new();
+
+/// The settings to run in `mode`: SOCD "off" becomes neutral on a host
+/// that needs clean directions ([`Mode::host_needs_clean_socd`]).
+pub const fn settings_for(mode: Mode) -> Settings {
+    Settings { socd: SETTINGS.socd.for_host(mode.host_needs_clean_socd()), ..SETTINGS }
+}
+
+/// The debounce window (design §9.5): presses show at once, releases
+/// after this long with no pressed read.
+pub const DEBOUNCE_US: u32 = pad_core::debounce::DEFAULT_WINDOW_US;
+
+/// The key scan interval, in µs: a change waits at most this long before
+/// it is armed (design §9.6).
+pub const SCAN_US: u64 = 50;
+
+/// The input mode when no boot key is held.
+pub const DEFAULT_MODE: Mode = Mode::XInput;
+
+/// The boot keys (proposal, configuration §7.4): hold one key at plug-in
+/// to start in its mode for this boot. The first three are where the
+/// GP2040-CE defaults put the same kinds of mode (B1 Switch, B2 XInput,
+/// B3 the HID mode it calls DInput, R2 keyboard), so a player coming
+/// from the fork keeps the habit. B4 and R1 stay free: the Haute42
+/// defaults use them for PS5 and Xbox One, which are parked. None is S1,
+/// S2, A1 or A2, the keys of the BOOTSEL and panic-test combos, and all
+/// are common keys of the board (every model has them).
+pub const BOOT_KEYS: [(KeyId, Mode); 4] =
+    [(keys::B1, Mode::Switch), (keys::B2, Mode::XInput), (keys::B3, Mode::Hid), (keys::R2, Mode::Keyboard)];
+
+/// The mode for the keys held at plug-in. One boot key held: its mode.
+/// None, or several boot keys at once: the default. Keys that are not
+/// boot keys do not count.
+pub fn boot_mode(held: PinSample) -> Mode {
+    let mut chosen = None;
+    for (key, mode) in BOOT_KEYS {
+        if held.is_pressed(pin(key)) {
+            if chosen.is_some() {
+                return DEFAULT_MODE;
+            }
+            chosen = Some(mode);
+        }
+    }
+    chosen.unwrap_or(DEFAULT_MODE)
+}
+
+/// `panic-test` builds: held for [`PANIC_TEST_HOLD_MS`], panics, to try
+/// the crash record. S1 + S2 + A2.
+#[cfg_attr(not(feature = "panic-test"), allow(dead_code))]
+pub const PANIC_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::S2, keys::A2]);
+#[cfg_attr(not(feature = "panic-test"), allow(dead_code))]
+pub const PANIC_TEST_HOLD_MS: u64 = 2000;

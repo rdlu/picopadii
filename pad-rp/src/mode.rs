@@ -1,0 +1,129 @@
+//! The input modes: which USB identity the pad is for this boot.
+//!
+//! The mode is chosen once, at boot ([`crate::profile::boot_mode`]), and
+//! the USB device is built for that identity only. A change needs a new
+//! plug-in (configuration §7.4).
+//!
+//! Pure: no hardware types. The host tests in `pad-rp/host-tests` include
+//! this file.
+
+use core::sync::atomic::{AtomicU8, Ordering};
+use pad_core::Frame;
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, xinput};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Mode {
+    /// The Xbox 360 pad: Windows (xusb22), Linux (xpad), Steam.
+    XInput,
+    /// The HID gamepad ("DInput"), `1209:0001`.
+    Hid,
+    /// The boot keyboard, `1209:0002`.
+    Keyboard,
+    /// The HORI Pokkén pad for the Switch, `0F0D:0092`.
+    Switch,
+}
+
+/// The longest input report of any mode.
+pub const MAX_REPORT: usize = 20;
+
+/// The EP0 buffers that `main` gives embassy-usb. Every mode's longest
+/// EP0 reply must fit the control buffer: embassy-usb builds the string
+/// descriptors in it (and asserts, which halts the pad, when one does not
+/// fit: the M0 EP0 hang), and the identity handler copies its replies
+/// there (the HID report descriptor, the XInput capabilities). The
+/// configuration descriptor is written into its own buffer at build time.
+/// Host test: `pad-rp/host-tests`.
+pub const CONTROL_BUF_LEN: usize = 256;
+pub const CONFIG_DESC_LEN: usize = 256;
+
+impl Mode {
+    /// Every mode (the host tests).
+    #[allow(dead_code)]
+    pub const ALL: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
+
+    /// The name on the OLED and in the logs: at most 6 characters, so the
+    /// screen's status line keeps its width.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Mode::XInput => "XInput",
+            Mode::Hid => "HID",
+            Mode::Keyboard => "Keybd",
+            Mode::Switch => "Switch",
+        }
+    }
+
+    /// The identity's device and interfaces. XInput: the set of this
+    /// build (the descriptor test features of `docs/spike-m0.md`).
+    pub const fn descriptors(self) -> &'static Descriptors {
+        match self {
+            Mode::XInput => XINPUT_DESCRIPTORS,
+            Mode::Hid => &hid_gamepad::DESCRIPTORS,
+            Mode::Keyboard => &keyboard::DESCRIPTORS,
+            Mode::Switch => &hori::DESCRIPTORS,
+        }
+    }
+
+    /// The HID report descriptor, for the HID modes.
+    pub const fn report_descriptor(self) -> Option<&'static [u8]> {
+        match self {
+            Mode::XInput => None,
+            Mode::Hid => Some(hid_gamepad::REPORT_DESCRIPTOR),
+            Mode::Keyboard => Some(keyboard::REPORT_DESCRIPTOR),
+            Mode::Switch => Some(hori::REPORT_DESCRIPTOR),
+        }
+    }
+
+    /// The host may not take opposing directions, so SOCD "off" becomes
+    /// neutral ([`pad_core::SocdMode::for_host`]). The Switch: GP2040-CE
+    /// does the same for it (`resolveSOCDMode`), and Switch games are
+    /// not known to cope with left + right. The PC modes pass "off" on.
+    pub const fn host_needs_clean_socd(self) -> bool {
+        matches!(self, Mode::Switch)
+    }
+
+    /// Encodes a frame into `out` and returns the report length.
+    pub fn encode(self, f: &Frame, out: &mut [u8; MAX_REPORT]) -> usize {
+        fn put<const N: usize>(r: [u8; N], out: &mut [u8; MAX_REPORT]) -> usize {
+            out[..N].copy_from_slice(&r);
+            N
+        }
+        match self {
+            Mode::XInput => put(xinput::encode(f), out),
+            Mode::Hid => put(hid_gamepad::encode(f), out),
+            Mode::Keyboard => put(keyboard::encode(f), out),
+            Mode::Switch => put(hori::encode(f), out),
+        }
+    }
+
+    const fn from_u8(v: u8) -> Mode {
+        match v {
+            1 => Mode::Hid,
+            2 => Mode::Keyboard,
+            3 => Mode::Switch,
+            _ => Mode::XInput,
+        }
+    }
+}
+
+/// The XInput set of interfaces of this build.
+#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01")))]
+pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS;
+#[cfg(feature = "xinput-if0")]
+pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS_IF0;
+#[cfg(all(feature = "xinput-if01", not(feature = "xinput-if0")))]
+pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS_IF01;
+#[cfg(all(feature = "xinput-if0", feature = "xinput-if01"))]
+compile_error!("choose one of the features xinput-if0 and xinput-if01");
+
+static ACTIVE: AtomicU8 = AtomicU8::new(Mode::XInput as u8);
+
+/// Sets the mode of this boot, before the USB device is built.
+pub fn set_active(mode: Mode) {
+    ACTIVE.store(mode as u8, Ordering::Relaxed);
+}
+
+/// The mode of this boot (for the screen).
+pub fn active() -> Mode {
+    Mode::from_u8(ACTIVE.load(Ordering::Relaxed))
+}

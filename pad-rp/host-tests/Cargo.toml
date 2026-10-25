@@ -1,0 +1,23 @@
+[package]
+name = "pad-rp-host-tests"
+description = "Host tests for the pure modules of the firmware (pad-rp/src/board.rs, mode.rs, profile.rs), which pad-rp cannot run itself: it builds only for the thumb targets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+# A member of the root workspace, not of pad-rp's own.
+workspace = "../.."
+
+# The firmware features that the included modules test with cfg. None is
+# on here: the default XInput set, no panic-test.
+[features]
+panic-test = []
+xinput-if0 = []
+xinput-if01 = []
+
+[dependencies]
+pad-core.workspace = true
+pad-identity.workspace = true
+pad-boards.workspace = true

@@ -49,6 +49,7 @@ xinput-if01 = []
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
 pad-identity = { path = "../crates/pad-identity" }
+pad-boards = { path = "../crates/pad-boards" }
 
 embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }

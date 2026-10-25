@@ -1,0 +1,237 @@
+//! The glue between `pad_identity` and embassy-usb: the device of the
+//! mode of this boot, built from the identity's data, and its EP0
+//! answers.
+//!
+//! **The HID descriptors come from pad-identity, not from embassy-usb's
+//! HID class.** That class writes its own HID descriptor (`bcdHID` 1.10;
+//! pad-identity writes 1.11, the version of the spec the identities
+//! follow) and answers the class requests its own way. With our own
+//! interfaces and handler, the configuration descriptor on the wire is
+//! `Descriptors::write_config` byte for byte, the same bytes the host
+//! tests check and the virtual pad serves, and one handler answers what
+//! the virtual pad answers (plus GET_REPORT). The cost is this small
+//! handler.
+
+use crate::mode::{MAX_REPORT, Mode};
+use crate::snapshot;
+use core::cell::Cell;
+use embassy_rp::peripherals::USB;
+use embassy_rp::usb::Driver;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
+use embassy_usb::driver::{Direction, EndpointAddress};
+use embassy_usb::{Builder, Config, UsbVersion};
+use pad_identity::descriptors::{Descriptors, EndpointKind};
+use pad_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
+
+pub type UsbDriver = Driver<'static, USB>;
+pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
+pub type EpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
+
+/// The embassy-usb config for an identity's device descriptor.
+pub fn config(d: &Descriptors) -> Config<'static> {
+    let dev = &d.device;
+    let mut c = Config::new(dev.vendor_id, dev.product_id);
+    c.bcd_usb = if dev.usb_version == 0x0210 { UsbVersion::TwoOne } else { UsbVersion::Two };
+    c.device_class = dev.class;
+    c.device_sub_class = dev.subclass;
+    c.device_protocol = dev.protocol;
+    c.device_release = dev.release;
+    c.max_packet_size_0 = dev.max_packet_size_0;
+    c.manufacturer = Some(dev.manufacturer);
+    c.product = Some(dev.product);
+    // An empty serial is none: iSerialNumber 0 (descriptors.rs).
+    c.serial_number = (!dev.serial.is_empty()).then_some(dev.serial);
+    c.max_power = dev.max_power_ma;
+    c.self_powered = dev.self_powered;
+    c.supports_remote_wakeup = dev.remote_wakeup;
+    c.composite_with_iads = false;
+    c
+}
+
+/// Adds the identity's interfaces, as its data gives them. Returns the
+/// first interface's IN endpoint and its OUT endpoint, if it has one; the
+/// other endpoints are allocated for the descriptors and stay unused.
+pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> (EpIn, Option<EpOut>) {
+    let mut first = None;
+    let mut func = builder.function(d.device.class, d.device.subclass, d.device.protocol);
+    for (n, i) in d.interfaces.iter().enumerate() {
+        let mut iface = func.interface();
+        let string = i.string.map(|_| iface.string());
+        let mut alt = iface.alt_setting(i.class, i.subclass, i.protocol, string);
+        for (kind, body) in i.class_descriptors {
+            alt.descriptor(*kind, body);
+        }
+        let (mut ep_in, mut ep_out) = (None, None);
+        for e in i.endpoints {
+            debug_assert_eq!(e.kind, EndpointKind::Interrupt);
+            let index = (e.address & 0x0F) as usize;
+            if e.is_in() {
+                let addr = EndpointAddress::from_parts(index, Direction::In);
+                ep_in.get_or_insert(alt.endpoint_interrupt_in(Some(addr), e.max_packet_size, e.interval));
+            } else {
+                let addr = EndpointAddress::from_parts(index, Direction::Out);
+                ep_out.get_or_insert(alt.endpoint_interrupt_out(Some(addr), e.max_packet_size, e.interval));
+            }
+        }
+        if n == 0 {
+            first = ep_in.map(|ep_in| (ep_in, ep_out));
+        }
+    }
+    first.expect("interface 0 has an IN endpoint")
+}
+
+/// The endpoint number of the reports: IN 1 (0x81) in every identity
+/// (host test in `pad-rp/host-tests`).
+const REPORT_IN: usize = 1;
+
+/// The report IN endpoint is enabled (the host has configured the pad).
+pub fn in_enabled() -> bool {
+    embassy_rp::pac::USB_DPRAM.ep_in_control(REPORT_IN - 1).read().enable()
+}
+
+/// The report armed last on the IN endpoint has gone to the host, or none
+/// is armed. Then a `write` arms at once and does not wait. The driver
+/// has no call for this; the bit is the one its `write` waits on.
+pub fn in_free() -> bool {
+    !embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().available(0)
+}
+
+/// The input report sent last, for the HID GET_REPORT request: the bytes
+/// and the length.
+static LAST_REPORT: Mutex<CriticalSectionRawMutex, Cell<([u8; MAX_REPORT], usize)>> =
+    Mutex::new(Cell::new(([0; MAX_REPORT], 0)));
+
+/// Notes the report the input loop sent (or will send first).
+pub fn set_last_report(report: &[u8; MAX_REPORT], len: usize) {
+    LAST_REPORT.lock(|r| r.set((*report, len)));
+}
+
+/// The HID report types in the high byte of `wValue` (HID 1.11 §7.2.1).
+const REPORT_INPUT: u8 = 1;
+const REPORT_OUTPUT: u8 = 2;
+
+/// The identity's answers on EP0, for the mode of this boot:
+///
+/// - every mode: the interface strings (the XInput security string);
+/// - XInput: the capabilities requests, xpad's probe request among them
+///   (`pad_identity::xinput::capabilities`);
+/// - the HID modes, on interface 0: GET_DESCRIPTOR of the report
+///   descriptor and of the HID descriptor (HID 1.11 §7.1), and the class
+///   requests (§7.2). GET_REPORT gives the input report sent last;
+///   SET_REPORT of an output report goes to the identity's feedback (the
+///   keyboard LEDs), others are taken and dropped; SET_IDLE and
+///   SET_PROTOCOL are kept for GET_IDLE and GET_PROTOCOL, and change
+///   nothing: the pad sends on change (idle 0) and the keyboard's report
+///   is the boot report in both protocols.
+///
+/// One handler: embassy-usb takes four.
+pub struct Requests {
+    mode: Mode,
+    /// The HID idle rate, in 4 ms units (HID 1.11 §7.2.4).
+    idle: u8,
+    /// The HID protocol: 0 boot, 1 report (the default after reset).
+    protocol: u8,
+}
+
+impl Requests {
+    pub const fn new(mode: Mode) -> Self {
+        Self { mode, idle: 0, protocol: 1 }
+    }
+
+    /// The HID descriptor as it is in the configuration: length, type,
+    /// body.
+    fn hid_descriptor(&self, buf: &mut [u8]) -> Option<usize> {
+        let iface = self.mode.descriptors().interfaces.first()?;
+        let (_, body) = iface.class_descriptors.iter().find(|(kind, _)| *kind == DT_HID)?;
+        let len = body.len() + 2;
+        let out = buf.get_mut(..len)?;
+        out[0] = len as u8;
+        out[1] = DT_HID;
+        out[2..].copy_from_slice(body);
+        Some(len)
+    }
+}
+
+/// A HID request to interface 0 of a HID identity.
+fn is_hid(mode: Mode, req: &Request) -> bool {
+    mode.report_descriptor().is_some() && req.recipient == Recipient::Interface && req.index == 0
+}
+
+impl embassy_usb::Handler for Requests {
+    fn get_string(&mut self, index: embassy_usb::types::StringIndex, _lang_id: u16) -> Option<&str> {
+        self.mode.descriptors().interface_string(index.into())
+    }
+
+    fn control_in<'a>(&'a mut self, req: Request, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
+        if self.mode == Mode::XInput {
+            if req.request_type != RequestType::Vendor || req.recipient != Recipient::Interface {
+                return None;
+            }
+            let reply = pad_identity::xinput::capabilities(req.request, req.value, req.index)?;
+            let out = buf.get_mut(..reply.len())?;
+            out.copy_from_slice(reply);
+            return Some(InResponse::Accepted(out));
+        }
+        if !is_hid(self.mode, &req) {
+            return None;
+        }
+        let [_, high] = req.value.to_le_bytes();
+        let len = match (req.request_type, req.request) {
+            (RequestType::Standard, Request::GET_DESCRIPTOR) => match high {
+                DT_REPORT => {
+                    let rd = self.mode.report_descriptor()?;
+                    buf.get_mut(..rd.len())?.copy_from_slice(rd);
+                    Some(rd.len())
+                }
+                DT_HID => self.hid_descriptor(buf),
+                _ => None,
+            },
+            (RequestType::Class, GET_REPORT) if high == REPORT_INPUT => {
+                let (report, len) = LAST_REPORT.lock(|r| r.get());
+                buf.get_mut(..len)?.copy_from_slice(&report[..len]);
+                Some(len)
+            }
+            (RequestType::Class, GET_IDLE) => {
+                *buf.first_mut()? = self.idle;
+                Some(1)
+            }
+            (RequestType::Class, GET_PROTOCOL) => {
+                *buf.first_mut()? = self.protocol;
+                Some(1)
+            }
+            _ => None,
+        };
+        Some(match len {
+            Some(len) => InResponse::Accepted(&buf[..len]),
+            None => InResponse::Rejected,
+        })
+    }
+
+    fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {
+        if req.request_type != RequestType::Class || !is_hid(self.mode, &req) {
+            return None;
+        }
+        let [low, high] = req.value.to_le_bytes();
+        Some(match req.request {
+            SET_IDLE => {
+                self.idle = high;
+                OutResponse::Accepted
+            }
+            SET_PROTOCOL if low <= 1 => {
+                self.protocol = low;
+                OutResponse::Accepted
+            }
+            SET_REPORT => {
+                if self.mode == Mode::Keyboard
+                    && high == REPORT_OUTPUT
+                    && let Some(fb) = pad_identity::keyboard::feedback(data)
+                {
+                    snapshot::publish(|s| s.host_leds = fb.led.unwrap_or(0));
+                }
+                OutResponse::Accepted
+            }
+            _ => OutResponse::Rejected,
+        })
+    }
+}
