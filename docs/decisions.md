@@ -30,6 +30,8 @@ decision. Each line links to the section that has the details.
 - The S16 keys are `measured` by the learn wizard; the positions stay
   the drawn ones, which are right on the OLED (the wizard's 12 mm grid
   is too coarse).
+- 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
+  with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
 - The HORI identity works on the Switch 1 and the Switch 2 (round 4).
   The Switch 2 Pro identity stays in M4 because the owner wants its
