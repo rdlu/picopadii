@@ -3,7 +3,7 @@
 //! `dummy_hcd` answers SET_ADDRESS, and the feature and status requests
 //! that it knows, by itself; the rest come here.
 
-use pad_identity::Descriptors;
+use pad_identity::{Descriptors, hid};
 
 /// A setup packet (`struct usb_ctrlrequest`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,6 +72,8 @@ pub struct Ep0 {
     /// The replies to vendor IN requests to an interface, by `bRequest`,
     /// `wValue` and `wIndex`; `None` stalls them.
     vendor_in: Option<VendorIn>,
+    /// The report descriptor of interface 0, for a HID identity.
+    hid_report: Option<&'static [u8]>,
 }
 
 /// An identity's vendor IN requests to an interface: `bRequest`, `wValue`,
@@ -80,7 +82,17 @@ pub type VendorIn = fn(u8, u16, u16) -> Option<&'static [u8]>;
 
 impl Ep0 {
     pub fn new(descriptors: Descriptors, config: Vec<u8>) -> Self {
-        Self { descriptors, config, vendor_in: None }
+        Self { descriptors, config, vendor_in: None, hid_report: None }
+    }
+
+    /// Makes interface 0 a HID interface with this report descriptor: it
+    /// answers GET_DESCRIPTOR for the HID and report descriptors (HID 1.11
+    /// §7.1) and the class requests that usbhid sends (§7.2): SET_IDLE,
+    /// SET_PROTOCOL and SET_REPORT are acked, GET_IDLE gives 0 (report on
+    /// change only), GET_PROTOCOL 1 (report protocol), GET_REPORT stalls.
+    pub fn with_hid_report(mut self, report_descriptor: &'static [u8]) -> Self {
+        self.hid_report = Some(report_descriptor);
+        self
     }
 
     /// Answers vendor IN requests to an interface, such as the XInput
@@ -104,7 +116,7 @@ impl Ep0 {
         match index {
             1 => Some(d.manufacturer),
             2 => Some(d.product),
-            3 => Some(d.serial),
+            3 => Some(d.serial).filter(|s| !s.is_empty()),
             n => self.descriptors.interfaces.iter().filter_map(|i| i.string).nth(n.checked_sub(4)? as usize),
         }
     }
@@ -114,6 +126,9 @@ impl Ep0 {
         let kind = s.request_type & 0x60;
         let recipient = s.request_type & 0x1F;
         let reply = match (kind, s.request) {
+            (0x00, GET_DESCRIPTOR) if s.request_type == 0x81 && self.hid_report.is_some() && s.index == 0 => {
+                self.hid_descriptor(s.value)
+            }
             (0x00, GET_DESCRIPTOR) if s.request_type & 0x80 != 0 => self.descriptor(s.value),
             (0x00, GET_CONFIGURATION) => Reply::Data(vec![configuration]),
             (0x00, SET_CONFIGURATION) if s.value <= 1 => Reply::Configure(s.value as u8),
@@ -134,6 +149,14 @@ impl Ep0 {
                 Some(reply) => Reply::Data(reply.to_vec()),
                 None => Reply::Stall,
             },
+            (0x20, _) if recipient == 1 && s.index == 0 && self.hid_report.is_some() => {
+                match (s.request_type & 0x80 != 0, s.request) {
+                    (false, hid::SET_IDLE | hid::SET_PROTOCOL | hid::SET_REPORT) => Reply::Ack,
+                    (true, hid::GET_IDLE) => Reply::Data(vec![0]),
+                    (true, hid::GET_PROTOCOL) => Reply::Data(vec![1]),
+                    _ => Reply::Stall,
+                }
+            }
             _ => Reply::Stall,
         };
         match reply {
@@ -147,6 +170,27 @@ impl Ep0 {
 
     fn has_interface(&self, index: u16) -> bool {
         (index as usize) < self.descriptors.interfaces.len()
+    }
+
+    /// GET_DESCRIPTOR to interface 0 of a HID identity: the report
+    /// descriptor, or the HID descriptor as it is in the configuration.
+    fn hid_descriptor(&self, value: u16) -> Reply {
+        let [_, kind] = value.to_le_bytes();
+        match kind {
+            hid::DT_REPORT => Reply::Data(self.hid_report.unwrap_or_default().to_vec()),
+            hid::DT_HID => {
+                let mut at = 0;
+                while at + 1 < self.config.len() && self.config[at] != 0 {
+                    let len = self.config[at] as usize;
+                    if self.config[at + 1] == hid::DT_HID {
+                        return Reply::Data(self.config[at..at + len].to_vec());
+                    }
+                    at += len;
+                }
+                Reply::Stall
+            }
+            _ => Reply::Stall,
+        }
     }
 
     fn descriptor(&self, value: u16) -> Reply {
@@ -289,6 +333,39 @@ mod tests {
         let e = ep0();
         assert_eq!(data(e.handle(&setup([0x80, 0x00, 0, 0, 0, 0, 2, 0]), 1)), [0, 0]);
         assert_eq!(data(e.handle(&setup([0x82, 0x00, 0, 0, 0x81, 0, 2, 0]), 1)), [0, 0]);
+    }
+
+    fn hid_ep0() -> Ep0 {
+        use pad_identity::keyboard::{DESCRIPTORS, REPORT_DESCRIPTOR};
+        let mut config = [0u8; 512];
+        let n = DESCRIPTORS.write_config(&mut config).unwrap();
+        Ep0::new(DESCRIPTORS, config[..n].to_vec()).with_hid_report(REPORT_DESCRIPTOR)
+    }
+
+    #[test]
+    fn hid_descriptors() {
+        let e = hid_ep0();
+        // usbhid: the report descriptor, wLength = wDescriptorLength.
+        let r = data(e.handle(&setup([0x81, 0x06, 0x00, 0x22, 0, 0, 0xFF, 0]), 1));
+        assert_eq!(r, pad_identity::keyboard::REPORT_DESCRIPTOR);
+        let h = data(e.handle(&setup([0x81, 0x06, 0x00, 0x21, 0, 0, 9, 0]), 1));
+        assert_eq!(h[..2], [9, 0x21]);
+        assert_eq!(u16::from_le_bytes([h[7], h[8]]) as usize, r.len());
+        assert_eq!(e.handle(&setup([0x81, 0x06, 0x00, 0x22, 1, 0, 0xFF, 0]), 1), Reply::Stall);
+        // No serial number.
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x03, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
+    }
+
+    #[test]
+    fn hid_class_requests() {
+        let e = hid_ep0();
+        assert_eq!(e.handle(&setup([0x21, 0x0A, 0, 0, 0, 0, 0, 0]), 1), Reply::Ack);
+        assert_eq!(e.handle(&setup([0x21, 0x0B, 1, 0, 0, 0, 0, 0]), 1), Reply::Ack);
+        assert_eq!(e.handle(&setup([0x21, 0x09, 0, 2, 0, 0, 1, 0]), 1), Reply::Ack);
+        assert_eq!(data(e.handle(&setup([0xA1, 0x02, 0, 0, 0, 0, 1, 0]), 1)), [0]);
+        assert_eq!(data(e.handle(&setup([0xA1, 0x03, 0, 0, 0, 0, 1, 0]), 1)), [1]);
+        assert_eq!(e.handle(&setup([0xA1, 0x01, 0, 1, 0, 0, 8, 0]), 1), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x21, 0x0A, 0, 0, 1, 0, 0, 0]), 1), Reply::Stall);
     }
 
     #[test]

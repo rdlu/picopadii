@@ -123,5 +123,5 @@ python3 tools/hwtest/hwtest.py --label "${usage_label}" --fixture "{{vars.fixtur
 '''
 
 [tasks.vpad-test]
-description = "The XInput identity through the kernel's xpad driver, on the virtual pad"
-run = "cargo test -p vpad --test xpad -- --nocapture"
+description = "The identities through the kernel's drivers (xpad, hid-generic), on the virtual pad"
+run = "cargo test -p vpad --test xpad --test hid_gamepad --test keyboard --test hori -- --nocapture"

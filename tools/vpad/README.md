@@ -8,7 +8,9 @@ host driver binds to the device (xpad for XInput), so a test can read
 the result through evdev with no board. This is layer 2 of the tests in
 [docs/process.md](../../docs/process.md).
 
-Only the XInput identity is available now.
+The identities: `xinput` (045e:028e, through xpad), `hid` (the HID
+gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap) and
+`hori` (the Switch pad, 0f0d:0092); the last three through hid-generic.
 
 ## Set up (each boot)
 
@@ -58,7 +60,11 @@ real USB devices.
 cargo run -p vpad -- xinput                 # states from stdin
 cargo run -p vpad -- xinput --script 'south@100ms,none@50ms,dpad-up+east@200ms'
 cargo run -p vpad -- xinput --script 'start@1s' --once -v
+cargo run -p vpad -- hid --script 'dpad-up+south@2s' --once
 ```
+
+The keyboard identity types into the desktop like a real keyboard:
+`vpad keyboard` with `start` sends Enter to the focused window.
 
 A state is a `+` list of names: `south east west north tl tr tl2 tr2
 select start thumbl thumbr mode misc1 dpad-up dpad-down dpad-left
@@ -77,10 +83,21 @@ for it.
 ## Test
 
 ```sh
+mise run vpad-test        # all four, or one:
 cargo test -p vpad --test xpad -- --nocapture
 ```
 
-The test starts `vpad xinput`, waits for the new 045e:028e evdev node on
+Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
+`hori`): cargo runs test binaries one at a time, so only one virtual pad
+is on the dummy UDC at once.
+
+The keyboard test presses keys only when it can open the evdev node and
+grab it (`EVIOCGRAB`), so nothing reaches the desktop. Keyboard nodes are
+not given to the seat user by default: without the dummy_hcd rule above,
+the test checks hid-generic and the declared keys in sysfs, says `SKIP`
+for the presses and passes.
+
+The xpad test starts `vpad xinput`, waits for the new 045e:028e evdev node on
 `dummy_hcd`, checks full speed, presses each input in turn and checks
 the evdev events. Without `/dev/raw-gadget` it prints `SKIP` and passes,
 so `cargo test` stays green on machines without the modules.
@@ -102,3 +119,6 @@ example Steam) can also hide the events.
   capabilities, as from the firmware (`pad_identity::xinput::capabilities`).
   A first-party wired pad stalls it.
 - `vpad` sends a report each time the host polls, not only on change.
+- For the HID identities, EP0 answers the HID and report descriptors and
+  acks SET_IDLE, SET_PROTOCOL and SET_REPORT (the keyboard LEDs, logged);
+  GET_REPORT stalls.

@@ -5,13 +5,15 @@ use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
-use vpad::gadget::{self, Options, Shared, XINPUT};
+use vpad::gadget::{self, IDENTITIES, Options, Shared};
 use vpad::script::{self, Held, Line, Step};
 
 const USAGE: &str = "\
-usage: vpad xinput [options]
+usage: vpad IDENTITY [options]
 
-Presents the XInput identity on dummy_hcd through /dev/raw-gadget.
+Presents an identity on dummy_hcd through /dev/raw-gadget. IDENTITY is
+xinput (045e:028e), hid (the HID gamepad, 1209:0001), keyboard
+(1209:0002, the default keymap) or hori (the Switch pad, 0f0d:0092).
 
 options:
   --script STEPS     hold each state for its time, then release all.
@@ -40,14 +42,16 @@ fn main() -> ExitCode {
 
 fn run(args: Vec<String>) -> Result<(), String> {
     let mut args = args.into_iter();
-    match args.next().as_deref() {
-        Some("xinput") => {}
+    let id = match args.next().as_deref() {
         Some("-h" | "--help") | None => {
             println!("{USAGE}");
             return Ok(());
         }
-        Some(other) => return Err(format!("unknown identity `{other}`\n\n{USAGE}")),
-    }
+        Some(name) => match IDENTITIES.iter().find(|i| i.name == name) {
+            Some(id) => *id,
+            None => return Err(format!("unknown identity `{name}`\n\n{USAGE}")),
+        },
+    };
 
     let mut opts = Options::default();
     let mut steps: Option<Vec<Step>> = None;
@@ -72,7 +76,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         Some(steps) => thread::spawn(move || play(&input, &steps, delay, once)),
         None => thread::spawn(move || read_stdin(&input)),
     };
-    gadget::run(XINPUT, &opts, shared).map_err(|e| e.to_string())
+    gadget::run(id, &opts, shared).map_err(|e| e.to_string())
 }
 
 fn hold(shared: &Shared, held: Held) {

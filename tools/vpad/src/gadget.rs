@@ -5,7 +5,7 @@ use crate::endpoints::{endpoint_descriptors, patch_config, plan};
 use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::Frame;
-use pad_identity::{Descriptors, Endpoint, Feedback, xinput};
+use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, xinput};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -22,6 +22,8 @@ pub struct Identity {
     /// The replies to vendor IN requests to an interface (the firmware
     /// gives the same); `None` stalls them.
     pub vendor_in: Option<VendorIn>,
+    /// The report descriptor of interface 0, for a HID identity.
+    pub hid_report: Option<&'static [u8]>,
 }
 
 pub const XINPUT: Identity = Identity {
@@ -30,7 +32,38 @@ pub const XINPUT: Identity = Identity {
     encode: |f| xinput::encode(f).to_vec(),
     feedback: xinput::feedback,
     vendor_in: Some(xinput::capabilities),
+    hid_report: None,
 };
+
+pub const HID_GAMEPAD: Identity = Identity {
+    name: "hid",
+    descriptors: hid_gamepad::DESCRIPTORS,
+    encode: |f| hid_gamepad::encode(f).to_vec(),
+    feedback: |_| None,
+    vendor_in: None,
+    hid_report: Some(hid_gamepad::REPORT_DESCRIPTOR),
+};
+
+pub const KEYBOARD: Identity = Identity {
+    name: "keyboard",
+    descriptors: keyboard::DESCRIPTORS,
+    encode: |f| keyboard::encode(f).to_vec(),
+    feedback: keyboard::feedback,
+    vendor_in: None,
+    hid_report: Some(keyboard::REPORT_DESCRIPTOR),
+};
+
+pub const HORI: Identity = Identity {
+    name: "hori",
+    descriptors: hori::DESCRIPTORS,
+    encode: |f| hori::encode(f).to_vec(),
+    feedback: |_| None,
+    vendor_in: None,
+    hid_report: Some(hori::REPORT_DESCRIPTOR),
+};
+
+/// Every identity, by the name on the command line.
+pub const IDENTITIES: [Identity; 4] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI];
 
 pub struct Options {
     /// The UDC driver and device: `dummy_udc` and `dummy_udc.0`.
@@ -89,6 +122,9 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                 }
                 let result = match reply {
                     Reply::Data(d) if setup.is_in() => g.ep0_write(&d).map(drop),
+                    Reply::Ack if setup.request_type == 0x21 && setup.request == hid::SET_REPORT => {
+                        set_report(&g, &setup, id.feedback)
+                    }
                     Reply::Data(_) | Reply::Ack => ack(&g, &setup),
                     Reply::Stall => g.ep0_stall(),
                     Reply::Configure(value) => {
@@ -135,6 +171,18 @@ fn ack(g: &RawGadget, s: &Setup) -> io::Result<()> {
     g.ep0_read(&mut buf).map(drop)
 }
 
+/// Reads the data stage of a HID SET_REPORT (the keyboard LEDs come this
+/// way) and logs it.
+fn set_report(g: &RawGadget, s: &Setup, feedback: fn(&[u8]) -> Option<Feedback>) -> io::Result<()> {
+    let mut buf = vec![0; s.length as usize];
+    let n = g.ep0_read(&mut buf)?;
+    match feedback(&buf[..n]) {
+        Some(Feedback { led: Some(p), .. }) => eprintln!("vpad: set_report: led {p:#04x}"),
+        _ => eprintln!("vpad: set_report {:#06x}: {:02x?}", s.value, &buf[..n]),
+    }
+    Ok(())
+}
+
 /// Fits the endpoints on the UDC and builds the EP0 view.
 fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint]) -> io::Result<Ep0> {
     let udc = g.eps_info()?;
@@ -148,11 +196,14 @@ fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint]) -> io::Result<
             eprintln!("vpad: endpoint {:#04x} moved to {a:#04x} (no free UDC endpoint at its address)", e.address);
         }
     }
-    let ep0 = Ep0::new(id.descriptors, config);
-    Ok(match id.vendor_in {
-        Some(f) => ep0.with_vendor_in(f),
-        None => ep0,
-    })
+    let mut ep0 = Ep0::new(id.descriptors, config);
+    if let Some(f) = id.vendor_in {
+        ep0 = ep0.with_vendor_in(f);
+    }
+    if let Some(r) = id.hid_report {
+        ep0 = ep0.with_hid_report(r);
+    }
+    Ok(ep0)
 }
 
 /// Enables every endpoint of the configuration, then starts the report
