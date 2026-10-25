@@ -207,6 +207,18 @@ class EventNode:
         except OSError:
             pass
 
+    def settle(self, seconds=0.3):
+        """Takes the rest of each axis after the first reports: a HID pad
+        is polled only once a program opens its node, so the values at
+        open are the kernel's zeros, not the pad's (HID sticks rest at
+        128)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.read(code_names())
+            time.sleep(0.02)
+        self.axes = {a: (self.pos[a], span) for a, (_, span) in self.axes.items()}
+        self.held.clear()
+
     def read(self, names):
         """Reads the waiting events. Returns the press tokens."""
         tokens = []
@@ -272,6 +284,8 @@ def step_keys(dev, info, key_timeout, report):
             for n in nodes:
                 n.close()
             return
+    for n in nodes:
+        n.settle()
     if not sys.stdin.isatty():
         say("  stdin is not a terminal; the key walk needs the owner; skipped")
         report.add("Key walk (evdev)", ["skipped: stdin is not a terminal"])
