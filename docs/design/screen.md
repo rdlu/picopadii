@@ -29,7 +29,15 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 - **Top:** the profile only: its number and name. A `*` shows that some
   settings are changed in RAM and not saved (§7.4, the save key).
 - **Key map (middle, left):** one shape per key at the model's position,
-  scaled to the area. Large and small keys have different sizes. The
+  scaled to the area. Small, large and jumbo keys (§6.7) have
+  different sizes: 5 px small keys, 7 or 9 px large keys, and the shape
+  above large (9 or 11 px) for jumbo keys, with the 1 px gap kept
+  between keys. The map is scaled for the small and large shapes, so a
+  jumbo key changes nothing else: one at the edge of the area moves in
+  by a pixel. If a theme has no room for the jumbo shape, jumbo keys
+  are drawn as large keys, and the preview log says so. Today every
+  shipping theme draws the S16's thumb Up key at 9 px; the S13, whose
+  small keys touch anyway, gets the fallback. The
   shapes must be symmetric (owner feedback on the M0 smoke test: plain
   `embedded-graphics` circles look unbalanced on the panel): odd
   diameters or hand-drawn bitmaps. Each key shows its state:

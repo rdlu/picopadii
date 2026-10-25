@@ -95,14 +95,24 @@ of a mm (`u16`), so the firmware needs no floats.
   (for people and the model files) and a GPIO. Model keys name the
   input.
 - The board file has the BOOTSEL keys and `common_keys`.
+- Key sizes: each key is `small`, `large` or `jumbo`, with the
+  diameters in `[sizes]` (`large = 24.0`, `small = 12.0`, `jumbo =
+  30.0`). `jumbo` is for the big thumb Up key of the S16 and the S13;
+  `[sizes]` needs it only when a key uses it.
 - Not there yet: ADC pins, the boot defaults, the splash, the config
   region, the default pin map per model, analog modules, key shapes.
+  Open: some newer Haute42 pads have "peanut" keys (two merged circles,
+  a capsule), often for L3 and R3. That would be a per-key `shape`
+  (round by default; a capsule with a length and an angle) next to the
+  size, which stays the diameter class; pad-screen would get a capsule
+  bitmap per size.
 - The checks, each a build error with the file and the key: a GPIO used
   twice (inputs, reserved, the LED pin, the I2C pins) or not on the
   chip; I2C pins in the wrong bank; key IDs or names used twice; a model
   key that is not a board input, or listed twice; an LED index outside
-  the chain or under two keys; a key not inside the plate; mm values with
-  more than one decimal; a BOOTSEL key that is not a common key; a model
+  the chain or under two keys; a key not inside the plate (at its own
+  diameter); a jumbo key with no `jumbo` in `[sizes]`, or a `jumbo` not
+  above `large`; mm values with more than one decimal; a BOOTSEL key that is not a common key; a model
   without a common key; labels that are empty or not printable ASCII; a
   listed model with no file.
 
@@ -110,7 +120,10 @@ The S16 files: the pins, the LED order and the screen bus are
 `verified` (M0 round). The S16 positions are not measured: they are the
 GP2040-CE OLED layout that the M0 screen drew correctly, scaled at 3 mm
 per pixel, so `unverified`; so are the labels, which come from the
-GP2040-CE actions, not from the plate. The S13 file is all `unverified`
+GP2040-CE actions, not from the plate. The thumb Up key is `jumbo`,
+30 mm: an estimate, not measured. The owner sees a bigger button on the
+S16, and GP2040-CE draws it bigger in both layouts (radius 5 against 4
+on the S16, 7 against 6 on the S13), 30 mm at each file's scale. The S13 file is all `unverified`
 (the GP2040-CE "G13/S13" layout; its LED indexes are a guess).
 
 **A wrong or missing model** (decided 2026-10-25). Haute42 ships one UF2
@@ -179,7 +192,7 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
   comparison of the keys at the end). It finds the learn device by
   VID:PID under `/sys/class/hidraw`, and asks for one key at a time:
   press it, take or type its name, move it on the grid with the arrows
-  (`s` switches large and small), Enter. It catches two pins in one
+  (`s` cycles small, large and jumbo), Enter. It catches two pins in one
   press (two keys, or a switch that shorts two pins), a key that bounces
   (a re-press within 60 ms of the release, past the firmware's 5 ms
   debounce), a pin held at the start (a key held, or a pin stuck low), a
