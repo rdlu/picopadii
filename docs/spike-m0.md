@@ -67,6 +67,8 @@ screen (`board::SCREEN_KEYS`; each circle fills for its key).
 | Sending | on change (since `68e7387`) | on change |
 | Key edge → host took the report | p50 ≤ 768 µs, p99 ≤ 2.24 ms (124 edges) | not measurable from the host |
 | Injected press → host took the report | p50 ≤ 640 µs, p99 ≤ 1.6 ms, nearly even over 0–1.1 ms (620 presses) | |
+| Round 3 (stats v2, reset before a 10 s capture) | key edge → taken mean 712 µs, p50 ≤ 704 µs, p99 ≤ 2.86 ms (95 edges); injected mean 622 µs, p50 ≤ 640 µs, p99 ≤ 1.15 ms (488); edge → armed mean 68–78 µs; 0 usbmon drops | |
+| Crash record | survives a watchdog reset and BOOTSEL; read over USB (clears) and with picotool; crashes counted; xpad's request answered (no warning) | |
 
 History of the latency numbers:
 
@@ -79,11 +81,12 @@ History of the latency numbers:
    (NAK), and a change goes out at the next request. Key edge → taken is
    now spread over 0–1.1 ms, as expected for a 1 ms poll.
 
-Known faults in the numbers: the means and maxima show 65535 (the 16-bit
-limit). Edges made while no program had the pad open waited many seconds
-for the host, and they are counted. The p50 and p99 are correct. Fixed
-since (layout version 2): such edges are skipped and counted apart, and a
-request resets the stats.
+Known faults in the numbers: in round 2 the means and maxima showed
+65535, from edges that waited seconds for a host that did not poll. Since
+layout v2 such edges are skipped and counted, and `hwtest --measure`
+resets the stats before the capture; round 3 has no 65535. The usbmon
+"Whole ms" column is not useful: the host's completion times are not
+aligned to the 1 ms frames (round 3: 44 %, min interval 1.25 ms).
 
 Bugs found on the hardware:
 
