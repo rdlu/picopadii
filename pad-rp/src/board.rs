@@ -53,3 +53,37 @@ pub const DEBOUNCE_US: u32 = pad_core::debounce::DEFAULT_WINDOW_US;
 /// The key scan interval, in µs: a change waits at most this long before
 /// it is armed (design §9.6).
 pub const SCAN_US: u64 = 50;
+
+/// The OLED's I2C addresses to try, in order. The bus is I2C0 on GPIO 0
+/// (SDA) and GPIO 1 (SCL), as in the COSMOX config (not verified).
+pub const SCREEN_ADDRESSES: [u8; 2] = [0x3C, 0x3D];
+
+/// One circle per key on the OLED: the GPIO, then the centre (x, y) and
+/// the radius in pixels. From GP2040-CE's `Haute42COSMOX` layout
+/// "Haute42|COSMOX G16/S16" (`DEFAULT_BOARD_LAYOUT_A_ALT2` and `_B_ALT2`),
+/// **not verified**. Its rows start under a status bar of about 13
+/// pixels; `screen` moves them down to clear its two text lines.
+pub const SCREEN_KEYS: [(u8, i32, i32, u32); 20] = [
+    // Left: the directions, L3, R3, and the small keys of the top row.
+    (27, 47, 19, 4),
+    (5, 32, 27, 4),
+    (3, 42, 27, 4),
+    (4, 50, 32, 4),
+    (26, 40, 45, 4),
+    (18, 64, 17, 4),
+    (2, 53, 49, 5),
+    (19, 66, 45, 4),
+    (21, 77, 15, 2),
+    (20, 84, 15, 2),
+    (16, 91, 15, 2),
+    (17, 98, 15, 2),
+    // Right: the eight action keys.
+    (10, 59, 27, 4),
+    (11, 69, 25, 4),
+    (12, 79, 25, 4),
+    (13, 89, 27, 4),
+    (6, 59, 37, 4),
+    (7, 69, 35, 4),
+    (8, 79, 35, 4),
+    (9, 89, 37, 4),
+];

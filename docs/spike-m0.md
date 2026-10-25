@@ -22,6 +22,14 @@ against the C++ firmware; then a go or no-go for embassy.
 - `pad-rp`: the binary. Core 0 reads 20 GPIOs, debounces them, maps
   them, and writes one report each host poll. Core 1 drives 16 WS2812 LEDs on GPIO 28 from the
   snapshot (blue when idle, white when pressed, red for rumble).
+- The screen (`pad-rp/src/screen.rs`, core 1): a smoke test of the OLED
+  on I2C0 (GPIO 0 SDA, GPIO 1 SCL, 400 kHz). It looks for a display at
+  0x3C, then 0x3D, tells an SSD1306 from an SH1106, and draws a frame
+  each 50 ms, sending only the pages that changed. With no display the
+  task ends and the rest runs as before. The result goes to the defmt
+  log and to `screen::DETECTED` (layout in its doc comment), for the
+  stats later. It adds 14.1 KB of flash and 1.5 KB of RAM (RP2040,
+  default build). What it shows is under "Checks on hardware" below.
 - BOOTSEL: hold **S1 + S2** (GPIO 16 + 17) at plug-in, or hold
   **S1 + S2 + A1** (GPIO 16 + 17 + 20) for 2 s while the pad runs.
 - Debounce (design §9.5, §9.6 rule 1): a press shows on the first read
@@ -36,7 +44,9 @@ against the C++ firmware; then a go or no-go for embassy.
 - `xinput-if0` and `xinput-if01` features: the smaller descriptor sets.
 
 The pin map and the LED order are GP2040-CE data for the COSMOX board,
-**not verified** on the S16.
+**not verified** on the S16. So are the OLED bus (I2C0 on GPIO 0 and 1)
+and the key positions on the screen (GP2040-CE's "COSMOX G16/S16"
+layout, `board::SCREEN_KEYS`).
 
 ## Results (2026-10-25, the S16 on Linux, xpad)
 
@@ -84,9 +94,10 @@ the hwtest usbmon reader drops events at 1 kHz.
 
 ## Before a flash on the S16
 
-The spike has no OLED, no turbo, no hotkeys except BOOTSEL, and no
-settings. It does not write the flash outside its own code, so the
-GP2040-CE settings stay in flash during M0, but keep a backup anyway:
+The spike has no turbo, no hotkeys except BOOTSEL, and no settings;
+the screen is a test page only. It does not write the flash outside its
+own code, so the GP2040-CE settings stay in flash during M0, but keep a
+backup anyway:
 
 1. `gamepadii library pull`, and a full backup: `gamepadii backup`, a
    web-config backup, or `picotool save -r 0x101F8000 0x10200000
@@ -284,7 +295,7 @@ Backups go to `~/.local/share/picopadii/backups`, reports to
 BOOTSEL on the S16: hold the button under the back plate while you plug
 in the cable. `pad:flash` and `pad:restore` ask before they write.
 
-
+## Checks on hardware
 
 1. `lsusb` shows `045e:028e`, and the sysfs `descriptors` file equals the
    fixture.
@@ -299,3 +310,18 @@ in the cable. `pad:flash` and `pad:restore` ask before they write.
    measure stats request.
 6. Windows: the pad works in the Game Controllers panel.
 7. Both BOOTSEL ways work.
+8. Screen. Line 1: `picopadii M0`, the controller (`SSD1306` or
+   `SH1106`) and its address (`0x3C` or `0x3D`). Line 2: `XInput`,
+   `USB on` once the host has configured the pad (`USB --` before),
+   `s` and the status byte read at detection, then a frame number that
+   counts up 20 times a second, and a spinner at the right end: if the
+   number and the spinner stop, the screen task (or core 1) has stopped.
+   Below, one circle per key, filled while the key is pressed. Write
+   down the controller, the address and the status byte. Look for: the
+   picture shifted by 2 pixels or a line of noise at one edge (the
+   controller guess or the SH1106 column offset is wrong); the picture
+   upside down or mirrored; a circle that fills for the wrong key or
+   sits in the wrong place (the layout table); the LEDs keeping their
+   pace while the screen draws. A blank screen with the rest working
+   means no display answered; then a probe log says
+   `screen: no display`.

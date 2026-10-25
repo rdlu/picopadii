@@ -1,5 +1,5 @@
 //! picopadii firmware, M0 spike: XInput at the host's poll rate on core 0,
-//! the WS2812 chain on core 1 (roadmap M0).
+//! the WS2812 chain and the OLED on core 1 (roadmap M0).
 
 #![no_std]
 #![no_main]
@@ -7,6 +7,7 @@
 mod board;
 mod lights;
 mod measure;
+mod screen;
 mod snapshot;
 mod xinput;
 
@@ -45,13 +46,16 @@ async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
     info!("picopadii M0");
 
-    // Core 1: the lights.
+    // Core 1: the lights and the screen.
     let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
     let program = PioWs2812Program::new(&mut common);
     let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
         let executor = EXECUTOR1.init(Executor::new());
-        executor.run(|spawner| spawner.spawn(unwrap!(lights::run(ws))));
+        executor.run(|spawner| {
+            spawner.spawn(unwrap!(lights::run(ws)));
+            spawner.spawn(unwrap!(screen::run(p.I2C0, p.PIN_1, p.PIN_0)));
+        });
     });
 
     // Core 0: the inputs. The keys pull the pins low.

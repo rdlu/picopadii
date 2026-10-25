@@ -46,6 +46,9 @@ panic-probe = { version = "1.0", features = ["print-defmt"] }
 static_cell = "2.1"
 portable-atomic = { version = "1.15", features = ["critical-section"] }
 smart-leds = "0.4"
+# The OLED (screen.rs): drawing only; the SSD1306 and SH1106 driver is
+# ours (docs/design/rust-stack.md).
+embedded-graphics = "=0.8.2"
 
 [profile.release]
 debug = 2
