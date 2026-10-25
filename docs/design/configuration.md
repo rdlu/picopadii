@@ -178,6 +178,7 @@ With no key held, the pad starts in the default mode of the profile
 | B2 (B / Circle) | XInput | `045E:028E` |
 | B3 (X / Square) | HID gamepad | `1209:0001` |
 | R2 (RT / R2) | keyboard | `1209:0002` |
+| R3 (proposal, M1 round 6) | learn (button *n* is GPIO *n*, for the learn wizard, §6.7) | `1209:0003` |
 
 - B1, B2 and B3 are where the GP2040-CE defaults put the same kinds of
   mode (B1 Switch, B2 XInput, B3 the HID mode that GP2040-CE calls
@@ -185,9 +186,13 @@ With no key held, the pad starts in the default mode of the profile
   keeps the habit.
 - B4 and R1 stay free: the Haute42 defaults use them for PS5 and Xbox
   One, which are parked (§5).
+- R3 is learn mode: it is outside the eight keys that GP2040-CE reads at
+  boot (B1–B4, L1, L2, R1, R2), so the platform modes keep all eight (L1
+  and L2 stay free for modes to come), and a thumb key (a top-row key on
+  the S13) is not held by accident at plug-in.
 - No boot key is S1, S2, A1 or A2. S1 + S2 at plug-in is BOOTSEL (it is
   checked first), and S1 + S2 + A1 and S1 + S2 + A2 are the BOOTSEL and
-  panic-test combos. All four boot keys are common keys of the board, so
+  panic-test combos. All five boot keys are common keys of the board, so
   every model has them.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.

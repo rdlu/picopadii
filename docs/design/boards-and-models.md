@@ -148,6 +148,61 @@ and the model files built from it are `unverified`. A model becomes
   maker's drawings. The wizard's grid is enough for the OLED and for the
   gamepadii picture.
 
+**Learn mode and the wizard today (M1).** Built 2026-10-25; not yet run
+on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-wizard)).
+
+- **The boot key is R3** (hold it at plug-in). R3 is outside the eight
+  keys that GP2040-CE reads at boot (B1–B4, L1, L2, R1, R2), so all
+  eight stay for platform modes (B4 and R1 are Haute42's PS5 and Xbox
+  One, parked; L1 and L2 are free for modes to come). It is a thumb key
+  on the S16 and a top-row key on the S13, so it is not held by accident,
+  and it is a common key of the board.
+- **The learn identity** (`pad_identity::learn`): `1209:0003`, "picopadii
+  Learn", one HID interface, a Game Pad application of 48 one-bit
+  buttons, a 6-byte report with no report ID: bit *n* (byte *n* / 8, bit
+  *n* % 8) is GPIO *n*, 1 = pressed. 48 bits are the GPIOs of the
+  RP2350B. The report is the debounced pin sample of the pipeline (no
+  map, no SOCD, no D-pad), so the identity needs nothing from the model
+  and works on any board. On Linux hid-generic binds, and hid-input
+  gives every pin an evdev code (GPIO 0–15 `BTN_GAMEPAD` + *n*, GPIO
+  16–47 `BTN_TRIGGER_HAPPY1` + *n* − 16), so `evtest` shows the presses
+  too; the wizard reads the raw report through hidraw.
+- **The firmware in learn mode:** the pipeline runs with an empty pin
+  map (so the debounce only), the report goes out when the debounced
+  pins change, the OLED shows the main screen with `Learn` in the
+  sidebar and every pressed key by name in the history, and the LEDs
+  work as in the other modes. The BOOTSEL keys and hotkey work.
+- **The wizard** is `crates/pad-learn` (the logic, std, no terminal:
+  gamepadii can embed it) and `tools/learn` (a crossterm TUI). Run it
+  with `mise run learn`, or `mise run learn -- --base s16` to start from
+  the S16 file (its id, name, cells, sizes, LEDs and labels, and a
+  comparison of the keys at the end). It finds the learn device by
+  VID:PID under `/sys/class/hidraw`, and asks for one key at a time:
+  press it, take or type its name, move it on the grid with the arrows
+  (`s` switches large and small), Enter. It catches two pins in one
+  press (two keys, or a switch that shorts two pins), a key that bounces
+  (a re-press within 60 ms of the release, past the firmware's 5 ms
+  debounce), a pin held at the start (a key held, or a pin stuck low), a
+  key pressed twice, a pin that the board file does not have, and at the
+  end the board inputs never pressed. `d` shows the summary, `w` writes
+  the model file (`target/learn/<id>.toml` by default). The file is in
+  the `pad-boards` format and is checked with `pad-boards`' own checks
+  (`pad_boards::spec`, feature `spec`) before it can be written: keys
+  and positions `measured`, LEDs and labels from the base model or
+  `unverified`.
+- **The grid:** 20 × 13 cells of 12 mm by default (`--grid`, `--pitch`),
+  a 252 × 168 mm plate; cell (*c*, *r*) is the position ((*c* + 1) × 12,
+  (*r* + 1) × 12) mm. Coarse: enough for the OLED and the gamepadii
+  picture; a measurement can refine it later.
+- **With no board file** (`--no-board`, a pad whose board is not in the
+  tree): the keys are named freely, the model is checked against a board
+  made of the learned keys, and the board's `[[input]]` entries are
+  written next to the model (`<id>.inputs.toml`).
+- **hidraw access:** `/dev/hidrawN` is root-only by default. For one
+  session, `pkexec setfacl -m u:$USER:rw /dev/hidrawN` (the wizard says
+  which N). For good, a udev rule:
+  `KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", TAG+="uaccess"`.
+
 The S16 is the first `measured` model. The other models in the six
 GP2040-CE Haute42 configs ship as `unverified` until someone with that pad
 confirms them. Boards whose chip and firmware are not known (HauteBox Zero

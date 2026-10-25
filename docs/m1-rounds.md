@@ -52,6 +52,7 @@ Hold one key while you plug in the pad. Details and the reasons are in
 | B2 (B / Circle) | XInput | `045e:028e` | xpad | `XInput` |
 | B3 (X / Square) | HID gamepad | `1209:0001` | hid-generic | `HID` |
 | R2 (RT / R2) | keyboard | `1209:0002` | hid-generic (usbhid) | `Kbd` (round 4: `Keybd`) |
+| R3 (round 6) | learn | `1209:0003` | hid-generic (usbhid) | `Learn` |
 | two or more of these | XInput (the default) | | | |
 | S1 + S2 | BOOTSEL (checked first) | `2e8a:0003` | | |
 
@@ -324,3 +325,91 @@ draw and flush times the log prints, idle and while pressing keys.
 |---|---|
 | Main screen | works: the key map, the sidebar, the history with combos |
 | Combos | with a 16 ms window, keys pressed together joined only when pressed very precisely (two framed entries otherwise); with 50 ms (`59157ad`) they join at a normal pace |
+
+## Round 6: the learn mode and the wizard
+
+A fifth input mode, **learn**, and the learn wizard that reads it
+([design §6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards),
+"Learn mode and the wizard today"). The other modes are the round 5
+firmware.
+
+### What the firmware does
+
+- **The boot key is R3** (proposal): hold it at plug-in. Two boot keys
+  held still give the default (XInput); after a crash the keys are not
+  read.
+- **The learn identity**, `1209:0003` "picopadii Learn": one HID
+  interface, IN 1, 1 ms. The report is 6 bytes, no report ID: bit *n*
+  is GPIO *n* (byte *n* / 8, bit *n* % 8), 1 = pressed, 48 bits for the
+  RP2350B's GPIOs. It is the debounced pin sample: the pipeline runs
+  with an empty pin map, so there is no map, no SOCD and no D-pad. A
+  report goes out when the debounced pins change, as in the other
+  modes.
+- **On Linux** hid-generic binds; hid-input gives GPIO 0–15 the codes
+  `BTN_GAMEPAD` + *n* (0x130–0x13F) and GPIO 16–47 `BTN_TRIGGER_HAPPY1`
+  + *n* − 16 (0x2C0–0x2DF), so `evtest` shows every pin. The wizard
+  reads hidraw.
+- **The OLED:** the main screen, `Learn` in the sidebar, the key map as
+  usual, and every key by name in the history (the D-pad keys too:
+  `left`, `up2`, …; the face buttons by their Xbox labels).
+- **The LEDs** as in the other modes (white under a pressed key).
+- **The cost to core 0** in the other modes: the pin map is chosen once
+  before the loop (a pointer in place of a constant address), and the
+  encoder takes the debounced sample as one more argument. Nothing per
+  pass. Step F9 checks it.
+- `measure` and `inject` builds: in learn mode the injected button is
+  in no report (the report has no buttons), so the injected presses
+  time nothing; use another mode for timing.
+
+### The wizard
+
+`mise run learn` (the TUI in `tools/learn`, the logic in
+`crates/pad-learn`). Options after `--`: `--base s16` starts from the
+S16 file, `--out FILE` (default `target/learn/<id>.toml`), `--help` for
+the rest. It finds the pad by VID:PID under `/sys/class/hidraw`; the
+header line says which node, or why it cannot open it.
+
+One key at a time: press it; the wizard shows its GPIO and proposes the
+board's name (Enter takes it); then it proposes a cell on the grid
+(the base file's, when there is one); the arrows move it, `s` switches
+large and small, Enter places it. `u` drops the last key, Esc the one
+being named or placed. It refuses two pins in one press, a key pressed
+twice, and a pin that the board file does not have, and it notes a key
+that bounces and pins held at the start. `d` shows the summary: the
+keys against the base file, the board inputs never pressed, the
+bounces, and `pad-boards`' checks of the file. `w` writes it.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 5 (e22ed31): text, data, bss | Round 6: text, data, bss | Change |
+|---|---|---|---|
+| default | 75 940, 56, 15 880 | 76 348, 56, 15 888 | +408 B flash, +8 B RAM |
+| `measure` | 78 264, 720, 15 976 | 78 656, 720, 15 984 | +392 B flash, +8 B RAM |
+| `inject` | 78 908, 720, 16 080 | 79 284, 720, 16 088 | +376 B flash, +8 B RAM |
+| default, RP2350 | 77 332, 56, 15 912 | 77 692, 56, 15 920 | +360 B flash, +8 B RAM |
+
+The flash is the learn identity (descriptors, encoder) and the fifth
+mode's arms; the RAM is the mode's name and pin map choice.
+
+### Round 6, step by step
+
+Take the hardware lease. `mise run uf2`, then BOOTSEL and
+`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`.
+
+| Step | Action | Expected |
+|---|---|---|
+| F1. Learn mode | unplug; hold R3; plug in; release | `lsusb`: `1209:0003` "picopadii Learn"; OLED sidebar `Learn` |
+| F2. The descriptors | `mise run descriptors`; `mise run hwtest picopadii-m1-learn --fixture target/descriptors/learn.bin --skip keys` | **descriptors equal the fixture** (`learn.bin`) |
+| F3. evdev | `evtest` on the node whose name ends in "picopadii Learn"; press each key | one key code per key: GPIO 0–15 0x130 + *n*, 16–47 0x2C0 + *n* − 16 (for example B1, GPIO 6: 0x136 `BTN_TL`; S1, GPIO 16: 0x2C0 `BTN_TRIGGER_HAPPY1`); two keys give two codes; nothing while no key is pressed |
+| F4. The screen | press keys | the key map fills; the history shows each key by name (`left`, `up2`, `l3b`, `A`, `LB`, …) |
+| F5. hidraw access | `mise run learn -- --base s16` | the header names `/dev/hidrawN (1209:0003)`; if it says "permission denied", run the `pkexec setfacl -m u:$USER:rw /dev/hidrawN` line it shows (lost at unplug), and wait a second |
+| F6. The wizard | press the 20 keys in any order; Enter, Enter for each (the names and cells the S16 file proposes) | each key shows its GPIO and the right name; no "two pins", no bounce note; try two keys at once once: refused; a key twice: "learned already" |
+| F7. The summary | `d` | "Against the base `haute42-s16`: the same keys on the same GPIOs"; never pressed: none; pins not on the board: none; bounces: none (write down any); the checks: "the file is good" |
+| F8. The file | `w`; then `diff crates/pad-boards/boards/haute42-cosmox/models/s16.toml target/learn/haute42-s16.toml` | the same 20 keys in the same order, sizes, LEDs and labels; the comments, `status` (keys and positions `measured`), the plate (252 × 168) and the positions (snapped to the 12 mm grid) differ. To compare the keys alone: `grep -E '^name' <file> \| sort` on both |
+| F9. The pass time, other modes | flash `pad-rp-rp2040-m1-inject.uf2`; `mise run hwtest picopadii-m1-inject-xinput --measure` | input pass mean about 6.5 µs as in rounds 4 and 5 |
+| F10. Other modes unchanged | B3 at plug-in; then R2 | `HID` and `Kbd` as in round 5; the boot keys B1, B2, B3, R2 as before; R3 + B3 gives XInput (two boot keys) |
+
+The file the wizard wrote is the measurement of the S16 keys. The
+manager decides whether it replaces `s16.toml` (the positions on the
+grid are coarser than the GP2040-CE layout, so probably only the
+statuses change: keys `measured`).
