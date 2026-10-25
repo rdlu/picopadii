@@ -35,6 +35,8 @@ uses the built-in ones too (owner feedback: Tiny5's look odd).
 | `modern-a` | Departure Mono / Tiny5 | ships |
 | `modern-b` | Cozette / Spleen 5x8 | ships |
 | `commodore` | BESCII Mono / BESCII Mono | ships (see the ROM note) |
+| `pico8` | PICO-8 ×2 / PICO-8 (3×5) | ships; icon sidebar by default |
+| `arcade` | Arcade (derived from Press Start 2P) / PICO-8 | ships (OFL, renamed: see the licence row) |
 | `mac-original` | ChiKareGo2 / FindersKeepers | preview only |
 | `commodore-petme` | Pet Me 64 / Pet Me | preview only |
 
@@ -52,6 +54,8 @@ uses the built-in ones too (owner feedback: Tiny5's look odd).
 | **Cozette** 1.30.0 by Ines (`modern-b` bar, 6×13) | `https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf` and `…/LICENSE` | LICENSE: "MIT License / Copyright (c) 2020, Ines <ines@moonwit.ch> / Permission is hereby granted, free of charge, … subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software." | **Yes.** Keep the notice. |
 | **Spleen 5x8** 2.2.0 by Frederic Cambus (`modern-b` small) | `https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz` (the BDF) | LICENSE: "Copyright (c) 2018-2026, Frederic Cambus / All rights reserved. / Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: … Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution." (BSD 2-Clause) | **Yes.** The binary condition is met by the third-party notice. |
 | **BESCII Mono** by Damian Vila (`commodore`, both sizes) | Codeberg at commit `fc8604e`: `https://codeberg.org/Dmian/font-bescii/raw/commit/fc8604e7147891d60c2b57ce70e2e4647905a382/fonts/Bescii-Mono.ttf` and `…/LICENCE` | LICENCE: the full "Creative Commons Legal Code / CC0 1.0 Universal". README: "This font was inspired by the Commodore 64 font (PETSCII), but with some modifications to correct a few flaws … This project is licensed under a CC0 1.0 Universal licence." Name table: "Copyright © 2025 by Damian Vila." / "CC0 1.0 Universal". | **Yes, with a residual risk.** CC0 from its author. But it is a C64 lookalike that keeps many ROM glyphs: 42 of the 94 printable ASCII glyphs are pixel-identical to the C64 character ROM (as drawn by Pet Me 64). See the ROM note. |
+| **PICO-8 font** by Lexaloffle Games, Joseph White "zep" (`pico8`, both sizes; `arcade` small) | The sheet the PICO-8 FAQ links: `https://www.lexaloffle.com/gfx/pico-8_font_022.png` (16×16 cells of 8×8 font pixels, each drawn 4×4) | The PICO-8 FAQ (<https://www.lexaloffle.com/pico-8.php?page=faq>), "Can I use the PICO-8 palette and/or font for something?": "Yes, please do. The palette and font are both available under a CC-0 license." (CC-0 links to CC0 1.0; the FAQ is signed "-- zep"). | **Yes.** CC0. The same FAQ, on the PICO-8 *name and logo*: "If you are making a separate software product … please write to me first." The theme id and title use the name to say whose font it is; whether that needs Lexaloffle's word is open. |
+| **Press Start 2P** by CodeMan38 (`arcade` bar, renamed Arcade) | google/fonts at commit `e7db6ca`: `…/ofl/pressstart2p/PressStart2P-Regular.ttf` and its `OFL.txt` | OFL.txt: "Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net), with Reserved Font Name "Press Start 2P". This Font Software is licensed under the SIL Open Font License, Version 1.1." The OFL: "\"Modified Version\" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment." and "3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users." | **Yes, renamed.** The 8 px table is a Modified Version (another format, ASCII only), so its name (in the table, the theme and the notices) is Arcade; Press Start 2P is named only as the source, which condition 4 allows ("to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s)"). The table stays OFL in its own file (`arcade.rs`) with the copyright and licence (`Arcade-OFL.txt`); it may not be sold by itself. The BDF is `arcade.bdf` too. |
 | **Pet Me 64** (`commodore-petme` bar) and **Pet Me** (PET, small) by Kreative Software (Rebecca Bettencourt) | `https://www.kreativekorp.com/swdownload/fonts/retro/petme.zip` | FreeLicense.txt, "KREATIVE SOFTWARE RELAY FONTS FREE USE LICENSE version 1.2f": "Permission is hereby granted … to utilize, display, embed, or redistribute the Software, subject to the following conditions: 1. The User may not sell copies of the Software for a fee. … 2. The User may not modify, reverse-engineer, or create any derivative works of the Software. … 5. Kreative Software reserves the right to change this license at any time without notice." | **No.** Converting the TTF to a bitmap table is likely a derivative work (clause 2), "may not sell" conflicts with MIT (anyone may sell the firmware), and the licence can change without notice. Also, the glyph shapes are Commodore's character ROM. Preview only. |
 
 ### The ROM note (Commodore and Amiga)
@@ -89,7 +93,6 @@ uses the built-in ones too (owner feedback: Tiny5's look odd).
 | Topaz Unicode (Screwtapello, `gitlab.com/Screwtapello/topaz-unicode`) | ISC, with "bitmap fonts cannot practically be copyrighted" | The ASCII glyphs are the Kickstart 1.3 Topaz, unmodified (its README); the Amiga theme was dropped. |
 | BA67 (`github.com/KungPhoo/ba67-font`) | — | "a merge of the original CBM fonts from the Commodore C64/C128": a ROM copy. |
 | DePixel (ingoFonts; a Geneva 9 lookalike) | EULA: "Such converted font software may be used for your own customary internal business or personal use exclusively and may not be distributed or transferred for any purpose." | **No.** |
-| Press Start 2P (OFL, google/fonts) | OFL 1.1 | Fine licence, but a Namco arcade look, not C64; lacks `↘`. A possible extra theme. |
 | Silkscreen (OFL, google/fonts) | OFL 1.1 | Capitals only (lowercase are small capitals); wide. |
 | Terminus 4.49.1 (OFL) | OFL 1.1 | Fine, but too close to the Unix theme. |
 | Pixel Operator (16 px) and Pixel Operator Bold (CC0) | CC0 | Fine; a possible bar font for a later theme. |
@@ -106,9 +109,16 @@ uses the built-in ones too (owner feedback: Tiny5's look odd).
   for the pixels, anti-aliasing off) at the native pixel size: 16 for
   ChiKareGo2, FindersKeepers and the VGA 8x14 `.otb` (its bitmap strike is
   16 ppem), 11 for Departure Mono, 8 for IBM BIOS, Pet Me, Tiny5, Pixel
-  Operator 8 and BESCII. Only mapped characters are written, and glyph
+  Operator 8, BESCII and Press Start 2P (written as `arcade.bdf`, named
+  Arcade). Only mapped characters are written, and glyph
   boxes are trimmed to the ink. No new packages were needed
   (`python-fonttools` and `python-pillow` were already installed).
+- The PICO-8 sheet: `p8sheet2bdf.py` (Pillow) reads each cell's 3×5
+  glyph on a 4 px advance, at ×1 (`pico8.bdf`) and with each pixel drawn
+  2×2 (`pico8-x2.bdf`). Both cases use the lowercase cells, the normal
+  PICO-8 capitals (P8SCII draws its uppercase codes as small "puny"
+  capitals), so text looks as typed on PICO-8; in the tables the two
+  cases share their bits.
 - Run them with `python3 -I`; the downloads are treated as data, each in
   its own directory, and archives are extracted only by member name.
 - `tools/screen-fonts` (`mise run screen-fonts`) turns the BDF files of

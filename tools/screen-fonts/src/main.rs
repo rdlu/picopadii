@@ -18,7 +18,11 @@ struct Spec {
     bdf: &'static str,
     /// The Rust module (and file) name.
     module: &'static str,
+    /// The font's name in the table (`Font::name`) and the header.
     name: &'static str,
+    /// For a renamed derivative (an OFL Reserved Font Name): what it is
+    /// derived from, said after the name in the header only.
+    derived_from: Option<&'static str>,
     author: &'static str,
     /// Which theme uses it, and how.
     used: &'static str,
@@ -34,6 +38,8 @@ struct Spec {
     terms: &'static str,
     /// Keep the font's own arrows (only for small fonts that have all eight).
     arrows: bool,
+    /// Glyphs drawn alike share their bits (both cases of PICO-8).
+    share: bool,
 }
 
 const PERMISSIVE: &str = "This file is under that licence, not under the MIT licence of the rest of the firmware.";
@@ -44,10 +50,11 @@ const OFL: &str = "This file is a derivative of the font and stays under the SIL
 under the MIT licence of the rest of the firmware: it may be bundled and embedded with any software, but not \
 sold by itself; keep it in its own file with the copyright and the licence.";
 
-const SPECS: [Spec; 11] = [
+const SPECS: [Spec; 14] = [
     Spec {
         bdf: "chikarego2.bdf",
         module: "chikarego2",
+        derived_from: None,
         name: "ChiKareGo2",
         author: "Giles Booth",
         used: "the profile bar of the `mac` theme",
@@ -59,10 +66,12 @@ const SPECS: [Spec; 11] = [
         terms: "This file is under that licence, not under the MIT licence of the rest of the firmware. \
 Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the author before shipping).",
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "pixel-operator-8.bdf",
         module: "pixel_operator_8",
+        derived_from: None,
         name: "Pixel Operator 8",
         author: "Jayvee Enaguas (HarvettFox96)",
         used: "the sidebar and history of the `mac` theme",
@@ -73,10 +82,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/pixel-operator/LICENSE.txt"),
         terms: PERMISSIVE,
         arrows: true,
+        share: false,
     },
     Spec {
         bdf: "ibm-vga-8x14.bdf",
         module: "ibm_vga_8x14",
+        derived_from: None,
         name: "BmPlus IBM VGA 8x14",
         author: "VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR)",
         used: "the profile bar of the `dos` theme",
@@ -87,10 +98,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/oldschool/LICENSE.TXT"),
         terms: SHARE_ALIKE,
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "ibm-bios-8x8.bdf",
         module: "ibm_bios_8x8",
+        derived_from: None,
         name: "BmPlus IBM BIOS 8x8",
         author: "VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR)",
         used: "the sidebar and history of the `dos` theme",
@@ -101,10 +114,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/oldschool/LICENSE.TXT"),
         terms: SHARE_ALIKE,
         arrows: true,
+        share: false,
     },
     Spec {
         bdf: "misc-fixed-6x13B.bdf",
         module: "misc_fixed_6x13b",
+        derived_from: None,
         name: "misc-fixed 6x13B",
         author: "the X.Org misc-fixed authors (font-misc-misc 1.1.3)",
         used: "the profile bar of the `unix` theme",
@@ -115,10 +130,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/misc-fixed/COPYING"),
         terms: "Public domain: no conditions.",
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "misc-fixed-5x8.bdf",
         module: "misc_fixed_5x8",
+        derived_from: None,
         name: "misc-fixed 5x8",
         author: "the X.Org misc-fixed authors (font-misc-misc 1.1.3)",
         used: "the sidebar and history of the `unix` theme",
@@ -129,10 +146,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/misc-fixed/COPYING"),
         terms: "Public domain: no conditions.",
         arrows: true,
+        share: false,
     },
     Spec {
         bdf: "departure-mono-11.bdf",
         module: "departure_mono_11",
+        derived_from: None,
         name: "Departure Mono 1.500",
         author: "Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com)",
         used: "the profile bar of the `modern-a` theme",
@@ -143,10 +162,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("src/departure-mono/LICENSE"),
         terms: OFL,
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "tiny5.bdf",
         module: "tiny5",
+        derived_from: None,
         name: "Tiny5",
         author: "The Tiny5 Project Authors (Copyright 2022-2024, https://github.com/Gissio/font_tiny5)",
         used: "the sidebar and history of the `modern-a` theme (without its arrows: the theme uses the built-in ones)",
@@ -157,10 +178,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         licence_from: Some("download/tiny5/OFL.txt"),
         terms: OFL,
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "cozette.bdf",
         module: "cozette",
+        derived_from: None,
         name: "Cozette 1.30.0",
         author: "Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>)",
         used: "the profile bar of the `modern-b` theme",
@@ -172,10 +195,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         terms: "This file is under that licence (Cozette's copyright notice and permission notice must stay \
 with it), not under the MIT licence of the rest of the firmware.",
         arrows: false,
+        share: false,
     },
     Spec {
         bdf: "spleen-5x8.bdf",
         module: "spleen_5x8",
+        derived_from: None,
         name: "Spleen 5x8 2.2.0",
         author: "Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus)",
         used: "the sidebar and history of the `modern-b` theme",
@@ -188,10 +213,12 @@ with it), not under the MIT licence of the rest of the firmware.",
 binary that contains it must reproduce the copyright notice, the conditions and the disclaimer in its \
 documentation (THIRD-PARTY-NOTICES.md).",
         arrows: true,
+        share: false,
     },
     Spec {
         bdf: "bescii-mono.bdf",
         module: "bescii_mono",
+        derived_from: None,
         name: "BESCII Mono",
         author: "Damian Vila (Copyright (c) 2025 by Damian Vila)",
         used: "both fonts of the `commodore` theme",
@@ -203,6 +230,62 @@ documentation (THIRD-PARTY-NOTICES.md).",
         terms: "This file is under that licence, not under the MIT licence of the rest of the firmware. A C64 \
 lookalike that keeps about half of the ROM glyphs (see tools/screen-preview/FONTS.md, the ROM note).",
         arrows: true,
+        share: false,
+    },
+    Spec {
+        bdf: "pico8-x2.bdf",
+        module: "pico8_x2",
+        derived_from: None,
+        name: "PICO-8 x2",
+        author: "Lexaloffle Games (Joseph White, \"zep\"), the PICO-8 font",
+        used: "the profile bar of the `pico8` theme",
+        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png (the font sheet of the PICO-8 FAQ)",
+        format: "the PICO-8 font sheet (read by tools/screen-preview/p8sheet2bdf.py, each font pixel drawn as \
+2x2; the uppercase codes use the lowercase glyphs, the normal PICO-8 capitals, as on PICO-8)",
+        licence: "CC0 1.0 Universal (the PICO-8 FAQ: \"The palette and font are both available under a CC-0 \
+license. -- zep\")",
+        licence_file: "PICO-8-NOTICE.txt",
+        licence_from: None,
+        terms: PERMISSIVE,
+        arrows: false,
+        share: true,
+    },
+    Spec {
+        bdf: "pico8.bdf",
+        module: "pico8",
+        derived_from: None,
+        name: "PICO-8",
+        author: "Lexaloffle Games (Joseph White, \"zep\"), the PICO-8 font",
+        used: "the sidebar and history of the `pico8` and `arcade` themes",
+        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png (the font sheet of the PICO-8 FAQ)",
+        format: "the PICO-8 font sheet (read by tools/screen-preview/p8sheet2bdf.py; the uppercase codes use the \
+lowercase glyphs, the normal PICO-8 capitals, as on PICO-8)",
+        licence: "CC0 1.0 Universal (the PICO-8 FAQ: \"The palette and font are both available under a CC-0 \
+license. -- zep\")",
+        licence_file: "PICO-8-NOTICE.txt",
+        licence_from: None,
+        terms: PERMISSIVE,
+        arrows: false,
+        share: true,
+    },
+    Spec {
+        bdf: "arcade.bdf",
+        module: "arcade",
+        name: "Arcade",
+        derived_from: Some("derived from Press Start 2P, OFL, Reserved Font Name: Press Start 2P"),
+        author: "CodeMan38 (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net)",
+        used: "the profile bar of the `arcade` theme",
+        source: "https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p",
+        format: "the TTF (rendered at 8 px by tools/screen-preview/ttf2bdf.py)",
+        licence: "SIL Open Font License 1.1, with the Reserved Font Name \"Press Start 2P\"",
+        licence_file: "Arcade-OFL.txt",
+        licence_from: Some("download/press-start-2p/OFL.txt"),
+        terms: "This file is a Modified Version of the font and stays under the SIL Open Font License 1.1, not \
+under the MIT licence of the rest of the firmware: it may be bundled and embedded with any software, but not \
+sold by itself; keep it in its own file with the copyright and the licence. As a Modified Version it must not \
+use the Reserved Font Name: it is called Arcade, and Press Start 2P is named only to credit its authors.",
+        arrows: false,
+        share: false,
     },
 ];
 
@@ -227,7 +310,7 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let font = BdfFont::parse(spec.bdf, &text)?;
     let arrows = spec.arrows && font.has_arrows();
-    let p = font.pack_with(arrows)?;
+    let p = font.pack_sharing(arrows, spec.share)?;
     let table = BdfFont::table_chars(arrows);
     let glyph_bytes = p.glyphs.len() * size_of::<pad_screen::font::Glyph>();
 
@@ -243,7 +326,11 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
         ),
     );
     s.push_str("//!\n");
-    doc(&mut s, &format!("Font: {} by {}.", spec.name, spec.author));
+    let font_name = match spec.derived_from {
+        Some(from) => format!("{} ({from})", spec.name),
+        None => spec.name.to_string(),
+    };
+    doc(&mut s, &format!("Font: {font_name} by {}.", spec.author));
     doc(&mut s, &format!("Source: {}.", spec.source));
     doc(
         &mut s,
@@ -261,6 +348,9 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
         "Changes: converted from {} to a packed 1-bpp table; only {} are kept; each glyph box is trimmed to its ink.",
         spec.format, kept
     );
+    if spec.share {
+        changes.push_str(" Glyphs drawn alike share their bits.");
+    }
     if !p.missing.is_empty() {
         let list: String = p.missing.iter().map(|c| format!("{c:?} ")).collect();
         let _ = write!(changes, " Not in the font, drawn as '?': {}.", list.trim_end());

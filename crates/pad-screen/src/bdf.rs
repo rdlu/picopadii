@@ -165,6 +165,13 @@ impl BdfFont {
     }
 
     pub fn pack_with(&self, arrows: bool) -> Result<Packed, String> {
+        self.pack_sharing(arrows, false)
+    }
+
+    /// As [`BdfFont::pack_with`]; with `share`, a glyph drawn exactly like
+    /// an earlier one shares its bits (the PICO-8 fonts draw both cases
+    /// with the same capitals).
+    pub fn pack_sharing(&self, arrows: bool, share: bool) -> Result<Packed, String> {
         let arrows = arrows && self.has_arrows();
         if !self.glyphs.contains_key(&'?') {
             return Err("the font has no '?'".into());
@@ -178,6 +185,8 @@ impl BdfFont {
         };
         let mut bit = 0usize;
         let mut question_at = None;
+        // The glyphs already in the bitmap: width, height, rows, first bit.
+        let mut drawn: Vec<(u32, u32, &[u32], usize)> = Vec::new();
         for c in Self::table_chars(arrows) {
             let Some(g) = self.glyphs.get(&c) else {
                 // Filled in below: the '?' glyph, sharing its bits.
@@ -193,14 +202,23 @@ impl BdfFont {
             if g.width > 15 || g.height > 15 {
                 return Err(format!("{c:?}: glyph box {}x{} over 15 pixels", g.width, g.height));
             }
+            let shared = drawn
+                .iter()
+                .find(|&&(w, h, rows, _)| share && g.height > 0 && (w, h, rows) == (g.width, g.height, &g.rows[..]))
+                .map(|&(.., at)| at);
+            let start = shared.unwrap_or(bit);
             p.glyphs.push(glyph(
                 byte(g.advance as u32, "advance")?,
                 g.width as u8,
                 g.height as u8,
                 small(g.x_off, "x offset")?,
                 small(g.y_off, "y offset")?,
-                u16::try_from(bit).map_err(|_| "bitmap over 64 Kbit".to_string())?,
+                u16::try_from(start).map_err(|_| "bitmap over 64 Kbit".to_string())?,
             ));
+            if shared.is_some() {
+                continue;
+            }
+            drawn.push((g.width, g.height, &g.rows, start));
             for y in 0..g.height {
                 for x in 0..g.width {
                     if bit / 8 == p.bitmap.len() {
@@ -283,5 +301,20 @@ ENDFONT
         // A missing glyph is the '?'.
         assert_eq!(font.glyph('B').glyph.width(), 3);
         assert_eq!(font.glyph('B').glyph.height(), 1);
+    }
+
+    #[test]
+    fn shares_the_bits_of_equal_glyphs() {
+        // 'a' drawn as 'A', as in the PICO-8 fonts.
+        let text = TINY.replace("CHARS 2", "CHARS 3").replace(
+            "STARTCHAR question",
+            "STARTCHAR a\nENCODING 97\nDWIDTH 4 0\nBBX 3 3 0 0\nBITMAP\n40\nA0\nE0\nENDCHAR\nSTARTCHAR question",
+        );
+        let f = BdfFont::parse("tiny", &text).unwrap();
+        let (plain, shared) = (f.pack_with(false).unwrap(), f.pack_sharing(false, true).unwrap());
+        let at = |p: &Packed, c: char| p.glyphs[c as usize - FIRST as usize];
+        assert_ne!(at(&plain, 'a').bits, at(&plain, 'A').bits);
+        assert_eq!(at(&shared, 'a'), at(&shared, 'A'));
+        assert_eq!((plain.bitmap.len(), shared.bitmap.len()), (3, 2));
     }
 }

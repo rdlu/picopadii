@@ -12,13 +12,15 @@ publish = false
 
 [features]
 # One feature per theme: a build can leave themes (and their fonts) out.
-default = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore"]
+default = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore", "pico8", "arcade"]
 mac = []
 dos = []
 unix = []
 modern-a = []
 modern-b = []
 commodore = []
+pico8 = []
+arcade = []
 # Host only (needs std): read BDF fonts, for the font generator and the
 # preview's preview-only themes.
 bdf = []

@@ -94,6 +94,18 @@ fetch bescii Bescii-Mono.ttf "$bescii/fonts/Bescii-Mono.ttf" \
 fetch bescii LICENCE "$bescii/LICENCE" \
   f53b6e7b6643701772f2a85eb2ef5f38ce346806d90894a5ef4e0824de2d13fe
 
+# 9. PICO-8 and Arcade: the PICO-8 font sheet (Lexaloffle, CC0 per the
+#    PICO-8 FAQ), and Press Start 2P (CodeMan38, OFL with the Reserved Font
+#    Name "Press Start 2P") from google/fonts at the commit above. The
+#    converted Press Start 2P is a Modified Version under the OFL, so its
+#    BDF and its table are called "Arcade", never "Press Start 2P".
+fetch pico8 pico-8_font_022.png https://www.lexaloffle.com/gfx/pico-8_font_022.png \
+  e8fc7cb3039107f4ed72672d739279afcadeefc6f5f29f28b324a67134039d5f
+fetch press-start-2p PressStart2P-Regular.ttf "$gf/pressstart2p/PressStart2P-Regular.ttf" \
+  034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d
+fetch press-start-2p OFL.txt "$gf/pressstart2p/OFL.txt" \
+  705960c3281a5765ecc0b59bd4ed7ca59eed165748076bc2fc3e8fdbfeb944b0
+
 # Extract only the named members, flat, into fonts/src/NAME/.
 mkdir -p "$src/oldschool" "$src/petme" "$src/misc-fixed" "$src/departure-mono" "$src/spleen" "$src/pixel-operator"
 unzip -o -j -q "$dl/oldschool/oldschool_pc_font_pack_v2.2_linux.zip" -d "$src/oldschool" \
@@ -124,5 +136,9 @@ cp "$dl/cozette/cozette.bdf" "$bdf/cozette.bdf"
 cp "$src/spleen/spleen-5x8.bdf" "$bdf/spleen-5x8.bdf"
 "${conv[@]}" "$src/pixel-operator/PixelOperator8.ttf" 8 "$bdf/pixel-operator-8.bdf"
 "${conv[@]}" "$dl/bescii/Bescii-Mono.ttf" 8 "$bdf/bescii-mono.bdf"
+"${conv[@]}" "$dl/press-start-2p/PressStart2P-Regular.ttf" 8 "$bdf/arcade.bdf" --name Arcade
+p8=(python3 -I "$here/p8sheet2bdf.py" "$dl/pico8/pico-8_font_022.png")
+"${p8[@]}" 1 "$bdf/pico8.bdf"
+"${p8[@]}" 2 "$bdf/pico8-x2.bdf"
 
 echo "fonts ready in $bdf"

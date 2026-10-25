@@ -1,6 +1,6 @@
 //! The screen themes (design §6.8.2): a bar font, a small font for the
 //! sidebar and the history, and small style choices. Each theme is a
-//! cargo feature; the default build has all six.
+//! cargo feature; the default build has all eight.
 
 use crate::font::Font;
 #[allow(unused_imports, reason = "unused when every theme feature is off")]
@@ -94,6 +94,18 @@ pub const MODERN_B: Theme =
 pub const COMMODORE: Theme =
     theme("commodore", "Commodore: BESCII Mono", &fonts::bescii_mono::FONT, &fonts::bescii_mono::FONT);
 
+/// The kids' theme: PICO-8 capitals (lowercase draws as the capitals,
+/// as on PICO-8), and the icon sidebar by default (§6.8.2).
+#[cfg(feature = "pico8")]
+pub const PICO8: Theme = Theme {
+    sidebar: SidebarStyle::Icons,
+    ..theme("pico8", "PICO-8: PICO-8 x2 + PICO-8", &fonts::pico8_x2::FONT, &fonts::pico8::FONT)
+};
+/// The bar font is a renamed derivative of an OFL font with a Reserved
+/// Font Name; see the header of `fonts/arcade.rs`.
+#[cfg(feature = "arcade")]
+pub const ARCADE: Theme = theme("arcade", "Arcade: Arcade + PICO-8", &fonts::arcade::FONT, &fonts::pico8::FONT);
+
 /// The themes in this build, in settings order.
 pub const THEMES: &[&Theme] = &[
     #[cfg(feature = "mac")]
@@ -108,6 +120,10 @@ pub const THEMES: &[&Theme] = &[
     &MODERN_B,
     #[cfg(feature = "commodore")]
     &COMMODORE,
+    #[cfg(feature = "pico8")]
+    &PICO8,
+    #[cfg(feature = "arcade")]
+    &ARCADE,
 ];
 
 /// The theme of this id, if this build has it.
@@ -119,4 +135,35 @@ pub fn by_id(id: &str) -> Option<&'static Theme> {
 /// this build has. `None` only in a build with no theme feature.
 pub fn default_theme() -> Option<&'static Theme> {
     by_id("modern-b").or_else(|| THEMES.first().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports, reason = "unused when the pico8 and arcade features are off")]
+    use super::*;
+
+    #[cfg(feature = "pico8")]
+    #[test]
+    fn pico8_draws_lowercase_as_its_capitals_with_icons() {
+        use pad_boards::haute42_cosmox::{BOARD, S16};
+
+        assert_eq!(PICO8.sidebar, SidebarStyle::Icons);
+        for font in [PICO8.bar, PICO8.small] {
+            for (lower, upper) in ('a'..='z').zip('A'..='Z') {
+                assert_eq!(font.glyph(lower).glyph, font.glyph(upper).glyph, "{}: {lower}", font.name);
+            }
+        }
+        // The icon sidebar keeps the full text (`SOCD:L`, `LED 60%`).
+        let s = crate::MainScreen::new(&BOARD, &S16, PICO8, None);
+        assert_eq!(s.layout.icon_text, Some(crate::IconText::Full));
+    }
+
+    /// The OFL: a Modified Version may not use the Reserved Font Name.
+    #[cfg(feature = "arcade")]
+    #[test]
+    fn arcade_does_not_use_the_reserved_font_name() {
+        for name in [ARCADE.name, ARCADE.bar.name] {
+            assert!(!name.to_ascii_lowercase().contains("press start"), "{name}");
+        }
+    }
 }

@@ -8,6 +8,8 @@
 //! the firmware does not apply to them. A font is built only when a
 //! theme feature that uses it is on.
 
+#[cfg(feature = "arcade")]
+pub mod arcade;
 #[cfg(feature = "commodore")]
 pub mod bescii_mono;
 #[cfg(feature = "mac")]
@@ -24,6 +26,10 @@ pub mod ibm_vga_8x14;
 pub mod misc_fixed_5x8;
 #[cfg(feature = "unix")]
 pub mod misc_fixed_6x13b;
+#[cfg(any(feature = "pico8", feature = "arcade"))]
+pub mod pico8;
+#[cfg(feature = "pico8")]
+pub mod pico8_x2;
 #[cfg(feature = "mac")]
 pub mod pixel_operator_8;
 #[cfg(feature = "modern-b")]
@@ -64,6 +70,12 @@ mod tests {
         v.extend([(&super::cozette::FONT, "cozette.bdf"), (&super::spleen_5x8::FONT, "spleen-5x8.bdf")]);
         #[cfg(feature = "commodore")]
         v.push((&super::bescii_mono::FONT, "bescii-mono.bdf"));
+        #[cfg(feature = "pico8")]
+        v.extend([(&super::pico8_x2::FONT, "pico8-x2.bdf")]);
+        #[cfg(any(feature = "pico8", feature = "arcade"))]
+        v.extend([(&super::pico8::FONT, "pico8.bdf")]);
+        #[cfg(feature = "arcade")]
+        v.extend([(&super::arcade::FONT, "arcade.bdf")]);
         v
     }
 

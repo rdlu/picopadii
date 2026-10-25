@@ -85,8 +85,8 @@ under its own licence. Each font costs a few KB of flash.
 | Modern A (`modern-a`) | Departure Mono / Tiny5, with the built-in arrows (Tiny5's look odd) | OFL 1.1: ships with credit, in its own file |
 | Modern B (`modern-b`) | Cozette / Spleen 5x8 | MIT / BSD 2-Clause: ships with credit |
 | Commodore (`commodore`) | BESCII Mono (both) | CC0: ships; a C64 lookalike that keeps about half of the ROM glyphs, the ROM belongs to Amiga Corporation (small risk, see `FONTS.md`) |
-| PICO-8 (`pico8`) | PICO-8 ×2 / PICO-8 ×1 (3×5) | CC0 (Lexaloffle FAQ): ships; the kids' theme, capitals only |
-| Arcade (`arcade`) | Press Start 2P / PICO-8 | OFL 1.1 with a Reserved Font Name: a converted copy must not be called "Press Start 2P", hence the theme name; own file |
+| PICO-8 (`pico8`) | PICO-8 ×2 / PICO-8 ×1 (3×5) | CC0 (Lexaloffle FAQ): ships (about 1.7 KB of flash); the kids' theme, capitals only (lowercase draws as the capitals, as on PICO-8), icon sidebar by default. Open: the FAQ asks a separate product to write before using the PICO-8 *name* |
+| Arcade (`arcade`) | Arcade (derived from Press Start 2P) / PICO-8 | OFL 1.1 with a Reserved Font Name: ships (about 1.7 KB, 1 KB more with `pico8`); the converted copy is a Modified Version, so it is called Arcade, never "Press Start 2P"; own file under the OFL |
 | Amiga | — | dropped (owner, 2026-10-25): the only free Topaz keeps the Kickstart glyphs pixel for pixel, owned by Amiga Corporation and not licensed |
 | Mac, first fonts (`mac-original`) | ChiKareGo2 / FindersKeepers | no licence found for FindersKeepers: preview only |
 | Commodore, Pet Me (`commodore-petme`) | Pet Me 64 / Pet Me | not allowed (no derivatives, no selling): preview only |
@@ -94,8 +94,8 @@ under its own licence. Each font costs a few KB of flash.
 **Icon sidebar** (owner, 2026-10-25): small pixel icons with a short
 value in place of the sidebar words, for children who do not read yet:
 a gamepad and `X`/`HID`/`KB`/`SW` for the mode, arrows meeting for SOCD,
-a cross for the D-pad, a sun and five bars for the LEDs. Proposal: a
-sidebar style that works with every theme, on by default in PICO-8.
+a cross for the D-pad, a sun and five bars for the LEDs. A
+sidebar style that works with every theme; the default in PICO-8.
 
 The default theme is **Modern B** (owner, 2026-10-25): it reads well
 and has the simplest licences (MIT, BSD).

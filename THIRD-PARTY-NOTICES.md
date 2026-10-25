@@ -23,6 +23,8 @@ per pixel (`tools/screen-fonts`).
 | Cozette 1.30.0 | Copyright (c) 2020, Ines <ines@moonwit.ch> | MIT | `modern-b` (bar) | `cozette.rs` | `Cozette-LICENSE.txt` |
 | Spleen 5x8 2.2.0 | Copyright (c) 2018-2026, Frederic Cambus | BSD 2-Clause (the notice, the conditions and the disclaimer are reproduced in `Spleen-LICENSE.txt`) | `modern-b` (small) | `spleen_5x8.rs` | `Spleen-LICENSE.txt` |
 | BESCII Mono | Copyright (c) 2025 by Damian Vila | CC0 1.0 Universal | `commodore` | `bescii_mono.rs` | `BESCII-LICENCE.txt` |
+| PICO-8 font (×1 and drawn ×2) | Lexaloffle Games (Joseph White, "zep"), from PICO-8 | CC0 1.0 Universal, per the PICO-8 FAQ (<https://www.lexaloffle.com/pico-8.php?page=faq>): "The palette and font are both available under a CC-0 license. -- zep". Lowercase is stored as the capitals, as on PICO-8. The PICO-8 name and logo are not covered | `pico8` (both), `arcade` (small) | `pico8_x2.rs`, `pico8.rs` | `PICO-8-NOTICE.txt` |
+| Arcade, derived from Press Start 2P (OFL, Reserved Font Name: Press Start 2P) | Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net); font by CodeMan38 | SIL Open Font License 1.1, with the Reserved Font Name "Press Start 2P". The table is a Modified Version (converted format, ASCII only), so it does not use the Reserved Font Name: it is called Arcade, and Press Start 2P is named only to credit its authors. It stays under the OFL in its own file; it may be bundled with software, not sold by itself | `arcade` (bar) | `arcade.rs` | `Arcade-OFL.txt` |
 
 The preview-only fonts (FindersKeepers, Pet Me) are not in the
 repository and not in the firmware; see `tools/screen-preview/FONTS.md`.
