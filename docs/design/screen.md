@@ -43,6 +43,8 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 
   So the key size must leave room for an outline, a gap and an inner
   ring.
+
+  ![The four key states at 11, 9, 7 and 5 px](screen-images/key-states-x4.png)
 - **Sidebar (middle, right):** short status lines, about 6 or 7
   characters each. Proposal, in this order: the input mode (`XInput`,
   `HID`, `Kbd`, `Switch`), SOCD (`SOCD:N` neutral, `SOCD:L` last wins, the default,
@@ -62,8 +64,11 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     apart, and the screen samples each 20 ms.
   - An entry that is still held is marked, so the line also shows what
     is held now. Inverted with the box tight on the ink was hard to read
-    in every font; proposal: a one pixel frame one pixel away from the
+    in every font; decided: a one pixel frame one pixel away from the
     ink (the mockups compare tight, padded, frame and underline).
+
+    ![Held-entry marks: tight, padded, frame, underline](screen-images/modern-b-held-x4.png)
+
     Entries older than a time (proposal: 2 s) fade out; a new input
     after a pause starts with a gap.
 - **Later, as an option:** fighting-game numpad notation for the history
@@ -102,9 +107,24 @@ sidebar style that works with every theme; the default in Tiny8.
 The default theme is **Modern B** (owner, 2026-10-25): it reads well
 and has the simplest licences (MIT, BSD).
 
-Mockups: `mise run screen-preview` (`tools/screen-preview`, fonts list
-and licence quotes in its `FONTS.md`): `target/screen-preview/overview.png`
-shows the themes that may ship, `overview-preview-only.png` the rest.
+**The mockups.** Drawn by `pad-screen` itself, the code the firmware
+runs, so they show what the panel shows (at 4×, one square per pixel).
+`mise run screen-preview` writes them to `target/screen-preview/`; `mise
+run screen-preview:docs` copies these into the docs.
+
+The themes that ship, text sidebar (normal bar, inverted bar, held marks):
+
+![The shipping themes](screen-images/overview.png)
+
+The same themes with the icon sidebar:
+
+![The shipping themes with the icon sidebar](screen-images/overview-icons.png)
+
+Preview only (no licence that allows them in the firmware):
+
+![The preview-only fonts](screen-images/overview-preview-only.png)
+
+Fonts list and licence quotes: `tools/screen-preview/FONTS.md`.
 
 ### 6.8.3 Open
 
