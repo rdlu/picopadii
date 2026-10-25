@@ -115,10 +115,20 @@ impl Found {
     }
 }
 
-#[derive(defmt::Format)]
 enum Error {
     Timeout,
     I2c(i2c::Error),
+}
+
+// By hand: `i2c::Error` is `defmt::Format` only with embassy-rp's `defmt`
+// feature, which only the `probe` build turns on.
+impl defmt::Format for Error {
+    fn format(&self, f: defmt::Formatter) {
+        match self {
+            Error::Timeout => defmt::write!(f, "timeout"),
+            Error::I2c(e) => defmt::write!(f, "{}", defmt::Debug2Format(e)),
+        }
+    }
 }
 
 /// Slices only, so the driver's transfer code is built once.
