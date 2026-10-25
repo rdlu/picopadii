@@ -43,7 +43,7 @@ Three layers. Only the last one needs the owner.
    a gadget, the real kernel driver (xpad, usbhid) binds to it, and the
    test reads the result through evdev. This tests the host drivers with
    no board and no shared hardware. Loading the modules needs root
-   (`pkexec modprobe dummy_hcd raw_gadget`). The emulated bus must run at
+   (`pkexec modprobe -a dummy_hcd raw_gadget`). The emulated bus must run at
    full speed, as the RP2040 does.
 3. **Hardware checks (the owner, in batches).** `tools/hwtest` (to
    build) guides one round: the owner flashes the UF2 with the S16 boot
