@@ -66,7 +66,9 @@ the new firmware on it.
    ("20 of 20") and the learn wizard did not find it. To do in the next
    round: add GPIO 14 to the board file as `turbo`, confirm it on the
    S16 (learn mode), and put it in the S16 model with its position.
-   Then the turbo key is the Fn key, as §7.4 says. If it is not on
+   It is a small key, in the top row with Capture, Home, Back and
+   Start, at the left end above Left (owner). Then the turbo key is
+   the Fn key, as §7.4 says. If it is not on
    GPIO 14, the fallback is S1 + S2 held for 1 s (§7.4).
 2. **The theme in M2.** A global setting set from gamepadii, plus a
    quick function that cycles it? *Recommended*: both; the full OLED
