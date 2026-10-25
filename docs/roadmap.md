@@ -24,10 +24,10 @@ is in [the design](design/_index.md); this file replaces its old §11 phase plan
 - The S16 has no SWD. It gets UF2 builds only, through BOOTSEL.
 - A Pico 2 (RP2350) gets a build-only check from M0, so that the RP2350
   build does not rot. Tests on it start in M5.
-- There is no logic analyser. The M0 spike measures latency with one of
-  these methods: a second Pico pulses an input pin of the pad and the host
-  timestamps the report with usbmon, or the pad pulses a spare GPIO when it
-  queues the report.
+- There is no logic analyser and, for now, no spare board. The M0 spike
+  uses the synthetic latency tests of [design §9.6](design/hard-parts.md#96-measuring-input-latency):
+  self-timing, injected presses, and report rate and jitter with usbmon.
+  An external tester on a spare Pico comes before a public announcement.
 
 ## 3. Milestones
 

@@ -35,8 +35,8 @@ The pin map and the LED order are GP2040-CE data for the COSMOX board,
 | RAM (data + bss) | 11.8 KB, of which 8 KB is the core 1 stack | |
 | Host tests | 11 pass | |
 | Loop time | to measure | |
-| Reports per second | to measure (logged each 5 s with defmt) | |
-| Press-to-report latency | to measure | |
+| Report rate and jitter (usbmon) | to measure | to measure, same method |
+| Press-to-report latency (synthetic, b + c) | to measure | |
 
 ## Before a flash on the S16
 
@@ -86,7 +86,9 @@ host test checks the chosen set, and the capture stays a reference.
 3. The LEDs: blue, and white under a pressed key. `fftest` rumble turns
    them red.
 4. Reports per second in the defmt log (Pico with a probe): about 1000.
-5. Latency with the `measure` feature: a second Pico pulses a key pin and
-   usbmon timestamps the report.
+5. Latency: the synthetic tests of [design §9.6](design/hard-parts.md#96-measuring-input-latency).
+   Report rate and jitter with usbmon, for this firmware and for
+   GP2040-CE on the same S16. Self-timing and injected presses come with
+   the event ring.
 6. Windows: the pad works in the Game Controllers panel.
 7. Both BOOTSEL ways work.

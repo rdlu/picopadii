@@ -19,6 +19,11 @@ decision. Each line links to the section that has the details.
 
 **Process**
 
+- Input latency is measured: synthetic tests now (self-timing, injected
+  presses, usbmon report rate and jitter); an external tester on a spare
+  Pico before a public announcement. Eager debounce; sample late in the
+  USB frame if it measures better.
+  ([§9.6](design/hard-parts.md#96-measuring-input-latency))
 - Working model: the main session manages; subagent builders work in
   local worktrees; everything is local, no GitHub. Tests: host tests,
   a virtual USB pad on Linux, and hardware rounds by the owner with

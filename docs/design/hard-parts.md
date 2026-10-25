@@ -59,3 +59,76 @@ the PS4/PS5 authentication window, we delay saves as today.
 Reading all GPIOs in one register read, then per-pin debounce timestamps
 on the changed bits only (today's method), costs a few microseconds. Keep
 it. On the RP2350B the bank is 48 bits: use the two-register read.
+
+### 9.6 Measuring input latency
+
+Decided 2026-10-25. Low latency is the main promise of this firmware, so
+it is measured, not assumed. Synthetic tests come first; an external
+tester comes before a public announcement.
+
+**Where the delay comes from:**
+
+```
+ key pressed ─► firmware sees it ─► report ready ─► host polls it ─► driver ─► game
+             (a)                (b)              (c)              (d)
+```
+
+- (a) detection: the pin read interval and the debounce;
+- (b) the pipeline: microseconds;
+- (c) the wait for the host's poll: up to 1 ms at full speed
+  (`bInterval` 1);
+- (d) the host: the OS, the driver, the game. The same for every
+  firmware, and not ours to control.
+
+A fair comparison with GP2040-CE measures a + b + c on the same pad, the
+same input mode and the same host.
+
+**Synthetic tests (now, no extra hardware):**
+
+1. **Self-timing.** With a build feature, the firmware records three
+   times for each key edge: detected, report armed, report taken by the
+   host (the IN transfer completes). They go out through the event ring
+   (§8.5), or the defmt log on a board with a probe. This finds
+   regressions in every build.
+2. **Injected presses.** In a test build, the firmware itself makes a
+   virtual key press at a random moment in the 1 ms frame, and times it
+   until the host takes the report. Thousands of presses give the
+   distribution of b + c (mean, p99, worst case) with no wiring. Part (a)
+   is the pin read interval, measured on its own.
+3. **Report rate and jitter.** usbmon on the PC timestamps each report:
+   reports per second, gaps, jitter. The same method works for
+   GP2040-CE, so this part compares the two firmwares directly.
+4. **Pipeline cost.** The time of one pipeline pass on the chip (the
+   RP2040 timer, or the cycle counter on the RP2350), and host
+   benchmarks of the `pad-core` stages.
+5. **The virtual pad** ([how we work](../process.md)) adds the Linux
+   driver path, with no board.
+
+**External tester (before a public announcement).** One spare RP2040
+board (a plain Pico, no debugger) does both ends with one clock: it
+pulls a key's GPIO low through a transistor or an optocoupler and keeps
+the time, and it is the USB host of the pad (PIO USB), polling each 1 ms
+as a PC does. The time from the press to the report that shows it is
+the true a + b + c. The same tester measures GP2040-CE and this firmware
+on the same S16. Tool: `tools/latency` (to build). These are the numbers
+for a public comparison.
+
+A second Pico that pulses a pin while usbmon timestamps the reports does
+not work: the two clocks are not synchronised. The tester above avoids
+that.
+
+**Design rules for low latency:**
+
+1. **Eager debounce.** A press is reported on its first edge; bounces
+   are ignored after it. Debounce adds no delay to a press, only to a
+   release.
+2. **Sample late.** The M0 spike reads the pins and then waits up to
+   1 ms for the host's poll, so a report can be almost 1 ms old. Better:
+   learn where in the 1 ms frame the host polls (from the start-of-frame
+   timing), then read the pins and arm the report just before. Expected
+   gain: about 0.5 ms on average. Do it after M0, and keep it only if the
+   measurements show the gain.
+3. **Nothing blocks the input path** (§6.1): no flash write, no sleep.
+
+Each milestone records its latency numbers in the docs, so a regression
+shows.
