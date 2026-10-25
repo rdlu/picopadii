@@ -193,7 +193,10 @@ class EventNode:
                 info = bytearray(24)
                 fcntl.ioctl(self.fd, EVIOCGABS(axis), info)
                 value, lo, hi = struct.unpack_from("<iii", info)
-                rest = value if lo < 0 else lo  # a centred axis, or a trigger at 0
+                # Where the axis is now, with no key pressed (the walk starts
+                # at rest): 0 for xpad's sticks, 128 for a HID stick
+                # (0..255), the minimum for a trigger.
+                rest = value
                 self.axes[axis] = (rest, hi - lo)
         self.pos = {a: r for a, (r, _) in self.axes.items()}
         self.held = set()
