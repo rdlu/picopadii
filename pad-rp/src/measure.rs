@@ -42,7 +42,7 @@ mod imp {
     use core::cell::RefCell;
     use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
     use embassy_time::Instant;
-    use embassy_usb::control::{InResponse, Recipient, Request as Setup, RequestType};
+    use embassy_usb::control::{InResponse, OutResponse, Recipient, Request as Setup, RequestType};
     use pad_core::latency::{FLAG_INJECT, Stats};
     use pad_core::{Buttons, PinSample};
 
@@ -145,11 +145,27 @@ mod imp {
         }
     }
 
+    /// `wValue` of the stats reset request (control OUT, no data).
+    pub const RESET: u16 = 1;
+
     /// Answers the measure stats request: `bmRequestType` 0xC0,
-    /// `bRequest` [`REQUEST`], `wValue` 0, `wIndex` the page.
+    /// `bRequest` [`REQUEST`], `wValue` 0, `wIndex` the page. And the
+    /// reset: `bmRequestType` 0x40, `bRequest` [`REQUEST`], `wValue`
+    /// [`RESET`], `wIndex` 0, no data.
     pub struct StatsRequest;
 
     impl embassy_usb::Handler for StatsRequest {
+        fn control_out(&mut self, req: Setup, data: &[u8]) -> Option<OutResponse> {
+            if req.request_type != RequestType::Vendor || req.recipient != Recipient::Device || req.request != REQUEST {
+                return None;
+            }
+            if req.value != RESET || req.index != 0 || !data.is_empty() {
+                return Some(OutResponse::Rejected);
+            }
+            STATS.lock(|s| s.borrow_mut().reset());
+            Some(OutResponse::Accepted)
+        }
+
         fn control_in<'a>(&'a mut self, req: Setup, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
             if req.request_type != RequestType::Vendor || req.recipient != Recipient::Device || req.request != REQUEST {
                 return None;

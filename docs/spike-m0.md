@@ -81,8 +81,9 @@ History of the latency numbers:
 
 Known faults in the numbers: the means and maxima show 65535 (the 16-bit
 limit). Edges made while no program had the pad open waited many seconds
-for the host, and they are counted. The stats must skip such edges or
-reset (to do). The p50 and p99 are correct.
+for the host, and they are counted. The p50 and p99 are correct. Fixed
+since (layout version 2): such edges are skipped and counted apart, and a
+request resets the stats.
 
 Bugs found on the hardware:
 
@@ -245,7 +246,8 @@ slot.
 ### Measure stats request
 
 Only in `measure` (and `inject`) builds. A vendor control IN request on
-EP0:
+EP0 (the same `bRequest` with `wIndex` `0x43` is the [crash
+record](#crash-record), in every build):
 
 | Field | Value |
 |---|---|
@@ -255,8 +257,8 @@ EP0:
 | `wIndex` | the page: `0` the summary, `1` to `4` the histograms |
 | `wLength` | `64` |
 
-Each page is 64 bytes. Any other `wValue` or `wIndex` stalls, and a
-build without `measure` stalls the request. All fields are
+Each page is 64 bytes. Any other `wValue` or `wIndex` stalls (but
+`0x43`, above), and a build without `measure` stalls the request. All fields are
 little-endian, with no padding. Times are in µs unless the name says
 otherwise. Counters saturate, except the two that wrap; 16-bit time
 fields saturate at 65535.
@@ -265,7 +267,7 @@ fields saturate at 65535.
 
 | Offset | Type | Field |
 |---|---|---|
-| 0 | u8 | `version`: 1. A new layout bumps it. |
+| 0 | u8 | `version`: 2. A new layout bumps it. |
 | 1 | u8 | `flags`: bit 0 = an `inject` build. Other bits 0. |
 | 2 | u8 | `interfaces`: the XInput set of this build, as bNumInterfaces (4, 2 or 1) |
 | 3 | u8 | reserved, 0 |
@@ -275,27 +277,36 @@ fields saturate at 65535.
 | 12 | u32 | `reports`: reports the host took (wraps) |
 | 16 | u32 | `pass_count`: input passes timed |
 | 20 | u16 | `pass_mean_ns`: the mean input pass, in **ns** |
-| 22 | u16 | `pass_min_us` |
-| 24 | u16 | `pass_max_us` |
-| 26 | u16 | reserved, 0 |
-| 28 | 18 bytes | `keys`: the key edges, layout below |
-| 46 | 18 bytes | `injected`: the injected presses, same layout (all 0 without `inject`) |
+| 22 | u16 | `pass_max_us` |
+| 24 | 20 bytes | `keys`: the key edges, layout below |
+| 44 | 20 bytes | `injected`: the injected presses, same layout (all 0 without `inject`) |
 
 Each of the two edge blocks, offsets from the start of the block:
 
 | Offset | Type | Field |
 |---|---|---|
 | 0 | u32 | `count`: edges timed |
-| 4 | u16 | `taken_mean` |
-| 6 | u16 | `taken_min` |
-| 8 | u16 | `taken_max` |
-| 10 | u16 | `taken_p50`: the upper edge of the histogram bucket that holds the median, capped at `taken_max` (an upper bound, within 64 µs) |
-| 12 | u16 | `taken_p99`: the same for the 99th percentile |
-| 14 | u16 | `armed_mean` |
-| 16 | u16 | `armed_max` |
+| 4 | u16 | `skipped`: edges not timed, because edge → armed or armed → taken was over 20 ms (saturates) |
+| 6 | u16 | `taken_mean` |
+| 8 | u16 | `taken_min` |
+| 10 | u16 | `taken_max` |
+| 12 | u16 | `taken_p50`: the upper edge of the histogram bucket that holds the median, capped at `taken_max` (an upper bound, within 64 µs) |
+| 14 | u16 | `taken_p99`: the same for the 99th percentile |
+| 16 | u16 | `armed_mean` |
+| 18 | u16 | `armed_max` |
 
 `taken_*` is edge → taken, `armed_*` is edge → armed. With `count` 0,
-all the fields of the block are 0.
+all the fields of the block but `skipped` are 0.
+
+Changes from version 1: `pass_min_us` (offset 22) and the reserved u16
+(offset 26) are gone, and each edge block has `skipped` at offset 4, so
+the blocks start at 24 and 44 and are 20 bytes long.
+
+**Skipped edges.** With no program reading the pad, the host does not
+poll, so an armed report waits in the buffer for seconds. Its edge is
+skipped when armed → taken is over 20 ms; so is an edge that waited over
+20 ms to be armed behind such a report (it is taken at once when the
+polls start). `pad_core::latency::STALE_US`.
 
 **Pages 1 to 4, the edge → taken histograms:** 32 buckets each, u16
 counts (saturating at 65535):
@@ -313,11 +324,27 @@ above, from 4032 µs. The histograms go to 4 ms, not 2: by the order
 above, edge → taken is about 2 ms for a key edge and 2 to 3 ms for an
 injected press.
 
-The stats count from boot and never reset: read them twice and subtract
-for a window. The request copies the stats in a short critical section,
-in the USB task, not in the input path.
+The stats count from boot or from the last reset. The request copies
+the stats in a short critical section, in the USB task, not in the input
+path.
 
-Example with pyusb: `dev.ctrl_transfer(0xC0, 0x4D, 0, page, 64)`.
+**Reset.** A vendor control OUT request with no data stage zeroes all
+the stats (the build fields `flags`, `interfaces`, `debounce_us` stay):
+
+| Field | Value |
+|---|---|
+| `bmRequestType` | `0x40` (host to device, vendor, device) |
+| `bRequest` | `0x4D` |
+| `wValue` | `1` |
+| `wIndex` | `0` |
+| `wLength` | `0` |
+
+Only in `measure` builds; any other `wValue` or `wIndex`, or a data
+stage, stalls, and a build without `measure` stalls it. An edge in flight
+at the reset is counted after it.
+
+Example with pyusb: `dev.ctrl_transfer(0xC0, 0x4D, 0, page, 64)`; the
+reset: `dev.ctrl_transfer(0x40, 0x4D, 1, 0)`.
 
 ## Crash record
 
@@ -423,6 +450,26 @@ Backups go to `~/.local/share/picopadii/backups`, reports to
 
 BOOTSEL on the S16: hold the button under the back plate while you plug
 in the cable. `pad:flash` and `pad:restore` ask before they write.
+
+**Round 2: the crash record, xpad's request, the clean stats.** The pad
+must stay plugged in from step 3 to step 6 (a power loss clears the
+record). `pad:crash` prints the `setfacl` command if it has no access to
+the pad.
+
+| Step | Pad state | Command or action | Expected |
+|---|---|---|---|
+| 1. Build the UF2 files | any | `mise run uf2` | `pad-rp-rp2040-m0-panic-test.uf2` among them |
+| 2. Flash the panic-test build | BOOTSEL | `mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m0-panic-test.uf2` | the pad works as before |
+| 3. xpad's request | running | `journalctl -k -b \| grep -i 'magic message'` | nothing since this plug-in |
+| 4. No record yet | running | `mise run pad:crash` | `no crash record` |
+| 5. A panic | running | hold S1 + S2 + A2 for 2 s, then `mise run pad:crash` | `kind: panic`, `crashes: 1`, `src/main.rs:<line>: panic-test`; a second `pad:crash` says `no crash record` |
+| 6. The BOOTSEL way | running, then BOOTSEL | hold S1 + S2 + A2 for 2 s, then S1 + S2 + A1 for 2 s, then `mise run pad:crash` | the same record, read with picotool |
+| 7. Flash the inject build | BOOTSEL | `mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m0-inject.uf2` | |
+| 8. Skipped edges | running | leave the pad 30 s with no program open, then `mise run hwtest picopadii-m0-inject --measure` | `skipped` above 0 for the injected presses; no mean or max at 65535 |
+| 9. Reset | running | `python3 -c 'import usb.core; usb.core.find(idVendor=0x045e, idProduct=0x028e).ctrl_transfer(0x40, 0x4D, 1, 0)'`, then the measure request again | the counts start again from 0 |
+| 10. Windows, optional | running | an XInput tester that shows `XInputGetCapabilities` | the values of [the capabilities table](#the-xinput-capabilities-requests); the pad works |
+
+Step 8 needs the hwtest decoder for layout version 2.
 
 ## Checks on hardware
 

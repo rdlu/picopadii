@@ -5,8 +5,13 @@
 //! The firmware fills a [`Stats`] and answers the request with
 //! [`Stats::page`]. A change to the layout bumps [`VERSION`].
 
-/// The layout version, the first byte of page 0.
-pub const VERSION: u8 = 1;
+/// The layout version, the first byte of page 0. 2: the skipped edges.
+pub const VERSION: u8 = 2;
+
+/// An edge whose report waited longer than this to be armed, or to be
+/// taken once armed, is skipped: the host was not polling (no program had
+/// the pad open), and the wait would swamp the mean and the max.
+pub const STALE_US: u64 = 20_000;
 
 /// Each page is one 64-byte control transfer.
 pub const PAGE_LEN: usize = 64;
@@ -111,16 +116,27 @@ impl Histogram {
 pub struct EdgeTimes {
     pub to_taken: Histogram,
     pub to_armed: Summary,
+    /// The edges not timed: armed → taken or edge → armed over
+    /// [`STALE_US`].
+    pub skipped: u32,
 }
 
 impl EdgeTimes {
     pub const fn new() -> Self {
-        Self { to_taken: Histogram::new(), to_armed: Summary::new() }
+        Self { to_taken: Histogram::new(), to_armed: Summary::new(), skipped: 0 }
     }
 
-    /// Records one edge from its three timestamps.
+    /// Records one edge from its three timestamps, or counts it as
+    /// skipped. Both waits are checked: with no polls, the report before
+    /// stays in the buffer, so an edge is armed late and then taken at
+    /// once.
     pub fn record(&mut self, edge: u64, armed: u64, taken: u64) {
-        self.to_armed.record(us32(armed.saturating_sub(edge)));
+        let to_armed = armed.saturating_sub(edge);
+        if taken.saturating_sub(armed) > STALE_US || to_armed > STALE_US {
+            self.skipped = self.skipped.saturating_add(1);
+            return;
+        }
+        self.to_armed.record(us32(to_armed));
         self.to_taken.record(us32(taken.saturating_sub(edge)));
     }
 }
@@ -163,6 +179,11 @@ impl Stats {
         }
     }
 
+    /// Zeroes the stats; the build fields stay.
+    pub fn reset(&mut self) {
+        *self = Self::new(self.flags, self.interfaces, self.debounce_us);
+    }
+
     /// One page of the request, or `None` past the last page. `uptime_ms`
     /// goes in the summary as it is.
     pub fn page(&self, index: u16, uptime_ms: u32) -> Option<[u8; PAGE_LEN]> {
@@ -181,12 +202,11 @@ impl Stats {
                 w.u32(self.reports);
                 w.u32(self.pass.count);
                 w.u16(sat16(self.pass.mean(1000)));
-                w.u16(sat16(self.pass.min_or_zero() as u64));
                 w.u16(sat16(self.pass.max as u64));
-                w.u16(0);
                 for e in [&self.keys, &self.injected] {
                     let t = &e.to_taken;
                     w.u32(t.summary.count);
+                    w.u16(sat16(e.skipped as u64));
                     w.u16(sat16(t.summary.mean(1)));
                     w.u16(sat16(t.summary.min_or_zero() as u64));
                     w.u16(sat16(t.summary.max as u64));
@@ -249,7 +269,7 @@ mod tests {
     #[test]
     fn an_empty_summary_page() {
         let p = Stats::new(FLAG_INJECT, 4, 5000).page(0, 1234).unwrap();
-        assert_eq!(p[..4], [VERSION, FLAG_INJECT, 4, 0]);
+        assert_eq!(p[..4], [2, FLAG_INJECT, 4, 0]);
         assert_eq!(u16_at(&p, 4), 5000);
         assert_eq!(u16_at(&p, 6), 64);
         assert_eq!(u32_at(&p, 8), 1234);
@@ -270,19 +290,61 @@ mod tests {
         }
         let p = s.page(0, 0).unwrap();
         assert_eq!(u32_at(&p, 12), 7);
-        // The pass: count, mean in ns, min, max.
-        assert_eq!((u32_at(&p, 16), u16_at(&p, 20), u16_at(&p, 22), u16_at(&p, 24)), (4, 4000, 3, 5));
-        // The keys at 28: count, taken mean, min, max, p50, p99, armed mean, max.
-        let k: [u16; 7] = core::array::from_fn(|i| u16_at(&p, 32 + 2 * i));
-        assert_eq!(u32_at(&p, 28), 2);
-        assert_eq!(k, [1950, 1900, 2000, 1920, 2000, 950, 1000]);
-        // The injected presses at 46.
-        let j: [u16; 7] = core::array::from_fn(|i| u16_at(&p, 50 + 2 * i));
-        assert_eq!(u32_at(&p, 46), 100);
+        // The pass: count, mean in ns, max.
+        assert_eq!((u32_at(&p, 16), u16_at(&p, 20), u16_at(&p, 22)), (4, 4000, 5));
+        // The keys at 24: count, skipped, taken mean, min, max, p50, p99,
+        // armed mean, max.
+        let k: [u16; 8] = core::array::from_fn(|i| u16_at(&p, 28 + 2 * i));
+        assert_eq!(u32_at(&p, 24), 2);
+        assert_eq!(k, [0, 1950, 1900, 2000, 1920, 2000, 950, 1000]);
+        // The injected presses at 44.
+        let j: [u16; 8] = core::array::from_fn(|i| u16_at(&p, 48 + 2 * i));
+        assert_eq!(u32_at(&p, 44), 100);
+        let j = &j[1..];
         assert_eq!(j[..3], [1495, 1000, 1990]);
         assert_eq!(j[3], 1536); // 1490 is the 50th sample, in [1472, 1536)
         assert_eq!(j[4], 1984); // 1980 is the 99th sample, in [1920, 1984)
         assert_eq!(j[5..], [549, 599]);
+    }
+
+    #[test]
+    fn edges_the_host_did_not_poll_for_are_skipped() {
+        let mut e = EdgeTimes::new();
+        e.record(0, 500, 1500);
+        // Armed at once, taken 30 s later: no program had the pad open.
+        e.record(0, 50, 30_000_050);
+        // Armed late behind a report stuck in the buffer, then taken at once.
+        e.record(0, 30_000_000, 30_000_900);
+        // The limit itself still counts.
+        e.record(0, 0, STALE_US);
+        assert_eq!(e.skipped, 2);
+        assert_eq!(e.to_taken.summary.count, 2);
+        assert_eq!(e.to_taken.summary.max, 20_000);
+        assert_eq!(e.to_armed.max, 500);
+
+        let mut s = Stats::new(0, 4, 5000);
+        s.keys = e;
+        s.injected.record(0, 0, 100_000);
+        let p = s.page(0, 0).unwrap();
+        assert_eq!((u32_at(&p, 24), u16_at(&p, 28)), (2, 2));
+        assert_eq!((u32_at(&p, 44), u16_at(&p, 48)), (0, 1));
+        // With count 0, the times are 0.
+        assert!(p[50..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn reset_zeroes_the_stats_and_keeps_the_build() {
+        let mut s = Stats::new(FLAG_INJECT, 2, 5000);
+        s.reports = 9;
+        s.pass.record(4);
+        s.keys.record(0, 100, 900);
+        s.injected.record(0, 0, 50_000);
+        s.reset();
+        assert_eq!(s, Stats::new(FLAG_INJECT, 2, 5000));
+        let p = s.page(0, 77).unwrap();
+        assert_eq!(p[..4], [VERSION, FLAG_INJECT, 2, 0]);
+        assert!(p[12..].iter().all(|&b| b == 0), "{p:?}");
+        assert!((1..PAGES).all(|i| s.page(i, 0).unwrap() == [0; PAGE_LEN]));
     }
 
     #[test]
