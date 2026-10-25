@@ -64,7 +64,29 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 - **Later, as an option:** fighting-game numpad notation for the history
   (`236A`: 2 = down, 3 = down-right, 6 = right; 5 = neutral).
 
-### 6.8.2 Open
+### 6.8.2 Themes
+
+Decided 2026-10-25: the firmware ships several screen themes, and the
+user picks one (a global setting, through gamepadii and later the OLED
+menu). A theme is a pair of bitmap fonts (bar; sidebar and history) and
+small style choices (normal or inverted profile bar). A font ships only
+with a licence that allows it in an MIT firmware; each one is credited
+in a third-party notice, and a share-alike font stays in its own file
+under its own licence. Each font costs a few KB of flash.
+
+| Theme | Fonts (bar / small) | Status |
+|---|---|---|
+| iPod / classic Mac | ChiKareGo2 / FindersKeepers | the bar font: CC Attribution, version to confirm; the small font: no licence found, needs a licensed replacement |
+| DOS | IBM VGA 8×14 / IBM BIOS 8×8 (Oldschool PC Font Pack) | CC BY-SA 4.0: ships with credit |
+| Unix | misc-fixed 6x13B / 5x8 | public domain: ships |
+| Modern | to choose | candidates with open licences (OFL, MIT, BSD, CC0) |
+| Amiga | Topaz style | to check: the original belongs to the AmigaOS owners |
+| Commodore | Pet Me | not allowed (no derivatives, no selling): preview only |
+
+Mockups: `mise run screen-preview` (`tools/screen-preview`, fonts list
+and licence quotes in its `FONTS.md`).
+
+### 6.8.3 Open
 
 - The system layer screen (which-key, §7.4): how the labels of the quick
   functions show on 128 × 64.
@@ -72,7 +94,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   sidebar change.
 - Burn-in: dim or off after a time with no input.
 
-### 6.8.3 Milestones
+### 6.8.4 Milestones
 
 M0: smoke test (the I2C pins, SSD1306 or SH1106, the pressed keys). M1:
 this main screen, simple. M2: the system layer screen. M3: the polished
