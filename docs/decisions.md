@@ -19,6 +19,10 @@ decision. Each line links to the section that has the details.
 
 **Process**
 
+- The screen comes earlier: an OLED smoke test in M0, a basic status
+  screen in M1, the system layer (§7.4) with its OLED labels in M2, the
+  polished main screen in M3, the full OLED menu in M4.
+  ([roadmap](roadmap.md))
 - Reports go out on change: the input loop scans each 50 µs, arms a
   report when the state changes, and never waits for the host. Key edge
   → taken on the S16: 0–1.1 ms (was a mean of 3.8 ms).
