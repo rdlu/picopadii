@@ -118,6 +118,11 @@ fn boot_keys_are_common_keys_outside_the_combos() {
 }
 
 #[test]
+fn socd_default_is_last_wins() {
+    assert_eq!(profile::SETTINGS.socd, SocdMode::LastWins);
+}
+
+#[test]
 fn socd_off_becomes_neutral_on_the_switch_only() {
     for mode in Mode::ALL {
         let s = profile::settings_for(mode);

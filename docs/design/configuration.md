@@ -167,7 +167,7 @@ plug-in, as the fork's one-boot mode; the save key makes it the default.
 Two other ways stay: a key held at plug-in (M1, it does not change the
 saved default) and gamepadii (`SetMode`).
 
-**Boot keys** (proposal, built in M1, `pad-rp/src/profile.rs`). Hold one
+**Boot keys** (decided 2026-10-25, built in M1, `pad-rp/src/profile.rs`). Hold one
 key while you plug in the pad; the pad starts in that mode for this boot.
 With no key held, the pad starts in the default mode of the profile
 (XInput in the compiled profile).

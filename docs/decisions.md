@@ -13,10 +13,17 @@ decision. Each line links to the section that has the details.
 | Windows | A WinUSB vendor interface in the PC identities, never in console identities. Decide in M4. | [§8.1](design/control-channel.md#81-two-transports-one-protocol) |
 | Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
-| Boot keys | Held at plug-in: B1 Switch, B2 XInput, B3 HID gamepad, R2 keyboard; nothing held, the profile default (XInput). Built in M1 for round 4. | [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 
 ## 2026-10-25
+
+**M1**
+
+- Boot keys, held at plug-in: B1 Switch (HORI), B2 XInput, B3 HID
+  gamepad, R2 keyboard; nothing held, the profile default (XInput); two
+  held, the default. The keys GP2040-CE uses for the same modes.
+  ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
+- The default SOCD is **last wins** (the screen shows `SOCD:L`).
 
 **M0 closed**
 

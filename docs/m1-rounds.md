@@ -22,9 +22,9 @@ spike](spike-m0.md) page.
   pin map (by key ID), the direction settings, the scan (50 µs) and
   debounce (5 ms) timing, the default mode and the boot keys.
 - **The pipeline** (`pad_core::Pipeline`): debounce, map, invert, 4-way,
-  SOCD, D-pad mode. The compiled settings: SOCD **neutral**, the D-pad
+  SOCD, D-pad mode. The compiled settings: SOCD **last wins**, the D-pad
   as the D-pad, no 4-way, no invert. M0 had no SOCD, so left + right
-  now gives no horizontal direction.
+  now gives the one pressed last.
 - **Four input modes**, one per boot. The USB device is built for the
   mode of this boot only.
 - **The OLED** shows the mode name on line 2 instead of `XInput`.
@@ -139,7 +139,7 @@ can change).
 |---|---|---|---|
 | A1. XInput | none | `lsusb`; `mise run hwtest picopadii-m1-xinput` | `045e:028e`; descriptors equal the capture; 20 of 20 keys; OLED line 2 `XInput USB on` |
 | A2. XInput by key | B2 | `lsusb` | `045e:028e`, the same as A1 |
-| A3. XInput SOCD | none | `evtest` on the xpad node; hold Left, then Right too; then Up and Down | the hat goes to 0 on the X axis while both are held; the same for Up + Down (neutral) |
+| A3. XInput SOCD | none | `evtest` on the xpad node; hold Left, then Right too; then Up and Down | the hat goes to Right while both are held (the last one wins), back to Left when Right is released; the same for Up + Down |
 | A4. XInput feedback | none | `fftest` on the xpad node; `journalctl -k -b \| grep -i 'magic message'` | the LEDs turn red with rumble; no warning |
 | A5. HID gamepad | B3 | `lsusb`; `mise run hwtest picopadii-m1-hid --fixture target/descriptors/hid.bin` | `1209:0001`, "picopadii HID Gamepad"; **descriptors equal the fixture**; each key gives an event (recorded, not checked; compare with the table below) |
 | A6. HID in evtest | B3 | `evtest` on the pad's node (its name ends in "HID Gamepad") | B1 `BTN_SOUTH`, B2 `BTN_EAST`, B3 `BTN_X`, B4 `BTN_Y`, L1/R1 `BTN_TL`/`BTN_TR`, L2/R2 `BTN_TL2`/`BTN_TR2` and `ABS_Z`/`ABS_RZ` to 255, S1 `BTN_SELECT`, S2 `BTN_START`, A1 `BTN_MODE`, L3 `BTN_THUMBL`, R3 `BTN_THUMBR`, A2 `BTN_TRIGGER_HAPPY1`, the directions `ABS_HAT0X`/`ABS_HAT0Y`; nothing while no key is pressed |
@@ -147,7 +147,7 @@ can change).
 | A8. Keyboard keys | R2 | `evtest` on the pad's node (its name ends in "Keyboard"), or a text editor | the arrows; B1 Z, B2 X, B3 A, B4 S, L1 Q, R1 W, L2 E, R2 R, S1 Esc, S2 Enter, L3 C, R3 V, A1 F1, A2 F2 |
 | A9. Keyboard LEDs | R2 | press Caps Lock on the PC keyboard, twice | the idle LEDs turn green, then blue again (Linux sends the lock LEDs to every keyboard) |
 | A10. Switch on Linux | B1 | `lsusb`; `mise run hwtest picopadii-m1-switch --fixture target/descriptors/switch.bin` | `0f0d:0092`, "HORI CO.,LTD." "POKKEN CONTROLLER"; **descriptors equal the fixture**; each key gives an event (recorded) |
-| A11. Switch SOCD | B1 | `evtest` on the HORI node; hold Left + Right | the hat X axis stays 0 |
+| A11. Switch SOCD | B1 | `evtest` on the HORI node; hold Left, then Right | the hat goes to Right (last wins) |
 | A12. Two boot keys | B1 + B2 | `lsusb` | `045e:028e` (the default) |
 | A13. The crash request, each mode | each key in turn | `mise run pad:crash` | `no crash record` (the request answers in every mode) |
 | A14. BOOTSEL | S1 + S2 at plug-in; then in each mode S1 + S2 + A1 for 2 s | `lsusb` | `2e8a:0003` |
@@ -190,8 +190,5 @@ or the fork's UF2, then free the lease.
   stay near the M0 6 µs.
 - The HORI identity on the Switch 1 and the Switch 2 (B), with 1 ms
   endpoints.
-- The boot keys themselves (a proposal): the owner says if B1, B2, B3
-  and R2 feel right.
-- SOCD neutral is now on by default (A3, A11): the owner says if that
-  is the right default, or if up priority or last wins is better for a
-  hitbox.
+- Boot keys and SOCD last wins are decided (2026-10-25); A3 and A11
+  check them.

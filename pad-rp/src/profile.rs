@@ -12,7 +12,7 @@
 use crate::board::{self, gpio, keys};
 use crate::mode::Mode;
 use pad_boards::KeyId;
-use pad_core::{Action, Buttons, Dpad, PinMap, PinSample, Settings};
+use pad_core::{Action, Buttons, Dpad, PinMap, PinSample, Settings, SocdMode};
 
 const fn pin(id: KeyId) -> usize {
     gpio(id) as usize
@@ -42,9 +42,9 @@ pub const PIN_MAP: PinMap = PinMap::empty()
     .with(pin(keys::L3B), Action::Button(Buttons::THUMBL))
     .with(pin(keys::UP2), Action::Dpad(Dpad::UP));
 
-/// The direction stages: neutral SOCD, the D-pad as the D-pad, no 4-way,
-/// no invert. [`settings_for`] adapts it to the host.
-pub const SETTINGS: Settings = Settings::new();
+/// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
+/// the D-pad, no 4-way, no invert. [`settings_for`] adapts it to the host.
+pub const SETTINGS: Settings = Settings { socd: SocdMode::LastWins, ..Settings::new() };
 
 /// The settings to run in `mode`: SOCD "off" becomes neutral on a host
 /// that needs clean directions ([`Mode::host_needs_clean_socd`]).
