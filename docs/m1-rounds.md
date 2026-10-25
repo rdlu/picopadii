@@ -212,9 +212,15 @@ Found in the round:
 - `hwtest` took the rest of a 0..255 axis as 0; HID sticks rest at 128,
   so a walk never saw the keys released. It now takes the position at
   the start. Fixed.
-- The pad sends no report until the first change, so Linux shows the
-  HID and HORI sticks at 0 until the first key. A real pad sends one
-  report after configuration; to do.
+- On the first key of a HID or HORI walk the sticks also moved. The
+  firmware does send a report right after configuration, but usbhid
+  polls only once a program opens the node, so `hwtest` read the
+  kernel's zeros as the rest. It now takes the rest after the first
+  reports. Fixed.
 
-Still to do: A2, A12, A14 (boot keys and BOOTSEL), C (timing in each
-mode), B (the Switch 1 and 2).
+| A12 two boot keys | B1 + B2 gives XInput, the default |
+| A14 BOOTSEL | S1 + S2 at plug-in (seen in round 2 and 4); **S1 + S2 + A1 held 2 s while running: BOOTSEL after exactly 2 s**, its first run on hardware |
+| C1 timing, XInput | input pass mean 6.48 µs (M0 6.67), max 258 µs; injected press → taken mean 624 µs, p50 ≤ 640 µs, p99 ≤ 1.73 ms; key edges mean 797 µs; 0 usbmon drops: the pipeline costs nothing measurable |
+
+Still to do: C2–C4 (timing in the other modes, optional: the loop is
+the same), B (the Switch 1 and 2).
