@@ -1,5 +1,5 @@
-//! The HID identities: the HID gamepad, the keyboard and the Switch
-//! (HORI). For each: the configuration parses, the HID descriptor points
+//! The HID identities: the HID gamepad, the keyboard, the Switch
+//! (HORI) and the learn identity. For each: the configuration parses, the HID descriptor points
 //! at the report descriptor, the report descriptor parses and gives the
 //! encoder's length, and frames decode, through the parsed descriptor, to
 //! the usages the identity promises.
@@ -7,8 +7,9 @@
 mod common;
 
 use common::{Report, check_hid_descriptor, check_strings, config, parse, parse_report_descriptor, usage};
+use pad_core::PinSample;
 use pad_core::{Buttons, Dpad, Frame};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn};
 
 const DESKTOP: u16 = 0x01;
 const KEYS: u16 = 0x07;
@@ -196,4 +197,41 @@ fn hori_report_through_the_descriptor() {
     let f = Frame { dpad: Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0), right: (0, 0xFFFF), ..Frame::default() };
     let report = hori::encode(&f);
     assert_eq!((r.get(&report, HAT), r.get(&report, Z), r.get(&report, RZ)), (3, 0, 0xFF));
+}
+
+// --- the learn identity --------------------------------------------------
+
+#[test]
+fn learn_descriptors() {
+    let d = &learn::DESCRIPTORS;
+    let r = check_identity(d, learn::REPORT_DESCRIPTOR, learn::REPORT_LEN);
+    assert_eq!(&d.device_descriptor()[8..12], &[0x09, 0x12, 0x03, 0x00], "1209:0003");
+    assert_eq!(r.application, usage(DESKTOP, 0x05), "Game Pad");
+    assert_eq!(parse(&config(d)).interfaces, [(0, 0, 0, vec![0x81])]);
+    assert_eq!((r.output_bits, r.feature_bits), (0, 0));
+    // One field: 48 one-bit buttons, usages 1 to 48, no padding.
+    let [f] = &r.fields[..] else { panic!("one field: {:?}", r.fields) };
+    assert_eq!((f.offset, f.size, f.count, f.logical), (0, 1, learn::PINS, (0, 1)));
+    let buttons: Vec<u32> = (1..=learn::PINS as u16).map(|n| usage(BUTTON, n)).collect();
+    assert_eq!(f.usages, buttons);
+}
+
+/// GPIO n is button usage n + 1, through the parsed descriptor.
+#[test]
+fn learn_pin_n_is_button_n_plus_1() {
+    let r = parse_report_descriptor(learn::REPORT_DESCRIPTOR);
+    assert!(r.decode(&learn::encode(PinSample(0))).iter().all(|(_, v)| *v == 0));
+    for pin in 0..learn::PINS {
+        let pressed: Vec<u32> = r
+            .decode(&learn::encode(PinSample(1 << pin)))
+            .into_iter()
+            .filter(|(_, v)| *v == 1)
+            .map(|(u, _)| u)
+            .collect();
+        assert_eq!(pressed, [usage(BUTTON, pin as u16 + 1)], "GPIO {pin}");
+    }
+    // Several at once.
+    let report = learn::encode(PinSample(1 << 2 | 1 << 27 | 1 << 47));
+    let on: Vec<u32> = r.decode(&report).into_iter().filter(|(_, v)| *v == 1).map(|(u, _)| u & 0xFFFF).collect();
+    assert_eq!(on, [3, 28, 48]);
 }
