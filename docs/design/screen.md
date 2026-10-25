@@ -18,7 +18,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 │ P1 Tekken *                      │  top, 8 px: the profile only
 ├──────────────────────┬───────────┤
 │  ○ ○ ○     ● ○ ○ ○   │ XInput    │
-│     ○      ○ ○ ○ ○   │ SOCD N    │  middle, about 46 px:
+│     ○      ○ ○ ○ ○   │ SOCD:L    │  middle, about 46 px:
 │        ○             │ DPAD      │  left about 88 px: the key map
 │                      │ LED 60%   │  right about 40 px: the sidebar
 ├──────────────────────┴───────────┤
@@ -45,8 +45,8 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   ring.
 - **Sidebar (middle, right):** short status lines, about 6 or 7
   characters each. Proposal, in this order: the input mode (`XInput`,
-  `HID`, `Kbd`, `Switch`), SOCD (`SOCD N` neutral, `SOCD L` last wins,
-  `SOCD U` up priority, …), the D-pad mode (`DPAD`, `LS`, `RS`), the LED
+  `HID`, `Kbd`, `Switch`), SOCD (`SOCD:N` neutral, `SOCD:L` last wins, the default,
+  `SOCD:U` up priority, `SOCD:-` off, …), the D-pad mode (`DPAD`, `LS`, `RS`), the LED
   state (`LED 60%`, `LED off`). What does not fit is left out; the order
   is a setting later.
 - **History (bottom):** the last inputs, newest on the right, about 10 to
