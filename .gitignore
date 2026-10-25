@@ -11,3 +11,4 @@
 /pad-rp/target/
 !**/tests/fixtures/*.bin
 __pycache__/
+/.claude/worktrees/
