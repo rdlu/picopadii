@@ -84,9 +84,11 @@ async fn main(spawner: Spawner) {
         Input::new(p.PIN_26, Pull::Up),
         Input::new(p.PIN_27, Pull::Up),
     ];
-    // The way back to BOOTSEL: the spike has no other one on the S16.
+    // The way back to BOOTSEL: the spike has no other one on the S16. Not
+    // after a crash: the keys may still be held from before the reset (a
+    // crash loop goes to BOOTSEL by itself, `crash::BOOTSEL_AFTER`).
     embassy_time::Timer::after_millis(1).await;
-    if read_pins(&pins, &board::INPUT_PINS).0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
+    if !crash::pending() && read_pins(&pins, &board::INPUT_PINS).0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
         info!("BOOTSEL keys held at boot");
         bootsel();
     }

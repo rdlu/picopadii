@@ -52,6 +52,11 @@ fn write(r: &Record) {
     unsafe { core::ptr::write_volatile((&raw mut RECORD).cast::<Record>(), *r) }
 }
 
+/// A crash record waits to be read: the last reset was a crash.
+pub fn pending() -> bool {
+    read().is_valid()
+}
+
 /// The record of the last crashes, and clears it.
 pub fn take() -> Record {
     let r = read();
