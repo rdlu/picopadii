@@ -140,11 +140,41 @@ class Keys(unittest.TestCase):
 
 
 class Measure(unittest.TestCase):
+    def pages(self):
+        keys = struct.pack("<I7H", 10, 1900, 1100, 2700, 1984, 2688, 950, 1200)
+        summary = struct.pack("<4B2H3IH3H", 1, 1, 4, 0, 5000, 64, 12345, 999, 1000, 4200, 3, 9, 0)
+        page0 = summary + keys + bytes(18)
+        self.assertEqual(len(page0), 64)
+        hist = [0] * 64
+        hist[29] = 7
+        hist[63] = 3
+        return [page0, struct.pack("<32H", *hist[:32]), struct.pack("<32H", *hist[32:]),
+                bytes(64), bytes(64)]
+
+    def test_summary(self):
+        s = hwlib.decode_summary(self.pages()[0])
+        self.assertTrue(s["inject"])
+        self.assertEqual(s["interfaces"], 4)
+        self.assertEqual(s["pass_mean_ns"], 4200)
+        self.assertEqual(s["keys"]["taken_p99"], 2688)
+        self.assertEqual(s["injected"]["count"], 0)
+
+    def test_lines(self):
+        lines = hwlib.decode_measure(self.pages())
+        text = "\n".join(lines)
+        self.assertIn("keys: 10 edges", text)
+        self.assertIn(" 1856-1920  us  7", text)
+        self.assertIn(" 4032+      us  3", text)
+
+    def test_unknown_layout(self):
+        self.assertIn("unknown layout", hwlib.decode_measure([bytes(64)])[0])
+
     def test_hexdump(self):
-        lines = hwlib.decode_measure(bytes(range(20)))
+        lines = hwlib.decode_measure([bytes(range(20))])
         self.assertEqual(lines[1], "0000: " + bytes(range(16)).hex(" "))
         self.assertEqual(lines[2], "0010: 10 11 12 13")
 
 
 if __name__ == "__main__":
     unittest.main()
+

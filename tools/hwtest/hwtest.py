@@ -440,19 +440,24 @@ def step_measure(info, report):
         say(f"  no access to {path}; measure stats skipped. To enable:\n    {cmd}")
         report.add("Measure stats", [f"skipped: no access to `{path}`", "", f"Fix: `{cmd}`"])
         return
-    buf = ctypes.create_string_buffer(length)
-    ctl = CtrlTransfer(req_type, req, value, index, length, 1000, ctypes.addressof(buf))
+    pages = []
     try:
-        n = fcntl.ioctl(fd, USBDEVFS_CONTROL, ctl)
-    except OSError as e:
-        if e.errno == errno.EPIPE:
-            return  # STALL: the firmware has no measure request
-        say(f"  measure request failed: {os.strerror(e.errno)}")
-        report.add("Measure stats", [f"request failed: {os.strerror(e.errno)}"])
-        return
+        for page in range(hwlib.MEASURE_PAGES):
+            buf = ctypes.create_string_buffer(length)
+            ctl = CtrlTransfer(req_type, req, value, page, length, 1000, ctypes.addressof(buf))
+            try:
+                n = fcntl.ioctl(fd, USBDEVFS_CONTROL, ctl)
+            except OSError as e:
+                if e.errno == errno.EPIPE and page == 0:
+                    say("  the firmware has no measure request (STALL); skipped")
+                    report.add("Measure stats", ["skipped: the request stalls (not a measure build)"])
+                    return
+                say(f"  measure request page {page} failed: {os.strerror(e.errno)}")
+                break
+            pages.append(buf.raw[:n])
     finally:
         os.close(fd)
-    lines = [f"{n} bytes"] + hwlib.decode_measure(buf.raw[:n])
+    lines = hwlib.decode_measure(pages)
     for line in lines:
         say("  " + line)
     report.add("Measure stats", lines, code=True)

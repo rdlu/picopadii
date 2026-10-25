@@ -5,7 +5,7 @@
 - the USB descriptor parser and the byte diff against a fixture;
 - the usbmon binary header parser (struct mon_bin_hdr, 64 bytes);
 - the interval statistics for the report rate and jitter;
-- the decoder for the vendor "measure" request (a hex dump for now).
+- the decoder for the vendor "measure" request (docs/spike-m0.md).
 """
 
 import struct
@@ -287,11 +287,57 @@ def hexdump(data, width=16):
     return [f"{i:04x}: {data[i:i + width].hex(' ')}" for i in range(0, len(data), width)] or ["(no data)"]
 
 
-def decode_measure(data):
-    """Decodes the reply of the measure request as text lines.
+MEASURE_PAGES = 5  # 0 the summary, 1-4 the histograms (docs/spike-m0.md)
+_EDGE = struct.Struct("<I7H")
+_SUMMARY = struct.Struct("<4B2H3IH3H")
 
-    docs/spike-m0.md has no layout for this reply yet, so this is a hex
-    dump. When the firmware documents its struct, decode the fields here
-    (struct.unpack_from) and keep the hex dump at the end.
-    """
-    return ["layout not documented yet; raw reply:"] + hexdump(data)
+
+def decode_edges(block):
+    """Decodes one 18-byte edge block of the summary page."""
+    count, mean, mn, mx, p50, p99, armed_mean, armed_max = _EDGE.unpack(block)
+    return {"count": count, "taken_mean": mean, "taken_min": mn, "taken_max": mx,
+            "taken_p50": p50, "taken_p99": p99, "armed_mean": armed_mean, "armed_max": armed_max}
+
+
+def decode_summary(page):
+    """Decodes page 0 of the measure request (layout version 1)."""
+    if len(page) < 64 or page[0] != 1:
+        return None
+    (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
+     pass_count, pass_mean_ns, pass_min_us, pass_max_us, _) = _SUMMARY.unpack_from(page)
+    return {"version": version, "inject": bool(flags & 1), "interfaces": interfaces,
+            "debounce_us": debounce_us, "bucket_us": bucket_us, "uptime_ms": uptime_ms,
+            "reports": reports, "pass_count": pass_count, "pass_mean_ns": pass_mean_ns,
+            "pass_min_us": pass_min_us, "pass_max_us": pass_max_us,
+            "keys": decode_edges(page[28:46]), "injected": decode_edges(page[46:64])}
+
+
+def decode_histogram(lo, hi):
+    """Joins two histogram pages (32 u16 buckets each) into 64 counts."""
+    return list(struct.unpack("<32H", lo[:64])) + list(struct.unpack("<32H", hi[:64]))
+
+
+def decode_measure(pages):
+    """Text lines for the measure pages: the summary, then the histograms."""
+    summary = decode_summary(pages[0]) if pages else None
+    if summary is None:
+        return ["unknown layout; raw page 0:"] + (hexdump(pages[0]) if pages else [])
+    s = summary
+    lines = [f"layout v{s['version']}, {s['interfaces']} interface(s), "
+             f"{'inject build' if s['inject'] else 'measure build'}, debounce {s['debounce_us']} us",
+             f"uptime {s['uptime_ms'] / 1000:.1f} s, reports {s['reports']}",
+             f"input pass: {s['pass_count']} timed, mean {s['pass_mean_ns'] / 1000:.2f} us, "
+             f"min {s['pass_min_us']} us, max {s['pass_max_us']} us"]
+    for name, page_lo in (("keys", 1), ("injected", 3)):
+        e = s[name]
+        lines.append(f"{name}: {e['count']} edges; edge->taken mean {e['taken_mean']} us, "
+                     f"min {e['taken_min']}, p50 <= {e['taken_p50']}, p99 <= {e['taken_p99']}, "
+                     f"max {e['taken_max']}; edge->armed mean {e['armed_mean']}, max {e['armed_max']}")
+        if e["count"] and len(pages) > page_lo + 1:
+            hist = decode_histogram(pages[page_lo], pages[page_lo + 1])
+            width = s["bucket_us"] or 64
+            for i, n in enumerate(hist):
+                if n:
+                    top = "+" if i == len(hist) - 1 else f"-{width * (i + 1)}"
+                    lines.append(f"  {width * i:>5}{top:<6} us  {n}")
+    return lines
