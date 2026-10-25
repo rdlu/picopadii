@@ -44,8 +44,11 @@ impl PinMap {
     }
 }
 
-/// Maps the pressed pins to buttons and D-pad directions. The sticks and
-/// the triggers stay as they are in `frame`.
+/// Maps the pressed pins to buttons and D-pad directions, and copies the
+/// directions to `raw_dpad`. The sticks and the triggers stay as they are
+/// in `frame`.
+///
+/// Cost: one step per pressed pin (not per pin), plus one table read.
 pub fn map(sample: PinSample, pins: &PinMap, frame: &mut Frame) {
     let mut buttons = Buttons::NONE;
     let mut dpad = Dpad::NONE;
@@ -61,6 +64,7 @@ pub fn map(sample: PinSample, pins: &PinMap, frame: &mut Frame) {
     }
     frame.buttons = buttons;
     frame.dpad = dpad;
+    frame.raw_dpad = dpad;
 }
 
 #[cfg(test)]
@@ -102,5 +106,6 @@ mod tests {
         map(PinSample(1 << 6 | 1 << 27), &PINS, &mut f);
         assert_eq!(f.buttons, Buttons::SOUTH);
         assert_eq!(f.dpad, Dpad::UP);
+        assert_eq!(f.raw_dpad, Dpad::UP);
     }
 }

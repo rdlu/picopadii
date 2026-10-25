@@ -82,10 +82,20 @@ array of stages, in this order:
 2. `external inputs`: analog sticks from the ADC (deadzones, calibration,
    smoothing), later encoders and host-port gamepads. They write only the
    stick and trigger fields.
-3. `direction modifiers`: dual directional merge, invert X/Y, 4-way.
-4. `socd`: the five modes, with the rule that bypass becomes neutral on
-   PS3, PS4, Switch, Switch Pro, Neo Geo (today's `resolveSOCDMode`).
-5. `dpad mode`: digital, left stick or right stick.
+3. `direction modifiers`: dual directional merge, invert X/Y, 4-way,
+   in that order. 4-way: the direction pressed last wins; on its
+   release the newest still held takes over; a tie in one pass goes up,
+   down, left, right. It runs before SOCD, so it also decides between
+   opposing directions.
+4. `socd`: the five modes (neutral, last wins, up priority, first wins,
+   off), per axis, with the rule that off becomes neutral on PS3, PS4,
+   Switch, Switch Pro, Neo Geo (today's `resolveSOCDMode`;
+   `SocdMode::for_host`). Last and first wins keep the press order per
+   axis; both directions down in the same pass is a tie and gives
+   neutral.
+5. `dpad mode`: digital, left stick or right stick. A stick mode writes
+   the whole stick each pass (full corners on diagonals), so it overrides
+   that stick.
 6. `button modifiers`: focus mode, reverse, turbo (with its own
    `turboState`), macros. Turbo and macros run last, as today.
 7. `hotkeys`: the 16 slots; a match removes the combo's buttons from the
@@ -96,6 +106,14 @@ array of stages, in this order:
 Each stage is pure given a `Ctx` (the config, the clock, the stage's own
 small state). This is what makes the pipeline testable on Linux and
 re-usable in `pad-sim`.
+
+As built in M1 (`pad_core::Pipeline`), the debounce runs inside the
+pipeline, before `map`, and the stages are plain functions and small
+state structs (`FourWay`, `Socd`) called in a fixed order with a
+`Settings` value, not an array of `fn(&mut Frame, &Ctx)`: with so few
+stages, direct calls are simpler and let the compiler inline them. The
+direction stages work on one byte, so no stage loops over the 48 pins.
+`map` copies the directions to `Frame::raw_dpad` before the cleaning.
 
 ### 6.5 The cores and the tasks (pad-rp)
 

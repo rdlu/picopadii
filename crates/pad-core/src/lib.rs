@@ -1,7 +1,8 @@
 //! The input pipeline: from a pin sample to a logical frame.
 //!
-//! M0 has the eager debounce and the `map` stage. The other stages of
-//! design §6.4 (SOCD, D-pad modes, modifiers, hotkeys) come in M1.
+//! [`Pipeline`] runs the stages of design §6.4 that exist so far: the
+//! eager debounce, `map`, invert and 4-way, SOCD and the D-pad mode. The
+//! analog inputs, the button modifiers and the hotkeys come later.
 //! [`latency`] holds the statistics of the self-timing test builds, and
 //! [`crash`] the record a panic leaves for the next boot.
 
@@ -13,11 +14,19 @@ extern crate std;
 pub mod buttons;
 pub mod crash;
 pub mod debounce;
+pub mod directions;
 pub mod frame;
 pub mod latency;
 pub mod map;
+pub mod pipeline;
+pub mod socd;
+#[cfg(test)]
+mod test_util;
 
 pub use buttons::{Buttons, Dpad};
 pub use debounce::Debouncer;
+pub use directions::{DpadMode, FourWay};
 pub use frame::Frame;
 pub use map::{Action, PinMap, PinSample, map};
+pub use pipeline::{Pipeline, Settings};
+pub use socd::{Socd, SocdMode};

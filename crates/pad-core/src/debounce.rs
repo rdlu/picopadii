@@ -88,6 +88,7 @@ impl Debouncer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::Lcg;
     use std::{vec, vec::Vec};
 
     const W: u64 = DEFAULT_WINDOW_US as u64;
@@ -179,21 +180,6 @@ mod tests {
         at(&mut d, 1, 7);
         assert_eq!(at(&mut d, 0, 7), 1);
         assert_eq!(at(&mut d, 0, 0), 1); // a clock going back is no time
-    }
-
-    /// A small LCG (Knuth's MMIX constants), so the test needs no crate.
-    struct Lcg(u64);
-
-    impl Lcg {
-        fn next(&mut self) -> u32 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (self.0 >> 33) as u32
-        }
-
-        /// Uniform in `lo..=hi`.
-        fn range(&mut self, lo: u64, hi: u64) -> u64 {
-            lo + self.next() as u64 % (hi - lo + 1)
-        }
     }
 
     /// One pin's true key presses and its raw level over time.

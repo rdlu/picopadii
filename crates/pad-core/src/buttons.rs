@@ -71,14 +71,55 @@ impl Dpad {
     pub const DOWN: Self = Self(1 << 1);
     pub const LEFT: Self = Self(1 << 2);
     pub const RIGHT: Self = Self(1 << 3);
+    /// The vertical axis: up and down.
+    pub const VERTICAL: Self = Self(Self::UP.0 | Self::DOWN.0);
+    /// The horizontal axis: left and right.
+    pub const HORIZONTAL: Self = Self(Self::LEFT.0 | Self::RIGHT.0);
+    /// The four directions.
+    pub const ALL: Self = Self(0x0F);
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 & Self::ALL.0 == 0
+    }
+
+    /// Both directions of an axis at once (up + down, or left + right).
+    pub const fn has_opposing(self) -> bool {
+        self.contains(Self::VERTICAL) || self.contains(Self::HORIZONTAL)
+    }
+}
+
+impl core::ops::BitOr for Dpad {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
     }
 }
 
 impl core::ops::BitOrAssign for Dpad {
     fn bitor_assign(&mut self, rhs: Self) {
         self.0 |= rhs.0;
+    }
+}
+
+impl core::ops::BitAnd for Dpad {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
+}
+
+impl core::ops::Not for Dpad {
+    type Output = Self;
+    /// The other directions, within the four.
+    fn not(self) -> Self {
+        Self(!self.0 & Self::ALL.0)
     }
 }
