@@ -18,6 +18,8 @@ Steps:
 3. **Key walk**: asks for the 20 S16 keys in turn (`pad-rp/src/board.rs`)
    and reads evdev. In XInput mode it checks the xpad events; in other
    modes it records them. Enter skips a key; `--key-timeout` (8 s).
+   After a result that is not ok, it shows what xpad should give and asks:
+   Enter keeps the result, `r` redoes the key, `b` goes back one key.
 4. **Report rate and jitter**: usbmon on the pad's bus for `--duration`
    seconds (10) while you hold one key. Per interrupt IN endpoint:
    reports/s, interval mean, p50, p99, max, gaps over 1.5 ms.

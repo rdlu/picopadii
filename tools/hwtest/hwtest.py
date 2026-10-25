@@ -277,7 +277,10 @@ def step_keys(dev, info, key_timeout, report):
     rows = []
     try:
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
-        for i, key in enumerate(hwlib.S16_KEYS, 1):
+        i = 0
+        while i < len(hwlib.S16_KEYS):
+            key = hwlib.S16_KEYS[i]
+            i += 1
             for n in nodes:
                 n.read(names)  # drain
             termios.tcflush(fd, termios.TCIFLUSH)
@@ -301,8 +304,9 @@ def step_keys(dev, info, key_timeout, report):
             observed = set(seen)
             expected = key.xinput if xinput else None
             status = "skipped" if skipped and not seen else hwlib.judge_key(observed, expected)
-            rows.append((key, seen, expected, status))
-            say(f"         {status}: {' '.join(seen) or '-'}")
+            say(f"         {status}: {' '.join(seen) or '-'}"
+                + (f"  (xpad should give: {' '.join(sorted(expected)) or 'nothing'})"
+                   if expected is not None and status != "ok" else ""))
             if seen:
                 say("         release it")
                 end = time.monotonic() + 5
@@ -312,6 +316,20 @@ def step_keys(dev, info, key_timeout, report):
                     if all(n.at_rest() for n in nodes):
                         break
                     time.sleep(0.02)
+            if status != "ok":
+                # A wrong key or a late press must not shift the rest of the walk.
+                say("         Enter: keep this result, r: redo this key, b: back one key")
+                termios.tcflush(fd, termios.TCIFLUSH)
+                answer = sys.stdin.readline().strip().lower()
+                if answer == "r":
+                    i -= 1
+                    continue
+                if answer == "b":
+                    i = max(i - 2, 0)
+                    if rows:
+                        rows.pop()
+                    continue
+            rows.append((key, seen, expected, status))
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
         for n in nodes:
