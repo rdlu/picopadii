@@ -78,13 +78,13 @@ decision. Each line links to the section that has the details.
   the quick settings layer (LEDs, SOCD, D-pad, mode: what helps while
   gaming); Fn + Select the user layer (customizable: the owner picks a
   function per key); Fn + Capture the profiles layer. Fn
-with any other key toggles turbo on that key (the GP2040-CE habit;
+  with any other key toggles turbo on that key (the GP2040-CE habit;
   owner, the same day), in place of the shift layer as the default.
   The turbo engine moves into M2 for this. The four special keys
   (Start, Select, Home, Capture) are only for the menu and the layers,
   never turbo. A Turbo tap alone: see the zen mode below. The
   default rate follows the fork's default (10 presses per second), a
-  setting in the system layer.
+  setting in the main menu.
 - A Turbo tap alone cycles a zen mode (owner, 2026-10-26): zen (a
   minimal OLED, the LEDs at 10 %), then off (the OLED and the LEDs
   off), then back to normal. The state is not saved (a plug-in starts
