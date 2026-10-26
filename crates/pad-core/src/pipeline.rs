@@ -17,6 +17,8 @@
 //! No stage loops over the 48 pins.
 
 use crate::directions::{DpadMode, FourWay, invert};
+use crate::fnkey::KeyPass;
+use crate::map::{Action, map_layered};
 use crate::socd::{Socd, SocdMode};
 use crate::{Debouncer, Frame, PinMap, PinSample, map};
 
@@ -75,6 +77,34 @@ impl Pipeline {
         map(sample, pins, frame);
         self.directions(frame);
         sample
+    }
+
+    /// Step 1 alone: the debounced sample of `raw` read at `now_us`. With
+    /// [`map_keys`](Self::map_keys) it is [`run`](Self::run) with the Fn
+    /// key and the system layer between the two ([`crate::fnkey`]).
+    pub fn debounce(&mut self, raw: PinSample, now_us: u64) -> PinSample {
+        self.debouncer.update(raw, now_us)
+    }
+
+    /// Steps 2–5 for a pass of [`crate::SystemKeys`]: the game pins take
+    /// `pins`, the shifted pins `shift`, the tap action is added, then the
+    /// direction stages. A neutral pass (the system layer is open) gives
+    /// no buttons, no D-pad and centred sticks; the direction stages still
+    /// run, so their press orders see the keys go.
+    pub fn map_keys(&mut self, pass: &KeyPass, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
+        map_layered(pass.game, pass.shifted, pins, shift, frame);
+        match pass.tap {
+            Action::None => {}
+            Action::Button(b) => frame.buttons |= b,
+            Action::Dpad(d) => {
+                frame.dpad |= d;
+                frame.raw_dpad |= d;
+            }
+        }
+        self.directions(frame);
+        if pass.neutral {
+            *frame = Frame { counter: frame.counter, ..Frame::default() };
+        }
     }
 
     /// Steps 3–5 on a frame that `map` filled: from `frame.raw_dpad` to
@@ -187,6 +217,35 @@ mod tests {
         let f = pass(&mut p, &[LEFT, RIGHT, DOWN], 1);
         assert_eq!((f.dpad, f.left), (Dpad::NONE, (STICK_MAX, STICK_MAX)));
         assert_eq!(f.right, (STICK_CENTER, STICK_CENTER));
+    }
+
+    #[test]
+    fn map_keys_shift_tap_and_neutral() {
+        use crate::fnkey::KeyPass;
+        let shift = PINS.with(A, Action::Button(Buttons::NORTH));
+        let s = Settings { dpad_mode: DpadMode::LeftStick, ..Settings::new() };
+        let mut p = Pipeline::new(s, 0);
+        let mut f = Frame { counter: 9, ..Frame::default() };
+        let pass = KeyPass { game: pins(&[LEFT]), shifted: pins(&[A]), ..KeyPass::default() };
+        p.map_keys(&pass, &PINS, &shift, &mut f);
+        assert_eq!((f.buttons, f.left), (Buttons::NORTH, (STICK_MIN, STICK_CENTER)));
+        // The tap action: a direction goes through the direction stages.
+        let pass = KeyPass { tap: Action::Dpad(Dpad::DOWN), ..KeyPass::default() };
+        p.map_keys(&pass, &PINS, &shift, &mut f);
+        assert_eq!((f.buttons, f.left), (Buttons::NONE, (STICK_CENTER, STICK_MAX)));
+        // Neutral: nothing, sticks centred, the counter kept.
+        let pass = KeyPass { game: pins(&[LEFT, A]), neutral: true, ..KeyPass::default() };
+        p.map_keys(&pass, &PINS, &shift, &mut f);
+        assert_eq!(f, Frame { counter: 9, ..Frame::default() });
+        // `debounce` then `map_keys` with every pin a game pin is `run`.
+        let (mut a, mut b) = (Pipeline::new(Settings::new(), 5000), Pipeline::new(Settings::new(), 5000));
+        for (t, held) in [(0, &[UP, A][..]), (1000, &[UP][..]), (9000, &[DOWN, LEFT][..])] {
+            let (mut fa, mut fb) = (Frame::default(), Frame::default());
+            let sa = a.run(pins(held), t, &PINS, &mut fa);
+            let sb = b.debounce(pins(held), t);
+            b.map_keys(&KeyPass { game: sb, ..KeyPass::default() }, &PINS, &PinMap::empty(), &mut fb);
+            assert_eq!((sa, fa), (sb, fb));
+        }
     }
 
     /// The whole pass with random settings changes and random keys: with

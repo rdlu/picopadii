@@ -67,6 +67,28 @@ pub fn map(sample: PinSample, pins: &PinMap, frame: &mut Frame) {
     frame.raw_dpad = dpad;
 }
 
+/// [`map`] with two tables: the pins in `shifted` take `shift` (the
+/// profile's shift layer, [`crate::fnkey`]), the pins in `sample` take
+/// `pins`. The two masks do not overlap. The same cost as [`map`].
+pub fn map_layered(sample: PinSample, shifted: PinSample, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
+    let mut buttons = Buttons::NONE;
+    let mut dpad = Dpad::NONE;
+    let mut bits = sample.0 | shifted.0;
+    while bits != 0 {
+        let pin = bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+        let table = if shifted.0 >> pin & 1 == 1 { shift } else { pins };
+        match table.0.get(pin) {
+            Some(Action::Button(b)) => buttons |= *b,
+            Some(Action::Dpad(d)) => dpad |= *d,
+            Some(Action::None) | None => {}
+        }
+    }
+    frame.buttons = buttons;
+    frame.dpad = dpad;
+    frame.raw_dpad = dpad;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +120,16 @@ mod tests {
         let mut f = Frame::default();
         map(PinSample(1 << 3 | 1 << 63), &PINS, &mut f);
         assert_eq!(f, Frame::default());
+    }
+
+    #[test]
+    fn layered_takes_the_shift_table_for_shifted_pins() {
+        let shift = PINS.with(6, Action::Button(Buttons::NORTH)).with(27, Action::None);
+        let mut f = Frame::default();
+        map_layered(PinSample(1 << 2), PinSample(1 << 6 | 1 << 27), &PINS, &shift, &mut f);
+        assert_eq!((f.buttons, f.dpad), (Buttons::NORTH, Dpad::UP));
+        map_layered(PinSample(1 << 6), PinSample(0), &PINS, &shift, &mut f);
+        assert_eq!((f.buttons, f.dpad), (Buttons::SOUTH, Dpad::NONE));
     }
 
     #[test]
