@@ -574,3 +574,4 @@ it open after the go keys.
 | L12. Restart into HID | pass |
 | L13. Default mode saved | pass |
 | L14. Back to XInput | pass |
+| L16. BOOTSEL hotkey | pass (used to flash the part G build) |
