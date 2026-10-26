@@ -64,6 +64,11 @@ decision. Each line links to the section that has the details.
 - Deleting a custom LED preset that a profile or the global setting
   still uses is refused (216). gamepadii can offer to reset those users
   first. (owner, 2026-10-26, [§8.10](design/control-channel.md))
+- OLED icons (2026-10-26): the menu has an icon per entry. Theme: a
+  display (Cozette U+F108); default input mode: our gamepad; LEDs: our
+  sun; BOOTSEL: a chip (Cozette U+F2DB). Status: unsaved is a
+  hand-drawn floppy, mode pending an hourglass (Cozette U+F254).
+  Cozette is MIT.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
