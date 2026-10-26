@@ -575,3 +575,4 @@ it open after the go keys.
 | L13. Default mode saved | pass |
 | L14. Back to XInput | pass |
 | L16. BOOTSEL hotkey | pass (used to flash the part G build) |
+| G1. Theme picker | works, but not obvious that the screen is a preview: the bar should say so. Fix: during the preview the profile bar shows "Theme: Mac" (the theme's name) in place of the profile name |
