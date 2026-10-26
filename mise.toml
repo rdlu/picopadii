@@ -35,7 +35,7 @@ run = "cargo run -p screen-fonts"
 [tasks."screen-preview:docs"]
 description = "Render the OLED mockups and copy the ones the screen design page shows into docs/design/screen-images/"
 depends = ["screen-preview"]
-run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
+run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks.firmware]
 description = "Clippy and build the firmware for the RP2040 and the RP2350"

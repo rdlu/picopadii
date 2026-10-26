@@ -428,3 +428,73 @@ profile's mode, else the global default mode (XInput by default).
 
 The layer works like a prefix key in Emacs (`C-x`, then a key), and the
 OLED labels are its which-key: they show what each key does now.
+
+**As built (M2 part E, 2026-10-26).** Not yet tried on the S16 (the
+next hardware round, `docs/m1-rounds.md`).
+
+- *The Fn key* is model data: `fn_key = "turbo"` in the S16's model
+  file (checked: a key of the model). The S13 has none, so it uses the
+  fallback combo: S1 + S2 and no other key, held 1 s. The BOOTSEL hotkey
+  (S1 + S2 + A1, 2 s) never opens the layer: with A1 held the sample is
+  not the combo. The combo opens again only after it is let go.
+- *The engine* (`pad_core::SystemKeys`, pure, host-tested): the Fn key
+  is down from its press edge. Held alone (no other key at any pass of
+  the hold) for `fn_hold_ms` (default 5 s), it opens the layer. S2
+  pressed while Fn is held opens it at once (S2 first, then Fn, does
+  not). A key pressed while Fn is held takes the shift layer until it
+  is released, even after Fn goes up; keys held before Fn stay game
+  keys. Released alone before the hold time, Fn is a tap: the profile's
+  tap action for 50 ms. The S16's factory tap is Turbo, which is data
+  only (no turbo engine yet): **a tap does nothing visible**. The Fn key
+  never reaches the host, nor the map. Learn mode has no Fn key (the
+  wizard must see Turbo).
+- *The shift layer* is the profile's `shift` key map laid over the pin
+  map (`Profile::shift_map`). Its actions are the profile's key actions
+  (codes 0–3: a button, a direction, none, turbo). The system actions of
+  the examples above (SOCD, LEDs) are not key actions in the schema, so
+  a shift key cannot do them yet (an open question).
+- *While the layer is open* the report is neutral (only the counter
+  moves). Keys held when it closes, and the key that closed it, wait
+  for their release, so nothing leaks into the game.
+- *Fixed keys*: S2 closes, S1 goes back (on the first page: closes), A1
+  opens the menu (a placeholder page until part G: "Menu: part G /
+  S1: back"), A2 saves every changed section (the OLED says "Save: done"
+  or "Save: failed").
+- *Quick functions* (the defaults above): Fav 1–4 switch to slots 0–3
+  (the active one is underlined; a press on it does nothing). Colour−
+  and Colour+ say "LED colour: not yet" (M3). Bright− and Bright+ step
+  the brightness to the next multiple of 10 % (0 is off); the lights
+  scale with it (the factory 37 % is the M1 colours). LEDs on/off sets
+  0 % and back to the last level. The LED effect key says "LED effect:
+  Pressed only" (the one effect so far). SOCD and D-pad cycle the active
+  profile's setting. A theme key (none by default) cycles the themes.
+  Each shows its new value on the OLED for 1.5 s; the change is RAM
+  only (the unsaved icon) until A2.
+- *The picker*: each boot key's key shows its mode (B1 Switch, B2
+  XInput, B3 HID, R2 Kbd; not learn mode). The running mode is
+  underlined; a press on it makes it the default mode in RAM. Another
+  mode restarts the pad in it, and makes it the default mode in RAM (A2
+  then saves it). With a pending mode, the input mode key reads "Now"
+  and restarts in the pending mode, without changing the default.
+- *The restart* (`pad-rp/src/restart.rs`, `handoff.rs`). embassy-usb 0.6
+  builds the device once, from `'static` buffers, for one identity; the
+  endpoints belong to tasks that never end, and embassy-rp's
+  `Bus::disable` does nothing, so the device cannot be built again in
+  place. The pad restarts with the watchdog instead, and the host sees a
+  re-plug. A record in RAM that the reset keeps (`.handoff`, 1280 bytes
+  right after the crash record in SRAM4, NOLOAD) hands the next boot the
+  mode, the active slot, whether the mode was picked, and every section
+  that differs from the flash, as the CBOR a save writes (CRC-32 over
+  it). That boot loads the slot, lays the carried sections over it (they
+  stay unsaved), uses the mode, reads no boot key and no BOOTSEL keys,
+  and holds back the keys held through the reset until their release. A
+  power cut clears the record (the CRC fails), so the mode lasts until
+  the next plug-in. The restart waits for any flash step to end.
+- *The unsaved-changes prompt*: a favourite key whose switch would drop
+  unsaved changes (the active profile's name or content; global changes
+  survive a switch) shows "Unsaved changes / A2: save / P3 again:
+  discard". A2 saves, then switches; the same favourite key discards and
+  switches; any other key goes back to the first page.
+- *Cost*: core 0 pays two compares a pass while nothing happens (the
+  engine, and the hand-off of an opening or a press to core 1: one
+  atomic and the wake signal, only on those passes).

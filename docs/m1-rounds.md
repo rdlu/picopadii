@@ -481,17 +481,18 @@ mm with no LED and no label. It is not a common key (the S13 file leaves
 it out), and the board's `inputs` and the S16's `keys` are `unverified`
 until this round.
 
-The firmware: the pin gets its pull-up and is read with the others. The
-compiled profile does not map it (no turbo yet; M2 makes it the Fn
-key). In learn mode it is bit 14 of the report and `TURBO` in the
-history; in the game modes it sends nothing (the report goes out once
-more on its edges, unchanged), and the key map draws it when held.
+The firmware: the pin gets its pull-up and is read with the others.
+Since M2 part E it is the S16's Fn key (`fn_key = "turbo"`): in the game
+modes it never reaches the host, a tap does nothing visible (the tap is
+Turbo, and there is no turbo engine yet), and the key map draws it when
+held. In learn mode there is no Fn key: it is bit 14 of the report and
+`TURBO` in the history.
 
 | Step | Action | Expected |
 |---|---|---|
 | T1. Learn mode | unplug; hold R3; plug in; release; press Turbo | the key map lights the small key above Left; the history shows `TURBO`; `evtest`: 0x13E (`BTN_THUMBR`, 0x130 + 14) |
 | T2. The wizard | `mise run learn -- --base s16`; press Turbo; Enter, Enter | GPIO 14, name `turbo`; then press the other 20 keys: "the same keys on the same GPIOs", never pressed: none |
-| T3. Game modes | XInput (no key at plug-in); press and hold Turbo | no button in `evtest`/`jstest`; the key map draws Turbo held; the history shows nothing |
+| T3. Game modes | XInput (no key at plug-in); tap Turbo; then hold it 2 s | no button in `evtest`/`jstest`; the key map draws Turbo held; the history shows nothing; nothing opens before 5 s |
 | T4. Every COSMOX case | (if an S13 or another case is at hand) T1 there | whether GPIO 14 is on every model: then `turbo` joins `common_keys` |
 
 If T1 and T2 pass: set `inputs = "verified"` in `board.toml` and
@@ -500,3 +501,30 @@ If T1 and T2 pass: set `inputs = "verified"` in `board.toml` and
 nothing: find the pin with the wizard (any pin it reports that the board
 does not have), and the Fn key falls back to S1 + S2 held for 1 s
 (configuration §7.4).
+
+Then, on the same flash, the system layer (M2 part E; configuration
+§7.4, "As built"). Only after T1–T3 pass: the layer needs the Fn key.
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open, a game
+key held where a step says so.
+
+| Step | Action | Expected |
+|---|---|---|
+| L1. Long hold | hold Turbo alone 5 s | at 5 s the OLED shows the which-key view (labels at the keys, P1 underlined); `evtest` shows nothing at any time |
+| L2. Fn + Start | close (S2); hold Turbo, press S2 | the layer opens at once; release both: nothing reaches the host |
+| L3. Start first | hold S2, then press Turbo | no layer; Start reaches the host as usual |
+| L4. Neutral | hold B1 (A); open the layer with Turbo + S2 | `evtest`: A goes up when the layer opens; nothing while it is open; close with S2 while B1 is still held: A does not come back until B1 is released and pressed again |
+| L5. Shift layer | hold Turbo, press B1, release | B1 sends its own button (the factory shift layer is empty); no layer |
+| L6. Cycle keys | open; Left (SOCD) | banner "SOCD / <next>" 1.5 s; the layer closes; the floppy icon in the bar; SOCD works the new way |
+| L7. Brightness | open; R2 (Bri−) a few times, L2 (Bri+); Right (LEDs) twice | the LEDs dim, brighten, go off and come back; banners say the value |
+| L8. Colour, effect | open; B1 (Col−); open; thumb Up (Efx) | "LED colour: not yet"; "LED effect: Pressed only"; nothing else changes |
+| L9. Save | open; A2 | "Save: done"; the floppy goes; unplug, plug in: the change is still there |
+| L10. Favourites | change SOCD (L6, no save); open; R1 (P3) | the prompt "Unsaved changes / A2: save / P3 again: discard"; R1 again: switches to P3, the change gone; repeat with A2: saved, then switched; with B1: back to the keys |
+| L11. Picker | open; extra Up (Mode) | B1 Switch, B2 XInput (underlined), B3 HID, R2 Kbd; B2: "Default mode: XInput", layer closes |
+| L12. Restart | open; Mode; B3 (HID) | the pad leaves the bus and comes back as the HID gamepad (`lsusb`: `1209:0001`) within about 2 s; keys held through it send nothing until released; the profile and any unsaved change are kept (floppy) |
+| L13. Default mode | after L12: A2 in the layer; unplug, plug in with no key | the pad starts in HID; set XInput back the same way |
+| L14. Power cut | after a restart (L12), unplug and plug in | the saved default mode, not the restart's |
+| L15. Menu | open; A1; S1; S2 | "Menu: part G / S1: back"; S1 back to the keys; S2 closes |
+| L16. BOOTSEL | hold S1 + S2 + A1 2 s | BOOTSEL, as before (the S16 has a Fn key, so S1 + S2 is no combo) |
+
+Log anything that leaks into `evtest`, a label that is hard to read,
+and the restart time.

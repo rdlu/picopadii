@@ -159,15 +159,56 @@ Preview only (no licence that allows them in the firmware):
 
 Fonts list and licence quotes: `tools/screen-preview/FONTS.md`.
 
-### 6.8.3 Open
+**All the shipping themes are in the firmware** (M2 part E): the theme,
+the inverted bar and the sidebar style are global settings, and the
+screen builds its layout again when they change. The six themes beyond
+Modern B and Tiny8 cost about 10.7 KB of flash. The `theme-tiny8` build
+is gone.
 
-- The system layer screen (which-key, §7.4): how the labels of the quick
-  functions show on 128 × 64.
-- The confirmation after a quick function: a short banner, or only the
-  sidebar change.
+### 6.8.3 The system layer and the status marks
+
+Built in M2 part E (configuration §7.4, "As built").
+
+**The which-key view.** While the system layer is open the whole screen
+is the pad: each key with a function shows its label (at most six
+letters: `P1`, `Bri+`, `SOCD`, `XInput`) at the key's place, scaled from
+the model's positions to 128 × 64. The main screen's key circles are too
+small for text, and the keys are too close for labels at their exact
+places, so the labels move apart where they would touch: labels whose
+rows overlap form a band, and in a band they keep their left-to-right
+order and are pushed apart by a pixel (`pad-screen`'s `system.rs`). The
+theme's small font is tried first, then Tiny8's 3 × 5 (most themes need
+it for the S16's sixteen labels). The active favourite and the running
+mode are underlined (inverted or framed labels were hard to read in the
+3 × 5 font). Tests check that every page fits, with nothing overlapping,
+on the S16 and the S13 in every shipping theme.
+
+![The which-key pages: the S16, the picker, the S13](screen-images/overview-system.png)
+
+**Messages and text pages.** After a cycle key (or the save key) a
+framed banner over the screen shows the title and the new value for
+1.5 s. The menu placeholder and the unsaved-changes prompt are text
+pages, centred, in the small font (Tiny8 when a line does not fit).
+
+![A banner, the unsaved-changes prompt, the menu placeholder](screen-images/overview-system-pages.png)
+
+**Status marks** (owner, 2026-10-26). *Unsaved*: an 8 × 8 floppy disk
+after the profile name in the bar (in the bar's colour, so it inverts
+with the bar); it replaces the `*` of M1. *Pending mode* (the active
+profile's mode differs from the running one): Cozette's hourglass
+(U+F254), 5 × 5 after the mode in the text sidebar, 8 × 8 in place of
+the gamepad in the icon sidebar. The menu of part G gets Cozette's
+display (U+F108) for the theme, the gamepad for the default mode, the
+sun for the LEDs and Cozette's chip (U+F2DB) for BOOTSEL; they are in
+`icons.rs` already.
+
+![Unsaved and pending: normal bar, inverted bar, icon sidebar](screen-images/overview-status.png)
+
+### 6.8.4 Open
+
 - Burn-in: dim or off after a time with no input.
 
-### 6.8.4 Milestones
+### 6.8.5 Milestones
 
 M0: smoke test (the I2C pins, SSD1306 or SH1106, the pressed keys). M1:
 this main screen, simple. M2: the system layer screen. M3: the polished

@@ -31,7 +31,7 @@ Exit test, on the S16:
 | B | **Done** (2026-10-26, [below](#part-b-storage-done)). Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-store`, `pad-rp/src/storage.rs` | – (keys and bytes only) |
 | C | **Host side done (2026-10-26)**: `crates/pad-proto`, see [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26): the constants, the framing and its 64-byte packets, the messages, the error codes, the session and retry state machines, the CDDL file and the golden fixtures. To do: the firmware side, `pad-rp/src/channel.rs`. The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | **Done** (2026-10-26, [below](#part-d-profiles-at-run-time-done); host tests only). Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
-| E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode, the unsaved-changes prompt on a profile switch (the OLED asks: "unsaved changes: A2 save · switch again to discard"; owner, 2026-10-26). The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
+| E | **Done** (2026-10-26, [below](#part-e-the-fn-key-and-the-system-layer-done); host tests only). The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode, the unsaved-changes prompt on a profile switch (the OLED asks: "unsaved changes: A2 save · switch again to discard"; owner, 2026-10-26). The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
 | H | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The LED theme in the schema (no effects yet): a profile points to a built-in effect or a custom preset; custom presets are their own sections (up to 16, a colour per key, an effect and its speed); the global LED setting is "From profile", a built-in, or a custom one. M3 builds the effects. | `pad-config`, `pad-proto` | A, C |
 | G | A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LEDs (one entry with two axes: Left/Right the LED effect, Up/Down the brightness; the LEDs themselves are the live preview, and the picker line shows both, "◀ Static ▶ ▲▼ 60% A1 keep"; M2 has only the current effect, M3 adds the others), BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |
 | F | The gamepadii backend for the new firmware, next to the `gp2040` one. | gamepadii (its agents) | C |
@@ -134,8 +134,8 @@ the new firmware on it.
    sets it.
 3. **Save key** (decided 2026-10-26): changes on the pad are RAM only
    until the save key (A2 in the layer). Until then the status bar
-   shows an **unsaved icon**, not text: a small disk with a mark,
-   drawn for every theme and the icon sidebar.
+   shows an **unsaved icon**, not text: an 8 × 8 floppy disk (owner,
+   2026-10-26), drawn for every theme and the icon sidebar.
 
 ## Latency check for the channel
 
@@ -241,3 +241,37 @@ boot and at run time") and [§7.4](design/configuration.md#74-hotkeys-and-the-fn
 - **Not yet:** nothing calls `request_profile` or `request_save` until
   the system layer (E) and the channel (C). Round 8 also checks: a boot
   with each kind of storage (blank, GP2040-CE, ours), and the boot time.
+
+## Part E: the Fn key and the system layer (done)
+
+Built 2026-10-26, on host tests only (the S16 is lent; round 9 tries
+it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key)
+("As built (M2 part E)") and screen [§6.8.3](design/screen.md#683-the-system-layer-and-the-status-marks).
+
+- **Model data:** `fn_key` in the model file (`fn_key = "turbo"` on the
+  S16; none on the S13, which uses the S1 + S2 combo held 1 s).
+- **Engine:** `pad_core::SystemKeys` (pure; 16 tests, timing edges and
+  random sequences): long hold alone, Fn + S2, the shift layer, the tap
+  (Turbo: data only, nothing visible), the combo, the neutral report,
+  no key leaks on close or through a restart.
+- **The layer:** `pad-rp/src/layer.rs` (pure; host tests): the fixed
+  keys, the quick functions, the picker, the prompt, the labels.
+  `config_service.rs` runs it on core 1 and carries out the outcome.
+- **The input mode:** a watchdog reset with a RAM hand-off
+  (`restart.rs`, `handoff.rs`, the `.handoff` NOLOAD region after the
+  crash record): embassy-usb 0.6 cannot build its device again in
+  place. The hand-off carries the mode, the slot and the unsaved
+  sections; a power cut clears it.
+- **Screen:** the which-key view, banners, text pages, the unsaved and
+  pending icons (`pad-screen`'s `system.rs`, `icons.rs`); every shipping
+  theme is in the firmware, chosen by the global setting (the
+  `theme-tiny8` feature and UF2 are gone).
+- **Sizes** (RP2040, release, default build, `arm-none-eabi-size`):
+  flash 130 860 → 163 012 bytes (+32 152: the six more themes about
+  10.7 KB, the layer, the which-key view, the hand-off and the engine
+  the rest); static RAM 27 084 → 30 704 bytes (+3 620: the larger task
+  futures and the layer view).
+- **Open:** the shift layer cannot do system actions (SOCD, LEDs): the
+  schema's key actions have no code for them, and adding one changes
+  pad-proto's CDDL. No turbo engine, so the S16's Fn tap does nothing.
+  The Fn key on GPIO 14 is not confirmed on the S16 yet.
