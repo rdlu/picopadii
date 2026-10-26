@@ -207,7 +207,15 @@ why you need a PID ... instead of allowing end-users to request their
 own"; several PIDs need a justification too. Their page says nothing
 about firmware for closed commercial hardware such as the Haute42
 boards (checked by gamepadii on pid.codes/howto, 2026-10-26). If they
-accept, we move to them. gamepadii's udev rule then
+accept, we move to them.
+
+Confirmed by the owner 2026-10-26: XInput and the console identities
+borrow the IDs that their hosts expect. HID, keyboard, learn and config
+keep the test PIDs while private, and we apply to pid.codes when public.
+If pid.codes refuses, we decide then, but not with a borrowed ID of an
+unrelated product (GP2040-CE's Silicon Labs `10C4:82C0`) or the
+unregistered `CAFE` vendor. Detection does not depend on the IDs
+(§8.11). gamepadii's udev rule then
 matches only our pads.
 
 For comparison, GP2040-CE has no ID of its own: each mode borrows a real

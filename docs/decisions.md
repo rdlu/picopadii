@@ -38,6 +38,11 @@ decision. Each line links to the section that has the details.
   `gp2040` backend, behind a feature, never in the firmware. Our flash
   tool refuses, or warns, until gamepadii has a backup it can import.
   ([§8.10](design/control-channel.md))
+- USB IDs (owner, 2026-10-26): XInput and the console identities
+  borrow; HID, keyboard, learn and config keep the test PIDs, and we ask
+  pid.codes when public (their decision). A pad is recognised by its
+  vendor interface signature and `Hello`, not by its ID.
+  ([§8.6](design/control-channel.md), [§8.11](design/control-channel.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
