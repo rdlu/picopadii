@@ -62,11 +62,13 @@ pub struct GlobalRecord {
     /// The Fn key's long-hold time, in ms.
     #[n(6)]
     pub fn_hold_ms: Option<u16>,
-    /// A layer of the Fn key stays open after a go key too (a favourite, a mode
-    /// in the picker, save); the adjust keys never close it.
+    /// A layer of the Fn key stays open after a go key too (a profile, a
+    /// mode in the picker, save); the adjust keys never close it.
     #[n(7)]
     pub keep_layer_open: Option<bool>,
-    /// The quick functions: over the model's defaults, key by key.
+    /// The quick functions: over the model's defaults, key by key. A
+    /// `Favorite` entry is valid but ignored by the firmware since round
+    /// 9 (the profiles layer has a key per slot).
     #[n(8)]
     pub quick: Option<KeyMap<QuickFn, MAX_MAP_KEYS>>,
     /// The input mode when no boot key is held.

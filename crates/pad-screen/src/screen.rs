@@ -683,8 +683,14 @@ pub(crate) fn draw_bar<D: DrawTarget<Color = BinaryColor>>(
     draw_bar_lead(target, theme, metrics, None, text, unsaved)
 }
 
-/// [`draw_bar`] with a mark before the text (the menu's ≡), on the
-/// baseline.
+/// The width that [`draw_bar_lead`] takes for `text` after `lead`, with
+/// room for the unsaved icon, in `font`.
+pub(crate) fn bar_width(font: &crate::font::Font, lead_w: Option<i32>, text: &str) -> i32 {
+    2 + lead_w.map_or(0, |w| w + MARK_GAP + 1) + font.width(text) + MARK_GAP + UNSAVED.w
+}
+
+/// [`draw_bar`] with a mark before the text (the menu's ≡, a layer's
+/// icon), on the baseline.
 pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,

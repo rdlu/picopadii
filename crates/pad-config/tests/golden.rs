@@ -1,5 +1,7 @@
 //! Golden bytes: the factory sections of the S16 and the factory
-//! profile's hash. A change in the encoding fails here; a deliberate one
+//! profile's hash. Re-blessed in round 9 (2026-10-26):
+//! `factory-global-s16.cbor` (the factory quick table lost its four
+//! favourites, field 8 has 9 entries). A change in the encoding fails here; a deliberate one
 //! rewrites the fixtures with `PAD_CONFIG_BLESS=1 cargo test -p
 //! pad-config --test golden` and is reviewed as a wire change (gamepadii
 //! and pad-proto test against the same bytes).
@@ -120,14 +122,20 @@ fn profile_with_leds() {
 /// it still decodes, and resolves to today's factory settings (the LED
 /// setting "From profile", the fallback `Pressed`), but its Fn hold of
 /// 5 s: the factory hold is 3 s since 2026-10-26, and a written hold is
-/// a setting.
+/// a setting. Its favourites (B3, B4, R1, L1 → slots 0–3) stay in the
+/// quick table: the factory table has none since round 9, and the
+/// firmware ignores them.
 #[test]
 fn the_global_section_before_the_led_fields() {
+    use pad_boards::haute42_cosmox::keys;
     let bytes = std::fs::read(fixture("global-s16-before-leds.cbor")).unwrap();
     let rec: GlobalRecord = decode_section(&bytes).unwrap();
     assert_eq!(rec.leds, None);
     assert_eq!(rec.led_fallback, None);
-    let want = Global { fn_hold_ms: 5000, ..pad_config::factory_global(&S16) };
+    let mut want = Global { fn_hold_ms: 5000, ..pad_config::factory_global(&S16) };
+    for (slot, k) in [keys::B3, keys::B4, keys::R1, keys::L1].into_iter().enumerate() {
+        want.quick.set(k, QuickFn::Favorite(slot as u8)).unwrap();
+    }
     assert_eq!(rec.resolve(&S16).unwrap(), want);
 }
 

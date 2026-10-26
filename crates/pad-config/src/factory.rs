@@ -50,12 +50,9 @@ const MAP: [(KeyId, KeyAction); 20] = [
 ];
 
 /// The quick functions (§7.4), on keys that the S16 and the S13 share.
-const QUICK: [(KeyId, QuickFn); 13] = [
-    // Right hand, top row: favourites 1–4.
-    (keys::B3, QuickFn::Favorite(0)),
-    (keys::B4, QuickFn::Favorite(1)),
-    (keys::R1, QuickFn::Favorite(2)),
-    (keys::L1, QuickFn::Favorite(3)),
+/// No favourites since round 9 (2026-10-26): the profiles layer has a
+/// key per slot, and the firmware ignores `QuickFn::Favorite`.
+const QUICK: [(KeyId, QuickFn); 9] = [
     // Right hand, bottom row: the LED colour and brightness.
     (keys::B1, QuickFn::ColourPrev),
     (keys::B2, QuickFn::ColourNext),

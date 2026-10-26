@@ -176,6 +176,13 @@ pub struct LayerView {
     /// it; the snapshot has not).
     pub menu: Menu,
     pub default_mode: Mode,
+    /// The menu's Profiles page: the active slot, the slots that hold a
+    /// profile, their names; its SOCD and D-pad pages: the active
+    /// profile's settings as chosen (the snapshot's are for the host).
+    pub slot: u8,
+    pub present: u16,
+    pub names: [Name; pad_config::MAX_PROFILES],
+    pub settings: pad_core::Settings,
 }
 
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
@@ -185,6 +192,10 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     until_ms: 0,
     menu: Menu::new(),
     default_mode: Mode::XInput,
+    slot: 0,
+    present: 1,
+    names: [Name::EMPTY; pad_config::MAX_PROFILES],
+    settings: pad_core::Settings::new(),
 }));
 
 /// The screen's read, each frame.
@@ -336,6 +347,10 @@ impl State {
             until_ms: self.until_ms,
             menu: self.layer.menu,
             default_mode: config::mode_of(cfg.global.default_mode),
+            slot: cfg.slot,
+            present: ctx.present,
+            names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),
+            settings: cfg.profile.settings,
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
@@ -401,7 +416,8 @@ async fn idle() {
 #[embassy_executor::task]
 pub async fn run(mut cfg: Config, running: Mode) {
     let themes = theme_ids();
-    let ctx = Ctx { model: &board::MODEL, running, themes: &themes };
+    // `present` follows the slot index: set again before each use.
+    let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1 };
     let env = Env {
         board: &board::BOARD,
         model: &board::MODEL,
@@ -451,6 +467,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
             }
             None => WAKE.wait().await,
         }
+        ctx.present = st.svc.present_mask(&cfg);
         if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
             st.layer.open(to, Instant::now().as_millis());
         }
@@ -499,6 +516,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
             st.save(&mut cfg, r == SAVE_FORCED).await;
         }
         st.serve(&mut cfg).await;
+        ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
         channel::publish(&Shared, &mut st.svc, &cfg, &env, st.layer.is_open());

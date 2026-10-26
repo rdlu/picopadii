@@ -14,19 +14,20 @@
 //! | Fn held alone ([`pad_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
 //! | Fn + Start | the **quick settings** layer: LEDs, SOCD, D-pad, the input mode, the theme |
 //! | Fn + Select (S1) | the **user layer**: a function per key, the user's pick (to be defined; the fixed keys only) |
-//! | Fn + Capture (A2) | the **profiles** layer: the favourites P1–P4 |
+//! | Fn + Capture (A2) | the **profiles** layer: P1–P16, one slot per key ([`PROFILE_KEYS`]) |
 //!
 //! Pages:
 //!
 //! - **Keys** of a layer ([`Which`]): the fixed keys (owner, 2026-10-26):
 //!   Start (S2) opens the menu, Home (A1) exits, Back (S1) goes back a
 //!   level (to the menu when the layer came from it; else it exits),
-//!   Capture (A2) saves. The other keys are the quick functions of the
-//!   global settings (one table): the favourites in the profiles layer,
-//!   the rest in the quick settings layer. The *adjust* keys
+//!   Capture (A2) saves. In the quick settings layer the other keys are
+//!   the quick functions of the global settings; in the profiles layer
+//!   the 16 keys of [`PROFILE_KEYS`] are the slots P1–P16 (round 9; the
+//!   quick table's favourites are ignored since). The *adjust* keys
 //!   (brightness, colour, the SOCD, D-pad, LED effect and theme cycles,
 //!   the LEDs on/off) keep the layer open, the banner showing the new
-//!   value; the *go* keys (a favourite, a mode in the picker, save) close
+//!   value; the *go* keys (a profile, a mode in the picker, save) close
 //!   it, unless the global "keep open" setting is on.
 //! - **Idle**: the layer closes by itself [`IDLE_CLOSE_MS`] after the
 //!   last key, from any page ([`Layer::idle`]).
@@ -37,8 +38,8 @@
 //!   in RAM. With a pending mode (the active profile's), the input mode
 //!   key itself is "apply now".
 //! - **Prompt** (a profile switch that would drop unsaved changes): A2
-//!   saves and switches, the same switch again discards and switches,
-//!   any other key cancels.
+//!   saves and switches, the same switch again (the slot's key, or the
+//!   menu's confirm key) discards and switches, any other key cancels.
 //! - **Menu** (Start in a layer, or an entry point): the small menu
 //!   ([`crate::menu`], part G).
 //!
@@ -51,7 +52,7 @@ use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::String;
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_LED_BRIGHTNESS, InputMode, MAX_LED_BRIGHTNESS, QuickFn};
+use pad_config::{DEFAULT_LED_BRIGHTNESS, InputMode, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn};
 use pad_core::{DpadMode, SocdMode};
 
 /// The most keys a model may have (pad-screen's masks are `u32`).
@@ -80,6 +81,38 @@ pub const SAVE: KeyId = keys::A2;
 /// [`in_hotkey`].
 pub const HOTKEY: [KeyId; 3] = [keys::S1, keys::S2, keys::A1];
 
+/// The profiles layer's keys (round 9, owner: P1–P16 on the 16 keys
+/// that are not Start, Back, Home, Capture or Fn), slot 0 first, in a
+/// reading order of the pad: the right hand's top row left to right
+/// (P1–P4), its bottom row (P5–P8), the left hand's Left, Down, Right
+/// (P9–P11), the thumb Up (P12), then L3, R3 (P13, P14), the second Up
+/// (P15) and the S16's second L3 (P16). A model without one of them
+/// skips that slot: the S13, with no second L3, shows P1–P15.
+pub const PROFILE_KEYS: [KeyId; MAX_PROFILES] = [
+    keys::B3,
+    keys::B4,
+    keys::R1,
+    keys::L1,
+    keys::B1,
+    keys::B2,
+    keys::R2,
+    keys::L2,
+    keys::LEFT,
+    keys::DOWN,
+    keys::RIGHT,
+    keys::UP,
+    keys::L3,
+    keys::R3,
+    keys::UP2,
+    keys::L3B,
+];
+
+/// The slot of a key in the profiles layer, on `model`.
+pub fn profile_slot(model: &Model, key: KeyId) -> Option<u8> {
+    model.key(key)?;
+    PROFILE_KEYS.iter().position(|k| *k == key).map(|i| i as u8)
+}
+
 /// The layer closes by itself this long after the last key (owner,
 /// 2026-10-26), from any page.
 pub const IDLE_CLOSE_MS: u64 = 10_000;
@@ -91,9 +124,12 @@ pub enum Page {
     /// The quick settings layer's input mode picker.
     Picker,
     Menu,
-    /// A switch to `slot` waits: unsaved changes.
+    /// A switch to `slot` waits: unsaved changes. `from_menu`: asked on
+    /// the menu's profile list (the confirm key is "again"; a cancel goes
+    /// back there).
     Prompt {
         slot: u8,
+        from_menu: bool,
     },
 }
 
@@ -106,20 +142,11 @@ pub enum Which {
     /// Fn + Select: a function per key, which the user picks (in
     /// gamepadii); to be defined, the fixed keys only for now.
     User,
-    /// Fn + Capture: the favourites (P1–P4), a profile switch per key.
+    /// Fn + Capture: P1–P16, a profile switch per key.
     Profiles,
 }
 
 impl Which {
-    /// The name in the which-key page's badge (with the layer's icon).
-    pub const fn short(self) -> &'static str {
-        match self {
-            Which::Quick => "Quick",
-            Which::User => "User",
-            Which::Profiles => "Profiles",
-        }
-    }
-
     /// The title in the which-key page's bar.
     pub const fn title(self) -> &'static str {
         match self {
@@ -190,6 +217,8 @@ pub enum Message {
     /// Profile next/prev in the shift layer did not switch: the active
     /// profile has unsaved changes (save them in the layer first).
     Unsaved,
+    /// A profile key (or the menu's line) of a slot with no profile.
+    Empty(u8),
 }
 
 impl Message {
@@ -249,6 +278,10 @@ impl Message {
                 let _ = v.push_str("save first");
                 "Unsaved changes"
             }
+            Message::Empty(slot) => {
+                let _ = write!(v, "{}: empty", slot_label(slot));
+                "Profiles"
+            }
         };
         (title, v)
     }
@@ -296,18 +329,30 @@ pub struct Ctx<'a> {
     pub running: Mode,
     /// The theme IDs of this build, in settings order (the theme key).
     pub themes: &'a [&'static str],
+    /// The slots that hold a profile (bit *n*: slot *n*; the active one
+    /// always): the profiles layer and the menu's list draw the others
+    /// dim and do not switch to them.
+    pub present: u16,
 }
 
-/// The labels of the which-key view, by model key index, and the keys
-/// drawn marked (the active profile's favourite, the running mode).
+impl Ctx<'_> {
+    pub const fn has_profile(&self, slot: u8) -> bool {
+        slot < 16 && self.present >> slot & 1 == 1
+    }
+}
+
+/// The labels of the which-key view, by model key index, the keys drawn
+/// marked (the active profile, the running mode) and the keys drawn dim
+/// (an empty profile slot).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Labels {
     pub text: [&'static str; MAX_KEYS],
     pub marked: u32,
+    pub dim: u32,
 }
 
 impl Labels {
-    pub const NONE: Self = Self { text: [""; MAX_KEYS], marked: 0 };
+    pub const NONE: Self = Self { text: [""; MAX_KEYS], marked: 0, dim: 0 };
 }
 
 /// The layer's state on core 1.
@@ -398,12 +443,16 @@ impl Layer {
             Some(Page::Keys(w)) => self.on_keys(w, key, cfg, ctx),
             Some(Page::Picker) => self.on_picker(key, cfg, ctx),
             Some(Page::Menu) => self.on_menu(key, cfg, ctx),
-            Some(Page::Prompt { slot }) => {
-                let again = quick(cfg, key) == QuickFn::Favorite(slot);
+            Some(Page::Prompt { slot, from_menu }) => {
+                let again =
+                    if from_menu { crate::menu::confirms(key) } else { profile_slot(ctx.model, key) == Some(slot) };
                 if key == EXIT {
                     Outcome { close: true, ..Outcome::default() }
                 } else if key == SAVE || again {
                     self.go(cfg, Outcome { save: key == SAVE, switch: Some(slot), ..Outcome::default() })
+                } else if from_menu {
+                    self.page = Some(Page::Menu);
+                    Outcome::default()
                 } else {
                     self.page = Some(Page::Keys(Which::Profiles));
                     Outcome::default()
@@ -416,11 +465,12 @@ impl Layer {
         out
     }
 
-    /// After a go key (a favourite, a mode, save): close, unless the
+    /// After a go key (a profile, a mode, save): close, unless the
     /// global "keep open" setting is on. The adjust keys never close.
-    fn go(&mut self, cfg: &Config, out: Outcome) -> Outcome {
+    pub(crate) fn go(&mut self, cfg: &Config, out: Outcome) -> Outcome {
         if cfg.global.keep_layer_open {
             self.page = match self.page {
+                Some(Page::Prompt { from_menu: true, .. }) => Some(Page::Menu),
                 Some(Page::Prompt { .. }) => Some(Page::Keys(Which::Profiles)),
                 Some(Page::Picker) => Some(Page::Keys(Which::Quick)),
                 page => page,
@@ -451,26 +501,25 @@ impl Layer {
             SAVE => return self.go(cfg, Outcome { save: true, ..Outcome::default() }),
             _ => {}
         }
-        // The favourites are the profiles layer's, the other quick
-        // functions the quick settings layer's; the user layer is to be
-        // defined.
-        let favourite = matches!(quick(cfg, key), QuickFn::Favorite(_));
-        if which == Which::User || favourite != (which == Which::Profiles) {
-            return Outcome::default();
+        // The profiles layer: a slot per key; the quick settings layer:
+        // the quick functions; the user layer is to be defined.
+        match which {
+            Which::User => return Outcome::default(),
+            Which::Profiles => {
+                return match profile_slot(ctx.model, key) {
+                    Some(slot) => self.switch_to(slot, false, cfg, ctx),
+                    None => Outcome::default(),
+                };
+            }
+            Which::Quick => {}
         }
         let msg = |m| Outcome { message: Some(m), ..Outcome::default() };
         // The go keys close through `go`; the adjust keys leave the layer
         // open, the banner showing the new value.
         match quick(cfg, key) {
-            QuickFn::None => Outcome::default(),
-            QuickFn::Favorite(slot) if slot == cfg.slot => self.go(cfg, Outcome::default()),
-            QuickFn::Favorite(slot) => {
-                if cfg.switch_loses_changes() {
-                    self.page = Some(Page::Prompt { slot });
-                    return Outcome::default();
-                }
-                self.go(cfg, Outcome { switch: Some(slot), ..Outcome::default() })
-            }
+            // A favourite of the quick table: ignored since round 9 (the
+            // profiles layer has every slot).
+            QuickFn::None | QuickFn::Favorite(_) => Outcome::default(),
             QuickFn::ColourPrev | QuickFn::ColourNext => msg(Message::Colour),
             QuickFn::LedEffectCycle => msg(Message::Effect),
             QuickFn::BrightnessDown | QuickFn::BrightnessUp => {
@@ -515,6 +564,23 @@ impl Layer {
         }
     }
 
+    /// A switch to `slot` from the profiles layer or the menu's list: the
+    /// active one closes (a go key), an empty one says so, unsaved
+    /// changes of the active profile ask first.
+    pub(crate) fn switch_to(&mut self, slot: u8, from_menu: bool, cfg: &Config, ctx: &Ctx) -> Outcome {
+        if slot == cfg.slot {
+            return self.go(cfg, Outcome::default());
+        }
+        if !ctx.has_profile(slot) {
+            return Outcome { message: Some(Message::Empty(slot)), ..Outcome::default() };
+        }
+        if cfg.switch_loses_changes() {
+            self.page = Some(Page::Prompt { slot, from_menu });
+            return Outcome::default();
+        }
+        self.go(cfg, Outcome { switch: Some(slot), ..Outcome::default() })
+    }
+
     fn on_picker(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         match key {
             EXIT => return Outcome { close: true, ..Outcome::default() },
@@ -548,14 +614,24 @@ impl Layer {
             }
         };
         match self.page {
-            Some(Page::Keys(w @ (Which::Quick | Which::Profiles))) => {
+            Some(Page::Keys(Which::Quick)) => {
                 for (k, f) in cfg.global.quick.iter() {
-                    if matches!(f, QuickFn::Favorite(_)) != (w == Which::Profiles) {
-                        continue;
-                    }
                     set(&mut l, ctx.model, k, quick_label(*f));
-                    if *f == QuickFn::Favorite(cfg.slot) {
-                        mark(&mut l, ctx.model, k);
+                }
+                fixed(&mut l, "Back");
+                set(&mut l, ctx.model, OK, "Menu");
+                set(&mut l, ctx.model, SAVE, "Save");
+            }
+            Some(Page::Keys(Which::Profiles)) => {
+                for (slot, k) in PROFILE_KEYS.iter().enumerate() {
+                    let slot = slot as u8;
+                    set(&mut l, ctx.model, *k, slot_label(slot));
+                    if slot == cfg.slot {
+                        mark(&mut l, ctx.model, *k);
+                    } else if !ctx.has_profile(slot)
+                        && let Some(i) = index(ctx.model, *k)
+                    {
+                        l.dim |= 1 << i;
                     }
                 }
                 fixed(&mut l, "Back");
@@ -642,13 +718,18 @@ pub fn step_brightness(p: u8, up: bool) -> u8 {
     }
 }
 
-/// The label of a quick function on its key: at most 4 characters.
-pub fn quick_label(f: QuickFn) -> &'static str {
-    const FAV: [&str; 16] =
+/// A slot's name on the pad: `P1` … `P16`.
+pub fn slot_label(slot: u8) -> &'static str {
+    const P: [&str; MAX_PROFILES] =
         ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16"];
+    P.get(slot as usize).copied().unwrap_or("P?")
+}
+
+/// The label of a quick function on its key: at most 4 characters. A
+/// favourite has none: the firmware ignores it (round 9).
+pub fn quick_label(f: QuickFn) -> &'static str {
     match f {
-        QuickFn::None => "",
-        QuickFn::Favorite(s) => FAV.get(s as usize).copied().unwrap_or("P?"),
+        QuickFn::None | QuickFn::Favorite(_) => "",
         QuickFn::ColourPrev => "Col-",
         QuickFn::ColourNext => "Col+",
         QuickFn::BrightnessDown => "Bri-",
@@ -663,10 +744,11 @@ pub fn quick_label(f: QuickFn) -> &'static str {
 }
 
 /// The prompt's lines (owner, 2026-10-26: "unsaved changes: A2 save ·
-/// switch again to discard"), naming the favourite key's label.
-pub fn prompt_lines(slot: u8) -> [String<24>; 3] {
+/// switch again to discard"), naming the slot's key (`P3`), or Start on
+/// the menu's list.
+pub fn prompt_lines(slot: u8, from_menu: bool) -> [String<24>; 3] {
     let mut again = String::new();
-    let _ = write!(again, "{} again: discard", quick_label(QuickFn::Favorite(slot)));
+    let _ = write!(again, "{} again: discard", if from_menu { "Start" } else { slot_label(slot) });
     [String::try_from("Unsaved changes").unwrap_or_default(), String::try_from("A2: save").unwrap_or_default(), again]
 }
 

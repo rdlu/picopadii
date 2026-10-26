@@ -42,7 +42,8 @@ fn the_quick_functions_of_section_7_4() {
     for model in [&S16, &S13] {
         let g = factory_global(model);
         let q = |k| *g.quick.get(k).unwrap();
-        assert_eq!([q(keys::B3), q(keys::B4), q(keys::R1), q(keys::L1)], [0, 1, 2, 3].map(QuickFn::Favorite));
+        // No favourites since round 9: the profiles layer has every slot.
+        assert!([keys::B3, keys::B4, keys::R1, keys::L1].iter().all(|k| g.quick.get(*k).is_none()));
         assert_eq!(
             [q(keys::B1), q(keys::B2), q(keys::R2), q(keys::L2)],
             [QuickFn::ColourPrev, QuickFn::ColourNext, QuickFn::BrightnessDown, QuickFn::BrightnessUp]
@@ -52,7 +53,7 @@ fn the_quick_functions_of_section_7_4() {
         assert_eq!(q(keys::DOWN), QuickFn::DpadCycle);
         assert_eq!(q(keys::RIGHT), QuickFn::LedsToggle);
         assert_eq!(q(keys::UP), QuickFn::LedEffectCycle);
-        assert_eq!(g.quick.len(), 13);
+        assert_eq!(g.quick.len(), 9);
         assert_eq!(g.fn_hold_ms, 3000);
         assert_eq!(g.theme.as_str(), "modern-b");
         assert_eq!(g.default_mode, InputMode::XInput);

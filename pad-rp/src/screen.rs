@@ -56,7 +56,9 @@ use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
-use pad_screen::icons::{CHIP, DISPLAY, Icon, PAD, PROFILES, QUICK, SUN, USER};
+use pad_screen::icons::{
+    BarIcon, CHIP, DISPLAY, DPAD, Icon, PAD, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SUN, USER, USER_BAR,
+};
 use pad_screen::{
     FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, View, WhichKey,
     key_mask, themes,
@@ -307,6 +309,7 @@ fn draw_splash(fb: &mut FrameBuffer, found: &Found, theme: &Theme) {
 struct Placed {
     labels: Labels,
     style: ScreenStyle,
+    page: Option<Page>,
     which_key: Option<WhichKey>,
 }
 
@@ -403,8 +406,8 @@ impl Main {
                 let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
             }
             Some(Page::Menu) => self.draw_menu(fb, &lv, unsaved, s.config.led_brightness),
-            Some(Page::Prompt { slot }) => {
-                let lines = layer::prompt_lines(slot);
+            Some(Page::Prompt { slot, from_menu }) => {
+                let lines = layer::prompt_lines(slot, from_menu);
                 let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
             }
             Some(Page::Keys(_)) | Some(Page::Picker) => {
@@ -424,19 +427,25 @@ impl Main {
         let theme = &self.screen.theme;
         let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
         let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+        // Only the Theme page draws in another theme (N15).
+        let preview = menu::preview_theme(lv.menu.page).map(|at| theme_of(ScreenStyle { theme: at, ..self.style }));
         let ok = match lv.menu.page {
             MenuPage::List => {
                 let led = menu::brightness_text(brightness);
                 let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 8> = heapless::Vec::new();
+                let mut items: heapless::Vec<Item, 12> = heapless::Vec::new();
                 for e in list {
                     let (icon, value): (&'static Icon, &str) = match e {
                         Entry::Layer(Which::Quick) => (&QUICK, ""),
                         Entry::Layer(Which::User) => (&USER, ""),
-                        Entry::Layer(Which::Profiles) => (&PROFILES, ""),
+                        Entry::Layer(Which::Profiles) | Entry::Profiles => (&PROFILES, layer::slot_label(lv.slot)),
+                        Entry::InputMode => (&PAD, self.mode.name()),
+                        Entry::Socd => (&SOCD, menu::socd_label(lv.settings.socd)),
+                        Entry::Dpad => (&DPAD, menu::dpad_label(lv.settings.dpad_mode)),
                         Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
                         Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                         Entry::Leds => (&SUN, led.as_str()),
+                        Entry::Save => (&SAVE, ""),
                         Entry::Bootsel => (&CHIP, ""),
                     };
                     let _ = items.push(Item { icon, label: e.label(), value });
@@ -444,10 +453,60 @@ impl Main {
                 let (cursor, top) = (usize::from(lv.menu.cursor), usize::from(lv.menu.top));
                 pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
             }
+            MenuPage::Profiles { at, top } => {
+                // "P3 Tekken"; an empty slot "P5" tagged "empty".
+                let mut texts: [StrBuf<24>; pad_config::MAX_PROFILES] = core::array::from_fn(|_| StrBuf::new());
+                for (slot, t) in texts.iter_mut().enumerate() {
+                    let _ = write!(t, "{} {}", layer::slot_label(slot as u8), lv.names[slot].as_str());
+                }
+                let rows: heapless::Vec<Row, { pad_config::MAX_PROFILES }> = texts
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, t)| {
+                        let has = lv.present >> slot & 1 == 1;
+                        Row {
+                            text: t.as_str().trim_end(),
+                            font: None,
+                            tag: if has { "" } else { "empty" },
+                            checked: slot == usize::from(lv.slot),
+                        }
+                    })
+                    .collect();
+                pad_screen::draw_list_page(fb, theme, "Profiles", unsaved, &rows, usize::from(at), usize::from(top), &[])
+            }
+            MenuPage::InputMode { at } => {
+                let rows = menu::MODES.map(|m| Row {
+                    text: menu::mode_label(m),
+                    font: None,
+                    tag: if m == self.mode { "now" } else { "" },
+                    checked: false,
+                });
+                let note = [Part::Text("restarts the pad")];
+                pad_screen::draw_list_page(fb, theme, "Input mode", unsaved, &rows, usize::from(at), 0, &note)
+            }
+            MenuPage::Socd { at } => {
+                let rows = menu::SOCD_MODES.map(|m| Row {
+                    text: menu::socd_label(m),
+                    font: None,
+                    tag: "",
+                    checked: m == lv.settings.socd,
+                });
+                let top = usize::from(menu::scroll(0, at, rows.len()));
+                pad_screen::draw_list_page(fb, theme, "SOCD", unsaved, &rows, usize::from(at), top, &[])
+            }
+            MenuPage::Dpad { at } => {
+                let rows = menu::DPAD_MODES.map(|m| Row {
+                    text: menu::dpad_label(m),
+                    font: None,
+                    tag: "",
+                    checked: m == lv.settings.dpad_mode,
+                });
+                pad_screen::draw_list_page(fb, theme, "D-pad", unsaved, &rows, usize::from(at), 0, &[])
+            }
             MenuPage::Theme { at, top } => {
                 // The page in the theme under the cursor, with the user's
                 // bar setting; each name in its own theme's small font.
-                let shown = theme_of(ScreenStyle { theme: at, ..self.style });
+                let shown = preview.unwrap_or(*theme);
                 let mut rows: heapless::Vec<Row, 16> = heapless::Vec::new();
                 for (i, t) in themes::THEMES.iter().enumerate() {
                     let checked = i == usize::from(self.style.theme);
@@ -469,10 +528,14 @@ impl Main {
             MenuPage::Leds { row, from, at, brightness } => {
                 let choices = menu::led_choices(from);
                 let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
+                // Every choice's name: the page's font fits them all, so it
+                // does not change with Left/Right (N15).
+                let names: heapless::Vec<heapless::String<16>, 10> = choices.iter().map(|c| menu::led_name(*c)).collect();
+                let names: heapless::Vec<&str, 10> = names.iter().map(|n| n.as_str()).collect();
                 let level = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
                 let selected = usize::from(row == LedRow::Brightness);
-                pad_screen::draw_leds_page(fb, theme, "LEDs", unsaved, selected, &name, &level, cells, &keep)
+                pad_screen::draw_leds_page(fb, theme, "LEDs", unsaved, selected, &name, &names, &level, cells, &keep)
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());
@@ -494,29 +557,30 @@ impl Main {
         theme: &Theme,
         unsaved: bool,
     ) {
-        let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style);
+        let which = match lv.page {
+            Some(Page::Keys(w)) => w,
+            _ => Which::Quick,
+        };
+        let title = if lv.page == Some(Page::Picker) { "Input mode" } else { which.title() };
+        // The layer's icon left of the title (owner, round 9).
+        let lead: &BarIcon = match which {
+            Which::Quick => &QUICK_BAR,
+            Which::User => &USER_BAR,
+            Which::Profiles => &PROFILES_BAR,
+        };
+        let stale =
+            placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
         if stale {
-            let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text);
+            let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text, Some(lead), title);
             if which_key.is_none() {
                 warn!("screen: the layer's labels do not fit");
             }
-            *placed = Some(Placed { labels: lv.labels, style, which_key });
+            *placed = Some(Placed { labels: lv.labels, style, page: lv.page, which_key });
         }
         match placed.as_ref().and_then(|p| p.which_key.as_ref()) {
             Some(wk) => {
-                let which = match lv.page {
-                    Some(Page::Keys(w)) => w,
-                    _ => Which::Quick,
-                };
-                let title = if lv.page == Some(Page::Picker) { "Input mode" } else { which.title() };
-                let _ = wk.draw(fb, theme, title, unsaved, &lv.labels.text, lv.labels.marked);
-                // The layer's badge (owner, 2026-10-26): its icon and name.
-                let icon = match which {
-                    Which::Quick => &QUICK,
-                    Which::User => &USER,
-                    Which::Profiles => &PROFILES,
-                };
-                let _ = wk.draw_badge(fb, theme, icon, which.short());
+                let l = &lv.labels;
+                let _ = wk.draw(fb, theme, Some(lead), title, unsaved, &l.text, l.marked, l.dim);
                 if which == Which::User {
                     let _ = wk.draw_note(fb, "to be defined");
                 }

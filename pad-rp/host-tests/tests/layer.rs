@@ -11,7 +11,7 @@ use pad_core::{Action, Buttons, DpadMode, Frame, KeyPass, Opened, PinSample, Pip
 use pad_rp_host_tests::board::{self, MODEL, keys};
 use pad_rp_host_tests::config::{self, Config, FALLBACK_COMBO_MS};
 use pad_rp_host_tests::layer::*;
-use pad_rp_host_tests::menu::MenuPage;
+use pad_rp_host_tests::menu::{Entry, MenuPage};
 use pad_rp_host_tests::mode::Mode;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
@@ -19,7 +19,8 @@ const QUICK: Page = Page::Keys(Which::Quick);
 const PROFILES: Page = Page::Keys(Which::Profiles);
 
 fn ctx(running: Mode) -> Ctx<'static> {
-    Ctx { model: &MODEL, running, themes: &THEMES }
+    // Slots 0–2 hold a profile.
+    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b111 }
 }
 
 /// The quick settings layer open (Fn + Start), on the factory config.
@@ -84,7 +85,6 @@ fn the_entry_points() {
     assert_eq!(Open::from_code(0), None);
     let all = [Which::Quick, Which::User, Which::Profiles];
     assert_eq!(all.map(Which::title), ["Quick settings", "User layer", "Profiles"]);
-    assert_eq!(all.map(Which::short), ["Quick", "User", "Profiles"]);
 }
 
 /// Start (S2) opens the menu, Home (A1) exits, Back (S1) goes back a
@@ -112,11 +112,10 @@ fn the_fixed_keys() {
     assert_eq!((OK, EXIT, BACK, SAVE), (keys::S2, keys::A1, keys::S1, keys::A2));
 }
 
-/// The user layer: the fixed keys only, for now. The profiles layer:
-/// the fixed keys and the favourites, nothing else.
+/// The user layer: the fixed keys only, for now.
 #[test]
 fn the_user_layer_is_to_be_defined() {
-    for w in [Which::User, Which::Profiles] {
+    for w in [Which::User] {
         let mut l = Layer::new();
         let mut cfg = Config::factory(&MODEL);
         l.open(Open::Layer(w), 0);
@@ -210,15 +209,18 @@ fn colour_and_effect_say_not_yet_and_change_nothing() {
     }
 }
 
-/// The favourites are the profiles layer's (Fn + Capture, owner
-/// 2026-10-26). The go keys (a favourite, the picker, save) close the
-/// layer, unless the keep-open setting is on.
+/// The profiles layer (Fn + Capture): a slot per key (round 9). The go
+/// keys (a profile, the picker, save) close the layer, unless the
+/// keep-open setting is on.
 #[test]
-fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
-    // Not in the quick settings layer.
+fn a_profile_key_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
+    // Not in the quick settings layer, even with a favourite in the
+    // quick table (ignored since round 9).
     let (mut l, mut cfg) = open();
+    cfg.global.quick.set(keys::R1, QuickFn::Favorite(2)).unwrap();
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome::default());
     assert_eq!(l.page, Some(QUICK));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::R1).0, "");
     // Nothing unsaved: switch at once, and close.
     let (mut l, mut cfg) = profiles();
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome { switch: Some(2), close: true, ..Outcome::default() });
@@ -238,7 +240,7 @@ fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
     };
     let (mut l, mut cfg) = unsaved();
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome::default());
-    assert_eq!(l.page, Some(Page::Prompt { slot: 2 }));
+    assert_eq!(l.page, Some(Page::Prompt { slot: 2, from_menu: false }));
     // Capture: save, then switch.
     assert_eq!(
         press(&mut l, &mut cfg, SAVE),
@@ -249,12 +251,12 @@ fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
     press(&mut l, &mut cfg, keys::R1);
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome { switch: Some(2), close: true, ..Outcome::default() });
     // Home exits; anything else cancels, and does nothing else: another
-    // favourite, Start, an adjust key.
+    // profile key, Start, a key of the menu's confirm (B1 is P5 here).
     let (mut l, mut cfg) = unsaved();
     press(&mut l, &mut cfg, keys::R1);
     assert_eq!(press(&mut l, &mut cfg, EXIT), close());
     assert!(!l.is_open());
-    for k in [keys::B4, OK, keys::LEFT] {
+    for k in [keys::B4, OK, keys::B1] {
         let (mut l, mut cfg) = unsaved();
         press(&mut l, &mut cfg, keys::R1);
         assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{k:?}");
@@ -272,6 +274,69 @@ fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
     assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, ..Outcome::default() });
     assert_eq!(press(&mut l, &mut cfg, keys::B4), Outcome { switch: Some(1), ..Outcome::default() });
     assert_eq!(l.page, Some(PROFILES));
+}
+
+/// P1–P16 on the 16 keys that are not the fixed four or Fn, in the
+/// order of `PROFILE_KEYS`; the active one marked, the empty ones dim;
+/// an empty one says so and stays; the S13 has P1–P15.
+#[test]
+fn the_profiles_layer_has_every_slot() {
+    let (mut l, mut cfg) = profiles();
+    let c = ctx(Mode::XInput);
+    let labels = l.labels(&cfg, &c);
+    let fixed = [OK, EXIT, BACK, SAVE, keys::TURBO];
+    let mut seen = vec![];
+    for (i, k) in MODEL.keys.iter().enumerate() {
+        let t = labels.text[i];
+        if fixed.contains(&k.id) {
+            assert!(!t.starts_with('P'), "{k:?}");
+            continue;
+        }
+        seen.push(t);
+        let slot = profile_slot(&MODEL, k.id).unwrap();
+        assert_eq!(t, slot_label(slot));
+        assert_eq!(labels.marked >> i & 1 == 1, slot == 0, "{t}");
+        assert_eq!(labels.dim >> i & 1 == 1, slot > 2, "{t}: empty slots dim");
+    }
+    assert_eq!(seen.len(), 16);
+    let order: Vec<_> = PROFILE_KEYS.iter().map(|k| MODEL.keys.iter().find(|x| x.id == *k).unwrap().id).collect();
+    assert_eq!(
+        order,
+        [
+            keys::B3,
+            keys::B4,
+            keys::R1,
+            keys::L1,
+            keys::B1,
+            keys::B2,
+            keys::R2,
+            keys::L2,
+            keys::LEFT,
+            keys::DOWN,
+            keys::RIGHT,
+            keys::UP,
+            keys::L3,
+            keys::R3,
+            keys::UP2,
+            keys::L3B
+        ]
+    );
+    // An empty slot: a banner, the layer stays, nothing changes.
+    assert_eq!(press(&mut l, &mut cfg, keys::L3B), Outcome { message: Some(Message::Empty(15)), ..Outcome::default() });
+    assert_eq!(Message::Empty(15).text().1.as_str(), "P16: empty");
+    assert_eq!(l.page, Some(PROFILES));
+    // A stored slot on a left-hand key.
+    let c = Ctx { present: 1 << 8 | 1, ..c };
+    assert_eq!(l.press(keys::LEFT, &mut cfg, &c), Outcome { switch: Some(8), close: true, ..Outcome::default() });
+    // The S13: no second L3, so P1–P15.
+    let s13 = Ctx { model: &S13, ..ctx(Mode::XInput) };
+    let mut l = Layer::new();
+    l.open(Open::Layer(Which::Profiles), 0);
+    let t = l.labels(&cfg, &s13).text;
+    let shown: Vec<_> = t.iter().filter(|x| x.starts_with('P')).collect();
+    assert_eq!(shown.len(), 15);
+    assert!(!t.contains(&"P16"));
+    assert_eq!(profile_slot(&S13, keys::L3B), None);
 }
 
 #[test]
@@ -364,8 +429,9 @@ fn the_idle_close() {
     // From the menu: an entry's preview is dropped.
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
-    press(&mut l, &mut cfg, keys::DOWN);
-    press(&mut l, &mut cfg, keys::DOWN);
+    while l.menu.entry(&MODEL) != Entry::Leds {
+        press(&mut l, &mut cfg, keys::DOWN);
+    }
     press(&mut l, &mut cfg, OK);
     press(&mut l, &mut cfg, keys::RIGHT);
     assert!(l.preview_brightness().is_some());
@@ -410,12 +476,12 @@ fn the_bootsel_hotkey_keys_do_nothing_together() {
 
 #[test]
 fn the_keys_page_labels() {
-    // The profiles layer: the favourites and the fixed keys.
+    // The profiles layer: P1–P16 and the fixed keys.
     let (l, cfg) = profiles();
     let at = |k| label(&l, &cfg, Mode::XInput, k);
-    assert_eq!(at(keys::B3), ("P1", true), "the active profile's favourite is marked");
+    assert_eq!(at(keys::B3), ("P1", true), "the active profile is marked");
     assert_eq!([at(keys::B4).0, at(keys::R1).0, at(keys::L1).0], ["P2", "P3", "P4"]);
-    assert_eq!([at(keys::B1).0, at(keys::LEFT).0, at(keys::UP2).0], ["", "", ""]);
+    assert_eq!([at(keys::B1).0, at(keys::LEFT).0, at(keys::UP2).0], ["P5", "P9", "P15"]);
     assert_eq!([at(keys::A2).0, at(keys::S2).0, at(keys::S1).0, at(keys::A1).0], ["Save", "Menu", "Back", "Exit"]);
     // The quick settings layer: the other quick functions.
     let (l, cfg) = open();
@@ -444,11 +510,12 @@ fn texts() {
     assert_eq!(Message::Brightness(60).text().1.as_str(), "60%");
     assert_eq!(Message::Brightness(0).text().1.as_str(), "off");
     assert_eq!(Message::Effect.text().1.as_str(), "Pressed only");
-    let lines = prompt_lines(2);
+    let lines = prompt_lines(2, false);
     assert_eq!(
         [lines[0].as_str(), lines[1].as_str(), lines[2].as_str()],
         ["Unsaved changes", "A2: save", "P3 again: discard"]
     );
+    assert_eq!(prompt_lines(2, true)[2].as_str(), "Start again: discard");
 }
 
 // --- the Fn key from the model -------------------------------------------------

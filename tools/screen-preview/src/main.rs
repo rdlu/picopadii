@@ -189,20 +189,25 @@ fn run() -> Result<Vec<PathBuf>, String> {
     for theme in themes::THEMES {
         let theme = **theme;
         let mut fonts = Vec::new();
-        for (name, model, page, marked, title) in [
-            ("keys", &S16, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
-            ("picker", &S16, &screen::PICKER_PAGE[..], &["b2"][..], "Input mode"),
-            ("keys-s13", &S13, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
-            ("profiles", &S16, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
+        let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
+        for (name, model, t, page, marked, title) in [
+            ("keys", &S16, theme, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
+            ("picker", &S16, theme, &screen::PICKER_PAGE[..], &["b2"][..], "Input mode"),
+            ("keys-s13", &S13, theme, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
+            ("profiles", &S16, theme, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
+            ("profiles-otherbar", &S16, other, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
+            ("profiles-s13", &S13, theme, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
         ] {
             let mut font = ("", "");
-            let m = render(|m| font = screen::draw_which_key(m, model, theme, page, marked, title, None).unwrap());
+            let m = render(|m| font = screen::draw_which_key(m, model, t, page, marked, title, None).unwrap());
             fonts.push(format!("{} (bar {})", font.1, font.0));
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
                 "keys" => format!("{}: Fn + Start, quick settings, S16", theme.id),
                 "picker" => "input mode picker, S16".into(),
                 "profiles" => "Fn + Capture, profiles, S16".into(),
+                "profiles-otherbar" => "profiles, the other bar".into(),
+                "profiles-s13" => "profiles, S13 (P1-P15)".into(),
                 _ => "quick settings, S13".into(),
             };
             system.push((label, big));
@@ -269,6 +274,9 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     "Theme: the page in the theme under the cursor".into(),
                 ),
                 ("menu-mode", render(|m| screen::draw_menu_mode(m, theme).unwrap()), "Default mode".into()),
+                ("menu-profiles", render(|m| screen::draw_menu_profiles(m, theme).unwrap()), "Profiles".into()),
+                ("menu-input", render(|m| screen::draw_menu_input(m, theme).unwrap()), "Input mode".into()),
+                ("menu-socd", render(|m| screen::draw_menu_socd(m, theme).unwrap()), "SOCD".into()),
                 ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
                 (
                     "menu-leds-level",
@@ -289,7 +297,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
         for (name, t, cursor, top, label) in [
             ("menu-s13", theme, 0, 0, format!("{}: menu with no Fn key", theme.id)),
-            ("menu-s13-scrolled", theme, 5, 3, "scrolled down".into()),
+            ("menu-s13-scrolled", theme, 10, 7, "scrolled to the end".into()),
             ("menu-s13-otherbar", other, 3, 0, "the other bar".into()),
         ] {
             let m = render(|m| screen::draw_menu(m, t, cursor, top, false, true).unwrap());

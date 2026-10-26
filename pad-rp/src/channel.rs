@@ -371,6 +371,21 @@ impl Service {
         slot == cfg.slot || self.profiles.get(slot as usize).is_some_and(|p| p.present)
     }
 
+    /// The slots that hold a profile, bit *n* for slot *n* (the profiles
+    /// layer and the menu's list).
+    pub fn present_mask(&self, cfg: &Config) -> u16 {
+        (0..MAX_PROFILES as u8).filter(|s| self.present(cfg, *s)).fold(0, |m, s| m | 1 << s)
+    }
+
+    /// A slot's name as the index has it (the active slot's is the RAM
+    /// one: `cfg.meta`).
+    pub fn slot_name<'a>(&'a self, cfg: &'a Config, slot: u8) -> &'a str {
+        if slot == cfg.slot {
+            return cfg.meta.name.as_str();
+        }
+        self.profiles.get(slot as usize).map_or("", |p| p.name.as_str())
+    }
+
     fn has_preset(&self, slot: u8) -> bool {
         self.presets.get(slot as usize).is_some_and(|p| p.present)
     }

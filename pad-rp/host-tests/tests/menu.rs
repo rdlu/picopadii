@@ -17,7 +17,8 @@ const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 const ALL_THEMES: [&str; 8] = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"];
 
 fn ctx() -> Ctx<'static> {
-    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES }
+    // Slots 0 and 3 hold a profile.
+    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001 }
 }
 
 /// The menu open from the quick settings (Fn + Start, then Start), on the
@@ -40,6 +41,19 @@ fn presses(l: &mut Layer, cfg: &mut Config, ks: &[KeyId]) {
     }
 }
 
+/// Moves the list's cursor to `e` (Down) and opens it (Start).
+fn open_entry(l: &mut Layer, cfg: &mut Config, ctx: &Ctx, e: Entry) {
+    assert_eq!(l.menu.page, MenuPage::List);
+    for _ in 0..entries(ctx.model).len() {
+        if l.menu.entry(ctx.model) == e {
+            break;
+        }
+        l.press(keys::DOWN, cfg, ctx);
+    }
+    assert_eq!(l.menu.entry(ctx.model), e);
+    l.press(OK, cfg, ctx);
+}
+
 fn changed() -> Outcome {
     Outcome { changed: true, ..Outcome::default() }
 }
@@ -52,23 +66,38 @@ fn close() -> Outcome {
 fn the_list() {
     let (mut l, mut cfg) = menu();
     assert_eq!(l.page, Some(Page::Menu));
-    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Theme));
-    assert_eq!(entries(&MODEL), [Entry::Theme, Entry::DefaultMode, Entry::Leds, Entry::Bootsel]);
+    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Profiles));
+    // Round 9: everything the quick settings layer has, too.
+    assert_eq!(
+        entries(&MODEL),
+        [
+            Entry::Profiles,
+            Entry::InputMode,
+            Entry::Socd,
+            Entry::Dpad,
+            Entry::Leds,
+            Entry::Theme,
+            Entry::DefaultMode,
+            Entry::Save,
+            Entry::Bootsel
+        ]
+    );
     // Down, Up and the S16's second Up; around the ends.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(l.menu.entry(&MODEL), Entry::DefaultMode);
+    assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Bootsel);
+    assert_eq!((l.menu.cursor, l.menu.top), (8, 5), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(l.menu.entry(&MODEL), Entry::Theme);
+    assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
-    presses(&mut l, &mut cfg, &[keys::LEFT, keys::B1, keys::L2, SAVE]);
+    presses(&mut l, &mut cfg, &[keys::LEFT, keys::L2, keys::R1, SAVE]);
     assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
     // Back: back to the quick settings; Start again: the list, the cursor kept.
     presses(&mut l, &mut cfg, &[keys::DOWN, BACK]);
     assert_eq!(l.page, Some(Page::Keys(Which::Quick)));
     presses(&mut l, &mut cfg, &[OK]);
-    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::DefaultMode));
+    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::InputMode));
     // Home: closed.
     assert_eq!(press(&mut l, &mut cfg, EXIT), close());
     assert!(!l.is_open());
@@ -100,8 +129,8 @@ fn back_from_a_menu_opened_directly_exits() {
 fn the_list_of_a_model_with_no_fn_key() {
     let ctx = Ctx { model: &S13, ..ctx() };
     let list = entries(&S13);
-    assert_eq!(list.len(), 7);
-    assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Layer(Which::Profiles)]);
+    assert_eq!(list.len(), 11);
+    assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Profiles]);
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
     l.open(Open::Menu, 0);
@@ -115,22 +144,21 @@ fn the_list_of_a_model_with_no_fn_key() {
     // The window: four lines, it follows the cursor down and up.
     l.open(Open::Menu, 0);
     let mut tops = vec![];
-    for _ in 0..7 {
+    for _ in 0..11 {
         l.press(keys::DOWN, &mut cfg, &ctx);
         tops.push((l.menu.cursor, l.menu.top));
     }
-    assert_eq!(tops, [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 3), (0, 0)]);
+    assert_eq!(tops, [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 3), (7, 4), (8, 5), (9, 6), (10, 7), (0, 0)]);
     l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (6, 3));
-    l.press(keys::UP, &mut cfg, &ctx);
-    l.press(keys::UP, &mut cfg, &ctx);
-    l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (3, 3));
-    l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (2, 2));
-    // Start on "Profiles": that layer, which Back leaves for the menu.
-    l.press(OK, &mut cfg, &ctx);
-    assert_eq!(l.page, Some(Page::Keys(Which::Profiles)));
+    assert_eq!((l.menu.cursor, l.menu.top), (10, 7));
+    // Start on "User layer": that layer, which Back leaves for the menu.
+    l.open(Open::Menu, 0);
+    open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
+    assert_eq!(l.page, Some(Page::Keys(Which::User)));
+    l.press(keys::B2, &mut cfg, &ctx);
+    assert_eq!(l.page, Some(Page::Keys(Which::User)), "B2 is not back in a layer");
+    l.press(BACK, &mut cfg, &ctx);
+    assert_eq!(l.page, Some(Page::Menu));
 }
 
 #[test]
@@ -138,7 +166,7 @@ fn start_or_right_opens_an_entry() {
     for open in [OK, keys::RIGHT] {
         let (mut l, mut cfg) = menu();
         presses(&mut l, &mut cfg, &[open]);
-        assert_eq!(l.menu.page, MenuPage::Theme { at: 0, top: 0 });
+        assert_eq!(l.menu.page, MenuPage::Profiles { at: 0, top: 0 });
     }
 }
 
@@ -167,7 +195,7 @@ fn the_theme_list() {
     let mut cfg = Config::factory(&MODEL);
     l.open(Open::Menu, 0);
     // Modern B (the 5th) is the configured one: the window shows it.
-    l.press(OK, &mut cfg, &ctx8);
+    open_entry(&mut l, &mut cfg, &ctx8, Entry::Theme);
     assert_eq!(l.menu.page, MenuPage::Theme { at: 4, top: 1 });
     let mut seen = vec![];
     for _ in 0..4 {
@@ -194,7 +222,7 @@ fn the_theme_list() {
     assert!(!cfg.unsaved());
     // Start keeps it, in RAM, and goes back to the list.
     l.open(Open::Menu, 0);
-    l.press(OK, &mut cfg, &ctx8);
+    open_entry(&mut l, &mut cfg, &ctx8, Entry::Theme);
     l.press(keys::DOWN, &mut cfg, &ctx8);
     l.press(keys::DOWN, &mut cfg, &ctx8);
     assert_eq!(l.press(OK, &mut cfg, &ctx8), changed());
@@ -213,7 +241,7 @@ fn a_theme_this_build_does_not_have_starts_on_the_default() {
     let (mut l, mut cfg) = menu();
     cfg.global.theme = "amiga".try_into().unwrap();
     let ctx = Ctx { themes: &["dos", "modern-b"], ..ctx() };
-    l.press(OK, &mut cfg, &ctx);
+    open_entry(&mut l, &mut cfg, &ctx, Entry::Theme);
     assert_eq!(l.menu.page, MenuPage::Theme { at: 1, top: 0 });
 }
 
@@ -223,7 +251,7 @@ fn a_theme_this_build_does_not_have_starts_on_the_default() {
 fn the_default_mode_list() {
     let (mut l, mut cfg) = menu();
     assert_eq!(cfg.global.default_mode, InputMode::XInput);
-    presses(&mut l, &mut cfg, &[keys::DOWN, OK]);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::DefaultMode);
     // The cursor starts on the saved default (the screen checks it).
     assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 0 });
     assert_eq!(MODES, [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch]);
@@ -255,7 +283,7 @@ fn the_default_mode_list() {
 fn the_leds_page_has_two_rows() {
     let (mut l, mut cfg) = menu();
     assert_eq!((cfg.global.leds, cfg.global.led_brightness), (LedSetting::FromProfile, 37));
-    presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, OK]);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
     let from = LedSetting::FromProfile;
     let leds = |row, at, brightness| MenuPage::Leds { row, from, at, brightness };
     assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 37));
@@ -294,7 +322,8 @@ fn the_leds_page_has_two_rows() {
     // Back and Home drop the preview.
     for leave in [BACK, EXIT] {
         let (mut l, mut cfg) = menu();
-        presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, OK, keys::RIGHT, keys::DOWN, keys::RIGHT]);
+        open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
+        presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::RIGHT]);
         press(&mut l, &mut cfg, leave);
         assert_eq!(l.preview_brightness(), None);
         assert!(!cfg.unsaved());
@@ -309,7 +338,7 @@ fn an_led_setting_the_lights_cannot_show_yet() {
         assert_eq!(c.as_slice(), [LedSetting::FromProfile, from, LedSetting::Builtin(LedEffect::Pressed)]);
         let (mut l, mut cfg) = menu();
         cfg.global.leds = from;
-        presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, OK]);
+        open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
         assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 37 });
         // Start on it changes nothing.
         press(&mut l, &mut cfg, OK);
@@ -364,4 +393,127 @@ fn bootsel_is_a_hold_of_start() {
     presses(&mut l, &mut cfg, &[OK]);
     assert!(press(&mut l, &mut cfg, EXIT).close);
     assert!(!l.holding());
+}
+
+/// Round 9 (owner): A (B1) confirms as Start does; B (B2), L3, R3 (and
+/// the second L3) go back as Back does; the big thumb Up stays Up (some
+/// models have no other Up).
+#[test]
+fn a_confirms_and_b_l3_r3_go_back() {
+    for back in [BACK, keys::B2, keys::L3, keys::R3, keys::L3B] {
+        let (mut l, mut cfg) = menu();
+        open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+        presses(&mut l, &mut cfg, &[back]);
+        assert_eq!(l.menu.page, MenuPage::List, "{back:?}");
+        // On the list: back to the layer the menu came from.
+        presses(&mut l, &mut cfg, &[back]);
+        assert_eq!(l.page, Some(Page::Keys(Which::Quick)), "{back:?}");
+    }
+    for ok in [OK, keys::B1] {
+        let (mut l, mut cfg) = menu();
+        presses(&mut l, &mut cfg, &[keys::UP, keys::UP, keys::UP, keys::UP, keys::UP]);
+        assert_eq!(l.menu.entry(&MODEL), Entry::Leds, "the thumb Up moves up");
+        presses(&mut l, &mut cfg, &[ok]);
+        assert!(matches!(l.menu.page, MenuPage::Leds { .. }), "{ok:?}");
+        assert_eq!(press(&mut l, &mut cfg, ok), Outcome::default(), "nothing changed");
+        assert_eq!(l.menu.page, MenuPage::List);
+    }
+    assert!(!confirms(keys::UP) && !goes_back(keys::UP));
+}
+
+/// The menu's Profiles page: every slot, the cursor on the active one;
+/// confirm switches (a go key), an empty slot says so, unsaved changes
+/// ask first, and the confirm key again discards.
+#[test]
+fn the_profiles_page() {
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Profiles);
+    assert_eq!(l.menu.page, MenuPage::Profiles { at: 0, top: 0 });
+    // Up: around to P16, the window at the end.
+    presses(&mut l, &mut cfg, &[keys::UP2]);
+    assert_eq!(l.menu.page, MenuPage::Profiles { at: 15, top: 12 });
+    // Empty: a banner, the page stays.
+    let out = press(&mut l, &mut cfg, keys::B1);
+    assert_eq!(out, Outcome { message: Some(Message::Empty(15)), ..Outcome::default() });
+    assert!(matches!(l.menu.page, MenuPage::Profiles { .. }));
+    // P4 (slot 3) holds a profile: switch and close.
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, keys::DOWN, keys::DOWN]);
+    assert_eq!(l.menu.page, MenuPage::Profiles { at: 3, top: 0 });
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { switch: Some(3), close: true, ..Outcome::default() });
+    // With unsaved changes: the prompt; Start again discards.
+    let (mut l, mut cfg) = menu();
+    cfg.edit_profile(|p| p.settings.four_way = true);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Profiles);
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, keys::DOWN, OK]);
+    assert_eq!(l.page, Some(Page::Prompt { slot: 3, from_menu: true }));
+    assert_eq!(press(&mut l, &mut cfg, keys::B1), Outcome { switch: Some(3), close: true, ..Outcome::default() });
+    // A cancel goes back to the menu.
+    let (mut l, mut cfg) = menu();
+    cfg.edit_profile(|p| p.settings.four_way = true);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Profiles);
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, keys::DOWN, OK, keys::LEFT]);
+    assert_eq!(l.page, Some(Page::Menu));
+}
+
+/// Input mode: another mode restarts the pad in it (picked: it becomes
+/// the default); the running one becomes the default mode.
+#[test]
+fn the_input_mode_page() {
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::InputMode);
+    assert_eq!(l.menu.page, MenuPage::InputMode { at: 0 }, "on the running one");
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    let out = press(&mut l, &mut cfg, OK);
+    assert_eq!(out.restart, Some(Restart { mode: Mode::Hid, picked: true }));
+    assert!(!l.is_open());
+    let (mut l, mut cfg) = menu();
+    cfg.edit_global(|g| g.default_mode = InputMode::Switch);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::InputMode);
+    let out = press(&mut l, &mut cfg, OK);
+    assert_eq!(out.message, Some(Message::DefaultMode(Mode::XInput)));
+    assert_eq!(cfg.global.default_mode, InputMode::XInput);
+}
+
+/// SOCD and D-pad: the active profile's setting, in RAM.
+#[test]
+fn the_socd_and_dpad_pages() {
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Socd);
+    assert_eq!(l.menu.page, MenuPage::Socd { at: 1 }, "last wins, the factory SOCD");
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(press(&mut l, &mut cfg, keys::B1), changed());
+    assert_eq!(cfg.profile.settings.socd, pad_core::SocdMode::UpPriority);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Dpad);
+    assert_eq!(l.menu.page, MenuPage::Dpad { at: 0 });
+    presses(&mut l, &mut cfg, &[keys::UP]);
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!(cfg.profile.settings.dpad_mode, pad_core::DpadMode::RightStick);
+    assert_eq!(SOCD_MODES.map(socd_label), ["Neutral", "Last wins", "Up priority", "First wins", "Off"]);
+}
+
+/// Save: at once, from the list; the menu stays.
+#[test]
+fn the_save_entry() {
+    let (mut l, mut cfg) = menu();
+    while l.menu.entry(&MODEL) != Entry::Save {
+        press(&mut l, &mut cfg, keys::DOWN);
+    }
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { save: true, ..Outcome::default() });
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
+}
+
+/// N15 (round 9): only the Theme page draws in another theme; the LEDs
+/// page's Left/Right never do.
+#[test]
+fn only_the_theme_page_previews_a_theme() {
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
+    for k in [keys::RIGHT, keys::RIGHT, keys::LEFT, keys::DOWN, keys::RIGHT] {
+        presses(&mut l, &mut cfg, &[k]);
+        assert_eq!(preview_theme(l.menu.page), None);
+    }
+    presses(&mut l, &mut cfg, &[BACK]);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(preview_theme(l.menu.page), Some(1));
 }

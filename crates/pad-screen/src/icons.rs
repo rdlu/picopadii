@@ -6,8 +6,8 @@
 //! part G (a display for the theme, a chip for BOOTSEL); the icon of
 //! each layer of the Fn key (owner, 2026-10-26: a gauge for the quick
 //! settings, a person for the user layer, a list for the profiles, ≡ in
-//! the menu's bar), on its which-key page and in the menu of a model
-//! with no Fn key.
+//! the menu's bar): 8 × 8 in the menu of a model with no Fn key, and as
+//! a [`BarIcon`] left of the title in the bar of its which-key page.
 //!
 //! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
 //! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E4 (the
@@ -84,6 +84,11 @@ pub const USER: Icon =
 pub const PROFILES: Icon =
     icon(["#.#####.", "........", "#.#####.", "........", "#.#####.", "........", "#.#####.", "........"]);
 
+/// The floppy disk of [`UNSAVED`] as an icon: the menu's Save entry
+/// (round 9).
+pub const SAVE: Icon =
+    icon(["######..", "#.#..##.", "#.#..#.#", "#.####.#", "#......#", "#.####.#", "#.#..#.#", "########"]);
+
 /// A small drawing of any size up to 16 × 8: one row per entry, `w`
 /// bits from the most significant of the `u16`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +130,48 @@ pub const PENDING: Mark = mark(5, &["#####", ".###.", "..#..", ".###.", "#####"]
 pub const MENU: Mark = mark(5, &["#####", ".....", ".....", "#####", ".....", ".....", "#####"]);
 /// ≡ at 5 × 5, for a bar whose letters are shorter than 7 rows.
 pub const MENU_SMALL: Mark = mark(5, &["#####", ".....", "#####", ".....", "#####"]);
+
+/// A mark before a title in a bar (owner, 2026-10-26: the menu's ≡, and
+/// each layer's icon left of its title, as the menu does): the tall one
+/// where the bar's letters are at least as tall, else the small one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BarIcon {
+    pub tall: Mark,
+    pub small: Mark,
+}
+
+impl BarIcon {
+    /// The mark for a bar whose letters rise `up` rows over the baseline.
+    pub const fn for_height(&self, up: i32) -> &Mark {
+        if up >= self.tall.h { &self.tall } else { &self.small }
+    }
+
+    /// The widest of the two: what a title must leave room for.
+    pub const fn max_w(&self) -> i32 {
+        if self.tall.w > self.small.w { self.tall.w } else { self.small.w }
+    }
+}
+
+/// ≡ in the menu's bar.
+pub const MENU_BAR: BarIcon = BarIcon { tall: MENU, small: MENU_SMALL };
+/// The gauge in the quick settings' bar: Cozette's U+F0E4 rows 1–6
+/// (7 × 6), and a 7 × 5 redraw (the dial, the needle up right, the hub).
+pub const QUICK_BAR: BarIcon = BarIcon {
+    tall: mark(7, &["..###..", ".#.#.#.", "#######", "#.###.#", "####.##", ".##.##."]),
+    small: mark(7, &["..###..", ".#...#.", "#...#.#", "#..#..#", "#.###.#"]),
+};
+/// The person in the user layer's bar: 6 × 7 (Cozette U+F007 with a
+/// three-row head) and 5 × 5.
+pub const USER_BAR: BarIcon = BarIcon {
+    tall: mark(6, &["..##..", ".####.", "..##..", "......", ".####.", "######", "######"]),
+    small: mark(5, &[".###.", ".###.", ".....", ".###.", "#####"]),
+};
+/// The list in the profiles layer's bar: Cozette U+F03A, 7 × 7, and
+/// three lines at 6 × 5.
+pub const PROFILES_BAR: BarIcon = BarIcon {
+    tall: mark(7, &["#.#####", ".......", "#.#####", ".......", "#.#####", ".......", "#.#####"]),
+    small: mark(6, &["#.####", "......", "#.####", "......", "#.####"]),
+};
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
 pub fn draw_mark<D: DrawTarget<Color = BinaryColor>>(
@@ -176,7 +223,7 @@ mod tests {
 
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
@@ -189,7 +236,8 @@ mod tests {
 
     #[test]
     fn marks() {
-        for m in [UNSAVED, PENDING, MENU, MENU_SMALL] {
+        let bar = [MENU_BAR, QUICK_BAR, USER_BAR, PROFILES_BAR];
+        for m in [UNSAVED, PENDING, MENU, MENU_SMALL].into_iter().chain(bar.iter().flat_map(|b| [b.tall, b.small])) {
             for (y, r) in m.rows.iter().enumerate() {
                 assert_eq!(r & !(u16::MAX << (16 - m.w)), 0, "row {y} wider than {}", m.w);
                 if y as i32 >= m.h {

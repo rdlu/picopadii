@@ -290,7 +290,7 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     // ≡ before the title (owner, 2026-10-26), as tall as the letters allow.
-    let menu = if theme.bar.ink(BAR_INK).0 >= icons::MENU.h { &icons::MENU } else { &icons::MENU_SMALL };
+    let menu = icons::MENU_BAR.for_height(theme.bar.ink(BAR_INK).0);
     draw_bar_lead(target, theme, bar_metrics(theme.bar), Some(menu), title, unsaved)?;
     let l = list_layout(theme, items);
     let (top, shown) = window(items.len(), cursor, top);
@@ -435,7 +435,10 @@ fn effect_parts(effect: &str) -> [Part<'_>; 5] {
 /// The LEDs page: the bar, then two rows, the one at `selected` (0 the
 /// effect, 1 the brightness) framed: `Effect ◀ Pressed ▶`, and
 /// `Brightness 60%` over ten cells, `cells` of them lit; `footer` at the
-/// bottom. Returns false if it does not fit.
+/// bottom. The font is the first in which every one of `choices` (the
+/// effect row's values) fits, so it stays the same while Left/Right
+/// change the effect (round 9, N15: it changed with the effect's name).
+/// Returns false if it does not fit.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
@@ -444,6 +447,7 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     unsaved: bool,
     selected: usize,
     effect: &str,
+    choices: &[&str],
     level: &str,
     cells: u8,
     footer: &[Part],
@@ -453,8 +457,11 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     draw_bar(target, theme, (bar_h, bar_baseline), title, unsaved)?;
     let value = effect_parts(effect);
     let right = WIDTH - ICON_X;
+    let fits = |f: &Font, e: &str| ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &effect_parts(e)) <= right;
     let wide = |f: &Font| {
-        ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &value) <= right
+        fits(f, effect)
+            && choices.iter().all(|e| fits(f, e))
+            && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width("100%") <= right
             && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width(level) <= right
     };
     let font = fonts(theme).find(|f| wide(f)).unwrap_or(theme.small);
@@ -712,7 +719,9 @@ pub(crate) mod tests {
                     for selected in [0, 1] {
                         let mut fb = FrameBuffer::new();
                         let who = std::format!("{} {effect} {level} {selected}", theme.id);
-                        let ok = draw_leds_page(&mut fb, &theme, "LEDs", false, selected, effect, level, cells, &KEEP);
+                        let ok = draw_leds_page(
+                            &mut fb, &theme, "LEDs", false, selected, effect, &CHOICES, level, cells, &KEEP,
+                        );
                         assert!(ok.unwrap(), "{who}");
                         assert_footer(&fb, footer_height(&theme, &KEEP), &who);
                         // The frame's top row is lit across the screen.
@@ -721,6 +730,112 @@ pub(crate) mod tests {
                         assert_eq!(frame_rows, 2, "{who}");
                     }
                 }
+            }
+        }
+    }
+
+    const CHOICES: [&str; 4] = ["From profile", "Pressed", "Preset 16 M3", "Four Colours M3"];
+
+    /// N15 (round 9): Left/Right on the effect row changed the page's
+    /// font with the effect's name. The labels' pixels stay the same for
+    /// every choice and level.
+    #[test]
+    fn the_leds_page_keeps_its_font_for_every_choice() {
+        for theme in each_theme() {
+            let mut first: Option<std::vec::Vec<bool>> = None;
+            for effect in CHOICES {
+                for level in ["off", "60%", "100%"] {
+                    let mut fb = FrameBuffer::new();
+                    draw_leds_page(&mut fb, &theme, "LEDs", false, 0, effect, &CHOICES, level, 6, &KEEP).unwrap();
+                    // The left half of the rows: "Effect" and "Brightness".
+                    let px: std::vec::Vec<bool> =
+                        (0..HEIGHT).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
+                    match &first {
+                        None => first = Some(px),
+                        Some(f) => assert_eq!(f, &px, "{} {effect} {level}", theme.id),
+                    }
+                }
+            }
+        }
+    }
+
+    /// The round 9 list (pad-rp's `menu::entries`): everything the quick
+    /// settings layer has too, nine entries, and eleven with the layers
+    /// of a model with no Fn key; it scrolls, and fits at every cursor.
+    pub(crate) fn full_items(layers: bool) -> std::vec::Vec<Item<'static>> {
+        use crate::icons::{DPAD, SAVE, SOCD};
+        let mut v = std::vec::Vec::new();
+        if layers {
+            v.push(Item { icon: &QUICK, label: "Quick settings", value: "" });
+            v.push(Item { icon: &USER, label: "User layer", value: "" });
+        }
+        v.extend([
+            Item { icon: &PROFILES, label: "Profiles", value: "P16" },
+            Item { icon: &PAD, label: "Input mode", value: "Switch" },
+            Item { icon: &SOCD, label: "SOCD", value: "Up priority" },
+            Item { icon: &DPAD, label: "D-pad", value: "Right stick" },
+            Item { icon: &SUN, label: "LEDs", value: "100%" },
+            Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
+            Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
+            Item { icon: &SAVE, label: "Save", value: "" },
+            Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+        ]);
+        v
+    }
+
+    #[test]
+    fn the_full_list_scrolls_in_every_theme() {
+        for theme in each_theme() {
+            for layers in [false, true] {
+                let items = full_items(layers);
+                let n = items.len();
+                let (mut top, mut tops) = (0usize, 0);
+                for cursor in 0..n {
+                    // The window as pad-rp moves it.
+                    if cursor >= top + VISIBLE {
+                        top = cursor + 1 - VISIBLE;
+                        tops += 1;
+                    }
+                    let mut fb = FrameBuffer::new();
+                    let who = std::format!("{} {cursor} {top}", theme.id);
+                    assert!(draw_menu_list(&mut fb, &theme, "Menu", true, &items, cursor, top).unwrap(), "{who}");
+                    let l = list_layout(&theme, &items);
+                    assert_frame(
+                        &fb,
+                        &theme,
+                        l.first + (cursor - top) as i32 * l.pitch,
+                        l.content,
+                        WIDTH - SCROLL_W,
+                        &who,
+                    );
+                }
+                assert_eq!(tops, n - VISIBLE);
+            }
+        }
+    }
+
+    /// The Profiles page: sixteen lines (`P3 Tekken`, an empty slot
+    /// `P5` tagged `empty`), the longest names, scrolled to the end.
+    #[test]
+    fn the_profiles_page_fits_in_every_theme() {
+        let texts: std::vec::Vec<std::string::String> = (1..=16)
+            .map(|n| if n % 3 == 0 { std::format!("P{n}") } else { std::format!("P{n} Street Fighter 6") })
+            .collect();
+        let rows: std::vec::Vec<Row> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Row {
+                text: t,
+                font: None,
+                tag: if (i + 1) % 3 == 0 { "empty" } else { "" },
+                checked: i == 0,
+            })
+            .collect();
+        for theme in each_theme() {
+            for (cursor, top) in [(0, 0), (5, 2), (15, 12)] {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {cursor}", theme.id);
+                assert!(draw_list_page(&mut fb, &theme, "Profiles", true, &rows, cursor, top, &[]).unwrap(), "{who}");
             }
         }
     }

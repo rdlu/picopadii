@@ -8,7 +8,9 @@ use embedded_graphics::text::{Baseline, Text};
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
-use pad_screen::icons::{CHIP, DISPLAY, PAD, PROFILES, QUICK, SUN, USER};
+use pad_screen::icons::{
+    BarIcon, CHIP, DISPLAY, DPAD, PAD, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SUN, USER, USER_BAR,
+};
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::themes;
 use pad_screen::{
@@ -164,25 +166,48 @@ pub const KEYS_PAGE: [(&str, &str); 13] = [
 pub const PICKER_PAGE: [(&str, &str); 7] =
     [("b1", "Switch"), ("b2", "XInput"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("a1", "Exit")];
 
-/// The profiles layer: the favourites, profile 1 active.
-pub const PROFILES_PAGE: [(&str, &str); 8] = [
+/// The profiles layer (round 9): P1–P16 on the 16 keys that are not the
+/// fixed four or Fn, in pad-rp's `PROFILE_KEYS` order; P1 active.
+pub const PROFILES_PAGE: [(&str, &str); 20] = [
     ("b3", "P1"),
     ("b4", "P2"),
     ("r1", "P3"),
     ("l1", "P4"),
+    ("b1", "P5"),
+    ("b2", "P6"),
+    ("r2", "P7"),
+    ("l2", "P8"),
+    ("left", "P9"),
+    ("down", "P10"),
+    ("right", "P11"),
+    ("up", "P12"),
+    ("l3", "P13"),
+    ("r3", "P14"),
+    ("up2", "P15"),
+    ("l3b", "P16"),
     ("a2", "Save"),
     ("a1", "Exit"),
     ("s1", "Back"),
     ("s2", "Menu"),
 ];
 
+/// The empty slots of the profiles preview (drawn dim): all but P1, P2,
+/// P3 and P9.
+pub const EMPTY_SLOTS: [&str; 12] = ["l1", "b1", "b2", "r2", "l2", "down", "right", "up", "l3", "r3", "up2", "l3b"];
+
 /// The user layer: the fixed keys only, for now.
 pub const FIXED_PAGE: [(&str, &str); 4] = [("a2", "Save"), ("a1", "Exit"), ("s1", "Back"), ("s2", "Menu")];
 
-/// Labels by key name on `model`, and the mask of the `marked` keys.
-fn labels(model: &Model, named: &[(&str, &'static str)], marked: &[&str]) -> ([&'static str; MAX_KEYS], u32) {
+/// Labels by key name on `model`, and the masks of the `marked` and
+/// the `dim` keys.
+fn labels(
+    model: &Model,
+    named: &[(&str, &'static str)],
+    marked: &[&str],
+    dim: &[&str],
+) -> ([&'static str; MAX_KEYS], u32, u32) {
     let mut l = [""; MAX_KEYS];
-    let mut mask = 0;
+    let (mut mask, mut dimmed) = (0, 0);
     for (name, text) in named {
         let input = BOARD.input_by_name(name).unwrap_or_else(|| panic!("no input {name}"));
         if let Some(i) = model.keys.iter().position(|k| k.id == input.id) {
@@ -190,9 +215,12 @@ fn labels(model: &Model, named: &[(&str, &'static str)], marked: &[&str]) -> ([&
             if marked.contains(name) {
                 mask |= 1 << i;
             }
+            if dim.contains(name) {
+                dimmed |= 1 << i;
+            }
         }
     }
-    (l, mask)
+    (l, mask, dimmed)
 }
 
 /// A which-key page under its title bar (and the note "to be defined"
@@ -206,16 +234,16 @@ pub fn draw_which_key<D: DrawTarget<Color = BinaryColor>>(
     title: &str,
     note: Option<&str>,
 ) -> Result<(&'static str, &'static str), D::Error> {
-    let (l, mask) = labels(model, page, marked);
-    let wk = WhichKey::new(model, &theme, &l).expect("the page fits (pad-screen's tests)");
-    wk.draw(target, &theme, title, false, &l, mask)?;
-    // The layer's badge, as pad-rp's screen.rs picks it.
-    let (icon, name) = match title {
-        "Profiles" => (&PROFILES, "Profiles"),
-        "User layer" => (&USER, "User"),
-        _ => (&QUICK, "Quick"),
+    let dim: &[&str] = if title == "Profiles" { &EMPTY_SLOTS } else { &[] };
+    let (l, mask, dim) = labels(model, page, marked, dim);
+    // The layer's icon left of the title, as pad-rp's screen.rs picks it.
+    let lead: &BarIcon = match title {
+        "Profiles" => &PROFILES_BAR,
+        "User layer" => &USER_BAR,
+        _ => &QUICK_BAR,
     };
-    assert!(wk.draw_badge(target, &theme, icon, name)?.is_some(), "{}: no room for the badge", theme.id);
+    let wk = WhichKey::new(model, &theme, &l, Some(lead), title).expect("the page fits (pad-screen's tests)");
+    wk.draw(target, &theme, Some(lead), title, true, &l, mask, dim)?;
     if let Some(n) = note {
         assert!(wk.draw_note(target, n)?, "{}: the note does not fit", theme.id);
     }
@@ -256,13 +284,18 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
         items.extend([
             Item { icon: &QUICK, label: "Quick settings", value: "" },
             Item { icon: &USER, label: "User layer", value: "" },
-            Item { icon: &PROFILES, label: "Profiles", value: "" },
         ]);
     }
+    // Round 9: everything the quick settings layer has, too.
     items.extend([
+        Item { icon: &PROFILES, label: "Profiles", value: "P1" },
+        Item { icon: &PAD, label: "Input mode", value: "XInput" },
+        Item { icon: &SOCD, label: "SOCD", value: "Last wins" },
+        Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
+        Item { icon: &SUN, label: "LEDs", value: "60%" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "XInput" },
-        Item { icon: &SUN, label: "LEDs", value: "60%" },
+        Item { icon: &SAVE, label: "Save", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
     ]);
     let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
@@ -311,8 +344,50 @@ pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     selected: usize,
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-    let fits = pad_screen::draw_leds_page(target, &theme, "LEDs", true, selected, "Pressed", "60%", 6, &keep)?;
+    let choices = ["From profile", "Pressed"];
+    let fits =
+        pad_screen::draw_leds_page(target, &theme, "LEDs", true, selected, "Pressed", &choices, "60%", 6, &keep)?;
     assert!(fits, "{}: the LEDs page does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's Profiles page (round 9): every slot with its name, the
+/// empty ones tagged, P1 active, the cursor on P3.
+pub fn draw_menu_profiles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let names = ["Default", "Tekken", "SF6"];
+    let texts: Vec<String> = (0..16)
+        .map(|i| match names.get(i) {
+            Some(n) => format!("P{} {n}", i + 1),
+            None => format!("P{}", i + 1),
+        })
+        .collect();
+    let rows: Vec<Row> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, t)| Row { text: t, font: None, tag: if i < 3 { "" } else { "empty" }, checked: i == 0 })
+        .collect();
+    let fits = pad_screen::draw_list_page(target, &theme, "Profiles", false, &rows, 2, 0, &[])?;
+    assert!(fits, "{}: the profiles page does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's SOCD page: last wins checked, the cursor on up priority.
+pub fn draw_menu_socd<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let names = ["Neutral", "Last wins", "Up priority", "First wins", "Off"];
+    let rows: Vec<Row> =
+        names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 1 }).collect();
+    let fits = pad_screen::draw_list_page(target, &theme, "SOCD", false, &rows, 2, 0, &[])?;
+    assert!(fits, "{}: the SOCD page does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's Input mode page: XInput running, the cursor on Switch.
+pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let row = |text, tag| Row { text, font: None, tag, checked: false };
+    let rows = [row("XInput", "now"), row("HID", ""), row("Keyboard", ""), row("Switch", "")];
+    let note = [Part::Text("restarts the pad")];
+    let fits = pad_screen::draw_list_page(target, &theme, "Input mode", false, &rows, 3, 0, &note)?;
+    assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }
 

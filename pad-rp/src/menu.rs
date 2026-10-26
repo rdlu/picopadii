@@ -1,21 +1,38 @@
 //! The small OLED menu (M2 part G, configuration §7.4): Start in the
 //! Fn key opens it.
 //!
-//! The fixed keys (owner, 2026-10-26): Start (S2) confirms, Back (S1)
-//! goes back one level, Home (A1) exits the layer.
+//! The keys (owner, 2026-10-26; round 9): Start (S2) and A (B1) confirm,
+//! Back (S1), B (B2), L3 and R3 (both L3 keys of the S16) go back one
+//! level, Home (A1) exits the layer ([`confirms`], [`goes_back`]). The
+//! directions move; both Up keys are Up (the big thumb Up is never a
+//! confirm key: some models, e.g. the S12 Pro, have no other Up). Only
+//! the menu's pages read them so: in a layer every key is its function.
 //!
-//! - **The list**: Theme, Default mode, LEDs, BOOTSEL; on a model with no
-//!   Fn key (only the fallback combo, which opens the menu) first the
-//!   Quick settings, User layer and Profiles, which open those layers
-//!   ([`entries`]). Up/Down move (both Up keys of the S16; around the
-//!   ends; the list scrolls past [`VISIBLE`] lines), Start or Right
-//!   opens an entry, Back goes back to the layer the menu came from (or
-//!   exits, when the menu was the entry point), Home exits.
+//! - **The list** (round 9, owner: the menu has everything the quick
+//!   settings layer has, for people who prefer menus): Profiles, Input
+//!   mode, SOCD, D-pad, LEDs, Theme, Default mode, Save, BOOTSEL; on a
+//!   model with no Fn key (only the fallback combo, which opens the menu)
+//!   first the Quick settings and User layer, which open those layers
+//!   ([`entries`]). Up/Down move (around the ends; the list scrolls past
+//!   [`VISIBLE`] lines), confirm or Right opens an entry (Save saves at
+//!   once, the menu stays), back goes back to the layer the menu came
+//!   from (or exits, when the menu was the entry point), Home exits.
 //! - **Inside an entry** (owner, round 8: classic full-screen lists in the
 //!   list's style): Start keeps the choice and goes back to the list,
 //!   Back goes back to the list without it, Home exits without it. The
 //!   choice is a preview until Start: nothing in the RAM config changes
 //!   before, so a back or an exit leaves it as it was.
+//!   - *Profiles*: P1–P16, each with its name (`P1 Default`), the empty
+//!     ones tagged `empty`, the active one checked. Confirm switches (a
+//!     go key: the layer closes, unless "keep open"), with the
+//!     unsaved-changes prompt when the active profile has changes; on an
+//!     empty slot a banner says so.
+//!   - *Input mode*: XInput, HID, Keyboard, Switch, the running one
+//!     tagged `now`. Confirm on another one restarts the pad in it (and
+//!     makes it the default in RAM), as the quick settings' picker; on
+//!     the running one it becomes the default mode.
+//!   - *SOCD*, *D-pad*: the modes of the active profile, the current one
+//!     checked; confirm sets it (RAM).
 //!   - *Theme*: a list of the build's themes, [`VISIBLE`] lines at a
 //!     time (it scrolls). Up/Down move; the screen draws the page in the
 //!     theme under the cursor.
@@ -45,12 +62,24 @@
 
 use crate::board::keys;
 use crate::config::{self, Config};
-use crate::layer::{BACK, Ctx, EXIT, Layer, OK, Outcome, Page, Which, step_brightness};
+use crate::layer::{BACK, Ctx, EXIT, Layer, Message, OK, Outcome, Page, Restart, Which, step_brightness};
 use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_THEME, LedEffect, LedSetting};
+use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES};
+use pad_core::{DpadMode, SocdMode};
+
+/// A confirm key of the menu: Start, or A (B1).
+pub fn confirms(key: KeyId) -> bool {
+    key == OK || key == keys::B1
+}
+
+/// A back key of the menu: Back, B (B2), L3 or R3 (and the S16's second
+/// L3).
+pub fn goes_back(key: KeyId) -> bool {
+    matches!(key, BACK | keys::B2 | keys::L3 | keys::R3 | keys::L3B)
+}
 
 /// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
@@ -63,9 +92,14 @@ pub const VISIBLE: u8 = 4;
 pub enum Entry {
     /// A layer (on a model with no Fn key: the menu is its only way in).
     Layer(Which),
+    Profiles,
+    InputMode,
+    Socd,
+    Dpad,
+    Leds,
     Theme,
     DefaultMode,
-    Leds,
+    Save,
     Bootsel,
 }
 
@@ -73,24 +107,77 @@ impl Entry {
     pub const fn label(self) -> &'static str {
         match self {
             Entry::Layer(w) => w.title(),
+            Entry::Profiles => "Profiles",
+            Entry::InputMode => "Input mode",
+            Entry::Socd => "SOCD",
+            Entry::Dpad => "D-pad",
+            Entry::Leds => "LEDs",
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
-            Entry::Leds => "LEDs",
+            Entry::Save => "Save",
             Entry::Bootsel => "BOOTSEL",
         }
     }
 }
 
-const SETTINGS: [Entry; 4] = [Entry::Theme, Entry::DefaultMode, Entry::Leds, Entry::Bootsel];
-const WITH_LAYERS: [Entry; 7] = [
-    Entry::Layer(Which::Quick),
-    Entry::Layer(Which::User),
-    Entry::Layer(Which::Profiles),
+/// The order (round 9): what a player changes most first, then the
+/// look, then the rare ones.
+const SETTINGS: [Entry; 9] = [
+    Entry::Profiles,
+    Entry::InputMode,
+    Entry::Socd,
+    Entry::Dpad,
+    Entry::Leds,
     Entry::Theme,
     Entry::DefaultMode,
-    Entry::Leds,
+    Entry::Save,
     Entry::Bootsel,
 ];
+/// The menu's Profiles page does what the profiles layer does, so only
+/// the other two layers come first.
+const WITH_LAYERS: [Entry; 11] = [
+    Entry::Layer(Which::Quick),
+    Entry::Layer(Which::User),
+    Entry::Profiles,
+    Entry::InputMode,
+    Entry::Socd,
+    Entry::Dpad,
+    Entry::Leds,
+    Entry::Theme,
+    Entry::DefaultMode,
+    Entry::Save,
+    Entry::Bootsel,
+];
+
+/// The SOCD modes of the SOCD page, in the cycle's order.
+pub const SOCD_MODES: [SocdMode; 5] =
+    [SocdMode::Neutral, SocdMode::LastWins, SocdMode::UpPriority, SocdMode::FirstWins, SocdMode::Off];
+/// The D-pad modes of the D-pad page.
+pub const DPAD_MODES: [DpadMode; 3] = [DpadMode::Digital, DpadMode::LeftStick, DpadMode::RightStick];
+
+/// A SOCD mode on the SOCD page.
+pub const fn socd_label(m: SocdMode) -> &'static str {
+    match m {
+        SocdMode::Neutral => "Neutral",
+        SocdMode::LastWins => "Last wins",
+        SocdMode::UpPriority => "Up priority",
+        SocdMode::FirstWins => "First wins",
+        SocdMode::Off => "Off",
+    }
+}
+
+/// A D-pad mode on the D-pad page.
+pub const fn dpad_label(m: DpadMode) -> &'static str {
+    match m {
+        DpadMode::Digital => "D-pad",
+        DpadMode::LeftStick => "Left stick",
+        DpadMode::RightStick => "Right stick",
+    }
+}
+
+fn index_of<T: PartialEq>(list: &[T], v: &T) -> u8 {
+    list.iter().position(|x| x == v).unwrap_or(0) as u8
+}
 
 /// The list of `model`: the settings; first the layers on a model with
 /// no Fn key (Fn + Start, Select, Capture open them elsewhere).
@@ -131,6 +218,23 @@ pub enum LedRow {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuPage {
     List,
+    /// `at`: the slot; `top`: the first one shown.
+    Profiles {
+        at: u8,
+        top: u8,
+    },
+    /// `at`: the index in [`MODES`].
+    InputMode {
+        at: u8,
+    },
+    /// `at`: the index in [`SOCD_MODES`].
+    Socd {
+        at: u8,
+    },
+    /// `at`: the index in [`DPAD_MODES`].
+    Dpad {
+        at: u8,
+    },
     /// `at`: the index in the build's themes (`Ctx::themes`); `top`: the
     /// first one shown.
     Theme {
@@ -298,49 +402,107 @@ impl Layer {
         let d = dir(key);
         let vertical = matches!(d, Some(Dir::Up | Dir::Down));
         let forward = matches!(d, Some(Dir::Down | Dir::Right));
+        let (ok, back) = (confirms(key), goes_back(key));
         let list = entries(ctx.model);
         let m = &mut self.menu;
         match m.page {
-            MenuPage::List => match (key, d) {
-                (BACK, _) => match self.menu_from {
-                    Some(w) => self.page = Some(Page::Keys(w)),
-                    None => return Outcome { close: true, ..Outcome::default() },
-                },
-                (_, Some(Dir::Up | Dir::Down)) => {
+            MenuPage::List => {
+                if back {
+                    match self.menu_from {
+                        Some(w) => self.page = Some(Page::Keys(w)),
+                        None => return Outcome { close: true, ..Outcome::default() },
+                    }
+                } else if vertical {
                     m.cursor = step(m.cursor, list.len(), forward);
                     m.top = scroll(m.top, m.cursor, list.len());
-                }
-                (OK, _) | (_, Some(Dir::Right)) => {
+                } else if ok || d == Some(Dir::Right) {
                     m.page = match m.entry(ctx.model) {
                         Entry::Layer(w) => {
                             self.page = Some(Page::Keys(w));
                             self.from_menu = true;
                             return Outcome::default();
                         }
+                        Entry::Profiles => {
+                            let at = cfg.slot;
+                            MenuPage::Profiles { at, top: scroll(0, at, MAX_PROFILES) }
+                        }
+                        Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
+                        Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
+                        Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
                         Entry::Theme => {
                             let at = theme_at(cfg, ctx);
                             MenuPage::Theme { at, top: scroll(0, at, ctx.themes.len()) }
                         }
                         Entry::DefaultMode => {
                             let now = config::mode_of(cfg.global.default_mode);
-                            MenuPage::DefaultMode { at: MODES.iter().position(|x| *x == now).unwrap_or(0) as u8 }
+                            MenuPage::DefaultMode { at: index_of(&MODES, &now) }
                         }
                         Entry::Leds => {
                             let from = cfg.global.leds;
                             let at = led_choices(from).iter().position(|s| *s == from).unwrap_or(0) as u8;
                             MenuPage::Leds { row: LedRow::Effect, from, at, brightness: cfg.global.led_brightness }
                         }
+                        // At once; the menu stays (the banner says done).
+                        Entry::Save => return Outcome { save: true, ..Outcome::default() },
                         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
                     }
                 }
-                _ => {}
-            },
-            _ if key == BACK => m.page = MenuPage::List,
+            }
+            _ if back => m.page = MenuPage::List,
+            MenuPage::Profiles { at, top } => {
+                if vertical {
+                    let at = step(at, MAX_PROFILES, forward);
+                    m.page = MenuPage::Profiles { at, top: scroll(top, at, MAX_PROFILES) };
+                } else if ok {
+                    return self.switch_to(at, true, cfg, ctx);
+                }
+            }
+            MenuPage::InputMode { at } => {
+                if vertical {
+                    m.page = MenuPage::InputMode { at: step(at, MODES.len(), forward) };
+                } else if ok {
+                    m.page = MenuPage::List;
+                    let mode = MODES[at as usize % MODES.len()];
+                    if mode != ctx.running {
+                        return Outcome { restart: Some(Restart { mode, picked: true }), ..Outcome::default() };
+                    }
+                    cfg.edit_global(|g| g.default_mode = config::input_mode_of(mode));
+                    let out =
+                        Outcome { changed: true, message: Some(Message::DefaultMode(mode)), ..Outcome::default() };
+                    return self.go(cfg, out);
+                }
+            }
+            MenuPage::Socd { at } => {
+                if vertical {
+                    m.page = MenuPage::Socd { at: step(at, SOCD_MODES.len(), forward) };
+                } else if ok {
+                    m.page = MenuPage::List;
+                    let v = SOCD_MODES[at as usize % SOCD_MODES.len()];
+                    if cfg.profile.settings.socd == v {
+                        return Outcome::default();
+                    }
+                    cfg.edit_profile(|p| p.settings.socd = v);
+                    return Outcome { changed: true, ..Outcome::default() };
+                }
+            }
+            MenuPage::Dpad { at } => {
+                if vertical {
+                    m.page = MenuPage::Dpad { at: step(at, DPAD_MODES.len(), forward) };
+                } else if ok {
+                    m.page = MenuPage::List;
+                    let v = DPAD_MODES[at as usize % DPAD_MODES.len()];
+                    if cfg.profile.settings.dpad_mode == v {
+                        return Outcome::default();
+                    }
+                    cfg.edit_profile(|p| p.settings.dpad_mode = v);
+                    return Outcome { changed: true, ..Outcome::default() };
+                }
+            }
             MenuPage::Theme { at, top } => {
                 if vertical {
                     let at = step(at, ctx.themes.len(), forward);
                     m.page = MenuPage::Theme { at, top: scroll(top, at, ctx.themes.len()) };
-                } else if key == OK {
+                } else if ok {
                     m.page = MenuPage::List;
                     let Some(id) = ctx.themes.get(at as usize) else { return Outcome::default() };
                     if cfg.global.theme.as_str() == *id {
@@ -353,7 +515,7 @@ impl Layer {
             MenuPage::DefaultMode { at } => {
                 if vertical {
                     m.page = MenuPage::DefaultMode { at: step(at, MODES.len(), forward) };
-                } else if key == OK {
+                } else if ok {
                     m.page = MenuPage::List;
                     let mode = config::input_mode_of(MODES[at as usize % MODES.len()]);
                     if cfg.global.default_mode == mode {
@@ -363,15 +525,15 @@ impl Layer {
                     return Outcome { changed: true, ..Outcome::default() };
                 }
             }
-            MenuPage::Leds { row, from, at, brightness } => match (key, d) {
-                (_, Some(Dir::Up | Dir::Down)) => {
+            MenuPage::Leds { row, from, at, brightness } => match d {
+                Some(Dir::Up | Dir::Down) => {
                     let row = match row {
                         LedRow::Effect => LedRow::Brightness,
                         LedRow::Brightness => LedRow::Effect,
                     };
                     m.page = MenuPage::Leds { row, from, at, brightness };
                 }
-                (_, Some(Dir::Left | Dir::Right)) => {
+                Some(Dir::Left | Dir::Right) => {
                     m.page = match row {
                         LedRow::Effect => {
                             MenuPage::Leds { row, from, at: step(at, led_choices(from).len(), forward), brightness }
@@ -381,7 +543,7 @@ impl Layer {
                         }
                     };
                 }
-                (OK, _) => {
+                None if ok => {
                     m.page = MenuPage::List;
                     let leds = led_choices(from).get(at as usize).copied().unwrap_or(from);
                     if (cfg.global.leds, cfg.global.led_brightness) == (leds, brightness) {
@@ -393,7 +555,7 @@ impl Layer {
                     });
                     return Outcome { changed: true, ..Outcome::default() };
                 }
-                _ => {}
+                None => {}
             },
             MenuPage::Bootsel { .. } => {
                 if key == OK {
@@ -442,5 +604,14 @@ impl Layer {
             (Some(Page::Menu), MenuPage::Leds { brightness, .. }) => Some(brightness),
             _ => None,
         }
+    }
+}
+
+/// The theme a menu page draws in, if not the configured one: only the
+/// Theme page previews the theme under its cursor (round 9, N15).
+pub fn preview_theme(page: MenuPage) -> Option<u8> {
+    match page {
+        MenuPage::Theme { at, .. } => Some(at),
+        _ => None,
     }
 }

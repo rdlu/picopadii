@@ -38,12 +38,14 @@ depends = ["screen-preview"]
 run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks.firmware]
-description = "Clippy and build the firmware for the RP2040 and the RP2350"
+description = "Clippy and build the firmware for the RP2040 and the RP2350; check the RP2040 stack frames"
 dir = "pad-rp"
 run = [
   "cargo clippy --release -- -D warnings",
   "cargo clippy --release --features storage-test -- -D warnings",
   "cargo build --release",
+  # No one function's frame past half of core 1's stack (round 9).
+  "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "cargo clippy --release --no-default-features --features rp235x --target thumbv8m.main-none-eabihf -- -D warnings",
   "cargo build --release --no-default-features --features rp235x --target thumbv8m.main-none-eabihf",
 ]
