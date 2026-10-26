@@ -8,7 +8,12 @@
 //! (`<theme>-icons`), per theme the history names of each platform
 //! (`<theme>-names`), a key-states sheet, and three overviews:
 //! `overview.png` with the themes that ship, `overview-icons.png` with
-//! their icon sidebars, and `overview-preview-only.png` with the rest. The shipping themes need no
+//! their icon sidebars, and `overview-preview-only.png` with the rest;
+//! for the system layer (M2 part E), `overview-system.png` (the
+//! which-key pages on the S16 and the S13), `overview-system-pages.png`
+//! (the message banner, the unsaved-changes prompt, the menu
+//! placeholder) and `overview-status.png` (the unsaved icon and the
+//! pending-mode mark). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -23,7 +28,7 @@ use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X13_BOLD};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
 use pad_boards::Platform;
-use pad_boards::haute42_cosmox::{BOARD, S16};
+use pad_boards::haute42_cosmox::{BOARD, S13, S16};
 use pad_screen::bdf::BdfFont;
 use pad_screen::themes::{self, Theme};
 use pad_screen::{Font, HEIGHT, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
@@ -173,6 +178,61 @@ fn run() -> Result<Vec<PathBuf>, String> {
         icons.push((format!("{}, icon sidebar", theme.id), big));
     }
 
+    // The system layer (M2 part E): the which-key pages, the other pages,
+    // and the status marks on the main screen.
+    let (mut system, mut pages, mut status) = (Vec::new(), Vec::new(), Vec::new());
+    for theme in themes::THEMES {
+        let theme = **theme;
+        let mut fonts = Vec::new();
+        for (name, model, page, marked) in [
+            ("keys", &S16, &screen::KEYS_PAGE[..], &["b3"][..]),
+            ("picker", &S16, &screen::PICKER_PAGE[..], &["b2"][..]),
+            ("keys-s13", &S13, &screen::KEYS_PAGE[..], &["b3"][..]),
+        ] {
+            let mut font = "";
+            let m = render(|m| font = screen::draw_which_key(m, model, theme, page, marked).unwrap());
+            fonts.push(font);
+            let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
+            let label = match name {
+                "keys" => format!("{}: system layer, S16", theme.id),
+                "picker" => "input mode picker, S16".into(),
+                _ => "system layer, S13".into(),
+            };
+            system.push((label, big));
+        }
+        println!("{}-layer: labels in {}", theme.id, fonts.join(", "));
+        let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+        let history = screen::history();
+        for (name, m) in [
+            ("banner", render(|m| screen::draw_banner(m, &s, &history).unwrap())),
+            ("prompt", render(|m| screen::draw_prompt(m, theme).unwrap())),
+            ("menu", render(|m| screen::draw_menu(m, theme).unwrap())),
+        ] {
+            let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
+            let label = match name {
+                "banner" => format!("{}: after a cycle key", theme.id),
+                "prompt" => "switch with unsaved changes".into(),
+                _ => "menu (part G)".into(),
+            };
+            pages.push((label, big));
+        }
+        for (name, inverted, sidebar) in [
+            ("status", false, SidebarStyle::Text),
+            ("status-inverted", true, SidebarStyle::Text),
+            ("status-icons", theme.inverted_bar, SidebarStyle::Icons),
+        ] {
+            let s = MainScreen::new(&BOARD, &S16, Theme { inverted_bar: inverted, sidebar, ..theme }, XBOX);
+            let m = render(|m| s.draw(m, &screen::status_view(&s, &history)).unwrap());
+            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
+            let label = match name {
+                "status" => format!("{}: unsaved, mode pending", theme.id),
+                "status-inverted" => "inverted bar".into(),
+                _ => "icon sidebar".into(),
+            };
+            status.push((label, big));
+        }
+    }
+
     let mut preview = Vec::new();
     for p in &PREVIEW_ONLY {
         let (bar, small) = match (load(&fonts_dir, p.bar), load(&fonts_dir, p.small)) {
@@ -190,9 +250,14 @@ fn run() -> Result<Vec<PathBuf>, String> {
     }
 
     let mut written = Vec::new();
-    for (tiles, name) in
-        [(ships, "overview.png"), (icons, "overview-icons.png"), (preview, "overview-preview-only.png")]
-    {
+    for (tiles, name) in [
+        (ships, "overview.png"),
+        (icons, "overview-icons.png"),
+        (preview, "overview-preview-only.png"),
+        (system, "overview-system.png"),
+        (pages, "overview-system-pages.png"),
+        (status, "overview-status.png"),
+    ] {
         if tiles.is_empty() {
             continue;
         }

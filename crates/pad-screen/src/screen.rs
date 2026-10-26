@@ -16,7 +16,7 @@ use pad_core::{Dpad, DpadMode, SocdMode};
 use crate::buffer::StrBuf;
 use crate::font::ARROWS;
 use crate::history::{Entry, History};
-use crate::icons::{self, BARS_W, ICON_GAP, ICON_W};
+use crate::icons::{self, BARS_W, ICON_GAP, ICON_W, PENDING, UNSAVED};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
 use crate::names::Names;
 use crate::themes::{HeldMark, SidebarStyle, Theme};
@@ -41,6 +41,9 @@ const SOCD_TEXT: [&str; 5] = ["SOCD:N", "SOCD:L", "SOCD:U", "SOCD:F", "SOCD:-"];
 const SOCD_LETTERS: [&str; 5] = ["N", "L", "U", "F", "-"];
 const DPAD_TEXT: [&str; 3] = ["DPAD", "LS", "RS"];
 const LED_TEXT: [&str; 2] = ["LED off", "LED max"];
+/// The gap before the unsaved icon and before the pending mark.
+const MARK_GAP: i32 = 3;
+const PENDING_GAP: i32 = 2;
 /// The icon rows are at least this far apart (8 px icons and a gap).
 const ICON_PITCH: i32 = 9;
 /// The rows of an icon row: the icon and the text next to it.
@@ -84,10 +87,15 @@ pub enum Led {
 pub struct View<'a> {
     pub profile: u8,
     pub profile_name: &'a str,
-    /// Some settings are changed in RAM and not saved: a `*`.
+    /// Some settings are changed in RAM and not saved: the unsaved icon
+    /// after the name (a disk with a mark, §7.4).
     pub unsaved: bool,
     /// The input mode: `XInput`, `HID`, `Kbd`, `Switch` (about 6 characters).
     pub mode: &'a str,
+    /// The active profile asks for another mode at the next plug-in: the
+    /// pending mark after the mode (text sidebar), or the gamepad icon
+    /// inverted (icon sidebar).
+    pub pending: bool,
     pub socd: SocdMode,
     pub dpad_mode: DpadMode,
     pub led: Led,
@@ -364,8 +372,11 @@ impl MainScreen {
         };
         let mut found = None;
         let mut fits_without_jumbo = None;
+        // The text sidebar's mode line has room for the pending mark.
+        let marked_mode = MODES.iter().map(|m| small.width(m) + PENDING_GAP + PENDING.w).max().unwrap_or(0);
         for (n, &icons) in choices.iter().enumerate() {
             let widest = sidebar_samples(icons).map(|l| small.width(l)).max().unwrap_or(0);
+            let widest = if icons.is_none() { widest.max(marked_mode) } else { widest };
             let widest = match icons {
                 None => widest.max(small.width("LED %") + 2 * digit_width(small)),
                 Some(IconText::Full) => ICON_W + ICON_GAP + widest.max(small.width("LED %") + 2 * digit_width(small)),
@@ -510,10 +521,10 @@ impl MainScreen {
         };
         let mut profile = StrBuf::<48>::new();
         let _ = write!(profile, "P{} {}", view.profile, view.profile_name);
+        let end = self.theme.bar.draw(target, profile.as_str(), Point::new(2, l.bar_baseline), bar_color)?;
         if view.unsaved {
-            profile.push_str(" *");
+            icons::draw_mark(target, &UNSAVED, Point::new(end + MARK_GAP, l.bar_baseline), bar_color)?;
         }
-        self.theme.bar.draw(target, profile.as_str(), Point::new(2, l.bar_baseline), bar_color)?;
 
         // Middle left: the keys.
         let set = l.shapes.set();
@@ -537,7 +548,10 @@ impl MainScreen {
             let lines = [view.mode, socd_line(view.socd), dpad_line(view.dpad_mode), led.as_str()];
             for (i, line) in lines.iter().take(l.sidebar_lines).enumerate() {
                 let y = l.bar_h + 1 + small.ascent as i32 + i as i32 * l.sidebar_pitch;
-                small.draw(target, line, Point::new(l.sidebar_x, y), BinaryColor::On)?;
+                let end = small.draw(target, line, Point::new(l.sidebar_x, y), BinaryColor::On)?;
+                if i == 0 && view.pending {
+                    icons::draw_mark(target, &PENDING, Point::new(end + PENDING_GAP, y), BinaryColor::On)?;
+                }
             }
             return Ok(());
         };
@@ -545,7 +559,7 @@ impl MainScreen {
         let socd = socd_line(view.socd);
         let socd = if icon_text == IconText::Short { &socd[5..] } else { socd };
         let rows: [(&icons::Icon, &str); 4] = [
-            (&icons::PAD, view.mode),
+            (if view.pending { &icons::PAD_PENDING } else { &icons::PAD }, view.mode),
             (&icons::SOCD, socd),
             (&icons::DPAD, dpad_line(view.dpad_mode)),
             (&icons::SUN, ""),
@@ -729,7 +743,7 @@ mod tests {
             assert!(l.sidebar_lines >= 3, "{who:?}: {l:?}");
             let h = History::default();
             for (mode, led) in [("XInput", Led::Level(88)), ("Switch", Led::Off), ("Kbd", Led::Level(100))] {
-                let v = View { mode, led, socd: SocdMode::UpPriority, ..view(&h) };
+                let v = View { mode, led, socd: SocdMode::UpPriority, pending: true, ..view(&h) };
                 let mut fb = FrameBuffer::new();
                 s.draw_sidebar(&mut fb, &v).unwrap();
                 for y in 0..HEIGHT {
@@ -839,6 +853,7 @@ mod tests {
             profile_name: "Tekken",
             unsaved: true,
             mode: "XInput",
+            pending: true,
             socd: SocdMode::LastWins,
             dpad_mode: DpadMode::Digital,
             led: Led::Level(60),
@@ -943,6 +958,64 @@ mod tests {
             // The newest (held) entry's frame ends on the screen.
             let right = (0..WIDTH).rev().find(|&x| fb.get(x, HEIGHT - 1)).unwrap();
             assert!(right < WIDTH - 1, "{}: {right}", t.id);
+        }
+    }
+
+    /// The unsaved icon sits in the profile bar, after the name, in the
+    /// bar's colour; nothing of it without unsaved changes.
+    #[test]
+    fn the_unsaved_icon_is_in_the_bar() {
+        let h = History::default();
+        for s in screens() {
+            let l = &s.layout;
+            let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
+            let name = "Tekken";
+            let end = 2 + s.theme.bar.width(&std::format!("P1 {name}"));
+            let x0 = end + MARK_GAP;
+            let draw = |unsaved| {
+                let mut fb = FrameBuffer::new();
+                s.draw(&mut fb, &View { unsaved, profile_name: name, ..view(&h) }).unwrap();
+                fb
+            };
+            let (with, without) = (draw(true), draw(false));
+            let lit = !s.theme.inverted_bar;
+            let mut changed = 0;
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    if with.get(x, y) != without.get(x, y) {
+                        changed += 1;
+                        assert!(x >= x0 && x < x0 + UNSAVED.w && y < l.bar_h - 1, "{who:?}: {x},{y}");
+                        assert_eq!(with.get(x, y), lit, "{who:?}");
+                    }
+                }
+            }
+            assert!(changed >= 20, "{who:?}: {changed}");
+            // Its top is in the bar: the baseline is at least its height down.
+            assert!(l.bar_baseline - UNSAVED.h + 1 >= 0, "{who:?}");
+        }
+    }
+
+    /// The pending mark: after the mode in the text sidebar, the inverted
+    /// gamepad in the icon sidebar; inside the sidebar either way.
+    #[test]
+    fn the_pending_mode_mark() {
+        let h = History::default();
+        for s in screens() {
+            let l = &s.layout;
+            let draw = |pending| {
+                let mut fb = FrameBuffer::new();
+                s.draw_sidebar(&mut fb, &View { pending, mode: "Switch", ..view(&h) }).unwrap();
+                fb
+            };
+            let (with, without) = (draw(true), draw(false));
+            let diff: std::vec::Vec<_> = (0..HEIGHT)
+                .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+                .filter(|&(x, y)| with.get(x, y) != without.get(x, y))
+                .collect();
+            assert!(!diff.is_empty(), "{}", s.theme.id);
+            for (x, y) in diff {
+                assert!(x >= l.sidebar_x && x < WIDTH && y >= l.bar_h && y < l.hist_top, "{} {x},{y}", s.theme.id);
+            }
         }
     }
 

@@ -9,7 +9,7 @@ use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
-use pad_screen::{HEIGHT, HeldMark, History, Led, MainScreen, Names, Theme, View, WIDTH};
+use pad_screen::{HEIGHT, HeldMark, History, Led, MAX_KEYS, MainScreen, Names, Theme, View, WIDTH, WhichKey};
 
 /// The key of `model` with this board input name, as a mask bit.
 fn key(screen: &MainScreen, name: &str) -> u32 {
@@ -85,6 +85,7 @@ pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
         profile_name: "Tekken",
         unsaved: true,
         mode: "XInput",
+        pending: false,
         socd: SocdMode::LastWins,
         dpad_mode: DpadMode::Digital,
         led: Led::Level(60),
@@ -134,4 +135,91 @@ pub fn draw_key_states<D: DrawTarget<Color = BinaryColor>>(target: &mut D) -> Re
         }
     }
     Ok(())
+}
+
+/// The system layer's keys page (the labels of pad-rp's `layer.rs` with
+/// the factory quick functions; its host tests check them), profile 1
+/// active.
+pub const KEYS_PAGE: [(&str, &str); 17] = [
+    ("b3", "P1"),
+    ("b4", "P2"),
+    ("r1", "P3"),
+    ("l1", "P4"),
+    ("b1", "Col-"),
+    ("b2", "Col+"),
+    ("r2", "Bri-"),
+    ("l2", "Bri+"),
+    ("up2", "Mode"),
+    ("left", "SOCD"),
+    ("down", "Dpad"),
+    ("right", "LED"),
+    ("up", "Efx"),
+    ("a2", "Save"),
+    ("a1", "Menu"),
+    ("s1", "Back"),
+    ("s2", "Exit"),
+];
+
+/// The input mode picker in XInput, with a pending mode ("apply now").
+pub const PICKER_PAGE: [(&str, &str); 7] =
+    [("b1", "Switch"), ("b2", "XInput"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("s2", "Exit")];
+
+/// Labels by key name on `model`, and the mask of the `marked` keys.
+fn labels(model: &Model, named: &[(&str, &'static str)], marked: &[&str]) -> ([&'static str; MAX_KEYS], u32) {
+    let mut l = [""; MAX_KEYS];
+    let mut mask = 0;
+    for (name, text) in named {
+        let input = BOARD.input_by_name(name).unwrap_or_else(|| panic!("no input {name}"));
+        if let Some(i) = model.keys.iter().position(|k| k.id == input.id) {
+            l[i] = text;
+            if marked.contains(name) {
+                mask |= 1 << i;
+            }
+        }
+    }
+    (l, mask)
+}
+
+/// A which-key page; returns the name of the font it used.
+pub fn draw_which_key<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    model: &'static Model,
+    theme: Theme,
+    page: &[(&str, &'static str)],
+    marked: &[&str],
+) -> Result<&'static str, D::Error> {
+    let (l, mask) = labels(model, page, marked);
+    let wk = WhichKey::new(model, &theme, &l).expect("the page fits (pad-screen's tests)");
+    wk.draw(target, &l, mask)?;
+    Ok(wk.font.name)
+}
+
+/// The main screen with a message banner over it (a cycle key, and the
+/// layer closed after it).
+pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    screen: &MainScreen,
+    history: &History,
+) -> Result<(), D::Error> {
+    screen.draw(target, &view(screen, history))?;
+    pad_screen::draw_banner(target, &screen.theme, "SOCD", "last wins")?;
+    Ok(())
+}
+
+/// The prompt of a profile switch with unsaved changes.
+pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    pad_screen::draw_text_page(target, &theme, &["Unsaved changes", "A2: save", "P3 again: discard"])?;
+    Ok(())
+}
+
+/// The menu's placeholder (part G builds the menu).
+pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    pad_screen::draw_text_page(target, &theme, &["Menu: part G", "S1: back"])?;
+    Ok(())
+}
+
+/// The status marks: the main screen with unsaved changes and a pending
+/// mode.
+pub fn status_view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
+    View { unsaved: true, pending: true, ..view(screen, history) }
 }

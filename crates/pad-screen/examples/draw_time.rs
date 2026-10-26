@@ -32,6 +32,7 @@ fn main() {
                 profile_name: "Tekken",
                 unsaved: true,
                 mode: "XInput",
+                pending: true,
                 socd: SocdMode::LastWins,
                 dpad_mode: DpadMode::Digital,
                 led: Led::Level(60),
