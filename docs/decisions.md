@@ -52,6 +52,12 @@ decision. Each line links to the section that has the details.
   (Left/Right the effect, Up/Down the brightness), BOOTSEL, each with
   the picker line. The rest of the menu
   stays in M4. ([M2 plan](m2-plan.md))
+- LED themes (2026-10-26): per profile ("From profile", the default in the
+  LED menu entry), built-in effects and console-inspired presets in the
+  firmware, custom presets from gamepadii (a colour per key), brightness
+  global. Effects in M3, including a ripple that spreads from a pressed
+  key by distance. The schema fields come in M2. Preset names avoid
+  trademarks. ([roadmap](roadmap.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
