@@ -13,6 +13,7 @@
 
 use crate::codes::{Button, Direction, InputMode, KeyAction, QuickFn};
 use crate::keymap::KeyMap;
+use crate::leds::{LedEffect, LedRef, LedSetting};
 use crate::resolve::{Global, Profile, ProfileMeta};
 use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME};
 use heapless::String;
@@ -90,7 +91,7 @@ pub fn factory_default(model: &Model) -> Profile {
             let _ = map.set(k, a);
         }
     }
-    Profile { map, settings: SETTINGS, fn_tap: KeyAction::Turbo, shift: KeyMap::new() }
+    Profile { map, settings: SETTINGS, fn_tap: KeyAction::Turbo, shift: KeyMap::new(), leds: None }
 }
 
 /// The name and flag of the factory profile (slot 0).
@@ -123,5 +124,7 @@ pub fn factory_global(model: &Model) -> Global {
         quick,
         default_mode: InputMode::XInput,
         boot_keys,
+        leds: LedSetting::FromProfile,
+        led_fallback: LedRef::Builtin(LedEffect::Pressed),
     }
 }

@@ -2,8 +2,9 @@
 //! keeps one key per stored section (§7.2), and the channel reads and
 //! writes them by [`SectionId`] (§8.10).
 
-use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
-use crate::{MAX_GLOBAL_LEN, MAX_META_LEN, MAX_MODEL_LEN, MAX_PROFILE_LEN, MAX_PROFILES};
+use crate::leds::MAX_LED_PRESETS;
+use crate::record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
+use crate::{MAX_GLOBAL_LEN, MAX_LED_PRESET_LEN, MAX_META_LEN, MAX_MODEL_LEN, MAX_PROFILE_LEN, MAX_PROFILES};
 use core::fmt;
 use minicbor::decode::Decoder;
 use minicbor::encode::write::{Cursor, EndOfSlice};
@@ -49,18 +50,22 @@ pub enum SectionId {
     Profile(u8),
     /// The game slot's content ([`ProfileRecord`]): RAM only.
     GameSlot,
+    /// A custom LED preset ([`LedPresetRecord`]), 0-based.
+    LedPreset(u8),
 }
 
 impl SectionId {
     /// The storage key: `0x01` model, `0x02` global, `0x10 + n` profile
-    /// content, `0x20 + n` profile meta. `None` for the game slot (and a
-    /// slot out of range), which is never stored.
+    /// content, `0x20 + n` profile meta, `0x30 + n` LED preset. `None`
+    /// for the game slot (and a slot out of range), which is never
+    /// stored. All keys are below `0x40`; `0xFFFE` is the storage test's.
     pub const fn key(self) -> Option<u8> {
         match self {
             Self::Model => Some(0x01),
             Self::Global => Some(0x02),
             Self::Profile(n) if (n as usize) < MAX_PROFILES => Some(0x10 + n),
             Self::ProfileMeta(n) if (n as usize) < MAX_PROFILES => Some(0x20 + n),
+            Self::LedPreset(n) if (n as usize) < MAX_LED_PRESETS => Some(0x30 + n),
             _ => None,
         }
     }
@@ -72,6 +77,7 @@ impl SectionId {
             0x02 => Some(Self::Global),
             0x10..0x20 if ((key - 0x10) as usize) < MAX_PROFILES => Some(Self::Profile(key - 0x10)),
             0x20..0x30 if ((key - 0x20) as usize) < MAX_PROFILES => Some(Self::ProfileMeta(key - 0x20)),
+            0x30..0x40 if ((key - 0x30) as usize) < MAX_LED_PRESETS => Some(Self::LedPreset(key - 0x30)),
             _ => None,
         }
     }
@@ -83,10 +89,12 @@ impl SectionId {
             Self::Global => MAX_GLOBAL_LEN,
             Self::ProfileMeta(_) => MAX_META_LEN,
             Self::Profile(_) | Self::GameSlot => MAX_PROFILE_LEN,
+            Self::LedPreset(_) => MAX_LED_PRESET_LEN,
         }
     }
 
-    /// The start of an error path: `model`, `global`, `profile[3]`, `game`.
+    /// The start of an error path: `model`, `global`, `profile[3]`, `game`,
+    /// `led_preset[3]`.
     pub fn path(self) -> impl fmt::Display {
         struct P(SectionId);
         impl fmt::Display for P {
@@ -96,6 +104,7 @@ impl SectionId {
                     SectionId::Global => f.write_str("global"),
                     SectionId::ProfileMeta(n) | SectionId::Profile(n) => write!(f, "profile[{n}]"),
                     SectionId::GameSlot => f.write_str("game"),
+                    SectionId::LedPreset(n) => write!(f, "led_preset[{n}]"),
                 }
             }
         }
@@ -120,6 +129,9 @@ impl Record for ProfileMetaRecord {
 }
 impl Record for ProfileRecord {
     const MAX_LEN: usize = MAX_PROFILE_LEN;
+}
+impl Record for LedPresetRecord {
+    const MAX_LEN: usize = MAX_LED_PRESET_LEN;
 }
 
 #[derive(Debug)]
@@ -186,6 +198,7 @@ pub enum Section {
     ProfileMeta(u8, ProfileMetaRecord),
     Profile(u8, ProfileRecord),
     GameSlot(ProfileRecord),
+    LedPreset(u8, LedPresetRecord),
 }
 
 impl Section {
@@ -196,6 +209,7 @@ impl Section {
             Self::ProfileMeta(n, _) => SectionId::ProfileMeta(*n),
             Self::Profile(n, _) => SectionId::Profile(*n),
             Self::GameSlot(_) => SectionId::GameSlot,
+            Self::LedPreset(n, _) => SectionId::LedPreset(*n),
         }
     }
 
@@ -206,6 +220,7 @@ impl Section {
             SectionId::ProfileMeta(n) => Self::ProfileMeta(n, decode_section(bytes)?),
             SectionId::Profile(n) => Self::Profile(n, decode_section(bytes)?),
             SectionId::GameSlot => Self::GameSlot(decode_section(bytes)?),
+            SectionId::LedPreset(n) => Self::LedPreset(n, decode_section(bytes)?),
         })
     }
 
@@ -215,6 +230,7 @@ impl Section {
             Self::Global(r) => encode_section(r, buf),
             Self::ProfileMeta(_, r) => encode_section(r, buf),
             Self::Profile(_, r) | Self::GameSlot(r) => encode_section(r, buf),
+            Self::LedPreset(_, r) => encode_section(r, buf),
         }
     }
 }

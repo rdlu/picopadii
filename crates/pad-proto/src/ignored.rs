@@ -16,16 +16,18 @@ use minicbor::decode::{Decoder, Error};
 /// `record` module; a test checks them against full records).
 pub const fn known_fields(section: SectionRef) -> &'static [u64] {
     match section {
-        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
         SectionRef::ProfileMeta(_) => &[0, 1, 2],
-        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+        // 9 is kept for the profile's input mode (M2 part D).
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 10],
+        SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
     }
 }
 
 /// The path of a section in an `ignored` entry: `global`, `profile[3]`,
-/// `profile[3].meta`, `game`, `model`.
+/// `profile[3].meta`, `game`, `model`, `led_preset[3]`.
 fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN }>) {
     let _ = match section {
         SectionRef::Global => s.write_str("global"),
@@ -34,6 +36,7 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
         SectionRef::GameSlot => s.write_str("game"),
         SectionRef::ModelId => s.write_str("model"),
         SectionRef::Model => s.write_str("model_data"),
+        SectionRef::LedPreset(n) => write!(s, "led_preset[{n}]"),
     };
 }
 

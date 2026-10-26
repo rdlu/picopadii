@@ -23,6 +23,8 @@ pub enum Rule {
     Request,
     Reply,
     ModelData,
+    /// pad-config's `LedPresetRecord`: the bytes of `SectionRef::LedPreset`.
+    LedPreset,
 }
 
 impl Rule {
@@ -31,7 +33,13 @@ impl Rule {
             Self::Request => "request",
             Self::Reply => "reply",
             Self::ModelData => "model-data",
+            Self::LedPreset => "led-preset",
         }
+    }
+
+    /// A message (request or reply), not the bytes of a section.
+    pub const fn is_message(self) -> bool {
+        matches!(self, Self::Request | Self::Reply)
     }
 }
 
@@ -121,6 +129,11 @@ pub const TYPES: &[(&str, &str)] = &[
     ("FieldPath", "field-path"),
     ("InputMode", "input-mode"),
     ("KeyAction", "key-action"),
+    ("LedEffect", "led-effect"),
+    ("LedRef", "led-ref"),
+    ("LedSetting", "led-setting"),
+    ("Rgb", "rgb"),
+    ("LedPresetRecord", "led-preset"),
 ];
 
 pub struct Sample {
@@ -144,6 +157,32 @@ fn rep(name: &str, r: Reply) -> Sample {
 pub fn factory_profile_bytes() -> Vec<u8> {
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = encode_section(&factory_default(&S16).to_record(), &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
+/// The custom LED preset of pad-config's `led-preset-s16.cbor` fixture
+/// (the golden test checks they are the same bytes).
+pub fn led_preset_bytes() -> Vec<u8> {
+    let mut colours = KeyMap::new();
+    for (k, c) in [
+        (keys::B1, Rgb::new(0, 0, 255)),
+        (keys::B2, Rgb::new(255, 0, 0)),
+        (keys::B3, Rgb::new(0, 255, 0)),
+        (keys::B4, Rgb::new(255, 255, 0)),
+        (keys::R1, Rgb::new(255, 0, 255)),
+        (keys::L1, Rgb::new(0, 255, 255)),
+    ] {
+        colours.set(k, c).unwrap();
+    }
+    let p = LedPreset {
+        name: "Arcade".try_into().unwrap(),
+        colours,
+        effect: LedEffect::Static,
+        speed: 50,
+        pressed: Some(Rgb::new(255, 255, 255)),
+    };
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let n = encode_section(&p.to_record(), &mut buf).unwrap();
     buf[..n].to_vec()
 }
 
@@ -192,6 +231,8 @@ pub fn samples() -> Vec<Sample> {
     let profile: &'static [u8] = profile.leak();
     let model = model_data_bytes();
     let model: &'static [u8] = model.leak();
+    let preset = led_preset_bytes();
+    let preset: &'static [u8] = preset.leak();
     let section = SectionRef::Profile(0);
     let mut v = vec![
         // Direct reads.
@@ -226,6 +267,9 @@ pub fn samples() -> Vec<Sample> {
         req("put-game-slot", Request::Put(Put { section: SectionRef::GameSlot, offset: 0, bytes: profile })),
         req("get-section-meta", Request::GetSection(GetSection { section: SectionRef::ProfileMeta(15), offset: 0 })),
         req("factory-reset-ask", Request::FactoryReset(FactoryReset { confirm_token: None })),
+        // The LED presets (M2 part H).
+        req("get-section-led-preset", Request::GetSection(GetSection { section: SectionRef::LedPreset(3), offset: 0 })),
+        req("put-led-preset", Request::Put(Put { section: SectionRef::LedPreset(3), offset: 0, bytes: preset })),
     ];
 
     let mut entries = List::new();
@@ -390,7 +434,29 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
     ]);
+    // The LED presets (M2 part H).
+    v.extend([
+        rep(
+            "get-section-led-preset",
+            Reply::GetSection(SectionData {
+                section: SectionRef::LedPreset(3),
+                offset: 0,
+                total: preset.len() as u16,
+                bytes: preset,
+                crc: crc::crc32(preset),
+            }),
+        ),
+        rep(
+            "error-no-preset",
+            Reply::Error({
+                let p = Profile { leds: Some(LedRef::Custom(3)), ..factory_default(&S16) };
+                let e = p.check_presets(SectionId::Profile(1), |_| false).unwrap_err();
+                pad_proto::Error::from_config(&e)
+            }),
+        ),
+    ]);
     v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });
+    v.push(Sample { name: "led-preset-s16.cbor".into(), rule: Rule::LedPreset, bytes: preset.to_vec() });
     v
 }
 

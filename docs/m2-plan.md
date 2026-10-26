@@ -4,8 +4,8 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Parts A and B are built, and the
-host side of part C (2026-10-26).
+2026-10-25, for the owner's review. Parts A, B and H are built, and
+the host side of part C (2026-10-26).
 
 ## Goal and exit test
 
@@ -32,7 +32,7 @@ Exit test, on the S16:
 | C | **Host side done (2026-10-26)**: `crates/pad-proto`, see [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26): the constants, the framing and its 64-byte packets, the messages, the error codes, the session and retry state machines, the CDDL file and the golden fixtures. To do: the firmware side, `pad-rp/src/channel.rs`. The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
 | E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode. The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
-| H | The LED theme in the schema (no effects yet): a profile points to a built-in effect or a custom preset; custom presets are their own sections (up to 16, a colour per key, an effect and its speed); the global LED setting is "From profile", a built-in, or a custom one. M3 builds the effects. | `pad-config`, `pad-proto` | A, C |
+| H | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The LED theme in the schema (no effects yet): a profile points to a built-in effect or a custom preset; custom presets are their own sections (up to 16, a colour per key, an effect and its speed); the global LED setting is "From profile", a built-in, or a custom one. M3 builds the effects. | `pad-config`, `pad-proto` | A, C |
 | G | A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LEDs (one entry with two axes: Left/Right the LED effect, Up/Down the brightness; the LEDs themselves are the live preview, and the picker line shows both, "◀ Static ▶ ▲▼ 60% A1 keep"; M2 has only the current effect, M3 adds the others), BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |
 | F | The gamepadii backend for the new firmware, next to the `gp2040` one. | gamepadii (its agents) | C |
 
@@ -85,9 +85,26 @@ the new firmware on it.
 - Wave 2 resets the input ticker after a flash step, so the loop does
   not run the missed passes back to back.
 - Storage key `0xFFFE` is for the `storage-test` build only; the schema
-  never uses it (pad-config keys are `0x01`–`0x2F`).
+  never uses it (pad-config keys are `0x01`–`0x3F` since part H).
 - The RP2350 region assumes 4 MB of flash; detection of the real size
   waits for the RP2350 on hardware (M5).
+
+## Notes from part H (2026-10-26)
+
+- Schema only: the codes, the preset sections, the profile and global
+  fields, `resolve_leds` and the cross-section check. The lights in
+  `pad-rp` are unchanged (M3 builds the effects); until then the
+  firmware runs `Pressed` for any choice (`LedEffect::implemented`).
+- Field indexes: the profile's `leds` is **10**; **9 is kept for the
+  profile's input mode** (part D). The global record gets 11 (`leds`)
+  and 12 (`led_fallback`).
+- Storage keys `0x30`–`0x3F` for the 16 presets; channel section
+  `[6, n]`; error 216 `NoPreset`. Old pad-proto fixtures are unchanged
+  (new ones added); pad-config's factory global fixture gained the two
+  fields, and its old bytes are kept as a fixture that still decodes.
+- Open: how a host clears a preset slot (a `ClearLedPreset`, or
+  `ClearProfile` with a section), a list of the presets' names (like
+  `ListProfiles`), and a capability bit for the presets in `Hello`.
 
 ## Decisions for the owner
 

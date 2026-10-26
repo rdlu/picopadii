@@ -14,6 +14,7 @@
 
 use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::KeyMap;
+use crate::leds::{LedEffect, LedRef, LedSetting, Rgb};
 use crate::text::WireText;
 use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
 use minicbor::{Decode, Encode};
@@ -74,6 +75,16 @@ pub struct GlobalRecord {
     /// The boot keys: over the defaults, key by key; `null` removes one.
     #[n(10)]
     pub boot_keys: Option<KeyMap<Option<InputMode>, MAX_BOOT_KEYS>>,
+    /// The LED setting: from the profile (the default), or one built-in
+    /// effect or custom preset for every profile.
+    #[n(11)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub leds: Option<LedSetting>,
+    /// The lights of a profile that names none (and of a custom preset
+    /// that is gone). Not set: `Pressed`, the M1 behaviour.
+    #[n(12)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub led_fallback: Option<LedRef>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -122,6 +133,37 @@ pub struct ProfileRecord {
     /// The shift layer: Fn + key → action, key by key.
     #[n(8)]
     pub shift: Option<KeyMap<KeyAction, MAX_SHIFT_KEYS>>,
+    // Index 9 is kept for the profile's optional input mode (M2 part D).
+    /// The profile's lights. Not set: the global fallback.
+    #[n(10)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub leds: Option<LedRef>,
+}
+
+/// A custom LED preset: a section of its own per slot (M2 part H). The
+/// effect engine is M3.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct LedPresetRecord {
+    #[n(0)]
+    pub schema: Option<u16>,
+    /// At most 16 bytes of UTF-8, as a profile name.
+    #[n(1)]
+    pub name: Option<WireText<NAME_LEN>>,
+    /// Key → colour (`0xRRGGBB`). Not over defaults: a key that is not
+    /// named is dark.
+    #[n(2)]
+    pub colours: Option<KeyMap<Rgb, MAX_MAP_KEYS>>,
+    /// An animation (codes 0–15). Not set: `Static`.
+    #[n(3)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub effect: Option<LedEffect>,
+    /// In percent, 0–100. Not set: 50.
+    #[n(4)]
+    pub speed: Option<u8>,
+    /// The colour under a pressed key. Not set: the effect's own.
+    #[n(5)]
+    pub pressed: Option<Rgb>,
 }
 
 impl ModelRecord {
@@ -136,7 +178,7 @@ impl GlobalRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
-            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys);
+            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback);
     }
 }
 
@@ -150,6 +192,14 @@ impl ProfileRecord {
     /// Sets each field that `other` sets (a partial write). A map field
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
-        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift);
+        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, leds);
+    }
+}
+
+impl LedPresetRecord {
+    /// Sets each field that `other` sets (a partial write). The colour
+    /// map is replaced whole.
+    pub fn merge_from(&mut self, other: &Self) {
+        merge!(self, other; schema, name, colours, effect, speed, pressed);
     }
 }

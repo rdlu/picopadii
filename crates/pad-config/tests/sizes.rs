@@ -34,6 +34,7 @@ fn max_profile() -> ProfileRecord {
         invert_y: Some(true),
         fn_tap: Some(ACTION),
         shift: keys(ACTION),
+        leds: Some(LedRef::Builtin(LedEffect::Symbols)),
     }
 }
 
@@ -50,6 +51,20 @@ fn max_global() -> GlobalRecord {
         quick: keys(QuickFn::Favorite(u8::MAX)),
         default_mode: Some(InputMode::Learn),
         boot_keys: keys(Some(InputMode::Learn)),
+        leds: Some(LedSetting::Custom(u8::MAX)),
+        led_fallback: Some(LedRef::Custom(u8::MAX)),
+    }
+}
+
+/// Colours of 32 bits: the longest CBOR number (five bytes).
+fn max_preset() -> LedPresetRecord {
+    LedPresetRecord {
+        schema: Some(u16::MAX),
+        name: text(),
+        colours: keys(Rgb(u32::MAX)),
+        effect: Some(LedEffect::Symbols),
+        speed: Some(u8::MAX),
+        pressed: Some(Rgb(u32::MAX)),
     }
 }
 
@@ -60,6 +75,7 @@ fn every_section_fits_its_maximum() {
         ("global", len(&max_global()), MAX_GLOBAL_LEN),
         ("meta", len(&ProfileMetaRecord { schema: Some(u16::MAX), name: text(), enabled: Some(true) }), MAX_META_LEN),
         ("model", len(&ModelRecord { schema: Some(u16::MAX), model_id: text() }), MAX_MODEL_LEN),
+        ("LED preset", len(&max_preset()), MAX_LED_PRESET_LEN),
     ];
     for (name, n, max) in sizes {
         println!("{name}: at most {n} bytes (limit {max})");
@@ -67,9 +83,12 @@ fn every_section_fits_its_maximum() {
     }
     // The task's limits.
     const { assert!(MAX_PROFILE_LEN <= 600 && MAX_GLOBAL_LEN <= 512) };
+    // A preset goes in one `Put` and one `SectionData` (pad-proto's
+    // CHUNK_LEN, 448 bytes).
+    const { assert!(MAX_LED_PRESET_LEN <= 448) };
     assert_eq!(
         MAX_SECTION_LEN,
-        [MAX_PROFILE_LEN, MAX_GLOBAL_LEN, MAX_META_LEN, MAX_MODEL_LEN].into_iter().max().unwrap()
+        [MAX_PROFILE_LEN, MAX_GLOBAL_LEN, MAX_META_LEN, MAX_MODEL_LEN, MAX_LED_PRESET_LEN].into_iter().max().unwrap()
     );
 }
 
@@ -90,6 +109,8 @@ fn ram() {
         ("ProfileMeta", size_of::<ProfileMeta>()),
         ("GlobalRecord", size_of::<GlobalRecord>()),
         ("ProfileRecord", size_of::<ProfileRecord>()),
+        ("LedPreset", size_of::<LedPreset>()),
+        ("LedPresetRecord", size_of::<LedPresetRecord>()),
         ("Section", size_of::<Section>()),
         ("pad_core::PinMap", size_of::<pad_core::PinMap>()),
     ];

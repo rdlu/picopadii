@@ -85,6 +85,9 @@ pub enum Code {
     StagingFull = 214,
     /// Kept: a write that would lock the user out of BOOTSEL (§6.7).
     BootselLockout = 215,
+    /// `ErrorKind::NoPreset`: an LED setting names a custom preset slot
+    /// that holds no preset (`Apply` checks the staged config).
+    NoPreset = 216,
 
     // 3xx state
     /// The pad is still working on another request.
@@ -112,7 +115,7 @@ pub enum Code {
 }
 
 impl Code {
-    pub const ALL: [Code; 35] = [
+    pub const ALL: [Code; 36] = [
         Self::BadFrame,
         Self::NoSession,
         Self::BadToken,
@@ -139,6 +142,7 @@ impl Code {
         Self::BadRecord,
         Self::StagingFull,
         Self::BootselLockout,
+        Self::NoPreset,
         Self::Busy,
         Self::ConfigChanged,
         Self::NewerConfig,
@@ -183,6 +187,7 @@ impl Code {
             Self::BadRecord => "section does not decode",
             Self::StagingFull => "staging buffer full",
             Self::BootselLockout => "would lock out BOOTSEL",
+            Self::NoPreset => "no LED preset in this slot",
             Self::Busy => "busy",
             Self::ConfigChanged => "config changed",
             Self::NewerConfig => "config from a newer firmware",
@@ -227,6 +232,7 @@ pub const fn config_code(kind: ErrorKind) -> Code {
         ErrorKind::TooLong { .. } => Code::TooLong,
         ErrorKind::TooMany { .. } => Code::TooMany,
         ErrorKind::UnknownModel => Code::UnknownModel,
+        ErrorKind::NoPreset => Code::NoPreset,
     }
 }
 

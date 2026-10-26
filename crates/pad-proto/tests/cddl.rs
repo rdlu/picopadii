@@ -63,11 +63,9 @@ fn every_fixture_validates() {
         let specific = match s.rule {
             Rule::Request => Some(request_rule(&Request::decode(&bytes).unwrap())),
             Rule::Reply => Some(reply_rule(&Reply::decode(&bytes).unwrap())),
-            Rule::ModelData => None,
+            Rule::ModelData | Rule::LedPreset => None,
         };
-        for rule in
-            [Some(s.rule.name()), specific, (s.rule != Rule::ModelData).then_some("message")].into_iter().flatten()
-        {
+        for rule in [Some(s.rule.name()), specific, s.rule.is_message().then_some("message")].into_iter().flatten() {
             items.push((s.name.clone(), rule, bytes.clone()));
         }
     }
@@ -104,6 +102,13 @@ fn the_spec_refuses_bad_messages() {
     let mut long = vec![0x82, 0x0D, 0xA2, 0x00, 0x01, 0x01, 0x71];
     long.extend_from_slice(b"seventeen bytes!!");
     assert!(validate("request", &long).is_err());
+    // [6, {0: [6, 16], 1: 0}]: LED preset 16 does not exist; 15 does.
+    assert!(validate("request", &[0x82, 0x06, 0xA2, 0x00, 0x82, 0x06, 0x10, 0x01, 0x00]).is_err());
+    assert!(validate("request", &[0x82, 0x06, 0xA2, 0x00, 0x82, 0x06, 0x0F, 0x01, 0x00]).is_ok());
+    // A preset: {4: 101} a speed over 100; {5: 0x1000000} a colour over 24 bits.
+    assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x65]).is_err());
+    assert!(validate("led-preset", &[0xA1, 0x05, 0x1A, 0x01, 0x00, 0x00, 0x00]).is_err());
+    assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x64]).is_ok());
     // [99, {}]: no such message.
     assert!(validate("request", &[0x82, 0x18, 0x63, 0xA0]).is_err());
     // [1, {0: "x"}]: a nonce is a number.
@@ -123,7 +128,7 @@ fn the_spec_names_every_type() {
         let rule = match s.rule {
             Rule::Request => request_rule(&Request::decode(&s.bytes).unwrap()),
             Rule::Reply => reply_rule(&Reply::decode(&s.bytes).unwrap()),
-            Rule::ModelData => "model-data",
+            Rule::ModelData | Rule::LedPreset => s.rule.name(),
         };
         if !rules.contains(rule) {
             missing.push(rule.into());
@@ -143,7 +148,7 @@ fn the_spec_names_every_type() {
         match s.rule {
             Rule::Request => assert!(req.contains(request_rule(&Request::decode(&s.bytes).unwrap()))),
             Rule::Reply => assert!(rep.contains(reply_rule(&Reply::decode(&s.bytes).unwrap()))),
-            Rule::ModelData => {}
+            Rule::ModelData | Rule::LedPreset => {}
         }
     }
 }

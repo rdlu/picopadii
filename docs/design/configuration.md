@@ -32,10 +32,11 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 5000), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 5000), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), (9 kept for the input mode, part D), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
+| LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, an animation, default `Static`), `speed` (4, 0–100 %, default 50), `pressed` (5, the colour under a pressed key; unset: the effect's own) | 320 B |
 
 - Slots *n* = 0–15. The name and the cycle flag are a section of their
   own: a rename or an enable is one small write (`SetProfileMeta`), and
@@ -46,8 +47,8 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   0 none, 1 button (the Linux names of §8.4, code = bit in `Buttons`:
   0 `south` … 13 `misc1`), 2 D-pad (0 up, 1 down, 2 left, 3 right),
   3 turbo. Limits: 32 keys in a map, 16 in the shift layer, 8 boot
-  keys. The largest sections measure 264 B (profile) and 271 B
-  (global); the factory ones are 100 B and 83 B.
+  keys. The largest sections measure 268 B (profile) and 281 B
+  (global); the factory ones are 100 B and 90 B.
 - **Records and resolved types.** The records (all `Option`) are what
   goes to flash and over the channel. `resolve(&model)` checks a record
   against the model (each key on the model and named once, numbers in
@@ -61,8 +62,49 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 - `Profile::to_runtime(&model)` gives the `PinMap` and `Settings` of the
   pipeline. The factory profile (`factory_default(&model)`) is the M1
   compiled profile; a host test proves that for the S16.
-- In RAM: `Global` 168 B, `Profile` 168 B, `ProfileMeta` 32 B (the
-  pipeline's `PinMap` is 384 B).
+- In RAM: `Global` 176 B, `Profile` 176 B, `ProfileMeta` 32 B,
+  `LedPreset` 304 B (the pipeline's `PinMap` is 384 B).
+
+**The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
+Data only: the effect engine is M3, and M2 runs `Pressed` (the M1
+lights) whatever is chosen.
+
+| Built-in effect | Code | Kind | In M2 |
+|---|---|---|---|
+| `Pressed`: an idle colour, white under a pressed key (the M1 lights) | 0 | animation | built |
+| `Static` | 1 | animation | reserved |
+| `Rainbow` | 2 | animation | reserved |
+| `Chase` | 3 | animation | reserved |
+| `Ripple`: a press spreads by distance from the model's key positions | 4 | animation | reserved |
+| `Four Colours`: red, yellow, green, blue face buttons | 16 | colour set | reserved |
+| `Symbols`: green, red, blue, pink face buttons | 17 | colour set | reserved |
+
+- Codes 0–15 are animations (a custom preset runs one with its own
+  colours), 16 and up built-in colour sets. A code is never reused; an
+  unknown one reads as "not set". The names are neutral: the colour
+  sets' console inspiration is in the code comments only.
+- `LedRef` (a profile's `leds`, the global `led_fallback`): `[0,
+  effect]` a built-in, `[1, slot]` a custom preset. `LedSetting` (the
+  global `leds`): `[0]` from the profile, `[1, effect]` or `[2, slot]`
+  for every profile. A slot over 15 is refused (`out of range`).
+- `resolve_leds(global, profile, has_preset)`: the global setting when
+  it is not "From profile", else the profile's own, else the fallback;
+  a custom slot with no preset is skipped, and in the end `Pressed`.
+  At run time a preset that is gone falls back; `Apply` refuses a
+  config that names an empty slot (`check_presets`, error `NoPreset`,
+  channel code 216).
+- A preset's colours are checked against the model (each key on the
+  model, once; at most 32; 24-bit colours); its effect must be an
+  animation. Brightness stays global (`led_brightness`).
+- Storage keys `0x30`–`0x3F`: every schema key is below `0x40`, clear
+  of the storage test's `0xFFFE`. The largest preset measures 261 B
+  (32 keys with 32-bit numbers), so it fits one `Put`. 16 full presets
+  add about 4 KB to the storage.
+- Fixtures: `led-preset-s16.cbor` and `profile-leds-s16.cbor` are new;
+  `factory-global-s16.cbor` gained fields 11 and 12 (a full record has
+  every field), and the bytes before them are kept as
+  `global-s16-before-leds.cbor`, which still decodes to the same
+  factory settings.
 
 ### 7.2 Codec and storage
 

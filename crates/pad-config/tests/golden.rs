@@ -73,3 +73,57 @@ fn factory_profile_hash() {
     assert_ne!(renamed, pad_config::factory_meta());
     assert_eq!(factory_default(&S16).content_hash(), hash);
 }
+
+/// A custom LED preset for the S16: the four face buttons and the
+/// shoulder keys in colours, a white press (M2 part H). pad-proto puts
+/// the same record in its preset fixtures.
+fn sample_preset() -> LedPreset {
+    use pad_boards::haute42_cosmox::keys;
+    let mut colours = KeyMap::new();
+    for (k, c) in [
+        (keys::B1, Rgb::new(0, 0, 255)),
+        (keys::B2, Rgb::new(255, 0, 0)),
+        (keys::B3, Rgb::new(0, 255, 0)),
+        (keys::B4, Rgb::new(255, 255, 0)),
+        (keys::R1, Rgb::new(255, 0, 255)),
+        (keys::L1, Rgb::new(0, 255, 255)),
+    ] {
+        colours.set(k, c).unwrap();
+    }
+    LedPreset {
+        name: "Arcade".try_into().unwrap(),
+        colours,
+        effect: LedEffect::Static,
+        speed: 50,
+        pressed: Some(Rgb::new(255, 255, 255)),
+    }
+}
+
+#[test]
+fn led_preset() {
+    let p = sample_preset();
+    check("led-preset-s16.cbor", &p.to_record());
+    assert_eq!(p.to_record().resolve(0, &S16).unwrap(), p);
+}
+
+/// A profile that names its lights: the factory profile with custom
+/// preset 0 (field 10).
+#[test]
+fn profile_with_leds() {
+    let p = Profile { leds: Some(LedRef::Custom(0)), ..factory_default(&S16) };
+    check("profile-leds-s16.cbor", &p.to_record());
+    // The hash covers the lights.
+    assert_ne!(p.content_hash(), factory_default(&S16).content_hash());
+}
+
+/// The factory global section as written before the LED fields (11, 12):
+/// it still decodes, and resolves to today's factory settings (the LED
+/// setting "From profile", the fallback `Pressed`).
+#[test]
+fn the_global_section_before_the_led_fields() {
+    let bytes = std::fs::read(fixture("global-s16-before-leds.cbor")).unwrap();
+    let rec: GlobalRecord = decode_section(&bytes).unwrap();
+    assert_eq!(rec.leds, None);
+    assert_eq!(rec.led_fallback, None);
+    assert_eq!(rec.resolve(&S16).unwrap(), pad_config::factory_global(&S16));
+}

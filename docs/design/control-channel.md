@@ -479,9 +479,11 @@ ID of its request; `0` is `Error`.
 
 - Sections (`SectionRef`, `[code]` or `[code, slot]`): 0 global,
   1 slot meta, 2 slot content, 3 game slot, 4 model data (read only),
-  5 model ID. The bytes of a config section are its pad-config record
+  5 model ID, 6 a custom LED preset (`[6, n]`, n = 0–15; added in M2
+  part H). The bytes of a config section are its pad-config record
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
-  largest profile measures 264 B, so one `Put` holds it.
+  largest profile measures 268 B and the largest LED preset 261 B, so
+  one `Put` holds either. An empty preset slot reads with total 0.
 - `Put` offsets are contiguous for each section. `Apply`'s CRC-32 covers
   every `Put`'s bytes in the order the pad took them.
 - **Model data** (`ModelData`, section 4): the model's ID, name, source
@@ -556,6 +558,7 @@ group.
 | 213 | `BadRecord` | staged bytes that do not decode as the section's record |
 | 214 | `StagingFull` | over Hello's `staging_len` |
 | 215 | `BootselLockout` | kept: a write that would lock out BOOTSEL (§6.7) |
+| 216 | `NoPreset` | `Apply`: an LED setting names a custom preset slot with no preset (M2 part H) |
 | 300 | `Busy` | another request is in work |
 | 301 | `ConfigChanged` | `Begin`: `config_gen` is not the expected one |
 | 302 | `NewerConfig` | `Save` over a newer firmware's record; has a confirm token |

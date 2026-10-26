@@ -37,6 +37,10 @@ fn every_message() {
                 minicbor::encode(&m, &mut cur).unwrap();
                 cur.position()
             }
+            Rule::LedPreset => {
+                let r: pad_config::LedPresetRecord = pad_config::decode_section(&s.bytes).unwrap();
+                pad_config::encode_section(&r, &mut buf).unwrap()
+            }
         };
         assert_eq!(&buf[..n], &s.bytes[..], "{}: no round trip", s.name);
     }
@@ -55,7 +59,7 @@ fn every_message_id_has_a_sample() {
             Rule::Reply => {
                 reps.insert(Reply::decode(&x.bytes).unwrap().id());
             }
-            Rule::ModelData => {}
+            Rule::ModelData | Rule::LedPreset => {}
         }
     }
     let all: std::collections::BTreeSet<u8> = (1..=18).collect();
@@ -127,4 +131,14 @@ fn model_view_and_model_data_agree() {
             assert_eq!(decoded, view.data());
         }
     }
+}
+
+/// The preset fixture is pad-config's: the same record, the same bytes.
+#[test]
+fn the_led_preset_is_pad_configs() {
+    let theirs = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("pad-config/tests/fixtures/led-preset-s16.cbor");
+    assert_eq!(std::fs::read(theirs).unwrap(), led_preset_bytes());
 }

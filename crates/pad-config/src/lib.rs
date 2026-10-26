@@ -15,7 +15,8 @@
 //! One record per section ([`SectionId`]): the model ID, the global
 //! settings, and for each of the 16 slots a profile's metadata (name and
 //! cycle flag) and its content. The RAM-only game slot has a content
-//! section that is never stored. [`section`] encodes and decodes one
+//! section that is never stored. Up to 16 custom LED presets are
+//! sections of their own ([`leds`]). [`section`] encodes and decodes one
 //! section into a caller's buffer; the storage layer sees only "section
 //! key + bytes".
 //!
@@ -31,6 +32,7 @@ pub mod crc;
 pub mod error;
 pub mod factory;
 pub mod keymap;
+pub mod leds;
 pub mod record;
 pub mod resolve;
 pub mod section;
@@ -40,7 +42,8 @@ pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, 
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
 pub use keymap::KeyMap;
-pub use record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
+pub use leds::{LedEffect, LedPreset, LedRef, LedSetting, MAX_LED_PRESETS, Rgb, resolve_leds};
+pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, resolve_model};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
 pub use text::WireText;
@@ -77,6 +80,7 @@ pub const MAX_PROFILE_LEN: usize = 600;
 pub const MAX_GLOBAL_LEN: usize = 512;
 pub const MAX_META_LEN: usize = 32;
 pub const MAX_MODEL_LEN: usize = 40;
+pub const MAX_LED_PRESET_LEN: usize = 320;
 /// The largest section of any kind: a buffer this long holds any one.
 pub const MAX_SECTION_LEN: usize = MAX_PROFILE_LEN;
 

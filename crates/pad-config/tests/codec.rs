@@ -195,7 +195,8 @@ fn a_map_with_too_many_keys_fails_the_decode() {
 fn section_keys() {
     let all = [SectionId::Model, SectionId::Global, SectionId::Profile(0), SectionId::Profile(15)]
         .into_iter()
-        .chain([SectionId::ProfileMeta(0), SectionId::ProfileMeta(15)]);
+        .chain([SectionId::ProfileMeta(0), SectionId::ProfileMeta(15)])
+        .chain([SectionId::LedPreset(0), SectionId::LedPreset(15)]);
     for id in all {
         assert_eq!(SectionId::from_key(id.key().unwrap()), Some(id));
     }
@@ -203,7 +204,17 @@ fn section_keys() {
     assert_eq!(SectionId::ProfileMeta(3).key(), Some(0x23));
     assert_eq!(SectionId::GameSlot.key(), None);
     assert_eq!(SectionId::Profile(16).key(), None);
-    assert_eq!(SectionId::from_key(0x30), None);
+    assert_eq!(SectionId::LedPreset(3).key(), Some(0x33));
+    assert_eq!(SectionId::LedPreset(16).key(), None);
+    assert_eq!(SectionId::from_key(0x30), Some(SectionId::LedPreset(0)));
+    assert_eq!(SectionId::from_key(0x40), None);
+    // Every key of the schema is below 0x40, never the storage test's.
+    for k in 0..=u8::MAX {
+        if let Some(id) = SectionId::from_key(k) {
+            assert_eq!(id.key(), Some(k));
+            assert!(k < 0x40);
+        }
+    }
     assert_eq!(Slot::Game.meta(), None);
     assert_eq!(Slot::Stored(2).content(), SectionId::Profile(2));
 }

@@ -83,8 +83,35 @@ key-action = [0] / [1, button] / [2, direction] / [3]
 
 ; A section: [0] global, [1, n] a slot's name and flag, [2, n] a slot's
 ; content, [3] the game slot, [4] the model data (read only), [5] the
-; model ID. The bytes of a config section are pad-config's record.
-section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5]
+; model ID, [6, n] a custom LED preset (n = 0-15). The bytes of a config
+; section are pad-config's record.
+section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
+
+; --- the LED theme (pad-config, M2 part H) --------------------------------
+; The profile record's field 10 is a led-ref (not set: the global
+; fallback); the global record's field 11 is a led-setting (not set:
+; [0], from the profile) and field 12 a led-ref (the fallback; not set:
+; [0, 0], pressed). Profile field 9 is kept for the input mode.
+
+; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
+; pressed (the M1 lights) only; the others are reserved for M3.
+led-effect = &(pressed: 0, static: 1, rainbow: 2, chase: 3, ripple: 4,
+               four-colours: 16, symbols: 17)
+led-ref = [0, led-effect] / [1, slot]              ; built-in, custom preset
+led-setting = [0] / [1, led-effect] / [2, slot]    ; from profile, built-in, custom
+rgb = uint .le 16777215                            ; 0xRRGGBB
+; Key ID => colour, at most 32 keys.
+led-colours = { * uint => rgb }   ; the key IDs are u8 (a validator quirk keeps uint here)
+; The bytes of section [6, n].
+led-preset = {
+  ? 0: u16,                   ; schema
+  ? 1: name,
+  ? 2: led-colours,           ; a key not named is dark
+  ? 3: led-effect,            ; an animation (0-15); not set: static
+  ? 4: uint .le 100,          ; speed, percent; not set: 50
+  ? 5: rgb,                   ; the colour under a pressed key
+  extra
+}
 
 ; --- request bodies -------------------------------------------------------
 

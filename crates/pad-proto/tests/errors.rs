@@ -35,6 +35,7 @@ fn every_validation_error_has_a_code() {
         (ErrorKind::TooLong { max: 16 }, 204),
         (ErrorKind::TooMany { max: 32 }, 205),
         (ErrorKind::UnknownModel, 206),
+        (ErrorKind::NoPreset, 216),
     ];
     for (k, n) in kinds {
         assert_eq!(config_code(k) as u16, n, "{k:?}");
@@ -80,9 +81,12 @@ fn known_fields_match_the_records() {
     let global =
         GlobalRecord { sidebar: Some(Sidebar::Icons), inverted_bar: Some(true), ..factory_global(&S16).to_record() };
     assert_eq!(keys_of(&global), known_fields(SectionRef::Global));
-    assert_eq!(keys_of(&factory_default(&S16).to_record()), known_fields(SectionRef::Profile(0)));
     assert_eq!(keys_of(&factory_meta().to_record()), known_fields(SectionRef::ProfileMeta(0)));
     assert_eq!(keys_of(&ModelRecord::for_model(&S16)), known_fields(SectionRef::ModelId));
+    let profile = ProfileRecord { leds: Some(LedRef::Custom(0)), ..factory_default(&S16).to_record() };
+    assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
+    let preset = LedPreset { pressed: Some(Rgb(0)), ..LedPreset::default() }.to_record();
+    assert_eq!(keys_of(&preset), known_fields(SectionRef::LedPreset(0)));
 }
 
 #[test]

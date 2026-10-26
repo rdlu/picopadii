@@ -12,6 +12,7 @@ use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::KeyMap;
+use crate::leds::{LedRef, LedSetting};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -45,6 +46,10 @@ pub struct Global {
     pub default_mode: InputMode,
     /// Key → mode at plug-in; `None` entries as in `quick`.
     pub boot_keys: KeyMap<Option<InputMode>, MAX_BOOT_KEYS>,
+    /// The LED setting; see [`crate::resolve_leds`].
+    pub leds: LedSetting,
+    /// The lights of a profile that names none.
+    pub led_fallback: LedRef,
 }
 
 /// A slot's name and cycle flag, resolved.
@@ -66,6 +71,8 @@ pub struct Profile {
     pub fn_tap: KeyAction,
     /// Fn + key → action. Data only until the tap-hold engine (part E).
     pub shift: KeyMap<KeyAction, MAX_SHIFT_KEYS>,
+    /// The profile's lights; `None`: the global fallback.
+    pub leds: Option<LedRef>,
 }
 
 impl Default for ProfileMeta {
@@ -76,7 +83,7 @@ impl Default for ProfileMeta {
 }
 
 /// Checks that each key of `map` is on the model, once.
-fn check_keys<V, const N: usize>(
+pub(crate) fn check_keys<V, const N: usize>(
     map: &KeyMap<V, N>,
     section: SectionId,
     field: &'static str,
@@ -104,7 +111,11 @@ fn overlay<V: Clone, const N: usize>(
     Ok(())
 }
 
-fn text<const N: usize>(t: &WireText<N>, section: SectionId, field: &'static str) -> Result<String<N>, ConfigError> {
+pub(crate) fn text<const N: usize>(
+    t: &WireText<N>,
+    section: SectionId,
+    field: &'static str,
+) -> Result<String<N>, ConfigError> {
     match t {
         WireText::Ok(s) => Ok(s.clone()),
         WireText::TooLong(_) => Err(ConfigError::new(section, field, ErrorKind::TooLong { max: N as u16 })),
@@ -182,6 +193,12 @@ impl GlobalRecord {
             check_keys(b, s, "boot_keys", model)?;
             overlay(&mut g.boot_keys, b, s, "boot_keys")?;
         }
+        if let Some(l) = self.leds {
+            g.leds = l.check(s, "leds")?;
+        }
+        if let Some(l) = self.led_fallback {
+            g.led_fallback = l.check(s, "led_fallback")?;
+        }
         Ok(g)
     }
 }
@@ -201,6 +218,8 @@ impl Global {
             quick: Some(self.quick.clone()),
             default_mode: Some(self.default_mode),
             boot_keys: Some(self.boot_keys.clone()),
+            leds: Some(self.leds),
+            led_fallback: Some(self.led_fallback),
         }
     }
 
@@ -280,6 +299,9 @@ impl ProfileRecord {
             check_keys(m, s, "shift", model)?;
             overlay(&mut p.shift, m, s, "shift")?;
         }
+        if let Some(l) = self.leds {
+            p.leds = Some(l.check(s, "leds")?);
+        }
         Ok(p)
     }
 }
@@ -311,6 +333,8 @@ impl Profile {
             invert_y: Some(s.invert_y),
             fn_tap: Some(self.fn_tap),
             shift: Some(self.shift.clone()),
+            // Unset stays unset: "the global fallback" is a choice.
+            leds: self.leds,
         }
     }
 

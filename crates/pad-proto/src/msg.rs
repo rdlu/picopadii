@@ -77,6 +77,10 @@ pub enum SectionRef {
     /// The model this pad is set to (pad-config's `ModelRecord`).
     #[n(5)]
     ModelId,
+    /// A custom LED preset (pad-config's `LedPresetRecord`), 0-based,
+    /// below `MAX_LED_PRESETS` (16). An empty slot reads with total 0.
+    #[n(6)]
+    LedPreset(#[n(0)] u8),
 }
 
 impl SectionRef {
@@ -89,6 +93,7 @@ impl SectionRef {
             Self::Profile(n) => Some(SectionId::Profile(n)),
             Self::GameSlot => Some(SectionId::GameSlot),
             Self::ModelId => Some(SectionId::Model),
+            Self::LedPreset(n) => Some(SectionId::LedPreset(n)),
             Self::Model => None,
         }
     }
@@ -100,6 +105,7 @@ impl SectionRef {
             SectionId::Profile(n) => Self::Profile(n),
             SectionId::GameSlot => Self::GameSlot,
             SectionId::Model => Self::ModelId,
+            SectionId::LedPreset(n) => Self::LedPreset(n),
         }
     }
 
