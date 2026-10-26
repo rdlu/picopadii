@@ -92,6 +92,12 @@ decision. Each line links to the section that has the details.
   shift: the owner sees no burn-in risk on this panel); Turbo + a
   special key still opens its layer from any zen state. A tap is
   Turbo pressed and released within about 300 ms with no other key.
+- An "Xbox" input mode (owner, 2026-10-26, to build when a host needs
+  it): XInput without the channel's vendor interface, the four
+  interfaces of a real 360 pad only, for adapters and strict hosts; the
+  channel stays on EP0 there, as in Switch mode. Its own bcdDevice, so
+  Windows does not mix up the cached interface sets. A real 360 console
+  still needs authentication, which the pad cannot give.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
