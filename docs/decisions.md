@@ -78,7 +78,9 @@ decision. Each line links to the section that has the details.
   functions for gaming: profiles, LEDs, SOCD, D-pad, mode); Fn + Select
   a second layer (to define, probably more profiles); Fn + Capture the
   system layer (advanced, for example turbo settings; to define). Fn
-  with any other key stays the profile's shift layer.
+  with any other key toggles turbo on that key (the GP2040-CE habit;
+  owner, the same day), in place of the shift layer as the default.
+  The turbo engine moves into M2 for this.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
