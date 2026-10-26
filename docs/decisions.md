@@ -73,6 +73,12 @@ decision. Each line links to the section that has the details.
   first table): Start confirms and opens (the menu, an entry, keep a
   choice, hold 2 s for BOOTSEL); Home exits the layer from any page;
   Back goes back one level; Capture saves.
+- The Fn entry points (owner, 2026-10-26, after round 8): Fn held 3 s
+  or Fn + Home opens the main menu; Fn + Start the pad layer (the quick
+  functions for gaming: profiles, LEDs, SOCD, D-pad, mode); Fn + Select
+  a second layer (to define, probably more profiles); Fn + Capture the
+  system layer (advanced, for example turbo settings; to define). Fn
+  with any other key stays the profile's shift layer.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
