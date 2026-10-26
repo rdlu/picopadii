@@ -67,7 +67,8 @@ embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "cri
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }
 embassy-time = "0.5"
 embassy-sync = "0.8"
-embassy-usb = "0.6"
+# XInput has 5 interfaces with the channel; embassy-usb allows 4 by default.
+embassy-usb = { version = "0.6", features = ["max-interface-count-6"] }
 embassy-futures = "0.1"
 # The settings storage (src/storage.rs) and the config schema
 # (src/config.rs).
