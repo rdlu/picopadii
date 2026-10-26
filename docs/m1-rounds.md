@@ -576,3 +576,13 @@ it open after the go keys.
 | L14. Back to XInput | pass |
 | L16. BOOTSEL hotkey | pass (used to flash the part G build) |
 | G1. Theme picker | works, but not obvious that the screen is a preview: the bar should say so. Fix: during the preview the profile bar shows "Theme: Mac" (the theme's name) in place of the profile name |
+| G3. Theme keep | pass |
+| G5. Default mode | works; the page reads badly (the choice is the smallest text) |
+| G6. LEDs | works; the page reads badly |
+| G7. LEDs back | works; the page reads badly |
+
+Owner (2026-10-26): the main menu list "looks beautiful"; the submenus
+become classic full-screen lists in the same style, not a main-screen
+preview with the choice on the history line. The theme list draws each
+name in its own font, and the whole page redraws in the highlighted
+theme as the preview. LEDs: two rows (effect, brightness bar).
