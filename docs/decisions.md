@@ -69,6 +69,10 @@ decision. Each line links to the section that has the details.
   sun; BOOTSEL: a chip (Cozette U+F2DB). Status: unsaved is a
   hand-drawn floppy, mode pending an hourglass (Cozette U+F254).
   Cozette is MIT.
+- The system layer's fixed keys (owner, 2026-10-26, changed from §7.4's
+  first table): Start confirms and opens (the menu, an entry, keep a
+  choice, hold 2 s for BOOTSEL); Home exits the layer from any page;
+  Back goes back one level; Capture saves.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
