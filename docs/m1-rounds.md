@@ -652,3 +652,5 @@ only, the vendor interface ff/70/02 unbound.
 | N13. Theme list | pass. Owner: menu navigation should also confirm with A and the big Up, and go back with B, L3 and R3 |
 | N14. Default mode | pass. Owner: the main menu should also hold everything in the quick settings (a full menu for people used to menus) |
 | N15. LEDs | works, but changing the effect changes the page's font: a bug |
+| N11. Fn + hotkey | pass |
+| N16. BOOTSEL page | pass |
