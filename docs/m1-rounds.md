@@ -628,3 +628,15 @@ shows on the key map while held (T3). The default UF2
 | N17. Reading | N4–N16 in Modern B and Tiny8 (and the others if time) | log any text cut or hard to read, and where the badge sits |
 
 Log anything that reaches `evtest` while a layer is open.
+
+### Results (2026-10-26)
+
+First flash: the pad went to BOOTSEL right after boot. The crash record
+(`picotool save -r`) showed embassy-usb's "interface list full": XInput
+has 5 interfaces with the channel, embassy-usb allowed 4 (fixed:
+`max-interface-count-6`). Linux: 5 interfaces, xpad on interface 0
+only, the vendor interface ff/70/02 unbound.
+
+| Step | Result |
+|---|---|
+| N1. Fn on the key map | pass: Turbo shows while held; `evtest` quiet (T3 fixed) |
