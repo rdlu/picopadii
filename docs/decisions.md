@@ -33,6 +33,11 @@ decision. Each line links to the section that has the details.
 - M2 (2026-10-26): the theme is a global setting, set from gamepadii and
   by a quick function. Changes on the pad stay in RAM until the save
   key; an unsaved icon (not text) shows it. ([M2 plan](m2-plan.md))
+- GP2040-CE import (2026-10-26, owner in the gamepadii session): a
+  protobuf decoder for raw `picotool save` dumps goes in gamepadii's
+  `gp2040` backend, behind a feature, never in the firmware. Our flash
+  tool refuses, or warns, until gamepadii has a backup it can import.
+  ([§8.10](design/control-channel.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).

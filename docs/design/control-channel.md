@@ -351,7 +351,8 @@ play); after a gap the host reads `InputState`.
 config (channel v1.6 `READ_CONFIG`, plus the per-profile reads), so fork
 item 1 does not block M2. gamepadii keeps the fork's config as an
 opaque blob, and its import reads the decoded web-config JSON of the
-backup. Proposed by gamepadii, for the owner:
+backup. Proposed by gamepadii; the owner said yes to both (2026-10-26,
+in the gamepadii session):
 
 - An import from a raw `picotool save` dump (no gamepadii backup) needs a
   protobuf decoder: in gamepadii's `gp2040` backend, behind a feature.
