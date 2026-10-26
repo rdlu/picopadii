@@ -61,6 +61,9 @@ decision. Each line links to the section that has the details.
 - A profile switch with unsaved changes asks on the OLED first: A2
   saves, the same switch again discards. No automatic save, no silent
   loss. (2026-10-26, [M2 plan](m2-plan.md) part E)
+- Deleting a custom LED preset that a profile or the global setting
+  still uses is refused (216). gamepadii can offer to reset those users
+  first. (owner, 2026-10-26, [§8.10](design/control-channel.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
