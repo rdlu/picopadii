@@ -523,8 +523,25 @@ key held where a step says so.
 | L12. Restart | open; Mode; B3 (HID) | the pad leaves the bus and comes back as the HID gamepad (`lsusb`: `1209:0001`) within about 2 s; keys held through it send nothing until released; the profile and any unsaved change are kept (floppy) |
 | L13. Default mode | after L12: A2 in the layer; unplug, plug in with no key | the pad starts in HID; set XInput back the same way |
 | L14. Power cut | after a restart (L12), unplug and plug in | the saved default mode, not the restart's |
-| L15. Menu | open; A1; S1; S2 | "Menu: part G / S1: back"; S1 back to the keys; S2 closes |
+| L15. Menu | open; A1; Down, Up, thumb Up, extra Up; S1; A1; S2 | the list (Theme, Default mode, LEDs, BOOTSEL, with icons); the frame moves and wraps around; S1 back to the keys; A1 the list again; S2 closes |
 | L16. BOOTSEL | hold S1 + S2 + A1 2 s | BOOTSEL, as before (the S16 has a Fn key, so S1 + S2 is no combo) |
+
+Then the menu (M2 part G; configuration §7.4, "As built (M2 part G)";
+screen §6.8.3). The same UF2.
+
+| Step | Action | Expected |
+|---|---|---|
+| G1. Theme | open; A1; A1 (Theme); Right a few times; press B1 and Down | the whole screen redraws in each theme, the line "◀ Tiny8 7/8 ▶ A1 keep"; the pressed keys show in the key map; `evtest` shows nothing |
+| G2. Theme back | in G1: S1 | the list in the old theme; no floppy |
+| G3. Theme keep | Theme; Right; A1 | the list in the new theme, the floppy in its bar; S2: the main screen in it; A2 in the layer saves it (plug in again: kept) |
+| G4. Bar settings | with an inverted bar or the icon sidebar set from gamepadii (or after G3 on Tiny8) | the preview keeps them in every theme |
+| G5. Default mode | Default mode; Left, Right; A1 on HID | "Running now: XInput"; the line "◀ HID ▶ A1 next plug-in"; no re-enumeration (`lsusb`); A2, unplug, plug in: HID; set XInput back |
+| G6. LEDs | LEDs; Up, Down; Left/Right | the LEDs change at once in 10 % steps (0: off); the line "◀ Pressed ▶ ▲▼ 60% A1 keep"; Left/Right: From profile and Pressed only |
+| G7. LEDs back | in G6: S1, then again with S2 | the LEDs go back to the old brightness at once; no floppy |
+| G8. LEDs keep | LEDs; Up twice; A1 | the list shows the new level; the floppy; the sidebar's `LED` line after S2 |
+| G9. BOOTSEL, let go | BOOTSEL; hold A1 1 s, let go | the bar fills, then empties; nothing else |
+| G10. BOOTSEL | BOOTSEL; hold A1 2 s | the pad goes to BOOTSEL (`picotool info`), as with the hotkey |
+| G11. Reading | each page in each theme (G1) | log any text that is cut or hard to read, and how the frame of the list reads |
 
 Log anything that leaks into `evtest`, a label that is hard to read,
 and the restart time.

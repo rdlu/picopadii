@@ -457,8 +457,7 @@ next hardware round, `docs/m1-rounds.md`).
   moves). Keys held when it closes, and the key that closed it, wait
   for their release, so nothing leaks into the game.
 - *Fixed keys*: S2 closes, S1 goes back (on the first page: closes), A1
-  opens the menu (a placeholder page until part G: "Menu: part G /
-  S1: back"), A2 saves every changed section (the OLED says "Save: done"
+  opens the menu (part G, below), A2 saves every changed section (the OLED says "Save: done"
   or "Save: failed").
 - *Quick functions* (the defaults above): Fav 1–4 switch to slots 0–3
   (the active one is underlined; a press on it does nothing). Colour−
@@ -498,3 +497,39 @@ next hardware round, `docs/m1-rounds.md`).
 - *Cost*: core 0 pays two compares a pass while nothing happens (the
   engine, and the hand-off of an opening or a press to core 1: one
   atomic and the wake signal, only on those passes).
+
+**As built (M2 part G, 2026-10-26): the small menu.** Not yet tried on
+the S16. A1 in the system layer opens it (`pad-rp/src/menu.rs`, pure,
+host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
+
+- *The list*: Theme, Default mode, LEDs, BOOTSEL, each with its icon.
+  Up/Down move (both Up keys of the S16; around the ends), A1 or Right
+  opens an entry, S1 goes back to the keys page, S2 closes the layer.
+  The cursor stays where it was for the next time.
+- *The picker line* (owner, 2026-10-26): inside an entry Left/Right
+  change the choice and the bottom line shows it, A1 keeps it (RAM: the
+  unsaved icon) and goes back to the list, S1 goes back without it, S2
+  closes the layer without it. Until A1 the choice is a preview: the
+  RAM config does not change.
+- *Theme*: the whole screen is the main screen in the chosen theme, with
+  the user's inverted bar and sidebar settings, and the key map live
+  (the host still gets the neutral report); "◀ Tiny8 7/8 ▶ A1 keep".
+- *Default mode*: XInput, HID, keyboard, Switch (not learn mode); A1
+  makes it the global default mode. The line says "A1 next plug-in":
+  no re-enumeration here, the layer's input mode picker does that.
+- *LEDs*: one entry, two axes. Left/Right the LED setting: "From
+  profile", then the built-in effects that the lights run (M2:
+  `Pressed`). The effects of M3 are not offered yet, since their
+  preview would show `Pressed`; they join the list when
+  `LedEffect::implemented` says so. A setting that gamepadii set and the
+  lights cannot show yet (an M3 effect, a custom preset) stays as a
+  choice, marked `M3`, so A1 on it changes nothing. Up/Down the
+  brightness, in 10 % steps (0 is off). The lights preview the
+  brightness at once (the service puts it in the snapshot); "◀ Pressed
+  ▶ ▲▼ 60% A1 keep". A1 keeps both.
+- *BOOTSEL*: "A1 hold 2 s: BOOTSEL · S1 back". While A1 is held a bar
+  fills; at 2 s the pad restarts into the ROM's USB bootloader, the path
+  of the BOOTSEL hotkey (after any flash step). A release before that
+  does nothing. Core 0 sends only presses, so core 1 reads A1 from the
+  snapshot each 20 ms during the hold.
+- *Cost*: none on core 0; the drawing and the hold are on core 1.

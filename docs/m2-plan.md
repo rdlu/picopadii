@@ -4,7 +4,7 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Parts A, B, D and H are built, and
+2026-10-25, for the owner's review. Parts A, B, D, E, G and H are built, and
 the host side of part C (2026-10-26).
 
 ## Goal and exit test
@@ -33,7 +33,7 @@ Exit test, on the S16:
 | D | **Done** (2026-10-26, [below](#part-d-profiles-at-run-time-done); host tests only). Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
 | E | **Done** (2026-10-26, [below](#part-e-the-fn-key-and-the-system-layer-done); host tests only). The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode, the unsaved-changes prompt on a profile switch (the OLED asks: "unsaved changes: A2 save · switch again to discard"; owner, 2026-10-26). The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
 | H | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The LED theme in the schema (no effects yet): a profile points to a built-in effect or a custom preset; custom presets are their own sections (up to 16, a colour per key, an effect and its speed); the global LED setting is "From profile", a built-in, or a custom one. M3 builds the effects. | `pad-config`, `pad-proto` | A, C |
-| G | A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LEDs (one entry with two axes: Left/Right the LED effect, Up/Down the brightness; the LEDs themselves are the live preview, and the picker line shows both, "◀ Static ▶ ▲▼ 60% A1 keep"; M2 has only the current effect, M3 adds the others), BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |
+| G | **Done** (2026-10-26, [below](#part-g-the-small-menu-done); host tests only). A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LEDs (one entry with two axes: Left/Right the LED effect, Up/Down the brightness; the LEDs themselves are the live preview, and the picker line shows both, "◀ Static ▶ ▲▼ 60% A1 keep"; M2 has only the current effect, M3 adds the others), BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |
 | F | The gamepadii backend for the new firmware, next to the `gp2040` one. | gamepadii (its agents) | C |
 
 The settings that the M1 rounds asked for go into the schema: the
@@ -275,3 +275,37 @@ it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the
   schema's key actions have no code for them, and adding one changes
   pad-proto's CDDL. No turbo engine, so the S16's Fn tap does nothing.
   The Fn key on GPIO 14 is not confirmed on the S16 yet.
+
+## Part G: the small menu (done)
+
+Built 2026-10-26, on host tests only (the S16 is lent; the next round
+tries it, [M1 rounds](m1-rounds.md#next-round-the-turbo-key-gpio-14),
+G1–G11). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key)
+("As built (M2 part G)") and screen [§6.8.3](design/screen.md#683-the-system-layer-and-the-status-marks).
+
+- **The logic:** `pad-rp/src/menu.rs` (pure; host tests in
+  `host-tests/tests/menu.rs`): the list, the four entries, the preview
+  until A1, the BOOTSEL hold. `layer.rs` changes only at the A1 hook:
+  the menu's state in the layer, its page's keys, and a `bootsel`
+  outcome.
+- **The screens:** `pad-screen`'s `menu.rs`: the list, the picker line
+  (over the main screen, `MainScreen::draw_picker`, or under a text
+  page), and the hold bar. Tests: every page fits in every shipping
+  theme, on the S16 and the S13, with the bar normal and inverted.
+  Previews: `overview-menu.png`, `overview-menu-pages.png`.
+- **LED effects:** the entry offers only what the lights run ("From
+  profile" and `Pressed` in M2); M3's effects join by themselves
+  (`LedEffect::implemented`). A setting from gamepadii that the lights
+  cannot show yet stays a choice, marked `M3`.
+- **Core 0:** unchanged. The service on core 1 reads A1 from the
+  snapshot each 20 ms, only while A1 is held on the BOOTSEL page. The
+  BOOTSEL call moved to `restart.rs` (core 0's hotkey and the menu share
+  it).
+- **Sizes** (RP2040, release, default build, `arm-none-eabi-size`):
+  flash 163 012 → 170 908 bytes (+7 896: the list, the picker line
+  and its pages, the menu logic); static RAM 30 704 → 30 744 bytes
+  (+40: the menu state in the layer and its view).
+- **Open:** the list frames the selected line (the history's held
+  mark); the round decides if it reads well, or an inverted line is
+  wanted. The default mode entry does not re-enumerate (the layer's
+  picker does).

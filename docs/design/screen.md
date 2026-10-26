@@ -187,20 +187,52 @@ on the S16 and the S13 in every shipping theme.
 
 **Messages and text pages.** After a cycle key (or the save key) a
 framed banner over the screen shows the title and the new value for
-1.5 s. The menu placeholder and the unsaved-changes prompt are text
-pages, centred, in the small font (Tiny8 when a line does not fit).
+1.5 s. The unsaved-changes prompt is a text page, centred, in the small
+font (Tiny8 when a line does not fit).
 
-![A banner, the unsaved-changes prompt, the menu placeholder](screen-images/overview-system-pages.png)
+![A banner, the unsaved-changes prompt, the menu's list](screen-images/overview-system-pages.png)
+
+**The menu** (M2 part G, A1 in the layer; configuration §7.4, "As built
+(M2 part G)"). Pad-screen's `menu.rs` draws it.
+
+- *The list*: the bar as on the main screen (the title "Menu", the
+  unsaved icon, normal or inverted), then one line per entry: the icon
+  (Cozette's display, the gamepad, the sun, Cozette's chip), the label,
+  and the value at the right (`Modern B`, `XInput`, `60%`) when every
+  value fits; with the 8-pixel fonts none do, and the list shows the
+  labels alone. The selected line is in a 1 px frame, 1 px away from the
+  ink, as the held mark of the history (inverted text did not read well
+  in the 3 × 5 font). Four lines fit under every theme's bar.
+- *The picker line*: inside an entry the bottom line (a rule, then the
+  line) says what Left/Right pick and what A1 does:
+  `◀ Tiny8 7/8 ▶ A1 keep`. The fonts are ASCII, so ◀ ▶ and ▲▼ (one
+  3 × 5 drawing) and the middle dot are drawn, centred on the capitals.
+  The text is in the theme's small font, else Tiny8's 3 × 5 (the 8-pixel
+  fonts need it for every line).
+- *Over the main screen* (the theme and the LEDs entries): the line takes
+  the history's band; the rest is the main screen, live. The theme entry
+  draws it in the theme it shows, the LEDs entry with the brightness it
+  shows (the lights show it too).
+- *Under a text page* (the default mode, BOOTSEL): the lines centred
+  above the line; the BOOTSEL confirmation has a bar that fills while A1
+  is held.
+
+Tests check that every page fits, inside the screen and with nothing
+over the line, in every shipping theme, over the S16's and the S13's
+main screen, with the bar normal and inverted.
+
+![The menu: the list, the theme picker, the LEDs entry](screen-images/overview-menu.png)
+
+![The menu: the default mode, BOOTSEL held, the list with the other bar](screen-images/overview-menu-pages.png)
 
 **Status marks** (owner, 2026-10-26). *Unsaved*: an 8 × 8 floppy disk
 after the profile name in the bar (in the bar's colour, so it inverts
 with the bar); it replaces the `*` of M1. *Pending mode* (the active
 profile's mode differs from the running one): Cozette's hourglass
 (U+F254), 5 × 5 after the mode in the text sidebar, 8 × 8 in place of
-the gamepad in the icon sidebar. The menu of part G gets Cozette's
+the gamepad in the icon sidebar. The menu of part G has Cozette's
 display (U+F108) for the theme, the gamepad for the default mode, the
-sun for the LEDs and Cozette's chip (U+F2DB) for BOOTSEL; they are in
-`icons.rs` already.
+sun for the LEDs and Cozette's chip (U+F2DB) for BOOTSEL.
 
 ![Unsaved and pending: normal bar, inverted bar, icon sidebar](screen-images/overview-status.png)
 
@@ -211,5 +243,5 @@ sun for the LEDs and Cozette's chip (U+F2DB) for BOOTSEL; they are in
 ### 6.8.5 Milestones
 
 M0: smoke test (the I2C pins, SSD1306 or SH1106, the pressed keys). M1:
-this main screen, simple. M2: the system layer screen. M3: the polished
+this main screen, simple. M2: the system layer screen and the small menu. M3: the polished
 main screen. M4: the full menu, splash, saver ([roadmap](../roadmap.md)).
