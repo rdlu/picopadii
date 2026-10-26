@@ -60,6 +60,7 @@ const SET_INTERFACE: u8 = 0x0B;
 const DT_DEVICE: u8 = 0x01;
 const DT_CONFIG: u8 = 0x02;
 const DT_STRING: u8 = 0x03;
+const DT_BOS: u8 = 0x0F;
 
 /// US English, the only language.
 const LANG_EN_US: u16 = 0x0409;
@@ -142,6 +143,16 @@ impl Ep0 {
                 1 | 2 => Reply::Data(vec![0, 0]),
                 _ => Reply::Stall,
             },
+            // MS OS 2.0 (the PC identities with the control channel): the
+            // descriptor set that binds WinUSB to the vendor interface.
+            (0x40, code)
+                if s.request_type == 0xC0
+                    && code == pad_identity::channel::MS_OS_20_VENDOR_CODE
+                    && s.index == pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
+                    && self.descriptors.ms_os_20.is_some() =>
+            {
+                Reply::Data(self.descriptors.ms_os_20.unwrap_or_default().to_vec())
+            }
             // The identity's own requests: for XInput, the capabilities
             // (xpad asks for the input ones on open), as the firmware
             // answers them.
@@ -198,6 +209,14 @@ impl Ep0 {
         match (kind, index) {
             (DT_DEVICE, 0) => Reply::Data(self.descriptors.device_descriptor().to_vec()),
             (DT_CONFIG, 0) => Reply::Data(self.config.clone()),
+            // USB 2.1 (bcdUSB 0x0210, the identities with MS OS 2.0).
+            (DT_BOS, 0) => {
+                let mut b = [0u8; 64];
+                match self.descriptors.write_bos(&mut b) {
+                    Some(n) => Reply::Data(b[..n].to_vec()),
+                    None => Reply::Stall,
+                }
+            }
             (DT_STRING, 0) => Reply::Data(vec![4, DT_STRING, LANG_EN_US as u8, (LANG_EN_US >> 8) as u8]),
             (DT_STRING, n) => match self.string(n) {
                 Some(s) => Reply::Data(string_descriptor(s)),
@@ -269,7 +288,7 @@ mod tests {
         assert_eq!(total as usize, e.config().len());
         let whole = data(e.handle(&setup([0x80, 0x06, 0x00, 0x02, 0, 0, 0xFF, 0xFF]), 0));
         assert_eq!(whole, e.config());
-        assert_eq!(whole[4], 4, "four interfaces");
+        assert_eq!(whole[4], 5, "the capture's four, and the control channel's");
     }
 
     #[test]
@@ -285,7 +304,10 @@ mod tests {
         // Index 4 is the XSM3 interface string.
         let xsm3 = data(e.handle(&setup([0x80, 0x06, 0x04, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
         assert_eq!(xsm3, string_descriptor(DESCRIPTORS.interfaces[3].string.unwrap()));
-        assert_eq!(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
+        // Index 5 is the control channel's interface string.
+        let channel = data(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
+        assert_eq!(channel, string_descriptor(pad_identity::channel::STRING));
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x06, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
         // The Microsoft OS string descriptor is not part of this identity.
         assert_eq!(e.handle(&setup([0x80, 0x06, 0xEE, 0x03, 0, 0, 0x12, 0]), 0), Reply::Stall);
     }
@@ -324,8 +346,28 @@ mod tests {
         assert_eq!(data(e.handle(&setup([0x80, 0x08, 0, 0, 0, 0, 1, 0]), 1)), [1]);
         assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 2, 0, 0, 0]), 1), Reply::Ack);
         assert_eq!(e.handle(&setup([0x01, 0x0B, 1, 0, 0, 0, 0, 0]), 1), Reply::Stall);
-        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 4, 0, 0, 0]), 1), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 4, 0, 0, 0]), 1), Reply::Ack);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 5, 0, 0, 0]), 1), Reply::Stall);
         assert_eq!(data(e.handle(&setup([0x81, 0x0A, 0, 0, 1, 0, 1, 0]), 1)), [0]);
+    }
+
+    /// USB 2.1: the BOS with the MS OS 2.0 platform capability, and the
+    /// descriptor set on its vendor code (the firmware's bytes).
+    #[test]
+    fn bos_and_ms_os_20() {
+        use pad_identity::channel::{MS_OS_20_DESCRIPTOR_INDEX, MS_OS_20_VENDOR_CODE};
+        let e = ep0();
+        let bos = data(e.handle(&setup([0x80, 0x06, 0x00, 0x0F, 0, 0, 0xFF, 0]), 0));
+        let mut want = [0u8; 64];
+        let n = DESCRIPTORS.write_bos(&mut want).unwrap();
+        assert_eq!(bos, want[..n]);
+        let [idx, _] = MS_OS_20_DESCRIPTOR_INDEX.to_le_bytes();
+        let set = data(e.handle(&setup([0xC0, MS_OS_20_VENDOR_CODE, 0, 0, idx, 0, 0xFF, 0]), 0));
+        assert_eq!(set, DESCRIPTORS.ms_os_20.unwrap());
+        // The capture's descriptors have neither.
+        let capture = Ep0::new(pad_identity::xinput::DESCRIPTORS_NO_CHANNEL, Vec::new());
+        let set = capture.handle(&setup([0xC0, MS_OS_20_VENDOR_CODE, 0, 0, idx, 0, 0xFF, 0]), 0);
+        assert_eq!(set, Reply::Stall);
     }
 
     #[test]

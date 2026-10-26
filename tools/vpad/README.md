@@ -13,6 +13,13 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 (the Switch pad, 0f0d:0092) and `learn` (button *n* is GPIO *n*,
 1209:0003); the last four through hid-generic.
 
+The PC identities (`xinput`, `hid`, `keyboard`) have the control
+channel's vendor interface (M2 part C), as the firmware builds them, and
+`vpad` runs the firmware's own channel code behind it
+(`src/channel.rs`, through `pad-rp-host-tests`), on a RAM store that
+starts empty each run. EP0 answers the channel's requests in every
+identity but `learn`, the BOS, and the MS OS 2.0 set.
+
 ## Set up (each boot)
 
 Load the modules. This needs root:
@@ -52,6 +59,18 @@ test cannot open `/dev/input/eventN`, add a rule for the dummy bus:
 SUBSYSTEM=="input", KERNEL=="event*", DEVPATH=="*dummy_hcd*", TAG+="uaccess"
 ```
 
+The channel tests talk to the pad through usbfs (`/dev/bus/usb/...`, as
+libusb does). A rule for the devices on the dummy bus
+(`/etc/udev/rules.d/71-vpad-input.rules` holds the evdev one; this line
+can go next to it):
+
+```
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", DEVPATH=="*dummy_hcd*", TAG+="uaccess"
+```
+
+Without it the channel tests check the interfaces in sysfs, say `SKIP
+the channel part` and pass.
+
 `vpad` touches only the dummy UDC (`dummy_udc.0`). It does not touch
 real USB devices.
 
@@ -90,8 +109,18 @@ cargo test -p vpad --test xpad -- --nocapture
 ```
 
 Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
-`hori`, `learn`): cargo runs test binaries one at a time, so only one virtual pad
+`hori`, `learn`, and `channel_xinput`, `channel_hid` for the control
+channel): cargo runs test binaries one at a time, so only one virtual pad
 is on the dummy UDC at once.
+
+The channel tests (M2 part C) start `vpad xinput` and `vpad hid` and
+check that the kernel driver (xpad, usbhid) binds only its own
+interfaces and that no driver takes the vendor interface (class
+`ff/70/02`). With usbfs access they then read the BOS and the MS OS 2.0
+set, send `Hello` and `Status` on EP0, claim the vendor interface, and
+on its interrupt endpoints send `Hello`, read `GetSection(Model)` in
+parts, and write a profile to slot 2 with `Begin`, `Put`, `Apply` and
+`Save`; `ListProfiles` on EP0 then shows it.
 
 The keyboard test presses keys only when it can open the evdev node and
 grab it (`EVIOCGRAB`), so nothing reaches the desktop. Keyboard nodes are
@@ -128,6 +157,11 @@ example Steam) can also hide the events.
   capabilities, as from the firmware (`pad_identity::xinput::capabilities`).
   A first-party wired pad stalls it.
 - `vpad` sends a report each time the host polls, not only on change.
+- The channel: a refused `Submit` on EP0 is logged, not stalled
+  (`raw_gadget` acks the status stage with the data). A request that
+  restarts the pad (`SetMode`, `Restart`, `FactoryReset`) is answered and
+  logged; the virtual pad does not restart. No input events (`vpad` has
+  no keys, only buttons); `InputState` reads no keys.
 - For the HID identities, EP0 answers the HID and report descriptors and
   acks SET_IDLE, SET_PROTOCOL and SET_REPORT (the keyboard LEDs, logged);
   GET_REPORT stalls.

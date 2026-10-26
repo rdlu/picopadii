@@ -387,7 +387,7 @@ changed none.
 The crate is `no_std` with no allocator, and the firmware will use the
 same code. It has the constants, the framing, the messages, the error
 codes, the session state machines, the CDDL spec and the golden
-fixtures. The firmware glue (`pad-rp/src/channel.rs`) comes later. MSRV
+fixtures. The firmware side is below ("As built (M2 part C, firmware)"). MSRV
 1.99, the workspace's `rust-version`, the same as gamepadii's.
 
 **Constants** (`pad_proto::usb`, `pad_proto`):
@@ -728,6 +728,138 @@ evolution tests check that an unknown field is skipped, a missing
 optional field is `None`, an unknown code or event kind is "not set",
 and that each golden reply still decodes with a new field added.
 
+#### As built (M2 part C, firmware, `pad-rp`, 2026-10-26)
+
+Built on host tests and the virtual pad only. The S16 is lent, so no
+round has tried it yet ([m2-plan](../m2-plan.md#part-c-the-control-channel-done),
+the hardware checklist).
+
+**Where the code is.** All of it is pure except `link.rs` and the USB
+glue, and the host tests include the same files:
+
+| File | Core | What |
+|---|---|---|
+| `pad-rp/src/front.rs` | both, under one lock | the USB side: two inboxes (EP0, vendor), the session and its reply cache, the published `Hello` reply, `Status`, the profile and LED preset lists, the event ring, the vendor outbox |
+| `pad-rp/src/channel.rs` | 1 | the work: `serve` takes a request, `Service::handle` does it on the RAM config, the reply goes into the cache; the slot index, the overlay, the transaction, the game slot, the tokens; `publish`, the config events (`Watch`), the input events (`Actions`) |
+| `pad-rp/src/link.rs` | 0 and 1 | the shared `Front` (a `CriticalSectionRawMutex`, one RP2040 spinlock), the vendor endpoint tasks, the input edge queue, core 0's flash as core 1's `Storage` |
+| `pad-rp/src/usb.rs` | 0 | the BOS capability, the MS OS 2.0 set on `0x71`, the channel's vendor requests on EP0 |
+| `pad-rp/src/config_service.rs` | 1 | runs `serve` after the layer's keys, then publishes; carries out a restart after the reply has gone |
+
+**Non-blocking.** The USB handler (EP0) and the two endpoint tasks only
+copy: a frame into an inbox, a reply or a published read out of the
+`Front`. Each holds the lock for one copy (at most 512 bytes for an EP0
+read, 576 for an IN frame); no decode, encode or CRC runs under it. A
+direct read (`Status`, `ListProfiles`, `ListLedPresets`, `Events`,
+`InputState`, `Hello`) is answered on core 0 from what core 1 published
+last, with the front's own small CBOR writer (`front::Cbor`, the same
+bytes as minicbor's; a test checks each). Everything else waits in an
+inbox: `Submit` takes it and wakes the config service, which decodes,
+validates, encodes and computes the CRCs on core 1, between its other
+work. Flash goes through core 0's storage task, one step per input pass
+(part B), so a save never stops the input for more than one flash step.
+The input pass gains one compare per pass (the debounced pins against
+the last pass's) and, only on a pass where they changed, a 20-byte copy
+into the edge queue; core 1 names the keys and their actions and
+encodes the events. A press of a shift key with a system action sets a
+bit for core 1, nothing more.
+
+**The rules as built** (the design's, with what the code chose):
+
+- **One request in work at a time.** Core 1 serves the inboxes one after
+  the other, so `300 Busy` comes only from the EP0 inbox: a `Submit`
+  while another EP0 request waits or is in work stalls, and `Status`'s
+  `last_result` says 300. The same frame again is a retry: taken, and it
+  changes nothing. The vendor OUT task reads no packet while its inbox
+  is full, so the host's next write waits (NAK).
+- **The reply cache** is pad-proto's (2 clients, `306` for an evicted
+  reply). `Collect` for the seq in the EP0 inbox answers `Pending`
+  before it looks in the cache. The vendor interface's direct reads and
+  its `Hello` are answered at once and not cached.
+- **The vendor outbox holds one frame.** The IN task sends it, then the
+  event batches (after a `Hello` on that interface). If a host does not
+  read the IN endpoint and sends a second request, the first reply is
+  replaced; the host's retry gets it from the cache.
+- **Writes.** The globals and the active profile are the RAM config, as
+  for the system layer; `Save` writes them. A write to another slot, its
+  name or an LED preset goes into an **overlay** in RAM (up to 16
+  sections) until `Save` writes it or `Revert` drops it; a switch to
+  such a slot reads the overlay. The pad's save key saves the overlay
+  too, and the unsaved mark counts it.
+- **`Apply`** checks the length and the CRC-32, then decodes, resolves
+  and validates every staged section (pad-config's checks, the LED
+  presets with pad-config's `check_presets`, `216`) before it changes
+  anything. `Done.ignored` and `ignored_more` come from
+  `pad_proto::ignored`. The staging buffer is 4096 bytes (Hello's
+  `staging_len`), at most 40 sections.
+- **Tokens:** `302` (`Save` over a newer record), `307` (a host's
+  `SetProfile` over unsaved changes) and `305` (`FactoryReset`) each
+  refuse with a fresh random token; the same request with it does it.
+  The pad never asks on the OLED for a host.
+- **`ClearProfile`** of the active slot refuses (`200`, "active profile:
+  switch first"). **`SetProfile`** to an empty slot is `212`.
+  `persist` also sets `default_profile` in RAM.
+- **The game slot** runs in RAM only. A profile switch, `Revert`, a
+  change from the pad's keys, or a restart clears it.
+- **`SetMode { one_boot }`**: without `one_boot` it sets the global
+  default mode in RAM; with it, the next boot only. Either replies with
+  the restart pending; **`Restart { into }`** to the pad restarts through
+  part E's hand-off (the RAM config's unsaved parts survive; the overlay
+  does not), to BOOTSEL as the menu does. `ConfigIdentity` is `500`
+  until M4. **`FactoryReset`** formats the storage and reboots with no
+  hand-off. The restart waits until the reply has reached the host (the
+  host collected it, or the IN endpoint sent it) or 100 ms, then for the
+  flash to be idle.
+- **Events:** a ring of 64 encoded events (32 bytes each). Input edges
+  carry the key ID, up or down, the logical action (the profile's map,
+  or the shift layer's or the game slot's), and the time of the pass.
+  Profile, mode, system layer, `config_gen`, game slot and restart
+  pending events come from a diff after each wake of the config service.
+  `Events { since }` on EP0 reads the ring; the vendor interface gets
+  them pushed. Edges dropped while core 1 is behind are counted, not
+  queued (32 edges of queue).
+- **`Hello`**: `build_id` is the git hash (`+` when the tree had
+  changes), `board_uid` the flash chip's unique ID (zeros on the RP2350,
+  whose flash driver has no read for it).
+
+**The shift layer's system actions** (pad-config codes 4–10, in the
+CDDL): SOCD cycle, D-pad mode cycle, brightness up and down, LED effect
+cycle, profile next and previous. Core 0 passes the press; core 1 runs
+it on the RAM config, as the system layer's quick functions do (the
+change is unsaved; a profile switch over unsaved changes shows "Unsaved
+changes, save first" and does not switch).
+
+**Descriptors** (`pad-identity`): the XInput identity has five
+interfaces (the capture's four, then the vendor interface 4 on EP
+`0x87`/`0x07`), bcdUSB `0x0210`, a BOS with the MS OS 2.0 platform
+capability, and a descriptor set with the CCGP device feature (the
+device class is `0xFF`, so Windows splits the functions only with it)
+and a function subset for interface 4: the `WINUSB` compatible ID and
+the device interface GUID `{322E3D9D-9982-41F8-9303-AB4256016C2F}`. The
+HID and keyboard identities have two interfaces (the vendor one is 1)
+and the same set without the CCGP feature. The Switch and learn identities have neither; the
+Switch keeps the channel on EP0. The capture stays as a fixture
+(`DESCRIPTORS_NO_CHANNEL`), and the `no-channel-interface` feature
+builds it (`pad-rp-rp2040-m1-no-channel.uf2`): the channel then runs on
+EP0 only.
+
+**Sizes** (RP2040, release, default build, `arm-none-eabi-size`, against
+part G): flash 171 272 → 261 192 bytes (+89 920: pad-proto's messages and
+their minicbor code about 20 KB, the work in `channel.rs` about 25 KB,
+pad-config's encoders the firmware did not have yet, the front); static
+RAM 30 744 → 60 176 bytes (+29 432: the config service's task now holds
+the channel's service, its 4 KB staging buffer, the overlay and the
+2 KB reply buffer, about 20 KB; the `Front` 6.9 KB; the vendor tasks).
+
+**Tests.** `pad-rp/host-tests/tests/channel.rs` (23 tests): the direct
+reads against minicbor's bytes, the model data in parts, retries,
+`Busy`, header checks, eviction, transactions (good, bad CRC, stale
+`Begin`), the LED preset check, `ignored`, `302`, `307`, the factory
+reset, `SetMode` and `Restart`, the game slot, `Revert`, the vendor
+interface and its pushed events, the ring, the input edges, the config
+events, the profile cycle. `modes.rs` checks where the vendor interface
+is and that its descriptors fit the buffers. The virtual pad runs the
+same code (below, and `tools/vpad/README.md`).
+
 ### 8.11 The transport in M2 (2026-10-26)
 
 The owner asked for the best transport, not the fork's shape. gamepadii
@@ -797,6 +929,20 @@ The pad keeps only the minimum safety for hosts without the daemon (a
 flash tool, a WebUSB page, Windows, the CLI alone): the token, the safe
 retry, `Header::answers`, a reply cache of 2 slots, and 306
 ReplyEvicted.
+
+**As built (firmware, 2026-10-26).** As designed: the vendor interface
+in the three PC identities, EP0 in every identity but learn, events
+pushed on the IN endpoint after a `Hello` on the interface. Details in
+§8.10, "As built (M2 part C, firmware)". The virtual pad serves the
+same descriptors and runs the firmware's channel code
+(`tools/vpad/src/channel.rs`); its tests `channel_xinput` and
+`channel_hid` check that xpad and usbhid bind only their own interfaces
+with the vendor one present, and talk to it through usbfs (BOS, the MS
+OS 2.0 set, `Hello` and `Status` on EP0, then on the interface `Hello`,
+`GetSection(Model)`, `Begin`/`Put`/`Apply`/`Save`). Not yet tried on
+real hosts: Windows with the five-interface XInput identity (xusb22 on
+interface 0, WinUSB on 4 through the CCGP subset) is the first item of
+the next hardware round.
 
 ### 8.8 The plan by milestone
 

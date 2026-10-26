@@ -1,11 +1,16 @@
 //! The gadget loop: events from `raw_gadget`, EP0 replies, and one thread
-//! each for the report endpoint (IN) and the feedback endpoint (OUT).
+//! each for the report endpoint (IN) and the feedback endpoint (OUT); for
+//! an identity with the control channel's vendor interface, one thread
+//! each for its two endpoints too.
 
+use crate::channel::{self, Channel};
 use crate::endpoints::{endpoint_descriptors, patch_config, plan};
 use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::{Frame, PinSample};
 use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput};
+use pad_proto::frame::{Assembled, Packets, Reassembler};
+use pad_rp_host_tests::mode::Mode;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,6 +30,9 @@ pub struct Identity {
     pub vendor_in: Option<VendorIn>,
     /// The report descriptor of interface 0, for a HID identity.
     pub hid_report: Option<&'static [u8]>,
+    /// The firmware mode, for the control channel on EP0 (every mode but
+    /// learn) and on the vendor interface (the PC identities).
+    pub mode: Option<Mode>,
 }
 
 pub const XINPUT: Identity = Identity {
@@ -34,6 +42,7 @@ pub const XINPUT: Identity = Identity {
     feedback: xinput::feedback,
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
+    mode: Some(Mode::XInput),
 };
 
 pub const HID_GAMEPAD: Identity = Identity {
@@ -43,6 +52,7 @@ pub const HID_GAMEPAD: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hid_gamepad::REPORT_DESCRIPTOR),
+    mode: Some(Mode::Hid),
 };
 
 pub const KEYBOARD: Identity = Identity {
@@ -52,6 +62,7 @@ pub const KEYBOARD: Identity = Identity {
     feedback: keyboard::feedback,
     vendor_in: None,
     hid_report: Some(keyboard::REPORT_DESCRIPTOR),
+    mode: Some(Mode::Keyboard),
 };
 
 pub const HORI: Identity = Identity {
@@ -61,6 +72,7 @@ pub const HORI: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hori::REPORT_DESCRIPTOR),
+    mode: Some(Mode::Switch),
 };
 
 pub const LEARN: Identity = Identity {
@@ -70,6 +82,7 @@ pub const LEARN: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(learn::REPORT_DESCRIPTOR),
+    mode: None,
 };
 
 /// Every identity, by the name on the command line.
@@ -112,6 +125,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
     let mut ep0: Option<Ep0> = None;
     let mut configuration = 0u8;
     let mut started = false;
+    let chan = id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some()));
 
     loop {
         let e = g.fetch_event()?;
@@ -128,6 +142,18 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                 if ep0.is_none() {
                     ep0 = Some(build_ep0(&g, id, &endpoints)?);
                 }
+                // The control channel's vendor requests to the device.
+                if let Some(c) = &chan
+                    && let Some(result) = channel_ep0(&g, c, &setup)
+                {
+                    if opts.verbose {
+                        eprintln!("vpad: ep0 {setup:02x?} -> channel");
+                    }
+                    if let Err(err) = result {
+                        eprintln!("vpad: ep0 {setup:02x?}: {err}");
+                    }
+                    continue;
+                }
                 let reply = ep0.as_ref().unwrap().handle(&setup, configuration);
                 if opts.verbose {
                     eprintln!("vpad: ep0 {setup:02x?} -> {reply:02x?}");
@@ -142,7 +168,10 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                     Reply::Configure(value) => {
                         if value != 0 && !started {
                             let config = ep0.as_ref().unwrap().config();
-                            start_endpoints(&g, id, config, &shared, opts.verbose)?;
+                            let handles = start_endpoints(&g, id, config, &shared, opts.verbose)?;
+                            if let Some(c) = &chan {
+                                start_channel(&g, id, config, &handles, c)?;
+                            }
                             g.vbus_draw(u32::from(id.descriptors.device.max_power_ma / 2))?;
                             started = true;
                         }
@@ -163,6 +192,9 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                 // The endpoints stay enabled; the threads retry until the
                 // host configures the device again.
                 eprintln!("vpad: reset");
+                if let Some(c) = &chan {
+                    c.reset();
+                }
                 configuration = 0;
                 shared.configured.store(false, Ordering::SeqCst);
             }
@@ -175,6 +207,91 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
             other => eprintln!("vpad: event {other}"),
         }
     }
+}
+
+/// A vendor request to the device for the channel: `None` when it is not
+/// the channel's (then the identity's EP0 answers it).
+fn channel_ep0(g: &RawGadget, c: &Channel, s: &Setup) -> Option<io::Result<()>> {
+    let setup = channel::Setup {
+        request_type: s.request_type,
+        request: s.request,
+        value: s.value,
+        index: s.index,
+        length: s.length,
+    };
+    pad_proto::ep0::Ep0Op::parse(&setup)?;
+    if s.request_type & 0x80 != 0 {
+        let reply = c.control_in(&setup)?;
+        return Some(if reply.is_empty() { ack(g, s) } else { g.ep0_write(&reply).map(drop) });
+    }
+    // raw_gadget acks the status stage with the data stage, so a refused
+    // Submit cannot stall here as on the pad: it is logged (and Status's
+    // `last_result` says why, as on the pad).
+    let mut buf = vec![0; s.length as usize];
+    Some(g.ep0_read(&mut buf).map(|n| {
+        if c.control_out(&setup, &buf[..n]) == Some(false) {
+            eprintln!("vpad: channel: Submit refused (the pad stalls it)");
+        }
+    }))
+}
+
+/// Starts the threads of the vendor interface's endpoints: frames from
+/// the OUT endpoint into the channel, and its replies and events out on
+/// the IN endpoint, in 64-byte packets.
+fn start_channel(g: &Arc<RawGadget>, id: Identity, config: &[u8], handles: &[u32], c: &Channel) -> io::Result<()> {
+    let Some(at) = id.descriptors.channel_interface() else { return Ok(()) };
+    let first: usize = id.descriptors.interfaces[..at].iter().map(|i| i.endpoints.len()).sum();
+    let count = id.descriptors.interfaces[at].endpoints.len();
+    let descriptors = endpoint_descriptors(config);
+    let mut ep_in = None;
+    let mut ep_out = None;
+    for (d, h) in descriptors.iter().zip(handles).skip(first).take(count) {
+        let h = *h;
+        if d[2] & 0x80 != 0 {
+            ep_in = Some(h);
+        } else {
+            ep_out = Some(h);
+        }
+    }
+    let (Some(ep_in), Some(ep_out)) = (ep_in, ep_out) else {
+        return Err(io::Error::other("the vendor interface needs an IN and an OUT endpoint"));
+    };
+    let (gi, ci) = (g.clone(), c.clone());
+    thread::spawn(move || {
+        loop {
+            let Some(frame) = ci.next_in() else {
+                thread::sleep(Duration::from_millis(1));
+                continue;
+            };
+            for p in Packets::new(&frame) {
+                if let Err(e) = gi.ep_write(ep_in, p) {
+                    eprintln!("vpad: channel IN: {e}");
+                    break;
+                }
+            }
+        }
+    });
+    let (go, co) = (g.clone(), c.clone());
+    thread::spawn(move || {
+        let mut r = Reassembler::new();
+        let mut buf = [0u8; 64];
+        loop {
+            match go.ep_read(ep_out, &mut buf) {
+                Ok(n) => match r.push(&buf[..n]) {
+                    Assembled::Frame(f) => co.vendor_frame(f),
+                    Assembled::More => {}
+                    Assembled::Overflow => eprintln!("vpad: channel OUT: frame too long"),
+                },
+                Err(e) => {
+                    eprintln!("vpad: channel OUT: {e}");
+                    r.reset();
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+    });
+    eprintln!("vpad: control channel on interface {at}");
+    Ok(())
 }
 
 /// Acks a request with no data stage, or reads and drops an OUT data stage.
@@ -220,7 +337,14 @@ fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint]) -> io::Result<
 
 /// Enables every endpoint of the configuration, then starts the report
 /// writer and the feedback reader on the first interface's endpoints.
-fn start_endpoints(g: &Arc<RawGadget>, id: Identity, config: &[u8], shared: &Shared, verbose: bool) -> io::Result<()> {
+/// Returns the endpoint handles, in the configuration's order.
+fn start_endpoints(
+    g: &Arc<RawGadget>,
+    id: Identity,
+    config: &[u8],
+    shared: &Shared,
+    verbose: bool,
+) -> io::Result<Vec<u32>> {
     let descriptors = endpoint_descriptors(config);
     let mut handles = Vec::with_capacity(descriptors.len());
     for d in &descriptors {
@@ -277,5 +401,5 @@ fn start_endpoints(g: &Arc<RawGadget>, id: Identity, config: &[u8], shared: &Sha
             }
         });
     }
-    Ok(())
+    Ok(handles)
 }

@@ -4,8 +4,8 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Parts A, B, D, E, G and H are built, and
-the host side of part C (2026-10-26).
+2026-10-25, for the owner's review. Parts A to E, G and H are built
+(2026-10-26).
 
 ## Goal and exit test
 
@@ -29,7 +29,7 @@ Exit test, on the S16:
 |---|---|---|---|
 | A | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
 | B | **Done** (2026-10-26, [below](#part-b-storage-done)). Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-store`, `pad-rp/src/storage.rs` | – (keys and bytes only) |
-| C | **Host side done (2026-10-26)**: `crates/pad-proto`, see [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26): the constants, the framing and its 64-byte packets, the messages, the error codes, the session and retry state machines, the CDDL file and the golden fixtures. To do: the firmware side, `pad-rp/src/channel.rs`. The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
+| C | **Done** (2026-10-26, [below](#part-c-the-control-channel-done); host tests and the virtual pad only). The channel (design §8.10, §8.11): `crates/pad-proto` (the constants, the framing and its 64-byte packets, the messages, the error codes, the session and retry state machines, the CDDL file and the golden fixtures), and the firmware side: the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities, every message of §8.10, the shift layer's system actions. | `crates/pad-proto` (new), `pad-rp/src/front.rs`, `channel.rs`, `link.rs` | A; the joint session |
 | D | **Done** (2026-10-26, [below](#part-d-profiles-at-run-time-done); host tests only). Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
 | E | **Done** (2026-10-26, [below](#part-e-the-fn-key-and-the-system-layer-done); host tests only). The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode, the unsaved-changes prompt on a profile switch (the OLED asks: "unsaved changes: A2 save · switch again to discard"; owner, 2026-10-26). The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
 | H | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The LED theme in the schema (no effects yet): a profile points to a built-in effect or a custom preset; custom presets are their own sections (up to 16, a colour per key, an effect and its speed); the global LED setting is "From profile", a built-in, or a custom one. M3 builds the effects. | `pad-config`, `pad-proto` | A, C |
@@ -201,6 +201,72 @@ For wave 2 (D):
 
 The first two are done in part D.
 
+## Part C: the control channel (done)
+
+The host side (`crates/pad-proto`) and the firmware side, built
+2026-10-26 on host tests and the virtual pad (the S16 is lent; the next
+round tries it). Details in control channel
+[§8.10](design/control-channel.md#as-built-m2-part-c-firmware-pad-rp-2026-10-26)
+("As built (M2 part C, firmware)") and §8.11.
+
+- **USB:** the vendor interface (`0xFF`/`0x70`/`0x02`, interrupt IN and
+  OUT, 64 bytes, 1 ms) in XInput (interface 4 of five), HID and keyboard
+  (interface 1 of two); MS OS 2.0 (BOS, vendor code `0x71`) binds WinUSB
+  to it only. Nothing for the Switch and learn. The channel's EP0
+  requests in every identity but learn. The `no-channel-interface`
+  feature builds the capture's descriptors (the channel on EP0 only).
+- **Firmware:** `front.rs` (the USB side: copies only), `channel.rs`
+  (core 1: the work), `link.rs` (the shared state, the vendor tasks, the
+  edge queue). Every message of §8.10, the reply cache, transactions,
+  the overlay for other slots and the LED presets, the game slot, the
+  tokens (`302`, `305`, `307`), the restarts through part E's hand-off,
+  the event ring (64) with input edges and config events, pushed on the
+  vendor interface.
+- **Shift layer system actions** (open in part E): SOCD cycle, D-pad
+  cycle, brightness up and down, LED effect cycle, profile next and
+  previous. pad-config codes 4–10; run on core 1.
+- **Core 0:** one compare per input pass; on a pass whose pins changed,
+  a copy into the edge queue.
+- **Sizes** (RP2040, release, default build): flash 171 272 → 261 192
+  bytes (+89 920); static RAM 30 744 → 60 176 bytes (+29 432). See §8.10
+  for what takes it.
+- **Tests:** 23 channel host tests (`host-tests/tests/channel.rs`), the
+  descriptor fixtures (`pad-identity/tests/channel.rs`), and the virtual
+  pad's `channel_xinput` and `channel_hid` (`tools/vpad/README.md`).
+- **Open:**
+  - The overlay (writes to other slots and to the LED presets, not
+    saved yet) is lost in a restart into another mode: the hand-off
+    carries only the RAM config's unsaved parts. A host saves first.
+  - The vendor outbox holds one reply: a host that sends a second
+    request without reading the IN endpoint loses the first reply to
+    the cache (its retry gets it).
+  - A host's write to the active profile while the game slot runs
+    changes the stored profile, not the game slot; the game slot keeps
+    running.
+  - Flash +90 KB: most of it is minicbor's derived code for the 56
+    messages. Fine on 2 MB; a hand-written decoder for the requests
+    would save some if the RP2040's flash ever gets tight.
+
+**The hardware checklist** (next round, with the S16):
+
+1. Windows: the XInput identity with five interfaces. Device Manager
+   shows the Xbox 360 controller (xusb22) and a WinUSB device for
+   interface 4; the controller works in a game (XInput test). gamepadii
+   (or a WinUSB test) opens the interface by the GUID and gets `Hello`.
+2. Windows: the HID and keyboard identities, the same (HID plus WinUSB).
+3. Linux: xpad binds interface 0 only (`/sys/bus/usb/devices/*:1.4/` has
+   no driver); the pad works in evtest; gamepadii talks to interface 4
+   and sees input events pushed.
+4. Linux: `Status` on EP0 with nothing claimed (waybar's path).
+5. The Switch (1, and 2 if at hand): the HORI identity is unchanged (no
+   fifth interface, no BOS); the pad works in a game.
+6. The shift layer: each system action on the S16; a profile switch
+   with unsaved changes shows the message and does not switch.
+7. A save from gamepadii while playing: no missed press (the input
+   history), and the OLED shows the new profile.
+8. `SetMode` and `Restart` from gamepadii: the pad comes back in the
+   mode asked; `FactoryReset` with the token formats and reboots.
+
 ## Part D: profiles at run time (done)
 
 Built 2026-10-26, on host tests only (the S16 is lent). Details in
@@ -273,7 +339,7 @@ it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the
   futures and the layer view).
 - **Open:** the shift layer cannot do system actions (SOCD, LEDs): the
   schema's key actions have no code for them, and adding one changes
-  pad-proto's CDDL. No turbo engine, so the S16's Fn tap does nothing.
+  pad-proto's CDDL (done in part C). No turbo engine, so the S16's Fn tap does nothing.
   The Fn key on GPIO 14 is not confirmed on the S16 yet.
 
 ## Part G: the small menu (done)

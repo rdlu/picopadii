@@ -12,7 +12,16 @@ publish = false
 pad-core.workspace = true
 pad-identity.workspace = true
 libc.workspace = true
+# The control channel (M2 part C): the firmware's own channel code, on a
+# RAM store.
+pad-rp-host-tests = { path = "../../pad-rp/host-tests" }
+pad-proto = { path = "../../crates/pad-proto" }
+pad-store = { path = "../../crates/pad-store" }
+embedded-storage-async = "0.4.1"
+embassy-futures = "0.1.2"
 
 # The learn test reads the learn identity through the wizard's reader.
 [dev-dependencies]
 pad-learn.workspace = true
+# The channel tests write a profile.
+pad-config.workspace = true

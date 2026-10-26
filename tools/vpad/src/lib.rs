@@ -8,8 +8,10 @@
 //! The parts that need no kernel are plain functions and have unit
 //! tests: the EP0 dispatcher ([`ep0`]), the endpoint plan
 //! ([`endpoints`]) and the input script ([`script`]). [`raw`] is the thin
-//! ioctl layer; [`gadget`] joins them.
+//! ioctl layer; [`gadget`] joins them. [`channel`] is the control
+//! channel of the PC identities, the firmware's own code.
 
+pub mod channel;
 pub mod endpoints;
 pub mod ep0;
 pub mod gadget;

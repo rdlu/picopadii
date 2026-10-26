@@ -7,6 +7,8 @@
 
 #![allow(dead_code)]
 
+pub mod usbfs;
+
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
