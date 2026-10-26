@@ -73,12 +73,12 @@ decision. Each line links to the section that has the details.
   first table): Start confirms and opens (the menu, an entry, keep a
   choice, hold 2 s for BOOTSEL); Home exits the layer from any page;
   Back goes back one level; Capture saves.
-- The Fn entry points (owner, 2026-10-26, after round 8): Fn held 3 s
-  or Fn + Home opens the main menu; Fn + Start the pad layer (the quick
-  functions for gaming: profiles, LEDs, SOCD, D-pad, mode); Fn + Select
-  a second layer (to define, probably more profiles); Fn + Capture the
-  system layer (advanced, for example turbo settings; to define). Fn
-  with any other key toggles turbo on that key (the GP2040-CE habit;
+- The Fn entry points (owner, 2026-10-26, after round 8, renamed the
+  same day): Fn held 3 s or Fn + Home opens the main menu; Fn + Start
+  the quick settings layer (LEDs, SOCD, D-pad, mode: what helps while
+  gaming); Fn + Select the user layer (customizable: the owner picks a
+  function per key); Fn + Capture the profiles layer. Fn
+with any other key toggles turbo on that key (the GP2040-CE habit;
   owner, the same day), in place of the shift layer as the default.
   The turbo engine moves into M2 for this. The four special keys
   (Start, Select, Home, Capture) are only for the menu and the layers,
