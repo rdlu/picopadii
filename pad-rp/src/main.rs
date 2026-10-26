@@ -68,7 +68,12 @@ bind_interrupts!(struct Irqs {
     DMA_IRQ_0 => dma::InterruptHandler<DMA_CH0>;
 });
 
-static CORE1_STACK: StaticCell<Stack<8192>> = StaticCell::new();
+/// Core 1's stack. Spawning the config service builds its task (about
+/// 21 KB with the channel's state) in a 16 KB frame on this stack before
+/// the move into its pool, and the screen and channel polls take up to
+/// about 5 KB each; 8 KB overflowed into `.data` (round 8: the pad went
+/// to BOOTSEL right after boot, no crash record).
+static CORE1_STACK: StaticCell<Stack<32768>> = StaticCell::new();
 static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 
 #[embassy_executor::main]
