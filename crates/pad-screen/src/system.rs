@@ -102,6 +102,20 @@ impl WhichKey {
     }
 }
 
+type Box4 = (usize, i32, i32, i32);
+
+/// An insertion sort by `key`: at most [`MAX_KEYS`] boxes, and one
+/// instance in the firmware (the slice sorts cost about 1.4 KB each).
+fn sort_by(boxes: &mut [Box4], key: fn(&Box4) -> (i32, i32)) {
+    for i in 1..boxes.len() {
+        let mut j = i;
+        while j > 0 && key(&boxes[j - 1]) > key(&boxes[j]) {
+            boxes.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
 /// Places the labels with `font`; `None` if a band does not fit.
 pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[Option<Placed>; MAX_KEYS]> {
     let (up, down) = font.ink(LABEL_INK);
@@ -130,7 +144,7 @@ pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[O
         n += 1;
     }
     let boxes = &mut boxes[..n];
-    boxes.sort_unstable_by_key(|b| (b.2, b.1));
+    sort_by(boxes, |b| (b.2, b.1));
     // Bands: runs of boxes whose rows overlap.
     let mut start = 0;
     while start < boxes.len() {
@@ -141,7 +155,7 @@ pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[O
             end += 1;
         }
         let band = &mut boxes[start..end];
-        band.sort_unstable_by_key(|b| (b.1, b.0));
+        sort_by(band, |b| (b.1, b.0 as i32));
         // Left to right: clear of the edge and of the box before.
         let mut edge = 0;
         for b in band.iter_mut() {

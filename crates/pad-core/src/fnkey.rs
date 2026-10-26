@@ -129,6 +129,14 @@ impl SystemKeys {
         self.open
     }
 
+    /// Keys held at boot after a restart from the system layer (a new
+    /// input mode): they wait for release, as keys held at a close do,
+    /// and none of them counts as pressed (the Fn key neither).
+    pub fn hold_back(&mut self, held: PinSample) {
+        self.blocked |= held.0;
+        self.prev |= held.0;
+    }
+
     /// One pass: `sample` is the debounced sample read at `now_us`.
     /// `close` closes an open layer (the layer's service asked); it is
     /// ignored when the layer is closed.
@@ -260,6 +268,20 @@ mod tests {
             let p = run(&mut k, s, t);
             assert_eq!(p, KeyPass { game: PinSample(s), ..KeyPass::default() });
         }
+    }
+
+    #[test]
+    fn keys_held_back_wait_for_release() {
+        let mut k = SystemKeys::new(fn_setup(Action::None));
+        k.hold_back(PinSample(A | FN));
+        // Held through the hold time: no long hold, no game key.
+        assert_eq!(run(&mut k, A | FN, 0), KeyPass::default());
+        assert_eq!(run(&mut k, A | FN, 2 * HOLD), KeyPass::default());
+        // Fn released: no tap; A still waits.
+        assert_eq!(run(&mut k, A, 2 * HOLD + MS), KeyPass::default());
+        assert_eq!(run(&mut k, A | B, 2 * HOLD + 2 * MS).game, PinSample(B));
+        assert_eq!(run(&mut k, 0, 2 * HOLD + 3 * MS), KeyPass::default());
+        assert_eq!(run(&mut k, A, 2 * HOLD + 4 * MS).game, PinSample(A));
     }
 
     #[test]

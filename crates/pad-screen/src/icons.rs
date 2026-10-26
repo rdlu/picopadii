@@ -1,9 +1,17 @@
 //! The icons of the icon sidebar (design §6.8.2): a gamepad for the
 //! mode, arrows meeting for SOCD, a cross for the D-pad, a sun for the
-//! LEDs, and five bars for the LED level; and the status marks of M2
-//! part E: the unsaved icon of the profile bar (a disk with a mark) and
-//! the pending-mode mark (an hourglass; in the icon sidebar the gamepad
-//! inverted). Drawn by hand, MIT.
+//! LEDs, and five bars for the LED level; the status marks of M2 part E
+//! (owner, 2026-10-26): the unsaved icon of the profile bar (a floppy
+//! disk) and the pending-mode mark (an hourglass); and the menu icons of
+//! part G (a display for the theme, a chip for BOOTSEL).
+//!
+//! Drawn by hand, MIT, except the hourglass, the display and the chip:
+//! glyphs U+F254, U+F108 and U+F2DB of Cozette 1.30.0 by Ines
+//! (Copyright (c) 2020, Ines <ines@moonwit.ch>), copied by hand from
+//! tools/screen-preview/fonts/bdf/cozette.bdf (the hourglass cut from 10
+//! rows to 8, the pending mark redrawn at 5 × 5 from it). Those three
+//! are under Cozette's MIT licence; its text is in
+//! crates/pad-screen/fonts-licences/Cozette-LICENSE.txt.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
@@ -30,17 +38,17 @@ pub const DPAD: Icon =
 pub const SUN: Icon =
     [0b0001_0000, 0b0100_0100, 0b0011_1000, 0b1011_1010, 0b0011_1000, 0b0100_0100, 0b0001_0000, 0b0000_0000];
 
-/// The gamepad, inverted in its 8 × 8 box: the mode is pending (the
-/// active profile asks for another mode at the next plug-in, §7.4).
-pub const PAD_PENDING: Icon = {
-    let mut i = PAD;
-    let mut y = 0;
-    while y < 8 {
-        i[y] = !i[y];
-        y += 1;
-    }
-    i
-};
+/// An hourglass, 7 × 8 (Cozette U+F254, cut to 8 rows): in the icon
+/// sidebar in place of the gamepad while the mode is pending (the active
+/// profile asks for another mode at the next plug-in, §7.4).
+pub const HOURGLASS: Icon =
+    [0b1111_1110, 0b1111_1110, 0b0111_1100, 0b0011_1000, 0b0011_1000, 0b0111_1100, 0b1111_1110, 0b1111_1110];
+/// A display, 7 × 7 (Cozette U+F108): the theme (the menu, part G).
+pub const DISPLAY: Icon =
+    [0b1111_1110, 0b1000_0010, 0b1000_0010, 0b1000_0010, 0b1111_1110, 0b1111_1110, 0b0011_1000, 0b0000_0000];
+/// A chip, 6 × 7 (Cozette U+F2DB): BOOTSEL (the menu, part G).
+pub const CHIP: Icon =
+    [0b0111_1000, 0b1111_1100, 0b0111_1000, 0b1111_1100, 0b0111_1000, 0b1111_1100, 0b0111_1000, 0b0000_0000];
 
 /// A small drawing of any size up to 16 × 8: one row per entry, `w`
 /// bits from the most significant of the `u16`.
@@ -68,26 +76,16 @@ const fn mark(w: i32, rows: &[&str]) -> Mark {
     m
 }
 
-/// The unsaved icon of the profile bar (owner, 2026-10-26): a floppy disk
-/// (the corner cut, the shutter with its slot, the label) and a star
-/// mark at its top right, 11 × 7. The RAM config differs from the flash
-/// until the save key.
-pub const UNSAVED: Mark = mark(
-    11,
-    &[
-        "######..#.#", //
-        "#.#..##..#.",
-        "#.#..#.##.#",
-        "#.....#....",
-        "#.###.#....",
-        "#.###.#....",
-        "#######....",
-    ],
-);
+/// The unsaved icon of the profile bar (owner, 2026-10-26): a floppy
+/// disk, 8 × 8 (the corner cut, the shutter, the label). The RAM config
+/// differs from the flash until the save key.
+pub const UNSAVED: Mark =
+    mark(8, &["######..", "#.#..##.", "#.#..#.#", "#.####.#", "#......#", "#.####.#", "#.#..#.#", "########"]);
 
-/// The pending-mode mark after the mode's name in the text sidebar: an
-/// hourglass, 5 × 5 (the mode changes at the next plug-in, §7.4).
-pub const PENDING: Mark = mark(5, &["#####", ".#.#.", "..#..", ".#.#.", "#####"]);
+/// The pending-mode mark after the mode's name in the text sidebar: the
+/// hourglass at 5 × 5 (the 8-row one is taller than some themes' sidebar
+/// lines), solid as Cozette's.
+pub const PENDING: Mark = mark(5, &["#####", ".###.", "..#..", ".###.", "#####"]);
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
 pub fn draw_mark<D: DrawTarget<Color = BinaryColor>>(
@@ -164,7 +162,6 @@ mod tests {
             assert_eq!(PENDING.rows[y], PENDING.rows[4 - y]);
             assert_eq!(PENDING.rows[y] >> 11, (PENDING.rows[y] >> 11).reverse_bits() >> 11);
         }
-        assert_eq!(PAD_PENDING[0], 0xFF);
     }
 
     #[test]

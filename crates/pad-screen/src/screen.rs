@@ -559,7 +559,7 @@ impl MainScreen {
         let socd = socd_line(view.socd);
         let socd = if icon_text == IconText::Short { &socd[5..] } else { socd };
         let rows: [(&icons::Icon, &str); 4] = [
-            (if view.pending { &icons::PAD_PENDING } else { &icons::PAD }, view.mode),
+            (if view.pending { &icons::HOURGLASS } else { &icons::PAD }, view.mode),
             (&icons::SOCD, socd),
             (&icons::DPAD, dpad_line(view.dpad_mode)),
             (&icons::SUN, ""),
