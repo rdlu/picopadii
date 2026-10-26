@@ -9,6 +9,10 @@
 pub mod board;
 #[path = "../../src/config.rs"]
 pub mod config;
+#[path = "../../src/handoff.rs"]
+pub mod handoff;
+#[path = "../../src/layer.rs"]
+pub mod layer;
 #[path = "../../src/mode.rs"]
 pub mod mode;
 #[path = "../../src/profile.rs"]

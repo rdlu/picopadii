@@ -119,6 +119,19 @@ impl Mode {
         }
     }
 
+    /// The mode of a code (`mode as u8`), `None` for an unknown one: for
+    /// the restart hand-off ([`crate::handoff`]).
+    pub const fn from_code(v: u8) -> Option<Mode> {
+        match v {
+            0 => Some(Mode::XInput),
+            1 => Some(Mode::Hid),
+            2 => Some(Mode::Keyboard),
+            3 => Some(Mode::Switch),
+            4 => Some(Mode::Learn),
+            _ => None,
+        }
+    }
+
     const fn from_u8(v: u8) -> Mode {
         match v {
             1 => Mode::Hid,

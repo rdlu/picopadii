@@ -326,6 +326,20 @@ impl Profile {
         (pins, self.settings)
     }
 
+    /// The shift layer as the pipeline runs it (Fn + key, §7.4): `base`
+    /// (the profile's pin map) with each shift entry laid over it, so a
+    /// key with no entry keeps its normal action. `none` gives nothing,
+    /// and `turbo` gives nothing too until the turbo engine.
+    pub fn shift_map(&self, model: &Model, base: &PinMap) -> PinMap {
+        let mut pins = *base;
+        for (k, a) in self.shift.iter() {
+            if let Some(key) = model.key(k) {
+                pins = pins.with(key.gpio as usize, a.action());
+            }
+        }
+        pins
+    }
+
     /// The full record.
     pub fn to_record(&self) -> ProfileRecord {
         let s = self.settings;

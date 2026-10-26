@@ -20,6 +20,7 @@
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
 
+use crate::board::keys;
 use crate::mode::Mode;
 use crate::profile;
 use embedded_storage_async::nor_flash::MultiwriteNorFlash;
@@ -29,8 +30,19 @@ use pad_config::{
     ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section, encode_section,
     factory_default, factory_global, factory_meta,
 };
-use pad_core::{PinMap, PinSample, Pipeline, Settings};
+use pad_core::{FnSetup, PinMap, PinSample, Pipeline, Settings, SystemKeys};
 use pad_store::Store;
+
+/// The schema's input mode of a firmware mode.
+pub const fn input_mode_of(m: Mode) -> InputMode {
+    match m {
+        Mode::XInput => InputMode::XInput,
+        Mode::Hid => InputMode::Hid,
+        Mode::Keyboard => InputMode::Keyboard,
+        Mode::Switch => InputMode::Switch,
+        Mode::Learn => InputMode::Learn,
+    }
+}
 
 /// The firmware's mode of a schema input mode.
 pub const fn mode_of(m: InputMode) -> Mode {
@@ -45,31 +57,68 @@ pub const fn mode_of(m: InputMode) -> Mode {
 
 // --- what the input loop runs --------------------------------------------
 
+/// The fallback combo's hold time (configuration §7.4): on a model with
+/// no Fn key, S1 + S2 and no other key, held this long, open the system
+/// layer. Shorter than the BOOTSEL hotkey (S1 + S2 + A1, 2 s); with A1
+/// held too the combo does not count.
+pub const FALLBACK_COMBO_MS: u64 = 1000;
+
 /// The active profile as the pipeline runs it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Runtime {
     pub pin_map: PinMap,
+    /// The shift layer: the pin map with the profile's Fn + key entries
+    /// laid over it.
+    pub shift_map: PinMap,
     /// SOCD already adapted to the host of the running mode.
     pub settings: Settings,
+    /// The Fn key, the fallback combo and the tap action.
+    pub fn_setup: FnSetup,
 }
 
 impl Runtime {
     /// `profile` in the running `mode`: learn mode has no map (the report
-    /// is the pins), and SOCD "off" becomes neutral where the host needs
-    /// clean directions ([`Mode::host_needs_clean_socd`]).
-    pub fn of(profile: &Profile, model: &Model, mode: Mode) -> Self {
+    /// is the pins) and no Fn key (every key reaches the host, the Fn key
+    /// too), and SOCD "off" becomes neutral where the host needs clean
+    /// directions ([`Mode::host_needs_clean_socd`]).
+    pub fn of(global: &Global, profile: &Profile, model: &Model, mode: Mode) -> Self {
         let (pin_map, settings) = profile.to_runtime(model);
-        let pin_map = if mode == Mode::Learn { profile::LEARN_PIN_MAP } else { pin_map };
         let settings = Settings { socd: settings.socd.for_host(mode.host_needs_clean_socd()), ..settings };
-        Self { pin_map, settings }
+        if mode == Mode::Learn {
+            let none = profile::LEARN_PIN_MAP;
+            return Self { pin_map: none, shift_map: none, settings, fn_setup: FnSetup::NONE };
+        }
+        let shift_map = profile.shift_map(model, &pin_map);
+        Self { pin_map, shift_map, settings, fn_setup: fn_setup(global, profile, model) }
     }
 
     /// Puts this into the input loop between two passes. The pipeline's
     /// state (the debounce times, the SOCD and 4-way press orders) stays,
-    /// so a key held across a switch is not seen to bounce.
-    pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap) {
+    /// so a key held across a switch is not seen to bounce; the Fn key's
+    /// state and an open system layer stay too.
+    pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap, shift_map: &mut PinMap, keys: &mut SystemKeys) {
         *pin_map = self.pin_map;
+        *shift_map = self.shift_map;
         pipeline.settings = self.settings;
+        keys.setup = self.fn_setup;
+    }
+}
+
+/// The Fn key's setup in a game mode: the model's Fn key, or on a model
+/// with none the fallback combo S1 + S2; Start is S2; the hold time is
+/// the global setting; the tap is the profile's (turbo gives nothing: no
+/// turbo engine yet).
+pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
+    let pin = |k| model.key(k).map_or(0, |k| 1u64 << k.gpio);
+    let fn_pin = model.fn_key.map_or(0, pin);
+    let combo = if fn_pin == 0 { pin(keys::S1) | pin(keys::S2) } else { 0 };
+    FnSetup {
+        fn_pin,
+        start_pin: pin(keys::S2),
+        hold_us: u64::from(global.fn_hold_ms) * 1000,
+        combo,
+        combo_us: FALLBACK_COMBO_MS * 1000,
+        tap: profile.fn_tap.action(),
     }
 }
 
@@ -233,11 +282,13 @@ pub struct Boot {
 }
 
 /// Loads the config at boot (see [`Boot`]). Reads only; the store may
-/// repair its map after a power cut.
-pub async fn boot<F: MultiwriteNorFlash>(store: &mut Store<F>, model: &Model) -> Boot {
+/// repair its map after a power cut. `slot`: the profile to start with in
+/// place of the default one (a restart in another mode keeps the active
+/// profile, [`crate::handoff`]).
+pub async fn boot<F: MultiwriteNorFlash>(store: &mut Store<F>, model: &Model, slot: Option<u8>) -> Boot {
     let mut buf = [0u8; MAX_SECTION_LEN];
     let global = global_from(fetch(store, SectionId::Global, &mut buf).await, model);
-    let slot = global.value.default_profile;
+    let slot = slot.filter(|s| (*s as usize) < MAX_PROFILES).unwrap_or(global.value.default_profile);
     let meta = meta_from(fetch(store, SectionId::ProfileMeta(slot), &mut buf).await, slot);
     let profile = profile_from(fetch(store, SectionId::Profile(slot), &mut buf).await, slot, model);
     let mut issues = heapless::Vec::new();
@@ -322,6 +373,12 @@ impl Config {
     /// The RAM config differs from the flash.
     pub fn unsaved(&self) -> bool {
         self.unsaved.iter().any(Option::is_some)
+    }
+
+    /// A profile switch would drop changes: the active profile's name or
+    /// content differs from the flash (the globals keep theirs).
+    pub fn switch_loses_changes(&self) -> bool {
+        self.unsaved[Part::Meta as usize].is_some() || self.unsaved[Part::Profile as usize].is_some()
     }
 
     /// The sections that differ from the flash.
@@ -424,6 +481,6 @@ impl Config {
 
     /// What the input loop runs for the active profile in `mode`.
     pub fn runtime(&self, model: &Model, mode: Mode) -> Runtime {
-        Runtime::of(&self.profile, model, mode)
+        Runtime::of(&self.global, &self.profile, model, mode)
     }
 }

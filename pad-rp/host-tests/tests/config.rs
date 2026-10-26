@@ -29,7 +29,7 @@ fn put_bytes(store: &mut S<'_>, id: SectionId, bytes: &[u8]) {
 }
 
 fn boot(store: &mut S<'_>) -> config::Boot {
-    block_on(config::boot(store, &MODEL))
+    block_on(config::boot(store, &MODEL, None))
 }
 
 fn fetch<'b>(store: &mut S<'_>, id: SectionId, buf: &'b mut [u8; MAX_SECTION_LEN]) -> config::Fetched<'b> {
@@ -292,16 +292,18 @@ fn pass(p: &mut Pipeline, rt: &Runtime, keys: &[KeyId], t: u64) -> Frame {
 #[test]
 fn a_switch_between_passes_keeps_the_debounce_state_and_changes_the_frame() {
     let factory = Config::factory(&MODEL).runtime(&MODEL, Mode::XInput);
-    let fight = Runtime::of(&fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
+    let fight =
+        Runtime::of(&factory_global(&MODEL), &fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
     let mut pipeline = Pipeline::new(factory.settings, profile::DEBOUNCE_US);
     let mut pin_map = factory.pin_map;
+    let (mut shift_map, mut sys) = (factory.shift_map, pad_core::SystemKeys::new(factory.fn_setup));
 
     // B1 held: A (south).
     let f = pass(&mut pipeline, &factory, &[keys::B1], 0);
     assert_eq!(f.buttons, Buttons::SOUTH);
 
     // The switch, between two passes.
-    fight.apply(&mut pipeline, &mut pin_map);
+    fight.apply(&mut pipeline, &mut pin_map, &mut shift_map, &mut sys);
     assert_eq!(pin_map, fight.pin_map);
     assert_eq!(pipeline.settings, fight.settings);
 
@@ -321,13 +323,15 @@ fn a_switch_between_passes_keeps_the_debounce_state_and_changes_the_frame() {
 #[test]
 fn a_switch_changes_socd_while_directions_are_held() {
     let factory = Config::factory(&MODEL).runtime(&MODEL, Mode::XInput);
-    let fight = Runtime::of(&fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
+    let fight =
+        Runtime::of(&factory_global(&MODEL), &fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
     let mut pipeline = Pipeline::new(factory.settings, profile::DEBOUNCE_US);
     let mut pin_map = factory.pin_map;
+    let (mut shift_map, mut sys) = (factory.shift_map, pad_core::SystemKeys::new(factory.fn_setup));
     pass(&mut pipeline, &factory, &[keys::LEFT], 0);
     // Last wins: left then right gives right.
     assert_eq!(pass(&mut pipeline, &factory, &[keys::LEFT, keys::RIGHT], 100).dpad, Dpad::RIGHT);
-    fight.apply(&mut pipeline, &mut pin_map);
+    fight.apply(&mut pipeline, &mut pin_map, &mut shift_map, &mut sys);
     // Neutral: both cancel.
     assert_eq!(pass(&mut pipeline, &fight, &[keys::LEFT, keys::RIGHT], 200).dpad, Dpad::NONE);
 }
@@ -335,10 +339,13 @@ fn a_switch_changes_socd_while_directions_are_held() {
 #[test]
 fn learn_mode_keeps_no_map_and_the_switch_cleans_socd() {
     let mut p = fight().resolve(Slot::Stored(2), &MODEL).unwrap();
-    assert_eq!(Runtime::of(&p, &MODEL, Mode::Learn).pin_map, profile::LEARN_PIN_MAP);
+    assert_eq!(Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::Learn).pin_map, profile::LEARN_PIN_MAP);
     p.settings.socd = pad_core::SocdMode::Off;
-    assert_eq!(Runtime::of(&p, &MODEL, Mode::Switch).settings.socd, pad_core::SocdMode::Neutral);
-    assert_eq!(Runtime::of(&p, &MODEL, Mode::XInput).settings.socd, pad_core::SocdMode::Off);
+    assert_eq!(
+        Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::Switch).settings.socd,
+        pad_core::SocdMode::Neutral
+    );
+    assert_eq!(Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::XInput).settings.socd, pad_core::SocdMode::Off);
 }
 
 #[test]
