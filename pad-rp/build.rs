@@ -18,6 +18,16 @@ fn main() {
     )
     .unwrap();
 
+    // The channel's `Hello.build_id`: the git hash, `+` when the tree
+    // has changes (`059fcae+`); `unknown` without git.
+    println!("cargo:rustc-env=PAD_BUILD_ID={}", build_id());
+    if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
+        println!("cargo:rerun-if-changed={head}");
+    }
+    if let Some(index) = git(&["rev-parse", "--git-path", "index"]) {
+        println!("cargo:rerun-if-changed={index}");
+    }
+
     println!("cargo:rerun-if-changed=memory-rp2040.x");
     println!("cargo:rerun-if-changed=memory-rp235x.x");
     println!("cargo:rerun-if-changed=build.rs");
@@ -35,4 +45,16 @@ fn storage_region(memory: &str) -> Option<(u32, u32)> {
         None => u32::from_str_radix(length.strip_prefix("0x")?, 16).ok()?,
     };
     Some((origin, length))
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// At most 32 bytes (`pad_proto::BUILD_ID_LEN`).
+fn build_id() -> String {
+    let Some(hash) = git(&["rev-parse", "--short=12", "HEAD"]) else { return "unknown".into() };
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    format!("{hash}{}", if dirty { "+" } else { "" })
 }

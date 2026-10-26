@@ -80,6 +80,9 @@ pub enum Message {
     /// The save left a section out (a newer firmware's record, or the
     /// flash failed); the log says which.
     NotSaved,
+    /// Profile next/prev in the shift layer did not switch: the active
+    /// profile has unsaved changes (save them in the layer first).
+    Unsaved,
 }
 
 impl Message {
@@ -134,6 +137,10 @@ impl Message {
             Message::NotSaved => {
                 let _ = v.push_str("failed");
                 "Save"
+            }
+            Message::Unsaved => {
+                let _ = v.push_str("save first");
+                "Unsaved changes"
             }
         };
         (title, v)
@@ -463,4 +470,40 @@ pub fn prompt_lines(slot: u8) -> [String<24>; 3] {
     let mut again = String::new();
     let _ = write!(again, "{} again: discard", quick_label(QuickFn::Favorite(slot)));
     [String::try_from("Unsaved changes").unwrap_or_default(), String::try_from("A2: save").unwrap_or_default(), again]
+}
+
+/// A system action of the shift layer (Fn + key, M2 part C): the key's
+/// shift entry is one of [`KeyAction::SYSTEM`](pad_config::KeyAction).
+/// The same changes as the layer's quick functions, in RAM; no page
+/// opens. `cycle` is the slot that profile next/prev goes to (the config
+/// service knows which slots hold a profile in the cycle); it does not
+/// switch while the active profile has unsaved changes (no prompt
+/// outside the layer: a message says so).
+pub fn shift_action(a: pad_config::KeyAction, cfg: &mut Config, cycle: Option<u8>) -> Outcome {
+    use pad_config::KeyAction as K;
+    let msg = |m| Outcome { message: Some(m), ..Outcome::default() };
+    match a {
+        K::SocdCycle => {
+            let m = cfg.profile.settings.socd.next();
+            cfg.edit_profile(|p| p.settings.socd = m);
+            Outcome { changed: true, ..msg(Message::Socd(m)) }
+        }
+        K::DpadCycle => {
+            let m = cfg.profile.settings.dpad_mode.next();
+            cfg.edit_profile(|p| p.settings.dpad_mode = m);
+            Outcome { changed: true, ..msg(Message::Dpad(m)) }
+        }
+        K::BrightnessDown | K::BrightnessUp => {
+            let p = step_brightness(cfg.global.led_brightness, a == K::BrightnessUp);
+            cfg.edit_global(|g| g.led_brightness = p);
+            Outcome { changed: true, ..msg(Message::Brightness(p)) }
+        }
+        K::LedEffectCycle => msg(Message::Effect),
+        K::ProfilePrev | K::ProfileNext => match cycle {
+            Some(slot) if slot != cfg.slot && cfg.switch_loses_changes() => msg(Message::Unsaved),
+            Some(slot) if slot != cfg.slot => Outcome { switch: Some(slot), ..Outcome::default() },
+            _ => Outcome::default(),
+        },
+        _ => Outcome::default(),
+    }
 }

@@ -49,11 +49,22 @@ pub fn config(d: &Descriptors) -> Config<'static> {
     c
 }
 
-/// Adds the identity's interfaces, as its data gives them. Returns the
-/// first interface's IN endpoint and its OUT endpoint, if it has one; the
-/// other endpoints are allocated for the descriptors and stay unused.
-pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> (EpIn, Option<EpOut>) {
+/// The endpoints that tasks use: the first interface's (the reports and
+/// the feedback), and the control channel's vendor interface's.
+pub struct Endpoints {
+    pub ep_in: EpIn,
+    pub ep_out: Option<EpOut>,
+    pub vendor: Option<(EpIn, EpOut)>,
+}
+
+/// Adds the identity's interfaces, as its data gives them, and with an
+/// MS OS 2.0 set its BOS platform capability (the bytes of
+/// `Descriptors::write_bos`). The endpoints of the other interfaces are
+/// allocated for the descriptors and stay unused.
+pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> Endpoints {
     let mut first = None;
+    let mut vendor = None;
+    let channel = d.channel_interface();
     let mut func = builder.function(d.device.class, d.device.subclass, d.device.protocol);
     for (n, i) in d.interfaces.iter().enumerate() {
         let mut iface = func.interface();
@@ -61,6 +72,12 @@ pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> (EpI
         let mut alt = iface.alt_setting(i.class, i.subclass, i.protocol, string);
         for (kind, body) in i.class_descriptors {
             alt.descriptor(*kind, body);
+        }
+        if n == 0
+            && let Some(set) = d.ms_os_20
+        {
+            let cap = pad_identity::channel::bos_platform_capability(set.len());
+            alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
         }
         let (mut ep_in, mut ep_out) = (None, None);
         for e in i.endpoints {
@@ -76,9 +93,12 @@ pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> (EpI
         }
         if n == 0 {
             first = ep_in.map(|ep_in| (ep_in, ep_out));
+        } else if Some(n) == channel {
+            vendor = ep_in.zip(ep_out);
         }
     }
-    first.expect("interface 0 has an IN endpoint")
+    let (ep_in, ep_out) = first.expect("interface 0 has an IN endpoint");
+    Endpoints { ep_in, ep_out, vendor }
 }
 
 /// The endpoint number of the reports: IN 1 (0x81) in every identity
@@ -158,12 +178,66 @@ fn is_hid(mode: Mode, req: &Request) -> bool {
     mode.report_descriptor().is_some() && req.recipient == Recipient::Interface && req.index == 0
 }
 
+/// A vendor request to the device: the control channel's (every mode
+/// but learn mode), and the MS OS 2.0 descriptor set's (the identities
+/// with the vendor interface).
+fn setup(req: &Request, dir_in: bool, length: u16) -> Option<pad_proto::ep0::Setup> {
+    if req.request_type != RequestType::Vendor || req.recipient != Recipient::Device {
+        return None;
+    }
+    let request_type = if dir_in { pad_proto::usb::REQUEST_TYPE_IN } else { pad_proto::usb::REQUEST_TYPE_OUT };
+    Some(pad_proto::ep0::Setup { request_type, request: req.request, value: req.value, index: req.index, length })
+}
+
+impl Requests {
+    /// The channel's and the MS OS 2.0 answers on EP0. Copies only: the
+    /// replies come from what core 1 published (`front.rs`).
+    fn vendor_in<'a>(&mut self, req: &Request, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
+        let s = setup(req, true, req.length)?;
+        let d = self.mode.descriptors();
+        if s.request == pad_identity::channel::MS_OS_20_VENDOR_CODE
+            && s.index == pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
+            && let Some(set) = d.ms_os_20
+        {
+            let out = buf.get_mut(..set.len())?;
+            out.copy_from_slice(set);
+            return Some(InResponse::Accepted(&out[..set.len().min(s.length as usize)]));
+        }
+        if !self.mode.has_channel() {
+            return None;
+        }
+        let snap = snapshot::read();
+        let now = crate::front::Now {
+            uptime_ms: embassy_time::Instant::now().as_millis(),
+            pins: snap.pins.0 as u32,
+            buttons: snap.buttons.0,
+            dpad: snap.dpad.0,
+        };
+        let random = || embassy_rp::clocks::RoscRng.next_u32();
+        let n = crate::link::FRONT.lock(|f| f.borrow_mut().control_in(&s, &now, random, buf))?;
+        Some(InResponse::Accepted(&buf[..n]))
+    }
+}
+
 impl embassy_usb::Handler for Requests {
+    fn reset(&mut self) {
+        crate::link::FRONT.lock(|f| f.borrow_mut().reset());
+    }
+
+    fn configured(&mut self, configured: bool) {
+        if !configured {
+            crate::link::FRONT.lock(|f| f.borrow_mut().reset());
+        }
+    }
+
     fn get_string(&mut self, index: embassy_usb::types::StringIndex, _lang_id: u16) -> Option<&str> {
         self.mode.descriptors().interface_string(index.into())
     }
 
     fn control_in<'a>(&'a mut self, req: Request, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
+        if setup(&req, true, req.length).is_some() {
+            return self.vendor_in(&req, buf);
+        }
         if self.mode == Mode::XInput {
             if req.request_type != RequestType::Vendor || req.recipient != Recipient::Interface {
                 return None;
@@ -209,6 +283,15 @@ impl embassy_usb::Handler for Requests {
     }
 
     fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {
+        if self.mode.has_channel()
+            && let Some(s) = setup(&req, false, req.length)
+        {
+            let taken = crate::link::FRONT.lock(|f| f.borrow_mut().control_out(&s, data))?;
+            if taken {
+                crate::config_service::wake();
+            }
+            return Some(if taken { OutResponse::Accepted } else { OutResponse::Rejected });
+        }
         if req.request_type != RequestType::Class || !is_hid(self.mode, &req) {
             return None;
         }

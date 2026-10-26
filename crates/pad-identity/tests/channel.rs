@@ -136,11 +136,11 @@ fn parse_bos(b: &[u8]) -> Vec<(u8, Vec<u8>)> {
     caps
 }
 
-/// What a Windows host reads from an MS OS 2.0 set (Microsoft OS 2.0
-/// Descriptors Specification, tables 10–16), written from the spec.
 /// A registry property: its name and its strings.
 type Property = (String, Vec<String>);
 
+/// What a Windows host reads from an MS OS 2.0 set (Microsoft OS 2.0
+/// Descriptors Specification, tables 10–16), written from the spec.
 #[derive(Debug, Default, PartialEq)]
 struct MsOs {
     windows: u32,

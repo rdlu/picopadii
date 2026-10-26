@@ -7,8 +7,12 @@
 
 #[path = "../../src/board.rs"]
 pub mod board;
+#[path = "../../src/channel.rs"]
+pub mod channel;
 #[path = "../../src/config.rs"]
 pub mod config;
+#[path = "../../src/front.rs"]
+pub mod front;
 #[path = "../../src/handoff.rs"]
 pub mod handoff;
 #[path = "../../src/layer.rs"]

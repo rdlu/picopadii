@@ -168,6 +168,10 @@ impl MultiwriteNorFlash for StepFlash {}
 enum Op {
     Save,
     Load,
+    /// Removes the key's value (the channel's `ClearProfile`, saved).
+    Remove,
+    /// Erases every value (the channel's `FactoryReset`).
+    Format,
 }
 
 /// The one-request slot. Free when `pending` is false.
@@ -218,7 +222,7 @@ fn queue(op: Op, key: Key, bytes: &[u8], awaited: bool) -> Result<(), Busy> {
         if awaited {
             DONE.reset();
         }
-        if op == Op::Save {
+        if op != Op::Load {
             BUSY.store(true, Ordering::Relaxed);
         }
         Ok(())
@@ -268,7 +272,27 @@ pub async fn load(key: Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::
     awaited(Op::Load, key, &[], out).await
 }
 
-/// A save is waiting or running.
+/// Removes the value of `key` (on core 0, at the end of a pass) and
+/// waits for the result.
+pub async fn remove(key: Key) -> Result<(), pad_store::Error> {
+    awaited(Op::Remove, key, &[], &mut []).await.map(|_| ())
+}
+
+/// Erases the whole region (16 sector erases, each one flash step) and
+/// waits for the result.
+pub async fn format() -> Result<(), pad_store::Error> {
+    awaited(Op::Format, 0, &[], &mut []).await.map(|_| ())
+}
+
+/// The flash's unique ID (the channel's `Hello.board_uid`), read at
+/// [`open`].
+pub fn unique_id() -> [u8; 8] {
+    UID.lock(|u| u.get())
+}
+
+static UID: Mutex<CriticalSectionRawMutex, core::cell::Cell<[u8; 8]>> = Mutex::new(core::cell::Cell::new([0; 8]));
+
+/// A save, a removal or a format is waiting or running.
 #[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
 pub fn busy() -> bool {
     BUSY.load(Ordering::Relaxed)
@@ -277,7 +301,16 @@ pub fn busy() -> bool {
 /// Opens the store. The first boot over another firmware formats the
 /// region: 16 sector erases, under a second.
 pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
-    let flash = StepFlash(Flash::new_blocking(flash));
+    #[cfg_attr(feature = "rp235x", allow(unused_mut))]
+    let mut flash = StepFlash(Flash::new_blocking(flash));
+    // The RP2350's flash driver has no unique-ID read: zeros there.
+    #[cfg(not(feature = "rp235x"))]
+    {
+        let mut uid = [0u8; 8];
+        if flash.0.blocking_unique_id(&mut uid).is_ok() {
+            UID.lock(|u| u.set(uid));
+        }
+    }
     let start = Instant::now();
     let (store, opened) = match Store::open(flash, REGION).await {
         Ok(s) => s,
@@ -309,6 +342,8 @@ pub async fn run(mut store: Store<StepFlash>) {
         };
         let r = match op {
             Op::Load => store.load(key, &mut bytes).await,
+            Op::Remove => store.remove(key).await.map(|()| None),
+            Op::Format => store.format().await.map(|()| None),
             Op::Save => {
                 let start = Instant::now();
                 let r = store.store(key, &bytes[..len]).await;
@@ -344,7 +379,7 @@ pub async fn run(mut store: Store<StepFlash>) {
             } else {
                 s.pending = false;
             }
-            if op == Op::Save {
+            if op != Op::Load {
                 BUSY.store(false, Ordering::Relaxed);
             }
         });

@@ -74,6 +74,11 @@ pub struct Runtime {
     pub settings: Settings,
     /// The Fn key, the fallback combo and the tap action.
     pub fn_setup: FnSetup,
+    /// The pins whose shift-layer action is a system action (SOCD cycle,
+    /// profile next, …: [`pad_config::KeyAction::is_system`]). The shift
+    /// map gives them nothing; core 0 hands a press of one in the shift
+    /// layer to the config service, which runs it on the config.
+    pub shift_system: u64,
 }
 
 impl Runtime {
@@ -86,10 +91,16 @@ impl Runtime {
         let settings = Settings { socd: settings.socd.for_host(mode.host_needs_clean_socd()), ..settings };
         if mode == Mode::Learn {
             let none = profile::LEARN_PIN_MAP;
-            return Self { pin_map: none, shift_map: none, settings, fn_setup: FnSetup::NONE };
+            return Self { pin_map: none, shift_map: none, settings, fn_setup: FnSetup::NONE, shift_system: 0 };
         }
         let shift_map = profile.shift_map(model, &pin_map);
-        Self { pin_map, shift_map, settings, fn_setup: fn_setup(global, profile, model) }
+        let shift_system = profile
+            .shift
+            .iter()
+            .filter(|(_, a)| a.is_system())
+            .filter_map(|(k, _)| model.key(k))
+            .fold(0u64, |m, k| m | 1u64 << k.gpio);
+        Self { pin_map, shift_map, settings, fn_setup: fn_setup(global, profile, model), shift_system }
     }
 
     /// Puts this into the input loop between two passes. The pipeline's
@@ -421,6 +432,24 @@ impl Config {
         if self.profile != before {
             self.changed(Part::Profile);
         }
+    }
+
+    /// A change outside the globals and the active profile (a section
+    /// of another slot, an LED preset, the game slot): `config_gen` goes
+    /// up.
+    pub fn touch(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// The globals and the active profile as loaded from the flash again
+    /// (the channel's `Revert`): nothing is unsaved, `config_gen` goes
+    /// up.
+    pub fn revert(&mut self, global: Loaded<Global>, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) {
+        self.global = global.value;
+        self.newer[Part::Global as usize] = global.newer;
+        self.unsaved[Part::Global as usize] = None;
+        let slot = self.slot;
+        self.switch(slot, meta, profile);
     }
 
     /// Makes `slot` the active profile, as loaded from the flash. Unsaved

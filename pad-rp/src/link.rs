@@ -1,0 +1,156 @@
+//! The control channel in the firmware (M2 part C): the shared
+//! [`Front`], the vendor interface's endpoint tasks on core 0, the input
+//! events from core 0 to core 1, and core 0's flash as core 1's
+//! [`Storage`].
+//!
+//! - **The [`Front`]** sits in a critical-section mutex. On the RP2040
+//!   that is one hardware spinlock for both cores, with the interrupts
+//!   off: each side holds it for a copy only (an inbox, a reply, a few
+//!   words), never for an encode, a decode or a CRC.
+//! - **The vendor interface** (the PC identities): [`vendor_out`] joins
+//!   the OUT endpoint's packets into a frame and copies it into the
+//!   vendor inbox; while the inbox is full it reads no more packets, so
+//!   the host's next write waits (NAK). [`vendor_in`] sends the outbox's
+//!   reply, then the events, in 64-byte packets. Both are core 0 tasks
+//!   that only copy and wait.
+//! - **The input events**: the input pass, on a pass whose debounced pins
+//!   changed, queues one [`RawEdge`] (a copy of five words) and wakes
+//!   [`events`] on core 1, which names each key and its action and
+//!   encodes the events into the ring. A pass with no change costs one
+//!   compare.
+
+use crate::channel::{self, Actions, FrontLock, RawEdge, Storage};
+use crate::front::Front;
+use crate::storage;
+use core::cell::{Cell, RefCell};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
+use embassy_time::Timer;
+use embassy_usb::driver::{Endpoint as _, EndpointIn as _, EndpointOut as _};
+use heapless::Deque;
+use pad_proto::MAX_FRAME_LEN;
+use pad_proto::frame::{Assembled, Packets, Reassembler};
+use pad_proto::msg::EventKind;
+
+/// The channel's state on the USB side, shared by both cores.
+pub static FRONT: Mutex<CriticalSectionRawMutex, RefCell<Front>> = Mutex::new(RefCell::new(Front::new()));
+
+/// The firmware's [`FrontLock`].
+pub struct Shared;
+
+impl FrontLock for Shared {
+    #[inline]
+    fn with<R>(&self, f: impl FnOnce(&mut Front) -> R) -> R {
+        FRONT.lock(|front| f(&mut front.borrow_mut()))
+    }
+}
+
+/// Wakes [`vendor_in`]: a reply or an event waits.
+pub static IN_WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Core 0 → core 1: the input edges not yet turned into events.
+static EDGES: Mutex<CriticalSectionRawMutex, RefCell<Deque<RawEdge, 32>>> = Mutex::new(RefCell::new(Deque::new()));
+static EDGES_WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Edges dropped because the queue was full (core 1 behind).
+static DROPPED: Mutex<CriticalSectionRawMutex, Cell<u32>> = Mutex::new(Cell::new(0));
+
+/// The active profile's actions by GPIO, for the events (core 1 posts it
+/// with each new runtime).
+static ACTIONS: Mutex<CriticalSectionRawMutex, Cell<Actions>> = Mutex::new(Cell::new(Actions::NONE));
+
+/// Core 0, on a pass whose debounced pins changed: queues the edge.
+#[inline]
+pub fn edge(e: RawEdge) {
+    let full = EDGES.lock(|q| q.borrow_mut().push_back(e).is_err());
+    if full {
+        DROPPED.lock(|d| d.set(d.get().wrapping_add(1)));
+    }
+    EDGES_WAKE.signal(());
+}
+
+/// Core 1: the actions that the events name, from now on.
+pub fn set_actions(a: Actions) {
+    ACTIONS.lock(|c| c.set(a));
+}
+
+/// Core 1: turns the queued edges into input events.
+#[embassy_executor::task]
+pub async fn events() {
+    loop {
+        EDGES_WAKE.wait().await;
+        while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
+            let actions = ACTIONS.lock(Cell::get);
+            for edge in actions.edges(&e) {
+                channel::push_event(&Shared, e.time_us, EventKind::Input(edge));
+            }
+        }
+        IN_WAKE.signal(());
+    }
+}
+
+/// The vendor interface's OUT endpoint: frames into the vendor inbox.
+#[embassy_executor::task]
+pub async fn vendor_out(mut ep: crate::usb::EpOut) {
+    let mut r = Reassembler::new();
+    let mut packet = [0u8; pad_proto::usb::PACKET_LEN];
+    let mut frame = [0u8; MAX_FRAME_LEN];
+    loop {
+        ep.wait_enabled().await;
+        let n = match ep.read(&mut packet).await {
+            Ok(n) => n,
+            Err(_) => {
+                r.reset();
+                continue;
+            }
+        };
+        let len = match r.push(&packet[..n]) {
+            Assembled::Frame(f) => {
+                frame[..f.len()].copy_from_slice(f);
+                f.len()
+            }
+            Assembled::More | Assembled::Overflow => continue,
+        };
+        // The inbox frees when core 1 takes the last frame; until then,
+        // no more packets (the host's writes wait).
+        while !FRONT.lock(|f| f.borrow_mut().vendor_frame(&frame[..len])) {
+            Timer::after_micros(500).await;
+        }
+        crate::config_service::wake();
+    }
+}
+
+/// The vendor interface's IN endpoint: replies and pushed events.
+#[embassy_executor::task]
+pub async fn vendor_in(mut ep: crate::usb::EpIn) {
+    let mut frame = [0u8; MAX_FRAME_LEN];
+    loop {
+        ep.wait_enabled().await;
+        let Some(n) = FRONT.lock(|f| f.borrow_mut().next_in(&mut frame)) else {
+            IN_WAKE.wait().await;
+            continue;
+        };
+        for p in Packets::new(&frame[..n]) {
+            if ep.write(p).await.is_err() {
+                break;
+            }
+        }
+    }
+}
+
+/// Core 0's flash, as core 1 reaches it (`storage.rs`'s hand-off).
+pub struct CoreZero;
+
+impl Storage for CoreZero {
+    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+        storage::load(key, out).await
+    }
+    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+        storage::save(key, bytes).await
+    }
+    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+        storage::remove(key).await
+    }
+    async fn format(&mut self) -> Result<(), pad_store::Error> {
+        storage::format().await
+    }
+}

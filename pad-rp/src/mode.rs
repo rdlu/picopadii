@@ -37,8 +37,10 @@ pub const MAX_REPORT: usize = 20;
 /// fit: the M0 EP0 hang), and the identity handler copies its replies
 /// there (the HID report descriptor, the XInput capabilities). The
 /// configuration descriptor is written into its own buffer at build time.
+/// The control channel's frames are up to 512 bytes each way on EP0
+/// (`pad_proto::MAX_FRAME_LEN`: a Submit's data, a Collect's reply).
 /// Host test: `pad-rp/host-tests`.
-pub const CONTROL_BUF_LEN: usize = 256;
+pub const CONTROL_BUF_LEN: usize = 512;
 pub const CONFIG_DESC_LEN: usize = 256;
 
 impl Mode {
@@ -76,8 +78,8 @@ impl Mode {
     pub const fn descriptors(self) -> &'static Descriptors {
         match self {
             Mode::XInput => XINPUT_DESCRIPTORS,
-            Mode::Hid => &hid_gamepad::DESCRIPTORS,
-            Mode::Keyboard => &keyboard::DESCRIPTORS,
+            Mode::Hid => HID_DESCRIPTORS,
+            Mode::Keyboard => KEYBOARD_DESCRIPTORS,
             Mode::Switch => &hori::DESCRIPTORS,
             Mode::Learn => &learn::DESCRIPTORS,
         }
@@ -132,6 +134,12 @@ impl Mode {
         }
     }
 
+    /// The control channel answers on EP0 (every mode but learn mode,
+    /// whose identity is a tool's: design §8.11).
+    pub const fn has_channel(self) -> bool {
+        !matches!(self, Mode::Learn)
+    }
+
     const fn from_u8(v: u8) -> Mode {
         match v {
             1 => Mode::Hid,
@@ -143,9 +151,24 @@ impl Mode {
     }
 }
 
-/// The XInput set of interfaces of this build.
-#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01")))]
+/// The XInput set of interfaces of this build: the capture's four and the
+/// control channel's vendor interface (M2 part C); without it with the
+/// `no-channel-interface` feature (the fallback, if a host refuses the
+/// fifth interface: the channel is then EP0 only).
+#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01", feature = "no-channel-interface")))]
 pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS;
+#[cfg(all(feature = "no-channel-interface", not(any(feature = "xinput-if0", feature = "xinput-if01"))))]
+pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS_NO_CHANNEL;
+/// The HID gamepad and the keyboard: their interface and the vendor
+/// interface, or theirs alone with `no-channel-interface`.
+#[cfg(not(feature = "no-channel-interface"))]
+pub const HID_DESCRIPTORS: &Descriptors = &hid_gamepad::DESCRIPTORS;
+#[cfg(feature = "no-channel-interface")]
+pub const HID_DESCRIPTORS: &Descriptors = &hid_gamepad::DESCRIPTORS_NO_CHANNEL;
+#[cfg(not(feature = "no-channel-interface"))]
+pub const KEYBOARD_DESCRIPTORS: &Descriptors = &keyboard::DESCRIPTORS;
+#[cfg(feature = "no-channel-interface")]
+pub const KEYBOARD_DESCRIPTORS: &Descriptors = &keyboard::DESCRIPTORS_NO_CHANNEL;
 #[cfg(feature = "xinput-if0")]
 pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS_IF0;
 #[cfg(all(feature = "xinput-if01", not(feature = "xinput-if0")))]

@@ -18,12 +18,15 @@
 #![no_main]
 
 mod board;
+mod channel;
 mod config;
 mod config_service;
 mod crash;
+mod front;
 mod handoff;
 mod layer;
 mod lights;
+mod link;
 mod measure;
 mod menu;
 mod mode;
@@ -49,9 +52,9 @@ use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
 use mode::{MAX_REPORT, Mode};
 use pad_core::{Frame, PinSample, Pipeline, SystemKeys};
-use restart::bootsel;
 #[cfg(feature = "probe")]
 use panic_probe as _;
+use restart::bootsel;
 use static_cell::StaticCell;
 
 #[cfg(feature = "rp235x")]
@@ -138,6 +141,7 @@ async fn main(spawner: Spawner) {
             spawner.spawn(lights::run(ws).unwrap());
             spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).unwrap());
             spawner.spawn(config_service::run(cfg, mode).unwrap());
+            spawner.spawn(link::events().unwrap());
         });
     });
 
@@ -177,10 +181,15 @@ async fn main(spawner: Spawner) {
         builder.handler(STATS_REQUEST.init(measure::StatsRequest));
     }
     measure::set_interfaces(descriptors.interfaces.len() as u8);
-    let (ep_in, ep_out) = usb::build(&mut builder, descriptors);
+    let usb::Endpoints { ep_in, ep_out, vendor } = usb::build(&mut builder, descriptors);
     let usb = builder.build();
 
     spawner.spawn(usb_task(usb).unwrap());
+    // The control channel's vendor interface (M2 part C).
+    if let Some((v_in, v_out)) = vendor {
+        spawner.spawn(link::vendor_in(v_in).unwrap());
+        spawner.spawn(link::vendor_out(v_out).unwrap());
+    }
     if let Some(ep_out) = ep_out {
         spawner.spawn(feedback_task(ep_out, mode).unwrap());
     }
@@ -243,6 +252,10 @@ async fn input_task(
     // Learn mode: no map, the report is the debounced pins.
     let mut pin_map = runtime.pin_map;
     let mut shift_map = runtime.shift_map;
+    // The control channel (M2 part C): the shift keys with a system
+    // action, and what the last pass was, for the input events.
+    let mut shift_system = runtime.shift_system;
+    let mut last = (PinSample(0), PinSample(0), PinSample(0));
     let mut keys = SystemKeys::new(runtime.fn_setup);
     keys.hold_back(held_back);
     let mut flash_steps = storage::steps();
@@ -277,6 +290,7 @@ async fn input_task(
         // A profile switch, between two passes.
         if let Some(rt) = config_service::take_runtime() {
             rt.apply(&mut pipeline, &mut pin_map, &mut shift_map, &mut keys);
+            shift_system = rt.shift_system;
         }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
@@ -285,6 +299,24 @@ async fn input_task(
         let pass = keys.update(sample, now, close);
         pipeline.map_keys(&pass, &pin_map, &shift_map, &mut frame);
         config_service::layer_pass(&pass);
+        // The channel: a press of a shift key with a system action, and an
+        // input event on a pass whose pins changed (a compare otherwise).
+        let (before, game_before, shifted_before) = last;
+        if sample != before {
+            let (down, up) = (sample.0 & !before.0, before.0 & !sample.0);
+            let system = pass.shifted.0 & down & shift_system;
+            if system != 0 {
+                config_service::shift_pass(system);
+            }
+            link::edge(channel::RawEdge {
+                time_us: now as u32,
+                before: before.0 as u32,
+                after: sample.0 as u32,
+                game: ((pass.game.0 & down) | (game_before.0 & up)) as u32,
+                shifted: ((pass.shifted.0 & down) | (shifted_before.0 & up)) as u32,
+            });
+        }
+        last = (sample, pass.game, pass.shifted);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {

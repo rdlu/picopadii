@@ -6,7 +6,9 @@
 # (the theme is a global setting: a quick function cycles it, the part G
 # menu will pick it).
 #
-#   pad-rp-rp2040-m1.uf2           the default: the four interfaces of the capture
+#   pad-rp-rp2040-m1.uf2           the default: the four interfaces of the capture and the
+#                                  control channel's vendor interface (M2 part C)
+#   pad-rp-rp2040-m1-no-channel.uf2  the capture's interfaces only: the channel on EP0 only
 #   pad-rp-rp2040-m1-measure.uf2   + self-timing and the measure stats request
 #   pad-rp-rp2040-m1-inject.uf2    + injected presses (implies measure)
 #   pad-rp-rp2040-m1-if0.uf2       XInput interface 0 only
@@ -35,6 +37,7 @@ variants=(
   "-if01"    "xinput-if01"
   "-panic-test" "panic-test"
   "-storage-test" "storage-test"
+  "-no-channel" "no-channel-interface"
 )
 
 for ((i = 0; i < ${#variants[@]}; i += 2)); do

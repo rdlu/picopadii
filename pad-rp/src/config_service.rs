@@ -33,10 +33,25 @@
 //! and while A1 is held on the BOOTSEL confirmation the service wakes
 //! each [`HOLD_TICK_MS`] and reads A1 from the snapshot (core 0 sends no
 //! releases); the hold ends in [`restart::bootsel`].
+//!
+//! **The control channel** (part C, [`crate::channel`]): the USB side
+//! copies a request into an inbox and calls [`wake`]; the service does
+//! it here, after the layer's keys, on the same config, and the reply
+//! goes back through the reply cache. Writes to other slots and to the
+//! LED presets wait in the channel's overlay until a save; the save key
+//! saves them too. After each wake the service publishes what the direct
+//! reads answer from, and the config events.
+//!
+//! **The shift layer's system actions** (part C): core 0 hands a press
+//! of a shift key whose action is a system action to [`shift_pass`];
+//! the service runs it on the RAM config ([`layer::shift_action`]).
 
-use crate::config::{self, Config, Issue, Part, Runtime};
+use crate::channel::{self, After, Env, FrontLock, Service, Watch};
+use crate::config::{self, Config, Issue, Runtime};
+use crate::front::Now;
 use crate::handoff::Handoff;
 use crate::layer::{self, Ctx, Labels, Layer, Message, Outcome, Page};
+use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
@@ -44,15 +59,16 @@ use crate::{board, restart, storage};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
+use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{MAX_PROFILES, MAX_SECTION_LEN, SectionId, Sidebar};
+use pad_config::Sidebar;
 use pad_core::KeyPass;
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
-use portable_atomic::{AtomicBool, AtomicU8, AtomicU32};
+use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
 
 const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
@@ -83,6 +99,22 @@ pub fn request_profile(slot: u8) {
 #[allow(dead_code)] // The save key (part E) and the channel (part C).
 pub fn request_save(force: bool) {
     SAVE_REQUEST.fetch_max(if force { SAVE_FORCED } else { SAVE }, Ordering::Relaxed);
+    WAKE.signal(());
+}
+
+/// Wakes the service: the USB side queued a channel request.
+pub fn wake() {
+    WAKE.signal(());
+}
+
+/// The shift keys pressed (GPIO bits) whose action is a system action.
+static SHIFT_PRESSES: AtomicU64 = AtomicU64::new(0);
+
+/// Core 0, on a pass where a shift key with a system action went down
+/// (`Runtime::shift_system`): the service runs the action.
+#[inline]
+pub fn shift_pass(pins: u64) {
+    SHIFT_PRESSES.fetch_or(pins, Ordering::Release);
     WAKE.signal(());
 }
 
@@ -197,69 +229,18 @@ fn screen_style(cfg: &Config) -> ScreenStyle {
 
 /// Publishes the config part of the snapshot; `brightness`: the menu's
 /// preview, shown in place of the setting.
-fn publish(cfg: &Config, settings: pad_core::Settings, running: Mode, brightness: Option<u8>) {
+fn publish(cfg: &Config, unsaved: bool, settings: pad_core::Settings, running: Mode, brightness: Option<u8>) {
     let view = ConfigView {
         slot: cfg.slot,
         name: Name::new(cfg.meta.name.as_str()),
         settings,
         generation: cfg.generation(),
-        unsaved: cfg.unsaved(),
+        unsaved,
         pending_mode: config::pending_mode(&cfg.profile, running),
         led_brightness: brightness.unwrap_or(cfg.global.led_brightness),
         style: screen_style(cfg),
     };
     snapshot::publish(|s| s.config = view);
-}
-
-/// A section's bytes, read on core 0.
-async fn fetch(section: SectionId, buf: &mut [u8; MAX_SECTION_LEN]) -> config::Fetched<'_> {
-    let Some(key) = config::key(section) else { return Ok(None) };
-    match storage::load(key, buf).await {
-        Ok(Some(n)) => Ok(Some(&buf[..n])),
-        Ok(None) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-async fn switch(cfg: &mut Config, slot: u8, running: Mode, buf: &mut [u8; MAX_SECTION_LEN]) {
-    if slot as usize >= MAX_PROFILES {
-        warn!("config: no profile slot {}", slot);
-        return;
-    }
-    let meta = config::meta_from(fetch(SectionId::ProfileMeta(slot), buf).await, slot);
-    let profile = config::profile_from(fetch(SectionId::Profile(slot), buf).await, slot, &board::MODEL);
-    for issue in [meta.issue, profile.issue].iter().flatten() {
-        log_issue(issue);
-    }
-    cfg.switch(slot, meta, profile);
-    post_runtime(cfg.runtime(&board::MODEL, running));
-    info!("config: profile {} ({})", slot + 1, cfg.meta.name.as_str());
-}
-
-/// Saves the changed sections; false if one of them was not saved.
-async fn save(cfg: &mut Config, force: bool, buf: &mut [u8; MAX_SECTION_LEN]) -> bool {
-    let parts: heapless::Vec<Part, 3> = cfg.unsaved_parts().collect();
-    let mut all = true;
-    for part in parts {
-        match cfg.encode(part, buf, force) {
-            Ok((key, n, generation)) => match storage::save(key, &buf[..n]).await {
-                Ok(()) => cfg.saved(part, generation),
-                Err(e) => {
-                    all = false;
-                    warn!("config: save of key {:#x}: {}", key, e)
-                }
-            },
-            Err(config::SaveError::NewerConfig) => {
-                all = false;
-                warn!("config: {} is from a newer firmware: not saved", Display2Format(&cfg.section(part).path()))
-            }
-            Err(config::SaveError::Codec) => {
-                all = false;
-                warn!("config: {} does not encode", Display2Format(&cfg.section(part).path()))
-            }
-        }
-    }
-    all
 }
 
 /// The service's state besides the config.
@@ -269,6 +250,9 @@ struct State {
     layer: Layer,
     message: Option<Message>,
     until_ms: u64,
+    svc: Service,
+    env: Env,
+    storage: CoreZero,
 }
 
 impl State {
@@ -277,36 +261,61 @@ impl State {
         self.until_ms = Instant::now().as_millis() + u64::from(layer::MESSAGE_MS);
     }
 
-    /// Carries out a key's outcome: save, switch, restart, close.
-    async fn carry_out(&mut self, cfg: &mut Config, out: Outcome, buf: &mut [u8; MAX_SECTION_LEN]) {
+    /// A new runtime for the input loop (the game slot's when it is
+    /// set), and the actions the events name.
+    fn post(&mut self, cfg: &Config) {
+        let rt = self.svc.runtime(cfg, &self.env);
+        self.settings = rt.settings;
+        post_runtime(rt);
+        link::set_actions(channel::Actions::of(self.svc.profile(cfg), &board::MODEL, self.running));
+    }
+
+    async fn switch(&mut self, cfg: &mut Config, slot: u8) {
+        if slot as usize >= pad_config::MAX_PROFILES {
+            warn!("config: no profile slot {}", slot);
+            return;
+        }
+        self.svc.switch(cfg, &self.env, &mut self.storage, slot).await;
+        self.post(cfg);
+        info!("config: profile {} ({})", slot + 1, cfg.meta.name.as_str());
+    }
+
+    /// Saves the RAM config (the channel's overlay too); false if a part
+    /// was not saved.
+    async fn save(&mut self, cfg: &mut Config, force: bool) -> bool {
+        match self.svc.save_local(cfg, &self.env, &mut self.storage, force).await {
+            Ok(()) => true,
+            Err(e) => {
+                warn!("config: save: {}", Display2Format(&e));
+                false
+            }
+        }
+    }
+
+    /// Carries out a key's outcome: save, switch, restart, close. A change
+    /// from the pad's keys stops the game slot.
+    async fn carry_out(&mut self, cfg: &mut Config, out: Outcome) {
         if out.changed {
-            let rt = cfg.runtime(&board::MODEL, self.running);
-            self.settings = rt.settings;
-            post_runtime(rt);
+            self.svc.clear_game();
+            self.post(cfg);
         }
         if let Some(m) = out.message {
             self.show(m);
         }
         if out.save {
-            let ok = save(cfg, false, buf).await;
+            let ok = self.save(cfg, false).await;
             self.show(if ok { Message::Saved } else { Message::NotSaved });
         }
         if let Some(slot) = out.switch {
-            switch(cfg, slot, self.running, buf).await;
-            self.settings = cfg.runtime(&board::MODEL, self.running).settings;
+            self.switch(cfg, slot).await;
         }
         if let Some(r) = out.restart {
-            // No flash step may run into the reset.
-            while storage::busy() {
-                Timer::after_millis(1).await;
-            }
+            idle().await;
             info!("config: restart in {}", r.mode.name());
             restart::restart(cfg, Handoff { mode: r.mode, slot: cfg.slot, picked: r.picked });
         }
         if out.bootsel {
-            while storage::busy() {
-                Timer::after_millis(1).await;
-            }
+            idle().await;
             info!("config: BOOTSEL from the menu");
             restart::bootsel();
         }
@@ -326,23 +335,103 @@ impl State {
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
+
+    /// The channel's requests that wait, one at a time; then what a
+    /// request asked for after its reply (a restart).
+    async fn serve(&mut self, cfg: &mut Config) {
+        let mut out = [0u8; channel::OUT_LEN];
+        let mut after = After::Nothing;
+        loop {
+            let snap = snapshot::read();
+            let now = Now {
+                uptime_ms: Instant::now().as_millis(),
+                pins: snap.pins.0 as u32,
+                buttons: snap.buttons.0,
+                dpad: snap.dpad.0,
+            };
+            let random = || RoscRng.next_u32();
+            let served =
+                channel::serve(&Shared, &mut self.svc, cfg, &self.env, &mut self.storage, &now, random, &mut out).await;
+            let Some(s) = served else { break };
+            link::IN_WAKE.signal(());
+            if s.handled.runtime {
+                self.post(cfg);
+            }
+            if s.handled.after != After::Nothing {
+                after = s.handled.after;
+            }
+            channel::publish(&Shared, &mut self.svc, cfg, &self.env, self.layer.is_open());
+        }
+        if after == After::Nothing {
+            return;
+        }
+        // The reply reaches the host first (it collects it, or the IN
+        // endpoint sends it), or 100 ms pass.
+        let start = Instant::now();
+        while !Shared.with(|f| f.delivered()) && start.elapsed().as_millis() < 100 {
+            Timer::after_millis(1).await;
+        }
+        Timer::after_millis(2).await;
+        idle().await;
+        match after {
+            After::Restart(mode) => {
+                info!("config: restart in {} (channel)", mode.name());
+                restart::restart(cfg, Handoff { mode, slot: cfg.slot, picked: false });
+            }
+            After::Bootsel => restart::bootsel(),
+            After::Reboot => restart::reboot(),
+            After::Nothing => {}
+        }
+    }
+}
+
+/// No flash step may run into a reset.
+async fn idle() {
+    while storage::busy() {
+        Timer::after_millis(1).await;
+    }
 }
 
 /// Core 1: owns the config after boot. `running` is the mode of this
 /// plug-in.
 #[embassy_executor::task]
 pub async fn run(mut cfg: Config, running: Mode) {
-    let mut buf = [0u8; MAX_SECTION_LEN];
     let themes = theme_ids();
     let ctx = Ctx { model: &board::MODEL, running, themes: &themes };
+    let env = Env {
+        board: &board::BOARD,
+        model: &board::MODEL,
+        running,
+        vendor: running.descriptors().channel_interface().is_some(),
+    };
+    let seed = RoscRng.next_u32();
     let mut st = State {
         running,
         settings: cfg.runtime(&board::MODEL, running).settings,
         layer: Layer::new(),
         message: None,
         until_ms: 0,
+        svc: Service::new(seed),
+        env,
+        storage: CoreZero,
     };
-    publish(&cfg, st.settings, running, None);
+    // The channel: the slot index (32 reads on core 0), the Hello reply,
+    // the model's keys for InputState.
+    st.svc.boot(&mut st.storage, &env).await;
+    if running.has_channel() {
+        let mut b = [0u8; pad_proto::MAX_FRAME_LEN];
+        let info = channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() };
+        if let Some(n) = channel::hello_message(&env, &info, &mut b) {
+            Shared.with(|f| {
+                f.publish_hello(&b[..n]);
+                f.set_keys(board::MODEL.keys.iter().map(|k| (k.gpio, k.id.0)));
+            });
+        }
+    }
+    link::set_actions(channel::Actions::of(&cfg.profile, &board::MODEL, running));
+    channel::publish(&Shared, &mut st.svc, &cfg, &env, false);
+    publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
+    let mut watch = Watch::of(&st.svc, &cfg, false);
     loop {
         if st.layer.holding() {
             let _ = with_timeout(Duration::from_millis(HOLD_TICK_MS), WAKE.wait()).await;
@@ -361,22 +450,43 @@ pub async fn run(mut cfg: Config, running: Mode) {
             presses &= presses - 1;
             let Some(key) = key_at(gpio) else { continue };
             let out = st.layer.press(key, &mut cfg, &ctx);
-            st.carry_out(&mut cfg, out, &mut buf).await;
+            st.carry_out(&mut cfg, out).await;
         }
         if st.layer.holding() {
             let a1 = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::MENU)));
             let out = st.layer.menu_tick(Instant::now().as_millis(), a1);
-            st.carry_out(&mut cfg, out, &mut buf).await;
+            st.carry_out(&mut cfg, out).await;
+        }
+        let mut shifted = SHIFT_PRESSES.swap(0, Ordering::Acquire);
+        while shifted != 0 {
+            let gpio = shifted.trailing_zeros();
+            shifted &= shifted - 1;
+            let Some(key) = key_at(gpio) else { continue };
+            let Some(&action) = cfg.profile.shift.get(key) else { continue };
+            let up = action == pad_config::KeyAction::ProfileNext;
+            let cycle = st.svc.cycle(&cfg, up);
+            let out = layer::shift_action(action, &mut cfg, cycle);
+            st.carry_out(&mut cfg, out).await;
         }
         let slot = SWITCH_TO.swap(NO_SLOT, Ordering::Relaxed);
         if slot != NO_SLOT {
-            switch(&mut cfg, slot, running, &mut buf).await;
-            st.settings = cfg.runtime(&board::MODEL, running).settings;
+            st.switch(&mut cfg, slot).await;
         }
         if let r @ 1.. = SAVE_REQUEST.swap(0, Ordering::Relaxed) {
-            save(&mut cfg, r == SAVE_FORCED, &mut buf).await;
+            st.save(&mut cfg, r == SAVE_FORCED).await;
         }
+        st.serve(&mut cfg).await;
         st.publish_layer(&cfg, &ctx);
-        publish(&cfg, st.settings, running, st.layer.preview_brightness());
+        publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
+        channel::publish(&Shared, &mut st.svc, &cfg, &env, st.layer.is_open());
+        let now = Watch::of(&st.svc, &cfg, st.layer.is_open());
+        let time_us = Instant::now().as_micros() as u32;
+        for kind in watch.events(&now) {
+            channel::push_event(&Shared, time_us, kind);
+        }
+        if now != watch {
+            link::IN_WAKE.signal(());
+        }
+        watch = now;
     }
 }

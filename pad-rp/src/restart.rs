@@ -52,6 +52,19 @@ pub fn bootsel() -> ! {
     cortex_m::asm::udf()
 }
 
+/// Resets the chip with no hand-off: the next boot is a plug-in's (the
+/// channel's factory reset, after the storage was erased).
+pub fn reboot() -> ! {
+    clear();
+    cortex_m::asm::dsb();
+    // SAFETY: as in `restart`.
+    let wdt = unsafe { embassy_rp::peripherals::WATCHDOG::steal() };
+    embassy_rp::watchdog::Watchdog::new(wdt).trigger_reset();
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
 /// Writes the hand-off for `h` from `cfg` and resets the chip into the
 /// firmware. The caller makes sure no flash work runs (`storage::busy`).
 pub fn restart(cfg: &Config, h: Handoff) -> ! {

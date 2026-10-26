@@ -50,6 +50,10 @@ storage-test = []
 # interface 0 and the security interface. Default: the four of the capture.
 xinput-if0 = []
 xinput-if01 = []
+# The fallback of the control channel (M2 part C): no vendor interface in
+# the PC identities (XInput is then the capture's four interfaces, byte
+# for byte); the channel answers on EP0 only.
+no-channel-interface = []
 
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
@@ -69,6 +73,10 @@ embassy-futures = "0.1"
 # (src/config.rs).
 pad-store = { path = "../crates/pad-store", features = ["defmt"] }
 pad-config = { path = "../crates/pad-config" }
+# The control channel (M2 part C): the protocol, and minicbor for the
+# messages core 1 encodes.
+pad-proto = { path = "../crates/pad-proto" }
+minicbor = { version = "2.3.1", default-features = false, features = ["derive"] }
 heapless = "0.9.3"
 embedded-storage-async = "0.4.1"
 cortex-m = { version = "0.7", features = ["inline-asm"] }

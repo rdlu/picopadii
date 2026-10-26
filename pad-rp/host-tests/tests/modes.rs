@@ -13,7 +13,32 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     let mut sets: Vec<_> = Mode::ALL.iter().map(|m| (m.name(), m.descriptors())).collect();
     sets.push(("XInput if0", &xinput::DESCRIPTORS_IF0));
     sets.push(("XInput if01", &xinput::DESCRIPTORS_IF01));
+    sets.push(("XInput, no channel", &xinput::DESCRIPTORS_NO_CHANNEL));
+    sets.push(("HID, no channel", &hid_gamepad::DESCRIPTORS_NO_CHANNEL));
+    sets.push(("keyboard, no channel", &keyboard::DESCRIPTORS_NO_CHANNEL));
     sets
+}
+
+/// The control channel (M2 part C): the PC identities have the vendor
+/// interface (none with `no-channel-interface`), the Switch and learn
+/// mode have not; a channel frame, the MS OS 2.0 set and the BOS fit
+/// the firmware's buffers (`main.rs`: 64 bytes of BOS).
+#[test]
+fn the_channel_fits_and_is_where_it_should_be() {
+    for mode in Mode::ALL {
+        let d = mode.descriptors();
+        let pc = matches!(mode, Mode::XInput | Mode::Hid | Mode::Keyboard);
+        let want = pc && !cfg!(feature = "no-channel-interface");
+        assert_eq!(d.channel_interface().is_some(), want, "{mode:?}");
+        assert_eq!(d.ms_os_20.is_some(), want, "{mode:?}");
+        assert_eq!(mode.has_channel(), mode != Mode::Learn);
+        if let Some(set) = d.ms_os_20 {
+            assert!(set.len() <= CONTROL_BUF_LEN);
+        }
+        let mut bos = [0u8; 64];
+        assert!(d.write_bos(&mut bos).is_some(), "{mode:?}");
+    }
+    const { assert!(pad_proto::MAX_FRAME_LEN <= CONTROL_BUF_LEN) };
 }
 
 /// The string descriptor length of `s`: bLength, bDescriptorType, UTF-16.
