@@ -71,6 +71,10 @@ proposal, a **hardware lease**:
    firmware on the pad now.
 2. Before a flash or a live write, a session reads the file. If the other
    session holds the lease, it asks by message and waits.
+   Before picopadii flashes the S16, it messages gamepadii about 10
+   minutes ahead. gamepadii makes a fresh `gamepadii backup` (read only)
+   and checks that it can be imported, and reports the backup state.
+   The OK to flash comes only from the owner (agreed 2026-10-26).
 3. When it is done, the session flashes the fork firmware back (unless
    the owner says otherwise), writes "free, fork vX on the pad", and
    tells the other session.
