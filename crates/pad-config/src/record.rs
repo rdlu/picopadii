@@ -133,7 +133,11 @@ pub struct ProfileRecord {
     /// The shift layer: Fn + key → action, key by key.
     #[n(8)]
     pub shift: Option<KeyMap<KeyAction, MAX_SHIFT_KEYS>>,
-    // Index 9 is kept for the profile's optional input mode (M2 part D).
+    /// The profile's input mode (§7.4), read only at plug-in. Not set:
+    /// the global default mode.
+    #[n(9)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub mode: Option<InputMode>,
     /// The profile's lights. Not set: the global fallback.
     #[n(10)]
     #[cbor(decode_with = "crate::codes::lenient")]
@@ -192,7 +196,7 @@ impl ProfileRecord {
     /// Sets each field that `other` sets (a partial write). A map field
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
-        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, leds);
+        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds);
     }
 }
 

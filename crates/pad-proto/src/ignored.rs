@@ -18,8 +18,7 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
     match section {
         SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
         SectionRef::ProfileMeta(_) => &[0, 1, 2],
-        // 9 is kept for the profile's input mode (M2 part D).
-        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 10],
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],

@@ -91,7 +91,7 @@ pub fn factory_default(model: &Model) -> Profile {
             let _ = map.set(k, a);
         }
     }
-    Profile { map, settings: SETTINGS, fn_tap: KeyAction::Turbo, shift: KeyMap::new(), leds: None }
+    Profile { map, settings: SETTINGS, fn_tap: KeyAction::Turbo, shift: KeyMap::new(), mode: None, leds: None }
 }
 
 /// The name and flag of the factory profile (slot 0).

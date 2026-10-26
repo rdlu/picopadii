@@ -71,6 +71,9 @@ pub struct Profile {
     pub fn_tap: KeyAction,
     /// Fn + key → action. Data only until the tap-hold engine (part E).
     pub shift: KeyMap<KeyAction, MAX_SHIFT_KEYS>,
+    /// The input mode at plug-in when this profile starts; `None`: the
+    /// global default mode (§7.4). A switch to it never re-enumerates.
+    pub mode: Option<InputMode>,
     /// The profile's lights; `None`: the global fallback.
     pub leds: Option<LedRef>,
 }
@@ -299,6 +302,9 @@ impl ProfileRecord {
             check_keys(m, s, "shift", model)?;
             overlay(&mut p.shift, m, s, "shift")?;
         }
+        if self.mode.is_some() {
+            p.mode = self.mode;
+        }
         if let Some(l) = self.leds {
             p.leds = Some(l.check(s, "leds")?);
         }
@@ -333,6 +339,9 @@ impl Profile {
             invert_y: Some(s.invert_y),
             fn_tap: Some(self.fn_tap),
             shift: Some(self.shift.clone()),
+            // Not set stays not set: the factory profile's record (and
+            // its hash) is the same as before the field existed.
+            mode: self.mode,
             // Unset stays unset: "the global fallback" is a choice.
             leds: self.leds,
         }

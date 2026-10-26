@@ -91,7 +91,8 @@ section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
 ; The profile record's field 10 is a led-ref (not set: the global
 ; fallback); the global record's field 11 is a led-setting (not set:
 ; [0], from the profile) and field 12 a led-ref (the fallback; not set:
-; [0, 0], pressed). Profile field 9 is kept for the input mode.
+; [0, 0], pressed). Profile field 9 is the input mode (input-mode; not
+; set: the global default mode).
 
 ; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
 ; pressed (the M1 lights) only; the others are reserved for M3.

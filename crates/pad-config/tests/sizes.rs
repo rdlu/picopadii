@@ -34,6 +34,7 @@ fn max_profile() -> ProfileRecord {
         invert_y: Some(true),
         fn_tap: Some(ACTION),
         shift: keys(ACTION),
+        mode: Some(InputMode::Learn),
         leds: Some(LedRef::Builtin(LedEffect::Symbols)),
     }
 }
