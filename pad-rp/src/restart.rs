@@ -1,0 +1,59 @@
+//! The restart in another input mode (configuration §7.4, M2 part E):
+//! the hand-off record ([`crate::handoff`]) in the `.handoff` section,
+//! right after the crash record in SRAM4 (`memory-rp2040.x`), and the
+//! watchdog reset. Like the crash record, the section is NOLOAD: the
+//! startup code does not clear it, and the reset keeps SRAM.
+//!
+//! Why a reset: embassy-usb 0.6 builds the USB device once, from
+//! `'static` buffers, for one identity; its endpoints belong to tasks
+//! that never end, and embassy-rp's `Bus::disable` does nothing, so the
+//! device cannot be taken down and built again for another mode. The
+//! reset goes through the boot of a plug-in instead: the host sees the
+//! pad leave and a new device arrive, as at a re-plug.
+
+use crate::config::Config;
+use crate::handoff::{self, Handoff, LEN};
+use core::mem::MaybeUninit;
+
+#[unsafe(link_section = ".handoff")]
+static mut RECORD: MaybeUninit<[u8; LEN]> = MaybeUninit::uninit();
+
+/// The record, as bytes. After a power-up, any bytes (the CRC tells).
+fn record() -> &'static [u8; LEN] {
+    // SAFETY: any bytes are a byte array; the record is written only by
+    // `restart`, which does not return, and cleared by `clear` at boot
+    // after the last use of this reference.
+    unsafe { &*(&raw const RECORD).cast::<[u8; LEN]>() }
+}
+
+/// The hand-off of the restart that led to this boot, if any. Call
+/// [`clear`] once it is used.
+pub fn pending() -> Option<handoff::Read<'static>> {
+    handoff::read(record())
+}
+
+/// Clears the record: the next reset (a crash, the BOOTSEL hotkey) is
+/// not a restart.
+pub fn clear() {
+    // SAFETY: boot only, before core 1 starts; no reference from
+    // `pending` is used after this.
+    unsafe { core::ptr::write_volatile((&raw mut RECORD).cast::<[u8; 4]>(), [0; 4]) }
+}
+
+/// Writes the hand-off for `h` from `cfg` and resets the chip into the
+/// firmware. The caller makes sure no flash work runs (`storage::busy`).
+pub fn restart(cfg: &Config, h: Handoff) -> ! {
+    let mut out = [0u8; LEN];
+    handoff::write(cfg, h, &mut out);
+    // SAFETY: nothing else writes the record at run time, and nothing
+    // runs after this but the reset.
+    unsafe { core::ptr::write_volatile((&raw mut RECORD).cast::<[u8; LEN]>(), out) };
+    cortex_m::asm::dsb();
+    // SAFETY: the firmware never uses the watchdog otherwise (the crash
+    // handler does, and does not return).
+    let wdt = unsafe { embassy_rp::peripherals::WATCHDOG::steal() };
+    embassy_rp::watchdog::Watchdog::new(wdt).trigger_reset();
+    loop {
+        cortex_m::asm::nop();
+    }
+}

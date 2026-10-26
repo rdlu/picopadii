@@ -217,10 +217,6 @@ impl Layer {
         self.page = Some(Page::Keys);
     }
 
-    pub fn close(&mut self) {
-        self.page = None;
-    }
-
     pub const fn is_open(&self) -> bool {
         self.page.is_some()
     }

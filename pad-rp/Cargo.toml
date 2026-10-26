@@ -34,9 +34,6 @@ probe = [
 # Holding S1 + S2 + A2 (GPIO 16, 17, 21) for 2 s panics, to try the crash
 # record.
 panic-test = []
-# The screen theme until M2 has a theme setting: Tiny8 with the inverted
-# bar (and its icon sidebar) in place of Modern B.
-theme-tiny8 = ["pad-screen/tiny8"]
 # Self-timing (design §9.6): toggles GPIO 22 each time a report is queued,
 # times each key edge and the input pass, and answers the measure stats
 # request on EP0 (docs/spike-m0.md).
@@ -58,9 +55,9 @@ xinput-if01 = []
 pad-core = { path = "../crates/pad-core" }
 pad-identity = { path = "../crates/pad-identity" }
 pad-boards = { path = "../crates/pad-boards" }
-# The main screen (screen.rs), with the default theme only (Modern B):
-# each theme's fonts cost flash.
-pad-screen = { path = "../crates/pad-screen", default-features = false, features = ["modern-b"] }
+# The main screen (screen.rs), with every shipping theme: the theme is a
+# global setting (M2 part E).
+pad-screen = { path = "../crates/pad-screen" }
 
 embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }

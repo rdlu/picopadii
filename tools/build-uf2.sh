@@ -2,7 +2,9 @@
 # Builds the RP2040 UF2 files of the hardware rounds on the S16
 # (docs/m1-rounds.md; the M0 rounds: docs/spike-m0.md) into
 # pad-rp/target/uf2/. Every file has all four input modes; a key held at
-# plug-in picks one (docs/m1-rounds.md).
+# plug-in picks one (docs/m1-rounds.md), and every shipping screen theme
+# (the theme is a global setting: a quick function cycles it, the part G
+# menu will pick it).
 #
 #   pad-rp-rp2040-m1.uf2           the default: the four interfaces of the capture
 #   pad-rp-rp2040-m1-measure.uf2   + self-timing and the measure stats request
@@ -10,7 +12,6 @@
 #   pad-rp-rp2040-m1-if0.uf2       XInput interface 0 only
 #   pad-rp-rp2040-m1-if01.uf2      XInput interface 0 and the security interface
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
-#   pad-rp-rp2040-m1-tiny8.uf2       the Tiny8 screen theme, inverted bar (until M2 has a theme setting)
 #   pad-rp-rp2040-m1-storage-test.uf2  the settings storage: S2 + A2 held for 1 s saves a counter (docs/m2-plan.md)
 #
 # Needs picotool. Usage: tools/build-uf2.sh
@@ -33,7 +34,6 @@ variants=(
   "-if0"     "xinput-if0"
   "-if01"    "xinput-if01"
   "-panic-test" "panic-test"
-  "-tiny8"   "theme-tiny8"
   "-storage-test" "storage-test"
 )
 

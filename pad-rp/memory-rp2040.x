@@ -13,7 +13,11 @@ MEMORY {
        boot2 copy and its stack) and the USB RAM, in a flash boot and in
        BOOTSEL. Tools read it at this address: do not move it. */
     CRASH : ORIGIN = 0x20040000, LENGTH = 256
-    SRAM4 : ORIGIN = 0x20040100, LENGTH = 4K - 256
+    /* The restart hand-off (src/restart.rs, src/handoff.rs): the input
+       mode, the slot and the unsaved sections across the watchdog reset
+       of a mode change. Kept by the reset like the crash record. */
+    HANDOFF : ORIGIN = 0x20040100, LENGTH = 1280
+    SRAM4 : ORIGIN = 0x20040600, LENGTH = 4K - 256 - 1280
     SRAM5 : ORIGIN = 0x20041000, LENGTH = 4K
 }
 
@@ -25,6 +29,13 @@ SECTIONS {
         __crash_record = .;
         KEEP(*(.crash .crash.*));
     } > CRASH
+
+    /* NOLOAD as well: the restart hand-off. */
+    .handoff (NOLOAD) : ALIGN(4)
+    {
+        __handoff_record = .;
+        KEEP(*(.handoff .handoff.*));
+    } > HANDOFF
 } INSERT AFTER .got;
 
 ASSERT(__crash_record == 0x20040000, "the crash record moved: update docs/spike-m0.md and tools/crash.py");

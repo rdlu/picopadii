@@ -8,6 +8,11 @@
 //! (`config::plug_in_mode`), and the USB device is built for that mode
 //! only. A profile switch at run time changes the pin map and the
 //! settings between two passes, never the USB device.
+//!
+//! A change of input mode from the system layer restarts the pad
+//! (`restart.rs`): the boot after it takes the mode, the active profile
+//! and the unsaved changes from the hand-off in RAM, and skips the keys
+//! held at plug-in (they are the layer's keys).
 
 #![no_std]
 #![no_main]
@@ -16,10 +21,13 @@ mod board;
 mod config;
 mod config_service;
 mod crash;
+mod handoff;
+mod layer;
 mod lights;
 mod measure;
 mod mode;
 mod profile;
+mod restart;
 mod screen;
 mod snapshot;
 mod storage;
@@ -39,7 +47,7 @@ use embassy_usb::driver::EndpointIn as _;
 use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
 use mode::{MAX_REPORT, Mode};
-use pad_core::{Frame, PinSample, Pipeline};
+use pad_core::{Frame, PinSample, Pipeline, SystemKeys};
 #[cfg(feature = "probe")]
 use panic_probe as _;
 use static_cell::StaticCell;
@@ -68,11 +76,19 @@ async fn main(spawner: Spawner) {
     // with nothing else running yet. Empty or broken sections are the
     // factory default (the M1 compiled profile).
     let mut store = storage::open(p.FLASH).await;
-    let boot = config::boot(&mut store, &board::MODEL).await;
+    // A restart from the system layer: its mode, profile and unsaved
+    // changes.
+    let handoff = restart::pending();
+    let boot = config::boot(&mut store, &board::MODEL, handoff.map(|h| h.handoff.slot)).await;
     for issue in &boot.issues {
         config_service::log_issue(issue);
     }
-    let cfg = boot.config;
+    let mut cfg = boot.config;
+    if let Some(h) = &handoff {
+        handoff::restore(&mut cfg, h, &board::MODEL);
+    }
+    let handoff = handoff.map(|h| h.handoff);
+    restart::clear();
 
     // Core 0: the inputs, from the board data. The keys pull the pins
     // low. The loop reads them all at once from the GPIO bank
@@ -89,17 +105,21 @@ async fn main(spawner: Spawner) {
     // so the pad comes back in the default mode.
     embassy_time::Timer::after_millis(1).await;
     let held = read_pins();
-    let after_crash = crash::pending();
-    if !after_crash && held.0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
+    // After a restart the keys are the system layer's: no boot key.
+    let after_reset = crash::pending() || handoff.is_some();
+    if !after_reset && held.0 & board::BOOTSEL_AT_BOOT == board::BOOTSEL_AT_BOOT {
         info!("BOOTSEL keys held at boot");
         bootsel();
     }
-    let boot_key = if after_crash { None } else { config::boot_key(&cfg.global, &board::MODEL, held) };
-    let mode = config::plug_in_mode(
-        boot_key,
-        cfg.profile.mode.map(config::mode_of),
-        config::mode_of(cfg.global.default_mode),
-    );
+    let boot_key = if after_reset { None } else { config::boot_key(&cfg.global, &board::MODEL, held) };
+    let mode = match handoff {
+        Some(h) => h.mode,
+        None => config::plug_in_mode(
+            boot_key,
+            cfg.profile.mode.map(config::mode_of),
+            config::mode_of(cfg.global.default_mode),
+        ),
+    };
     mode::set_active(mode);
     info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
     let runtime = cfg.runtime(&board::MODEL, mode);
@@ -162,7 +182,10 @@ async fn main(spawner: Spawner) {
     if let Some(ep_out) = ep_out {
         spawner.spawn(feedback_task(ep_out, mode).unwrap());
     }
-    spawner.spawn(input_task(pins, mode, runtime, ep_in, measure_pin).unwrap());
+    // The keys held through a restart wait for release, as at a close of
+    // the layer.
+    let held_back = if handoff.is_some() { held } else { PinSample(0) };
+    spawner.spawn(input_task(pins, mode, runtime, held_back, ep_in, measure_pin).unwrap());
     // Core 0: the flash reads and saves run when the input task waits for
     // its next tick, at the end of a pass (design §9.4).
     spawner.spawn(storage::run(store).unwrap());
@@ -208,12 +231,18 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// The active profile's pin map and settings change between two passes
 /// (`config_service::take_runtime`); the pipeline keeps its debounce and
 /// direction state across the switch.
+///
+/// The Fn key and the system layer ([`SystemKeys`], configuration §7.4):
+/// the Fn key never reaches the host; keys pressed while it is held take
+/// the shift layer; while the layer is open the report is neutral and
+/// the presses go to core 1 (`config_service::layer_pass`).
 #[embassy_executor::task]
 async fn input_task(
     // Held to keep the pins configured; `read_pins` reads the bank.
     _pins: [Input<'static>; board::INPUT_GPIOS.len()],
     mode: Mode,
     runtime: config::Runtime,
+    held_back: PinSample,
     mut ep_in: usb::EpIn,
     mut measure_pin: Output<'static>,
 ) {
@@ -221,6 +250,9 @@ async fn input_task(
     let mut pipeline = Pipeline::new(runtime.settings, profile::DEBOUNCE_US);
     // Learn mode: no map, the report is the debounced pins.
     let mut pin_map = runtime.pin_map;
+    let mut shift_map = runtime.shift_map;
+    let mut keys = SystemKeys::new(runtime.fn_setup);
+    keys.hold_back(held_back);
     let mut flash_steps = storage::steps();
     let mut report = [0u8; MAX_REPORT];
     let len = mode.encode(&frame, PinSample(0), &mut report);
@@ -252,11 +284,15 @@ async fn input_task(
         }
         // A profile switch, between two passes.
         if let Some(rt) = config_service::take_runtime() {
-            rt.apply(&mut pipeline, &mut pin_map);
+            rt.apply(&mut pipeline, &mut pin_map, &mut shift_map, &mut keys);
         }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
-        let sample = pipeline.run(read_pins(), now, &pin_map, &mut frame);
+        let sample = pipeline.debounce(read_pins(), now);
+        let close = keys.is_open() && config_service::layer_close();
+        let pass = keys.update(sample, now, close);
+        pipeline.map_keys(&pass, &pin_map, &shift_map, &mut frame);
+        config_service::layer_pass(&pass);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {

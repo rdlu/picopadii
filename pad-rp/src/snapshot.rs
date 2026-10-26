@@ -40,10 +40,21 @@ impl Name {
     }
 }
 
+/// The screen's theme and options, from the global settings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ScreenStyle {
+    /// The index in `pad_screen::themes::THEMES` (the setting's theme,
+    /// or the default one when this build does not have it).
+    pub theme: u8,
+    /// `None`: the theme's own choice.
+    pub inverted_bar: Option<bool>,
+    /// The icon sidebar; `None`: the theme's own choice.
+    pub icons: Option<bool>,
+}
+
 /// The active config as the screen and the later parts see it.
 #[derive(Clone, Copy)]
-// `generation` is for the channel (part C), `pending_mode` for the
-// pending icon (parts E and G).
+// `generation` is for the channel (part C).
 #[allow(dead_code)]
 pub struct ConfigView {
     /// The active slot, 0-based.
@@ -57,8 +68,11 @@ pub struct ConfigView {
     pub unsaved: bool,
     /// The active profile's mode, when it is not the running one: it
     /// applies at the next plug-in (configuration §7.4). The screen's
-    /// pending icon is part E/G; this is the flag.
+    /// pending mark shows it.
     pub pending_mode: Option<Mode>,
+    /// The LED brightness, in percent (0: off).
+    pub led_brightness: u8,
+    pub style: ScreenStyle,
 }
 
 #[derive(Clone, Copy)]
@@ -117,6 +131,8 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
         generation: 0,
         unsaved: false,
         pending_mode: None,
+        led_brightness: pad_config::DEFAULT_LED_BRIGHTNESS,
+        style: ScreenStyle { theme: 0, inverted_bar: None, icons: None },
     },
 }));
 

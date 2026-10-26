@@ -21,13 +21,24 @@
 //! page writes, and differ in the init bytes and the column offset (the
 //! SH1106 has 132 columns and the panel sits at column 2).
 //!
+//! The theme, the inverted bar and the sidebar style are global settings
+//! (every shipping theme is in the build); the screen builds its
+//! `MainScreen` again when they change. While the system layer is open
+//! the screen shows its page instead ([`config_service::layer_view`]):
+//! the which-key view, or a text page (the menu placeholder, the
+//! unsaved-changes prompt); a message (a cycle key's new value, a save)
+//! shows as a banner for [`layer::MESSAGE_MS`].
+//!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
 //! columns of each page go out, a page in one transfer (a whole page
 //! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
+use crate::config_service::{self, LayerView};
+use crate::layer::{self, Labels, Page};
 use crate::mode::Mode;
-use crate::{board, lights, mode, snapshot, usb};
+use crate::snapshot::ScreenStyle;
+use crate::{board, mode, snapshot, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -38,7 +49,9 @@ use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
-use pad_screen::{FrameBuffer, History, Led, MainScreen, Names, StrBuf, Theme, View, key_mask, themes};
+use pad_screen::{
+    FrameBuffer, History, Led, MainScreen, Names, SidebarStyle, StrBuf, Theme, View, WhichKey, key_mask, themes,
+};
 
 bind_interrupts!(struct Irqs {
     I2C0_IRQ => i2c::InterruptHandler<I2C0>;
@@ -63,12 +76,21 @@ const MAX_ERRORS: u32 = 20;
 const WIDTH: usize = pad_screen::WIDTH as usize;
 const PAGES: usize = pad_screen::HEIGHT as usize / 8;
 
-/// The default theme (owner, 2026-10-25): Modern B, the text sidebar.
-#[cfg(not(feature = "theme-tiny8"))]
-const THEME: Theme = themes::MODERN_B;
-/// The `theme-tiny8` build: Tiny8 with the inverted bar (owner, 2026-10-25).
-#[cfg(feature = "theme-tiny8")]
-const THEME: Theme = Theme { inverted_bar: true, ..themes::TINY8 };
+/// The theme of a style: the theme, with the settings' bar and sidebar
+/// over its own choices.
+fn theme_of(style: ScreenStyle) -> Theme {
+    let base = themes::THEMES.get(style.theme as usize).copied().or_else(themes::default_theme);
+    let base = *base.expect("the build has a theme");
+    Theme {
+        inverted_bar: style.inverted_bar.unwrap_or(base.inverted_bar),
+        sidebar: match style.icons {
+            Some(true) => SidebarStyle::Icons,
+            Some(false) => SidebarStyle::Text,
+            None => base.sidebar,
+        },
+        ..base
+    }
+}
 
 /// The I2C control bytes: one command, a run of commands, a run of data.
 const ONE_CMD: u8 = 0x80;
@@ -261,35 +283,53 @@ impl Display {
 }
 
 /// The boot splash: the name, and the display found.
-fn draw_splash(fb: &mut FrameBuffer, found: &Found) {
+fn draw_splash(fb: &mut FrameBuffer, found: &Found, theme: &Theme) {
     let _ = fb.clear(BinaryColor::Off);
     let centred = |font: &pad_screen::Font, text: &str| (pad_screen::WIDTH - font.width(text)) / 2;
     let name = "picopadii";
-    let _ = THEME.bar.draw(fb, name, Point::new(centred(THEME.bar, name), 26), BinaryColor::On);
+    let _ = theme.bar.draw(fb, name, Point::new(centred(theme.bar, name), 26), BinaryColor::On);
     let mut line = StrBuf::<24>::new();
     let _ = write!(line, "{} 0x{:02X}", found.controller.name(), found.address);
-    let _ = THEME.small.draw(fb, line.as_str(), Point::new(centred(THEME.small, line.as_str()), 44), BinaryColor::On);
+    let _ = theme.small.draw(fb, line.as_str(), Point::new(centred(theme.small, line.as_str()), 44), BinaryColor::On);
+}
+
+/// The which-key layout of the last labels, kept until they or the
+/// theme change.
+struct Placed {
+    labels: Labels,
+    style: ScreenStyle,
+    which_key: Option<WhichKey>,
 }
 
 /// The main screen of this boot's mode, and its history.
 struct Main {
     screen: MainScreen,
+    style: ScreenStyle,
     history: History,
     mode: Mode,
+    placed: Option<Placed>,
 }
 
 impl Main {
-    fn new(mode: Mode) -> Self {
+    fn new(mode: Mode, style: ScreenStyle) -> Self {
         Self {
-            screen: MainScreen::new(&board::BOARD, &board::MODEL, THEME, names(mode)),
+            screen: MainScreen::new(&board::BOARD, &board::MODEL, theme_of(style), names(mode)),
+            style,
             history: History::default(),
             mode,
+            placed: None,
         }
     }
 
-    /// Takes the snapshot, feeds the history and draws the frame.
+    /// Takes the snapshot, feeds the history and draws the frame: the
+    /// main screen, or the system layer's page; a message over either.
     fn draw(&mut self, fb: &mut FrameBuffer) {
         let s = snapshot::take();
+        if s.config.style != self.style {
+            self.style = s.config.style;
+            self.screen = MainScreen::new(&board::BOARD, &board::MODEL, theme_of(self.style), names(self.mode));
+        }
+        let lv = config_service::layer_view();
         // What was pressed during the frame, so that a short tap shows.
         let pins = s.pins.0 | u64::from(s.pins_seen);
         let dpad = seen_dpad(s.dpad, s.dpad | s.dpad_seen);
@@ -324,25 +364,68 @@ impl Main {
         let (profile_name, unsaved) = (storage_line.as_str(), crate::storage::busy());
         #[cfg(not(feature = "storage-test"))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
-        let view = View {
-            profile: s.config.slot + 1,
-            profile_name,
-            unsaved,
-            mode: self.mode.name(),
-            socd: settings.socd,
-            dpad_mode: settings.dpad_mode,
-            led: Led::Level(lights::LEVEL_PERCENT),
-            pressed: key_mask(model, pins),
-            turbo: 0,
-            history: &self.history,
-        };
-        let _ = self.screen.draw(fb, &view);
+        let theme = self.screen.theme;
+        match lv.page {
+            None => {
+                let led = match s.config.led_brightness {
+                    0 => Led::Off,
+                    p => Led::Level(p),
+                };
+                let view = View {
+                    profile: s.config.slot + 1,
+                    profile_name,
+                    unsaved,
+                    mode: self.mode.name(),
+                    pending: s.config.pending_mode.is_some(),
+                    socd: settings.socd,
+                    dpad_mode: settings.dpad_mode,
+                    led,
+                    pressed: key_mask(model, pins),
+                    turbo: 0,
+                    history: &self.history,
+                };
+                let _ = self.screen.draw(fb, &view);
 
-        // The USB state, at the right end of the profile bar: the main
-        // screen has no slot for it, and the rounds check it.
-        let usb = if usb::in_enabled() { "USB" } else { "no USB" };
-        let x = pad_screen::WIDTH - 1 - THEME.small.width(usb);
-        let _ = THEME.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
+                // The USB state, at the right end of the profile bar: the
+                // main screen has no slot for it, and the rounds check it.
+                let usb = if usb::in_enabled() { "USB" } else { "no USB" };
+                let x = pad_screen::WIDTH - 1 - theme.small.width(usb);
+                let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
+            }
+            Some(Page::Menu) => {
+                let _ = pad_screen::draw_text_page(fb, &theme, &layer::MENU_LINES);
+            }
+            Some(Page::Prompt { slot }) => {
+                let lines = layer::prompt_lines(slot);
+                let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
+            }
+            Some(Page::Keys) | Some(Page::Picker) => self.draw_which_key(fb, &lv, &theme),
+        }
+        if let Some(m) = lv.message
+            && Instant::now().as_millis() < lv.until_ms
+        {
+            let (title, value) = m.text();
+            let _ = pad_screen::draw_banner(fb, &theme, title, &value);
+        }
+    }
+
+    fn draw_which_key(&mut self, fb: &mut FrameBuffer, lv: &LayerView, theme: &Theme) {
+        let stale = self.placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != self.style);
+        if stale {
+            let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text);
+            if which_key.is_none() {
+                warn!("screen: the system layer's labels do not fit");
+            }
+            self.placed = Some(Placed { labels: lv.labels, style: self.style, which_key });
+        }
+        match self.placed.as_ref().and_then(|p| p.which_key.as_ref()) {
+            Some(wk) => {
+                let _ = wk.draw(fb, &lv.labels.text, lv.labels.marked);
+            }
+            None => {
+                let _ = pad_screen::draw_text_page(fb, theme, &["System layer", "S2: close"]);
+            }
+        }
     }
 }
 
@@ -426,7 +509,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
 
     let mut display = Display { bus, found, shown: FrameBuffer::new(), known: [false; PAGES] };
     let mut fb = FrameBuffer::new();
-    let mut main = Main::new(mode::active());
+    let mut main = Main::new(mode::active(), snapshot::read().config.style);
     let splash_until = Instant::now() + Duration::from_millis(SPLASH_MS);
     let mut init = true;
     let mut errors = 0u32;
@@ -442,7 +525,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
             }
             let start = Instant::now();
             if start < splash_until {
-                draw_splash(&mut fb, &found);
+                draw_splash(&mut fb, &found, &main.screen.theme);
             } else {
                 main.draw(&mut fb);
             }
