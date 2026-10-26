@@ -408,6 +408,15 @@ The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
 - gamepadii probes only devices that are candidates by VID:PID (our test
   PIDs `1209:0001`–`0004`, the borrowed IDs, the fork's). On shared or
   borrowed IDs the match stays "likely" until `Hello` confirms it.
+- **A passive signature, before any vendor request.** VID:PID never
+  proves the pad (XInput and the console identities borrow real IDs).
+  In the PC identities gamepadii reads sysfs: the fifth interface's
+  class, subclass, protocol and its interface string (a fixed text in
+  `pad-proto`). Then it sends `Hello` only to confirm and to read the
+  version. A real Xbox 360 pad never gets a vendor request. In the
+  console identities (no fifth interface) gamepadii sends one EP0
+  `Hello`; a fixed serial-string pattern is a second passive hint if the
+  console accepts it (to test on the Switch 1 and 2).
 - The udev rule for the new interface is gamepadii's (usbfs is per
   device, so the rule shape stays; it adds the test PIDs). The owner
   installs it.
