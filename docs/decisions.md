@@ -30,6 +30,9 @@ decision. Each line links to the section that has the details.
 - The S16 keys are `measured` by the learn wizard; the positions stay
   the drawn ones, which are right on the OLED (the wizard's 12 mm grid
   is too coarse).
+- M2 (2026-10-26): the theme is a global setting, set from gamepadii and
+  by a quick function. Changes on the pad stay in RAM until the save
+  key; an unsaved icon (not text) shows it. ([M2 plan](m2-plan.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
