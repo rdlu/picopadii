@@ -152,6 +152,7 @@ list-led-presets-body = { 0: u8, extra }          ; first slot
 
 error-body = {
   0: u16,                     ; code: 1xx transport, 2xx validation, 3xx state, 4xx storage, 5xx capability
+                              ; (306: the reply was evicted, the result is unknown; 103: no such request)
   ? 1: tstr .size (0..48),    ; text
   ? 2: field-path,            ; path
   ? 3: u32,                   ; confirm_token
@@ -254,6 +255,7 @@ done-body = {
   ? 4: [0*16 slot-hash],      ; hashes
   ? 5: u32,                   ; game_hash
   ? 6: u16,                   ; staged
+  ? 7: bool,                  ; ignored_more: more than the 8 in ignored (not set: no more)
   extra
 }
 

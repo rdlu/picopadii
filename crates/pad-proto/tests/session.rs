@@ -38,34 +38,63 @@ impl Pad {
         let (h, req) = decode_request_frame(f).map_err(|(_, e)| e)?;
         self.session.check_submit(&h)?;
         let admit = self.session.cache.admit(&h, f);
-        if admit == Admit::Run {
-            let Request::SetProfile(SetProfile { slot, .. }) = req else { panic!() };
-            self.profile = slot;
-            self.runs += 1;
-            let mut buf = [0u8; MAX_FRAME_LEN];
-            let rh = self.session.cache.reply_header().unwrap();
-            let n =
-                Reply::Done { to: envelope::id::SET_PROFILE, done: Done::default() }.to_frame(rh, &mut buf).unwrap();
-            self.session.cache.finish(&buf[..n]).unwrap();
-        }
+        let reply = match admit {
+            Admit::Run => {
+                let Request::SetProfile(SetProfile { slot, .. }) = req else { panic!() };
+                self.profile = slot;
+                self.runs += 1;
+                Reply::Done { to: envelope::id::SET_PROFILE, done: Done::default() }
+            }
+            // Not done again: the reply is the error.
+            Admit::Evicted => Reply::Error(Error::new(Code::ReplyEvicted)),
+            _ => return Ok(admit),
+        };
+        let mut buf = [0u8; MAX_FRAME_LEN];
+        let rh = self.session.cache.reply_header().unwrap();
+        let n = reply.to_frame(rh, &mut buf).unwrap();
+        self.session.cache.finish(&buf[..n]).unwrap();
         Ok(admit)
     }
 
-    /// Collect (EP0 IN) by seq: the frame the pad sends.
-    fn collect(&self, seq: u16) -> Option<Vec<u8>> {
+    /// Collect (EP0 IN) by seq: the frame the pad sends; `Err` is the
+    /// error the pad sends with no request's header (103).
+    fn collect(&self, seq: u16) -> Result<Vec<u8>, Code> {
+        let mut buf = [0u8; MAX_FRAME_LEN];
         match self.session.cache.collect(seq) {
-            Collect::Reply(f) => Some(f.to_vec()),
-            Collect::Pending { token } => Some(Header::pending(token, seq).to_bytes().to_vec()),
-            Collect::Unknown => None,
+            Collect::Reply(f) => Ok(f.to_vec()),
+            Collect::Pending { token } => Ok(Header::pending(token, seq).to_bytes().to_vec()),
+            Collect::Evicted { token } => {
+                let n =
+                    Reply::Error(Error::new(Code::ReplyEvicted)).to_frame(Header::reply(token, seq), &mut buf).unwrap();
+                Ok(buf[..n].to_vec())
+            }
+            Collect::Unknown => Err(Code::UnknownSeq),
         }
     }
 }
 
+/// What a host makes of a collect.
+#[derive(PartialEq, Eq, Debug)]
+enum Got {
+    /// Its reply: `Done` or the error code.
+    Done,
+    Error(u16),
+    /// No reply for it: `103`, or another token's frame.
+    NotMine,
+}
+
 /// A host's collect: the frame only when it answers `request`.
-fn host_collect(pad: &Pad, request: Header) -> Option<Vec<u8>> {
-    let f = pad.collect(request.seq)?;
+fn host_collect(pad: &Pad, request: Header) -> Got {
+    let Ok(f) = pad.collect(request.seq) else { return Got::NotMine };
     let (h, _) = frame::split(&f).unwrap();
-    h.answers(&request).then_some(f)
+    if !h.answers(&request) {
+        return Got::NotMine;
+    }
+    match decode_reply_frame(&f).unwrap() {
+        Incoming::Reply(_, Reply::Error(e)) => Got::Error(e.code),
+        Incoming::Reply(..) => Got::Done,
+        Incoming::Pending(_) => panic!("the test pad works at once"),
+    }
 }
 
 fn set_profile(slot: u8) -> Request<'static> {
@@ -132,7 +161,7 @@ fn tokens_are_distinct_and_never_zero() {
 
 #[test]
 fn the_same_request_again_gets_the_cached_reply() {
-    let mut c = ReplyCache::new();
+    let mut c: ReplyCache = ReplyCache::new();
     let h = Header::request(9, 1);
     let apply = frame(9, 1, Request::Apply(Apply { len: 40, crc: 7 }));
     assert_eq!(c.admit(&h, &apply), Admit::Run);
@@ -161,7 +190,7 @@ fn the_same_request_again_gets_the_cached_reply() {
 
 #[test]
 fn a_reply_too_long_for_the_cache_is_refused() {
-    let mut c = ReplyCache::new();
+    let mut c: ReplyCache = ReplyCache::new();
     let h = Header::request(1, 1);
     c.admit(&h, b"x");
     let mut long = vec![0u8; MAX_FRAME_LEN + 1];
@@ -179,7 +208,7 @@ fn a_new_run_with_the_same_bytes_and_seq_runs_again() {
     let a = pad.hello();
     let fa = frame(a, 1, set_profile(2));
     assert_eq!(pad.submit(&fa), Ok(Admit::Run));
-    assert!(host_collect(&pad, Header::request(a, 1)).is_some());
+    assert_eq!(host_collect(&pad, Header::request(a, 1)), Got::Done);
     // Run A exits; the user switches to profile 0 on the pad.
     pad.profile = 0;
 
@@ -191,16 +220,32 @@ fn a_new_run_with_the_same_bytes_and_seq_runs_again() {
     assert_eq!(pad.submit(&fb), Ok(Admit::Run));
     assert_eq!((pad.profile, pad.runs), (2, 2));
     // B's reply is B's.
-    assert!(host_collect(&pad, Header::request(b, 1)).is_some());
-    assert!(host_collect(&pad, Header::request(a, 1)).is_none());
+    assert_eq!(host_collect(&pad, Header::request(b, 1)), Got::Done);
+    assert_eq!(host_collect(&pad, Header::request(a, 1)), Got::NotMine);
 
     // Only the same client's same bytes are a retry.
     assert_eq!(pad.submit(&fb), Ok(Admit::Replay));
     assert_eq!(pad.runs, 2);
 }
 
+/// The TUI submits, the CLI submits and collects, then the TUI collects:
+/// its reply is still there.
+#[test]
+fn a_second_program_does_not_push_out_the_first_ones_reply() {
+    let mut pad = Pad::new();
+    let tui = pad.hello();
+    let cli = pad.hello();
+    assert_eq!(pad.submit(&frame(tui, 100, set_profile(1))), Ok(Admit::Run));
+    assert_eq!(pad.submit(&frame(cli, 7000, set_profile(5))), Ok(Admit::Run));
+    assert_eq!(host_collect(&pad, Header::request(cli, 7000)), Got::Done);
+    assert_eq!(host_collect(&pad, Header::request(tui, 100)), Got::Done);
+    // And the TUI's retry is still a retry.
+    assert_eq!(pad.submit(&frame(tui, 100, set_profile(1))), Ok(Admit::Replay));
+    assert_eq!(pad.runs, 2);
+}
+
 /// The TUI and the CLI at once, with the same seq by chance: neither
-/// collects the other's reply.
+/// takes the other's reply, and a submit again gets each its own.
 #[test]
 fn two_programs_never_collect_each_others_replies() {
     let mut pad = Pad::new();
@@ -208,23 +253,136 @@ fn two_programs_never_collect_each_others_replies() {
     let cli = pad.hello();
     let t_req = Header::request(tui, 40);
     let c_req = Header::request(cli, 40);
+    let t_frame = frame(tui, 40, set_profile(1));
 
-    assert_eq!(pad.submit(&frame(tui, 40, set_profile(1))), Ok(Admit::Run));
-    // The CLI's request replaces the TUI's in the cache before the TUI
-    // collects.
+    assert_eq!(pad.submit(&t_frame), Ok(Admit::Run));
     assert_eq!(pad.submit(&frame(cli, 40, set_profile(5))), Ok(Admit::Run));
-    // The pad sends the CLI's reply to a Collect for seq 40: the TUI does
-    // not take it; for the TUI it is "no reply for this seq".
-    assert!(pad.collect(40).is_some());
-    assert_eq!(host_collect(&pad, t_req), None);
-    let got = host_collect(&pad, c_req).unwrap();
-    assert_eq!(frame::split(&got).unwrap().0, Header::reply(cli, 40));
+    // A Collect for seq 40 gets the most recent: the CLI's. The TUI does
+    // not take it.
+    assert_eq!(host_collect(&pad, t_req), Got::NotMine);
+    assert_eq!(host_collect(&pad, c_req), Got::Done);
+    // The TUI submits again: a retry (not run again), and now its reply
+    // is the most recent.
+    assert_eq!(pad.submit(&t_frame), Ok(Admit::Replay));
+    assert_eq!(pad.runs, 2);
+    assert_eq!(host_collect(&pad, t_req), Got::Done);
+    assert_eq!(host_collect(&pad, c_req), Got::NotMine);
 
     // With identical bytes too: the TUI's frame differs by its token.
     assert_eq!(pad.submit(&frame(tui, 41, set_profile(5))), Ok(Admit::Run));
     assert_eq!(pad.submit(&frame(cli, 41, set_profile(5))), Ok(Admit::Run));
-    assert_eq!(host_collect(&pad, Header::request(tui, 41)), None);
-    assert!(host_collect(&pad, Header::request(cli, 41)).is_some());
+    assert_eq!(host_collect(&pad, Header::request(tui, 41)), Got::NotMine);
+    assert_eq!(host_collect(&pad, Header::request(cli, 41)), Got::Done);
+}
+
+/// A third client: the least recently used reply is replaced. Its
+/// collect gets 306, not 103, and its retry is not done again.
+#[test]
+fn a_third_client_replaces_the_least_recently_used_reply() {
+    let mut pad = Pad::new();
+    let clients: Vec<u32> = (0..3).map(|_| pad.hello()).collect();
+    // Clients 0 and 1 submit; client 0 then uses its entry again (a
+    // retry), so client 1's is the least recently used.
+    for (i, &t) in clients[..2].iter().enumerate() {
+        assert_eq!(pad.submit(&frame(t, 10 + i as u16, set_profile(i as u8))), Ok(Admit::Run));
+    }
+    assert_eq!(pad.submit(&frame(clients[0], 10, set_profile(0))), Ok(Admit::Replay));
+    assert_eq!(pad.submit(&frame(clients[2], 12, set_profile(2))), Ok(Admit::Run));
+    assert_eq!(pad.runs, 3);
+
+    // Client 1's reply was replaced: 306, with its token and seq.
+    let one = Header::request(clients[1], 11);
+    assert_eq!(host_collect(&pad, one), Got::Error(Code::ReplyEvicted as u16));
+    // The others keep theirs.
+    for (i, &t) in clients.iter().enumerate().filter(|(i, _)| *i != 1) {
+        assert_eq!(host_collect(&pad, Header::request(t, 10 + i as u16)), Got::Done, "client {i}");
+    }
+    // A seq never sent is still 103.
+    assert_eq!(pad.collect(999), Err(Code::UnknownSeq));
+
+    // Client 1 sends the request again: not done again, 306 again.
+    assert_eq!(pad.submit(&frame(clients[1], 11, set_profile(1))), Ok(Admit::Evicted));
+    assert_eq!(pad.runs, 3);
+    assert_eq!(host_collect(&pad, one), Got::Error(Code::ReplyEvicted as u16));
+    // Its next request (a new seq) runs.
+    assert_eq!(pad.submit(&frame(clients[1], 13, set_profile(1))), Ok(Admit::Run));
+    assert_eq!(host_collect(&pad, Header::request(clients[1], 13)), Got::Done);
+}
+
+/// A slot with a request in work is never replaced: a new client is busy
+/// until the work is done, even when that slot is the least recently
+/// used.
+#[test]
+fn a_slot_with_a_request_in_work_is_never_replaced() {
+    let mut c: ReplyCache = ReplyCache::new();
+    let req = |t: u32, s: u16| (Header::request(t, s), frame(t, s, set_profile(0)));
+    // B is done.
+    let (hb, fb) = req(2, 2);
+    assert_eq!(c.admit(&hb, &fb), Admit::Run);
+    c.finish(&Header::reply(2, 2).to_bytes()).unwrap();
+    // A's request is in work; B retries (a replay needs no work), so A's
+    // slot is the least recently used.
+    let (ha, fa) = req(1, 1);
+    assert_eq!(c.admit(&ha, &fa), Admit::Run);
+    assert_eq!(c.admit(&hb, &fb), Admit::Replay);
+    // E: busy, and A's request stays.
+    let (he, fe) = req(5, 5);
+    assert_eq!(c.admit(&he, &fe), Admit::Busy);
+    assert_eq!(c.collect(1), Collect::Pending { token: 1 });
+    assert_eq!(c.reply_header(), Some(Header::reply(1, 1)));
+    c.finish(&Header::reply(1, 1).to_bytes()).unwrap();
+    assert_eq!(c.collect(1), Collect::Reply(&Header::reply(1, 1).to_bytes()));
+    // Then E gets the least recently used slot: B's (A's was just used).
+    assert_eq!(c.admit(&he, &fe), Admit::Run);
+    assert_eq!(c.collect(1), Collect::Reply(&Header::reply(1, 1).to_bytes()));
+    assert_eq!(c.collect(2), Collect::Evicted { token: 2 });
+
+    // With one slot: the client in work holds it, E is busy.
+    let mut one: ReplyCache<1> = ReplyCache::new();
+    assert_eq!(one.admit(&ha, &fa), Admit::Run);
+    assert_eq!(one.admit(&he, &fe), Admit::Busy);
+    assert_eq!(one.collect(1), Collect::Pending { token: 1 });
+    one.finish(&Header::reply(1, 1).to_bytes()).unwrap();
+    assert_eq!(one.admit(&he, &fe), Admit::Run);
+    assert_eq!(one.collect(1), Collect::Evicted { token: 1 });
+}
+
+/// The markers are one per client and at most `EVICTED`: the oldest goes,
+/// and its collect is then 103.
+#[test]
+fn the_oldest_eviction_marker_goes_first() {
+    use pad_proto::session::{CLIENTS, EVICTED};
+    let mut c: ReplyCache = ReplyCache::new();
+    let n = CLIENTS + EVICTED + 1;
+    for t in 1..=n as u32 {
+        let h = Header::request(t, t as u16);
+        assert_eq!(c.admit(&h, &frame(t, t as u16, set_profile(0))), Admit::Run);
+        c.finish(&Header::reply(t, t as u16).to_bytes()).unwrap();
+    }
+    // 1 was evicted first and its marker is gone; the next EVICTED have
+    // one.
+    assert_eq!(c.collect(1), Collect::Unknown);
+    for t in 2..=(EVICTED as u32 + 1) {
+        assert_eq!(c.collect(t as u16), Collect::Evicted { token: t }, "{t}");
+    }
+    for t in (EVICTED as u32 + 2)..=n as u32 {
+        assert!(matches!(c.collect(t as u16), Collect::Reply(_)), "{t}");
+    }
+    // A bus reset forgets them.
+    c.clear();
+    assert_eq!(c.collect(2), Collect::Unknown);
+}
+
+/// The RAM the firmware reserves for the reply cache of 2 slots.
+#[test]
+fn the_reply_cache_size() {
+    use pad_proto::session::{CLIENTS, EVICTED, REPLY_CACHE_BYTES};
+    assert_eq!((CLIENTS, EVICTED), (2, 4));
+    // 2 slots of 532 bytes (512 for the reply, 20 for its key, state and
+    // use stamp), 4 markers of 8 bytes, the clock and the ring index.
+    assert_eq!(REPLY_CACHE_BYTES, 2 * 532 + 4 * 8 + 4 + 4);
+    assert_eq!(REPLY_CACHE_BYTES, 1104);
+    assert_eq!(std::mem::size_of::<Session>(), REPLY_CACHE_BYTES + 8);
 }
 
 #[test]

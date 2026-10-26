@@ -23,6 +23,9 @@ fn codes_are_unique_and_in_their_group() {
     assert_eq!(Group::of(Code::WriteFailed as u16), Group::Storage);
     assert_eq!(Group::of(Code::NotSupported as u16), Group::Capability);
     assert_eq!((Code::NotSupported as u16, Code::TooLarge as u16), (500, 501));
+    assert_eq!(Code::ReplyEvicted as u16, 306);
+    assert_eq!(Group::of(Code::ReplyEvicted as u16), Group::State);
+    assert!(Code::ALL.iter().all(|c| c.text().len() <= pad_proto::error::TEXT_LEN));
     // 104 and 108 moved to 5xx before the first release; never reused.
     assert_eq!((Code::from_u16(104), Code::from_u16(108)), (None, None));
     // A code from a newer pad keeps its group.
@@ -103,7 +106,9 @@ fn unknown_fields_are_listed() {
     // fields; "k" is not even a number.
     let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x0B, 0x01, 0x0C, 0x61, b'x', 0x61, b'k', 0x00];
     let got = ignored_fields(SectionRef::Profile(3), &b).unwrap();
+    assert!(!got.more);
     let paths: Vec<&str> = got
+        .paths
         .iter()
         .map(|p| match p {
             WireText::Ok(s) => s.as_str(),
@@ -122,6 +127,7 @@ fn unknown_fields_are_listed() {
 fn paths(section: SectionRef, bytes: &[u8]) -> Vec<String> {
     ignored_fields(section, bytes)
         .unwrap()
+        .paths
         .iter()
         .map(|p| match p {
             WireText::Ok(s) => s.to_string(),
@@ -208,6 +214,28 @@ fn at_most_eight_are_listed() {
     let got = paths(SectionRef::Profile(0), &b);
     assert_eq!(got.len(), pad_proto::MAX_IGNORED);
     assert_eq!(got[7], "profile[0].map[7]");
+    // `more` says that some were left out, and Done carries it.
+    let ig = ignored_fields(SectionRef::Profile(0), &b).unwrap();
+    assert!(ig.more);
+    let mut done = pad_proto::Done::default();
+    done.set_ignored(ig);
+    assert_eq!((done.ignored.map(|l| l.len()), done.ignored_more), (Some(8), Some(true)));
+    // Exactly 8: all listed, no `more`.
+    let eight = cbor(|e| {
+        e.map(1).unwrap().u8(1).unwrap().map(8).unwrap();
+        for k in 0..8u8 {
+            e.u8(k).unwrap().array(1).unwrap().u8(50).unwrap();
+        }
+    });
+    let ig = ignored_fields(SectionRef::Profile(0), &eight).unwrap();
+    assert_eq!((ig.paths.len(), ig.more), (8, false));
+    let mut done = pad_proto::Done::default();
+    done.set_ignored(ig);
+    assert_eq!(done.ignored_more, None);
+    // Nothing ignored: neither is set.
+    let mut done = pad_proto::Done::default();
+    done.set_ignored(Default::default());
+    assert_eq!(done, pad_proto::Done::default());
 }
 
 #[test]

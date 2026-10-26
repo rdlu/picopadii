@@ -390,6 +390,7 @@ pub fn samples() -> Vec<Sample> {
                     hashes: Some(hashes),
                     game_hash: None,
                     staged: None,
+                    ignored_more: None,
                 },
             },
         ),
@@ -445,6 +446,27 @@ pub fn samples() -> Vec<Sample> {
                 },
             },
         ),
+        // More unknown fields than `ignored` lists: the first 8, and
+        // `ignored_more`.
+        rep(
+            "apply-ignored-more",
+            Reply::Done {
+                to: envelope::id::APPLY,
+                done: Done {
+                    ignored: Some({
+                        let mut l = List::new();
+                        for k in 0..8 {
+                            l.push(text(&format!("profile[0].map[{k}]"))).unwrap();
+                        }
+                        l
+                    }),
+                    ignored_more: Some(true),
+                    config_gen: Some(48),
+                    ..done(Effect::Live)
+                },
+            },
+        ),
+        rep("error-reply-evicted", Reply::Error(pad_proto::Error::with_text(Code::ReplyEvicted))),
     ]);
     // The LED presets (M2 part H).
     v.extend([

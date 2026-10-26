@@ -379,7 +379,10 @@ in the gamepadii session):
 Updated the same day with gamepadii's review of the crate (clients and
 replies, the 5xx group, the LED preset messages, `SectionReader`,
 `HelloHead`, `IDENTITIES`). Nothing was released, so the fixtures were
-rewritten where the wire changed.
+rewritten where the wire changed. The follow-up agreed with gamepadii
+(one host program on the PC, a 2-slot reply cache, `306 ReplyEvicted`,
+`Done.ignored_more`, the token as a guard) added two fixtures and
+changed none.
 
 The crate is `no_std` with no allocator, and the firmware will use the
 same code. It has the constants, the framing, the messages, the error
@@ -475,12 +478,47 @@ secret. `Hello` and `Status` need no session (waybar sends one control
 transfer); the other direct reads need a `Hello` first but no token; a
 submitted request needs a token.
 
-The pad works on one request at a time. `ReplyCache` keys the last
-request by **its token, its seq and the CRC-32 of its whole frame**
-(the header included), and keeps its reply. The same key again gets the
-cached reply (`Replay`) or, while the work runs, `InWork` (Pending on
-EP0); another request meanwhile is `Busy` (`300`, or a stalled OUT on
-EP0); anything else is a new request (`Run`). Why this is safe:
+**The token is a guard, not authentication.** It keeps a stray host (a
+program from before a bus reset, a second program that skipped
+`Hello`) and a mix-up with a real pad (a borrowed VID:PID) from running
+a request; anyone who can open the device can send `Hello` and get one.
+Who may open the device is decided by the OS: on Linux, by the udev
+rule's permissions on the usbfs node (§8.11).
+
+**One host program.** The arbitration between programs is on the PC:
+gamepadii's daemon owns the pad and orders the requests of the TUI, the
+CLI and waybar (owner decision, 2026-10-26). A host should reach the pad
+through that one program. Several hosts at once get only the minimum
+safety below: no request done twice, no reply taken by the wrong
+client, `300` or `306` instead of a wrong answer.
+
+The pad works on one request at a time. `ReplyCache` keys a client's
+last request by **its token, its seq and the CRC-32 of its whole
+frame** (the header included), and keeps its reply, in one of
+`session::CLIENTS` slots (2; a const generic, so a build can change it;
+1 104 bytes of RAM with 512-byte replies, `REPLY_CACHE_BYTES`). The same
+key again gets the cached reply (`Replay`) or, while the work runs,
+`InWork` (Pending on EP0); another request while one is in work is
+`Busy` (`300`, or a stalled OUT on EP0); anything else is a new request
+(`Run`). Slots and replacement:
+
+- A client's new request replaces its own last reply. A new client
+  takes a free slot, or the least recently used one (a slot is used by
+  a submit, a retry and the end of the work). **A slot with a request in
+  work is never replaced**: with no other slot, the new client gets
+  `300 Busy`. So the TUI submits, the CLI submits and collects, and the
+  TUI still collects its own reply.
+- **A replaced reply gets `306 ReplyEvicted`, not `103`.** The pad keeps
+  a marker (token, seq) for each of the last `session::EVICTED` (4)
+  clients whose reply it replaced, one per client. A `Collect` for that
+  seq gets error `306` with the client's token and seq in the header,
+  and a submit of the same token and seq gets `306` too and is **not
+  done again** (`Admit::Evicted`: the firmware finishes it with the
+  error). `306` means "the result is unknown: read `Status`
+  (`config_gen`) and the section, do not resend blindly". `103` stays
+  "no request with this seq" (never sent, or a marker that has gone).
+
+Why this is safe:
 
 - A run of a program that sends `SetProfile { 2 }` with seq 1 and exits,
   then a new run that sends `Hello` and the same message with seq 1:
@@ -490,11 +528,13 @@ EP0); anything else is a new request (`Run`). Why this is safe:
   is never handed out twice), so replaying them is a true retry.
 - **A reply's header has its request's token and seq.** EP0 `Collect`
   has the seq only (the setup packet has no room for a token), so the
-  pad may send the reply of another client that used the same seq; a
-  host takes a collected frame only when `Header::answers` its request,
-  and treats another one as `103` (another client's request replaced
-  its own in the cache). So the TUI and the CLI at once never take each
-  other's replies. A Pending frame has the token and seq too.
+  pad may send the reply of another client that used the same seq (it
+  sends the most recently used slot's); a host takes a collected frame
+  only when `Header::answers` its request. On another token's frame, it
+  submits its request again (the same bytes: a retry, never done twice,
+  which makes its slot the most recent) and collects again. So the TUI
+  and the CLI at once never take each other's replies. A Pending frame
+  has the token and seq too.
 - `Seq` is a host's counter: a random start (from the caller; the crate
   has no random source), never 0, 65535 wraps to 1. A retry sends the
   same seq and bytes; a new request takes the next seq.
@@ -515,7 +555,7 @@ ID of its request; `0` is `Error`.
 | 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc, config_gen }` | submit |
 | 7 | `Begin { expect_config_gen }` | `Done` | submit |
 | 8 | `Put { section, offset, bytes }` | `Done { staged }` | submit |
-| 9 | `Apply { len, crc }` | `Done { effect, ignored, config_gen, profiles_gen, hashes, game_hash }` | submit |
+| 9 | `Apply { len, crc }` | `Done { effect, ignored, config_gen, profiles_gen, hashes, game_hash, ignored_more }` | submit |
 | 10 | `Save { force }` | `Done` | submit |
 | 11 | `Revert {}` | `Done` | submit |
 | 12 | `ClearProfile { slot }` | `Done` | submit |
@@ -586,7 +626,10 @@ ID of its request; `0` is `Error`.
   `shift`, `global.quick`, `global.boot_keys`); a field whose enum code
   is unknown and decodes as "not set" (`profile[3].socd`, `fn_tap`,
   `leds`, `global.sidebar`, `default_mode`, `leds`, `led_fallback`,
-  `led_preset[n].effect`).
+  `led_preset[n].effect`). `Done.ignored_more` (index 7, `true`) says
+  that more than 8 were found and the rest are not listed; not set
+  means none more (`ignored::Ignored { paths, more }`,
+  `Done::set_ignored`).
 - **Capabilities** (`Cap`, a sorted CBOR array, not tag 258, at most
   64): 0 EP0 channel, 1 vendor interface, 2 event push, 3 reads
   (`Status` to `GetSection`), 4 transactions, 5 slots (`ClearProfile`,
@@ -602,7 +645,7 @@ ID of its request; `0` is `Error`.
   `None`), and the host that wrote the slot knows its name. If the OLED
   should show it, a `GameSlotMeta` section is a new section code later.
 - The largest messages: `SectionData` 480 B, `ProfileList` with 16 full
-  entries 472 B, `Put` 464 B, `Done` 463 B, `EventBatch` with 16 input
+  entries 472 B, `Put` 464 B, `Done` 465 B, `EventBatch` with 16 input
   edges 459 B, `LedPresetList` 440 B, `HelloReply` 326 B. All are under
   the 504 bytes after the header (`tests/sizes.rs`).
 - **Re-exports for a host:** `pad_proto::pad_config`, `crc32`, and the
@@ -622,7 +665,7 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 | 100 | `BadFrame` | shorter than the header, not `[id, body]`, bytes after it |
 | 101 | `NoSession` | a request before `Hello` |
 | 102 | `BadToken` | not the session's token |
-| 103 | `UnknownSeq` | `Collect` for a seq with no reply (a host also uses it for a collected reply to another token) |
+| 103 | `UnknownSeq` | `Collect` for a seq with no request (never sent, or its `306` marker has gone) |
 | 105 | `UnknownMessage` | an unknown message ID |
 | 106 | `UnknownFlags` | an unknown header flag |
 | 107 | `BadMessage` | the body does not decode |
@@ -650,6 +693,7 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 | 303 | `NeedsRestart` | not possible until a restart |
 | 304 | `NoTransaction` | `Put` or `Apply` with no `Begin` |
 | 305 | `ConfirmNeeded` | `FactoryReset` without the right token; has a new one |
+| 306 | `ReplyEvicted` | `Collect` (or a submit again) of a request whose reply was replaced in the cache: the result is unknown; read `Status` and the section, do not resend blindly |
 | 400 | `StorageFull` | no room in the config storage |
 | 401 | `WriteFailed` | a flash write or erase failed |
 | 402 | `ReadFailed` | a stored record could not be read |
@@ -671,7 +715,7 @@ reason (a flash record that could not be read).
 
 **The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
 (RFC 8610) has every message, body, field index and code.
-`crates/pad-proto/tests/fixtures/` has the golden bytes (62 files). There are 54
+`crates/pad-proto/tests/fixtures/` has the golden bytes (64 files). There are 56
 messages, at least one request and one reply for each ID
 (`NN-name.req.cbor`, `NN-name.rep.cbor`), the S16's model data and its
 hash, four whole frames, and the EP0 setup packets. A deliberate change

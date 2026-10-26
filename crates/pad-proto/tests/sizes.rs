@@ -138,6 +138,7 @@ fn the_largest_messages_fit_a_frame() {
                     hashes: Some(list(SlotHash { slot: 255, hash: u32::MAX })),
                     game_hash: Some(u32::MAX),
                     staged: Some(u16::MAX),
+                    ignored_more: Some(true),
                 },
             }),
         ),

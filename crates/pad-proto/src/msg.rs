@@ -789,4 +789,21 @@ pub struct Done {
     /// `Put`: the bytes staged so far in this transaction.
     #[n(6)]
     pub staged: Option<u16>,
+    /// `true`: the write holds more unknown fields than `ignored` lists
+    /// (more than [`MAX_IGNORED`]). Not set: no more.
+    #[n(7)]
+    pub ignored_more: Option<bool>,
+}
+
+impl Done {
+    /// Sets `ignored` and `ignored_more` from [`crate::ignored::ignored_fields`];
+    /// both stay unset when nothing was ignored.
+    pub fn set_ignored(&mut self, ignored: crate::ignored::Ignored) {
+        if !ignored.is_empty() {
+            self.ignored = Some(ignored.paths);
+        }
+        if ignored.more {
+            self.ignored_more = Some(true);
+        }
+    }
 }

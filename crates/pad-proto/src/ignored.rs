@@ -95,25 +95,43 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
     };
 }
 
-fn push(out: &mut List<FieldPath, MAX_IGNORED>, section: SectionRef, rest: core::fmt::Arguments<'_>) {
+/// What a write holds that this firmware does not know: `Done`'s
+/// `ignored` and `ignored_more`.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Ignored {
+    /// The first [`MAX_IGNORED`] paths.
+    pub paths: List<FieldPath, MAX_IGNORED>,
+    /// More were found than `paths` holds; the rest are not listed.
+    pub more: bool,
+}
+
+impl Ignored {
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+}
+
+fn push(out: &mut Ignored, section: SectionRef, rest: core::fmt::Arguments<'_>) {
     let mut s = heapless::String::new();
     prefix(section, &mut s);
     let _ = s.write_fmt(rest);
-    let _ = out.push(pad_config::WireText::Ok(s));
+    if out.paths.push(pad_config::WireText::Ok(s)).is_err() {
+        out.more = true;
+    }
 }
 
 /// What a section's bytes (a CBOR map) hold that this firmware does not
 /// know, in the order of the bytes; at most [`MAX_IGNORED`] (the first
-/// ones):
+/// ones), and `more` when there were more:
 ///
 /// - an unknown field index as `<section>.#<index>` (`<section>.#?` for a
 ///   key that is not a small number);
 /// - a key-map entry with an unknown code as `<section>.<field>[<key ID>]`;
 /// - a field with an unknown code as `<section>.<field>`.
-pub fn ignored_fields(section: SectionRef, bytes: &[u8]) -> Result<List<FieldPath, MAX_IGNORED>, Error> {
+pub fn ignored_fields(section: SectionRef, bytes: &[u8]) -> Result<Ignored, Error> {
     let known = known_fields(section);
     let coded = coded_fields(section);
-    let mut out = List::new();
+    let mut out = Ignored::default();
     let mut d = Decoder::new(bytes);
     let len = d.map()?.ok_or_else(|| Error::message("a map of indefinite length"))?;
     for _ in 0..len {

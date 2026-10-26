@@ -103,6 +103,11 @@ pub enum Code {
     /// A destructive command needs a confirmation; the error has the
     /// token.
     ConfirmNeeded = 305,
+    /// The reply to this request was evicted from the reply cache (more
+    /// clients than it holds): the result is unknown. Read `Status`
+    /// (`config_gen`) and the section; do not resend blindly. A submit of
+    /// the same token and seq gets it too, and is not done again.
+    ReplyEvicted = 306,
 
     // 4xx storage
     /// No room in the config storage.
@@ -122,7 +127,7 @@ pub enum Code {
 }
 
 impl Code {
-    pub const ALL: [Code; 36] = [
+    pub const ALL: [Code; 37] = [
         Self::BadFrame,
         Self::NoSession,
         Self::BadToken,
@@ -154,6 +159,7 @@ impl Code {
         Self::NeedsRestart,
         Self::NoTransaction,
         Self::ConfirmNeeded,
+        Self::ReplyEvicted,
         Self::StorageFull,
         Self::WriteFailed,
         Self::ReadFailed,
@@ -201,6 +207,7 @@ impl Code {
             Self::NeedsRestart => "needs a restart",
             Self::NoTransaction => "no transaction",
             Self::ConfirmNeeded => "needs confirmation",
+            Self::ReplyEvicted => "reply evicted, result unknown: read Status",
             Self::StorageFull => "storage full",
             Self::WriteFailed => "flash write failed",
             Self::ReadFailed => "flash read failed",
