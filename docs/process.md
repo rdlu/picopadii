@@ -62,6 +62,12 @@ the S16 is measured from the host with usbmon.
 
 ## Sharing the S16 (proposal)
 
+Changed 2026-10-26 (owner): the S16 belongs to picopadii now. gamepadii
+does not use it, and the existing backups (in
+`~/.local/share/picopadii/backups/`) are enough, so no backup step comes
+before a flash. The rest of this section stays as the rule for a
+shared pad, if one is shared again.
+
 The gamepadii session also uses the S16 for its work on the fork.
 Flashing this firmware takes the fork away until it is flashed back. The
 proposal, a **hardware lease**:
