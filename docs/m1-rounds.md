@@ -568,3 +568,9 @@ it open after the go keys.
 | L4. Neutral | `evtest` correct (A up while the layer is open and after the close, until released and pressed again); the OLED shows A down: to check whether the key map (physical key, by design) or the history (should follow the host) |
 | L6. SOCD cycle | pass |
 | L9. Save | pass, kept over a replug |
+| L4 (OLED) | the key map shows B1 held: by design (the map shows the physical keys); the history is right |
+| L10. Unsaved prompt | pass |
+| L11. Mode picker | pass |
+| L12. Restart into HID | pass |
+| L13. Default mode saved | pass |
+| L14. Back to XInput | pass |
