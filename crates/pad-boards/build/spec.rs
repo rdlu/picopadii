@@ -104,6 +104,11 @@ pub struct ModelFile {
     pub id: String,
     pub name: String,
     pub status: ModelStatus,
+    /// The key that is the Fn key (configuration §7.4), if the model
+    /// has one: the name of one of its keys. None: the system layer opens
+    /// with the fallback combo.
+    #[serde(default)]
+    pub fn_key: Option<String>,
     pub plate: Plate,
     pub sizes: Sizes,
     pub key: Vec<KeyFile>,
@@ -461,6 +466,11 @@ pub fn check_model(path: &str, b: &BoardFile, m: &ModelFile) -> Vec<String> {
         if !keys.contains(key.as_str()) {
             err(format!("common key `{key}` is missing (the board says every model has it)"));
         }
+    }
+    if let Some(f) = &m.fn_key
+        && !keys.contains(f.as_str())
+    {
+        err(format!("fn_key `{f}` is not a key of this model"));
     }
     errors
 }

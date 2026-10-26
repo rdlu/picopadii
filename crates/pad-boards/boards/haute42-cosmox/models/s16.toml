@@ -20,6 +20,11 @@
 id = "haute42-s16"
 name = "Haute42 S16"
 
+# The Fn key (configuration §7.4): the S16 has no key printed Fn, so the
+# Turbo key doubles as Fn (its tap is the profile's tap action, turbo
+# by default). Not yet checked on the S16 (the turbo key is unverified).
+fn_key = "turbo"
+
 [status]
 keys = "unverified"  # 20 measured (round 6); turbo not yet
 leds = "verified"

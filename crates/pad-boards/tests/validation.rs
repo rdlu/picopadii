@@ -237,6 +237,17 @@ fn jumbo_keys_need_a_jumbo_size() {
 }
 
 #[test]
+fn the_fn_key_is_a_key_of_the_model() {
+    // Optional: the base has none.
+    assert_eq!(check(BOARD, MODEL).unwrap().models[0].1.fn_key, None);
+    let with = |key: &str| MODEL.replacen("name = \"M\"", &format!("name = \"M\"\nfn_key = \"{key}\""), 1);
+    assert_eq!(check(BOARD, &with("b")).unwrap().models[0].1.fn_key.as_deref(), Some("b"));
+    // `c` is an input of the board but not a key of the model.
+    model_fails("name = \"M\"", "name = \"M\"\nfn_key = \"c\"", "fn_key `c` is not a key of this model");
+    model_fails("name = \"M\"", "name = \"M\"\nfn_key = \"zz\"", "fn_key `zz` is not a key of this model");
+}
+
+#[test]
 fn labels_are_printable() {
     model_fails("xbox = \"A\"", "xbox = \"\"", "the xbox label `` must be printable ASCII");
     model_fails("xbox = \"A\"", "xbox = \"✕\"", "must be printable ASCII");

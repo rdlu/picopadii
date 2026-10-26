@@ -275,6 +275,10 @@ impl Draft {
         let _ = writeln!(w);
         let _ = writeln!(w, "id = {}", quote(&self.id));
         let _ = writeln!(w, "name = {}", quote(&self.name));
+        // The base's Fn key, when the learned pad has that key.
+        if let Some(f) = base.and_then(|b| b.fn_key.as_ref()).filter(|f| self.keys.iter().any(|k| &k.name == *f)) {
+            let _ = writeln!(w, "fn_key = {}", quote(f));
+        }
         let _ = writeln!(w);
         let _ = writeln!(w, "[status]");
         let _ = writeln!(w, "keys = \"measured\"");

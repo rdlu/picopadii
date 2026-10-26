@@ -165,6 +165,8 @@ fn the_s16_keys_come_out_as_in_s16_toml() {
     // The thumb Up key keeps its jumbo size, and the file its diameter.
     assert_eq!(model.key.iter().find(|k| k.name == "up").unwrap().size, Size::Jumbo);
     assert_eq!(model.sizes.jumbo, Some(30.0));
+    // The Fn key comes from the base, the learned pad has it.
+    assert_eq!(model.fn_key.as_deref(), Some("turbo"));
     // The whole build.rs check, as if the file replaced s16.toml.
     let s13 = std::fs::read_to_string(cosmox("models/s13.toml")).unwrap();
     let checked = spec::check(
@@ -191,6 +193,7 @@ fn the_s16_with_no_base_model() {
     let model = spec::parse_model("learned.toml", &report.toml).unwrap();
     assert!(model.key.iter().all(|k| k.leds.is_empty() && k.size == Size::Large));
     assert_eq!(model.status.leds, spec::Status::Unverified);
+    assert_eq!(model.fn_key, None);
 }
 
 /// A key never pressed, a pin the board does not have, a renamed key and

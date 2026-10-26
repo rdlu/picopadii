@@ -130,6 +130,10 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
             Some(j) => writeln!(out, "        jumbo: Some({}),", t(j)).unwrap(),
             None => writeln!(out, "        jumbo: None,").unwrap(),
         }
+        match &m.fn_key {
+            Some(f) => writeln!(out, "        fn_key: Some(KeyId({})),", id_of(f)).unwrap(),
+            None => writeln!(out, "        fn_key: None,").unwrap(),
+        }
         out.push_str("        keys: &[\n");
         for k in &m.key {
             let input = b.input.iter().find(|i| i.name == k.name).unwrap();

@@ -84,6 +84,14 @@ fn s16_turbo_key() {
     }
 }
 
+/// The S16's Fn key is the Turbo key (configuration §7.4); the S13 has
+/// none until a case shows one (it uses the fallback combo).
+#[test]
+fn fn_keys() {
+    assert_eq!(S16.fn_key, Some(keys::TURBO));
+    assert_eq!(S13.fn_key, None);
+}
+
 #[test]
 fn led_chain_matches_m0() {
     assert_eq!(LED_COUNT, M0_LED_COUNT);
