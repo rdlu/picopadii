@@ -398,6 +398,20 @@ vendor request stalls at once, so the second probe costs about 1 ms.
 The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
 (they must differ).
 
+**Notes from gamepadii's review (2026-10-26):**
+
+- The vendor interface uses a subclass and a protocol that no driver
+  matches: not `0x5D` (xpad's Xbox 360 match, protocols `0x01`, `0x03`,
+  `0x81`) and not `0x47` (the Xbox One path, with `0xD0`). The values
+  are in `pad-proto`, and a vpad test checks that xpad binds only its
+  own interfaces with the fifth one present.
+- gamepadii probes only devices that are candidates by VID:PID (our test
+  PIDs `1209:0001`–`0004`, the borrowed IDs, the fork's). On shared or
+  borrowed IDs the match stays "likely" until `Hello` confirms it.
+- The udev rule for the new interface is gamepadii's (usbfs is per
+  device, so the rule shape stays; it adds the test PIDs). The owner
+  installs it.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
