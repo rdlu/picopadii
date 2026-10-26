@@ -58,6 +58,9 @@ decision. Each line links to the section that has the details.
   global. Effects in M3, including a ripple that spreads from a pressed
   key by distance. The schema fields come in M2. Preset names avoid
   trademarks. ([roadmap](roadmap.md))
+- A profile switch with unsaved changes asks on the OLED first: A2
+  saves, the same switch again discards. No automatic save, no silent
+  loss. (2026-10-26, [M2 plan](m2-plan.md) part E)
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
