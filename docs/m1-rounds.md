@@ -645,3 +645,10 @@ only, the vendor interface ff/70/02 unbound.
 | N4. Fn + Start | pass. Owner: with the layer's name in the bar, the icon goes left of the title in every layer; no badge at the bottom right |
 | N5. Fn + Select | pass (the same note) |
 | N6. Fn + Capture | works; owner: more profiles, P1–P4 alone at the bottom looks odd. Fix: P1–P16 on the 16 keys that are not the special four |
+| N7. Adjust keys | pass |
+| N8. Go keys | pass |
+| N9. Idle | pass |
+| N10. Hotkey from a layer | pass |
+| N13. Theme list | pass. Owner: menu navigation should also confirm with A and the big Up, and go back with B, L3 and R3 |
+| N14. Default mode | pass. Owner: the main menu should also hold everything in the quick settings (a full menu for people used to menus) |
+| N15. LEDs | works, but changing the effect changes the page's font: a bug |
