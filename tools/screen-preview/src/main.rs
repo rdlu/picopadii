@@ -9,14 +9,16 @@
 //! (`<theme>-names`), a key-states sheet, and three overviews:
 //! `overview.png` with the themes that ship, `overview-icons.png` with
 //! their icon sidebars, and `overview-preview-only.png` with the rest;
-//! for the system layer (M2 part E), `overview-system.png` (the
-//! which-key pages on the S16 and the S13), `overview-system-pages.png`
-//! (the message banner, the unsaved-changes prompt, the menu's list)
-//! and `overview-status.png` (the unsaved icon and the pending-mode
-//! mark); for the menu (M2 part G), `overview-menu.png` (the list, the
-//! theme picker, the LEDs entry) and `overview-menu-pages.png` (the
-//! default mode, the BOOTSEL confirmation, the list with an inverted
-//! bar). The shipping themes need no
+//! for the Fn key's layers (M2 part E), `overview-system.png` (the pad
+//! layer's which-key page on the S16 and the S13, the mode picker),
+//! `overview-system-pages.png` (the message banner, the unsaved-changes
+//! prompt, the user layer "to be defined") and `overview-status.png`
+//! (the unsaved icon and the pending-mode mark); for the menu (M2 part
+//! G), `overview-menu.png` (each page with the theme's own bar: the
+//! list, the theme list, the default mode list, the LEDs page with each
+//! row selected, BOOTSEL), `overview-menu-pages.png` (the same with the
+//! other bar) and `overview-menu-s13.png` (the list of a model with no
+//! Fn key, with the layers: it scrolls). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -181,25 +183,27 @@ fn run() -> Result<Vec<PathBuf>, String> {
         icons.push((format!("{}, icon sidebar", theme.id), big));
     }
 
-    // The system layer (M2 part E): the which-key pages, the other pages,
+    // The Fn key's layers (M2 part E): the which-key pages, the other pages,
     // and the status marks on the main screen.
     let (mut system, mut pages, mut status) = (Vec::new(), Vec::new(), Vec::new());
     for theme in themes::THEMES {
         let theme = **theme;
         let mut fonts = Vec::new();
-        for (name, model, page, marked) in [
-            ("keys", &S16, &screen::KEYS_PAGE[..], &["b3"][..]),
-            ("picker", &S16, &screen::PICKER_PAGE[..], &["b2"][..]),
-            ("keys-s13", &S13, &screen::KEYS_PAGE[..], &["b3"][..]),
+        for (name, model, page, marked, title) in [
+            ("keys", &S16, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
+            ("picker", &S16, &screen::PICKER_PAGE[..], &["b2"][..], "Input mode"),
+            ("keys-s13", &S13, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
+            ("profiles", &S16, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
         ] {
-            let mut font = "";
-            let m = render(|m| font = screen::draw_which_key(m, model, theme, page, marked).unwrap());
-            fonts.push(font);
+            let mut font = ("", "");
+            let m = render(|m| font = screen::draw_which_key(m, model, theme, page, marked, title, None).unwrap());
+            fonts.push(format!("{} (bar {})", font.1, font.0));
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
-                "keys" => format!("{}: system layer, S16", theme.id),
+                "keys" => format!("{}: Fn + Start, quick settings, S16", theme.id),
                 "picker" => "input mode picker, S16".into(),
-                _ => "system layer, S13".into(),
+                "profiles" => "Fn + Capture, profiles, S16".into(),
+                _ => "quick settings, S13".into(),
             };
             system.push((label, big));
         }
@@ -209,13 +213,19 @@ fn run() -> Result<Vec<PathBuf>, String> {
         for (name, m) in [
             ("banner", render(|m| screen::draw_banner(m, &s, &history).unwrap())),
             ("prompt", render(|m| screen::draw_prompt(m, theme).unwrap())),
-            ("menu", render(|m| screen::draw_menu(m, theme, 0, false).unwrap())),
+            (
+                "user",
+                render(|m| {
+                    let page = &screen::FIXED_PAGE[..];
+                    screen::draw_which_key(m, &S16, theme, page, &[], "User layer", Some("to be defined")).unwrap();
+                }),
+            ),
         ] {
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
-                "banner" => format!("{}: after a cycle key", theme.id),
+                "banner" => format!("{}: after an adjust key", theme.id),
                 "prompt" => "switch with unsaved changes".into(),
-                _ => "the menu (A1)".into(),
+                _ => "Fn + Select, the user layer".into(),
             };
             pages.push((label, big));
         }
@@ -236,41 +246,55 @@ fn run() -> Result<Vec<PathBuf>, String> {
         }
     }
 
-    // The menu (M2 part G): the list, and each entry with its picker line.
-    let (mut menu, mut menu_pages) = (Vec::new(), Vec::new());
+    // The menu (M2 part G): the list and each entry's page, with the
+    // theme's own bar and with the other one; the list of a model with
+    // no Fn key.
+    let (mut menu, mut menu_pages, mut menu_s13) = (Vec::new(), Vec::new(), Vec::new());
     for (at, theme) in themes::THEMES.iter().enumerate() {
-        let theme = **theme;
-        let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
-        let history = screen::history();
-        let n = themes::THEMES.len();
-        let inverted = Theme { inverted_bar: !theme.inverted_bar, ..theme };
-        for (name, m, label) in [
-            (
-                "menu-list",
-                render(|m| screen::draw_menu(m, theme, 1, true).unwrap()),
-                format!("{}: menu, unsaved", theme.id),
-            ),
-            (
-                "menu-theme",
-                render(|m| screen::draw_menu_theme(m, &s, &history, at, n).unwrap()),
-                "Theme: the live preview".into(),
-            ),
-            ("menu-leds", render(|m| screen::draw_menu_leds(m, &s, &history).unwrap()), "LEDs: two axes".into()),
-        ] {
-            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
-            menu.push((label, big));
+        for (tiles, inverted_bar) in [(&mut menu, theme.inverted_bar), (&mut menu_pages, !theme.inverted_bar)] {
+            let theme = Theme { inverted_bar, ..**theme };
+            let bar = if inverted_bar { "inverted bar" } else { "normal bar" };
+            let suffix = if inverted_bar == theme_default_bar(&theme) { "" } else { "-otherbar" };
+            // The current theme is the default one: the check is on Modern B.
+            let current = themes::THEMES.iter().position(|t| t.id == "modern-b").unwrap_or(0);
+            for (name, m, label) in [
+                (
+                    "menu-list",
+                    render(|m| screen::draw_menu(m, theme, 1, 0, true, false).unwrap()),
+                    format!("{}: menu, unsaved, {bar}", theme.id),
+                ),
+                (
+                    "menu-theme",
+                    render(|m| screen::draw_menu_theme(m, theme, at, current).unwrap()),
+                    "Theme: the page in the theme under the cursor".into(),
+                ),
+                ("menu-mode", render(|m| screen::draw_menu_mode(m, theme).unwrap()), "Default mode".into()),
+                ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
+                (
+                    "menu-leds-level",
+                    render(|m| screen::draw_menu_leds(m, theme, 1).unwrap()),
+                    "LEDs: the brightness".into(),
+                ),
+                (
+                    "menu-bootsel",
+                    render(|m| screen::draw_menu_bootsel(m, theme).unwrap()),
+                    "BOOTSEL, Start held 1 s".into(),
+                ),
+            ] {
+                let big = save_pair(&out, &format!("{}-{name}{suffix}", theme.id), &m)?;
+                tiles.push((label, big));
+            }
         }
-        for (name, m, label) in [
-            ("menu-mode", render(|m| screen::draw_menu_mode(m, theme).unwrap()), format!("{}: default mode", theme.id)),
-            ("menu-bootsel", render(|m| screen::draw_menu_bootsel(m, theme).unwrap()), "BOOTSEL, A1 held 1 s".into()),
-            (
-                "menu-list-inverted",
-                render(|m| screen::draw_menu(m, inverted, 3, false).unwrap()),
-                format!("list, bar {}", if inverted.inverted_bar { "inverted" } else { "normal" }),
-            ),
+        let theme = **theme;
+        let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
+        for (name, t, cursor, top, label) in [
+            ("menu-s13", theme, 0, 0, format!("{}: menu with no Fn key", theme.id)),
+            ("menu-s13-scrolled", theme, 5, 3, "scrolled down".into()),
+            ("menu-s13-otherbar", other, 3, 0, "the other bar".into()),
         ] {
+            let m = render(|m| screen::draw_menu(m, t, cursor, top, false, true).unwrap());
             let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
-            menu_pages.push((label, big));
+            menu_s13.push((label, big));
         }
     }
 
@@ -300,6 +324,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (status, "overview-status.png"),
         (menu, "overview-menu.png"),
         (menu_pages, "overview-menu-pages.png"),
+        (menu_s13, "overview-menu-s13.png"),
     ] {
         if tiles.is_empty() {
             continue;
@@ -309,6 +334,11 @@ fn run() -> Result<Vec<PathBuf>, String> {
         written.push(path);
     }
     Ok(written)
+}
+
+/// The theme's own bar choice (the factory one).
+fn theme_default_bar(theme: &Theme) -> bool {
+    themes::by_id(theme.id).map_or(theme.inverted_bar, |t| t.inverted_bar)
 }
 
 fn main() -> ExitCode {

@@ -1,53 +1,68 @@
-//! The small OLED menu (M2 part G, configuration §7.4): A1 in the system
-//! layer opens it.
+//! The small OLED menu (M2 part G, configuration §7.4): Start in the
+//! Fn key opens it.
 //!
-//! - **The list**: Theme, Default mode, LEDs, BOOTSEL. Up/Down move
-//!   (both Up keys of the S16), A1 or Right opens an entry, S1 goes back
-//!   to the layer's keys page, S2 closes the layer.
-//! - **Inside an entry** (the picker line, owner 2026-10-26): Left/Right
-//!   change the choice, A1 keeps it and goes back to the list, S1 goes
-//!   back to the list without it, S2 closes the layer without it. The
-//!   choice is a preview until A1: nothing in the RAM config changes
-//!   before, so a close or a back leaves it as it was.
-//!   - *Theme*: the screen shows the main screen in the chosen theme.
-//!   - *Default mode*: XInput, HID, keyboard, Switch (not learn mode).
-//!     A1 makes it the global default mode, used at the next plug-in; no
-//!     restart here (the layer's input mode picker does that).
-//!   - *LEDs*, two axes: Left/Right the LED setting, Up/Down the
-//!     brightness in steps of 10 % (the layer's brightness keys). The
-//!     lights show the chosen brightness at once
-//!     ([`Layer::preview_brightness`]). The settings are "From profile"
-//!     and the built-in effects that this firmware runs
-//!     ([`LedEffect::implemented`]: `Pressed` in M2): an effect that the
-//!     lights cannot show is not offered, as its preview would be a lie;
-//!     M3's effects join the list by themselves. A setting that is not
-//!     on the list (one that gamepadii set: an effect of M3, a custom
+//! The fixed keys (owner, 2026-10-26): Start (S2) confirms, Back (S1)
+//! goes back one level, Home (A1) exits the layer.
+//!
+//! - **The list**: Theme, Default mode, LEDs, BOOTSEL; on a model with no
+//!   Fn key (only the fallback combo, which opens the menu) first the
+//!   Quick settings, User layer and Profiles, which open those layers
+//!   ([`entries`]). Up/Down move (both Up keys of the S16; around the
+//!   ends; the list scrolls past [`VISIBLE`] lines), Start or Right
+//!   opens an entry, Back goes back to the layer the menu came from (or
+//!   exits, when the menu was the entry point), Home exits.
+//! - **Inside an entry** (owner, round 8: classic full-screen lists in the
+//!   list's style): Start keeps the choice and goes back to the list,
+//!   Back goes back to the list without it, Home exits without it. The
+//!   choice is a preview until Start: nothing in the RAM config changes
+//!   before, so a back or an exit leaves it as it was.
+//!   - *Theme*: a list of the build's themes, [`VISIBLE`] lines at a
+//!     time (it scrolls). Up/Down move; the screen draws the page in the
+//!     theme under the cursor.
+//!   - *Default mode*: a list of XInput, HID, keyboard, Switch (not learn
+//!     mode). Start makes it the global default mode, used at the next
+//!     plug-in; no restart here (the layer's input mode picker does that).
+//!   - *LEDs*, two rows ([`LedRow`]): Up/Down select the row, Left/Right
+//!     change its value: the LED setting, or the brightness in steps of
+//!     10 % (the layer's brightness keys). The lights show the chosen
+//!     brightness at once ([`Layer::preview_brightness`]). The settings
+//!     are "From profile" and the built-in effects that this firmware
+//!     runs ([`LedEffect::implemented`]: `Pressed` in M2): an effect that
+//!     the lights cannot show is not offered, as its preview would be a
+//!     lie; M3's effects join the list by themselves. A setting that is
+//!     not on the list (one that gamepadii set: an effect of M3, a custom
 //!     preset) is kept as the first choice after "From profile", marked
-//!     `M3`, so S1 and A1 on it change nothing.
-//!   - *BOOTSEL*: a confirmation. A1 held for [`BOOTSEL_HOLD_MS`] restarts
-//!     into the ROM's USB bootloader (the BOOTSEL hotkey's path); a
-//!     release before that does nothing.
+//!     `M3`, so Back and Start on it change nothing.
+//!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
+//!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
+//!     path); a release before that does nothing.
 //!
 //! Every change is RAM only, as the layer's quick functions: the unsaved
-//! icon shows it, and the save key (A2, on the layer's keys page) saves.
+//! icon shows it, and the save key (Capture, on the layer's keys page)
+//! saves.
 //!
 //! Pure: no hardware types. The host tests include this file.
 
 use crate::board::keys;
 use crate::config::{self, Config};
-use crate::layer::{BACK, CLOSE, Ctx, Layer, MENU, Outcome, Page, step_brightness};
+use crate::layer::{BACK, Ctx, EXIT, Layer, OK, Outcome, Page, Which, step_brightness};
 use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
-use pad_boards::KeyId;
+use pad_boards::{KeyId, Model};
 use pad_config::{DEFAULT_THEME, LedEffect, LedSetting};
 
-/// How long A1 is held to confirm BOOTSEL.
+/// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
 
-/// The entries, in list order.
+/// The lines of a list that show at once (the theme list scrolls).
+pub const VISIBLE: u8 = 4;
+
+/// The entries of the list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
+    /// A layer (on a model with no Fn key: the menu is its only way in).
+    Layer(Which),
     Theme,
     DefaultMode,
     Leds,
@@ -55,10 +70,9 @@ pub enum Entry {
 }
 
 impl Entry {
-    pub const ALL: [Entry; 4] = [Entry::Theme, Entry::DefaultMode, Entry::Leds, Entry::Bootsel];
-
     pub const fn label(self) -> &'static str {
         match self {
+            Entry::Layer(w) => w.title(),
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
             Entry::Leds => "LEDs",
@@ -67,26 +81,61 @@ impl Entry {
     }
 }
 
+const SETTINGS: [Entry; 4] = [Entry::Theme, Entry::DefaultMode, Entry::Leds, Entry::Bootsel];
+const WITH_LAYERS: [Entry; 7] = [
+    Entry::Layer(Which::Quick),
+    Entry::Layer(Which::User),
+    Entry::Layer(Which::Profiles),
+    Entry::Theme,
+    Entry::DefaultMode,
+    Entry::Leds,
+    Entry::Bootsel,
+];
+
+/// The list of `model`: the settings; first the layers on a model with
+/// no Fn key (Fn + Start, Select, Capture open them elsewhere).
+pub fn entries(model: &Model) -> &'static [Entry] {
+    if model.fn_key.is_some() { &SETTINGS } else { &WITH_LAYERS }
+}
+
 /// The modes the default can be: the boot keys' modes, not learn mode
 /// (a tool mode).
 pub const MODES: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
 
-/// The hold of A1 on the BOOTSEL confirmation.
+/// The name of a mode in the default mode list (the which-key labels
+/// say `Kbd`; here there is room).
+pub const fn mode_label(m: Mode) -> &'static str {
+    match m {
+        Mode::Keyboard => "Keyboard",
+        m => m.name(),
+    }
+}
+
+/// The hold of Start on the BOOTSEL confirmation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hold {
     Idle,
-    /// A1 went down; the next tick starts the time.
+    /// Start went down; the next tick starts the time.
     Pressed,
     /// Held since this time (ms).
     Since(u64),
 }
 
+/// The rows of the LEDs entry.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LedRow {
+    Effect,
+    Brightness,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuPage {
     List,
-    /// `at`: the index in the build's themes (`Ctx::themes`).
+    /// `at`: the index in the build's themes (`Ctx::themes`); `top`: the
+    /// first one shown.
     Theme {
         at: u8,
+        top: u8,
     },
     /// `at`: the index in [`MODES`].
     DefaultMode {
@@ -95,6 +144,7 @@ pub enum MenuPage {
     /// `from`: the setting when the entry opened (the choices come from
     /// it, [`led_choices`]); `at`: the index in them.
     Leds {
+        row: LedRow,
         from: LedSetting,
         at: u8,
         brightness: u8,
@@ -107,8 +157,10 @@ pub enum MenuPage {
 /// The menu's state, in the layer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Menu {
-    /// The selected entry of the list (kept while the pad runs).
+    /// The selected entry of the list (kept while the pad runs), and the
+    /// first one shown.
     pub cursor: u8,
+    pub top: u8,
     pub page: MenuPage,
 }
 
@@ -120,11 +172,13 @@ impl Default for Menu {
 
 impl Menu {
     pub const fn new() -> Self {
-        Self { cursor: 0, page: MenuPage::List }
+        Self { cursor: 0, top: 0, page: MenuPage::List }
     }
 
-    pub fn entry(&self) -> Entry {
-        Entry::ALL[self.cursor as usize % Entry::ALL.len()]
+    /// The selected entry on `model`'s list.
+    pub fn entry(&self, model: &Model) -> Entry {
+        let e = entries(model);
+        e[self.cursor as usize % e.len()]
     }
 }
 
@@ -146,10 +200,24 @@ fn dir(key: KeyId) -> Option<Dir> {
     }
 }
 
-/// `at` moved one step left or right, around `n` choices.
-fn step(at: u8, n: usize, right: bool) -> u8 {
+/// `at` moved one step forward (down, right) or back, around `n` choices.
+fn step(at: u8, n: usize, forward: bool) -> u8 {
     let n = n.max(1) as u8;
-    if right { (at + 1) % n } else { (at + n - 1) % n }
+    if forward { (at + 1) % n } else { (at + n - 1) % n }
+}
+
+/// The first line shown so that `at` shows, from the last `top`, with
+/// [`VISIBLE`] lines of `n`: it moves only when the cursor leaves the
+/// window (a wrap around moves it to the other end).
+pub fn scroll(top: u8, at: u8, n: usize) -> u8 {
+    let last = (n as u8).saturating_sub(VISIBLE);
+    if at < top {
+        at
+    } else if at >= top + VISIBLE {
+        at + 1 - VISIBLE
+    } else {
+        top.min(last)
+    }
 }
 
 /// The index of the configured theme in the build's themes: the default
@@ -184,9 +252,9 @@ fn runs(s: LedSetting) -> bool {
     }
 }
 
-/// The name of an LED setting on the picker line and in the list:
-/// `From profile`, `Pressed`, `Rainbow M3`, `Preset 3 M3` (`M3`: the
-/// lights run `Pressed` until M3 builds it).
+/// The name of an LED setting in the LEDs entry and the list: `From
+/// profile`, `Pressed`, `Rainbow M3`, `Preset 3 M3` (`M3`: the lights
+/// run `Pressed` until M3 builds it).
 pub fn led_name(s: LedSetting) -> String<16> {
     let mut t = String::new();
     match s {
@@ -200,7 +268,7 @@ pub fn led_name(s: LedSetting) -> String<16> {
     t
 }
 
-/// A brightness on the picker line and in the list: `60%`, `off`.
+/// A brightness in the LEDs entry and the list: `60%`, `off`.
 pub fn brightness_text(p: u8) -> String<4> {
     let mut t = String::new();
     if p == 0 {
@@ -224,20 +292,35 @@ pub fn hold_progress(hold: Hold, now_ms: u64) -> Option<u8> {
 impl Layer {
     /// A key on the menu page.
     pub(crate) fn on_menu(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
-        if key == CLOSE {
-            self.menu.page = MenuPage::List;
+        if key == EXIT {
             return Outcome { close: true, ..Outcome::default() };
         }
         let d = dir(key);
+        let vertical = matches!(d, Some(Dir::Up | Dir::Down));
+        let forward = matches!(d, Some(Dir::Down | Dir::Right));
+        let list = entries(ctx.model);
         let m = &mut self.menu;
         match m.page {
             MenuPage::List => match (key, d) {
-                (BACK, _) => self.page = Some(Page::Keys),
-                (_, Some(Dir::Up)) => m.cursor = step(m.cursor, Entry::ALL.len(), false),
-                (_, Some(Dir::Down)) => m.cursor = step(m.cursor, Entry::ALL.len(), true),
-                (MENU, _) | (_, Some(Dir::Right)) => {
-                    m.page = match m.entry() {
-                        Entry::Theme => MenuPage::Theme { at: theme_at(cfg, ctx) },
+                (BACK, _) => match self.menu_from {
+                    Some(w) => self.page = Some(Page::Keys(w)),
+                    None => return Outcome { close: true, ..Outcome::default() },
+                },
+                (_, Some(Dir::Up | Dir::Down)) => {
+                    m.cursor = step(m.cursor, list.len(), forward);
+                    m.top = scroll(m.top, m.cursor, list.len());
+                }
+                (OK, _) | (_, Some(Dir::Right)) => {
+                    m.page = match m.entry(ctx.model) {
+                        Entry::Layer(w) => {
+                            self.page = Some(Page::Keys(w));
+                            self.from_menu = true;
+                            return Outcome::default();
+                        }
+                        Entry::Theme => {
+                            let at = theme_at(cfg, ctx);
+                            MenuPage::Theme { at, top: scroll(0, at, ctx.themes.len()) }
+                        }
                         Entry::DefaultMode => {
                             let now = config::mode_of(cfg.global.default_mode);
                             MenuPage::DefaultMode { at: MODES.iter().position(|x| *x == now).unwrap_or(0) as u8 }
@@ -245,7 +328,7 @@ impl Layer {
                         Entry::Leds => {
                             let from = cfg.global.leds;
                             let at = led_choices(from).iter().position(|s| *s == from).unwrap_or(0) as u8;
-                            MenuPage::Leds { from, at, brightness: cfg.global.led_brightness }
+                            MenuPage::Leds { row: LedRow::Effect, from, at, brightness: cfg.global.led_brightness }
                         }
                         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
                     }
@@ -253,42 +336,57 @@ impl Layer {
                 _ => {}
             },
             _ if key == BACK => m.page = MenuPage::List,
-            MenuPage::Theme { at } => match (key, d) {
-                (_, Some(Dir::Left | Dir::Right)) => {
-                    m.page = MenuPage::Theme { at: step(at, ctx.themes.len(), d == Some(Dir::Right)) };
-                }
-                (MENU, _) => {
+            MenuPage::Theme { at, top } => {
+                if vertical {
+                    let at = step(at, ctx.themes.len(), forward);
+                    m.page = MenuPage::Theme { at, top: scroll(top, at, ctx.themes.len()) };
+                } else if key == OK {
                     m.page = MenuPage::List;
                     let Some(id) = ctx.themes.get(at as usize) else { return Outcome::default() };
+                    if cfg.global.theme.as_str() == *id {
+                        return Outcome::default();
+                    }
                     cfg.edit_global(|g| g.theme = String::try_from(*id).unwrap_or_default());
                     return Outcome { changed: true, ..Outcome::default() };
                 }
-                _ => {}
-            },
-            MenuPage::DefaultMode { at } => match (key, d) {
-                (_, Some(Dir::Left | Dir::Right)) => {
-                    m.page = MenuPage::DefaultMode { at: step(at, MODES.len(), d == Some(Dir::Right)) };
-                }
-                (MENU, _) => {
+            }
+            MenuPage::DefaultMode { at } => {
+                if vertical {
+                    m.page = MenuPage::DefaultMode { at: step(at, MODES.len(), forward) };
+                } else if key == OK {
                     m.page = MenuPage::List;
-                    let mode = MODES[at as usize % MODES.len()];
-                    cfg.edit_global(|g| g.default_mode = config::input_mode_of(mode));
+                    let mode = config::input_mode_of(MODES[at as usize % MODES.len()]);
+                    if cfg.global.default_mode == mode {
+                        return Outcome::default();
+                    }
+                    cfg.edit_global(|g| g.default_mode = mode);
                     return Outcome { changed: true, ..Outcome::default() };
                 }
-                _ => {}
-            },
-            MenuPage::Leds { from, at, brightness } => match (key, d) {
-                (_, Some(Dir::Left | Dir::Right)) => {
-                    let at = step(at, led_choices(from).len(), d == Some(Dir::Right));
-                    m.page = MenuPage::Leds { from, at, brightness };
-                }
+            }
+            MenuPage::Leds { row, from, at, brightness } => match (key, d) {
                 (_, Some(Dir::Up | Dir::Down)) => {
-                    let brightness = step_brightness(brightness, d == Some(Dir::Up));
-                    m.page = MenuPage::Leds { from, at, brightness };
+                    let row = match row {
+                        LedRow::Effect => LedRow::Brightness,
+                        LedRow::Brightness => LedRow::Effect,
+                    };
+                    m.page = MenuPage::Leds { row, from, at, brightness };
                 }
-                (MENU, _) => {
+                (_, Some(Dir::Left | Dir::Right)) => {
+                    m.page = match row {
+                        LedRow::Effect => {
+                            MenuPage::Leds { row, from, at: step(at, led_choices(from).len(), forward), brightness }
+                        }
+                        LedRow::Brightness => {
+                            MenuPage::Leds { row, from, at, brightness: step_brightness(brightness, forward) }
+                        }
+                    };
+                }
+                (OK, _) => {
                     m.page = MenuPage::List;
                     let leds = led_choices(from).get(at as usize).copied().unwrap_or(from);
+                    if (cfg.global.leds, cfg.global.led_brightness) == (leds, brightness) {
+                        return Outcome::default();
+                    }
                     cfg.edit_global(|g| {
                         g.leds = leds;
                         g.led_brightness = brightness;
@@ -298,7 +396,7 @@ impl Layer {
                 _ => {}
             },
             MenuPage::Bootsel { .. } => {
-                if key == MENU {
+                if key == OK {
                     m.page = MenuPage::Bootsel { hold: Hold::Pressed };
                 }
             }
@@ -306,22 +404,26 @@ impl Layer {
         Outcome::default()
     }
 
-    /// The menu is open on the BOOTSEL confirmation and A1 went down:
+    /// The menu is open on the BOOTSEL confirmation and Start went down:
     /// the config service calls [`Layer::menu_tick`] each 20 ms or so.
     pub fn holding(&self) -> bool {
         self.page == Some(Page::Menu)
             && matches!(self.menu.page, MenuPage::Bootsel { hold: Hold::Pressed | Hold::Since(_) })
     }
 
-    /// The time, and whether A1 is still down: a release ends the hold, a
-    /// hold of [`BOOTSEL_HOLD_MS`] asks for BOOTSEL.
-    pub fn menu_tick(&mut self, now_ms: u64, a1_held: bool) -> Outcome {
+    /// The time, and whether Start is still down: a release ends the
+    /// hold (and counts as the last key for the idle close), a hold of
+    /// [`BOOTSEL_HOLD_MS`] asks for BOOTSEL.
+    pub fn menu_tick(&mut self, now_ms: u64, start_held: bool) -> Outcome {
         if !self.holding() {
             return Outcome::default();
         }
         let MenuPage::Bootsel { hold } = self.menu.page else { return Outcome::default() };
-        let hold = match (hold, a1_held) {
-            (_, false) => Hold::Idle,
+        let hold = match (hold, start_held) {
+            (_, false) => {
+                self.touch(now_ms);
+                Hold::Idle
+            }
             (Hold::Since(t), true) if now_ms.saturating_sub(t) >= BOOTSEL_HOLD_MS => {
                 self.menu.page = MenuPage::List;
                 self.page = None;

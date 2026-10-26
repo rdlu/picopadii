@@ -280,7 +280,7 @@ pub struct Model {
     /// `None` when no key is jumbo.
     pub jumbo: Option<u16>,
     /// The Fn key (configuration §7.4): a key of this model. `None`: the
-    /// system layer opens with the fallback combo.
+    /// menu opens with the fallback combo.
     pub fn_key: Option<KeyId>,
     /// In file order.
     pub keys: &'static [Key],

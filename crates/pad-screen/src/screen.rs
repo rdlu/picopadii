@@ -16,7 +16,7 @@ use pad_core::{Dpad, DpadMode, SocdMode};
 use crate::buffer::StrBuf;
 use crate::font::ARROWS;
 use crate::history::{Entry, History};
-use crate::icons::{self, BARS_W, ICON_GAP, ICON_W, PENDING, UNSAVED};
+use crate::icons::{self, BARS_W, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
 use crate::names::Names;
 use crate::themes::{HeldMark, SidebarStyle, Theme};
@@ -33,7 +33,7 @@ const SIDEBAR_MIN: i32 = 40;
 /// The sidebar lines: mode, SOCD, D-pad, LED.
 const SIDEBAR_LINES: usize = 4;
 /// The bar keeps room for the ink of these (descenders included).
-const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
+pub(crate) const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
 /// The sidebar is as wide as the widest of its possible lines.
 const MODES: [&str; 4] = ["XInput", "HID", "Kbd", "Switch"];
 /// The SOCD line: `SOCD:L` (owner, 2026-10-25), or the letter alone.
@@ -506,19 +506,6 @@ impl MainScreen {
         self.draw_history(target, view.history, self.theme.held, HEIGHT)
     }
 
-    /// Redraws the whole screen with the menu's picker line in place of
-    /// the history (design §6.8.3, the menu): the screen above it is the
-    /// live preview. Returns false if the line does not fit.
-    pub fn draw_picker<D: DrawTarget<Color = BinaryColor>>(
-        &self,
-        target: &mut D,
-        view: &View,
-        line: &[crate::menu::Part],
-    ) -> Result<bool, D::Error> {
-        self.draw_body(target, view)?;
-        crate::menu::draw_picker_line(target, &self.theme, line, self.layout.hist_top)
-    }
-
     /// The bar, the key map and the sidebar: everything but the history.
     fn draw_body<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         let l = &self.layout;
@@ -689,7 +676,20 @@ pub(crate) fn bar_metrics(font: &crate::font::Font) -> (i32, i32) {
 pub(crate) fn draw_bar<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
+    metrics: (i32, i32),
+    text: &str,
+    unsaved: bool,
+) -> Result<(), D::Error> {
+    draw_bar_lead(target, theme, metrics, None, text, unsaved)
+}
+
+/// [`draw_bar`] with a mark before the text (the menu's ≡), on the
+/// baseline.
+pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
     (bar_h, baseline): (i32, i32),
+    lead: Option<&Mark>,
     text: &str,
     unsaved: bool,
 ) -> Result<(), D::Error> {
@@ -704,7 +704,12 @@ pub(crate) fn draw_bar<D: DrawTarget<Color = BinaryColor>>(
             .draw(target)?;
         BinaryColor::On
     };
-    let end = theme.bar.draw(target, text, Point::new(2, baseline), color)?;
+    let mut x = 2;
+    if let Some(m) = lead {
+        icons::draw_mark(target, m, Point::new(x, baseline), color)?;
+        x += m.w + MARK_GAP + 1;
+    }
+    let end = theme.bar.draw(target, text, Point::new(x, baseline), color)?;
     if unsaved {
         icons::draw_mark(target, &UNSAVED, Point::new(end + MARK_GAP, baseline), color)?;
     }

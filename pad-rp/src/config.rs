@@ -106,7 +106,7 @@ impl Runtime {
     /// Puts this into the input loop between two passes. The pipeline's
     /// state (the debounce times, the SOCD and 4-way press orders) stays,
     /// so a key held across a switch is not seen to bounce; the Fn key's
-    /// state and an open system layer stay too.
+    /// state and an open Fn layer stay too.
     pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap, shift_map: &mut PinMap, keys: &mut SystemKeys) {
         *pin_map = self.pin_map;
         *shift_map = self.shift_map;
@@ -116,7 +116,8 @@ impl Runtime {
 }
 
 /// The Fn key's setup in a game mode: the model's Fn key, or on a model
-/// with none the fallback combo S1 + S2; Start is S2; the hold time is
+/// with none the fallback combo S1 + S2; the entry keys Start (S2), Home
+/// (A1), Select (S1) and Capture (A2) (configuration §7.4); the hold time is
 /// the global setting; the tap is the profile's (turbo gives nothing: no
 /// turbo engine yet).
 pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
@@ -126,6 +127,9 @@ pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
     FnSetup {
         fn_pin,
         start_pin: pin(keys::S2),
+        home_pin: pin(keys::A1),
+        select_pin: pin(keys::S1),
+        capture_pin: pin(keys::A2),
         hold_us: u64::from(global.fn_hold_ms) * 1000,
         combo,
         combo_us: FALLBACK_COMBO_MS * 1000,
@@ -354,7 +358,7 @@ pub struct Config {
     newer: [bool; 3],
 }
 
-// The edits are for the system layer (part E) and the channel (part C);
+// The edits are for the Fn key's layers (part E) and the channel (part C);
 // the host tests use them now.
 #[allow(dead_code)]
 impl Config {

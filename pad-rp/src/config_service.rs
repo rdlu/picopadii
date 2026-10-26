@@ -14,24 +14,27 @@
 //!   here on core 1, and hand it to core 0 (`storage::save`), one at a
 //!   time. Nothing saves without a request.
 //!
-//! Both are for the system layer (part E) and the control channel (part
+//! Both are for the Fn key's layers (part E) and the control channel (part
 //! C), and any core may call them.
 //!
-//! **The system layer** (configuration §7.4, [`crate::layer`]): core 0's
-//! `SystemKeys` opens it and sends the neutral report; each pass that
+//! **The Fn key's layers** (configuration §7.4, [`crate::layer`]: the
+//! menu, the quick settings, the user layer, the profiles): core 0's
+//! `SystemKeys` opens one and sends the neutral report; each pass that
 //! opens it or presses a key in it calls [`layer_pass`] (an atomic and
 //! the wake signal, only on those passes). The service runs
 //! [`Layer::press`] on the RAM config and carries out the outcome: a
 //! save, a profile switch, a restart in another mode ([`crate::restart`]),
-//! the close (core 0 reads [`layer_close`] while the layer is open). The
-//! screen reads the layer's page, labels and message from
-//! [`layer_view`].
+//! the close (core 0 reads [`layer_close`] while the layer is open). It
+//! drops a press that is the BOOTSEL hotkey on its way
+//! ([`layer::in_hotkey`]), and closes the layer [`layer::IDLE_CLOSE_MS`]
+//! after the last key. The screen reads the layer's page, labels and
+//! message from [`layer_view`].
 //!
 //! **The menu** (part G, [`crate::menu`]): its keys come the same way.
 //! Two things are the service's own: the LEDs entry's brightness preview
 //! goes into the snapshot in place of the setting (the lights show it),
-//! and while A1 is held on the BOOTSEL confirmation the service wakes
-//! each [`HOLD_TICK_MS`] and reads A1 from the snapshot (core 0 sends no
+//! and while Start is held on the BOOTSEL confirmation the service wakes
+//! each [`HOLD_TICK_MS`] and reads Start from the snapshot (core 0 sends no
 //! releases); the hold ends in [`restart::bootsel`].
 //!
 //! **The control channel** (part C, [`crate::channel`]): the USB side
@@ -50,7 +53,7 @@ use crate::channel::{self, After, Env, FrontLock, Service, Watch};
 use crate::config::{self, Config, Issue, Runtime};
 use crate::front::Now;
 use crate::handoff::Handoff;
-use crate::layer::{self, Ctx, Labels, Layer, Message, Outcome, Page};
+use crate::layer::{self, Ctx, Labels, Layer, Message, Open, Outcome, Page};
 use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
@@ -74,7 +77,7 @@ const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
 const SAVE_FORCED: u8 = 2;
 
-/// While A1 is held on the menu's BOOTSEL confirmation, the service
+/// While Start is held on the menu's BOOTSEL confirmation, the service
 /// looks at it this often.
 const HOLD_TICK_MS: u64 = 20;
 
@@ -88,7 +91,7 @@ static FRESH: AtomicBool = AtomicBool::new(false);
 
 /// Makes `slot` (0-based) the active profile, as soon as core 1 has read
 /// it. A later request before that wins.
-#[allow(dead_code)] // The system layer (part E) and the channel (part C).
+#[allow(dead_code)] // The Fn key's layers (part E) and the channel (part C).
 pub fn request_profile(slot: u8) {
     SWITCH_TO.store(slot, Ordering::Relaxed);
     WAKE.signal(());
@@ -131,9 +134,10 @@ pub fn take_runtime() -> Option<Runtime> {
     })
 }
 
-// --- the system layer ---------------------------------------------------
+// --- the Fn key's layers -------------------------------------------------
 
-static LAYER_OPENED: AtomicBool = AtomicBool::new(false);
+/// How the layer opened ([`Open::code`]; 0: it did not).
+static LAYER_OPENED: AtomicU8 = AtomicU8::new(0);
 /// The pins pressed in the layer since the service last looked.
 static LAYER_PRESSES: AtomicU32 = AtomicU32::new(0);
 static LAYER_CLOSE: AtomicBool = AtomicBool::new(false);
@@ -142,9 +146,9 @@ static LAYER_CLOSE: AtomicBool = AtomicBool::new(false);
 /// in it to the service. Two compares on a pass with neither.
 #[inline(always)]
 pub fn layer_pass(pass: &KeyPass) {
-    if pass.opened.is_some() {
+    if let Some(how) = pass.opened {
         LAYER_CLOSE.store(false, Ordering::Relaxed);
-        LAYER_OPENED.store(true, Ordering::Release);
+        LAYER_OPENED.store(Open::of(how).code(), Ordering::Release);
         WAKE.signal(());
     }
     if pass.presses.0 != 0 {
@@ -433,30 +437,49 @@ pub async fn run(mut cfg: Config, running: Mode) {
     publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
     let mut watch = Watch::of(&st.svc, &cfg, false);
     loop {
-        if st.layer.holding() {
-            let _ = with_timeout(Duration::from_millis(HOLD_TICK_MS), WAKE.wait()).await;
-        } else {
-            WAKE.wait().await;
+        // Each 20 ms while Start is held on BOOTSEL; until the idle close
+        // while a layer is open; else until a wake.
+        let now_ms = Instant::now().as_millis();
+        let wait = match (st.layer.holding(), st.layer.deadline()) {
+            (true, _) => Some(HOLD_TICK_MS),
+            (false, Some(t)) => Some(t.saturating_sub(now_ms).max(1)),
+            (false, None) => None,
+        };
+        match wait {
+            Some(ms) => {
+                let _ = with_timeout(Duration::from_millis(ms), WAKE.wait()).await;
+            }
+            None => WAKE.wait().await,
         }
-        if LAYER_OPENED.swap(false, Ordering::Acquire) {
-            st.layer.open();
+        if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
+            st.layer.open(to, Instant::now().as_millis());
         }
         let mut presses = LAYER_PRESSES.swap(0, Ordering::Acquire);
         if !st.layer.is_open() {
             presses = 0;
         }
-        while presses != 0 {
-            let gpio = presses.trailing_zeros();
-            presses &= presses - 1;
-            let Some(key) = key_at(gpio) else { continue };
-            let out = st.layer.press(key, &mut cfg, &ctx);
-            st.carry_out(&mut cfg, out).await;
+        if presses != 0 {
+            let held = snapshot::read().pins;
+            let is_held = |k| board::MODEL.key(k).is_some_and(|k| held.is_pressed(usize::from(k.gpio)));
+            while presses != 0 {
+                let gpio = presses.trailing_zeros();
+                presses &= presses - 1;
+                let Some(key) = key_at(gpio) else { continue };
+                st.layer.touch(Instant::now().as_millis());
+                if layer::in_hotkey(key, is_held) {
+                    continue;
+                }
+                let out = st.layer.press(key, &mut cfg, &ctx);
+                st.carry_out(&mut cfg, out).await;
+            }
         }
         if st.layer.holding() {
-            let a1 = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::MENU)));
-            let out = st.layer.menu_tick(Instant::now().as_millis(), a1);
+            let start = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::OK)));
+            let out = st.layer.menu_tick(Instant::now().as_millis(), start);
             st.carry_out(&mut cfg, out).await;
         }
+        let out = st.layer.idle(Instant::now().as_millis());
+        st.carry_out(&mut cfg, out).await;
         let mut shifted = SHIFT_PRESSES.swap(0, Ordering::Acquire);
         while shifted != 0 {
             let gpio = shifted.trailing_zeros();

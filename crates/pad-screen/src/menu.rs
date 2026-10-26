@@ -1,5 +1,6 @@
-//! The small menu of the system layer (M2 part G, design §6.8.3): the
-//! list of entries, and the picker line.
+//! The small menu of the Fn key (M2 part G, design §6.8.3): the list of
+//! entries, and each entry's page, all in the same visual language
+//! (owner, round 8: classic full-screen lists).
 //!
 //! - **The list** ([`draw_menu_list`]): the bar (the title and the
 //!   unsaved icon, as on the main screen), then one line per entry: its
@@ -7,15 +8,20 @@
 //!   fits. The selected entry is framed (1 px, 1 px away from the ink: the
 //!   history's held mark; inverted text did not read well in the 3 × 5
 //!   font).
-//! - **The picker line** ([`draw_picker_line`]): inside an entry the
-//!   bottom line of the screen says what Left/Right pick and what A1
-//!   does, `◀ Tiny8 2/8 ▶ A1 keep`; the screen above it is the live
-//!   preview ([`crate::MainScreen::draw_picker`]: the main screen) or a
-//!   page of text ([`draw_picker_page`]).
+//! - **A list page** ([`draw_list_page`]): the theme list and the
+//!   default mode list. The same bar and frame; a check before the
+//!   current choice, a tag at the right (`now`), an optional line of
+//!   text at the bottom ([`Part`]s: a hint or a note). Past [`VISIBLE`]
+//!   lines a list scrolls, with a scroll mark at the right.
+//! - **The LEDs page** ([`draw_leds_page`]): two framed rows, the effect
+//!   (`Effect ◀ Pressed ▶`) and the brightness (`Brightness 60%` over ten
+//!   cells).
+//! - **A hold page** ([`draw_hold_page`]): BOOTSEL: a line in the bar
+//!   font and a bar that fills while the key is held.
 //!
 //! Text in the theme's small font, else in the narrow Tiny8 font (as the
-//! which-key view). The fonts are ASCII: the arrows and the dot are
-//! drawn ([`Part::Mark`], [`Part::Dot`]).
+//! which-key view). The fonts are ASCII: the arrows, the check and the
+//! dot are drawn ([`Part::Mark`], [`Part::Dot`]).
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
@@ -23,7 +29,7 @@ use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use crate::font::Font;
 use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, mark};
-use crate::screen::{bar_metrics, draw_bar};
+use crate::screen::{BAR_INK, bar_metrics, draw_bar, draw_bar_lead};
 use crate::system::{LABEL_INK, font_for, fonts};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
@@ -31,30 +37,41 @@ use crate::{HEIGHT, WIDTH};
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);
 pub const RIGHT: Mark = mark(3, &["#..", "##.", "###", "##.", "#.."]);
-/// ▲ over ▼, 3 × 5: the second axis (the LED brightness).
-pub const UP_DOWN: Mark = mark(3, &[".#.", "###", "...", "###", ".#."]);
+/// A check, 5 × 4: the current choice of a list page.
+pub const CHECK: Mark = mark(5, &["....#", "...#.", "#.#..", ".#..."]);
 
-/// A piece of the picker line.
+/// The lines of a list that show at once; a longer list scrolls.
+pub const VISIBLE: usize = 4;
+
+/// A piece of a line of text with drawings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part<'a> {
     Text(&'a str),
     /// A drawing, centred on the capitals, then a 1 px gap.
     Mark(&'static Mark),
-    /// A middle dot, between two choices of a line (`A1 hold · S1 back`).
+    /// A middle dot, between two hints (`Start keep · Back`).
     Dot,
 }
 
-/// The margin at each end of the picker line.
+/// The margin at each end of the bottom line.
 const MARGIN: i32 = 2;
 /// The text of a list line starts after the frame, a gap, the icon and
 /// its gap.
 const ICON_X: i32 = 3;
 const TEXT_X: i32 = ICON_X + ICON_W + ICON_GAP;
+/// On a list page: the check, then the text.
+const ROW_TEXT_X: i32 = ICON_X + 5 + 3;
 /// The space between a label and its value.
 const VALUE_GAP: i32 = 4;
-/// The hold bar of a confirmation (BOOTSEL).
-const PROGRESS_W: i32 = 64;
-const PROGRESS_H: i32 = 4;
+/// The scroll mark's columns at the right: the frame ends before them.
+const SCROLL_W: i32 = 4;
+/// The hold bar (BOOTSEL).
+const PROGRESS_W: i32 = 100;
+const PROGRESS_H: i32 = 6;
+/// The LED brightness cells: ten, each this wide and tall, 1 px apart.
+const CELLS: i32 = 10;
+const CELL_W: i32 = 11;
+const CELL_H: i32 = 5;
 
 fn part_width(font: &Font, p: &Part) -> i32 {
     match p {
@@ -69,30 +86,51 @@ pub fn line_width(font: &Font, parts: &[Part]) -> i32 {
     parts.iter().map(|p| part_width(font, p)).sum()
 }
 
-/// The ink of a line: every label character, the line's own text, and
-/// the marks (on the capitals).
-fn line_ink(font: &Font, parts: &[Part]) -> (i32, i32) {
-    let (mut up, mut down) = font.ink(LABEL_INK);
-    for p in parts {
-        let (u, d) = match p {
-            Part::Text(t) => font.ink(t),
-            Part::Mark(m) => (m.h.max(cap(font)), 0),
-            Part::Dot => (0, 0),
-        };
-        up = up.max(u);
-        down = down.max(d);
-    }
-    (up, down)
-}
-
 /// The capitals' height.
 fn cap(font: &Font) -> i32 {
     font.ink("A").0
 }
 
-/// The font of a picker line: the theme's small one, else the narrow
+/// Draws `parts` from `x` on `baseline`; returns the pen x after them.
+fn draw_parts<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    font: &Font,
+    parts: &[Part],
+    x: i32,
+    baseline: i32,
+) -> Result<i32, D::Error> {
+    let cap = cap(font);
+    let mut x = x;
+    for p in parts {
+        match p {
+            Part::Text(t) => {
+                font.draw(target, t, Point::new(x, baseline), BinaryColor::On)?;
+            }
+            Part::Mark(m) => draw_on_caps(target, m, font, x, baseline)?,
+            Part::Dot => {
+                Pixel(Point::new(x, baseline - (cap + 1) / 2), BinaryColor::On).draw(target)?;
+            }
+        }
+        x += part_width(font, p);
+    }
+    Ok(x)
+}
+
+/// Draws `m` at `x`, centred on the capitals of `font` on `baseline`.
+fn draw_on_caps<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    m: &Mark,
+    font: &Font,
+    x: i32,
+    baseline: i32,
+) -> Result<(), D::Error> {
+    let bottom = baseline - 1 - (cap(font) - m.h).max(0) / 2;
+    icons::draw_mark(target, m, Point::new(x, bottom), BinaryColor::On)
+}
+
+/// The font of a bottom line: the theme's small one, else the narrow
 /// one, else (nothing fits) the last one tried.
-pub fn picker_font(theme: &Theme, parts: &[Part]) -> &'static Font {
+fn footer_font(theme: &Theme, parts: &[Part]) -> &'static Font {
     let mut last = theme.small;
     for f in fonts(theme) {
         last = f;
@@ -103,92 +141,95 @@ pub fn picker_font(theme: &Theme, parts: &[Part]) -> &'static Font {
     last
 }
 
-/// The rows a picker line needs at the bottom of a text page: the rule,
-/// a gap, the ink and a gap.
-pub fn picker_height(theme: &Theme, parts: &[Part]) -> i32 {
-    let (up, down) = line_ink(picker_font(theme, parts), parts);
-    up + down + 3
+/// The rows a bottom line takes: a gap, the ink, a gap; none for none.
+pub fn footer_height(theme: &Theme, parts: &[Part]) -> i32 {
+    footer_height_in(footer_font(theme, parts), parts)
 }
 
-/// Draws the picker line from row `top` (its rule) to the bottom of the
-/// screen, over what was there. Returns false if it does not fit.
-pub fn draw_picker_line<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    parts: &[Part],
-    top: i32,
-) -> Result<bool, D::Error> {
-    let font = picker_font(theme, parts);
-    Rectangle::new(Point::new(0, top), Size::new(WIDTH as u32, (HEIGHT - top).max(0) as u32))
-        .into_styled(PrimitiveStyle::with_fill(BinaryColor::Off))
-        .draw(target)?;
-    Rectangle::new(Point::new(0, top), Size::new(WIDTH as u32, 1))
-        .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
-        .draw(target)?;
-    let (up, down) = line_ink(font, parts);
-    // The rows under the rule's gap, the ink centred in them.
-    let rows = HEIGHT - top - 2;
-    let baseline = top + 2 + (rows - up - down).max(0) / 2 + up;
-    let cap = cap(font);
-    let mut x = MARGIN;
-    for p in parts {
-        match p {
-            Part::Text(t) => {
-                font.draw(target, t, Point::new(x, baseline), BinaryColor::On)?;
-            }
-            Part::Mark(m) => {
-                let bottom = baseline - 1 - (cap - m.h).max(0) / 2;
-                icons::draw_mark(target, m, Point::new(x, bottom), BinaryColor::On)?;
-            }
-            Part::Dot => {
-                Pixel(Point::new(x, baseline - (cap + 1) / 2), BinaryColor::On).draw(target)?;
-            }
-        }
-        x += part_width(font, p);
+fn footer_height_in(font: &Font, parts: &[Part]) -> i32 {
+    if parts.is_empty() {
+        return 0;
     }
-    Ok(x <= WIDTH - MARGIN && up + down <= rows)
-}
-
-/// A page of text over a picker line: the screen cleared, the lines
-/// centred above the line, and a hold bar under them (`progress` in
-/// percent, for a confirmation that is held). Returns false if it does
-/// not fit.
-pub fn draw_picker_page<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    lines: &[&str],
-    parts: &[Part],
-    progress: Option<u8>,
-) -> Result<bool, D::Error> {
-    target.clear(BinaryColor::Off)?;
-    let top = HEIGHT - picker_height(theme, parts);
-    let mut fits = draw_picker_line(target, theme, parts, top)?;
-    let font = font_for(theme, lines, WIDTH - 2);
     let (up, down) = font.ink(LABEL_INK);
-    let pitch = up + down + 3;
-    let text_h = pitch * lines.len() as i32 - 3;
-    let total = text_h + if progress.is_some() { 3 + PROGRESS_H } else { 0 };
-    fits &= total < top;
-    let first = (top - total) / 2;
-    let mut y = first + up;
-    for l in lines {
-        let w = font.width(l);
-        fits &= w <= WIDTH - 2;
-        font.draw(target, l, Point::new((WIDTH - w) / 2, y), BinaryColor::On)?;
-        y += pitch;
+    up + down + 2
+}
+
+/// Draws the bottom line in `font`, centred. Returns false if it does
+/// not fit.
+fn draw_footer<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    font: &Font,
+    parts: &[Part],
+) -> Result<bool, D::Error> {
+    if parts.is_empty() {
+        return Ok(true);
     }
-    if let Some(p) = progress {
-        let r = Rectangle::new(
-            Point::new((WIDTH - PROGRESS_W) / 2, first + text_h + 3),
-            Size::new(PROGRESS_W as u32, PROGRESS_H as u32),
-        );
-        r.into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)).draw(target)?;
-        let filled = (PROGRESS_W - 2) * i32::from(p.min(100)) / 100;
-        Rectangle::new(r.top_left + Point::new(1, 1), Size::new(filled as u32, (PROGRESS_H - 2) as u32))
-            .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
-            .draw(target)?;
-    }
-    Ok(fits)
+    let (_, down) = font.ink(LABEL_INK);
+    let w = line_width(font, parts);
+    draw_parts(target, font, parts, (WIDTH - w) / 2, HEIGHT - 1 - down)?;
+    Ok(MARGIN + w <= WIDTH - MARGIN)
+}
+
+/// Where the lines of a list go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rows {
+    /// The first line's content top, and the line pitch.
+    first: i32,
+    pitch: i32,
+    fits: bool,
+}
+
+/// `n` lines of `content` rows, each framed when selected (2 rows above
+/// and below the content), between rows `top` and `bottom` (exclusive):
+/// a row of gap between a frame and the next line if there is room.
+fn rows(top: i32, bottom: i32, n: usize, content: i32) -> Rows {
+    let area = bottom - top;
+    let n = n.max(1) as i32;
+    let need = |pitch: i32| (n - 1) * pitch + content + 4;
+    let pitch = [content + 3, content + 2].into_iter().find(|&p| need(p) <= area).unwrap_or(content + 2);
+    Rows { first: top + (area - need(pitch)).max(0) / 2 + 2, pitch, fits: need(pitch) <= area }
+}
+
+/// The frame of a selected line whose content starts at `top`.
+fn draw_frame<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    top: i32,
+    content: i32,
+    w: i32,
+) -> Result<(), D::Error> {
+    Rectangle::new(Point::new(0, top - 2), Size::new(w as u32, (content + 4) as u32))
+        .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
+        .draw(target)
+}
+
+/// The scroll mark: a dotted track at the right of the lines shown and
+/// a 2 px thumb, as long and as far down as the window is in the list.
+fn draw_scroll<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    r: &Rows,
+    content: i32,
+    total: usize,
+    top: usize,
+) -> Result<(), D::Error> {
+    let (visible, total) = (VISIBLE as i32, total as i32);
+    let y0 = r.first - 2;
+    let y1 = r.first + (visible - 1) * r.pitch + content + 1;
+    let span = y1 - y0 + 1;
+    let x = WIDTH - 2;
+    let dots = (y0..=y1).step_by(2).map(|y| Pixel(Point::new(x, y), BinaryColor::On));
+    target.draw_iter(dots)?;
+    let len = (span * visible / total).max(3);
+    let start = y0 + (span - len) * (top as i32).min(total - visible) / (total - visible).max(1);
+    Rectangle::new(Point::new(x - 1, start), Size::new(2, len as u32))
+        .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
+        .draw(target)
+}
+
+/// The window of `VISIBLE` lines from `top` that shows `cursor`, as
+/// pad-rp's menu keeps it: `top` itself when the cursor is in it.
+fn window(len: usize, cursor: usize, top: usize) -> (usize, bool) {
+    let top = top.min(len.saturating_sub(VISIBLE));
+    (top, cursor >= top && cursor < top + VISIBLE)
 }
 
 /// One line of the menu list.
@@ -204,7 +245,7 @@ pub struct Item<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct ListLayout {
     pub font: &'static Font,
-    /// The first line's content top (its icon), and the line pitch.
+    /// The first line's content top, and the line pitch.
     pub first: i32,
     pub pitch: i32,
     /// The content height of a line: the icon, or the text if taller.
@@ -214,28 +255,30 @@ pub struct ListLayout {
     pub fits: bool,
 }
 
+/// The right edge of a list's text: before the scroll mark when it
+/// scrolls.
+fn right_edge(len: usize) -> i32 {
+    WIDTH - ICON_X - if len > VISIBLE { SCROLL_W } else { 0 }
+}
+
 /// The list's layout below the bar of `theme`.
 pub fn list_layout(theme: &Theme, items: &[Item]) -> ListLayout {
-    let label_fits = |f: &Font| items.iter().all(|i| TEXT_X + f.width(i.label) <= WIDTH - ICON_X);
+    let right = right_edge(items.len());
+    let label_fits = |f: &Font| items.iter().all(|i| TEXT_X + f.width(i.label) <= right);
     let font = fonts(theme).find(|f| label_fits(f)).unwrap_or(theme.small);
     let (up, down) = font.ink(LABEL_INK);
     let content = (up + down).max(ICON_W);
     let (bar_h, _) = bar_metrics(theme.bar);
-    let area = HEIGHT - bar_h;
-    let n = items.len().max(1) as i32;
-    // The frame of the selected line takes 2 rows above and below its
-    // content; a row of gap to the next line's content if there is room.
-    let need = |pitch: i32| (n - 1) * pitch + content + 4;
-    let pitch = [content + 3, content + 2].into_iter().find(|&p| need(p) <= area).unwrap_or(content + 2);
-    let first = bar_h + (area - need(pitch)).max(0) / 2 + 2;
-    let values = items.iter().all(|i| {
-        i.value.is_empty() || TEXT_X + font.width(i.label) + VALUE_GAP + font.width(i.value) <= WIDTH - ICON_X
-    });
-    ListLayout { font, first, pitch, content, values, fits: label_fits(font) && need(pitch) <= area }
+    let r = rows(bar_h, HEIGHT, items.len().min(VISIBLE), content);
+    let values = items
+        .iter()
+        .all(|i| i.value.is_empty() || TEXT_X + font.width(i.label) + VALUE_GAP + font.width(i.value) <= right);
+    ListLayout { font, first: r.first, pitch: r.pitch, content, values, fits: label_fits(font) && r.fits }
 }
 
 /// The menu list: the bar with `title` (and the unsaved icon), the
-/// entries, the one at `cursor` framed. Returns false if it does not fit.
+/// entries from `top` ([`VISIBLE`] of them; a scroll mark past that),
+/// the one at `cursor` framed. Returns false if it does not fit.
 pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
@@ -243,39 +286,257 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
     unsaved: bool,
     items: &[Item],
     cursor: usize,
+    top: usize,
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    draw_bar(target, theme, bar_metrics(theme.bar), title, unsaved)?;
+    // ≡ before the title (owner, 2026-10-26), as tall as the letters allow.
+    let menu = if theme.bar.ink(BAR_INK).0 >= icons::MENU.h { &icons::MENU } else { &icons::MENU_SMALL };
+    draw_bar_lead(target, theme, bar_metrics(theme.bar), Some(menu), title, unsaved)?;
     let l = list_layout(theme, items);
+    let (top, shown) = window(items.len(), cursor, top);
     let (up, down) = l.font.ink(LABEL_INK);
-    for (i, item) in items.iter().enumerate() {
-        let top = l.first + i as i32 * l.pitch;
-        icons::draw_icon(target, item.icon, Point::new(ICON_X, top + (l.content - ICON_W) / 2))?;
-        let baseline = top + (l.content - up - down) / 2 + up;
+    let right = right_edge(items.len());
+    for (k, (i, item)) in items.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
+        let y = l.first + k as i32 * l.pitch;
+        icons::draw_icon(target, item.icon, Point::new(ICON_X, y + (l.content - ICON_W) / 2))?;
+        let baseline = y + (l.content - up - down) / 2 + up;
         l.font.draw(target, item.label, Point::new(TEXT_X, baseline), BinaryColor::On)?;
         if l.values && !item.value.is_empty() {
-            let x = WIDTH - ICON_X - l.font.width(item.value);
+            let x = right - l.font.width(item.value);
             l.font.draw(target, item.value, Point::new(x, baseline), BinaryColor::On)?;
         }
         if i == cursor {
-            Rectangle::new(Point::new(0, top - 2), Size::new(WIDTH as u32, (l.content + 4) as u32))
-                .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-                .draw(target)?;
+            draw_frame(target, y, l.content, right + ICON_X)?;
         }
     }
-    Ok(l.fits)
+    if items.len() > VISIBLE {
+        let r = Rows { first: l.first, pitch: l.pitch, fits: l.fits };
+        draw_scroll(target, &r, l.content, items.len(), top)?;
+    }
+    Ok(l.fits && shown)
+}
+
+/// One line of a list page.
+#[derive(Clone, Copy, Debug)]
+pub struct Row<'a> {
+    pub text: &'a str,
+    /// The line's own font (the theme list: each theme's name in its own
+    /// small font); `None`: the page's.
+    pub font: Option<&'static Font>,
+    /// At the right, in the page's font (`now`); "" for none.
+    pub tag: &'a str,
+    /// The check before the text: the current choice.
+    pub checked: bool,
+}
+
+/// Where the lines of a list page go.
+#[derive(Clone, Copy, Debug)]
+pub struct RowsLayout {
+    /// The page's font (the tags, and the lines with no own font).
+    pub font: &'static Font,
+    /// The bottom line's font.
+    pub footer: &'static Font,
+    pub first: i32,
+    pub pitch: i32,
+    pub content: i32,
+    pub fits: bool,
+}
+
+/// A line's ink: its own font's on its text, else the page font's on
+/// every label character (so the lines of one font share a baseline).
+fn row_ink(font: &Font, r: &Row) -> (i32, i32) {
+    match r.font {
+        Some(own) => own.ink(r.text),
+        None => font.ink(LABEL_INK),
+    }
+}
+
+/// The layout of a list page in `theme` with `footer` at the bottom: the
+/// lines in the theme's small font if they fit with some font of the
+/// bottom line (the small one first), else in the narrow one.
+pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
+    let (bar_h, _) = bar_metrics(theme.bar);
+    let right = right_edge(list.len());
+    let try_font = |font: &'static Font, foot: &'static Font| {
+        let bottom = HEIGHT - footer_height_in(foot, footer);
+        let foot_fits = MARGIN + line_width(foot, footer) <= WIDTH - MARGIN;
+        let wide = list.iter().all(|r| {
+            let tag = if r.tag.is_empty() { 0 } else { VALUE_GAP + font.width(r.tag) };
+            ROW_TEXT_X + r.font.unwrap_or(font).width(r.text) + tag <= right
+        });
+        let content = list.iter().map(|r| row_ink(font, r)).map(|(u, d)| u + d).max().unwrap_or(0).max(CHECK.h);
+        let r = rows(bar_h, bottom, list.len().min(VISIBLE), content);
+        RowsLayout { font, footer: foot, first: r.first, pitch: r.pitch, content, fits: wide && foot_fits && r.fits }
+    };
+    let mut last = try_font(theme.small, theme.small);
+    for f in fonts(theme) {
+        for foot in fonts(theme) {
+            last = try_font(f, foot);
+            if last.fits {
+                return last;
+            }
+        }
+    }
+    last
+}
+
+/// A list page: the bar with `title` (and the unsaved icon), the lines
+/// from `top` ([`VISIBLE`] of them; a scroll mark past that), the one at
+/// `cursor` framed, and `footer` at the bottom. Returns false if it does
+/// not fit.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: &str,
+    unsaved: bool,
+    list: &[Row],
+    cursor: usize,
+    top: usize,
+    footer: &[Part],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    draw_bar(target, theme, bar_metrics(theme.bar), title, unsaved)?;
+    let l = rows_layout(theme, list, footer);
+    let (top, shown) = window(list.len(), cursor, top);
+    let right = right_edge(list.len());
+    for (k, (i, r)) in list.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
+        let y = l.first + k as i32 * l.pitch;
+        let font = r.font.unwrap_or(l.font);
+        let (up, down) = row_ink(l.font, r);
+        let baseline = y + (l.content - up - down) / 2 + up;
+        if r.checked {
+            draw_on_caps(target, &CHECK, font, ICON_X, baseline)?;
+        }
+        font.draw(target, r.text, Point::new(ROW_TEXT_X, baseline), BinaryColor::On)?;
+        if !r.tag.is_empty() {
+            l.font.draw(target, r.tag, Point::new(right - l.font.width(r.tag), baseline), BinaryColor::On)?;
+        }
+        if i == cursor {
+            draw_frame(target, y, l.content, right + ICON_X)?;
+        }
+    }
+    if list.len() > VISIBLE {
+        draw_scroll(target, &Rows { first: l.first, pitch: l.pitch, fits: l.fits }, l.content, list.len(), top)?;
+    }
+    let footer_fits = draw_footer(target, l.footer, footer)?;
+    Ok(l.fits && shown && footer_fits)
+}
+
+/// The LEDs page's labels.
+pub const EFFECT: &str = "Effect";
+pub const BRIGHTNESS: &str = "Brightness";
+
+/// The effect row's value: `◀ Pressed ▶`.
+fn effect_parts(effect: &str) -> [Part<'_>; 5] {
+    [Part::Mark(&LEFT), Part::Text(" "), Part::Text(effect), Part::Text(" "), Part::Mark(&RIGHT)]
+}
+
+/// The LEDs page: the bar, then two rows, the one at `selected` (0 the
+/// effect, 1 the brightness) framed: `Effect ◀ Pressed ▶`, and
+/// `Brightness 60%` over ten cells, `cells` of them lit; `footer` at the
+/// bottom. Returns false if it does not fit.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: &str,
+    unsaved: bool,
+    selected: usize,
+    effect: &str,
+    level: &str,
+    cells: u8,
+    footer: &[Part],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
+    draw_bar(target, theme, (bar_h, bar_baseline), title, unsaved)?;
+    let value = effect_parts(effect);
+    let right = WIDTH - ICON_X;
+    let wide = |f: &Font| {
+        ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &value) <= right
+            && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width(level) <= right
+    };
+    let font = fonts(theme).find(|f| wide(f)).unwrap_or(theme.small);
+    let (up, down) = font.ink(LABEL_INK);
+    let c = up + down;
+    // The two frames (content + 4 each) 1 px apart; the second row's
+    // content is its line, a gap and the cells.
+    let total = (c + 4) + 1 + (c + 2 + CELL_H + 4);
+    let bottom = HEIGHT - footer_height(theme, footer);
+    let first = bar_h + (bottom - bar_h - total).max(0) / 2 + 2;
+    let second = first + c + 5;
+    let baseline = |y: i32| y + up;
+    font.draw(target, EFFECT, Point::new(ICON_X, baseline(first)), BinaryColor::On)?;
+    draw_parts(target, font, &value, right - line_width(font, &value), baseline(first))?;
+    font.draw(target, BRIGHTNESS, Point::new(ICON_X, baseline(second)), BinaryColor::On)?;
+    font.draw(target, level, Point::new(right - font.width(level), baseline(second)), BinaryColor::On)?;
+    let cells_x = (WIDTH - (CELLS * (CELL_W + 1) - 1)) / 2;
+    let cells_y = second + c + 2;
+    for i in 0..CELLS {
+        let r =
+            Rectangle::new(Point::new(cells_x + i * (CELL_W + 1), cells_y), Size::new(CELL_W as u32, CELL_H as u32));
+        let style = if i < i32::from(cells) {
+            PrimitiveStyle::with_fill(BinaryColor::On)
+        } else {
+            PrimitiveStyle::with_stroke(BinaryColor::On, 1)
+        };
+        r.into_styled(style).draw(target)?;
+    }
+    if selected == 0 {
+        draw_frame(target, first, c, WIDTH)?;
+    } else {
+        draw_frame(target, second, c + 2 + CELL_H, WIDTH)?;
+    }
+    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
+    Ok(wide(font) && bar_h + total <= bottom && footer_fits)
+}
+
+/// A hold page: the bar with `title`, `line` in the bar font when it fits
+/// (else the small font), a bar under it, filled to `progress` percent
+/// (`None`: empty), and `footer` at the bottom. Returns false if it does
+/// not fit.
+pub fn draw_hold_page<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: &str,
+    unsaved: bool,
+    line: &str,
+    progress: Option<u8>,
+    footer: &[Part],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
+    draw_bar(target, theme, (bar_h, bar_baseline), title, unsaved)?;
+    let max = WIDTH - 2 * MARGIN;
+    let font = if theme.bar.width(line) <= max { theme.bar } else { font_for(theme, &[line], max) };
+    let (up, down) = font.ink(line);
+    let bottom = HEIGHT - footer_height(theme, footer);
+    let total = up + down + 4 + PROGRESS_H;
+    let y = bar_h + (bottom - bar_h - total).max(0) / 2;
+    let w = font.width(line);
+    font.draw(target, line, Point::new((WIDTH - w) / 2, y + up), BinaryColor::On)?;
+    let r = Rectangle::new(
+        Point::new((WIDTH - PROGRESS_W) / 2, y + up + down + 4),
+        Size::new(PROGRESS_W as u32, PROGRESS_H as u32),
+    );
+    r.into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)).draw(target)?;
+    let filled = (PROGRESS_W - 2) * i32::from(progress.unwrap_or(0).min(100)) / 100;
+    if filled > 0 {
+        Rectangle::new(r.top_left + Point::new(1, 1), Size::new(filled as u32, (PROGRESS_H - 2) as u32))
+            .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
+            .draw(target)?;
+    }
+    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
+    Ok(w <= max && bar_h + total < bottom && footer_fits)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::buffer::FrameBuffer;
-    use crate::icons::{CHIP, DISPLAY, PAD, SUN};
-    use crate::themes::{SidebarStyle, THEMES};
-    use crate::{History, MainScreen, Names, View};
-    use pad_boards::Platform;
-    use pad_boards::haute42_cosmox::{BOARD, S13, S16};
-    use pad_core::{DpadMode, SocdMode};
+    use crate::icons::{CHIP, DISPLAY, PAD, PROFILES, QUICK, SUN, USER};
+    use crate::themes::THEMES;
 
     /// The menu's pages with their longest texts (pad-rp's `menu.rs`).
     pub(crate) fn items(values: [&'static str; 4]) -> [Item<'static>; 4] {
@@ -287,109 +548,78 @@ mod tests {
         ]
     }
 
-    fn picker_lines() -> std::vec::Vec<std::vec::Vec<Part<'static>>> {
-        let pick = |value: &'static str, rest: &'static [Part<'static>]| {
-            let mut v = std::vec![Part::Mark(&LEFT), Part::Text(value), Part::Mark(&RIGHT)];
-            v.extend_from_slice(rest);
-            v
-        };
-        std::vec![
-            pick(" Commodore 6/8 ", &[Part::Text(" A1 keep")]),
-            pick(" Modern B 5/8 ", &[Part::Text(" A1 keep")]),
-            pick(" Switch ", &[Part::Text(" A1 next plug-in")]),
-            pick(" From profile ", &[Part::Text(" "), Part::Mark(&UP_DOWN), Part::Text(" 100% A1 keep")]),
-            pick(" Preset 16 M3 ", &[Part::Text(" "), Part::Mark(&UP_DOWN), Part::Text(" off A1 keep")]),
-            std::vec![Part::Text("A1 hold 2 s: BOOTSEL "), Part::Dot, Part::Text(" S1 back")],
-        ]
+    /// The list of a model with no Fn key: the layers first.
+    fn items_with_layers(values: [&'static str; 4]) -> std::vec::Vec<Item<'static>> {
+        let mut v = std::vec![
+            Item { icon: &QUICK, label: "Quick settings", value: "" },
+            Item { icon: &USER, label: "User layer", value: "" },
+            Item { icon: &PROFILES, label: "Profiles", value: "" },
+        ];
+        v.extend(items(values));
+        v
     }
 
-    /// Every lit pixel is inside the screen, and below `top`'s rule only
-    /// the line's own.
-    fn assert_line(fb: &FrameBuffer, top: i32, who: &str) {
-        assert!((0..WIDTH).all(|x| fb.get(x, top)), "{who}: the rule");
-        assert!((0..WIDTH).all(|x| !fb.get(x, top + 1)), "{who}: the gap under the rule");
-        let lit = (top + 2..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| fb.get(x, y));
-        assert!(lit.count() > 20, "{who}: the line is drawn");
-        assert!((top + 1..HEIGHT).all(|y| !fb.get(0, y) && !fb.get(WIDTH - 1, y)), "{who}: the margins");
+    /// The bar and the themes with the user's bar setting either way.
+    fn each_theme() -> impl Iterator<Item = Theme> {
+        THEMES.iter().flat_map(|t| [false, true].map(|inverted_bar| Theme { inverted_bar, ..**t }))
     }
 
-    #[test]
-    fn every_picker_line_fits_in_every_theme_over_the_main_screen() {
-        let h = History::default();
-        for t in THEMES {
-            for model in [&S16, &S13] {
-                for (inverted_bar, sidebar) in [(false, SidebarStyle::Text), (true, SidebarStyle::Icons)] {
-                    let theme = Theme { inverted_bar, sidebar, ..**t };
-                    let s = MainScreen::new(&BOARD, model, theme, Names::Platform(Platform::Xbox));
-                    for line in picker_lines() {
-                        let view = View {
-                            profile: 1,
-                            profile_name: "Tekken",
-                            unsaved: true,
-                            mode: "XInput",
-                            pending: false,
-                            socd: SocdMode::LastWins,
-                            dpad_mode: DpadMode::Digital,
-                            led: crate::Led::Level(60),
-                            pressed: 0b101,
-                            turbo: 0,
-                            history: &h,
-                        };
-                        let mut fb = FrameBuffer::new();
-                        let who = std::format!("{} {} {line:?}", t.id, model.id);
-                        assert!(s.draw_picker(&mut fb, &view, &line).unwrap(), "{who}");
-                        assert_line(&fb, s.layout.hist_top, &who);
-                    }
-                }
-            }
-        }
+    /// Lit pixels in the column `x` between rows `a` and `b` (inclusive).
+    fn lit_rows(fb: &FrameBuffer, x: i32, a: i32, b: i32) -> usize {
+        (a..=b).filter(|&y| fb.get(x, y)).count()
     }
 
-    #[test]
-    fn every_picker_page_fits_in_every_theme() {
-        for t in THEMES {
-            for line in picker_lines() {
-                for progress in [None, Some(0), Some(50), Some(100)] {
-                    let lines = ["BOOTSEL", "the USB drive for", "a new firmware"];
-                    let mut fb = FrameBuffer::new();
-                    let who = std::format!("{} {line:?}", t.id);
-                    assert!(draw_picker_page(&mut fb, t, &lines, &line, progress).unwrap(), "{who}");
-                    assert_line(&fb, HEIGHT - picker_height(t, &line), &who);
-                }
-            }
-            let lines = ["Default mode", "from the next plug-in", "running: XInput"];
-            let line = [Part::Mark(&LEFT), Part::Text(" Switch "), Part::Mark(&RIGHT), Part::Text(" A1 next plug-in")];
-            let mut fb = FrameBuffer::new();
-            assert!(draw_picker_page(&mut fb, t, &lines, &line, None).unwrap(), "{}", t.id);
-        }
+    /// The frame of the line at content row `y` (`content` high, `w`
+    /// wide): its top and bottom rows lit across, inside the screen and
+    /// below the bar.
+    fn assert_frame(fb: &FrameBuffer, theme: &Theme, y: i32, content: i32, w: i32, who: &str) {
+        let (top, bottom) = (y - 2, y + content + 1);
+        let (bar_h, _) = bar_metrics(theme.bar);
+        assert!(top >= bar_h && bottom < HEIGHT, "{who}: {top}..{bottom}");
+        assert!((0..w).all(|x| fb.get(x, top) && fb.get(x, bottom)), "{who}: the frame");
     }
 
     #[test]
     fn the_list_fits_in_every_theme() {
-        for t in THEMES {
-            for inverted_bar in [false, true] {
-                let theme = Theme { inverted_bar, ..**t };
-                for values in [["Commodore", "Switch", "100%", ""], ["", "", "", ""]] {
-                    let items = items(values);
-                    for cursor in 0..items.len() {
-                        let mut fb = FrameBuffer::new();
-                        assert!(draw_menu_list(&mut fb, &theme, "Menu", true, &items, cursor).unwrap(), "{}", t.id);
-                        let l = list_layout(&theme, &items);
-                        let (bar_h, _) = bar_metrics(theme.bar);
-                        // The frame of the selected line, inside the screen
-                        // and below the bar.
-                        let top = l.first + cursor as i32 * l.pitch - 2;
-                        let bottom = top + l.content + 3;
-                        assert!(top >= bar_h && bottom < HEIGHT, "{}: {l:?}", t.id);
-                        assert!((0..WIDTH).all(|x| fb.get(x, top) && fb.get(x, bottom)), "{} {cursor}", t.id);
-                        // No other line's ink on the frame's rows.
-                        for (i, _) in items.iter().enumerate().filter(|(i, _)| *i != cursor) {
-                            let c = l.first + i as i32 * l.pitch;
-                            assert!(c > bottom || c + l.content - 1 < top, "{} {cursor} {i}: {l:?}", t.id);
-                        }
+        for theme in each_theme() {
+            for values in [["Commodore", "Switch", "100%", ""], ["", "", "", ""]] {
+                let items = items(values);
+                for cursor in 0..items.len() {
+                    let mut fb = FrameBuffer::new();
+                    let who = std::format!("{} {cursor}", theme.id);
+                    assert!(draw_menu_list(&mut fb, &theme, "Menu", true, &items, cursor, 0).unwrap(), "{who}");
+                    let l = list_layout(&theme, &items);
+                    let y = l.first + cursor as i32 * l.pitch;
+                    assert_frame(&fb, &theme, y, l.content, WIDTH, &who);
+                    // No other line's ink on the frame's rows.
+                    for i in (0..items.len()).filter(|i| *i != cursor) {
+                        let c = l.first + i as i32 * l.pitch;
+                        assert!(c > y + l.content + 1 || c + l.content - 1 < y - 2, "{who} {i}: {l:?}");
                     }
                 }
             }
+        }
+    }
+
+    /// With the layers (a model with no Fn key) the list scrolls: four
+    /// lines, the frame narrower, the scroll mark at the right.
+    #[test]
+    fn the_long_list_scrolls_in_every_theme() {
+        for theme in each_theme() {
+            let items = items_with_layers(["Commodore", "Switch", "100%", ""]);
+            for (cursor, top) in [(0, 0), (3, 0), (4, 1), (6, 3)] {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {cursor} {top}", theme.id);
+                assert!(draw_menu_list(&mut fb, &theme, "Menu", false, &items, cursor, top).unwrap(), "{who}");
+                let l = list_layout(&theme, &items);
+                assert_frame(&fb, &theme, l.first + (cursor - top) as i32 * l.pitch, l.content, WIDTH - SCROLL_W, &who);
+                let last = l.first + 3 * l.pitch + l.content + 1;
+                assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
+                assert!(!fb.get(WIDTH - SCROLL_W, l.first - 2), "{who}: the gap before the mark");
+            }
+            // A cursor outside the window does not fit.
+            let mut fb = FrameBuffer::new();
+            assert!(!draw_menu_list(&mut fb, &theme, "Menu", false, &items, 5, 0).unwrap());
         }
     }
 
@@ -408,11 +638,112 @@ mod tests {
         }
     }
 
+    /// The theme list (pad-rp's screen): each name in its theme's small
+    /// font, the page in the theme under the cursor.
+    pub(crate) fn theme_rows(current: usize) -> std::vec::Vec<Row<'static>> {
+        THEMES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Row { text: t.short, font: Some(t.small), tag: "", checked: i == current })
+            .collect()
+    }
+
+    /// The default mode list, with the note.
+    fn mode_rows() -> [Row<'static>; 4] {
+        let row = |text, tag, checked| Row { text, font: None, tag, checked };
+        [row("XInput", "now", false), row("HID", "", true), row("Keyboard", "", false), row("Switch", "", false)]
+    }
+
+    const NOTE: [Part<'static>; 1] = [Part::Text("applies at next plug-in")];
+    const KEEP: [Part<'static>; 3] = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+
+    /// The pixels of the bottom line: below the last line's frame.
+    fn assert_footer(fb: &FrameBuffer, h: i32, who: &str) {
+        let lit = (HEIGHT - h..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| fb.get(x, y));
+        assert!(lit.count() > 10, "{who}: the bottom line");
+        assert!((HEIGHT - h..HEIGHT).all(|y| !fb.get(0, y) && !fb.get(WIDTH - 1, y)), "{who}: the margins");
+    }
+
+    #[test]
+    fn the_theme_list_fits_in_every_theme() {
+        let n = THEMES.len();
+        assert!(n > VISIBLE, "the list scrolls");
+        for theme in each_theme() {
+            for (cursor, top) in [(0, 0), (3, 0), (4, 1), (n - 1, n - VISIBLE)] {
+                let rows = theme_rows(2);
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {cursor} {top}", theme.id);
+                assert!(draw_list_page(&mut fb, &theme, "Theme", true, &rows, cursor, top, &[]).unwrap(), "{who}");
+                let l = rows_layout(&theme, &rows, &[]);
+                let y = l.first + (cursor - top) as i32 * l.pitch;
+                assert_frame(&fb, &theme, y, l.content, WIDTH - SCROLL_W, &who);
+                let last = l.first + 3 * l.pitch + l.content + 1;
+                assert!(last < HEIGHT, "{who}");
+                assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
+            }
+        }
+    }
+
+    #[test]
+    fn the_mode_list_fits_with_its_note_in_every_theme() {
+        for theme in each_theme() {
+            for cursor in 0..4 {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {cursor}", theme.id);
+                let rows = mode_rows();
+                assert!(
+                    draw_list_page(&mut fb, &theme, "Default mode", true, &rows, cursor, 0, &NOTE).unwrap(),
+                    "{who}"
+                );
+                let l = rows_layout(&theme, &rows, &NOTE);
+                let y = l.first + cursor as i32 * l.pitch;
+                assert_frame(&fb, &theme, y, l.content, WIDTH, &who);
+                assert!(l.first + 3 * l.pitch + l.content + 1 < HEIGHT - footer_height_in(l.footer, &NOTE), "{who}");
+                assert_footer(&fb, footer_height_in(l.footer, &NOTE), &who);
+            }
+        }
+    }
+
+    #[test]
+    fn the_leds_page_fits_in_every_theme() {
+        for theme in each_theme() {
+            for effect in ["From profile", "Pressed", "Preset 16 M3", "Four Colours M3"] {
+                for (level, cells) in [("off", 0), ("60%", 6), ("100%", 10)] {
+                    for selected in [0, 1] {
+                        let mut fb = FrameBuffer::new();
+                        let who = std::format!("{} {effect} {level} {selected}", theme.id);
+                        let ok = draw_leds_page(&mut fb, &theme, "LEDs", false, selected, effect, level, cells, &KEEP);
+                        assert!(ok.unwrap(), "{who}");
+                        assert_footer(&fb, footer_height(&theme, &KEEP), &who);
+                        // The frame's top row is lit across the screen.
+                        let (bar_h, _) = bar_metrics(theme.bar);
+                        let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                        assert_eq!(frame_rows, 2, "{who}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hold_page_fits_in_every_theme() {
+        let back = [Part::Text("Back to leave")];
+        for theme in each_theme() {
+            for progress in [None, Some(0), Some(50), Some(100)] {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {progress:?}", theme.id);
+                let ok = draw_hold_page(&mut fb, &theme, "BOOTSEL", false, "Hold Start 2 s", progress, &back);
+                assert!(ok.unwrap(), "{who}");
+                assert_footer(&fb, footer_height(&theme, &back), &who);
+            }
+        }
+    }
+
     #[test]
     fn marks_are_symmetric() {
         for y in 0..5 {
             assert_eq!(LEFT.rows[y] >> 13, (RIGHT.rows[y] >> 13).reverse_bits() >> 13);
-            assert_eq!(UP_DOWN.rows[y], UP_DOWN.rows[4 - y]);
         }
+        assert_eq!((CHECK.w, CHECK.h), (5, 4));
     }
 }

@@ -8,11 +8,11 @@ use embedded_graphics::text::{Baseline, Text};
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
-use pad_screen::icons::{CHIP, DISPLAY, PAD, SUN};
+use pad_screen::icons::{CHIP, DISPLAY, PAD, PROFILES, QUICK, SUN, USER};
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
-use pad_screen::menu::{LEFT, RIGHT, UP_DOWN};
+use pad_screen::themes;
 use pad_screen::{
-    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Theme, View, WIDTH, WhichKey,
+    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Row, Theme, View, WIDTH, WhichKey,
 };
 
 /// The key of `model` with this board input name, as a mask bit.
@@ -141,14 +141,10 @@ pub fn draw_key_states<D: DrawTarget<Color = BinaryColor>>(target: &mut D) -> Re
     Ok(())
 }
 
-/// The system layer's keys page (the labels of pad-rp's `layer.rs` with
-/// the factory quick functions; its host tests check them), profile 1
-/// active.
-pub const KEYS_PAGE: [(&str, &str); 17] = [
-    ("b3", "P1"),
-    ("b4", "P2"),
-    ("r1", "P3"),
-    ("l1", "P4"),
+/// The quick settings layer's keys page (the labels of pad-rp's
+/// `layer.rs` with the factory quick functions; its host tests check
+/// them).
+pub const KEYS_PAGE: [(&str, &str); 13] = [
     ("b1", "Col-"),
     ("b2", "Col+"),
     ("r2", "Bri-"),
@@ -159,14 +155,29 @@ pub const KEYS_PAGE: [(&str, &str); 17] = [
     ("right", "LED"),
     ("up", "Efx"),
     ("a2", "Save"),
-    ("a1", "Menu"),
+    ("a1", "Exit"),
     ("s1", "Back"),
-    ("s2", "Exit"),
+    ("s2", "Menu"),
 ];
 
 /// The input mode picker in XInput, with a pending mode ("apply now").
 pub const PICKER_PAGE: [(&str, &str); 7] =
-    [("b1", "Switch"), ("b2", "XInput"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("s2", "Exit")];
+    [("b1", "Switch"), ("b2", "XInput"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("a1", "Exit")];
+
+/// The profiles layer: the favourites, profile 1 active.
+pub const PROFILES_PAGE: [(&str, &str); 8] = [
+    ("b3", "P1"),
+    ("b4", "P2"),
+    ("r1", "P3"),
+    ("l1", "P4"),
+    ("a2", "Save"),
+    ("a1", "Exit"),
+    ("s1", "Back"),
+    ("s2", "Menu"),
+];
+
+/// The user layer: the fixed keys only, for now.
+pub const FIXED_PAGE: [(&str, &str); 4] = [("a2", "Save"), ("a1", "Exit"), ("s1", "Back"), ("s2", "Menu")];
 
 /// Labels by key name on `model`, and the mask of the `marked` keys.
 fn labels(model: &Model, named: &[(&str, &'static str)], marked: &[&str]) -> ([&'static str; MAX_KEYS], u32) {
@@ -184,22 +195,35 @@ fn labels(model: &Model, named: &[(&str, &'static str)], marked: &[&str]) -> ([&
     (l, mask)
 }
 
-/// A which-key page; returns the name of the font it used.
+/// A which-key page under its title bar (and the note "to be defined"
+/// when given); returns the names of the bar's and the labels' fonts.
 pub fn draw_which_key<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     model: &'static Model,
     theme: Theme,
     page: &[(&str, &'static str)],
     marked: &[&str],
-) -> Result<&'static str, D::Error> {
+    title: &str,
+    note: Option<&str>,
+) -> Result<(&'static str, &'static str), D::Error> {
     let (l, mask) = labels(model, page, marked);
     let wk = WhichKey::new(model, &theme, &l).expect("the page fits (pad-screen's tests)");
-    wk.draw(target, &l, mask)?;
-    Ok(wk.font.name)
+    wk.draw(target, &theme, title, false, &l, mask)?;
+    // The layer's badge, as pad-rp's screen.rs picks it.
+    let (icon, name) = match title {
+        "Profiles" => (&PROFILES, "Profiles"),
+        "User layer" => (&USER, "User"),
+        _ => (&QUICK, "Quick"),
+    };
+    assert!(wk.draw_badge(target, &theme, icon, name)?.is_some(), "{}: no room for the badge", theme.id);
+    if let Some(n) = note {
+        assert!(wk.draw_note(target, n)?, "{}: the note does not fit", theme.id);
+    }
+    Ok((wk.bar.name, wk.font.name))
 }
 
-/// The main screen with a message banner over it (a cycle key, and the
-/// layer closed after it).
+/// The main screen with a message banner over it (an adjust key: the
+/// layer stays open under it in the firmware).
 pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     screen: &MainScreen,
@@ -217,73 +241,85 @@ pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Th
 }
 
 /// The menu's list (M2 part G), the entry at `cursor` selected; the
-/// values as pad-rp's screen shows them.
+/// values as pad-rp's screen shows them. `layers`: the list of a model
+/// with no Fn key (the layers first; it scrolls from `top`).
 pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: Theme,
     cursor: usize,
+    top: usize,
     unsaved: bool,
+    layers: bool,
 ) -> Result<(), D::Error> {
-    let items = [
+    let mut items = Vec::new();
+    if layers {
+        items.extend([
+            Item { icon: &QUICK, label: "Quick settings", value: "" },
+            Item { icon: &USER, label: "User layer", value: "" },
+            Item { icon: &PROFILES, label: "Profiles", value: "" },
+        ]);
+    }
+    items.extend([
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "XInput" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
-    ];
-    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor)?;
+    ]);
+    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
     assert!(fits, "{}: the menu list does not fit", theme.id);
     Ok(())
 }
 
-/// The theme entry: the main screen in `screen`'s theme, the key map
-/// live, and the picker line naming the theme (`at` of `n`).
+/// The theme list: the page in `theme` (the one under the cursor, `at`
+/// in the build's themes, with the user's bar setting), each name in its
+/// own theme's small font, the current one (`current`) checked.
 pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
-    screen: &MainScreen,
-    history: &History,
+    theme: Theme,
     at: usize,
-    n: usize,
+    current: usize,
 ) -> Result<(), D::Error> {
-    let value = format!(" {} {}/{n} ", screen.theme.short, at + 1);
-    let line = [Part::Mark(&LEFT), Part::Text(&value), Part::Mark(&RIGHT), Part::Text(" A1 keep")];
-    let fits = screen.draw_picker(target, &view(screen, history), &line)?;
-    assert!(fits, "{}: the theme picker does not fit", screen.theme.id);
+    let rows: Vec<Row> = themes::THEMES
+        .iter()
+        .enumerate()
+        .map(|(i, t)| Row { text: t.short, font: Some(t.small), tag: "", checked: i == current })
+        .collect();
+    // pad-rp's menu keeps the window: here the one that ends at `at`, or
+    // starts at 0.
+    let top = (at + 1).saturating_sub(pad_screen::menu::VISIBLE);
+    let fits = pad_screen::draw_list_page(target, &theme, "Theme", false, &rows, at, top, &[])?;
+    assert!(fits, "{}: the theme list does not fit", theme.id);
     Ok(())
 }
 
-/// The default mode entry: a text page over the picker line.
+/// The default mode list: XInput running (`now`), HID the saved
+/// default (checked), the cursor on Keyboard.
 pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
-    let line = [Part::Mark(&LEFT), Part::Text(" Switch "), Part::Mark(&RIGHT), Part::Text(" A1 next plug-in")];
-    let lines = ["Default input mode", "Running now: XInput"];
-    let fits = pad_screen::draw_picker_page(target, &theme, &lines, &line, None)?;
-    assert!(fits, "{}: the mode picker does not fit", theme.id);
+    let row = |text, tag, checked| Row { text, font: None, tag, checked };
+    let rows =
+        [row("XInput", "now", false), row("HID", "", true), row("Keyboard", "", false), row("Switch", "", false)];
+    let note = [Part::Text("applies at next plug-in")];
+    let fits = pad_screen::draw_list_page(target, &theme, "Default mode", false, &rows, 2, 0, &note)?;
+    assert!(fits, "{}: the mode list does not fit", theme.id);
     Ok(())
 }
 
-/// The LEDs entry: the main screen at the brightness it shows (the
-/// lights show it too), the effect and the brightness on the line.
+/// The LEDs entry: the effect row or the brightness row selected.
 pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
-    screen: &MainScreen,
-    history: &History,
+    theme: Theme,
+    selected: usize,
 ) -> Result<(), D::Error> {
-    let line = [
-        Part::Mark(&LEFT),
-        Part::Text(" Pressed "),
-        Part::Mark(&RIGHT),
-        Part::Text(" "),
-        Part::Mark(&UP_DOWN),
-        Part::Text(" 60% A1 keep"),
-    ];
-    let fits = screen.draw_picker(target, &view(screen, history), &line)?;
-    assert!(fits, "{}: the LED picker does not fit", screen.theme.id);
+    let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    let fits = pad_screen::draw_leds_page(target, &theme, "LEDs", true, selected, "Pressed", "60%", 6, &keep)?;
+    assert!(fits, "{}: the LEDs page does not fit", theme.id);
     Ok(())
 }
 
-/// The BOOTSEL confirmation, A1 held for half the time.
+/// The BOOTSEL confirmation, Start held for half the time.
 pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
-    let line = [Part::Text("A1 hold 2 s: BOOTSEL "), Part::Dot, Part::Text(" S1 back")];
-    let fits = pad_screen::draw_picker_page(target, &theme, &["BOOTSEL", "for a new firmware"], &line, Some(50))?;
+    let back = [Part::Text("Back to leave")];
+    let fits = pad_screen::draw_hold_page(target, &theme, "BOOTSEL", false, "Hold Start 2 s", Some(50), &back)?;
     assert!(fits, "{}: the BOOTSEL page does not fit", theme.id);
     Ok(())
 }

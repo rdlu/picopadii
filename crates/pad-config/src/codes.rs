@@ -324,7 +324,7 @@ pub enum Sidebar {
     Icons,
 }
 
-/// A quick function of the system layer (§7.4). CBOR: `[code]` or
+/// A quick function of the Fn key's layers (§7.4). CBOR: `[code]` or
 /// `[code, arg]`. Data only: the engine is part E.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(flat)]

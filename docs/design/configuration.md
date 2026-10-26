@@ -32,7 +32,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 5000), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
 | Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
@@ -271,14 +271,20 @@ The Fn key is a tap-hold key:
 
 | Gesture | Action | Stored |
 |---|---|---|
-| Hold for the long-hold time | the **system layer**: the OLED menu, profile switch, BOOTSEL, go to a safe profile | global, never in a profile |
-| Fn + Start (the keys at the two ends of the top row) | opens the system layer at once | global |
-| Hold for less, with other keys | the **shift layer**: Fn + key gives an action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
-| Tap alone | an assignable action; turbo by default | each profile |
+| Hold alone for the long-hold time | the **main menu** (OLED): theme, default mode, LEDs, BOOTSEL | global, never in a profile |
+| Fn + Home (A1) | the main menu, at once | global |
+| Fn + Start (S2) | the **quick settings** layer, at once: LEDs, SOCD, D-pad, the input mode | global |
+| Fn + Select (S1) | the **user layer**, at once: a function per key that the user picks (to be defined) | global |
+| Fn + Capture (A2) | the **profiles** layer, at once: the favourites P1–P4 | global |
+| Hold for less, with other keys | **Fn + key**: each key's Fn action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
+| Tap alone | an assignable action; turbo by default (nothing yet) | each profile |
 
-- The long-hold time is a global setting. The default is **5 s**
-  (changed from 2 s on 2026-10-25): Fn + Start is the fast way, and a
-  long default keeps a slow shift-layer hold from opening the menu.
+(Entry points decided by the owner on 2026-10-26; before, Fn + Start
+opened one "system layer" with the menu inside.)
+
+- The long-hold time is a global setting. The default is **3 s**
+  (5 s from 2026-10-25, 3 s since 2026-10-26: the entry keys are the
+  fast way, and the hold must not catch a slow Fn + key).
 - A tap is known only when the key goes up before the long-hold time. So
   the tap action always comes late. gamepadii must not offer a game
   button for the tap, or must offer an "immediate" mode that has no tap
@@ -290,8 +296,8 @@ The Fn key is a tap-hold key:
 - A profile cannot change the system layer. It can change only the tap
   and the shift layer.
 
-**The system layer** (decided 2026-10-25, except the fixed key
-assignments, which are a proposal). While the layer is open, the pad
+**The layers** (decided 2026-10-25; the fixed keys and the entry
+points 2026-10-26). While a layer or the menu is open, the pad
 sends a neutral report to the host (no buttons, sticks centred), so
 nothing reaches the game. The OLED draws the pad from the model data
 with the label of each key.
@@ -299,12 +305,17 @@ with the label of each key.
 *Fixed keys* (the function-key row; not configurable; every Haute42
 model has these keys):
 
-| Key | Xbox / PS name | Action in the system layer (proposal) |
+| Key | Xbox / PS name | Action in a layer and the menu (owner, 2026-10-26) |
 |---|---|---|
-| S2 | Start / Options | close the layer (Fn + Start opens it) |
-| S1 | Back / Share | back one level in the OLED menu |
-| A1 | Guide / PS | open the full OLED menu; confirm inside it |
-| A2 | Capture / Touchpad | save: write the current settings to flash |
+| S2 | Start / Options | confirm: on a layer's keys page it opens the menu; in the list it opens the entry; in an entry it keeps the choice; on BOOTSEL its hold of 2 s confirms |
+| A1 | Home / Guide / PS | exit, from any page, dropping a choice not kept |
+| S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); on a layer's keys page, out (or back to the menu, when the menu opened it) |
+| A2 | Capture / Touchpad | save: write the current settings to flash (a layer's keys page) |
+
+The BOOTSEL hotkey (S1 + S2 + A1 held 2 s) works from anywhere, a layer
+open or not: core 0 checks it on the raw keys. In a layer, a press of one
+of its keys while another of them is held is dropped, so the hotkey on
+its way does not open the menu or exit.
 
 The save key is the only way to keep a change without a computer,
 because nothing saves to flash as a side effect: quick changes are RAM
@@ -312,9 +323,11 @@ only until saved. BOOTSEL and factory reset are only in the full menu,
 with a confirmation.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
-the defaults come from the model data). Decided 2026-10-25. When the
-layer opens, all large keys are quick functions; the D-pad keys move a
-selection only inside the full menu (opened with Guide/PS).
+the defaults come from the model data). Decided 2026-10-25. One table
+for two layers since 2026-10-26: the favourites show in the profiles
+layer (Fn + Capture), the other quick functions in the quick settings
+layer (Fn + Start). The D-pad keys move a selection only inside the
+menu.
 
 Default layout for the S16 and the S13. It uses only keys that both
 models have, so the same defaults work on both:
@@ -338,9 +351,14 @@ models have, so the same defaults work on both:
 - SOCD and the D-pad mode are cycle keys: one press goes to the next
   mode. After a cycle key, the OLED shows the new value (for example
   "SOCD: last wins").
-- Favorite profiles: four keys, each goes to one profile slot.
-- By default the layer closes after one quick function; a global setting
-  keeps it open for several changes.
+- Favorite profiles: four keys, each goes to one profile slot (in the
+  profiles layer).
+- The *adjust* keys (brightness, colour, the SOCD, D-pad, LED effect
+  and theme cycles, LEDs on/off) keep the layer open; the *go* keys (a
+  favourite, a mode in the picker, save) close it, unless the global
+  "keep open" setting is on (round 8, 2026-10-26; before, every quick
+  function closed it). Any layer closes by itself 10 s after the last
+  key.
 
 **The input mode picker.** A change of input mode makes the pad
 re-enumerate (it leaves the bus and comes back as another device), so it
@@ -430,7 +448,9 @@ The layer works like a prefix key in Emacs (`C-x`, then a key), and the
 OLED labels are its which-key: they show what each key does now.
 
 **As built (M2 part E, 2026-10-26).** Not yet tried on the S16 (the
-next hardware round, `docs/m1-rounds.md`).
+next hardware round, `docs/m1-rounds.md`). The entry points, the fixed
+keys and the menu changed in round 8: see *As built (round 8)* below,
+which wins where the two differ.
 
 - *The Fn key* is model data: `fn_key = "turbo"` in the S16's model
   file (checked: a key of the model). The S13 has none, so it uses the
@@ -439,7 +459,7 @@ next hardware round, `docs/m1-rounds.md`).
   not the combo. The combo opens again only after it is let go.
 - *The engine* (`pad_core::SystemKeys`, pure, host-tested): the Fn key
   is down from its press edge. Held alone (no other key at any pass of
-  the hold) for `fn_hold_ms` (default 5 s), it opens the layer. S2
+  the hold) for `fn_hold_ms` (default 3 s), it opens the menu. S2
   pressed while Fn is held opens it at once (S2 first, then Fn, does
   not). A key pressed while Fn is held takes the shift layer until it
   is released, even after Fn goes up; keys held before Fn stay game
@@ -499,7 +519,8 @@ next hardware round, `docs/m1-rounds.md`).
   atomic and the wake signal, only on those passes).
 
 **As built (M2 part G, 2026-10-26): the small menu.** Not yet tried on
-the S16. A1 in the system layer opens it (`pad-rp/src/menu.rs`, pure,
+the S16. Superseded in round 8 (below): the picker line became
+full-screen pages, and the keys changed. A1 in the system layer opened it (`pad-rp/src/menu.rs`, pure,
 host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
 
 - *The list*: Theme, Default mode, LEDs, BOOTSEL, each with its icon.
@@ -533,3 +554,73 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
   does nothing. Core 0 sends only presses, so core 1 reads A1 from the
   snapshot each 20 ms during the hold.
 - *Cost*: none on core 0; the drawing and the hold are on core 1.
+
+**As built (round 8, 2026-10-26): the entry points, the layers, the
+menu pages.** Not yet tried on the S16 (`docs/m1-rounds.md`, the next
+round). Code: `pad-core/src/fnkey.rs` (the entry), `pad-rp/src/layer.rs`
+(the layers), `pad-rp/src/menu.rs` (the menu), the screens in
+pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
+
+*Entry points* (core 0's `Opened`, core 1's `layer::Open`):
+
+| Gesture | Opens | Title in the bar |
+|---|---|---|
+| Fn held alone 3 s (`fn_hold_ms`) | the menu | ≡ Menu |
+| Fn + Home (A1) | the menu | ≡ Menu |
+| Fn + Start (S2) | the quick settings layer | Quick settings |
+| Fn + Select (S1) | the user layer | User layer |
+| Fn + Capture (A2) | the profiles layer | Profiles |
+| the fallback combo (no Fn key: S1 + S2 for 1 s) | the menu, with the three layers as its first entries | ≡ Menu |
+| Fn + any other key | that key's Fn + key action (the profile's `shift` map; unchanged) | – |
+| Fn tapped alone | the profile's tap action (Turbo, data only: nothing yet) | – |
+
+- Only one entry key opens: an entry key pressed while another one is
+  held, or two in the same pass, opens nothing (they are Fn + key
+  presses then). So Fn + S1 + S2 + A1 is the BOOTSEL hotkey and nothing
+  else.
+- The key that opened a layer waits for its release before it acts in
+  the layer: the Start that opened the quick settings does not open
+  the menu too.
+- *The user layer* is to be defined: its page shows the fixed keys and
+  "to be defined". *The schema* is unchanged: a second quick-function
+  table for it (and a page for each layer) can come later as new
+  global fields, because field indexes are append-only (§7.1); this
+  round needed none.
+- *The profiles layer* holds the favourites P1–P4 (from the `quick`
+  table, the factory keys B3, B4, R1, L1; the active one underlined),
+  with the unsaved-changes prompt as before. The quick settings layer
+  shows the other quick functions; its picker is as before.
+- *Each layer's badge* (owner, 2026-10-26): the which-key page shows the
+  layer's icon and short name (Quick, User, Profiles) at the right edge,
+  as low as it stays clear of the labels (the bottom right on most
+  pages); the icon alone at the bottom right where the name does not
+  fit. Icons from Cozette: a gauge (U+F0E4), a person (U+F007), a list
+  (U+F03A); the menu's bar has ≡ (U+2630) before "Menu".
+- *Adjust and go keys*: see the quick functions above. `keep_layer_open`
+  now means "also after a go key".
+- *Idle close*: 10 s after the last key (a press, or the release of a
+  BOOTSEL hold), from any page; a choice not kept is dropped. Never
+  while Start is held on the BOOTSEL page.
+
+*The menu* (`pad-rp/src/menu.rs`): full-screen pages in the list's
+style, the hints on one small bottom line.
+
+- *The list*: Theme, Default mode, LEDs, BOOTSEL (with the three layers
+  first on a model with no Fn key: seven entries, four lines shown, a
+  scroll mark). Up/Down move (around the ends), Start or Right opens an
+  entry, Back goes back to the layer the menu came from (or out), Home
+  exits. The cursor stays where it was.
+- *Theme*: the eight themes, four lines, a scroll mark; each name in its
+  own theme's small font, and the whole page drawn in the theme under
+  the cursor with the user's bar setting. The configured theme has a
+  check mark. Start keeps it (RAM: the unsaved icon), Back returns
+  without a change.
+- *Default mode*: XInput, HID, Keyboard, Switch; the running mode tagged
+  "now", the saved default checked; the note "applies at next plug-in".
+  Start makes it the default (RAM).
+- *LEDs*: two rows, "Effect ◀ Pressed ▶" and "Brightness" with a bar of
+  ten cells and the percent. Up/Down select the row, Left/Right change
+  it; the lights preview the brightness. Start keeps both, Back or Home
+  drop both. Hint: "Start keep · Back".
+- *BOOTSEL*: the title, "Hold Start 2 s", a bar that fills, "Back to
+  leave". At 2 s the pad restarts into the ROM's bootloader.

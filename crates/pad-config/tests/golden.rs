@@ -118,14 +118,17 @@ fn profile_with_leds() {
 
 /// The factory global section as written before the LED fields (11, 12):
 /// it still decodes, and resolves to today's factory settings (the LED
-/// setting "From profile", the fallback `Pressed`).
+/// setting "From profile", the fallback `Pressed`), but its Fn hold of
+/// 5 s: the factory hold is 3 s since 2026-10-26, and a written hold is
+/// a setting.
 #[test]
 fn the_global_section_before_the_led_fields() {
     let bytes = std::fs::read(fixture("global-s16-before-leds.cbor")).unwrap();
     let rec: GlobalRecord = decode_section(&bytes).unwrap();
     assert_eq!(rec.leds, None);
     assert_eq!(rec.led_fallback, None);
-    assert_eq!(rec.resolve(&S16).unwrap(), pad_config::factory_global(&S16));
+    let want = Global { fn_hold_ms: 5000, ..pad_config::factory_global(&S16) };
+    assert_eq!(rec.resolve(&S16).unwrap(), want);
 }
 
 /// A profile with the system actions in its shift layer (M2 part C):

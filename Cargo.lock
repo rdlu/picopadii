@@ -1082,6 +1082,7 @@ dependencies = [
  "pad-core",
  "pad-identity",
  "pad-proto",
+ "pad-screen",
  "pad-store",
 ]
 

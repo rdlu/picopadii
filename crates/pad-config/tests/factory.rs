@@ -53,7 +53,7 @@ fn the_quick_functions_of_section_7_4() {
         assert_eq!(q(keys::RIGHT), QuickFn::LedsToggle);
         assert_eq!(q(keys::UP), QuickFn::LedEffectCycle);
         assert_eq!(g.quick.len(), 13);
-        assert_eq!(g.fn_hold_ms, 5000);
+        assert_eq!(g.fn_hold_ms, 3000);
         assert_eq!(g.theme.as_str(), "modern-b");
         assert_eq!(g.default_mode, InputMode::XInput);
         assert_eq!(g.boot_keys.len(), 5);

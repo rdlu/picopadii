@@ -3,7 +3,7 @@
 //! [`Pipeline`] runs the stages of design §6.4 that exist so far: the
 //! eager debounce, `map`, invert and 4-way, SOCD and the D-pad mode. The
 //! analog inputs, the button modifiers and the hotkeys come later.
-//! [`fnkey`] is the Fn key's tap-hold engine and the system layer's gate
+//! [`fnkey`] is the Fn key's tap-hold engine and the gate of its layers
 //! (configuration §7.4), between the debounce and `map`.
 //! [`latency`] holds the statistics of the self-timing test builds, and
 //! [`crash`] the record a panic leaves for the next boot.

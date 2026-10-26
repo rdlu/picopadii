@@ -62,7 +62,8 @@ pub struct GlobalRecord {
     /// The Fn key's long-hold time, in ms.
     #[n(6)]
     pub fn_hold_ms: Option<u16>,
-    /// The system layer stays open after a quick function.
+    /// A layer of the Fn key stays open after a go key too (a favourite, a mode
+    /// in the picker, save); the adjust keys never close it.
     #[n(7)]
     pub keep_layer_open: Option<bool>,
     /// The quick functions: over the model's defaults, key by key.

@@ -23,17 +23,17 @@
 //!
 //! The theme, the inverted bar and the sidebar style are global settings
 //! (every shipping theme is in the build); the screen builds its
-//! `MainScreen` again when they change. While the system layer is open
-//! the screen shows its page instead ([`config_service::layer_view`]):
-//! the which-key view, the menu (part G), or a text page (the
-//! unsaved-changes prompt); a message (a cycle key's new value, a save)
-//! shows as a banner for [`layer::MESSAGE_MS`].
+//! `MainScreen` again when they change. While a layer of the Fn key is
+//! open the screen shows its page instead ([`config_service::layer_view`]):
+//! the which-key view under a bar with the layer's name, the menu (part
+//! G), or a text page (the unsaved-changes prompt); a message (an adjust
+//! key's new value, a save) shows as a banner for [`layer::MESSAGE_MS`].
 //!
-//! The menu ([`crate::menu`]): the list, then each entry with the picker
-//! line at the bottom. The theme entry draws the main screen in the
-//! theme it shows (with the bar and sidebar settings), and the LEDs entry
-//! the main screen with the brightness it shows: the key map stays live.
-//! The other entries are text pages over the picker line.
+//! The menu ([`crate::menu`]): the list, then each entry as a full-screen
+//! page in the list's style (owner, round 8): the theme list, drawn in
+//! the theme under the cursor (with the user's bar setting); the default
+//! mode list; the LEDs page (the lights show its brightness); the
+//! BOOTSEL hold.
 //!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
@@ -41,8 +41,8 @@
 //! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
 use crate::config_service::{self, LayerView};
-use crate::layer::{self, Labels, Page};
-use crate::menu::{self, Entry, MenuPage};
+use crate::layer::{self, Labels, Page, Which};
+use crate::menu::{self, Entry, LedRow, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::{board, mode, snapshot, usb};
@@ -56,11 +56,10 @@ use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
-use pad_screen::icons::{CHIP, DISPLAY, PAD, SUN};
-use pad_screen::menu::{LEFT, RIGHT, UP_DOWN};
+use pad_screen::icons::{CHIP, DISPLAY, Icon, PAD, PROFILES, QUICK, SUN, USER};
 use pad_screen::{
-    FrameBuffer, History, Item, Led, MainScreen, Names, Part, SidebarStyle, StrBuf, Theme, View, WhichKey, key_mask,
-    themes,
+    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, View, WhichKey,
+    key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -332,16 +331,11 @@ impl Main {
     }
 
     /// Takes the snapshot, feeds the history and draws the frame: the
-    /// main screen, or the system layer's page; a message over either.
+    /// main screen, or the open layer's page; a message over either.
     fn draw(&mut self, fb: &mut FrameBuffer) {
         let s = snapshot::take();
         let lv = config_service::layer_view();
-        let menu_page = (lv.page == Some(Page::Menu)).then_some(lv.menu.page);
-        // The theme entry: the main screen in the theme it shows.
-        let style = match menu_page {
-            Some(MenuPage::Theme { at }) => ScreenStyle { theme: at, ..s.config.style },
-            _ => s.config.style,
-        };
+        let style = s.config.style;
         if style != self.style {
             self.style = style;
             self.screen = MainScreen::new(&board::BOARD, &board::MODEL, theme_of(self.style), names(self.mode));
@@ -408,13 +402,13 @@ impl Main {
                 let x = pad_screen::WIDTH - 1 - theme.small.width(usb);
                 let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
             }
-            Some(Page::Menu) => self.draw_menu(fb, &lv, &view, s.config.led_brightness),
+            Some(Page::Menu) => self.draw_menu(fb, &lv, unsaved, s.config.led_brightness),
             Some(Page::Prompt { slot }) => {
                 let lines = layer::prompt_lines(slot);
                 let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
             }
-            Some(Page::Keys) | Some(Page::Picker) => {
-                Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme)
+            Some(Page::Keys(_)) | Some(Page::Picker) => {
+                Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme, unsaved)
             }
         }
         if let Some(m) = lv.message
@@ -425,60 +419,65 @@ impl Main {
         }
     }
 
-    /// The menu's page: the list, or an entry over its picker line.
-    fn draw_menu(&self, fb: &mut FrameBuffer, lv: &LayerView, view: &View, brightness: u8) {
+    /// The menu's page: the list, or an entry's page.
+    fn draw_menu(&self, fb: &mut FrameBuffer, lv: &LayerView, unsaved: bool, brightness: u8) {
         let theme = &self.screen.theme;
-        let n_themes = themes::THEMES.len();
         let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
-        let keep = Part::Text(" A1 keep");
+        let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
         let ok = match lv.menu.page {
             MenuPage::List => {
                 let led = menu::brightness_text(brightness);
-                let values = [theme_name(self.style.theme), lv.default_mode.name(), led.as_str(), ""];
-                let icons = [&DISPLAY, &PAD, &SUN, &CHIP];
-                let items: [Item; 4] = core::array::from_fn(|i| Item {
-                    icon: icons[i],
-                    label: Entry::ALL[i].label(),
-                    value: values[i],
-                });
-                pad_screen::draw_menu_list(fb, theme, "Menu", view.unsaved, &items, usize::from(lv.menu.cursor))
+                let list = menu::entries(&board::MODEL);
+                let mut items: heapless::Vec<Item, 8> = heapless::Vec::new();
+                for e in list {
+                    let (icon, value): (&'static Icon, &str) = match e {
+                        Entry::Layer(Which::Quick) => (&QUICK, ""),
+                        Entry::Layer(Which::User) => (&USER, ""),
+                        Entry::Layer(Which::Profiles) => (&PROFILES, ""),
+                        Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
+                        Entry::DefaultMode => (&PAD, lv.default_mode.name()),
+                        Entry::Leds => (&SUN, led.as_str()),
+                        Entry::Bootsel => (&CHIP, ""),
+                    };
+                    let _ = items.push(Item { icon, label: e.label(), value });
+                }
+                let (cursor, top) = (usize::from(lv.menu.cursor), usize::from(lv.menu.top));
+                pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
             }
-            MenuPage::Theme { at } => {
-                let mut value = StrBuf::<24>::new();
-                let _ = write!(value, " {} {}/{} ", theme_name(at), at + 1, n_themes);
-                let line = [Part::Mark(&LEFT), Part::Text(value.as_str()), Part::Mark(&RIGHT), keep];
-                self.screen.draw_picker(fb, view, &line)
+            MenuPage::Theme { at, top } => {
+                // The page in the theme under the cursor, with the user's
+                // bar setting; each name in its own theme's small font.
+                let shown = theme_of(ScreenStyle { theme: at, ..self.style });
+                let mut rows: heapless::Vec<Row, 16> = heapless::Vec::new();
+                for (i, t) in themes::THEMES.iter().enumerate() {
+                    let checked = i == usize::from(self.style.theme);
+                    let _ = rows.push(Row { text: t.short, font: Some(t.small), tag: "", checked });
+                }
+                let (at, top) = (usize::from(at), usize::from(top));
+                pad_screen::draw_list_page(fb, &shown, "Theme", unsaved, &rows, at, top, &[])
             }
             MenuPage::DefaultMode { at } => {
-                let mut value = StrBuf::<12>::new();
-                let _ = write!(value, " {} ", menu::MODES[usize::from(at) % menu::MODES.len()].name());
-                let line =
-                    [Part::Mark(&LEFT), Part::Text(value.as_str()), Part::Mark(&RIGHT), Part::Text(" A1 next plug-in")];
-                let mut running = StrBuf::<24>::new();
-                let _ = write!(running, "Running now: {}", self.mode.name());
-                pad_screen::draw_picker_page(fb, theme, &["Default input mode", running.as_str()], &line, None)
+                let rows = menu::MODES.map(|m| Row {
+                    text: menu::mode_label(m),
+                    font: None,
+                    tag: if m == self.mode { "now" } else { "" },
+                    checked: m == lv.default_mode,
+                });
+                let note = [Part::Text("applies at next plug-in")];
+                pad_screen::draw_list_page(fb, theme, "Default mode", unsaved, &rows, usize::from(at), 0, &note)
             }
-            MenuPage::Leds { from, at, brightness } => {
+            MenuPage::Leds { row, from, at, brightness } => {
                 let choices = menu::led_choices(from);
                 let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
-                let mut value = StrBuf::<20>::new();
-                let _ = write!(value, " {} ", name.as_str());
-                let mut level = StrBuf::<20>::new();
-                let _ = write!(level, " {} A1 keep", menu::brightness_text(brightness).as_str());
-                let line = [
-                    Part::Mark(&LEFT),
-                    Part::Text(value.as_str()),
-                    Part::Mark(&RIGHT),
-                    Part::Text(" "),
-                    Part::Mark(&UP_DOWN),
-                    Part::Text(level.as_str()),
-                ];
-                self.screen.draw_picker(fb, view, &line)
+                let level = menu::brightness_text(brightness);
+                let cells = (brightness.min(100) + 5) / 10;
+                let selected = usize::from(row == LedRow::Brightness);
+                pad_screen::draw_leds_page(fb, theme, "LEDs", unsaved, selected, &name, &level, cells, &keep)
             }
             MenuPage::Bootsel { hold } => {
-                let line = [Part::Text("A1 hold 2 s: BOOTSEL "), Part::Dot, Part::Text(" S1 back")];
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());
-                pad_screen::draw_picker_page(fb, theme, &["BOOTSEL", "for a new firmware"], &line, progress)
+                let back = [Part::Text("Back to leave")];
+                pad_screen::draw_hold_page(fb, theme, "BOOTSEL", unsaved, "Hold Start 2 s", progress, &back)
             }
         };
         // pad-screen's tests check that every page fits in every theme.
@@ -493,21 +492,37 @@ impl Main {
         fb: &mut FrameBuffer,
         lv: &LayerView,
         theme: &Theme,
+        unsaved: bool,
     ) {
         let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style);
         if stale {
             let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text);
             if which_key.is_none() {
-                warn!("screen: the system layer's labels do not fit");
+                warn!("screen: the layer's labels do not fit");
             }
             *placed = Some(Placed { labels: lv.labels, style, which_key });
         }
         match placed.as_ref().and_then(|p| p.which_key.as_ref()) {
             Some(wk) => {
-                let _ = wk.draw(fb, &lv.labels.text, lv.labels.marked);
+                let which = match lv.page {
+                    Some(Page::Keys(w)) => w,
+                    _ => Which::Quick,
+                };
+                let title = if lv.page == Some(Page::Picker) { "Input mode" } else { which.title() };
+                let _ = wk.draw(fb, theme, title, unsaved, &lv.labels.text, lv.labels.marked);
+                // The layer's badge (owner, 2026-10-26): its icon and name.
+                let icon = match which {
+                    Which::Quick => &QUICK,
+                    Which::User => &USER,
+                    Which::Profiles => &PROFILES,
+                };
+                let _ = wk.draw_badge(fb, theme, icon, which.short());
+                if which == Which::User {
+                    let _ = wk.draw_note(fb, "to be defined");
+                }
             }
             None => {
-                let _ = pad_screen::draw_text_page(fb, theme, &["System layer", "S2: close"]);
+                let _ = pad_screen::draw_text_page(fb, theme, &["Fn layer", "Home: exit"]);
             }
         }
     }

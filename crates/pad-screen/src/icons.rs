@@ -3,14 +3,20 @@
 //! LEDs, and five bars for the LED level; the status marks of M2 part E
 //! (owner, 2026-10-26): the unsaved icon of the profile bar (a floppy
 //! disk) and the pending-mode mark (an hourglass); and the menu icons of
-//! part G (a display for the theme, a chip for BOOTSEL).
+//! part G (a display for the theme, a chip for BOOTSEL); the icon of
+//! each layer of the Fn key (owner, 2026-10-26: a gauge for the quick
+//! settings, a person for the user layer, a list for the profiles, ≡ in
+//! the menu's bar), on its which-key page and in the menu of a model
+//! with no Fn key.
 //!
-//! Drawn by hand, MIT, except the hourglass, the display and the chip:
-//! glyphs U+F254, U+F108 and U+F2DB of Cozette 1.30.0 by Ines
-//! (Copyright (c) 2020, Ines <ines@moonwit.ch>), copied by hand from
-//! tools/screen-preview/fonts/bdf/cozette.bdf (the hourglass cut from 10
-//! rows to 8, the pending mark redrawn at 5 × 5 from it). Those three
-//! are under Cozette's MIT licence; its text is in
+//! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
+//! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E4 (the
+//! gauge), U+F007 (the person), U+F03A (the list) and U+2630 (≡) of
+//! Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>),
+//! copied by hand from tools/screen-preview/fonts/bdf/cozette.bdf (the
+//! hourglass cut from 10 rows to 8, the pending mark redrawn at 5 × 5
+//! from it, ≡ also at 5 × 5 for the short bars). Those are under
+//! Cozette's MIT licence; its text is in
 //! crates/pad-screen/fonts-licences/Cozette-LICENSE.txt.
 
 use embedded_graphics::pixelcolor::BinaryColor;
@@ -50,6 +56,34 @@ pub const DISPLAY: Icon =
 pub const CHIP: Icon =
     [0b0111_1000, 0b1111_1100, 0b0111_1000, 0b1111_1100, 0b0111_1000, 0b1111_1100, 0b0111_1000, 0b0000_0000];
 
+/// An icon from eight rows of `#` and `.`, the left column first.
+const fn icon(rows: [&str; 8]) -> Icon {
+    let mut out = [0u8; 8];
+    let mut y = 0;
+    while y < 8 {
+        let r = rows[y].as_bytes();
+        let mut x = 0;
+        while x < r.len() && x < 8 {
+            if r[x] == b'#' {
+                out[y] |= 1 << (7 - x);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    out
+}
+
+/// A gauge, 7 × 6 (Cozette U+F0E4): the quick settings layer.
+pub const QUICK: Icon =
+    icon(["........", "..###...", ".#.#.#..", "#######.", "#.###.#.", "####.##.", ".##.##..", "........"]);
+/// A person, 6 × 8 (Cozette U+F007): the user layer.
+pub const USER: Icon =
+    icon(["..##....", ".####...", ".####...", "..##....", "........", ".####...", "######..", "######.."]);
+/// A list, 7 × 7 (Cozette U+F03A): the profiles layer.
+pub const PROFILES: Icon =
+    icon(["#.#####.", "........", "#.#####.", "........", "#.#####.", "........", "#.#####.", "........"]);
+
 /// A small drawing of any size up to 16 × 8: one row per entry, `w`
 /// bits from the most significant of the `u16`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +120,11 @@ pub const UNSAVED: Mark =
 /// hourglass at 5 × 5 (the 8-row one is taller than some themes' sidebar
 /// lines), solid as Cozette's.
 pub const PENDING: Mark = mark(5, &["#####", ".###.", "..#..", ".###.", "#####"]);
+
+/// ≡, 5 × 7 (Cozette U+2630): the menu, before the title in its bar.
+pub const MENU: Mark = mark(5, &["#####", ".....", ".....", "#####", ".....", ".....", "#####"]);
+/// ≡ at 5 × 5, for a bar whose letters are shorter than 7 rows.
+pub const MENU_SMALL: Mark = mark(5, &["#####", ".....", "#####", ".....", "#####"]);
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
 pub fn draw_mark<D: DrawTarget<Color = BinaryColor>>(
@@ -137,7 +176,7 @@ mod tests {
 
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
@@ -150,11 +189,14 @@ mod tests {
 
     #[test]
     fn marks() {
-        for m in [UNSAVED, PENDING] {
+        for m in [UNSAVED, PENDING, MENU, MENU_SMALL] {
             for (y, r) in m.rows.iter().enumerate() {
                 assert_eq!(r & !(u16::MAX << (16 - m.w)), 0, "row {y} wider than {}", m.w);
-                assert_eq!(*r == 0, y as i32 >= m.h, "row {y}");
+                if y as i32 >= m.h {
+                    assert_eq!(*r, 0, "row {y}");
+                }
             }
+            assert!(m.rows[0] != 0 && m.rows[m.h as usize - 1] != 0, "the first and last rows have ink");
         }
         // The hourglass is symmetric both ways.
         for y in 0..5 {

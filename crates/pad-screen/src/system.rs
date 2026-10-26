@@ -1,9 +1,12 @@
-//! The system layer's screens (configuration §7.4, design §6.8.3): the
+//! The Fn key layers' screens (configuration §7.4, design §6.8.3): the
 //! which-key view, the message banner and the text pages.
 //!
-//! **The which-key view.** The whole screen is the pad: each key that
-//! does something in the layer shows its label (at most a few letters)
-//! where the key is, scaled from the model's positions to 128 × 64. The
+//! **The which-key view.** Under a bar with the layer's name (`Pad
+//! layer`) the screen is the pad: each key that does something in the
+//! layer shows its label (at most a few letters) where the key is, scaled
+//! from the model's positions to the area under the bar. The bar is in
+//! the theme's bar font when the labels still fit under it, else in its
+//! small font, else in the narrow one. The
 //! main screen's key circles are too small for text, and the keys are too
 //! close for labels at their exact places (the S16's small keys are 21 mm
 //! apart: 12 px), so the labels move apart where they would touch:
@@ -29,12 +32,15 @@ use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
 use pad_boards::{Face, Model};
 
 use crate::font::Font;
-use crate::screen::MAX_KEYS;
+use crate::icons::{self, ICON_W, Icon};
+use crate::screen::{MAX_KEYS, bar_metrics, draw_bar};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
 
 /// The gap between two label boxes.
 const GAP: i32 = 1;
+/// Between the badge's icon and its name.
+const BADGE_GAP: i32 = 2;
 /// The ink every label may have (capitals, digits, signs, descenders).
 pub(crate) const LABEL_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
 
@@ -61,31 +67,44 @@ pub struct Placed {
     pub pen: Point,
 }
 
-/// Where the labels go.
+/// Where the bar and the labels go.
 #[derive(Clone, Copy, Debug)]
 pub struct WhichKey {
+    /// The labels' font.
     pub font: &'static Font,
+    /// The bar's font, and the first row under the bar.
+    pub bar: &'static Font,
+    pub top: i32,
     /// By model key index; `None`: no label (or not on the top face).
     pub placed: [Option<Placed>; MAX_KEYS],
 }
 
 impl WhichKey {
     /// The layout of `labels` (by model key index; "" for none) on
-    /// `model` in `theme`, with the first font that fits; `None` if none
-    /// does.
+    /// `model` in `theme`, under a bar: the first bar font and label font
+    /// that fit; `None` if none do.
     pub fn new(model: &Model, theme: &Theme, labels: &[&str; MAX_KEYS]) -> Option<Self> {
-        fonts(theme).find_map(|font| place(model, font, labels).map(|placed| Self { font, placed }))
+        let bars = [theme.bar, theme.small].into_iter().chain(narrow_font());
+        bars.flat_map(|bar| fonts(theme).map(move |font| (bar, font))).find_map(|(bar, font)| {
+            let top = bar_metrics(bar).0;
+            place(model, font, labels, top).map(|placed| Self { font, bar, top, placed })
+        })
     }
 
-    /// Clears the screen and draws the labels; the `marked` keys (a mask
-    /// by model key index) underlined.
+    /// Clears the screen and draws the bar with `title` (and the unsaved
+    /// icon) and the labels; the `marked` keys (a mask by model key
+    /// index) underlined.
     pub fn draw<D: DrawTarget<Color = BinaryColor>>(
         &self,
         target: &mut D,
+        theme: &Theme,
+        title: &str,
+        unsaved: bool,
         labels: &[&str; MAX_KEYS],
         marked: u32,
     ) -> Result<(), D::Error> {
         target.clear(BinaryColor::Off)?;
+        draw_bar(target, &Theme { bar: self.bar, ..*theme }, bar_metrics(self.bar), title, unsaved)?;
         for (i, p) in self.placed.iter().enumerate() {
             let Some(p) = p else { continue };
             if marked >> i & 1 == 1 {
@@ -99,6 +118,86 @@ impl WhichKey {
             self.font.draw(target, labels[i], p.pen, BinaryColor::On)?;
         }
         Ok(())
+    }
+
+    /// The layer's badge (owner, 2026-10-26): its `icon` and its short
+    /// `name` in the theme's small font at the right edge, as low as it
+    /// is clear of the labels (the bottom right on most pages); the icon
+    /// alone at the bottom right where the name does not fit; else the
+    /// icon in the top left corner under the bar. Returns the box used, `None`
+    /// if nothing fits.
+    pub fn draw_badge<D: DrawTarget<Color = BinaryColor>>(
+        &self,
+        target: &mut D,
+        theme: &Theme,
+        icon: &Icon,
+        name: &str,
+    ) -> Result<Option<Rectangle>, D::Error> {
+        let Some((r, text)) = self.badge(theme, name) else { return Ok(None) };
+        let y = r.top_left.y + (r.size.height as i32 - ICON_W) / 2;
+        icons::draw_icon(target, icon, Point::new(r.top_left.x, y))?;
+        if text {
+            let (up, down) = theme.small.ink(name);
+            let baseline = r.top_left.y + (r.size.height as i32 - up - down) / 2 + up;
+            theme.small.draw(target, name, Point::new(r.top_left.x + ICON_W + BADGE_GAP, baseline), BinaryColor::On)?;
+        }
+        Ok(Some(r))
+    }
+
+    /// Where the badge goes, and whether with its name.
+    pub fn badge(&self, theme: &Theme, name: &str) -> Option<(Rectangle, bool)> {
+        let free = |r: Rectangle| {
+            r.top_left.y > self.top
+                && self.placed.iter().flatten().all(|p| {
+                    let o = &p.rect;
+                    let (ob, rb) = (o.bottom_right().unwrap(), r.bottom_right().unwrap());
+                    // 1 px apart at least.
+                    o.top_left.x > rb.x + 1
+                        || r.top_left.x > ob.x + 1
+                        || o.top_left.y > rb.y + 1
+                        || r.top_left.y > ob.y + 1
+                })
+        };
+        let (up, down) = theme.small.ink(name);
+        let h = ICON_W.max(up + down);
+        let with_name = ICON_W + BADGE_GAP + theme.small.width(name);
+        let at = |w: i32, h: i32, x: i32, y: i32| Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32));
+        let named = (self.top + 1..=HEIGHT - h).rev().map(|y| (at(with_name, h, WIDTH - with_name, y), true));
+        let alone = [
+            (at(ICON_W, ICON_W, WIDTH - ICON_W, HEIGHT - ICON_W), false),
+            (at(ICON_W, ICON_W, 0, self.top + 1), false),
+        ];
+        named.chain(alone).find(|(r, _)| free(*r))
+    }
+
+    /// A line of text centred in the tallest run of rows under the bar
+    /// that no label uses (the user layer: "to be defined"), in the
+    /// labels' font. Returns false if it does not fit.
+    pub fn draw_note<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, text: &str) -> Result<bool, D::Error> {
+        let (up, down) = self.font.ink(LABEL_INK);
+        let used = |y: i32| {
+            self.placed
+                .iter()
+                .flatten()
+                .any(|p| y >= p.rect.top_left.y && y < p.rect.top_left.y + p.rect.size.height as i32)
+        };
+        // The tallest free run of rows, after a row of gap under the bar.
+        let (mut best, mut run) = ((0, 0), (self.top + 1, 0));
+        for y in self.top + 1..HEIGHT {
+            if used(y) {
+                run = (y + 1, 0);
+            } else {
+                run.1 += 1;
+                if run.1 > best.1 {
+                    best = run;
+                }
+            }
+        }
+        let (start, len) = best;
+        let w = self.font.width(text);
+        let baseline = start + (len - up - down) / 2 + up;
+        self.font.draw(target, text, Point::new((WIDTH - w) / 2, baseline), BinaryColor::On)?;
+        Ok(len >= up + down + 2 && w <= WIDTH - 2)
     }
 }
 
@@ -116,8 +215,9 @@ fn sort_by(boxes: &mut [Box4], key: fn(&Box4) -> (i32, i32)) {
     }
 }
 
-/// Places the labels with `font`; `None` if a band does not fit.
-pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[Option<Placed>; MAX_KEYS]> {
+/// Places the labels with `font` from row `top` down; `None` if a band
+/// does not fit.
+pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS], top: i32) -> Option<[Option<Placed>; MAX_KEYS]> {
     let (up, down) = font.ink(LABEL_INK);
     let h = up + down + 3;
     let keys =
@@ -131,9 +231,10 @@ pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[O
     let (min_x, max_x) = (keys().map(|(_, k)| k.x as i32).min()?, keys().map(|(_, k)| k.x as i32).max()?);
     let (min_y, max_y) = (keys().map(|(_, k)| k.y as i32).min()?, keys().map(|(_, k)| k.y as i32).max()?);
     let (span_x, span_y) = ((max_x - min_x).max(1), (max_y - min_y).max(1));
-    // Centres: x over [max_w / 2, WIDTH - max_w / 2], y over [h / 2, HEIGHT - h / 2].
+    // Centres: x over [max_w / 2, WIDTH - max_w / 2], y over
+    // [top + h / 2, HEIGHT - h / 2].
     let cx = |x: i32| max_w / 2 + (x - min_x) * (WIDTH - max_w) / span_x;
-    let cy = |y: i32| h / 2 + (y - min_y) * (HEIGHT - h) / span_y;
+    let cy = |y: i32| top + h / 2 + (y - min_y) * (HEIGHT - top - h) / span_y;
 
     // (index, left, top, width), sorted by top.
     let mut boxes = [(0usize, 0i32, 0i32, 0i32); MAX_KEYS];
@@ -261,8 +362,10 @@ mod tests {
         l
     }
 
-    /// The pages of the layer (pad-rp's `layer.rs` labels): the keys page
-    /// and the picker with "apply now".
+    /// The pages of the layers (pad-rp's `layer.rs` labels): every quick
+    /// function on one page (the favourites are the profiles layer's
+    /// since 2026-10-26: this is the most labels a factory page could
+    /// have), the profiles layer, the picker with "apply now".
     const KEYS: [(&str, &str); 17] = [
         ("b3", "P1"),
         ("b4", "P2"),
@@ -278,9 +381,9 @@ mod tests {
         ("right", "LED"),
         ("up", "Efx"),
         ("a2", "Save"),
-        ("a1", "Menu"),
+        ("a1", "Exit"),
         ("s1", "Back"),
-        ("s2", "Exit"),
+        ("s2", "Menu"),
     ];
     const PICKER: [(&str, &str); 7] = [
         ("b1", "Switch"),
@@ -289,8 +392,20 @@ mod tests {
         ("r2", "Kbd"),
         ("up2", "Now"),
         ("s1", "Back"),
-        ("s2", "Exit"),
+        ("a1", "Exit"),
     ];
+    const PROFILES: [(&str, &str); 8] = [
+        ("b3", "P1"),
+        ("b4", "P2"),
+        ("r1", "P3"),
+        ("l1", "P4"),
+        ("a2", "Save"),
+        ("a1", "Exit"),
+        ("s1", "Back"),
+        ("s2", "Menu"),
+    ];
+    /// The user layer: the fixed keys only, for now.
+    const FIXED: [(&str, &str); 4] = [("a2", "Save"), ("a1", "Exit"), ("s1", "Back"), ("s2", "Menu")];
 
     fn overlap(a: Rectangle, b: Rectangle) -> bool {
         let (ar, br) = (a.bottom_right().unwrap(), b.bottom_right().unwrap());
@@ -301,31 +416,86 @@ mod tests {
     fn every_page_fits_on_every_model_in_every_theme() {
         for t in THEMES {
             for model in [&S16, &S13] {
-                for page in [&KEYS[..], &PICKER[..]] {
+                for (page, title) in [
+                    (&KEYS[..], "Quick settings"),
+                    (&PROFILES[..], "Profiles"),
+                    (&PICKER[..], "Input mode"),
+                    (&FIXED[..], "User layer"),
+                ] {
                     let l = labels(model, page);
                     let wk = WhichKey::new(model, t, &l).unwrap_or_else(|| panic!("{} {}", t.id, model.id));
                     let placed: std::vec::Vec<_> = wk.placed.iter().flatten().collect();
                     assert_eq!(placed.len(), l.iter().filter(|s| !s.is_empty()).count());
                     for (n, a) in placed.iter().enumerate() {
                         let r = a.rect;
-                        assert!(r.top_left.x >= 0 && r.top_left.y >= 0, "{} {}: {r:?}", t.id, model.id);
+                        assert!(r.top_left.x >= 0 && r.top_left.y >= wk.top, "{} {}: {r:?}", t.id, model.id);
                         let br = r.bottom_right().unwrap();
                         assert!(br.x < WIDTH && br.y < HEIGHT, "{} {}: {r:?}", t.id, model.id);
                         for b in &placed[n + 1..] {
                             assert!(!overlap(r, b.rect), "{} {}: {r:?} {:?}", t.id, model.id, b.rect);
                         }
                     }
-                    // Drawn, every lit pixel is inside a box.
-                    let mut fb = FrameBuffer::new();
-                    wk.draw(&mut fb, &l, 0b1).unwrap();
+                    // Drawn, every lit pixel under the bar is inside a box;
+                    // the bar has its title.
+                    for inverted_bar in [false, true] {
+                        let theme = Theme { inverted_bar, ..**t };
+                        let mut fb = FrameBuffer::new();
+                        wk.draw(&mut fb, &theme, title, true, &l, 0b1).unwrap();
+                        assert!((0..wk.top).any(|y| (0..WIDTH).any(|x| fb.get(x, y))), "{} the bar", t.id);
+                        for y in wk.top..HEIGHT {
+                            for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
+                                assert!(placed.iter().any(|p| p.rect.contains(Point::new(x, y))), "{} {x},{y}", t.id);
+                            }
+                        }
+                    }
+                    // The layer's badge, clear of the labels and on the screen.
+                    let (icon, name) = match title {
+                        "Profiles" => (&crate::icons::PROFILES, "Profiles"),
+                        "User layer" => (&crate::icons::USER, "User"),
+                        _ => (&crate::icons::QUICK, "Quick"),
+                    };
+                    let mut badge = FrameBuffer::new();
+                    let r = wk.draw_badge(&mut badge, t, icon, name).unwrap();
+                    let r = r.unwrap_or_else(|| panic!("{} {} {title}: no room for the badge", t.id, model.id));
+                    let br = r.bottom_right().unwrap();
+                    assert!(r.top_left.x >= 0 && r.top_left.y > wk.top && br.x < WIDTH && br.y < HEIGHT);
                     for y in 0..HEIGHT {
-                        for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
-                            assert!(placed.iter().any(|p| p.rect.contains(Point::new(x, y))), "{} {x},{y}", t.id);
+                        for x in (0..WIDTH).filter(|&x| badge.get(x, y)) {
+                            assert!(r.contains(Point::new(x, y)), "{} {x},{y}", t.id);
+                            assert!(!placed.iter().any(|p| p.rect.contains(Point::new(x, y))), "{} {x},{y}", t.id);
+                        }
+                    }
+                    // The user layer's note, clear of the labels and the badge.
+                    if page.len() == FIXED.len() {
+                        let mut fb = FrameBuffer::new();
+                        assert!(wk.draw_note(&mut fb, "to be defined").unwrap(), "{} {}", t.id, model.id);
+                        for y in 0..HEIGHT {
+                            for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
+                                assert!(!placed.iter().any(|p| p.rect.contains(Point::new(x, y))), "{} {x},{y}", t.id);
+                                assert!(!r.contains(Point::new(x, y)), "{} {} the note on the badge", t.id, model.id);
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    /// The S16's pages have room for the badge's name in every theme.
+    #[test]
+    fn the_badge_names_the_layer_where_it_fits() {
+        let mut named = std::vec::Vec::new();
+        for t in THEMES {
+            for (page, name) in [(&KEYS[..], "Quick"), (&PROFILES[..], "Profiles"), (&FIXED[..], "User")] {
+                let l = labels(&S16, page);
+                let wk = WhichKey::new(&S16, t, &l).unwrap();
+                if wk.badge(t, name).unwrap().1 {
+                    named.push((t.id, name));
+                }
+            }
+        }
+        std::println!("{named:?}");
+        assert_eq!(named.len(), THEMES.len() * 3, "{named:?}");
     }
 
     /// The labels stay where their keys are: left of each other as the
@@ -362,7 +532,7 @@ mod tests {
             *s = "Wide label";
         }
         let font = THEMES[0].small;
-        assert!(place(&S16, font, &l).is_none());
+        assert!(place(&S16, font, &l, 0).is_none());
     }
 
     #[test]

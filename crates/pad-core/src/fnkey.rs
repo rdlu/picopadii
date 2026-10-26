@@ -1,17 +1,25 @@
-//! The Fn key and the gate of the system layer (configuration §7.4).
+//! The Fn key and the gate of its layers (configuration §7.4).
 //!
 //! [`SystemKeys`] sits between the debounce and `map`. Each pass it
 //! splits the debounced sample into what reaches the pin map, what takes
-//! the profile's shift layer, and what the system layer gets:
+//! the profile's shift layer, and what the layers get:
 //!
 //! | Gesture on the Fn key | Result |
 //! |---|---|
-//! | held for [`FnSetup::hold_us`] with no other key held at any pass | the system layer opens ([`Opened::LongHold`]) |
-//! | held, then Start pressed (the same pass counts) | the system layer opens at once ([`Opened::FnStart`]) |
-//! | held, and other keys pressed before the hold time | each of those keys gives its **shift** action until it is released |
+//! | held for [`FnSetup::hold_us`] with no other key held at any pass | the menu opens ([`Opened::LongHold`]) |
+//! | held, then Home pressed (the same pass counts) | the menu opens at once ([`Opened::FnHome`]) |
+//! | held, then Start pressed | the quick settings layer opens at once ([`Opened::FnStart`]) |
+//! | held, then Select (Back) pressed | the user layer opens at once ([`Opened::FnSelect`]) |
+//! | held, then Capture pressed | the profiles layer opens at once ([`Opened::FnCapture`]) |
+//! | held, and other keys pressed before the hold time | each of those keys gives its **Fn + key** action until it is released |
 //! | down and up before the hold time, no other key held | a **tap**: [`FnSetup::tap`] for [`TAP_PULSE_US`] |
 //!
-//! A model with no Fn key opens the layer with a **combo**
+//! The four entry keys open only one at a time: an entry key that goes
+//! down while another entry key is held, or two in the same pass, opens
+//! nothing (S1 + S2 + A1 is the BOOTSEL hotkey, Fn held or not); they are
+//! Fn + key presses then.
+//!
+//! A model with no Fn key opens the menu with a **combo**
 //! ([`FnSetup::combo`]): exactly those keys, and no other, held for
 //! [`FnSetup::combo_us`] (the COSMOX: S1 + S2 for 1 s; with A1 also held
 //! it is the BOOTSEL hotkey, not the combo).
@@ -19,6 +27,10 @@
 //! - The Fn key never reaches the pin map.
 //! - A key pressed before the Fn key keeps its normal action, and makes
 //!   the Fn hold "not alone" (no tap, no long hold).
+//! - "The layer" below is any of them (the menu, the quick settings,
+//!   the user layer, the profiles): core 1 tells them apart from [`Opened`].
+//! - The key that opened the layer is held at the open: it counts as
+//!   pressed in the layer only after a release.
 //! - While the layer is open, the pass is **neutral** (the host gets no
 //!   buttons, sticks centred), and each key pressed is reported once in
 //!   [`KeyPass::presses`] for the layer's service. Keys held when the
@@ -39,8 +51,14 @@ pub const TAP_PULSE_US: u64 = 50_000;
 pub struct FnSetup {
     /// The Fn key's pin; 0: the model has no Fn key.
     pub fn_pin: u64,
-    /// Start (S2): Fn + Start opens the layer at once.
+    /// Start (S2): Fn + Start opens the quick settings at once.
     pub start_pin: u64,
+    /// Home (A1): Fn + Home opens the menu at once.
+    pub home_pin: u64,
+    /// Select (S1, Back): Fn + Select opens the user layer at once.
+    pub select_pin: u64,
+    /// Capture (A2): Fn + Capture opens the profiles layer at once.
+    pub capture_pin: u64,
     /// The long-hold time.
     pub hold_us: u64,
     /// The fallback combo: these pins exactly; 0: none.
@@ -53,14 +71,38 @@ pub struct FnSetup {
 
 impl FnSetup {
     /// No Fn key and no combo: every key passes (learn mode).
-    pub const NONE: Self = Self { fn_pin: 0, start_pin: 0, hold_us: 0, combo: 0, combo_us: 0, tap: Action::None };
+    pub const NONE: Self = Self {
+        fn_pin: 0,
+        start_pin: 0,
+        home_pin: 0,
+        select_pin: 0,
+        capture_pin: 0,
+        hold_us: 0,
+        combo: 0,
+        combo_us: 0,
+        tap: Action::None,
+    };
+
+    /// The entry keys' pins.
+    const fn entries(&self) -> u64 {
+        self.start_pin | self.home_pin | self.select_pin | self.capture_pin
+    }
 }
 
-/// How the layer opened.
+/// How the layer opened: which one core 1 shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Opened {
+    /// Fn held alone: the menu.
     LongHold,
+    /// Fn + Home: the menu.
+    FnHome,
+    /// Fn + Start: the quick settings.
     FnStart,
+    /// Fn + Select: the user layer.
+    FnSelect,
+    /// Fn + Capture: the profiles layer.
+    FnCapture,
+    /// The fallback combo (no Fn key): the menu.
     Combo,
 }
 
@@ -129,7 +171,7 @@ impl SystemKeys {
         self.open
     }
 
-    /// Keys held at boot after a restart from the system layer (a new
+    /// Keys held at boot after a restart from a layer (a new
     /// input mode): they wait for release, as keys held at a close do,
     /// and none of them counts as pressed (the Fn key neither).
     pub fn hold_back(&mut self, held: PinSample) {
@@ -168,8 +210,18 @@ impl SystemKeys {
                     if s & !fn_pin != 0 {
                         d.alone = false;
                     }
-                    if pressed & setup.start_pin != 0 {
-                        return self.open_now(s, Opened::FnStart);
+                    let entry = pressed & setup.entries();
+                    if entry != 0 && s & setup.entries() == entry && entry.is_power_of_two() {
+                        let how = if entry == setup.start_pin {
+                            Opened::FnStart
+                        } else if entry == setup.home_pin {
+                            Opened::FnHome
+                        } else if entry == setup.select_pin {
+                            Opened::FnSelect
+                        } else {
+                            Opened::FnCapture
+                        };
+                        return self.open_now(s, how);
                     }
                     if d.alone && now_us.saturating_sub(d.since) >= setup.hold_us {
                         return self.open_now(s, Opened::LongHold);
@@ -237,19 +289,33 @@ mod tests {
     const START: u64 = 1 << 17;
     const BACK: u64 = 1 << 16;
     const GUIDE: u64 = 1 << 20;
+    const CAPTURE: u64 = 1 << 21;
     const A: u64 = 1 << 6;
     const B: u64 = 1 << 7;
     const HOLD: u64 = 5_000_000;
     const MS: u64 = 1000;
 
     fn fn_setup(tap: Action) -> FnSetup {
-        FnSetup { fn_pin: FN, start_pin: START, hold_us: HOLD, combo: 0, combo_us: 0, tap }
+        FnSetup {
+            fn_pin: FN,
+            start_pin: START,
+            home_pin: GUIDE,
+            select_pin: BACK,
+            capture_pin: CAPTURE,
+            hold_us: HOLD,
+            combo: 0,
+            combo_us: 0,
+            tap,
+        }
     }
 
     fn combo_setup() -> FnSetup {
         FnSetup {
             fn_pin: 0,
             start_pin: START,
+            home_pin: GUIDE,
+            select_pin: BACK,
+            capture_pin: CAPTURE,
             hold_us: HOLD,
             combo: BACK | START,
             combo_us: 1_000_000,
@@ -407,6 +473,51 @@ mod tests {
         assert_eq!(run(&mut k, START, 0).game, PinSample(START));
         let p = run(&mut k, START | FN, MS);
         assert_eq!((p.opened, p.game), (None, PinSample(START)));
+    }
+
+    #[test]
+    fn each_entry_key_opens_its_layer() {
+        for (key, how) in
+            [(START, Opened::FnStart), (GUIDE, Opened::FnHome), (BACK, Opened::FnSelect), (CAPTURE, Opened::FnCapture)]
+        {
+            let mut k = SystemKeys::new(fn_setup(Action::None));
+            run(&mut k, FN, 0);
+            assert_eq!(run(&mut k, FN | key, MS).opened, Some(how));
+            // The key that opened it is no press in the layer until it is
+            // released and pressed again; Fn neither.
+            assert_eq!(run(&mut k, FN | key, 2 * MS).presses, PinSample(0));
+            assert_eq!(run(&mut k, key, 3 * MS).presses, PinSample(0));
+            assert_eq!(run(&mut k, 0, 4 * MS).presses, PinSample(0));
+            assert_eq!(run(&mut k, key, 5 * MS).presses, PinSample(key));
+            // In one pass with Fn.
+            let mut k = SystemKeys::new(fn_setup(Action::None));
+            assert_eq!(run(&mut k, FN | key, 0).opened, Some(how));
+        }
+    }
+
+    /// Fn + S1 + S2 + A1 (the BOOTSEL hotkey with Fn): together, nothing
+    /// opens; one after the other, the first one opens its layer and the
+    /// others are presses in it (core 1 drops them: `in_hotkey`).
+    #[test]
+    fn two_entry_keys_open_nothing() {
+        let hotkey = BACK | START | GUIDE;
+        let mut k = SystemKeys::new(fn_setup(Action::None));
+        run(&mut k, FN, 0);
+        let p = run(&mut k, FN | hotkey, MS);
+        assert_eq!((p.opened, p.shifted), (None, PinSample(hotkey)));
+        assert_eq!(run(&mut k, FN | hotkey, 10 * HOLD).opened, None);
+        // Two in one pass, then a third: still nothing.
+        let mut k = SystemKeys::new(fn_setup(Action::None));
+        run(&mut k, FN, 0);
+        assert_eq!(run(&mut k, FN | BACK | START, MS).opened, None);
+        assert_eq!(run(&mut k, FN | hotkey, 2 * MS).opened, None);
+        // One after the other: Select opens the user layer; Start and Home are
+        // presses in it.
+        let mut k = SystemKeys::new(fn_setup(Action::None));
+        run(&mut k, FN, 0);
+        assert_eq!(run(&mut k, FN | BACK, MS).opened, Some(Opened::FnSelect));
+        assert_eq!(run(&mut k, FN | BACK | START, 2 * MS).presses, PinSample(START));
+        assert_eq!(run(&mut k, FN | hotkey, 3 * MS).presses, PinSample(GUIDE));
     }
 
     #[test]

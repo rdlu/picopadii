@@ -57,7 +57,7 @@ pub enum SidebarStyle {
 pub struct Theme {
     /// The settings name (`modern-b`).
     pub id: &'static str,
-    /// The name on the menu's picker line (`Tiny8`, `Modern B`): at most
+    /// The name in the menu (`Tiny8`, `Modern B`): at most
     /// 9 characters.
     pub short: &'static str,
     pub name: &'static str,

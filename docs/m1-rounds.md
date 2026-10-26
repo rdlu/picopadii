@@ -586,3 +586,45 @@ become classic full-screen lists in the same style, not a main-screen
 preview with the choice on the history line. The theme list draws each
 name in its own font, and the whole page redraws in the highlighted
 theme as the preview. LEDs: two rows (effect, brightness bar).
+
+## Next round: the entry points, the layers, the menu pages
+
+What changed since round 8 (configuration §7.4, "As built (round 8)";
+screen §6.8.3): the Fn key's entry points (Fn held 3 s or Fn + Home: the
+menu; Fn + Start: the quick settings; Fn + Select: the user layer, to be
+defined; Fn + Capture: the profiles, P1–P4), the fixed keys (Start
+confirms, Home exits, Back goes back, Capture saves), the adjust keys
+keep a layer open, a layer closes 10 s after the last key, each layer
+has a badge, and the menu's entries are full-screen pages. The Fn key
+shows on the key map while held (T3). The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 8 (4686d5a): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 261 624, 0, 60 176 | 266 380, 0, 60 240 | +4 756 text, +64 bss |
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| N1. Fn on the key map | hold Turbo 1 s, let go | the key map draws Turbo held while it is down; `evtest` shows nothing |
+| N2. Long hold | hold Turbo alone 3 s | at 3 s the menu: "≡ Menu", Theme, Default mode, LEDs, BOOTSEL; `evtest` nothing |
+| N3. Fn + Home | hold Turbo, press A1 | the menu at once; Back (S1): closed |
+| N4. Fn + Start | hold Turbo, press S2; let both go | "Quick settings" with the gauge badge, no P1–P4; the menu does **not** open from that Start; press S2 again: the menu; Back: the quick settings again |
+| N5. Fn + Select | hold Turbo, press S1 | "User layer", the person badge, "to be defined"; only the fixed keys do something |
+| N6. Fn + Capture | hold Turbo, press A2 | "Profiles", the list badge, P1–P4 (P1 underlined); R1: switches to P3, closes |
+| N7. Adjust keys | Fn + Start; Left, R2, Right twice | each shows its banner and the layer stays open; Home: closed |
+| N8. Go keys | Fn + Start; A2 | "Save: done", the layer closes; again with keep-open on (gamepadii): it stays |
+| N9. Idle | Fn + Start; touch nothing 10 s | the layer closes by itself; same from the menu's LEDs page with a changed level: the LEDs go back |
+| N10. Hotkey from a layer | Fn + Select open; hold S1 + S2 + A1 2 s | BOOTSEL; nothing else happens on the screen before |
+| N11. Fn + hotkey | hold Turbo, then S1 + S2 + A1 together 2 s | no layer opens; BOOTSEL at 2 s |
+| N12. Fn + key | hold Turbo, press B1 | B1's Fn + key action (the factory map is empty: its own button); no layer |
+| N13. Theme list | menu; Start on Theme; Down through all eight | each name in its own font, the page in that theme, the scroll mark moves, a check on the configured one; Start keeps (floppy), Back drops |
+| N14. Default mode | menu; Default mode | XInput tagged "now" and checked; "applies at next plug-in"; Start on HID: the check moves after reopening, no re-enumeration |
+| N15. LEDs | menu; LEDs; Down; Right twice; Up; Right | the frame moves between "Effect" and "Brightness"; the LEDs follow the level at once; Start keeps both; again with Back: the LEDs go back |
+| N16. BOOTSEL page | menu; BOOTSEL; hold Start 1 s, let go; then 2 s | the bar fills and empties; at 2 s BOOTSEL |
+| N17. Reading | N4–N16 in Modern B and Tiny8 (and the others if time) | log any text cut or hard to read, and where the badge sits |
+
+Log anything that reaches `evtest` while a layer is open.

@@ -87,8 +87,10 @@ pub const MAX_SECTION_LEN: usize = MAX_PROFILE_LEN;
 /// The default theme (owner, 2026-10-25).
 pub const DEFAULT_THEME: &str = "modern-b";
 
-/// The Fn key's long-hold time, in ms: default and limits (§7.4).
-pub const DEFAULT_FN_HOLD_MS: u16 = 5000;
+/// The Fn key's long-hold time, in ms: default and limits (§7.4). The
+/// hold opens the menu; 3 s since 2026-10-26 (owner; 5 s before, so a
+/// record saved then keeps 5000: it is a setting).
+pub const DEFAULT_FN_HOLD_MS: u16 = 3000;
 pub const MIN_FN_HOLD_MS: u16 = 500;
 pub const MAX_FN_HOLD_MS: u16 = 10_000;
 

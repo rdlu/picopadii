@@ -1,18 +1,35 @@
-//! The system layer (configuration §7.4): what each key does while the
-//! layer is open, and the labels the OLED shows on the keys (the
+//! The Fn key's layers (configuration §7.4): what each key does while
+//! one is open, and the labels the OLED shows on the keys (the
 //! which-key view).
 //!
-//! Core 0's [`pad_core::SystemKeys`] opens the layer, sends the neutral
+//! Core 0's [`pad_core::SystemKeys`] opens a layer, sends the neutral
 //! report and reports each key pressed; core 1's config service runs
 //! [`Layer::press`] on the RAM config and carries out the [`Outcome`]
 //! (a save, a profile switch, a restart in another mode, the close).
+//! This struct is all of them: the entry point picks the first page
+//! ([`Open`], owner 2026-10-26):
+//!
+//! | Entry | Opens |
+//! |---|---|
+//! | Fn held alone ([`pad_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
+//! | Fn + Start | the **quick settings** layer: LEDs, SOCD, D-pad, the input mode, the theme |
+//! | Fn + Select (S1) | the **user layer**: a function per key, the user's pick (to be defined; the fixed keys only) |
+//! | Fn + Capture (A2) | the **profiles** layer: the favourites P1–P4 |
 //!
 //! Pages:
 //!
-//! - **Keys** (when the layer opens): the fixed keys, S2 close, S1 back
-//!   (here: close), A1 the menu, A2 save; the large keys are the quick
-//!   functions of the global settings. After one quick function the
-//!   layer closes, unless the global "keep open" setting is on.
+//! - **Keys** of a layer ([`Which`]): the fixed keys (owner, 2026-10-26):
+//!   Start (S2) opens the menu, Home (A1) exits, Back (S1) goes back a
+//!   level (to the menu when the layer came from it; else it exits),
+//!   Capture (A2) saves. The other keys are the quick functions of the
+//!   global settings (one table): the favourites in the profiles layer,
+//!   the rest in the quick settings layer. The *adjust* keys
+//!   (brightness, colour, the SOCD, D-pad, LED effect and theme cycles,
+//!   the LEDs on/off) keep the layer open, the banner showing the new
+//!   value; the *go* keys (a favourite, a mode in the picker, save) close
+//!   it, unless the global "keep open" setting is on.
+//! - **Idle**: the layer closes by itself [`IDLE_CLOSE_MS`] after the
+//!   last key, from any page ([`Layer::idle`]).
 //! - **Picker** (the input mode key): one mode on each boot key's key
 //!   (B1 Switch, B2 XInput, B3 HID, R2 keyboard: the keys a player holds
 //!   at plug-in for the same modes). A mode other than the running one
@@ -22,7 +39,8 @@
 //! - **Prompt** (a profile switch that would drop unsaved changes): A2
 //!   saves and switches, the same switch again discards and switches,
 //!   any other key cancels.
-//! - **Menu** (A1): the small menu ([`crate::menu`], part G).
+//! - **Menu** (Start in a layer, or an entry point): the small menu
+//!   ([`crate::menu`], part G).
 //!
 //! Pure: no hardware types. The host tests include this file.
 
@@ -45,21 +63,110 @@ pub const BRIGHTNESS_STEP: u8 = 10;
 /// How long a message shows on the OLED, in ms.
 pub const MESSAGE_MS: u32 = 1500;
 
-/// The fixed keys of the layer (not configurable).
-pub const CLOSE: KeyId = keys::S2;
+/// The fixed keys of the layer (not configurable; owner, 2026-10-26).
+/// Start confirms: on the keys page it opens the menu, in the menu it
+/// opens an entry and keeps a choice, and its hold confirms BOOTSEL.
+pub const OK: KeyId = keys::S2;
+/// Home exits the layer from any page, dropping a choice not kept.
+pub const EXIT: KeyId = keys::A1;
+/// Back goes back one level (an entry, the list, the keys page, out).
 pub const BACK: KeyId = keys::S1;
-pub const MENU: KeyId = keys::A1;
+/// Capture saves the RAM config to flash.
 pub const SAVE: KeyId = keys::A2;
+
+/// The BOOTSEL hotkey's keys (S1 + S2 + A1 held 2 s, core 0's check on
+/// the raw sample, from anywhere). In the layer, a press of one of them
+/// while another is held is the hotkey on its way, not a fixed key:
+/// [`in_hotkey`].
+pub const HOTKEY: [KeyId; 3] = [keys::S1, keys::S2, keys::A1];
+
+/// The layer closes by itself this long after the last key (owner,
+/// 2026-10-26), from any page.
+pub const IDLE_CLOSE_MS: u64 = 10_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
-    Keys,
+    /// The which-key page of a layer.
+    Keys(Which),
+    /// The quick settings layer's input mode picker.
     Picker,
     Menu,
     /// A switch to `slot` waits: unsaved changes.
     Prompt {
         slot: u8,
     },
+}
+
+/// The layers with a which-key page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Which {
+    /// Fn + Start: the quick functions but the favourites (LEDs, SOCD,
+    /// D-pad, the mode picker, the theme).
+    Quick,
+    /// Fn + Select: a function per key, which the user picks (in
+    /// gamepadii); to be defined, the fixed keys only for now.
+    User,
+    /// Fn + Capture: the favourites (P1–P4), a profile switch per key.
+    Profiles,
+}
+
+impl Which {
+    /// The name in the which-key page's badge (with the layer's icon).
+    pub const fn short(self) -> &'static str {
+        match self {
+            Which::Quick => "Quick",
+            Which::User => "User",
+            Which::Profiles => "Profiles",
+        }
+    }
+
+    /// The title in the which-key page's bar.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Which::Quick => "Quick settings",
+            Which::User => "User layer",
+            Which::Profiles => "Profiles",
+        }
+    }
+}
+
+/// Where a layer opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Open {
+    Menu,
+    Layer(Which),
+}
+
+impl Open {
+    /// The page of each of core 0's entry points.
+    pub const fn of(how: pad_core::Opened) -> Self {
+        use pad_core::Opened as O;
+        match how {
+            O::LongHold | O::FnHome | O::Combo => Open::Menu,
+            O::FnStart => Open::Layer(Which::Quick),
+            O::FnSelect => Open::Layer(Which::User),
+            O::FnCapture => Open::Layer(Which::Profiles),
+        }
+    }
+    /// A byte for the hand-off from core 0 (0 is none).
+    pub const fn code(self) -> u8 {
+        match self {
+            Open::Menu => 1,
+            Open::Layer(Which::Quick) => 2,
+            Open::Layer(Which::User) => 3,
+            Open::Layer(Which::Profiles) => 4,
+        }
+    }
+
+    pub const fn from_code(c: u8) -> Option<Self> {
+        match c {
+            1 => Some(Open::Menu),
+            2 => Some(Open::Layer(Which::Quick)),
+            3 => Some(Open::Layer(Which::User)),
+            4 => Some(Open::Layer(Which::Profiles)),
+            _ => None,
+        }
+    }
 }
 
 /// What the OLED shows for a moment after a key.
@@ -212,6 +319,14 @@ pub struct Layer {
     leds_level: u8,
     /// The menu's page and cursor (`Page::Menu`).
     pub menu: Menu,
+    /// The time of the opening or the last key (ms), for [`Layer::idle`].
+    last_ms: u64,
+    /// The layer the menu came from (Back goes there); `None`: the menu
+    /// was the entry point (Back exits).
+    pub(crate) menu_from: Option<Which>,
+    /// The layer came from the menu (the menu's layer entries, on a
+    /// model with no Fn key): Back goes back to the menu.
+    pub(crate) from_menu: bool,
 }
 
 impl Default for Layer {
@@ -222,71 +337,139 @@ impl Default for Layer {
 
 impl Layer {
     pub const fn new() -> Self {
-        Self { page: None, leds_level: DEFAULT_LED_BRIGHTNESS, menu: Menu::new() }
+        Self {
+            page: None,
+            leds_level: DEFAULT_LED_BRIGHTNESS,
+            menu: Menu::new(),
+            last_ms: 0,
+            menu_from: None,
+            from_menu: false,
+        }
     }
 
-    pub fn open(&mut self) {
-        self.page = Some(Page::Keys);
+    /// Opens at `to`, at `now_ms` (the idle close counts from it).
+    pub fn open(&mut self, to: Open, now_ms: u64) {
+        self.page = Some(match to {
+            Open::Menu => Page::Menu,
+            Open::Layer(w) => Page::Keys(w),
+        });
+        self.menu.page = MenuPage::List;
+        self.menu_from = None;
+        self.from_menu = false;
+        self.last_ms = now_ms;
     }
 
     pub const fn is_open(&self) -> bool {
         self.page.is_some()
     }
 
+    /// The layer opened, or a key went down in it, at `now_ms`.
+    pub fn touch(&mut self, now_ms: u64) {
+        self.last_ms = now_ms;
+    }
+
+    /// When the layer closes by itself if no key comes: `None` while
+    /// closed or while Start is held on the BOOTSEL entry.
+    pub fn deadline(&self) -> Option<u64> {
+        (self.is_open() && !self.holding()).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
+    }
+
+    /// Closes the layer [`IDLE_CLOSE_MS`] after the last key, as Home
+    /// does (a choice not kept is dropped).
+    pub fn idle(&mut self, now_ms: u64) -> Outcome {
+        match self.deadline() {
+            Some(t) if now_ms >= t => {
+                self.close();
+                Outcome { close: true, ..Outcome::default() }
+            }
+            _ => Outcome::default(),
+        }
+    }
+
+    fn close(&mut self) {
+        self.page = None;
+        self.menu.page = MenuPage::List;
+    }
+
     /// The key `key` was pressed while the layer is open. Closed: nothing.
     pub fn press(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         let out = match self.page {
             None => return Outcome::default(),
-            Some(Page::Keys) => self.on_keys(key, cfg, ctx),
+            Some(Page::Keys(w)) => self.on_keys(w, key, cfg, ctx),
             Some(Page::Picker) => self.on_picker(key, cfg, ctx),
             Some(Page::Menu) => self.on_menu(key, cfg, ctx),
             Some(Page::Prompt { slot }) => {
                 let again = quick(cfg, key) == QuickFn::Favorite(slot);
-                if key == SAVE || again {
-                    self.done(cfg, Outcome { save: key == SAVE, switch: Some(slot), ..Outcome::default() })
+                if key == EXIT {
+                    Outcome { close: true, ..Outcome::default() }
+                } else if key == SAVE || again {
+                    self.go(cfg, Outcome { save: key == SAVE, switch: Some(slot), ..Outcome::default() })
                 } else {
-                    self.page = Some(Page::Keys);
+                    self.page = Some(Page::Keys(Which::Profiles));
                     Outcome::default()
                 }
             }
         };
         if out.close || out.restart.is_some() || out.bootsel {
-            self.page = None;
+            self.close();
         }
         out
     }
 
-    /// After a quick function: close, unless the layer stays open.
-    fn done(&mut self, cfg: &Config, out: Outcome) -> Outcome {
+    /// After a go key (a favourite, a mode, save): close, unless the
+    /// global "keep open" setting is on. The adjust keys never close.
+    fn go(&mut self, cfg: &Config, out: Outcome) -> Outcome {
         if cfg.global.keep_layer_open {
-            self.page = Some(Page::Keys);
+            self.page = match self.page {
+                Some(Page::Prompt { .. }) => Some(Page::Keys(Which::Profiles)),
+                Some(Page::Picker) => Some(Page::Keys(Which::Quick)),
+                page => page,
+            };
             out
         } else {
             Outcome { close: true, ..out }
         }
     }
 
-    fn on_keys(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
+    fn on_keys(&mut self, which: Which, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         match key {
-            CLOSE | BACK => return Outcome { close: true, ..Outcome::default() },
-            MENU => {
+            EXIT => return Outcome { close: true, ..Outcome::default() },
+            BACK if self.from_menu => {
                 self.page = Some(Page::Menu);
                 self.menu.page = MenuPage::List;
+                self.from_menu = false;
                 return Outcome::default();
             }
-            SAVE => return self.done(cfg, Outcome { save: true, ..Outcome::default() }),
+            BACK => return Outcome { close: true, ..Outcome::default() },
+            OK => {
+                self.page = Some(Page::Menu);
+                self.menu.page = MenuPage::List;
+                self.menu_from = Some(which);
+                self.from_menu = false;
+                return Outcome::default();
+            }
+            SAVE => return self.go(cfg, Outcome { save: true, ..Outcome::default() }),
             _ => {}
         }
+        // The favourites are the profiles layer's, the other quick
+        // functions the quick settings layer's; the user layer is to be
+        // defined.
+        let favourite = matches!(quick(cfg, key), QuickFn::Favorite(_));
+        if which == Which::User || favourite != (which == Which::Profiles) {
+            return Outcome::default();
+        }
         let msg = |m| Outcome { message: Some(m), ..Outcome::default() };
-        let out = match quick(cfg, key) {
-            QuickFn::None => return Outcome::default(),
-            QuickFn::Favorite(slot) if slot == cfg.slot => Outcome::default(),
+        // The go keys close through `go`; the adjust keys leave the layer
+        // open, the banner showing the new value.
+        match quick(cfg, key) {
+            QuickFn::None => Outcome::default(),
+            QuickFn::Favorite(slot) if slot == cfg.slot => self.go(cfg, Outcome::default()),
             QuickFn::Favorite(slot) => {
                 if cfg.switch_loses_changes() {
                     self.page = Some(Page::Prompt { slot });
                     return Outcome::default();
                 }
-                Outcome { switch: Some(slot), ..Outcome::default() }
+                self.go(cfg, Outcome { switch: Some(slot), ..Outcome::default() })
             }
             QuickFn::ColourPrev | QuickFn::ColourNext => msg(Message::Colour),
             QuickFn::LedEffectCycle => msg(Message::Effect),
@@ -327,17 +510,16 @@ impl Layer {
             }
             QuickFn::InputMode => {
                 self.page = Some(Page::Picker);
-                return Outcome::default();
+                Outcome::default()
             }
-        };
-        self.done(cfg, out)
+        }
     }
 
     fn on_picker(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         match key {
-            CLOSE => return Outcome { close: true, ..Outcome::default() },
+            EXIT => return Outcome { close: true, ..Outcome::default() },
             BACK => {
-                self.page = Some(Page::Keys);
+                self.page = Some(Page::Keys(Which::Quick));
                 return Outcome::default();
             }
             _ => {}
@@ -353,7 +535,7 @@ impl Layer {
             return Outcome { restart: Some(Restart { mode, picked: true }), ..Outcome::default() };
         }
         cfg.edit_global(|g| g.default_mode = config::input_mode_of(mode));
-        self.done(cfg, Outcome { changed: true, message: Some(Message::DefaultMode(mode)), ..Outcome::default() })
+        self.go(cfg, Outcome { changed: true, message: Some(Message::DefaultMode(mode)), ..Outcome::default() })
     }
 
     /// The labels of the open page; none for the menu and the prompt
@@ -361,20 +543,28 @@ impl Layer {
     pub fn labels(&self, cfg: &Config, ctx: &Ctx) -> Labels {
         let mut l = Labels::NONE;
         let fixed = |l: &mut Labels, back: &'static str| {
-            for (k, t) in [(CLOSE, "Exit"), (BACK, back)] {
+            for (k, t) in [(EXIT, "Exit"), (BACK, back)] {
                 set(l, ctx.model, k, t);
             }
         };
         match self.page {
-            Some(Page::Keys) => {
+            Some(Page::Keys(w @ (Which::Quick | Which::Profiles))) => {
                 for (k, f) in cfg.global.quick.iter() {
+                    if matches!(f, QuickFn::Favorite(_)) != (w == Which::Profiles) {
+                        continue;
+                    }
                     set(&mut l, ctx.model, k, quick_label(*f));
                     if *f == QuickFn::Favorite(cfg.slot) {
                         mark(&mut l, ctx.model, k);
                     }
                 }
                 fixed(&mut l, "Back");
-                set(&mut l, ctx.model, MENU, "Menu");
+                set(&mut l, ctx.model, OK, "Menu");
+                set(&mut l, ctx.model, SAVE, "Save");
+            }
+            Some(Page::Keys(_)) => {
+                fixed(&mut l, "Back");
+                set(&mut l, ctx.model, OK, "Menu");
                 set(&mut l, ctx.model, SAVE, "Save");
             }
             Some(Page::Picker) => {
@@ -401,13 +591,21 @@ impl Layer {
     }
 }
 
+/// A press of `key` in the layer that belongs to the BOOTSEL hotkey: one
+/// of its keys while another one is `held`. The config service drops it,
+/// so the hotkey's keys pressed one after the other do no more than the
+/// first one does alone (core 0 still restarts into BOOTSEL after 2 s).
+pub fn in_hotkey(key: KeyId, held: impl Fn(KeyId) -> bool) -> bool {
+    HOTKEY.contains(&key) && HOTKEY.iter().any(|&k| k != key && held(k))
+}
+
 /// The quick function of `key` (none for a key with none).
 fn quick(cfg: &Config, key: KeyId) -> QuickFn {
     cfg.global.quick.get(key).copied().unwrap_or_default()
 }
 
 /// The mode a key picks in the picker: its boot key mode, not learn
-/// mode (a tool mode, with no system layer to leave it).
+/// mode (a tool mode, with no Fn layer to leave it).
 fn picker_mode(cfg: &Config, key: KeyId) -> Option<Mode> {
     match cfg.global.boot_keys.get(key) {
         Some(Some(m)) if *m != InputMode::Learn => Some(config::mode_of(*m)),

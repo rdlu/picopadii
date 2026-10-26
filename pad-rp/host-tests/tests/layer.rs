@@ -1,6 +1,8 @@
-//! The system layer (M2 part E, `pad-rp/src/layer.rs`): each page's keys
-//! on the RAM config, the labels of the which-key view, and the Fn key
-//! from the model (`config::fn_setup`) through the pipeline.
+//! The Fn key's layers (M2 part E, `pad-rp/src/layer.rs`): the entry
+//! points, each page's keys on the RAM config, the adjust and go keys,
+//! the idle close, the BOOTSEL hotkey's keys, the labels of the which-key
+//! view, and the Fn key from the model (`config::fn_setup`) through the
+//! pipeline.
 
 use pad_boards::KeyId;
 use pad_boards::haute42_cosmox::S13;
@@ -9,22 +11,37 @@ use pad_core::{Action, Buttons, DpadMode, Frame, KeyPass, Opened, PinSample, Pip
 use pad_rp_host_tests::board::{self, MODEL, keys};
 use pad_rp_host_tests::config::{self, Config, FALLBACK_COMBO_MS};
 use pad_rp_host_tests::layer::*;
+use pad_rp_host_tests::menu::MenuPage;
 use pad_rp_host_tests::mode::Mode;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
+const QUICK: Page = Page::Keys(Which::Quick);
+const PROFILES: Page = Page::Keys(Which::Profiles);
 
 fn ctx(running: Mode) -> Ctx<'static> {
     Ctx { model: &MODEL, running, themes: &THEMES }
 }
 
+/// The quick settings layer open (Fn + Start), on the factory config.
 fn open() -> (Layer, Config) {
     let mut l = Layer::new();
-    l.open();
+    l.open(Open::Layer(Which::Quick), 0);
+    (l, Config::factory(&MODEL))
+}
+
+/// The profiles layer open (Fn + Capture), on the factory config.
+fn profiles() -> (Layer, Config) {
+    let mut l = Layer::new();
+    l.open(Open::Layer(Which::Profiles), 0);
     (l, Config::factory(&MODEL))
 }
 
 fn press(l: &mut Layer, cfg: &mut Config, k: KeyId) -> Outcome {
     l.press(k, cfg, &ctx(Mode::XInput))
+}
+
+fn close() -> Outcome {
+    Outcome { close: true, ..Outcome::default() }
 }
 
 fn label(l: &Layer, cfg: &Config, running: Mode, k: KeyId) -> (&'static str, bool) {
@@ -39,56 +56,126 @@ fn closed_does_nothing() {
     let mut cfg = Config::factory(&MODEL);
     assert_eq!(press(&mut l, &mut cfg, keys::LEFT), Outcome::default());
     assert_eq!(l.labels(&cfg, &ctx(Mode::XInput)), Labels::NONE);
+    assert_eq!(l.deadline(), None);
     assert!(!cfg.unsaved());
 }
 
+/// Fn held alone, Fn + Home and the fallback combo open the menu; Fn +
+/// Start the quick settings layer, Fn + Select the user layer, Fn +
+/// Capture the profiles layer (owner, 2026-10-26).
+#[test]
+fn the_entry_points() {
+    let cases = [
+        (Opened::LongHold, Some(Page::Menu)),
+        (Opened::FnHome, Some(Page::Menu)),
+        (Opened::Combo, Some(Page::Menu)),
+        (Opened::FnStart, Some(QUICK)),
+        (Opened::FnSelect, Some(Page::Keys(Which::User))),
+        (Opened::FnCapture, Some(Page::Keys(Which::Profiles))),
+    ];
+    for (how, page) in cases {
+        let to = Open::of(how);
+        assert_eq!(Open::from_code(to.code()), Some(to));
+        let mut l = Layer::new();
+        l.open(to, 0);
+        assert_eq!(l.page, page, "{how:?}");
+        assert_eq!(l.menu.page, MenuPage::List);
+    }
+    assert_eq!(Open::from_code(0), None);
+    let all = [Which::Quick, Which::User, Which::Profiles];
+    assert_eq!(all.map(Which::title), ["Quick settings", "User layer", "Profiles"]);
+    assert_eq!(all.map(Which::short), ["Quick", "User", "Profiles"]);
+}
+
+/// Start (S2) opens the menu, Home (A1) exits, Back (S1) goes back a
+/// level (here: out), Capture (A2) saves.
 #[test]
 fn the_fixed_keys() {
-    for k in [CLOSE, BACK] {
+    for k in [EXIT, BACK] {
         let (mut l, mut cfg) = open();
-        assert_eq!(press(&mut l, &mut cfg, k), Outcome { close: true, ..Outcome::default() });
+        assert_eq!(press(&mut l, &mut cfg, k), close());
         assert!(!l.is_open());
     }
-    // A1: the menu (tests/menu.rs); S1 back, S2 close.
+    // Start: the menu (tests/menu.rs); Back comes back to the layer.
     let (mut l, mut cfg) = open();
-    assert_eq!(press(&mut l, &mut cfg, MENU), Outcome::default());
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
     assert_eq!(l.page, Some(Page::Menu));
     assert_eq!(press(&mut l, &mut cfg, keys::LEFT), Outcome::default());
     assert_eq!(l.page, Some(Page::Menu));
     press(&mut l, &mut cfg, BACK);
-    assert_eq!(l.page, Some(Page::Keys));
-    press(&mut l, &mut cfg, MENU);
-    assert!(press(&mut l, &mut cfg, CLOSE).close);
-    // A2: save, then close.
+    assert_eq!(l.page, Some(QUICK));
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
+    // Capture: save, then close (a go key).
     let (mut l, mut cfg) = open();
     assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, close: true, ..Outcome::default() });
+    assert_eq!((OK, EXIT, BACK, SAVE), (keys::S2, keys::A1, keys::S1, keys::A2));
 }
 
+/// The user layer: the fixed keys only, for now. The profiles layer:
+/// the fixed keys and the favourites, nothing else.
 #[test]
-fn a_cycle_key_changes_the_ram_config_shows_the_value_and_closes() {
+fn the_user_layer_is_to_be_defined() {
+    for w in [Which::User, Which::Profiles] {
+        let mut l = Layer::new();
+        let mut cfg = Config::factory(&MODEL);
+        l.open(Open::Layer(w), 0);
+        // The quick function keys do nothing here.
+        let keys: &[KeyId] = match w {
+            Which::User => &[keys::LEFT, keys::B3, keys::L2, keys::UP2],
+            _ => &[keys::LEFT, keys::L2, keys::UP2, keys::B1],
+        };
+        for &k in keys {
+            assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{w:?} {k:?}");
+            assert_eq!(l.page, Some(Page::Keys(w)));
+        }
+        assert!(!cfg.unsaved());
+        assert_eq!(label(&l, &cfg, Mode::XInput, keys::LEFT), ("", false));
+        assert_eq!(
+            [OK, EXIT, BACK, SAVE].map(|k| label(&l, &cfg, Mode::XInput, k).0),
+            ["Menu", "Exit", "Back", "Save"]
+        );
+        // Start: the menu; Back there: back to this layer.
+        press(&mut l, &mut cfg, OK);
+        assert_eq!(l.page, Some(Page::Menu));
+        press(&mut l, &mut cfg, BACK);
+        assert_eq!(l.page, Some(Page::Keys(w)));
+        // Capture saves, and the layer stays with keep-open.
+        cfg.global.keep_layer_open = true;
+        assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, ..Outcome::default() });
+        assert_eq!(l.page, Some(Page::Keys(w)));
+        assert_eq!(press(&mut l, &mut cfg, BACK), close());
+    }
+}
+
+/// The adjust keys leave the layer open, the banner showing the new
+/// value (owner, round 8).
+#[test]
+fn an_adjust_key_changes_the_ram_config_shows_the_value_and_stays() {
     let (mut l, mut cfg) = open();
     assert_eq!(cfg.profile.settings.socd, SocdMode::LastWins);
     let out = press(&mut l, &mut cfg, keys::LEFT);
     assert_eq!(
         out,
-        Outcome {
-            close: true,
-            changed: true,
-            message: Some(Message::Socd(SocdMode::UpPriority)),
-            ..Outcome::default()
-        }
+        Outcome { changed: true, message: Some(Message::Socd(SocdMode::UpPriority)), ..Outcome::default() }
     );
+    assert_eq!(l.page, Some(QUICK));
     assert_eq!(cfg.profile.settings.socd, SocdMode::UpPriority);
     assert!(cfg.unsaved() && cfg.switch_loses_changes());
-    // The D-pad mode, with the layer kept open.
-    let (mut l, mut cfg) = open();
-    cfg.global.keep_layer_open = true;
+    // The D-pad mode, three times round.
     let out = press(&mut l, &mut cfg, keys::DOWN);
     assert_eq!(out.message, Some(Message::Dpad(DpadMode::LeftStick)));
-    assert!(!out.close && l.page == Some(Page::Keys));
+    assert!(!out.close && l.page == Some(QUICK));
     press(&mut l, &mut cfg, keys::DOWN);
     press(&mut l, &mut cfg, keys::DOWN);
     assert_eq!(cfg.profile.settings.dpad_mode, DpadMode::Digital);
+    // Every adjust key of the factory layout and the theme key.
+    cfg.global.quick.set(keys::L3, QuickFn::ThemeCycle).unwrap();
+    for k in [keys::B1, keys::B2, keys::R2, keys::L2, keys::LEFT, keys::DOWN, keys::RIGHT, keys::UP, keys::L3] {
+        let out = press(&mut l, &mut cfg, k);
+        assert!(!out.close && out.message.is_some(), "{k:?}: {out:?}");
+        assert_eq!(l.page, Some(QUICK), "{k:?}");
+    }
 }
 
 #[test]
@@ -96,7 +183,6 @@ fn brightness_and_the_leds_key() {
     assert_eq!([0, 5, 37, 40, 95, 100].map(|p| step_brightness(p, true)), [10, 10, 40, 50, 100, 100]);
     assert_eq!([0, 5, 37, 40, 100].map(|p| step_brightness(p, false)), [0, 0, 30, 30, 90]);
     let (mut l, mut cfg) = open();
-    cfg.global.keep_layer_open = true;
     assert_eq!(press(&mut l, &mut cfg, keys::L2).message, Some(Message::Brightness(40)));
     assert_eq!(press(&mut l, &mut cfg, keys::R2).message, Some(Message::Brightness(30)));
     // Off, then on again at the level it had.
@@ -104,9 +190,10 @@ fn brightness_and_the_leds_key() {
     assert_eq!(cfg.global.led_brightness, 0);
     assert_eq!(press(&mut l, &mut cfg, keys::RIGHT).message, Some(Message::Leds(true)));
     assert_eq!(cfg.global.led_brightness, 30);
+    assert!(l.is_open());
     // Off and saved off: on gives the default level.
     let mut l2 = Layer::new();
-    l2.open();
+    l2.open(Open::Layer(Which::Quick), 0);
     cfg.global.led_brightness = 0;
     l2.press(keys::RIGHT, &mut cfg, &ctx(Mode::XInput));
     assert_eq!(cfg.global.led_brightness, DEFAULT_LED_BRIGHTNESS);
@@ -117,34 +204,42 @@ fn colour_and_effect_say_not_yet_and_change_nothing() {
     for (k, m) in [(keys::B1, Message::Colour), (keys::B2, Message::Colour), (keys::UP, Message::Effect)] {
         let (mut l, mut cfg) = open();
         let out = press(&mut l, &mut cfg, k);
-        assert_eq!(out, Outcome { close: true, message: Some(m), ..Outcome::default() });
+        assert_eq!(out, Outcome { message: Some(m), ..Outcome::default() });
+        assert!(l.is_open());
         assert!(!cfg.unsaved());
     }
 }
 
+/// The favourites are the profiles layer's (Fn + Capture, owner
+/// 2026-10-26). The go keys (a favourite, the picker, save) close the
+/// layer, unless the keep-open setting is on.
 #[test]
 fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
-    // Nothing unsaved: switch at once.
+    // Not in the quick settings layer.
     let (mut l, mut cfg) = open();
+    assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome::default());
+    assert_eq!(l.page, Some(QUICK));
+    // Nothing unsaved: switch at once, and close.
+    let (mut l, mut cfg) = profiles();
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome { switch: Some(2), close: true, ..Outcome::default() });
     // The active profile's own key: nothing but the close.
-    let (mut l, mut cfg) = open();
-    assert_eq!(press(&mut l, &mut cfg, keys::B3), Outcome { close: true, ..Outcome::default() });
+    let (mut l, mut cfg) = profiles();
+    assert_eq!(press(&mut l, &mut cfg, keys::B3), close());
     // Only the globals unsaved: they survive a switch, no prompt.
-    let (mut l, mut cfg) = open();
+    let (mut l, mut cfg) = profiles();
     cfg.edit_global(|g| g.led_brightness = 80);
     assert_eq!(press(&mut l, &mut cfg, keys::B4).switch, Some(1));
 
     // The profile changed: the prompt.
     let unsaved = || {
-        let (l, mut cfg) = open();
+        let (l, mut cfg) = profiles();
         cfg.edit_profile(|p| p.settings.socd = SocdMode::Neutral);
         (l, cfg)
     };
     let (mut l, mut cfg) = unsaved();
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome::default());
     assert_eq!(l.page, Some(Page::Prompt { slot: 2 }));
-    // A2: save, then switch.
+    // Capture: save, then switch.
     assert_eq!(
         press(&mut l, &mut cfg, SAVE),
         Outcome { save: true, switch: Some(2), close: true, ..Outcome::default() }
@@ -153,13 +248,17 @@ fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
     let (mut l, mut cfg) = unsaved();
     press(&mut l, &mut cfg, keys::R1);
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome { switch: Some(2), close: true, ..Outcome::default() });
-    // Anything else cancels, and does nothing else: another favourite,
-    // S2, a cycle key.
-    for k in [keys::B4, CLOSE, keys::LEFT] {
+    // Home exits; anything else cancels, and does nothing else: another
+    // favourite, Start, an adjust key.
+    let (mut l, mut cfg) = unsaved();
+    press(&mut l, &mut cfg, keys::R1);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
+    assert!(!l.is_open());
+    for k in [keys::B4, OK, keys::LEFT] {
         let (mut l, mut cfg) = unsaved();
         press(&mut l, &mut cfg, keys::R1);
         assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{k:?}");
-        assert_eq!(l.page, Some(Page::Keys));
+        assert_eq!(l.page, Some(PROFILES));
         assert_eq!(cfg.profile.settings.socd, SocdMode::Neutral);
     }
     // Kept open: the switch leaves the layer on the keys page.
@@ -167,7 +266,12 @@ fn a_favourite_switches_and_asks_first_when_the_profile_has_unsaved_changes() {
     cfg.global.keep_layer_open = true;
     press(&mut l, &mut cfg, keys::R1);
     assert_eq!(press(&mut l, &mut cfg, keys::R1), Outcome { switch: Some(2), ..Outcome::default() });
-    assert_eq!(l.page, Some(Page::Keys));
+    assert_eq!(l.page, Some(PROFILES));
+    let (mut l, mut cfg) = profiles();
+    cfg.global.keep_layer_open = true;
+    assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, ..Outcome::default() });
+    assert_eq!(press(&mut l, &mut cfg, keys::B4), Outcome { switch: Some(1), ..Outcome::default() });
+    assert_eq!(l.page, Some(PROFILES));
 }
 
 #[test]
@@ -182,9 +286,10 @@ fn the_input_mode_picker() {
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R2), ("Kbd", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R3), ("", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::UP2), ("", false), "no pending mode: no apply now");
-    assert_eq!(label(&l, &cfg, Mode::XInput, CLOSE), ("Exit", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, EXIT), ("Exit", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, BACK), ("Back", false));
     // Learn and the keys with no mode: nothing.
-    for k in [keys::R3, keys::LEFT, keys::UP2, SAVE] {
+    for k in [keys::R3, keys::LEFT, keys::UP2, SAVE, OK] {
         assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{k:?}");
         assert_eq!(l.page, Some(Page::Picker));
     }
@@ -193,7 +298,7 @@ fn the_input_mode_picker() {
     assert_eq!(out.restart, Some(Restart { mode: Mode::Switch, picked: true }));
     assert!(!l.is_open());
     assert!(!cfg.unsaved(), "the restart's hand-off sets the default");
-    // The running mode: the default mode in RAM, no restart.
+    // The running mode: the default mode in RAM, no restart; a go key.
     let (mut l, mut cfg) = open();
     cfg.edit_global(|g| g.default_mode = InputMode::Hid);
     press(&mut l, &mut cfg, keys::UP2);
@@ -203,11 +308,13 @@ fn the_input_mode_picker() {
         Outcome { close: true, changed: true, message: Some(Message::DefaultMode(Mode::XInput)), ..Outcome::default() }
     );
     assert_eq!(cfg.global.default_mode, InputMode::XInput);
-    // S1 goes back to the keys.
+    // Back goes back to the keys, Home exits.
     let (mut l, mut cfg) = open();
     press(&mut l, &mut cfg, keys::UP2);
     press(&mut l, &mut cfg, BACK);
-    assert_eq!(l.page, Some(Page::Keys));
+    assert_eq!(l.page, Some(QUICK));
+    press(&mut l, &mut cfg, keys::UP2);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
 }
 
 #[test]
@@ -228,7 +335,6 @@ fn apply_now_restarts_in_the_pending_mode() {
 #[test]
 fn the_theme_key_cycles_the_themes_of_the_build() {
     let (mut l, mut cfg) = open();
-    cfg.global.keep_layer_open = true;
     cfg.global.quick.set(keys::L3, QuickFn::ThemeCycle).unwrap();
     let mut seen = vec![];
     for _ in 0..4 {
@@ -240,23 +346,96 @@ fn the_theme_key_cycles_the_themes_of_the_build() {
     assert_eq!(seen, ["tiny8", "dos", "modern-b", "tiny8"]);
 }
 
+/// The layer closes by itself 10 s after the last key, from any page,
+/// dropping a choice not kept; never while Start is held on BOOTSEL.
+#[test]
+fn the_idle_close() {
+    let (mut l, mut cfg) = open();
+    l.touch(1000);
+    assert_eq!(l.deadline(), Some(1000 + IDLE_CLOSE_MS));
+    assert_eq!(l.idle(1000 + IDLE_CLOSE_MS - 1), Outcome::default());
+    // A key moves the time.
+    l.touch(5000);
+    assert_eq!(l.idle(1000 + IDLE_CLOSE_MS), Outcome::default());
+    assert_eq!(l.idle(5000 + IDLE_CLOSE_MS), close());
+    assert!(!l.is_open());
+    assert_eq!(l.deadline(), None);
+    assert_eq!(l.idle(100_000), Outcome::default());
+    // From the menu: an entry's preview is dropped.
+    let mut l = Layer::new();
+    l.open(Open::Menu, 0);
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, OK);
+    press(&mut l, &mut cfg, keys::RIGHT);
+    assert!(l.preview_brightness().is_some());
+    assert_eq!(l.idle(IDLE_CLOSE_MS), close());
+    assert_eq!((l.page, l.menu.page, l.preview_brightness()), (None, MenuPage::List, None));
+    assert!(!cfg.unsaved());
+    // Opening again starts the time again.
+    l.open(Open::Layer(Which::Profiles), 50_000);
+    assert_eq!(l.deadline(), Some(50_000 + IDLE_CLOSE_MS));
+    // Start held on BOOTSEL: no idle close; its release counts as a key.
+    let mut l = Layer::new();
+    l.open(Open::Menu, 0);
+    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, OK);
+    press(&mut l, &mut cfg, OK);
+    assert!(l.holding());
+    assert_eq!(l.deadline(), None);
+    l.menu_tick(9000, true);
+    assert_eq!(l.idle(15_000), Outcome::default());
+    l.menu_tick(10_500, false);
+    assert_eq!(l.deadline(), Some(10_500 + IDLE_CLOSE_MS));
+}
+
+/// S1 + S2 + A1 is the BOOTSEL hotkey (core 0's, from anywhere): in a
+/// layer, one of its keys pressed while another is held is dropped.
+#[test]
+fn the_bootsel_hotkey_keys_do_nothing_together() {
+    let held = |hs: &'static [KeyId]| move |k| hs.contains(&k);
+    for k in HOTKEY {
+        assert!(!in_hotkey(k, held(&[])), "{k:?} alone acts");
+        assert!(!in_hotkey(k, held(&[keys::B1, keys::TURBO])), "{k:?} with other keys acts");
+    }
+    assert!(in_hotkey(OK, held(&[BACK])));
+    assert!(in_hotkey(EXIT, held(&[BACK, OK])));
+    assert!(in_hotkey(BACK, held(&[EXIT])));
+    assert!(!in_hotkey(SAVE, held(&[BACK, OK])), "Capture is not in the hotkey");
+    assert!(!in_hotkey(keys::B1, held(&[BACK, OK])));
+    // The same keys as core 0's hotkey mask.
+    let mask = HOTKEY.iter().fold(0u64, |m, k| m | pin(&MODEL, *k));
+    assert_eq!(mask, board::BOOTSEL_HOTKEY);
+}
+
 #[test]
 fn the_keys_page_labels() {
-    let (l, cfg) = open();
+    // The profiles layer: the favourites and the fixed keys.
+    let (l, cfg) = profiles();
     let at = |k| label(&l, &cfg, Mode::XInput, k);
     assert_eq!(at(keys::B3), ("P1", true), "the active profile's favourite is marked");
     assert_eq!([at(keys::B4).0, at(keys::R1).0, at(keys::L1).0], ["P2", "P3", "P4"]);
+    assert_eq!([at(keys::B1).0, at(keys::LEFT).0, at(keys::UP2).0], ["", "", ""]);
+    assert_eq!([at(keys::A2).0, at(keys::S2).0, at(keys::S1).0, at(keys::A1).0], ["Save", "Menu", "Back", "Exit"]);
+    // The quick settings layer: the other quick functions.
+    let (l, cfg) = open();
+    let at = |k| label(&l, &cfg, Mode::XInput, k);
+    assert_eq!([at(keys::B3).0, at(keys::B4).0, at(keys::R1).0, at(keys::L1).0], ["", "", "", ""]);
     assert_eq!([at(keys::B1).0, at(keys::B2).0, at(keys::R2).0, at(keys::L2).0], ["Col-", "Col+", "Bri-", "Bri+"]);
     assert_eq!(
         [at(keys::UP2).0, at(keys::LEFT).0, at(keys::DOWN).0, at(keys::RIGHT).0, at(keys::UP).0],
         ["Mode", "SOCD", "Dpad", "LED", "Efx"]
     );
-    assert_eq!([at(SAVE).0, at(MENU).0, at(BACK).0, at(CLOSE).0], ["Save", "Menu", "Back", "Exit"]);
+    assert_eq!([at(keys::A2).0, at(keys::S2).0, at(keys::S1).0, at(keys::A1).0], ["Save", "Menu", "Back", "Exit"]);
     assert_eq!([at(keys::TURBO).0, at(keys::L3).0, at(keys::R3).0, at(keys::L3B).0], ["", "", "", ""]);
     // Every label is short.
     for f in [QuickFn::Favorite(15), QuickFn::ThemeCycle, QuickFn::LedEffectCycle] {
         assert!(quick_label(f).len() <= 4);
     }
+    // The menu and the prompt show none.
+    let mut l = Layer::new();
+    l.open(Open::Menu, 0);
+    assert_eq!(l.labels(&cfg, &ctx(Mode::XInput)), Labels::NONE);
 }
 
 #[test]
@@ -283,8 +462,11 @@ fn fn_setup_from_the_model_and_the_globals() {
     let cfg = Config::factory(&MODEL);
     let s = config::fn_setup(&cfg.global, &cfg.profile, &MODEL);
     assert_eq!(s.fn_pin, 1 << 14, "the S16's Turbo key, GPIO 14");
-    assert_eq!((s.start_pin, s.combo), (pin(&MODEL, keys::S2), 0));
-    assert_eq!(s.hold_us, 5_000_000);
+    assert_eq!(
+        (s.start_pin, s.home_pin, s.select_pin, s.capture_pin, s.combo),
+        (pin(&MODEL, keys::S2), pin(&MODEL, keys::A1), pin(&MODEL, keys::S1), pin(&MODEL, keys::A2), 0)
+    );
+    assert_eq!(s.hold_us, 3_000_000, "3 s since 2026-10-26");
     assert_eq!(s.tap, Action::None, "turbo: no engine yet");
     // The S13 has no Fn key: the combo S1 + S2 for 1 s.
     let g13 = factory_global(&S13);
@@ -295,50 +477,161 @@ fn fn_setup_from_the_model_and_the_globals() {
     assert_eq!(s.combo & pin(&S13, keys::A1), 0);
     assert_eq!(board::BOOTSEL_HOTKEY & s.combo, s.combo);
     assert_ne!(board::BOOTSEL_HOTKEY, s.combo);
-    // A button tap and the hold time from the globals.
+    // A button tap and the hold time from the globals (a record saved
+    // with 5000 keeps it).
     let mut cfg = Config::factory(&MODEL);
     cfg.profile.fn_tap = KeyAction::Button(Button::North);
-    cfg.global.fn_hold_ms = 800;
+    cfg.global.fn_hold_ms = 5000;
     let s = config::fn_setup(&cfg.global, &cfg.profile, &MODEL);
-    assert_eq!((s.tap, s.hold_us), (Action::Button(Buttons::NORTH), 800_000));
+    assert_eq!((s.tap, s.hold_us), (Action::Button(Buttons::NORTH), 5_000_000));
     // Learn mode: no Fn key, every key reaches the host.
     assert_eq!(cfg.runtime(&MODEL, Mode::Learn).fn_setup, pad_core::FnSetup::NONE);
 }
 
-/// The input loop's pass with the factory S16 profile: Fn + Start opens
-/// the layer, the report is neutral, the keys held wait for release.
+/// The input loop's passes with the factory S16 config.
+struct Loop {
+    pipeline: Pipeline,
+    sys: SystemKeys,
+    rt: config::Runtime,
+}
+
+impl Loop {
+    fn new(cfg: &Config) -> Self {
+        let rt = cfg.runtime(&MODEL, Mode::XInput);
+        Self { pipeline: Pipeline::new(rt.settings, 0), sys: SystemKeys::new(rt.fn_setup), rt }
+    }
+
+    /// One pass with `held` at `t` µs: the pass, the frame, and the
+    /// debounced sample (what the screen's key map draws).
+    fn run(&mut self, held: &[KeyId], t: u64, close: bool) -> (KeyPass, Frame, PinSample) {
+        let s = self.pipeline.debounce(p(held), t);
+        let pass = self.sys.update(s, t, close);
+        let mut f = Frame::default();
+        self.pipeline.map_keys(&pass, &self.rt.pin_map, &self.rt.shift_map, &mut f);
+        (pass, f, s)
+    }
+}
+
+fn p(keys: &[KeyId]) -> PinSample {
+    PinSample(keys.iter().fold(0, |m, k| m | pin(&MODEL, *k)))
+}
+
+/// Fn + Start opens the quick settings, the report is neutral, the keys held
+/// wait for release.
 #[test]
 fn the_input_loop_with_the_layer() {
     let mut cfg = Config::factory(&MODEL);
     cfg.profile.shift.set(keys::B1, KeyAction::Button(Button::North)).unwrap();
-    let rt = cfg.runtime(&MODEL, Mode::XInput);
-    let mut pipeline = Pipeline::new(rt.settings, 0);
-    let mut sys = SystemKeys::new(rt.fn_setup);
-    let p = |keys: &[KeyId]| PinSample(keys.iter().fold(0, |m, k| m | pin(&MODEL, *k)));
-    let mut run = |held: &[KeyId], t: u64, close: bool| -> (KeyPass, Frame) {
-        let s = pipeline.debounce(p(held), t);
-        let pass = sys.update(s, t, close);
-        let mut f = Frame::default();
-        pipeline.map_keys(&pass, &rt.pin_map, &rt.shift_map, &mut f);
-        (pass, f)
-    };
-    // B1 alone: A. Fn + B1: the shift layer's Y. Fn alone: nothing.
-    assert_eq!(run(&[keys::B1], 0, false).1.buttons, Buttons::SOUTH);
-    run(&[], 1000, false);
-    assert_eq!(run(&[keys::TURBO], 2000, false).1.buttons, Buttons::NONE);
-    assert_eq!(run(&[keys::TURBO, keys::B1], 3000, false).1.buttons, Buttons::NORTH);
-    run(&[], 4000, false);
+    let mut lp = Loop::new(&cfg);
+    // B1 alone: A. Fn + B1: its Fn + key action, Y. Fn alone: nothing.
+    assert_eq!(lp.run(&[keys::B1], 0, false).1.buttons, Buttons::SOUTH);
+    lp.run(&[], 1000, false);
+    assert_eq!(lp.run(&[keys::TURBO], 2000, false).1.buttons, Buttons::NONE);
+    assert_eq!(lp.run(&[keys::TURBO, keys::B1], 3000, false).1.buttons, Buttons::NORTH);
+    lp.run(&[], 4000, false);
     // Fn, then Start: open, neutral.
-    run(&[keys::TURBO], 5000, false);
-    let (pass, f) = run(&[keys::TURBO, keys::S2], 6000, false);
+    lp.run(&[keys::TURBO], 5000, false);
+    let (pass, f, _) = lp.run(&[keys::TURBO, keys::S2], 6000, false);
     assert_eq!(pass.opened, Some(Opened::FnStart));
     assert_eq!(f, Frame::default());
-    let (pass, f) = run(&[keys::B1, keys::LEFT], 7000, false);
+    let (pass, f, _) = lp.run(&[keys::B1, keys::LEFT], 7000, false);
     assert_eq!(f, Frame::default());
     assert_eq!(pass.presses, p(&[keys::B1, keys::LEFT]));
     // Closed with B1 held: nothing until it is let go.
-    assert_eq!(run(&[keys::B1], 8000, true).1.buttons, Buttons::NONE);
-    assert_eq!(run(&[keys::B1, keys::B2], 9000, false).1.buttons, Buttons::EAST);
-    run(&[], 10_000, false);
-    assert_eq!(run(&[keys::B1], 11_000, false).1.buttons, Buttons::SOUTH);
+    assert_eq!(lp.run(&[keys::B1], 8000, true).1.buttons, Buttons::NONE);
+    assert_eq!(lp.run(&[keys::B1, keys::B2], 9000, false).1.buttons, Buttons::EAST);
+    lp.run(&[], 10_000, false);
+    assert_eq!(lp.run(&[keys::B1], 11_000, false).1.buttons, Buttons::SOUTH);
+}
+
+/// Each entry point from the input loop to the page, and the key that
+/// opened it does nothing in the layer until it is released: a Start
+/// that opened the quick settings does not open the menu as well.
+#[test]
+fn each_entry_point_through_the_input_loop() {
+    let cfg0 = Config::factory(&MODEL);
+    let ms = 1000;
+    for (key, page) in [
+        (keys::S2, Some(QUICK)),
+        (keys::A1, Some(Page::Menu)),
+        (keys::S1, Some(Page::Keys(Which::User))),
+        (keys::A2, Some(Page::Keys(Which::Profiles))),
+    ] {
+        let mut cfg = cfg0.clone();
+        let mut lp = Loop::new(&cfg);
+        let mut layer = Layer::new();
+        lp.run(&[keys::TURBO], 0, false);
+        let (pass, f, _) = lp.run(&[keys::TURBO, key], ms, false);
+        layer.open(Open::of(pass.opened.unwrap()), 1);
+        assert_eq!(layer.page, page, "{key:?}");
+        assert_eq!(f, Frame::default());
+        // Held on: no press; Fn up: no press either.
+        assert_eq!(lp.run(&[keys::TURBO, key], 2 * ms, false).0.presses, PinSample(0));
+        assert_eq!(lp.run(&[key], 3 * ms, false).0.presses, PinSample(0));
+        assert_eq!(layer.page, page);
+        // Released and pressed again: it acts in the layer (Start opens
+        // the menu or keeps; Home exits; Back backs out; Capture saves).
+        lp.run(&[], 4 * ms, false);
+        let (pass, _, _) = lp.run(&[key], 5 * ms, false);
+        assert_eq!(pass.presses, p(&[key]));
+        let out = layer.press(key, &mut cfg, &ctx(Mode::XInput));
+        match key {
+            keys::S2 => assert_eq!(layer.page, Some(Page::Menu)),
+            keys::A1 | keys::S1 => assert!(out.close && !layer.is_open(), "{key:?}"),
+            _ => assert!(out.save, "{key:?}"),
+        }
+    }
+    // Fn held alone for the hold time: the menu.
+    let mut lp = Loop::new(&cfg0);
+    lp.run(&[keys::TURBO], 0, false);
+    assert_eq!(lp.run(&[keys::TURBO], 2_999_999, false).0.opened, None);
+    assert_eq!(lp.run(&[keys::TURBO], 3_000_000, false).0.opened, Some(Opened::LongHold));
+    assert_eq!(Open::of(Opened::LongHold), Open::Menu);
+}
+
+/// Fn + S1 + S2 + A1 together opens nothing (the BOOTSEL hotkey, which
+/// core 0 checks on the raw sample, Fn or not); one after the other the
+/// first opens its layer and the service drops the others.
+#[test]
+fn fn_with_the_bootsel_hotkey() {
+    let hotkey = [keys::S1, keys::S2, keys::A1];
+    let mut lp = Loop::new(&Config::factory(&MODEL));
+    lp.run(&[keys::TURBO], 0, false);
+    let (pass, _, s) = lp.run(&[keys::TURBO, keys::S1, keys::S2, keys::A1], 1000, false);
+    assert_eq!(pass.opened, None);
+    assert_eq!(s.0 & board::BOOTSEL_HOTKEY, board::BOOTSEL_HOTKEY, "core 0's hotkey sees it");
+    assert_eq!(lp.run(&[keys::TURBO, keys::S1, keys::S2, keys::A1], 3_500_000, false).0.opened, None);
+    // One after the other: Select opens the user layer, then Start and Home are
+    // presses that the service drops (S1 is held).
+    let mut lp = Loop::new(&Config::factory(&MODEL));
+    let mut layer = Layer::new();
+    lp.run(&[keys::TURBO], 0, false);
+    let (pass, _, _) = lp.run(&[keys::TURBO, keys::S1], 1000, false);
+    layer.open(Open::of(pass.opened.unwrap()), 0);
+    for (n, k) in [keys::S2, keys::A1].into_iter().enumerate() {
+        let held: Vec<KeyId> = [keys::TURBO].into_iter().chain(hotkey[..n + 2].iter().copied()).collect();
+        let (pass, _, s) = lp.run(&held, 2000 + n as u64 * 1000, false);
+        assert_eq!(pass.presses, p(&[k]));
+        let is_held = |x: KeyId| s.is_pressed(usize::from(MODEL.key(x).unwrap().gpio));
+        assert!(in_hotkey(k, is_held), "{k:?} dropped");
+    }
+    assert_eq!(layer.page, Some(Page::Keys(Which::User)));
+}
+
+/// The Fn key never reaches the host, but the screen's key map shows it
+/// while held (round 8, T3): the snapshot carries the debounced sample,
+/// and the key map lights the Turbo key from it.
+#[test]
+fn the_fn_key_shows_on_the_key_map_and_never_reaches_the_host() {
+    let mut lp = Loop::new(&Config::factory(&MODEL));
+    let turbo = MODEL.keys.iter().position(|k| k.id == keys::TURBO).unwrap();
+    for t in [0, 1000, 2_000_000, 2_999_000] {
+        let (pass, f, s) = lp.run(&[keys::TURBO], t, false);
+        assert_eq!((f.buttons, pass.game), (Buttons::NONE, PinSample(0)), "{t}");
+        assert_eq!(pad_screen::key_mask(&MODEL, s.0) >> turbo & 1, 1, "{t}: the key map");
+    }
+    // Released: a tap (turbo: nothing visible), and the key map lets go.
+    let (pass, f, s) = lp.run(&[], 3_000_000 - 1, false);
+    assert!(pass.tapped);
+    assert_eq!((f.buttons, pad_screen::key_mask(&MODEL, s.0) >> turbo & 1), (Buttons::NONE, 0));
 }

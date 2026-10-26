@@ -105,7 +105,7 @@ pub struct ModelFile {
     pub name: String,
     pub status: ModelStatus,
     /// The key that is the Fn key (configuration §7.4), if the model
-    /// has one: the name of one of its keys. None: the system layer opens
+    /// has one: the name of one of its keys. None: the menu opens
     /// with the fallback combo.
     #[serde(default)]
     pub fn_key: Option<String>,

@@ -35,3 +35,5 @@ heapless.workspace = true
 # The boot tests drive the store on pad-store's mock flash.
 [dev-dependencies]
 embassy-futures = "0.1.2"
+# The screen's key map from the pin sample (the Fn key shows while held).
+pad-screen.workspace = true
