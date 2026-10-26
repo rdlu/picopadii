@@ -101,9 +101,11 @@ the new firmware on it.
    [M1 rounds](m1-rounds.md#next-round-the-turbo-key-gpio-14)).
    Then the turbo key is the Fn key, as §7.4 says. If it is not on
    GPIO 14, the fallback is S1 + S2 held for 1 s (§7.4).
-2. **The theme in M2** (decided 2026-10-26): a global setting, set from
-   gamepadii and by a quick function that cycles it. The full OLED menu
-   stays in M4.
+2. **The theme in M2** (decided 2026-10-26, changed the same day): a
+   global setting, set from gamepadii. No quick function by default: a
+   theme changes rarely. `QuickFn::ThemeCycle` stays in the schema, so a
+   user can put it on a key with gamepadii. The full OLED menu (M4) also
+   sets it.
 3. **Save key** (decided 2026-10-26): changes on the pad are RAM only
    until the save key (A2 in the layer). Until then the status bar
    shows an **unsaved icon**, not text: a small disk with a mark,

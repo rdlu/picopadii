@@ -30,8 +30,9 @@ decision. Each line links to the section that has the details.
 - The S16 keys are `measured` by the learn wizard; the positions stay
   the drawn ones, which are right on the OLED (the wizard's 12 mm grid
   is too coarse).
-- M2 (2026-10-26): the theme is a global setting, set from gamepadii and
-  by a quick function. Changes on the pad stay in RAM until the save
+- M2 (2026-10-26): the theme is a global setting, set from gamepadii (and
+  the OLED menu in M4); no quick function by default, a user can assign
+  one. Changes on the pad stay in RAM until the save
   key; an unsaved icon (not text) shows it. ([M2 plan](m2-plan.md))
 - GP2040-CE import (2026-10-26, owner in the gamepadii session): a
   protobuf decoder for raw `picotool save` dumps goes in gamepadii's
