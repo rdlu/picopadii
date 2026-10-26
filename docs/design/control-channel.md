@@ -199,9 +199,15 @@ Each identity has its own PID, because Windows keeps the driver choice
 for each VID:PID. The console identities and XInput keep the IDs that
 their hosts expect (XInput: `045E:028E`).
 
-When the project goes public, we ask pid.codes for our own PIDs (a pull
-request on its GitHub repository, with the project name and the
-licence; MIT qualifies) and move to them. gamepadii's udev rule then
+When the project goes public, we can ask pid.codes for our own PIDs (a
+pull request on its GitHub repository). It is their decision, not
+certain: they need a public repository with an OSS licence, and for a
+software-only project they "may ask for further justification as to
+why you need a PID ... instead of allowing end-users to request their
+own"; several PIDs need a justification too. Their page says nothing
+about firmware for closed commercial hardware such as the Haute42
+boards (checked by gamepadii on pid.codes/howto, 2026-10-26). If they
+accept, we move to them. gamepadii's udev rule then
 matches only our pads.
 
 For comparison, GP2040-CE has no ID of its own: each mode borrows a real
