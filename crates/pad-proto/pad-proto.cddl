@@ -1,0 +1,227 @@
+; pad-proto: the control channel, version 2.0 (picopadii design §8.10).
+; CDDL, RFC 8610. The Rust types in pad-proto are the source of truth;
+; the tests check every golden fixture in tests/fixtures/ against this
+; file, and that it has a rule for every Rust message type.
+;
+; A frame is an 8-byte header and one message (not CBOR, so not here):
+;   token u32 LE, seq u16 LE, flags u16 LE  (1 reply, 2 pending, 4 event)
+; then the message below. A Pending reply has the header only. A frame
+; is at most 512 bytes. On the vendor interface's 64-byte interrupt
+; endpoints, a frame ends with a short packet (a zero-length one when
+; its length is a multiple of 64).
+;
+; Rules of evolution (§8.4): a field's index is never reused; a peer
+; skips a field it does not know (the `extra` group); a field added after
+; minor 0 is optional. An enum code that a peer does not know reads as
+; "not set". The enums below list the codes of this version.
+
+message = request / reply
+
+; --- the envelope: [message ID, body] -------------------------------------
+
+request = hello / status / list-profiles / events / input-state /
+          get-section / begin / put / apply / save / revert /
+          clear-profile / set-profile-meta / set-profile /
+          clear-game-slot / set-mode / restart / factory-reset
+
+reply = error / hello-reply / status-reply / profile-list / event-batch /
+        input-state-reply / section-data / done
+
+; Direct reads: on EP0 one IN transfer, the argument in wValue.
+hello = [1, hello-body]
+status = [2, status-body]
+list-profiles = [3, list-profiles-body]
+events = [4, events-body]
+input-state = [5, input-state-body]
+; Submit, then collect.
+get-section = [6, get-section-body]
+begin = [7, begin-body]
+put = [8, put-body]
+apply = [9, apply-body]
+save = [10, save-body]
+revert = [11, revert-body]
+clear-profile = [12, clear-profile-body]
+set-profile-meta = [13, set-profile-meta-body]
+set-profile = [14, set-profile-body]
+clear-game-slot = [15, clear-game-slot-body]
+set-mode = [16, set-mode-body]
+restart = [17, restart-body]
+factory-reset = [18, factory-reset-body]
+
+error = [0, error-body]
+hello-reply = [1, hello-reply-body]
+status-reply = [2, status-reply-body]
+profile-list = [3, profile-list-body]
+event-batch = [4, event-batch-body]
+input-state-reply = [5, input-state-reply-body]
+section-data = [6, section-data-body]
+; The reply to each request from 7 (begin) to 18 (factory-reset).
+done = [7..18, done-body]
+
+; --- common types ---------------------------------------------------------
+
+extra = ( * uint => any )
+u8 = uint .le 255
+u16 = uint .le 65535
+u32 = uint .le 4294967295
+u64 = uint
+slot = uint .le 15
+; A profile name: at most 16 bytes of UTF-8, never cut.
+name = tstr .size (0..16)
+; profile[3].map[18], global.fn_hold_ms, profile[3].#9 (an unknown index)
+field-path = tstr .size (0..32)
+
+input-mode = &(xinput: 0, hid: 1, keyboard: 2, switch: 3, learn: 4)
+; The logical buttons, by their Linux names; the code is the bit in
+; input-state-reply's `buttons`.
+button = &(south: 0, east: 1, west: 2, north: 3, tl: 4, tr: 5, tl2: 6,
+           tr2: 7, select: 8, start: 9, thumbl: 10, thumbr: 11, mode: 12,
+           misc1: 13)
+direction = &(up: 0, down: 1, left: 2, right: 3)
+; What a key does (pad-config's KeyAction).
+key-action = [0] / [1, button] / [2, direction] / [3]
+
+; A section: [0] global, [1, n] a slot's name and flag, [2, n] a slot's
+; content, [3] the game slot, [4] the model data (read only), [5] the
+; model ID. The bytes of a config section are pad-config's record.
+section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5]
+
+; --- request bodies -------------------------------------------------------
+
+hello-body = { 0: u16, extra }                    ; nonce
+status-body = { extra }
+list-profiles-body = { 0: u8, extra }             ; first slot
+events-body = { 0: u16, extra }                   ; since (seq)
+input-state-body = { extra }
+get-section-body = { 0: section-ref, 1: u16, extra }      ; offset
+begin-body = { 0: u32, extra }                    ; expect_config_gen
+put-body = { 0: section-ref, 1: u16, 2: bstr .size (0..448), extra }
+apply-body = { 0: u32, 1: u32, extra }            ; len, crc (CRC-32)
+save-body = { ? 0: u32, extra }                   ; force: a confirm token
+revert-body = { extra }
+clear-profile-body = { 0: slot, extra }
+set-profile-meta-body = { 0: slot, ? 1: name, ? 2: bool, extra }   ; slot, name, enabled
+set-profile-body = { 0: slot, 1: bool, extra }    ; slot, persist
+clear-game-slot-body = { extra }
+set-mode-body = { 0: input-mode, 1: bool, extra } ; mode, one_boot
+restart-target = &(pad: 0, config-identity: 1, bootsel: 2)
+restart-body = { 0: restart-target, extra }       ; into
+factory-reset-body = { ? 0: u32, extra }          ; confirm_token
+
+; --- reply bodies ---------------------------------------------------------
+
+error-body = {
+  0: u16,                     ; code: 1xx transport, 2xx validation, 3xx state, 4xx storage
+  ? 1: tstr .size (0..48),    ; text
+  ? 2: field-path,            ; path
+  ? 3: u32,                   ; confirm_token
+  extra
+}
+
+; Capability numbers, sorted, no duplicates; at most 64.
+capabilities = [0*64 u16]
+
+hello-reply-body = {
+  0: 0x50414450,              ; magic, "PADP"
+  1: 2,                       ; major
+  2: u16,                     ; minor
+  3: u16,                     ; nonce, echoed
+  4: u32,                     ; token
+  5: capabilities,
+  6: tstr .size (0..32),      ; build_id
+  7: bstr .size 8,            ; board_uid: the flash unique ID
+  8: tstr .size (0..24),      ; board ID
+  9: tstr .size (0..32),      ; board name
+  10: tstr .size (0..24),     ; model_id
+  11: u32,                    ; model_hash
+  12: u8,                     ; key_count
+  13: [0*16 input-mode],      ; modes
+  14: u8,                     ; slot_count
+  15: u8,                     ; name_len
+  16: u16,                    ; staging_len
+  extra
+}
+
+status-reply-body = {
+  0: input-mode,              ; mode
+  1: slot,                    ; profile
+  2: u32,                     ; flags: 1 unsaved, 2 system layer, 4 newer config, 8 game slot, 16 restart pending, 32 transaction
+  3: u64,                     ; uptime_ms
+  4: u32,                     ; config_gen
+  5: u32,                     ; profiles_gen
+  6: u16,                     ; last_result
+  7: u16,                     ; event_seq
+  extra
+}
+
+profile-entry = { 0: slot, 1: name, 2: bool, 3: u32, extra }   ; slot, name, enabled, hash
+profile-list-body = { 0: [0*16 profile-entry], ? 1: u8, extra }  ; entries, next
+
+input-edge = {
+  0: u8,                      ; key ID
+  1: bool,                    ; down
+  ? 2: key-action,            ; the logical result
+  ? 3: u16,                   ; queued_us
+  extra
+}
+event-kind = [0, input-edge] / [1, slot] / [2, input-mode] / [3, bool] /
+             [4, u32] / [5] / [6] / [7]
+             ; input, profile changed, mode changed, system layer,
+             ; config changed, game slot set, game slot cleared, restart pending
+event = { 0: u16, 1: u32, 2: event-kind, extra }        ; seq, time_us, kind
+event-batch-body = { 0: [0*16 event], 1: u16, 2: bool, extra }   ; events, next, more
+
+; 4-9 kept for lx, ly, rx, ry, lt, rt; 10 for a key list (> 64 keys).
+input-state-reply-body = { 0: u64, 1: u64, 2: u8, 3: u16, extra }  ; keys, buttons, dpad, event_seq
+
+section-data-body = {
+  0: section-ref,
+  1: u16,                     ; offset
+  2: u16,                     ; total
+  3: bstr .size (0..448),     ; bytes
+  4: u32,                     ; crc of all total bytes
+  extra
+}
+
+effect = &(live: 0, needs-restart: 1, reenumerates: 2)
+slot-hash = { 0: slot, 1: u32, extra }
+done-body = {
+  ? 0: effect,
+  ? 1: [0*8 field-path],      ; ignored
+  ? 2: u32,                   ; config_gen
+  ? 3: u32,                   ; profiles_gen
+  ? 4: [0*16 slot-hash],      ; hashes
+  ? 5: u32,                   ; game_hash
+  ? 6: u16,                   ; staged
+  extra
+}
+
+; --- the model data: the bytes of section [4] -----------------------------
+
+source = &(measured: 0, verified: 1, unverified: 2)
+face = &(top: 0, front: 1, side: 2)
+size = &(large: 0, small: 1, jumbo: 2)
+labels = { ? 0: tstr, ? 1: tstr, ? 2: tstr, extra }    ; xbox, ps, switch
+key-data = {
+  0: u8,                      ; key ID
+  1: tstr,                    ; name
+  ? 2: face,
+  3: u16,                     ; x, tenths of a mm
+  4: u16,                     ; y
+  ? 5: size,
+  6: bstr,                    ; LED indexes
+  7: labels,
+  extra
+}
+model-data = {
+  0: tstr,                    ; id
+  1: tstr,                    ; name
+  ? 2: source,
+  3: u16,                     ; plate_width, tenths of a mm
+  4: u16,                     ; plate_height
+  5: u16,                     ; large key diameter
+  6: u16,                     ; small
+  ? 7: u16,                   ; jumbo
+  8: [0*48 key-data],
+  extra
+}

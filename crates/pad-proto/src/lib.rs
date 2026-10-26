@@ -1,0 +1,57 @@
+//! The control channel, version 2 (design §8.10, §8.11): the shared spec
+//! of the firmware and gamepadii.
+//!
+//! - [`usb`]: the setup packet's codes, the vendor interface's class
+//!   codes and its string (the passive signature).
+//! - [`frame`]: the 8-byte header, the 512-byte frame, and its 64-byte
+//!   packets on the interrupt endpoints.
+//! - [`ep0`]: the requests on EP0: direct reads, submit and collect.
+//! - [`session`]: the token and the safe retries, as state machines.
+//! - [`msg`] and [`envelope`]: the messages, as CBOR (`[id, {index:
+//!   value}]`), with fixed field indexes (§8.4).
+//! - [`model`]: the model data, for a host to draw the pad.
+//! - [`error`]: the error codes.
+//! - [`ignored`]: the fields of a write that this firmware does not know.
+//!
+//! `pad-proto.cddl` (next to this crate's `Cargo.toml`) is the spec for a
+//! client in another language; the tests check every golden fixture
+//! against it (`tests/fixtures/`).
+//!
+//! No hardware, no USB stack, no allocator.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod envelope;
+pub mod ep0;
+pub mod error;
+pub mod frame;
+pub mod ignored;
+pub mod list;
+pub mod model;
+pub mod msg;
+pub mod session;
+pub mod usb;
+
+pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
+pub use error::{Code, Error, FieldPath, Group};
+pub use frame::{Header, MAX_FRAME_LEN};
+pub use list::{CapSet, List};
+pub use model::{ModelData, ModelView, model_hash};
+pub use msg::*;
+
+/// The first field of `HelloReply`: `PADP` in ASCII. Not the fork's.
+pub const HELLO_MAGIC: u32 = 0x5041_4450;
+
+/// The protocol's major version: the fork's channel is 1. A host that
+/// does not know the major reads `Hello` at most.
+pub const MAJOR: u16 = 2;
+
+/// The minor version: goes up with each new message or field. A host
+/// uses a feature by its capability, not by the minor (§8.7).
+pub const MINOR: u16 = 0;
+
+/// The CDDL spec of every message.
+pub const CDDL: &str = include_str!("../pad-proto.cddl");

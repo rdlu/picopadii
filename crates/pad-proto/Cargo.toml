@@ -1,0 +1,18 @@
+[package]
+name = "pad-proto"
+description = "The control channel v2 (design §8.10, §8.11): constants, framing, messages as CBOR, error codes, the CDDL spec and golden fixtures. no_std, no alloc, no USB stack types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pad-boards.workspace = true
+pad-config.workspace = true
+minicbor.workspace = true
+heapless.workspace = true
+
+[dev-dependencies]
+# The CDDL check of the fixtures (design §8.4). Host tests only.
+cddl = "0.10.7"

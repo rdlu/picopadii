@@ -11,6 +11,7 @@ members = [
   "crates/pad-learn",
   "crates/pad-config",
   "crates/pad-store",
+  "crates/pad-proto",
   "pad-rp/host-tests",
   "tools/screen-preview",
   "tools/screen-fonts",
@@ -32,6 +33,7 @@ pad-identity = { path = "crates/pad-identity" }
 pad-boards = { path = "crates/pad-boards" }
 pad-learn = { path = "crates/pad-learn" }
 pad-config = { path = "crates/pad-config" }
+pad-proto = { path = "crates/pad-proto" }
 pad-screen = { path = "crates/pad-screen", default-features = false }
 embedded-graphics = "=0.8.2"
 libc = "0.2"

@@ -1,0 +1,169 @@
+//! The largest of each message fits one frame (512 bytes with the
+//! header), so the firmware's fixed buffers always hold it. `cargo test
+//! -p pad-proto --test sizes -- --nocapture` prints the sizes.
+
+use pad_config::{Button, InputMode, KeyAction, WireText};
+use pad_proto::error::{PATH_LEN, TEXT_LEN};
+use pad_proto::frame::MAX_MESSAGE_LEN;
+use pad_proto::model::{MAX_MODEL_DATA_LEN, MAX_MODEL_KEYS};
+use pad_proto::*;
+
+fn text<const N: usize>() -> WireText<N> {
+    WireText::Ok(core::iter::repeat_n('x', N).collect())
+}
+
+fn s(n: usize) -> &'static str {
+    "x".repeat(n).leak()
+}
+
+fn len_req(r: Request) -> usize {
+    let mut buf = [0u8; 4096];
+    r.encode(&mut buf).unwrap()
+}
+
+fn len_rep(r: Reply) -> usize {
+    let mut buf = [0u8; 4096];
+    r.encode(&mut buf).unwrap()
+}
+
+fn list<T: Clone, const N: usize>(x: T) -> List<T, N> {
+    List::from_slice(&vec![x; N])
+}
+
+fn max_event(seq: u16) -> Event {
+    Event {
+        seq: u16::MAX - seq,
+        time_us: u32::MAX,
+        kind: Some(EventKind::Input(InputEdge {
+            key: 255,
+            down: true,
+            action: Some(KeyAction::Button(Button::Misc1)),
+            queued_us: Some(u16::MAX),
+        })),
+    }
+}
+
+#[test]
+fn the_largest_messages_fit_a_frame() {
+    let bytes = [0xFFu8; CHUNK_LEN];
+    let caps = (0..MAX_CAPS as u16).map(|n| n * 4).fold(CapSet::new(), |c, n| c.with(n));
+    let sizes = [
+        (
+            "Hello reply",
+            len_rep(Reply::Hello(HelloReply {
+                magic: HELLO_MAGIC,
+                major: u16::MAX,
+                minor: u16::MAX,
+                nonce: u16::MAX,
+                token: u32::MAX,
+                capabilities: caps,
+                build_id: s(BUILD_ID_LEN),
+                board_uid: [0xFF; 8],
+                board: s(BOARD_ID_LEN),
+                board_name: s(BOARD_NAME_LEN),
+                model_id: s(pad_config::ID_LEN),
+                model_hash: u32::MAX,
+                key_count: u8::MAX,
+                modes: list(InputMode::Learn),
+                slot_count: u8::MAX,
+                name_len: u8::MAX,
+                staging_len: u16::MAX,
+            })),
+        ),
+        (
+            "Status reply",
+            len_rep(Reply::Status(StatusReply {
+                mode: Some(InputMode::Learn),
+                profile: u8::MAX,
+                flags: u32::MAX,
+                uptime_ms: u64::MAX,
+                config_gen: u32::MAX,
+                profiles_gen: u32::MAX,
+                last_result: u16::MAX,
+                event_seq: u16::MAX,
+            })),
+        ),
+        (
+            "ProfileList",
+            len_rep(Reply::ListProfiles(ProfileList {
+                entries: list(ProfileEntry { slot: 15, name: text(), enabled: false, hash: u32::MAX }),
+                next: Some(u8::MAX),
+            })),
+        ),
+        (
+            "EventBatch",
+            len_rep(Reply::Events(EventBatch {
+                events: List::from_slice(&(0..MAX_EVENTS as u16).map(max_event).collect::<Vec<_>>()),
+                next: u16::MAX,
+                more: true,
+            })),
+        ),
+        (
+            "InputState reply",
+            len_rep(Reply::InputState(InputStateReply {
+                keys: u64::MAX,
+                buttons: u64::MAX,
+                dpad: u8::MAX,
+                event_seq: u16::MAX,
+            })),
+        ),
+        (
+            "SectionData",
+            len_rep(Reply::GetSection(SectionData {
+                section: SectionRef::ProfileMeta(255),
+                offset: u16::MAX,
+                total: u16::MAX,
+                bytes: &bytes,
+                crc: u32::MAX,
+            })),
+        ),
+        (
+            "Done",
+            len_rep(Reply::Done {
+                to: envelope::id::FACTORY_RESET,
+                done: Done {
+                    effect: Some(Effect::Reenumerates),
+                    ignored: Some(list(text::<PATH_LEN>())),
+                    config_gen: Some(u32::MAX),
+                    profiles_gen: Some(u32::MAX),
+                    hashes: Some(list(SlotHash { slot: 255, hash: u32::MAX })),
+                    game_hash: Some(u32::MAX),
+                    staged: Some(u16::MAX),
+                },
+            }),
+        ),
+        (
+            "Error",
+            len_rep(Reply::Error(pad_proto::Error {
+                code: u16::MAX,
+                text: Some(text::<TEXT_LEN>()),
+                path: Some(text()),
+                confirm_token: Some(u32::MAX),
+            })),
+        ),
+        ("Put", len_req(Request::Put(Put { section: SectionRef::ProfileMeta(255), offset: u16::MAX, bytes: &bytes }))),
+        (
+            "SetProfileMeta",
+            len_req(Request::SetProfileMeta(SetProfileMeta { slot: 255, name: Some(text()), enabled: Some(true) })),
+        ),
+    ];
+    for (name, n) in sizes {
+        println!("{name}: at most {n} bytes (limit {MAX_MESSAGE_LEN})");
+        assert!(n <= MAX_MESSAGE_LEN, "{name}: {n} > {MAX_MESSAGE_LEN}");
+    }
+}
+
+#[test]
+fn every_model_fits_the_model_data_limit() {
+    for board in pad_boards::BOARDS {
+        assert!(board.id.len() <= BOARD_ID_LEN && board.name.len() <= BOARD_NAME_LEN, "{}", board.id);
+        for model in board.models {
+            assert!(model.keys.len() <= MAX_MODEL_KEYS, "{}", model.id);
+            let mut buf = [0u8; MAX_MODEL_DATA_LEN];
+            let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
+            minicbor::encode(ModelView::new(board, model), &mut cur).unwrap();
+            let n = cur.position();
+            println!("model data {}: {n} bytes, {} parts", model.id, n.div_ceil(CHUNK_LEN));
+        }
+    }
+}

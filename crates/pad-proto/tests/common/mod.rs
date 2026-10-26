@@ -1,0 +1,423 @@
+//! One sample of every message, request and reply: the golden fixtures
+//! are their bytes, and the CDDL test checks each against the spec.
+#![allow(dead_code)]
+
+use pad_boards::haute42_cosmox::{BOARD, S16, keys};
+use pad_config::*;
+use pad_proto::error::Code;
+use pad_proto::frame::Header;
+use pad_proto::*;
+use std::path::PathBuf;
+
+pub fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+}
+
+pub fn text<const N: usize>(s: &str) -> WireText<N> {
+    WireText::new(s).unwrap()
+}
+
+/// The CDDL rule a fixture must match.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rule {
+    Request,
+    Reply,
+    ModelData,
+}
+
+impl Rule {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Reply => "reply",
+            Self::ModelData => "model-data",
+        }
+    }
+}
+
+/// The CDDL rule of each request's body. An exhaustive match: a new
+/// request does not build until it has a rule (and a sample below).
+pub fn request_rule(r: &Request) -> &'static str {
+    match r {
+        Request::Hello(_) => "hello",
+        Request::Status(_) => "status",
+        Request::ListProfiles(_) => "list-profiles",
+        Request::Events(_) => "events",
+        Request::InputState(_) => "input-state",
+        Request::GetSection(_) => "get-section",
+        Request::Begin(_) => "begin",
+        Request::Put(_) => "put",
+        Request::Apply(_) => "apply",
+        Request::Save(_) => "save",
+        Request::Revert(_) => "revert",
+        Request::ClearProfile(_) => "clear-profile",
+        Request::SetProfileMeta(_) => "set-profile-meta",
+        Request::SetProfile(_) => "set-profile",
+        Request::ClearGameSlot(_) => "clear-game-slot",
+        Request::SetMode(_) => "set-mode",
+        Request::Restart(_) => "restart",
+        Request::FactoryReset(_) => "factory-reset",
+    }
+}
+
+pub fn reply_rule(r: &Reply) -> &'static str {
+    match r {
+        Reply::Error(_) => "error",
+        Reply::Hello(_) => "hello-reply",
+        Reply::Status(_) => "status-reply",
+        Reply::ListProfiles(_) => "profile-list",
+        Reply::Events(_) => "event-batch",
+        Reply::InputState(_) => "input-state-reply",
+        Reply::GetSection(_) => "section-data",
+        Reply::Done { .. } => "done",
+    }
+}
+
+/// The Rust types of the messages and their parts, with their CDDL rule:
+/// the CDDL must name each.
+pub const TYPES: &[(&str, &str)] = &[
+    ("Hello", "hello-body"),
+    ("Status", "status-body"),
+    ("ListProfiles", "list-profiles-body"),
+    ("Events", "events-body"),
+    ("InputState", "input-state-body"),
+    ("GetSection", "get-section-body"),
+    ("Begin", "begin-body"),
+    ("Put", "put-body"),
+    ("Apply", "apply-body"),
+    ("Save", "save-body"),
+    ("Revert", "revert-body"),
+    ("ClearProfile", "clear-profile-body"),
+    ("SetProfileMeta", "set-profile-meta-body"),
+    ("SetProfile", "set-profile-body"),
+    ("ClearGameSlot", "clear-game-slot-body"),
+    ("SetMode", "set-mode-body"),
+    ("Restart", "restart-body"),
+    ("FactoryReset", "factory-reset-body"),
+    ("Error", "error-body"),
+    ("HelloReply", "hello-reply-body"),
+    ("StatusReply", "status-reply-body"),
+    ("ProfileList", "profile-list-body"),
+    ("ProfileEntry", "profile-entry"),
+    ("EventBatch", "event-batch-body"),
+    ("Event", "event"),
+    ("EventKind", "event-kind"),
+    ("InputEdge", "input-edge"),
+    ("InputStateReply", "input-state-reply-body"),
+    ("SectionData", "section-data-body"),
+    ("SectionRef", "section-ref"),
+    ("Done", "done-body"),
+    ("SlotHash", "slot-hash"),
+    ("Effect", "effect"),
+    ("RestartTarget", "restart-target"),
+    ("CapSet", "capabilities"),
+    ("ModelData", "model-data"),
+    ("KeyData", "key-data"),
+    ("LabelsData", "labels"),
+    ("Source", "source"),
+    ("FaceCode", "face"),
+    ("SizeCode", "size"),
+    ("Name", "name"),
+    ("FieldPath", "field-path"),
+    ("InputMode", "input-mode"),
+    ("KeyAction", "key-action"),
+];
+
+pub struct Sample {
+    pub name: String,
+    pub rule: Rule,
+    pub bytes: Vec<u8>,
+}
+
+fn req(name: &str, r: Request) -> Sample {
+    let mut buf = [0u8; 1024];
+    let n = r.encode(&mut buf).unwrap();
+    Sample { name: format!("{:02}-{name}.req.cbor", r.id()), rule: Rule::Request, bytes: buf[..n].to_vec() }
+}
+
+fn rep(name: &str, r: Reply) -> Sample {
+    let mut buf = [0u8; 1024];
+    let n = r.encode(&mut buf).unwrap();
+    Sample { name: format!("{:02}-{name}.rep.cbor", r.id()), rule: Rule::Reply, bytes: buf[..n].to_vec() }
+}
+
+pub fn factory_profile_bytes() -> Vec<u8> {
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let n = encode_section(&factory_default(&S16).to_record(), &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
+pub fn model_data_bytes() -> Vec<u8> {
+    let mut buf = [0u8; model::MAX_MODEL_DATA_LEN];
+    let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
+    minicbor::encode(ModelView::new(&BOARD, &S16), &mut cur).unwrap();
+    let n = cur.position();
+    buf[..n].to_vec()
+}
+
+pub fn hello_reply() -> HelloReply<'static> {
+    HelloReply {
+        magic: HELLO_MAGIC,
+        major: MAJOR,
+        minor: MINOR,
+        nonce: 0x1234,
+        token: 0xA1B2_C3D4,
+        capabilities: Cap::ALL
+            .iter()
+            .filter(|c| **c != Cap::RestartConfigIdentity)
+            .fold(CapSet::new(), |s, c| s.with_cap(*c)),
+        build_id: "059fcae+",
+        board_uid: [0xE6, 0x61, 0x38, 0x52, 0x83, 0x2F, 0x1A, 0x2B],
+        board: BOARD.id,
+        board_name: BOARD.name,
+        model_id: S16.id,
+        model_hash: model_hash(&BOARD, &S16),
+        key_count: S16.keys.len() as u8,
+        modes: List::from_slice(&[
+            InputMode::XInput,
+            InputMode::Hid,
+            InputMode::Keyboard,
+            InputMode::Switch,
+            InputMode::Learn,
+        ]),
+        slot_count: MAX_PROFILES as u8,
+        name_len: NAME_LEN as u8,
+        staging_len: 2048,
+    }
+}
+
+/// Every message, at least once.
+pub fn samples() -> Vec<Sample> {
+    let profile = factory_profile_bytes();
+    let profile: &'static [u8] = profile.leak();
+    let model = model_data_bytes();
+    let model: &'static [u8] = model.leak();
+    let section = SectionRef::Profile(0);
+    let mut v = vec![
+        // Direct reads.
+        req("hello", Request::Hello(Hello { nonce: 0x1234 })),
+        req("status", Request::Status(Status {})),
+        req("list-profiles", Request::ListProfiles(ListProfiles { first: 0 })),
+        req("events", Request::Events(Events { since: 300 })),
+        req("input-state", Request::InputState(InputState {})),
+        // Submit, then collect.
+        req("get-section", Request::GetSection(GetSection { section: SectionRef::Model, offset: 448 })),
+        req("begin", Request::Begin(Begin { expect_config_gen: 41 })),
+        req("put", Request::Put(Put { section, offset: 0, bytes: &profile[..40] })),
+        req("apply", Request::Apply(Apply { len: 40, crc: crc::crc32(&profile[..40]) })),
+        req("save", Request::Save(Save { force: None })),
+        req("revert", Request::Revert(Revert {})),
+        req("clear-profile", Request::ClearProfile(ClearProfile { slot: 5 })),
+        req(
+            "set-profile-meta",
+            Request::SetProfileMeta(SetProfileMeta {
+                slot: 1,
+                name: Some(text("Street Fighter 6")),
+                enabled: Some(true),
+            }),
+        ),
+        req("set-profile", Request::SetProfile(SetProfile { slot: 1, persist: false })),
+        req("clear-game-slot", Request::ClearGameSlot(ClearGameSlot {})),
+        req("set-mode", Request::SetMode(SetMode { mode: Some(InputMode::Hid), one_boot: true })),
+        req("restart", Request::Restart(Restart { into: Some(RestartTarget::Pad) })),
+        req("factory-reset", Request::FactoryReset(FactoryReset { confirm_token: Some(0x0BAD_CAFE) })),
+        // Extra shapes.
+        req("save-force", Request::Save(Save { force: Some(0x7777_0001) })),
+        req("put-game-slot", Request::Put(Put { section: SectionRef::GameSlot, offset: 0, bytes: profile })),
+        req("get-section-meta", Request::GetSection(GetSection { section: SectionRef::ProfileMeta(15), offset: 0 })),
+        req("factory-reset-ask", Request::FactoryReset(FactoryReset { confirm_token: None })),
+    ];
+
+    let mut entries = List::new();
+    for (slot, name, enabled) in [(0u8, "Default", true), (1, "Street Fighter 6", true), (4, "Tekken", false)] {
+        let hash = if slot == 0 { factory_default(&S16).content_hash() } else { 0x1000_0000 + slot as u32 };
+        entries.push(ProfileEntry { slot, name: text(name), enabled, hash }).unwrap();
+    }
+    let mut events = List::new();
+    let down = |seq, t, key, action| Event {
+        seq,
+        time_us: t,
+        kind: Some(EventKind::Input(InputEdge { key, down: true, action: Some(action), queued_us: Some(180) })),
+    };
+    events.push(down(300, 1_000_000, keys::B1.0, KeyAction::Button(Button::South))).unwrap();
+    events
+        .push(Event {
+            seq: 301,
+            time_us: 1_016_000,
+            kind: Some(EventKind::Input(InputEdge {
+                key: keys::B1.0,
+                down: false,
+                action: Some(KeyAction::Button(Button::South)),
+                queued_us: None,
+            })),
+        })
+        .unwrap();
+    events.push(down(302, 1_020_000, keys::UP.0, KeyAction::Dpad(Direction::Up))).unwrap();
+    events
+        .push(Event {
+            seq: 303,
+            time_us: 1_030_000,
+            kind: Some(EventKind::Input(InputEdge { key: keys::TURBO.0, down: true, action: None, queued_us: None })),
+        })
+        .unwrap();
+    for (seq, kind) in [
+        (304, EventKind::SystemLayer(true)),
+        (305, EventKind::ProfileChanged(2)),
+        (306, EventKind::ModeChanged(InputMode::Hid)),
+        (307, EventKind::ConfigChanged(42)),
+        (308, EventKind::GameSlotSet),
+        (309, EventKind::GameSlotCleared),
+        (310, EventKind::RestartPending),
+    ] {
+        events.push(Event { seq, time_us: 1_040_000 + seq as u32, kind: Some(kind) }).unwrap();
+    }
+
+    let mut ignored = List::new();
+    ignored.push(text("profile[0].#9")).unwrap();
+    let mut hashes = List::new();
+    hashes.push(SlotHash { slot: 0, hash: factory_default(&S16).content_hash() }).unwrap();
+
+    v.extend([
+        rep("hello", Reply::Hello(hello_reply())),
+        rep(
+            "status",
+            Reply::Status(StatusReply {
+                mode: Some(InputMode::XInput),
+                profile: 1,
+                flags: status_flags::UNSAVED | status_flags::GAME_SLOT,
+                uptime_ms: 3_600_000,
+                config_gen: 42,
+                profiles_gen: 7,
+                last_result: 0,
+                event_seq: 311,
+            }),
+        ),
+        rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
+        rep("events", Reply::Events(EventBatch { events, next: 311, more: false })),
+        rep(
+            "input-state",
+            Reply::InputState(InputStateReply {
+                keys: 1 << keys::B1.0 | 1 << keys::UP.0,
+                buttons: Button::South.buttons().0 as u64,
+                dpad: Direction::Up.dpad().0,
+                event_seq: 311,
+            }),
+        ),
+        rep(
+            "get-section",
+            Reply::GetSection(SectionData {
+                section: SectionRef::Model,
+                offset: 448,
+                total: model.len() as u16,
+                bytes: &model[448..model.len().min(896)],
+                crc: crc::crc32(model),
+            }),
+        ),
+    ]);
+    // Each request that changes something, with its Done.
+    let done = |effect| Done { effect: Some(effect), ..Default::default() };
+    v.extend([
+        rep(
+            "begin",
+            Reply::Done { to: envelope::id::BEGIN, done: Done { config_gen: Some(41), ..Default::default() } },
+        ),
+        rep("put", Reply::Done { to: envelope::id::PUT, done: Done { staged: Some(40), ..Default::default() } }),
+        rep(
+            "apply",
+            Reply::Done {
+                to: envelope::id::APPLY,
+                done: Done {
+                    effect: Some(Effect::Live),
+                    ignored: Some(ignored),
+                    config_gen: Some(42),
+                    profiles_gen: Some(8),
+                    hashes: Some(hashes),
+                    game_hash: None,
+                    staged: None,
+                },
+            },
+        ),
+        rep("save", Reply::Done { to: envelope::id::SAVE, done: done(Effect::Live) }),
+        rep(
+            "revert",
+            Reply::Done { to: envelope::id::REVERT, done: Done { config_gen: Some(43), ..done(Effect::Live) } },
+        ),
+        rep(
+            "clear-profile",
+            Reply::Done {
+                to: envelope::id::CLEAR_PROFILE,
+                done: Done { config_gen: Some(44), profiles_gen: Some(9), ..done(Effect::Live) },
+            },
+        ),
+        rep(
+            "set-profile-meta",
+            Reply::Done {
+                to: envelope::id::SET_PROFILE_META,
+                done: Done { config_gen: Some(45), profiles_gen: Some(10), ..done(Effect::Live) },
+            },
+        ),
+        rep("set-profile", Reply::Done { to: envelope::id::SET_PROFILE, done: done(Effect::Live) }),
+        rep("clear-game-slot", Reply::Done { to: envelope::id::CLEAR_GAME_SLOT, done: done(Effect::Live) }),
+        rep("set-mode", Reply::Done { to: envelope::id::SET_MODE, done: done(Effect::NeedsRestart) }),
+        rep("restart", Reply::Done { to: envelope::id::RESTART, done: done(Effect::Reenumerates) }),
+        rep("factory-reset", Reply::Done { to: envelope::id::FACTORY_RESET, done: done(Effect::Reenumerates) }),
+        // Errors.
+        rep(
+            "error-validation",
+            Reply::Error({
+                let e =
+                    pad_config::GlobalRecord { fn_hold_ms: Some(1), ..Default::default() }.resolve(&S16).unwrap_err();
+                pad_proto::Error::from_config(&e)
+            }),
+        ),
+        rep(
+            "error-newer-config",
+            Reply::Error(pad_proto::Error {
+                confirm_token: Some(0x7777_0001),
+                ..pad_proto::Error::with_text(Code::NewerConfig)
+            }),
+        ),
+        rep("error-bad-token", Reply::Error(pad_proto::Error::new(Code::BadToken))),
+        rep(
+            "game-slot-apply",
+            Reply::Done {
+                to: envelope::id::APPLY,
+                done: Done {
+                    game_hash: Some(factory_default(&S16).content_hash()),
+                    config_gen: Some(46),
+                    ..done(Effect::Live)
+                },
+            },
+        ),
+    ]);
+    v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });
+    v
+}
+
+/// Whole frames: the header and a message.
+pub fn frames() -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 1024];
+    let n =
+        Request::Begin(Begin { expect_config_gen: 41 }).to_frame(Header::request(0xA1B2_C3D4, 7), &mut buf).unwrap();
+    out.push(("frame-begin.req.bin".into(), buf[..n].to_vec()));
+    let n = Reply::Status(StatusReply {
+        mode: Some(InputMode::XInput),
+        profile: 0,
+        flags: 0,
+        uptime_ms: 1000,
+        config_gen: 1,
+        profiles_gen: 1,
+        last_result: 0,
+        event_seq: 0,
+    })
+    .to_frame(Header::reply(0, 0), &mut buf)
+    .unwrap();
+    out.push(("frame-status-direct.rep.bin".into(), buf[..n].to_vec()));
+    out.push(("frame-pending.rep.bin".into(), Header::pending(0xA1B2_C3D4, 7).to_bytes().to_vec()));
+    let mut events = List::new();
+    events.push(Event { seq: 9, time_us: 5000, kind: Some(EventKind::SystemLayer(false)) }).unwrap();
+    let n = Reply::Events(EventBatch { events, next: 10, more: false }).to_frame(Header::event(), &mut buf).unwrap();
+    out.push(("frame-event-push.bin".into(), buf[..n].to_vec()));
+    out
+}

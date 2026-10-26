@@ -4,7 +4,8 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Parts A and B are built (2026-10-26).
+2026-10-25, for the owner's review. Parts A and B are built, and the
+host side of part C (2026-10-26).
 
 ## Goal and exit test
 
@@ -28,7 +29,7 @@ Exit test, on the S16:
 |---|---|---|---|
 | A | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
 | B | **Done** (2026-10-26, [below](#part-b-storage-done)). Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-store`, `pad-rp/src/storage.rs` | – (keys and bytes only) |
-| C | The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
+| C | **Host side done (2026-10-26)**: `crates/pad-proto`, see [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26): the constants, the framing and its 64-byte packets, the messages, the error codes, the session and retry state machines, the CDDL file and the golden fixtures. To do: the firmware side, `pad-rp/src/channel.rs`. The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
 | E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode. The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
 | G | A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LEDs (one entry with two axes: Left/Right the LED effect, Up/Down the brightness; the LEDs themselves are the live preview, and the picker line shows both, "◀ Static ▶ ▲▼ 60% A1 keep"; M2 has only the current effect, M3 adds the others), BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |

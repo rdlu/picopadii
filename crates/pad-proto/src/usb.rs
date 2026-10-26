@@ -1,0 +1,67 @@
+//! The USB side of the channel: the setup packet of EP0 and the vendor
+//! interface of the PC identities (design §8.11). Plain numbers; no USB
+//! stack types.
+//!
+//! **Why these values.** Each must differ from what a host or a driver
+//! already uses on our IDs (`1209:0001`–`0004`, `045E:028E`, `0F0D:0092`):
+//!
+//! - The fork's channel is `bRequest 0x47`, `wIndex 0x50nn`. Ours is
+//!   `0x70` and `0x70nn`, so neither firmware mistakes the other's probe;
+//!   an unknown vendor request stalls at once (§8.11).
+//! - The MS OS 2.0 vendor code is the `bRequest` that Windows sends to read
+//!   the MS OS 2.0 descriptor set. It must not be the channel's (§8.11), so
+//!   it is `0x71`. `0x72` is kept for the WebUSB landing page of the config
+//!   identity (M4).
+//! - The interface: class `0xFF`, subclass `0x70`, protocol `0x02`. Linux
+//!   binds a driver to a vendor-class interface only through an entry with
+//!   that class in its match table. In Linux 7.3 (`modules.alias`, checked
+//!   2026-10-26), no driver matches class `0xFF` for any vendor; on our
+//!   vendor IDs only xpad matches it, with subclass `0x5D` (protocols
+//!   `0x01` and `0x81`; vendors `045E`, `0F0D` and `1209`, the last for the
+//!   Ardwiino pads) and subclass `0x47` protocol `0xD0` (the Xbox One path,
+//!   `045E` and `0F0D`). No entry anywhere has subclass `0x70`, so no
+//!   driver binds the fifth interface. usbhid matches class `0x03` only.
+//!   On Windows, xusb22 matches `Class_FF&SubClass_5D&Prot_01` and the
+//!   `XUSB10` compatible ID; xboxgip matches subclass `0x47`. WinUSB binds
+//!   our interface through its MS OS 2.0 compatible ID.
+//! - The protocol byte is the major version of the framing (§8.2), so a
+//!   host knows from sysfs alone whether it can speak to the interface.
+
+/// `bRequest` of every channel request on EP0.
+pub const REQUEST: u8 = 0x70;
+
+/// The high byte of `wIndex` in every channel request: `wIndex` is
+/// `0x70nn`, `nn` is the [`Ep0Op`](crate::ep0::Ep0Op).
+pub const WINDEX_TAG: u8 = 0x70;
+
+/// `bRequest` of the MS OS 2.0 descriptor request (the vendor code in
+/// the BOS platform capability).
+pub const MS_OS_20_VENDOR_CODE: u8 = 0x71;
+
+/// Kept for the WebUSB platform capability of the config identity (M4).
+pub const WEBUSB_VENDOR_CODE: u8 = 0x72;
+
+/// `bmRequestType` of an IN request: device to host, vendor, device.
+pub const REQUEST_TYPE_IN: u8 = 0xC0;
+
+/// `bmRequestType` of an OUT request: host to device, vendor, device.
+pub const REQUEST_TYPE_OUT: u8 = 0x40;
+
+/// The vendor interface: `bInterfaceClass`.
+pub const INTERFACE_CLASS: u8 = 0xFF;
+
+/// The vendor interface: `bInterfaceSubClass`. No driver matches it.
+pub const INTERFACE_SUBCLASS: u8 = 0x70;
+
+/// The vendor interface: `bInterfaceProtocol`, the framing's major.
+pub const INTERFACE_PROTOCOL: u8 = crate::MAJOR as u8;
+
+/// The vendor interface's string (`iInterface`): the passive signature
+/// that gamepadii reads in sysfs before it sends any request (§8.11).
+/// Fixed: it never changes with the version.
+pub const INTERFACE_STRING: &str = "pad-proto control channel";
+
+/// The interrupt endpoints of the vendor interface: packet size and
+/// interval (ms).
+pub const PACKET_LEN: usize = 64;
+pub const INTERVAL_MS: u8 = 1;

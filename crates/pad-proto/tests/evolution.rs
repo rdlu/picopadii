@@ -1,0 +1,178 @@
+//! The rules of §8.4 between versions: an unknown field is skipped, a
+//! missing optional field is `None`, an unknown code is "not set", an
+//! unknown message is a clean error.
+
+use minicbor::Encoder;
+use minicbor::encode::write::Cursor;
+use pad_config::InputMode;
+use pad_proto::error::Code;
+use pad_proto::*;
+
+/// CBOR written with `f`.
+fn cbor(f: impl FnOnce(&mut Encoder<&mut Cursor<&mut [u8]>>)) -> Vec<u8> {
+    let mut buf = [0u8; 512];
+    let mut cur = Cursor::new(&mut buf[..]);
+    f(&mut Encoder::new(&mut cur));
+    let n = cur.position();
+    buf[..n].to_vec()
+}
+
+#[test]
+fn an_unknown_field_is_skipped() {
+    // [7, {0: 41, 9: "from a newer host", 10: [1, 2]}]
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(7).unwrap().map(3).unwrap();
+        e.u8(0).unwrap().u32(41).unwrap();
+        e.u8(9).unwrap().str("from a newer host").unwrap();
+        e.u8(10).unwrap().array(2).unwrap().u8(1).unwrap().u8(2).unwrap();
+    });
+    assert_eq!(Request::decode(&b).unwrap(), Request::Begin(Begin { expect_config_gen: 41 }));
+
+    // A Status reply with a field 20 from a newer pad.
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(2).unwrap().map(9).unwrap();
+        for (k, v) in [(0u8, 1u64), (1, 2), (2, 0), (3, 99), (4, 5), (5, 6), (6, 0), (7, 8)] {
+            e.u8(k).unwrap().u64(v).unwrap();
+        }
+        e.u8(20).unwrap().map(1).unwrap().u8(0).unwrap().bool(true).unwrap();
+    });
+    let Reply::Status(s) = Reply::decode(&b).unwrap() else { panic!() };
+    assert_eq!((s.mode, s.profile, s.uptime_ms, s.event_seq), (Some(InputMode::Hid), 2, 99, 8));
+}
+
+#[test]
+fn a_missing_optional_field_is_none() {
+    // [13, {0: 3}]: a rename with neither field changes nothing.
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(13).unwrap().map(1).unwrap().u8(0).unwrap().u8(3).unwrap();
+    });
+    assert_eq!(
+        Request::decode(&b).unwrap(),
+        Request::SetProfileMeta(SetProfileMeta { slot: 3, name: None, enabled: None })
+    );
+    // [10, {}]: a Save with no force.
+    assert_eq!(Request::decode(&[0x82, 0x0A, 0xA0]).unwrap(), Request::Save(Save { force: None }));
+    // [9, {}]: a Done with nothing set.
+    assert_eq!(Reply::decode(&[0x82, 0x09, 0xA0]).unwrap(), Reply::Done { to: 9, done: Done::default() });
+}
+
+#[test]
+fn a_missing_required_field_is_a_bad_message() {
+    // [14, {0: 1}]: SetProfile with no persist.
+    let e = Request::decode(&[0x82, 0x0E, 0xA1, 0x00, 0x01]).unwrap_err();
+    assert_eq!(e, Code::BadMessage);
+}
+
+#[test]
+fn an_unknown_code_is_not_set() {
+    // SetMode { mode: 9 }: a mode from a newer host.
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(16).unwrap().map(2).unwrap();
+        e.u8(0).unwrap().u8(9).unwrap();
+        e.u8(1).unwrap().bool(false).unwrap();
+    });
+    assert_eq!(Request::decode(&b).unwrap(), Request::SetMode(SetMode { mode: None, one_boot: false }));
+
+    // An event of a kind this host does not know, between two it knows.
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(4).unwrap().map(3).unwrap();
+        e.u8(0).unwrap().array(3).unwrap();
+        for (seq, kind) in [(1u16, 5u8), (2, 42), (3, 6)] {
+            e.map(3).unwrap();
+            e.u8(0).unwrap().u16(seq).unwrap();
+            e.u8(1).unwrap().u32(100).unwrap();
+            e.u8(2).unwrap().array(1).unwrap().u8(kind).unwrap();
+        }
+        e.u8(1).unwrap().u16(4).unwrap();
+        e.u8(2).unwrap().bool(false).unwrap();
+    });
+    let Reply::Events(batch) = Reply::decode(&b).unwrap() else { panic!() };
+    let kinds: Vec<_> = batch.events.iter().map(|e| (e.seq, e.kind)).collect();
+    assert_eq!(kinds, [(1, Some(EventKind::GameSlotSet)), (2, None), (3, Some(EventKind::GameSlotCleared))]);
+
+    // An input edge whose action is a newer code: the edge stays.
+    let b = cbor(|e| {
+        e.map(3).unwrap();
+        e.u8(0).unwrap().u8(4).unwrap();
+        e.u8(1).unwrap().bool(true).unwrap();
+        e.u8(2).unwrap().array(1).unwrap().u8(77).unwrap();
+    });
+    let edge: InputEdge = minicbor::decode(&b).unwrap();
+    assert_eq!(edge, InputEdge { key: 4, down: true, action: None, queued_us: None });
+
+    // Hello's modes: an unknown mode is left out of the list.
+    let b = cbor(|e| {
+        e.array(3).unwrap().u8(0).unwrap().u8(40).unwrap().u8(4).unwrap();
+    });
+    let modes: List<InputMode, 16> = minicbor::decode(&b).unwrap();
+    assert_eq!(modes.0.as_slice(), [InputMode::XInput, InputMode::Learn]);
+}
+
+#[test]
+fn capabilities_are_a_set_of_numbers() {
+    let caps = CapSet::new().with_cap(Cap::Ep0).with_cap(Cap::Transactions).with(200).with(5000);
+    let mut buf = [0u8; 32];
+    let mut cur = Cursor::new(&mut buf[..]);
+    minicbor::encode(caps, &mut cur).unwrap();
+    let n = cur.position();
+    // 5000 does not fit the 256-bit set: not sent; [0, 4, 200], sorted.
+    assert_eq!(&buf[..n], [0x83, 0x00, 0x04, 0x18, 0xC8]);
+    // A pad's numbers that this host does not know are kept as numbers;
+    // one too large to hold is skipped.
+    let b = cbor(|e| {
+        e.array(4).unwrap().u8(4).unwrap().u16(201).unwrap().u32(70_000).unwrap().u8(0).unwrap();
+    });
+    let got: CapSet = minicbor::decode(&b).unwrap();
+    assert_eq!(got.iter().collect::<Vec<_>>(), [0, 4, 201]);
+    assert!(got.has(Cap::Transactions) && !got.has(Cap::FactoryReset));
+}
+
+#[test]
+fn an_unknown_message_is_a_clean_error() {
+    assert_eq!(Request::decode(&[0x82, 0x18, 0x63, 0xA0]).unwrap_err(), Code::UnknownMessage);
+    assert_eq!(Reply::decode(&[0x82, 0x18, 0x63, 0xA0]).unwrap_err(), Code::UnknownMessage);
+    // Not [id, body].
+    assert_eq!(Request::decode(&[0xA0]).unwrap_err(), Code::BadFrame);
+    assert_eq!(Request::decode(&[0x83, 0x01, 0xA0, 0x00]).unwrap_err(), Code::BadFrame);
+    // Bytes after the message.
+    assert_eq!(Request::decode(&[0x82, 0x02, 0xA0, 0x00]).unwrap_err(), Code::BadFrame);
+    // A body of the wrong shape.
+    assert_eq!(Request::decode(&[0x82, 0x02, 0x80]).unwrap_err(), Code::BadMessage);
+}
+
+/// A reply from a later minor of this major: every reply keeps decoding
+/// with fields added. Each golden reply with a field 99 added at the end
+/// of its body map still decodes to the same value.
+#[test]
+fn every_golden_reply_takes_a_new_field() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut n = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        if !name.ends_with(".cbor") || name.starts_with("model-data") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let grown = add_field(&bytes);
+        if name.ends_with(".rep.cbor") {
+            assert_eq!(Reply::decode(&grown).unwrap(), Reply::decode(&bytes).unwrap(), "{name}");
+        } else {
+            assert_eq!(Request::decode(&grown).unwrap(), Request::decode(&bytes).unwrap(), "{name}");
+        }
+        n += 1;
+    }
+    assert!(n > 30);
+}
+
+/// `[id, {…}]` with `99: "new"` added to the body map (the map's length
+/// is below 24, so its header is one byte).
+fn add_field(msg: &[u8]) -> Vec<u8> {
+    let mut v = msg.to_vec();
+    assert_eq!(v[0], 0x82);
+    let at = if v[1] < 24 { 2 } else { 3 };
+    assert!((0xA0..0xB7).contains(&v[at]), "a small map");
+    v[at] += 1;
+    v.extend_from_slice(&[0x18, 0x63, 0x63, b'n', b'e', b'w']);
+    v
+}

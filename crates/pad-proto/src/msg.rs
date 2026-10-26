@@ -1,0 +1,673 @@
+//! The message bodies (design §8.10). Each is a CBOR map keyed by the
+//! field's fixed index (`#[n(k)]`); an index is never reused, an unknown
+//! field is skipped, and a field added after minor 0 is an `Option`, so a
+//! missing one decodes as `None` (§8.4). An enum field decodes with
+//! pad-config's [`lenient`]: an unknown code reads as `None`.
+//!
+//! The envelope (`[id, body]`, the message IDs) is in [`crate::envelope`].
+
+use crate::error::FieldPath;
+use crate::list::{CapSet, List};
+use minicbor::{Decode, Encode};
+use pad_config::codes::lenient;
+use pad_config::{InputMode, KeyAction, SectionId, WireText};
+
+/// A profile name on the wire: at most 16 bytes of UTF-8 (§8.10).
+pub type Name = WireText<{ pad_config::NAME_LEN }>;
+
+// --- direct reads ---------------------------------------------------------
+
+/// Opens a session: the reply has the token for the requests that need
+/// one. On EP0 the nonce is `wValue`. The token stays the same for the
+/// whole USB session (from enumeration to reset), so a second program
+/// (waybar) that sends Hello does not break the first one's session.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Hello {
+    /// Echoed in the reply, so the host knows the reply is for it.
+    #[n(0)]
+    pub nonce: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Status {}
+
+/// The profile slots from `first` on; on EP0 `first` is `wValue`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ListProfiles {
+    #[n(0)]
+    pub first: u8,
+}
+
+/// The events from seq `since` on; on EP0 `since` is `wValue`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Events {
+    #[n(0)]
+    pub since: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct InputState {}
+
+// --- submit, then collect -------------------------------------------------
+
+/// A section on the channel. CBOR: `[code]` or `[code, slot]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(flat)]
+pub enum SectionRef {
+    /// pad-config's `GlobalRecord`.
+    #[n(0)]
+    Global,
+    /// A slot's name and cycle flag (`ProfileMetaRecord`), 0-based.
+    #[n(1)]
+    ProfileMeta(#[n(0)] u8),
+    /// A slot's content (`ProfileRecord`), 0-based.
+    #[n(2)]
+    Profile(#[n(0)] u8),
+    /// The game slot's content (`ProfileRecord`): RAM only, never saved.
+    #[n(3)]
+    GameSlot,
+    /// The model data ([`ModelData`](crate::ModelData)): read only.
+    #[n(4)]
+    Model,
+    /// The model this pad is set to (pad-config's `ModelRecord`).
+    #[n(5)]
+    ModelId,
+}
+
+impl SectionRef {
+    /// The pad-config section; `None` for the model data, which is not a
+    /// config section.
+    pub const fn section_id(self) -> Option<SectionId> {
+        match self {
+            Self::Global => Some(SectionId::Global),
+            Self::ProfileMeta(n) => Some(SectionId::ProfileMeta(n)),
+            Self::Profile(n) => Some(SectionId::Profile(n)),
+            Self::GameSlot => Some(SectionId::GameSlot),
+            Self::ModelId => Some(SectionId::Model),
+            Self::Model => None,
+        }
+    }
+
+    pub const fn from_section_id(id: SectionId) -> Self {
+        match id {
+            SectionId::Global => Self::Global,
+            SectionId::ProfileMeta(n) => Self::ProfileMeta(n),
+            SectionId::Profile(n) => Self::Profile(n),
+            SectionId::GameSlot => Self::GameSlot,
+            SectionId::Model => Self::ModelId,
+        }
+    }
+
+    /// A `Put` may write it.
+    pub const fn writable(self) -> bool {
+        !matches!(self, Self::Model)
+    }
+}
+
+/// Reads a section, in parts: the reply has at most [`CHUNK_LEN`] bytes
+/// from `offset`, and the section's total length.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct GetSection {
+    #[n(0)]
+    pub section: SectionRef,
+    #[n(1)]
+    pub offset: u16,
+}
+
+/// The most section bytes in one `Put` or one `SectionData`: the frame
+/// with the rest of the message stays under 512 bytes.
+pub const CHUNK_LEN: usize = 448;
+
+/// Starts a transaction, if the config in RAM is still the one the host
+/// read (an optimistic lock): else `301 ConfigChanged`. Drops any staged
+/// bytes of an earlier transaction.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Begin {
+    #[n(0)]
+    pub expect_config_gen: u32,
+}
+
+/// Stages a part of a section. `offset` is where the part goes in the
+/// section's bytes and must be the length staged so far for that section
+/// (0 starts it). Nothing changes until `Apply`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Put<'a> {
+    #[n(0)]
+    pub section: SectionRef,
+    #[n(1)]
+    pub offset: u16,
+    #[b(2)]
+    #[cbor(with = "minicbor::bytes")]
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Put<'a> {
+    /// The `Put`s that stage all of `bytes` as `section`.
+    pub fn chunks(section: SectionRef, bytes: &'a [u8]) -> impl Iterator<Item = Put<'a>> {
+        bytes.chunks(CHUNK_LEN).enumerate().map(move |(i, b)| Put { section, offset: (i * CHUNK_LEN) as u16, bytes: b })
+    }
+}
+
+/// Ends a transaction: checks the length and the CRC-32 of every staged
+/// byte (the `Put` bytes in the order the pad took them), validates each
+/// staged section against the model, and makes them live in RAM. Writes
+/// no flash. A failed `Apply` changes nothing and ends the transaction.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Apply {
+    #[n(0)]
+    pub len: u32,
+    /// pad-config's [`crc32`](pad_config::crc::crc32).
+    #[n(1)]
+    pub crc: u32,
+}
+
+/// Writes the RAM config to flash: the sections that changed, never the
+/// game slot. Over a record from a newer firmware it fails with
+/// `302 NewerConfig` and a confirm token; `force` with that token saves.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Save {
+    #[n(0)]
+    pub force: Option<u32>,
+}
+
+/// Reloads the RAM config from flash, with no restart. Drops a staged
+/// transaction.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Revert {}
+
+/// Empties a slot (RAM; `Save` keeps it).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ClearProfile {
+    #[n(0)]
+    pub slot: u8,
+}
+
+/// Renames a slot or sets its cycle flag, with no profile write (RAM;
+/// `Save` keeps it). A field not sent is not changed.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct SetProfileMeta {
+    #[n(0)]
+    pub slot: u8,
+    #[n(1)]
+    pub name: Option<Name>,
+    #[n(2)]
+    pub enabled: Option<bool>,
+}
+
+/// Switches the active profile, between two passes, with no restart.
+/// `persist`: also the profile at boot (the global `default_profile`, in
+/// RAM; `Save` keeps it).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct SetProfile {
+    #[n(0)]
+    pub slot: u8,
+    #[n(1)]
+    pub persist: bool,
+}
+
+/// Drops the game slot; the stored active profile runs again.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ClearGameSlot {}
+
+/// The input mode at the next boot: for that boot only (`one_boot`), or
+/// as the global `default_mode` (RAM; `Save` keeps it). The reply says
+/// `NeedsRestart`; `Restart` does it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct SetMode {
+    /// `None` after decoding: a code this firmware does not know
+    /// (`207 UnknownCode`).
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub mode: Option<InputMode>,
+    #[n(1)]
+    pub one_boot: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum RestartTarget {
+    /// The pad again, in its boot mode.
+    #[n(0)]
+    Pad,
+    /// The config identity (M4).
+    #[n(1)]
+    ConfigIdentity,
+    /// The RP2040 boot ROM (BOOTSEL).
+    #[n(2)]
+    Bootsel,
+}
+
+/// Restarts after the reply has gone out (the pad waits until the host
+/// collected it, or 100 ms).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Restart {
+    /// `None` after decoding: a target this firmware does not know.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub into: Option<RestartTarget>,
+}
+
+/// Erases the config storage. Without a token, or with a wrong one, it
+/// fails with `305 ConfirmNeeded` and a fresh token; the host asks the
+/// user and sends it again with that token. Its own capability; gamepadii
+/// does not send it in M2.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct FactoryReset {
+    #[n(0)]
+    pub confirm_token: Option<u32>,
+}
+
+// --- replies --------------------------------------------------------------
+
+/// The longest `build_id`, board ID and board name, in bytes.
+pub const BUILD_ID_LEN: usize = 32;
+pub const BOARD_ID_LEN: usize = 24;
+pub const BOARD_NAME_LEN: usize = 32;
+
+/// The most capabilities a pad lists, so that `HelloReply` fits a frame.
+pub const MAX_CAPS: usize = 64;
+
+/// The reply to `Hello`.
+#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HelloReply<'a> {
+    /// [`HELLO_MAGIC`](crate::HELLO_MAGIC).
+    #[n(0)]
+    pub magic: u32,
+    #[n(1)]
+    pub major: u16,
+    #[n(2)]
+    pub minor: u16,
+    /// The host's nonce.
+    #[n(3)]
+    pub nonce: u16,
+    /// The session token, never 0.
+    #[n(4)]
+    pub token: u32,
+    /// [`Cap`] numbers; at most [`MAX_CAPS`].
+    #[n(5)]
+    pub capabilities: CapSet,
+    /// The build: the git hash and `+` when the tree was dirty
+    /// (`059fcae+`). Opaque; compared byte for byte (a deny list). At most
+    /// [`BUILD_ID_LEN`] bytes.
+    #[b(6)]
+    pub build_id: &'a str,
+    /// The flash unique ID: tells two pads apart.
+    #[n(7)]
+    #[cbor(with = "minicbor::bytes")]
+    pub board_uid: [u8; 8],
+    /// The board's ID in the board data (`haute42-cosmox`), at most
+    /// [`BOARD_ID_LEN`] bytes.
+    #[b(8)]
+    pub board: &'a str,
+    /// The board's name (`Haute42 COSMOX`), at most [`BOARD_NAME_LEN`]
+    /// bytes.
+    #[b(9)]
+    pub board_name: &'a str,
+    /// The model's ID (`haute42-s16`).
+    #[b(10)]
+    pub model_id: &'a str,
+    /// [`model_hash`](crate::model_hash): the CRC-32 of the model data, so
+    /// a host can keep a copy and read it again only when it changed.
+    #[n(11)]
+    pub model_hash: u32,
+    /// The model's key count.
+    #[n(12)]
+    pub key_count: u8,
+    /// The input modes this build has.
+    #[n(13)]
+    pub modes: List<InputMode, 16>,
+    /// Profile slots: 16.
+    #[n(14)]
+    pub slot_count: u8,
+    /// The longest profile name, in bytes: 16.
+    #[n(15)]
+    pub name_len: u8,
+    /// The most bytes one transaction can stage.
+    #[n(16)]
+    pub staging_len: u16,
+}
+
+/// A capability: a message or a behaviour that a host may use only when
+/// `Hello` lists it (§8.4, §8.7). A number is never reused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u16)]
+pub enum Cap {
+    /// The channel on EP0: direct reads, submit and collect.
+    Ep0 = 0,
+    /// The vendor interface: requests on the interrupt endpoints.
+    VendorInterface = 1,
+    /// Events pushed on the vendor interface's IN endpoint.
+    EventPush = 2,
+    /// `Status`, `ListProfiles`, `Events`, `InputState`, `GetSection`.
+    Reads = 3,
+    /// `Begin`, `Put`, `Apply`, `Save`, `Revert`.
+    Transactions = 4,
+    /// `ClearProfile`, `SetProfileMeta`, `SetProfile`.
+    Slots = 5,
+    /// The game slot section and `ClearGameSlot`.
+    GameSlot = 6,
+    /// `SetMode`.
+    SetMode = 7,
+    /// `Restart { into: Pad }`.
+    Restart = 8,
+    /// `Restart { into: Bootsel }`.
+    RestartBootsel = 9,
+    /// `Restart { into: ConfigIdentity }` (M4).
+    RestartConfigIdentity = 10,
+    /// `FactoryReset`.
+    FactoryReset = 11,
+    /// `GetSection(Model)`: the model data.
+    ModelData = 12,
+}
+
+impl Cap {
+    pub const ALL: [Cap; 13] = [
+        Self::Ep0,
+        Self::VendorInterface,
+        Self::EventPush,
+        Self::Reads,
+        Self::Transactions,
+        Self::Slots,
+        Self::GameSlot,
+        Self::SetMode,
+        Self::Restart,
+        Self::RestartBootsel,
+        Self::RestartConfigIdentity,
+        Self::FactoryReset,
+        Self::ModelData,
+    ];
+}
+
+impl CapSet {
+    pub const fn with_cap(self, c: Cap) -> Self {
+        self.with(c as u16)
+    }
+
+    pub const fn has(&self, c: Cap) -> bool {
+        self.contains(c as u16)
+    }
+}
+
+/// `StatusReply::flags`.
+pub mod status_flags {
+    /// The RAM config differs from flash (the unsaved icon).
+    pub const UNSAVED: u32 = 1 << 0;
+    /// The system layer is open.
+    pub const SYSTEM_LAYER: u32 = 1 << 1;
+    /// A stored record is from a newer firmware (§8.7, guardrail 5).
+    pub const NEWER_CONFIG: u32 = 1 << 2;
+    /// The game slot is the active profile.
+    pub const GAME_SLOT: u32 = 1 << 3;
+    /// A change waits for a restart.
+    pub const RESTART_PENDING: u32 = 1 << 4;
+    /// A transaction is open (`Begin` with no `Apply` yet).
+    pub const TRANSACTION: u32 = 1 << 5;
+}
+
+/// The reply to `Status`: one direct read, all that waybar needs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct StatusReply {
+    /// The input mode now.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub mode: Option<InputMode>,
+    /// The active stored profile slot (with the game slot flag, the slot
+    /// that runs again when the game slot is cleared).
+    #[n(1)]
+    pub profile: u8,
+    /// [`status_flags`]; a host ignores a bit it does not know.
+    #[n(2)]
+    pub flags: u32,
+    #[n(3)]
+    pub uptime_ms: u64,
+    /// Goes up at each change of the config in RAM.
+    #[n(4)]
+    pub config_gen: u32,
+    /// Goes up when a profile's name, slot or content changes.
+    #[n(5)]
+    pub profiles_gen: u32,
+    /// The code of the last submitted request's reply: 0 when it worked.
+    #[n(6)]
+    pub last_result: u16,
+    /// The seq that the next event gets.
+    #[n(7)]
+    pub event_seq: u16,
+}
+
+/// One slot in [`ProfileList`].
+#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ProfileEntry {
+    #[n(0)]
+    pub slot: u8,
+    #[n(1)]
+    pub name: Name,
+    /// In the profile cycle.
+    #[n(2)]
+    pub enabled: bool,
+    /// pad-config's `Profile::content_hash`: the content without the name
+    /// and the flag.
+    #[n(3)]
+    pub hash: u32,
+}
+
+/// The reply to `ListProfiles`: the slots from `first` on that hold a
+/// profile, in slot order; empty slots are left out.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ProfileList {
+    #[n(0)]
+    pub entries: List<ProfileEntry, { pad_config::MAX_PROFILES }>,
+    /// The first slot not looked at, when the reply was full: ask again
+    /// from there.
+    #[n(1)]
+    pub next: Option<u8>,
+}
+
+/// The most events in one [`EventBatch`]: the largest batch fits a frame.
+pub const MAX_EVENTS: usize = 16;
+
+/// The reply to `Events`, and the frame the pad pushes on the vendor
+/// interface (with `FLAG_EVENT`).
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct EventBatch {
+    /// In seq order. A first seq after the `since` asked for is a gap:
+    /// the ring dropped events; read `InputState`.
+    #[n(0)]
+    pub events: List<Event, MAX_EVENTS>,
+    /// The seq after the last event here: the next `since`.
+    #[n(1)]
+    pub next: u16,
+    /// More events wait: ask again at once.
+    #[n(2)]
+    pub more: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Event {
+    /// Wraps at 65536.
+    #[n(0)]
+    pub seq: u16,
+    /// The pad's clock, in µs; wraps after about 71 minutes. For deltas.
+    #[n(1)]
+    pub time_us: u32,
+    /// `None` after decoding: a kind this host does not know.
+    #[n(2)]
+    #[cbor(decode_with = "lenient")]
+    pub kind: Option<EventKind>,
+}
+
+/// What happened. CBOR: `[code]` or `[code, arg]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(flat)]
+pub enum EventKind {
+    /// A key went down or up.
+    #[n(0)]
+    Input(#[n(0)] InputEdge),
+    /// The active stored profile changed (a slot, 0-based).
+    #[n(1)]
+    ProfileChanged(#[n(0)] u8),
+    /// The input mode changed (a `SetMode` or the mode picker: for the
+    /// next boot).
+    #[n(2)]
+    ModeChanged(#[n(0)] InputMode),
+    /// The system layer opened (`true`) or closed.
+    #[n(3)]
+    SystemLayer(#[n(0)] bool),
+    /// The config in RAM changed; the new `config_gen`.
+    #[n(4)]
+    ConfigChanged(#[n(0)] u32),
+    /// The game slot became the active profile.
+    #[n(5)]
+    GameSlotSet,
+    /// The game slot was cleared.
+    #[n(6)]
+    GameSlotCleared,
+    /// A change waits for a restart.
+    #[n(7)]
+    RestartPending,
+}
+
+/// An input edge: both sides, the key and what it did (§8.5).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct InputEdge {
+    /// The key ID (pad-boards).
+    #[n(0)]
+    pub key: u8,
+    /// Down (`true`) or up.
+    #[n(1)]
+    pub down: bool,
+    /// The logical result: the action the key ran. Not set when the key
+    /// ran no action of a profile (the Fn key, the system layer).
+    #[n(2)]
+    #[cbor(decode_with = "lenient")]
+    pub action: Option<KeyAction>,
+    /// From the edge to the queued report that carries it, in µs.
+    #[n(3)]
+    pub queued_us: Option<u16>,
+}
+
+/// The reply to `InputState`: the state now, to resync after a gap.
+///
+/// Indexes 4–9 are kept for the sticks and the triggers (`lx`, `ly`,
+/// `rx`, `ry`, `lt`, `rt`), and 10 for a list of keys held on a model
+/// with more than 64 keys. The S16 sends none of them.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct InputStateReply {
+    /// Keys held: bit `n` is key ID `n`.
+    #[n(0)]
+    pub keys: u64,
+    /// Logical buttons: bit `n` is pad-config's `Button` code `n`
+    /// (`south` = 0 … `misc1` = 13). The table is fixed; no names on the
+    /// wire.
+    #[n(1)]
+    pub buttons: u64,
+    /// The D-pad: bit `n` is pad-config's `Direction` code `n` (up 0,
+    /// down 1, left 2, right 3).
+    #[n(2)]
+    pub dpad: u8,
+    /// The seq that the next event gets: read `Events` from here.
+    #[n(3)]
+    pub event_seq: u16,
+}
+
+/// The reply to `GetSection`: a part of the section's bytes. For a config
+/// section, the bytes are the pad-config record; for `Model`, the
+/// [`ModelData`](crate::ModelData).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct SectionData<'a> {
+    #[n(0)]
+    pub section: SectionRef,
+    #[n(1)]
+    pub offset: u16,
+    /// The section's length; 0 when the slot is empty.
+    #[n(2)]
+    pub total: u16,
+    #[b(3)]
+    #[cbor(with = "minicbor::bytes")]
+    pub bytes: &'a [u8],
+    /// The CRC-32 of all `total` bytes, to check the parts once joined.
+    #[n(4)]
+    pub crc: u32,
+}
+
+/// What a change did (§8.3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Effect {
+    /// Running now.
+    #[n(0)]
+    Live,
+    /// Runs after a restart.
+    #[n(1)]
+    NeedsRestart,
+    /// The pad leaves the bus and comes back (a restart, a mode change).
+    #[n(2)]
+    Reenumerates,
+}
+
+/// A profile hash after a write.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct SlotHash {
+    #[n(0)]
+    pub slot: u8,
+    #[n(1)]
+    pub hash: u32,
+}
+
+/// The most field paths in `Done::ignored`.
+pub const MAX_IGNORED: usize = 8;
+
+/// The reply to every request that changes something. Each field is set
+/// only when it means something for that request.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct Done {
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub effect: Option<Effect>,
+    /// The fields of the write that this firmware does not know and did
+    /// not apply (§8.7, guardrail 4); at most [`MAX_IGNORED`].
+    #[n(1)]
+    pub ignored: Option<List<FieldPath, MAX_IGNORED>>,
+    /// After the change.
+    #[n(2)]
+    pub config_gen: Option<u32>,
+    #[n(3)]
+    pub profiles_gen: Option<u32>,
+    /// The hash of each stored profile that the request wrote.
+    #[n(4)]
+    pub hashes: Option<List<SlotHash, { pad_config::MAX_PROFILES }>>,
+    /// The game slot's hash, when the request wrote it.
+    #[n(5)]
+    pub game_hash: Option<u32>,
+    /// `Put`: the bytes staged so far in this transaction.
+    #[n(6)]
+    pub staged: Option<u16>,
+}

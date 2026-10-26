@@ -374,6 +374,213 @@ in the gamepadii session):
 - Our flash tool refuses, or warns, until gamepadii has a backup that it
   can import.
 
+#### As built (M2 part C, host side, `crates/pad-proto`, 2026-10-26)
+
+The crate is `no_std` with no allocator, and the firmware will use the
+same code. It has the constants, the framing, the messages, the error
+codes, the session state machines, the CDDL spec and the golden
+fixtures. The firmware glue (`pad-rp/src/channel.rs`) comes later. MSRV
+1.99, the workspace's `rust-version`, the same as gamepadii's.
+
+**Constants** (`pad_proto::usb`, `pad_proto`):
+
+| What | Value | Why |
+|---|---|---|
+| `bRequest` of the channel | `0x70` | not the fork's `0x47`, so neither firmware takes the other's probe; an unknown request stalls at once |
+| `wIndex` | `0x70nn`, `nn` the op | not the fork's `0x50nn` |
+| MS OS 2.0 vendor code | `0x71` | must differ from the channel's request |
+| WebUSB vendor code | `0x72` | kept for the config identity (M4) |
+| Vendor interface class, subclass, protocol | `0xFF`, `0x70`, `0x02` | see below; the protocol byte is the major |
+| `iInterface` | `pad-proto control channel` | the passive signature; never changes with the version |
+| Interrupt endpoints | 64-byte packets, 1 ms | §8.11 |
+| `HELLO_MAGIC` | `0x50414450` (`PADP`) | |
+| Version | major 2, minor 0 | the fork's channel is 1 |
+
+Why the class codes are safe: Linux binds a driver to a vendor-class
+interface only through a match on that class. The `modules.alias` of
+Linux 7.3 (checked 2026-10-26) has no driver that matches class `0xFF`
+for any vendor. On our vendor IDs (`1209`, `045E`, `0F0D`), only xpad
+matches it: subclass `0x5D` with protocol `0x01` or `0x81` (`1209` is
+there for the Ardwiino pads), and subclass `0x47` with protocol `0xD0`
+(`045E` and `0F0D`). No entry has subclass `0x70`. usbhid matches
+class `0x03` only. On Windows, xusb22 matches
+`Class_FF&SubClass_5D&Prot_01` and the `XUSB10` compatible ID, and
+xboxgip matches subclass `0x47`. WinUSB binds our interface through its
+MS OS 2.0 compatible ID.
+
+**EP0** (`pad_proto::ep0`): `bmRequestType 0xC0` (IN) or `0x40` (OUT),
+`bRequest 0x70`.
+
+| `wIndex` | Direction | `wValue` | What |
+|---|---|---|---|
+| `0x7001` | IN | host nonce | `Hello` |
+| `0x7002` | IN | 0 | `Status` |
+| `0x7003` | IN | first slot | `ListProfiles` |
+| `0x7004` | IN | `since` seq | `Events` |
+| `0x7005` | IN | 0 | `InputState` |
+| `0x7020` | OUT | 0 | Submit: one request frame |
+| `0x7021` | IN | seq | Collect: the reply, or a Pending frame |
+
+**Framing** (`pad_proto::frame`): an 8-byte header (token `u32`, seq
+`u16`, flags `u16`, all little-endian), then one CBOR message
+`[id, body]`. A frame is at most 512 bytes on both transports, so the
+firmware's buffers have a fixed size (a new capability can raise this on
+the vendor interface later). Flags: 1 reply, 2 pending (a header with no
+message), 4 event (a push: seq 0, token 0). A request with an unknown
+flag is refused (`106`). A direct read's reply has token 0 and seq 0.
+Seq 0 is never a submitted request's.
+
+**64-byte packets.** A frame goes out as 64-byte packets, and a short
+packet ends it: a zero-length packet when the length is a multiple of
+64. This is how USB ends a transfer, so a host reads one frame with one
+transfer of 512 bytes (libusb, WinUSB and WebUSB all complete a
+transfer on a short packet). It needs no length bytes, and it resyncs:
+a reader that starts in the middle of a frame gets a tail that does not
+decode, and its next transfer starts at a frame. A length prefix would
+need a marker in each packet for that. `Packets` splits a frame,
+`Reassembler` joins one (it drops a frame over 512 bytes and reads the
+next one).
+
+**Session and safe retries** (`pad_proto::session`). The first `Hello`
+after enumeration makes the token. Each later `Hello` returns the same
+token until a bus reset, so waybar's `Hello` does not end the TUI's
+session. A direct read needs a `Hello` first, but no token. A submitted
+request needs the token. The pad works on one request at a time.
+`ReplyCache` keeps the last request's seq, the CRC-32 of its frame and
+its reply. The same seq **with the same bytes** gets the cached reply
+(`Replay`) or, while the work runs, `InWork` (Pending on EP0). Another
+request meanwhile is `Busy` (`300`, or a stalled OUT on EP0). The bytes
+are compared because a second program that starts again at seq 1 must
+not get another program's reply.
+
+**Messages** (`pad_proto::msg`, `pad_proto::envelope`). A reply has the
+ID of its request; `0` is `Error`.
+
+| ID | Request (body fields) | Reply | Kind |
+|---|---|---|---|
+| 1 | `Hello { nonce }` | `HelloReply { magic, major, minor, nonce, token, capabilities, build_id, board_uid (8 bytes), board, board_name, model_id, model_hash, key_count, modes, slot_count, name_len, staging_len }` | direct |
+| 2 | `Status {}` | `StatusReply { mode, profile, flags, uptime_ms, config_gen, profiles_gen, last_result, event_seq }` | direct |
+| 3 | `ListProfiles { first }` | `ProfileList { entries: [{ slot, name, enabled, hash }], next }` | direct |
+| 4 | `Events { since }` | `EventBatch { events: [{ seq, time_us, kind }], next, more }` | direct |
+| 5 | `InputState {}` | `InputStateReply { keys, buttons, dpad, event_seq }`; 4–9 kept for the sticks and triggers, 10 for a key list | direct |
+| 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc }` | submit |
+| 7 | `Begin { expect_config_gen }` | `Done` | submit |
+| 8 | `Put { section, offset, bytes }` | `Done { staged }` | submit |
+| 9 | `Apply { len, crc }` | `Done { effect, ignored, config_gen, profiles_gen, hashes, game_hash }` | submit |
+| 10 | `Save { force }` | `Done` | submit |
+| 11 | `Revert {}` | `Done` | submit |
+| 12 | `ClearProfile { slot }` | `Done` | submit |
+| 13 | `SetProfileMeta { slot, name, enabled }` | `Done` | submit |
+| 14 | `SetProfile { slot, persist }` | `Done` | submit |
+| 15 | `ClearGameSlot {}` | `Done` | submit |
+| 16 | `SetMode { mode, one_boot }` | `Done { effect: NeedsRestart }` | submit |
+| 17 | `Restart { into }` | `Done { effect: Reenumerates }` | submit |
+| 18 | `FactoryReset { confirm_token }` | `Done`, or error `305` with a token | submit |
+
+- Sections (`SectionRef`, `[code]` or `[code, slot]`): 0 global,
+  1 slot meta, 2 slot content, 3 game slot, 4 model data (read only),
+  5 model ID. The bytes of a config section are its pad-config record
+  (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
+  largest profile measures 264 B, so one `Put` holds it.
+- `Put` offsets are contiguous for each section. `Apply`'s CRC-32 covers
+  every `Put`'s bytes in the order the pad took them.
+- **Model data** (`ModelData`, section 4): the model's ID, name, source
+  status, plate size, the key diameters, and for each key its ID,
+  board name, face, position, size, LED indexes and printed labels. The
+  firmware encodes it straight from pad-boards with `ModelView`, with no
+  list in RAM. The S16's is 730 bytes (two parts). `model_hash` in
+  `Hello` is its CRC-32.
+- Events (`EventKind`, `[code]` or `[code, arg]`): 0 input edge
+  `{ key, down, action (the logical result, a pad-config key action),
+  queued_us }`, 1 profile changed (slot), 2 mode changed, 3 system layer
+  (open), 4 config changed (`config_gen`), 5 game slot set, 6 game slot
+  cleared, 7 restart pending. At most 16 in a batch; an unknown kind
+  decodes as "not set" and keeps its seq. The pad pushes the same
+  `EventBatch` on the vendor interface with flag 4.
+- `InputStateReply`: `buttons` bit *n* is pad-config's `Button` code
+  *n* (0 `south` … 13 `misc1`); `dpad` bit *n* is `Direction` *n*
+  (0 up, 1 down, 2 left, 3 right).
+- `Done.ignored`: the paths of the fields in a write that this firmware
+  does not know (`profile[3].#9`), at most 8 (`pad_proto::ignored`).
+  It covers a section's own fields; an unknown action code inside a key
+  map drops that key and is not listed yet.
+- **Capabilities** (`Cap`, a sorted CBOR array, not tag 258, at most
+  64): 0 EP0 channel, 1 vendor interface, 2 event push, 3 reads
+  (`Status` to `GetSection`), 4 transactions, 5 slots (`ClearProfile`,
+  `SetProfileMeta`, `SetProfile`), 6 game slot, 7 `SetMode`, 8 `Restart`
+  to the pad, 9 to BOOTSEL, 10 to the config identity (M4), 11
+  `FactoryReset`, 12 model data.
+- Decisions made while building: `Pending` is a header flag, not a
+  message. `SetProfile { persist }` also sets `default_profile` in RAM,
+  and `Save` keeps it (no flash write as a side effect). `Save { force }`
+  takes the confirm token from the `302` error, and `FactoryReset` takes
+  the one from `305`. The game slot has **no name**. It would need a
+  section that pad-config does not have (`Slot::Game.meta()` is
+  `None`), and the host that wrote the slot knows its name. If the OLED
+  should show it, a `GameSlotMeta` section is a new section code later.
+- The largest messages: `SectionData` 474 B, `ProfileList` with 16 full
+  entries 472 B, `Put` 464 B, `Done` 463 B, `EventBatch` with 16 input
+  edges 459 B, `HelloReply` 323 B. All are under the 504 bytes after the
+  header (`tests/sizes.rs`).
+
+**Errors** (`pad_proto::error`): `Error { code, text, path,
+confirm_token }`. The text is at most 48 bytes and the path at most 32.
+A code is never reused. A host that does not know a code uses its
+group.
+
+| Code | Name | When |
+|---|---|---|
+| 100 | `BadFrame` | shorter than the header, not `[id, body]`, bytes after it |
+| 101 | `NoSession` | a request before `Hello` |
+| 102 | `BadToken` | not the session's token |
+| 103 | `UnknownSeq` | `Collect` for a seq with no reply |
+| 104 | `TooLarge` | a frame over 512 bytes |
+| 105 | `UnknownMessage` | an unknown message ID |
+| 106 | `UnknownFlags` | an unknown header flag |
+| 107 | `BadMessage` | the body does not decode |
+| 108 | `NotSupported` | a message whose capability is absent (in this build or identity) |
+| 109 | `BadSeq` | seq 0 in a submitted request |
+| 200 | `Invalid` | not valid; the text says why |
+| 201 | `KeyNotOnModel` | pad-config `ErrorKind::KeyNotOnModel` |
+| 202 | `KeySetTwice` | `ErrorKind::KeySetTwice` |
+| 203 | `OutOfRange` | `ErrorKind::OutOfRange`; the text has the range |
+| 204 | `TooLong` | `ErrorKind::TooLong` (a name over 16 bytes) |
+| 205 | `TooMany` | `ErrorKind::TooMany` |
+| 206 | `UnknownModel` | `ErrorKind::UnknownModel` |
+| 207 | `UnknownCode` | an enum code the firmware needs but does not know (`SetMode`) |
+| 208 | `BadCrc` | `Apply`: CRC-32 mismatch |
+| 209 | `BadLength` | `Apply`: length mismatch, or a section over its maximum |
+| 210 | `BadOffset` | `Put` not contiguous, `GetSection` past the end |
+| 211 | `BadSection` | a section this request cannot use (a `Put` of the model data) |
+| 212 | `BadSlot` | a slot out of range |
+| 213 | `BadRecord` | staged bytes that do not decode as the section's record |
+| 214 | `StagingFull` | over Hello's `staging_len` |
+| 215 | `BootselLockout` | kept: a write that would lock out BOOTSEL (§6.7) |
+| 300 | `Busy` | another request is in work |
+| 301 | `ConfigChanged` | `Begin`: `config_gen` is not the expected one |
+| 302 | `NewerConfig` | `Save` over a newer firmware's record; has a confirm token |
+| 303 | `NeedsRestart` | not possible until a restart |
+| 304 | `NoTransaction` | `Put` or `Apply` with no `Begin` |
+| 305 | `ConfirmNeeded` | `FactoryReset` without the right token; has a new one |
+| 400 | `StorageFull` | no room in the config storage |
+| 401 | `WriteFailed` | a flash write or erase failed |
+| 402 | `ReadFailed` | a stored record could not be read |
+
+**The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
+(RFC 8610) has every message, body, field index and code.
+`crates/pad-proto/tests/fixtures/` has the golden bytes (51 files). There are 44
+messages, at least one request and one reply for each ID
+(`NN-name.req.cbor`, `NN-name.rep.cbor`), the S16's model data and its
+hash, four whole frames, and the EP0 setup packets. A deliberate change
+rewrites them with `PAD_PROTO_BLESS=1 cargo test -p pad-proto --test
+golden`, the same mechanism as pad-config. The `cddl` crate (0.10.7, a
+dev-dependency) validates every fixture against the CDDL in the tests.
+The tests also check that the CDDL has a rule for each Rust message type
+(an exhaustive match: a new message does not build without one). The
+evolution tests check that an unknown field is skipped, a missing
+optional field is `None`, an unknown code or event kind is "not set",
+and that each golden reply still decodes with a new field added.
+
 ### 8.11 The transport in M2 (2026-10-26)
 
 The owner asked for the best transport, not the fork's shape. gamepadii
