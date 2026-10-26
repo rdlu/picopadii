@@ -640,3 +640,8 @@ only, the vendor interface ff/70/02 unbound.
 | Step | Result |
 |---|---|
 | N1. Fn on the key map | pass: Turbo shows while held; `evtest` quiet (T3 fixed) |
+| N2. Long hold | opens at 5 s, not 3: the global saved in round 8 (L9) holds 5000, because a save writes every field (`resolve.rs`), so a new factory default never reaches a saved pad. Fix: a save writes only the fields that differ from the defaults |
+| N3. Fn + Home | pass |
+| N4. Fn + Start | pass. Owner: with the layer's name in the bar, the icon goes left of the title in every layer; no badge at the bottom right |
+| N5. Fn + Select | pass (the same note) |
+| N6. Fn + Capture | works; owner: more profiles, P1–P4 alone at the bottom looks odd. Fix: P1–P16 on the 16 keys that are not the special four |
