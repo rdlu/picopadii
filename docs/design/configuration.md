@@ -284,6 +284,26 @@ plug-in, as the fork's one-boot mode; the save key makes it the default.
 Two other ways stay: a key held at plug-in (M1, it does not change the
 saved default) and gamepadii (`SetMode`).
 
+**The profile's mode** (decided 2026-10-26). A profile can have an
+input mode (optional; empty means the global default mode). The pad
+reads it only at plug-in, so a profile switch never makes the pad leave
+the bus in the middle of a game. At plug-in the mode is the first of:
+
+1. a boot key held;
+2. the mode of the profile that starts (the saved default profile);
+3. the global default mode (XInput).
+
+When the active profile's mode differs from the running mode, the mode
+is **pending**: the OLED marks the mode with a pending icon (after the
+name, or a changed mode icon in the icon sidebar), until the next
+plug-in. In the system layer the input mode key then offers **apply
+now**: one press re-enumerates in the pending mode, for a PC game that
+the user paused first. On a console a wrong mode is not recognised at
+all, so nothing is lost by a change there. Proposal, to test: if the
+host has not configured the device in the running mode (no
+`SET_CONFIGURATION`, or no report was ever read), the pad applies a
+pending mode at once.
+
 **Boot keys** (decided 2026-10-25, built in M1, `pad-rp/src/profile.rs`). Hold one
 key while you plug in the pad; the pad starts in that mode for this boot.
 With no key held, the pad starts in the default mode of the profile

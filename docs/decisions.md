@@ -43,6 +43,10 @@ decision. Each line links to the section that has the details.
   pid.codes when public (their decision). A pad is recognised by its
   vendor interface signature and `Hello`, not by its ID.
   ([§8.6](design/control-channel.md), [§8.11](design/control-channel.md))
+- A profile can have an input mode, read only at plug-in (boot key, then
+  the starting profile's mode, then the global default). A different
+  mode is pending, shown by an icon, and "apply now" in the system layer
+  re-enumerates. (2026-10-26, [§7.4](design/configuration.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
