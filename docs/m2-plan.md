@@ -115,6 +115,15 @@ the new firmware on it.
    shows an **unsaved icon**, not text: a small disk with a mark,
    drawn for every theme and the icon sidebar.
 
+## Latency check for the channel
+
+The channel must not move the input timing. A hardware round with the
+`measure` build checks it: the latency (M0 mean about 0.65 ms) and the
+pass time with no host on the channel, then with a host that reads
+`Status` 1000 times a second, then with the TUI's event stream. The
+result must stay within the M0 numbers. A `Save` is the only accepted
+pause (one erase at a time, about 45 ms), and only when the user asks.
+
 ## Risks
 
 - **The flash write stops the input.** An erase stops both cores for
