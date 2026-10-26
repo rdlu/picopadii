@@ -275,6 +275,70 @@ in the crate. CI tests the current gamepadii against the fixtures of
 every released firmware minor, and the current firmware against records
 and messages from older minors.
 
+### 8.10 The M2 message set (joint session draft, 2026-10-26)
+
+Draft from the joint session with gamepadii. It refines §8.2 and §8.3;
+where they differ, this section wins. Field indexes are fixed when the
+`pad-proto` fixtures are committed.
+
+**Where it lives.** `pad-proto` is a crate in this repository.
+gamepadii uses it as a path dependency while both are local. Its MSRV
+is gamepadii's `rust-version` (1.99). No public gamepadii text names this
+repository until it is public.
+
+**Direct reads** (one IN transfer, no token, data already in RAM):
+
+| Message | `wValue` | Reply |
+|---|---|---|
+| `Hello` | host nonce | magic, major 2, minor, capabilities, `build_id`, token, board ID (the flash unique ID), board name, `model_id`, `model_hash`, the modes this build has |
+| `Status` | – | mode, active profile slot, flags (unsaved, system layer open, newer config, game slot active), uptime, `config_gen`, `profiles_gen`, last result |
+| `ListProfiles` | first slot | up to 16 × `{ slot, name, enabled, hash }`; the pad keeps the hashes in RAM (computed at boot and after each write) |
+| `Events` | `since` seq | a batch of events (§8.5); each input edge has the key ID and the logical result |
+| `InputState` | – | keys held (by key ID), logical buttons (neutral names), D-pad; sticks and triggers later |
+
+`config_gen` goes up on each change of the config in RAM;
+`profiles_gen` goes up only when a profile's name, slot or content
+changes. The TUI reads `ListProfiles` only when `profiles_gen` changed.
+waybar reads `Status` only: one direct read per run.
+
+**Submit, then collect** (`OUT` with the token, then `IN` until the
+reply is not `Pending`):
+
+- `GetSection { id, offset }`: `id` is `Global`, `Profile(n)`,
+  `GameSlot`, or `Model`. `Model` is the model data: keys with ID, name,
+  position, size and printed labels, and the plate. A host can draw the
+  pad with no board file.
+- The transaction: `Begin`, `Put { section, offset, bytes }`,
+  `Apply { target: Ram | Flash, len, crc }`, `Save`, `Revert`. The
+  `GameSlot` section is RAM only: `Apply` to `Flash` on it is an error.
+  gamepadii's play start writes it, play stop clears it
+  (`ClearGameSlot`), and a restart clears it too.
+- `SetProfile { slot, persist }`, `SetMode { mode, one_boot }`,
+  `Restart { into }`, `FactoryReset { confirm_token }`.
+
+**Errors.** A stable `code: u16` and an optional short text and field
+path. Code groups: 1xx transport and framing (bad token, bad seq, too
+large), 2xx validation (a key not on the model, a value out of range,
+a bad CRC), 3xx state (busy, newer config, needs a restart), 4xx
+storage (flash full, write failed). gamepadii maps the groups to its
+exit codes (4 transport, 5 user action).
+
+**Rates.** The TUI live screens poll `Events` each 10–33 ms and `Status`
+each 100 ms. The event ring holds at least 64 events (about 1 s of fast
+play); after a gap the host reads `InputState`.
+
+**Import from GP2040-CE** (§7.3). gamepadii already reads the whole fork
+config (channel v1.6 `READ_CONFIG`, plus the per-profile reads), so fork
+item 1 does not block M2. gamepadii keeps the fork's config as an
+opaque blob, and its import reads the decoded web-config JSON of the
+backup. Proposed by gamepadii, for the owner:
+
+- An import from a raw `picotool save` dump (no gamepadii backup) needs a
+  protobuf decoder: in gamepadii's `gp2040` backend, behind a feature.
+  Never in the firmware (§7.3).
+- Our flash tool refuses, or warns, until gamepadii has a backup that it
+  can import.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
