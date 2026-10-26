@@ -87,11 +87,11 @@ decision. Each line links to the section that has the details.
   setting in the system layer.
 - A Turbo tap alone cycles a zen mode (owner, 2026-10-26): zen (a
   minimal OLED, the LEDs at 10 %), then off (the OLED and the LEDs
-  off), then back to normal. Proposed details, to confirm: the state
-  is not saved (a plug-in starts normal); zen shows only the profile
-  name and the mode icon, moved by a pixel now and then against
-  burn-in; a press of Turbo + a special key still opens its layer from
-  any zen state.
+  off), then back to normal. The state is not saved (a plug-in starts
+  normal); zen shows only the profile name and the mode icon (no pixel
+  shift: the owner sees no burn-in risk on this panel); Turbo + a
+  special key still opens its layer from any zen state. A tap is
+  Turbo pressed and released within about 300 ms with no other key.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
