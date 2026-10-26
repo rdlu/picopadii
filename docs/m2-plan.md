@@ -55,6 +55,25 @@ gamepadii before a flash, and put the fork back after (from the full
 backup, `~/.local/share/picopadii/backups/`), unless the owner keeps
 the new firmware on it.
 
+## Notes from part A (2026-10-26)
+
+- **Key maps are laid over the model's defaults, key by key**, with
+  explicit "none" entries. A record from an older firmware or for
+  another model then still works: a key it does not name keeps its
+  default. A `Put` stages a whole section; the overlay applies when the
+  section is resolved.
+- **The schema version** is in each record. Decode does not refuse a
+  higher one (unknown fields are skipped); a save over a record from a
+  newer firmware is refused unless forced (§8.7, rule 5). Part B and D
+  build that check.
+- **Turbo** is data only in M2 (`KeyAction::Turbo`, the Fn tap); the
+  engine comes with the turbo feature.
+- **The factory defaults** are written for the COSMOX board in
+  `pad-config`'s `factory.rs`. They move into the board files when a
+  second board comes (M4).
+- The limits: Fn hold 0.5–10 s, LED brightness in percent (default 37),
+  a slot with no meta is unnamed and enabled.
+
 ## Decisions for the owner
 
 1. **The Fn key on the S16** (updated 2026-10-25). "Fn key" is only
