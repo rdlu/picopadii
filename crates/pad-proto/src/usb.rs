@@ -66,6 +66,17 @@ pub const INTERFACE_STRING: &str = "pad-proto control channel";
 pub const PACKET_LEN: usize = 64;
 pub const INTERVAL_MS: u8 = 1;
 
+/// The vendor interface's endpoints in every PC identity: IN 7, OUT 7.
+/// A host takes them from the interface descriptor; these are for a test
+/// or a quick tool.
+pub const EP_IN: u8 = 0x87;
+pub const EP_OUT: u8 = 0x07;
+
+/// The device interface GUID that the MS OS 2.0 descriptors register for
+/// the vendor interface: a Windows host finds the channel by it (WinUSB,
+/// `SetupDiGetClassDevs` with `DIGCF_DEVICEINTERFACE`).
+pub const DEVICE_INTERFACE_GUID: &str = "{322E3D9D-9982-41F8-9303-AB4256016C2F}";
+
 /// The USB identities of this firmware, for a host to find a pad:
 /// `(vendor ID, product ID, name, has the vendor interface)`. The values
 /// are pad-identity's (a test checks them); the name is the input mode's

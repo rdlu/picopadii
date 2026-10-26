@@ -9,6 +9,7 @@
 
 #![no_std]
 
+pub mod channel;
 pub mod descriptors;
 pub mod hid;
 pub mod hid_gamepad;

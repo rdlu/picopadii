@@ -266,7 +266,7 @@ pub fn samples() -> Vec<Sample> {
                 enabled: Some(true),
             }),
         ),
-        req("set-profile", Request::SetProfile(SetProfile { slot: 1, persist: false })),
+        req("set-profile", Request::SetProfile(SetProfile { slot: 1, persist: false, confirm: None })),
         req("clear-game-slot", Request::ClearGameSlot(ClearGameSlot {})),
         req("set-mode", Request::SetMode(SetMode { mode: Some(InputMode::Hid), one_boot: true })),
         req("restart", Request::Restart(Restart { into: Some(RestartTarget::Pad) })),
@@ -281,6 +281,12 @@ pub fn samples() -> Vec<Sample> {
         req("put-led-preset", Request::Put(Put { section: SectionRef::LedPreset(3), offset: 0, bytes: preset })),
         req("clear-led-preset", Request::ClearLedPreset(ClearLedPreset { slot: 3 })),
         req("list-led-presets", Request::ListLedPresets(ListLedPresets { first: 0 })),
+        // The firmware side of part C: a switch that drops the unsaved
+        // changes, confirmed with the token of a 307.
+        req(
+            "set-profile-confirm",
+            Request::SetProfile(SetProfile { slot: 2, persist: false, confirm: Some(0x3070_0001) }),
+        ),
     ];
 
     let mut entries = List::new();
@@ -514,6 +520,36 @@ pub fn samples() -> Vec<Sample> {
                 let p = Profile { leds: Some(LedRef::Custom(3)), ..factory_default(&S16) };
                 let e = p.check_presets(SectionId::Profile(1), |_| false).unwrap_err();
                 pad_proto::Error::from_config(&e)
+            }),
+        ),
+    ]);
+    // The firmware side of part C: the unsaved-changes refusal of a
+    // host's SetProfile, and an input edge of a shift-layer system action.
+    v.extend([
+        rep(
+            "error-unsaved-changes",
+            Reply::Error(pad_proto::Error {
+                confirm_token: Some(0x3070_0001),
+                ..pad_proto::Error::with_text(Code::UnsavedChanges)
+            }),
+        ),
+        rep(
+            "events-system-action",
+            Reply::Events(EventBatch {
+                events: {
+                    let mut l = List::new();
+                    let edge = InputEdge {
+                        key: keys::LEFT.0,
+                        down: true,
+                        action: Some(KeyAction::SocdCycle),
+                        queued_us: None,
+                    };
+                    l.push(Event { seq: 400, time_us: 2_000_000, kind: Some(EventKind::Input(edge)) }).unwrap();
+                    l.push(Event { seq: 401, time_us: 2_000_100, kind: Some(EventKind::ConfigChanged(50)) }).unwrap();
+                    l
+                },
+                next: 402,
+                more: false,
             }),
         ),
     ]);

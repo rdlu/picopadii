@@ -2,13 +2,15 @@
 //!
 //! The capture is the starting point, not the goal (design §5). The
 //! smaller sets of the descriptor test (`docs/spike-m0.md`) must parse as
-//! valid configurations. When M0 chooses a set, these tests check that
-//! set and the capture stays as a reference.
+//! valid configurations. The capture stays the reference of the real
+//! device: `DESCRIPTORS_NO_CHANNEL` is it byte for byte. The firmware's
+//! set with the control channel's fifth interface is checked in
+//! `tests/channel.rs`.
 
 mod common;
 
 use common::{check_strings, config, parse};
-use pad_identity::xinput::{DESCRIPTORS, DESCRIPTORS_IF0, DESCRIPTORS_IF01};
+use pad_identity::xinput::{DESCRIPTORS_IF0, DESCRIPTORS_IF01, DESCRIPTORS_NO_CHANNEL as DESCRIPTORS};
 
 const CAPTURE: &[u8] = include_bytes!("fixtures/xinput-s16-gp2040.bin");
 

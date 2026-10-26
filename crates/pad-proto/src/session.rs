@@ -229,7 +229,14 @@ impl<const N: usize> ReplyCache<N> {
     /// A submitted request: its header (already checked with
     /// [`Session::check_submit`]) and its whole frame.
     pub fn admit(&mut self, header: &Header, frame: &[u8]) -> Admit {
-        let key = Key { token: header.token, seq: header.seq, crc: crc32(frame) };
+        self.admit_crc(header, crc32(frame))
+    }
+
+    /// [`Self::admit`] with the CRC-32 of the whole frame computed by the
+    /// caller: the firmware computes it before it takes the lock that
+    /// guards the cache, so the lock is held for a few word compares.
+    pub fn admit_crc(&mut self, header: &Header, frame_crc: u32) -> Admit {
+        let key = Key { token: header.token, seq: header.seq, crc: frame_crc };
         let own = self.find(key.token);
         if let Some(i) = own
             && self.entries[i].key == key

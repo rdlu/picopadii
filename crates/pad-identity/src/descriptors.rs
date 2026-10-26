@@ -66,6 +66,10 @@ pub struct Interface {
 pub struct Descriptors {
     pub device: Device,
     pub interfaces: &'static [Interface],
+    /// The Microsoft OS 2.0 descriptor set, in the identities with the
+    /// channel's vendor interface ([`crate::channel`]); the BOS then has
+    /// its platform capability ([`Self::write_bos`]).
+    pub ms_os_20: Option<&'static [u8]>,
 }
 
 impl Descriptors {
@@ -141,6 +145,38 @@ impl Descriptors {
         w.out[2] = lo;
         w.out[3] = hi;
         Some(len)
+    }
+}
+
+impl Descriptors {
+    /// The BOS descriptor as the firmware serves it (embassy-usb writes
+    /// the same bytes): the header, the USB 2.0 extension (no LPM), and
+    /// with an MS OS 2.0 set its platform capability. `None` if `out` is
+    /// too small.
+    pub fn write_bos(&self, out: &mut [u8]) -> Option<usize> {
+        let mut w = Writer { out, len: 0 };
+        let caps = if self.ms_os_20.is_some() { 2 } else { 1 };
+        w.put(&[5, 0x0F, 0, 0, caps])?;
+        w.put(&[7, 0x10, 0x02, 0, 0, 0, 0])?;
+        if let Some(set) = self.ms_os_20 {
+            let body = crate::channel::bos_platform_capability(set.len());
+            w.put(&[3 + body.len() as u8, 0x10, crate::channel::CAPABILITY_PLATFORM])?;
+            w.put(&body)?;
+        }
+        let len = w.len;
+        let [lo, hi] = (len as u16).to_le_bytes();
+        w.out[2] = lo;
+        w.out[3] = hi;
+        Some(len)
+    }
+
+    /// The index of the channel's vendor interface, if this identity has
+    /// it.
+    pub fn channel_interface(&self) -> Option<usize> {
+        self.interfaces.iter().position(|i| {
+            (i.class, i.subclass, i.protocol)
+                == (crate::channel::CLASS, crate::channel::SUBCLASS, crate::channel::PROTOCOL)
+        })
     }
 }
 

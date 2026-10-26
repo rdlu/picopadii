@@ -228,6 +228,12 @@ pub struct SetProfileMeta {
 /// Switches the active profile, between two passes, with no restart.
 /// `persist`: also the profile at boot (the global `default_profile`, in
 /// RAM; `Save` keeps it).
+///
+/// A switch drops the unsaved changes of the active profile (its name
+/// and content; only the active profile is in RAM). When it has some, the
+/// pad refuses with `307 UnsavedChanges` and a confirm token, and never
+/// asks on the OLED: the host asks its user, then sends the request
+/// again with `confirm` set to that token to drop them (or `Save` first).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct SetProfile {
@@ -235,6 +241,9 @@ pub struct SetProfile {
     pub slot: u8,
     #[n(1)]
     pub persist: bool,
+    /// The token of a `307`: switch, and drop the unsaved changes.
+    #[n(2)]
+    pub confirm: Option<u32>,
 }
 
 /// Empties a custom LED preset slot (RAM; `Save` keeps it). Refused with

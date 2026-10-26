@@ -25,3 +25,29 @@ fn the_ids_are_pad_identitys() {
         assert!(pad_proto::CDDL.contains(&format!("{name}: ")) || name == "config", "{name}");
     }
 }
+
+/// The vendor interface of `usb` is pad-identity's, in the identities
+/// that `IDENTITIES` says have it.
+#[test]
+fn the_vendor_interface_is_pad_identitys() {
+    use pad_identity::channel;
+    use pad_proto::usb;
+    assert_eq!(
+        (channel::CLASS, channel::SUBCLASS, channel::PROTOCOL, channel::STRING),
+        (usb::INTERFACE_CLASS, usb::INTERFACE_SUBCLASS, usb::INTERFACE_PROTOCOL, usb::INTERFACE_STRING)
+    );
+    assert_eq!((channel::EP_IN, channel::EP_OUT), (usb::EP_IN, usb::EP_OUT));
+    assert_eq!((channel::PACKET_LEN as usize, channel::INTERVAL_MS), (usb::PACKET_LEN, usb::INTERVAL_MS));
+    assert_eq!(channel::MS_OS_20_VENDOR_CODE, usb::MS_OS_20_VENDOR_CODE);
+    assert_eq!(channel::DEVICE_INTERFACE_GUID, usb::DEVICE_INTERFACE_GUID);
+    for (name, d) in [
+        ("xinput", xinput::DESCRIPTORS),
+        ("hid", hid_gamepad::DESCRIPTORS),
+        ("keyboard", keyboard::DESCRIPTORS),
+        ("switch", hori::DESCRIPTORS),
+        ("learn", learn::DESCRIPTORS),
+    ] {
+        let has = IDENTITIES.iter().find(|i| i.2 == name).unwrap().3;
+        assert_eq!(d.channel_interface().is_some(), has, "{name}");
+    }
+}

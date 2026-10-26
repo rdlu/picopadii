@@ -98,7 +98,7 @@ fn host_collect(pad: &Pad, request: Header) -> Got {
 }
 
 fn set_profile(slot: u8) -> Request<'static> {
-    Request::SetProfile(SetProfile { slot, persist: false })
+    Request::SetProfile(SetProfile { slot, persist: false, confirm: None })
 }
 
 #[test]

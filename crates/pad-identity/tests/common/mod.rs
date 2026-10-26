@@ -85,11 +85,14 @@ pub fn check_strings(d: &Descriptors, p: &Parsed) {
     }
 }
 
-/// Checks the HID descriptor of a one-interface HID identity against its
+/// Checks the HID descriptor of a HID identity's interface 0 against its
 /// report descriptor (HID 1.11 §6.2.1): 9 bytes, bcdHID 1.11, one report
 /// descriptor of the right length.
 pub fn check_hid_descriptor(p: &Parsed, report_descriptor: &[u8]) {
-    assert_eq!(p.classes, [0x03], "one HID interface");
+    // One HID interface, then the control channel's vendor interface in
+    // the firmware's set (M2 part C), which has no class descriptor.
+    assert_eq!(p.classes[0], 0x03, "the HID interface first");
+    assert!(p.classes[1..].iter().all(|c| *c == 0xFF), "only the vendor interface after it: {:02x?}", p.classes);
     let [(0x21, hid)] = &p.class_descriptors[..] else { panic!("one HID descriptor: {:02x?}", p.class_descriptors) };
     assert_eq!(hid.len(), 9);
     assert_eq!(hid[2..4], [0x11, 0x01], "bcdHID");

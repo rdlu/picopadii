@@ -165,7 +165,7 @@ const PAD: Interface = Interface {
     ],
 };
 
-pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[PAD] };
+pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[PAD], ms_os_20: None };
 
 /// Logical button to Switch bit.
 const BUTTONS: [(Buttons, u16); 14] = [

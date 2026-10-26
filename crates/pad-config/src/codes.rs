@@ -135,16 +135,78 @@ pub enum KeyAction {
     /// yet, so the pin map gets nothing for it.
     #[n(3)]
     Turbo,
+    // The system actions (M2 part C, §7.4): for the shift layer (Fn +
+    // key). The host never sees them: the pin map gets nothing, and the
+    // firmware runs them on the config at the key's press, as the system
+    // layer's quick functions of the same name. In the pin map or as the
+    // Fn tap they do nothing.
+    /// The next SOCD mode of the active profile.
+    #[n(4)]
+    SocdCycle,
+    /// The next D-pad mode of the active profile.
+    #[n(5)]
+    DpadCycle,
+    /// The LED brightness one step down.
+    #[n(6)]
+    BrightnessDown,
+    /// The LED brightness one step up.
+    #[n(7)]
+    BrightnessUp,
+    /// The next LED effect.
+    #[n(8)]
+    LedEffectCycle,
+    /// The previous profile in the cycle (the slots that hold a profile
+    /// and are enabled).
+    #[n(9)]
+    ProfilePrev,
+    /// The next profile in the cycle.
+    #[n(10)]
+    ProfileNext,
 }
 
 impl KeyAction {
-    /// The action that `pad_core::map` runs.
+    /// The system actions, in code order.
+    pub const SYSTEM: [KeyAction; 7] = [
+        Self::SocdCycle,
+        Self::DpadCycle,
+        Self::BrightnessDown,
+        Self::BrightnessUp,
+        Self::LedEffectCycle,
+        Self::ProfilePrev,
+        Self::ProfileNext,
+    ];
+
+    /// The action that `pad_core::map` runs. A system action runs nothing
+    /// in the map: the firmware runs it on the config ([`Self::is_system`]).
     pub const fn action(self) -> Action {
         match self {
-            Self::None | Self::Turbo => Action::None,
             Self::Button(b) => Action::Button(b.buttons()),
             Self::Dpad(d) => Action::Dpad(d.dpad()),
+            Self::None
+            | Self::Turbo
+            | Self::SocdCycle
+            | Self::DpadCycle
+            | Self::BrightnessDown
+            | Self::BrightnessUp
+            | Self::LedEffectCycle
+            | Self::ProfilePrev
+            | Self::ProfileNext => Action::None,
         }
+    }
+
+    /// A system action: the firmware runs it on the config when the key
+    /// is pressed in the shift layer.
+    pub const fn is_system(self) -> bool {
+        matches!(
+            self,
+            Self::SocdCycle
+                | Self::DpadCycle
+                | Self::BrightnessDown
+                | Self::BrightnessUp
+                | Self::LedEffectCycle
+                | Self::ProfilePrev
+                | Self::ProfileNext
+        )
     }
 
     /// The key action of a pad-core action with one button or one

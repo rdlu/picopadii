@@ -108,6 +108,11 @@ pub enum Code {
     /// (`config_gen`) and the section; do not resend blindly. A submit of
     /// the same token and seq gets it too, and is not done again.
     ReplyEvicted = 306,
+    /// `SetProfile`: the switch would drop unsaved changes of the active
+    /// profile (made on the pad or by a host). The error has a confirm
+    /// token; `SetProfile { confirm }` with it switches and drops them.
+    /// The pad never asks on its OLED for a host's switch.
+    UnsavedChanges = 307,
 
     // 4xx storage
     /// No room in the config storage.
@@ -127,7 +132,7 @@ pub enum Code {
 }
 
 impl Code {
-    pub const ALL: [Code; 37] = [
+    pub const ALL: [Code; 38] = [
         Self::BadFrame,
         Self::NoSession,
         Self::BadToken,
@@ -160,6 +165,7 @@ impl Code {
         Self::NoTransaction,
         Self::ConfirmNeeded,
         Self::ReplyEvicted,
+        Self::UnsavedChanges,
         Self::StorageFull,
         Self::WriteFailed,
         Self::ReadFailed,
@@ -208,6 +214,7 @@ impl Code {
             Self::NoTransaction => "no transaction",
             Self::ConfirmNeeded => "needs confirmation",
             Self::ReplyEvicted => "reply evicted, result unknown: read Status",
+            Self::UnsavedChanges => "unsaved changes: confirm to drop them",
             Self::StorageFull => "storage full",
             Self::WriteFailed => "flash write failed",
             Self::ReadFailed => "flash read failed",
@@ -263,8 +270,9 @@ pub struct Error {
     pub text: Option<WireText<TEXT_LEN>>,
     #[n(2)]
     pub path: Option<FieldPath>,
-    /// For [`Code::NewerConfig`] and [`Code::ConfirmNeeded`]: send the
-    /// request again with this token to confirm.
+    /// For [`Code::NewerConfig`], [`Code::ConfirmNeeded`] and
+    /// [`Code::UnsavedChanges`]: send the request again with this token to
+    /// confirm.
     #[n(3)]
     pub confirm_token: Option<u32>,
 }

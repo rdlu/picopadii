@@ -108,6 +108,38 @@ fn an_unknown_code_is_not_set() {
     assert_eq!(modes.0.as_slice(), [InputMode::XInput, InputMode::Learn]);
 }
 
+/// The firmware side of part C added `SetProfile.confirm` (index 2) and
+/// the system actions of the shift layer (`KeyAction` codes 4–10): the
+/// bytes of before still decode, and a host from before reads the new
+/// codes as "not set" (its decoder skips an unknown variant, as the
+/// edge with code 77 above shows).
+#[test]
+fn the_part_c_additions_keep_the_old_bytes() {
+    // [14, {0: 1, 1: false}]: a SetProfile from a host of before.
+    let old = [0x82, 0x0E, 0xA2, 0x00, 0x01, 0x01, 0xF4];
+    assert_eq!(
+        Request::decode(&old).unwrap(),
+        Request::SetProfile(SetProfile { slot: 1, persist: false, confirm: None })
+    );
+    // With no confirm, the new encoding is the old bytes.
+    let mut buf = [0u8; 16];
+    let n = Request::SetProfile(SetProfile { slot: 1, persist: false, confirm: None }).encode(&mut buf).unwrap();
+    assert_eq!(buf[..n], old);
+    // The new action codes in an input edge.
+    for (code, action) in (4u8..).zip(pad_config::KeyAction::SYSTEM) {
+        let b = cbor(|e| {
+            e.map(3).unwrap();
+            e.u8(0).unwrap().u8(9).unwrap();
+            e.u8(1).unwrap().bool(true).unwrap();
+            e.u8(2).unwrap().array(1).unwrap().u8(code).unwrap();
+        });
+        let edge: InputEdge = minicbor::decode(&b).unwrap();
+        assert_eq!(edge.action, Some(action));
+    }
+    // 307 is a state error a host of before groups as 3xx.
+    assert_eq!(Group::of(Code::UnsavedChanges as u16), Group::State);
+}
+
 #[test]
 fn capabilities_are_a_set_of_numbers() {
     let caps = CapSet::new().with_cap(Cap::Ep0).with_cap(Cap::Transactions).with(200).with(5000);

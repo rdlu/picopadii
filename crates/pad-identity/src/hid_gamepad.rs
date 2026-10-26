@@ -155,7 +155,21 @@ const GAMEPAD: Interface = Interface {
     endpoints: &[Endpoint { address: 0x81, kind: Interrupt, max_packet_size: 64, interval: 1 }],
 };
 
-pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD] };
+/// The firmware's set (M2 part C): the gamepad and the control channel's
+/// vendor interface as interface 1 ([`crate::channel`]), with `bcdUSB`
+/// 2.10 for the BOS and its MS OS 2.0 descriptors (WinUSB on interface 1).
+pub const DESCRIPTORS: Descriptors = Descriptors {
+    device: Device { usb_version: 0x0210, ..DEVICE },
+    interfaces: &[GAMEPAD, crate::channel::INTERFACE],
+    ms_os_20: Some(&MS_OS_20),
+};
+
+/// The MS OS 2.0 set: WinUSB on interface 1.
+pub const MS_OS_20: [u8; crate::channel::SET_LEN] = crate::channel::ms_os_20_set(1, false);
+
+/// The gamepad alone: the build without the vendor interface (the
+/// fallback; the channel is then EP0 only).
+pub const DESCRIPTORS_NO_CHANNEL: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD], ms_os_20: None };
 
 /// The report bits of byte 0 and byte 1, in bit order.
 const BUTTONS: [Buttons; 14] = [

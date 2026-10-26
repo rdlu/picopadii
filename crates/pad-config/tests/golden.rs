@@ -127,3 +127,32 @@ fn the_global_section_before_the_led_fields() {
     assert_eq!(rec.led_fallback, None);
     assert_eq!(rec.resolve(&S16).unwrap(), pad_config::factory_global(&S16));
 }
+
+/// A profile with the system actions in its shift layer (M2 part C):
+/// Fn + a direction key cycles SOCD and the D-pad mode, Fn + the shoulder
+/// keys moves the brightness, Fn + B1/B2 the profile, Fn + B3 the LED
+/// effect. Codes 4–10 of `KeyAction`.
+#[test]
+fn profile_with_system_shift_actions() {
+    use pad_boards::haute42_cosmox::keys;
+    let mut p = factory_default(&S16);
+    for (k, a) in [
+        (keys::LEFT, KeyAction::SocdCycle),
+        (keys::DOWN, KeyAction::DpadCycle),
+        (keys::L2, KeyAction::BrightnessDown),
+        (keys::R2, KeyAction::BrightnessUp),
+        (keys::B3, KeyAction::LedEffectCycle),
+        (keys::B1, KeyAction::ProfilePrev),
+        (keys::B2, KeyAction::ProfileNext),
+    ] {
+        p.shift.set(k, a).unwrap();
+    }
+    check("profile-shift-system-s16.cbor", &p.to_record());
+    assert_eq!(p.to_record().resolve(Slot::Stored(0), &S16).unwrap(), p);
+    // The host never sees them: the shift map gives nothing for them.
+    let (base, _) = p.to_runtime(&S16);
+    let shift = p.shift_map(&S16, &base);
+    for k in [keys::LEFT, keys::DOWN, keys::L2, keys::R2, keys::B3, keys::B1, keys::B2] {
+        assert_eq!(shift.0[S16.key(k).unwrap().gpio as usize], pad_core::Action::None);
+    }
+}

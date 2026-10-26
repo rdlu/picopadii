@@ -50,7 +50,9 @@ fn hid_gamepad_descriptors() {
     let r = check_identity(d, hid_gamepad::REPORT_DESCRIPTOR, hid_gamepad::REPORT_LEN);
     assert_eq!(&d.device_descriptor()[8..12], &[0x09, 0x12, 0x01, 0x00], "1209:0001");
     assert_eq!(r.application, usage(DESKTOP, 0x05), "Game Pad");
-    assert_eq!(parse(&config(d)).interfaces, [(0, 0, 0, vec![0x81])]);
+    assert_eq!(parse(&config(d)).interfaces, [(0, 0, 0, vec![0x81]), (0x70, 0x02, 4, vec![0x87, 0x07])]);
+    let alone = parse(&config(&hid_gamepad::DESCRIPTORS_NO_CHANNEL));
+    assert_eq!(alone.interfaces, [(0, 0, 0, vec![0x81])]);
     assert_eq!((r.output_bits, r.feature_bits), (0, 0));
     let hat = r.fields.iter().find(|f| f.usages == [HAT]).unwrap();
     assert_eq!((hat.logical, hat.size, hat.flags & 0x40), ((0, 7), 4, 0x40), "hat 0-7 with a null state");
@@ -133,7 +135,8 @@ fn keyboard_descriptors() {
     assert_eq!(&d.device_descriptor()[8..12], &[0x09, 0x12, 0x02, 0x00], "1209:0002");
     assert_eq!(r.application, usage(DESKTOP, 0x06), "Keyboard");
     // The boot keyboard interface (HID 1.11 §4.2, §4.3).
-    assert_eq!(parse(&config(d)).interfaces, [(1, 1, 0, vec![0x81])]);
+    assert_eq!(parse(&config(d)).interfaces, [(1, 1, 0, vec![0x81]), (0x70, 0x02, 4, vec![0x87, 0x07])]);
+    assert_eq!(parse(&config(&keyboard::DESCRIPTORS_NO_CHANNEL)).interfaces, [(1, 1, 0, vec![0x81])]);
     assert_eq!(d.interfaces[0].endpoints[0].max_packet_size, 8);
     // The LED output report: 5 LEDs and padding, one byte.
     assert_eq!((r.output_bits, r.feature_bits), (8, 0));
@@ -207,6 +210,7 @@ fn learn_descriptors() {
     let r = check_identity(d, learn::REPORT_DESCRIPTOR, learn::REPORT_LEN);
     assert_eq!(&d.device_descriptor()[8..12], &[0x09, 0x12, 0x03, 0x00], "1209:0003");
     assert_eq!(r.application, usage(DESKTOP, 0x05), "Game Pad");
+    // No vendor interface: learn mode has no channel.
     assert_eq!(parse(&config(d)).interfaces, [(0, 0, 0, vec![0x81])]);
     assert_eq!((r.output_bits, r.feature_bits), (0, 0));
     // One field: 48 one-bit buttons, usages 1 to 48, no padding.

@@ -88,8 +88,13 @@ button = &(south: 0, east: 1, west: 2, north: 3, tl: 4, tr: 5, tl2: 6,
            tr2: 7, select: 8, start: 9, thumbl: 10, thumbr: 11, mode: 12,
            misc1: 13)
 direction = &(up: 0, down: 1, left: 2, right: 3)
-; What a key does (pad-config's KeyAction).
-key-action = [0] / [1, button] / [2, direction] / [3]
+; What a key does (pad-config's KeyAction): none, a button, a direction,
+; turbo, then the system actions of the shift layer (M2 part C; the pad
+; runs them on its config, the host never sees them): 4 SOCD cycle,
+; 5 D-pad mode cycle, 6 LED brightness down, 7 up, 8 LED effect cycle,
+; 9 previous profile, 10 next profile.
+key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
+             [7] / [8] / [9] / [10]
 
 ; A section: [0] global, [1, n] a slot's name and flag, [2, n] a slot's
 ; content, [3] the game slot, [4] the model data (read only), [5] the
@@ -139,7 +144,9 @@ save-body = { ? 0: u32, extra }                   ; force: a confirm token
 revert-body = { extra }
 clear-profile-body = { 0: slot, extra }
 set-profile-meta-body = { 0: slot, ? 1: name, ? 2: bool, extra }   ; slot, name, enabled
-set-profile-body = { 0: slot, 1: bool, extra }    ; slot, persist
+; confirm: the token of a 307 (unsaved changes on the pad): switch and
+; drop them.
+set-profile-body = { 0: slot, 1: bool, ? 2: u32, extra }    ; slot, persist, confirm
 clear-game-slot-body = { extra }
 set-mode-body = { 0: input-mode, 1: bool, extra } ; mode, one_boot
 restart-target = &(pad: 0, config-identity: 1, bootsel: 2)
@@ -152,7 +159,8 @@ list-led-presets-body = { 0: u8, extra }          ; first slot
 
 error-body = {
   0: u16,                     ; code: 1xx transport, 2xx validation, 3xx state, 4xx storage, 5xx capability
-                              ; (306: the reply was evicted, the result is unknown; 103: no such request)
+                              ; (306: the reply was evicted, the result is unknown; 103: no such request;
+                              ; 307: a switch would drop unsaved changes, confirm with the token)
   ? 1: tstr .size (0..48),    ; text
   ? 2: field-path,            ; path
   ? 3: u32,                   ; confirm_token

@@ -69,6 +69,34 @@ fn key_actions_and_buttons_have_stable_codes() {
     );
 }
 
+/// The system actions of the shift layer (M2 part C): codes 4–10, one
+/// element each, and none of them reaches the pin map.
+#[test]
+fn system_actions_have_stable_codes() {
+    for (i, a) in KeyAction::SYSTEM.iter().enumerate() {
+        let code = 4 + i as u8;
+        assert_eq!(
+            cbor(|e| {
+                e.encode(a).unwrap();
+            }),
+            [0x81, code],
+            "{a:?}"
+        );
+        assert_eq!(minicbor::decode::<KeyAction>(&[0x81, code]).unwrap(), *a);
+        assert!(a.is_system());
+        assert_eq!(a.action(), pad_core::Action::None);
+    }
+    for a in [KeyAction::None, KeyAction::Turbo, KeyAction::Button(Button::South), KeyAction::Dpad(Direction::Up)] {
+        assert!(!a.is_system());
+    }
+    // A code from a newer firmware still drops the key, as before.
+    let bytes = cbor(|e| {
+        e.map(1).unwrap().u8(keys::B1.0).unwrap().array(1).unwrap().u8(11).unwrap();
+    });
+    let m: KeyMap<KeyAction, MAX_SHIFT_KEYS> = minicbor::decode(&bytes).unwrap();
+    assert!(m.is_empty());
+}
+
 #[test]
 fn every_section_round_trips() {
     let g = factory_global(&S16).to_record();
