@@ -7,6 +7,25 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
 2026-10-25, for the owner's review. Parts A to E, G and H are built
 (2026-10-26).
 
+## Where we are (end of 2026-10-26)
+
+- Merged: parts A to H, the round 8 fixes (entry points, layers,
+  full-screen menu pages), the boot fault fix (embassy-usb
+  `max-interface-count-6`) and core 1's stack at 32 KB.
+- Hardware: rounds 8 and 9 done on the S16 (`m1-rounds.md`).
+- Building: the round 9 fixes (layer icon left of the title, P1–P16 in
+  the profiles layer, saves that write only changed fields, a stack
+  frame check, menu keys A/Start confirm and B/L3/R3/Back back, the main
+  menu with every quick setting, the LEDs page font bug).
+- Next: flash and test the round 9 fixes; then the turbo engine with
+  Fn + key toggles (the four special keys excluded) and the zen mode on
+  a Fn tap; the Windows and channel hardware steps (part C checklist);
+  the vpad channel test (needs `pkexec modprobe -a dummy_hcd
+  raw_gadget`).
+- Open: the Xbox mode (XInput without the vendor interface) when a host
+  needs it; the user layer's key table (a schema change for gamepadii);
+  the owner's S16 keeps a saved Fn hold of 5000 ms until it is changed.
+
 ## Goal and exit test
 
 The S16 keeps its settings in flash, has several profiles, and can be
