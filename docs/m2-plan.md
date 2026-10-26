@@ -31,6 +31,7 @@ Exit test, on the S16:
 | C | The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. The profile's optional mode, read only at plug-in, and the pending mode (design §7.4). | `pad-rp` | A, B |
 | E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key, "apply now" for a pending mode. The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
+| G | A small OLED menu, opened with A1 in the system layer: theme (the picker line: the whole screen is the live preview, the history line shows "◀ Tiny8 2/8 ▶ A1 keep"), default input mode, LED brightness, BOOTSEL (with a confirmation). The same picker line for each entry. M4 adds the rest of the menu. | `pad-screen`, `pad-rp` | A, E |
 | F | The gamepadii backend for the new firmware, next to the `gp2040` one. | gamepadii (its agents) | C |
 
 The settings that the M1 rounds asked for go into the schema: the
@@ -102,7 +103,8 @@ the new firmware on it.
    Then the turbo key is the Fn key, as §7.4 says. If it is not on
    GPIO 14, the fallback is S1 + S2 held for 1 s (§7.4).
 2. **The theme in M2** (decided 2026-10-26, changed the same day): a
-   global setting, set from gamepadii. No quick function by default: a
+   global setting, set from gamepadii and in the small OLED menu
+   (part G). No quick function by default: a
    theme changes rarely. `QuickFn::ThemeCycle` stays in the schema, so a
    user can put it on a key with gamepadii. The full OLED menu (M4) also
    sets it.

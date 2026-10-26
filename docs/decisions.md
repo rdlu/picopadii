@@ -48,6 +48,9 @@ decision. Each line links to the section that has the details.
   the starting profile's mode, then the global default). A different
   mode is pending, shown by an icon, and "apply now" in the system layer
   re-enumerates. (2026-10-26, [§7.4](design/configuration.md))
+- A small OLED menu in M2 (2026-10-26): theme, default input mode, LED
+  brightness, BOOTSEL, each with the picker line. The rest of the menu
+  stays in M4. ([M2 plan](m2-plan.md))
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
