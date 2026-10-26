@@ -482,9 +482,12 @@ impl Config {
 
     /// Encodes `part` for a save into `buf`: its storage key, its length,
     /// and the generation to hand to [`saved`](Self::saved) when the
-    /// flash has it.
+    /// flash has it. The record is sparse (round 9): only the fields that
+    /// differ from `model`'s factory defaults, so a later default reaches
+    /// a field the user never set.
     pub fn encode(
         &self,
+        model: &Model,
         part: Part,
         buf: &mut [u8; MAX_SECTION_LEN],
         force: bool,
@@ -493,9 +496,9 @@ impl Config {
             return Err(SaveError::NewerConfig);
         }
         let n = match part {
-            Part::Global => encode_section(&self.global.to_record(), buf),
-            Part::Meta => encode_section(&self.meta.to_record(), buf),
-            Part::Profile => encode_section(&self.profile.to_record(), buf),
+            Part::Global => encode_section(&self.global.to_sparse_record(model), buf),
+            Part::Meta => encode_section(&self.meta.to_sparse_record(), buf),
+            Part::Profile => encode_section(&self.profile.to_sparse_record(model), buf),
         }
         .map_err(|_: CodecError| SaveError::Codec)?;
         let key = key(self.section(part)).ok_or(SaveError::Codec)?;

@@ -55,7 +55,7 @@ fn save(cfg: &mut Config, store: &mut S<'_>, force: bool) -> Vec<Result<(), Save
     parts
         .into_iter()
         .map(|part| {
-            let (key, n, generation) = cfg.encode(part, &mut buf, force)?;
+            let (key, n, generation) = cfg.encode(&MODEL, part, &mut buf, force)?;
             block_on(store.store(key, &buf[..n])).unwrap();
             cfg.saved(part, generation);
             Ok(())
@@ -392,12 +392,12 @@ fn config_gen_and_unsaved() {
     // A save of the profile, with a change made while it ran: the
     // profile stays unsaved.
     let mut buf = [0u8; MAX_SECTION_LEN];
-    let (key, _, generation) = cfg.encode(Part::Profile, &mut buf, false).unwrap();
+    let (key, _, generation) = cfg.encode(&MODEL, Part::Profile, &mut buf, false).unwrap();
     assert_eq!(key, 0x10);
     cfg.edit_profile(|p| p.settings.four_way = true);
     cfg.saved(Part::Profile, generation);
     assert!(cfg.unsaved_parts().any(|p| p == Part::Profile));
-    let (_, _, generation) = cfg.encode(Part::Profile, &mut buf, false).unwrap();
+    let (_, _, generation) = cfg.encode(&MODEL, Part::Profile, &mut buf, false).unwrap();
     cfg.saved(Part::Profile, generation);
     assert!(!cfg.unsaved_parts().any(|p| p == Part::Profile));
 }
@@ -464,6 +464,41 @@ fn saved_sections_round_trip_through_a_boot() {
     assert_eq!(again.meta, cfg.meta);
     assert_eq!(again.global, cfg.global);
     assert!(!again.unsaved());
+}
+
+/// A save from the pad writes only what differs from the factory
+/// defaults (round 9): the brightness alone here, so a later default
+/// (the Fn hold of 3 s, after 5 s) reaches this pad. A value stored by
+/// an older save (the owner's S16: every field, the hold 5000) stays: it
+/// differs from today's default, so the next save keeps it too.
+#[test]
+fn a_save_writes_only_what_differs_from_the_defaults() {
+    let mut flash = MockFlash::new();
+    let (mut store, _) = mock::open(&mut flash);
+    let mut cfg = boot(&mut store).config;
+    cfg.edit_global(|g| g.led_brightness = 80);
+    cfg.edit_profile(|p| p.settings.four_way = true);
+    assert!(save(&mut cfg, &mut store, false).iter().all(Result::is_ok));
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let Ok(Some(g)) = fetch(&mut store, SectionId::Global, &mut buf) else { panic!() };
+    let g: GlobalRecord = decode_section(g).unwrap();
+    assert_eq!(g, GlobalRecord { schema: Some(SCHEMA_VERSION), led_brightness: Some(80), ..Default::default() });
+    let Ok(Some(p)) = fetch(&mut store, SectionId::Profile(0), &mut buf) else { panic!() };
+    let p: ProfileRecord = decode_section(p).unwrap();
+    assert_eq!(p, ProfileRecord { schema: Some(SCHEMA_VERSION), four_way: Some(true), ..Default::default() });
+    let again = boot(&mut store).config;
+    assert_eq!((again.global, again.profile), (cfg.global.clone(), cfg.profile.clone()));
+
+    // The round 8 record: every field written, the hold 5000.
+    let old = GlobalRecord { fn_hold_ms: Some(5000), ..factory_global(&MODEL).to_record() };
+    put(&mut store, SectionId::Global, &old);
+    let mut cfg = boot(&mut store).config;
+    assert_eq!(cfg.global.fn_hold_ms, 5000);
+    cfg.edit_global(|g| g.led_brightness = 50);
+    save(&mut cfg, &mut store, false);
+    let Ok(Some(g)) = fetch(&mut store, SectionId::Global, &mut buf) else { panic!() };
+    let g: GlobalRecord = decode_section(g).unwrap();
+    assert_eq!((g.fn_hold_ms, g.led_brightness, g.theme), (Some(5000), Some(50), None));
 }
 
 #[test]

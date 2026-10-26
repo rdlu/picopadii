@@ -226,6 +226,26 @@ fn encode_into<T: Encode<()>>(v: &T, out: &mut [u8]) -> Option<usize> {
 }
 
 /// A slot number that is in range.
+/// A stored profile or meta record of a slot, resolved and encoded as
+/// the full record into `buf` (`GetSection` of a slot that is not the
+/// active one). `None` for another section, a record that does not
+/// decode or resolve, or one from a newer firmware: those go out as
+/// stored.
+fn full_record(id: SectionId, bytes: &[u8], model: &pad_boards::Model, buf: &mut [u8]) -> Option<usize> {
+    let newer = |v: Option<u16>| v.is_some_and(|v| v > SCHEMA_VERSION);
+    match id {
+        SectionId::Profile(s) => {
+            let r = decode_section::<ProfileRecord>(bytes).ok().filter(|r| !newer(r.schema))?;
+            encode_section(&r.resolve(Slot::Stored(s), model).ok()?.to_record(), buf).ok()
+        }
+        SectionId::ProfileMeta(s) => {
+            let r = decode_section::<ProfileMetaRecord>(bytes).ok().filter(|r| !newer(r.schema))?;
+            encode_section(&r.resolve(s).ok()?.to_record(), buf).ok()
+        }
+        _ => None,
+    }
+}
+
 fn slot_ok(slot: u8, n: usize) -> Result<(), Error> {
     if (slot as usize) < n { Ok(()) } else { Err(Error::with_text(Code::BadSlot)) }
 }
@@ -704,10 +724,17 @@ impl Service {
                 }
                 let mut b = [0u8; MAX_SECTION_LEN];
                 match self.fetch(storage, id, &mut b).await.map_err(|e| Error::with_text(storage_code(e)))? {
-                    Some(n) => {
-                        buf.get_mut(..n).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(&b[..n]);
-                        n
-                    }
+                    // A slot's stored record is sparse (round 9: only what
+                    // differs from the defaults); the host reads it full,
+                    // as the active slot's. A newer firmware's record or
+                    // one that does not resolve goes out as stored.
+                    Some(n) => match full_record(id, &b[..n], env.model, buf) {
+                        Some(len) => len,
+                        None => {
+                            buf.get_mut(..n).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(&b[..n]);
+                            n
+                        }
+                    },
                     // An empty slot with a profile (slot 0's factory
                     // profile): its resolved defaults.
                     None => match id {
@@ -853,7 +880,8 @@ impl Service {
                     if n == cfg.slot {
                         cfg.edit_meta(|x| *x = m);
                     } else {
-                        let len = self.encode(&m.to_record(), &mut buf)?;
+                        // Sparse, as a save from the pad (round 9).
+                        let len = self.encode(&m.to_sparse_record(), &mut buf)?;
                         self.change(SectionId::ProfileMeta(n), Some(&buf[..len]))?;
                         let _ = refresh.push(n);
                     }
@@ -866,7 +894,7 @@ impl Service {
                         cfg.edit_profile(|x| *x = p);
                         h.runtime = true;
                     } else {
-                        let len = self.encode(&p.to_record(), &mut buf)?;
+                        let len = self.encode(&p.to_sparse_record(env.model), &mut buf)?;
                         self.change(SectionId::Profile(n), Some(&buf[..len]))?;
                         let _ = refresh.push(n);
                     }
@@ -927,12 +955,13 @@ impl Service {
         force: Option<u32>,
     ) -> Result<(), Error> {
         let forced = force.is_some() && force == self.tokens.newer;
-        let over_newer = cfg.unsaved_parts().any(|p| cfg.encode(p, &mut [0; MAX_SECTION_LEN], false).is_err())
-            || self.overlay.iter().any(|c| match c.id {
-                SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.profiles[s as usize].newer,
-                SectionId::LedPreset(s) => self.presets[s as usize].newer,
-                _ => false,
-            });
+        let over_newer =
+            cfg.unsaved_parts().any(|p| cfg.encode(env.model, p, &mut [0; MAX_SECTION_LEN], false).is_err())
+                || self.overlay.iter().any(|c| match c.id {
+                    SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.profiles[s as usize].newer,
+                    SectionId::LedPreset(s) => self.presets[s as usize].newer,
+                    _ => false,
+                });
         if over_newer && !forced {
             let t = self.token();
             self.tokens.newer = Some(t);
@@ -942,7 +971,8 @@ impl Service {
         let mut buf = [0u8; MAX_SECTION_LEN];
         let parts: Vec<Part, 3> = cfg.unsaved_parts().collect();
         for part in parts {
-            let (key, n, generation) = cfg.encode(part, &mut buf, true).map_err(|_| Error::with_text(Code::Invalid))?;
+            let (key, n, generation) =
+                cfg.encode(env.model, part, &mut buf, true).map_err(|_| Error::with_text(Code::Invalid))?;
             storage.save(key, &buf[..n]).await.map_err(|e| Error::with_text(storage_code(e)))?;
             cfg.saved(part, generation);
         }

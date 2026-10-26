@@ -6,6 +6,16 @@
 //! key (so a key that an older record does not name keeps its default
 //! action, and `none` unmaps a key). `to_record` gives the full record,
 //! with every field set; resolving it again gives the same value.
+//!
+//! **Sparse saves** (round 9, 2026-10-26): `to_sparse_record` gives the
+//! record a save writes: only the fields (and the map entries) that
+//! differ from what `resolve` lays the record over. A field left at its
+//! default is not written, so a later firmware with another default
+//! gives the pad that default; a value the user set is kept even when a
+//! later default changes. Resolving the sparse record gives the same
+//! value as resolving the full one (the `sparse` tests, field by field).
+//! The full record stays what the channel reads and what the profile
+//! hash covers ([`Profile::content_hash`]).
 
 use crate::codes::{InputMode, KeyAction, QuickFn, Sidebar};
 use crate::crc::Crc32;
@@ -99,6 +109,24 @@ pub(crate) fn check_keys<V, const N: usize>(
         return Err(ConfigError::at_key(section, field, k, ErrorKind::KeySetTwice));
     }
     Ok(())
+}
+
+/// The entries of `map` that `base` does not have with the same value:
+/// what an overlay on `base` needs to give `map` again. `None` when there
+/// are none. A key of `base` that `map` lacks cannot be said (an overlay
+/// never removes a key); a resolved map has every key of its base.
+fn map_diff<V: Clone + PartialEq, const N: usize>(map: &KeyMap<V, N>, base: &KeyMap<V, N>) -> Option<KeyMap<V, N>> {
+    let mut out = KeyMap::new();
+    for (k, v) in map.iter().filter(|(k, v)| base.get(*k) != Some(*v)) {
+        // At most as many entries as `map`.
+        let _ = out.set(k, v.clone());
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `Some(v)` when `v` differs from the default `d`.
+fn differs<T: PartialEq>(v: T, d: T) -> Option<T> {
+    (v != d).then_some(v)
 }
 
 /// Lays `over` on `base`, key by key.
@@ -226,6 +254,28 @@ impl Global {
         }
     }
 
+    /// The record a save writes: only what differs from the model's
+    /// factory globals (see the module notes).
+    pub fn to_sparse_record(&self, model: &Model) -> GlobalRecord {
+        let d = factory_global(model);
+        GlobalRecord {
+            schema: Some(SCHEMA_VERSION),
+            default_profile: differs(self.default_profile, d.default_profile),
+            theme: differs(&self.theme, &d.theme).map(|t| WireText::Ok(t.clone())),
+            // Unset is "the theme's own", the factory choice.
+            inverted_bar: self.inverted_bar,
+            sidebar: self.sidebar,
+            led_brightness: differs(self.led_brightness, d.led_brightness),
+            fn_hold_ms: differs(self.fn_hold_ms, d.fn_hold_ms),
+            keep_layer_open: differs(self.keep_layer_open, d.keep_layer_open),
+            quick: map_diff(&self.quick, &d.quick),
+            default_mode: differs(self.default_mode, d.default_mode),
+            boot_keys: map_diff(&self.boot_keys, &d.boot_keys),
+            leds: differs(self.leds, d.leds),
+            led_fallback: differs(self.led_fallback, d.led_fallback),
+        }
+    }
+
     /// The input mode for the keys held at plug-in (§7.4): one boot key
     /// held gives its mode; none, or several at once, the default mode.
     /// Keys that are not boot keys do not count.
@@ -266,6 +316,17 @@ impl ProfileMeta {
             schema: Some(SCHEMA_VERSION),
             name: Some(WireText::Ok(self.name.clone())),
             enabled: Some(self.enabled),
+        }
+    }
+
+    /// The record a save writes: only what differs from
+    /// [`ProfileMeta::default`] (what a meta record is laid over).
+    pub fn to_sparse_record(&self) -> ProfileMetaRecord {
+        let d = ProfileMeta::default();
+        ProfileMetaRecord {
+            schema: Some(SCHEMA_VERSION),
+            name: differs(&self.name, &d.name).map(|n| WireText::Ok(n.clone())),
+            enabled: differs(self.enabled, d.enabled),
         }
     }
 }
@@ -357,6 +418,28 @@ impl Profile {
             // its hash) is the same as before the field existed.
             mode: self.mode,
             // Unset stays unset: "the global fallback" is a choice.
+            leds: self.leds,
+        }
+    }
+
+    /// The record a save writes: only what differs from the model's
+    /// factory profile (see the module notes). The profile hash stays the
+    /// full record's.
+    pub fn to_sparse_record(&self, model: &Model) -> ProfileRecord {
+        let d = factory_default(model);
+        let (s, ds) = (self.settings, d.settings);
+        ProfileRecord {
+            schema: Some(SCHEMA_VERSION),
+            map: map_diff(&self.map, &d.map),
+            socd: differs(s.socd, ds.socd).map(Into::into),
+            dpad_mode: differs(s.dpad_mode, ds.dpad_mode).map(Into::into),
+            four_way: differs(s.four_way, ds.four_way),
+            invert_x: differs(s.invert_x, ds.invert_x),
+            invert_y: differs(s.invert_y, ds.invert_y),
+            fn_tap: differs(self.fn_tap, d.fn_tap),
+            shift: map_diff(&self.shift, &d.shift),
+            // The factory profile has neither: unset is the default.
+            mode: self.mode,
             leds: self.leds,
         }
     }
