@@ -28,7 +28,7 @@ Exit test, on the S16:
 |---|---|---|---|
 | A | The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
 | B | Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-config`, `pad-rp/src/storage.rs` | A |
-| C | The EP0 channel: framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
+| C | The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. | `pad-rp` | A, B |
 | E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key. The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
 | F | The gamepadii backend for the new firmware, next to the `gp2040` one. | gamepadii (its agents) | C |
@@ -87,9 +87,9 @@ the new firmware on it.
 - **`sequential-storage` may erase during a write** (when a page is
   full), so a save is sometimes one erase longer. The host tests count
   the worst case.
-- **No channel on Windows in M2.** EP0 vendor requests need Linux (the
-  kernel driver keeps the device). Windows gets the channel with the
-  config identity in M4. The pad itself works on Windows as today.
+- **A fifth interface in the XInput identity** (design §8.11): the
+  channel's vendor interface. Windows and Linux must pass again with
+  it. Fallback: a build option, and EP0 for that identity.
 - **The fork item that gated M2.** The roadmap says M2 waits for fork
   item 1 (config sections over the fork's channel), so gamepadii can
   pull the user's profiles before the switch. The S16 runs fork

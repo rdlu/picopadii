@@ -36,9 +36,9 @@ plus WebUSB and MS OS 2.0 descriptors so Windows binds WinUSB with no
 driver install. It is a normal USB identity in the table of §5; it has
 no network stack.
 
-Open: a WinUSB vendor interface in the PC identities (HID, keyboard,
-maybe XInput), so that Windows gets the channel with no restart. Never in
-a console identity. Decide in M4, not before.
+Changed 2026-10-26 (see §8.11): the PC identities get a vendor
+interface for the channel in M2, and EP0 stays for the direct reads and
+for the console identities.
 
 ### 8.2 The link and the framing
 
@@ -360,14 +360,51 @@ in the gamepadii session):
 - Our flash tool refuses, or warns, until gamepadii has a backup that it
   can import.
 
+### 8.11 The transport in M2 (2026-10-26)
+
+The owner asked for the best transport, not the fork's shape. gamepadii
+adapts its backend; compatibility with the fork is not a goal. Its needs
+without a shape: input at a 33 ms frame or better with no lost presses,
+a status change seen in 100 ms or less, a cheap one-shot status for
+waybar, safe retries, an optimistic lock, and no unbind of the kernel
+gamepad driver on Linux.
+
+**The PC identities (XInput, HID, keyboard) get a vendor interface**:
+class `0xFF`, one interrupt IN and one interrupt OUT endpoint (64 bytes,
+1 ms), with MS OS 2.0 descriptors so Windows binds WinUSB to that
+interface only. The pad pushes events on the IN endpoint as they
+happen; requests and their replies use the same framing as §8.2, with
+no 512-byte limit and no `Pending` polling. A host claims only this
+interface, so xpad, usbhid and xusb22 keep theirs. This also gives
+Windows the channel in M2, with no restart into the config identity.
+
+- **Why not EP0 polling for events:** a poll each 10–33 ms costs the pad
+  a control transfer each time and adds up to one poll period of delay.
+  A push costs nothing when nothing happens.
+- **EP0 stays** in every identity for the direct reads (`Hello`,
+  `Status`): waybar opens nothing and claims nothing, it sends one
+  control transfer. In the console identities (Switch) EP0 is the whole
+  channel, as in §8.2, because a console may reject an extra interface.
+- **Risk:** the XInput identity then has five interfaces, not the four of
+  the capture. The descriptor tests change, and Windows and Linux must
+  pass again with the fifth interface (M2 hardware round). If a host
+  rejects it, the vendor interface becomes a build option and that
+  identity falls back to EP0.
+
+**The setup packet is our own**, not the fork's `0x47` / `0x50nn`.
+One HELLO that finds both firmwares was the only reason to keep it.
+gamepadii probes the new firmware first and the fork second; an unknown
+vendor request stalls at once, so the second probe costs about 1 ms.
+The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
+(they must differ).
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
 |---|---|
 | M1 | none; the learn identity is read through hidraw |
-| M2 | the EP0 channel with the M2 message set; a `picopadii` backend in gamepadii next to the `gp2040` backend |
-| M4 | the config identity |
-| later | maybe the WinUSB interface in the PC identities (§8.1) |
+| M2 | the vendor interface in the PC identities and EP0 (direct reads, console identities) with the M2 message set (§8.10, §8.11); a `picopadii` backend in gamepadii next to the `gp2040` backend |
+| M4 | the config identity (firmware update, full backup and restore) |
 
 ### 8.9 The platforms gamepadii runs on
 
