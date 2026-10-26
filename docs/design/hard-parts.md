@@ -48,9 +48,14 @@ either core during the write. The embassy-rp flash driver runs the
 operation from RAM, pauses core 1 by itself, and must be called from
 core 0 (§10.5). Our plan: the `storage` service on core 1 serialises the
 record and hands the bytes to core 0 through a queue; core 0 writes at
-the end of a pipeline pass. The pause is one erase (about 45 ms for a
-4 KB sector) and the programming of a few hundred bytes. The input report
-stops for that time; today it also does, for eight sectors. A save
+the end of a pipeline pass. Built in M2 (`pad-rp/src/storage.rs`): the
+queue is a one-save slot; a core 0 task does the save, and the flash
+driver does one step per call (one sector erase, or one 256-byte page
+program) and yields between steps, so the input loop runs between them.
+A save is up to four erases when a full page is collected (configuration
+§7.2), but the input stops for one step at a time: one erase (about
+45 ms for a 4 KB sector) at most. Today the fork stops it for eight
+sectors at once. A save
 happens only when the user or a hotkey asks, never on a timer. During
 the PS4/PS5 authentication window, we delay saves as today.
 

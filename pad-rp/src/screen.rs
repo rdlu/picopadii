@@ -301,10 +301,32 @@ impl Main {
         }
 
         let settings = profile::settings_for(self.mode);
+        // `storage-test`: the counter read back from the flash and the
+        // last save's time in the profile name; the unsaved mark while a
+        // save waits or runs.
+        #[cfg(feature = "storage-test")]
+        let storage_line = {
+            use core::sync::atomic::Ordering::Relaxed;
+            let mut line = StrBuf::<24>::new();
+            match crate::storage::TEST_READBACK.load(Relaxed) {
+                u32::MAX => {
+                    let _ = write!(line, "#? ");
+                }
+                n => {
+                    let _ = write!(line, "#{} ", n);
+                }
+            }
+            let _ = write!(line, "{}ms", crate::storage::LAST_SAVE_MS.load(Relaxed));
+            line
+        };
+        #[cfg(feature = "storage-test")]
+        let (profile_name, unsaved) = (storage_line.as_str(), crate::storage::busy());
+        #[cfg(not(feature = "storage-test"))]
+        let (profile_name, unsaved) = (profile::PROFILE_NAME, false);
         let view = View {
             profile: profile::PROFILE,
-            profile_name: profile::PROFILE_NAME,
-            unsaved: false,
+            profile_name,
+            unsaved,
             mode: self.mode.name(),
             socd: settings.socd,
             dpad_mode: settings.dpad_mode,

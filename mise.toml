@@ -42,6 +42,7 @@ description = "Clippy and build the firmware for the RP2040 and the RP2350"
 dir = "pad-rp"
 run = [
   "cargo clippy --release -- -D warnings",
+  "cargo clippy --release --features storage-test -- -D warnings",
   "cargo build --release",
   "cargo clippy --release --no-default-features --features rp235x --target thumbv8m.main-none-eabihf -- -D warnings",
   "cargo build --release --no-default-features --features rp235x --target thumbv8m.main-none-eabihf",

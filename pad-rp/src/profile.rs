@@ -63,6 +63,8 @@ pub const fn pin_map_for(mode: Mode) -> &'static PinMap {
 /// The profile's number and name, for the screen's profile bar. One
 /// profile for now; storage brings more (configuration §7).
 pub const PROFILE: u8 = 1;
+// The `storage-test` build shows its counter in place of the name.
+#[cfg_attr(feature = "storage-test", allow(dead_code))]
 pub const PROFILE_NAME: &str = "Default";
 
 /// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
@@ -130,3 +132,11 @@ pub fn boot_mode(held: PinSample) -> Mode {
 pub const PANIC_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::S2, keys::A2]);
 #[cfg_attr(not(feature = "panic-test"), allow(dead_code))]
 pub const PANIC_TEST_HOLD_MS: u64 = 2000;
+
+/// `storage-test` builds: held for [`STORAGE_TEST_HOLD_MS`], saves the
+/// test counter once (`storage::request_save`). S2 + A2: the BOOTSEL
+/// combo (S1 + S2 + A1) has no A2.
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+pub const STORAGE_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S2, keys::A2]);
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+pub const STORAGE_TEST_HOLD_MS: u64 = 1000;

@@ -1,5 +1,10 @@
 MEMORY {
-    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K
+    /* The image ends below the settings storage. */
+    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K - 64K
+    /* The settings storage (src/storage.rs, crates/pad-store): the last
+       64 KB of the 4 MB that this build assumes. Nothing links here;
+       build.rs checks it against pad-store. */
+    STORAGE : ORIGIN = 0x103F0000, LENGTH = 64K
     RAM   : ORIGIN = 0x20000000, LENGTH = 512K
     /* The crash record (src/crash.rs), at the start of SRAM8, as on the
        RP2040. Not checked against the RP2350 bootrom yet. */
@@ -41,3 +46,8 @@ ASSERT(__crash_record == 0x20080000, "the crash record moved: update docs/spike-
 
 PROVIDE(start_to_end = __end_block_addr - __start_block_addr);
 PROVIDE(end_to_start = __start_block_addr - __end_block_addr);
+
+/* No code or data lands in the storage (see memory-rp2040.x). */
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(STORAGE), "FLASH must end where the storage starts");
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
+ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(STORAGE), "the image reaches into the settings storage");

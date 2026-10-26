@@ -14,6 +14,7 @@ mod mode;
 mod profile;
 mod screen;
 mod snapshot;
+mod storage;
 mod usb;
 
 use defmt::info;
@@ -53,6 +54,12 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
     info!("picopadii M1");
+
+    // The settings storage, before core 1 starts: the first boot over
+    // another firmware formats the region (16 erases), with nothing else
+    // running yet.
+    #[cfg(feature = "storage-test")]
+    let store = storage::open(p.FLASH).await;
 
     // Core 1: the lights and the screen. The pins are typed here; `board`
     // checks at build time that the board data agrees.
@@ -135,6 +142,10 @@ async fn main(spawner: Spawner) {
         spawner.spawn(feedback_task(ep_out, mode).unwrap());
     }
     spawner.spawn(input_task(pins, mode, ep_in, measure_pin).unwrap());
+    // Core 0: the saves run when the input task waits for its next tick,
+    // at the end of a pass (design §9.4).
+    #[cfg(feature = "storage-test")]
+    spawner.spawn(storage::run(store).unwrap());
     #[cfg(feature = "inject")]
     spawner.spawn(measure::inject_task().unwrap());
 }
@@ -199,6 +210,10 @@ async fn input_task(
     let mut bootsel_since = None;
     #[cfg(feature = "panic-test")]
     let mut panic_since = None;
+    // `storage-test`: the hold of the save combo, and whether this hold
+    // has saved.
+    #[cfg(feature = "storage-test")]
+    let mut save_since: Option<(embassy_time::Instant, bool)> = None;
     loop {
         ticker.next().await;
         let now = embassy_time::Instant::now().as_micros();
@@ -221,6 +236,21 @@ async fn input_task(
             }
         } else {
             panic_since = None;
+        }
+        #[cfg(feature = "storage-test")]
+        if sample.0 & profile::STORAGE_TEST_KEYS == profile::STORAGE_TEST_KEYS {
+            let (held, saved) = save_since.get_or_insert_with(|| (embassy_time::Instant::now(), false));
+            if !*saved && held.elapsed().as_millis() >= profile::STORAGE_TEST_HOLD_MS {
+                *saved = true;
+                let n = storage::TEST_READBACK.load(core::sync::atomic::Ordering::Relaxed);
+                let next = if n == u32::MAX { 1 } else { n + 1 };
+                match storage::request_save(storage::TEST_KEY, &next.to_le_bytes()) {
+                    Ok(()) => info!("storage-test: save {}", next),
+                    Err(e) => info!("storage-test: {}", e),
+                }
+            }
+        } else {
+            save_since = None;
         }
         // The screen gets the buttons before the `measure` build's
         // virtual button: no history entry for it.

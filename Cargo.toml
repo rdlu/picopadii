@@ -10,6 +10,7 @@ members = [
   "crates/pad-screen",
   "crates/pad-learn",
   "crates/pad-config",
+  "crates/pad-store",
   "pad-rp/host-tests",
   "tools/screen-preview",
   "tools/screen-fonts",
@@ -37,3 +38,10 @@ libc = "0.2"
 # pad-config: CBOR with derive, no std, no alloc (design §10.5).
 minicbor = { version = "2.3.1", default-features = false, features = ["derive"] }
 heapless = "0.9.3"
+
+# The power-cut tests of pad-store run thousands of opens and saves on a
+# mock flash: optimised, they take seconds instead of minutes.
+[profile.dev.package.pad-store]
+opt-level = 2
+[profile.dev.package.sequential-storage]
+opt-level = 2

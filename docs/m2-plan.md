@@ -4,7 +4,7 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Part A is built (2026-10-26).
+2026-10-25, for the owner's review. Parts A and B are built (2026-10-26).
 
 ## Goal and exit test
 
@@ -27,7 +27,7 @@ Exit test, on the S16:
 | # | Part | Where | Depends on |
 |---|---|---|---|
 | A | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
-| B | Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-config`, `pad-rp/src/storage.rs` | A |
+| B | **Done** (2026-10-26, [below](#part-b-storage-done)). Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-store`, `pad-rp/src/storage.rs` | – (keys and bytes only) |
 | C | The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. | `pad-rp` | A, B |
 | E | The Fn key: a tap-hold engine (pure, in `pad-core`), the system layer with the neutral report, the quick functions, the input mode picker, the save key. The OLED draws the layer: each key's function as its label (the which-key view). | `pad-core`, `pad-screen`, `pad-rp` | A, D |
@@ -104,8 +104,10 @@ the new firmware on it.
   pause of that length is accepted. Measure it in round 8 (the measure
   build times the gap).
 - **`sequential-storage` may erase during a write** (when a page is
-  full), so a save is sometimes one erase longer. The host tests count
-  the worst case.
+  full). The host tests counted it: up to 4 erases in one save, when
+  cold profiles are copied forward (configuration §7.2). The firmware
+  yields to the input loop between flash steps, so the input stops for
+  one erase at a time; the save itself takes up to about 200 ms.
 - **A fifth interface in the XInput identity** (design §8.11): the
   channel's vendor interface. Windows and Linux must pass again with
   it. Fallback: a build option, and EP0 for that identity.
@@ -116,3 +118,34 @@ the new firmware on it.
 - **RAM.** Only the active profile and the globals are decoded in RAM
   (about 2 KB); the others stay in flash. The M1 build uses 16 KB of
   264 KB.
+
+## Part B: storage (done)
+
+Built 2026-10-26, on host tests only (no hardware round yet):
+
+- `crates/pad-store`: `Store::open` (formats a region that is not ours:
+  blank, the GP2040-CE config, another layout version), `load`,
+  `store`, `remove`, `format`. Keys are `u16`, values at most 1 KB; it
+  does not know the schema. The region, its layout and the test results
+  are in configuration §7.2.
+- `pad-rp`: the `STORAGE` region in both memory layouts (the image ends
+  below it; the linker and a build-time check in `storage.rs` hold the
+  layout and `pad-store` to the same range), and `src/storage.rs`: the
+  embassy-rp flash one step per call with a yield between steps, the
+  one-save hand-off slot, and the core 0 task that saves.
+- The `storage-test` build (UF2 `pad-rp-rp2040-m1-storage-test.uf2`):
+  opens the storage at boot (the first boot over GP2040-CE formats it),
+  and S2 + A2 held for 1 s saves a counter. The profile bar shows the
+  counter read back from the flash and the save's time (`#3 4ms`), and
+  the unsaved mark while the save runs. With a probe, the log has the
+  longest flash step. Not flashed yet: the S16 is lent.
+
+For wave 2 (D):
+
+- Spawn the storage task in every build, open the store at boot, and
+  give core 1 `request_save`. The test key `0xFFFE` stays reserved.
+- After a save, reset the input task's ticker: after a 45 ms erase the
+  embassy `Ticker` runs the missed passes back to back.
+- Round 8 measures, with the `storage-test` and `measure` builds: the
+  first-boot format time, the longest flash step (the input pause), and
+  the report gap during a save.

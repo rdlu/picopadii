@@ -79,8 +79,77 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   slots with a generation counter; it is simpler to reason about, but it
   rewrites everything on each save and it is more code to test. The
   draft takes the crate.
+- Built (M2 part B, 2026-10-26): `crates/pad-store` over
+  `sequential-storage` 8.0.2, and `pad-rp/src/storage.rs`. The details
+  below.
 - The PS4 key material (if a user has it) is a separate record, never
   exported over the channel.
+
+**The region.** The last 64 KB of the flash, as the memory layout's
+`STORAGE` region (the image ends below it; the linker and a build-time
+check in `storage.rs` hold the layout and `pad-store` to the same
+range):
+
+| Build | Flash | Region (XIP addresses) |
+|---|---|---|
+| RP2040 (the Haute42 pads) | 2 MB | `0x101F0000`–`0x10200000` |
+| RP2350 | 4 MB assumed | `0x103F0000`–`0x10400000` |
+
+On the RP2040 the region covers the GP2040-CE config
+(`0x101F8000`–`0x10200000`), so the first boot formats it (§7.3). The
+RP2350 build assumes 4 MB (its memory layout); a board with more flash
+keeps its storage at the 4 MB mark until the build knows the real size.
+
+**The layout.** The first 4 KB sector is a header (a magic and the
+layout version); the other 15 sectors are the `sequential-storage` map.
+A key is a `u16` (the schema names the sections), a value is at most
+1 KB. A format erases the header first and writes it last, so any
+region without our header (blank flash, the GP2040-CE config, another
+layout version, a format that a power cut stopped) is formatted at
+boot, and every load then answers "none": the factory default. The
+header is written only by a format, so it does not wear; it is the one
+place whose damage costs every value (then the pad starts from the
+factory default).
+
+**The host tests** (`crates/pad-store/tests`) use a mock flash that
+behaves as the RP2040's (byte writes that only clear bits, 4 KB sector
+erases) and panics on any access outside the region. A power cut is
+injected at every write and every sector erase of a save, four ways
+(nothing done, half done, an erase that leaves noise, all done but no
+success reported). After each cut the region opens as ours, the saved
+key reads its old or its new value exactly, every other key keeps its
+value, and the next save works. Results:
+
+| History | Saves | Cuts | Worst erases per save | Saves by erases (0/1/2/3/4) |
+|---|---|---|---|---|
+| 7 keys of 40 B–1 KB, in turn | 300 | 2868 | 1 | 270/30/0/0/0 |
+| globals + 16 profiles of 1 KB, then 2 keys again and again | 167 | 2284 | 4 | 139/22/3/0/3 |
+| 38 keys of 1 KB (38 KB live), in turn | 68 | 2748 | 4 | 42/1/14/9/2 |
+| random saves and removals, cuts also in the save after a cut | 3000 | 496 | – | – |
+| a format | – | every step | – | – |
+
+Also tested: a flipped bit in a record (it reads as the older value or
+none, never the damaged bytes), a page of noise in the map (no key
+reads noise; the other pages' keys stay), the GP2040-CE config and a
+region of zeros (formatted), a full map (42 values of 1 KB fit; the
+save that does not fit fails with nothing written; after removals the
+old records are collected and saves work again), and wear: 20 000
+saves of about 1 KB cost 0.31 erases per save, spread over the 15
+sectors within one erase of each other (at 100 000 erases per sector,
+about 4.8 million saves).
+
+**The cost of a save.** Most saves write one record (a few hundred
+bytes) and erase nothing. When the open page is full, the save first
+collects the oldest page: its live records are copied forward, then it
+is erased. Cold records (profiles that are rarely saved) are copied at
+each wrap, and with 17 KB or more of them a single save can cascade over
+up to **4 sector erases** and about 12 KB of programming. At about
+45 ms per erase (W25Q16JV: typical; the data sheet's maximum is
+400 ms), that save takes about 200 ms. The input does not stop for all
+of it: the firmware's flash does one step per call (one sector erase,
+or one 256-byte page program) and yields to the input loop between
+steps, so the longest input pause is one sector erase (design §9.4).
+The `storage-test` build times both on the S16 (hardware round 8).
 
 ### 7.3 Import from GP2040-CE
 

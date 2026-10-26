@@ -89,8 +89,9 @@ then the embassy host stack will have had a release or two.
 
 ### 10.5 Storage and codec
 
-- `sequential-storage` 8 (2026-10): a key-value map over flash with wear
-  levelling, CRC, power-fail safety, on `embedded-storage-async`. It
+- `sequential-storage` 8 (2026-10; 8.0.2 in `crates/pad-store`, M2): a
+  key-value map over flash with wear levelling, CRC, power-fail safety,
+  on `embedded-storage-async`. It
   replaces the hand-written two-slot design of §7.2 with less code and
   the same guarantees. Keys: one per config section, so a profile save
   rewrites one small record, not 27 KB.
@@ -105,7 +106,10 @@ then the embassy host stack will have had a release or two.
 - No protobuf crate in the firmware: the GP2040-CE import is in
   gamepadii (§7.3).
 - embassy-rp `Flash`: erase and program run from RAM, pause core 1 by
-  themselves, and must be called from core 0. So the `storage` service
+  themselves, and must be called from core 0 (checked in 0.10: core 1
+  is paused through the SIO FIFO interrupt and spins with interrupts
+  off; core 0 runs the step in a critical section; a call from core 1
+  returns `InvalidCore`). So the `storage` service
   of §6.5 sends the bytes to core 0, which writes at the end of a
   pipeline pass. This inverts the direction described in §9.4; the
   effect is the same.
