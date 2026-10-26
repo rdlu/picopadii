@@ -82,9 +82,16 @@ decision. Each line links to the section that has the details.
   owner, the same day), in place of the shift layer as the default.
   The turbo engine moves into M2 for this. The four special keys
   (Start, Select, Home, Capture) are only for the menu and the layers,
-  never turbo. A Turbo tap alone does nothing (as on the fork). The
+  never turbo. A Turbo tap alone: see the zen mode below. The
   default rate follows the fork's default (10 presses per second), a
   setting in the system layer.
+- A Turbo tap alone cycles a zen mode (owner, 2026-10-26): zen (a
+  minimal OLED, the LEDs at 10 %), then off (the OLED and the LEDs
+  off), then back to normal. Proposed details, to confirm: the state
+  is not saved (a plug-in starts normal); zen shows only the profile
+  name and the mode icon, moved by a pixel now and then against
+  burn-in; a press of Turbo + a special key still opens its layer from
+  any zen state.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
