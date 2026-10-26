@@ -1,12 +1,20 @@
-//! picopadii firmware: the input loop and USB on core 0, the WS2812 chain
-//! and the OLED on core 1. The input mode (XInput, HID, keyboard, Switch,
-//! learn) is chosen at boot by a held key (`profile::BOOT_KEYS`), and the USB
-//! device is built for that mode only.
+//! picopadii firmware: the input loop, USB and the flash on core 0; the
+//! WS2812 chain, the OLED and the config service on core 1.
+//!
+//! At boot the config comes from the settings storage (`config::boot`;
+//! the factory default for a missing or broken section). The input mode
+//! (XInput, HID, keyboard, Switch, learn) is chosen at plug-in: a held
+//! boot key, else the starting profile's mode, else the global default
+//! (`config::plug_in_mode`), and the USB device is built for that mode
+//! only. A profile switch at run time changes the pin map and the
+//! settings between two passes, never the USB device.
 
 #![no_std]
 #![no_main]
 
 mod board;
+mod config;
+mod config_service;
 mod crash;
 mod lights;
 mod measure;
@@ -53,26 +61,18 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
-    info!("picopadii M1");
+    info!("picopadii M2");
 
-    // The settings storage, before core 1 starts: the first boot over
-    // another firmware formats the region (16 erases), with nothing else
-    // running yet.
-    #[cfg(feature = "storage-test")]
-    let store = storage::open(p.FLASH).await;
-
-    // Core 1: the lights and the screen. The pins are typed here; `board`
-    // checks at build time that the board data agrees.
-    let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
-    let program = PioWs2812Program::new(&mut common);
-    let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
-    spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
-        let executor = EXECUTOR1.init(Executor::new());
-        executor.run(|spawner| {
-            spawner.spawn(lights::run(ws).unwrap());
-            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).unwrap());
-        });
-    });
+    // The settings storage and the config, before core 1 starts: the
+    // first boot over another firmware formats the region (16 erases),
+    // with nothing else running yet. Empty or broken sections are the
+    // factory default (the M1 compiled profile).
+    let mut store = storage::open(p.FLASH).await;
+    let boot = config::boot(&mut store, &board::MODEL).await;
+    for issue in &boot.issues {
+        config_service::log_issue(issue);
+    }
+    let cfg = boot.config;
 
     // Core 0: the inputs, from the board data. The keys pull the pins
     // low. The loop reads them all at once from the GPIO bank
@@ -94,9 +94,30 @@ async fn main(spawner: Spawner) {
         info!("BOOTSEL keys held at boot");
         bootsel();
     }
-    let mode = if after_crash { profile::DEFAULT_MODE } else { profile::boot_mode(held) };
+    let boot_key = if after_crash { None } else { config::boot_key(&cfg.global, &board::MODEL, held) };
+    let mode = config::plug_in_mode(
+        boot_key,
+        cfg.profile.mode.map(config::mode_of),
+        config::mode_of(cfg.global.default_mode),
+    );
     mode::set_active(mode);
-    info!("input mode: {}", mode.name());
+    info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
+    let runtime = cfg.runtime(&board::MODEL, mode);
+
+    // Core 1: the lights, the screen and the config service, after the
+    // mode is set (the screen reads it). The pins are typed here;
+    // `board` checks at build time that the board data agrees.
+    let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
+    let program = PioWs2812Program::new(&mut common);
+    let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
+    spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
+        let executor = EXECUTOR1.init(Executor::new());
+        executor.run(|spawner| {
+            spawner.spawn(lights::run(ws).unwrap());
+            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).unwrap());
+            spawner.spawn(config_service::run(cfg, mode).unwrap());
+        });
+    });
 
     // A free pin on the S16 and on the Pico, for the latency method of
     // roadmap §2. It toggles only with the `measure` feature.
@@ -141,10 +162,9 @@ async fn main(spawner: Spawner) {
     if let Some(ep_out) = ep_out {
         spawner.spawn(feedback_task(ep_out, mode).unwrap());
     }
-    spawner.spawn(input_task(pins, mode, ep_in, measure_pin).unwrap());
-    // Core 0: the saves run when the input task waits for its next tick,
-    // at the end of a pass (design §9.4).
-    #[cfg(feature = "storage-test")]
+    spawner.spawn(input_task(pins, mode, runtime, ep_in, measure_pin).unwrap());
+    // Core 0: the flash reads and saves run when the input task waits for
+    // its next tick, at the end of a pass (design §9.4).
     spawner.spawn(storage::run(store).unwrap());
     #[cfg(feature = "inject")]
     spawner.spawn(measure::inject_task().unwrap());
@@ -184,18 +204,24 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// edge that the report does not show (a second key on the same button,
 /// a direction that SOCD cancels, the injected virtual button) still
 /// sends a report, so each timed edge has its own report.
+///
+/// The active profile's pin map and settings change between two passes
+/// (`config_service::take_runtime`); the pipeline keeps its debounce and
+/// direction state across the switch.
 #[embassy_executor::task]
 async fn input_task(
     // Held to keep the pins configured; `read_pins` reads the bank.
     _pins: [Input<'static>; board::INPUT_GPIOS.len()],
     mode: Mode,
+    runtime: config::Runtime,
     mut ep_in: usb::EpIn,
     mut measure_pin: Output<'static>,
 ) {
     let mut frame = Frame::default();
-    let mut pipeline = Pipeline::new(profile::settings_for(mode), profile::DEBOUNCE_US);
+    let mut pipeline = Pipeline::new(runtime.settings, profile::DEBOUNCE_US);
     // Learn mode: no map, the report is the debounced pins.
-    let pin_map = profile::pin_map_for(mode);
+    let mut pin_map = runtime.pin_map;
+    let mut flash_steps = storage::steps();
     let mut report = [0u8; MAX_REPORT];
     let len = mode.encode(&frame, PinSample(0), &mut report);
     usb::set_last_report(&report, len);
@@ -216,9 +242,21 @@ async fn input_task(
     let mut save_since: Option<(embassy_time::Instant, bool)> = None;
     loop {
         ticker.next().await;
+        // A flash step stopped both cores (an erase: about 45 ms). The
+        // ticker would run the missed passes back to back; start its
+        // ticks again from now.
+        let steps = storage::steps();
+        if steps != flash_steps {
+            flash_steps = steps;
+            ticker.reset();
+        }
+        // A profile switch, between two passes.
+        if let Some(rt) = config_service::take_runtime() {
+            rt.apply(&mut pipeline, &mut pin_map);
+        }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
-        let sample = pipeline.run(read_pins(), now, pin_map, &mut frame);
+        let sample = pipeline.run(read_pins(), now, &pin_map, &mut frame);
         if sample.0 & board::BOOTSEL_HOTKEY == board::BOOTSEL_HOTKEY {
             let held = *bootsel_since.get_or_insert_with(embassy_time::Instant::now);
             if held.elapsed().as_millis() >= board::BOOTSEL_HOLD_MS {

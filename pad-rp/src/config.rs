@@ -1,0 +1,429 @@
+//! The config at run time (M2 part D, configuration §7.1, §7.4): the
+//! boot load, the input mode at plug-in, the config in RAM, and what the
+//! input loop runs.
+//!
+//! - **Boot** ([`boot`]): the global settings, then the starting
+//!   profile's name and content, from the store. A section that is
+//!   missing (an empty or a foreign region) or that does not decode or
+//!   validate is the factory default of `pad-config`, with an [`Issue`]
+//!   for the log; nothing panics. The factory default is the M1 compiled
+//!   profile ([`crate::profile`]; a host test holds them equal).
+//! - **The mode at plug-in** ([`plug_in_mode`]): a boot key held, then
+//!   the starting profile's mode, then the global default mode.
+//! - **The config in RAM** ([`Config`]): the globals and the active
+//!   profile, the `config_gen` counter and which sections differ from
+//!   the flash. Core 1 owns it after boot (`config_service`); a save
+//!   encodes the changed sections from it ([`Config::encode`]).
+//! - **What the input loop runs** ([`Runtime`]): the `PinMap` and the
+//!   `Settings` (SOCD adapted to the host), swapped in between passes.
+//!
+//! Pure: no hardware types. The host tests in `pad-rp/host-tests`
+//! include this file.
+
+use crate::mode::Mode;
+use crate::profile;
+use embedded_storage_async::nor_flash::MultiwriteNorFlash;
+use pad_boards::Model;
+use pad_config::{
+    CodecError, ConfigError, Global, GlobalRecord, InputMode, MAX_PROFILES, MAX_SECTION_LEN, Profile, ProfileMeta,
+    ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section, encode_section,
+    factory_default, factory_global, factory_meta,
+};
+use pad_core::{PinMap, PinSample, Pipeline, Settings};
+use pad_store::Store;
+
+/// The firmware's mode of a schema input mode.
+pub const fn mode_of(m: InputMode) -> Mode {
+    match m {
+        InputMode::XInput => Mode::XInput,
+        InputMode::Hid => Mode::Hid,
+        InputMode::Keyboard => Mode::Keyboard,
+        InputMode::Switch => Mode::Switch,
+        InputMode::Learn => Mode::Learn,
+    }
+}
+
+// --- what the input loop runs --------------------------------------------
+
+/// The active profile as the pipeline runs it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Runtime {
+    pub pin_map: PinMap,
+    /// SOCD already adapted to the host of the running mode.
+    pub settings: Settings,
+}
+
+impl Runtime {
+    /// `profile` in the running `mode`: learn mode has no map (the report
+    /// is the pins), and SOCD "off" becomes neutral where the host needs
+    /// clean directions ([`Mode::host_needs_clean_socd`]).
+    pub fn of(profile: &Profile, model: &Model, mode: Mode) -> Self {
+        let (pin_map, settings) = profile.to_runtime(model);
+        let pin_map = if mode == Mode::Learn { profile::LEARN_PIN_MAP } else { pin_map };
+        let settings = Settings { socd: settings.socd.for_host(mode.host_needs_clean_socd()), ..settings };
+        Self { pin_map, settings }
+    }
+
+    /// Puts this into the input loop between two passes. The pipeline's
+    /// state (the debounce times, the SOCD and 4-way press orders) stays,
+    /// so a key held across a switch is not seen to bounce.
+    pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap) {
+        *pin_map = self.pin_map;
+        pipeline.settings = self.settings;
+    }
+}
+
+// --- the mode at plug-in --------------------------------------------------
+
+/// The mode of the boot key held at plug-in: one boot key held gives its
+/// mode; none, or several at once, gives `None` (the next rule decides).
+/// Keys that are not boot keys do not count.
+pub fn boot_key(global: &Global, model: &Model, held: PinSample) -> Option<Mode> {
+    let mut chosen = None;
+    for (key, mode) in global.boot_keys.iter() {
+        let (Some(mode), Some(k)) = (mode, model.key(key)) else { continue };
+        if held.is_pressed(k.gpio as usize) {
+            if chosen.is_some() {
+                return None;
+            }
+            chosen = Some(mode_of(*mode));
+        }
+    }
+    chosen
+}
+
+/// The mode at plug-in (configuration §7.4): the first of a boot key
+/// held, the starting profile's mode, the global default mode.
+pub const fn plug_in_mode(boot_key: Option<Mode>, profile: Option<Mode>, default: Mode) -> Mode {
+    match (boot_key, profile) {
+        (Some(m), _) | (None, Some(m)) => m,
+        (None, None) => default,
+    }
+}
+
+/// The mode that the active profile asks for when it is not the running
+/// one: the mode is **pending** until the next plug-in. A profile with
+/// no mode asks for none (it runs in any mode), so it is never pending.
+pub fn pending_mode(profile: &Profile, running: Mode) -> Option<Mode> {
+    profile.mode.map(mode_of).filter(|m| *m != running)
+}
+
+// --- reading sections -------------------------------------------------------
+
+/// What was wrong with a stored section; the factory default stands in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    /// The store could not read it.
+    Read(pad_store::Error),
+    /// Not a record of this section (`CodecError`, flattened: it is not
+    /// `Copy`).
+    Decode,
+    /// A record that the model refuses.
+    Invalid(ConfigError),
+}
+
+/// A section that fell back to the factory default.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Issue {
+    pub section: SectionId,
+    pub fault: Fault,
+}
+
+/// A section as the store gave it.
+pub type Fetched<'a> = Result<Option<&'a [u8]>, pad_store::Error>;
+
+/// One section, resolved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Loaded<T> {
+    pub value: T,
+    /// A record from a newer firmware (its schema version is above
+    /// ours): it is used, but a save over it is refused unless forced
+    /// (control channel §8.7, rule 5).
+    pub newer: bool,
+    /// Why the factory default stands in, when it does. A missing
+    /// section is no issue: an empty store is the factory default.
+    pub issue: Option<Issue>,
+}
+
+trait Versioned {
+    fn schema(&self) -> Option<u16>;
+}
+impl Versioned for GlobalRecord {
+    fn schema(&self) -> Option<u16> {
+        self.schema
+    }
+}
+impl Versioned for ProfileMetaRecord {
+    fn schema(&self) -> Option<u16> {
+        self.schema
+    }
+}
+impl Versioned for ProfileRecord {
+    fn schema(&self) -> Option<u16> {
+        self.schema
+    }
+}
+
+fn load<R: Record + Versioned, T>(
+    section: SectionId,
+    fetched: Fetched<'_>,
+    resolve: impl FnOnce(&R) -> Result<T, ConfigError>,
+    factory: impl FnOnce() -> T,
+) -> Loaded<T> {
+    let fault = match fetched {
+        Ok(None) => return Loaded { value: factory(), newer: false, issue: None },
+        Ok(Some(bytes)) => match decode_section::<R>(bytes) {
+            Ok(rec) => match resolve(&rec) {
+                Ok(value) => {
+                    let newer = rec.schema().is_some_and(|v| v > SCHEMA_VERSION);
+                    return Loaded { value, newer, issue: None };
+                }
+                Err(e) => Fault::Invalid(e),
+            },
+            Err(_) => Fault::Decode,
+        },
+        Err(e) => Fault::Read(e),
+    };
+    Loaded { value: factory(), newer: false, issue: Some(Issue { section, fault }) }
+}
+
+/// The global settings from their stored bytes.
+pub fn global_from(fetched: Fetched<'_>, model: &Model) -> Loaded<Global> {
+    load::<GlobalRecord, _>(SectionId::Global, fetched, |r| r.resolve(model), || factory_global(model))
+}
+
+/// A slot's name and cycle flag. None stored: slot 0 is the factory
+/// profile, "Default"; another slot is unnamed and in the cycle.
+pub fn meta_from(fetched: Fetched<'_>, slot: u8) -> Loaded<ProfileMeta> {
+    let factory = || if slot == 0 { factory_meta() } else { ProfileMeta::default() };
+    load::<ProfileMetaRecord, _>(SectionId::ProfileMeta(slot), fetched, |r| r.resolve(slot), factory)
+}
+
+/// A slot's content. None stored: the factory profile.
+pub fn profile_from(fetched: Fetched<'_>, slot: u8, model: &Model) -> Loaded<Profile> {
+    let resolve = |r: &ProfileRecord| r.resolve(Slot::Stored(slot), model);
+    load::<ProfileRecord, _>(SectionId::Profile(slot), fetched, resolve, || factory_default(model))
+}
+
+/// The storage key of a stored section. The schema's keys are `u8`
+/// (`0x01`–`0x2F`), so none is the `storage-test` key `0xFFFE`.
+pub fn key(section: SectionId) -> Option<pad_store::Key> {
+    section.key().map(pad_store::Key::from)
+}
+
+async fn fetch<'b, F: MultiwriteNorFlash>(
+    store: &mut Store<F>,
+    section: SectionId,
+    buf: &'b mut [u8; MAX_SECTION_LEN],
+) -> Fetched<'b> {
+    let Some(key) = key(section) else { return Ok(None) };
+    match store.load(key, buf).await {
+        Ok(Some(n)) => Ok(Some(&buf[..n])),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The boot load: the globals, then the default profile's name and
+/// content, each the factory default when it is missing or broken.
+pub struct Boot {
+    pub config: Config,
+    /// The sections that fell back to the factory default (for the log).
+    pub issues: heapless::Vec<Issue, 3>,
+}
+
+/// Loads the config at boot (see [`Boot`]). Reads only; the store may
+/// repair its map after a power cut.
+pub async fn boot<F: MultiwriteNorFlash>(store: &mut Store<F>, model: &Model) -> Boot {
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let global = global_from(fetch(store, SectionId::Global, &mut buf).await, model);
+    let slot = global.value.default_profile;
+    let meta = meta_from(fetch(store, SectionId::ProfileMeta(slot), &mut buf).await, slot);
+    let profile = profile_from(fetch(store, SectionId::Profile(slot), &mut buf).await, slot, model);
+    let mut issues = heapless::Vec::new();
+    for issue in [global.issue, meta.issue, profile.issue].into_iter().flatten() {
+        let _ = issues.push(issue);
+    }
+    Boot { config: Config::new(global, slot, meta, profile), issues }
+}
+
+// --- the config in RAM --------------------------------------------------------
+
+/// A section of the RAM config.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Global,
+    Meta,
+    Profile,
+}
+
+impl Part {
+    pub const ALL: [Part; 3] = [Part::Global, Part::Meta, Part::Profile];
+}
+
+/// Why a section was not encoded for a save.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SaveError {
+    /// The stored record is from a newer firmware: saving over it would
+    /// drop the fields that this firmware does not know. Only a forced
+    /// save writes it (§8.7, rule 5).
+    NewerConfig,
+    /// The record does not encode (a text that came in too long): a bug,
+    /// `resolve` refuses those.
+    Codec,
+}
+
+/// The globals and the active profile in RAM, with what differs from
+/// the flash.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub global: Global,
+    /// The active slot (0-based).
+    pub slot: u8,
+    pub meta: ProfileMeta,
+    pub profile: Profile,
+    /// Goes up on every change of the RAM config (`config_gen` of the
+    /// control channel): an edit that changes something, or a switch.
+    generation: u32,
+    /// Per [`Part`]: the generation of its last change that is not saved
+    /// yet; `None`: the same as the flash.
+    unsaved: [Option<u32>; 3],
+    /// Per [`Part`]: the stored record is from a newer firmware.
+    newer: [bool; 3],
+}
+
+// The edits are for the system layer (part E) and the channel (part C);
+// the host tests use them now.
+#[allow(dead_code)]
+impl Config {
+    pub fn new(global: Loaded<Global>, slot: u8, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) -> Self {
+        Self {
+            global: global.value,
+            slot,
+            meta: meta.value,
+            profile: profile.value,
+            generation: 0,
+            unsaved: [None; 3],
+            newer: [global.newer, meta.newer, profile.newer],
+        }
+    }
+
+    /// The factory config: what an empty store gives.
+    pub fn factory(model: &Model) -> Self {
+        let none = || Ok(None);
+        Self::new(global_from(none(), model), 0, meta_from(none(), 0), profile_from(none(), 0, model))
+    }
+
+    /// `config_gen`.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// The RAM config differs from the flash.
+    pub fn unsaved(&self) -> bool {
+        self.unsaved.iter().any(Option::is_some)
+    }
+
+    /// The sections that differ from the flash.
+    pub fn unsaved_parts(&self) -> impl Iterator<Item = Part> + '_ {
+        Part::ALL.into_iter().filter(|p| self.unsaved[*p as usize].is_some())
+    }
+
+    /// A stored section of the config came from a newer firmware.
+    pub fn newer(&self) -> bool {
+        self.newer.iter().any(|n| *n)
+    }
+
+    fn changed(&mut self, part: Part) {
+        self.generation = self.generation.wrapping_add(1);
+        self.unsaved[part as usize] = Some(self.generation);
+    }
+
+    /// Changes the globals in RAM. Only a real change counts.
+    pub fn edit_global(&mut self, f: impl FnOnce(&mut Global)) {
+        let before = self.global.clone();
+        f(&mut self.global);
+        if self.global != before {
+            self.changed(Part::Global);
+        }
+    }
+
+    /// Changes the active slot's name or cycle flag in RAM.
+    pub fn edit_meta(&mut self, f: impl FnOnce(&mut ProfileMeta)) {
+        let before = self.meta.clone();
+        f(&mut self.meta);
+        if self.meta != before {
+            self.changed(Part::Meta);
+        }
+    }
+
+    /// Changes the active profile in RAM.
+    pub fn edit_profile(&mut self, f: impl FnOnce(&mut Profile)) {
+        let before = self.profile.clone();
+        f(&mut self.profile);
+        if self.profile != before {
+            self.changed(Part::Profile);
+        }
+    }
+
+    /// Makes `slot` the active profile, as loaded from the flash. Unsaved
+    /// changes of the profile that was active are dropped (the globals
+    /// keep theirs): only the active profile is in RAM (m2-plan, risks).
+    pub fn switch(&mut self, slot: u8, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) {
+        debug_assert!((slot as usize) < MAX_PROFILES);
+        self.slot = slot;
+        self.meta = meta.value;
+        self.profile = profile.value;
+        self.newer[Part::Meta as usize] = meta.newer;
+        self.newer[Part::Profile as usize] = profile.newer;
+        self.unsaved[Part::Meta as usize] = None;
+        self.unsaved[Part::Profile as usize] = None;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// The section that `part` is in storage.
+    pub fn section(&self, part: Part) -> SectionId {
+        match part {
+            Part::Global => SectionId::Global,
+            Part::Meta => SectionId::ProfileMeta(self.slot),
+            Part::Profile => SectionId::Profile(self.slot),
+        }
+    }
+
+    /// Encodes `part` for a save into `buf`: its storage key, its length,
+    /// and the generation to hand to [`saved`](Self::saved) when the
+    /// flash has it.
+    pub fn encode(
+        &self,
+        part: Part,
+        buf: &mut [u8; MAX_SECTION_LEN],
+        force: bool,
+    ) -> Result<(pad_store::Key, usize, u32), SaveError> {
+        if self.newer[part as usize] && !force {
+            return Err(SaveError::NewerConfig);
+        }
+        let n = match part {
+            Part::Global => encode_section(&self.global.to_record(), buf),
+            Part::Meta => encode_section(&self.meta.to_record(), buf),
+            Part::Profile => encode_section(&self.profile.to_record(), buf),
+        }
+        .map_err(|_: CodecError| SaveError::Codec)?;
+        let key = key(self.section(part)).ok_or(SaveError::Codec)?;
+        Ok((key, n, self.generation))
+    }
+
+    /// The flash has `part` as it was at `generation`. A change made
+    /// after that (while the save ran) keeps it unsaved.
+    pub fn saved(&mut self, part: Part, generation: u32) {
+        let u = &mut self.unsaved[part as usize];
+        if u.is_some_and(|g| g <= generation) {
+            *u = None;
+            self.newer[part as usize] = false;
+        }
+    }
+
+    /// What the input loop runs for the active profile in `mode`.
+    pub fn runtime(&self, model: &Model, mode: Mode) -> Runtime {
+        Runtime::of(&self.profile, model, mode)
+    }
+}

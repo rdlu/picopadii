@@ -1072,10 +1072,14 @@ dependencies = [
 name = "pad-rp-host-tests"
 version = "0.0.0"
 dependencies = [
+ "embassy-futures",
+ "embedded-storage-async",
+ "heapless",
  "pad-boards",
  "pad-config",
  "pad-core",
  "pad-identity",
+ "pad-store",
 ]
 
 [[package]]

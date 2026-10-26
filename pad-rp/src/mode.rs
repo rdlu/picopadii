@@ -1,6 +1,6 @@
 //! The input modes: which USB identity the pad is for this boot.
 //!
-//! The mode is chosen once, at boot ([`crate::profile::boot_mode`]), and
+//! The mode is chosen once, at plug-in ([`crate::config::plug_in_mode`]), and
 //! the USB device is built for that identity only. A change needs a new
 //! plug-in (configuration §7.4).
 //!

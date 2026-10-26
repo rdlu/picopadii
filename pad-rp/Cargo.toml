@@ -44,9 +44,9 @@ measure = []
 # Injected presses: a virtual MISC1 press every ~20 ms at a random moment,
 # timed until the host takes it.
 inject = ["measure"]
-# The settings storage test (docs/m2-plan.md part B): opens the storage at
-# boot (the first boot formats it), and S2 + A2 held for 1 s saves a
-# counter record through the save hand-off. The profile bar shows the
+# The settings storage test (docs/m2-plan.md part B): S2 + A2 held for 1 s
+# saves a counter record (key 0xFFFE, never a schema key) through the
+# save hand-off. The profile bar shows the
 # counter read back from the flash and the save's time.
 storage-test = []
 # The XInput descriptor test (docs/spike-m0.md): only interface 0, or
@@ -68,8 +68,11 @@ embassy-time = "0.5"
 embassy-sync = "0.8"
 embassy-usb = "0.6"
 embassy-futures = "0.1"
-# The settings storage (src/storage.rs).
+# The settings storage (src/storage.rs) and the config schema
+# (src/config.rs).
 pad-store = { path = "../crates/pad-store", features = ["defmt"] }
+pad-config = { path = "../crates/pad-config" }
+heapless = "0.9.3"
 embedded-storage-async = "0.4.1"
 cortex-m = { version = "0.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7"

@@ -1,13 +1,22 @@
-//! The profile compiled into the build (roadmap M1: "a config compiled
-//! into the build"): the pin map, the direction settings, the timing, the
-//! default input mode and the boot keys. Storage and gamepadii replace
-//! the constants later; the shapes stay.
+//! The M1 compiled profile: the pin map, the direction settings, the
+//! default input mode and the boot keys; and the timing, which stays
+//! compiled.
+//!
+//! Since M2 part D the firmware runs the config from the storage
+//! (`config`), and an empty storage gives `pad-config`'s factory default.
+//! The constants here are that factory data path as M1 had it: the host
+//! tests (`factory_profile.rs`) hold `pad-config`'s factory default equal
+//! to them, so a pad with empty storage behaves as M1 did. The firmware
+//! itself no longer reads them (hence the `dead_code` allowances), except
+//! the learn pin map, the timing and the test combos.
 //!
 //! Keys are named by their board key ID ([`board::keys`]), not by GPIO,
 //! as on the wire (design §6.7).
 //!
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
+// The factory data path: the host tests read these, the firmware not.
+#![allow(dead_code)]
 
 use crate::board::{self, gpio, keys};
 use crate::mode::Mode;
@@ -60,11 +69,8 @@ pub const fn pin_map_for(mode: Mode) -> &'static PinMap {
     }
 }
 
-/// The profile's number and name, for the screen's profile bar. One
-/// profile for now; storage brings more (configuration §7).
+/// The M1 profile's number and name (the factory slot 0 and its meta).
 pub const PROFILE: u8 = 1;
-// The `storage-test` build shows its counter in place of the name.
-#[cfg_attr(feature = "storage-test", allow(dead_code))]
 pub const PROFILE_NAME: &str = "Default";
 
 /// The direction stages: SOCD last wins (owner, 2026-10-25), the D-pad as
@@ -128,15 +134,11 @@ pub fn boot_mode(held: PinSample) -> Mode {
 
 /// `panic-test` builds: held for [`PANIC_TEST_HOLD_MS`], panics, to try
 /// the crash record. S1 + S2 + A2.
-#[cfg_attr(not(feature = "panic-test"), allow(dead_code))]
 pub const PANIC_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::S2, keys::A2]);
-#[cfg_attr(not(feature = "panic-test"), allow(dead_code))]
 pub const PANIC_TEST_HOLD_MS: u64 = 2000;
 
 /// `storage-test` builds: held for [`STORAGE_TEST_HOLD_MS`], saves the
 /// test counter once (`storage::request_save`). S2 + A2: the BOOTSEL
 /// combo (S1 + S2 + A1) has no A2.
-#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
 pub const STORAGE_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S2, keys::A2]);
-#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
 pub const STORAGE_TEST_HOLD_MS: u64 = 1000;

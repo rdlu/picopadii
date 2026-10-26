@@ -17,19 +17,40 @@
 //!
 //! [`StepFlash`] makes each step one call (an erase of one sector, a
 //! program of at most one 256-byte flash page) and yields to the executor
-//! after it. The save runs in [`run`], a core 0 task: it holds the CPU
+//! after it. The requests run in [`run`], a core 0 task: it holds the CPU
 //! only between two awaits, so the input loop runs a pass between two
 //! steps, and a save stops the input for one step at a time, never for
 //! the whole save (a save can be several erases, configuration §7.2).
 //!
 //! The hand-off (design §9.4): [`request_save`] puts a key and its bytes
-//! into a static slot and wakes [`run`]. Any core may call it (core 1's
-//! storage service will, M2 wave 2). Core 0's executor runs the task
-//! when the input task waits for its next tick: at the end of a pipeline
-//! pass. Only the `storage-test` build spawns it so far; nothing else
-//! saves yet.
+//! into a static slot and wakes [`run`]. Any core may call it. Core 1's
+//! config service (`config_service`) encodes and decodes the sections,
+//! and uses the awaited forms, [`save`] and [`load`]. Core 0's executor
+//! runs the task when the input task waits for its next tick: at the end
+//! of a pipeline pass. Every build spawns it; nothing saves unless asked.
+//!
+//! Each flash step counts in [`steps`]: the input task resets its ticker
+//! when the count moves, so after an erase (about 45 ms) it does not run
+//! the missed passes back to back.
+//!
+//! Key `0xFFFE` ([`TEST_KEY`]) is the `storage-test` build's counter,
+//! never a schema key: the schema's keys are `u8` (`config::key`).
 
+use core::cell::RefCell;
 use core::ops::Range;
+use core::sync::atomic::{AtomicBool, Ordering};
+use defmt::{info, warn};
+use embassy_rp::Peri;
+use embassy_rp::flash::{Blocking, Error, Flash};
+use embassy_rp::peripherals::FLASH;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
+use embassy_time::{Instant, Timer};
+use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
+use pad_store::{Key, MAX_VALUE, Store};
+// `fetch_max` and `fetch_add` on the M0+: portable-atomic, over the
+// critical section.
+use portable_atomic::AtomicU32;
 
 /// The flash size that the build assumes (the memory layout's).
 #[cfg(not(feature = "rp235x"))]
@@ -52,162 +73,302 @@ const _: () = assert!(
 #[cfg(not(feature = "rp235x"))]
 const _: () = assert!(REGION.start == pad_store::RP2040_REGION.start && REGION.end == pad_store::RP2040_REGION.end);
 
-#[cfg(feature = "storage-test")]
-pub use service::*;
+/// The `storage-test` record: a counter. Reserved in every build; not a
+/// schema key (those are `u8`), so the config never touches it.
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+pub const TEST_KEY: Key = 0xFFFE;
+const _: () = assert!(TEST_KEY > u8::MAX as Key);
 
-#[cfg(feature = "storage-test")]
-mod service {
-    use super::{FLASH_SIZE, REGION};
-    use core::cell::RefCell;
-    use core::sync::atomic::{AtomicBool, Ordering};
-    use defmt::{info, warn};
-    use embassy_rp::Peri;
-    use embassy_rp::flash::{Blocking, Error, Flash};
-    use embassy_rp::peripherals::FLASH;
-    use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-    use embassy_sync::signal::Signal;
-    use embassy_time::Instant;
-    use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
-    use pad_store::{Key, MAX_VALUE, Store};
-    // `fetch_max` on the M0+: portable-atomic, over the critical section.
-    use portable_atomic::AtomicU32;
+/// The flash program unit: one step programs at most this, inside one
+/// flash page.
+const PROGRAM_PAGE: usize = 256;
 
-    /// The flash program unit: one step programs at most this, inside
-    /// one flash page.
-    const PROGRAM_PAGE: usize = 256;
+/// The embassy-rp flash, one step per call, with a yield after each (see
+/// the module docs). It also times the longest step: the longest input
+/// pause.
+pub struct StepFlash(Flash<'static, FLASH, Blocking, FLASH_SIZE>);
 
-    /// The embassy-rp flash, one step per call, with a yield after each
-    /// (see the module docs). It also times the longest step: the
-    /// longest input pause.
-    pub struct StepFlash(Flash<'static, FLASH, Blocking, FLASH_SIZE>);
+/// The longest flash step so far, in µs.
+pub static LONGEST_STEP_US: AtomicU32 = AtomicU32::new(0);
+static STEPS: AtomicU32 = AtomicU32::new(0);
 
-    /// The longest flash step so far, in µs.
-    pub static LONGEST_STEP_US: AtomicU32 = AtomicU32::new(0);
+/// Flash steps (erases and programs) so far. The input task resets its
+/// ticker when this moves.
+#[inline(always)]
+pub fn steps() -> u32 {
+    STEPS.load(Ordering::Relaxed)
+}
 
-    impl StepFlash {
-        fn timed<T>(f: impl FnOnce() -> T) -> T {
-            let start = Instant::now();
-            let r = f();
-            LONGEST_STEP_US.fetch_max(start.elapsed().as_micros() as u32, Ordering::Relaxed);
-            r
-        }
+impl StepFlash {
+    fn timed<T>(f: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let r = f();
+        LONGEST_STEP_US.fetch_max(start.elapsed().as_micros() as u32, Ordering::Relaxed);
+        STEPS.fetch_add(1, Ordering::Relaxed);
+        r
+    }
+}
+
+impl ErrorType for StepFlash {
+    type Error = Error;
+}
+
+impl ReadNorFlash for StepFlash {
+    const READ_SIZE: usize = 1;
+
+    async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
+        let r = self.0.blocking_read(offset, bytes);
+        // A load may scan the map (a key that the cache does not know):
+        // many small XIP reads. A yield after each lets the input loop
+        // run between them, so a profile switch does not delay a pass by
+        // the whole scan.
+        embassy_futures::yield_now().await;
+        r
     }
 
-    impl ErrorType for StepFlash {
-        type Error = Error;
+    fn capacity(&self) -> usize {
+        FLASH_SIZE
     }
+}
 
-    impl ReadNorFlash for StepFlash {
-        const READ_SIZE: usize = 1;
+impl NorFlash for StepFlash {
+    const WRITE_SIZE: usize = 1;
+    const ERASE_SIZE: usize = pad_store::SECTOR as usize;
 
-        async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
-            self.0.blocking_read(offset, bytes)
+    async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
+        let mut sector = from;
+        while sector < to {
+            let end = sector + pad_store::SECTOR;
+            Self::timed(|| self.0.blocking_erase(sector, end))?;
+            embassy_futures::yield_now().await;
+            sector = end;
         }
-
-        fn capacity(&self) -> usize {
-            FLASH_SIZE
-        }
-    }
-
-    impl NorFlash for StepFlash {
-        const WRITE_SIZE: usize = 1;
-        const ERASE_SIZE: usize = pad_store::SECTOR as usize;
-
-        async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
-            let mut sector = from;
-            while sector < to {
-                let end = sector + pad_store::SECTOR;
-                Self::timed(|| self.0.blocking_erase(sector, end))?;
-                embassy_futures::yield_now().await;
-                sector = end;
-            }
-            Ok(())
-        }
-
-        async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
-            let mut at = offset as usize;
-            let mut rest = bytes;
-            while !rest.is_empty() {
-                let n = rest.len().min(PROGRAM_PAGE - at % PROGRAM_PAGE);
-                Self::timed(|| self.0.blocking_write(at as u32, &rest[..n]))?;
-                embassy_futures::yield_now().await;
-                at += n;
-                rest = &rest[n..];
-            }
-            Ok(())
-        }
-    }
-
-    // NOR: a program only clears bits, so a written byte may be written
-    // again (a record's removal clears its CRC).
-    impl MultiwriteNorFlash for StepFlash {}
-
-    struct Slot {
-        pending: bool,
-        key: Key,
-        len: usize,
-        bytes: [u8; MAX_VALUE],
-    }
-
-    static SLOT: Mutex<CriticalSectionRawMutex, RefCell<Slot>> =
-        Mutex::new(RefCell::new(Slot { pending: false, key: 0, len: 0, bytes: [0; MAX_VALUE] }));
-    static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-    static BUSY: AtomicBool = AtomicBool::new(false);
-
-    /// The slot holds a save that has not been done yet.
-    #[derive(Debug, defmt::Format)]
-    pub struct Busy;
-
-    /// Hands a save to core 0: `bytes` become the value of `key` at the
-    /// end of a pass. One save at a time: `Busy` while the slot is full.
-    pub fn request_save(key: Key, bytes: &[u8]) -> Result<(), Busy> {
-        assert!(bytes.len() <= MAX_VALUE);
-        SLOT.lock(|s| {
-            let mut s = s.borrow_mut();
-            if s.pending {
-                return Err(Busy);
-            }
-            s.key = key;
-            s.len = bytes.len();
-            s.bytes[..bytes.len()].copy_from_slice(bytes);
-            s.pending = true;
-            BUSY.store(true, Ordering::Relaxed);
-            Ok(())
-        })?;
-        WAKE.signal(());
         Ok(())
     }
 
-    /// A save is waiting or running.
-    pub fn busy() -> bool {
-        BUSY.load(Ordering::Relaxed)
+    async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
+        let mut at = offset as usize;
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let n = rest.len().min(PROGRAM_PAGE - at % PROGRAM_PAGE);
+            Self::timed(|| self.0.blocking_write(at as u32, &rest[..n]))?;
+            embassy_futures::yield_now().await;
+            at += n;
+            rest = &rest[n..];
+        }
+        Ok(())
     }
+}
 
-    /// The `storage-test` record: a counter.
-    pub const TEST_KEY: Key = 0xFFFE;
+// NOR: a program only clears bits, so a written byte may be written again
+// (a record's removal clears its CRC).
+impl MultiwriteNorFlash for StepFlash {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Save,
+    Load,
+}
+
+/// The one-request slot. Free when `pending` is false.
+struct Slot {
+    pending: bool,
+    /// An awaited request ([`save`], [`load`]): the slot stays taken
+    /// after the work until the waiter has the result.
+    awaited: bool,
+    op: Op,
+    key: Key,
+    len: usize,
+    bytes: [u8; MAX_VALUE],
+    result: Result<Option<usize>, pad_store::Error>,
+}
+
+static SLOT: Mutex<CriticalSectionRawMutex, RefCell<Slot>> = Mutex::new(RefCell::new(Slot {
+    pending: false,
+    awaited: false,
+    op: Op::Save,
+    key: 0,
+    len: 0,
+    bytes: [0; MAX_VALUE],
+    result: Ok(None),
+}));
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The awaited request is done. Reset when one is queued, in the slot's
+/// lock, so a waiter never sees an older request's signal.
+static DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// The slot holds a request that has not been done yet.
+#[derive(Debug, defmt::Format)]
+pub struct Busy;
+
+fn queue(op: Op, key: Key, bytes: &[u8], awaited: bool) -> Result<(), Busy> {
+    assert!(bytes.len() <= MAX_VALUE);
+    SLOT.lock(|s| {
+        let mut s = s.borrow_mut();
+        if s.pending {
+            return Err(Busy);
+        }
+        s.op = op;
+        s.key = key;
+        s.len = bytes.len();
+        s.bytes[..bytes.len()].copy_from_slice(bytes);
+        s.pending = true;
+        s.awaited = awaited;
+        if awaited {
+            DONE.reset();
+        }
+        if op == Op::Save {
+            BUSY.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    })?;
+    WAKE.signal(());
+    Ok(())
+}
+
+/// Hands a save to core 0: `bytes` become the value of `key` at the end
+/// of a pass. One request at a time: `Busy` while the slot is full.
+/// Nobody hears the result (the `storage-test` save); [`save`] waits for
+/// it.
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+pub fn request_save(key: Key, bytes: &[u8]) -> Result<(), Busy> {
+    queue(Op::Save, key, bytes, false)
+}
+
+/// Queues an awaited request, waiting while the slot is full, and waits
+/// for its result. One awaited client at a time: core 1's config
+/// service.
+async fn awaited(op: Op, key: Key, bytes: &[u8], out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    while queue(op, key, bytes, true).is_err() {
+        Timer::after_millis(1).await;
+    }
+    DONE.wait().await;
+    SLOT.lock(|s| {
+        let mut s = s.borrow_mut();
+        s.pending = false;
+        let r = s.result;
+        if let Ok(Some(n)) = r {
+            let dst = out.get_mut(..n).ok_or(pad_store::Error::BufferTooSmall(n))?;
+            dst.copy_from_slice(&s.bytes[..n]);
+        }
+        r
+    })
+}
+
+/// Saves `bytes` as the value of `key` (on core 0, at the end of a pass)
+/// and waits for the result.
+pub async fn save(key: Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    awaited(Op::Save, key, bytes, &mut []).await.map(|_| ())
+}
+
+/// Reads the value of `key` into `out` (on core 0, at the end of a
+/// pass). `Ok(None)`: no value.
+pub async fn load(key: Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    awaited(Op::Load, key, &[], out).await
+}
+
+/// A save is waiting or running.
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+pub fn busy() -> bool {
+    BUSY.load(Ordering::Relaxed)
+}
+
+/// Opens the store. The first boot over another firmware formats the
+/// region: 16 sector erases, under a second.
+pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
+    let flash = StepFlash(Flash::new_blocking(flash));
+    let start = Instant::now();
+    let (store, opened) = match Store::open(flash, REGION).await {
+        Ok(s) => s,
+        // Only a driver error can fail an open (a call from core 1, a
+        // range outside the flash): a bug.
+        Err(e) => defmt::panic!("storage open: {}", e),
+    };
+    info!("storage: {} in {} ms", opened, start.elapsed().as_millis());
+    store
+}
+
+/// Core 0: does the requests that [`request_save`], [`save`] and
+/// [`load`] hand over.
+#[embassy_executor::task]
+pub async fn run(mut store: Store<StepFlash>) {
+    #[cfg(feature = "storage-test")]
+    test::read_back(&mut store).await;
+    let mut bytes = [0u8; MAX_VALUE];
+    loop {
+        WAKE.wait().await;
+        let Some((op, key, len)) = SLOT.lock(|s| {
+            let s = s.borrow();
+            s.pending.then(|| {
+                bytes[..s.len].copy_from_slice(&s.bytes[..s.len]);
+                (s.op, s.key, s.len)
+            })
+        }) else {
+            continue;
+        };
+        let r = match op {
+            Op::Load => store.load(key, &mut bytes).await,
+            Op::Save => {
+                let start = Instant::now();
+                let r = store.store(key, &bytes[..len]).await;
+                #[cfg(feature = "storage-test")]
+                if key == TEST_KEY {
+                    test::read_back(&mut store).await;
+                }
+                let ms = start.elapsed().as_millis() as u32;
+                #[cfg(feature = "storage-test")]
+                test::LAST_SAVE_MS.store(ms, Ordering::Relaxed);
+                match r {
+                    Ok(()) => info!(
+                        "storage: saved key {:#x} ({} bytes) in {} ms, longest step {} us",
+                        key,
+                        len,
+                        ms,
+                        LONGEST_STEP_US.load(Ordering::Relaxed)
+                    ),
+                    Err(e) => warn!("storage: save of key {:#x}: {}", key, e),
+                }
+                r.map(|()| None)
+            }
+        };
+        SLOT.lock(|s| {
+            let mut s = s.borrow_mut();
+            s.result = r;
+            if let Ok(Some(n)) = r {
+                s.bytes[..n].copy_from_slice(&bytes[..n]);
+            }
+            if s.awaited {
+                // The waiter frees the slot when it has the result.
+                DONE.signal(());
+            } else {
+                s.pending = false;
+            }
+            if op == Op::Save {
+                BUSY.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+}
+
+#[cfg(feature = "storage-test")]
+pub use test::{LAST_SAVE_MS, TEST_READBACK};
+
+#[cfg(feature = "storage-test")]
+mod test {
+    use super::{StepFlash, TEST_KEY};
+    use core::sync::atomic::Ordering;
+    use defmt::warn;
+    use pad_store::Store;
+    use portable_atomic::AtomicU32;
+
     /// The counter as read back from the flash after the last save (or at
     /// boot); `u32::MAX`: none yet, or an error.
     pub static TEST_READBACK: AtomicU32 = AtomicU32::new(u32::MAX);
     /// The last save, start to read-back, in ms.
     pub static LAST_SAVE_MS: AtomicU32 = AtomicU32::new(0);
 
-    /// Opens the store. The first boot over another firmware formats the
-    /// region: 16 sector erases, under a second.
-    pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
-        let flash = StepFlash(Flash::new_blocking(flash));
-        let start = Instant::now();
-        let (mut store, opened) = match Store::open(flash, REGION).await {
-            Ok(s) => s,
-            // Only a driver error can fail an open (a call from core 1,
-            // a range outside the flash): a bug.
-            Err(e) => defmt::panic!("storage open: {}", e),
-        };
-        info!("storage: {} in {} ms", opened, start.elapsed().as_millis());
-        read_back(&mut store).await;
-        store
-    }
-
-    async fn read_back(store: &mut Store<StepFlash>) {
+    pub async fn read_back(store: &mut Store<StepFlash>) {
         let mut buf = [0u8; 4];
         let v = match store.load(TEST_KEY, &mut buf).await {
             Ok(Some(4)) => u32::from_le_bytes(buf),
@@ -222,42 +383,5 @@ mod service {
             }
         };
         TEST_READBACK.store(v, Ordering::Relaxed);
-    }
-
-    /// Core 0: performs the saves that [`request_save`] hands over.
-    #[embassy_executor::task]
-    pub async fn run(mut store: Store<StepFlash>) {
-        let mut bytes = [0u8; MAX_VALUE];
-        loop {
-            WAKE.wait().await;
-            let Some((key, len)) = SLOT.lock(|s| {
-                let s = s.borrow();
-                s.pending.then(|| {
-                    bytes[..s.len].copy_from_slice(&s.bytes[..s.len]);
-                    (s.key, s.len)
-                })
-            }) else {
-                continue;
-            };
-            let start = Instant::now();
-            let r = store.store(key, &bytes[..len]).await;
-            if key == TEST_KEY {
-                read_back(&mut store).await;
-            }
-            let ms = start.elapsed().as_millis() as u32;
-            LAST_SAVE_MS.store(ms, Ordering::Relaxed);
-            match r {
-                Ok(()) => info!(
-                    "storage: saved key {:#x} ({} bytes) in {} ms, longest step {} us",
-                    key,
-                    len,
-                    ms,
-                    LONGEST_STEP_US.load(Ordering::Relaxed)
-                ),
-                Err(e) => warn!("storage: save of key {:#x}: {}", key, e),
-            }
-            SLOT.lock(|s| s.borrow_mut().pending = false);
-            BUSY.store(false, Ordering::Relaxed);
-        }
     }
 }

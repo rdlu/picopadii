@@ -27,7 +27,7 @@
 //! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
 use crate::mode::Mode;
-use crate::{board, lights, mode, profile, snapshot, usb};
+use crate::{board, lights, mode, snapshot, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -300,7 +300,8 @@ impl Main {
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
 
-        let settings = profile::settings_for(self.mode);
+        // The active profile, from core 1's config service.
+        let settings = s.config.settings;
         // `storage-test`: the counter read back from the flash and the
         // last save's time in the profile name; the unsaved mark while a
         // save waits or runs.
@@ -322,9 +323,9 @@ impl Main {
         #[cfg(feature = "storage-test")]
         let (profile_name, unsaved) = (storage_line.as_str(), crate::storage::busy());
         #[cfg(not(feature = "storage-test"))]
-        let (profile_name, unsaved) = (profile::PROFILE_NAME, false);
+        let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let view = View {
-            profile: profile::PROFILE,
+            profile: s.config.slot + 1,
             profile_name,
             unsaved,
             mode: self.mode.name(),

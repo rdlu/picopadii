@@ -4,10 +4,62 @@
 //! implementation takes a hardware spinlock, so it is safe across cores.
 //! The writers change the fields in place, so a pass of the input loop
 //! costs the lock and a few word writes.
+//!
+//! The config part ([`ConfigView`]) is written by core 1's config
+//! service when the config changes, not each pass.
 
+use crate::mode::Mode;
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use pad_core::{Buttons, Dpad, PinSample};
+use pad_core::{Buttons, Dpad, PinSample, Settings};
+
+/// A profile name, `Copy` for the snapshot: at most 16 bytes of UTF-8.
+#[derive(Clone, Copy)]
+pub struct Name {
+    len: u8,
+    bytes: [u8; pad_config::NAME_LEN],
+}
+
+impl Name {
+    pub const EMPTY: Self = Self { len: 0, bytes: [0; pad_config::NAME_LEN] };
+
+    pub fn new(s: &str) -> Self {
+        let mut n = Self::EMPTY;
+        // A resolved name is at most NAME_LEN bytes (`resolve` refuses
+        // longer ones), so nothing is cut.
+        let len = s.len().min(pad_config::NAME_LEN);
+        n.bytes[..len].copy_from_slice(&s.as_bytes()[..len]);
+        n.len = len as u8;
+        n
+    }
+
+    // The `storage-test` build shows its counter in place of the name.
+    #[cfg_attr(feature = "storage-test", allow(dead_code))]
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+    }
+}
+
+/// The active config as the screen and the later parts see it.
+#[derive(Clone, Copy)]
+// `generation` is for the channel (part C), `pending_mode` for the
+// pending icon (parts E and G).
+#[allow(dead_code)]
+pub struct ConfigView {
+    /// The active slot, 0-based.
+    pub slot: u8,
+    pub name: Name,
+    /// The direction settings that run (SOCD adapted to the host).
+    pub settings: Settings,
+    /// `config_gen`: goes up on every change of the RAM config.
+    pub generation: u32,
+    /// The RAM config differs from the flash.
+    pub unsaved: bool,
+    /// The active profile's mode, when it is not the running one: it
+    /// applies at the next plug-in (configuration §7.4). The screen's
+    /// pending icon is part E/G; this is the flag.
+    pub pending_mode: Option<Mode>,
+}
 
 #[derive(Clone, Copy)]
 pub struct Snapshot {
@@ -32,6 +84,8 @@ pub struct Snapshot {
     /// The keyboard LEDs from the host (keyboard mode): bit 0 Num Lock,
     /// 1 Caps Lock, 2 Scroll Lock.
     pub host_leds: u8,
+    /// The active config.
+    pub config: ConfigView,
 }
 
 impl Snapshot {
@@ -56,6 +110,14 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     dpad_seen: Dpad::NONE,
     rumble: (0, 0),
     host_leds: 0,
+    config: ConfigView {
+        slot: 0,
+        name: Name::EMPTY,
+        settings: Settings::new(),
+        generation: 0,
+        unsaved: false,
+        pending_mode: None,
+    },
 }));
 
 pub fn publish(f: impl FnOnce(&mut Snapshot)) {

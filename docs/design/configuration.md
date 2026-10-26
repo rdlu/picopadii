@@ -34,7 +34,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
 | Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 5000), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), (9 kept for the input mode, part D), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, an animation, default `Static`), `speed` (4, 0–100 %, default 50), `pressed` (5, the colour under a pressed key; unset: the effect's own) | 320 B |
 
@@ -47,7 +47,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   0 none, 1 button (the Linux names of §8.4, code = bit in `Buttons`:
   0 `south` … 13 `misc1`), 2 D-pad (0 up, 1 down, 2 left, 3 right),
   3 turbo. Limits: 32 keys in a map, 16 in the shift layer, 8 boot
-  keys. The largest sections measure 268 B (profile) and 281 B
+  keys. The largest sections measure 270 B (profile) and 281 B
   (global); the factory ones are 100 B and 90 B.
 - **Records and resolved types.** The records (all `Option`) are what
   goes to flash and over the channel. `resolve(&model)` checks a record
@@ -192,6 +192,31 @@ of it: the firmware's flash does one step per call (one sector erase,
 or one 256-byte page program) and yields to the input loop between
 steps, so the longest input pause is one sector erase (design §9.4).
 The `storage-test` build times both on the S16 (hardware round 8).
+
+**At boot and at run time** (M2 part D, 2026-10-26, `pad-rp/src/config.rs`,
+`config_service.rs`). Every build opens the store at boot, before core 1
+starts, and loads the global section, then the default profile's meta
+and content sections. A section that is missing (empty storage, a region
+just formatted) is the factory default; one that does not decode or that
+the model refuses is the factory default too, with a warning in the log
+(`config: profile[0].map[200]: key not on this model, factory default`).
+Nothing panics, and a broken section is not "unsaved": the next boot
+gives the same. With empty storage the pad is the M1 pad (the factory
+default is the compiled profile; host tests hold them equal).
+
+- Core 1's config service owns the config in RAM after boot: the
+  globals, the active slot's name and content. `config_gen` (a `u32`)
+  goes up on every change of it, and `unsaved` says that it differs
+  from the flash; both are in the snapshot.
+- A save (`request_save`, for the save key and the channel) encodes the
+  changed sections on core 1 and hands each to core 0's storage task;
+  nothing saves without a request. A section whose stored record came
+  from a newer firmware is refused unless the save is forced.
+- The input task resets its ticker after each flash step, so after an
+  erase it does not run the missed passes back to back. A flash read
+  yields too, so a load that scans the map does not hold up a pass.
+- Key `0xFFFE` stays reserved for the `storage-test` counter; the
+  schema's keys are `u8`.
 
 ### 7.3 Import from GP2040-CE
 
@@ -346,10 +371,30 @@ host has not configured the device in the running mode (no
 `SET_CONFIGURATION`, or no report was ever read), the pad applies a
 pending mode at once.
 
-**Boot keys** (decided 2026-10-25, built in M1, `pad-rp/src/profile.rs`). Hold one
-key while you plug in the pad; the pad starts in that mode for this boot.
-With no key held, the pad starts in the default mode of the profile
-(XInput in the compiled profile).
+As built (M2 part D, 2026-10-26): the mode is field 9 of the profile
+record. The boot keys and the default mode come from the global section
+(the factory ones are M1's). Several boot keys held at once count as
+none, so the profile's mode decides; after a crash reset no boot key is
+read. A profile with no mode never makes a pending mode (it runs in any
+mode), so a boot key choice on such a profile shows nothing. The
+pending mode is a flag in the snapshot; the icon and "apply now" come
+with the system layer (part E) and the menu (part G).
+
+**Profile switch** (M2 part D). `request_profile(slot)` (for the system
+layer and the channel): core 0's storage task reads the slot's sections,
+core 1 decodes and resolves them (the factory default for a missing or
+broken one) and hands the new pin map and settings to the input loop,
+which swaps them between two passes. The pipeline keeps its state (the
+debounce times, the SOCD and 4-way press orders), so a key held across a
+switch does not bounce, and the USB device stays as it is. Unsaved
+changes of the profile that was active are dropped by a switch (only the
+active profile is in RAM); unsaved global changes stay.
+
+**Boot keys** (decided 2026-10-25, built in M1, `pad-rp/src/profile.rs`;
+since M2 part D read from the global section, with these as the factory
+default). Hold one key while you plug in the pad; the pad starts in that
+mode for this boot. With no key held, the pad starts in the starting
+profile's mode, else the global default mode (XInput by default).
 
 | Key (Xbox / PS name) | Input mode | USB ID |
 |---|---|---|

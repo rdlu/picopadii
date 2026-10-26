@@ -956,6 +956,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3c8dda44ff03a2f238717214da50f65d5a53b45cd213a7370424ffdb6fae815"
 
 [[package]]
+name = "minicbor"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
+dependencies = [
+ "minicbor-derive",
+]
+
+[[package]]
+name = "minicbor-derive"
+version = "0.19.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84f5ad8dfe10176465fe33f19ecfcf08783ba66630fdb40b2e4542547c1046f0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "nb"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1030,6 +1050,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pad-config"
+version = "0.0.0"
+dependencies = [
+ "heapless 0.9.3",
+ "minicbor",
+ "pad-boards",
+ "pad-core",
+]
+
+[[package]]
 name = "pad-core"
 version = "0.0.0"
 
@@ -1056,7 +1086,9 @@ dependencies = [
  "embassy-usb",
  "embedded-graphics",
  "embedded-storage-async",
+ "heapless 0.9.3",
  "pad-boards",
+ "pad-config",
  "pad-core",
  "pad-identity",
  "pad-screen",

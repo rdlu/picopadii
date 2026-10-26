@@ -55,7 +55,10 @@ program) and yields between steps, so the input loop runs between them.
 A save is up to four erases when a full page is collected (configuration
 §7.2), but the input stops for one step at a time: one erase (about
 45 ms for a 4 KB sector) at most. Today the fork stops it for eight
-sectors at once. A save
+sectors at once. Since M2 part D, core 1's config service encodes
+the sections and decodes them on a profile switch; core 0's task only
+moves bytes between the flash and the slot, and the input loop resets
+its ticker after each flash step. A save
 happens only when the user or a hotkey asks, never on a timer. During
 the PS4/PS5 authentication window, we delay saves as today.
 
