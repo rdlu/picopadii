@@ -26,7 +26,7 @@ name = "Haute42 S16"
 fn_key = "turbo"
 
 [status]
-keys = "unverified"  # 20 measured (round 6); turbo not yet
+keys = "measured"    # 20 by the wizard (round 6), turbo in learn mode (round 8, 2026-10-26)
 leds = "verified"
 positions = "unverified"
 labels = "unverified"

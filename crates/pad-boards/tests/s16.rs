@@ -137,13 +137,13 @@ fn s16_positions_are_the_m0_screen_layout() {
 #[test]
 fn statuses() {
     // Round 6 measured 20 keys; Turbo is not measured yet.
-    assert_eq!(S16.status.keys, Status::Unverified);
+    assert_eq!(S16.status.keys, Status::Measured);
     assert_eq!(S16.status.leds, Status::Verified);
     assert_eq!(S16.status.positions, Status::Unverified);
     assert_eq!(S16.status.overall(), Status::Unverified);
     assert_eq!(S13.status.overall(), Status::Unverified);
     // 20 of 21 inputs verified in M0; Turbo not yet.
-    assert_eq!(BOARD.status.inputs, Status::Unverified);
+    assert_eq!(BOARD.status.inputs, Status::Verified);
 }
 
 #[test]

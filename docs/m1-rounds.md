@@ -528,3 +528,12 @@ key held where a step says so.
 
 Log anything that leaks into `evtest`, a label that is hard to read,
 and the restart time.
+
+## Round 8 results (2026-10-26, M2 parts A, B, D, E, H)
+
+The S16 now belongs to picopadii (owner). First flash over the fork:
+the storage was formatted, and the factory default runs.
+
+| Step | Result |
+|---|---|
+| T1. Turbo in learn mode | the history shows `TURBO`: GPIO 14 is the Turbo key. The board's inputs are `verified` (21), the S16's keys `measured` again |

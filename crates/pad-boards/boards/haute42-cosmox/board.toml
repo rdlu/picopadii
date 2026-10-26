@@ -34,7 +34,7 @@ common_keys = [
 ]
 
 [status]
-inputs = "unverified" # 20 of the 21 GPIOs gave their event (M0 round); turbo (GPIO 14) not checked
+inputs = "verified"   # 21 GPIOs: 20 in the M0 round, turbo (GPIO 14) in round 8 (2026-10-26, learn mode)
 leds = "verified"     # GPIO 28, 16 LEDs, GRB: the right colour under the pressed key
 screen = "verified"   # SSD1306 at 0x3C on I2C0, GPIO 0 and 1
 bootsel = "verified"  # S1 + S2 at plug-in, S1 + S2 + A1 held: both used in the M0 rounds
