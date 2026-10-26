@@ -80,7 +80,11 @@ decision. Each line links to the section that has the details.
   system layer (advanced, for example turbo settings; to define). Fn
   with any other key toggles turbo on that key (the GP2040-CE habit;
   owner, the same day), in place of the shift layer as the default.
-  The turbo engine moves into M2 for this.
+  The turbo engine moves into M2 for this. The four special keys
+  (Start, Select, Home, Capture) are only for the menu and the layers,
+  never turbo. A Turbo tap alone does nothing (as on the fork). The
+  default rate follows the fork's default (10 presses per second), a
+  setting in the system layer.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
