@@ -17,10 +17,11 @@ pub type Name = WireText<{ pad_config::NAME_LEN }>;
 
 // --- direct reads ---------------------------------------------------------
 
-/// Opens a session: the reply has the token for the requests that need
-/// one. On EP0 the nonce is `wValue`. The token stays the same for the
-/// whole USB session (from enumeration to reset), so a second program
-/// (waybar) that sends Hello does not break the first one's session.
+/// Starts a client: the reply has a token of its own for the requests
+/// that need one ([`session`](crate::session)). On EP0 the nonce is
+/// `wValue`. Every token stays valid until a bus reset, so a second
+/// program (waybar) that sends Hello does not break the first one's
+/// session. Needs no session.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct Hello {
@@ -29,6 +30,8 @@ pub struct Hello {
     pub nonce: u16,
 }
 
+/// Needs no session: waybar sends this one control transfer and nothing
+/// else.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct Status {}
@@ -52,6 +55,15 @@ pub struct Events {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct InputState {}
+
+/// The custom LED preset slots from `first` on; on EP0 `first` is
+/// `wValue`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ListLedPresets {
+    #[n(0)]
+    pub first: u8,
+}
 
 // --- submit, then collect -------------------------------------------------
 
@@ -225,6 +237,16 @@ pub struct SetProfile {
     pub persist: bool,
 }
 
+/// Empties a custom LED preset slot (RAM; `Save` keeps it). Refused with
+/// `216 NoPreset` while a profile or the global LED setting names the
+/// slot (the path names that field): change those first.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ClearLedPreset {
+    #[n(0)]
+    pub slot: u8,
+}
+
 /// Drops the game slot; the stored active profile runs again.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
@@ -350,6 +372,58 @@ pub struct HelloReply<'a> {
     /// The most bytes one transaction can stage.
     #[n(16)]
     pub staging_len: u16,
+    /// Custom LED preset slots: 16 (pad-config's `MAX_LED_PRESETS`).
+    #[n(17)]
+    pub led_preset_count: u8,
+}
+
+/// The first four fields of `HelloReply`, which every major version keeps
+/// at the same indexes with the same meaning. A host decodes them from a
+/// pad of any major, even one whose reply has required fields this host
+/// does not know, and then says which firmware it found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HelloHead {
+    /// [`HELLO_MAGIC`](crate::HELLO_MAGIC); check it first.
+    #[n(0)]
+    pub magic: u32,
+    #[n(1)]
+    pub major: u16,
+    #[n(2)]
+    pub minor: u16,
+    /// The host's nonce.
+    #[n(3)]
+    pub nonce: u16,
+}
+
+impl HelloHead {
+    /// The head of a Hello reply message (`[1, {…}]`, the bytes after the
+    /// frame header). `Err(UnknownMessage)` for another message (an error
+    /// reply), `BadMessage` when the head's fields are not there.
+    pub fn from_message(message: &[u8]) -> Result<Self, crate::error::Code> {
+        use crate::error::Code;
+        let mut d = minicbor::Decoder::new(message);
+        if d.array().ok() != Some(Some(2)) {
+            return Err(Code::BadFrame);
+        }
+        match d.u8() {
+            Ok(crate::envelope::id::HELLO) => {}
+            Ok(_) => return Err(Code::UnknownMessage),
+            Err(_) => return Err(Code::BadFrame),
+        }
+        <Self as Decode<()>>::decode(&mut d, &mut ()).map_err(|_| Code::BadMessage)
+    }
+
+    /// The head of a Hello reply frame (header and message).
+    pub fn from_frame(frame: &[u8]) -> Result<Self, crate::error::Code> {
+        let (_, msg) = crate::frame::split(frame).map_err(|_| crate::error::Code::BadFrame)?;
+        Self::from_message(msg)
+    }
+
+    /// A pad of this crate's protocol: our magic and our major.
+    pub const fn is_ours(&self) -> bool {
+        self.magic == crate::HELLO_MAGIC && self.major == crate::MAJOR
+    }
 }
 
 /// A capability: a message or a behaviour that a host may use only when
@@ -383,10 +457,13 @@ pub enum Cap {
     FactoryReset = 11,
     /// `GetSection(Model)`: the model data.
     ModelData = 12,
+    /// The custom LED presets: the `LedPreset` section, `ClearLedPreset`,
+    /// `ListLedPresets`.
+    LedPresets = 13,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 13] = [
+    pub const ALL: [Cap; 14] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -400,6 +477,7 @@ impl Cap {
         Self::RestartConfigIdentity,
         Self::FactoryReset,
         Self::ModelData,
+        Self::LedPresets,
     ];
 }
 
@@ -472,7 +550,7 @@ pub struct ProfileEntry {
     #[n(2)]
     pub enabled: bool,
     /// pad-config's `Profile::content_hash`: the content without the name
-    /// and the flag.
+    /// and the flag. The host stores the pad's hash and never computes it.
     #[n(3)]
     pub hash: u32,
 }
@@ -484,6 +562,35 @@ pub struct ProfileEntry {
 pub struct ProfileList {
     #[n(0)]
     pub entries: List<ProfileEntry, { pad_config::MAX_PROFILES }>,
+    /// The first slot not looked at, when the reply was full: ask again
+    /// from there.
+    #[n(1)]
+    pub next: Option<u8>,
+}
+
+/// One slot in [`LedPresetList`].
+#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct LedPresetEntry {
+    #[n(0)]
+    pub slot: u8,
+    /// The preset's name (empty when it has none).
+    #[n(1)]
+    pub name: Name,
+    /// The CRC-32 of the preset's section bytes: the `crc` of its
+    /// `SectionData`. The host stores the pad's hash and never computes
+    /// it; a different hash means the preset changed.
+    #[n(2)]
+    pub hash: u32,
+}
+
+/// The reply to `ListLedPresets`: the slots from `first` on that hold a
+/// preset, in slot order; empty slots are left out.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct LedPresetList {
+    #[n(0)]
+    pub entries: List<LedPresetEntry, { pad_config::MAX_LED_PRESETS }>,
     /// The first slot not looked at, when the reply was full: ask again
     /// from there.
     #[n(1)]
@@ -603,7 +710,9 @@ pub struct InputStateReply {
 
 /// The reply to `GetSection`: a part of the section's bytes. For a config
 /// section, the bytes are the pad-config record; for `Model`, the
-/// [`ModelData`](crate::ModelData).
+/// [`ModelData`](crate::ModelData). A host joins the parts with
+/// [`SectionReader`](crate::SectionReader), which checks that `total`,
+/// `crc` and `config_gen` stay the same across them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct SectionData<'a> {
@@ -620,6 +729,10 @@ pub struct SectionData<'a> {
     /// The CRC-32 of all `total` bytes, to check the parts once joined.
     #[n(4)]
     pub crc: u32,
+    /// `config_gen` when this part was read: a change between two parts
+    /// means the section may have changed; read it again from offset 0.
+    #[n(5)]
+    pub config_gen: u32,
 }
 
 /// What a change did (§8.3).

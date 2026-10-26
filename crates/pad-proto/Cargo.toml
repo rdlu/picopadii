@@ -14,5 +14,7 @@ minicbor.workspace = true
 heapless.workspace = true
 
 [dev-dependencies]
+# The USB IDs of `usb::IDENTITIES` are checked against the identities.
+pad-identity.workspace = true
 # The CDDL check of the fixtures (design §8.4). Host tests only.
 cddl = "0.10.7"

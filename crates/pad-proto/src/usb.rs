@@ -65,3 +65,24 @@ pub const INTERFACE_STRING: &str = "pad-proto control channel";
 /// interval (ms).
 pub const PACKET_LEN: usize = 64;
 pub const INTERVAL_MS: u8 = 1;
+
+/// The USB identities of this firmware, for a host to find a pad:
+/// `(vendor ID, product ID, name, has the vendor interface)`. The values
+/// are pad-identity's (a test checks them); the name is the input mode's
+/// CDDL name, and `config` the config identity (§8.6, M4).
+///
+/// The vendor interface (class [`INTERFACE_CLASS`], subclass
+/// [`INTERFACE_SUBCLASS`], string [`INTERFACE_STRING`]) is in the PC
+/// identities (§8.11); the console identity (`switch`) and the learn
+/// identity have EP0 only. `045E:028E` and `0F0D:0092` are borrowed IDs of
+/// real products: only the vendor interface (read in sysfs) or `Hello`
+/// proves the pad. The config identity's own bulk interface is M4 and is
+/// not counted here.
+pub const IDENTITIES: [(u16, u16, &str, bool); 6] = [
+    (0x045E, 0x028E, "xinput", true),
+    (0x1209, 0x0001, "hid", true),
+    (0x1209, 0x0002, "keyboard", true),
+    (0x0F0D, 0x0092, "switch", false),
+    (0x1209, 0x0003, "learn", false),
+    (0x1209, 0x0004, "config", false),
+];

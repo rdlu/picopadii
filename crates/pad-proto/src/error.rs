@@ -3,8 +3,10 @@
 //! may confirm, the token to confirm it with (§8.7, guardrail 6).
 //!
 //! The hundreds are the group: 1xx transport and framing, 2xx
-//! validation, 3xx state, 4xx storage. A code is never reused. A host
-//! that meets a code it does not know uses its group.
+//! validation, 3xx state, 4xx storage, 5xx capability (what this build,
+//! identity or transport cannot do). A code is never reused (104 and 108
+//! moved to 5xx before the first release and stay unused). A host that
+//! meets a code it does not know uses its group.
 
 use core::fmt::{self, Write as _};
 use minicbor::{Decode, Encode};
@@ -33,17 +35,14 @@ pub enum Code {
     BadToken = 102,
     /// A Collect for a seq the pad has no reply for.
     UnknownSeq = 103,
-    /// A frame or a field longer than its maximum.
-    TooLarge = 104,
+    // 104: not used (was `TooLarge`, now 501).
     /// A message ID this firmware does not know.
     UnknownMessage = 105,
     /// A header flag this firmware does not know.
     UnknownFlags = 106,
     /// The body does not decode as the message.
     BadMessage = 107,
-    /// A known message that this build or this identity does not do (its
-    /// capability is not in Hello).
-    NotSupported = 108,
+    // 108: not used (was `NotSupported`, now 500).
     /// Seq 0 in a submitted request (0 is for direct reads and pushes).
     BadSeq = 109,
 
@@ -112,6 +111,14 @@ pub enum Code {
     WriteFailed = 401,
     /// A stored record could not be read.
     ReadFailed = 402,
+
+    // 5xx capability
+    /// A known message that this build, identity or transport does not do
+    /// (its capability is not in Hello).
+    NotSupported = 500,
+    /// A frame or a field longer than this pad takes (a frame over 512
+    /// bytes, a reply over the reply cache).
+    TooLarge = 501,
 }
 
 impl Code {
@@ -120,11 +127,9 @@ impl Code {
         Self::NoSession,
         Self::BadToken,
         Self::UnknownSeq,
-        Self::TooLarge,
         Self::UnknownMessage,
         Self::UnknownFlags,
         Self::BadMessage,
-        Self::NotSupported,
         Self::BadSeq,
         Self::Invalid,
         Self::KeyNotOnModel,
@@ -152,6 +157,8 @@ impl Code {
         Self::StorageFull,
         Self::WriteFailed,
         Self::ReadFailed,
+        Self::NotSupported,
+        Self::TooLarge,
     ];
 
     pub fn from_u16(n: u16) -> Option<Self> {
@@ -208,6 +215,7 @@ pub enum Group {
     Validation,
     State,
     Storage,
+    Capability,
     Unknown,
 }
 
@@ -218,6 +226,7 @@ impl Group {
             2 => Self::Validation,
             3 => Self::State,
             4 => Self::Storage,
+            5 => Self::Capability,
             _ => Self::Unknown,
         }
     }
@@ -317,6 +326,8 @@ impl Error {
         Self { text: Some(cut(format_args!("{e}"))), ..Self::new(code) }
     }
 }
+
+impl core::error::Error for Error {}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

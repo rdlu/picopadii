@@ -6,12 +6,17 @@
 //! - [`frame`]: the 8-byte header, the 512-byte frame, and its 64-byte
 //!   packets on the interrupt endpoints.
 //! - [`ep0`]: the requests on EP0: direct reads, submit and collect.
-//! - [`session`]: the token and the safe retries, as state machines.
+//! - [`session`]: the clients' tokens and the safe retries, as state
+//!   machines; [`Seq`](session::Seq), a host's request numbers.
 //! - [`msg`] and [`envelope`]: the messages, as CBOR (`[id, {index:
 //!   value}]`), with fixed field indexes (§8.4).
 //! - [`model`]: the model data, for a host to draw the pad.
 //! - [`error`]: the error codes.
 //! - [`ignored`]: the fields of a write that this firmware does not know.
+//! - [`reader`]: a host joins the parts of a section.
+//!
+//! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
+//! code enums that messages carry, so a host needs one dependency.
 //!
 //! `pad-proto.cddl` (next to this crate's `Cargo.toml`) is the spec for a
 //! client in another language; the tests check every golden fixture
@@ -32,15 +37,22 @@ pub mod ignored;
 pub mod list;
 pub mod model;
 pub mod msg;
+pub mod reader;
 pub mod session;
 pub mod usb;
 
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
 pub use error::{Code, Error, FieldPath, Group};
-pub use frame::{Header, MAX_FRAME_LEN};
+pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, model_hash};
 pub use msg::*;
+pub use reader::{ReadError, SectionReader};
+pub use session::Seq;
+
+pub use pad_config;
+pub use pad_config::crc::crc32;
+pub use pad_config::{Button, Direction, InputMode, KeyAction, LedEffect, LedRef, LedSetting, MAX_LED_PRESETS, Rgb};
 
 /// The first field of `HelloReply`: `PADP` in ASCII. Not the fork's.
 pub const HELLO_MAGIC: u32 = 0x5041_4450;

@@ -1,16 +1,22 @@
-//! The `ignored` list (design §8.7, guardrail 4): the fields of a staged
-//! section that this firmware does not know. A record decodes with them
-//! skipped; this finds them, so `Done` can name them and the host can
-//! warn instead of losing them silently.
+//! The `ignored` list (design §8.7, guardrail 4): what a staged section
+//! holds that this firmware does not know. A record decodes with it
+//! skipped; this finds it, so `Done` can name it and the host can warn
+//! instead of losing it silently. Three kinds:
 //!
-//! Only a section's own fields: an unknown action code inside a key map
-//! drops that key (pad-config's `KeyMap`) and is not listed yet.
+//! - a field index the record does not have: `profile[3].#9`;
+//! - a key in a key map whose value is an unknown code (an action from a
+//!   newer firmware): pad-config's `KeyMap` drops that key, listed as
+//!   `profile[3].map[18]` (the key ID, as in a validation error);
+//! - a field whose enum code is unknown, which decodes as "not set":
+//!   `profile[3].socd`.
 
 use crate::error::FieldPath;
 use crate::list::List;
 use crate::msg::{MAX_IGNORED, SectionRef};
 use core::fmt::Write as _;
+use minicbor::Decode;
 use minicbor::decode::{Decoder, Error};
+use pad_config::{DpadModeCode, InputMode, KeyAction, LedEffect, LedRef, LedSetting, QuickFn, Sidebar, SocdCode};
 
 /// The field indexes that this build's records have (pad-config's
 /// `record` module; a test checks them against full records).
@@ -22,6 +28,56 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+    }
+}
+
+/// Reads one value; `Ok(true)` when it is an enum code this build does
+/// not know (the decoder is then after the value).
+type Check = fn(&mut Decoder<'_>) -> Result<bool, Error>;
+
+fn unknown<T: for<'b> Decode<'b, ()>>(d: &mut Decoder<'_>) -> Result<bool, Error> {
+    let at = d.position();
+    match Option::<T>::decode(d, &mut ()) {
+        Ok(_) => Ok(false),
+        Err(e) if e.is_unknown_variant() => {
+            d.set_position(at);
+            d.skip()?;
+            Ok(true)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    /// One coded value.
+    Code(Check),
+    /// A key map `{ key ID: coded value }`.
+    Map(Check),
+}
+
+/// The fields of a section whose values hold enum codes: index, name (as
+/// in a validation error's path), kind.
+fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
+    match section {
+        SectionRef::Global => &[
+            (4, "sidebar", Kind::Code(unknown::<Sidebar>)),
+            (8, "quick", Kind::Map(unknown::<QuickFn>)),
+            (9, "default_mode", Kind::Code(unknown::<InputMode>)),
+            (10, "boot_keys", Kind::Map(unknown::<InputMode>)),
+            (11, "leds", Kind::Code(unknown::<LedSetting>)),
+            (12, "led_fallback", Kind::Code(unknown::<LedRef>)),
+        ],
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[
+            (1, "map", Kind::Map(unknown::<KeyAction>)),
+            (2, "socd", Kind::Code(unknown::<SocdCode>)),
+            (3, "dpad_mode", Kind::Code(unknown::<DpadModeCode>)),
+            (7, "fn_tap", Kind::Code(unknown::<KeyAction>)),
+            (8, "shift", Kind::Map(unknown::<KeyAction>)),
+            (10, "leds", Kind::Code(unknown::<LedRef>)),
+        ],
+        SectionRef::LedPreset(_) => &[(3, "effect", Kind::Code(unknown::<LedEffect>))],
+        SectionRef::ProfileMeta(_) | SectionRef::ModelId | SectionRef::Model => &[],
     }
 }
 
@@ -39,32 +95,63 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
     };
 }
 
-/// The fields in a section's bytes (a CBOR map) that this firmware does
-/// not know, as `<section>.#<index>`; at most [`MAX_IGNORED`] (the first
-/// ones). A key that is not a small number is listed as `<section>.#?`.
+fn push(out: &mut List<FieldPath, MAX_IGNORED>, section: SectionRef, rest: core::fmt::Arguments<'_>) {
+    let mut s = heapless::String::new();
+    prefix(section, &mut s);
+    let _ = s.write_fmt(rest);
+    let _ = out.push(pad_config::WireText::Ok(s));
+}
+
+/// What a section's bytes (a CBOR map) hold that this firmware does not
+/// know, in the order of the bytes; at most [`MAX_IGNORED`] (the first
+/// ones):
+///
+/// - an unknown field index as `<section>.#<index>` (`<section>.#?` for a
+///   key that is not a small number);
+/// - a key-map entry with an unknown code as `<section>.<field>[<key ID>]`;
+/// - a field with an unknown code as `<section>.<field>`.
 pub fn ignored_fields(section: SectionRef, bytes: &[u8]) -> Result<List<FieldPath, MAX_IGNORED>, Error> {
     let known = known_fields(section);
+    let coded = coded_fields(section);
     let mut out = List::new();
     let mut d = Decoder::new(bytes);
     let len = d.map()?.ok_or_else(|| Error::message("a map of indefinite length"))?;
     for _ in 0..len {
         let at = d.position();
         let key = d.u64().ok();
-        if key.is_none() {
+        let Some(k) = key else {
             d.set_position(at);
             d.skip()?;
-        }
-        d.skip()?;
-        if key.is_some_and(|k| known.contains(&k)) || out.is_full() {
+            d.skip()?;
+            push(&mut out, section, format_args!(".#?"));
+            continue;
+        };
+        if !known.contains(&k) {
+            d.skip()?;
+            push(&mut out, section, format_args!(".#{k}"));
             continue;
         }
-        let mut s = heapless::String::new();
-        prefix(section, &mut s);
-        let _ = match key {
-            Some(k) => write!(s, ".#{k}"),
-            None => s.write_str(".#?"),
-        };
-        let _ = out.push(pad_config::WireText::Ok(s));
+        match coded.iter().find(|(i, _, _)| *i == k) {
+            None => d.skip()?,
+            Some((_, name, Kind::Code(check))) => {
+                if check(&mut d)? {
+                    push(&mut out, section, format_args!(".{name}"));
+                }
+            }
+            Some((_, name, Kind::Map(check))) => {
+                if d.datatype()? == minicbor::data::Type::Null {
+                    d.skip()?;
+                    continue;
+                }
+                let n = d.map()?.ok_or_else(|| Error::message("a key map of indefinite length"))?;
+                for _ in 0..n {
+                    let key_id = d.u8()?;
+                    if check(&mut d)? {
+                        push(&mut out, section, format_args!(".{name}[{key_id}]"));
+                    }
+                }
+            }
+        }
     }
     Ok(out)
 }

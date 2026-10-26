@@ -109,6 +109,20 @@ fn the_spec_refuses_bad_messages() {
     assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x65]).is_err());
     assert!(validate("led-preset", &[0xA1, 0x05, 0x1A, 0x01, 0x00, 0x00, 0x00]).is_err());
     assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x64]).is_ok());
+    // [19, {0: 16}]: preset slot 16 does not exist.
+    assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x10]).is_err());
+    assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x0F]).is_ok());
+    // A SectionData without config_gen: [6, {0: [4], 1: 0, 2: 0, 3: h'', 4: 0}].
+    let no_gen = [0x82, 0x06, 0xA5, 0x00, 0x81, 0x04, 0x01, 0x00, 0x02, 0x00, 0x03, 0x40, 0x04, 0x00];
+    assert!(validate("reply", &no_gen).is_err());
+    let mut with_gen = no_gen.to_vec();
+    with_gen[2] = 0xA6;
+    with_gen.extend_from_slice(&[0x05, 0x01]);
+    assert!(validate("reply", &with_gen).is_ok());
+    // The Hello head of any major: {0: magic, 1: 3, 2: 0, 3: 1, 4: "x"}.
+    let head = [0xA5, 0x00, 0x1A, 0x50, 0x41, 0x44, 0x50, 0x01, 0x03, 0x02, 0x00, 0x03, 0x01, 0x04, 0x61, b'x'];
+    assert!(validate("hello-head-body", &head).is_ok());
+    assert!(validate("hello-reply-body", &head).is_err());
     // [99, {}]: no such message.
     assert!(validate("request", &[0x82, 0x18, 0x63, 0xA0]).is_err());
     // [1, {0: "x"}]: a nonce is a number.

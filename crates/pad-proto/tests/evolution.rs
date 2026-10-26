@@ -176,3 +176,35 @@ fn add_field(msg: &[u8]) -> Vec<u8> {
     v.extend_from_slice(&[0x18, 0x63, 0x63, b'n', b'e', b'w']);
     v
 }
+
+/// A Hello reply from a pad of another major: its head decodes, whatever
+/// else the reply has; the full reply does not.
+#[test]
+fn the_hello_head_decodes_from_any_major() {
+    // [1, {0: magic, 1: 3, 2: 0, 3: 0x1234, 4: "a token as text", 30: [1, 2]}]
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(1).unwrap().map(6).unwrap();
+        e.u8(0).unwrap().u32(HELLO_MAGIC).unwrap();
+        e.u8(1).unwrap().u16(3).unwrap();
+        e.u8(2).unwrap().u16(0).unwrap();
+        e.u8(3).unwrap().u16(0x1234).unwrap();
+        e.u8(4).unwrap().str("a token as text").unwrap();
+        e.u8(30).unwrap().array(2).unwrap().u8(1).unwrap().u8(2).unwrap();
+    });
+    let head = HelloHead::from_message(&b).unwrap();
+    assert_eq!(head, HelloHead { magic: HELLO_MAGIC, major: 3, minor: 0, nonce: 0x1234 });
+    assert!(!head.is_ours());
+    assert_eq!(Reply::decode(&b).unwrap_err(), Code::BadMessage);
+
+    // The golden reply of this major, as a whole frame.
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/01-hello.rep.cbor");
+    let mut frame = frame::Header::reply(0, 0).to_bytes().to_vec();
+    frame.extend_from_slice(&std::fs::read(path).unwrap());
+    let head = HelloHead::from_frame(&frame).unwrap();
+    assert!(head.is_ours());
+    assert_eq!((head.major, head.minor, head.nonce), (MAJOR, MINOR, 0x1234));
+
+    // An error reply is not a Hello; a body without the head is refused.
+    assert_eq!(HelloHead::from_message(&[0x82, 0x00, 0xA1, 0x00, 0x18, 0x65]).unwrap_err(), Code::UnknownMessage);
+    assert_eq!(HelloHead::from_message(&[0x82, 0x01, 0xA1, 0x01, 0x03]).unwrap_err(), Code::BadMessage);
+}

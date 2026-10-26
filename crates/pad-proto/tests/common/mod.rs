@@ -65,6 +65,8 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::SetMode(_) => "set-mode",
         Request::Restart(_) => "restart",
         Request::FactoryReset(_) => "factory-reset",
+        Request::ClearLedPreset(_) => "clear-led-preset",
+        Request::ListLedPresets(_) => "list-led-presets",
     }
 }
 
@@ -77,6 +79,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::Events(_) => "event-batch",
         Reply::InputState(_) => "input-state-reply",
         Reply::GetSection(_) => "section-data",
+        Reply::ListLedPresets(_) => "led-preset-list",
         Reply::Done { .. } => "done",
     }
 }
@@ -102,8 +105,11 @@ pub const TYPES: &[(&str, &str)] = &[
     ("SetMode", "set-mode-body"),
     ("Restart", "restart-body"),
     ("FactoryReset", "factory-reset-body"),
+    ("ClearLedPreset", "clear-led-preset-body"),
+    ("ListLedPresets", "list-led-presets-body"),
     ("Error", "error-body"),
     ("HelloReply", "hello-reply-body"),
+    ("HelloHead", "hello-head-body"),
     ("StatusReply", "status-reply-body"),
     ("ProfileList", "profile-list-body"),
     ("ProfileEntry", "profile-entry"),
@@ -113,6 +119,8 @@ pub const TYPES: &[(&str, &str)] = &[
     ("InputEdge", "input-edge"),
     ("InputStateReply", "input-state-reply-body"),
     ("SectionData", "section-data-body"),
+    ("LedPresetList", "led-preset-list-body"),
+    ("LedPresetEntry", "led-preset-entry"),
     ("SectionRef", "section-ref"),
     ("Done", "done-body"),
     ("SlotHash", "slot-hash"),
@@ -222,6 +230,7 @@ pub fn hello_reply() -> HelloReply<'static> {
         slot_count: MAX_PROFILES as u8,
         name_len: NAME_LEN as u8,
         staging_len: 2048,
+        led_preset_count: MAX_LED_PRESETS as u8,
     }
 }
 
@@ -270,6 +279,8 @@ pub fn samples() -> Vec<Sample> {
         // The LED presets (M2 part H).
         req("get-section-led-preset", Request::GetSection(GetSection { section: SectionRef::LedPreset(3), offset: 0 })),
         req("put-led-preset", Request::Put(Put { section: SectionRef::LedPreset(3), offset: 0, bytes: preset })),
+        req("clear-led-preset", Request::ClearLedPreset(ClearLedPreset { slot: 3 })),
+        req("list-led-presets", Request::ListLedPresets(ListLedPresets { first: 0 })),
     ];
 
     let mut entries = List::new();
@@ -355,6 +366,7 @@ pub fn samples() -> Vec<Sample> {
                 total: model.len() as u16,
                 bytes: &model[448..model.len().min(896)],
                 crc: crc::crc32(model),
+                config_gen: 42,
             }),
         ),
     ]);
@@ -444,8 +456,36 @@ pub fn samples() -> Vec<Sample> {
                 total: preset.len() as u16,
                 bytes: preset,
                 crc: crc::crc32(preset),
+                config_gen: 46,
             }),
         ),
+        rep(
+            "clear-led-preset",
+            Reply::Done {
+                to: envelope::id::CLEAR_LED_PRESET,
+                done: Done { config_gen: Some(47), ..done(Effect::Live) },
+            },
+        ),
+        rep(
+            "list-led-presets",
+            Reply::ListLedPresets(LedPresetList {
+                entries: {
+                    let mut l = List::new();
+                    l.push(LedPresetEntry { slot: 3, name: text("Arcade"), hash: crc::crc32(preset) }).unwrap();
+                    l.push(LedPresetEntry { slot: 9, name: text(""), hash: 0x2000_0009 }).unwrap();
+                    l
+                },
+                next: None,
+            }),
+        ),
+        rep(
+            "error-preset-in-use",
+            Reply::Error(pad_proto::Error {
+                path: Some(text("profile[1].leds")),
+                ..pad_proto::Error::with_text(Code::NoPreset)
+            }),
+        ),
+        rep("error-not-supported", Reply::Error(pad_proto::Error::new(Code::NotSupported))),
         rep(
             "error-no-preset",
             Reply::Error({

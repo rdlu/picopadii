@@ -21,6 +21,10 @@ fn codes_are_unique_and_in_their_group() {
     assert_eq!(Group::of(Code::BadCrc as u16), Group::Validation);
     assert_eq!(Group::of(Code::NewerConfig as u16), Group::State);
     assert_eq!(Group::of(Code::WriteFailed as u16), Group::Storage);
+    assert_eq!(Group::of(Code::NotSupported as u16), Group::Capability);
+    assert_eq!((Code::NotSupported as u16, Code::TooLarge as u16), (500, 501));
+    // 104 and 108 moved to 5xx before the first release; never reused.
+    assert_eq!((Code::from_u16(104), Code::from_u16(108)), (None, None));
     // A code from a newer pad keeps its group.
     assert_eq!(Group::of(250), Group::Validation);
     assert_eq!(Error { code: 250, text: None, path: None, confirm_token: None }.code(), None);
@@ -113,4 +117,103 @@ fn unknown_fields_are_listed() {
     assert!(ignored_fields(SectionRef::GameSlot, &buf[..n]).unwrap().is_empty());
     let n = encode_section(&factory_meta().to_record(), &mut buf).unwrap();
     assert!(ignored_fields(SectionRef::ProfileMeta(15), &buf[..n]).unwrap().is_empty());
+}
+
+fn paths(section: SectionRef, bytes: &[u8]) -> Vec<String> {
+    ignored_fields(section, bytes)
+        .unwrap()
+        .iter()
+        .map(|p| match p {
+            WireText::Ok(s) => s.to_string(),
+            WireText::TooLong(_) => "?".into(),
+        })
+        .collect()
+}
+
+fn cbor(f: impl FnOnce(&mut minicbor::Encoder<&mut minicbor::encode::write::Cursor<&mut [u8]>>)) -> Vec<u8> {
+    let mut buf = [0u8; 512];
+    let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
+    f(&mut minicbor::Encoder::new(&mut cur));
+    let n = cur.position();
+    buf[..n].to_vec()
+}
+
+/// A key whose action is a newer firmware's code is dropped by the decode
+/// (the key keeps its default): listed by its key ID.
+#[test]
+fn keys_dropped_for_an_unknown_code_are_listed() {
+    // {1: {4: [1, 0], 5: [40], 6: [2, 9]}, 2: 9, 7: [40], 8: {12: [41, 1]}, 10: [7, 0]}
+    let b = cbor(|e| {
+        e.map(5).unwrap();
+        e.u8(1).unwrap().map(3).unwrap();
+        e.u8(4).unwrap().array(2).unwrap().u8(1).unwrap().u8(0).unwrap();
+        e.u8(5).unwrap().array(1).unwrap().u8(40).unwrap();
+        e.u8(6).unwrap().array(2).unwrap().u8(2).unwrap().u8(9).unwrap();
+        e.u8(2).unwrap().u8(9).unwrap();
+        e.u8(7).unwrap().array(1).unwrap().u8(40).unwrap();
+        e.u8(8).unwrap().map(1).unwrap().u8(12).unwrap().array(2).unwrap().u8(41).unwrap().u8(1).unwrap();
+        e.u8(10).unwrap().array(2).unwrap().u8(7).unwrap().u8(0).unwrap();
+    });
+    // The record still decodes, without them.
+    let rec: ProfileRecord = decode_section(&b).unwrap();
+    assert_eq!(rec.map.as_ref().unwrap().len(), 1);
+    assert_eq!((rec.socd, rec.fn_tap, rec.leds), (None, None, None));
+    assert_eq!(
+        paths(SectionRef::Profile(3), &b),
+        [
+            "profile[3].map[5]",
+            // An unknown direction inside a known action code.
+            "profile[3].map[6]",
+            "profile[3].socd",
+            "profile[3].fn_tap",
+            "profile[3].shift[12]",
+            "profile[3].leds",
+        ]
+    );
+    assert_eq!(paths(SectionRef::GameSlot, &b)[0], "game.map[5]");
+
+    // The global record: a quick function, a boot key's mode, the LED
+    // setting; a boot key set to null removes it and is known.
+    let g = cbor(|e| {
+        e.map(3).unwrap();
+        e.u8(8).unwrap().map(1).unwrap().u8(2).unwrap().array(1).unwrap().u8(99).unwrap();
+        e.u8(10).unwrap().map(2).unwrap();
+        e.u8(1).unwrap().null().unwrap();
+        e.u8(3).unwrap().u8(30).unwrap();
+        e.u8(11).unwrap().array(2).unwrap().u8(1).unwrap().u8(15).unwrap();
+    });
+    let _: GlobalRecord = decode_section(&g).unwrap();
+    assert_eq!(paths(SectionRef::Global, &g), ["global.quick[2]", "global.boot_keys[3]", "global.leds"]);
+
+    // A preset with an effect from a newer firmware.
+    let p = cbor(|e| {
+        e.map(1).unwrap().u8(3).unwrap().u8(12).unwrap();
+    });
+    assert_eq!(paths(SectionRef::LedPreset(0), &p), ["led_preset[0].effect"]);
+
+    // The factory records have none.
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let n = encode_section(&factory_global(&S16).to_record(), &mut buf).unwrap();
+    assert!(paths(SectionRef::Global, &buf[..n]).is_empty());
+}
+
+#[test]
+fn at_most_eight_are_listed() {
+    let b = cbor(|e| {
+        e.map(1).unwrap().u8(1).unwrap().map(12).unwrap();
+        for k in 0..12u8 {
+            e.u8(k).unwrap().array(1).unwrap().u8(50).unwrap();
+        }
+    });
+    let got = paths(SectionRef::Profile(0), &b);
+    assert_eq!(got.len(), pad_proto::MAX_IGNORED);
+    assert_eq!(got[7], "profile[0].map[7]");
+}
+
+#[test]
+fn errors_are_std_errors() {
+    fn is_error<E: core::error::Error>(_: &E) {}
+    is_error(&Error::new(Code::Busy));
+    is_error(&pad_proto::FrameError::Short);
+    is_error(&pad_proto::ReadError::Changed);
 }

@@ -1066,6 +1066,7 @@ dependencies = [
  "minicbor",
  "pad-boards",
  "pad-config",
+ "pad-identity",
 ]
 
 [[package]]

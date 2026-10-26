@@ -8,7 +8,12 @@
 ; then the message below. A Pending reply has the header only. A frame
 ; is at most 512 bytes. On the vendor interface's 64-byte interrupt
 ; endpoints, a frame ends with a short packet (a zero-length one when
-; its length is a multiple of 64).
+; its length is a multiple of 64): a host reads 576 bytes at a time and
+; ignores an empty read.
+;
+; Each Hello gets its own token (a client); a reply's header has its
+; request's token and seq, and a host takes only a reply to its own
+; token and seq. Hello and Status need no Hello before them.
 ;
 ; Rules of evolution (§8.4): a field's index is never reused; a peer
 ; skips a field it does not know (the `extra` group); a field added after
@@ -22,10 +27,11 @@ message = request / reply
 request = hello / status / list-profiles / events / input-state /
           get-section / begin / put / apply / save / revert /
           clear-profile / set-profile-meta / set-profile /
-          clear-game-slot / set-mode / restart / factory-reset
+          clear-game-slot / set-mode / restart / factory-reset /
+          clear-led-preset / list-led-presets
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
-        input-state-reply / section-data / done
+        input-state-reply / section-data / led-preset-list / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -47,6 +53,9 @@ clear-game-slot = [15, clear-game-slot-body]
 set-mode = [16, set-mode-body]
 restart = [17, restart-body]
 factory-reset = [18, factory-reset-body]
+clear-led-preset = [19, clear-led-preset-body]
+; A direct read (on EP0 wIndex 0x7014, the first slot in wValue).
+list-led-presets = [20, list-led-presets-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -55,8 +64,9 @@ profile-list = [3, profile-list-body]
 event-batch = [4, event-batch-body]
 input-state-reply = [5, input-state-reply-body]
 section-data = [6, section-data-body]
-; The reply to each request from 7 (begin) to 18 (factory-reset).
-done = [7..18, done-body]
+led-preset-list = [20, led-preset-list-body]
+; The reply to each request from 7 (begin) to 19 (clear-led-preset).
+done = [7..19, done-body]
 
 ; --- common types ---------------------------------------------------------
 
@@ -135,11 +145,13 @@ set-mode-body = { 0: input-mode, 1: bool, extra } ; mode, one_boot
 restart-target = &(pad: 0, config-identity: 1, bootsel: 2)
 restart-body = { 0: restart-target, extra }       ; into
 factory-reset-body = { ? 0: u32, extra }          ; confirm_token
+clear-led-preset-body = { 0: slot, extra }        ; refused (216) while a field names it
+list-led-presets-body = { 0: u8, extra }          ; first slot
 
 ; --- reply bodies ---------------------------------------------------------
 
 error-body = {
-  0: u16,                     ; code: 1xx transport, 2xx validation, 3xx state, 4xx storage
+  0: u16,                     ; code: 1xx transport, 2xx validation, 3xx state, 4xx storage, 5xx capability
   ? 1: tstr .size (0..48),    ; text
   ? 2: field-path,            ; path
   ? 3: u32,                   ; confirm_token
@@ -167,6 +179,18 @@ hello-reply-body = {
   14: u8,                     ; slot_count
   15: u8,                     ; name_len
   16: u16,                    ; staging_len
+  17: u8,                     ; led_preset_count: custom LED preset slots (16)
+  extra
+}
+
+; The head of hello-reply-body: indexes 0-3 keep their place and meaning
+; in every major version, so a host reads them from any pad (a newer
+; major may have required fields this spec does not know).
+hello-head-body = {
+  0: 0x50414450,              ; magic, "PADP"
+  1: u16,                     ; major: any
+  2: u16,                     ; minor
+  3: u16,                     ; nonce, echoed
   extra
 }
 
@@ -182,6 +206,7 @@ status-reply-body = {
   extra
 }
 
+; hash: the pad's content hash; the host stores it and never computes it.
 profile-entry = { 0: slot, 1: name, 2: bool, 3: u32, extra }   ; slot, name, enabled, hash
 profile-list-body = { 0: [0*16 profile-entry], ? 1: u8, extra }  ; entries, next
 
@@ -208,10 +233,18 @@ section-data-body = {
   2: u16,                     ; total
   3: bstr .size (0..448),     ; bytes
   4: u32,                     ; crc of all total bytes
+  5: u32,                     ; config_gen: total, crc and config_gen stay the same across the parts
   extra
 }
 
+; hash: the CRC-32 of the preset's section bytes (its section-data crc);
+; the host stores it and never computes it.
+led-preset-entry = { 0: slot, 1: name, 2: u32, extra }        ; slot, name, hash
+led-preset-list-body = { 0: [0*16 led-preset-entry], ? 1: u8, extra }  ; entries, next
+
 effect = &(live: 0, needs-restart: 1, reenumerates: 2)
+; ignored: profile[3].#9 (an unknown field), profile[3].map[18] (a key
+; dropped for an unknown action code), profile[3].socd (an unknown code).
 slot-hash = { 0: slot, 1: u32, extra }
 done-body = {
   ? 0: effect,

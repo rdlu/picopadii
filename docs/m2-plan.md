@@ -102,9 +102,14 @@ the new firmware on it.
   `[6, n]`; error 216 `NoPreset`. Old pad-proto fixtures are unchanged
   (new ones added); pad-config's factory global fixture gained the two
   fields, and its old bytes are kept as a fixture that still decodes.
-- Open: how a host clears a preset slot (a `ClearLedPreset`, or
-  `ClearProfile` with a section), a list of the presets' names (like
-  `ListProfiles`), and a capability bit for the presets in `Hello`.
+- Decided with gamepadii's review of pad-proto (2026-10-26, see
+  [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26)):
+  `ClearLedPreset { slot }` (message 19), the direct read
+  `ListLedPresets { first }` (message 20, paged like `ListProfiles`:
+  slot, name, hash), `Hello`'s `led_preset_count` (16), and capability
+  13. For the firmware side: `Apply` refuses a config that names an
+  empty preset slot (216, `check_presets` over the staged and live
+  sections), and `ClearLedPreset` refuses a slot that a field names.
 
 ## Decisions for the owner
 

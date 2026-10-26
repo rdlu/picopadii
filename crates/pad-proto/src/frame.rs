@@ -12,6 +12,9 @@
 //! interrupt endpoints, which [`Packets`] splits into 64-byte packets and
 //! [`Reassembler`] joins.
 //!
+//! A reply's header has the request's token and seq ([`Header::answers`]);
+//! a direct read's reply and an event push have token 0 and seq 0.
+//!
 //! **64-byte packets: the USB short packet ends a frame.** A frame goes
 //! out as packets of [`PACKET_LEN`](crate::usb::PACKET_LEN) bytes; the
 //! last one is shorter, and a frame whose length is a multiple of 64 ends
@@ -32,6 +35,11 @@ pub const HEADER_LEN: usize = 8;
 /// A frame, header included, on EP0 (one control transfer) and on the
 /// interrupt endpoints. A fixed buffer of this length holds any frame.
 pub const MAX_FRAME_LEN: usize = 512;
+
+/// The length of a host's read on the interrupt IN endpoint: longer than
+/// any frame, so the short packet (a zero-length one after a 512-byte
+/// frame) always ends it. A multiple of the packet length.
+pub const HOST_READ_LEN: usize = MAX_FRAME_LEN + crate::usb::PACKET_LEN;
 
 /// The longest message after the header.
 pub const MAX_MESSAGE_LEN: usize = MAX_FRAME_LEN - HEADER_LEN;
@@ -84,6 +92,13 @@ impl Header {
         self.flags & FLAG_EVENT != 0
     }
 
+    /// This frame from the pad (a reply or a Pending) answers `request`:
+    /// the same token and seq. A host takes a collected frame only then
+    /// (another client's reply with the same seq is not its own).
+    pub const fn answers(&self, request: &Header) -> bool {
+        self.is_reply() && !self.is_event() && self.token == request.token && self.seq == request.seq
+    }
+
     pub const fn to_bytes(&self) -> [u8; HEADER_LEN] {
         let t = self.token.to_le_bytes();
         let s = self.seq.to_le_bytes();
@@ -119,6 +134,8 @@ impl fmt::Display for FrameError {
         })
     }
 }
+
+impl core::error::Error for FrameError {}
 
 /// Splits a frame into its header and its message.
 pub fn split(frame: &[u8]) -> Result<(Header, &[u8]), FrameError> {

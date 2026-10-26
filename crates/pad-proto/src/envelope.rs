@@ -31,6 +31,8 @@ pub mod id {
     pub const SET_MODE: u8 = 16;
     pub const RESTART: u8 = 17;
     pub const FACTORY_RESET: u8 = 18;
+    pub const CLEAR_LED_PRESET: u8 = 19;
+    pub const LIST_LED_PRESETS: u8 = 20;
 }
 
 /// A request, host to pad.
@@ -54,6 +56,8 @@ pub enum Request<'a> {
     SetMode(SetMode),
     Restart(Restart),
     FactoryReset(FactoryReset),
+    ClearLedPreset(ClearLedPreset),
+    ListLedPresets(ListLedPresets),
 }
 
 /// A reply, pad to host.
@@ -66,6 +70,7 @@ pub enum Reply<'a> {
     Events(EventBatch),
     InputState(InputStateReply),
     GetSection(SectionData<'a>),
+    ListLedPresets(LedPresetList),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -139,13 +144,23 @@ impl<'a> Request<'a> {
             Self::SetMode(_) => id::SET_MODE,
             Self::Restart(_) => id::RESTART,
             Self::FactoryReset(_) => id::FACTORY_RESET,
+            Self::ClearLedPreset(_) => id::CLEAR_LED_PRESET,
+            Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
         }
     }
 
     /// A direct read (§8.10): answered at once from RAM, with no token.
-    /// The others need the session token.
+    /// The others need a token from `Hello`.
     pub const fn is_direct_read(&self) -> bool {
-        matches!(self, Self::Hello(_) | Self::Status(_) | Self::ListProfiles(_) | Self::Events(_) | Self::InputState(_))
+        matches!(
+            self,
+            Self::Hello(_)
+                | Self::Status(_)
+                | Self::ListProfiles(_)
+                | Self::Events(_)
+                | Self::InputState(_)
+                | Self::ListLedPresets(_)
+        )
     }
 
     /// Writes `[id, body]` into `buf`; returns the length.
@@ -169,6 +184,8 @@ impl<'a> Request<'a> {
             Self::SetMode(b) => write(self.id(), b, buf),
             Self::Restart(b) => write(self.id(), b, buf),
             Self::FactoryReset(b) => write(self.id(), b, buf),
+            Self::ClearLedPreset(b) => write(self.id(), b, buf),
+            Self::ListLedPresets(b) => write(self.id(), b, buf),
         }
     }
 
@@ -196,6 +213,8 @@ impl<'a> Request<'a> {
             id::SET_MODE => Self::SetMode(body(d)?),
             id::RESTART => Self::Restart(body(d)?),
             id::FACTORY_RESET => Self::FactoryReset(body(d)?),
+            id::CLEAR_LED_PRESET => Self::ClearLedPreset(body(d)?),
+            id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -228,13 +247,14 @@ impl<'a> Reply<'a> {
             Self::Events(_) => id::EVENTS,
             Self::InputState(_) => id::INPUT_STATE,
             Self::GetSection(_) => id::GET_SECTION,
+            Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
             Self::Done { to, .. } => *to,
         }
     }
 
     /// The requests whose reply is a [`Done`].
     pub const fn takes_done(id: u8) -> bool {
-        matches!(id, id::BEGIN..=id::FACTORY_RESET)
+        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET)
     }
 
     pub fn encode(&self, buf: &mut [u8]) -> Result<usize, EncodeError> {
@@ -246,6 +266,7 @@ impl<'a> Reply<'a> {
             Self::Events(b) => write(self.id(), b, buf),
             Self::InputState(b) => write(self.id(), b, buf),
             Self::GetSection(b) => write(self.id(), b, buf),
+            Self::ListLedPresets(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -263,6 +284,7 @@ impl<'a> Reply<'a> {
             id::EVENTS => Self::Events(body(d)?),
             id::INPUT_STATE => Self::InputState(body(d)?),
             id::GET_SECTION => Self::GetSection(body(d)?),
+            id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

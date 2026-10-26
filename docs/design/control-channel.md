@@ -376,6 +376,11 @@ in the gamepadii session):
 
 #### As built (M2 part C, host side, `crates/pad-proto`, 2026-10-26)
 
+Updated the same day with gamepadii's review of the crate (clients and
+replies, the 5xx group, the LED preset messages, `SectionReader`,
+`HelloHead`, `IDENTITIES`). Nothing was released, so the fixtures were
+rewritten where the wire changed.
+
 The crate is `no_std` with no allocator, and the firmware will use the
 same code. It has the constants, the framing, the messages, the error
 codes, the session state machines, the CDDL spec and the golden
@@ -393,6 +398,7 @@ fixtures. The firmware glue (`pad-rp/src/channel.rs`) comes later. MSRV
 | Vendor interface class, subclass, protocol | `0xFF`, `0x70`, `0x02` | see below; the protocol byte is the major |
 | `iInterface` | `pad-proto control channel` | the passive signature; never changes with the version |
 | Interrupt endpoints | 64-byte packets, 1 ms | §8.11 |
+| The host's IN read | 576 bytes (`HOST_READ_LEN`) | longer than any frame, so the short packet ends each read; see below |
 | `HELLO_MAGIC` | `0x50414450` (`PADP`) | |
 | Version | major 2, minor 0 | the fork's channel is 1 |
 
@@ -418,6 +424,7 @@ MS OS 2.0 compatible ID.
 | `0x7003` | IN | first slot | `ListProfiles` |
 | `0x7004` | IN | `since` seq | `Events` |
 | `0x7005` | IN | 0 | `InputState` |
+| `0x7014` | IN | first slot | `ListLedPresets` |
 | `0x7020` | OUT | 0 | Submit: one request frame |
 | `0x7021` | IN | seq | Collect: the reply, or a Pending frame |
 
@@ -441,29 +448,71 @@ need a marker in each packet for that. `Packets` splits a frame,
 `Reassembler` joins one (it drops a frame over 512 bytes and reads the
 next one).
 
-**Session and safe retries** (`pad_proto::session`). The first `Hello`
-after enumeration makes the token. Each later `Hello` returns the same
-token until a bus reset, so waybar's `Hello` does not end the TUI's
-session. A direct read needs a `Hello` first, but no token. A submitted
-request needs the token. The pad works on one request at a time.
-`ReplyCache` keeps the last request's seq, the CRC-32 of its frame and
-its reply. The same seq **with the same bytes** gets the cached reply
-(`Replay`) or, while the work runs, `InWork` (Pending on EP0). Another
-request meanwhile is `Busy` (`300`, or a stalled OUT on EP0). The bytes
-are compared because a second program that starts again at seq 1 must
-not get another program's reply.
+**The host reads 576 bytes at a time** (`HOST_READ_LEN`, nine packets),
+not 512. A frame of exactly 512 bytes is eight full packets and a
+zero-length packet: a 512-byte read completes when its buffer is full,
+before the zero-length packet, and the next read then completes empty.
+A read longer than any frame always ends on the short packet, so one
+read is one frame. A host still ignores an empty read (a zero-length
+packet left over from a resync, or from a host that read 512).
+
+**USB IDs for a host** (`pad_proto::usb::IDENTITIES`): `(VID, PID, name,
+has the vendor interface)` for each identity: `045E:028E` xinput,
+`1209:0001` hid, `1209:0002` keyboard (these three have the vendor
+interface), `0F0D:0092` switch, `1209:0003` learn, `1209:0004` config
+(M4; its bulk interface is not the vendor interface of §8.11). A test
+checks them against pad-identity's descriptors.
+
+**Session, clients and safe retries** (`pad_proto::session`). Each
+`Hello` starts a new **client** and returns a token of its own (never
+0, never handed out twice in a USB session). Every token stays valid
+until a bus reset, so waybar's `Hello` does not end the TUI's session,
+and two programs never share a token. The pad keeps no token table: a
+token is the client's number times an odd constant, XOR a random secret
+made at the first `Hello`; the pad checks a token by undoing that and
+comparing the number with the count of `Hello`s. A bus reset makes a new
+secret. `Hello` and `Status` need no session (waybar sends one control
+transfer); the other direct reads need a `Hello` first but no token; a
+submitted request needs a token.
+
+The pad works on one request at a time. `ReplyCache` keys the last
+request by **its token, its seq and the CRC-32 of its whole frame**
+(the header included), and keeps its reply. The same key again gets the
+cached reply (`Replay`) or, while the work runs, `InWork` (Pending on
+EP0); another request meanwhile is `Busy` (`300`, or a stalled OUT on
+EP0); anything else is a new request (`Run`). Why this is safe:
+
+- A run of a program that sends `SetProfile { 2 }` with seq 1 and exits,
+  then a new run that sends `Hello` and the same message with seq 1:
+  the new run has a new token, so its frame differs and the request
+  runs again. It is never taken for a retry of the old run's.
+- Identical token, seq and bytes can only come from one client (a token
+  is never handed out twice), so replaying them is a true retry.
+- **A reply's header has its request's token and seq.** EP0 `Collect`
+  has the seq only (the setup packet has no room for a token), so the
+  pad may send the reply of another client that used the same seq; a
+  host takes a collected frame only when `Header::answers` its request,
+  and treats another one as `103` (another client's request replaced
+  its own in the cache). So the TUI and the CLI at once never take each
+  other's replies. A Pending frame has the token and seq too.
+- `Seq` is a host's counter: a random start (from the caller; the crate
+  has no random source), never 0, 65535 wraps to 1. A retry sends the
+  same seq and bytes; a new request takes the next seq.
+
+The firmware builds the reply frame with `ReplyCache::reply_header()`;
+`finish` refuses a reply whose header is not the request in work's.
 
 **Messages** (`pad_proto::msg`, `pad_proto::envelope`). A reply has the
 ID of its request; `0` is `Error`.
 
 | ID | Request (body fields) | Reply | Kind |
 |---|---|---|---|
-| 1 | `Hello { nonce }` | `HelloReply { magic, major, minor, nonce, token, capabilities, build_id, board_uid (8 bytes), board, board_name, model_id, model_hash, key_count, modes, slot_count, name_len, staging_len }` | direct |
-| 2 | `Status {}` | `StatusReply { mode, profile, flags, uptime_ms, config_gen, profiles_gen, last_result, event_seq }` | direct |
+| 1 | `Hello { nonce }` | `HelloReply { magic, major, minor, nonce, token, capabilities, build_id, board_uid (8 bytes), board, board_name, model_id, model_hash, key_count, modes, slot_count, name_len, staging_len, led_preset_count }` | direct, no session |
+| 2 | `Status {}` | `StatusReply { mode, profile, flags, uptime_ms, config_gen, profiles_gen, last_result, event_seq }` | direct, no session |
 | 3 | `ListProfiles { first }` | `ProfileList { entries: [{ slot, name, enabled, hash }], next }` | direct |
 | 4 | `Events { since }` | `EventBatch { events: [{ seq, time_us, kind }], next, more }` | direct |
 | 5 | `InputState {}` | `InputStateReply { keys, buttons, dpad, event_seq }`; 4–9 kept for the sticks and triggers, 10 for a key list | direct |
-| 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc }` | submit |
+| 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc, config_gen }` | submit |
 | 7 | `Begin { expect_config_gen }` | `Done` | submit |
 | 8 | `Put { section, offset, bytes }` | `Done { staged }` | submit |
 | 9 | `Apply { len, crc }` | `Done { effect, ignored, config_gen, profiles_gen, hashes, game_hash }` | submit |
@@ -476,6 +525,33 @@ ID of its request; `0` is `Error`.
 | 16 | `SetMode { mode, one_boot }` | `Done { effect: NeedsRestart }` | submit |
 | 17 | `Restart { into }` | `Done { effect: Reenumerates }` | submit |
 | 18 | `FactoryReset { confirm_token }` | `Done`, or error `305` with a token | submit |
+| 19 | `ClearLedPreset { slot }` | `Done { config_gen }`, or `216` while a field names the slot | submit |
+| 20 | `ListLedPresets { first }` | `LedPresetList { entries: [{ slot, name, hash }], next }` | direct |
+
+- **The Hello head.** `HelloHead { magic, major, minor, nonce }` decodes
+  indexes 0–3 of a Hello reply of **any** major: every major keeps them
+  at the same place with the same meaning. A host reads the head of a
+  major-3 pad whose reply has required fields it does not know, and
+  then tells the user which firmware it found (`HelloHead::from_frame`,
+  `is_ours`). The CDDL has it as `hello-head-body`.
+- **`SectionData.config_gen`** (index 5): the `config_gen` when the part
+  was read. A host joins the parts with `SectionReader`: each part at
+  the offset after the last, the same section, and the same `total`,
+  `crc` and `config_gen` in each (`Changed` otherwise: the reader starts
+  over from offset 0); then the CRC-32 of the whole. The section is in
+  the caller's buffer (no allocator).
+- **The LED presets** (M2 part H's open points, decided here):
+  `ClearLedPreset { slot }` empties a slot (RAM; `Save` keeps it), like
+  `ClearProfile`. `ListLedPresets { first }` is a direct read, paged like
+  `ListProfiles`: the slots that hold a preset, `{ slot, name, hash }`,
+  empty slots left out; the pad keeps the names and hashes in RAM (at
+  boot and after each write). The hash is the CRC-32 of the preset's
+  section bytes, the same as its `SectionData.crc`. `Hello` gives the
+  slot count (`led_preset_count`, 16). Capability 13 covers the preset
+  section, `ClearLedPreset` and `ListLedPresets`. Most bytes: 440 for 16
+  entries with 16-byte names.
+- **Hashes:** the host stores the pad's hash (a profile's, a preset's)
+  and never computes it. A different hash means the content changed.
 
 - Sections (`SectionRef`, `[code]` or `[code, slot]`): 0 global,
   1 slot meta, 2 slot content, 3 game slot, 4 model data (read only),
@@ -502,16 +578,21 @@ ID of its request; `0` is `Error`.
 - `InputStateReply`: `buttons` bit *n* is pad-config's `Button` code
   *n* (0 `south` … 13 `misc1`); `dpad` bit *n* is `Direction` *n*
   (0 up, 1 down, 2 left, 3 right).
-- `Done.ignored`: the paths of the fields in a write that this firmware
-  does not know (`profile[3].#9`), at most 8 (`pad_proto::ignored`).
-  It covers a section's own fields; an unknown action code inside a key
-  map drops that key and is not listed yet.
+- `Done.ignored`: what a write holds that this firmware does not know,
+  the first 8 (`pad_proto::ignored`): an unknown field index
+  (`profile[3].#9`); a key-map entry whose value is an unknown code,
+  which the decode drops so the key keeps its default
+  (`profile[3].map[18]`, the key ID as in a validation error; also
+  `shift`, `global.quick`, `global.boot_keys`); a field whose enum code
+  is unknown and decodes as "not set" (`profile[3].socd`, `fn_tap`,
+  `leds`, `global.sidebar`, `default_mode`, `leds`, `led_fallback`,
+  `led_preset[n].effect`).
 - **Capabilities** (`Cap`, a sorted CBOR array, not tag 258, at most
   64): 0 EP0 channel, 1 vendor interface, 2 event push, 3 reads
   (`Status` to `GetSection`), 4 transactions, 5 slots (`ClearProfile`,
   `SetProfileMeta`, `SetProfile`), 6 game slot, 7 `SetMode`, 8 `Restart`
   to the pad, 9 to BOOTSEL, 10 to the config identity (M4), 11
-  `FactoryReset`, 12 model data.
+  `FactoryReset`, 12 model data, 13 the LED presets.
 - Decisions made while building: `Pending` is a header flag, not a
   message. `SetProfile { persist }` also sets `default_profile` in RAM,
   and `Save` keeps it (no flash write as a side effect). `Save { force }`
@@ -520,27 +601,31 @@ ID of its request; `0` is `Error`.
   section that pad-config does not have (`Slot::Game.meta()` is
   `None`), and the host that wrote the slot knows its name. If the OLED
   should show it, a `GameSlotMeta` section is a new section code later.
-- The largest messages: `SectionData` 474 B, `ProfileList` with 16 full
+- The largest messages: `SectionData` 480 B, `ProfileList` with 16 full
   entries 472 B, `Put` 464 B, `Done` 463 B, `EventBatch` with 16 input
-  edges 459 B, `HelloReply` 323 B. All are under the 504 bytes after the
-  header (`tests/sizes.rs`).
+  edges 459 B, `LedPresetList` 440 B, `HelloReply` 326 B. All are under
+  the 504 bytes after the header (`tests/sizes.rs`).
+- **Re-exports for a host:** `pad_proto::pad_config`, `crc32`, and the
+  code enums that messages carry (`InputMode`, `Button`, `Direction`,
+  `KeyAction`, `LedEffect`, `LedRef`, `LedSetting`, `Rgb`). `Error`,
+  `FrameError` and `ReadError` implement `core::error::Error`.
 
 **Errors** (`pad_proto::error`): `Error { code, text, path,
 confirm_token }`. The text is at most 48 bytes and the path at most 32.
 A code is never reused. A host that does not know a code uses its
-group.
+group: 1xx transport and framing, 2xx validation, 3xx state, 4xx
+storage, 5xx capability (what this build, identity or transport cannot
+do). 104 and 108 moved to 5xx before the first release and stay unused.
 
 | Code | Name | When |
 |---|---|---|
 | 100 | `BadFrame` | shorter than the header, not `[id, body]`, bytes after it |
 | 101 | `NoSession` | a request before `Hello` |
 | 102 | `BadToken` | not the session's token |
-| 103 | `UnknownSeq` | `Collect` for a seq with no reply |
-| 104 | `TooLarge` | a frame over 512 bytes |
+| 103 | `UnknownSeq` | `Collect` for a seq with no reply (a host also uses it for a collected reply to another token) |
 | 105 | `UnknownMessage` | an unknown message ID |
 | 106 | `UnknownFlags` | an unknown header flag |
 | 107 | `BadMessage` | the body does not decode |
-| 108 | `NotSupported` | a message whose capability is absent (in this build or identity) |
 | 109 | `BadSeq` | seq 0 in a submitted request |
 | 200 | `Invalid` | not valid; the text says why |
 | 201 | `KeyNotOnModel` | pad-config `ErrorKind::KeyNotOnModel` |
@@ -558,7 +643,7 @@ group.
 | 213 | `BadRecord` | staged bytes that do not decode as the section's record |
 | 214 | `StagingFull` | over Hello's `staging_len` |
 | 215 | `BootselLockout` | kept: a write that would lock out BOOTSEL (§6.7) |
-| 216 | `NoPreset` | `Apply`: an LED setting names a custom preset slot with no preset (M2 part H) |
+| 216 | `NoPreset` | `Apply`: an LED setting names a custom preset slot with no preset; `ClearLedPreset` of a slot that a field names (M2 part H) |
 | 300 | `Busy` | another request is in work |
 | 301 | `ConfigChanged` | `Begin`: `config_gen` is not the expected one |
 | 302 | `NewerConfig` | `Save` over a newer firmware's record; has a confirm token |
@@ -568,10 +653,25 @@ group.
 | 400 | `StorageFull` | no room in the config storage |
 | 401 | `WriteFailed` | a flash write or erase failed |
 | 402 | `ReadFailed` | a stored record could not be read |
+| 500 | `NotSupported` | a message whose capability is absent (in this build, identity or transport) |
+| 501 | `TooLarge` | a frame over 512 bytes, or a reply over the reply cache |
+
+**For the firmware side (`pad-rp/src/channel.rs`): the LED preset check
+(216).** `Apply` validates the config as it would be after the
+transaction: the staged sections over the live ones. Every
+`LedRef::Custom(n)` (a profile's `leds`, the game slot's, the global
+`led_fallback`) and `LedSetting::Custom(n)` (the global `leds`) must name
+a slot that holds a preset, counting a preset staged in the same
+transaction (pad-config's `check_presets`). Otherwise `Apply` fails with
+`216` and the path of the first such field (`profile[1].leds`), and
+changes nothing. `ClearLedPreset` refuses the same way while any field
+names the slot, so no request reaches a state that `Apply` would refuse.
+The global `led_fallback` covers only a preset that is gone for another
+reason (a flash record that could not be read).
 
 **The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
 (RFC 8610) has every message, body, field index and code.
-`crates/pad-proto/tests/fixtures/` has the golden bytes (51 files). There are 44
+`crates/pad-proto/tests/fixtures/` has the golden bytes (62 files). There are 54
 messages, at least one request and one reply for each ID
 (`NN-name.req.cbor`, `NN-name.rep.cbor`), the S16's model data and its
 hash, four whole frames, and the EP0 setup packets. A deliberate change

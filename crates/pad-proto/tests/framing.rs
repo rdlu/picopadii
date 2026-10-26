@@ -1,10 +1,9 @@
-//! The header, the 64-byte packets, the EP0 setup packets, and the
-//! session's safe retries (design §8.2).
+//! The header, the 64-byte packets and the EP0 setup packets (design
+//! §8.2). The session is in `session.rs`.
 
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::error::Code;
 use pad_proto::frame::*;
-use pad_proto::session::{Admit, Collect, ReplyCache, Session};
 use pad_proto::usb::*;
 use pad_proto::*;
 
@@ -120,6 +119,41 @@ fn a_direct_read_is_the_same_request_as_on_the_vendor_interface() {
     assert!(op.direct().unwrap().is_direct_read());
     assert_eq!(Ep0Op::Submit.direct(), None);
     assert!(!Request::Begin(Begin { expect_config_gen: 0 }).is_direct_read());
+    let op = Ep0Op::ListLedPresets(ListLedPresets { first: 4 });
+    assert_eq!(op.direct(), Some(Request::ListLedPresets(ListLedPresets { first: 4 })));
+    assert!(op.direct().unwrap().is_direct_read());
+    assert_eq!(Ep0Op::parse(&Setup { value: 256, ..op.setup(512) }), None);
+}
+
+#[test]
+fn a_host_reads_one_frame_per_transfer() {
+    // A read of HOST_READ_LEN ends on the short packet of any frame: the
+    // zero-length one after 512 bytes included.
+    assert_eq!(HOST_READ_LEN, 576);
+    assert_eq!(HOST_READ_LEN % PACKET_LEN, 0);
+    for len in [8, 64, 448, MAX_FRAME_LEN] {
+        let frame = vec![0u8; len];
+        let mut read = 0;
+        for p in Packets::new(&frame) {
+            read += p.len();
+            assert!(read <= HOST_READ_LEN);
+            if p.len() < PACKET_LEN {
+                break;
+            }
+        }
+        assert_eq!(read, len);
+    }
+}
+
+#[test]
+fn a_reply_answers_its_request_only() {
+    let req = Header::request(0xA1B2_C3D4, 7);
+    assert!(Header::reply(0xA1B2_C3D4, 7).answers(&req));
+    assert!(Header::pending(0xA1B2_C3D4, 7).answers(&req));
+    assert!(!Header::reply(0xA1B2_C3D5, 7).answers(&req), "another client's");
+    assert!(!Header::reply(0xA1B2_C3D4, 8).answers(&req));
+    assert!(!Header::request(0xA1B2_C3D4, 7).answers(&req), "not a reply");
+    assert!(!Header::event().answers(&Header::request(0, 0)));
 }
 
 #[test]
@@ -136,67 +170,6 @@ fn a_request_with_an_unknown_flag_is_refused() {
 fn a_pending_reply_is_a_header_only() {
     let h = Header::pending(5, 9);
     assert_eq!(decode_reply_frame(&h.to_bytes()).unwrap(), Incoming::Pending(h));
-}
-
-// --- the session ----------------------------------------------------------
-
-#[test]
-fn the_token_lasts_the_usb_session() {
-    let mut s = Session::new();
-    assert_eq!(s.check_direct(), Err(Code::NoSession));
-    assert_eq!(s.check_submit(&Header::request(1, 1)), Err(Code::NoSession));
-    let t = s.hello(|| 0xDEAD_BEEF);
-    // A second Hello (waybar) gets the same token.
-    assert_eq!(s.hello(|| 1), t);
-    assert_eq!(s.check_direct(), Ok(()));
-    assert_eq!(s.check_submit(&Header::request(t, 1)), Ok(()));
-    assert_eq!(s.check_submit(&Header::request(t ^ 1, 1)), Err(Code::BadToken));
-    assert_eq!(s.check_submit(&Header::request(t, 0)), Err(Code::BadSeq));
-    s.reset();
-    assert_eq!(s.token(), None);
-    // 0 is never a token.
-    assert_ne!(s.hello(|| 0), 0);
-}
-
-#[test]
-fn the_same_request_again_gets_the_cached_reply() {
-    let mut c = ReplyCache::new();
-    let apply = b"apply frame";
-    assert_eq!(c.admit(1, apply), Admit::Run);
-    // A retry while the work runs: not run again.
-    assert_eq!(c.admit(1, apply), Admit::InWork);
-    assert_eq!(c.collect(1), Collect::Pending);
-    // Another request meanwhile: busy, and the cache keeps seq 1.
-    assert_eq!(c.admit(2, b"other"), Admit::Busy);
-    c.finish(1, b"reply 1").unwrap();
-    assert_eq!(c.collect(1), Collect::Reply(b"reply 1"));
-    // The host timed out and sends Apply again: the same reply, no work.
-    assert_eq!(c.admit(1, apply), Admit::Replay);
-    assert_eq!(c.reply(), Some(&b"reply 1"[..]));
-    // The next request replaces it.
-    assert_eq!(c.admit(2, b"save"), Admit::Run);
-    assert_eq!(c.collect(1), Collect::Unknown);
-    assert!(c.finish(1, b"late").is_err());
-    c.finish(2, b"reply 2").unwrap();
-    assert_eq!(c.collect(2), Collect::Reply(b"reply 2"));
-}
-
-#[test]
-fn the_same_seq_with_other_bytes_is_a_new_request() {
-    // A second program starts again at seq 1: it must not get the first
-    // program's reply.
-    let mut c = ReplyCache::new();
-    assert_eq!(c.admit(1, b"begin from program A"), Admit::Run);
-    c.finish(1, b"A's reply").unwrap();
-    assert_eq!(c.admit(1, b"status from program B"), Admit::Run);
-}
-
-#[test]
-fn a_reply_too_long_for_the_cache_is_refused() {
-    let mut c = ReplyCache::new();
-    c.admit(1, b"x");
-    assert!(c.finish(1, &[0; MAX_FRAME_LEN + 1]).is_err());
-    assert!(c.finish(1, &[0; MAX_FRAME_LEN]).is_ok());
 }
 
 #[test]

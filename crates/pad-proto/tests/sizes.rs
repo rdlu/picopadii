@@ -68,6 +68,14 @@ fn the_largest_messages_fit_a_frame() {
                 slot_count: u8::MAX,
                 name_len: u8::MAX,
                 staging_len: u16::MAX,
+                led_preset_count: u8::MAX,
+            })),
+        ),
+        (
+            "LedPresetList",
+            len_rep(Reply::ListLedPresets(LedPresetList {
+                entries: list(LedPresetEntry { slot: 15, name: text(), hash: u32::MAX }),
+                next: Some(u8::MAX),
             })),
         ),
         (
@@ -115,6 +123,7 @@ fn the_largest_messages_fit_a_frame() {
                 total: u16::MAX,
                 bytes: &bytes,
                 crc: u32::MAX,
+                config_gen: u32::MAX,
             })),
         ),
         (
