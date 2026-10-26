@@ -277,7 +277,7 @@ and messages from older minors.
 
 ### 8.10 The M2 message set (joint session draft, 2026-10-26)
 
-Draft from the joint session with gamepadii. It refines §8.2 and §8.3;
+Draft from the joint session with gamepadii, with its review of the same day. It refines §8.2 and §8.3;
 where they differ, this section wins. Field indexes are fixed when the
 `pad-proto` fixtures are committed.
 
@@ -290,11 +290,20 @@ repository until it is public.
 
 | Message | `wValue` | Reply |
 |---|---|---|
-| `Hello` | host nonce | magic, major 2, minor, capabilities, `build_id`, token, board ID (the flash unique ID), board name, `model_id`, `model_hash`, the modes this build has |
+| `Hello` | host nonce | magic, major 2, minor, capabilities, `build_id`, token, board ID (the flash unique ID), board name, `model_id`, `model_hash`, the key count, the modes this build has, the profile slot count (16), the max name length (16 bytes) |
 | `Status` | – | mode, active profile slot, flags (unsaved, system layer open, newer config, game slot active), uptime, `config_gen`, `profiles_gen`, last result |
-| `ListProfiles` | first slot | up to 16 × `{ slot, name, enabled, hash }`; the pad keeps the hashes in RAM (computed at boot and after each write) |
-| `Events` | `since` seq | a batch of events (§8.5); each input edge has the key ID and the logical result |
-| `InputState` | – | keys held (by key ID), logical buttons (neutral names), D-pad; sticks and triggers later |
+| `ListProfiles` | first slot | up to 16 × `{ slot, name, enabled, hash }`, empty slots left out; the pad keeps the hashes in RAM (computed at boot and after each write) |
+| `Events` | `since` seq | a batch of events (§8.5): input edges (the key ID and the logical result), and profile changed, mode changed, system layer opened or closed, `config_gen` changed, game slot cleared |
+| `InputState` | – | keys held (a `u64` mask by key ID), logical buttons (a `u64` mask; the bit-to-name table is fixed in `pad-proto`, no strings on the wire), D-pad. The field indexes of the sticks and triggers are reserved now; the S16 sends none. A model with more than 64 keys gets a list form in a new field |
+
+**Names and hashes.** A profile name is at most 16 bytes of UTF-8. The
+pad refuses a longer name (2xx) and never truncates it; gamepadii
+shortens on a character boundary and keeps the full name in its
+library. The profile hash covers the encoded profile content **without**
+the name and the `enabled` flag, so a host can tell "content changed"
+from "renamed or enabled only". `pad-proto` defines the hash (CRC-32 of
+those bytes) and has fixtures for it. There is no modified time: the
+pad has no clock.
 
 `config_gen` goes up on each change of the config in RAM;
 `profiles_gen` goes up only when a profile's name, slot or content
@@ -308,13 +317,24 @@ reply is not `Pending`):
   `GameSlot`, or `Model`. `Model` is the model data: keys with ID, name,
   position, size and printed labels, and the plate. A host can draw the
   pad with no board file.
-- The transaction: `Begin`, `Put { section, offset, bytes }`,
-  `Apply { target: Ram | Flash, len, crc }`, `Save`, `Revert`. The
-  `GameSlot` section is RAM only: `Apply` to `Flash` on it is an error.
+- The transaction: `Begin { expect_config_gen }`, `Put { section,
+  offset, bytes }`, `Apply { len, crc }`, then `Save` if the host wants
+  it kept. `Begin` fails with a 3xx "config changed" when the gen is not
+  the expected one (the system layer or a hotkey changed the config
+  meanwhile); the host reads again. This is an optimistic lock.
+  `Apply` checks the CRC, validates, and makes the staged sections live
+  in RAM; it does not write flash. `Save` writes the RAM config to flash
+  (the sections that changed), the same step as the save key on the
+  pad. `Revert` reloads the RAM config from flash. The `GameSlot`
+  section is RAM only: `Save` never writes it.
+- Slots: `ClearProfile { slot }` and `SetProfileMeta { slot, name,
+  enabled }` (each field optional), without a full profile write. Both
+  change RAM; `Save` keeps them.
   gamepadii's play start writes it, play stop clears it
   (`ClearGameSlot`), and a restart clears it too.
 - `SetProfile { slot, persist }`, `SetMode { mode, one_boot }`,
-  `Restart { into }`, `FactoryReset { confirm_token }`.
+  `Restart { into }`. `FactoryReset { confirm_token }` has its own
+  capability; gamepadii does not send it in M2.
 
 **Errors.** A stable `code: u16` and an optional short text and field
 path. Code groups: 1xx transport and framing (bad token, bad seq, too
