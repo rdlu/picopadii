@@ -554,3 +554,12 @@ the storage was formatted, and the factory default runs.
 | Step | Result |
 |---|---|
 | T1. Turbo in learn mode | the history shows `TURBO`: GPIO 14 is the Turbo key. The board's inputs are `verified` (21), the S16's keys `measured` again |
+| T3. Turbo in XInput | nothing in `evtest`. The key map does **not** draw Turbo held (expected it to): to fix, the Fn key should show while held |
+| L1. Long hold | the layer opens at 5 s; Bri− and LEDs off work |
+
+Changes from the owner's feedback (2026-10-26): adjust keys (brightness
+±, colour ±, the SOCD, D-pad and LED effect cycles) keep the layer open;
+the go keys (P1–P4, the mode picker, save) close it; the layer closes
+by itself after 10 s with no key. The keep-open setting then also keeps
+it open after the go keys.
+
