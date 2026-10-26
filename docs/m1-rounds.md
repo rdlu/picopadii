@@ -563,3 +563,8 @@ the go keys (P1–P4, the mode picker, save) close it; the layer closes
 by itself after 10 s with no key. The keep-open setting then also keeps
 it open after the go keys.
 
+| L2. Fn + Start | pass |
+| L3. Start first | pass |
+| L4. Neutral | `evtest` correct (A up while the layer is open and after the close, until released and pressed again); the OLED shows A down: to check whether the key map (physical key, by design) or the history (should follow the host) |
+| L6. SOCD cycle | pass |
+| L9. Save | pass, kept over a replug |
