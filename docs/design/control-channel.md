@@ -745,6 +745,15 @@ The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
   device, so the rule shape stays; it adds the test PIDs). The owner
   installs it.
 
+**Arbitration is on the PC** (owner, 2026-10-26). A gamepadii daemon
+owns the pad: it claims the vendor interface once, passes the pushed
+events to every program that listens (the TUI, `status --follow`,
+scripts), and sends requests to the pad one at a time (gamepadii #92).
+The pad keeps only the minimum safety for hosts without the daemon (a
+flash tool, a WebUSB page, Windows, the CLI alone): the token, the safe
+retry, `Header::answers`, a reply cache of 2 slots, and 306
+ReplyEvicted.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
