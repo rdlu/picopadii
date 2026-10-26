@@ -167,12 +167,12 @@ is gone.
 
 ### 6.8.3 The Fn key's layers, the menu and the status marks
 
-Built in M2 part E and part G, reshaped in round 8 (configuration §7.4,
-"As built (round 8)").
+Built in M2 part E and part G, reshaped in round 8 and round 9
+(configuration §7.4, "As built (round 8)" and "As built (round 9)").
 
 **The which-key view.** While a layer is open (the quick settings, the
 user layer, the profiles) the whole screen is the pad under a bar with
-the layer's name (and the unsaved icon): each key with a function shows its label (at most six
+the layer's icon and name (and the unsaved icon): each key with a function shows its label (at most six
 letters: `P1`, `Bri+`, `SOCD`, `XInput`) at the key's place, scaled from
 the model's positions to 128 × 64. The main screen's key circles are too
 small for text, and the keys are too close for labels at their exact
@@ -180,24 +180,30 @@ places, so the labels move apart where they would touch: labels whose
 rows overlap form a band, and in a band they keep their left-to-right
 order and are pushed apart by a pixel (`pad-screen`'s `system.rs`). The
 theme's small font is tried first, then Tiny8's 3 × 5 (most themes need
-it for the quick settings' thirteen labels); the bar takes the theme's
-bar font, else a smaller one, so the labels keep their room. The active
-favourite and the running
-mode are underlined (inverted or framed labels were hard to read in the
-3 × 5 font). Tests check that every page fits, with nothing overlapping,
-on the S16 and the S13 in every shipping theme.
+it for the quick settings' thirteen labels and the profiles' twenty);
+the bar takes the theme's bar font, else a smaller one, so the labels
+keep their room and the icon, the title and the unsaved icon fit in the
+bar. The active profile and the running mode are underlined (inverted or
+framed labels were hard to read in the 3 × 5 font); an empty profile
+slot is drawn dotted (every other pixel of its text: grey on the panel).
+Tests check that every page fits, with nothing overlapping, on the S16
+and the S13 in every shipping theme, with the bar normal and inverted.
 
-*The badge* (owner, 2026-10-26): the layer's icon and short name in the
-small font (a gauge and "Quick", a person and "User", a list and
-"Profiles"; Cozette U+F0E4, U+F007, U+F03A) at the right edge, as low
-as it stays 1 px clear of the labels: the bottom right on the quick
-settings and user pages, higher on the profiles page (P3 and P4 take
-the bottom right). Where the name does not fit, the icon alone at the
-bottom right. The user layer also shows "to be defined" in its largest
-free band. Tests check the badge and the note on every page, model and
-theme.
+*The layer's icon* (owner, round 9; it replaces the badge at the bottom
+right of round 8): left of the title in the bar, as the menu's ≡ before
+"Menu": a gauge (quick settings and its input mode picker), a person
+(user layer), a list (profiles); Cozette U+F0E4, U+F007, U+F03A, 6 or 7
+rows tall in a bar whose letters are that tall, else a 5-row redraw
+(pad-screen's `BarIcon`). The user layer also shows "to be defined" in
+its largest free band.
 
-![The which-key pages: quick settings on the S16, the picker, the S13, the profiles](screen-images/overview-system.png)
+*The profiles layer* (round 9): P1–P16 on the 16 keys that are not
+Start, Back, Home, Capture or Fn (configuration §7.4, "As built (round
+9)", for the order): all 16 on the S16, P1–P15 on the S13. Dotted, not
+left out, for an empty slot: the page then shows where each slot is
+before gamepadii fills it (owner to judge on the panel).
+
+![The which-key pages: quick settings on the S16, the picker, the S13; the profiles on the S16, with the other bar, on the S13](screen-images/overview-system.png)
 
 **Messages and text pages.** After an adjust key (or the save key) a
 framed banner over the screen shows the title and the new value for
@@ -207,8 +213,9 @@ font (Tiny8 when a line does not fit).
 ![A banner, the unsaved-changes prompt, the user layer](screen-images/overview-system-pages.png)
 
 **The menu** (Fn held, Fn + Home, or Start in a layer; configuration
-§7.4, "As built (round 8)"). Pad-screen's `menu.rs` draws every page in
-one style (owner, 2026-10-26; the picker line of part G is gone):
+§7.4, "As built (round 8)" and "(round 9)"). Pad-screen's `menu.rs`
+draws every page in one style (owner, 2026-10-26; the picker line of
+part G is gone):
 
 - *The bar*: ≡ (Cozette U+2630; 5 × 5 where the bar's letters are
   shorter than 7 rows), the title, the unsaved icon; normal or inverted
@@ -218,9 +225,17 @@ one style (owner, 2026-10-26; the picker line of part G is gone):
   8-pixel fonts none do, and the list shows the labels alone. The
   selected line is in a 1 px frame, 1 px away from the ink (inverted
   text did not read well in the 3 × 5 font). Four lines fit under every
-  theme's bar; a longer list (seven entries on a model with no Fn key:
-  the three layers first) scrolls, with a dotted track and a 2 px thumb
-  at the right edge.
+  theme's bar; the list (round 9: Profiles, Input mode, SOCD, D-pad,
+  LEDs, Theme, Default mode, Save, BOOTSEL; eleven entries with the
+  quick settings and user layer first on a model with no Fn key)
+  scrolls, with a dotted track and a 2 px thumb at the right edge. The
+  icons: the list, the gamepad (both modes), the SOCD arrows, the
+  D-pad cross, the sun, the display, a floppy disk (Save), the chip.
+- *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
+  tagged `empty`, a check on the active one; it scrolls.
+- *Input mode*, *SOCD*, *D-pad* (round 9): list pages in the same
+  style; the running mode tagged `now` and the note "restarts the pad";
+  the profile's SOCD and D-pad mode checked.
 - *Theme*: the same list of the eight themes, each name in its own
   theme's small font, the page drawn in the theme under the cursor
   (with the user's bar setting), a check mark (5 × 4) on the configured
@@ -228,9 +243,11 @@ one style (owner, 2026-10-26; the picker line of part G is gone):
 - *Default mode*: the four modes, the running one tagged `now`, the
   saved default checked, and one small bottom line "applies at next
   plug-in".
-- *LEDs*: two rows, `Effect ◀ Pressed ▶` and `Brightness`, a bar of ten
-  11 × 5 cells and the percent; the selected row framed. Bottom line:
-  `Start keep · Back`.
+- *LEDs*: two rows, `Effect ◀ Pressed ▶` and `Brightness`, a bar of
+  ten 11 × 5 cells and the percent; the selected row framed. Bottom line:
+  `Start keep · Back`. The font is the one that fits every effect name
+  the row offers, so Left/Right do not change it (round 9, N15: it
+  changed with the name; a test checks the labels' pixels).
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 
@@ -253,7 +270,7 @@ profile's mode differs from the running one): Cozette's hourglass
 the gamepad in the icon sidebar. The menu of part G has Cozette's
 display (U+F108) for the theme, the gamepad for the default mode, the
 sun for the LEDs and Cozette's chip (U+F2DB) for BOOTSEL; the layers
-have their badge icons.
+have their icons (8 × 8 in the menu's list, `BarIcon` in a bar).
 
 ![Unsaved and pending: normal bar, inverted bar, icon sidebar](screen-images/overview-status.png)
 

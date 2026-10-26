@@ -654,3 +654,53 @@ only, the vendor interface ff/70/02 unbound.
 | N15. LEDs | works, but changing the effect changes the page's font: a bug |
 | N11. Fn + hotkey | pass |
 | N16. BOOTSEL page | pass |
+
+Owner decision on N13: the big Up is not a confirm key (some models,
+e.g. the S12 Pro, have no second Up), so it stays Up on every model;
+confirm is A and Start, back is B, L3, R3 and Back. N15: the page took
+its font from the shown effect's name.
+
+## Next round: the layer icons, P1–P16, the full menu, sparse saves
+
+What changed since round 9 (configuration §7.1 "Sparse saves", §7.4
+"As built (round 9)"; screen §6.8.3): each layer's icon left of its
+title (no badge), the profiles layer P1–P16 on the 16 keys that are not
+Start, Back, Home, Capture or Fn (empty slots dotted), the menu with
+Profiles, Input mode, SOCD, D-pad, LEDs, Theme, Default mode, Save,
+BOOTSEL, the menu keys (A confirms; B, L3, R3 back), the LEDs page font
+fixed, a save writes only what differs from the defaults, and a stack
+frame check in `mise run firmware`. The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+The S16 keeps its Fn hold of 5000 ms: the round 8 save stored it, and a
+stored value is a setting (no migration). Step R2 sets it back.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 9 (de06a01): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 266 940, 0, 84 824 | 272 180, 0, 84 832 | +5 240 text, +8 bss |
+
+The largest stack frame (`tools/stack-frames.py`): 16 292 B, the config
+service task's future at spawn, unchanged since round 9; the limit is
+16 384 B (half of core 1's 32 KB).
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| R1. Icons | Fn + Start, Fn + Select, Fn + Capture; in the quick settings, Up2 (the picker) | the gauge, the person, the list left of the title in the bar; nothing at the bottom right |
+| R2. Hold back to 3 s | with gamepadii (or `hwtest`), set `fn_hold_ms` 3000, Save; replug; hold Turbo | the menu at 3 s; the stored global has no `fn_hold_ms` (GetSection still reads 3000) |
+| R3. Sparse save | Fn + Start, Bri+, A2; replug | the brightness kept; the rest from the defaults |
+| R4. Profiles layer | Fn + Capture | P1 underlined on B3; P2–P16 dotted (only slot 0 holds a profile); P16 on the second L3 |
+| R5. Empty slot | Fn + Capture, B1 (P5) | the banner "P5: empty", the layer stays |
+| R6. A second profile | with gamepadii, write slot 3; Fn + Capture | P4 (L1) drawn plain; L1 switches to it and closes |
+| R7. Menu list | hold Turbo 3 s; Down through all | nine entries, the list scrolls, the values at the right where they fit |
+| R8. Menu keys | in the menu: B1 on Theme, B2; B1 on SOCD, L3; R3 on the list | B1 opens like Start; B2, L3, R3 go back like Back; the big Up moves up |
+| R9. Profiles page | menu, Profiles; Down to P4; B1 | the names, `empty` tags, a check on P1; switches to P4 |
+| R10. Input mode page | menu, Input mode; Down to HID; Start | the pad restarts as HID; back with the picker or the page |
+| R11. SOCD, D-pad | menu, SOCD, Up priority, Start; D-pad, Left stick, Start | the banner-free change, the unsaved icon; `evtest` shows the new behaviour |
+| R12. Save entry | menu, Save, Start | "Save: done", the menu stays |
+| R13. LEDs font (N15) | menu, LEDs; Left/Right on the effect | the page's font stays the same |
+| R14. Dotted labels | R4 in Modern B and Tiny8 | do the empty slots read as dim, or should they be left out? |
+| R15. Reading | R1–R13 in Modern B and Tiny8 (and others if time) | log any text cut or hard to read |

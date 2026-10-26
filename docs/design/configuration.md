@@ -32,7 +32,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
 | Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
@@ -59,6 +59,29 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   `ProfileMeta` and `Profile`, with no `Option` left except "the theme's
   own"; `to_record()` gives the full record back. An error has a path:
   `profile[3].map[l3b]: key not on this model`.
+- **Sparse saves** (round 9, 2026-10-26). A save writes
+  `to_sparse_record()`: only the fields, and the map entries, that
+  differ from what `resolve` lays the record over (the model's factory
+  globals and profile; for a slot's meta, no name and in the cycle).
+  Before, a save wrote every field, so a factory default changed later
+  never reached a saved pad (round 9: the Fn hold stayed 5000 ms). This
+  covers the pad's save (the save key, the menu's Save, the channel's
+  `Save`) and the channel's writes to other slots (kept in RAM until a
+  save). The `sparse` tests check, field by field and over 2000 random
+  configs on the S16 and the S13, that the sparse record resolves to
+  the same config. Unchanged: `GetSection` returns full records (a
+  stored slot is resolved and sent full; a newer firmware's record or
+  one that does not resolve goes out as stored); the profile hash is
+  the full record's CRC, so a save does not change it; LED presets are
+  written full (host data with fixed defaults; their list hash is the
+  CRC of the stored bytes, the same as `SectionData.crc`); the restart
+  hand-off carries full records (RAM only).
+- **No migration.** A record written before round 9 keeps every field.
+  A stored value equal to an old default is a setting like any other:
+  the owner's S16 keeps `fn_hold_ms` 5000 (stored by the round 8 save)
+  and the next save keeps it too, since 5000 differs from today's 3000.
+  To get the new default, set the hold to 3000 (gamepadii) or reset the
+  config; a save then leaves the field out.
 - `Profile::to_runtime(&model)` gives the `PinMap` and `Settings` of the
   pipeline. The factory profile (`factory_default(&model)`) is the M1
   compiled profile; a host test proves that for the S16.
@@ -275,7 +298,7 @@ The Fn key is a tap-hold key:
 | Fn + Home (A1) | the main menu, at once | global |
 | Fn + Start (S2) | the **quick settings** layer, at once: LEDs, SOCD, D-pad, the input mode | global |
 | Fn + Select (S1) | the **user layer**, at once: a function per key that the user picks (to be defined) | global |
-| Fn + Capture (A2) | the **profiles** layer, at once: the favourites P1–P4 | global |
+| Fn + Capture (A2) | the **profiles** layer, at once: P1–P16, one slot per key (round 9) | global |
 | Hold for less, with other keys | **Fn + key**: each key's Fn action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
 | Tap alone | an assignable action; turbo by default (nothing yet) | each profile |
 
@@ -323,18 +346,18 @@ only until saved. BOOTSEL and factory reset are only in the full menu,
 with a confirmation.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
-the defaults come from the model data). Decided 2026-10-25. One table
-for two layers since 2026-10-26: the favourites show in the profiles
-layer (Fn + Capture), the other quick functions in the quick settings
-layer (Fn + Start). The D-pad keys move a selection only inside the
-menu.
+the defaults come from the model data). Decided 2026-10-25. They show
+in the quick settings layer (Fn + Start). Since round 9 the profiles
+layer (Fn + Capture) has a fixed key per slot, and the table's
+favourites are ignored. The D-pad keys move a selection only inside
+the menu.
 
 Default layout for the S16 and the S13. It uses only keys that both
 models have, so the same defaults work on both:
 
 ```
  Right hand, top row:     X/□      Y/△      RB/R1    LB/L1
-                         Fav 1    Fav 2    Fav 3    Fav 4
+                         (free; Fav 1–4 until round 9)
 
  Right hand, bottom row:  A/×      B/○      RT/R2    LT/L2
                          Colour−  Colour+  Bright−  Bright+
@@ -351,8 +374,11 @@ models have, so the same defaults work on both:
 - SOCD and the D-pad mode are cycle keys: one press goes to the next
   mode. After a cycle key, the OLED shows the new value (for example
   "SOCD: last wins").
-- Favorite profiles: four keys, each goes to one profile slot (in the
-  profiles layer).
+- Favorite profiles (until round 9): four keys, each went to one
+  profile slot. The schema keeps `QuickFn::Favorite` (code 1) for
+  compatibility: it still validates (a slot 0–15), and the firmware
+  ignores it (no label, no action); the factory table has none since
+  round 9 (`factory-global-s16.cbor` re-blessed).
 - The *adjust* keys (brightness, colour, the SOCD, D-pad, LED effect
   and theme cycles, LEDs on/off) keep the layer open; the *go* keys (a
   favourite, a mode in the picker, save) close it, unless the global
@@ -586,11 +612,12 @@ pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
   table for it (and a page for each layer) can come later as new
   global fields, because field indexes are append-only (§7.1); this
   round needed none.
-- *The profiles layer* holds the favourites P1–P4 (from the `quick`
+- *The profiles layer* (round 9: P1–P16, below) holds the favourites P1–P4 (from the `quick`
   table, the factory keys B3, B4, R1, L1; the active one underlined),
   with the unsaved-changes prompt as before. The quick settings layer
   shows the other quick functions; its picker is as before.
-- *Each layer's badge* (owner, 2026-10-26): the which-key page shows the
+- *Each layer's badge* (owner, 2026-10-26; replaced in round 9 by the
+  icon left of the title, below): the which-key page shows the
   layer's icon and short name (Quick, User, Profiles) at the right edge,
   as low as it stays clear of the labels (the bottom right on most
   pages); the icon alone at the bottom right where the name does not
@@ -624,3 +651,72 @@ style, the hints on one small bottom line.
   drop both. Hint: "Start keep · Back".
 - *BOOTSEL*: the title, "Hold Start 2 s", a bar that fills, "Back to
   leave". At 2 s the pad restarts into the ROM's bootloader.
+
+**As built (round 9, 2026-10-26): the layer icons, P1–P16, the full
+menu, the menu keys.** Not yet tried on the S16 (`docs/m1-rounds.md`,
+the next round). Owner feedback from the round 9 hardware round.
+
+- *The layer's icon* goes left of the title in the bar of every
+  which-key page (quick settings, its picker, user layer, profiles), as
+  the menu's ≡ before "Menu"; the badge at the bottom right is gone
+  (design §6.8.3).
+- *The profiles layer*: P1–P16 on the 16 keys that are not Start,
+  Back, Home, Capture or Fn (`layer::PROFILE_KEYS`), in a reading order
+  of the pad:
+
+  | Slot | Key | Where |
+  |---|---|---|
+  | P1–P4 | B3, B4, R1, L1 | right hand, top row, left to right |
+  | P5–P8 | B1, B2, R2, L2 | right hand, bottom row |
+  | P9–P11 | Left, Down, Right | left hand |
+  | P12 | Up (the big thumb key) | |
+  | P13, P14 | L3, R3 | the small keys |
+  | P15 | the second Up | above the left hand |
+  | P16 | the second L3 | S16 only |
+
+  The same key is the same slot on every model; a model without the key
+  has no key for that slot (the S13: P1–P15). The active slot is
+  underlined, an empty one (no stored profile) dotted. A slot with a
+  profile switches (the unsaved-changes prompt as before; its key again
+  discards); an empty one shows "P5: empty" and the layer stays.
+- *The menu has everything the quick settings layer has* (owner):
+  Profiles, Input mode, SOCD, D-pad, LEDs, Theme, Default mode, Save,
+  BOOTSEL, in that order (what a player changes most first); on a model
+  with no Fn key the quick settings and the user layer come first (the
+  menu's Profiles page replaces the profiles layer entry there). The
+  list scrolls.
+  - *Profiles*: the 16 slots with their names (`P3 Tekken`), the empty
+    ones tagged `empty`, the active one checked. Confirm switches (a go
+    key), with the prompt ("Start again: discard", A2 saves; another
+    key goes back to the menu); an empty slot shows the banner.
+  - *Input mode*: XInput, HID, Keyboard, Switch, the running one tagged
+    `now`. Confirm on another one restarts the pad in it and makes it
+    the default (in RAM), as the picker; on the running one it becomes
+    the default mode. The picker's "apply now" (a pending mode) is only
+    in the quick settings layer for now.
+  - *SOCD*, *D-pad*: the active profile's mode checked; confirm sets it
+    (RAM, the unsaved icon).
+  - *LEDs*: as round 8 (effect and brightness). No colour row: the
+    colour keys say "not yet" until M3, so the page offers nothing
+    there; LEDs off is brightness 0.
+  - *Save*: confirm on the list saves at once ("Save: done"); the menu
+    stays.
+- *The menu's keys* (owner): confirm is Start or A (B1); back is Back,
+  B (B2), L3 or R3 (and the S16's second L3); Home exits. Both Up keys
+  are Up: the big thumb Up is never a confirm key (some models, e.g.
+  the S12 Pro, have no other Up), on every model. The BOOTSEL page's
+  hold is Start only (the hold reads Start's pin). In a layer's keys
+  page the keys keep their functions: B2 is P6 in the profiles layer,
+  not back.
+- *N15 fix*: the LEDs page chose its font from the shown effect's name,
+  so Left/Right changed the page's look ("From profile" is wider than
+  "Pressed"). The font now fits every choice. Only the Theme page draws
+  in another theme (`menu::preview_theme`; a host test).
+- *Sparse saves*: see §7.1.
+- *Stack check*: `mise run firmware` runs `tools/stack-frames.py` on the
+  RP2040 release ELF and fails if one function's frame is larger than
+  half of core 1's stack (`CORE1_STACK`, 32 KB): the frames from
+  `sub sp, #N` and from `ldr rX, [pc]` + `add sp, rX` in
+  `arm-none-eabi-objdump -d`. Today the largest is 16 292 B, the
+  config service task's future written in place at spawn (the same
+  before round 9), 92 B under the limit.
