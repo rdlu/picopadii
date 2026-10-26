@@ -40,6 +40,18 @@ pub fn clear() {
     unsafe { core::ptr::write_volatile((&raw mut RECORD).cast::<[u8; 4]>(), [0; 4]) }
 }
 
+/// Restarts into the ROM's USB bootloader (BOOTSEL), both interfaces on:
+/// the BOOTSEL keys at plug-in, the BOOTSEL hotkey (core 0), and the
+/// menu's BOOTSEL entry (core 1, after any flash step).
+pub fn bootsel() -> ! {
+    #[allow(unused_unsafe)]
+    unsafe {
+        embassy_rp::rom_data::reset_to_usb_boot(0, 0);
+    }
+    // The ROM call does not return.
+    cortex_m::asm::udf()
+}
+
 /// Writes the hand-off for `h` from `cfg` and resets the chip into the
 /// firmware. The caller makes sure no flash work runs (`storage::busy`).
 pub fn restart(cfg: &Config, h: Handoff) -> ! {

@@ -22,12 +22,13 @@
 //! - **Prompt** (a profile switch that would drop unsaved changes): A2
 //!   saves and switches, the same switch again discards and switches,
 //!   any other key cancels.
-//! - **Menu** (A1): a placeholder until part G.
+//! - **Menu** (A1): the small menu ([`crate::menu`], part G).
 //!
 //! Pure: no hardware types. The host tests include this file.
 
 use crate::board::keys;
 use crate::config::{self, Config};
+use crate::menu::{Menu, MenuPage};
 use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::String;
@@ -159,12 +160,14 @@ pub struct Restart {
 }
 
 /// What a key in the layer asks the config service to do, in this order:
-/// save, switch, restart, close.
+/// save, switch, restart, BOOTSEL, close.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Outcome {
     pub save: bool,
     pub switch: Option<u8>,
     pub restart: Option<Restart>,
+    /// Restart into the ROM's USB bootloader (the menu's BOOTSEL entry).
+    pub bootsel: bool,
     pub close: bool,
     pub message: Option<Message>,
     /// The RAM config changed: a new runtime for the input loop.
@@ -200,6 +203,8 @@ pub struct Layer {
     pub page: Option<Page>,
     /// The brightness before the LEDs key turned them off.
     leds_level: u8,
+    /// The menu's page and cursor (`Page::Menu`).
+    pub menu: Menu,
 }
 
 impl Default for Layer {
@@ -210,7 +215,7 @@ impl Default for Layer {
 
 impl Layer {
     pub const fn new() -> Self {
-        Self { page: None, leds_level: DEFAULT_LED_BRIGHTNESS }
+        Self { page: None, leds_level: DEFAULT_LED_BRIGHTNESS, menu: Menu::new() }
     }
 
     pub fn open(&mut self) {
@@ -227,14 +232,7 @@ impl Layer {
             None => return Outcome::default(),
             Some(Page::Keys) => self.on_keys(key, cfg, ctx),
             Some(Page::Picker) => self.on_picker(key, cfg, ctx),
-            Some(Page::Menu) => match key {
-                CLOSE => Outcome { close: true, ..Outcome::default() },
-                BACK => {
-                    self.page = Some(Page::Keys);
-                    Outcome::default()
-                }
-                _ => Outcome::default(),
-            },
+            Some(Page::Menu) => self.on_menu(key, cfg, ctx),
             Some(Page::Prompt { slot }) => {
                 let again = quick(cfg, key) == QuickFn::Favorite(slot);
                 if key == SAVE || again {
@@ -245,7 +243,7 @@ impl Layer {
                 }
             }
         };
-        if out.close || out.restart.is_some() {
+        if out.close || out.restart.is_some() || out.bootsel {
             self.page = None;
         }
         out
@@ -266,6 +264,7 @@ impl Layer {
             CLOSE | BACK => return Outcome { close: true, ..Outcome::default() },
             MENU => {
                 self.page = Some(Page::Menu);
+                self.menu.page = MenuPage::List;
                 return Outcome::default();
             }
             SAVE => return self.done(cfg, Outcome { save: true, ..Outcome::default() }),
@@ -465,6 +464,3 @@ pub fn prompt_lines(slot: u8) -> [String<24>; 3] {
     let _ = write!(again, "{} again: discard", quick_label(QuickFn::Favorite(slot)));
     [String::try_from("Unsaved changes").unwrap_or_default(), String::try_from("A2: save").unwrap_or_default(), again]
 }
-
-/// The menu placeholder's lines (the menu is part G).
-pub const MENU_LINES: [&str; 2] = ["Menu: part G", "S1: back"];

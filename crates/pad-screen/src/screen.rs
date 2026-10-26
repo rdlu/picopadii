@@ -344,9 +344,7 @@ impl MainScreen {
         // inverted bar) one row under the baseline, or under the
         // descenders: letters keep a blank row above the rule, the tips
         // of descenders may touch it. That saves the key map a row.
-        let (up, down) = bar.ink(BAR_INK);
-        let bar_baseline = 1 + up;
-        let bar_h = bar_baseline + down.max(1) + 1;
+        let (bar_h, bar_baseline) = bar_metrics(bar);
 
         // History: a rule, 1 px, the held mark's top margin, the ink, the
         // mark's bottom margin.
@@ -504,27 +502,32 @@ impl MainScreen {
 
     /// Redraws the whole screen.
     pub fn draw<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+        self.draw_body(target, view)?;
+        self.draw_history(target, view.history, self.theme.held, HEIGHT)
+    }
+
+    /// Redraws the whole screen with the menu's picker line in place of
+    /// the history (design §6.8.3, the menu): the screen above it is the
+    /// live preview. Returns false if the line does not fit.
+    pub fn draw_picker<D: DrawTarget<Color = BinaryColor>>(
+        &self,
+        target: &mut D,
+        view: &View,
+        line: &[crate::menu::Part],
+    ) -> Result<bool, D::Error> {
+        self.draw_body(target, view)?;
+        crate::menu::draw_picker_line(target, &self.theme, line, self.layout.hist_top)
+    }
+
+    /// The bar, the key map and the sidebar: everything but the history.
+    fn draw_body<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         let l = &self.layout;
-        let on = PrimitiveStyle::with_fill(BinaryColor::On);
-        let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
         target.clear(BinaryColor::Off)?;
 
         // Top: the profile.
-        let bar_color = if self.theme.inverted_bar {
-            Rectangle::new(Point::zero(), Size::new(WIDTH as u32, (l.bar_h - 1) as u32))
-                .into_styled(on)
-                .draw(target)?;
-            BinaryColor::Off
-        } else {
-            Line::new(Point::new(0, l.bar_h - 1), Point::new(WIDTH - 1, l.bar_h - 1)).into_styled(rule).draw(target)?;
-            BinaryColor::On
-        };
         let mut profile = StrBuf::<48>::new();
         let _ = write!(profile, "P{} {}", view.profile, view.profile_name);
-        let end = self.theme.bar.draw(target, profile.as_str(), Point::new(2, l.bar_baseline), bar_color)?;
-        if view.unsaved {
-            icons::draw_mark(target, &UNSAVED, Point::new(end + MARK_GAP, l.bar_baseline), bar_color)?;
-        }
+        draw_bar(target, &self.theme, (l.bar_h, l.bar_baseline), profile.as_str(), view.unsaved)?;
 
         // Middle left: the keys.
         let set = l.shapes.set();
@@ -534,10 +537,7 @@ impl MainScreen {
         }
 
         // Middle right: the sidebar.
-        self.draw_sidebar(target, view)?;
-
-        // Bottom: the history.
-        self.draw_history(target, view.history, self.theme.held, HEIGHT)
+        self.draw_sidebar(target, view)
     }
 
     fn draw_sidebar<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
@@ -671,6 +671,44 @@ impl MainScreen {
         }
         Ok(())
     }
+}
+
+/// The bar of `font`: its height (the rule, or the gap under an inverted
+/// bar, included) and its baseline. 1 px above the ink, then the rule
+/// one row under the baseline, or under the descenders: letters keep a
+/// blank row above the rule, the tips of descenders may touch it.
+pub(crate) fn bar_metrics(font: &crate::font::Font) -> (i32, i32) {
+    let (up, down) = font.ink(BAR_INK);
+    let baseline = 1 + up;
+    (baseline + down.max(1) + 1, baseline)
+}
+
+/// Draws the bar (`(height, baseline)` from [`bar_metrics`]) with
+/// `text`, normal or inverted as the theme says, and the unsaved icon
+/// after the text.
+pub(crate) fn draw_bar<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    (bar_h, baseline): (i32, i32),
+    text: &str,
+    unsaved: bool,
+) -> Result<(), D::Error> {
+    let color = if theme.inverted_bar {
+        Rectangle::new(Point::zero(), Size::new(WIDTH as u32, (bar_h - 1) as u32))
+            .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
+            .draw(target)?;
+        BinaryColor::Off
+    } else {
+        Line::new(Point::new(0, bar_h - 1), Point::new(WIDTH - 1, bar_h - 1))
+            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
+            .draw(target)?;
+        BinaryColor::On
+    };
+    let end = theme.bar.draw(target, text, Point::new(2, baseline), color)?;
+    if unsaved {
+        icons::draw_mark(target, &UNSAVED, Point::new(end + MARK_GAP, baseline), color)?;
+    }
+    Ok(())
 }
 
 /// The history band that ends at row `bottom` (exclusive): its top (the

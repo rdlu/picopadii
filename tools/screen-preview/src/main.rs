@@ -11,9 +11,12 @@
 //! their icon sidebars, and `overview-preview-only.png` with the rest;
 //! for the system layer (M2 part E), `overview-system.png` (the
 //! which-key pages on the S16 and the S13), `overview-system-pages.png`
-//! (the message banner, the unsaved-changes prompt, the menu
-//! placeholder) and `overview-status.png` (the unsaved icon and the
-//! pending-mode mark). The shipping themes need no
+//! (the message banner, the unsaved-changes prompt, the menu's list)
+//! and `overview-status.png` (the unsaved icon and the pending-mode
+//! mark); for the menu (M2 part G), `overview-menu.png` (the list, the
+//! theme picker, the LEDs entry) and `overview-menu-pages.png` (the
+//! default mode, the BOOTSEL confirmation, the list with an inverted
+//! bar). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -206,13 +209,13 @@ fn run() -> Result<Vec<PathBuf>, String> {
         for (name, m) in [
             ("banner", render(|m| screen::draw_banner(m, &s, &history).unwrap())),
             ("prompt", render(|m| screen::draw_prompt(m, theme).unwrap())),
-            ("menu", render(|m| screen::draw_menu(m, theme).unwrap())),
+            ("menu", render(|m| screen::draw_menu(m, theme, 0, false).unwrap())),
         ] {
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
                 "banner" => format!("{}: after a cycle key", theme.id),
                 "prompt" => "switch with unsaved changes".into(),
-                _ => "menu (part G)".into(),
+                _ => "the menu (A1)".into(),
             };
             pages.push((label, big));
         }
@@ -233,6 +236,44 @@ fn run() -> Result<Vec<PathBuf>, String> {
         }
     }
 
+    // The menu (M2 part G): the list, and each entry with its picker line.
+    let (mut menu, mut menu_pages) = (Vec::new(), Vec::new());
+    for (at, theme) in themes::THEMES.iter().enumerate() {
+        let theme = **theme;
+        let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+        let history = screen::history();
+        let n = themes::THEMES.len();
+        let inverted = Theme { inverted_bar: !theme.inverted_bar, ..theme };
+        for (name, m, label) in [
+            (
+                "menu-list",
+                render(|m| screen::draw_menu(m, theme, 1, true).unwrap()),
+                format!("{}: menu, unsaved", theme.id),
+            ),
+            (
+                "menu-theme",
+                render(|m| screen::draw_menu_theme(m, &s, &history, at, n).unwrap()),
+                "Theme: the live preview".into(),
+            ),
+            ("menu-leds", render(|m| screen::draw_menu_leds(m, &s, &history).unwrap()), "LEDs: two axes".into()),
+        ] {
+            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
+            menu.push((label, big));
+        }
+        for (name, m, label) in [
+            ("menu-mode", render(|m| screen::draw_menu_mode(m, theme).unwrap()), format!("{}: default mode", theme.id)),
+            ("menu-bootsel", render(|m| screen::draw_menu_bootsel(m, theme).unwrap()), "BOOTSEL, A1 held 1 s".into()),
+            (
+                "menu-list-inverted",
+                render(|m| screen::draw_menu(m, inverted, 3, false).unwrap()),
+                format!("list, bar {}", if inverted.inverted_bar { "inverted" } else { "normal" }),
+            ),
+        ] {
+            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
+            menu_pages.push((label, big));
+        }
+    }
+
     let mut preview = Vec::new();
     for p in &PREVIEW_ONLY {
         let (bar, small) = match (load(&fonts_dir, p.bar), load(&fonts_dir, p.small)) {
@@ -245,7 +286,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
             }
         };
         let base = themes::default_theme().ok_or("no theme in this build")?;
-        let theme = Theme { id: p.id, name: p.title, bar, small, ..*base };
+        let theme = Theme { id: p.id, short: p.id, name: p.title, bar, small, ..*base };
         theme_tiles(&out, theme, &mut preview)?;
     }
 
@@ -257,6 +298,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (system, "overview-system.png"),
         (pages, "overview-system-pages.png"),
         (status, "overview-status.png"),
+        (menu, "overview-menu.png"),
+        (menu_pages, "overview-menu-pages.png"),
     ] {
         if tiles.is_empty() {
             continue;

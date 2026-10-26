@@ -13,6 +13,8 @@ pub mod config;
 pub mod handoff;
 #[path = "../../src/layer.rs"]
 pub mod layer;
+#[path = "../../src/menu.rs"]
+pub mod menu;
 #[path = "../../src/mode.rs"]
 pub mod mode;
 #[path = "../../src/profile.rs"]

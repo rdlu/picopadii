@@ -59,7 +59,7 @@ pub struct Mark {
     pub rows: [u16; 8],
 }
 
-const fn mark(w: i32, rows: &[&str]) -> Mark {
+pub(crate) const fn mark(w: i32, rows: &[&str]) -> Mark {
     let mut m = Mark { w, h: rows.len() as i32, rows: [0; 8] };
     let mut y = 0;
     while y < rows.len() {
@@ -112,7 +112,6 @@ pub fn draw_icon<D: DrawTarget<Color = BinaryColor>>(target: &mut D, icon: &Icon
     });
     target.draw_iter(pixels)
 }
-
 /// How many of the five bars a brightness lights: 0 when off, at least
 /// one when on.
 pub fn lit_bars(percent: Option<u8>) -> i32 {

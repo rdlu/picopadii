@@ -25,9 +25,15 @@
 //! (every shipping theme is in the build); the screen builds its
 //! `MainScreen` again when they change. While the system layer is open
 //! the screen shows its page instead ([`config_service::layer_view`]):
-//! the which-key view, or a text page (the menu placeholder, the
+//! the which-key view, the menu (part G), or a text page (the
 //! unsaved-changes prompt); a message (a cycle key's new value, a save)
 //! shows as a banner for [`layer::MESSAGE_MS`].
+//!
+//! The menu ([`crate::menu`]): the list, then each entry with the picker
+//! line at the bottom. The theme entry draws the main screen in the
+//! theme it shows (with the bar and sidebar settings), and the LEDs entry
+//! the main screen with the brightness it shows: the key map stays live.
+//! The other entries are text pages over the picker line.
 //!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
@@ -36,6 +42,7 @@
 
 use crate::config_service::{self, LayerView};
 use crate::layer::{self, Labels, Page};
+use crate::menu::{self, Entry, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::{board, mode, snapshot, usb};
@@ -49,8 +56,11 @@ use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
+use pad_screen::icons::{CHIP, DISPLAY, PAD, SUN};
+use pad_screen::menu::{LEFT, RIGHT, UP_DOWN};
 use pad_screen::{
-    FrameBuffer, History, Led, MainScreen, Names, SidebarStyle, StrBuf, Theme, View, WhichKey, key_mask, themes,
+    FrameBuffer, History, Item, Led, MainScreen, Names, Part, SidebarStyle, StrBuf, Theme, View, WhichKey, key_mask,
+    themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -325,11 +335,17 @@ impl Main {
     /// main screen, or the system layer's page; a message over either.
     fn draw(&mut self, fb: &mut FrameBuffer) {
         let s = snapshot::take();
-        if s.config.style != self.style {
-            self.style = s.config.style;
+        let lv = config_service::layer_view();
+        let menu_page = (lv.page == Some(Page::Menu)).then_some(lv.menu.page);
+        // The theme entry: the main screen in the theme it shows.
+        let style = match menu_page {
+            Some(MenuPage::Theme { at }) => ScreenStyle { theme: at, ..s.config.style },
+            _ => s.config.style,
+        };
+        if style != self.style {
+            self.style = style;
             self.screen = MainScreen::new(&board::BOARD, &board::MODEL, theme_of(self.style), names(self.mode));
         }
-        let lv = config_service::layer_view();
         // What was pressed during the frame, so that a short tap shows.
         let pins = s.pins.0 | u64::from(s.pins_seen);
         let dpad = seen_dpad(s.dpad, s.dpad | s.dpad_seen);
@@ -365,25 +381,25 @@ impl Main {
         #[cfg(not(feature = "storage-test"))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
+        let led = match s.config.led_brightness {
+            0 => Led::Off,
+            p => Led::Level(p),
+        };
+        let view = View {
+            profile: s.config.slot + 1,
+            profile_name,
+            unsaved,
+            mode: self.mode.name(),
+            pending: s.config.pending_mode.is_some(),
+            socd: settings.socd,
+            dpad_mode: settings.dpad_mode,
+            led,
+            pressed: key_mask(model, pins),
+            turbo: 0,
+            history: &self.history,
+        };
         match lv.page {
             None => {
-                let led = match s.config.led_brightness {
-                    0 => Led::Off,
-                    p => Led::Level(p),
-                };
-                let view = View {
-                    profile: s.config.slot + 1,
-                    profile_name,
-                    unsaved,
-                    mode: self.mode.name(),
-                    pending: s.config.pending_mode.is_some(),
-                    socd: settings.socd,
-                    dpad_mode: settings.dpad_mode,
-                    led,
-                    pressed: key_mask(model, pins),
-                    turbo: 0,
-                    history: &self.history,
-                };
                 let _ = self.screen.draw(fb, &view);
 
                 // The USB state, at the right end of the profile bar: the
@@ -392,14 +408,14 @@ impl Main {
                 let x = pad_screen::WIDTH - 1 - theme.small.width(usb);
                 let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
             }
-            Some(Page::Menu) => {
-                let _ = pad_screen::draw_text_page(fb, &theme, &layer::MENU_LINES);
-            }
+            Some(Page::Menu) => self.draw_menu(fb, &lv, &view, s.config.led_brightness),
             Some(Page::Prompt { slot }) => {
                 let lines = layer::prompt_lines(slot);
                 let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
             }
-            Some(Page::Keys) | Some(Page::Picker) => self.draw_which_key(fb, &lv, &theme),
+            Some(Page::Keys) | Some(Page::Picker) => {
+                Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme)
+            }
         }
         if let Some(m) = lv.message
             && Instant::now().as_millis() < lv.until_ms
@@ -409,16 +425,84 @@ impl Main {
         }
     }
 
-    fn draw_which_key(&mut self, fb: &mut FrameBuffer, lv: &LayerView, theme: &Theme) {
-        let stale = self.placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != self.style);
+    /// The menu's page: the list, or an entry over its picker line.
+    fn draw_menu(&self, fb: &mut FrameBuffer, lv: &LayerView, view: &View, brightness: u8) {
+        let theme = &self.screen.theme;
+        let n_themes = themes::THEMES.len();
+        let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
+        let keep = Part::Text(" A1 keep");
+        let ok = match lv.menu.page {
+            MenuPage::List => {
+                let led = menu::brightness_text(brightness);
+                let values = [theme_name(self.style.theme), lv.default_mode.name(), led.as_str(), ""];
+                let icons = [&DISPLAY, &PAD, &SUN, &CHIP];
+                let items: [Item; 4] = core::array::from_fn(|i| Item {
+                    icon: icons[i],
+                    label: Entry::ALL[i].label(),
+                    value: values[i],
+                });
+                pad_screen::draw_menu_list(fb, theme, "Menu", view.unsaved, &items, usize::from(lv.menu.cursor))
+            }
+            MenuPage::Theme { at } => {
+                let mut value = StrBuf::<24>::new();
+                let _ = write!(value, " {} {}/{} ", theme_name(at), at + 1, n_themes);
+                let line = [Part::Mark(&LEFT), Part::Text(value.as_str()), Part::Mark(&RIGHT), keep];
+                self.screen.draw_picker(fb, view, &line)
+            }
+            MenuPage::DefaultMode { at } => {
+                let mut value = StrBuf::<12>::new();
+                let _ = write!(value, " {} ", menu::MODES[usize::from(at) % menu::MODES.len()].name());
+                let line =
+                    [Part::Mark(&LEFT), Part::Text(value.as_str()), Part::Mark(&RIGHT), Part::Text(" A1 next plug-in")];
+                let mut running = StrBuf::<24>::new();
+                let _ = write!(running, "Running now: {}", self.mode.name());
+                pad_screen::draw_picker_page(fb, theme, &["Default input mode", running.as_str()], &line, None)
+            }
+            MenuPage::Leds { from, at, brightness } => {
+                let choices = menu::led_choices(from);
+                let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
+                let mut value = StrBuf::<20>::new();
+                let _ = write!(value, " {} ", name.as_str());
+                let mut level = StrBuf::<20>::new();
+                let _ = write!(level, " {} A1 keep", menu::brightness_text(brightness).as_str());
+                let line = [
+                    Part::Mark(&LEFT),
+                    Part::Text(value.as_str()),
+                    Part::Mark(&RIGHT),
+                    Part::Text(" "),
+                    Part::Mark(&UP_DOWN),
+                    Part::Text(level.as_str()),
+                ];
+                self.screen.draw_picker(fb, view, &line)
+            }
+            MenuPage::Bootsel { hold } => {
+                let line = [Part::Text("A1 hold 2 s: BOOTSEL "), Part::Dot, Part::Text(" S1 back")];
+                let progress = menu::hold_progress(hold, Instant::now().as_millis());
+                pad_screen::draw_picker_page(fb, theme, &["BOOTSEL", "for a new firmware"], &line, progress)
+            }
+        };
+        // pad-screen's tests check that every page fits in every theme.
+        let _ = ok;
+    }
+
+    /// The which-key view (a field, not `&mut self`: the frame's view
+    /// borrows the history meanwhile).
+    fn draw_which_key(
+        placed: &mut Option<Placed>,
+        style: ScreenStyle,
+        fb: &mut FrameBuffer,
+        lv: &LayerView,
+        theme: &Theme,
+    ) {
+        let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style);
         if stale {
             let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text);
             if which_key.is_none() {
                 warn!("screen: the system layer's labels do not fit");
             }
-            self.placed = Some(Placed { labels: lv.labels, style: self.style, which_key });
+            *placed = Some(Placed { labels: lv.labels, style, which_key });
         }
-        match self.placed.as_ref().and_then(|p| p.which_key.as_ref()) {
+        match placed.as_ref().and_then(|p| p.which_key.as_ref()) {
             Some(wk) => {
                 let _ = wk.draw(fb, &lv.labels.text, lv.labels.marked);
             }

@@ -49,7 +49,7 @@ fn the_fixed_keys() {
         assert_eq!(press(&mut l, &mut cfg, k), Outcome { close: true, ..Outcome::default() });
         assert!(!l.is_open());
     }
-    // A1: the menu placeholder; S1 back, S2 close; other keys nothing.
+    // A1: the menu (tests/menu.rs); S1 back, S2 close.
     let (mut l, mut cfg) = open();
     assert_eq!(press(&mut l, &mut cfg, MENU), Outcome::default());
     assert_eq!(l.page, Some(Page::Menu));

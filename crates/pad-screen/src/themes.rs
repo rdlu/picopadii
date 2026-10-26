@@ -57,6 +57,9 @@ pub enum SidebarStyle {
 pub struct Theme {
     /// The settings name (`modern-b`).
     pub id: &'static str,
+    /// The name on the menu's picker line (`Tiny8`, `Modern B`): at most
+    /// 9 characters.
+    pub short: &'static str,
     pub name: &'static str,
     /// The profile bar.
     pub bar: &'static Font,
@@ -69,42 +72,59 @@ pub struct Theme {
 }
 
 #[allow(dead_code, reason = "unused when every theme feature is off")]
-const fn theme(id: &'static str, name: &'static str, bar: &'static Font, small: &'static Font) -> Theme {
-    Theme { id, name, bar, small, inverted_bar: false, held: HeldMark::Framed, sidebar: SidebarStyle::Text }
+const fn theme(
+    id: &'static str,
+    short: &'static str,
+    name: &'static str,
+    bar: &'static Font,
+    small: &'static Font,
+) -> Theme {
+    Theme { id, short, name, bar, small, inverted_bar: false, held: HeldMark::Framed, sidebar: SidebarStyle::Text }
 }
 
 #[cfg(feature = "mac")]
-pub const MAC: Theme =
-    theme("mac", "iPod / Mac: ChiKareGo2 + Pixel Operator 8", &fonts::chikarego2::FONT, &fonts::pixel_operator_8::FONT);
+pub const MAC: Theme = theme(
+    "mac",
+    "Mac",
+    "iPod / Mac: ChiKareGo2 + Pixel Operator 8",
+    &fonts::chikarego2::FONT,
+    &fonts::pixel_operator_8::FONT,
+);
 #[cfg(feature = "dos")]
 pub const DOS: Theme =
-    theme("dos", "DOS: IBM VGA 8x14 + IBM BIOS 8x8", &fonts::ibm_vga_8x14::FONT, &fonts::ibm_bios_8x8::FONT);
+    theme("dos", "DOS", "DOS: IBM VGA 8x14 + IBM BIOS 8x8", &fonts::ibm_vga_8x14::FONT, &fonts::ibm_bios_8x8::FONT);
 #[cfg(feature = "unix")]
 pub const UNIX: Theme =
-    theme("unix", "Unix: misc-fixed 6x13B + 5x8", &fonts::misc_fixed_6x13b::FONT, &fonts::misc_fixed_5x8::FONT);
+    theme("unix", "Unix", "Unix: misc-fixed 6x13B + 5x8", &fonts::misc_fixed_6x13b::FONT, &fonts::misc_fixed_5x8::FONT);
 /// Tiny5 is stored without its arrows: the theme draws the built-in
 /// ones (owner feedback: Tiny5's look odd).
 #[cfg(feature = "modern-a")]
-pub const MODERN_A: Theme =
-    theme("modern-a", "Modern A: Departure Mono + Tiny5", &fonts::departure_mono_11::FONT, &fonts::tiny5::FONT);
+pub const MODERN_A: Theme = theme(
+    "modern-a",
+    "Modern A",
+    "Modern A: Departure Mono + Tiny5",
+    &fonts::departure_mono_11::FONT,
+    &fonts::tiny5::FONT,
+);
 #[cfg(feature = "modern-b")]
 pub const MODERN_B: Theme =
-    theme("modern-b", "Modern B: Cozette + Spleen 5x8", &fonts::cozette::FONT, &fonts::spleen_5x8::FONT);
+    theme("modern-b", "Modern B", "Modern B: Cozette + Spleen 5x8", &fonts::cozette::FONT, &fonts::spleen_5x8::FONT);
 #[cfg(feature = "commodore")]
 pub const COMMODORE: Theme =
-    theme("commodore", "Commodore: BESCII Mono", &fonts::bescii_mono::FONT, &fonts::bescii_mono::FONT);
+    theme("commodore", "Commodore", "Commodore: BESCII Mono", &fonts::bescii_mono::FONT, &fonts::bescii_mono::FONT);
 
 /// The kids' theme, Tiny8: the PICO-8 font's capitals (lowercase draws as the capitals,
 /// as on PICO-8), and the icon sidebar by default (§6.8.2).
 #[cfg(feature = "tiny8")]
 pub const TINY8: Theme = Theme {
     sidebar: SidebarStyle::Icons,
-    ..theme("tiny8", "Tiny8: Tiny8 x2 + Tiny8", &fonts::tiny8_x2::FONT, &fonts::tiny8::FONT)
+    ..theme("tiny8", "Tiny8", "Tiny8: Tiny8 x2 + Tiny8", &fonts::tiny8_x2::FONT, &fonts::tiny8::FONT)
 };
 /// The bar font is a renamed derivative of an OFL font with a Reserved
 /// Font Name; see the header of `fonts/arcade.rs`.
 #[cfg(feature = "arcade")]
-pub const ARCADE: Theme = theme("arcade", "Arcade: Arcade + Tiny8", &fonts::arcade::FONT, &fonts::tiny8::FONT);
+pub const ARCADE: Theme =
+    theme("arcade", "Arcade", "Arcade: Arcade + Tiny8", &fonts::arcade::FONT, &fonts::tiny8::FONT);
 
 /// The themes in this build, in settings order.
 pub const THEMES: &[&Theme] = &[

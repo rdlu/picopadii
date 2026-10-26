@@ -26,10 +26,18 @@
 //! the close (core 0 reads [`layer_close`] while the layer is open). The
 //! screen reads the layer's page, labels and message from
 //! [`layer_view`].
+//!
+//! **The menu** (part G, [`crate::menu`]): its keys come the same way.
+//! Two things are the service's own: the LEDs entry's brightness preview
+//! goes into the snapshot in place of the setting (the lights show it),
+//! and while A1 is held on the BOOTSEL confirmation the service wakes
+//! each [`HOLD_TICK_MS`] and reads A1 from the snapshot (core 0 sends no
+//! releases); the hold ends in [`restart::bootsel`].
 
 use crate::config::{self, Config, Issue, Part, Runtime};
 use crate::handoff::Handoff;
 use crate::layer::{self, Ctx, Labels, Layer, Message, Outcome, Page};
+use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
 use crate::{board, restart, storage};
@@ -38,7 +46,7 @@ use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use pad_config::{MAX_PROFILES, MAX_SECTION_LEN, SectionId, Sidebar};
 use pad_core::KeyPass;
 use pad_screen::themes;
@@ -49,6 +57,10 @@ use portable_atomic::{AtomicBool, AtomicU8, AtomicU32};
 const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
 const SAVE_FORCED: u8 = 2;
+
+/// While A1 is held on the menu's BOOTSEL confirmation, the service
+/// looks at it this often.
+const HOLD_TICK_MS: u64 = 20;
 
 static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SWITCH_TO: AtomicU8 = AtomicU8::new(NO_SLOT);
@@ -124,10 +136,20 @@ pub struct LayerView {
     /// A message, until `until_ms` (`Instant` ms).
     pub message: Option<Message>,
     pub until_ms: u64,
+    /// The menu's page and cursor, and the default mode (its list shows
+    /// it; the snapshot has not).
+    pub menu: Menu,
+    pub default_mode: Mode,
 }
 
-static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> =
-    Mutex::new(Cell::new(LayerView { page: None, labels: Labels::NONE, message: None, until_ms: 0 }));
+static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
+    page: None,
+    labels: Labels::NONE,
+    message: None,
+    until_ms: 0,
+    menu: Menu::new(),
+    default_mode: Mode::XInput,
+}));
 
 /// The screen's read, each frame.
 pub fn layer_view() -> LayerView {
@@ -173,8 +195,9 @@ fn screen_style(cfg: &Config) -> ScreenStyle {
     ScreenStyle { theme, inverted_bar: g.inverted_bar, icons: g.sidebar.map(|s| s == Sidebar::Icons) }
 }
 
-/// Publishes the config part of the snapshot.
-fn publish(cfg: &Config, settings: pad_core::Settings, running: Mode) {
+/// Publishes the config part of the snapshot; `brightness`: the menu's
+/// preview, shown in place of the setting.
+fn publish(cfg: &Config, settings: pad_core::Settings, running: Mode, brightness: Option<u8>) {
     let view = ConfigView {
         slot: cfg.slot,
         name: Name::new(cfg.meta.name.as_str()),
@@ -182,7 +205,7 @@ fn publish(cfg: &Config, settings: pad_core::Settings, running: Mode) {
         generation: cfg.generation(),
         unsaved: cfg.unsaved(),
         pending_mode: config::pending_mode(&cfg.profile, running),
-        led_brightness: cfg.global.led_brightness,
+        led_brightness: brightness.unwrap_or(cfg.global.led_brightness),
         style: screen_style(cfg),
     };
     snapshot::publish(|s| s.config = view);
@@ -280,6 +303,13 @@ impl State {
             info!("config: restart in {}", r.mode.name());
             restart::restart(cfg, Handoff { mode: r.mode, slot: cfg.slot, picked: r.picked });
         }
+        if out.bootsel {
+            while storage::busy() {
+                Timer::after_millis(1).await;
+            }
+            info!("config: BOOTSEL from the menu");
+            restart::bootsel();
+        }
         if out.close {
             LAYER_CLOSE.store(true, Ordering::Release);
         }
@@ -291,6 +321,8 @@ impl State {
             labels: self.layer.labels(cfg, ctx),
             message: self.message,
             until_ms: self.until_ms,
+            menu: self.layer.menu,
+            default_mode: config::mode_of(cfg.global.default_mode),
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
@@ -310,9 +342,13 @@ pub async fn run(mut cfg: Config, running: Mode) {
         message: None,
         until_ms: 0,
     };
-    publish(&cfg, st.settings, running);
+    publish(&cfg, st.settings, running, None);
     loop {
-        WAKE.wait().await;
+        if st.layer.holding() {
+            let _ = with_timeout(Duration::from_millis(HOLD_TICK_MS), WAKE.wait()).await;
+        } else {
+            WAKE.wait().await;
+        }
         if LAYER_OPENED.swap(false, Ordering::Acquire) {
             st.layer.open();
         }
@@ -327,6 +363,11 @@ pub async fn run(mut cfg: Config, running: Mode) {
             let out = st.layer.press(key, &mut cfg, &ctx);
             st.carry_out(&mut cfg, out, &mut buf).await;
         }
+        if st.layer.holding() {
+            let a1 = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::MENU)));
+            let out = st.layer.menu_tick(Instant::now().as_millis(), a1);
+            st.carry_out(&mut cfg, out, &mut buf).await;
+        }
         let slot = SWITCH_TO.swap(NO_SLOT, Ordering::Relaxed);
         if slot != NO_SLOT {
             switch(&mut cfg, slot, running, &mut buf).await;
@@ -336,6 +377,6 @@ pub async fn run(mut cfg: Config, running: Mode) {
             save(&mut cfg, r == SAVE_FORCED, &mut buf).await;
         }
         st.publish_layer(&cfg, &ctx);
-        publish(&cfg, st.settings, running);
+        publish(&cfg, st.settings, running, st.layer.preview_brightness());
     }
 }

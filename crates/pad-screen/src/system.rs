@@ -36,7 +36,7 @@ use crate::{HEIGHT, WIDTH};
 /// The gap between two label boxes.
 const GAP: i32 = 1;
 /// The ink every label may have (capitals, digits, signs, descenders).
-const LABEL_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
+pub(crate) const LABEL_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
 
 /// The narrow font of the fallback: Tiny8's 3 × 5 (the PICO-8 font).
 pub fn narrow_font() -> Option<&'static Font> {
@@ -48,7 +48,7 @@ pub fn narrow_font() -> Option<&'static Font> {
 
 /// The fonts to try, in order: the theme's small font, then the narrow
 /// one.
-fn fonts(theme: &Theme) -> impl Iterator<Item = &'static Font> {
+pub(crate) fn fonts(theme: &Theme) -> impl Iterator<Item = &'static Font> {
     core::iter::once(theme.small).chain(narrow_font())
 }
 
@@ -182,7 +182,7 @@ pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS]) -> Option<[O
 
 /// The first font of the theme in which every line is at most `width`
 /// wide; the last one tried if none is.
-fn font_for(theme: &Theme, lines: &[&str], width: i32) -> &'static Font {
+pub(crate) fn font_for(theme: &Theme, lines: &[&str], width: i32) -> &'static Font {
     let mut last = theme.small;
     for f in fonts(theme) {
         last = f;

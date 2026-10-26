@@ -8,8 +8,12 @@ use embedded_graphics::text::{Baseline, Text};
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
+use pad_screen::icons::{CHIP, DISPLAY, PAD, SUN};
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
-use pad_screen::{HEIGHT, HeldMark, History, Led, MAX_KEYS, MainScreen, Names, Theme, View, WIDTH, WhichKey};
+use pad_screen::menu::{LEFT, RIGHT, UP_DOWN};
+use pad_screen::{
+    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Theme, View, WIDTH, WhichKey,
+};
 
 /// The key of `model` with this board input name, as a mask bit.
 fn key(screen: &MainScreen, name: &str) -> u32 {
@@ -212,9 +216,75 @@ pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Th
     Ok(())
 }
 
-/// The menu's placeholder (part G builds the menu).
-pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
-    pad_screen::draw_text_page(target, &theme, &["Menu: part G", "S1: back"])?;
+/// The menu's list (M2 part G), the entry at `cursor` selected; the
+/// values as pad-rp's screen shows them.
+pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: Theme,
+    cursor: usize,
+    unsaved: bool,
+) -> Result<(), D::Error> {
+    let items = [
+        Item { icon: &DISPLAY, label: "Theme", value: theme.short },
+        Item { icon: &PAD, label: "Default mode", value: "XInput" },
+        Item { icon: &SUN, label: "LEDs", value: "60%" },
+        Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+    ];
+    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor)?;
+    assert!(fits, "{}: the menu list does not fit", theme.id);
+    Ok(())
+}
+
+/// The theme entry: the main screen in `screen`'s theme, the key map
+/// live, and the picker line naming the theme (`at` of `n`).
+pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    screen: &MainScreen,
+    history: &History,
+    at: usize,
+    n: usize,
+) -> Result<(), D::Error> {
+    let value = format!(" {} {}/{n} ", screen.theme.short, at + 1);
+    let line = [Part::Mark(&LEFT), Part::Text(&value), Part::Mark(&RIGHT), Part::Text(" A1 keep")];
+    let fits = screen.draw_picker(target, &view(screen, history), &line)?;
+    assert!(fits, "{}: the theme picker does not fit", screen.theme.id);
+    Ok(())
+}
+
+/// The default mode entry: a text page over the picker line.
+pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let line = [Part::Mark(&LEFT), Part::Text(" Switch "), Part::Mark(&RIGHT), Part::Text(" A1 next plug-in")];
+    let lines = ["Default input mode", "Running now: XInput"];
+    let fits = pad_screen::draw_picker_page(target, &theme, &lines, &line, None)?;
+    assert!(fits, "{}: the mode picker does not fit", theme.id);
+    Ok(())
+}
+
+/// The LEDs entry: the main screen at the brightness it shows (the
+/// lights show it too), the effect and the brightness on the line.
+pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    screen: &MainScreen,
+    history: &History,
+) -> Result<(), D::Error> {
+    let line = [
+        Part::Mark(&LEFT),
+        Part::Text(" Pressed "),
+        Part::Mark(&RIGHT),
+        Part::Text(" "),
+        Part::Mark(&UP_DOWN),
+        Part::Text(" 60% A1 keep"),
+    ];
+    let fits = screen.draw_picker(target, &view(screen, history), &line)?;
+    assert!(fits, "{}: the LED picker does not fit", screen.theme.id);
+    Ok(())
+}
+
+/// The BOOTSEL confirmation, A1 held for half the time.
+pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let line = [Part::Text("A1 hold 2 s: BOOTSEL "), Part::Dot, Part::Text(" S1 back")];
+    let fits = pad_screen::draw_picker_page(target, &theme, &["BOOTSEL", "for a new firmware"], &line, Some(50))?;
+    assert!(fits, "{}: the BOOTSEL page does not fit", theme.id);
     Ok(())
 }
 

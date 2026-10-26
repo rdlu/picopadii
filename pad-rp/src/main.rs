@@ -25,6 +25,7 @@ mod handoff;
 mod layer;
 mod lights;
 mod measure;
+mod menu;
 mod mode;
 mod profile;
 mod restart;
@@ -48,6 +49,7 @@ use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
 use mode::{MAX_REPORT, Mode};
 use pad_core::{Frame, PinSample, Pipeline, SystemKeys};
+use restart::bootsel;
 #[cfg(feature = "probe")]
 use panic_probe as _;
 use static_cell::StaticCell;
@@ -198,16 +200,6 @@ async fn main(spawner: Spawner) {
 fn read_pins() -> PinSample {
     let bank = embassy_rp::pac::SIO.gpio_in(0).read();
     PinSample(!u64::from(bank) & board::INPUT_MASK)
-}
-
-/// Restarts into the ROM's USB bootloader (BOOTSEL), both interfaces on.
-fn bootsel() -> ! {
-    #[allow(unused_unsafe)]
-    unsafe {
-        embassy_rp::rom_data::reset_to_usb_boot(0, 0);
-    }
-    // The ROM call does not return.
-    cortex_m::asm::udf()
 }
 
 #[embassy_executor::task]
