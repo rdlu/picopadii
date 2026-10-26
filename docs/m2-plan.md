@@ -74,6 +74,18 @@ the new firmware on it.
 - The limits: Fn hold 0.5–10 s, LED brightness in percent (default 37),
   a slot with no meta is unnamed and enabled.
 
+## Notes from part B (2026-10-26)
+
+- A save of up to about 200 ms is accepted: the firmware does it in
+  steps and runs the input between them, so the input waits one erase
+  (about 45 ms) at most. Round 8 measures it.
+- Wave 2 resets the input ticker after a flash step, so the loop does
+  not run the missed passes back to back.
+- Storage key `0xFFFE` is for the `storage-test` build only; the schema
+  never uses it (pad-config keys are `0x01`–`0x2F`).
+- The RP2350 region assumes 4 MB of flash; detection of the real size
+  waits for the RP2350 on hardware (M5).
+
 ## Decisions for the owner
 
 1. **The Fn key on the S16** (updated 2026-10-25). "Fn key" is only
