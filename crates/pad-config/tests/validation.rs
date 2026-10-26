@@ -1,0 +1,157 @@
+//! Records are checked against the model; an error names the field.
+
+use pad_boards::KeyId;
+use pad_boards::haute42_cosmox::{BOARD, S13, S16, keys};
+use pad_config::*;
+
+fn map(entries: &[(KeyId, KeyAction)]) -> KeyMap<KeyAction, MAX_MAP_KEYS> {
+    KeyMap(entries.iter().copied().collect())
+}
+
+#[test]
+fn a_key_that_the_model_lacks_is_refused_with_its_path() {
+    let r = ProfileRecord { map: Some(map(&[(keys::L3B, KeyAction::None)])), ..Default::default() };
+    assert!(r.resolve(Slot::Stored(3), &S16).is_ok());
+    let err = r.resolve(Slot::Stored(3), &S13).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::KeyNotOnModel);
+    assert_eq!(err.named(&BOARD).to_string(), "profile[3].map[l3b]: key not on this model");
+    assert_eq!(err.to_string(), "profile[3].map[18]: key not on this model");
+    // A key ID that no board input has.
+    let r = ProfileRecord { map: Some(map(&[(KeyId(200), KeyAction::None)])), ..Default::default() };
+    assert_eq!(
+        r.resolve(Slot::Game, &S16).unwrap_err().named(&BOARD).to_string(),
+        "game.map[200]: key not on this model"
+    );
+}
+
+#[test]
+fn shift_quick_and_boot_keys_are_checked_too() {
+    let r = ProfileRecord {
+        shift: Some(KeyMap([(KeyId(30), KeyAction::Turbo)].into_iter().collect())),
+        ..Default::default()
+    };
+    assert_eq!(
+        r.resolve(Slot::Stored(0), &S16).unwrap_err().to_string(),
+        "profile[0].shift[30]: key not on this model"
+    );
+
+    let g = GlobalRecord {
+        quick: Some(KeyMap([(keys::L3B, QuickFn::ThemeCycle)].into_iter().collect())),
+        ..Default::default()
+    };
+    assert!(g.resolve(&S16).is_ok());
+    assert_eq!(g.resolve(&S13).unwrap_err().named(&BOARD).to_string(), "global.quick[l3b]: key not on this model");
+
+    let g = GlobalRecord {
+        quick: Some(KeyMap([(keys::L3, QuickFn::Favorite(16))].into_iter().collect())),
+        ..Default::default()
+    };
+    assert_eq!(g.resolve(&S16).unwrap_err().named(&BOARD).to_string(), "global.quick[l3]: out of range (0–15)");
+
+    let g = GlobalRecord {
+        boot_keys: Some(KeyMap([(keys::L3B, Some(InputMode::Hid))].into_iter().collect())),
+        ..Default::default()
+    };
+    assert_eq!(g.resolve(&S13).unwrap_err().named(&BOARD).to_string(), "global.boot_keys[l3b]: key not on this model");
+}
+
+#[test]
+fn a_key_set_twice_is_refused() {
+    let r = ProfileRecord {
+        map: Some(map(&[(keys::B1, KeyAction::None), (keys::B2, KeyAction::None), (keys::B1, KeyAction::Turbo)])),
+        ..Default::default()
+    };
+    assert_eq!(
+        r.resolve(Slot::Stored(1), &S16).unwrap_err().named(&BOARD).to_string(),
+        "profile[1].map[b1]: key set twice"
+    );
+}
+
+#[test]
+fn numbers_out_of_range_are_refused() {
+    let cases: [(GlobalRecord, &str); 4] = [
+        (
+            GlobalRecord { default_profile: Some(16), ..Default::default() },
+            "global.default_profile: out of range (0–15)",
+        ),
+        (
+            GlobalRecord { led_brightness: Some(101), ..Default::default() },
+            "global.led_brightness: out of range (0–100)",
+        ),
+        (GlobalRecord { fn_hold_ms: Some(100), ..Default::default() }, "global.fn_hold_ms: out of range (500–10000)"),
+        (
+            GlobalRecord { fn_hold_ms: Some(10_001), ..Default::default() },
+            "global.fn_hold_ms: out of range (500–10000)",
+        ),
+    ];
+    for (g, want) in cases {
+        assert_eq!(g.resolve(&S16).unwrap_err().to_string(), want);
+    }
+    let g = GlobalRecord { theme: Some(WireText::TooLong(30)), ..Default::default() };
+    assert_eq!(g.resolve(&S16).unwrap_err().to_string(), "global.theme: longer than 24 bytes");
+}
+
+#[test]
+fn too_many_boot_keys_after_the_defaults() {
+    // Five defaults plus four new keys: more than eight.
+    let extra = [keys::L1, keys::L2, keys::R1, keys::B4];
+    let g = GlobalRecord {
+        boot_keys: Some(KeyMap(extra.iter().map(|k| (*k, Some(InputMode::Hid))).collect())),
+        ..Default::default()
+    };
+    assert_eq!(g.resolve(&S16).unwrap_err().to_string(), "global.boot_keys: more than 8 keys");
+}
+
+#[test]
+fn the_model_id() {
+    assert_eq!(resolve_model(&ModelRecord::default(), &BOARD).unwrap().id, "haute42-s16");
+    let r = ModelRecord { model_id: WireText::new("haute42-s13"), ..Default::default() };
+    assert_eq!(resolve_model(&r, &BOARD).unwrap().id, "haute42-s13");
+    let r = ModelRecord { model_id: WireText::new("haute42-s99"), ..Default::default() };
+    assert_eq!(resolve_model(&r, &BOARD).unwrap_err().to_string(), "model.id: not a model of this board");
+}
+
+#[test]
+fn a_map_lays_over_the_defaults_key_by_key() {
+    // Swap b1 and b2, unmap a2; the rest stays as the factory has it.
+    let r = ProfileRecord {
+        map: Some(map(&[
+            (keys::B2, KeyAction::Button(Button::South)),
+            (keys::B1, KeyAction::Button(Button::East)),
+            (keys::A2, KeyAction::None),
+        ])),
+        ..Default::default()
+    };
+    let p = r.resolve(Slot::Stored(0), &S16).unwrap();
+    let f = factory_default(&S16);
+    assert_eq!(p.map.len(), f.map.len());
+    for (k, a) in p.map.iter() {
+        let want = match k {
+            keys::B1 => KeyAction::Button(Button::East),
+            keys::B2 => KeyAction::Button(Button::South),
+            keys::A2 => KeyAction::None,
+            _ => *f.map.get(k).unwrap(),
+        };
+        assert_eq!(*a, want, "key {k:?}");
+    }
+    // The order of the write does not change the hash.
+    assert_ne!(p.content_hash(), f.content_hash());
+    let again = ProfileRecord {
+        map: Some(map(&[
+            (keys::A2, KeyAction::None),
+            (keys::B1, KeyAction::Button(Button::East)),
+            (keys::B2, KeyAction::Button(Button::South)),
+        ])),
+        ..Default::default()
+    };
+    assert_eq!(again.resolve(Slot::Stored(0), &S16).unwrap().content_hash(), p.content_hash());
+}
+
+#[test]
+fn a_removed_default_stays_removed_through_a_save() {
+    let g = GlobalRecord { boot_keys: Some(KeyMap([(keys::R3, None)].into_iter().collect())), ..Default::default() };
+    let resolved = g.resolve(&S16).unwrap();
+    let again = resolved.to_record().resolve(&S16).unwrap();
+    assert_eq!(again, resolved);
+    assert_eq!(again.boot_keys.get(keys::R3), Some(&None));
+}

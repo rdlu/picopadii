@@ -21,3 +21,7 @@ xinput-if01 = []
 pad-core.workspace = true
 pad-identity.workspace = true
 pad-boards.workspace = true
+
+# The factory profile of pad-config equals the compiled profile.
+[dev-dependencies]
+pad-config.workspace = true

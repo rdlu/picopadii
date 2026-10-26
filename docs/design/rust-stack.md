@@ -94,9 +94,14 @@ then the embassy host stack will have had a release or two.
   replaces the hand-written two-slot design of §7.2 with less code and
   the same guarantees. Keys: one per config section, so a profile save
   rewrites one small record, not 27 KB.
-- `minicbor` (no_std, no alloc, derive) for the record payloads and the
-  channel messages (§8.4). Check the version and the `heapless`
-  support when M2 starts.
+- `minicbor` 2.3 with `minicbor-derive` 0.19 (no_std, no alloc,
+  derive; licence BlueOak-1.0.0) for the record payloads and the
+  channel messages (§8.4), with `heapless` 0.9 for the bounded strings
+  and maps. minicbor has no `heapless` support, so `pad-config` encodes
+  those types by hand (`WireText`, `KeyMap`). minicbor-derive 0.19.5
+  loses the next field after an unknown `index_only` enum code in an
+  `Option` field; `pad-config` decodes its enum fields with its own
+  `lenient` function (a test covers it).
 - No protobuf crate in the firmware: the GP2040-CE import is in
   gamepadii (§7.3).
 - embassy-rp `Flash`: erase and program run from RAM, pause core 1 by

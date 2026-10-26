@@ -1,0 +1,334 @@
+//! The resolved config: what the firmware runs, every default filled in.
+//!
+//! `resolve` checks a record against the model and lays it over the
+//! model's factory defaults ([`crate::factory`]): a field that is not set
+//! keeps the default, and a key map is laid over the default map key by
+//! key (so a key that an older record does not name keeps its default
+//! action, and `none` unmaps a key). `to_record` gives the full record,
+//! with every field set; resolving it again gives the same value.
+
+use crate::codes::{InputMode, KeyAction, QuickFn, Sidebar};
+use crate::crc::Crc32;
+use crate::error::{ConfigError, ErrorKind};
+use crate::factory::{factory_default, factory_global};
+use crate::keymap::KeyMap;
+use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
+use crate::section::{SectionId, Slot};
+use crate::text::WireText;
+use crate::{
+    ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS, MAX_PROFILES, MAX_SHIFT_KEYS,
+    MIN_FN_HOLD_MS, NAME_LEN, SCHEMA_VERSION,
+};
+use heapless::String;
+use pad_boards::{Board, KeyId, Model};
+use pad_core::{PinMap, Settings};
+
+/// The global settings, resolved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Global {
+    /// The profile slot at boot (0-based).
+    pub default_profile: u8,
+    /// The theme's settings ID. One that this build does not have means
+    /// the default theme (the screen decides).
+    pub theme: String<ID_LEN>,
+    /// `None`: the theme's own choice (Tiny8 inverts, the others not).
+    pub inverted_bar: Option<bool>,
+    /// `None`: the theme's own choice.
+    pub sidebar: Option<Sidebar>,
+    /// Percent.
+    pub led_brightness: u8,
+    pub fn_hold_ms: u16,
+    pub keep_layer_open: bool,
+    /// Key → quick function; [`QuickFn::None`] entries are kept, so the
+    /// record says that a default was removed.
+    pub quick: KeyMap<QuickFn, MAX_MAP_KEYS>,
+    pub default_mode: InputMode,
+    /// Key → mode at plug-in; `None` entries as in `quick`.
+    pub boot_keys: KeyMap<Option<InputMode>, MAX_BOOT_KEYS>,
+}
+
+/// A slot's name and cycle flag, resolved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ProfileMeta {
+    pub name: String<NAME_LEN>,
+    /// In the profile cycle.
+    pub enabled: bool,
+}
+
+/// A profile's content, resolved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Profile {
+    /// Key → action, sorted by key; [`KeyAction::None`] entries kept.
+    pub map: KeyMap<KeyAction, MAX_MAP_KEYS>,
+    /// The direction stages as chosen; the firmware adapts SOCD to the
+    /// host ([`pad_core::SocdMode::for_host`]).
+    pub settings: Settings,
+    pub fn_tap: KeyAction,
+    /// Fn + key → action. Data only until the tap-hold engine (part E).
+    pub shift: KeyMap<KeyAction, MAX_SHIFT_KEYS>,
+}
+
+impl Default for ProfileMeta {
+    /// A slot with content and no meta record: no name, in the cycle.
+    fn default() -> Self {
+        Self { name: String::new(), enabled: true }
+    }
+}
+
+/// Checks that each key of `map` is on the model, once.
+fn check_keys<V, const N: usize>(
+    map: &KeyMap<V, N>,
+    section: SectionId,
+    field: &'static str,
+    model: &Model,
+) -> Result<(), ConfigError> {
+    if let Some((k, _)) = map.iter().find(|(k, _)| model.key(*k).is_none()) {
+        return Err(ConfigError::at_key(section, field, k, ErrorKind::KeyNotOnModel));
+    }
+    if let Some(k) = map.duplicate() {
+        return Err(ConfigError::at_key(section, field, k, ErrorKind::KeySetTwice));
+    }
+    Ok(())
+}
+
+/// Lays `over` on `base`, key by key.
+fn overlay<V: Clone, const N: usize>(
+    base: &mut KeyMap<V, N>,
+    over: &KeyMap<V, N>,
+    section: SectionId,
+    field: &'static str,
+) -> Result<(), ConfigError> {
+    for (k, v) in over.iter() {
+        base.set(k, v.clone()).map_err(|_| ConfigError::new(section, field, ErrorKind::TooMany { max: N as u16 }))?;
+    }
+    Ok(())
+}
+
+fn text<const N: usize>(t: &WireText<N>, section: SectionId, field: &'static str) -> Result<String<N>, ConfigError> {
+    match t {
+        WireText::Ok(s) => Ok(s.clone()),
+        WireText::TooLong(_) => Err(ConfigError::new(section, field, ErrorKind::TooLong { max: N as u16 })),
+    }
+}
+
+fn range<T: Copy + Into<u32>>(v: T, min: T, max: T, section: SectionId, field: &'static str) -> Result<T, ConfigError> {
+    let (x, lo, hi) = (v.into(), min.into(), max.into());
+    if x < lo || x > hi {
+        return Err(ConfigError::new(section, field, ErrorKind::OutOfRange { min: lo, max: hi }));
+    }
+    Ok(v)
+}
+
+/// The model of a [`ModelRecord`]: the board's default model when unset.
+pub fn resolve_model(rec: &ModelRecord, board: &Board) -> Result<&'static Model, ConfigError> {
+    let s = SectionId::Model;
+    match &rec.model_id {
+        None => Ok(board.default_model),
+        Some(t) => {
+            let id = text(t, s, "id")?;
+            board.model(&id).ok_or(ConfigError::new(s, "id", ErrorKind::UnknownModel))
+        }
+    }
+}
+
+impl ModelRecord {
+    pub fn for_model(model: &Model) -> Self {
+        Self { schema: Some(SCHEMA_VERSION), model_id: WireText::new(model.id) }
+    }
+}
+
+impl GlobalRecord {
+    /// Checks the record against the model and fills in the defaults.
+    pub fn resolve(&self, model: &Model) -> Result<Global, ConfigError> {
+        let s = SectionId::Global;
+        let mut g = factory_global(model);
+        if let Some(n) = self.default_profile {
+            g.default_profile = range(n, 0, MAX_PROFILES as u8 - 1, s, "default_profile")?;
+        }
+        if let Some(t) = &self.theme {
+            g.theme = text(t, s, "theme")?;
+        }
+        if self.inverted_bar.is_some() {
+            g.inverted_bar = self.inverted_bar;
+        }
+        if self.sidebar.is_some() {
+            g.sidebar = self.sidebar;
+        }
+        if let Some(b) = self.led_brightness {
+            g.led_brightness = range(b, 0, MAX_LED_BRIGHTNESS, s, "led_brightness")?;
+        }
+        if let Some(ms) = self.fn_hold_ms {
+            g.fn_hold_ms = range(ms, MIN_FN_HOLD_MS, MAX_FN_HOLD_MS, s, "fn_hold_ms")?;
+        }
+        if let Some(k) = self.keep_layer_open {
+            g.keep_layer_open = k;
+        }
+        if let Some(q) = &self.quick {
+            check_keys(q, s, "quick", model)?;
+            for (k, f) in q.iter() {
+                if let QuickFn::Favorite(slot) = f
+                    && *slot as usize >= MAX_PROFILES
+                {
+                    let max = MAX_PROFILES as u32 - 1;
+                    return Err(ConfigError::at_key(s, "quick", k, ErrorKind::OutOfRange { min: 0, max }));
+                }
+            }
+            overlay(&mut g.quick, q, s, "quick")?;
+        }
+        if let Some(m) = self.default_mode {
+            g.default_mode = m;
+        }
+        if let Some(b) = &self.boot_keys {
+            check_keys(b, s, "boot_keys", model)?;
+            overlay(&mut g.boot_keys, b, s, "boot_keys")?;
+        }
+        Ok(g)
+    }
+}
+
+impl Global {
+    /// The full record.
+    pub fn to_record(&self) -> GlobalRecord {
+        GlobalRecord {
+            schema: Some(SCHEMA_VERSION),
+            default_profile: Some(self.default_profile),
+            theme: Some(WireText::Ok(self.theme.clone())),
+            inverted_bar: self.inverted_bar,
+            sidebar: self.sidebar,
+            led_brightness: Some(self.led_brightness),
+            fn_hold_ms: Some(self.fn_hold_ms),
+            keep_layer_open: Some(self.keep_layer_open),
+            quick: Some(self.quick.clone()),
+            default_mode: Some(self.default_mode),
+            boot_keys: Some(self.boot_keys.clone()),
+        }
+    }
+
+    /// The input mode for the keys held at plug-in (§7.4): one boot key
+    /// held gives its mode; none, or several at once, the default mode.
+    /// Keys that are not boot keys do not count.
+    pub fn boot_mode(&self, held: impl Fn(KeyId) -> bool) -> InputMode {
+        let mut chosen = None;
+        for (key, mode) in self.boot_keys.iter() {
+            if let Some(mode) = mode
+                && held(key)
+            {
+                if chosen.is_some() {
+                    return self.default_mode;
+                }
+                chosen = Some(*mode);
+            }
+        }
+        chosen.unwrap_or(self.default_mode)
+    }
+}
+
+impl ProfileMetaRecord {
+    /// Checks the record and fills in the defaults ([`ProfileMeta::default`]).
+    pub fn resolve(&self, slot: u8) -> Result<ProfileMeta, ConfigError> {
+        let s = SectionId::ProfileMeta(slot);
+        let mut m = ProfileMeta::default();
+        if let Some(t) = &self.name {
+            m.name = text(t, s, "name")?;
+        }
+        if let Some(e) = self.enabled {
+            m.enabled = e;
+        }
+        Ok(m)
+    }
+}
+
+impl ProfileMeta {
+    pub fn to_record(&self) -> ProfileMetaRecord {
+        ProfileMetaRecord {
+            schema: Some(SCHEMA_VERSION),
+            name: Some(WireText::Ok(self.name.clone())),
+            enabled: Some(self.enabled),
+        }
+    }
+}
+
+impl ProfileRecord {
+    /// Checks the record against the model and lays it over the model's
+    /// factory profile.
+    pub fn resolve(&self, slot: Slot, model: &Model) -> Result<Profile, ConfigError> {
+        let s = slot.content();
+        let mut p = factory_default(model);
+        if let Some(m) = &self.map {
+            check_keys(m, s, "map", model)?;
+            overlay(&mut p.map, m, s, "map")?;
+        }
+        if let Some(v) = self.socd {
+            p.settings.socd = v.into();
+        }
+        if let Some(v) = self.dpad_mode {
+            p.settings.dpad_mode = v.into();
+        }
+        if let Some(v) = self.four_way {
+            p.settings.four_way = v;
+        }
+        if let Some(v) = self.invert_x {
+            p.settings.invert_x = v;
+        }
+        if let Some(v) = self.invert_y {
+            p.settings.invert_y = v;
+        }
+        if let Some(v) = self.fn_tap {
+            p.fn_tap = v;
+        }
+        if let Some(m) = &self.shift {
+            check_keys(m, s, "shift", model)?;
+            overlay(&mut p.shift, m, s, "shift")?;
+        }
+        Ok(p)
+    }
+}
+
+impl Profile {
+    /// The pin map and the direction settings that `pad_core::Pipeline`
+    /// runs. Keys are turned into GPIOs through the model; a key that the
+    /// model does not have is left out (`resolve` refuses those).
+    pub fn to_runtime(&self, model: &Model) -> (PinMap, Settings) {
+        let mut pins = PinMap::empty();
+        for (k, a) in self.map.iter() {
+            if let Some(key) = model.key(k) {
+                pins = pins.with(key.gpio as usize, a.action());
+            }
+        }
+        (pins, self.settings)
+    }
+
+    /// The full record.
+    pub fn to_record(&self) -> ProfileRecord {
+        let s = self.settings;
+        ProfileRecord {
+            schema: Some(SCHEMA_VERSION),
+            map: Some(self.map.clone()),
+            socd: Some(s.socd.into()),
+            dpad_mode: Some(s.dpad_mode.into()),
+            four_way: Some(s.four_way),
+            invert_x: Some(s.invert_x),
+            invert_y: Some(s.invert_y),
+            fn_tap: Some(self.fn_tap),
+            shift: Some(self.shift.clone()),
+        }
+    }
+
+    /// The profile hash (§8.10): the CRC-32 of the full record with no
+    /// schema version, as [`to_record`](Self::to_record) encodes it. The
+    /// name and the cycle flag are another section, so a rename does not
+    /// change it. The maps are sorted by key, so the same profile always
+    /// gives the same hash, however a host ordered its write.
+    pub fn content_hash(&self) -> u32 {
+        let rec = ProfileRecord { schema: None, ..self.to_record() };
+        let mut crc = Crc32::new();
+        match minicbor::encode(&rec, &mut crc) {
+            Ok(()) => crc.finish(),
+            Err(e) => match e.into_write() {
+                Some(never) => match never {},
+                // The record holds no text, so nothing fails to encode.
+                None => unreachable!(),
+            },
+        }
+    }
+}

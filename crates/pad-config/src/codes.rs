@@ -1,0 +1,321 @@
+//! The values on the wire: small numeric codes with fixed meanings
+//! (§8.4). A code is never reused. An unknown code (from a newer
+//! firmware or host) reads as "not set" in a record field, and drops the
+//! entry in a key map ([`crate::KeyMap`]).
+//!
+//! The pad-core types stay free of CBOR; these mirror them and convert.
+
+use minicbor::{Decode, Encode};
+use pad_core::{Action, Buttons, Dpad, DpadMode, SocdMode};
+
+/// A logical button, by its neutral Linux gamepad name (§8.4). The code
+/// is the bit position in [`Buttons`] (design §4.1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Button {
+    #[n(0)]
+    South = 0,
+    #[n(1)]
+    East = 1,
+    #[n(2)]
+    West = 2,
+    #[n(3)]
+    North = 3,
+    #[n(4)]
+    Tl = 4,
+    #[n(5)]
+    Tr = 5,
+    #[n(6)]
+    Tl2 = 6,
+    #[n(7)]
+    Tr2 = 7,
+    #[n(8)]
+    Select = 8,
+    #[n(9)]
+    Start = 9,
+    #[n(10)]
+    Thumbl = 10,
+    #[n(11)]
+    Thumbr = 11,
+    #[n(12)]
+    Mode = 12,
+    /// The capture key.
+    #[n(13)]
+    Misc1 = 13,
+}
+
+impl Button {
+    pub const ALL: [Button; 14] = [
+        Self::South,
+        Self::East,
+        Self::West,
+        Self::North,
+        Self::Tl,
+        Self::Tr,
+        Self::Tl2,
+        Self::Tr2,
+        Self::Select,
+        Self::Start,
+        Self::Thumbl,
+        Self::Thumbr,
+        Self::Mode,
+        Self::Misc1,
+    ];
+
+    /// The Linux name (`south`, …, `misc1`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::South => "south",
+            Self::East => "east",
+            Self::West => "west",
+            Self::North => "north",
+            Self::Tl => "tl",
+            Self::Tr => "tr",
+            Self::Tl2 => "tl2",
+            Self::Tr2 => "tr2",
+            Self::Select => "select",
+            Self::Start => "start",
+            Self::Thumbl => "thumbl",
+            Self::Thumbr => "thumbr",
+            Self::Mode => "mode",
+            Self::Misc1 => "misc1",
+        }
+    }
+
+    pub const fn buttons(self) -> Buttons {
+        Buttons(1 << self as u32)
+    }
+
+    /// The button of a one-bit [`Buttons`].
+    pub fn from_buttons(b: Buttons) -> Option<Self> {
+        Self::ALL.into_iter().find(|x| x.buttons() == b)
+    }
+}
+
+/// A D-pad direction. The code is the bit position in [`Dpad`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Direction {
+    #[n(0)]
+    Up = 0,
+    #[n(1)]
+    Down = 1,
+    #[n(2)]
+    Left = 2,
+    #[n(3)]
+    Right = 3,
+}
+
+impl Direction {
+    pub const ALL: [Direction; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+
+    pub const fn dpad(self) -> Dpad {
+        Dpad(1 << self as u8)
+    }
+
+    pub fn from_dpad(d: Dpad) -> Option<Self> {
+        Self::ALL.into_iter().find(|x| x.dpad() == d)
+    }
+}
+
+/// What a key does: in the pin map, the shift layer, the Fn tap. CBOR:
+/// `[code]` or `[code, arg]` (a flat array).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(flat)]
+pub enum KeyAction {
+    /// Nothing: an explicit "unmapped", which overrides a default.
+    #[default]
+    #[n(0)]
+    None,
+    #[n(1)]
+    Button(#[n(0)] Button),
+    #[n(2)]
+    Dpad(#[n(0)] Direction),
+    /// Turbo (the Fn tap's default, §7.4). Data only: no turbo engine
+    /// yet, so the pin map gets nothing for it.
+    #[n(3)]
+    Turbo,
+}
+
+impl KeyAction {
+    /// The action that `pad_core::map` runs.
+    pub const fn action(self) -> Action {
+        match self {
+            Self::None | Self::Turbo => Action::None,
+            Self::Button(b) => Action::Button(b.buttons()),
+            Self::Dpad(d) => Action::Dpad(d.dpad()),
+        }
+    }
+
+    /// The key action of a pad-core action with one button or one
+    /// direction; `None` for several.
+    pub fn from_action(a: Action) -> Option<Self> {
+        match a {
+            Action::None => Some(Self::None),
+            Action::Button(b) => Button::from_buttons(b).map(Self::Button),
+            Action::Dpad(d) => Direction::from_dpad(d).map(Self::Dpad),
+        }
+    }
+}
+
+/// The SOCD mode (pad-core's [`SocdMode`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum SocdCode {
+    #[n(0)]
+    Neutral,
+    #[n(1)]
+    LastWins,
+    #[n(2)]
+    UpPriority,
+    #[n(3)]
+    FirstWins,
+    #[n(4)]
+    Off,
+}
+
+impl From<SocdCode> for SocdMode {
+    fn from(c: SocdCode) -> Self {
+        match c {
+            SocdCode::Neutral => Self::Neutral,
+            SocdCode::LastWins => Self::LastWins,
+            SocdCode::UpPriority => Self::UpPriority,
+            SocdCode::FirstWins => Self::FirstWins,
+            SocdCode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<SocdMode> for SocdCode {
+    fn from(m: SocdMode) -> Self {
+        match m {
+            SocdMode::Neutral => Self::Neutral,
+            SocdMode::LastWins => Self::LastWins,
+            SocdMode::UpPriority => Self::UpPriority,
+            SocdMode::FirstWins => Self::FirstWins,
+            SocdMode::Off => Self::Off,
+        }
+    }
+}
+
+/// The D-pad mode (pad-core's [`DpadMode`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum DpadModeCode {
+    #[n(0)]
+    Digital,
+    #[n(1)]
+    LeftStick,
+    #[n(2)]
+    RightStick,
+}
+
+impl From<DpadModeCode> for DpadMode {
+    fn from(c: DpadModeCode) -> Self {
+        match c {
+            DpadModeCode::Digital => Self::Digital,
+            DpadModeCode::LeftStick => Self::LeftStick,
+            DpadModeCode::RightStick => Self::RightStick,
+        }
+    }
+}
+
+impl From<DpadMode> for DpadModeCode {
+    fn from(m: DpadMode) -> Self {
+        match m {
+            DpadMode::Digital => Self::Digital,
+            DpadMode::LeftStick => Self::LeftStick,
+            DpadMode::RightStick => Self::RightStick,
+        }
+    }
+}
+
+/// An input mode (the firmware's `Mode`, which lives in pad-rp).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum InputMode {
+    /// The Xbox 360 pad.
+    #[n(0)]
+    XInput,
+    /// The HID gamepad, `1209:0001`.
+    #[n(1)]
+    Hid,
+    /// The boot keyboard, `1209:0002`.
+    #[n(2)]
+    Keyboard,
+    /// The HORI pad for the Switch, `0F0D:0092`.
+    #[n(3)]
+    Switch,
+    /// The learn identity, `1209:0003`.
+    #[n(4)]
+    Learn,
+}
+
+/// How the screen's sidebar shows its lines (pad-screen's
+/// `SidebarStyle`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Sidebar {
+    #[n(0)]
+    Text,
+    #[n(1)]
+    Icons,
+}
+
+/// A quick function of the system layer (§7.4). CBOR: `[code]` or
+/// `[code, arg]`. Data only: the engine is part E.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(flat)]
+pub enum QuickFn {
+    /// Nothing: overrides a default.
+    #[default]
+    #[n(0)]
+    None,
+    /// Go to a profile slot (0-based).
+    #[n(1)]
+    Favorite(#[n(0)] u8),
+    #[n(2)]
+    ColourPrev,
+    #[n(3)]
+    ColourNext,
+    #[n(4)]
+    BrightnessDown,
+    #[n(5)]
+    BrightnessUp,
+    /// The input mode picker.
+    #[n(6)]
+    InputMode,
+    #[n(7)]
+    SocdCycle,
+    #[n(8)]
+    DpadCycle,
+    #[n(9)]
+    LedsToggle,
+    #[n(10)]
+    LedEffectCycle,
+    #[n(11)]
+    ThemeCycle,
+}
+
+/// Decodes an optional enum field; an unknown code gives `None`.
+///
+/// For the record fields (`#[cbor(decode_with)]`). minicbor-derive
+/// 0.19.5 maps an unknown variant of an `Option` field to `None` itself,
+/// but then skips one more CBOR item: for an `index_only` enum the code
+/// is already read, so it skips the next map key and the record fails
+/// to decode. This resets to the field's start and skips the value once.
+pub fn lenient<'b, Ctx, T: Decode<'b, Ctx>>(
+    d: &mut minicbor::Decoder<'b>,
+    ctx: &mut Ctx,
+) -> Result<Option<T>, minicbor::decode::Error> {
+    let at = d.position();
+    match Option::<T>::decode(d, ctx) {
+        Ok(v) => Ok(v),
+        Err(e) if e.is_unknown_variant() => {
+            d.set_position(at);
+            d.skip()?;
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}

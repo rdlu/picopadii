@@ -1,0 +1,102 @@
+//! The largest encoding of each section fits its maximum, so a buffer of
+//! that length always holds it. `cargo test -p pad-config --test sizes
+//! -- --nocapture` prints the sizes and the RAM of the resolved types.
+
+use core::mem::size_of;
+use pad_boards::KeyId;
+use pad_config::*;
+
+fn len<R: Record>(r: &R) -> usize {
+    let mut buf = [0u8; 2048];
+    encode_section(r, &mut buf).unwrap()
+}
+
+fn text<const N: usize>() -> Option<WireText<N>> {
+    Some(WireText::Ok(core::iter::repeat_n('x', N).collect()))
+}
+
+/// Key IDs from 255 down: the longest CBOR keys (two bytes).
+fn keys<V: Clone, const N: usize>(v: V) -> Option<KeyMap<V, N>> {
+    Some(KeyMap((0..N).map(|i| (KeyId(255 - i as u8), v.clone())).collect()))
+}
+
+/// The longest action: a two-element array.
+const ACTION: KeyAction = KeyAction::Button(Button::Misc1);
+
+fn max_profile() -> ProfileRecord {
+    ProfileRecord {
+        schema: Some(u16::MAX),
+        map: keys(ACTION),
+        socd: Some(SocdCode::Off),
+        dpad_mode: Some(DpadModeCode::RightStick),
+        four_way: Some(true),
+        invert_x: Some(true),
+        invert_y: Some(true),
+        fn_tap: Some(ACTION),
+        shift: keys(ACTION),
+    }
+}
+
+fn max_global() -> GlobalRecord {
+    GlobalRecord {
+        schema: Some(u16::MAX),
+        default_profile: Some(u8::MAX),
+        theme: text(),
+        inverted_bar: Some(true),
+        sidebar: Some(Sidebar::Icons),
+        led_brightness: Some(u8::MAX),
+        fn_hold_ms: Some(u16::MAX),
+        keep_layer_open: Some(true),
+        quick: keys(QuickFn::Favorite(u8::MAX)),
+        default_mode: Some(InputMode::Learn),
+        boot_keys: keys(Some(InputMode::Learn)),
+    }
+}
+
+#[test]
+fn every_section_fits_its_maximum() {
+    let sizes = [
+        ("profile", len(&max_profile()), MAX_PROFILE_LEN),
+        ("global", len(&max_global()), MAX_GLOBAL_LEN),
+        ("meta", len(&ProfileMetaRecord { schema: Some(u16::MAX), name: text(), enabled: Some(true) }), MAX_META_LEN),
+        ("model", len(&ModelRecord { schema: Some(u16::MAX), model_id: text() }), MAX_MODEL_LEN),
+    ];
+    for (name, n, max) in sizes {
+        println!("{name}: at most {n} bytes (limit {max})");
+        assert!(n <= max, "{name}: {n} > {max}");
+    }
+    // The task's limits.
+    const { assert!(MAX_PROFILE_LEN <= 600 && MAX_GLOBAL_LEN <= 512) };
+    assert_eq!(
+        MAX_SECTION_LEN,
+        [MAX_PROFILE_LEN, MAX_GLOBAL_LEN, MAX_META_LEN, MAX_MODEL_LEN].into_iter().max().unwrap()
+    );
+}
+
+#[test]
+fn the_factory_sections_are_small() {
+    let s16 = &pad_boards::haute42_cosmox::S16;
+    println!("factory profile: {} bytes", len(&factory_default(s16).to_record()));
+    println!("factory global: {} bytes", len(&factory_global(s16).to_record()));
+    println!("factory meta: {} bytes", len(&factory_meta().to_record()));
+    println!("model: {} bytes", len(&ModelRecord::for_model(s16)));
+}
+
+#[test]
+fn ram() {
+    let sizes = [
+        ("Global", size_of::<Global>()),
+        ("Profile", size_of::<Profile>()),
+        ("ProfileMeta", size_of::<ProfileMeta>()),
+        ("GlobalRecord", size_of::<GlobalRecord>()),
+        ("ProfileRecord", size_of::<ProfileRecord>()),
+        ("Section", size_of::<Section>()),
+        ("pad_core::PinMap", size_of::<pad_core::PinMap>()),
+    ];
+    for (name, n) in sizes {
+        println!("{name}: {n} bytes");
+    }
+    // The plan's budget (m2-plan.md, risks): the active profile and the
+    // globals in about 2 KB.
+    assert!(size_of::<Global>() + size_of::<Profile>() + size_of::<ProfileMeta>() <= 2048);
+}

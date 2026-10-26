@@ -1,0 +1,86 @@
+//! Validation errors, with the path of the field (§8.3):
+//! `profile[3].map[l3b]: key not on this model`.
+
+use crate::section::SectionId;
+use core::fmt;
+use pad_boards::{Board, KeyId};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ErrorKind {
+    /// The key ID is not a key of the model.
+    KeyNotOnModel,
+    /// The same key is in one map twice.
+    KeySetTwice,
+    /// A number outside its range (inclusive).
+    OutOfRange { min: u32, max: u32 },
+    /// A text longer than its limit, in bytes.
+    TooLong { max: u16 },
+    /// A map with more keys than it can hold after the defaults.
+    TooMany { max: u16 },
+    /// The model ID is not a model of this board.
+    UnknownModel,
+}
+
+impl fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::KeyNotOnModel => f.write_str("key not on this model"),
+            Self::KeySetTwice => f.write_str("key set twice"),
+            Self::OutOfRange { min, max } => write!(f, "out of range ({min}–{max})"),
+            Self::TooLong { max } => write!(f, "longer than {max} bytes"),
+            Self::TooMany { max } => write!(f, "more than {max} keys"),
+            Self::UnknownModel => f.write_str("not a model of this board"),
+        }
+    }
+}
+
+/// A field of a section that failed validation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConfigError {
+    pub section: SectionId,
+    /// The field's name (`map`, `fn_hold_ms`).
+    pub field: &'static str,
+    /// The key, for an error in a key map.
+    pub key: Option<KeyId>,
+    pub kind: ErrorKind,
+}
+
+impl ConfigError {
+    pub(crate) const fn new(section: SectionId, field: &'static str, kind: ErrorKind) -> Self {
+        Self { section, field, key: None, kind }
+    }
+
+    pub(crate) const fn at_key(section: SectionId, field: &'static str, key: KeyId, kind: ErrorKind) -> Self {
+        Self { section, field, key: Some(key), kind }
+    }
+
+    /// The path and message with the board's key names (`map[l3b]`); the
+    /// plain `Display` has the key IDs (`map[18]`).
+    pub fn named<'a>(&'a self, board: &'a Board) -> impl fmt::Display + 'a {
+        Named(self, Some(board))
+    }
+}
+
+struct Named<'a>(&'a ConfigError, Option<&'a Board>);
+
+impl fmt::Display for Named<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let e = self.0;
+        write!(f, "{}.{}", e.section.path(), e.field)?;
+        if let Some(key) = e.key {
+            match self.1.and_then(|b| b.input(key)) {
+                Some(input) => write!(f, "[{}]", input.name)?,
+                None => write!(f, "[{}]", key.0)?,
+            }
+        }
+        write!(f, ": {}", e.kind)
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Named(self, None).fmt(f)
+    }
+}
+
+impl core::error::Error for ConfigError {}

@@ -14,6 +14,9 @@ run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
   "cargo test --workspace",
+  # pad-config is not in the firmware yet: build it for the RP2040 here,
+  # so it stays no_std and no alloc.
+  "cargo build -q -p pad-config --target thumbv6m-none-eabi",
   "cd tools/hwtest && python3 -I -m unittest -q",
 ]
 

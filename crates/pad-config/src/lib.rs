@@ -1,0 +1,94 @@
+//! The config schema (design §7.1): the model ID, the global settings and
+//! the profiles, and their CBOR encoding (§7.2, §8.4).
+//!
+//! Two kinds of type:
+//!
+//! - **Records** ([`record`]): what goes to flash and over the channel.
+//!   Every setting is an `Option`, so "not sent" is never "zero" (§8.4).
+//!   Each field has a fixed index; an index is never reused. A record
+//!   decodes with unknown fields skipped and missing fields as `None`.
+//! - **Resolved types** ([`Global`], [`ProfileMeta`], [`Profile`]): what
+//!   the firmware runs, with every default filled in from the model
+//!   ([`factory`]). `resolve` validates a record against the model and
+//!   fills the gaps; `to_record` gives the full record back.
+//!
+//! One record per section ([`SectionId`]): the model ID, the global
+//! settings, and for each of the 16 slots a profile's metadata (name and
+//! cycle flag) and its content. The RAM-only game slot has a content
+//! section that is never stored. [`section`] encodes and decodes one
+//! section into a caller's buffer; the storage layer sees only "section
+//! key + bytes".
+//!
+//! No hardware, no flash, no allocator.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod codes;
+pub mod crc;
+pub mod error;
+pub mod factory;
+pub mod keymap;
+pub mod record;
+pub mod resolve;
+pub mod section;
+pub mod text;
+
+pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+pub use error::{ConfigError, ErrorKind};
+pub use factory::{factory_default, factory_global, factory_meta};
+pub use keymap::KeyMap;
+pub use record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
+pub use resolve::{Global, Profile, ProfileMeta, resolve_model};
+pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
+pub use text::WireText;
+
+/// The schema version that this build writes into every record. Fields
+/// are added without a new version (§8.4); the version changes only if
+/// a field's meaning ever changes.
+pub const SCHEMA_VERSION: u16 = 1;
+
+/// Profile slots in storage (decided 2026-10-25). The game slot is extra.
+pub const MAX_PROFILES: usize = 16;
+
+/// A profile name: at most 16 bytes of UTF-8 (§8.10). A longer name is
+/// refused by validation, never truncated.
+pub const NAME_LEN: usize = 16;
+
+/// A theme ID (`modern-b`) or a model ID (`haute42-s16`): at most 24
+/// bytes (`haute42-emotion-17` is 18).
+pub const ID_LEN: usize = 24;
+
+/// Keys in a profile's pin map, in the quick-function map. More than any
+/// Haute42 model has (the S16 has 21).
+pub const MAX_MAP_KEYS: usize = 32;
+
+/// Keys in a profile's shift layer.
+pub const MAX_SHIFT_KEYS: usize = 16;
+
+/// Boot keys.
+pub const MAX_BOOT_KEYS: usize = 8;
+
+/// The largest encoded section of each kind, with every field set and
+/// every list full (the `sizes` tests check them).
+pub const MAX_PROFILE_LEN: usize = 600;
+pub const MAX_GLOBAL_LEN: usize = 512;
+pub const MAX_META_LEN: usize = 32;
+pub const MAX_MODEL_LEN: usize = 40;
+/// The largest section of any kind: a buffer this long holds any one.
+pub const MAX_SECTION_LEN: usize = MAX_PROFILE_LEN;
+
+/// The default theme (owner, 2026-10-25).
+pub const DEFAULT_THEME: &str = "modern-b";
+
+/// The Fn key's long-hold time, in ms: default and limits (§7.4).
+pub const DEFAULT_FN_HOLD_MS: u16 = 5000;
+pub const MIN_FN_HOLD_MS: u16 = 500;
+pub const MAX_FN_HOLD_MS: u16 = 10_000;
+
+/// The LED brightness, in percent. The default is the level of the M1
+/// build (the pressed white, 96 of 255).
+pub const DEFAULT_LED_BRIGHTNESS: u8 = 37;
+pub const MAX_LED_BRIGHTNESS: u8 = 100;

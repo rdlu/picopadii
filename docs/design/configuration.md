@@ -24,14 +24,54 @@ A Rust struct tree, derived from today's `Config` but cleaned:
   (this keeps a typical config under 4 KB)
 - per-identity sections only for the identities we build
 
+**As built (M2 part A, `crates/pad-config`, 2026-10-26).** The config is
+a set of sections, each one CBOR map on its own, so a change rewrites
+one small record. Every field is optional on the wire; field 0 of each
+record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
+
+| Section | Storage key | Record | Fields (index) | Largest |
+|---|---|---|---|---|
+| Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 5000), `keep_layer_open` (7), `quick` (8, key → quick function), `default_mode` (9), `boot_keys` (10, key → mode) | 512 B |
+| Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action) | 600 B |
+| Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
+
+- Slots *n* = 0–15. The name and the cycle flag are a section of their
+  own: a rename or an enable is one small write (`SetProfileMeta`), and
+  the profile hash (§8.10) is the CRC-32 of the profile section with
+  every field set and no schema version (`Profile::content_hash`), so a
+  rename does not change it.
+- Keys are key IDs (§6.7). An action is `[code]` or `[code, arg]`:
+  0 none, 1 button (the Linux names of §8.4, code = bit in `Buttons`:
+  0 `south` … 13 `misc1`), 2 D-pad (0 up, 1 down, 2 left, 3 right),
+  3 turbo. Limits: 32 keys in a map, 16 in the shift layer, 8 boot
+  keys. The largest sections measure 264 B (profile) and 271 B
+  (global); the factory ones are 100 B and 83 B.
+- **Records and resolved types.** The records (all `Option`) are what
+  goes to flash and over the channel. `resolve(&model)` checks a record
+  against the model (each key on the model and named once, numbers in
+  range, texts not too long) and lays it over the factory defaults: an
+  unset field keeps the default, and a key map is laid over the default
+  map key by key (`none` unmaps a key, and a key that an older record
+  does not name keeps its default). The result is `Global`,
+  `ProfileMeta` and `Profile`, with no `Option` left except "the theme's
+  own"; `to_record()` gives the full record back. An error has a path:
+  `profile[3].map[l3b]: key not on this model`.
+- `Profile::to_runtime(&model)` gives the `PinMap` and `Settings` of the
+  pipeline. The factory profile (`factory_default(&model)`) is the M1
+  compiled profile; a host test proves that for the S16.
+- In RAM: `Global` 168 B, `Profile` 168 B, `ProfileMeta` 32 B (the
+  pipeline's `PinMap` is 384 B).
+
 ### 7.2 Codec and storage
 
 - Encoding: CBOR with `minicbor` (decided 2026-10-25, see §8.4). Each
   field has a fixed index (`#[n(1)]`), so a firmware reads the records of
   an older or a newer firmware: an unknown field is skipped, a missing
-  field is "not set". The same Rust types are the config in RAM, the
-  flash records and the channel messages. No migration code is needed
-  for an added field.
+  field is "not set". The same record types are the flash records and
+  the channel's sections; the config in RAM is their resolved form
+  (§7.1). No migration code is needed for an added field.
 - Flash: a key-value map over the last 64 KB of flash with
   `sequential-storage` (§10.5). One key per config section, so a profile
   save rewrites one small record. The crate gives wear levelling, a CRC

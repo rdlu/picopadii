@@ -4,7 +4,7 @@ weight: 4
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
-2026-10-25, for the owner's review. Nothing here is built yet.
+2026-10-25, for the owner's review. Part A is built (2026-10-26).
 
 ## Goal and exit test
 
@@ -26,7 +26,7 @@ Exit test, on the S16:
 
 | # | Part | Where | Depends on |
 |---|---|---|---|
-| A | The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
+| A | **Done (2026-10-26)**, see [§7.1](design/configuration.md#71-schema). The config schema: global settings, up to 16 profiles, the RAM-only game slot, `schema_version`. CBOR with `minicbor`, fixed field indexes, `heapless` limits. A profile becomes the `PinMap` and `Settings` that the pipeline runs. The compiled M1 profile becomes the factory default. | `crates/pad-config` (new) | – |
 | B | Storage: `sequential-storage` over the last 64 KB of flash, one key per section. Core 1 encodes, core 0 writes at the end of a pass (design §9.4). Host tests with a mock flash that fails at every write and erase step. | `crates/pad-config`, `pad-rp/src/storage.rs` | A |
 | C | The channel (design §8.10, §8.11): the vendor interface with pushed events in the PC identities, EP0 for the direct reads and the console identities; framing, `Hello`, `Status`, `ListProfiles`, `SetProfile`, `SetMode`, `Restart`, `GetSection`, the transaction (`Begin`, `Put`, `Apply`, `Save`, `Revert`), `Events`, `InputState`. Golden fixtures and the CDDL file. | `crates/pad-proto` (new), `pad-rp/src/channel.rs` | A; the joint session |
 | D | Profiles at run time: load at boot, switch between passes (no restart), and an empty or broken storage means the factory default. | `pad-rp` | A, B |
