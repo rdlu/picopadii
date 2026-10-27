@@ -456,3 +456,4 @@ the screen's draw 4 212 B.
 | T1–T2 (round 14) | pass: small titles, five lines |
 
 Owner (round 14): zen in the main menu and in the quick settings; an option whether a Turbo tap cycles zen. The turbo count starts again from 0 after 99 (b976549).
+| A1–A3 (round 14) | pass: auto-repeat on values and lists; the menu opens at 3 s after `padctl set global fn_hold_ms=default` |
