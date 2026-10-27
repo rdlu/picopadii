@@ -702,5 +702,5 @@ service task's future at spawn, unchanged since round 9; the limit is
 | R11. SOCD, D-pad | menu, SOCD, Up priority, Start; D-pad, Left stick, Start | the banner-free change, the unsaved icon; `evtest` shows the new behaviour |
 | R12. Save entry | menu, Save, Start | "Save: done", the menu stays |
 | R13. LEDs font (N15) | menu, LEDs; Left/Right on the effect | the page's font stays the same |
-| R14. Dotted labels | R4 in Modern B and Tiny8 | do the empty slots read as dim, or should they be left out? |
+| R14. Dotted labels | R4 in Modern B and Tiny8 | do the empty slots read as dim, or should they be left out? Result: garbled; now a short dash |
 | R15. Reading | R1–R13 in Modern B and Tiny8 (and others if time) | log any text cut or hard to read |

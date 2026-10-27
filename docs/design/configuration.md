@@ -676,7 +676,7 @@ the next round). Owner feedback from the round 9 hardware round.
 
   The same key is the same slot on every model; a model without the key
   has no key for that slot (the S13: P1–P15). The active slot is
-  underlined, an empty one (no stored profile) dotted. A slot with a
+  underlined, an empty one (no stored profile) a short dash. A slot with a
   profile switches (the unsaved-changes prompt as before; its key again
   discards); an empty one shows "P5: empty" and the layer stays.
 - *The menu has everything the quick settings layer has* (owner):

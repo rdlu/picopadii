@@ -185,7 +185,7 @@ the bar takes the theme's bar font, else a smaller one, so the labels
 keep their room and the icon, the title and the unsaved icon fit in the
 bar. The active profile and the running mode are underlined (inverted or
 framed labels were hard to read in the 3 × 5 font); an empty profile
-slot is drawn dotted (every other pixel of its text: grey on the panel).
+slot is a short dash (3 px) where its label would be.
 Tests check that every page fits, with nothing overlapping, on the S16
 and the S13 in every shipping theme, with the bar normal and inverted.
 
@@ -199,9 +199,10 @@ its largest free band.
 
 *The profiles layer* (round 9): P1–P16 on the 16 keys that are not
 Start, Back, Home, Capture or Fn (configuration §7.4, "As built (round
-9)", for the order): all 16 on the S16, P1–P15 on the S13. Dotted, not
+9)", for the order): all 16 on the S16, P1–P15 on the S13. A dash, not
 left out, for an empty slot: the page then shows where each slot is
-before gamepadii fills it (owner to judge on the panel).
+before gamepadii fills it. Dotted text was tried first and looked
+garbled on the panel (owner, round 10).
 
 ![The which-key pages: quick settings on the S16, the picker, the S13; the profiles on the S16, with the other bar, on the S13](screen-images/overview-system.png)
 

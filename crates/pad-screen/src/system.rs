@@ -24,8 +24,7 @@
 //! every page fits on the S16 and the S13 in every shipping theme. A
 //! marked key (the active profile, the running mode) is underlined
 //! (inverted or framed labels did not read well, or did not fit, in the
-//! 3 × 5 font); a dim key (an empty profile slot) is drawn dotted, every
-//! other pixel of its text.
+//! 3 × 5 font); a dim key (an empty profile slot) is a short dash.
 //!
 //! The bar has the layer's icon left of the title (owner, 2026-10-26: as
 //! the menu's ≡ before "Menu"), the tall one where the bar's letters are
@@ -107,7 +106,7 @@ impl WhichKey {
 
     /// Clears the screen and draws the bar with `lead`, `title` (and the
     /// unsaved icon) and the labels; the `marked` keys (a mask by model
-    /// key index) underlined, the `dim` ones dotted.
+    /// key index) underlined, the `dim` ones a short dash.
     #[allow(clippy::too_many_arguments)]
     pub fn draw<D: DrawTarget<Color = BinaryColor>>(
         &self,
@@ -134,7 +133,12 @@ impl WhichKey {
                     .draw(target)?;
             }
             if dim >> i & 1 == 1 {
-                self.font.draw(&mut Dotted(target), labels[i], p.pen, BinaryColor::On)?;
+                // A short dash in the label's box: the slot is there, empty.
+                let r = p.rect;
+                let (cx, cy) = (r.top_left.x + r.size.width as i32 / 2, r.top_left.y + r.size.height as i32 / 2);
+                Line::new(Point::new(cx - 1, cy), Point::new(cx + 1, cy))
+                    .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
+                    .draw(target)?;
             } else {
                 self.font.draw(target, labels[i], p.pen, BinaryColor::On)?;
             }
@@ -170,24 +174,6 @@ impl WhichKey {
         let baseline = start + (len - up - down) / 2 + up;
         self.font.draw(target, text, Point::new((WIDTH - w) / 2, baseline), BinaryColor::On)?;
         Ok(len >= up + down + 2 && w <= WIDTH - 2)
-    }
-}
-
-/// Lets through every other pixel (a checkerboard): dim text.
-struct Dotted<'a, D>(&'a mut D);
-
-impl<D: DrawTarget<Color = BinaryColor>> Dimensions for Dotted<'_, D> {
-    fn bounding_box(&self) -> Rectangle {
-        self.0.bounding_box()
-    }
-}
-
-impl<D: DrawTarget<Color = BinaryColor>> DrawTarget for Dotted<'_, D> {
-    type Color = BinaryColor;
-    type Error = D::Error;
-
-    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(&mut self, pixels: I) -> Result<(), D::Error> {
-        self.0.draw_iter(pixels.into_iter().filter(|Pixel(p, _)| (p.x + p.y) % 2 == 0))
     }
 }
 
@@ -498,10 +484,9 @@ mod tests {
         assert_eq!(l.iter().filter(|s| s.starts_with('P')).count(), 16);
     }
 
-    /// A dim label lights only every other pixel of its text, inside its
-    /// box; a normal one all of them.
+    /// A dim label is a 3-pixel dash in its box; a normal one its text.
     #[test]
-    fn a_dim_label_is_dotted() {
+    fn a_dim_label_is_a_dash() {
         let t = THEMES[0];
         let l = labels(&S16, &PROFILES);
         let wk = WhichKey::new(&S16, t, &l, Some(&PROFILES_BAR), "Profiles").unwrap();
@@ -510,10 +495,10 @@ mod tests {
         let count = |dim: u32| {
             let mut fb = FrameBuffer::new();
             wk.draw(&mut fb, t, Some(&PROFILES_BAR), "Profiles", false, &l, 0, dim).unwrap();
-            r.points().filter(|p| fb.get(p.x, p.y)).inspect(|p| assert!(dim == 0 || (p.x + p.y) % 2 == 0)).count()
+            r.points().filter(|p| fb.get(p.x, p.y)).count()
         };
-        let (full, dotted) = (count(0), count(1 << i));
-        assert!(dotted > 0 && dotted < full, "{dotted} of {full}");
+        let (full, dash) = (count(0), count(1 << i));
+        assert!(dash == 3 && full > 3, "{dash} of {full}");
     }
 
     /// The labels stay where their keys are: left of each other as the
