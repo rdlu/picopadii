@@ -669,3 +669,9 @@ manager.
 | R2. Nothing unsaved | manager: `time cargo run -q -p padctl -- revert` again | `reverted` within about a second (was 15 s and no reply) |
 | R3. Reads after | manager: `mise run pad:hello`, `mise run pad:get` | as before; the brightness is the saved one |
 | R4. Plug-in | unplug, plug in; manager: `mise run pad:hello` at once | the reply (padctl asks again for 2 s while the pad is busy); if it says "the pad stayed busy", note it: the boot's index is slow too (the open point above) |
+
+### Round 16b results (2026-10-27, build 1959f55)
+
+| Step | Result |
+|---|---|
+| R1. Revert | pass: `padctl revert` answers in 0.4 s (15 s and no reply before); `PC` / `applied` with the floppy, then `PC` / `reverted`, the floppy gone, the LEDs back at the saved 10 % |
