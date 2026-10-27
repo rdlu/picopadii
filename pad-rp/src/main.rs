@@ -15,6 +15,7 @@
 //! held at plug-in (they are the layer's keys).
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 #![no_main]
 
 mod board;
@@ -144,10 +145,10 @@ async fn main(spawner: Spawner) {
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
-            spawner.spawn(lights::run(ws).unwrap());
-            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).unwrap());
-            spawner.spawn(config_service::run(cfg, mode).unwrap());
-            spawner.spawn(link::events().unwrap());
+            spawner.spawn(lights::run(ws).expect("each task is spawned once"));
+            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).expect("each task is spawned once"));
+            spawner.spawn(config_service::run(cfg, mode).expect("each task is spawned once"));
+            spawner.spawn(link::events().expect("each task is spawned once"));
         });
     });
 
@@ -190,24 +191,24 @@ async fn main(spawner: Spawner) {
     let usb::Endpoints { ep_in, ep_out, vendor } = usb::build(&mut builder, descriptors);
     let usb = builder.build();
 
-    spawner.spawn(usb_task(usb).unwrap());
+    spawner.spawn(usb_task(usb).expect("each task is spawned once"));
     // The control channel's vendor interface (M2 part C).
     if let Some((v_in, v_out)) = vendor {
-        spawner.spawn(link::vendor_in(v_in).unwrap());
-        spawner.spawn(link::vendor_out(v_out).unwrap());
+        spawner.spawn(link::vendor_in(v_in).expect("each task is spawned once"));
+        spawner.spawn(link::vendor_out(v_out).expect("each task is spawned once"));
     }
     if let Some(ep_out) = ep_out {
-        spawner.spawn(feedback_task(ep_out, mode).unwrap());
+        spawner.spawn(feedback_task(ep_out, mode).expect("each task is spawned once"));
     }
     // The keys held through a restart wait for release, as at a close of
     // the layer.
     let held_back = if handoff.is_some() { held } else { PinSample(0) };
-    spawner.spawn(input_task(pins, mode, runtime, held_back, ep_in, measure_pin).unwrap());
+    spawner.spawn(input_task(pins, mode, runtime, held_back, ep_in, measure_pin).expect("each task is spawned once"));
     // Core 0: the flash reads and saves run when the input task waits for
     // its next tick, at the end of a pass (design §9.4).
-    spawner.spawn(storage::run(store).unwrap());
+    spawner.spawn(storage::run(store).expect("each task is spawned once"));
     #[cfg(feature = "inject")]
-    spawner.spawn(measure::inject_task().unwrap());
+    spawner.spawn(measure::inject_task().expect("each task is spawned once"));
 }
 
 /// The pressed keys, from GPIO bank 0 in one read: the keys pull the pins

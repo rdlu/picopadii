@@ -151,7 +151,8 @@ impl BdfFont {
     /// The characters of the packed form, in table order: printable
     /// ASCII, then the arrows if `arrows`.
     pub fn table_chars(arrows: bool) -> Vec<char> {
-        let mut chars: Vec<char> = (0..ASCII as u32).map(|i| char::from_u32(FIRST as u32 + i).unwrap()).collect();
+        let mut chars: Vec<char> =
+            (0..ASCII as u32).map(|i| char::from_u32(FIRST as u32 + i).expect("printable ASCII is a char")).collect();
         if arrows {
             chars.extend(ARROWS);
         }

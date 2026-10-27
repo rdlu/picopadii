@@ -8,6 +8,7 @@
 //! compare it with a capture from a real pad.
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 pub mod channel;
 pub mod descriptors;

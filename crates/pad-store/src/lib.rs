@@ -30,6 +30,7 @@
 //! pass a mock that fails at a chosen step.
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 use core::ops::Range;
 
@@ -206,7 +207,7 @@ impl<F: MultiwriteNorFlash> Store<F> {
         }
         flash.write(region.start, &header(LAYOUT_VERSION)).await.map_err(|_| Error::Flash)?;
         // A new cache: the old one describes the erased map.
-        let (flash, _) = self.map.take().expect("the map").destroy();
+        let (flash, _) = self.map.take().expect("only format takes the map, and it puts it back").destroy();
         self.map = Some(MapStorage::new(flash, map_config(&region)?, new_cache()));
         Ok(())
     }
@@ -253,11 +254,11 @@ impl<F: MultiwriteNorFlash> Store<F> {
 
     /// Gives the flash back.
     pub fn into_flash(self) -> F {
-        self.map.expect("the map").destroy().0
+        self.map.expect("only format takes the map, and it puts it back").destroy().0
     }
 
     fn parts(&mut self) -> (&mut Map<F>, &mut [u8]) {
-        (self.map.as_mut().expect("the map"), &mut self.buf)
+        (self.map.as_mut().expect("only format takes the map, and it puts it back"), &mut self.buf)
     }
 }
 

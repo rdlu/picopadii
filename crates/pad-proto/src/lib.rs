@@ -25,6 +25,7 @@
 //! No hardware, no USB stack, no allocator.
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(test)]
 extern crate std;

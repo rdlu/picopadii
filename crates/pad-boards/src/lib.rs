@@ -11,6 +11,7 @@
 //! with a `BOARD` const and one const per model (`S16`, `S13`).
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 // `format!` and `vec!` for the spec module.
 #[cfg(feature = "spec")]

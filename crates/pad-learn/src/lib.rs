@@ -13,6 +13,7 @@
 //! No terminal and no clock here: the front end passes key strokes as
 //! calls and the time as a number, so the tests run the whole flow with
 //! a scripted pin stream.
+#![warn(clippy::unwrap_used)]
 
 pub mod hidraw;
 pub mod learner;

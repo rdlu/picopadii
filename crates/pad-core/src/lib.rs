@@ -10,6 +10,7 @@
 //! [`crash`] the record a panic leaves for the next boot.
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(test)]
 extern crate std;

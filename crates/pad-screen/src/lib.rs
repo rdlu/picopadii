@@ -26,6 +26,7 @@
 //! ```
 
 #![no_std]
+#![warn(clippy::unwrap_used)]
 
 #[cfg(any(test, feature = "bdf"))]
 extern crate std;
