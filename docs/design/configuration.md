@@ -183,7 +183,10 @@ injected at every write and every sector erase of a save, four ways
 (nothing done, half done, an erase that leaves noise, all done but no
 success reported). After each cut the region opens as ours, the saved
 key reads its old or its new value exactly, every other key keeps its
-value, and the next save works. Results:
+value, and the next save works. The open after a cut also finds the
+stored keys (below): every key with a value is in its set. When that
+open repairs the map, a cut at each step of the repair is tested too.
+Results:
 
 | History | Saves | Cuts | Worst erases per save | Saves by erases (0/1/2/3/4) |
 |---|---|---|---|---|
@@ -215,6 +218,57 @@ of it: the firmware's flash does one step per call (one sector erase,
 or one 256-byte page program) and yields to the input loop between
 steps, so the longest input pause is one sector erase (design §9.4).
 The `storage-test` build times both on the S16 (hardware round 8).
+
+**The stored keys** (round 17, 2026-10-27). The map's cache knows where
+the stored keys are, but not which keys are missing. So a load of a
+missing key (an empty slot, a preset never made) read every record of
+the map: two reads per record over 15 pages. Once a key has been saved
+a few hundred times every page is full of its old records, and the
+channel's boot index (48 loads, most of missing keys) took about 14 s
+on the S16 (round 16b).
+
+Now `pad-store` keeps the set of stored keys:
+
+- The open builds it with one pass over the map, and never keeps it
+  across a reset: it always comes from the flash.
+- A load of a key outside the set answers "none" with no flash read.
+- A save adds its key before it writes, and a removal takes its key
+  out only when it is done. A load that finds nothing takes the key out
+  too. So the set may hold a key with no value (a save that failed),
+  never the reverse.
+- A format empties the set.
+- The set holds 64 keys (the schema has 50, the `storage-test` key is
+  one more): a sorted array of `u16`, 130 bytes. With more keys the set
+  is not complete, and a load of a key outside it scans the map, as
+  before.
+
+The open then loads each stored key once, so the map's cache knows
+where its newest record is: a later load of a stored key reads one
+record (two reads). The cache holds 64 keys (it held 24; 8 bytes each),
+so no stored key is pushed out. The firmware opens the store in `main`,
+before the input task runs, so the open's reads are plain XIP reads with
+no input pass between them.
+
+After a power cut the map may need a repair, and `sequential-storage`
+8.0.2's record iterator does not repair (its start returns `Corrupted`
+before the repair runs). So when the open's pass fails, the open loads
+key `0xFFFF` (which no caller stores, so the load scans the whole map
+and repairs it) and runs the pass once more. If that fails too, the set
+is "unknown" and each load scans the map, as before.
+
+The map does not grow: each page that fills makes the save collect the
+oldest page (its live records move forward, the old records go), so
+the map is 15 pages after any number of saves. A load of a stored key
+whose place the cache does not know reads at most the whole map, once;
+then the cache knows it. On the host, a store like the S16's (1 700
+saves of the globals, two slots) costs these flash reads:
+
+| Work | Before | Now |
+|---|---|---|
+| Load of a missing key | 596 | 0 |
+| Boot: `config::boot` (3 loads) and the slot index (48 loads) | 28 521 | 14 |
+| The open: the pass over the keys, then one load of each stored key | 0 | 626 + 2 818 |
+| Revert with nothing unsaved (3 loads) | 6 | 6 |
 
 **At boot and at run time** (M2 part D, 2026-10-26, `pad-rp/src/config.rs`,
 `config_service.rs`). Every build opens the store at boot, before core 1
@@ -262,7 +316,9 @@ default is the compiled profile; host tests hold them equal).
   from a newer firmware is refused unless the save is forced.
 - The input task resets its ticker after each flash step, so after an
   erase it does not run the missed passes back to back. A flash read
-  yields too, so a load that scans the map does not hold up a pass.
+  yields too, so a load that scans the map does not hold up a pass
+  (since round 17, only a load when the store does not know all its
+  keys scans the map).
 - Key `0xFFFE` stays reserved for the `storage-test` counter; the
   schema's keys are `u8`.
 

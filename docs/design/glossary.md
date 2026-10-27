@@ -30,6 +30,7 @@ weight: 11
 | host port | The second USB-C port of the pad, driven by PIO, where a dongle or a controller for authentication is plugged in. |
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
+| stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

@@ -675,3 +675,99 @@ manager.
 | Step | Result |
 |---|---|
 | R1. Revert | pass: `padctl revert` answers in 0.4 s (15 s and no reply before); `PC` / `applied` with the floppy, then `PC` / `reverted`, the floppy gone, the LEDs back at the saved 10 % |
+
+## Round 17: storage
+
+The fix for the open point of round 16b: a slow boot index. A hardware
+baseline (manager, build 1959f55, the store after about 1 700 saves of
+the globals): after `padctl restart`, `padctl hello` every 100 ms gets
+its first reply after 15 927 ms. That includes the USB enumeration
+(about 1–2 s), so the boot's index cost about 14 s: about 290 ms per
+load over 48 loads.
+
+The cause: pad-store's cache knew where the stored keys were, not which
+keys were missing. A load of a missing key read every record of the map
+(two reads each, a yield after each read). Now pad-store keeps the
+stored keys (configuration §7.2, "The stored keys"):
+
+- The open finds them with one pass over the map, then loads each once,
+  so the map's cache knows where each newest record is. The firmware
+  opens the store before the input task runs: plain XIP reads.
+- A load of any other key answers "none" with no flash read: the empty
+  slots of the boot's index, of `ClearLedPreset` (it loads all 16
+  slots) and of `GetSection` of an empty slot.
+- The set comes from the flash at each open. A save adds its key before
+  it writes; a removal takes its key out after it is done; a format
+  empties it. After a failed save the key may stay in the set with no
+  value (its load then scans and answers none), never the reverse.
+- The map's cache holds 64 keys (it held 24), so a load of a stored key
+  reads its record only (two reads).
+- `sequential-storage` 8.0.2's record iterator does not repair the map
+  after a power cut (a `?` inside its repair block returns first). When
+  the open's pass fails, the open loads key `0xFFFF` (a full scan that
+  repairs) and runs the pass again. If it fails twice, every load scans,
+  as before. The power-cut tests reach this path 20 times; a cut at each
+  step of that repair (80 cuts) leaves the right keys and values.
+- The map does not grow with the saves: a full page makes the next save
+  collect the oldest page, so the map is 15 pages after any number of
+  saves, and a load is at most one pass.
+
+The probe line at the open now shows the key count:
+`storage: Valid in N ms, Some(k) keys` (`None`: the store does not know
+all its keys). No wire change; the flash layout is the same (no format
+at the first boot).
+
+Flash reads on the host (`crates/pad-store/tests/keys.rs`,
+`the_boot_index_on_a_worn_store`: the model, slot 0 and slot 3, then
+1 700 saves of a 180-byte globals record):
+
+| Work | Round 16b | Now |
+|---|---|---|
+| Load of a missing key | 596 | 0 |
+| Boot: `config::boot` (3 loads), then the slot index (48 loads) | 28 521 | 14 |
+| The open: the pass over the keys, then one load of each stored key | 0 | 626 + 2 818 (before the input runs) |
+| Revert with nothing unsaved (3 loads) | 6 | 6 |
+
+At the baseline's rate (14 s for about 27 000 reads with the input
+running), the index should now take a few ms of flash reads plus 48
+hand-offs to core 0. The open's 3 444 reads run before the input task,
+so they do not wait for input passes. Their time is not measured
+(estimated tens of ms); the probe line shows it.
+
+Tests: `crates/pad-store/tests/keys.rs` (a missing key reads nothing;
+the set after saves, removals, a reopen and a format; more keys than
+the set holds; a failed save; the worn store above). `power_cut.rs`:
+after each cut, every key with a value is in the open's set (an
+uncached map on a copy of the flash is the reference), and the open's
+repair is cut at each of its steps. `pad-rp/host-tests`:
+`the_boot_index_and_revert_read_only_stored_keys` (on the worn store,
+the boot's 3 + 48 loads read the flash at most 6 times; a revert at
+most 2).
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 16b (37586c2): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 294 140, 0, 87 392 | 298 148, 0, 89 672 | +4 008 text, +2 280 bss |
+
+The bss: the store's key set (130 B) and its larger cache (+320 B), in
+the main task and in the storage task, and the open's pass in the main
+task's state. The stack: the main task's frame (core 0) is 10 772 B
+(was 6 940 B): about 2.8 KB for the open's pass over the keys, 1 KB for
+the loads after it. Core 1's frames are unchanged (the config service
+2 996 B); the check's limit is 16 384 B.
+
+### Step by step
+
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput; padctl run by the
+manager. Do not clear the storage before the round: the worn store is
+the test.
+
+| Step | Action | Expected |
+|---|---|---|
+| S1. Plug-in to Hello | manager: `padctl restart`, then `padctl hello` every 100 ms; note the time to the first reply | the first reply within about 2–3 s (the USB enumeration); was 15 927 ms |
+| S2. Probe lines | with the probe build: read the boot log | `storage: Valid in N ms, Some(k) keys`: N under about 100 ms, k the count of stored sections; `channel: slot index in N ms`: N under about 100 ms |
+| S3. Revert | manager: `time cargo run -q -p padctl -- revert` | `reverted` within about a second, as in round 16b |
+| S4. Profile switch | owner: switch to another profile on the pad, then back | each switch shows the profile's name on the OLED; the keys work at once |
+| S5. Save and replug | manager (with the owner's OK for the save): `mise run pad:set led_brightness=40`; unplug, plug in; `mise run pad:get`; then set it back to 10 | after the replug `led_brightness` is 40 and the LEDs are at 40 %; then 10 again |
+| S6. Plug-in again | unplug, plug in; manager: `mise run pad:hello` at once | the reply at once (padctl does not report "the pad stayed busy") |
