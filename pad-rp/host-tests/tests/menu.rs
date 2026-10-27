@@ -88,7 +88,7 @@ fn the_list() {
     assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Bootsel);
-    assert_eq!((l.menu.cursor, l.menu.top), (9, 6), "the list scrolls");
+    assert_eq!((l.menu.cursor, l.menu.top), (9, 5), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
@@ -142,7 +142,7 @@ fn the_list_of_a_model_with_no_fn_key() {
     assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
     // Back again: the menu was the entry point, so out.
     assert_eq!(l.press(BACK, &mut cfg, &ctx), close());
-    // The window: four lines, it follows the cursor down and up.
+    // The window: five lines (round 14), it follows the cursor down and up.
     l.open(Open::Menu, 0);
     let mut tops = vec![];
     for _ in 0..12 {
@@ -151,10 +151,10 @@ fn the_list_of_a_model_with_no_fn_key() {
     }
     assert_eq!(
         tops,
-        [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 3), (7, 4), (8, 5), (9, 6), (10, 7), (11, 8), (0, 0)]
+        [(1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (6, 2), (7, 3), (8, 4), (9, 5), (10, 6), (11, 7), (0, 0)]
     );
     l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (11, 8));
+    assert_eq!((l.menu.cursor, l.menu.top), (11, 7));
     // Start on "User layer": that layer, which Back leaves for the menu.
     l.open(Open::Menu, 0);
     open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
@@ -176,18 +176,26 @@ fn start_or_right_opens_an_entry() {
 
 #[test]
 fn scroll_keeps_the_cursor_in_the_window() {
+    // Five lines show (round 14: the smaller title bar).
+    assert_eq!(VISIBLE, 5);
     // In the window: the window stays.
-    assert_eq!([0, 1, 2, 3].map(|at| scroll(0, at, 8)), [0; 4]);
-    assert_eq!([2, 3, 4, 5].map(|at| scroll(2, at, 8)), [2; 4]);
+    assert_eq!([0, 1, 2, 3, 4].map(|at| scroll(0, at, 9)), [0; 5]);
+    assert_eq!([2, 3, 4, 5, 6].map(|at| scroll(2, at, 9)), [2; 5]);
     // Below or above it: it moves just enough.
-    assert_eq!(scroll(0, 4, 8), 1);
-    assert_eq!(scroll(2, 7, 8), 4);
-    assert_eq!(scroll(4, 1, 8), 1);
+    assert_eq!(scroll(0, 5, 9), 1);
+    assert_eq!(scroll(2, 8, 9), 4);
+    assert_eq!(scroll(4, 1, 9), 1);
     // Around the ends.
-    assert_eq!(scroll(4, 0, 8), 0);
-    assert_eq!(scroll(0, 7, 8), 4);
-    // A short list never scrolls.
-    assert_eq!([0, 1, 2].map(|at| scroll(0, at, 3)), [0; 3]);
+    assert_eq!(scroll(4, 0, 9), 0);
+    assert_eq!(scroll(0, 8, 9), 4);
+    // A short list never scrolls (SOCD's five modes since round 14).
+    assert_eq!([0, 1, 2, 3, 4].map(|at| scroll(0, at, 5)), [0; 5]);
+}
+
+/// pad-screen draws as many lines as the menu scrolls by.
+#[test]
+fn the_screen_shows_the_lines_the_menu_scrolls_by() {
+    assert_eq!(usize::from(VISIBLE), pad_screen::menu::VISIBLE);
 }
 
 fn theme_page(row: ThemeRow, at: u8, bar: Option<bool>, sidebar: Option<Sidebar>) -> MenuPage {
@@ -582,7 +590,7 @@ fn the_profiles_page() {
     assert_eq!(l.menu.page, MenuPage::Profiles { at: 0, top: 0 });
     // Up: around to P16, the window at the end.
     presses(&mut l, &mut cfg, &[keys::UP2]);
-    assert_eq!(l.menu.page, MenuPage::Profiles { at: 15, top: 12 });
+    assert_eq!(l.menu.page, MenuPage::Profiles { at: 15, top: 11 });
     // Empty: a banner, the page stays.
     let out = press(&mut l, &mut cfg, keys::B1);
     assert_eq!(out, Outcome { message: Some(Message::Empty(15)), ..Outcome::default() });

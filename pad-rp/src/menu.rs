@@ -66,6 +66,17 @@
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
 //!
+//! **Auto-repeat** (round 14, owner: like a keyboard): a held Up/Down in
+//! the list and the list pages, and a held Left/Right on a value row
+//! (Turbo's rate, the LEDs' effect and brightness, the Theme page's
+//! three values), step at the press, again after [`REPEAT_DELAY_MS`],
+//! then each [`REPEAT_EVERY_MS`]. Core 0 sends presses only: the config
+//! service ticks [`Layer::repeat_tick`] each 20 ms with the held keys
+//! from the snapshot, as for the BOOTSEL hold. The repeat ends at the
+//! release, at another key, on another page, and at an end of the value
+//! (a repeat never wraps; a new press does where the row wraps). Not in
+//! the layers: their keys are functions.
+//!
 //! Every change is RAM only, as the layer's quick functions: the unsaved
 //! icon shows it, and the save key (Capture, on the layer's keys page)
 //! saves.
@@ -96,8 +107,19 @@ pub fn goes_back(key: KeyId) -> bool {
 /// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
 
-/// The lines of a list that show at once (a longer one scrolls).
-pub const VISIBLE: u8 = 4;
+/// Auto-repeat (round 14, owner: like a keyboard): a held direction key
+/// steps once at the press, again after [`REPEAT_DELAY_MS`], then each
+/// [`REPEAT_EVERY_MS`] until the release. Up/Down in the lists, Left/Right
+/// on the value rows (`◀ ▶`); not in the layers (their keys are
+/// functions), not Up/Down between the rows of the LEDs and Theme pages.
+pub const REPEAT_DELAY_MS: u64 = 400;
+/// The repeat's period (12.5 steps a second): from 2/s to 30/s on the
+/// Turbo page in about 2.6 s, P1 to P16 in about 1.6 s.
+pub const REPEAT_EVERY_MS: u64 = 80;
+
+/// The lines of a list that show at once (a longer one scrolls): five
+/// since round 14, as pad-screen draws (`pad_screen::menu::VISIBLE`).
+pub const VISIBLE: u8 = 5;
 
 /// The entries of the list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -465,10 +487,110 @@ pub fn hold_progress(hold: Hold, now_ms: u64) -> Option<u8> {
     }
 }
 
+/// A held menu key that repeats ([`Layer::repeat_tick`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Repeat {
+    pub key: KeyId,
+    /// The page it repeats on: another page ends it.
+    page: core::mem::Discriminant<MenuPage>,
+    /// The next step's time; `None` until the first tick after the
+    /// press (the press itself has no time: the tick comes in the same
+    /// pass of the config service).
+    next_ms: Option<u64>,
+}
+
 // The menu is a page of the layer: its keys come through `Layer::press`.
 impl Layer {
-    /// A key on the menu page.
+    /// A key on the menu page; a direction that repeats on this page
+    /// ([`Layer::repeat_index`]) arms the repeat.
     pub(crate) fn on_menu(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
+        let page = core::mem::discriminant(&self.menu.page);
+        let out = self.on_menu_key(key, cfg, ctx);
+        let same = self.page == Some(Page::Menu) && core::mem::discriminant(&self.menu.page) == page;
+        if same && dir(key).is_some_and(|d| self.repeat_index(d).is_some()) {
+            self.repeat = Some(Repeat { key, page, next_ms: None });
+        }
+        out
+    }
+
+    /// The value a held `d` steps on the current page, if it repeats
+    /// there: the list's cursor, a list page's line (Up/Down), a value
+    /// row's value (Left/Right: the turbo rate, the LED effect and
+    /// brightness, the theme, the bar, the sidebar).
+    fn repeat_index(&self, d: Dir) -> Option<u8> {
+        let vertical = matches!(d, Dir::Up | Dir::Down);
+        match self.menu.page {
+            MenuPage::List if vertical => Some(self.menu.cursor),
+            MenuPage::Profiles { at, .. }
+            | MenuPage::InputMode { at }
+            | MenuPage::Socd { at }
+            | MenuPage::Dpad { at }
+            | MenuPage::DefaultMode { at }
+                if vertical =>
+            {
+                Some(at)
+            }
+            MenuPage::Turbo { rate } if !vertical => Some(rate),
+            MenuPage::Theme { row, at, bar, sidebar } if !vertical => Some(match row {
+                ThemeRow::Theme => at,
+                ThemeRow::Bar => index_of(&BAR_CHOICES, &bar),
+                ThemeRow::Sidebar => index_of(&SIDEBAR_CHOICES, &sidebar),
+            }),
+            MenuPage::Leds { row, at, brightness, .. } if !vertical => Some(match row {
+                LedRow::Effect => at,
+                LedRow::Brightness => brightness,
+            }),
+            _ => None,
+        }
+    }
+
+    /// A key repeats (the config service polls each 20 ms meanwhile).
+    pub fn repeating(&self) -> bool {
+        self.repeat.is_some()
+    }
+
+    /// The repeat at `now_ms`; `held`: whether a key is down now (the
+    /// snapshot: core 0 sends presses only). The first tick after the
+    /// press arms it; a step each time it is due. It ends at the release,
+    /// on another page (or none), and at an end of the value: a repeat
+    /// never wraps around (a new press does, where the row wraps).
+    pub fn repeat_tick(&mut self, now_ms: u64, held: impl Fn(KeyId) -> bool, cfg: &mut Config, ctx: &Ctx) -> Outcome {
+        let Some(r) = self.repeat else { return Outcome::default() };
+        let live = self.page == Some(Page::Menu) && core::mem::discriminant(&self.menu.page) == r.page && held(r.key);
+        let Some(d) = dir(r.key).filter(|_| live) else {
+            self.repeat = None;
+            return Outcome::default();
+        };
+        let Some(next) = r.next_ms else {
+            self.repeat = Some(Repeat { next_ms: Some(now_ms + REPEAT_DELAY_MS), ..r });
+            return Outcome::default();
+        };
+        if now_ms < next {
+            return Outcome::default();
+        }
+        let forward = matches!(d, Dir::Down | Dir::Right);
+        let before = self.menu;
+        let from = self.repeat_index(d);
+        let out = self.on_menu_key(r.key, cfg, ctx);
+        let moved = match (from, self.repeat_index(d)) {
+            (Some(a), Some(b)) => (forward && b > a) || (!forward && b < a),
+            _ => false,
+        };
+        self.touch(now_ms);
+        if !moved {
+            // At an end (a wrap undone): the repeat stops there.
+            self.menu = before;
+            self.repeat = None;
+            return Outcome::default();
+        }
+        // Late (a slow pass): no burst to catch up.
+        let next = if next + REPEAT_EVERY_MS > now_ms { next + REPEAT_EVERY_MS } else { now_ms + REPEAT_EVERY_MS };
+        self.repeat = Some(Repeat { next_ms: Some(next), ..r });
+        out
+    }
+
+    /// A key on the menu page.
+    fn on_menu_key(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         if key == EXIT {
             return Outcome { close: true, ..Outcome::default() };
         }

@@ -37,7 +37,7 @@ use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use crate::font::Font;
 use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, PAD_SMALL, mark};
-use crate::screen::{Title, bar_metrics, draw_bar_lead};
+use crate::screen::{Title, draw_title_bar, title_bar_h};
 use crate::system::{LABEL_INK, font_for, fonts};
 use crate::themes::{SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
@@ -48,8 +48,10 @@ pub const RIGHT: Mark = mark(3, &["#..", "##.", "###", "##.", "#.."]);
 /// A check, 5 × 4: the current choice of a list page.
 pub const CHECK: Mark = mark(5, &["....#", "...#.", "#.#..", ".#..."]);
 
-/// The lines of a list that show at once; a longer list scrolls.
-pub const VISIBLE: usize = 4;
+/// The lines of a list that show at once; a longer list scrolls. Five
+/// since round 14 (the title bar in the small font left room for one
+/// more in every theme; pad-rp's menu scrolls by the same number).
+pub const VISIBLE: usize = 5;
 
 /// A piece of a line of text with drawings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,13 +191,16 @@ struct Rows {
 
 /// `n` lines of `content` rows, each framed when selected (2 rows above
 /// and below the content), between rows `top` and `bottom` (exclusive):
-/// a row of gap between a frame and the next line if there is room.
+/// a row of gap between a frame and the next line if there is room for
+/// it and for a blank row under the bar (round 14: with the five lines
+/// under the small bar, a frame right under the bar's rule read as one
+/// thick line); the spare rows split evenly, the odd one above.
 fn rows(top: i32, bottom: i32, n: usize, content: i32) -> Rows {
     let area = bottom - top;
     let n = n.max(1) as i32;
     let need = |pitch: i32| (n - 1) * pitch + content + 4;
-    let pitch = [content + 3, content + 2].into_iter().find(|&p| need(p) <= area).unwrap_or(content + 2);
-    Rows { first: top + (area - need(pitch)).max(0) / 2 + 2, pitch, fits: need(pitch) <= area }
+    let pitch = if need(content + 3) < area { content + 3 } else { content + 2 };
+    Rows { first: top + (area - need(pitch) + 1).max(0) / 2 + 2, pitch, fits: need(pitch) <= area }
 }
 
 /// The frame of a selected line whose content starts at `top`.
@@ -276,7 +281,7 @@ pub fn list_layout(theme: &Theme, items: &[Item]) -> ListLayout {
     let font = fonts(theme).find(|f| label_fits(f)).unwrap_or(theme.small);
     let (up, down) = font.ink(LABEL_INK);
     let content = (up + down).max(ICON_W);
-    let (bar_h, _) = bar_metrics(theme.bar);
+    let bar_h = title_bar_h(theme);
     let r = rows(bar_h, HEIGHT, items.len().min(VISIBLE), content);
     let values = items
         .iter()
@@ -299,7 +304,7 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
     target.clear(BinaryColor::Off)?;
     // ≡ before the title (owner, 2026-10-26), as tall as the letters allow.
     let title = Title::new(Some(&icons::MENU_BAR), title, unsaved);
-    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
+    draw_title_bar(target, theme, title)?;
     let l = list_layout(theme, items);
     let (top, shown) = window(items.len(), cursor, top);
     let (up, down) = l.font.ink(LABEL_INK);
@@ -363,7 +368,7 @@ fn row_ink(font: &Font, r: &Row) -> (i32, i32) {
 /// lines in the theme's small font if they fit with some font of the
 /// bottom line (the small one first), else in the narrow one.
 pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
-    let (bar_h, _) = bar_metrics(theme.bar);
+    let bar_h = title_bar_h(theme);
     let right = right_edge(list.len());
     let try_font = |font: &'static Font, foot: &'static Font| {
         let bottom = HEIGHT - footer_height_in(foot, footer);
@@ -403,7 +408,7 @@ pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
+    draw_title_bar(target, theme, title)?;
     let l = rows_layout(theme, list, footer);
     let (top, shown) = window(list.len(), cursor, top);
     let right = right_edge(list.len());
@@ -459,8 +464,8 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
-    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
+    let bar_h = title_bar_h(theme);
+    draw_title_bar(target, theme, title)?;
     let value = effect_parts(effect);
     let right = WIDTH - ICON_X;
     let fits = |f: &Font, e: &str| ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &effect_parts(e)) <= right;
@@ -544,7 +549,7 @@ fn value_width(font: &Font, text_font: &Font, mark: Option<&Mark>, text: &str) -
 /// and sidebar shown): the theme's small font if the rows fit in it,
 /// with the bottom line if it fits too, else the narrow font.
 pub fn theme_layout(theme: &Theme, footer: &[Part]) -> ThemeLayout {
-    let (bar_h, _) = bar_metrics(theme.bar);
+    let bar_h = title_bar_h(theme);
     let right = WIDTH - ICON_X;
     let try_font = |font: &'static Font, with_footer: bool| {
         let row = |label: &str, w: i32| ICON_X + font.width(label) + VALUE_GAP + w <= right;
@@ -617,7 +622,7 @@ pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
+    draw_title_bar(target, theme, title)?;
     let l = theme_layout(theme, footer);
     let right = WIDTH - ICON_X;
     let icons = theme.sidebar == SidebarStyle::Icons;
@@ -656,8 +661,8 @@ pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
-    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
+    let bar_h = title_bar_h(theme);
+    draw_title_bar(target, theme, title)?;
     let right = WIDTH - ICON_X;
     let fits = |f: &Font, v: &str| ICON_X + f.width(label) + VALUE_GAP + value_width(f, f, None, v) <= right;
     let wide = |f: &Font| fits(f, value) && widest.iter().all(|v| fits(f, v));
@@ -686,8 +691,8 @@ pub fn draw_hold_page<D: DrawTarget<Color = BinaryColor>>(
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
-    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
+    let bar_h = title_bar_h(theme);
+    draw_title_bar(target, theme, title)?;
     let max = WIDTH - 2 * MARGIN;
     let font = if theme.bar.width(line) <= max { theme.bar } else { font_for(theme, &[line], max) };
     let (up, down) = font.ink(line);
@@ -759,7 +764,7 @@ pub(crate) mod tests {
     /// below the bar.
     fn assert_frame(fb: &FrameBuffer, theme: &Theme, y: i32, content: i32, w: i32, who: &str) {
         let (top, bottom) = (y - 2, y + content + 1);
-        let (bar_h, _) = bar_metrics(theme.bar);
+        let bar_h = title_bar_h(theme);
         assert!(top >= bar_h && bottom < HEIGHT, "{who}: {top}..{bottom}");
         assert!((0..w).all(|x| fb.get(x, top) && fb.get(x, bottom)), "{who}: the frame");
     }
@@ -786,25 +791,25 @@ pub(crate) mod tests {
         }
     }
 
-    /// With the layers (a model with no Fn key) the list scrolls: four
-    /// lines, the frame narrower, the scroll mark at the right.
+    /// With the layers (a model with no Fn key) the list scrolls: five
+    /// lines (round 14), the frame narrower, the scroll mark at the right.
     #[test]
     fn the_long_list_scrolls_in_every_theme() {
         for theme in each_theme() {
             let items = items_with_layers(["Commodore", "Switch", "100%", ""]);
-            for (cursor, top) in [(0, 0), (3, 0), (4, 1), (6, 3)] {
+            for (cursor, top) in [(0, 0), (4, 0), (5, 1), (6, 2)] {
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {cursor} {top}", theme.id);
                 assert!(draw_menu_list(&mut fb, &theme, "Menu", false, &items, cursor, top).unwrap(), "{who}");
                 let l = list_layout(&theme, &items);
                 assert_frame(&fb, &theme, l.first + (cursor - top) as i32 * l.pitch, l.content, WIDTH - SCROLL_W, &who);
-                let last = l.first + 3 * l.pitch + l.content + 1;
+                let last = l.first + (VISIBLE as i32 - 1) * l.pitch + l.content + 1;
                 assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
                 assert!(!fb.get(WIDTH - SCROLL_W, l.first - 2), "{who}: the gap before the mark");
             }
             // A cursor outside the window does not fit.
             let mut fb = FrameBuffer::new();
-            assert!(!draw_menu_list(&mut fb, &theme, "Menu", false, &items, 5, 0).unwrap());
+            assert!(!draw_menu_list(&mut fb, &theme, "Menu", false, &items, 6, 0).unwrap());
         }
     }
 
@@ -854,7 +859,7 @@ pub(crate) mod tests {
         let n = THEMES.len();
         assert!(n > VISIBLE, "the list scrolls");
         for theme in each_theme() {
-            for (cursor, top) in [(0, 0), (3, 0), (4, 1), (n - 1, n - VISIBLE)] {
+            for (cursor, top) in [(0, 0), (4, 0), (5, 1), (n - 1, n - VISIBLE)] {
                 let rows = own_font_rows(2);
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {cursor} {top}", theme.id);
@@ -862,7 +867,7 @@ pub(crate) mod tests {
                 let l = rows_layout(&theme, &rows, &[]);
                 let y = l.first + (cursor - top) as i32 * l.pitch;
                 assert_frame(&fb, &theme, y, l.content, WIDTH - SCROLL_W, &who);
-                let last = l.first + 3 * l.pitch + l.content + 1;
+                let last = l.first + (VISIBLE as i32 - 1) * l.pitch + l.content + 1;
                 assert!(last < HEIGHT, "{who}");
                 assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
             }
@@ -891,7 +896,7 @@ pub(crate) mod tests {
                         assert!(ok.unwrap(), "{who}: {l:?}");
                         let y = l.first + selected as i32 * l.pitch;
                         assert_frame(&fb, &theme, y, l.up + l.down, WIDTH, &who);
-                        let (bar_h, _) = bar_metrics(theme.bar);
+                        let bar_h = title_bar_h(&theme);
                         let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
                         assert_eq!(frame_rows, 2, "{who}");
                         if l.footer {
@@ -909,7 +914,7 @@ pub(crate) mod tests {
     #[test]
     fn the_theme_page_keeps_its_font_for_every_value() {
         for theme in each_theme() {
-            let (bar_h, _) = bar_metrics(theme.bar);
+            let bar_h = title_bar_h(&theme);
             let mut first: Option<std::vec::Vec<bool>> = None;
             for sidebar_style in [SidebarStyle::Text, SidebarStyle::Icons] {
                 let theme = Theme { sidebar: sidebar_style, ..theme };
@@ -987,7 +992,7 @@ pub(crate) mod tests {
                         assert!(ok.unwrap(), "{who}");
                         assert_footer(&fb, footer_height(&theme, &KEEP), &who);
                         // The frame's top row is lit across the screen.
-                        let (bar_h, _) = bar_metrics(theme.bar);
+                        let bar_h = title_bar_h(&theme);
                         let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
                         assert_eq!(frame_rows, 2, "{who}");
                     }
@@ -1119,7 +1124,7 @@ pub(crate) mod tests {
                 let who = std::format!("{} {rate}", theme.id);
                 assert!(draw_value_page(&mut fb, &theme, title, "Rate", &value, &["30/s"], &KEEP).unwrap(), "{who}");
                 assert_footer(&fb, footer_height(&theme, &KEEP), &who);
-                let (bar_h, _) = bar_metrics(theme.bar);
+                let bar_h = title_bar_h(&theme);
                 let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
                 assert_eq!(frame_rows, 2, "{who}");
                 // The label's pixels: the same font at every rate.
@@ -1153,5 +1158,63 @@ pub(crate) mod tests {
             assert_eq!(LEFT.rows[y] >> 13, (RIGHT.rows[y] >> 13).reverse_bits() >> 13);
         }
         assert_eq!((CHECK.w, CHECK.h), (5, 4));
+    }
+
+    /// Asserts that the bar on `fb` ends at `bar_h`: normal, its rule on
+    /// row `bar_h - 1` across the screen and nothing in column 0 above;
+    /// inverted, column 0 lit above that row and dark on it.
+    pub(crate) fn assert_bar_ends_at(fb: &FrameBuffer, inverted: bool, bar_h: i32, who: &str) {
+        if inverted {
+            assert!((0..bar_h - 1).all(|y| fb.get(0, y)), "{who}: the inverted bar");
+            assert!(!fb.get(0, bar_h - 1), "{who}: the gap under the inverted bar");
+        } else {
+            assert!((0..WIDTH).all(|x| fb.get(x, bar_h - 1)), "{who}: the rule at {}", bar_h - 1);
+            assert!((0..bar_h - 1).all(|y| !fb.get(0, y)), "{who}: above the rule");
+        }
+    }
+
+    /// Round 14 (owner: the menu's title was big, the layers' small): the
+    /// list and every kind of entry page draw their bar in the title
+    /// font, its height [`title_bar_h`], lower than the main screen's
+    /// profile bar, in every theme, both bars and both sidebar styles.
+    #[test]
+    fn every_menu_page_has_the_small_title_bar() {
+        let rows = mode_rows();
+        let icon = |i: &'static crate::icons::BarIcon, text: &'static str| Title::new(Some(i), text, true);
+        for theme in theme_variants() {
+            let bar_h = title_bar_h(&theme);
+            assert!(bar_h < crate::screen::bar_metrics(theme.bar).0, "{}", theme.id);
+            type Draw<'a> = &'a dyn Fn(&mut FrameBuffer);
+            let pages: [(&str, Draw); 6] = [
+                ("list", &|fb| {
+                    draw_menu_list(fb, &theme, "Menu", true, &full_items(true), 0, 0).unwrap();
+                }),
+                ("list page", &|fb| {
+                    draw_list_page(fb, &theme, icon(&crate::icons::PAD_BAR, "Default mode"), &rows, 0, 0, &NOTE)
+                        .unwrap();
+                }),
+                ("leds", &|fb| {
+                    let t = icon(&crate::icons::SUN_BAR, "LEDs");
+                    draw_leds_page(fb, &theme, t, 0, "Pressed", &CHOICES, "60%", 6, &KEEP).unwrap();
+                }),
+                ("theme", &|fb| {
+                    draw_theme_page(fb, &theme, icon(&crate::icons::DISPLAY_BAR, "Theme"), 0, 0, 0, &KEEP).unwrap();
+                }),
+                ("turbo", &|fb| {
+                    let t = icon(&crate::icons::BOLT_BAR, "Turbo");
+                    draw_value_page(fb, &theme, t, "Rate", "10/s", &["30/s"], &KEEP).unwrap();
+                }),
+                ("bootsel", &|fb| {
+                    let t = icon(&crate::icons::CHIP_BAR, "BOOTSEL");
+                    draw_hold_page(fb, &theme, t, "Hold Start 2 s", None, &[Part::Text("Back to leave")]).unwrap();
+                }),
+            ];
+            for (name, draw) in pages {
+                let mut fb = FrameBuffer::new();
+                draw(&mut fb);
+                let who = std::format!("{} {} {:?} {name}", theme.id, theme.inverted_bar, theme.sidebar);
+                assert_bar_ends_at(&fb, theme.inverted_bar, bar_h, &who);
+            }
+        }
     }
 }

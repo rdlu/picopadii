@@ -751,6 +751,54 @@ pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a Ba
     (m, top + m.h - 1)
 }
 
+/// Every title a layer's or the menu's bar shows (pad-rp's screen): the
+/// layers, the input mode picker, the menu and its pages.
+pub const TITLES: [&str; 13] = [
+    "Menu",
+    "Quick settings",
+    "User layer",
+    "Profiles",
+    "LEDs",
+    "Theme",
+    "Input mode",
+    "SOCD",
+    "D-pad",
+    "Turbo",
+    "Default mode",
+    "Save",
+    "BOOTSEL",
+];
+
+/// The font of every layer's and menu page's bar (round 14, owner: the
+/// titles were big on some pages and small on others): the theme's small
+/// font where every one of [`TITLES`] fits in it with the widest bar
+/// icon and the unsaved floppy, else the narrow Tiny8 3 × 5 (DOS and
+/// Commodore: their small fonts are 8 px wide). One font per theme, so
+/// every page's bar is the same height. Only the main screen's profile
+/// bar keeps the theme's bar font.
+pub fn title_font(theme: &Theme) -> &'static crate::font::Font {
+    let lead = icons::BAR_ICONS.iter().map(BarIcon::max_w).max();
+    crate::system::fonts(theme).find(|f| TITLES.iter().all(|t| bar_width(f, lead, t) <= WIDTH)).unwrap_or(theme.small)
+}
+
+/// The height of a layer's or menu page's bar ([`title_font`]), its
+/// rule (or the gap under an inverted bar) included: the first row
+/// under it.
+pub fn title_bar_h(theme: &Theme) -> i32 {
+    bar_metrics(title_font(theme)).0
+}
+
+/// Draws a layer's or menu page's bar: [`draw_bar_lead`] in
+/// [`title_font`].
+pub(crate) fn draw_title_bar<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: Title,
+) -> Result<(), D::Error> {
+    let font = title_font(theme);
+    draw_bar_lead(target, &Theme { bar: font, ..*theme }, bar_metrics(font), title)
+}
+
 /// Draws the bar (`(height, baseline)` from [`bar_metrics`]) of `font`,
 /// normal or inverted as the theme says, with the title: its icon, its
 /// text and the unsaved icon, the icons centred on the capitals
@@ -1245,6 +1293,40 @@ mod tests {
         ]
     };
 
+    /// The test's titles are [`TITLES`] (all of which the title font
+    /// fits) and the main screen's profile.
+    #[test]
+    fn the_test_titles_are_the_bar_titles() {
+        let layer: Vec<&str> = BAR_TITLES.iter().filter(|(_, i)| i.is_some()).map(|(t, _)| *t).collect();
+        assert_eq!(layer, TITLES);
+    }
+
+    /// Round 14 (owner: the User layer's and the menu's titles were big,
+    /// the other layers' small): in every theme, with either bar and
+    /// sidebar style, on the S16 and the S13, the main screen's profile
+    /// bar is in the theme's bar font, and the one title font of the
+    /// layers and the menu is the theme's small font or Tiny8, its bar
+    /// lower than the profile bar. (menu.rs and system.rs check that each
+    /// page draws its bar at [`title_bar_h`].)
+    #[test]
+    fn layer_and_menu_bars_are_small_and_the_main_bar_big() {
+        for s in screens() {
+            let t = &s.theme;
+            let f = title_font(t);
+            let narrow = crate::system::narrow_font().is_some_and(|n| core::ptr::eq(f, n));
+            assert!(core::ptr::eq(f, t.small) || narrow, "{}: {}", t.id, f.name);
+            assert!(title_bar_h(t) < bar_metrics(t.bar).0, "{}: the title bar is not lower", t.id);
+            assert_eq!((s.layout.bar_h, s.layout.bar_baseline), bar_metrics(t.bar), "{} {}", t.id, s.model.id);
+            // The rule (or the inverted bar's last lit row) where the
+            // profile bar ends.
+            let mut fb = FrameBuffer::new();
+            let h = History::default();
+            s.draw(&mut fb, &view(&h)).unwrap();
+            let rule = s.layout.bar_h - if t.inverted_bar { 2 } else { 1 };
+            assert!((0..WIDTH).all(|x| fb.get(x, rule)), "{} {}: the bar's last row", t.id, s.model.id);
+        }
+    }
+
     /// The rows (top, bottom) of the ink of a bar in columns `x0..x1`;
     /// `None` for none.
     fn ink_rows(fb: &FrameBuffer, inverted: bool, bar_h: i32, x0: i32, x1: i32) -> Option<(i32, i32)> {
@@ -1254,27 +1336,21 @@ mod tests {
     }
 
     /// Round 13 (owner: the icons sat low; in Tiny8 the gauge touched the
-    /// rule): in every theme, with the bar either way, in every font a
-    /// bar may use (the theme's bar font, and the small and narrow ones
-    /// the which-key view falls back to), for every title: the lead icon
-    /// and the unsaved floppy are centred on the title's capitals (cap
-    /// height to baseline, descenders aside; in Tiny8 all of its ink)
-    /// within ±1 px, inside the bar, and clear of its rule (a blank row
-    /// between, as the letters keep).
+    /// rule): in every theme, with the bar either way, in the font each
+    /// bar uses (round 14: the main screen's profile in the theme's bar
+    /// font, every layer and menu title in [`title_font`]), for every
+    /// title: the lead icon and the unsaved floppy are centred on the
+    /// title's capitals (cap height to baseline, descenders aside; in
+    /// Tiny8 all of its ink) within ±1 px, inside the bar, and clear of
+    /// its rule (a blank row between, as the letters keep).
     #[test]
     fn every_bar_icon_is_centred_on_the_capitals() {
         let mut checked = 0;
         for t in THEMES {
-            let fonts = [t.bar, t.small].into_iter().chain(crate::system::narrow_font());
-            for (n, font) in fonts.enumerate() {
+            {
                 for (text, icon) in BAR_TITLES {
-                    if bar_width(font, icon.map(BarIcon::max_w), text) > WIDTH {
-                        // A title the bar font does not fit: only the
-                        // which-key view's, which falls back to a smaller
-                        // font (system.rs tests that it fits there).
-                        assert!(n > 0 || matches!(text, "Quick settings" | "User layer"), "{} {text}", t.id);
-                        continue;
-                    }
+                    let font = if icon.is_none() { t.bar } else { title_font(t) };
+                    assert!(bar_width(font, icon.map(BarIcon::max_w), text) <= WIDTH, "{} {text}: cut", t.id);
                     for inverted in [false, true] {
                         let theme = Theme { bar: font, inverted_bar: inverted, ..**t };
                         let (bar_h, baseline) = bar_metrics(font);
@@ -1312,7 +1388,7 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 200, "{checked}");
+        assert_eq!(checked, THEMES.len() * BAR_TITLES.len() * 2);
     }
 
     /// The pending mark: after the mode in the text sidebar, the inverted

@@ -35,7 +35,9 @@
 //! goes into the snapshot in place of the setting (the lights show it),
 //! and while Start is held on the BOOTSEL confirmation the service wakes
 //! each [`HOLD_TICK_MS`] and reads Start from the snapshot (core 0 sends no
-//! releases); the hold ends in [`restart::bootsel`].
+//! releases); the hold ends in [`restart::bootsel`]. A held direction
+//! key repeats the same way (round 14, [`Layer::repeat_tick`]): the
+//! service polls the snapshot each [`HOLD_TICK_MS`] while it repeats.
 //!
 //! **The control channel** (part C, [`crate::channel`]): the USB side
 //! copies a request into an inbox and calls [`wake`]; the service does
@@ -80,8 +82,9 @@ const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
 const SAVE_FORCED: u8 = 2;
 
-/// While Start is held on the menu's BOOTSEL confirmation, the service
-/// looks at it this often.
+/// While Start is held on the menu's BOOTSEL confirmation, or a menu key
+/// repeats (round 14, [`crate::menu::REPEAT_EVERY_MS`]), the service
+/// looks at the keys this often.
 const HOLD_TICK_MS: u64 = 20;
 
 static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -488,10 +491,10 @@ pub async fn run(mut cfg: Config, running: Mode) {
     publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
     let mut watch = Watch::of(st.svc, &cfg, false);
     loop {
-        // Each 20 ms while Start is held on BOOTSEL; until the idle close
-        // while a layer is open; else until a wake.
+        // Each 20 ms while Start is held on BOOTSEL or a menu key repeats;
+        // until the idle close while a layer is open; else until a wake.
         let now_ms = Instant::now().as_millis();
-        let wait = match (st.layer.holding(), st.layer.deadline()) {
+        let wait = match (st.layer.holding() || st.layer.repeating(), st.layer.deadline()) {
             (true, _) => Some(HOLD_TICK_MS),
             (false, Some(t)) => Some(t.saturating_sub(now_ms).max(1)),
             (false, None) => None,
@@ -524,6 +527,14 @@ pub async fn run(mut cfg: Config, running: Mode) {
                 let out = st.layer.press(key, &mut cfg, &ctx);
                 st.carry_out(&mut cfg, out).await;
             }
+        }
+        if st.layer.repeating() {
+            // The held key from the snapshot, as the BOOTSEL hold reads
+            // Start: core 0 sends presses only.
+            let held = snapshot::read().pins;
+            let is_held = |k| board::MODEL.key(k).is_some_and(|k| held.is_pressed(usize::from(k.gpio)));
+            let out = st.layer.repeat_tick(Instant::now().as_millis(), is_held, &mut cfg, &ctx);
+            st.carry_out(&mut cfg, out).await;
         }
         if st.layer.holding() {
             let start = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::OK)));

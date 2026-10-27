@@ -382,6 +382,8 @@ pub struct Layer {
     /// The layer came from the menu (the menu's layer entries, on a
     /// model with no Fn key): Back goes back to the menu.
     pub(crate) from_menu: bool,
+    /// The menu key that repeats while held ([`crate::menu::Repeat`]).
+    pub(crate) repeat: Option<crate::menu::Repeat>,
 }
 
 impl Default for Layer {
@@ -399,6 +401,7 @@ impl Layer {
             last_ms: 0,
             menu_from: None,
             from_menu: false,
+            repeat: None,
         }
     }
 
@@ -411,6 +414,7 @@ impl Layer {
         self.menu.page = MenuPage::List;
         self.menu_from = None;
         self.from_menu = false;
+        self.repeat = None;
         self.last_ms = now_ms;
     }
 
@@ -444,10 +448,13 @@ impl Layer {
     fn close(&mut self) {
         self.page = None;
         self.menu.page = MenuPage::List;
+        self.repeat = None;
     }
 
     /// The key `key` was pressed while the layer is open. Closed: nothing.
     pub fn press(&mut self, key: KeyId, cfg: &mut Config, ctx: &Ctx) -> Outcome {
+        // A new key ends a repeat; the menu arms its own (menu.rs).
+        self.repeat = None;
         let out = match self.page {
             None => return Outcome::default(),
             Some(Page::Keys(w)) => self.on_keys(w, key, cfg, ctx),

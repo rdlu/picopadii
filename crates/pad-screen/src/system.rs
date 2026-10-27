@@ -5,8 +5,9 @@
 //! layer`) the screen is the pad: each key that does something in the
 //! layer shows its label (at most a few letters) where the key is, scaled
 //! from the model's positions to the area under the bar. The bar is in
-//! the theme's bar font when the labels still fit under it, else in its
-//! small font, else in the narrow one. The
+//! the title font of every layer and menu page (round 14: the theme's
+//! small font, else the narrow one; the main screen's profile bar alone
+//! has the bar font). The
 //! main screen's key circles are too small for text, and the keys are too
 //! close for labels at their exact places (the S16's small keys are 21 mm
 //! apart: 12 px), so the labels move apart where they would touch:
@@ -28,8 +29,9 @@
 //!
 //! The bar has the layer's icon left of the title (owner, 2026-10-26: as
 //! the menu's ≡ before "Menu"), the tall one where the bar's letters are
-//! tall enough ([`BarIcon`]). The bar font is the first that leaves room
-//! for the icon, the title and the unsaved icon.
+//! tall enough ([`BarIcon`]). The bar is in the title font of every layer
+//! and menu page ([`title_font`], round 14: the theme's small font, else
+//! Tiny8), never the theme's bar font.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
@@ -38,7 +40,7 @@ use pad_boards::{Face, Model};
 
 use crate::font::Font;
 use crate::icons::BarIcon;
-use crate::screen::{MAX_KEYS, Title, bar_metrics, bar_width, draw_bar_lead};
+use crate::screen::{MAX_KEYS, Title, bar_metrics, bar_width, draw_bar_lead, title_font};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
 
@@ -84,9 +86,10 @@ pub struct WhichKey {
 
 impl WhichKey {
     /// The layout of `labels` (by model key index; "" for none) on
-    /// `model` in `theme`, under a bar with `lead` and `title`: the first
-    /// bar font that has room for them (and the unsaved icon) and the
-    /// first label font that fit; `None` if none do.
+    /// `model` in `theme`, under a bar with `lead` and `title` in the
+    /// title font of every layer and menu page ([`title_font`], round
+    /// 14), and the first label font that fits; `None` if the title or
+    /// the labels do not fit.
     pub fn new(
         model: &Model,
         theme: &Theme,
@@ -94,14 +97,12 @@ impl WhichKey {
         lead: Option<&BarIcon>,
         title: &str,
     ) -> Option<Self> {
-        let bars = [theme.bar, theme.small].into_iter().chain(narrow_font());
-        let lead_w = lead.map(BarIcon::max_w);
-        bars.filter(|bar| bar_width(bar, lead_w, title) <= WIDTH)
-            .flat_map(|bar| fonts(theme).map(move |font| (bar, font)))
-            .find_map(|(bar, font)| {
-                let top = bar_metrics(bar).0;
-                place(model, font, labels, top).map(|placed| Self { font, bar, top, placed })
-            })
+        let bar = title_font(theme);
+        if bar_width(bar, lead.map(BarIcon::max_w), title) > WIDTH {
+            return None;
+        }
+        let top = bar_metrics(bar).0;
+        fonts(theme).find_map(|font| place(model, font, labels, top).map(|placed| Self { font, bar, top, placed }))
     }
 
     /// Clears the screen and draws the bar with `lead`, `title` (and the
@@ -440,6 +441,9 @@ mod tests {
                         }
                     }
                     assert!(bar_width(wk.bar, Some(lead.max_w()), title) <= WIDTH, "{} {title}", t.id);
+                    // Round 14: every layer's bar in the one title font.
+                    assert!(core::ptr::eq(wk.bar, title_font(t)), "{} {} {title}", t.id, model.id);
+                    assert_eq!(wk.top, crate::screen::title_bar_h(t), "{} {title}", t.id);
                     let dim = if title == "Profiles" { mask(model, &EMPTY) } else { 0 };
                     // With either bar: every lit pixel under the bar is in
                     // a box; the icon starts the bar, a gap after it.
@@ -447,6 +451,8 @@ mod tests {
                         let theme = Theme { inverted_bar, ..**t };
                         let mut fb = FrameBuffer::new();
                         wk.draw(&mut fb, &theme, Some(lead), title, true, &l, mask(model, marked), dim).unwrap();
+                        let who = std::format!("{} {} {title} {inverted_bar}", t.id, model.id);
+                        crate::menu::tests::assert_bar_ends_at(&fb, inverted_bar, wk.top, &who);
                         for y in wk.top..HEIGHT {
                             for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
                                 assert!(placed.iter().any(|p| p.rect.contains(Point::new(x, y))), "{} {x},{y}", t.id);
