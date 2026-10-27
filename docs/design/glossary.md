@@ -26,6 +26,7 @@ weight: 11
 | record | One stored config section in the flash map: a key, the CBOR bytes, a CRC. |
 | section | One top-level part of the config (gamepad options, a profile, the lights, …). The channel reads and writes whole sections. |
 | config identity | The USB identity the pad uses in the configuration boot mode: a vendor interface with bulk endpoints, no network. It replaces web-config. |
+| WebUSB page | A static web page, not served by the pad, that reads and changes the config through the browser's WebUSB API and the control channel. Chromium browsers only. |
 | oracle | The source of the expected result in a test. The console is the final oracle. A capture from a GP2040-CE pad is the next best one. The C++ source itself is a reference for quirks, not an oracle. |
 | host port | The second USB-C port of the pad, driven by PIO, where a dongle or a controller for authentication is plugged in. |
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |

@@ -16,7 +16,7 @@ draft for review.**
 |---|---|
 | [Decisions](decisions.md) | Every decision with its date, and the proposals that wait for a decision. Start here for a review. |
 | [Design](design/_index.md) | The architecture, section by section (§1 to §12). |
-| [Roadmap](roadmap.md) | The milestones M0 to M5, the parked work, their exit tests, the epics. |
+| [Roadmap](roadmap.md) | The milestones M0 to M7, the parked work, their exit tests, the epics. |
 | [M0 spike](spike-m0.md) | The first build: what it has, results, how to test it. |
 | [M1 rounds](m1-rounds.md) | The M1 firmware on the S16: the input modes and their boot keys, the hardware rounds step by step. |
 | [M2 rounds](m2-rounds.md) | The M2 hardware rounds on the S16 (round 8 on): the Fn layers, the menu, turbo, the zen mode. |
