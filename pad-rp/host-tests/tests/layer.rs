@@ -657,6 +657,56 @@ fn each_entry_point_through_the_input_loop() {
     assert_eq!(Open::of(Opened::LongHold), Open::Menu);
 }
 
+/// Round 15: the menu hold kept on the Turbo page reaches the input loop
+/// at once. Fn held alone opens the menu at 3 s; there Turbo, the hold
+/// row, 1.5 s, Start: the change posts a new runtime (as the config
+/// service does), core 0 applies it between two passes, and from then on
+/// Fn held alone opens the menu at 1.5 s. A tap is still a tap.
+#[test]
+fn the_menu_hold_from_the_turbo_page_reaches_the_input_loop() {
+    let ms = 1000;
+    let mut cfg = Config::factory(&MODEL);
+    let mut lp = Loop::new(&cfg);
+    lp.run(&[keys::TURBO], 0, false);
+    assert_eq!(lp.run(&[keys::TURBO], 3000 * ms, false).0.opened, Some(Opened::LongHold));
+    let mut layer = Layer::new();
+    layer.open(Open::of(Opened::LongHold), 3000);
+    assert_eq!(layer.page, Some(Page::Menu));
+    lp.run(&[], 3100 * ms, false);
+    // The menu's keys (core 0 sends the presses; here straight to the layer).
+    while layer.menu.entry(&MODEL) != Entry::Turbo {
+        press(&mut layer, &mut cfg, keys::DOWN);
+    }
+    for k in [OK, keys::DOWN, keys::LEFT, keys::LEFT, keys::LEFT] {
+        assert_eq!(press(&mut layer, &mut cfg, k), Outcome::default(), "{k:?}");
+    }
+    assert!(matches!(layer.menu.page, MenuPage::Turbo { hold: 1500, .. }), "{:?}", layer.menu.page);
+    let out = press(&mut layer, &mut cfg, OK);
+    assert!(out.changed);
+    assert_eq!(cfg.global.fn_hold_ms, 1500);
+    // The service posts the runtime; core 0 takes it before the next pass.
+    let rt = cfg.runtime(&MODEL, Mode::XInput);
+    let (mut pm, mut sm) = (rt.pin_map, rt.shift_map);
+    rt.apply(&mut lp.pipeline, &mut pm, &mut sm, &mut lp.sys);
+    lp.rt = rt;
+    assert_eq!(lp.sys.setup.hold_us, 1_500_000);
+    // Home exits the menu; the layer closes on core 0.
+    assert!(press(&mut layer, &mut cfg, EXIT).close);
+    lp.run(&[], 4000 * ms, true);
+    assert!(!lp.sys.is_open());
+    // Fn held alone: the menu at 1.5 s, not before.
+    let t0 = 5000 * ms;
+    lp.run(&[keys::TURBO], t0, false);
+    assert_eq!(lp.run(&[keys::TURBO], t0 + 1_499_999, false).0.opened, None);
+    assert_eq!(lp.run(&[keys::TURBO], t0 + 1_500_000, false).0.opened, Some(Opened::LongHold));
+    lp.run(&[], t0 + 1600 * ms, true);
+    // A tap (down and up within 300 ms) is still a tap, not the menu.
+    let t1 = 8000 * ms;
+    lp.run(&[keys::TURBO], t1, false);
+    let pass = lp.run(&[], t1 + 200 * ms, false).0;
+    assert!(pass.tapped && pass.opened.is_none());
+}
+
 /// Fn + S1 + S2 + A1 together opens nothing (the BOOTSEL hotkey, which
 /// core 0 checks on the raw sample, Fn or not); one after the other the
 /// first opens its layer and the service drops the others.

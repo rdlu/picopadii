@@ -50,7 +50,8 @@ pub use font::Font;
 pub use history::{History, Presses, Timing};
 pub use keys::KeyState;
 pub use menu::{
-    Item, Part, Row, draw_hold_page, draw_leds_page, draw_list_page, draw_menu_list, draw_theme_page, draw_value_page,
+    Item, Part, Row, ValueRow, draw_hold_page, draw_leds_page, draw_list_page, draw_menu_list, draw_theme_page,
+    draw_value_page, value_page_font,
 };
 pub use names::Names;
 pub use screen::{IconText, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};

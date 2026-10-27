@@ -20,8 +20,9 @@
 //!   rows in the LEDs page's style, `Theme ◀ Modern B ▶`, `Bar ◀ Normal
 //!   ▶`, `Sidebar ◀ Icons ▶`, the whole page in the theme, bar and
 //!   sidebar style it shows.
-//! - **A value page** ([`draw_value_page`], round 13): one framed row,
-//!   `Rate ◀ 10/s ▶` (the Turbo entry).
+//! - **A value page** ([`draw_value_page`], round 13): framed rows of
+//!   `label ◀ value ▶`; the Turbo entry, `Rate ◀ 10/s ▶` and (round 15)
+//!   `Hold ◀ 3.0 s ▶`.
 //! - Every page's bar takes a [`Title`]: the page's icon left of the
 //!   title (round 13), the text, the unsaved floppy.
 //! - **A hold page** ([`draw_hold_page`]): BOOTSEL: a line in the bar
@@ -645,38 +646,72 @@ pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
     Ok(l.fits && footer_fits && selected < 3)
 }
 
-/// A value page (round 13, the Turbo entry): the bar, then one framed
-/// row, `label ◀ value ▶` (`Rate ◀ 10/s ▶`), and `footer` at the bottom.
-/// The font is the first in which the row fits with every one of
-/// `widest` (the longest values), so it stays the same while Left/Right
-/// change the value (N15). Returns false if it does not fit.
-#[allow(clippy::too_many_arguments)]
+/// A row of a value page: `label ◀ value ▶`; `choices`: every value
+/// the row can show (the page's font fits them all, so it does not
+/// change with Left/Right, N15).
+#[derive(Clone, Copy, Debug)]
+pub struct ValueRow<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    pub choices: &'a [&'a str],
+}
+
+/// The font of a value page with `rows` in `theme`: the first in which
+/// every row fits with every one of its choices (the shown values do not
+/// count, so it is the same for every value).
+pub fn value_page_font(theme: &Theme, rows: &[ValueRow]) -> &'static Font {
+    let wide = |f: &Font| rows.iter().all(|r| r.choices.iter().all(|v| value_row_fits(f, r.label, v)));
+    fonts(theme).find(|f| wide(f)).unwrap_or(theme.small)
+}
+
+fn value_row_fits(f: &Font, label: &str, value: &str) -> bool {
+    ICON_X + f.width(label) + VALUE_GAP + value_width(f, f, None, value) <= WIDTH - ICON_X
+}
+
+/// A value page (round 13, the Turbo entry; round 15: two rows, the
+/// rate and the menu hold): the bar, then `rows` in the LEDs page's
+/// style, `label ◀ value ▶` (`Rate ◀ 10/s ▶`), the one at `selected`
+/// framed, and `footer` at the bottom. The font is
+/// [`value_page_font`]. Returns false if it does not fit.
 pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
     title: Title,
-    label: &str,
-    value: &str,
-    widest: &[&str],
+    list: &[ValueRow],
+    selected: usize,
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let bar_h = title_bar_h(theme);
     draw_title_bar(target, theme, title)?;
     let right = WIDTH - ICON_X;
-    let fits = |f: &Font, v: &str| ICON_X + f.width(label) + VALUE_GAP + value_width(f, f, None, v) <= right;
-    let wide = |f: &Font| fits(f, value) && widest.iter().all(|v| fits(f, v));
-    let font = fonts(theme).find(|f| wide(f)).unwrap_or(theme.small);
+    let font = value_page_font(theme, list);
+    let wide = list
+        .iter()
+        .all(|r| value_row_fits(font, r.label, r.value) && r.choices.iter().all(|v| value_row_fits(font, r.label, v)));
     let (up, down) = font.ink(LABEL_INK);
     let bottom = HEIGHT - footer_height(theme, footer);
-    let r = rows(bar_h, bottom, 1, up + down);
-    let baseline = r.first + up;
-    font.draw(target, label, Point::new(ICON_X, baseline), BinaryColor::On)?;
-    draw_value(target, font, font, None, value, right, baseline)?;
-    draw_frame(target, r.first, up + down, WIDTH)?;
+    let r = rows(bar_h, bottom, list.len(), up + down);
+    for (i, row) in list.iter().enumerate() {
+        let y = r.first + i as i32 * r.pitch;
+        let baseline = y + up;
+        font.draw(target, row.label, Point::new(ICON_X, baseline), BinaryColor::On)?;
+        draw_value(target, font, font, None, row.value, right, baseline)?;
+        if i == selected {
+            draw_frame(target, y, up + down, WIDTH)?;
+        }
+    }
     let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
-    Ok(wide(font) && r.fits && footer_fits)
+    Ok(wide && r.fits && footer_fits && selected < list.len())
 }
+
+/// The Turbo page's labels. `Hold` (round 15): how long the Fn key held
+/// alone opens this menu. "Menu hold" was the first idea, but with the
+/// widest value (`10.0 s`) it does not fit the 8 px small fonts of DOS
+/// and Commodore, and the page would fall back to the narrow font in
+/// them; `Hold` fits every theme in its own font.
+pub const RATE: &str = "Rate";
+pub const HOLD: &str = "Hold";
 
 /// A hold page: the bar with `title`, `line` in the bar font when it fits
 /// (else the small font), a bar under it, filled to `progress` percent
@@ -1111,28 +1146,58 @@ pub(crate) mod tests {
         }
     }
 
-    /// The Turbo page (round 13): `Rate ◀ 10/s ▶` framed, in every theme
-    /// and bar, at every rate; the font the same for every rate (N15).
+    /// The Turbo page's values: every rate, every menu hold (pad-rp's
+    /// `TURBO_RATES`, `HOLD_STEPS_MS`).
+    fn turbo_choices() -> (std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
+        let rates = (2..=30).map(|r| std::format!("{r}/s")).collect();
+        let holds = (1..=20).map(|n| std::format!("{}.{} s", n / 2, n % 2 * 5)).collect();
+        (rates, holds)
+    }
+
+    fn turbo_rows<'a>(rate: &'a str, hold: &'a str, rates: &'a [&'a str], holds: &'a [&'a str]) -> [ValueRow<'a>; 2] {
+        [ValueRow { label: RATE, value: rate, choices: rates }, ValueRow { label: HOLD, value: hold, choices: holds }]
+    }
+
+    /// The Turbo page (round 13; round 15: two rows): `Rate ◀ 10/s ▶`
+    /// and `Hold ◀ 3.0 s ▶`, the selected one framed, in every
+    /// theme, both bars and both sidebar styles, at every rate and every
+    /// hold; the font the same for every value (N15), and the theme's own
+    /// small font in every shipping theme.
     #[test]
     fn the_turbo_page_fits_in_every_theme() {
+        let (rates, holds) = turbo_choices();
+        let rates: std::vec::Vec<&str> = rates.iter().map(|s| s.as_str()).collect();
+        let holds: std::vec::Vec<&str> = holds.iter().map(|s| s.as_str()).collect();
+        assert_eq!((holds[0], holds[5], holds[19]), ("0.5 s", "3.0 s", "10.0 s"));
         let title = Title::new(Some(&crate::icons::BOLT_BAR), "Turbo", true);
-        for theme in each_theme() {
-            let mut first: Option<std::vec::Vec<bool>> = None;
-            for rate in 2..=30 {
-                let value = std::format!("{rate}/s");
-                let mut fb = FrameBuffer::new();
-                let who = std::format!("{} {rate}", theme.id);
-                assert!(draw_value_page(&mut fb, &theme, title, "Rate", &value, &["30/s"], &KEEP).unwrap(), "{who}");
-                assert_footer(&fb, footer_height(&theme, &KEEP), &who);
-                let bar_h = title_bar_h(&theme);
-                let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
-                assert_eq!(frame_rows, 2, "{who}");
-                // The label's pixels: the same font at every rate.
-                let px: std::vec::Vec<bool> =
-                    (bar_h..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
-                match &first {
-                    None => first = Some(px),
-                    Some(f) => assert_eq!(f, &px, "{who}"),
+        for theme in theme_variants() {
+            let bar_h = title_bar_h(&theme);
+            let font = value_page_font(&theme, &turbo_rows("", "", &rates, &holds));
+            assert!(core::ptr::eq(font, theme.small), "{}: the theme's own font", theme.id);
+            for selected in 0..2 {
+                let mut first: Option<std::vec::Vec<bool>> = None;
+                let values = rates.iter().map(|r| (*r, "3.0 s")).chain(holds.iter().map(|h| ("10/s", *h)));
+                for (rate, hold) in values {
+                    let mut fb = FrameBuffer::new();
+                    let who = std::format!(
+                        "{} {} {:?} {selected} {rate} {hold}",
+                        theme.id,
+                        theme.inverted_bar,
+                        theme.sidebar
+                    );
+                    let rows = turbo_rows(rate, hold, &rates, &holds);
+                    assert!(core::ptr::eq(value_page_font(&theme, &rows), font), "{who}");
+                    assert!(draw_value_page(&mut fb, &theme, title, &rows, selected, &KEEP).unwrap(), "{who}");
+                    assert_footer(&fb, footer_height(&theme, &KEEP), &who);
+                    let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                    assert_eq!(frame_rows, 2, "{who}");
+                    // The labels' pixels: the same font at every value.
+                    let px: std::vec::Vec<bool> =
+                        (bar_h..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
+                    match &first {
+                        None => first = Some(px),
+                        Some(f) => assert_eq!(f, &px, "{who}"),
+                    }
                 }
             }
         }
@@ -1202,7 +1267,8 @@ pub(crate) mod tests {
                 }),
                 ("turbo", &|fb| {
                     let t = icon(&crate::icons::BOLT_BAR, "Turbo");
-                    draw_value_page(fb, &theme, t, "Rate", "10/s", &["30/s"], &KEEP).unwrap();
+                    let rows = turbo_rows("10/s", "3.0 s", &["30/s"], &["10.0 s"]);
+                    draw_value_page(fb, &theme, t, &rows, 1, &KEEP).unwrap();
                 }),
                 ("bootsel", &|fb| {
                     let t = icon(&crate::icons::CHIP_BAR, "BOOTSEL");

@@ -34,10 +34,15 @@
 //!     the running one it becomes the default mode.
 //!   - *SOCD*, *D-pad*: the modes of the active profile, the current one
 //!     checked; confirm sets it (RAM).
-//!   - *Turbo* (round 13): one row, the turbo rate, `Rate ◀ 10/s ▶`.
-//!     Left/Right change it by 1 within [`TURBO_RATES`] (no wrap
-//!     around: 2 and 30 are ends, not neighbours); confirm keeps it (the
-//!     global turbo rate, RAM), back drops it.
+//!   - *Turbo* (round 13; round 15: two rows, [`TurboRow`], as the
+//!     LEDs entry): the turbo rate, `Rate ◀ 10/s ▶`, and the menu hold,
+//!     `Hold ◀ 3.0 s ▶` (how long the Fn key held alone opens this
+//!     menu, the global `fn_hold_ms`). Up/Down select the row (no
+//!     repeat), Left/Right change its value: the rate by 1 within
+//!     [`TURBO_RATES`], the hold by [`HOLD_STEP_MS`] within
+//!     [`HOLD_RANGE_MS`] (no wrap around: the ends are ends, not
+//!     neighbours). Confirm keeps both (global, RAM: the input loop gets
+//!     them with the next runtime, at once), back drops both.
 //!   - *Theme*, three rows ([`ThemeRow`], round 11, owner: in the style
 //!     of the LEDs entry): the theme, the bar (normal or inverted) and
 //!     the sidebar (text or icons). Up/Down select the row, Left/Right
@@ -68,7 +73,7 @@
 //!
 //! **Auto-repeat** (round 14, owner: like a keyboard): a held Up/Down in
 //! the list and the list pages, and a held Left/Right on a value row
-//! (Turbo's rate, the LEDs' effect and brightness, the Theme page's
+//! (Turbo's rate and hold, the LEDs' effect and brightness, the Theme page's
 //! three values), step at the press, again after [`REPEAT_DELAY_MS`],
 //! then each [`REPEAT_EVERY_MS`]. Core 0 sends presses only: the config
 //! service ticks [`Layer::repeat_tick`] each 20 ms with the held keys
@@ -90,7 +95,10 @@ use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES, MAX_TURBO_RATE, MIN_TURBO_RATE, Sidebar};
+use pad_config::{
+    DEFAULT_THEME, LedEffect, LedSetting, MAX_FN_HOLD_MS, MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE,
+    Sidebar,
+};
 use pad_core::{DpadMode, SocdMode};
 
 /// A confirm key of the menu: Start, or A (B1).
@@ -234,6 +242,54 @@ pub fn rate_text(rate: u8) -> String<5> {
     t
 }
 
+/// The menu hold's step on the Turbo page (round 15): half a second.
+pub const HOLD_STEP_MS: u16 = 500;
+/// The menu holds of the Turbo page: the global setting's range, 0.5 s
+/// to 10 s, so 20 steps.
+pub const HOLD_RANGE_MS: core::ops::RangeInclusive<u16> = MIN_FN_HOLD_MS..=MAX_FN_HOLD_MS;
+
+// The steps land on both ends.
+const _: () = assert!(MIN_FN_HOLD_MS % HOLD_STEP_MS == 0 && MAX_FN_HOLD_MS % HOLD_STEP_MS == 0);
+// A hold to open the menu is never as short as a tap (round 12, 300 ms):
+// a quick press must stay a tap, and the range keeps it so.
+const _: () = assert!(MIN_FN_HOLD_MS as u64 * 1000 > pad_core::fnkey::TAP_MAX_US);
+
+/// A menu hold on the Turbo page: `3.0 s` (tenths; the page's values are
+/// half seconds, one set from the PC may be finer).
+pub fn hold_text(ms: u16) -> String<7> {
+    let mut t = String::new();
+    write!(t, "{}.{} s", ms / 1000, ms % 1000 / 100).unwrap_or_default();
+    t
+}
+
+/// The menu hold one step forward or back, on the half seconds (one set
+/// from the PC between two goes to the next one that way), within
+/// [`HOLD_RANGE_MS`].
+pub fn step_hold(ms: u16, forward: bool) -> u16 {
+    let at = ms / HOLD_STEP_MS;
+    let ms = if forward {
+        (at + 1).saturating_mul(HOLD_STEP_MS)
+    } else if ms % HOLD_STEP_MS != 0 {
+        at * HOLD_STEP_MS
+    } else {
+        at.saturating_sub(1) * HOLD_STEP_MS
+    };
+    ms.clamp(*HOLD_RANGE_MS.start(), *HOLD_RANGE_MS.end())
+}
+
+/// Every rate's text ([`rate_text`]), for the page's font: it fits them
+/// all, so it does not change with Left/Right (N15).
+pub const RATE_TEXTS: [&str; 29] = [
+    "2/s", "3/s", "4/s", "5/s", "6/s", "7/s", "8/s", "9/s", "10/s", "11/s", "12/s", "13/s", "14/s", "15/s", "16/s",
+    "17/s", "18/s", "19/s", "20/s", "21/s", "22/s", "23/s", "24/s", "25/s", "26/s", "27/s", "28/s", "29/s", "30/s",
+];
+/// Every menu hold's text on the half seconds ([`hold_text`]), the same
+/// way.
+pub const HOLD_TEXTS: [&str; 20] = [
+    "0.5 s", "1.0 s", "1.5 s", "2.0 s", "2.5 s", "3.0 s", "3.5 s", "4.0 s", "4.5 s", "5.0 s", "5.5 s", "6.0 s",
+    "6.5 s", "7.0 s", "7.5 s", "8.0 s", "8.5 s", "9.0 s", "9.5 s", "10.0 s",
+];
+
 /// The modes the default can be: the boot keys' modes, not learn mode
 /// (a tool mode).
 pub const MODES: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
@@ -297,6 +353,20 @@ pub struct Look {
     pub sidebar: Option<Sidebar>,
 }
 
+/// The rows of the Turbo entry (round 15).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TurboRow {
+    Rate,
+    Hold,
+}
+
+impl TurboRow {
+    /// The row's index on the page, from the top.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// The rows of the LEDs entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LedRow {
@@ -324,9 +394,12 @@ pub enum MenuPage {
     Dpad {
         at: u8,
     },
-    /// `rate`: the rate as chosen, in [`TURBO_RATES`].
+    /// `rate`: the rate as chosen, in [`TURBO_RATES`]; `hold`: the menu
+    /// hold as chosen (ms), in [`HOLD_RANGE_MS`].
     Turbo {
+        row: TurboRow,
         rate: u8,
+        hold: u16,
     },
     /// `at`: the index in the build's themes (`Ctx::themes`); `bar`,
     /// `sidebar`: the settings as chosen (`None`: the theme's own).
@@ -515,7 +588,8 @@ impl Layer {
 
     /// The value a held `d` steps on the current page, if it repeats
     /// there: the list's cursor, a list page's line (Up/Down), a value
-    /// row's value (Left/Right: the turbo rate, the LED effect and
+    /// row's value (Left/Right: the turbo rate and the menu hold (in
+    /// tenths of a second), the LED effect and
     /// brightness, the theme, the bar, the sidebar).
     fn repeat_index(&self, d: Dir) -> Option<u8> {
         let vertical = matches!(d, Dir::Up | Dir::Down);
@@ -530,7 +604,10 @@ impl Layer {
             {
                 Some(at)
             }
-            MenuPage::Turbo { rate } if !vertical => Some(rate),
+            MenuPage::Turbo { row, rate, hold } if !vertical => Some(match row {
+                TurboRow::Rate => rate,
+                TurboRow::Hold => (hold / 100) as u8,
+            }),
             MenuPage::Theme { row, at, bar, sidebar } if !vertical => Some(match row {
                 ThemeRow::Theme => at,
                 ThemeRow::Bar => index_of(&BAR_CHOICES, &bar),
@@ -624,7 +701,11 @@ impl Layer {
                         Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
                         Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
                         Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
-                        Entry::Turbo => MenuPage::Turbo { rate: cfg.global.turbo_rate },
+                        Entry::Turbo => MenuPage::Turbo {
+                            row: TurboRow::Rate,
+                            rate: cfg.global.turbo_rate,
+                            hold: cfg.global.fn_hold_ms,
+                        },
                         Entry::Theme => MenuPage::Theme {
                             row: ThemeRow::Theme,
                             at: theme_at(cfg, ctx),
@@ -696,21 +777,36 @@ impl Layer {
                     return Outcome { changed: true, ..Outcome::default() };
                 }
             }
-            MenuPage::Turbo { rate } => match d {
+            MenuPage::Turbo { row, rate, hold } => match d {
+                Some(Dir::Up | Dir::Down) => {
+                    let row = match row {
+                        TurboRow::Rate => TurboRow::Hold,
+                        TurboRow::Hold => TurboRow::Rate,
+                    };
+                    m.page = MenuPage::Turbo { row, rate, hold };
+                }
                 Some(Dir::Left | Dir::Right) => {
-                    let (lo, hi) = (*TURBO_RATES.start(), *TURBO_RATES.end());
-                    let rate = if forward { rate.saturating_add(1) } else { rate.saturating_sub(1) };
-                    m.page = MenuPage::Turbo { rate: rate.clamp(lo, hi) };
+                    m.page = match row {
+                        TurboRow::Rate => {
+                            let (lo, hi) = (*TURBO_RATES.start(), *TURBO_RATES.end());
+                            let rate = if forward { rate.saturating_add(1) } else { rate.saturating_sub(1) };
+                            MenuPage::Turbo { row, rate: rate.clamp(lo, hi), hold }
+                        }
+                        TurboRow::Hold => MenuPage::Turbo { row, rate, hold: step_hold(hold, forward) },
+                    };
                 }
                 None if ok => {
                     m.page = MenuPage::List;
-                    if cfg.global.turbo_rate == rate {
+                    if (cfg.global.turbo_rate, cfg.global.fn_hold_ms) == (rate, hold) {
                         return Outcome::default();
                     }
-                    cfg.edit_global(|g| g.turbo_rate = rate);
+                    cfg.edit_global(|g| {
+                        g.turbo_rate = rate;
+                        g.fn_hold_ms = hold;
+                    });
                     return Outcome { changed: true, ..Outcome::default() };
                 }
-                _ => {}
+                None => {}
             },
             MenuPage::Theme { row, at, bar, sidebar } => match d {
                 Some(Dir::Up | Dir::Down) => m.page = MenuPage::Theme { row: row.step(forward), at, bar, sidebar },

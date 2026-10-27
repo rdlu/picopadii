@@ -26,7 +26,8 @@
 //! and the icon sidebar, and the zen screen). Round 13 also adds the
 //! quick settings with the other bar (`<theme>-layer-keys-otherbar`),
 //! the D-pad and Turbo pages (`<theme>-menu-dpad`, `<theme>-menu-turbo`),
-//! and draws every menu page with its icon and the unsaved floppy. The shipping themes need no
+//! and draws every menu page with its icon and the unsaved floppy; round
+//! 15 the Turbo page with its Hold row selected (`<theme>-menu-turbo-hold`). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -286,7 +287,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ("menu-input", render(|m| screen::draw_menu_input(m, theme).unwrap()), "Input mode".into()),
                 ("menu-socd", render(|m| screen::draw_menu_socd(m, theme).unwrap()), "SOCD".into()),
                 ("menu-dpad", render(|m| screen::draw_menu_dpad(m, theme).unwrap()), "D-pad".into()),
-                ("menu-turbo", render(|m| screen::draw_menu_turbo(m, theme).unwrap()), "Turbo: the rate".into()),
+                ("menu-turbo", render(|m| screen::draw_menu_turbo(m, theme, 0).unwrap()), "Turbo: the rate".into()),
+                (
+                    "menu-turbo-hold",
+                    render(|m| screen::draw_menu_turbo(m, theme, 1).unwrap()),
+                    "Turbo: the menu hold".into(),
+                ),
                 ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
                 (
                     "menu-leds-level",

@@ -352,19 +352,29 @@ fn a_theme_this_build_does_not_have_starts_on_the_default() {
     assert_eq!((cfg.global.theme.as_str(), cfg.global.inverted_bar), ("amiga", Some(false)));
 }
 
-/// The Turbo page (round 13): one row, the rate; Left/Right by 1 within
-/// 2–30, stopping at the ends; Start keeps it (the global turbo rate, in
-/// RAM: the input loop gets it with the next runtime), Back drops it.
+/// The Turbo page on the rate row, the hold at the factory 3 s.
+fn rate_page(rate: u8) -> MenuPage {
+    MenuPage::Turbo { row: TurboRow::Rate, rate, hold: 3000 }
+}
+
+/// The Turbo page on the hold row, the rate at the factory 10/s.
+fn hold_page(hold: u16) -> MenuPage {
+    MenuPage::Turbo { row: TurboRow::Hold, rate: 10, hold }
+}
+
+/// The Turbo page (round 13): the rate; Left/Right by 1 within 2–30,
+/// stopping at the ends; Start keeps it (the global turbo rate, in RAM:
+/// the input loop gets it with the next runtime), Back drops it.
 #[test]
 fn the_turbo_page_sets_the_rate() {
     let (mut l, mut cfg) = menu();
     assert_eq!(cfg.global.turbo_rate, 10);
     assert_eq!(rate_text(10).as_str(), "10/s");
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Turbo);
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 10 });
-    // Right, Right, Left; Up/Down nothing.
+    assert_eq!(l.menu.page, rate_page(10));
+    // Right, Right, Left; Up, Down: the hold row and back (round 15).
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::LEFT, keys::UP, keys::DOWN]);
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 11 });
+    assert_eq!(l.menu.page, rate_page(11));
     // Back drops it.
     presses(&mut l, &mut cfg, &[BACK]);
     assert_eq!((l.menu.page, cfg.global.turbo_rate), (MenuPage::List, 10));
@@ -374,11 +384,11 @@ fn the_turbo_page_sets_the_rate() {
     for _ in 0..40 {
         presses(&mut l, &mut cfg, &[keys::RIGHT]);
     }
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 30 });
+    assert_eq!(l.menu.page, rate_page(30));
     for _ in 0..40 {
         presses(&mut l, &mut cfg, &[keys::LEFT]);
     }
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 2 });
+    assert_eq!(l.menu.page, rate_page(2));
     // Start keeps it: the global field, unsaved (the floppy); the runtime has it.
     assert_eq!(press(&mut l, &mut cfg, OK), changed());
     assert_eq!((l.menu.page, cfg.global.turbo_rate), (MenuPage::List, 2));
@@ -386,7 +396,7 @@ fn the_turbo_page_sets_the_rate() {
     assert_eq!(cfg.runtime(&MODEL, Mode::XInput).turbo_rate, 2);
     // It opens on the kept rate; Start on the same rate changes nothing.
     presses(&mut l, &mut cfg, &[OK]);
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 2 });
+    assert_eq!(l.menu.page, rate_page(2));
     assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
     // Back to 10: the flash's again, nothing unsaved.
     presses(&mut l, &mut cfg, &[OK]);
@@ -400,6 +410,99 @@ fn the_turbo_page_sets_the_rate() {
     presses(&mut l, &mut cfg, &[OK, keys::RIGHT]);
     assert_eq!(press(&mut l, &mut cfg, EXIT), close());
     assert_eq!(cfg.global.turbo_rate, 10);
+}
+
+/// Round 15: the Turbo page's second row, the menu hold (how long the Fn
+/// key held alone opens the menu, the global `fn_hold_ms`). Up/Down pick
+/// the row, Left/Right step it by 0.5 s within 0.5–10 s, stopping at the
+/// ends; Start keeps the rate and the hold in one edit, Back drops both.
+#[test]
+fn the_turbo_page_sets_the_menu_hold() {
+    let (mut l, mut cfg) = menu();
+    assert_eq!(cfg.global.fn_hold_ms, 3000);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Turbo);
+    // Down: the hold row; Up, Down: the rate row and back.
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(l.menu.page, hold_page(3000));
+    presses(&mut l, &mut cfg, &[keys::UP]);
+    assert_eq!(l.menu.page, rate_page(10));
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::LEFT, keys::LEFT, keys::LEFT, keys::RIGHT]);
+    assert_eq!(l.menu.page, hold_page(2000));
+    // Back drops it; the page opens again on the rate row and 3 s.
+    presses(&mut l, &mut cfg, &[BACK]);
+    assert_eq!((l.menu.page, cfg.global.fn_hold_ms), (MenuPage::List, 3000));
+    assert!(!cfg.unsaved());
+    presses(&mut l, &mut cfg, &[OK]);
+    assert_eq!(l.menu.page, rate_page(10));
+    // The ends: 10 s and 0.5 s, no wrap around.
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    for _ in 0..30 {
+        presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    }
+    assert_eq!(l.menu.page, hold_page(10_000));
+    for _ in 0..30 {
+        presses(&mut l, &mut cfg, &[keys::LEFT]);
+    }
+    assert_eq!(l.menu.page, hold_page(500));
+    // 1.5 s and 12/s: Start keeps both, one edit, unsaved; the runtime's
+    // Fn setup has the hold.
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::UP, keys::RIGHT, keys::RIGHT]);
+    assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 12, hold: 1500 });
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!((l.menu.page, cfg.global.turbo_rate, cfg.global.fn_hold_ms), (MenuPage::List, 12, 1500));
+    assert!(cfg.unsaved());
+    let rt = cfg.runtime(&MODEL, Mode::XInput);
+    assert_eq!((rt.turbo_rate, rt.fn_setup.hold_us), (12, 1_500_000));
+    // It opens on the kept values; Start on them changes nothing.
+    presses(&mut l, &mut cfg, &[OK]);
+    assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 12, hold: 1500 });
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    // Only the hold back to 3 s: still unsaved (the rate differs).
+    presses(&mut l, &mut cfg, &[OK, keys::DOWN, keys::RIGHT, keys::RIGHT, keys::RIGHT]);
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!((cfg.global.turbo_rate, cfg.global.fn_hold_ms), (12, 3000));
+    assert!(cfg.unsaved());
+    // The rate back to 10 too: the flash's again, nothing unsaved.
+    presses(&mut l, &mut cfg, &[OK, keys::LEFT, keys::LEFT]);
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!((cfg.global.turbo_rate, cfg.global.fn_hold_ms), (10, 3000));
+    assert!(!cfg.unsaved());
+    // Home on the page: closed, nothing kept.
+    presses(&mut l, &mut cfg, &[OK, keys::DOWN, keys::LEFT]);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
+    assert_eq!(cfg.global.fn_hold_ms, 3000);
+}
+
+/// A hold set from the PC off the half seconds (3.2 s): shown in tenths,
+/// the first step goes to the half second on that side.
+#[test]
+fn the_menu_hold_off_the_half_seconds() {
+    let (mut l, mut cfg) = menu();
+    cfg.global.fn_hold_ms = 3200;
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Turbo);
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Hold, rate: 10, hold: 3200 });
+    presses(&mut l, &mut cfg, &[keys::LEFT]);
+    assert_eq!(l.menu.page, hold_page(3000));
+    assert_eq!((step_hold(3200, true), step_hold(3000, true), step_hold(3000, false)), (3500, 3500, 2500));
+    assert_eq!((step_hold(500, false), step_hold(10_000, true), step_hold(9800, true)), (500, 10_000, 10_000));
+    assert_eq!(hold_text(3200).as_str(), "3.2 s");
+}
+
+/// The values' texts: every rate and every half second, as the page's
+/// font is chosen from them (N15); the range and the guard against a
+/// hold as short as a tap.
+#[test]
+fn the_turbo_page_values() {
+    let rates: Vec<_> = TURBO_RATES.map(rate_text).collect();
+    assert_eq!(rates.iter().map(|t| t.as_str()).collect::<Vec<_>>(), RATE_TEXTS);
+    let holds: Vec<_> = HOLD_RANGE_MS.step_by(usize::from(HOLD_STEP_MS)).map(hold_text).collect();
+    assert_eq!(holds.iter().map(|t| t.as_str()).collect::<Vec<_>>(), HOLD_TEXTS);
+    assert_eq!((HOLD_TEXTS[0], HOLD_TEXTS[5], HOLD_TEXTS[19]), ("0.5 s", "3.0 s", "10.0 s"));
+    assert_eq!(HOLD_RANGE_MS, 500..=10_000);
+    assert_eq!(HOLD_STEP_MS, 500);
+    // The shortest hold is longer than a tap (300 ms): a quick press stays a tap.
+    assert!(u64::from(*HOLD_RANGE_MS.start()) * 1000 > pad_core::fnkey::TAP_MAX_US);
 }
 
 /// The default mode list: XInput, HID, Keyboard, Switch; Start sets the

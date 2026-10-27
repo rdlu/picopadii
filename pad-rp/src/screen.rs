@@ -68,8 +68,8 @@ use pad_screen::icons::{
     PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::{
-    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, View, WhichKey,
-    key_mask, themes,
+    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow, View,
+    WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -541,12 +541,14 @@ impl Main {
                 });
                 pad_screen::draw_list_page(fb, theme, title(&DPAD_BAR, "D-pad"), &rows, usize::from(at), 0, &[])
             }
-            MenuPage::Turbo { rate } => {
-                // The font fits the widest rate, so it stays (N15).
-                let value = menu::rate_text(rate);
-                let widest = menu::rate_text(*menu::TURBO_RATES.end());
-                let t = title(&BOLT_BAR, "Turbo");
-                pad_screen::draw_value_page(fb, theme, t, "Rate", &value, &[&widest], &keep)
+            MenuPage::Turbo { row, rate, hold } => {
+                // The font fits every value, so it stays (N15).
+                let (rate, hold) = (menu::rate_text(rate), menu::hold_text(hold));
+                let rows = [
+                    ValueRow { label: pad_screen::menu::RATE, value: &rate, choices: &menu::RATE_TEXTS },
+                    ValueRow { label: pad_screen::menu::HOLD, value: &hold, choices: &menu::HOLD_TEXTS },
+                ];
+                pad_screen::draw_value_page(fb, theme, title(&BOLT_BAR, "Turbo"), &rows, row.index(), &keep)
             }
             MenuPage::Theme { row, bar, sidebar, .. } => {
                 // The whole page in the chosen theme, bar and sidebar.

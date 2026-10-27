@@ -14,8 +14,8 @@ use pad_screen::icons::{
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::{
-    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title, View, WIDTH,
-    WhichKey,
+    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title, ValueRow,
+    View, WIDTH, WhichKey,
 };
 
 /// The key of `model` with this board input name, as a mask bit.
@@ -450,11 +450,25 @@ pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, the
     Ok(())
 }
 
-/// The menu's Turbo page (round 13): the rate at 10/s.
-pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+/// The menu's Turbo page (round 13; round 15: the menu hold too): the
+/// rate at 10/s, the hold at 3.0 s, `selected` framed (0 the rate, 1
+/// the hold). The choices as pad-rp's `menu::RATE_TEXTS` and
+/// `menu::HOLD_TEXTS`.
+pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: Theme,
+    selected: usize,
+) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-    let fits =
-        pad_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), "Rate", "10/s", &["30/s"], &keep)?;
+    let rates: Vec<String> = (2..=30).map(|r| format!("{r}/s")).collect();
+    let holds: Vec<String> = (1..=20).map(|n| format!("{}.{} s", n / 2, n % 2 * 5)).collect();
+    let rates: Vec<&str> = rates.iter().map(String::as_str).collect();
+    let holds: Vec<&str> = holds.iter().map(String::as_str).collect();
+    let rows = [
+        ValueRow { label: pad_screen::menu::RATE, value: "10/s", choices: &rates },
+        ValueRow { label: pad_screen::menu::HOLD, value: "3.0 s", choices: &holds },
+    ];
+    let fits = pad_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), &rows, selected, &keep)?;
     assert!(fits, "{}: the Turbo page does not fit", theme.id);
     Ok(())
 }

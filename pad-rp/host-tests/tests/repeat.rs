@@ -33,13 +33,13 @@ fn turbo() -> (Layer, Config) {
         l.press(keys::DOWN, &mut cfg, &ctx());
     }
     l.press(OK, &mut cfg, &ctx());
-    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 10 });
+    assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 });
     (l, cfg)
 }
 
 fn rate(l: &Layer) -> u8 {
     match l.menu.page {
-        MenuPage::Turbo { rate } => rate,
+        MenuPage::Turbo { rate, .. } => rate,
         p => panic!("{p:?}"),
     }
 }
@@ -129,6 +129,28 @@ fn the_repeat_stops_at_the_end_of_the_value() {
     assert_eq!((l.menu.cursor, l.menu.top), (0, 0));
 }
 
+/// Round 15: the Turbo page's hold row repeats Left/Right by 0.5 s and
+/// stops at the ends (10 s, 0.5 s), as the rate does.
+#[test]
+fn the_menu_hold_repeats_to_its_ends() {
+    let (mut l, mut cfg) = turbo();
+    l.press(keys::DOWN, &mut cfg, &ctx());
+    let tenths = |l: &Layer| match l.menu.page {
+        MenuPage::Turbo { row: TurboRow::Hold, hold, .. } => (hold / 100) as u8,
+        p => panic!("{p:?}"),
+    };
+    let seen = hold(&mut l, &mut cfg, keys::RIGHT, (1000, Some(1500), 3000), tenths);
+    // 3.0 s: 3.5 at the press, 4.0 at 1400, 4.5 at 1480; then the release.
+    assert_eq!(steps(&seen), [1400, 1480]);
+    assert_eq!(tenths(&l), 45);
+    hold(&mut l, &mut cfg, keys::RIGHT, (4000, None, 8000), tenths);
+    assert_eq!(tenths(&l), 100);
+    assert!(!l.repeating(), "no wrap: the repeat ends at 10 s");
+    hold(&mut l, &mut cfg, keys::LEFT, (9000, None, 13_000), tenths);
+    assert_eq!(tenths(&l), 5);
+    assert!(!l.repeating(), "and at 0.5 s");
+}
+
 #[test]
 fn a_page_change_stops_the_repeat() {
     let (mut l, mut cfg) = turbo();
@@ -172,10 +194,14 @@ fn lists_and_value_rows_repeat_not_the_rest() {
     };
     hold(&mut l, &mut cfg, keys::DOWN, (1000, Some(1000 + REPEAT_DELAY_MS + 3 * REPEAT_EVERY_MS), 3000), at);
     assert_eq!(at(&l), 1 + 3, "the press, then three repeats");
-    // The Turbo page: Up/Down do nothing and do not repeat.
+    // The Turbo page: Up/Down pick the row (round 15) and do not repeat.
     let (mut l, mut cfg) = turbo();
     l.press(keys::UP, &mut cfg, &ctx());
     assert!(!l.repeating());
+    hold(&mut l, &mut cfg, keys::DOWN, (1000, None, 3000), |l| {
+        u8::from(l.menu.page == MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 })
+    });
+    assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 }, "two rows: Up, Down");
     // The LEDs page: the brightness row repeats Left/Right; Up/Down
     // (the rows) do not.
     let (mut l, mut cfg) = menu();
