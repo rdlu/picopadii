@@ -285,10 +285,9 @@ async fn input_task(
     let mut bootsel_since = None;
     #[cfg(feature = "panic-test")]
     let mut panic_since = None;
-    // `storage-test`: the hold of the save combo, and whether this hold
-    // has saved.
+    // `storage-test`: since when the save combo is held.
     #[cfg(feature = "storage-test")]
-    let mut save_since: Option<(embassy_time::Instant, bool)> = None;
+    let mut save_since: Option<embassy_time::Instant> = None;
     loop {
         ticker.next().await;
         // A flash step stopped both cores (an erase: about 45 ms). The
@@ -359,14 +358,16 @@ async fn input_task(
         }
         #[cfg(feature = "storage-test")]
         if sample.0 & profile::STORAGE_TEST_KEYS == profile::STORAGE_TEST_KEYS {
-            let (held, saved) = save_since.get_or_insert_with(|| (embassy_time::Instant::now(), false));
-            if !*saved && held.elapsed().as_millis() >= profile::STORAGE_TEST_HOLD_MS {
-                *saved = true;
+            // Held: a save after each other, for the power-cut loop (pull
+            // the cable while it runs; M2 exit test 3). The slot refuses a
+            // save while one is pending, so this queues the next one as
+            // soon as the last is done.
+            let held = save_since.get_or_insert_with(embassy_time::Instant::now);
+            if held.elapsed().as_millis() >= profile::STORAGE_TEST_HOLD_MS {
                 let n = storage::TEST_READBACK.load(core::sync::atomic::Ordering::Relaxed);
                 let next = if n == u32::MAX { 1 } else { n + 1 };
-                match storage::request_save(storage::TEST_KEY, &next.to_le_bytes()) {
-                    Ok(()) => info!("storage-test: save {}", next),
-                    Err(e) => info!("storage-test: {}", e),
+                if storage::request_save(storage::TEST_KEY, &next.to_le_bytes()).is_ok() {
+                    info!("storage-test: save {}", next);
                 }
             }
         } else {

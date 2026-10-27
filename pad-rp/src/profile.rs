@@ -138,7 +138,7 @@ pub const PANIC_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::S2, keys::A
 pub const PANIC_TEST_HOLD_MS: u64 = 2000;
 
 /// `storage-test` builds: held for [`STORAGE_TEST_HOLD_MS`], saves the
-/// test counter once (`storage::request_save`). S2 + A2: the BOOTSEL
+/// test counter again and again while held (`storage::request_save`). S2 + A2: the BOOTSEL
 /// combo (S1 + S2 + A1) has no A2.
 pub const STORAGE_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S2, keys::A2]);
 pub const STORAGE_TEST_HOLD_MS: u64 = 1000;
