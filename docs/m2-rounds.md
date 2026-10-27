@@ -357,6 +357,7 @@ frame: 6 948 B, the main task (core 0); the config service's 2 868 B.
 | Step | Result |
 |---|---|
 | Z1–Z9 | pass (about 10 presses a second; directions never give the opposite) |
+| Z10–Z16 | pass |
 
 Owner: the history shows a held turbo key as one entry; it should show
 the count, `A×12`, counting up while held (`A×99+` at most).
