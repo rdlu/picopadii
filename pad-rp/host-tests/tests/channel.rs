@@ -1113,7 +1113,10 @@ fn a_pc_change_shows_briefly_in_zen_and_in_off() {
     pad.transaction(t, &mut seq, &[(SectionRef::Global, &g)], false);
     assert_eq!(pad.cfg.global.led_brightness, 40);
     serve_into(&mut pad, &mut banner, 1000);
-    assert_eq!(banner.at(1000).map(|m| m.text()), Some(("PC", "applied".try_into().unwrap())));
+    assert_eq!(
+        banner.at(1000).map(pad_rp_host_tests::layer::Message::text),
+        Some(("PC", "applied".try_into().unwrap()))
+    );
     // The banner's frame, then display-on; frames while it lasts.
     assert_eq!(frame(&mut panel, &banner, 1000), (true, Some(DISPLAY_ON)));
     assert!(panel.lit());
@@ -1134,7 +1137,7 @@ fn a_pc_change_shows_briefly_in_zen_and_in_off() {
     seq += 1;
     pad.done(t, seq, &Request::Save(Save { force: None }));
     serve_into(&mut pad, &mut banner, 7000);
-    assert_eq!(banner.at(7000).map(|m| m.text()), Some(("PC", "saved".try_into().unwrap())));
+    assert_eq!(banner.at(7000).map(pad_rp_host_tests::layer::Message::text), Some(("PC", "saved".try_into().unwrap())));
     assert_eq!(frame(&mut panel, &banner, 7000), (true, None));
     assert_eq!(banner.at(7000 + ms), None, "gone after MESSAGE_MS");
     assert_eq!(frame(&mut panel, &banner, 7000 + ms), (true, None));
