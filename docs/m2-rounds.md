@@ -534,3 +534,7 @@ everywhere (pad-identity's `xinput::DESCRIPTORS`, pad-proto's
 string is now `PADP` (`pad_proto::usb::SERIAL_MARK`), a passive mark
 that padctl reads in sysfs before any request on 045e:028e; to check on
 Windows that xusb22 still takes the pad with the new serial.
+
+Windows again with 9af7a9a (four interfaces, serial `PADP`): the Xbox
+360 Controller for Windows starts with no warning and works (owner,
+2026-10-27). Pass.
