@@ -61,6 +61,11 @@ in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
 The S16 has no debug probe, so there are no defmt logs on it. Timing on
 the S16 is measured from the host with usbmon.
 
+## Rust style (2026-10-27)
+
+`rustfmt` and clippy lints, with CI failing on a warning. The rules are
+in `CLAUDE.md`, "Rust style", at the root of the repository.
+
 ## Flashing from the PC (2026-10-27)
 
 The manager can flash the S16 without the owner pressing the boot
