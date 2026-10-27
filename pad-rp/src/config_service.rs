@@ -85,6 +85,9 @@ const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
 const SAVE_FORCED: u8 = 2;
 
+/// A channel request that takes this long is logged (defmt, the probe).
+const SLOW_REQUEST_MS: u64 = 100;
+
 /// While Start is held on the menu's BOOTSEL confirmation, or a menu key
 /// repeats (round 14, [`crate::menu::REPEAT_EVERY_MS`]), the service
 /// looks at the keys this often.
@@ -406,9 +409,16 @@ impl State {
                 dpad: snap.dpad.0,
             };
             let random = || RoscRng.next_u32();
+            let start = Instant::now();
             let served =
                 channel::serve(&Shared, self.svc, cfg, &self.env, &mut self.storage, &now, random, self.out).await;
             let Some(s) = served else { break };
+            // A request that kept the host waiting (round 16b: a Revert
+            // that read the whole slot index); the probe log shows it.
+            let ms = start.elapsed().as_millis();
+            if ms >= SLOW_REQUEST_MS {
+                info!("channel: seq {} took {} ms (result {})", s.header.seq, ms, s.handled.code);
+            }
             link::IN_WAKE.signal(());
             if s.handled.runtime {
                 self.post(cfg);
@@ -480,7 +490,9 @@ pub async fn run(mut cfg: Config, running: Mode) {
     };
     // The channel: the slot index (32 reads on core 0), the Hello reply,
     // the model's keys for InputState.
+    let start = Instant::now();
     st.svc.boot(&mut st.storage, &env).await;
+    info!("channel: slot index in {} ms", start.elapsed().as_millis());
     if running.has_channel() {
         let mut b = [0u8; pad_proto::MAX_FRAME_LEN];
         let info = channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() };

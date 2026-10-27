@@ -26,10 +26,13 @@ use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::{self, Calm, DISPLAY_OFF, DISPLAY_ON, Panel};
 use pad_store::{RP2040_REGION, Store};
 
-struct Flash<'a>(Store<&'a mut MockFlash>);
+/// The store, and how many loads core 1 asked for (on the pad, each is a
+/// hand-off to core 0, and a key the store lacks is a scan of the map).
+struct Flash<'a>(Store<&'a mut MockFlash>, u32);
 
 impl Storage for Flash<'_> {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+        self.1 += 1;
         self.0.load(key, out).await
     }
     async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
@@ -76,7 +79,7 @@ impl<'a> Pad<'a> {
     fn boot(flash: &'a mut MockFlash) -> Self {
         let (mut store, _) = block_on(Store::open(flash, RP2040_REGION)).unwrap();
         let cfg = block_on(config::boot(&mut store, &MODEL, None)).config;
-        let mut flash = Flash(store);
+        let mut flash = Flash(store, 0);
         let mut svc = Service::new(0xC0FFEE);
         block_on(svc.boot(&mut flash, &ENV));
         let front = Lock(RefCell::new(Front::new()));
@@ -797,6 +800,121 @@ fn revert_drops_every_ram_change() {
     assert_eq!(pad.profiles().len(), 1);
     assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
     assert_eq!(pad.cfg.profile, factory_default(&MODEL));
+}
+
+fn preset_list(pad: &mut Pad) -> Vec<LedPresetEntry> {
+    match reply(&pad.ep0_in(Ep0Op::ListLedPresets(ListLedPresets { first: 0 })).unwrap()) {
+        Reply::ListLedPresets(l) => l.entries.iter().cloned().collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Round 16b: `Revert` read the whole slot index again (67 loads, most of
+/// keys the store lacks, each a scan of the map on the pad): padctl gave
+/// up on the S16 after 10 s of Pending. It reads the globals and the
+/// active slot (3 loads), and only the slots and presets the overlay
+/// wrote; the index it leaves is the one a boot builds.
+#[test]
+fn revert_reads_only_what_it_must() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = record(&profile_rec(SocdCode::FirstWins));
+    let preset =
+        record(&LedPresetRecord { schema: Some(SCHEMA_VERSION), name: WireText::new("Fire"), ..Default::default() });
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(2), &p), (SectionRef::LedPreset(4), &preset)], false);
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+
+    // Nothing unsaved: the globals and the active slot only.
+    pad.flash.1 = 0;
+    seq += 1;
+    pad.done(t, seq, &Request::Revert(Revert {}));
+    assert_eq!(pad.flash.1, 3);
+
+    // A RAM change to the globals, a cleared slot, a new slot and a new
+    // preset in the overlay.
+    pad.cfg.edit_global(|g| g.led_brightness = 30);
+    seq += 1;
+    pad.done(t, seq, &Request::ClearProfile(ClearProfile { slot: 2 }));
+    let other =
+        record(&LedPresetRecord { schema: Some(SCHEMA_VERSION), name: WireText::new("Ice"), ..Default::default() });
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(7), &p), (SectionRef::LedPreset(1), &other)], false);
+    assert_eq!(pad.profiles().iter().map(|e| e.slot).collect::<Vec<_>>(), [0, 7]);
+    assert_eq!(preset_list(&mut pad).iter().map(|e| e.slot).collect::<Vec<_>>(), [1, 4]);
+    pad.flash.1 = 0;
+    seq += 1;
+    pad.done(t, seq, &Request::Revert(Revert {}));
+    // 3, then slots 2 and 7 (meta and content each), then preset 1.
+    assert_eq!(pad.flash.1, 3 + 2 * 2 + 1);
+    assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
+    assert_eq!(pad.pcs.last(), Some(&Pc::Reverted));
+    let profiles = pad.profiles();
+    let presets = preset_list(&mut pad);
+    assert_eq!(profiles.iter().map(|e| e.slot).collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(presets.iter().map(|e| e.slot).collect::<Vec<_>>(), [4]);
+    drop(pad);
+
+    // The same index as a boot builds from the flash.
+    let mut pad = Pad::boot(&mut flash);
+    pad.hello();
+    assert_eq!(pad.profiles(), profiles);
+    assert_eq!(preset_list(&mut pad), presets);
+}
+
+/// A storage that collects the request's seq on EP0 at each load: what
+/// a host sees while core 1 works on it.
+struct Watching<'a, 'f> {
+    flash: &'a mut Flash<'f>,
+    front: &'a Lock,
+    seq: u16,
+    seen: Vec<Header>,
+}
+
+impl Storage for Watching<'_, '_> {
+    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+        let mut buf = [0u8; 512];
+        let op = Ep0Op::Collect { seq: self.seq };
+        let n = self.front.with(|f| f.control_in(&op.setup(512), &NOW, || 1, &mut buf)).unwrap();
+        self.seen.push(header(&buf[..n]));
+        self.flash.load(key, out).await
+    }
+    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+        self.flash.save(key, bytes).await
+    }
+    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+        self.flash.remove(key).await
+    }
+    async fn format(&mut self) -> Result<(), pad_store::Error> {
+        self.flash.format().await
+    }
+}
+
+/// While core 1 reads the flash for a `Revert`, a Collect of its seq is
+/// Pending (the host waits); one serve answers it.
+#[test]
+fn revert_is_pending_while_it_reads_then_answers() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let p = record(&profile_rec(SocdCode::FirstWins));
+    let mut seq = 0;
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(5), &p)], false);
+    seq += 1;
+    let mut b = [0u8; MAX_FRAME_LEN];
+    let n = Request::Revert(Revert {}).to_frame(Header::request(t, seq), &mut b).unwrap();
+    assert!(pad.submit(&b[..n]));
+    let Pad { front, svc, cfg, flash, .. } = &mut pad;
+    let mut watching = Watching { flash, front, seq, seen: Vec::new() };
+    let mut out = [0u8; OUT_LEN];
+    let served = block_on(channel::serve(front, svc, cfg, &ENV, &mut watching, &NOW, || 2, &mut out)).unwrap();
+    assert_eq!(served.handled.pc, Some(Pc::Reverted));
+    assert_eq!(watching.seen.len(), 3 + 2, "the globals, the active slot, slot 5");
+    assert!(watching.seen.iter().all(|h| h.is_pending() && h.token == t && h.seq == seq), "{:?}", watching.seen);
+    assert!(block_on(channel::serve(front, svc, cfg, &ENV, &mut watching, &NOW, || 2, &mut out)).is_none());
+    let f = pad.collect(seq);
+    assert!(matches!(reply(&f), Reply::Done { to: 11, .. }), "{:?}", reply(&f));
 }
 
 /// Round 11: a switch to a slot with writes in the overlay loads the

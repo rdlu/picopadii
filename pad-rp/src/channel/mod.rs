@@ -355,12 +355,20 @@ impl Service {
 
     // --- the index ----------------------------------------------------------
 
-    /// Builds the index from the store (core 1 at boot: 32 reads on core
-    /// 0, one at a time).
+    /// Builds the index from the store (core 1 at boot: 48 reads on core
+    /// 0, one at a time: the meta and the content of each profile slot,
+    /// each LED preset).
+    ///
+    /// A key that the store does not have costs a scan of the whole map
+    /// (pad-store's cache only knows where the stored keys are), and on
+    /// core 0 each read of the scan waits for an input pass (`storage.rs`):
+    /// on a well-used store, a few hundred ms per empty slot (round 16b).
+    /// Only the boot builds the whole index; every change refreshes the
+    /// slots it touched.
     pub async fn boot<S: Storage>(&mut self, storage: &mut S, env: &Env) {
         let mut buf = [0u8; MAX_SECTION_LEN];
         for slot in 0..MAX_PROFILES as u8 {
-            self.refresh_profile(storage, env, slot, &mut buf).await;
+            self.refresh_profile(storage, env, slot).await;
         }
         for slot in 0..MAX_LED_PRESETS as u8 {
             self.refresh_preset(storage, slot, &mut buf).await;
@@ -401,29 +409,40 @@ impl Service {
         env: &Env,
         slot: u8,
     ) -> (Loaded<ProfileMeta>, Loaded<Profile>) {
-        let mut buf = [0u8; MAX_SECTION_LEN];
-        let meta = config::meta_from(self.fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
-        let profile =
-            config::profile_from(self.fetched(storage, SectionId::Profile(slot), &mut buf).await, slot, env.model);
+        let (meta, profile, _) = self.read_slot(storage, env, slot).await;
         (meta, profile)
     }
 
-    async fn refresh_profile<S: Storage>(
-        &mut self,
+    /// [`Self::load_slot`], and whether the slot has a content record:
+    /// two reads.
+    async fn read_slot<S: Storage>(
+        &self,
         storage: &mut S,
         env: &Env,
         slot: u8,
-        buf: &mut [u8; MAX_SECTION_LEN],
-    ) {
-        let has_content = matches!(self.fetch(storage, SectionId::Profile(slot), buf).await, Ok(Some(_)));
-        let (meta, profile) = self.load_slot(storage, env, slot).await;
-        self.profiles[slot as usize] = SlotInfo {
+    ) -> (Loaded<ProfileMeta>, Loaded<Profile>, bool) {
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let meta = config::meta_from(self.fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
+        let fetched = self.fetched(storage, SectionId::Profile(slot), &mut buf).await;
+        let has_content = matches!(fetched, Ok(Some(_)));
+        let profile = config::profile_from(fetched, slot, env.model);
+        (meta, profile, has_content)
+    }
+
+    /// A slot's index entry from its loaded meta and content.
+    fn slot_info(slot: u8, meta: &Loaded<ProfileMeta>, profile: &Loaded<Profile>, has_content: bool) -> SlotInfo {
+        SlotInfo {
             present: slot == 0 || has_content,
-            name: meta.value.name,
+            name: meta.value.name.clone(),
             enabled: meta.value.enabled,
             hash: profile.value.content_hash(),
             newer: meta.newer || profile.newer,
-        };
+        }
+    }
+
+    async fn refresh_profile<S: Storage>(&mut self, storage: &mut S, env: &Env, slot: u8) {
+        let (meta, profile, has_content) = self.read_slot(storage, env, slot).await;
+        self.profiles[slot as usize] = Self::slot_info(slot, &meta, &profile, has_content);
     }
 
     async fn refresh_preset<S: Storage>(&mut self, storage: &mut S, slot: u8, buf: &mut [u8; MAX_SECTION_LEN]) {
@@ -1024,7 +1043,7 @@ impl Service {
             }
         }
         for n in refresh {
-            self.refresh_profile(storage, env, n, &mut buf).await;
+            self.refresh_profile(storage, env, n).await;
         }
         for n in refresh_presets {
             self.refresh_preset(storage, n, &mut buf).await;
@@ -1087,9 +1106,7 @@ impl Service {
             let id = c.id;
             self.overlay.remove(0);
             match id {
-                SectionId::Profile(s) | SectionId::ProfileMeta(s) => {
-                    self.refresh_profile(storage, env, s, &mut buf).await
-                }
+                SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.refresh_profile(storage, env, s).await,
                 SectionId::LedPreset(s) => self.refresh_preset(storage, s, &mut buf).await,
                 _ => {}
             }
@@ -1121,16 +1138,42 @@ impl Service {
 
     /// Drops every RAM change: the overlay, a transaction, the game slot;
     /// the globals and the active profile from the flash again.
+    ///
+    /// The index is refreshed only where it can differ from the flash
+    /// (round 16b): the active slot, and the slots and presets that the
+    /// overlay wrote. Every other change to the index goes through the
+    /// overlay or a switch (which refreshes the slot it leaves). Before,
+    /// `Revert` rebuilt the whole index as the boot does: 67 reads on core
+    /// 0, most of them of keys the store does not have (a scan of the
+    /// whole map each): on the S16's store, longer than padctl's 10 s
+    /// wait for the reply. Now 3 reads, plus 2 per profile slot and 1 per
+    /// preset that the overlay held.
     pub async fn revert<S: Storage>(&mut self, cfg: &mut Config, env: &Env, storage: &mut S) {
+        let (mut slots, mut presets) = (0u32, 0u32);
+        for c in &self.overlay {
+            match c.id {
+                SectionId::Profile(s) | SectionId::ProfileMeta(s) => slots |= 1 << s,
+                SectionId::LedPreset(s) => presets |= 1 << s,
+                _ => {}
+            }
+        }
         self.overlay.clear();
         self.txn = None;
         self.game = None;
         self.one_boot = None;
         let mut buf = [0u8; MAX_SECTION_LEN];
         let global = config::global_from(self.fetched(storage, SectionId::Global, &mut buf).await, env.model);
-        let (meta, profile) = self.load_slot(storage, env, cfg.slot).await;
+        let slot = cfg.slot;
+        let (meta, profile, has_content) = self.read_slot(storage, env, slot).await;
+        self.profiles[slot as usize] = Self::slot_info(slot, &meta, &profile, has_content);
         cfg.revert(global, meta, profile);
-        self.boot(storage, env).await;
+        slots &= !(1 << slot);
+        for s in (0..MAX_PROFILES as u8).filter(|s| (slots & (1 << s)) != 0) {
+            self.refresh_profile(storage, env, s).await;
+        }
+        for s in (0..MAX_LED_PRESETS as u8).filter(|s| (presets & (1 << s)) != 0) {
+            self.refresh_preset(storage, s, &mut buf).await;
+        }
     }
 
     // --- the slots ----------------------------------------------------------------
@@ -1229,7 +1272,7 @@ impl Service {
         self.game = None;
         // The slot left keeps its index entry from the flash (its unsaved
         // changes are gone).
-        self.refresh_profile(storage, env, old, &mut buf).await;
+        self.refresh_profile(storage, env, old).await;
     }
 
     /// A system layer or shift-layer change took control: the game slot
