@@ -208,9 +208,8 @@ mod tests {
         let n = DESCRIPTORS.write_config(&mut config).unwrap();
         let config = &mut config[..n];
         let before = endpoint_descriptors(config);
-        // The capture's seven, and the control channel's two.
-        assert_eq!(before.len(), 9);
-        assert_eq!(before[7..].iter().map(|d| d[2]).collect::<Vec<_>>(), [0x87, 0x07]);
+        // The capture's seven.
+        assert_eq!(before.len(), 7);
         assert_eq!(before[0], [7, 0x05, 0x81, 0x03, 32, 0, 1]);
         let mut addrs: Vec<u8> = before.iter().map(|d| d[2]).collect();
         addrs[0] = 0x8A;

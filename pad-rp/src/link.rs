@@ -7,7 +7,7 @@
 //!   that is one hardware spinlock for both cores, with the interrupts
 //!   off: each side holds it for a copy only (an inbox, a reply, a few
 //!   words), never for an encode, a decode or a CRC.
-//! - **The vendor interface** (the PC identities): [`vendor_out`] joins
+//! - **The vendor interface** (HID and keyboard): [`vendor_out`] joins
 //!   the OUT endpoint's packets into a frame and copies it into the
 //!   vendor inbox; while the inbox is full it reads no more packets, so
 //!   the host's next write waits (NAK). [`vendor_in`] sends the outbox's

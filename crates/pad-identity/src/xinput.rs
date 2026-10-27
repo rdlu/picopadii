@@ -1,11 +1,16 @@
 //! XInput: the Xbox 360 controller identity, for the PC (tier 1).
 //!
 //! The descriptors are those of a GP2040-CE S16 in XInput mode, read from
-//! sysfs (fixture `tests/fixtures/xinput-s16-gp2040.bin`;
-//! [`DESCRIPTORS_NO_CHANNEL`]), with the control channel's vendor
-//! interface as a fifth one ([`DESCRIPTORS`], M2 part C), and two
-//! smaller sets of interfaces for the descriptor test of
+//! sysfs (fixture `tests/fixtures/xinput-s16-gp2040.bin`; [`DESCRIPTORS`]),
+//! and two smaller sets of interfaces for the descriptor test of
 //! `docs/spike-m0.md`. The report is the 20-byte Xbox 360 input report.
+//!
+//! No vendor interface: the control channel answers on EP0 only, as in
+//! the console identity. With the vendor interface as a fifth one,
+//! Windows gave the whole device to xusb22 (it matches 045e:028e itself,
+//! the MS OS 2.0 CCGP feature notwithstanding) and xusb22 failed with
+//! Code 10 (2026-10-27). The channel's own interface on Windows needs a
+//! composite device with its own IDs (XInput++, M4).
 
 use crate::Feedback;
 use crate::descriptors::{Descriptors, Device, Endpoint, EndpointKind::Interrupt, Interface};
@@ -26,7 +31,10 @@ const DEVICE: Device = Device {
     release: 0x0114,
     manufacturer: "©Microsoft Corporation",
     product: "Controller",
-    serial: "035362E",
+    // The passive mark (pad-proto `usb::SERIAL_MARK`), not the capture's
+    // "035362E": a host tells the pad from a real 360 pad before it sends
+    // a request. Only the string differs; iSerialNumber stays 3.
+    serial: "PADP",
     max_power_ma: 500,
     self_powered: false,
     remote_wakeup: true,
@@ -81,24 +89,9 @@ const SECURITY: Interface = Interface {
     endpoints: &[],
 };
 
-/// The firmware's set (M2 part C): the four interfaces of the capture
-/// and the control channel's vendor interface as interface 4
-/// ([`crate::channel`]). The device descriptor differs from the capture
-/// in `bcdUSB` only: 2.10, so that Windows reads the BOS and its MS OS
-/// 2.0 descriptors (with the CCGP feature: the device class is `0xFF`).
-pub const DESCRIPTORS: Descriptors = Descriptors {
-    device: Device { usb_version: 0x0210, ..DEVICE },
-    interfaces: &[GAMEPAD, HEADSET, MODULE, SECURITY, crate::channel::INTERFACE],
-    ms_os_20: Some(&MS_OS_20),
-};
-
-/// The MS OS 2.0 set: CCGP, and WinUSB on interface 4.
-pub const MS_OS_20: [u8; crate::channel::SET_LEN_CCGP] = crate::channel::ms_os_20_set(4, true);
-
-/// The four interfaces of the capture, byte for byte: the build without
-/// the vendor interface (the fallback, if a host refuses the fifth
-/// interface; the channel is then EP0 only).
-pub const DESCRIPTORS_NO_CHANNEL: Descriptors =
+/// The firmware's set: the four interfaces of the capture, byte for
+/// byte (the serial number's string aside).
+pub const DESCRIPTORS: Descriptors =
     Descriptors { device: DEVICE, interfaces: &[GAMEPAD, HEADSET, MODULE, SECURITY], ms_os_20: None };
 
 /// The descriptor test of `docs/spike-m0.md`, set 1: only the gamepad.

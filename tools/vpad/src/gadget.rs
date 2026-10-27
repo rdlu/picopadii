@@ -31,7 +31,7 @@ pub struct Identity {
     /// The report descriptor of interface 0, for a HID identity.
     pub hid_report: Option<&'static [u8]>,
     /// The firmware mode, for the control channel on EP0 (every mode but
-    /// learn) and on the vendor interface (the PC identities).
+    /// learn) and on the vendor interface (HID and keyboard).
     pub mode: Option<Mode>,
 }
 

@@ -3,14 +3,16 @@
 //!
 //! VID:PID never proves the pad: XInput (`045E:028E`) and the Switch
 //! identity (`0F0D:0092`) borrow real products' IDs, and the GP2040-CE
-//! fork uses some of them too. In the PC identities (XInput, HID,
-//! keyboard) the pad has the vendor interface (class `FF`, subclass `70`,
-//! the string "pad-proto control channel"): a device with those IDs and
-//! no such interface gets no request at all. The other identities have no
-//! vendor interface; there the channel's `Hello` decides (a device that
-//! does not know it stalls it).
+//! fork uses some of them too. In HID and keyboard the pad has the vendor
+//! interface (class `FF`, subclass `70`, the string "pad-proto control
+//! channel"); in XInput it has the serial number mark (`serial` starts
+//! with `PADP`, pad-proto's `SERIAL_MARK`), as XInput has no vendor
+//! interface (Windows refused it). A device with those IDs and neither
+//! gets no request at all. The other identities have no passive
+//! signature; there the channel's `Hello` decides (a device that does not
+//! know it stalls it).
 
-use pad_proto::usb::{IDENTITIES, INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS};
+use pad_proto::usb::{IDENTITIES, INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS, SERIAL_MARK};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,9 +52,12 @@ impl Candidate {
 /// What to do with a candidate before any request.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Verdict {
-    /// The vendor interface is there (a PC identity): send `Hello` to
-    /// confirm.
+    /// The vendor interface is there (HID, keyboard, or an XInput build
+    /// from before 2026-10-27): send `Hello` to confirm.
     Signature,
+    /// XInput: the serial number starts with the mark. Send `Hello` to
+    /// confirm.
+    SerialMark,
     /// No vendor interface in this identity (Switch, config): `Hello`
     /// decides.
     Probe,
@@ -129,23 +134,28 @@ pub fn has_vendor_interface(dir: &Path) -> bool {
     })
 }
 
+/// The device's serial number (sysfs `serial`) starts with the mark.
+pub fn has_serial_mark(dir: &Path) -> bool {
+    attr(dir, "serial").is_some_and(|s| s.starts_with(SERIAL_MARK))
+}
+
 /// What to do with `c` before any request.
 pub fn verdict(c: &Candidate) -> Verdict {
     match c.identity {
         "learn" => Verdict::LeaveAlone(
             "the learn identity has no channel: restart the pad without holding R3 at plug-in".into(),
         ),
-        _ if c.vendor_interface => {
-            if has_vendor_interface(&c.dir) {
-                Verdict::Signature
-            } else {
-                Verdict::LeaveAlone(
-                    "no pad-proto vendor interface: a real pad, the GP2040-CE fork, or a build of this \
-                     firmware before M2 part C; no request sent"
-                        .into(),
-                )
-            }
-        }
+        _ if has_vendor_interface(&c.dir) => Verdict::Signature,
+        "xinput" if has_serial_mark(&c.dir) => Verdict::SerialMark,
+        "xinput" => Verdict::LeaveAlone(format!(
+            "no pad-proto vendor interface and no serial number mark ({SERIAL_MARK}): a real pad, the \
+             GP2040-CE fork, or a build of this firmware before M2 part C; no request sent"
+        )),
+        _ if c.vendor_interface => Verdict::LeaveAlone(
+            "no pad-proto vendor interface: a real pad, the GP2040-CE fork, or a build of this \
+             firmware before M2 part C; no request sent"
+                .into(),
+        ),
         _ => Verdict::Probe,
     }
 }

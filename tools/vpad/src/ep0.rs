@@ -143,7 +143,7 @@ impl Ep0 {
                 1 | 2 => Reply::Data(vec![0, 0]),
                 _ => Reply::Stall,
             },
-            // MS OS 2.0 (the PC identities with the control channel): the
+            // MS OS 2.0 (HID and keyboard, with the vendor interface): the
             // descriptor set that binds WinUSB to the vendor interface.
             (0x40, code)
                 if s.request_type == 0xC0
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(total as usize, e.config().len());
         let whole = data(e.handle(&setup([0x80, 0x06, 0x00, 0x02, 0, 0, 0xFF, 0xFF]), 0));
         assert_eq!(whole, e.config());
-        assert_eq!(whole[4], 5, "the capture's four, and the control channel's");
+        assert_eq!(whole[4], 4, "the capture's four, no vendor interface");
     }
 
     #[test]
@@ -304,10 +304,11 @@ mod tests {
         // Index 4 is the XSM3 interface string.
         let xsm3 = data(e.handle(&setup([0x80, 0x06, 0x04, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
         assert_eq!(xsm3, string_descriptor(DESCRIPTORS.interfaces[3].string.unwrap()));
-        // Index 5 is the control channel's interface string.
-        let channel = data(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
-        assert_eq!(channel, string_descriptor(pad_identity::channel::STRING));
-        assert_eq!(e.handle(&setup([0x80, 0x06, 0x06, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
+        // Index 3 is the serial number: the passive mark.
+        let serial = data(e.handle(&setup([0x80, 0x06, 0x03, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
+        assert_eq!(serial, string_descriptor(pad_proto::usb::SERIAL_MARK));
+        // No vendor interface, so no string 5.
+        assert_eq!(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
         // The Microsoft OS string descriptor is not part of this identity.
         assert_eq!(e.handle(&setup([0x80, 0x06, 0xEE, 0x03, 0, 0, 0x12, 0]), 0), Reply::Stall);
     }
@@ -346,27 +347,28 @@ mod tests {
         assert_eq!(data(e.handle(&setup([0x80, 0x08, 0, 0, 0, 0, 1, 0]), 1)), [1]);
         assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 2, 0, 0, 0]), 1), Reply::Ack);
         assert_eq!(e.handle(&setup([0x01, 0x0B, 1, 0, 0, 0, 0, 0]), 1), Reply::Stall);
-        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 4, 0, 0, 0]), 1), Reply::Ack);
-        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 5, 0, 0, 0]), 1), Reply::Stall);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 3, 0, 0, 0]), 1), Reply::Ack);
+        assert_eq!(e.handle(&setup([0x01, 0x0B, 0, 0, 4, 0, 0, 0]), 1), Reply::Stall);
         assert_eq!(data(e.handle(&setup([0x81, 0x0A, 0, 0, 1, 0, 1, 0]), 1)), [0]);
     }
 
     /// USB 2.1: the BOS with the MS OS 2.0 platform capability, and the
-    /// descriptor set on its vendor code (the firmware's bytes).
+    /// descriptor set on its vendor code (the firmware's bytes), on the
+    /// HID gamepad (an identity with the vendor interface).
     #[test]
     fn bos_and_ms_os_20() {
         use pad_identity::channel::{MS_OS_20_DESCRIPTOR_INDEX, MS_OS_20_VENDOR_CODE};
-        let e = ep0();
+        let hid = pad_identity::hid_gamepad::DESCRIPTORS;
+        let e = Ep0::new(hid, Vec::new());
         let bos = data(e.handle(&setup([0x80, 0x06, 0x00, 0x0F, 0, 0, 0xFF, 0]), 0));
         let mut want = [0u8; 64];
-        let n = DESCRIPTORS.write_bos(&mut want).unwrap();
+        let n = hid.write_bos(&mut want).unwrap();
         assert_eq!(bos, want[..n]);
         let [idx, _] = MS_OS_20_DESCRIPTOR_INDEX.to_le_bytes();
         let set = data(e.handle(&setup([0xC0, MS_OS_20_VENDOR_CODE, 0, 0, idx, 0, 0xFF, 0]), 0));
-        assert_eq!(set, DESCRIPTORS.ms_os_20.unwrap());
-        // The capture's descriptors have neither.
-        let capture = Ep0::new(pad_identity::xinput::DESCRIPTORS_NO_CHANNEL, Vec::new());
-        let set = capture.handle(&setup([0xC0, MS_OS_20_VENDOR_CODE, 0, 0, idx, 0, 0xFF, 0]), 0);
+        assert_eq!(set, hid.ms_os_20.unwrap());
+        // XInput has no MS OS 2.0 set: the request stalls.
+        let set = ep0().handle(&setup([0xC0, MS_OS_20_VENDOR_CODE, 0, 0, idx, 0, 0xFF, 0]), 0);
         assert_eq!(set, Reply::Stall);
     }
 

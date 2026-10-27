@@ -8,7 +8,8 @@
 //! - [`global`]: the Global record's fields by name, the edits, and the
 //!   `get global` / `set global` flows.
 //! - [`find`]: the candidates in sysfs by VID:PID, and the passive
-//!   signature of the PC identities (the vendor interface).
+//!   signature of the PC identities (the vendor interface; in XInput the
+//!   serial number mark).
 //! - [`usbfs`]: the transport, control transfers on `/dev/bus/usb/BBB/DDD`.
 //!
 //! All the encoding is pad-proto's, the validation pad-config's.

@@ -51,8 +51,7 @@ storage-test = []
 xinput-if0 = []
 xinput-if01 = []
 # The fallback of the control channel (M2 part C): no vendor interface in
-# the PC identities (XInput is then the capture's four interfaces, byte
-# for byte); the channel answers on EP0 only.
+# HID and keyboard (XInput never has one); the channel answers on EP0 only.
 no-channel-interface = []
 
 [dependencies]

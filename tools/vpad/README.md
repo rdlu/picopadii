@@ -13,12 +13,17 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 (the Switch pad, 0f0d:0092) and `learn` (button *n* is GPIO *n*,
 1209:0003); the last four through hid-generic.
 
-The PC identities (`xinput`, `hid`, `keyboard`) have the control
-channel's vendor interface (M2 part C), as the firmware builds them, and
-`vpad` runs the firmware's own channel code behind it
-(`src/channel.rs`, through `pad-rp-host-tests`), on a RAM store that
-starts empty each run. EP0 answers the channel's requests in every
-identity but `learn`, the BOS, and the MS OS 2.0 set.
+`hid` and `keyboard` have the control channel's vendor interface (M2
+part C), as the firmware builds them, and `vpad` runs the firmware's own
+channel code behind it (`src/channel.rs`, through `pad-rp-host-tests`),
+on a RAM store that starts empty each run. EP0 answers the channel's
+requests in every identity but `learn`, the BOS, and (`hid`, `keyboard`)
+the MS OS 2.0 set. `xinput` has the four interfaces of a wired 360 pad
+only (Windows refused a fifth: Code 10, 2026-10-27): its channel is EP0
+only, and its serial number is the passive mark `PADP`
+(`pad_proto::usb::SERIAL_MARK`). The `channel_xinput` test checks that
+(four interfaces, xpad on interface 0, the serial, `Hello`, `Status` and
+`ListProfiles` on EP0); `channel_hid` checks the vendor interface.
 
 ## Set up (each boot)
 
@@ -115,12 +120,16 @@ is on the dummy UDC at once.
 
 The channel tests (M2 part C) start `vpad xinput` and `vpad hid` and
 check that the kernel driver (xpad, usbhid) binds only its own
-interfaces and that no driver takes the vendor interface (class
-`ff/70/02`). With usbfs access they then read the BOS and the MS OS 2.0
-set, send `Hello` and `Status` on EP0, claim the vendor interface, and
-on its interrupt endpoints send `Hello`, read `GetSection(Model)` in
-parts, and write a profile to slot 2 with `Begin`, `Put`, `Apply` and
-`Save`; `ListProfiles` on EP0 then shows it.
+interfaces. `channel_hid` checks that no driver takes the vendor
+interface (class `ff/70/02`); with usbfs access it then reads the BOS
+and the MS OS 2.0 set, sends `Hello` and `Status` on EP0, claims the
+vendor interface, and on its interrupt endpoints sends `Hello`, reads
+`GetSection(Model)` in parts, and writes a profile to slot 2 with
+`Begin`, `Put`, `Apply` and `Save`; `ListProfiles` on EP0 then shows
+it. `channel_xinput` checks the four interfaces and the serial mark in
+sysfs; with usbfs access, that the MS OS 2.0 request stalls and that
+`Hello` (without the vendor interface capability), `Status` and
+`ListProfiles` answer on EP0.
 
 The keyboard test presses keys only when it can open the evdev node and
 grab it (`EVIOCGRAB`), so nothing reaches the desktop. Keyboard nodes are

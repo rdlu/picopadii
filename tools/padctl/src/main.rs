@@ -12,8 +12,9 @@
 //! ```
 //!
 //! It finds the pad by our identities' VID:PID, leaves alone any device
-//! without the passive signature (the PC identities' vendor interface)
-//! or whose `Hello` is not `PADP`, and claims no interface: the kernel
+//! without the passive signature (the vendor interface in HID and
+//! keyboard, the serial number mark in XInput) or whose `Hello` is not
+//! `PADP`, and claims no interface: the kernel
 //! driver of interface 0 stays bound (src/usbfs.rs).
 
 use pad_proto::msg::{Cap, RestartTarget, status_flags};
@@ -56,7 +57,7 @@ fn find_pad(sys: &Path) -> Result<Found, String> {
                 eprintln!("{at}: left alone: {why}");
                 continue;
             }
-            Verdict::Signature | Verdict::Probe => {}
+            Verdict::Signature | Verdict::SerialMark | Verdict::Probe => {}
         }
         let dev = match UsbDev::open(&c.node()) {
             Ok(d) => d,

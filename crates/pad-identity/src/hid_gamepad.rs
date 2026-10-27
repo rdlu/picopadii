@@ -165,7 +165,7 @@ pub const DESCRIPTORS: Descriptors = Descriptors {
 };
 
 /// The MS OS 2.0 set: WinUSB on interface 1.
-pub const MS_OS_20: [u8; crate::channel::SET_LEN] = crate::channel::ms_os_20_set(1, false);
+pub const MS_OS_20: [u8; crate::channel::SET_LEN] = crate::channel::ms_os_20_set(1);
 
 /// The gamepad alone: the build without the vendor interface (the
 /// fallback; the channel is then EP0 only).

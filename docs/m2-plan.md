@@ -183,6 +183,9 @@ pause (one erase at a time, about 45 ms), and only when the user asks.
 - **A fifth interface in the XInput identity** (design §8.11): the
   channel's vendor interface. Windows and Linux must pass again with
   it. Fallback: a build option, and EP0 for that identity.
+  *Happened (2026-10-27):* Windows refused it (Code 10). XInput is the
+  four interfaces only, the channel on EP0, the serial number the
+  passive mark `PADP` ([m2-rounds](m2-rounds.md#windows-checks-2026-10-27)).
 - **The fork item that gated M2.** The roadmap says M2 waits for fork
   item 1 (config sections over the fork's channel), so gamepadii can
   pull the user's profiles before the switch. The S16 runs fork
@@ -233,11 +236,13 @@ round tries it). Details in control channel
 ("As built (M2 part C, firmware)") and §8.11.
 
 - **USB:** the vendor interface (`0xFF`/`0x70`/`0x02`, interrupt IN and
-  OUT, 64 bytes, 1 ms) in XInput (interface 4 of five), HID and keyboard
-  (interface 1 of two); MS OS 2.0 (BOS, vendor code `0x71`) binds WinUSB
-  to it only. Nothing for the Switch and learn. The channel's EP0
-  requests in every identity but learn. The `no-channel-interface`
-  feature builds the capture's descriptors (the channel on EP0 only).
+  OUT, 64 bytes, 1 ms) in HID and keyboard (interface 1 of two); MS OS
+  2.0 (BOS, vendor code `0x71`) binds WinUSB to it only. Nothing for
+  XInput (since 2026-10-27: the capture's four interfaces, the serial
+  mark `PADP`; it was interface 4 of five, which Windows refused), the
+  Switch and learn. The channel's EP0 requests in every identity but
+  learn. The `no-channel-interface` feature builds HID and keyboard
+  without it (the channel on EP0 only).
 - **Firmware:** `front.rs` (the USB side: copies only), `channel.rs`
   (core 1: the work), `link.rs` (the shared state, the vendor tasks, the
   edge queue). Every message of §8.10, the reply cache, transactions,
@@ -276,10 +281,14 @@ round tries it). Details in control channel
    shows the Xbox 360 controller (xusb22) and a WinUSB device for
    interface 4; the controller works in a game (XInput test). gamepadii
    (or a WinUSB test) opens the interface by the GUID and gets `Hello`.
+   *Failed (2026-10-27, Code 10).* Now: the four-interface XInput works
+   as the Xbox 360 controller in a game; no channel on Windows in
+   XInput.
 2. Windows: the HID and keyboard identities, the same (HID plus WinUSB).
-3. Linux: xpad binds interface 0 only (`/sys/bus/usb/devices/*:1.4/` has
-   no driver); the pad works in evtest; gamepadii talks to interface 4
-   and sees input events pushed.
+3. Linux: xpad binds interface 0 only; the pad works in evtest. In
+   XInput (four interfaces since 2026-10-27) the serial reads `PADP`
+   and gamepadii talks on EP0; in HID it talks to interface 1 and sees
+   input events pushed.
 4. Linux: `Status` on EP0 with nothing claimed (waybar's path).
 5. The Switch (1, and 2 if at hand): the HORI identity is unchanged (no
    fifth interface, no BOS); the pad works in a game.

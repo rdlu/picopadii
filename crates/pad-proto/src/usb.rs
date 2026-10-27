@@ -1,5 +1,6 @@
-//! The USB side of the channel: the setup packet of EP0 and the vendor
-//! interface of the PC identities (design §8.11). Plain numbers; no USB
+//! The USB side of the channel: the setup packet of EP0, the vendor
+//! interface of the HID gamepad and the keyboard, and the serial number
+//! mark of XInput (design §8.11). Plain numbers; no USB
 //! stack types.
 //!
 //! **Why these values.** Each must differ from what a host or a driver
@@ -20,7 +21,7 @@
 //!   `0x01` and `0x81`; vendors `045E`, `0F0D` and `1209`, the last for the
 //!   Ardwiino pads) and subclass `0x47` protocol `0xD0` (the Xbox One path,
 //!   `045E` and `0F0D`). No entry anywhere has subclass `0x70`, so no
-//!   driver binds the fifth interface. usbhid matches class `0x03` only.
+//!   driver binds the vendor interface. usbhid matches class `0x03` only.
 //!   On Windows, xusb22 matches `Class_FF&SubClass_5D&Prot_01` and the
 //!   `XUSB10` compatible ID; xboxgip matches subclass `0x47`. WinUSB binds
 //!   our interface through its MS OS 2.0 compatible ID.
@@ -77,20 +78,32 @@ pub const EP_OUT: u8 = 0x07;
 /// `SetupDiGetClassDevs` with `DIGCF_DEVICEINTERFACE`).
 pub const DEVICE_INTERFACE_GUID: &str = "{322E3D9D-9982-41F8-9303-AB4256016C2F}";
 
+/// The serial number string (`iSerialNumber`) of the `xinput` identity
+/// (`045E:028E`): `PADP`, the [`Hello`](crate::msg::Hello) magic, where a
+/// real Xbox 360 pad has its own serial. A passive mark, read in sysfs
+/// (`serial`) or from the device descriptor's string before any request:
+/// a host may treat a `045E:028E` device whose serial starts with it as
+/// likely a pad of this protocol, and send the EP0 `Hello`; only `Hello`
+/// proves it. Fixed: it never changes with the version.
+pub const SERIAL_MARK: &str = "PADP";
+
 /// The USB identities of this firmware, for a host to find a pad:
 /// `(vendor ID, product ID, name, has the vendor interface)`. The values
 /// are pad-identity's (a test checks them); the name is the input mode's
 /// CDDL name, and `config` the config identity (§8.6, M4).
 ///
 /// The vendor interface (class [`INTERFACE_CLASS`], subclass
-/// [`INTERFACE_SUBCLASS`], string [`INTERFACE_STRING`]) is in the PC
-/// identities (§8.11); the console identity (`switch`) and the learn
-/// identity have EP0 only. `045E:028E` and `0F0D:0092` are borrowed IDs of
-/// real products: only the vendor interface (read in sysfs) or `Hello`
-/// proves the pad. The config identity's own bulk interface is M4 and is
-/// not counted here.
+/// [`INTERFACE_SUBCLASS`], string [`INTERFACE_STRING`]) is in the HID
+/// gamepad and the keyboard only (§8.11). The others answer on EP0 only:
+/// `xinput` (with the vendor interface as a fifth one, Windows gave the
+/// whole device to its Xbox 360 driver, which failed: Code 10,
+/// 2026-10-27), the console identity (`switch`) and the learn identity.
+/// `045E:028E` and `0F0D:0092` are borrowed IDs of real products: only
+/// `Hello` proves the pad (on `045E:028E`, [`SERIAL_MARK`] hints at it
+/// first). The config identity's own bulk interface is M4 and is not
+/// counted here.
 pub const IDENTITIES: [(u16, u16, &str, bool); 6] = [
-    (0x045E, 0x028E, "xinput", true),
+    (0x045E, 0x028E, "xinput", false),
     (0x1209, 0x0001, "hid", true),
     (0x1209, 0x0002, "keyboard", true),
     (0x0F0D, 0x0092, "switch", false),

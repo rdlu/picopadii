@@ -1,7 +1,6 @@
 //! The control channel's vendor interface (design §8.11), as data: the
-//! fifth interface of the XInput identity and the second of the HID
-//! gamepad and the keyboard, and the Microsoft OS 2.0 descriptors that
-//! bind WinUSB to it, and to it only.
+//! second interface of the HID gamepad and the keyboard, and the
+//! Microsoft OS 2.0 descriptors that bind WinUSB to it, and to it only.
 //!
 //! - **The interface:** class `0xFF`, subclass `0x70`, protocol `0x02`
 //!   (the framing's major), the string `pad-proto control channel` (the
@@ -17,14 +16,15 @@
 //!   interface GUID [`DEVICE_INTERFACE_GUID`]: Windows binds WinUSB to
 //!   this interface and nothing else. The host reads the set with the
 //!   vendor request [`MS_OS_20_VENDOR_CODE`], `wIndex` 7.
-//! - **XInput only:** the device class is `0xFF` (not composite), so
-//!   Windows would give the whole device to one driver. The set's
-//!   device-level CCGP feature asks Windows to load its composite driver
-//!   (usbccgp) all the same: each interface becomes a function of its
-//!   own, xusb22 takes the gamepad by its `Class_FF&SubClass_5D&Prot_01`
-//!   compatible ID, WinUSB takes the vendor interface. A hardware round
-//!   must check this on Windows (docs/m2-plan.md); the fallback is the
-//!   firmware's build without the vendor interface.
+//! - **Not in XInput:** the XInput identity (045e:028e, device class
+//!   `0xFF`) had the vendor interface as a fifth one, with the set's
+//!   device-level CCGP feature to ask Windows for its composite driver.
+//!   Windows refused it (2026-10-27): xusb22 matches 045e:028e itself,
+//!   took the whole device despite CCGP, and failed with Code 10. So the
+//!   XInput identity has the four interfaces of a real 360 pad only, and
+//!   the channel answers there on EP0, as in the console identity. The
+//!   CCGP feature is gone: the planned XInput++ mode (M4) is a composite
+//!   device (class 0) with its own IDs and does not need it.
 
 use crate::descriptors::{Endpoint, EndpointKind::Interrupt, Interface};
 
@@ -84,32 +84,23 @@ const REGISTRY_LEN: usize = 10 + NAME_LEN + DATA_LEN;
 const COMPATIBLE_LEN: usize = 20;
 const FUNCTION_LEN: usize = 8 + COMPATIBLE_LEN + REGISTRY_LEN;
 const CONFIGURATION_LEN: usize = 8 + FUNCTION_LEN;
-const CCGP_LEN: usize = 4;
 
-/// The set's length without and with the CCGP feature.
+/// The set's length.
 pub const SET_LEN: usize = 10 + CONFIGURATION_LEN;
-pub const SET_LEN_CCGP: usize = SET_LEN + CCGP_LEN;
 
 /// The MS OS 2.0 descriptor set (Microsoft OS 2.0 Descriptors
-/// Specification, July 2018): the set header; with `ccgp`, the CCGP
-/// device feature; one configuration subset (configuration index 0) with
+/// Specification, July 2018): the set header; one configuration subset (configuration index 0) with
 /// one function subset for `first_interface` (the vendor interface): the
 /// `WINUSB` compatible ID and the `DeviceInterfaceGUIDs` registry
-/// property. `N` is [`SET_LEN`] or [`SET_LEN_CCGP`].
-pub const fn ms_os_20_set<const N: usize>(first_interface: u8, ccgp: bool) -> [u8; N] {
-    assert!(N == if ccgp { SET_LEN_CCGP } else { SET_LEN });
-    let mut b = [0u8; N];
+/// property.
+pub const fn ms_os_20_set(first_interface: u8) -> [u8; SET_LEN] {
+    let mut b = [0u8; SET_LEN];
     let mut at = 0;
     // Set header: wLength 10, MS_OS_20_SET_HEADER_DESCRIPTOR (0).
     at = put16(&mut b, at, 10);
     at = put16(&mut b, at, 0x00);
     at = put32(&mut b, at, WINDOWS_VERSION);
-    at = put16(&mut b, at, N as u16);
-    if ccgp {
-        // MS_OS_20_FEATURE_CCGP_DEVICE (6).
-        at = put16(&mut b, at, CCGP_LEN as u16);
-        at = put16(&mut b, at, 0x06);
-    }
+    at = put16(&mut b, at, SET_LEN as u16);
     // Configuration subset header (1): configuration 0.
     at = put16(&mut b, at, 8);
     at = put16(&mut b, at, 0x01);
@@ -142,7 +133,7 @@ pub const fn ms_os_20_set<const N: usize>(first_interface: u8, ccgp: bool) -> [u
     at = put_utf16(&mut b, at, NAME.as_bytes(), 1);
     at = put16(&mut b, at, DATA_LEN as u16);
     at = put_utf16(&mut b, at, DEVICE_INTERFACE_GUID.as_bytes(), 2);
-    assert!(at == N);
+    assert!(at == SET_LEN);
     b
 }
 

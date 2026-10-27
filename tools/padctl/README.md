@@ -76,9 +76,13 @@ channel: hold the boot button instead.
 
 **What it leaves alone.** VID:PID does not prove the pad: XInput and
 Switch borrow real products' IDs, and the GP2040-CE fork uses some of
-ours. In the PC identities padctl first looks in sysfs for the vendor
-interface (class `ff`, subclass `70`, the string "pad-proto control
-channel"); a device without it gets no request at all. Then `Hello`
+ours. In the PC identities padctl first looks in sysfs for a passive
+signature: in HID and keyboard the vendor interface (class `ff`,
+subclass `70`, the string "pad-proto control channel"); in XInput, which
+has no vendor interface (Windows refused it), the serial number
+(`serial`) starting with `PADP` (pad-proto's `SERIAL_MARK`; a real 360
+pad has its own serial). A device without it gets no request at all.
+Then `Hello`
 must answer with the magic `PADP` and major 2; a device that stalls the
 request or answers otherwise is reported and left alone.
 

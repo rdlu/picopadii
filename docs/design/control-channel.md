@@ -828,19 +828,24 @@ it on the RAM config, as the system layer's quick functions do (the
 change is unsaved; a profile switch over unsaved changes shows "Unsaved
 changes, save first" and does not switch).
 
-**Descriptors** (`pad-identity`): the XInput identity has five
-interfaces (the capture's four, then the vendor interface 4 on EP
-`0x87`/`0x07`), bcdUSB `0x0210`, a BOS with the MS OS 2.0 platform
-capability, and a descriptor set with the CCGP device feature (the
-device class is `0xFF`, so Windows splits the functions only with it)
-and a function subset for interface 4: the `WINUSB` compatible ID and
-the device interface GUID `{322E3D9D-9982-41F8-9303-AB4256016C2F}`. The
-HID and keyboard identities have two interfaces (the vendor one is 1)
-and the same set without the CCGP feature. The Switch and learn identities have neither; the
-Switch keeps the channel on EP0. The capture stays as a fixture
-(`DESCRIPTORS_NO_CHANNEL`), and the `no-channel-interface` feature
-builds it (`pad-rp-rp2040-m1-no-channel.uf2`): the channel then runs on
-EP0 only.
+**Descriptors** (`pad-identity`): the HID and keyboard identities have
+two interfaces (the vendor one is 1, on EP `0x87`/`0x07`), bcdUSB
+`0x0210`, a BOS with the MS OS 2.0 platform capability, and a
+descriptor set with a function subset for interface 1: the `WINUSB`
+compatible ID and the device interface GUID
+`{322E3D9D-9982-41F8-9303-AB4256016C2F}`. The `no-channel-interface`
+feature builds them without it (`pad-rp-rp2040-m1-no-channel.uf2`): the
+channel then runs on EP0 only. The XInput, Switch and learn identities
+have neither; XInput and the Switch keep the channel on EP0.
+
+*Changed 2026-10-27:* XInput first had the vendor interface as a fifth
+(bcdUSB 2.10, and a set with the CCGP device feature, as the device
+class is `0xFF`). Windows refused it (§8.11, "Windows result"), so
+XInput is the capture's four interfaces again, byte for byte, and the
+CCGP feature is gone from `pad-identity`. Its serial number string is
+now the passive mark `PADP` (`pad_proto::usb::SERIAL_MARK`) instead of
+the capture's `035362E`; `iSerialNumber`, bcdDevice, VID:PID and the
+other strings are the capture's.
 
 **Sizes** (RP2040, release, default build, `arm-none-eabi-size`, against
 part G): flash 171 272 → 261 192 bytes (+89 920: pad-proto's messages and
@@ -890,6 +895,15 @@ Windows the channel in M2, with no restart into the config identity.
   pass again with the fifth interface (M2 hardware round). If a host
   rejects it, the vendor interface becomes a build option and that
   identity falls back to EP0.
+- **Windows result (2026-10-27): rejected.** xusb22 matches 045e:028e
+  itself, took the whole device despite the MS OS 2.0 CCGP feature, and
+  failed (Code 10, no `MI_00` hardware ID). So XInput has the four
+  interfaces of a real 360 pad and **the channel on EP0 only**, as in
+  the Switch identity: on Linux padctl and gamepadii use EP0 (no pushed
+  events in XInput); on Windows the channel needs HID mode, or the
+  planned XInput++ mode (M4: our own IDs, a composite device, xusb22 on
+  interface 0 through the `XUSB10` compatible ID, WinUSB on the
+  channel's interface; [decisions](../decisions.md)).
 
 **The setup packet is our own**, not the fork's `0x47` / `0x50nn`.
 One HELLO that finds both firmwares was the only reason to keep it.
@@ -910,13 +924,16 @@ The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
   borrowed IDs the match stays "likely" until `Hello` confirms it.
 - **A passive signature, before any vendor request.** VID:PID never
   proves the pad (XInput and the console identities borrow real IDs).
-  In the PC identities gamepadii reads sysfs: the fifth interface's
+  In HID and keyboard gamepadii reads sysfs: the vendor interface's
   class, subclass, protocol and its interface string (a fixed text in
-  `pad-proto`). Then it sends `Hello` only to confirm and to read the
-  version. A real Xbox 360 pad never gets a vendor request. In the
-  console identities (no fifth interface) gamepadii sends one EP0
-  `Hello`; a fixed serial-string pattern is a second passive hint if the
-  console accepts it (to test on the Switch 1 and 2).
+  `pad-proto`). In XInput (no vendor interface since 2026-10-27) it
+  reads the device's serial number: it starts with `PADP`
+  (`pad_proto::usb::SERIAL_MARK`, the `Hello` magic), where a real 360
+  pad has its own serial. Then it sends `Hello` only to confirm and to
+  read the version. A real Xbox 360 pad never gets a vendor request. In
+  the Switch identity (no vendor interface) gamepadii sends one EP0
+  `Hello`; the same serial mark is a second passive hint if the console
+  accepts it (to test on the Switch 1 and 2).
 - The udev rule for the new interface is gamepadii's (usbfs is per
   device, so the rule shape stays; it adds the test PIDs). The owner
   installs it.
@@ -942,7 +959,10 @@ OS 2.0 set, `Hello` and `Status` on EP0, then on the interface `Hello`,
 `GetSection(Model)`, `Begin`/`Put`/`Apply`/`Save`). Not yet tried on
 real hosts: Windows with the five-interface XInput identity (xusb22 on
 interface 0, WinUSB on 4 through the CCGP subset) is the first item of
-the next hardware round.
+the next hardware round. *Later (2026-10-27):* Windows refused it (above);
+XInput is four interfaces with the channel on EP0 and the serial mark,
+and `channel_xinput` now checks that (four interfaces, xpad on
+interface 0, the serial, `Hello`, `Status` and `ListProfiles` on EP0).
 
 **A host's restart, step by step (padctl, 2026-10-27).** What the
 first host on EP0 (`tools/padctl`) does, from the code above; it was

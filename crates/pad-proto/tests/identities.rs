@@ -17,9 +17,9 @@ fn the_ids_are_pad_identitys() {
     }
     // The config identity (M4) is not in pad-identity yet: §8.6's test PID.
     assert_eq!(ids("config"), (0x1209, 0x0004));
-    // The PC identities have the vendor interface; the others EP0 only.
+    // HID and the keyboard have the vendor interface; the others EP0 only.
     let with: Vec<&str> = IDENTITIES.iter().filter(|i| i.3).map(|i| i.2).collect();
-    assert_eq!(with, ["xinput", "hid", "keyboard"]);
+    assert_eq!(with, ["hid", "keyboard"]);
     // The names are the input modes' CDDL names (and `config`).
     for (_, _, name, _) in IDENTITIES {
         assert!(pad_proto::CDDL.contains(&format!("{name}: ")) || name == "config", "{name}");
@@ -49,5 +49,17 @@ fn the_vendor_interface_is_pad_identitys() {
     ] {
         let has = IDENTITIES.iter().find(|i| i.2 == name).unwrap().3;
         assert_eq!(d.channel_interface().is_some(), has, "{name}");
+    }
+}
+
+/// The `xinput` identity's serial number carries the passive mark; the
+/// other identities have no serial (and so no false mark).
+#[test]
+fn the_xinput_serial_is_the_mark() {
+    use pad_proto::usb::SERIAL_MARK;
+    assert!(xinput::DESCRIPTORS.device.serial.starts_with(SERIAL_MARK));
+    assert_eq!(SERIAL_MARK.as_bytes(), pad_proto::HELLO_MAGIC.to_be_bytes());
+    for d in [hid_gamepad::DESCRIPTORS, keyboard::DESCRIPTORS, hori::DESCRIPTORS, learn::DESCRIPTORS] {
+        assert!(!d.device.serial.starts_with(SERIAL_MARK), "{:04x}", d.device.product_id);
     }
 }

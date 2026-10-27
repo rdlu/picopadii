@@ -13,7 +13,6 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     let mut sets: Vec<_> = Mode::ALL.iter().map(|m| (m.name(), m.descriptors())).collect();
     sets.push(("XInput if0", &xinput::DESCRIPTORS_IF0));
     sets.push(("XInput if01", &xinput::DESCRIPTORS_IF01));
-    sets.push(("XInput, no channel", &xinput::DESCRIPTORS_NO_CHANNEL));
     sets.push(("HID, no channel", &hid_gamepad::DESCRIPTORS_NO_CHANNEL));
     sets.push(("keyboard, no channel", &keyboard::DESCRIPTORS_NO_CHANNEL));
     sets
@@ -21,8 +20,9 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
 
 /// The control channel (M2 part C): HID and keyboard have the vendor
 /// interface (none with `no-channel-interface`); XInput (Windows, Code 10
-/// with it, 2026-10-27), the Switch and learn mode have not; a channel frame, the MS OS 2.0 set and the BOS fit
-/// the firmware's buffers (`main.rs`: 64 bytes of BOS).
+/// with it, 2026-10-27), the Switch and learn mode have not; a channel
+/// frame, the MS OS 2.0 set and the BOS fit the firmware's buffers
+/// (`main.rs`: 64 bytes of BOS).
 #[test]
 fn the_channel_fits_and_is_where_it_should_be() {
     for mode in Mode::ALL {

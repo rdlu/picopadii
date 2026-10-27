@@ -1,7 +1,7 @@
 //! The control channel's vendor interface in the PC identities (M2 part
-//! C, design §8.11): the XInput identity's fifth interface and the second
-//! interface of the HID gamepad and the keyboard, their BOS and MS OS 2.0
-//! descriptors.
+//! C, design §8.11): the second interface of the HID gamepad and the
+//! keyboard, their BOS and MS OS 2.0 descriptors. The XInput identity has
+//! none (Windows, Code 10 with it: `src/channel.rs`).
 //!
 //! The capture of the real device stays the reference
 //! (`xinput-s16-gp2040.bin`, `tests/xinput_descriptors.rs`); the
@@ -43,11 +43,10 @@ fn bos(d: &Descriptors) -> Vec<u8> {
 
 const CAPTURE: &[u8] = include_bytes!("fixtures/xinput-s16-gp2040.bin");
 
-/// The PC identities with the vendor interface, its index, and the
+/// The identities with the vendor interface (HID, keyboard), its index, and the
 /// fixtures' name.
-fn with_channel() -> [(&'static str, Descriptors, Descriptors, usize); 3] {
+fn with_channel() -> [(&'static str, Descriptors, Descriptors, usize); 2] {
     [
-        ("xinput", xinput::DESCRIPTORS, xinput::DESCRIPTORS_NO_CHANNEL, 4),
         ("hid", hid_gamepad::DESCRIPTORS, hid_gamepad::DESCRIPTORS_NO_CHANNEL, 1),
         ("keyboard", keyboard::DESCRIPTORS, keyboard::DESCRIPTORS_NO_CHANNEL, 1),
     ]
@@ -93,17 +92,17 @@ fn the_vendor_interface_is_added_after_the_identitys_own() {
     }
 }
 
+/// XInput: the capture's four interfaces, byte for byte, and no BOS
+/// capability but the USB 2.0 extension (bcdUSB 2.00: a host does not
+/// ask for it). The channel is on EP0 only.
 #[test]
-fn the_xinput_set_is_the_capture_and_a_fifth_interface() {
-    // Without the channel: the capture, byte for byte.
-    assert_eq!(sysfs(&xinput::DESCRIPTORS_NO_CHANNEL), CAPTURE);
-    // With it: the capture's configuration, then the vendor interface.
-    let with = config(&xinput::DESCRIPTORS);
-    assert_eq!(with[5..CAPTURE.len() - 18], CAPTURE[18 + 5..]);
-    // The XSM3 string stays index 4; the channel's is 5.
-    let p = parse(&with);
-    assert_eq!(p.interfaces[3].2, 4);
-    assert_eq!(p.interfaces[4].2, 5);
+fn the_xinput_set_is_the_capture_without_a_vendor_interface() {
+    let d = xinput::DESCRIPTORS;
+    assert_eq!(sysfs(&d), CAPTURE);
+    assert_eq!(d.channel_interface(), None);
+    assert_eq!(d.ms_os_20, None);
+    assert_eq!(parse(&config(&d)).interfaces.len(), 4);
+    assert_eq!(bos(&d), [5, 0x0F, 12, 0, 1, 7, 0x10, 0x02, 0, 0, 0, 0]);
 }
 
 #[test]
@@ -219,9 +218,8 @@ fn ms_os_20_binds_winusb_to_the_vendor_interface_only() {
             ms,
             MsOs {
                 windows: 0x0603_0000,
-                // XInput's device class is 0xFF: Windows loads its
-                // composite driver only when asked.
-                ccgp: name == "xinput",
+                // No CCGP feature: both are composite devices (class 0).
+                ccgp: false,
                 functions: vec![(at as u8, "WINUSB".into(), guids)],
             },
             "{name}"

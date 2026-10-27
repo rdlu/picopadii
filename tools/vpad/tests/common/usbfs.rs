@@ -198,6 +198,49 @@ pub fn reply(f: &[u8]) -> Reply<'_> {
     }
 }
 
+/// The channel of an identity without the vendor interface (XInput, the
+/// Switch): the device has the identity's interfaces only, and with usbfs
+/// access the MS OS 2.0 request stalls, and `Hello` (without the
+/// vendor interface capability), `Status` and `ListProfiles` answer on
+/// EP0.
+pub fn check_ep0_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
+    use pad_proto::msg::*;
+
+    assert_eq!(d.channel_interface(), None, "the identity has no vendor interface");
+    let count: usize = fs::read_to_string(usb.join("bNumInterfaces")).unwrap().trim().parse().unwrap();
+    assert_eq!(count, d.interfaces.len(), "bNumInterfaces");
+    for n in 0..count as u8 {
+        let sub = interface_attr(usb, n, "bInterfaceSubClass");
+        assert_ne!(sub, "70", "interface {n}: no vendor interface");
+    }
+
+    let Some(dev) = UsbDev::open(usb, test) else { return };
+    let mut buf = vec![0u8; 256];
+    let set = dev.control(
+        0xC0,
+        pad_identity::channel::MS_OS_20_VENDOR_CODE,
+        0,
+        pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX,
+        &mut buf,
+    );
+    assert!(set.is_err(), "no MS OS 2.0 set: {set:02x?}");
+
+    let f = dev.ep0(Ep0Op::Hello(Hello { nonce: 0x0BAD }), &[]).expect("EP0 Hello");
+    let Reply::Hello(h) = reply(&f) else { panic!("EP0 Hello: {f:02x?}") };
+    assert_eq!((h.magic, h.major, h.nonce), (pad_proto::HELLO_MAGIC, pad_proto::MAJOR, 0x0BAD));
+    assert!(!h.capabilities.has(Cap::VendorInterface), "no vendor interface capability");
+    let Reply::Status(_) = reply(&dev.ep0(Ep0Op::Status, &[]).expect("EP0 Status")) else { panic!() };
+    let Reply::ListProfiles(l) = reply(&dev.ep0(Ep0Op::ListProfiles(ListProfiles { first: 0 }), &[]).unwrap()) else {
+        panic!()
+    };
+    note(&format!(
+        "vpad: the channel on EP0: Hello (board {}, model {}), Status, ListProfiles ({} entries); no MS OS 2.0 set",
+        h.board,
+        h.model_id,
+        l.entries.len()
+    ));
+}
+
 /// What both channel tests check once the pad is up: the vendor
 /// interface is as declared and no driver has it; then, with usbfs
 /// access, the BOS and the MS OS 2.0 set, `Hello` and `Status` on EP0,

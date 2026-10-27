@@ -9,7 +9,8 @@
 //! tests: the EP0 dispatcher ([`ep0`]), the endpoint plan
 //! ([`endpoints`]) and the input script ([`script`]). [`raw`] is the thin
 //! ioctl layer; [`gadget`] joins them. [`channel`] is the control
-//! channel of the PC identities, the firmware's own code.
+//! channel (EP0, and the vendor interface of HID and keyboard), the
+//! firmware's own code.
 
 pub mod channel;
 pub mod endpoints;
