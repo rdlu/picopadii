@@ -508,3 +508,8 @@ and no crash record. Pass.
 The `storage-test` build's combo (Start + Capture held) did nothing on
 the S16 (`#0`, no save, no floppy): not found yet; it was never run on
 hardware before. Its own loop is not needed for this test.
+
+| Round 15 | Result |
+|---|---|
+| H1–H5. Hold row | pass |
+| Z1–Z6. Zen page, tap setting, ZEN key | pass |
