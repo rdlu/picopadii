@@ -272,3 +272,11 @@ decision. Each line links to the section that has the details.
   ([roadmap](roadmap.md))
 - embassy-rp and embassy-usb for the draft, to confirm in M0.
   ([§10](design/rust-stack.md))
+- **Versions are year.week.fix** (owner, 2026-10-27), from the pre-release
+  phase on: `2026.44` is the release of ISO week 44 of 2026, and
+  `2026.44.1` its first hotfix. The week has no leading zero (`2026.5`),
+  as semver needs. Cargo needs three numbers, so the crates carry
+  `2026.44.0` for `2026.44`; the tag and the Info page show `2026.44`.
+  Take the year and the week from the ISO week (`date +%G.%V`): at the
+  turn of the year they differ from the calendar year (2027-01-01 is in
+  `2026.53`).

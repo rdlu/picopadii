@@ -1043,7 +1043,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "pad-boards"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "serde",
  "toml",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "pad-config"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "heapless 0.9.3",
  "minicbor",
@@ -1061,18 +1061,18 @@ dependencies = [
 
 [[package]]
 name = "pad-core"
-version = "0.0.0"
+version = "2026.44.0"
 
 [[package]]
 name = "pad-identity"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "pad-core",
 ]
 
 [[package]]
 name = "pad-proto"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "heapless 0.9.3",
  "minicbor",
@@ -1082,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "pad-rp"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "pad-screen"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "embedded-graphics",
  "pad-boards",
@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "pad-store"
-version = "0.0.0"
+version = "2026.44.0"
 dependencies = [
  "defmt",
  "embedded-storage-async",
