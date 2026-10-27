@@ -1343,6 +1343,14 @@ impl Actions {
             }
         }
         a.shift = a.normal;
+        // Fn + a key with no shift entry toggles its turbo (round 12).
+        for k in model.keys {
+            if profile.fn_toggles_turbo(model, k.id)
+                && let Some(x) = a.shift.get_mut(k.gpio as usize)
+            {
+                *x = Some(pad_config::KeyAction::Turbo);
+            }
+        }
         for (k, act) in profile.shift.iter() {
             if let Some(key) = model.key(k)
                 && let Some(x) = a.shift.get_mut(key.gpio as usize)
@@ -1360,7 +1368,8 @@ impl Actions {
         (0..32u32).filter(move |g| changed & (1 << g) != 0 && self.key[*g as usize] != 255).map(move |g| {
             let bit = 1 << g;
             let action = if e.shifted & bit != 0 {
-                self.shift[g as usize]
+                // A turbo toggle ran on the config, not as a key.
+                self.shift[g as usize].filter(|a| *a != pad_config::KeyAction::Turbo)
             } else if e.game & bit != 0 {
                 self.normal[g as usize]
             } else {

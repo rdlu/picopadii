@@ -98,6 +98,9 @@ pub struct Snapshot {
     /// The keyboard LEDs from the host (keyboard mode): bit 0 Num Lock,
     /// 1 Caps Lock, 2 Scroll Lock.
     pub host_leds: u8,
+    /// The GPIOs with turbo on, as the input loop runs them (written
+    /// when a runtime is taken): the screen's turbo rings.
+    pub turbo: u64,
     /// The active config.
     pub config: ConfigView,
 }
@@ -124,6 +127,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     dpad_seen: Dpad::NONE,
     rumble: (0, 0),
     host_leds: 0,
+    turbo: 0,
     config: ConfigView {
         slot: 0,
         name: Name::EMPTY,

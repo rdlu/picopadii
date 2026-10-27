@@ -19,22 +19,76 @@ fn each_model_keeps_only_its_keys() {
     assert!(s16.shift.is_empty());
 }
 
-/// The shift layer: the pin map with each shift entry laid over it.
+/// The shift layer: the pin map with each shift entry laid over it; a
+/// key with no entry toggles turbo (round 12), so it gives nothing,
+/// except the special keys and the Fn key.
 #[test]
 fn shift_map_lays_the_shift_layer_over_the_pin_map() {
     use pad_core::{Action, Buttons};
     let mut p = factory_default(&S16);
     let (base, _) = p.to_runtime(&S16);
-    assert_eq!(p.shift_map(&S16, &base), base, "an empty shift layer changes nothing");
+    let gpio = |k| S16.key(k).unwrap().gpio as usize;
+    let empty = p.shift_map(&S16, &base);
+    for k in S16.keys {
+        let g = k.gpio as usize;
+        if SPECIAL_KEYS.contains(&k.id) || Some(k.id) == S16.fn_key {
+            assert_eq!(empty.0[g], base.0[g], "{:?} keeps its action", k.id);
+        } else {
+            assert_eq!(empty.0[g], Action::None, "{:?} toggles turbo", k.id);
+        }
+    }
     p.shift.set(keys::B1, KeyAction::Button(Button::North)).unwrap();
     p.shift.set(keys::B2, KeyAction::None).unwrap();
     p.shift.set(keys::B3, KeyAction::Turbo).unwrap();
+    p.shift.set(keys::L1, KeyAction::SocdCycle).unwrap();
     let shift = p.shift_map(&S16, &base);
-    let gpio = |k| S16.key(k).unwrap().gpio as usize;
     assert_eq!(shift.0[gpio(keys::B1)], Action::Button(Buttons::NORTH));
     assert_eq!(shift.0[gpio(keys::B2)], Action::None);
-    assert_eq!(shift.0[gpio(keys::B3)], Action::None, "turbo: no engine yet");
-    assert_eq!(shift.0[gpio(keys::B4)], base.0[gpio(keys::B4)]);
+    assert_eq!(shift.0[gpio(keys::B3)], Action::None);
+    assert_eq!(shift.0[gpio(keys::B4)], Action::None);
+    assert_eq!(shift.0[gpio(keys::S2)], base.0[gpio(keys::S2)]);
+    // Which Fn + key presses toggle turbo: no entry, or `turbo`.
+    let toggles = p.turbo_toggle_pins(&S16);
+    let bit = |k| 1u64 << gpio(k);
+    for (k, want) in [
+        (keys::B1, false),
+        (keys::B2, false),
+        (keys::B3, true),
+        (keys::B4, true),
+        (keys::L1, false),
+        (keys::UP, true),
+        (keys::S1, false),
+        (keys::S2, false),
+        (keys::A1, false),
+        (keys::A2, false),
+        (keys::TURBO, false),
+    ] {
+        assert_eq!(toggles & bit(k) != 0, want, "{k:?}");
+        assert_eq!(p.fn_toggles_turbo(&S16, k), want, "{k:?}");
+    }
+}
+
+/// The turbo keys: a toggle adds and removes; the special keys and the
+/// Fn key never take turbo; the pins leave out a key that cannot have it.
+#[test]
+fn turbo_toggles_and_pins() {
+    let mut p = factory_default(&S16);
+    assert!(p.turbo.is_empty());
+    assert_eq!(p.toggle_turbo(&S16, keys::B1), Some(true));
+    assert_eq!(p.toggle_turbo(&S16, keys::LEFT), Some(true));
+    assert_eq!(p.toggle_turbo(&S16, keys::B1), Some(false));
+    assert_eq!(p.toggle_turbo(&S16, keys::B1), Some(true));
+    for k in [keys::S1, keys::S2, keys::A1, keys::A2, keys::TURBO] {
+        assert_eq!(p.toggle_turbo(&S16, k), None, "{k:?}");
+    }
+    // The S13 has no second L3.
+    assert_eq!(p.toggle_turbo(&S13, keys::L3B), None);
+    let gpio = |k| S16.key(k).unwrap().gpio;
+    assert_eq!(p.turbo_pins(&S16), 1u64 << gpio(keys::B1) | 1u64 << gpio(keys::LEFT));
+    // A record may name a special key (validation allows any key of the
+    // model): kept, never run.
+    p.turbo.insert(keys::S2).unwrap();
+    assert_eq!(p.turbo_pins(&S16), 1u64 << gpio(keys::B1) | 1u64 << gpio(keys::LEFT));
 }
 
 #[test]

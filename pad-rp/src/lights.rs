@@ -2,10 +2,11 @@
 //! idle, white under a pressed key, red for rumble (XInput), green idle
 //! while the host has Caps Lock on (keyboard mode). The global LED
 //! brightness scales them (the factory 37 % is the M1 colours; 0 is
-//! off).
+//! off). The zen mode shows a tenth of it, its off state none
+//! ([`crate::zen`]).
 
 use crate::board::{LED_COUNT, LED_PINS};
-use crate::snapshot;
+use crate::{snapshot, zen};
 use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_time::{Duration, Ticker};
@@ -24,7 +25,8 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>) {
     let mut frame = [IDLE; LED_COUNT];
     loop {
         let s = snapshot::read();
-        let level = u16::from(s.config.led_brightness.min(pad_config::MAX_LED_BRIGHTNESS));
+        let level = zen::shown().led_level(s.config.led_brightness.min(pad_config::MAX_LED_BRIGHTNESS));
+        let level = u16::from(level);
         let scale = |c: RGB8| {
             let f = |v: u8| (u16::from(v) * level / u16::from(pad_config::DEFAULT_LED_BRIGHTNESS)).min(255) as u8;
             RGB8::new(f(c.r), f(c.g), f(c.b))

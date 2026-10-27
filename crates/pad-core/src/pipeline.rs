@@ -6,7 +6,9 @@
 //! 2. `map`: [`PinSample`] × [`PinMap`] → buttons, D-pad (and `raw_dpad`);
 //! 3. direction modifiers: invert X/Y, then 4-way ([`FourWay`]);
 //! 4. SOCD ([`Socd`]);
-//! 5. D-pad mode: the directions go out as the D-pad or one stick.
+//! 5. turbo: the turbo keys in their off half lose their buttons, and
+//!    the directions only they give ([`Turbo`], after SOCD);
+//! 6. D-pad mode: the directions go out as the D-pad or one stick.
 //!
 //! The later stages of §6.4 (analog inputs, button modifiers, hotkeys)
 //! come with their features.
@@ -20,7 +22,8 @@ use crate::directions::{DpadMode, FourWay, invert};
 use crate::fnkey::KeyPass;
 use crate::map::{Action, map_layered};
 use crate::socd::{Socd, SocdMode};
-use crate::{Debouncer, Frame, PinMap, PinSample, map};
+use crate::turbo::Turbo;
+use crate::{Buttons, Debouncer, Dpad, Frame, PinMap, PinSample, map};
 
 /// The settings of the direction stages. Plain data; a hotkey or the
 /// config changes them between passes.
@@ -49,21 +52,33 @@ impl Settings {
     }
 }
 
-/// The pipeline with its state: the debounce timestamps and the press
-/// orders of 4-way and SOCD. One per pad, owned by the input loop.
+/// The pipeline with its state: the debounce timestamps, the press
+/// orders of 4-way and SOCD, the turbo phases. One per pad, owned by the
+/// input loop.
 #[derive(Clone, Debug)]
 pub struct Pipeline {
     pub settings: Settings,
+    /// The turbo keys and their phases ([`Turbo::set`] between passes).
+    pub turbo: Turbo,
     debouncer: Debouncer,
     four_way: FourWay,
     socd: Socd,
+    /// What turbo took from the last pass's output (its off half).
+    dropped: (Buttons, Dpad),
 }
 
 impl Pipeline {
     /// A pipeline with nothing held and a debounce window of
     /// `debounce_us` (see [`Debouncer::new`]).
     pub const fn new(settings: Settings, debounce_us: u32) -> Self {
-        Self { settings, debouncer: Debouncer::new(debounce_us), four_way: FourWay::new(), socd: Socd::new() }
+        Self {
+            settings,
+            turbo: Turbo::new(),
+            debouncer: Debouncer::new(debounce_us),
+            four_way: FourWay::new(),
+            socd: Socd::new(),
+            dropped: (Buttons::NONE, Dpad::NONE),
+        }
     }
 
     /// One full pass: debounces `raw` (read at `now_us`), maps it with
@@ -86,30 +101,59 @@ impl Pipeline {
         self.debouncer.update(raw, now_us)
     }
 
-    /// Steps 2–5 for a pass of [`crate::SystemKeys`]: the game pins take
-    /// `pins`, the shifted pins `shift`, the tap action is added, then the
-    /// direction stages. A neutral pass (the system layer is open) gives
-    /// no buttons, no D-pad and centred sticks; the direction stages still
-    /// run, so their press orders see the keys go.
-    pub fn map_keys(&mut self, pass: &KeyPass, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
+    /// Steps 2–6 for a pass of [`crate::SystemKeys`] read at `now_us`:
+    /// the game pins take `pins`, the shifted pins `shift`, the tap
+    /// action is added, then the direction stages and turbo (on the game
+    /// pins only). A neutral pass (a layer is open) gives no buttons, no
+    /// D-pad and centred sticks; the direction stages still run, so their
+    /// press orders see the keys go.
+    pub fn map_keys(&mut self, pass: &KeyPass, now_us: u64, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
         map_layered(pass.game, pass.shifted, pins, shift, frame);
+        let (mut tap_buttons, mut tap_dpad) = (Buttons::NONE, Dpad::NONE);
         match pass.tap {
             Action::None => {}
-            Action::Button(b) => frame.buttons |= b,
-            Action::Dpad(d) => {
-                frame.dpad |= d;
-                frame.raw_dpad |= d;
-            }
+            Action::Button(b) => tap_buttons = b,
+            Action::Dpad(d) => tap_dpad = d,
         }
-        self.directions(frame);
+        frame.buttons |= tap_buttons;
+        frame.dpad |= tap_dpad;
+        frame.raw_dpad |= tap_dpad;
+        let off = self.turbo.update(pass.game, now_us);
+        let mut drop = Dpad::NONE;
+        self.dropped = (Buttons::NONE, Dpad::NONE);
+        if off != 0 {
+            // What the other held keys give: that stays.
+            let mut keep = Frame::default();
+            map_layered(PinSample(pass.game.0 & !off), pass.shifted, pins, shift, &mut keep);
+            let buttons = keep.buttons | tap_buttons;
+            self.dropped.0 = Buttons(frame.buttons.0 & !buttons.0);
+            frame.buttons = buttons;
+            let s = self.settings;
+            drop = invert(frame.raw_dpad & !(keep.raw_dpad | tap_dpad), s.invert_x, s.invert_y);
+        }
+        self.directions_dropping(frame, drop);
         if pass.neutral {
             *frame = Frame { counter: frame.counter, ..Frame::default() };
         }
     }
 
-    /// Steps 3–5 on a frame that `map` filled: from `frame.raw_dpad` to
+    /// What turbo took from the last [`map_keys`](Self::map_keys) pass:
+    /// the buttons, and the directions after SOCD (before the D-pad
+    /// mode). The screen's history adds them back, so a turbo key shows as
+    /// one held entry, not a run of presses.
+    pub const fn turbo_dropped(&self) -> (Buttons, Dpad) {
+        self.dropped
+    }
+
+    /// Steps 3–6 on a frame that `map` filled: from `frame.raw_dpad` to
     /// `frame.dpad` or a stick.
     pub fn directions(&mut self, frame: &mut Frame) {
+        self.directions_dropping(frame, Dpad::NONE);
+    }
+
+    /// [`directions`](Self::directions), with `drop` taken out after
+    /// SOCD (turbo's off half).
+    fn directions_dropping(&mut self, frame: &mut Frame, drop: Dpad) {
         let s = self.settings;
         let mut d = invert(frame.raw_dpad, s.invert_x, s.invert_y);
         // 4-way keeps its press order even while it is off, as SOCD does,
@@ -119,7 +163,9 @@ impl Pipeline {
             d = one;
         }
         let d = self.socd.update(s.socd, d);
-        s.dpad_mode.apply(d, frame);
+        let kept = d & !drop;
+        self.dropped.1 = d & drop;
+        s.dpad_mode.apply(kept, frame);
     }
 }
 
@@ -227,15 +273,15 @@ mod tests {
         let mut p = Pipeline::new(s, 0);
         let mut f = Frame { counter: 9, ..Frame::default() };
         let pass = KeyPass { game: pins(&[LEFT]), shifted: pins(&[A]), ..KeyPass::default() };
-        p.map_keys(&pass, &PINS, &shift, &mut f);
+        p.map_keys(&pass, 0, &PINS, &shift, &mut f);
         assert_eq!((f.buttons, f.left), (Buttons::NORTH, (STICK_MIN, STICK_CENTER)));
         // The tap action: a direction goes through the direction stages.
         let pass = KeyPass { tap: Action::Dpad(Dpad::DOWN), ..KeyPass::default() };
-        p.map_keys(&pass, &PINS, &shift, &mut f);
+        p.map_keys(&pass, 0, &PINS, &shift, &mut f);
         assert_eq!((f.buttons, f.left), (Buttons::NONE, (STICK_CENTER, STICK_MAX)));
         // Neutral: nothing, sticks centred, the counter kept.
         let pass = KeyPass { game: pins(&[LEFT, A]), neutral: true, ..KeyPass::default() };
-        p.map_keys(&pass, &PINS, &shift, &mut f);
+        p.map_keys(&pass, 0, &PINS, &shift, &mut f);
         assert_eq!(f, Frame { counter: 9, ..Frame::default() });
         // `debounce` then `map_keys` with every pin a game pin is `run`.
         let (mut a, mut b) = (Pipeline::new(Settings::new(), 5000), Pipeline::new(Settings::new(), 5000));
@@ -243,8 +289,119 @@ mod tests {
             let (mut fa, mut fb) = (Frame::default(), Frame::default());
             let sa = a.run(pins(held), t, &PINS, &mut fa);
             let sb = b.debounce(pins(held), t);
-            b.map_keys(&KeyPass { game: sb, ..KeyPass::default() }, &PINS, &PinMap::empty(), &mut fb);
+            b.map_keys(&KeyPass { game: sb, ..KeyPass::default() }, t, &PINS, &PinMap::empty(), &mut fb);
             assert_eq!((sa, fa), (sb, fb));
+        }
+    }
+
+    fn turbo_pass(p: &mut Pipeline, held: &[usize], t: u64, neutral: bool) -> Frame {
+        let mut f = Frame::default();
+        let pass = KeyPass { game: pins(held), neutral, ..KeyPass::default() };
+        p.map_keys(&pass, t, &PINS, &PinMap::empty(), &mut f);
+        f
+    }
+
+    const MS: u64 = 1000;
+
+    #[test]
+    fn turbo_toggles_a_button_and_a_release_ends_it() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        p.turbo.set(1 << A, 10);
+        assert_eq!(turbo_pass(&mut p, &[A], 0, false).buttons, Buttons::SOUTH);
+        assert_eq!(turbo_pass(&mut p, &[A], 50 * MS, false).buttons, Buttons::NONE);
+        assert_eq!(p.turbo_dropped().0, Buttons::SOUTH);
+        assert_eq!(turbo_pass(&mut p, &[A], 100 * MS, false).buttons, Buttons::SOUTH);
+        // Released: nothing at once; pressed again: on at once.
+        assert_eq!(turbo_pass(&mut p, &[], 101 * MS, false).buttons, Buttons::NONE);
+        assert_eq!(turbo_pass(&mut p, &[A], 102 * MS, false).buttons, Buttons::SOUTH);
+    }
+
+    #[test]
+    fn turbo_keeps_a_button_that_another_key_holds() {
+        const A2: usize = 12;
+        let map = PINS.with(A2, Action::Button(Buttons::SOUTH));
+        let mut p = Pipeline::new(Settings::new(), 0);
+        p.turbo.set(1 << A, 10);
+        let mut f = Frame::default();
+        let pass = KeyPass { game: pins(&[A, A2]), ..KeyPass::default() };
+        p.map_keys(&pass, 0, &map, &PinMap::empty(), &mut f);
+        p.map_keys(&pass, 60 * MS, &map, &PinMap::empty(), &mut f);
+        assert_eq!(f.buttons, Buttons::SOUTH);
+    }
+
+    #[test]
+    fn no_turbo_in_a_neutral_pass() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        p.turbo.set(1 << A, 10);
+        turbo_pass(&mut p, &[A], 0, false);
+        // A layer opens: the game pins are empty, the frame neutral.
+        let f = turbo_pass(&mut p, &[], 10 * MS, true);
+        assert_eq!(f, Frame::default());
+        // After it, A pressed again starts pressed.
+        assert_eq!(turbo_pass(&mut p, &[A], 70 * MS, false).buttons, Buttons::SOUTH);
+    }
+
+    #[test]
+    fn turbo_on_a_direction_runs_after_socd() {
+        // Last wins: Right held, then a turbo Left: Left, nothing, Left;
+        // never Right while Left is held.
+        let s = Settings { socd: SocdMode::LastWins, ..Settings::new() };
+        let mut p = Pipeline::new(s, 0);
+        p.turbo.set(1 << LEFT, 10);
+        assert_eq!(turbo_pass(&mut p, &[RIGHT], 0, false).dpad, Dpad::RIGHT);
+        assert_eq!(turbo_pass(&mut p, &[RIGHT, LEFT], MS, false).dpad, Dpad::LEFT);
+        assert_eq!(turbo_pass(&mut p, &[RIGHT, LEFT], 51 * MS, false).dpad, Dpad::NONE);
+        assert_eq!(p.turbo_dropped().1, Dpad::LEFT);
+        assert_eq!(turbo_pass(&mut p, &[RIGHT, LEFT], 101 * MS, false).dpad, Dpad::LEFT);
+        // Left let go: Right again, at once.
+        assert_eq!(turbo_pass(&mut p, &[RIGHT], 102 * MS, false).dpad, Dpad::RIGHT);
+        // A turbo Left held first, then Right: Right wins and stays.
+        assert_eq!(turbo_pass(&mut p, &[], 103 * MS, false).dpad, Dpad::NONE);
+        turbo_pass(&mut p, &[LEFT], 104 * MS, false);
+        for t in [105, 160, 210, 260] {
+            assert_eq!(turbo_pass(&mut p, &[LEFT, RIGHT], t * MS, false).dpad, Dpad::RIGHT, "{t}");
+        }
+        // In stick mode, the stick centres in the off half.
+        let s = Settings { dpad_mode: DpadMode::LeftStick, ..s };
+        let mut p = Pipeline::new(s, 0);
+        p.turbo.set(1 << LEFT, 10);
+        assert_eq!(turbo_pass(&mut p, &[LEFT], 0, false).left, (STICK_MIN, STICK_CENTER));
+        assert_eq!(turbo_pass(&mut p, &[LEFT], 60 * MS, false).left, (STICK_CENTER, STICK_CENTER));
+    }
+
+    /// Random keys, settings and times with turbo on Left and A: SOCD's
+    /// rules hold, a turbo key's output is only ever its own, and in a
+    /// pass with no turbo key held the frame is the frame without turbo.
+    #[test]
+    fn random_turbo_passes_keep_socd() {
+        let mut rng = Lcg(19);
+        let modes = [SocdMode::Neutral, SocdMode::LastWins, SocdMode::UpPriority, SocdMode::FirstWins];
+        let (mut a, mut b) = (Pipeline::new(Settings::new(), 0), Pipeline::new(Settings::new(), 0));
+        a.turbo.set(1 << LEFT | 1 << A, 12);
+        let mut held = 0u64;
+        let mut t = 0;
+        for step in 0..50_000 {
+            if rng.next().is_multiple_of(700) {
+                let s = Settings { socd: modes[rng.next() as usize % 4], ..Settings::new() };
+                a.settings = s;
+                b.settings = s;
+            }
+            if rng.next().is_multiple_of(40) {
+                held ^= 1 << rng.range(UP as u64, A as u64);
+            }
+            t += rng.range(50, 2000);
+            let pass = KeyPass { game: PinSample(held), ..KeyPass::default() };
+            let (mut fa, mut fb) = (Frame::default(), Frame::default());
+            a.map_keys(&pass, t, &PINS, &PinMap::empty(), &mut fa);
+            b.map_keys(&pass, t, &PINS, &PinMap::empty(), &mut fb);
+            assert!(!fa.dpad.has_opposing(), "step {step}");
+            // Turbo only takes away, and only what is its own.
+            assert_eq!(fa.buttons.0 & !fb.buttons.0, 0, "step {step}");
+            assert_eq!(fa.dpad.0 & !fb.dpad.0, 0, "step {step}");
+            assert_eq!(fb.dpad.0 & !fa.dpad.0 & !Dpad::LEFT.0, 0, "step {step}");
+            if held & (1 << LEFT | 1 << A) == 0 {
+                assert_eq!(fa, fb, "step {step}");
+            }
         }
     }
 

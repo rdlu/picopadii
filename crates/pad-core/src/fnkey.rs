@@ -11,8 +11,9 @@
 //! | held, then Start pressed | the quick settings layer opens at once ([`Opened::FnStart`]) |
 //! | held, then Select (Back) pressed | the user layer opens at once ([`Opened::FnSelect`]) |
 //! | held, then Capture pressed | the profiles layer opens at once ([`Opened::FnCapture`]) |
-//! | held, and other keys pressed before the hold time | each of those keys gives its **Fn + key** action until it is released |
-//! | down and up before the hold time, no other key held | a **tap**: [`FnSetup::tap`] for [`TAP_PULSE_US`] |
+//! | held, and other keys pressed before the hold time | each of those keys gives its **Fn + key** action until it is released (the shift layer; the firmware makes most of them turbo toggles) |
+//! | down and up within [`FnSetup::tap_us`] (about 300 ms), no other key held | a **tap**: [`KeyPass::tapped`], and [`FnSetup::tap`] for [`TAP_PULSE_US`] |
+//! | down and up later, before the hold time, no other key held | nothing |
 //!
 //! The four entry keys open only one at a time: an entry key that goes
 //! down while another entry key is held, or two in the same pass, opens
@@ -46,6 +47,10 @@ use crate::{Action, PinSample};
 /// game, so the game sees it.
 pub const TAP_PULSE_US: u64 = 50_000;
 
+/// A tap is the Fn key down and up within this, in µs (round 12: the zen
+/// mode's tap, owner 2026-10-26: "about 300 ms").
+pub const TAP_MAX_US: u64 = 300_000;
+
 /// The Fn key's setup: the pins (masks of the pin sample) and the times.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FnSetup {
@@ -61,11 +66,14 @@ pub struct FnSetup {
     pub capture_pin: u64,
     /// The long-hold time.
     pub hold_us: u64,
+    /// A release alone within this is a tap ([`TAP_MAX_US`]).
+    pub tap_us: u64,
     /// The fallback combo: these pins exactly; 0: none.
     pub combo: u64,
     pub combo_us: u64,
-    /// The profile's tap action (`Action::None` for turbo: no turbo
-    /// engine yet).
+    /// The profile's tap action, pulsed for [`TAP_PULSE_US`] after a tap
+    /// (`Action::None`: no pulse; the factory tap is the zen cycle, which
+    /// the firmware runs on [`KeyPass::tapped`]).
     pub tap: Action,
 }
 
@@ -78,6 +86,7 @@ impl FnSetup {
         select_pin: 0,
         capture_pin: 0,
         hold_us: 0,
+        tap_us: 0,
         combo: 0,
         combo_us: 0,
         tap: Action::None,
@@ -229,8 +238,8 @@ impl SystemKeys {
                     self.shifted |= pressed & !fn_pin;
                 } else {
                     // Released before the hold time (the long hold opens
-                    // the layer and ends the hold).
-                    if d.alone {
+                    // the layer and ends the hold); a tap if quick.
+                    if d.alone && now_us.saturating_sub(d.since) < setup.tap_us {
                         out.tapped = true;
                         if setup.tap != Action::None {
                             self.tap_until = Some(now_us + TAP_PULSE_US);
@@ -303,6 +312,7 @@ mod tests {
             select_pin: BACK,
             capture_pin: CAPTURE,
             hold_us: HOLD,
+            tap_us: TAP_MAX_US,
             combo: 0,
             combo_us: 0,
             tap,
@@ -317,6 +327,7 @@ mod tests {
             select_pin: BACK,
             capture_pin: CAPTURE,
             hold_us: HOLD,
+            tap_us: TAP_MAX_US,
             combo: BACK | START,
             combo_us: 1_000_000,
             tap: Action::None,
@@ -389,12 +400,26 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_is_quick() {
+        // Released one µs before the tap time: a tap; at it: nothing.
+        let mut k = SystemKeys::new(fn_setup(Action::None));
+        run(&mut k, FN, 7);
+        assert!(run(&mut k, 0, 7 + TAP_MAX_US - 1).tapped);
+        let mut k = SystemKeys::new(fn_setup(Action::Button(Buttons::NORTH)));
+        run(&mut k, FN, 7);
+        let p = run(&mut k, 0, 7 + TAP_MAX_US);
+        assert_eq!((p.tapped, p.tap), (false, Action::None));
+        assert_eq!(run(&mut k, 0, 8 + TAP_MAX_US).tap, Action::None);
+    }
+
+    #[test]
     fn the_hold_time_edges() {
-        // Released one µs before the hold time: a tap.
+        // Released one µs before the hold time: no tap, no layer.
         let mut k = SystemKeys::new(fn_setup(Action::None));
         run(&mut k, FN, 7);
         assert_eq!(run(&mut k, FN, 7 + HOLD - 1).opened, None);
-        assert!(run(&mut k, 0, 7 + HOLD - 1).tapped);
+        let p = run(&mut k, 0, 7 + HOLD - 1);
+        assert!(!p.tapped && p.opened.is_none());
         // Held at the hold time: the layer, once; the release is no tap.
         let mut k = SystemKeys::new(fn_setup(Action::None));
         run(&mut k, FN, 7);

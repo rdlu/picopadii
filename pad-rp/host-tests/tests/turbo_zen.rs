@@ -1,0 +1,264 @@
+//! Round 11: turbo and the zen mode through the firmware's pure parts.
+//! Fn + key toggles the key's turbo in the active profile (RAM, the
+//! unsaved icon) and the banner says so; the runtime carries the turbo
+//! keys to the pipeline and the screen's marks; an explicit shift entry
+//! keeps its meaning; the four special keys and Fn never take turbo; a
+//! quick Fn tap cycles the zen mode (`zen.rs`).
+
+use pad_boards::KeyId;
+use pad_config::*;
+use pad_core::{Buttons, Frame, KeyPass, PinSample, Pipeline, SystemKeys};
+use pad_rp_host_tests::board::{MODEL, keys};
+use pad_rp_host_tests::channel::Actions;
+use pad_rp_host_tests::config::{Config, Runtime};
+use pad_rp_host_tests::layer::{self, Message};
+use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::zen::{self, Calm};
+
+const MS: u64 = 1000;
+
+fn pin(k: KeyId) -> u64 {
+    1 << MODEL.key(k).unwrap().gpio
+}
+
+fn p(keys: &[KeyId]) -> PinSample {
+    PinSample(keys.iter().fold(0, |m, k| m | pin(*k)))
+}
+
+/// The input loop's passes: core 0's part of `main.rs`, with core 1's
+/// turbo toggle run at once on `cfg` (as the config service does on a
+/// shift press) and the new runtime applied before the next pass.
+struct Loop {
+    cfg: Config,
+    pipeline: Pipeline,
+    sys: SystemKeys,
+    rt: Runtime,
+    before: PinSample,
+    messages: Vec<Message>,
+    taps: u32,
+}
+
+impl Loop {
+    fn new(cfg: Config) -> Self {
+        let rt = cfg.runtime(&MODEL, Mode::XInput);
+        let mut pipeline = Pipeline::new(rt.settings, 0);
+        pipeline.turbo.set(rt.turbo_pins, rt.turbo_rate);
+        Self { sys: SystemKeys::new(rt.fn_setup), cfg, pipeline, rt, before: PinSample(0), messages: vec![], taps: 0 }
+    }
+
+    fn run(&mut self, held: &[KeyId], t: u64) -> (KeyPass, Frame) {
+        let s = self.pipeline.debounce(p(held), t);
+        let pass = self.sys.update(s, t, false);
+        let mut f = Frame::default();
+        self.pipeline.map_keys(&pass, t, &self.rt.pin_map, &self.rt.shift_map, &mut f);
+        if pass.tapped && self.rt.zen_tap {
+            self.taps += 1;
+        }
+        let down = s.0 & !self.before.0;
+        self.before = s;
+        let mut toggles = pass.shifted.0 & down & self.rt.shift_turbo;
+        while toggles != 0 {
+            let gpio = toggles.trailing_zeros() as u8;
+            toggles &= toggles - 1;
+            let key = MODEL.keys.iter().find(|k| k.gpio == gpio).unwrap().id;
+            assert!(self.cfg.profile.fn_toggles_turbo(&MODEL, key));
+            let out = layer::toggle_turbo(&mut self.cfg, &MODEL, key);
+            assert!(out.changed);
+            self.messages.extend(out.message);
+            self.rt = self.cfg.runtime(&MODEL, Mode::XInput);
+            let (mut pm, mut sm) = (self.rt.pin_map, self.rt.shift_map);
+            self.rt.apply(&mut self.pipeline, &mut pm, &mut sm, &mut self.sys);
+        }
+        (pass, f)
+    }
+}
+
+#[test]
+fn fn_plus_a_key_toggles_its_turbo() {
+    let mut lp = Loop::new(Config::factory(&MODEL));
+    assert!(!lp.cfg.unsaved());
+    // Fn + B1: no button while it is the Fn + key; turbo on, unsaved, the
+    // banner.
+    lp.run(&[keys::TURBO], 0);
+    let (_, f) = lp.run(&[keys::TURBO, keys::B1], MS);
+    assert_eq!(f.buttons, Buttons::NONE);
+    assert_eq!(lp.messages, [Message::Turbo(keys::B1, true)]);
+    assert!(lp.cfg.profile.turbo.contains(keys::B1));
+    assert!(lp.cfg.unsaved(), "the unsaved icon until the save key");
+    assert_eq!(lp.rt.turbo_pins, pin(keys::B1));
+    assert_eq!(lp.rt.turbo_rate, 10);
+    let (_, f) = lp.run(&[keys::B1], 2 * MS);
+    assert_eq!(f.buttons, Buttons::NONE, "still the Fn + key until released");
+    lp.run(&[], 3 * MS);
+    // B1 alone now: 10 presses a second, pressed first.
+    let start = 10 * MS;
+    let mut presses = 0;
+    let mut was = false;
+    for t in (start..start + 1_000_000).step_by(250) {
+        let on = lp.run(&[keys::B1], t).1.buttons == Buttons::SOUTH;
+        presses += u32::from(on && !was);
+        was = on;
+    }
+    assert_eq!(presses, 10);
+    // Released: off at once.
+    assert_eq!(lp.run(&[], 2_000_000).1.buttons, Buttons::NONE);
+    // Fn + B1 again: off; B1 is a plain key again.
+    lp.run(&[keys::TURBO], 2_100_000);
+    lp.run(&[keys::TURBO, keys::B1], 2_101_000);
+    lp.run(&[], 2_102_000);
+    assert_eq!(lp.messages.last(), Some(&Message::Turbo(keys::B1, false)));
+    assert_eq!(lp.rt.turbo_pins, 0);
+    for t in [2_200_000, 2_260_000, 2_320_000] {
+        assert_eq!(lp.run(&[keys::B1], t).1.buttons, Buttons::SOUTH);
+    }
+    // Toggled back to what the flash has: nothing unsaved (round 11's
+    // rule, through `Config::edit_profile`).
+    assert!(!lp.cfg.unsaved());
+}
+
+#[test]
+fn the_banner_names_the_key() {
+    assert_eq!(Message::Turbo(keys::B1, true).text(), ("Turbo", "B1: on".try_into().unwrap()));
+    assert_eq!(Message::Turbo(keys::L3B, false).text(), ("Turbo", "L3B: off".try_into().unwrap()));
+}
+
+/// A key with an explicit shift entry keeps it; `turbo` as the entry
+/// toggles too.
+#[test]
+fn an_explicit_shift_entry_wins() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.profile.shift.set(keys::B1, KeyAction::Button(Button::North)).unwrap();
+    cfg.profile.shift.set(keys::B2, KeyAction::Turbo).unwrap();
+    cfg.profile.shift.set(keys::LEFT, KeyAction::SocdCycle).unwrap();
+    cfg.profile.shift.set(keys::B3, KeyAction::None).unwrap();
+    let rt = cfg.runtime(&MODEL, Mode::XInput);
+    assert_eq!(rt.shift_turbo & (pin(keys::B1) | pin(keys::LEFT) | pin(keys::B3)), 0);
+    assert_ne!(rt.shift_turbo & pin(keys::B2), 0);
+    assert_ne!(rt.shift_system & pin(keys::LEFT), 0);
+    let mut lp = Loop::new(cfg);
+    lp.run(&[keys::TURBO], 0);
+    assert_eq!(lp.run(&[keys::TURBO, keys::B1], MS).1.buttons, Buttons::NORTH);
+    lp.run(&[keys::TURBO, keys::B1, keys::B2], 2 * MS);
+    assert_eq!(lp.messages, [Message::Turbo(keys::B2, true)]);
+}
+
+/// Start, Select, Home, Capture and the Fn key: never turbo, and Fn + one
+/// of them opens its layer.
+#[test]
+fn the_special_keys_never_take_turbo() {
+    let mut cfg = Config::factory(&MODEL);
+    let rt = cfg.runtime(&MODEL, Mode::XInput);
+    for k in [keys::S1, keys::S2, keys::A1, keys::A2, keys::TURBO] {
+        assert_eq!(rt.shift_turbo & pin(k), 0, "{k:?}");
+        let out = layer::toggle_turbo(&mut cfg, &MODEL, k);
+        assert!(!out.changed && out.message.is_none(), "{k:?}");
+    }
+    assert!(!cfg.unsaved());
+    // Every other key of the S16 toggles.
+    let others = MODEL.keys.iter().filter(|k| !SPECIAL_KEYS.contains(&k.id) && k.id != keys::TURBO);
+    assert_eq!(rt.shift_turbo, others.fold(0, |m, k| m | 1u64 << k.gpio));
+    // A record with Start in the turbo list: Start runs plain.
+    cfg.profile.turbo.insert(keys::S2).unwrap();
+    assert_eq!(cfg.runtime(&MODEL, Mode::XInput).turbo_pins, 0);
+}
+
+/// Learn mode: no turbo, no toggles, no zen.
+#[test]
+fn learn_mode_has_none() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.profile.toggle_turbo(&MODEL, keys::B1).unwrap();
+    let rt = cfg.runtime(&MODEL, Mode::Learn);
+    assert_eq!((rt.turbo_pins, rt.shift_turbo, rt.zen_tap), (0, 0, false));
+}
+
+/// The screen's turbo marks: the runtime's pins as the key map's mask.
+#[test]
+fn the_marks_follow_the_runtime() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.profile.toggle_turbo(&MODEL, keys::B1).unwrap();
+    cfg.profile.toggle_turbo(&MODEL, keys::UP).unwrap();
+    let rt = cfg.runtime(&MODEL, Mode::XInput);
+    let mask = pad_screen::key_mask(&MODEL, rt.turbo_pins);
+    let at = |id| MODEL.keys.iter().position(|k| k.id == id).unwrap();
+    assert_eq!(mask, 1 << at(keys::B1) | 1 << at(keys::UP));
+}
+
+/// The channel's input events: Fn + a turbo-toggle key reports no
+/// action (it ran on the config), a key's normal action is unchanged.
+#[test]
+fn the_channel_sees_turbo_toggles_as_no_action() {
+    let cfg = Config::factory(&MODEL);
+    let a = Actions::of(&cfg.profile, &MODEL, Mode::XInput);
+    let g = |k| MODEL.key(k).unwrap().gpio as usize;
+    assert_eq!(a.shift[g(keys::B1)], Some(KeyAction::Turbo));
+    assert_eq!(a.normal[g(keys::B1)], Some(KeyAction::Button(Button::South)));
+    assert_eq!(a.shift[g(keys::S2)], a.normal[g(keys::S2)]);
+}
+
+#[test]
+fn the_zen_cycle() {
+    assert_eq!(Calm::Normal.next(), Calm::Zen);
+    assert_eq!(Calm::Zen.next(), Calm::Off);
+    assert_eq!(Calm::Off.next(), Calm::Normal);
+    // The LEDs: all, a tenth (at least 1 % when on), none.
+    assert_eq!(Calm::Normal.led_level(37), 37);
+    assert_eq!(Calm::Zen.led_level(37), 4);
+    assert_eq!(Calm::Zen.led_level(100), 10);
+    assert_eq!(Calm::Zen.led_level(3), 1);
+    assert_eq!(Calm::Zen.led_level(0), 0);
+    assert_eq!(Calm::Off.led_level(100), 0);
+    // A layer open shows normal.
+    for z in [Calm::Normal, Calm::Zen, Calm::Off] {
+        assert_eq!(z.shown(true), Calm::Normal);
+        assert_eq!(z.shown(false), z);
+    }
+}
+
+/// The shared state, as core 0 writes it and core 1 reads it (one test:
+/// the state is a static).
+#[test]
+fn the_zen_state_through_taps_and_layers() {
+    assert_eq!((zen::state(), zen::shown()), (Calm::Normal, Calm::Normal));
+    zen::tap();
+    assert_eq!(zen::shown(), Calm::Zen);
+    // A layer opens from zen: normal while open, zen after.
+    zen::set_layer_open(true);
+    assert_eq!((zen::state(), zen::shown()), (Calm::Zen, Calm::Normal));
+    zen::set_layer_open(false);
+    assert_eq!(zen::shown(), Calm::Zen);
+    zen::tap();
+    assert_eq!(zen::shown(), Calm::Off);
+    zen::set_layer_open(true);
+    assert_eq!(zen::shown(), Calm::Normal);
+    zen::set_layer_open(false);
+    zen::tap();
+    assert_eq!(zen::shown(), Calm::Normal);
+}
+
+/// A quick Fn tap alone is the zen tap with the factory profile; a slow
+/// one, or one with another key, is not; a profile with a button tap has
+/// no zen tap (the button's pulse instead).
+#[test]
+fn the_fn_tap_is_the_zen_tap() {
+    let mut lp = Loop::new(Config::factory(&MODEL));
+    assert!(lp.rt.zen_tap);
+    lp.run(&[keys::TURBO], 0);
+    lp.run(&[], 200 * MS);
+    assert_eq!(lp.taps, 1);
+    lp.run(&[keys::TURBO], 1_000 * MS);
+    lp.run(&[], 1_400 * MS);
+    assert_eq!(lp.taps, 1, "too slow: no tap");
+    lp.run(&[keys::TURBO], 2_000 * MS);
+    lp.run(&[keys::TURBO, keys::B1], 2_050 * MS);
+    lp.run(&[], 2_100 * MS);
+    assert_eq!(lp.taps, 1, "with another key: no tap");
+    // The tap gives the host nothing.
+    lp.run(&[keys::TURBO], 3_000 * MS);
+    let (pass, f) = lp.run(&[], 3_100 * MS);
+    assert!(pass.tapped);
+    assert_eq!(f, Frame { counter: f.counter, ..Frame::default() });
+
+    let mut cfg = Config::factory(&MODEL);
+    cfg.profile.fn_tap = KeyAction::Button(Button::North);
+    assert!(!cfg.runtime(&MODEL, Mode::XInput).zen_tap);
+}

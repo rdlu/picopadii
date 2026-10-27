@@ -13,7 +13,7 @@
 //! against the model.
 
 use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
-use crate::keymap::KeyMap;
+use crate::keymap::{KeyMap, KeySet};
 use crate::leds::{LedEffect, LedRef, LedSetting, Rgb};
 use crate::text::WireText;
 use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
@@ -88,6 +88,10 @@ pub struct GlobalRecord {
     #[n(12)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub led_fallback: Option<LedRef>,
+    /// The turbo rate, presses per second (2–30). Not set: 10, the
+    /// GP2040-CE fork's default (round 12).
+    #[n(13)]
+    pub turbo_rate: Option<u8>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -129,11 +133,13 @@ pub struct ProfileRecord {
     /// Swap up and down.
     #[n(6)]
     pub invert_y: Option<bool>,
-    /// The Fn key's tap (§7.4).
+    /// The Fn key's tap (§7.4): `turbo` (the factory one) is the zen
+    /// cycle since round 12, a button or a direction a 50 ms press.
     #[n(7)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub fn_tap: Option<KeyAction>,
-    /// The shift layer: Fn + key → action, key by key.
+    /// The shift layer: Fn + key → action, key by key. A key with no
+    /// entry (or `turbo`) toggles its turbo since round 12.
     #[n(8)]
     pub shift: Option<KeyMap<KeyAction, MAX_SHIFT_KEYS>>,
     /// The profile's input mode (§7.4), read only at plug-in. Not set:
@@ -145,6 +151,11 @@ pub struct ProfileRecord {
     #[n(10)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub leds: Option<LedRef>,
+    /// The keys with turbo on (round 12), sorted. Not set: none. Start,
+    /// Select, Home, Capture and the Fn key are never turbo: the firmware
+    /// leaves them out.
+    #[n(11)]
+    pub turbo: Option<KeySet<MAX_MAP_KEYS>>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). The
@@ -185,7 +196,7 @@ impl GlobalRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
-            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback);
+            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate);
     }
 }
 
@@ -199,7 +210,8 @@ impl ProfileRecord {
     /// Sets each field that `other` sets (a partial write). A map field
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
-        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds);
+        merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
+            turbo);
     }
 }
 

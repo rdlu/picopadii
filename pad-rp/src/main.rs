@@ -36,6 +36,7 @@ mod screen;
 mod snapshot;
 mod storage;
 mod usb;
+mod zen;
 
 use defmt::info;
 use defmt_rtt as _;
@@ -240,8 +241,10 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 ///
 /// The Fn key and the system layer ([`SystemKeys`], configuration §7.4):
 /// the Fn key never reaches the host; keys pressed while it is held take
-/// the shift layer; while the layer is open the report is neutral and
-/// the presses go to core 1 (`config_service::layer_pass`).
+/// the shift layer (most of them toggle their turbo there: core 1 does
+/// it); while the layer is open the report is neutral and the presses go
+/// to core 1 (`config_service::layer_pass`). A Fn tap alone cycles the
+/// zen mode ([`zen`]). Turbo runs in the pipeline, after SOCD.
 #[embassy_executor::task]
 async fn input_task(
     // Held to keep the pins configured; `read_pins` reads the bank.
@@ -259,7 +262,11 @@ async fn input_task(
     let mut shift_map = runtime.shift_map;
     // The control channel (M2 part C): the shift keys with a system
     // action, and what the last pass was, for the input events.
-    let mut shift_system = runtime.shift_system;
+    let mut shift_system = runtime.shift_system | runtime.shift_turbo;
+    let mut zen_tap = runtime.zen_tap;
+    pipeline.turbo.set(runtime.turbo_pins, runtime.turbo_rate);
+    snapshot::publish(|s| s.turbo = runtime.turbo_pins);
+    let mut layer_open = false;
     let mut last = (PinSample(0), PinSample(0), PinSample(0));
     let mut keys = SystemKeys::new(runtime.fn_setup);
     keys.hold_back(held_back);
@@ -295,17 +302,27 @@ async fn input_task(
         // A profile switch, between two passes.
         if let Some(rt) = config_service::take_runtime() {
             rt.apply(&mut pipeline, &mut pin_map, &mut shift_map, &mut keys);
-            shift_system = rt.shift_system;
+            shift_system = rt.shift_system | rt.shift_turbo;
+            zen_tap = rt.zen_tap;
+            snapshot::publish(|s| s.turbo = rt.turbo_pins);
         }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
         let sample = pipeline.debounce(read_pins(), now);
         let close = keys.is_open() && config_service::layer_close();
         let pass = keys.update(sample, now, close);
-        pipeline.map_keys(&pass, &pin_map, &shift_map, &mut frame);
+        pipeline.map_keys(&pass, now, &pin_map, &shift_map, &mut frame);
         config_service::layer_pass(&pass);
-        // The channel: a press of a shift key with a system action, and an
-        // input event on a pass whose pins changed (a compare otherwise).
+        if pass.tapped && zen_tap {
+            zen::tap();
+        }
+        if keys.is_open() != layer_open {
+            layer_open = keys.is_open();
+            zen::set_layer_open(layer_open);
+        }
+        // The channel: a press of a shift key with a system action or a
+        // turbo toggle, and an input event on a pass whose pins changed (a
+        // compare otherwise).
         let (before, game_before, shifted_before) = last;
         if sample != before {
             let (down, up) = (sample.0 & !before.0, before.0 & !sample.0);
@@ -356,8 +373,11 @@ async fn input_task(
             save_since = None;
         }
         // The screen gets the buttons before the `measure` build's
-        // virtual button: no history entry for it.
-        snapshot::publish(|s| s.input(sample, frame.buttons, frame.dpad));
+        // virtual button: no history entry for it; and with what turbo's
+        // off half took, so a turbo key is one held entry.
+        let (tb, td) = pipeline.turbo_dropped();
+        let td = if pipeline.settings.dpad_mode == pad_core::DpadMode::Digital { td } else { pad_core::Dpad::NONE };
+        snapshot::publish(|s| s.input(sample, frame.buttons | tb, frame.dpad | td));
         frame.buttons |= timing.sampled(sample);
 
         if !usb::in_enabled() {

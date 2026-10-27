@@ -45,6 +45,7 @@ use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, LedRow, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
+use crate::zen::{self, Calm};
 use crate::{board, mode, snapshot, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -401,10 +402,18 @@ impl Main {
             dpad_mode: settings.dpad_mode,
             led,
             pressed: key_mask(model, pins),
-            turbo: 0,
+            turbo: key_mask(model, s.turbo),
             history: &self.history,
         };
         match lv.page {
+            // The zen mode (round 12): only the name and the mode, or
+            // nothing; a layer shows as usual.
+            None if zen::shown() == Calm::Zen => {
+                let _ = pad_screen::draw_zen(fb, &theme, &view);
+            }
+            None if zen::shown() == Calm::Off => {
+                let _ = fb.clear(BinaryColor::Off);
+            }
             None => {
                 let _ = self.screen.draw(fb, &view);
 

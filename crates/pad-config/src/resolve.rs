@@ -21,18 +21,19 @@ use crate::codes::{InputMode, KeyAction, QuickFn, Sidebar};
 use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
-use crate::keymap::KeyMap;
+use crate::keymap::{KeyBits, KeyMap, KeySet};
 use crate::leds::{LedRef, LedSetting};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
 use crate::{
-    ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS, MAX_PROFILES, MAX_SHIFT_KEYS,
-    MIN_FN_HOLD_MS, NAME_LEN, SCHEMA_VERSION,
+    DEFAULT_TURBO_RATE, ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS, MAX_PROFILES,
+    MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, SCHEMA_VERSION,
 };
 use heapless::String;
+use pad_boards::haute42_cosmox::keys;
 use pad_boards::{Board, KeyId, Model};
-use pad_core::{PinMap, Settings};
+use pad_core::{Action, PinMap, Settings};
 
 /// The global settings, resolved.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -60,6 +61,8 @@ pub struct Global {
     pub leds: LedSetting,
     /// The lights of a profile that names none.
     pub led_fallback: LedRef,
+    /// Presses per second of a turbo key.
+    pub turbo_rate: u8,
 }
 
 /// A slot's name and cycle flag, resolved.
@@ -86,6 +89,20 @@ pub struct Profile {
     pub mode: Option<InputMode>,
     /// The profile's lights; `None`: the global fallback.
     pub leds: Option<LedRef>,
+    /// The keys with turbo on. A key that cannot have turbo
+    /// ([`turbo_able`]) is kept here but never runs it.
+    pub turbo: KeyBits,
+}
+
+/// The four special keys (round 12, owner 2026-10-26): Start, Select
+/// (Back), Home and Capture are only for the Fn key's layers and the
+/// menu. They never have turbo, and Fn + one of them opens its layer.
+pub const SPECIAL_KEYS: [KeyId; 4] = [keys::S2, keys::S1, keys::A1, keys::A2];
+
+/// Whether `key` can have turbo on `model`: a key of the model that is
+/// not one of the [`SPECIAL_KEYS`] nor the model's Fn key.
+pub fn turbo_able(model: &Model, key: KeyId) -> bool {
+    model.key(key).is_some() && !SPECIAL_KEYS.contains(&key) && model.fn_key != Some(key)
 }
 
 impl Default for ProfileMeta {
@@ -122,6 +139,22 @@ fn map_diff<V: Clone + PartialEq, const N: usize>(map: &KeyMap<V, N>, base: &Key
         let _ = out.set(k, v.clone());
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// Checks that each key of `set` is on the model, once.
+fn check_set<const N: usize>(
+    set: &KeySet<N>,
+    section: SectionId,
+    field: &'static str,
+    model: &Model,
+) -> Result<(), ConfigError> {
+    if let Some(k) = set.iter().find(|k| model.key(*k).is_none()) {
+        return Err(ConfigError::at_key(section, field, k, ErrorKind::KeyNotOnModel));
+    }
+    if let Some(k) = set.duplicate() {
+        return Err(ConfigError::at_key(section, field, k, ErrorKind::KeySetTwice));
+    }
+    Ok(())
 }
 
 /// `Some(v)` when `v` differs from the default `d`.
@@ -230,6 +263,9 @@ impl GlobalRecord {
         if let Some(l) = self.led_fallback {
             g.led_fallback = l.check(s, "led_fallback")?;
         }
+        if let Some(r) = self.turbo_rate {
+            g.turbo_rate = range(r, MIN_TURBO_RATE, MAX_TURBO_RATE, s, "turbo_rate")?;
+        }
         Ok(g)
     }
 }
@@ -251,6 +287,9 @@ impl Global {
             boot_keys: Some(self.boot_keys.clone()),
             leds: Some(self.leds),
             led_fallback: Some(self.led_fallback),
+            // Unset at the default: the factory record (a wire fixture)
+            // is the same as before the field (round 12).
+            turbo_rate: differs(self.turbo_rate, DEFAULT_TURBO_RATE),
         }
     }
 
@@ -273,6 +312,7 @@ impl Global {
             boot_keys: map_diff(&self.boot_keys, &d.boot_keys),
             leds: differs(self.leds, d.leds),
             led_fallback: differs(self.led_fallback, d.led_fallback),
+            turbo_rate: differs(self.turbo_rate, d.turbo_rate),
         }
     }
 
@@ -369,6 +409,16 @@ impl ProfileRecord {
         if let Some(l) = self.leds {
             p.leds = Some(l.check(s, "leds")?);
         }
+        if let Some(t) = &self.turbo {
+            check_set(t, s, "turbo", model)?;
+            let mut bits = KeyBits::new();
+            for k in t.iter() {
+                let max = u32::from(KeyBits::LIMIT) - 1;
+                bits.insert(k)
+                    .map_err(|k| ConfigError::at_key(s, "turbo", k, ErrorKind::OutOfRange { min: 0, max }))?;
+            }
+            p.turbo = bits;
+        }
         Ok(p)
     }
 }
@@ -388,17 +438,57 @@ impl Profile {
     }
 
     /// The shift layer as the pipeline runs it (Fn + key, §7.4): `base`
-    /// (the profile's pin map) with each shift entry laid over it, so a
-    /// key with no entry keeps its normal action. `none` gives nothing,
-    /// and `turbo` gives nothing too until the turbo engine.
+    /// (the profile's pin map) with each shift entry laid over it. A key
+    /// with no entry toggles its turbo (round 12), so it gives nothing,
+    /// as `none`, `turbo` and the system actions do; the special keys and
+    /// the Fn key, which cannot have turbo, keep their normal action.
     pub fn shift_map(&self, model: &Model, base: &PinMap) -> PinMap {
         let mut pins = *base;
+        for key in model.keys {
+            if turbo_able(model, key.id) && self.shift.get(key.id).is_none() {
+                pins = pins.with(key.gpio as usize, Action::None);
+            }
+        }
         for (k, a) in self.shift.iter() {
             if let Some(key) = model.key(k) {
                 pins = pins.with(key.gpio as usize, a.action());
             }
         }
         pins
+    }
+
+    /// Whether Fn + `key` toggles the key's turbo (round 12): a key that
+    /// can have turbo, with no shift entry or a `turbo` one. Any other
+    /// entry (a button, a direction, `none`, a system action) keeps its
+    /// meaning.
+    pub fn fn_toggles_turbo(&self, model: &Model, key: KeyId) -> bool {
+        turbo_able(model, key) && matches!(self.shift.get(key), None | Some(KeyAction::Turbo))
+    }
+
+    /// The GPIOs (a mask) whose Fn + key toggles turbo.
+    pub fn turbo_toggle_pins(&self, model: &Model) -> u64 {
+        model.keys.iter().filter(|k| self.fn_toggles_turbo(model, k.id)).fold(0, |m, k| m | 1u64 << k.gpio)
+    }
+
+    /// The GPIOs (a mask) that run turbo: the turbo keys that can have it.
+    pub fn turbo_pins(&self, model: &Model) -> u64 {
+        self.turbo
+            .iter()
+            .filter(|k| turbo_able(model, *k))
+            .filter_map(|k| model.key(k))
+            .fold(0, |m, k| m | 1u64 << k.gpio)
+    }
+
+    /// Turns `key`'s turbo on or off; the new state. `None` (no change)
+    /// for a key that cannot have turbo (or a key ID of 64 or more).
+    pub fn toggle_turbo(&mut self, model: &Model, key: KeyId) -> Option<bool> {
+        if !turbo_able(model, key) {
+            return None;
+        }
+        if self.turbo.remove(key) {
+            return Some(false);
+        }
+        self.turbo.insert(key).ok().map(|()| true)
     }
 
     /// The full record.
@@ -419,6 +509,9 @@ impl Profile {
             mode: self.mode,
             // Unset stays unset: "the global fallback" is a choice.
             leds: self.leds,
+            // None is unset: the factory record and its hash are as
+            // before the field (round 12).
+            turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
         }
     }
 
@@ -441,6 +534,8 @@ impl Profile {
             // The factory profile has neither: unset is the default.
             mode: self.mode,
             leds: self.leds,
+            // The factory profile has none.
+            turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
         }
     }
 

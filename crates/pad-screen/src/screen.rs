@@ -863,6 +863,52 @@ mod tests {
         }
     }
 
+    /// Turbo marks (round 12): in every theme, sidebar and model, a key
+    /// with turbo on shows the inner ring, pressed or not, and the ring
+    /// stays inside the key's own shape (nothing else changes).
+    #[test]
+    fn turbo_marks_show_in_every_theme() {
+        let h = History::default();
+        for s in screens() {
+            let l = &s.layout;
+            let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
+            let set = l.shapes.set();
+            let all = (1u32 << s.model.keys.len()) - 1;
+            for pressed in [0, all] {
+                let draw = |turbo| {
+                    let mut fb = FrameBuffer::new();
+                    s.draw(&mut fb, &View { pressed, turbo, ..view(&h) }).unwrap();
+                    fb
+                };
+                let (plain, marked) = (draw(0), draw(all));
+                for (i, k) in s.model.keys.iter().enumerate() {
+                    let shape = set.shape(k.size);
+                    let (c, half) = (l.centres[i], shape.size() / 2);
+                    let mut differs = 0;
+                    for y in c.y - half..=c.y + half {
+                        for x in c.x - half..=c.x + half {
+                            differs += i32::from(plain.get(x, y) != marked.get(x, y));
+                        }
+                    }
+                    assert!(differs > 0, "{who:?}: key {i} pressed {pressed}: no mark");
+                }
+                // Outside the keys' boxes the two frames are the same.
+                for y in 0..HEIGHT {
+                    for x in 0..WIDTH {
+                        if plain.get(x, y) == marked.get(x, y) {
+                            continue;
+                        }
+                        let in_a_key = s.model.keys.iter().enumerate().any(|(i, k)| {
+                            let (c, half) = (l.centres[i], set.shape(k.size).size() / 2);
+                            (x - c.x).abs() <= half && (y - c.y).abs() <= half
+                        });
+                        assert!(in_a_key, "{who:?}: mark pixel at {x},{y} outside the keys");
+                    }
+                }
+            }
+        }
+    }
+
     /// A model with no jumbo key never gets the no-jumbo fallback, and
     /// one whose jumbo key does not fit falls back to it.
     #[test]

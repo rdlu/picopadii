@@ -324,8 +324,8 @@ The Fn key is a tap-hold key:
 | Fn + Start (S2) | the **quick settings** layer, at once: LEDs, SOCD, D-pad, the input mode | global |
 | Fn + Select (S1) | the **user layer**, at once: a function per key that the user picks (to be defined) | global |
 | Fn + Capture (A2) | the **profiles** layer, at once: P1–P16, one slot per key (round 9) | global |
-| Hold for less, with other keys | **Fn + key**: each key's Fn action, for example turbo on that key, SOCD, LEDs, a keyboard key | each profile |
-| Tap alone | an assignable action; turbo by default (nothing yet) | each profile |
+| Hold for less, with other keys | **Fn + key**: turbo on that key, on or off (since round 12); a key with a shift entry keeps it (SOCD, LEDs, a button…) | each profile |
+| Tap alone (within about 300 ms) | the **zen mode** cycle by default (round 12); a button or a direction if the profile sets one | each profile |
 
 (Entry points decided by the owner on 2026-10-26; before, Fn + Start
 opened one "system layer" with the menu inside.)
@@ -787,3 +787,88 @@ the S16 (`docs/m1-rounds.md`, the next round).
   `None` of some options, the token seed), so it went to `.data`, 17 KB
   more flash and a copy at boot. The largest frame now is the main
   task's, 6 540 B (core 0's stack).
+
+**As built (round 12, 2026-10-27): turbo, Fn + key, the zen mode.**
+Not yet tried on the S16 (`docs/m1-rounds.md`, the next round). Owner
+decisions of 2026-10-26 (`decisions.md`). It wins over the round 8
+table where they differ (the rows "Fn + any other key" and "Fn tapped
+alone").
+
+- *The turbo engine* (`pad-core/src/turbo.rs`, pure, host-tested).
+  While a key with turbo on is held, its output goes on and off at the
+  rate, the on half first: the press itself is never delayed. Each key
+  has its own phase, kept from the pass timestamps (no timer): the next
+  toggle is the last one plus the half period, so the rate is exact over
+  time whatever the pass jitter; a pass late by up to a period (a flash
+  erase, about 45 ms) catches up, a later one starts the phase again.
+  A release ends the output at once; a press again starts pressed.
+  Cost: two compares a pass with no turbo key held, a step per held
+  turbo key otherwise.
+- *Where it acts*: on the mapped output, after SOCD. In a turbo key's
+  off half the pipeline drops the buttons that only turbo keys give (a
+  second key on the same button keeps it), and the directions that only
+  they give, after SOCD and before the D-pad mode. So SOCD always sees
+  the held keys: a turbo Left held after Right under last wins gives
+  Left, nothing, Left, never Right; with Right pressed last, Right
+  stays. With 4-way on, the one direction 4-way keeps can be the turbo
+  one: its off half is then no direction. In a stick D-pad mode the
+  stick centres in the off half. Only game keys run turbo: a shifted
+  key (Fn + key) and a neutral pass (a layer open) never do.
+- *Which keys*: every key but the four special keys (Start, Select,
+  Home, Capture: only the layers and the menu) and the Fn key
+  (`pad_config::turbo_able`, `SPECIAL_KEYS`). The directions too (the
+  fork turbos buttons only; the owner's rule is "any key but the four
+  special ones").
+- *The schema*: the profile's turbo keys are field 11 of the profile
+  record, an array of key IDs, sorted (`KeySet`); not set: none, so the
+  factory profile, its fixture and its hash are unchanged. Validation:
+  on the model, once each (201, 202); a special key is valid but never
+  runs turbo. In RAM the resolved profile keeps them as a 64-bit set of
+  key IDs (`KeyBits`, 8 bytes where a `KeySet` takes 36; a key ID of 64
+  or more is refused with 203; the COSMOX board numbers its keys 0–20). The rate is global field 13, presses per second, 2–30; not
+  set: 10 (GP2040-CE's default). It is left unset at 10 in the full
+  record too, so `factory-global-s16.cbor` is unchanged. No menu page
+  for the rate yet (the decision says "a setting in the main menu": the
+  next menu round), gamepadii sets it.
+- *Fn + key toggles turbo* on that key in the active profile: RAM only
+  (the unsaved icon) until the save key, and a banner "Turbo / B1: on"
+  for 1.5 s. Core 0 hands the press to the config service as it does a
+  shift system action (`Runtime::shift_turbo`, `shift_pass`); the
+  service toggles (`layer::toggle_turbo`) and posts the new runtime, so
+  the toggle runs from the next few passes. While Fn + the key is held
+  the key sends nothing; after its release a press runs turbo.
+- *The shift layer coexists*: a key with an explicit shift entry keeps
+  it (a button, a direction, `none`, a system action); a key with no
+  entry, or the entry `turbo` (code 3), toggles turbo. So the shift map
+  gives nothing for a turbo-toggle key (`Profile::shift_map`); the
+  special keys and Fn keep their normal action there (they open
+  layers, or are the BOOTSEL hotkey). The channel's input events report
+  no action for a turbo toggle (it ran on the config).
+- *The zen mode* (`pad-rp/src/zen.rs`): a Fn tap alone, down and up
+  within 300 ms (`TAP_MAX_US`; a release alone after that and before
+  the hold time is nothing now), cycles zen → off → normal. Zen: the
+  OLED shows only the profile name (the bar font, the small font when
+  too wide; `P3` for a profile with no name) and the mode's icon and
+  name (the hourglass while the mode is pending), centred
+  (`pad_screen::draw_zen`); the LEDs at a tenth of the brightness (at
+  least 1 %). Off: the OLED blank, the LEDs off. Not saved: a plug-in
+  starts normal. The layers and the menu open from zen and off as
+  always; while one is open the OLED and the LEDs are as in normal (the
+  LEDs page previews the brightness), and the zen state comes back when
+  it closes. Banners (a turbo toggle) show over the zen screens. Core 0
+  owns the state (one atomic byte: the state and "a layer is open"),
+  the screen and the lights read it.
+- *The Fn tap's action stays configurable* (`fn_tap`, field 7): `turbo`
+  (code 3, the factory tap) is the zen cycle; a button or a direction
+  is a 50 ms press as before (that profile has no zen tap); `none` and
+  the system actions do nothing. No schema change, and a profile that
+  set a button tap keeps it.
+- *The key map's turbo marks*: a turbo key gets the inner ring of the
+  four key states (design §6.8.1), pressed or not, in every theme and
+  sidebar (a fit test in pad-screen); the input loop puts the running
+  turbo keys in the snapshot when it takes a runtime. The history adds
+  back what the off half took, so a held turbo key is one entry.
+- *Cost and stack*: core 0 pays two compares a pass for turbo with no
+  turbo key held, and one compare for the zen tap and the layer flag.
+  The frame check passes: the largest frame is the main task's, 6 948 B
+  (core 0); the config service's 2 868 B.

@@ -100,6 +100,22 @@ pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
     }
 }
 
+/// Turbo marks (round 12): the mockup with turbo on B1, B2, Left and
+/// the thumb Up, B1 and Left pressed (a turbo key held: filled, the ring
+/// dark).
+pub fn turbo_view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
+    View {
+        pressed: key(screen, "b1") | key(screen, "left") | key(screen, "l1"),
+        turbo: key(screen, "b1") | key(screen, "b2") | key(screen, "left") | key(screen, "up"),
+        ..view(screen, history)
+    }
+}
+
+/// The zen screen (round 12): a long name, the mode pending or not.
+pub fn zen_view<'a>(screen: &MainScreen, history: &'a History, name: &'a str, pending: bool) -> View<'a> {
+    View { profile_name: name, pending, mode: if pending { "Switch" } else { "XInput" }, ..view(screen, history) }
+}
+
 /// The four ways to mark a held entry, one history band each, with the
 /// name of each on the right.
 pub fn draw_held_styles<D: DrawTarget<Color = BinaryColor>>(

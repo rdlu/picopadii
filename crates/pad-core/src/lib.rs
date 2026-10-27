@@ -4,7 +4,8 @@
 //! eager debounce, `map`, invert and 4-way, SOCD and the D-pad mode. The
 //! analog inputs, the button modifiers and the hotkeys come later.
 //! [`fnkey`] is the Fn key's tap-hold engine and the gate of its layers
-//! (configuration §7.4), between the debounce and `map`.
+//! (configuration §7.4), between the debounce and `map`; [`turbo`] the
+//! turbo keys' phases, after SOCD.
 //! [`latency`] holds the statistics of the self-timing test builds, and
 //! [`crash`] the record a panic leaves for the next boot.
 
@@ -25,6 +26,7 @@ pub mod pipeline;
 pub mod socd;
 #[cfg(test)]
 mod test_util;
+pub mod turbo;
 
 pub use buttons::{Buttons, Dpad};
 pub use debounce::Debouncer;
@@ -34,3 +36,4 @@ pub use frame::Frame;
 pub use map::{Action, PinMap, PinSample, map, map_layered};
 pub use pipeline::{Pipeline, Settings};
 pub use socd::{Socd, SocdMode};
+pub use turbo::Turbo;

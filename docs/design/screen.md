@@ -46,7 +46,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   |---|---|
   | normal | outline |
   | pressed | filled |
-  | turbo on (later) | outline and an inner ring |
+  | turbo on (round 12) | outline and an inner ring |
   | turbo on, pressed | filled, the inner ring inverted |
 
   So the key size must leave room for an outline, a gap and an inner
@@ -290,9 +290,29 @@ have their icons (8 × 8 in the menu's list, `BarIcon` in a bar).
 
 ![Unsaved and pending: normal bar, inverted bar, icon sidebar](screen-images/overview-status.png)
 
+**Turbo marks and the zen screen** (round 12, configuration §7.4 "As
+built (round 12)"). A key with turbo on (Fn + the key) has the inner
+ring of the key states above, pressed or not, in every theme and
+sidebar (`View::turbo`, from the running turbo keys; a pad-screen test
+checks that each key's ring shows and stays inside its shape). A held
+turbo key is one history entry, not a run of presses. Fn + a key shows
+the banner "Turbo / B1: on".
+
+The zen screen (a Fn tap; `pad_screen::draw_zen`): only the profile
+name, in the bar font (the small font when too wide; `P3` with no
+name), and under it the mode's icon and name (the hourglass while the
+mode is pending), centred, nothing else lit; no pixel shift. A second
+tap blanks the screen (and the LEDs), a third goes back to the main
+screen. A layer or the menu opened from either shows as usual. Tests:
+the longest names and modes fit and stay centred in every theme.
+
+![Turbo on B1, B2, Left and Up (B1 and Left held), with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
+
 ### 6.8.4 Open
 
-- Burn-in: dim or off after a time with no input.
+- Burn-in: dim or off after a time with no input (the zen mode is the
+  manual way since round 12; the owner sees no burn-in risk on this
+  panel).
 
 ### 6.8.5 Milestones
 

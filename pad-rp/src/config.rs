@@ -17,7 +17,8 @@
 //!   (round 11). Core 1 owns it after boot (`config_service`); a save
 //!   encodes the changed sections from it ([`Config::encode`]).
 //! - **What the input loop runs** ([`Runtime`]): the `PinMap` and the
-//!   `Settings` (SOCD adapted to the host), swapped in between passes.
+//!   `Settings` (SOCD adapted to the host), the turbo keys and rate, the
+//!   Fn key's setup, swapped in between passes.
 //!
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
@@ -28,9 +29,9 @@ use crate::profile;
 use embedded_storage_async::nor_flash::MultiwriteNorFlash;
 use pad_boards::Model;
 use pad_config::{
-    CodecError, ConfigError, Global, GlobalRecord, InputMode, MAX_PROFILES, MAX_SECTION_LEN, Profile, ProfileMeta,
-    ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section, encode_section,
-    factory_default, factory_global, factory_meta,
+    CodecError, ConfigError, Global, GlobalRecord, InputMode, KeyAction, MAX_PROFILES, MAX_SECTION_LEN, Profile,
+    ProfileMeta, ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section,
+    encode_section, factory_default, factory_global, factory_meta,
 };
 use pad_core::{FnSetup, PinMap, PinSample, Pipeline, Settings, SystemKeys};
 use pad_store::Store;
@@ -81,6 +82,16 @@ pub struct Runtime {
     /// map gives them nothing; core 0 hands a press of one in the shift
     /// layer to the config service, which runs it on the config.
     pub shift_system: u64,
+    /// The pins whose Fn + key toggles their turbo (round 12: no shift
+    /// entry, or `turbo`; never the special keys nor Fn). Handed to the
+    /// config service as the system actions are.
+    pub shift_turbo: u64,
+    /// The pins with turbo on, and the rate (presses per second).
+    pub turbo_pins: u64,
+    pub turbo_rate: u8,
+    /// A Fn tap cycles the zen mode (the profile's tap is `turbo`, the
+    /// factory one).
+    pub zen_tap: bool,
 }
 
 impl Runtime {
@@ -93,7 +104,17 @@ impl Runtime {
         let settings = Settings { socd: settings.socd.for_host(mode.host_needs_clean_socd()), ..settings };
         if mode == Mode::Learn {
             let none = profile::LEARN_PIN_MAP;
-            return Self { pin_map: none, shift_map: none, settings, fn_setup: FnSetup::NONE, shift_system: 0 };
+            return Self {
+                pin_map: none,
+                shift_map: none,
+                settings,
+                fn_setup: FnSetup::NONE,
+                shift_system: 0,
+                shift_turbo: 0,
+                turbo_pins: 0,
+                turbo_rate: global.turbo_rate,
+                zen_tap: false,
+            };
         }
         let shift_map = profile.shift_map(model, &pin_map);
         let shift_system = profile
@@ -102,17 +123,29 @@ impl Runtime {
             .filter(|(_, a)| a.is_system())
             .filter_map(|(k, _)| model.key(k))
             .fold(0u64, |m, k| m | 1u64 << k.gpio);
-        Self { pin_map, shift_map, settings, fn_setup: fn_setup(global, profile, model), shift_system }
+        Self {
+            pin_map,
+            shift_map,
+            settings,
+            fn_setup: fn_setup(global, profile, model),
+            shift_system,
+            shift_turbo: profile.turbo_toggle_pins(model),
+            turbo_pins: profile.turbo_pins(model),
+            turbo_rate: global.turbo_rate,
+            zen_tap: profile.fn_tap == KeyAction::Turbo,
+        }
     }
 
     /// Puts this into the input loop between two passes. The pipeline's
-    /// state (the debounce times, the SOCD and 4-way press orders) stays,
-    /// so a key held across a switch is not seen to bounce; the Fn key's
-    /// state and an open Fn layer stay too.
+    /// state (the debounce times, the SOCD and 4-way press orders, the
+    /// phases of the keys that keep turbo) stays, so a key held across a
+    /// switch is not seen to bounce; the Fn key's state and an open Fn
+    /// layer stay too.
     pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap, shift_map: &mut PinMap, keys: &mut SystemKeys) {
         *pin_map = self.pin_map;
         *shift_map = self.shift_map;
         pipeline.settings = self.settings;
+        pipeline.turbo.set(self.turbo_pins, self.turbo_rate);
         keys.setup = self.fn_setup;
     }
 }
@@ -120,8 +153,9 @@ impl Runtime {
 /// The Fn key's setup in a game mode: the model's Fn key, or on a model
 /// with none the fallback combo S1 + S2; the entry keys Start (S2), Home
 /// (A1), Select (S1) and Capture (A2) (configuration §7.4); the hold time is
-/// the global setting; the tap is the profile's (turbo gives nothing: no
-/// turbo engine yet).
+/// the global setting; a tap is a release within [`pad_core::fnkey::TAP_MAX_US`];
+/// the tap's pulse is the profile's tap action (`turbo`, the factory
+/// one, pulses nothing: it is the zen cycle, [`Runtime::zen_tap`]).
 pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
     let pin = |k| model.key(k).map_or(0, |k| 1u64 << k.gpio);
     let fn_pin = model.fn_key.map_or(0, pin);
@@ -133,6 +167,7 @@ pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
         select_pin: pin(keys::S1),
         capture_pin: pin(keys::A2),
         hold_us: u64::from(global.fn_hold_ms) * 1000,
+        tap_us: pad_core::fnkey::TAP_MAX_US,
         combo,
         combo_us: FALLBACK_COMBO_MS * 1000,
         tap: profile.fn_tap.action(),

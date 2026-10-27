@@ -108,6 +108,15 @@ section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
 ; [0], from the profile) and field 12 a led-ref (the fallback; not set:
 ; [0, 0], pressed). Profile field 9 is the input mode (input-mode; not
 ; set: the global default mode).
+;
+; Turbo (round 12): the profile record's field 11 is turbo-keys (not
+; set: none; Start, Select, Home, Capture and the Fn key are valid but
+; never turbo), the global record's field 13 the rate in presses per
+; second (not set: 10). Fn + a key with no shift entry (or a [3] one)
+; toggles that key's turbo; the Fn tap's [3] (the factory tap) is the
+; zen cycle.
+turbo-keys = [0*32 u8]            ; key IDs, sorted
+turbo-rate = 2..30
 
 ; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
 ; pressed (the M1 lights) only; the others are reserved for M3.

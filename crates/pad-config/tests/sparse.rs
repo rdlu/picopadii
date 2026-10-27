@@ -72,6 +72,7 @@ fn each_global_field_alone() {
         ("default_mode", Global { default_mode: InputMode::Hid, ..f() }),
         ("leds", Global { leds: LedSetting::Custom(2), ..f() }),
         ("led_fallback", Global { led_fallback: LedRef::Builtin(LedEffect::Static), ..f() }),
+        ("turbo_rate", Global { turbo_rate: 20, ..f() }),
     ];
     let mut q = f();
     q.quick.set(keys::LEFT, QuickFn::ThemeCycle).unwrap();
@@ -124,6 +125,10 @@ fn each_profile_field_alone() {
     let mut p = f();
     p.shift.set(keys::LEFT, KeyAction::SocdCycle).unwrap();
     cases.push(("shift", p));
+    let mut p = f();
+    p.toggle_turbo(&S16, keys::B1).unwrap();
+    p.toggle_turbo(&S16, keys::LEFT).unwrap();
+    cases.push(("turbo", p));
     for (field, p) in &cases {
         profile_round_trip(p, &S16);
         let r = p.to_sparse_record(&S16);
@@ -223,6 +228,9 @@ fn random_global(r: &mut Rng, model: &Model) -> Global {
     if r.coin() {
         g.led_fallback = [LedRef::Builtin(LedEffect::Pressed), LedRef::Custom(3)][r.below(2) as usize];
     }
+    if r.coin() {
+        g.turbo_rate = [MIN_TURBO_RATE, DEFAULT_TURBO_RATE, 15, MAX_TURBO_RATE][r.below(4) as usize];
+    }
     g
 }
 
@@ -258,6 +266,10 @@ fn random_profile(r: &mut Rng, model: &Model) -> Profile {
     }
     p.mode = [None, Some(InputMode::XInput), Some(InputMode::Switch)][r.below(3) as usize];
     p.leds = [None, Some(LedRef::Custom(0)), Some(LedRef::Builtin(LedEffect::Static))][r.below(3) as usize];
+    for _ in 0..r.below(4) {
+        let k = random_key(r, model);
+        let _ = p.toggle_turbo(model, k);
+    }
     p
 }
 

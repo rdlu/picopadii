@@ -770,3 +770,46 @@ add about 350 B. The largest stack frame (`tools/stack-frames.py`):
 | U2. Save, then change | Save; LEDs brightness +10 %, keep; back to the saved value | none after the save; the floppy; none again |
 | U3. Hand-off | change SOCD (floppy); Input mode HID; back to XInput | the floppy across both restarts; SOCD back, floppy gone |
 | S1. Stack | none: the build prints the frames | config service spawn 1 724 B; boot and the menu as before |
+
+## Next round: turbo, Fn + key, the zen mode
+
+What changed since round 11 (configuration §7.4 "As built (round 12)";
+screen §6.8.3): the turbo engine; Fn + a key toggles that key's turbo
+in the active profile (unsaved until A2, the banner "Turbo / B1: on");
+the turbo keys have the inner ring on the key map; a quick Fn tap
+(under 300 ms) cycles zen (name and mode only, LEDs at a tenth), off
+(OLED and LEDs dark) and normal. Not saved: a replug starts normal.
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open (and a
+turbo tester, e.g. a 60 fps game's input display, if at hand).
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 11 (88db292): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 276 772, 0, 85 848 | 282 344, 0, 87 128 | +5 572 text, +1 280 bss |
+
+The bss: the turbo phases in the input task (48 × 4 B and the masks),
+the profiles' turbo sets (8 B each), the zen byte. The largest stack
+frame: 6 948 B, the main task (core 0); the config service's 2 868 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| Z1. Toggle on | hold Turbo (Fn), press B1, let go of both | the banner "Turbo / B1: on"; the floppy; B1 on the key map has an inner ring; `evtest` shows nothing for B1 during the toggle |
+| Z2. Turbo runs | hold B1 2 s | `evtest`: BTN_SOUTH 1/0 about 10 times a second, the first press at once; the key map: B1 filled with a dark ring; the history one "A" entry |
+| Z3. Release | let go of B1 mid-way | BTN_SOUTH 0 at once |
+| Z4. Two keys | Fn + B2; hold B1 and B2 | each pulses on its own phase |
+| Z5. Directions | Fn + Left; hold Right, then also Left; then let go of Left | ABS_HAT0X goes -1, 0, -1, … (never +1) while Left is held; +1 again when Left is let go |
+| Z6. Plain again | Fn + B1 | "Turbo / B1: off"; B1 plain; with Z1's toggle undone and nothing else changed, no floppy |
+| Z7. Special keys | Fn + Start, Fn + Select, Fn + Home, Fn + Capture | each opens its layer as before; no turbo banner |
+| Z8. Save | Fn + B1 on, Fn + Capture, A2 (save), Home; replug | B1 still turbo after the replug (ring on the key map) |
+| Z9. Layer | hold B1 (turbo), Fn + Start | the report neutral at once (no more pulses); after the close, B1 waits for its release, then pulses again |
+| Z10. Zen | tap Turbo (quick) | only the profile name and the gamepad with "XInput", centred; the LEDs much dimmer; the pad still plays (`evtest`) |
+| Z11. Off | tap Turbo again | the OLED blank, the LEDs off; the pad still plays |
+| Z12. Normal | tap Turbo again | the main screen and the LEDs as before |
+| Z13. Slow tap | hold Turbo about 1 s, let go | nothing (no zen step, no menu) |
+| Z14. Layers from zen | in zen: Fn + Start; Home; in off: hold Turbo 3 s; Home | the layer and the menu as usual (LEDs normal while open); back to zen / off after the close |
+| Z15. Toggle in zen | in zen: Fn + B2 | the banner over the zen screen |
+| Z16. Replug | in zen or off, replug | normal |
+| Z17. Reading | Z1, Z2, Z10 in Modern B and Tiny8 | the ring readable on large and small keys; the zen text centred |

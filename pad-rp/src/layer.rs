@@ -219,6 +219,8 @@ pub enum Message {
     Unsaved,
     /// A profile key (or the menu's line) of a slot with no profile.
     Empty(u8),
+    /// Fn + a key toggled the key's turbo (round 12): "Turbo / B1: on".
+    Turbo(KeyId, bool),
 }
 
 impl Message {
@@ -281,6 +283,14 @@ impl Message {
             Message::Empty(slot) => {
                 let _ = write!(v, "{}: empty", slot_label(slot));
                 "Profiles"
+            }
+            Message::Turbo(key, on) => {
+                let name = crate::board::BOARD.input(key).map_or("?", |i| i.name);
+                for c in name.chars() {
+                    let _ = v.push(c.to_ascii_uppercase());
+                }
+                let _ = v.push_str(if on { ": on" } else { ": off" });
+                "Turbo"
             }
         };
         (title, v)
@@ -750,6 +760,18 @@ pub fn prompt_lines(slot: u8, from_menu: bool) -> [String<24>; 3] {
     let mut again = String::new();
     let _ = write!(again, "{} again: discard", if from_menu { "Start" } else { slot_label(slot) });
     [String::try_from("Unsaved changes").unwrap_or_default(), String::try_from("A2: save").unwrap_or_default(), again]
+}
+
+/// Fn + `key` toggled the key's turbo in the active profile (round 12):
+/// RAM only (the unsaved icon) until the save key; the banner says
+/// "Turbo / B1: on". Nothing for a key that cannot have turbo.
+pub fn toggle_turbo(cfg: &mut Config, model: &Model, key: KeyId) -> Outcome {
+    let mut on = None;
+    cfg.edit_profile(|p| on = p.toggle_turbo(model, key));
+    match on {
+        Some(on) => Outcome { changed: true, message: Some(Message::Turbo(key, on)), ..Outcome::default() },
+        None => Outcome::default(),
+    }
 }
 
 /// A system action of the shift layer (Fn + key, M2 part C): the key's

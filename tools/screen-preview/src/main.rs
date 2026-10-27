@@ -18,9 +18,11 @@
 //! list, the Theme page, the default mode list, the LEDs page with each
 //! row selected, BOOTSEL), `overview-menu-pages.png` (the same with the
 //! other bar), `overview-menu-s13.png` (the list of a model with no
-//! Fn key, with the layers: it scrolls) and `overview-menu-theme.png`
+//! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
-//! bars, both sidebar styles; it does not depend on the model). The shipping themes need no
+//! bars, both sidebar styles; it does not depend on the model) and
+//! `overview-turbo-zen.png` (round 12: the main screen with turbo marks,
+//! with each bar and the icon sidebar, and the zen screen). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -347,6 +349,44 @@ fn run() -> Result<Vec<PathBuf>, String> {
         }
     }
 
+    // Round 11: the turbo marks on the main screen, and the zen screen.
+    let mut turbo_zen = Vec::new();
+    for theme in themes::THEMES {
+        let theme = **theme;
+        let history = screen::history();
+        for (name, t) in [
+            ("turbo", theme),
+            ("turbo-otherbar", Theme { inverted_bar: !theme.inverted_bar, ..theme }),
+            ("turbo-icons", Theme { sidebar: SidebarStyle::Icons, ..theme }),
+        ] {
+            let s = MainScreen::new(&BOARD, &S16, t, XBOX);
+            let m = render(|m| s.draw(m, &screen::turbo_view(&s, &history)).unwrap());
+            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
+            let label = match name {
+                "turbo" => format!("{}: turbo on B1, B2, Left, Up", theme.id),
+                "turbo-otherbar" => "turbo, the other bar".into(),
+                _ => "turbo, icon sidebar".into(),
+            };
+            turbo_zen.push((label, big));
+        }
+        let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+        for (name, title, pending, label) in [
+            ("zen", "Tekken", false, format!("{}: zen", theme.id)),
+            ("zen-long", "Street Fighter 6", true, "zen, a long name, mode pending".to_string()),
+            ("zen-noname", "", false, "zen, a profile with no name".to_string()),
+        ] {
+            let mut fits = true;
+            let m = render(|m| {
+                fits = pad_screen::draw_zen(m, &theme, &screen::zen_view(&s, &history, title, pending)).unwrap()
+            });
+            if !fits {
+                println!("{}-{name}: does NOT fit", theme.id);
+            }
+            let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
+            turbo_zen.push((label, big));
+        }
+    }
+
     let mut preview = Vec::new();
     for p in &PREVIEW_ONLY {
         let (bar, small) = match (load(&fonts_dir, p.bar), load(&fonts_dir, p.small)) {
@@ -375,6 +415,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu_pages, "overview-menu-pages.png"),
         (menu_s13, "overview-menu-s13.png"),
         (menu_theme, "overview-menu-theme.png"),
+        (turbo_zen, "overview-turbo-zen.png"),
     ] {
         if tiles.is_empty() {
             continue;

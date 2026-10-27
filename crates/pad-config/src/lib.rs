@@ -41,10 +41,10 @@ pub mod text;
 pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
-pub use keymap::KeyMap;
+pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{LedEffect, LedPreset, LedRef, LedSetting, MAX_LED_PRESETS, Rgb, resolve_leds};
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
-pub use resolve::{Global, Profile, ProfileMeta, resolve_model};
+pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
 pub use text::WireText;
 
@@ -93,6 +93,12 @@ pub const DEFAULT_THEME: &str = "modern-b";
 pub const DEFAULT_FN_HOLD_MS: u16 = 3000;
 pub const MIN_FN_HOLD_MS: u16 = 500;
 pub const MAX_FN_HOLD_MS: u16 = 10_000;
+
+/// The turbo rate, presses per second: the default (the GP2040-CE
+/// fork's) and the limits (round 12).
+pub const DEFAULT_TURBO_RATE: u8 = pad_core::turbo::DEFAULT_RATE;
+pub const MIN_TURBO_RATE: u8 = pad_core::turbo::MIN_RATE;
+pub const MAX_TURBO_RATE: u8 = pad_core::turbo::MAX_RATE;
 
 /// The LED brightness, in percent. The default is the level of the M1
 /// build (the pressed white, 96 of 255).

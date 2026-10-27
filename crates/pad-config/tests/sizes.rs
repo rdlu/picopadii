@@ -36,6 +36,7 @@ fn max_profile() -> ProfileRecord {
         shift: keys(ACTION),
         mode: Some(InputMode::Learn),
         leds: Some(LedRef::Builtin(LedEffect::Symbols)),
+        turbo: Some(KeySet((0..MAX_MAP_KEYS).map(|i| KeyId(255 - i as u8)).collect())),
     }
 }
 
@@ -54,6 +55,7 @@ fn max_global() -> GlobalRecord {
         boot_keys: keys(Some(InputMode::Learn)),
         leds: Some(LedSetting::Custom(u8::MAX)),
         led_fallback: Some(LedRef::Custom(u8::MAX)),
+        turbo_rate: Some(u8::MAX),
     }
 }
 

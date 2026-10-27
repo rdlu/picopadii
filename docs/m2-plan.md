@@ -23,9 +23,9 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
   channel `Service` out of the task future); four themes use the small
   bar font for "Quick settings".
 - Next: test the round 9 fixes (R1–R15); move the channel state out of
-  the config service task (stack headroom); then the turbo engine with
+  the config service task (stack headroom); the turbo engine with
   Fn + key toggles (the four special keys excluded) and the zen mode on
-  a Fn tap; the Windows and channel hardware steps (part C checklist);
+  a Fn tap (built in round 12, to test on the S16: `m1-rounds.md`); the Windows and channel hardware steps (part C checklist);
   the vpad channel test (needs `pkexec modprobe -a dummy_hcd
   raw_gadget`).
 - Open: the Xbox mode (XInput without the vendor interface) when a host
@@ -94,8 +94,11 @@ the new firmware on it.
   higher one (unknown fields are skipped); a save over a record from a
   newer firmware is refused unless forced (§8.7, rule 5). Part B and D
   build that check.
-- **Turbo** is data only in M2 (`KeyAction::Turbo`, the Fn tap); the
-  engine comes with the turbo feature.
+- **Turbo** moved into M2 (owner, 2026-10-26; built in round 12): the
+  engine in `pad-core`, the profile's turbo keys (field 11), the global
+  rate (field 13), Fn + key toggles, the turbo marks on the key map, and
+  the zen mode on a Fn tap ([§7.4](design/configuration.md), "As built
+  (round 12)").
 - **The factory defaults** are written for the COSMOX board in
   `pad-config`'s `factory.rs`. They move into the board files when a
   second board comes (M4).

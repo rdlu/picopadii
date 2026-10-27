@@ -48,6 +48,8 @@
 //! **The shift layer's system actions** (part C): core 0 hands a press
 //! of a shift key whose action is a system action to [`shift_pass`];
 //! the service runs it on the RAM config ([`layer::shift_action`]).
+//! A press of Fn + a key with no shift entry (or `turbo`) comes the same
+//! way and toggles the key's turbo (round 12, [`layer::toggle_turbo`]).
 
 use crate::channel::{self, After, Env, FrontLock, Service, Watch};
 use crate::config::{self, Config, Issue, Runtime};
@@ -111,11 +113,13 @@ pub fn wake() {
     WAKE.signal(());
 }
 
-/// The shift keys pressed (GPIO bits) whose action is a system action.
+/// The shift keys pressed (GPIO bits) whose action is a system action
+/// or a turbo toggle.
 static SHIFT_PRESSES: AtomicU64 = AtomicU64::new(0);
 
-/// Core 0, on a pass where a shift key with a system action went down
-/// (`Runtime::shift_system`): the service runs the action.
+/// Core 0, on a pass where a shift key with a system action or a turbo
+/// toggle went down (`Runtime::shift_system`, `Runtime::shift_turbo`):
+/// the service runs it.
 #[inline]
 pub fn shift_pass(pins: u64) {
     SHIFT_PRESSES.fetch_or(pins, Ordering::Release);
@@ -529,10 +533,17 @@ pub async fn run(mut cfg: Config, running: Mode) {
             let gpio = shifted.trailing_zeros();
             shifted &= shifted - 1;
             let Some(key) = key_at(gpio) else { continue };
-            let Some(&action) = cfg.profile.shift.get(key) else { continue };
-            let up = action == pad_config::KeyAction::ProfileNext;
-            let cycle = st.svc.cycle(&cfg, up);
-            let out = layer::shift_action(action, &mut cfg, cycle);
+            let out = match cfg.profile.shift.get(key) {
+                Some(&action) if action.is_system() => {
+                    let up = action == pad_config::KeyAction::ProfileNext;
+                    let cycle = st.svc.cycle(&cfg, up);
+                    layer::shift_action(action, &mut cfg, cycle)
+                }
+                _ if cfg.profile.fn_toggles_turbo(&board::MODEL, key) => {
+                    layer::toggle_turbo(&mut cfg, &board::MODEL, key)
+                }
+                _ => continue,
+            };
             st.carry_out(&mut cfg, out).await;
         }
         let slot = SWITCH_TO.swap(NO_SLOT, Ordering::Relaxed);

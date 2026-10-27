@@ -534,7 +534,8 @@ fn fn_setup_from_the_model_and_the_globals() {
         (pin(&MODEL, keys::S2), pin(&MODEL, keys::A1), pin(&MODEL, keys::S1), pin(&MODEL, keys::A2), 0)
     );
     assert_eq!(s.hold_us, 3_000_000, "3 s since 2026-10-26");
-    assert_eq!(s.tap, Action::None, "turbo: no engine yet");
+    assert_eq!(s.tap, Action::None, "turbo: the zen cycle, no pulse");
+    assert_eq!(s.tap_us, 300_000, "a tap is quick (round 12)");
     // The S13 has no Fn key: the combo S1 + S2 for 1 s.
     let g13 = factory_global(&S13);
     let s = config::fn_setup(&g13, &factory_default(&S13), &S13);
@@ -574,7 +575,7 @@ impl Loop {
         let s = self.pipeline.debounce(p(held), t);
         let pass = self.sys.update(s, t, close);
         let mut f = Frame::default();
-        self.pipeline.map_keys(&pass, &self.rt.pin_map, &self.rt.shift_map, &mut f);
+        self.pipeline.map_keys(&pass, t, &self.rt.pin_map, &self.rt.shift_map, &mut f);
         (pass, f, s)
     }
 }
@@ -697,8 +698,9 @@ fn the_fn_key_shows_on_the_key_map_and_never_reaches_the_host() {
         assert_eq!((f.buttons, pass.game), (Buttons::NONE, PinSample(0)), "{t}");
         assert_eq!(pad_screen::key_mask(&MODEL, s.0) >> turbo & 1, 1, "{t}: the key map");
     }
-    // Released: a tap (turbo: nothing visible), and the key map lets go.
+    // Released before the hold time but after the tap time (round 12:
+    // 300 ms): no tap, and the key map lets go.
     let (pass, f, s) = lp.run(&[], 3_000_000 - 1, false);
-    assert!(pass.tapped);
+    assert!(!pass.tapped);
     assert_eq!((f.buttons, pad_screen::key_mask(&MODEL, s.0) >> turbo & 1), (Buttons::NONE, 0));
 }

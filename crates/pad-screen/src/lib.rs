@@ -43,6 +43,7 @@ pub mod names;
 pub mod screen;
 pub mod system;
 pub mod themes;
+pub mod zen;
 
 pub use buffer::{FrameBuffer, StrBuf};
 pub use font::Font;
@@ -53,6 +54,7 @@ pub use names::Names;
 pub use screen::{IconText, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, View, key_mask};
 pub use system::{WhichKey, draw_banner, draw_text_page};
 pub use themes::{HeldMark, SidebarStyle, Theme};
+pub use zen::draw_zen;
 
 /// The screen size in pixels.
 pub const WIDTH: i32 = 128;

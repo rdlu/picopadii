@@ -12,10 +12,11 @@
 //! the board data.
 
 use crate::codes::{Button, Direction, InputMode, KeyAction, QuickFn};
+use crate::keymap::KeyBits;
 use crate::keymap::KeyMap;
 use crate::leds::{LedEffect, LedRef, LedSetting};
 use crate::resolve::{Global, Profile, ProfileMeta};
-use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME};
+use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME, DEFAULT_TURBO_RATE};
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
 use pad_boards::{KeyId, Model};
@@ -88,7 +89,15 @@ pub fn factory_default(model: &Model) -> Profile {
             let _ = map.set(k, a);
         }
     }
-    Profile { map, settings: SETTINGS, fn_tap: KeyAction::Turbo, shift: KeyMap::new(), mode: None, leds: None }
+    Profile {
+        map,
+        settings: SETTINGS,
+        fn_tap: KeyAction::Turbo,
+        shift: KeyMap::new(),
+        mode: None,
+        leds: None,
+        turbo: KeyBits::new(),
+    }
 }
 
 /// The name and flag of the factory profile (slot 0).
@@ -123,5 +132,6 @@ pub fn factory_global(model: &Model) -> Global {
         boot_keys,
         leds: LedSetting::FromProfile,
         led_fallback: LedRef::Builtin(LedEffect::Pressed),
+        turbo_rate: DEFAULT_TURBO_RATE,
     }
 }
