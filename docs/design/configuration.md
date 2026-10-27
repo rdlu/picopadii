@@ -827,9 +827,8 @@ alone").
   key IDs (`KeyBits`, 8 bytes where a `KeySet` takes 36; a key ID of 64
   or more is refused with 203; the COSMOX board numbers its keys 0–20). The rate is global field 13, presses per second, 2–30; not
   set: 10 (GP2040-CE's default). It is left unset at 10 in the full
-  record too, so `factory-global-s16.cbor` is unchanged. No menu page
-  for the rate yet (the decision says "a setting in the main menu": the
-  next menu round), gamepadii sets it.
+  record too, so `factory-global-s16.cbor` is unchanged. The menu's
+  Turbo page sets it since round 13 (below); gamepadii sets it too.
 - *Fn + key toggles turbo* on that key in the active profile: RAM only
   (the unsaved icon) until the save key, and a banner "Turbo / B1: on"
   for 1.5 s. Core 0 hands the press to the config service as it does a
@@ -872,3 +871,36 @@ alone").
   turbo key held, and one compare for the zen tap and the layer flag.
   The frame check passes: the largest frame is the main task's, 6 948 B
   (core 0); the config service's 2 868 B.
+
+**As built (round 13, 2026-10-27): the bar icons, the turbo count, the
+Turbo page, the panel off.** Not yet tried on the S16 (`docs/m2-rounds.md`,
+round 13). From the owner's round 12 feedback.
+
+- *The bar icons line up* (design §6.8.3): every icon in a bar, the
+  lead one and the unsaved floppy, is centred on the title's capitals
+  (cap height to baseline, descenders aside), inside the bar and a
+  blank row clear of its rule, in every theme, both bars and every
+  font a bar may use; one function draws every bar. Each entry page of
+  the menu (Profiles, Input mode, SOCD, D-pad, Turbo, LEDs, Theme,
+  Default mode, BOOTSEL) has its list icon left of its title, as the
+  layers do.
+- *The turbo count* (owner, option 1): a held turbo key is one history
+  entry with its pulses, `A×12`, counting up while held, frozen at the
+  release, `A×99+` at most; a normal press has none. Core 0 counts the
+  pulses (the output going on again while the key stays held) per
+  button and direction in the snapshot; the screen's history adds them
+  to the held entries each frame. Learn mode has no turbo and no count.
+- *The Turbo page*: a menu entry after D-pad (the game settings first,
+  then the look; the bolt, Cozette U+F0E7, in the list and the bar),
+  its value in the list (`10/s`). One row, `Rate ◀ 10/s ▶`: Left/Right
+  change the rate by 1 from 2 to 30, stopping at the ends; confirm keeps
+  it (global field 13 through `Config::edit_global`: RAM, the floppy,
+  and the input loop gets the new rate with the next runtime); back and
+  Home drop it. Back to the flash's rate leaves nothing unsaved.
+- *Zen off turns the panel off*: the OLED's display-off command (0xAE,
+  the same on the SSD1306 and the SH1106) instead of a blank frame, and
+  no frames while off; display-on (0xAF) after the next frame when off
+  ends, a layer or the menu opens, or a banner shows (a turbo toggle in
+  off). `zen::Panel` holds the panel's state and plans each frame (pure,
+  host-tested with the cycle, a layer from off, a banner and a failed
+  transfer).

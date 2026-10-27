@@ -363,3 +363,48 @@ Owner: the history shows a held turbo key as one entry; it should show
 the count, `A×12`, counting up while held (`A×99+` at most).
 | T1–T7 | pass. The bar icons (the lead icon and the floppy) are not vertically aligned with the title in some themes; in Tiny8 the gauge touches the bar's rule |
 | U1–U3 | pass: a change and its undo leave nothing unsaved, also across a mode restart |
+
+## Round 13: the bar icons, the turbo count, the Turbo page, the panel off
+
+What changed since round 12 (configuration §7.4 "As built (round 13)";
+screen §6.8.3): every bar icon (the lead one and the unsaved floppy) is
+centred on the title's capitals and clear of the bar's rule, in every
+theme and both bars; each menu page has its icon left of its title; a
+held turbo key's history entry shows its pulses (`A×12`, `A×99+` at
+most); the menu has a Turbo entry (the rate, 2–30 a second); zen off
+turns the OLED off with its own command. The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 12 (677b8ec): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 282 344, 0, 87 128 | 286 676, 0, 87 264 | +4 332 text, +136 bss |
+
+The bss: the pulse counts in the snapshot (32 + 4 bytes, and the last
+output), the history's copy of them. The largest stack frame: 6 948 B,
+the main task (core 0), unchanged; the config service's 2 908 B; the
+screen's draw 4 844 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| B1. Tiny8 bars | Theme Tiny8 (bar Theme, then Inverted); Fn + Start, Fn + Capture, the menu, LEDs; change SOCD for the floppy | the gauge, the list, ≡, the sun and the floppy centred on the capitals (as many rows above as below), none touching the bar's line; the same in the inverted bar |
+| B2. Other themes | B1 in Mac, Modern B, Unix, Arcade (and the others if time) | the icons no longer sit low next to the title |
+| B3. Page icons | the menu: each entry (Profiles, Input mode, SOCD, D-pad, Turbo, LEDs, Theme, Default mode, BOOTSEL) | each page's icon left of its title, the same icon as in the list |
+| C1. Turbo count | Fn + B1 (turbo on); hold B1 3 s | one entry, `A×` and a count going up about 10 a second while held |
+| C2. Frozen | let go of B1 | the count stays (about 30), the entry fades as usual |
+| C3. Plain press | tap B2 (no turbo) | `B`, no count |
+| C4. 99+ | hold B1 15 s | `A×99+` from 100 on |
+| C5. Direction | Fn + Left; hold Left 2 s | `←×` and a count |
+| R1. Turbo entry | the menu: Down to Turbo | the bolt, `Turbo`, the value `10/s` where the values fit |
+| R2. Rate | Turbo; Right ×5; Back | the row reads `15/s`; back: the list says `10/s`, no floppy |
+| R3. Keep | Turbo; Right ×10; Start; hold B1 | `20/s` in the list, the floppy; `evtest`: BTN_SOUTH about 20 times a second |
+| R4. Ends | Turbo; Right until it stops; Left until it stops | stops at `30/s` and at `2/s` (no wrap) |
+| R5. Undo | Turbo back to `10/s`, Start | no floppy (the flash's again) |
+| O1. Panel off | tap Turbo twice (zen, off) | the OLED dark, as in round 12; the pad still plays |
+| O2. Back on | tap Turbo again | the main screen, with no flash of an old frame |
+| O3. Layers from off | in off: Fn + Start; Home; hold Turbo 3 s; Home | the layer and the menu light the panel; dark again after the close |
+| O4. Banner in off | in off: Fn + B2 | the banner "Turbo / B2: on" for 1.5 s, then dark |
+| O5. Reading | C1, R1–R3 in Modern B and Tiny8 | the ×, the count, the Rate row readable |

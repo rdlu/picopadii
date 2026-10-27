@@ -168,7 +168,9 @@ is gone.
 ### 6.8.3 The Fn key's layers, the menu and the status marks
 
 Built in M2 part E and part G, reshaped in round 8 and round 9
-(configuration §7.4, "As built (round 8)" and "As built (round 9)").
+(configuration §7.4, "As built (round 8)" and "As built (round 9)");
+round 13 lines the bar icons up and gives the menu's pages theirs
+("As built (round 13)").
 
 **The which-key view.** While a layer is open (the quick settings, the
 user layer, the profiles) the whole screen is the pad under a bar with
@@ -192,10 +194,29 @@ and the S13 in every shipping theme, with the bar normal and inverted.
 *The layer's icon* (owner, round 9; it replaces the badge at the bottom
 right of round 8): left of the title in the bar, as the menu's ≡ before
 "Menu": a gauge (quick settings and its input mode picker), a person
-(user layer), a list (profiles); Cozette U+F0E4, U+F007, U+F03A, 6 or 7
-rows tall in a bar whose letters are that tall, else a 5-row redraw
-(pad-screen's `BarIcon`). The user layer also shows "to be defined" in
-its largest free band.
+(user layer), a list (profiles); Cozette U+F0E4, U+F007, U+F03A. The
+user layer also shows "to be defined" in its largest free band.
+
+*The bar icons line up* (round 13, owner on the panel: the lead icon
+and the floppy sat a row low, and in Tiny8 the gauge touched the bar's
+rule). Every icon in a bar, the lead one and the unsaved floppy, in
+every bar (the main screen's profile bar, the layers, the menu and its
+pages; normal and inverted), is drawn by one function
+(`screen::draw_bar_lead`, placed by `bar_icon`): each `BarIcon` has the
+same drawing at a few heights, and the bar takes the tallest one that
+is no taller than its font's capitals (`H`), centred on them (cap
+height to baseline; descenders do not count). The capitals' rows are
+inside the bar with a blank row above the rule, so the icons are too.
+Heights: ≡ 7 and 5; the gauge 6 and 5; the person 7 and 5; the list 7
+and 5; the floppy 8, 7 and 5; the display, the sun, the D-pad cross 7
+and 5; the gamepad 6 and 5; SOCD 5; the chip 7 and 5; the bolt 8, 7
+and 5. In Tiny8 (all capitals) the capitals are the whole ink: 10 rows
+in its bar font, 5 in the 3 × 5 font the which-key view falls back to.
+A test (`every_bar_icon_is_centred_on_the_capitals`) draws every title
+in every theme, both bars, and every font a bar may use, and checks
+that each icon's ink rows are centred on the title's capitals within
+±1 px, at least a row below the top, and a blank row clear of the
+rule.
 
 *The profiles layer* (round 9): P1–P16 on the 16 keys that are not
 Start, Back, Home, Capture or Fn (configuration §7.4, "As built (round
@@ -204,7 +225,7 @@ left out, for an empty slot: the page then shows where each slot is
 before gamepadii fills it. Dotted text was tried first and looked
 garbled on the panel (owner, round 10).
 
-![The which-key pages: quick settings on the S16, the picker, the S13; the profiles on the S16, with the other bar, on the S13](screen-images/overview-system.png)
+![The which-key pages: quick settings on the S16, with the other bar, the picker, the S13; the profiles on the S16, with the other bar, on the S13](screen-images/overview-system.png)
 
 **Messages and text pages.** After an adjust key (or the save key) a
 framed banner over the screen shows the title and the new value for
@@ -218,20 +239,26 @@ font (Tiny8 when a line does not fit).
 draws every page in one style (owner, 2026-10-26; the picker line of
 part G is gone):
 
-- *The bar*: ≡ (Cozette U+2630; 5 × 5 where the bar's letters are
+- *The bar*: ≡ (Cozette U+2630; 5 × 5 where the bar's capitals are
   shorter than 7 rows), the title, the unsaved icon; normal or inverted
-  as the user set it.
+  as the user set it. Each entry's page (round 13) has its list icon
+  left of its title, as the layers do: the list (Profiles), the gamepad
+  (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
+  bolt (Turbo), the sun (LEDs), the display (Theme), the chip
+  (BOOTSEL).
 - *The list*: one line per entry: the icon, the label, and the value at
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
   selected line is in a 1 px frame, 1 px away from the ink (inverted
   text did not read well in the 3 × 5 font). Four lines fit under every
   theme's bar; the list (round 9: Profiles, Input mode, SOCD, D-pad,
-  LEDs, Theme, Default mode, Save, BOOTSEL; eleven entries with the
-  quick settings and user layer first on a model with no Fn key)
+  Turbo (round 13), LEDs, Theme, Default mode, Save, BOOTSEL; twelve
+  entries with the quick settings and user layer first on a model with
+  no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
-  D-pad cross, the sun, the display, a floppy disk (Save), the chip.
+  D-pad cross, the bolt (Cozette U+F0E7), the sun, the display, a
+  floppy disk (Save), the chip.
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
   tagged `empty`, a check on the active one; it scrolls.
 - *Input mode*, *SOCD*, *D-pad* (round 9): list pages in the same
@@ -254,6 +281,10 @@ part G is gone):
   the Bar and Sidebar values; each name in its own font where the page
   is in the theme's small font. The page does not depend on the model
   (the same on the S13).
+- *Turbo* (round 13): one framed row, `Rate ◀ 10/s ▶`, and `Start keep
+  · Back`. The font fits the widest rate (`30/s`), so it stays while
+  Left/Right change the rate (a test checks the label's pixels at
+  every rate, in every theme and bar).
 - *Default mode*: the four modes, the running one tagged `now`, the
   saved default checked, and one small bottom line "applies at next
   plug-in".
@@ -270,7 +301,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar: the list, the Theme page, the default mode, the LEDs (both rows), BOOTSEL](screen-images/overview-menu.png)
+![The menu in each theme's own bar: the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo, the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 
@@ -278,9 +309,10 @@ and inverted.
 
 ![The Theme page in each theme: its own look, the other bar, the other sidebar style, both](screen-images/overview-menu-theme.png)
 
-**Status marks** (owner, 2026-10-26). *Unsaved*: an 8 × 8 floppy disk
-after the profile name in the bar (in the bar's colour, so it inverts
-with the bar); it replaces the `*` of M1. *Pending mode* (the active
+**Status marks** (owner, 2026-10-26). *Unsaved*: a floppy disk after
+the profile name in the bar (in the bar's colour, so it inverts with
+the bar; 8 × 8, 8 × 7 or 6 × 5, centred on the capitals since round
+13); it replaces the `*` of M1. *Pending mode* (the active
 profile's mode differs from the running one): Cozette's hourglass
 (U+F254), 5 × 5 after the mode in the text sidebar, 8 × 8 in place of
 the gamepad in the icon sidebar. The menu of part G has Cozette's
@@ -298,15 +330,34 @@ checks that each key's ring shows and stays inside its shape). A held
 turbo key is one history entry, not a run of presses. Fn + a key shows
 the banner "Turbo / B1: on".
 
+*The turbo count* (round 13, owner: option 1): the entry of a held
+turbo key shows its pulses, `A×12`, counting up live while it is held
+and frozen at the release; from 100 on `A×99+`. A normal press has no
+count. The count is in the theme's small font; the fonts have no ×, so
+it is drawn, centred on the capitals, 5 × 5 where they are at least 7
+rows tall, else 3 × 3, a pixel each side. The pulses are faster than
+the screen's frames (30 a second), so core 0 counts them: per button
+and direction, a wrapping count of the times the output went on again
+while the input stayed held (`pad_screen::Presses`, in the snapshot);
+the history adds what each held entry's inputs gained since the last
+frame (`History::update_counted`). The band keeps room for the digits.
+Tests: the counting (core 0's side and the history's), and in every
+theme and held mark `B`, `A×12`, `↓+RB×99+` fit in the band with the ×
+drawn.
+
 The zen screen (a Fn tap; `pad_screen::draw_zen`): only the profile
 name, in the bar font (the small font when too wide; `P3` with no
 name), and under it the mode's icon and name (the hourglass while the
 mode is pending), centred, nothing else lit; no pixel shift. A second
-tap blanks the screen (and the LEDs), a third goes back to the main
-screen. A layer or the menu opened from either shows as usual. Tests:
+tap turns the panel off (and the LEDs) with its own display-off
+command (0xAE on both controllers; round 13, before that a blank
+frame), and sends no frames; a third goes back to the main screen
+(the frame first, then display-on, 0xAF, so the old frame never
+flashes). A layer, the menu or a banner from off turns it on for as
+long as it shows. A layer or the menu opened from either shows as usual. Tests:
 the longest names and modes fit and stay centred in every theme.
 
-![Turbo on B1, B2, Left and Up (B1 and Left held), with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
+![Turbo on B1, B2, Left and Up (B1 and Left held), the history with B, A×12 and ↓+RB×99+ held, with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
 
 ### 6.8.4 Open
 
