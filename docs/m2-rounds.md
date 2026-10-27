@@ -513,3 +513,17 @@ hardware before. Its own loop is not needed for this test.
 |---|---|
 | H1–H5. Hold row | pass |
 | Z1–Z6. Zen page, tap setting, ZEN key | pass |
+
+### Windows checks (2026-10-27)
+
+| Check | Result |
+|---|---|
+| XInput with the channel interface | **fail**: "Xbox 360 Controller for Windows" Code 10, one entry, no `MI_00` hardware id (xusb22 took the whole device); the same after an uninstall and a replug |
+| HID | pass (shows as picopadii) |
+| Switch identity on Windows | shows as the HORI Pokkén pad, as expected |
+| Keyboard | pass |
+| Turbo | pass |
+
+Fix: XInput without the vendor interface (23896f0), the channel on EP0
+as in Switch mode; to check on Windows. XInput++ for the channel on
+Windows ([decisions](decisions.md)).

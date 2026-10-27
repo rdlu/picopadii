@@ -92,12 +92,23 @@ decision. Each line links to the section that has the details.
   shift: the owner sees no burn-in risk on this panel); Turbo + a
   special key still opens its layer from any zen state. A tap is
   Turbo pressed and released within about 300 ms with no other key.
-- An "Xbox" input mode (owner, 2026-10-26, to build when a host needs
-  it): XInput without the channel's vendor interface, the four
-  interfaces of a real 360 pad only, for adapters and strict hosts; the
-  channel stays on EP0 there, as in Switch mode. Its own bcdDevice, so
-  Windows does not mix up the cached interface sets. A real 360 console
-  still needs authentication, which the pad cannot give.
+- **Xbox and XInput++** (owner, 2026-10-27; replaces the "Xbox mode, to
+  build when needed" of 2026-10-26). Windows refused the XInput identity
+  with the channel's fifth interface: xusb22 matches 045e:028e itself,
+  takes the whole device despite the MS OS 2.0 CCGP feature, and fails
+  (Code 10). So:
+  - *Xbox* (today's XInput mode, the default): 045e:028e with the four
+    interfaces of a real 360 pad only, as in M0. Works on Windows,
+    Linux (xpad), Steam and adapters. The channel stays on EP0, so
+    padctl and gamepadii work on Linux; on Windows they need HID mode.
+    The pad's label changes from XInput to Xbox with XInput++.
+  - *XInput++* (M4, Windows): our own pid.codes ID, a composite device
+    (class 0), the gamepad interface with the `XUSB10` compatible ID so
+    Windows loads xusb22 on interface 0 alone, and the channel with
+    WinUSB. Linux's xpad matches by vendor, so it would not bind there:
+    a Windows mode. Needs a Windows round.
+  A real 360 console still needs authentication, which the pad cannot
+  give.
 - 8BitDo pads are out of scope: closed firmware. Pill-shaped keys come
   with the Haute42 Emotion-17 in M4. ([roadmap](roadmap.md))
 - The default SOCD is **last wins** (the screen shows `SOCD:L`).
