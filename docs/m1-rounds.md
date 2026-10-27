@@ -704,3 +704,15 @@ service task's future at spawn, unchanged since round 9; the limit is
 | R13. LEDs font (N15) | menu, LEDs; Left/Right on the effect | the page's font stays the same |
 | R14. Dotted labels | R4 in Modern B and Tiny8 | do the empty slots read as dim, or should they be left out? Result: garbled; now a short dash |
 | R15. Reading | R1–R13 in Modern B and Tiny8 (and others if time) | log any text cut or hard to read |
+
+### Results (2026-10-27)
+
+| Step | Result |
+|---|---|
+| R1. Layer icon | pass (left of the title) |
+| R14. Empty slots | dotted text looked garbled; now a short dash (0d4cec9) |
+| R2. Quick settings | pass |
+| R5. Empty slot | pass |
+
+`pad:flash` from XInput with no key press works (padctl: Hello, Restart
+into BOOTSEL, picotool), first used to flash e6ecef9.
