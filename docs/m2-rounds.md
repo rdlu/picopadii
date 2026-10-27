@@ -408,3 +408,5 @@ screen's draw 4 844 B.
 | O3. Layers from off | in off: Fn + Start; Home; hold Turbo 3 s; Home | the layer and the menu light the panel; dark again after the close |
 | O4. Banner in off | in off: Fn + B2 | the banner "Turbo / B2: on" for 1.5 s, then dark |
 | O5. Reading | C1, R1–R3 in Modern B and Tiny8 | the ×, the count, the Rate row readable |
+
+Owner (round 13): the User layer and the Menu titles are big, the other layers small; every layer and menu title should be small, only the main screen profile bar big.
