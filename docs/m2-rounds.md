@@ -362,3 +362,4 @@ frame: 6 948 B, the main task (core 0); the config service's 2 868 B.
 Owner: the history shows a held turbo key as one entry; it should show
 the count, `A×12`, counting up while held (`A×99+` at most).
 | T1–T7 | pass. The bar icons (the lead icon and the floppy) are not vertically aligned with the title in some themes; in Tiny8 the gauge touches the bar's rule |
+| U1–U3 | pass: a change and its undo leave nothing unsaved, also across a mode restart |
