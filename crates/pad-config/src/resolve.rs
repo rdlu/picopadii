@@ -27,8 +27,8 @@ use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord}
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
 use crate::{
-    DEFAULT_TURBO_RATE, ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS, MAX_PROFILES,
-    MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, SCHEMA_VERSION,
+    DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP, ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS,
+    MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, SCHEMA_VERSION,
 };
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
@@ -63,6 +63,9 @@ pub struct Global {
     pub led_fallback: LedRef,
     /// Presses per second of a turbo key.
     pub turbo_rate: u8,
+    /// A Fn tap alone cycles the zen mode (with the profile's tap
+    /// `turbo`); off: the tap does nothing.
+    pub zen_tap: bool,
 }
 
 /// A slot's name and cycle flag, resolved.
@@ -266,6 +269,9 @@ impl GlobalRecord {
         if let Some(r) = self.turbo_rate {
             g.turbo_rate = range(r, MIN_TURBO_RATE, MAX_TURBO_RATE, s, "turbo_rate")?;
         }
+        if let Some(z) = self.zen_tap {
+            g.zen_tap = z;
+        }
         Ok(g)
     }
 }
@@ -290,6 +296,8 @@ impl Global {
             // Unset at the default: the factory record (a wire fixture)
             // is the same as before the field (round 12).
             turbo_rate: differs(self.turbo_rate, DEFAULT_TURBO_RATE),
+            // The same (round 15).
+            zen_tap: differs(self.zen_tap, DEFAULT_ZEN_TAP),
         }
     }
 
@@ -313,6 +321,7 @@ impl Global {
             leds: differs(self.leds, d.leds),
             led_fallback: differs(self.led_fallback, d.led_fallback),
             turbo_rate: differs(self.turbo_rate, d.turbo_rate),
+            zen_tap: differs(self.zen_tap, d.zen_tap),
         }
     }
 

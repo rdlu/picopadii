@@ -86,11 +86,12 @@ fn known_fields_match_the_records() {
             .collect()
     }
     // Every optional field set: a field the factory leaves unset (the
-    // turbo ones) is missed otherwise.
+    // turbo ones, zen_tap) is missed otherwise.
     let global = GlobalRecord {
         sidebar: Some(Sidebar::Icons),
         inverted_bar: Some(true),
         turbo_rate: Some(12),
+        zen_tap: Some(false),
         ..factory_global(&S16).to_record()
     };
     assert_eq!(keys_of(&global), known_fields(SectionRef::Global));

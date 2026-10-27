@@ -382,6 +382,20 @@ fn several_fields_at_once_and_no_save() {
     assert!(log.iter().any(|l| l.contains("--no-save")), "{log:?}");
 }
 
+/// Round 15: `zen_tap` (Global field 14) off, then back to the default:
+/// a set field while off, nothing of it in the flash once on again.
+#[test]
+fn zen_tap_off_and_back() {
+    let (c, r, _) = set(Sim::new(owners_flash()), &["zen_tap=off"], SAVE);
+    let out = r.unwrap();
+    assert_eq!((out.before.zen_tap, out.after.zen_tap), (None, Some(false)));
+    assert_eq!(c.dev.flash().zen_tap, Some(false));
+    let (c, r, _) = set(c.dev, &["zen_tap=default"], SAVE);
+    r.unwrap();
+    assert_eq!(c.dev.flash().zen_tap, None);
+    assert!(global::set(&mut GlobalRecord::default(), "zen_tap=maybe").is_err());
+}
+
 #[test]
 fn default_mode_and_theme() {
     let (c, r, log) = set(Sim::new(owners_flash()), &["default_mode=hid", "theme=tiny8"], SAVE);

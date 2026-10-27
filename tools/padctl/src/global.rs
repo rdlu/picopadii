@@ -3,7 +3,8 @@
 //! and the edits.
 //!
 //! **Set or default.** `GetSection(Global)` gives the full record (every
-//! field set, `turbo_rate` only when it is not 10), so the wire does not
+//! field set, `turbo_rate` only when it is not 10 and `zen_tap` only when
+//! it is off), so the wire does not
 //! say which values the user chose. padctl calls a field *set* when the
 //! sparse record has it: the value differs from the model's factory
 //! default, and a `Save` keeps it in the flash (round 9). `inverted_bar`
@@ -26,7 +27,7 @@ use pad_proto::session::Seq;
 use pad_proto::{Code, Group};
 
 /// The fields `set global` changes, in record order.
-pub const FIELDS: [&str; 9] = [
+pub const FIELDS: [&str; 10] = [
     "default_profile",
     "theme",
     "inverted_bar",
@@ -36,6 +37,7 @@ pub const FIELDS: [&str; 9] = [
     "keep_layer_open",
     "default_mode",
     "turbo_rate",
+    "zen_tap",
 ];
 
 /// The board and model of a pad, from `Hello`'s board and model IDs.
@@ -142,6 +144,7 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
             mode_name(d.default_mode).into(),
         ),
         line("turbo_rate", g.turbo_rate.to_string(), sparse.turbo_rate.is_some(), d.turbo_rate.to_string()),
+        line("zen_tap", g.zen_tap.to_string(), sparse.zen_tap.is_some(), d.zen_tap.to_string()),
         line("quick", keys(g.quick.len()), sparse.quick.is_some(), keys(d.quick.len())),
         line("boot_keys", keys(g.boot_keys.len()), sparse.boot_keys.is_some(), keys(d.boot_keys.len())),
         line("leds", led_setting(g.leds), sparse.leds.is_some(), led_setting(d.leds)),
@@ -219,6 +222,7 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
             }
         }
         "turbo_rate" => rec.turbo_rate = if clear { None } else { Some(num(value).map_err(bad)?) },
+        "zen_tap" => rec.zen_tap = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
         _ => return Err(format!("{field:?}: not a field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())

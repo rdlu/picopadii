@@ -107,7 +107,10 @@ fn the_quick_functions_of_section_7_4() {
         assert_eq!(q(keys::DOWN), QuickFn::DpadCycle);
         assert_eq!(q(keys::RIGHT), QuickFn::LedsToggle);
         assert_eq!(q(keys::UP), QuickFn::LedEffectCycle);
-        assert_eq!(g.quick.len(), 9);
+        // Round 15: the zen cycle on R3 (both models have it).
+        assert_eq!(q(keys::R3), QuickFn::ZenCycle);
+        assert_eq!(g.quick.len(), 10);
+        assert!(g.zen_tap, "a Fn tap cycles zen, as before the setting");
         assert_eq!(g.fn_hold_ms, 3000);
         assert_eq!(g.theme.as_str(), "modern-b");
         assert_eq!(g.default_mode, InputMode::XInput);

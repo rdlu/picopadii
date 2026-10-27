@@ -357,6 +357,9 @@ pub enum QuickFn {
     LedEffectCycle,
     #[n(11)]
     ThemeCycle,
+    /// The zen cycle (round 15): zen, off, normal, as a Fn tap does.
+    #[n(12)]
+    ZenCycle,
 }
 
 /// Decodes an optional enum field; an unknown code gives `None`.

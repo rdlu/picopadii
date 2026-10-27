@@ -92,6 +92,11 @@ pub struct GlobalRecord {
     /// GP2040-CE fork's default (round 12).
     #[n(13)]
     pub turbo_rate: Option<u8>,
+    /// A Fn tap alone cycles the zen mode (when the profile's tap is
+    /// `turbo`, the factory one). Not set: on, the behaviour before the
+    /// field (round 15).
+    #[n(14)]
+    pub zen_tap: Option<bool>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -196,7 +201,8 @@ impl GlobalRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
-            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate);
+            fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate,
+            zen_tap);
     }
 }
 

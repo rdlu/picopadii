@@ -16,7 +16,7 @@ use crate::keymap::KeyBits;
 use crate::keymap::KeyMap;
 use crate::leds::{LedEffect, LedRef, LedSetting};
 use crate::resolve::{Global, Profile, ProfileMeta};
-use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME, DEFAULT_TURBO_RATE};
+use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME, DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP};
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
 use pad_boards::{KeyId, Model};
@@ -53,7 +53,7 @@ const MAP: [(KeyId, KeyAction); 20] = [
 /// The quick functions (§7.4), on keys that the S16 and the S13 share.
 /// No favourites since round 9 (2026-10-26): the profiles layer has a
 /// key per slot, and the firmware ignores `QuickFn::Favorite`.
-const QUICK: [(KeyId, QuickFn); 9] = [
+const QUICK: [(KeyId, QuickFn); 10] = [
     // Right hand, bottom row: the LED colour and brightness.
     (keys::B1, QuickFn::ColourPrev),
     (keys::B2, QuickFn::ColourNext),
@@ -65,6 +65,10 @@ const QUICK: [(KeyId, QuickFn); 9] = [
     (keys::DOWN, QuickFn::DpadCycle),
     (keys::RIGHT, QuickFn::LedsToggle),
     (keys::UP, QuickFn::LedEffectCycle),
+    // The zen cycle (round 15) on R3: a key that never had a factory
+    // quick function, so a record saved before round 9 (its favourites
+    // on B3, B4, R1, L1) does not hide it.
+    (keys::R3, QuickFn::ZenCycle),
 ];
 
 /// The boot keys (§7.4, built in M1).
@@ -133,5 +137,6 @@ pub fn factory_global(model: &Model) -> Global {
         leds: LedSetting::FromProfile,
         led_fallback: LedRef::Builtin(LedEffect::Pressed),
         turbo_rate: DEFAULT_TURBO_RATE,
+        zen_tap: DEFAULT_ZEN_TAP,
     }
 }

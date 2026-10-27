@@ -1,7 +1,8 @@
 //! Golden bytes: the factory sections of the S16 and the factory
 //! profile's hash. Re-blessed in round 9 (2026-10-26):
 //! `factory-global-s16.cbor` (the factory quick table lost its four
-//! favourites, field 8 has 9 entries). A change in the encoding fails here; a deliberate one
+//! favourites, field 8 has 9 entries); again in round 15 (2026-10-27):
+//! the zen cycle (quick code 12) on R3, field 8 has 10 entries. A change in the encoding fails here; a deliberate one
 //! rewrites the fixtures with `PAD_CONFIG_BLESS=1 cargo test -p
 //! pad-config --test golden` and is reviewed as a wire change (gamepadii
 //! and pad-proto test against the same bytes).

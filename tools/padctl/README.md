@@ -34,6 +34,7 @@ pad-config, not read from the pad.
 | `default_profile` | slot 0–15 (0-based) |
 | `theme` | a theme ID (`modern-b`); an ID this build does not have means the default theme |
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
+| `zen_tap` | `true`/`false` (default `true`): a Fn tap alone cycles the zen mode (with the profile's tap `turbo`) |
 | `sidebar` | `text`, `icons` |
 
 `VALUE` `default` clears a field: the record goes out with it unset, the

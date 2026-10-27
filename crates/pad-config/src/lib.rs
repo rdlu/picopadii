@@ -97,6 +97,9 @@ pub const MAX_FN_HOLD_MS: u16 = 10_000;
 /// The turbo rate, presses per second: the default (the GP2040-CE
 /// fork's) and the limits (round 12).
 pub const DEFAULT_TURBO_RATE: u8 = pad_core::turbo::DEFAULT_RATE;
+/// A Fn tap cycles the zen mode unless the global setting says not
+/// (round 15).
+pub const DEFAULT_ZEN_TAP: bool = true;
 pub const MIN_TURBO_RATE: u8 = pad_core::turbo::MIN_RATE;
 pub const MAX_TURBO_RATE: u8 = pad_core::turbo::MAX_RATE;
 

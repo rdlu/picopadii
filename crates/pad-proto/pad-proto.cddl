@@ -117,6 +117,12 @@ section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
 ; zen cycle.
 turbo-keys = [0*32 u8]            ; key IDs, sorted
 turbo-rate = 2..30
+;
+; Zen (round 15): the global record's field 14 is zen-tap (not set:
+; true, a Fn tap with the [3] tap cycles zen; false: that tap does
+; nothing, a button or direction tap still pulses). The quick function
+; code 12 is the zen cycle ([12]; the factory quick table has it on R3).
+zen-tap = bool
 
 ; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
 ; pressed (the M1 lights) only; the others are reserved for M3.

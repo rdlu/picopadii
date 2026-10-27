@@ -34,7 +34,7 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   set global FIELD=VALUE ...  change global settings, then save and read back
       [--no-save] [--force]   --no-save: RAM only; --force: save over a newer firmware's record
       fields: default_profile theme inverted_bar sidebar led_brightness fn_hold_ms
-              keep_layer_open default_mode turbo_rate; VALUE `default` clears one
+              keep_layer_open default_mode turbo_rate zen_tap; VALUE `default` clears one
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)";
 

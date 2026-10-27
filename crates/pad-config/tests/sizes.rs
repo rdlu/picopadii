@@ -56,6 +56,7 @@ fn max_global() -> GlobalRecord {
         leds: Some(LedSetting::Custom(u8::MAX)),
         led_fallback: Some(LedRef::Custom(u8::MAX)),
         turbo_rate: Some(u8::MAX),
+        zen_tap: Some(false),
     }
 }
 
