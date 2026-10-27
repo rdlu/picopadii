@@ -453,3 +453,6 @@ the screen's draw 4 212 B.
 | A6. LEDs | LEDs, Brightness row; hold Left, then Right | the cells empty to `off`, then fill to `100%`; the lights follow |
 | A7. Page change | Turbo; hold Right and press Back | the list; holding Right does nothing more |
 | A8. Layers | Fn + Start; hold Left (SOCD) | one change only, no repeat |
+| T1–T2 (round 14) | pass: small titles, five lines |
+
+Owner (round 14): zen in the main menu and in the quick settings; an option whether a Turbo tap cycles zen. The turbo count starts again from 0 after 99 (b976549).
