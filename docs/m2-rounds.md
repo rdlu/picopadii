@@ -410,3 +410,4 @@ screen's draw 4 844 B.
 | O5. Reading | C1, R1–R3 in Modern B and Tiny8 | the ×, the count, the Rate row readable |
 
 Owner (round 13): the User layer and the Menu titles are big, the other layers small; every layer and menu title should be small, only the main screen profile bar big.
+| B1–B3 | pass: the icons are centred and each page has its icon |
