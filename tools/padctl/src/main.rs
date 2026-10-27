@@ -252,7 +252,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["restart"] => restart(&sys, RestartTarget::Pad, wait),
         ["get", "global"] => get_global(&sys),
         ["set", "global", edits @ ..] => {
-            let edits: Vec<String> = edits.iter().map(|s| s.to_string()).collect();
+            let edits: Vec<String> = edits.iter().map(std::string::ToString::to_string).collect();
             set_global(&sys, &edits, opts)
         }
         ["save"] => save(&sys, opts.force),

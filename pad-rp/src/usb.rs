@@ -277,7 +277,7 @@ impl embassy_usb::Handler for Requests {
                 _ => None,
             },
             (RequestType::Class, GET_REPORT) if high == REPORT_INPUT => {
-                let (report, len) = LAST_REPORT.lock(|r| r.get());
+                let (report, len) = LAST_REPORT.lock(core::cell::Cell::get);
                 buf.get_mut(..len)?.copy_from_slice(&report[..len]);
                 Some(len)
             }

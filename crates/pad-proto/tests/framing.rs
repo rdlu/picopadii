@@ -21,7 +21,7 @@ fn the_header_is_little_endian() {
 
 fn packets(len: usize) -> Vec<usize> {
     let frame = vec![0xAB; len];
-    Packets::new(&frame).map(|p| p.len()).collect()
+    Packets::new(&frame).map(<[u8]>::len).collect()
 }
 
 #[test]

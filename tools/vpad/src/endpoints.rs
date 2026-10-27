@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(plan(&udc, &[report_in]).unwrap(), [0x85], "0x81 moves to ep5in-int");
         // With more endpoints, a moved one skips 0x85: it is an XInput
         // address already.
-        let ins: Vec<Endpoint> = xinput_endpoints().into_iter().filter(|e| e.is_in()).collect();
+        let ins: Vec<Endpoint> = xinput_endpoints().into_iter().filter(pad_identity::Endpoint::is_in).collect();
         assert_eq!(plan(&udc, &ins[..3]).unwrap(), [0x8A, 0x8F, 0x85]);
         // Three fixed interrupt IN endpoints for four.
         assert!(plan(&udc, &ins).is_err());

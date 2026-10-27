@@ -460,7 +460,7 @@ fn busy_while_a_request_waits_and_the_header_checks() {
     assert_eq!(code(&error_of(&pad.collect(4))), Code::BadMessage);
     assert_eq!(pad.status().last_result, Code::BadMessage as u16);
     // A bus reset ends the session.
-    pad.front.with(|f| f.reset());
+    pad.front.with(pad_rp_host_tests::front::Front::reset);
     assert!(!pad.submit(&b[..n]));
     assert_eq!(pad.status().last_result, Code::NoSession as u16);
 }

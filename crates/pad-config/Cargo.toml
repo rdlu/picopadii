@@ -12,3 +12,6 @@ pad-core.workspace = true
 pad-boards.workspace = true
 minicbor.workspace = true
 heapless.workspace = true
+
+[lints]
+workspace = true

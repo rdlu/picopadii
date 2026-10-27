@@ -414,9 +414,8 @@ struct Baseline {
     profile: Profile,
 }
 
-// The edits are for the Fn key's layers (part E) and the channel (part C);
-// the host tests use them now.
-#[allow(dead_code)]
+// The edits are for the Fn key's layers (part E) and the channel (part C).
+#[allow(dead_code, reason = "the host tests use them now")]
 impl Config {
     pub fn new(global: Loaded<Global>, slot: u8, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) -> Self {
         let flash = Baseline { global: global.value.clone(), meta: meta.value.clone(), profile: profile.value.clone() };

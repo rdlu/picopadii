@@ -1,6 +1,6 @@
 //! One sample of every message, request and reply: the golden fixtures
 //! are their bytes, and the CDDL test checks each against the spec.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only part of it")]
 
 use pad_boards::haute42_cosmox::{BOARD, S16, keys};
 use pad_config::*;

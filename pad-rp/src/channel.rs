@@ -48,8 +48,8 @@
 //! on pad-store's mock flash.
 
 // A request's error is the wire's `Error` (128 bytes, its text and path
-// inline: no allocator); it is made once per request, never in a loop.
-#![allow(clippy::result_large_err)]
+// inline: no allocator).
+#![allow(clippy::result_large_err, reason = "made once per request, never in a loop")]
 use crate::config::{self, Config, Loaded, Part, Runtime};
 use crate::front::{Admitted, ENTRY_BYTES, Entry, Front, Now, StatusFields, Transport, error_frame, frame_key};
 use crate::mode::Mode;
@@ -88,7 +88,7 @@ pub const OUT_LEN: usize = pad_proto::MAX_FRAME_LEN + MODEL_DATA_LEN;
 /// The settings storage, as core 1 reaches it: the firmware's goes
 /// through core 0 (`storage.rs`), the host tests' is a pad-store `Store`
 /// on the mock flash.
-#[allow(async_fn_in_trait)]
+#[allow(async_fn_in_trait, reason = "the firmware runs it on one executor: no caller needs a `Send` future")]
 pub trait Storage {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error>;
     async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error>;
@@ -1182,9 +1182,8 @@ impl Service {
     }
 }
 
-/// What `run` answers, before it is a frame (one per request, on the
-/// stack: the size difference does not matter).
-#[allow(clippy::large_enum_variant)]
+/// What `run` answers, before it is a frame.
+#[allow(clippy::large_enum_variant, reason = "one per request, on the stack: the size difference does not matter")]
 enum Reply2 {
     Done(u8, Done),
     /// A `SectionData`: the section, the offset, the total, the CRC, and
@@ -1422,7 +1421,7 @@ const fn op_of(r: &Request<'_>) -> Option<Ep0Op> {
 /// A direct read that came on the vendor interface is answered from the
 /// same data as on EP0 ([`Front::direct`], [`Front::hello`]), with the
 /// request's seq, and not cached.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "the core 1 state that one request can touch")]
 pub async fn serve<S: Storage, L: FrontLock>(
     front: &L,
     svc: &mut Service,

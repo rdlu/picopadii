@@ -12,3 +12,6 @@ publish = false
 # No theme features: the generator must build even when the font files
 # it writes are missing or broken.
 pad-screen = { workspace = true, features = ["bdf"] }
+
+[lints]
+workspace = true

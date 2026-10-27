@@ -12,6 +12,18 @@ publish = false
 # from looking further up (a worktree inside another checkout).
 [workspace]
 
+# The same lints as the root workspace ([workspace.lints] there).
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+match_bool = "warn"
+redundant_closure_for_method_calls = "warn"
+allow_attributes_without_reason = "warn"
+
+[lints]
+workspace = true
+
 [features]
 default = ["rp2040"]
 rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-generic-03h"]

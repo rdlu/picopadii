@@ -34,8 +34,10 @@ impl Name {
         n
     }
 
-    // The `storage-test` build shows its counter in place of the name.
-    #[cfg_attr(feature = "storage-test", allow(dead_code))]
+    #[cfg_attr(
+        feature = "storage-test",
+        allow(dead_code, reason = "the storage-test build shows its counter in place of the name")
+    )]
     pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
     }
@@ -55,8 +57,7 @@ pub struct ScreenStyle {
 
 /// The active config as the screen and the later parts see it.
 #[derive(Clone, Copy)]
-// `generation` is for the channel (part C).
-#[allow(dead_code)]
+#[allow(dead_code, reason = "`generation` is for the channel (part C)")]
 pub struct ConfigView {
     /// The active slot, 0-based.
     pub slot: u8,

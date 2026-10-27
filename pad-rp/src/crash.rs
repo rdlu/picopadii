@@ -30,7 +30,7 @@ pub const PAGE: u16 = 0x43;
 
 /// The crashes, with no read of the record in between, after which the
 /// handler resets into BOOTSEL instead of into the firmware.
-#[cfg_attr(feature = "probe", allow(dead_code))]
+#[cfg_attr(feature = "probe", allow(dead_code, reason = "with a probe, panic-probe halts: no crash record"))]
 pub const BOOTSEL_AFTER: u8 = 3;
 
 /// The record. Not initialised: the startup code does not touch the

@@ -64,8 +64,8 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
-    BOLT, BOLT_BAR, BarIcon, MOON, MOON_BAR, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, PAD, PAD_BAR, PROFILES,
-    PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
+    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, MOON, MOON_BAR, PAD, PAD_BAR,
+    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::{
     FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow, View,
@@ -511,7 +511,15 @@ impl Main {
                         }
                     })
                     .collect();
-                pad_screen::draw_list_page(fb, theme, title(&PROFILES_BAR, "Profiles"), &rows, usize::from(at), usize::from(top), &[])
+                pad_screen::draw_list_page(
+                    fb,
+                    theme,
+                    title(&PROFILES_BAR, "Profiles"),
+                    &rows,
+                    usize::from(at),
+                    usize::from(top),
+                    &[],
+                )
             }
             MenuPage::InputMode { at } => {
                 let rows = menu::MODES.map(|m| Row {
@@ -560,8 +568,16 @@ impl Main {
             }
             MenuPage::Zen { row, now, tap } => {
                 let rows = [
-                    ValueRow { label: pad_screen::menu::NOW, value: menu::zen_label(now), choices: &pad_screen::menu::ZEN_VALUES },
-                    ValueRow { label: pad_screen::menu::TAP, value: menu::on_off(tap), choices: &pad_screen::menu::TAP_VALUES },
+                    ValueRow {
+                        label: pad_screen::menu::NOW,
+                        value: menu::zen_label(now),
+                        choices: &pad_screen::menu::ZEN_VALUES,
+                    },
+                    ValueRow {
+                        label: pad_screen::menu::TAP,
+                        value: menu::on_off(tap),
+                        choices: &pad_screen::menu::TAP_VALUES,
+                    },
                 ];
                 pad_screen::draw_value_page(fb, theme, title(&MOON_BAR, "Zen"), &rows, row.index(), &keep)
             }
@@ -580,12 +596,23 @@ impl Main {
                 let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
                 // Every choice's name: the page's font fits them all, so it
                 // does not change with Left/Right (N15).
-                let names: heapless::Vec<heapless::String<16>, 10> = choices.iter().map(|c| menu::led_name(*c)).collect();
-                let names: heapless::Vec<&str, 10> = names.iter().map(|n| n.as_str()).collect();
+                let names: heapless::Vec<heapless::String<16>, 10> =
+                    choices.iter().map(|c| menu::led_name(*c)).collect();
+                let names: heapless::Vec<&str, 10> = names.iter().map(heapless::string::StringInner::as_str).collect();
                 let level = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
                 let selected = usize::from(row == LedRow::Brightness);
-                pad_screen::draw_leds_page(fb, theme, title(&SUN_BAR, "LEDs"), selected, &name, &names, &level, cells, &keep)
+                pad_screen::draw_leds_page(
+                    fb,
+                    theme,
+                    title(&SUN_BAR, "LEDs"),
+                    selected,
+                    &name,
+                    &names,
+                    &level,
+                    cells,
+                    &keep,
+                )
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());
@@ -618,8 +645,7 @@ impl Main {
             Which::User => &USER_BAR,
             Which::Profiles => &PROFILES_BAR,
         };
-        let stale =
-            placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
+        let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
         if stale {
             let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text, Some(lead), title);
             if which_key.is_none() {

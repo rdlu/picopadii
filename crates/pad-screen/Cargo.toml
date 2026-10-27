@@ -29,3 +29,6 @@ bdf = []
 embedded-graphics.workspace = true
 pad-boards.workspace = true
 pad-core.workspace = true
+
+[lints]
+workspace = true

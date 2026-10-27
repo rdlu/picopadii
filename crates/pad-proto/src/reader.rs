@@ -83,7 +83,7 @@ impl<'b> SectionReader<'b> {
     }
 
     /// The `GetSection` to send next; `None` once the section is whole.
-    #[allow(clippy::should_implement_trait)] // borrows, not an iterator
+    #[allow(clippy::should_implement_trait, reason = "borrows, not an iterator")]
     pub fn next(&self) -> Option<GetSection> {
         (!self.done).then_some(GetSection { section: self.section, offset: self.len as u16 })
     }

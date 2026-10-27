@@ -97,7 +97,7 @@ static FRESH: AtomicBool = AtomicBool::new(false);
 
 /// Makes `slot` (0-based) the active profile, as soon as core 1 has read
 /// it. A later request before that wins.
-#[allow(dead_code)] // The Fn key's layers (part E) and the channel (part C).
+#[allow(dead_code, reason = "the Fn key's layers (part E) and the channel (part C)")]
 pub fn request_profile(slot: u8) {
     SWITCH_TO.store(slot, Ordering::Relaxed);
     WAKE.signal(());
@@ -105,7 +105,7 @@ pub fn request_profile(slot: u8) {
 
 /// Saves every section that differs from the flash. `force` writes over
 /// a record from a newer firmware too (§8.7, rule 5).
-#[allow(dead_code)] // The save key (part E) and the channel (part C).
+#[allow(dead_code, reason = "the save key (part E) and the channel (part C)")]
 pub fn request_save(force: bool) {
     SAVE_REQUEST.fetch_max(if force { SAVE_FORCED } else { SAVE }, Ordering::Relaxed);
     WAKE.signal(());

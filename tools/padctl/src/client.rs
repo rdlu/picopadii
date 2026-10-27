@@ -209,7 +209,7 @@ pub enum Collected {
 }
 
 /// What a collected frame is for the request `req`, whatever the message.
-#[allow(clippy::large_enum_variant)] // one at a time, on the stack
+#[allow(clippy::large_enum_variant, reason = "one at a time, on the stack")]
 enum Frame<'a> {
     Pending,
     NotOurs,

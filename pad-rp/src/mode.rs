@@ -45,7 +45,7 @@ pub const CONFIG_DESC_LEN: usize = 256;
 
 impl Mode {
     /// Every mode (the host tests).
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "only the host tests use it")]
     pub const ALL: [Mode; 5] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn];
 
     /// The name on the OLED (the sidebar's first line, design §6.8.1)

@@ -11,7 +11,7 @@
 //! `n`, step `n` does part of its work ([`Cut`]) and fails, and every
 //! later step fails without effect: the power is gone.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only part of it")]
 
 use core::ops::Range;
 

@@ -112,7 +112,7 @@ impl Panel {
         Self { lit: true }
     }
 
-    #[allow(dead_code)] // The host tests.
+    #[allow(dead_code, reason = "only the host tests use it")]
     pub const fn lit(&self) -> bool {
         self.lit
     }

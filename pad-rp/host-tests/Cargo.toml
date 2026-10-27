@@ -37,3 +37,6 @@ heapless.workspace = true
 embassy-futures = "0.1.2"
 # The screen's key map from the pin sample (the Fn key shows while held).
 pad-screen.workspace = true
+
+[lints]
+workspace = true

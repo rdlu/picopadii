@@ -12,3 +12,6 @@ publish = false
 pad-proto.workspace = true
 pad-boards.workspace = true
 libc.workspace = true
+
+[lints]
+workspace = true

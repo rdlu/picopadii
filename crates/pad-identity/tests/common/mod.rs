@@ -2,7 +2,7 @@
 //! a HID report descriptor parser, both written from the specs (USB 2.0
 //! §9.6, HID 1.11 §6.2.2), not from the code under test.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only part of it")]
 
 use pad_identity::Descriptors;
 

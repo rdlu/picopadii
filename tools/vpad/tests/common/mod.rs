@@ -5,7 +5,7 @@
 //! after the other, so only one virtual pad is on `dummy_udc.0` at a time.
 //! Keep one end-to-end test per file.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only part of it")]
 
 pub mod usbfs;
 

@@ -15,8 +15,7 @@
 //!
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
-// The factory data path: the host tests read these, the firmware not.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "the factory data path: the host tests read these, the firmware not")]
 
 use crate::board::{self, gpio, keys};
 use crate::mode::Mode;

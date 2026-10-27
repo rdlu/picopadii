@@ -112,7 +112,7 @@ mod imp {
             }
             #[cfg(feature = "inject")]
             {
-                let injected = INJECTED.lock(|i| i.get());
+                let injected = INJECTED.lock(core::cell::Cell::get);
                 if injected.is_some() && injected != self.last_injected {
                     self.inject_edge.get_or_insert(injected.unwrap_or_default());
                 }

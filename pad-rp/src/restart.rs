@@ -44,7 +44,7 @@ pub fn clear() {
 /// the BOOTSEL keys at plug-in, the BOOTSEL hotkey (core 0), and the
 /// menu's BOOTSEL entry (core 1, after any flash step).
 pub fn bootsel() -> ! {
-    #[allow(unused_unsafe)]
+    #[allow(unused_unsafe, reason = "unsafe on the RP2040, safe on the RP2350")]
     unsafe {
         embassy_rp::rom_data::reset_to_usb_boot(0, 0);
     }

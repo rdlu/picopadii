@@ -75,7 +75,7 @@ const _: () = assert!(REGION.start == pad_store::RP2040_REGION.start && REGION.e
 
 /// The `storage-test` record: a counter. Reserved in every build; not a
 /// schema key (those are `u8`), so the config never touches it.
-#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code, reason = "only the storage test uses it"))]
 pub const TEST_KEY: Key = 0xFFFE;
 const _: () = assert!(TEST_KEY > u8::MAX as Key);
 
@@ -235,7 +235,7 @@ fn queue(op: Op, key: Key, bytes: &[u8], awaited: bool) -> Result<(), Busy> {
 /// of a pass. One request at a time: `Busy` while the slot is full.
 /// Nobody hears the result (the `storage-test` save); [`save`] waits for
 /// it.
-#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code, reason = "only the storage test uses it"))]
 pub fn request_save(key: Key, bytes: &[u8]) -> Result<(), Busy> {
     queue(Op::Save, key, bytes, false)
 }
@@ -287,13 +287,13 @@ pub async fn format() -> Result<(), pad_store::Error> {
 /// The flash's unique ID (the channel's `Hello.board_uid`), read at
 /// [`open`].
 pub fn unique_id() -> [u8; 8] {
-    UID.lock(|u| u.get())
+    UID.lock(core::cell::Cell::get)
 }
 
 static UID: Mutex<CriticalSectionRawMutex, core::cell::Cell<[u8; 8]>> = Mutex::new(core::cell::Cell::new([0; 8]));
 
 /// A save, a removal or a format is waiting or running.
-#[cfg_attr(not(feature = "storage-test"), allow(dead_code))]
+#[cfg_attr(not(feature = "storage-test"), allow(dead_code, reason = "only the storage test uses it"))]
 pub fn busy() -> bool {
     BUSY.load(Ordering::Relaxed)
 }
@@ -301,7 +301,7 @@ pub fn busy() -> bool {
 /// Opens the store. The first boot over another firmware formats the
 /// region: 16 sector erases, under a second.
 pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
-    #[cfg_attr(feature = "rp235x", allow(unused_mut))]
+    #[cfg_attr(feature = "rp235x", allow(unused_mut, reason = "only the RP2040 reads the unique ID"))]
     let mut flash = StepFlash(Flash::new_blocking(flash));
     // The RP2350's flash driver has no unique-ID read: zeros there.
     #[cfg(not(feature = "rp235x"))]

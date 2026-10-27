@@ -5,8 +5,7 @@
 //! tests turn on: `300 Busy` stalls, Pending collects, `302` on `Save`,
 //! a refused `Apply`, a config change between the read and `Begin`.
 
-// The scripted pad answers with the wire's `Error`, as the firmware does.
-#![allow(clippy::result_large_err)]
+#![allow(clippy::result_large_err, reason = "the scripted pad answers with the wire's `Error`, as the firmware does")]
 
 use pad_boards::{Board, Model};
 use pad_proto::ep0::{Ep0Op, Setup};
@@ -303,7 +302,7 @@ impl Ep0 for Sim {
 
 fn set(sim: Sim, edits: &[&str], opts: SetOptions) -> (Client<Sim>, Result<global::SetOutcome, String>, Vec<String>) {
     let mut c = Client::new(sim);
-    let edits: Vec<String> = edits.iter().map(|s| s.to_string()).collect();
+    let edits: Vec<String> = edits.iter().map(std::string::ToString::to_string).collect();
     let mut log = Vec::new();
     let r = global::set_global(&mut c, &info(), &mut Seq::new(100), &edits, opts, &mut |s| log.push(s));
     (c, r, log)

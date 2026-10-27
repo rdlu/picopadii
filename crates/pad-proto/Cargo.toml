@@ -18,3 +18,6 @@ heapless.workspace = true
 pad-identity.workspace = true
 # The CDDL check of the fixtures (design §8.4). Host tests only.
 cddl = "0.10.7"
+
+[lints]
+workspace = true

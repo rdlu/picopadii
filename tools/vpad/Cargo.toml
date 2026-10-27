@@ -25,3 +25,6 @@ embassy-futures = "0.1.2"
 pad-learn.workspace = true
 # The channel tests write a profile.
 pad-config.workspace = true
+
+[lints]
+workspace = true

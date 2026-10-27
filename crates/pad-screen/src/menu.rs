@@ -398,7 +398,7 @@ pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
 /// from `top` ([`VISIBLE`] of them; a scroll mark past that), the one at
 /// `cursor` framed, and `footer` at the bottom. Returns false if it does
 /// not fit.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
 pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
@@ -452,7 +452,7 @@ fn effect_parts(effect: &str) -> [Part<'_>; 5] {
 /// effect row's values) fits, so it stays the same while Left/Right
 /// change the effect (round 9, N15: it changed with the effect's name).
 /// Returns false if it does not fit.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
 pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
@@ -581,7 +581,7 @@ pub fn theme_layout(theme: &Theme, footer: &[Part]) -> ThemeLayout {
 }
 
 /// Draws `◀ [mark ]text ▶` ending at `right` on `baseline`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "the fonts, the mark, the text and the position of one value")]
 fn draw_value<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     font: &Font,
@@ -612,7 +612,7 @@ fn draw_value<D: DrawTarget<Color = BinaryColor>>(
 /// is not on this page; where the shown style is the icon sidebar, the
 /// sidebar value has the icon sidebar's gamepad before it. `footer` at
 /// the bottom where it fits. Returns false if the page does not fit.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
 pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
@@ -1175,8 +1175,8 @@ pub(crate) mod tests {
     #[test]
     fn the_turbo_page_fits_in_every_theme() {
         let (rates, holds) = turbo_choices();
-        let rates: std::vec::Vec<&str> = rates.iter().map(|s| s.as_str()).collect();
-        let holds: std::vec::Vec<&str> = holds.iter().map(|s| s.as_str()).collect();
+        let rates: std::vec::Vec<&str> = rates.iter().map(std::string::String::as_str).collect();
+        let holds: std::vec::Vec<&str> = holds.iter().map(std::string::String::as_str).collect();
         assert_eq!((holds[0], holds[5], holds[19]), ("0.5 s", "3.0 s", "10.0 s"));
         let title = Title::new(Some(&crate::icons::BOLT_BAR), "Turbo", true);
         for theme in theme_variants() {

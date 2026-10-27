@@ -497,9 +497,9 @@ fn the_menu_hold_off_the_half_seconds() {
 #[test]
 fn the_turbo_page_values() {
     let rates: Vec<_> = TURBO_RATES.map(rate_text).collect();
-    assert_eq!(rates.iter().map(|t| t.as_str()).collect::<Vec<_>>(), RATE_TEXTS);
+    assert_eq!(rates.iter().map(heapless::string::StringInner::as_str).collect::<Vec<_>>(), RATE_TEXTS);
     let holds: Vec<_> = HOLD_RANGE_MS.step_by(usize::from(HOLD_STEP_MS)).map(hold_text).collect();
-    assert_eq!(holds.iter().map(|t| t.as_str()).collect::<Vec<_>>(), HOLD_TEXTS);
+    assert_eq!(holds.iter().map(heapless::string::StringInner::as_str).collect::<Vec<_>>(), HOLD_TEXTS);
     assert_eq!((HOLD_TEXTS[0], HOLD_TEXTS[5], HOLD_TEXTS[19]), ("0.5 s", "3.0 s", "10.0 s"));
     assert_eq!(HOLD_RANGE_MS, 500..=10_000);
     assert_eq!(HOLD_STEP_MS, 500);
@@ -616,8 +616,14 @@ fn an_led_setting_the_lights_cannot_show_yet() {
         LedSetting::Custom(15),
     ]
     .map(led_name);
-    assert_eq!(names.each_ref().map(|n| n.as_str()), ["From profile", "Pressed", "Four Colours M3", "Preset 16 M3"]);
-    assert_eq!([0, 60, 100].map(brightness_text).each_ref().map(|t| t.as_str()), ["off", "60%", "100%"]);
+    assert_eq!(
+        names.each_ref().map(heapless::string::StringInner::as_str),
+        ["From profile", "Pressed", "Four Colours M3", "Preset 16 M3"]
+    );
+    assert_eq!(
+        [0, 60, 100].map(brightness_text).each_ref().map(heapless::string::StringInner::as_str),
+        ["off", "60%", "100%"]
+    );
 }
 
 #[test]

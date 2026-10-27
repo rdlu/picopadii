@@ -46,7 +46,7 @@ fn max_event(seq: u16) -> Event {
 #[test]
 fn the_largest_messages_fit_a_frame() {
     let bytes = [0xFFu8; CHUNK_LEN];
-    let caps = (0..MAX_CAPS as u16).map(|n| n * 4).fold(CapSet::new(), |c, n| c.with(n));
+    let caps = (0..MAX_CAPS as u16).map(|n| n * 4).fold(CapSet::new(), pad_proto::CapSet::with);
     let sizes = [
         (
             "Hello reply",

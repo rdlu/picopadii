@@ -446,7 +446,7 @@ impl Seq {
     }
 
     /// The seq for a new request.
-    #[allow(clippy::should_implement_trait)] // never ends, never `None`
+    #[allow(clippy::should_implement_trait, reason = "never ends, never `None`")]
     pub const fn next(&mut self) -> u16 {
         let s = self.0;
         self.0 = match s.wrapping_add(1) {

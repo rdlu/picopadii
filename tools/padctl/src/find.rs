@@ -78,7 +78,7 @@ fn hex(dir: &Path, name: &str) -> Option<u16> {
 pub fn devices(sys: &Path) -> Vec<(PathBuf, u16, u16)> {
     let Ok(rd) = fs::read_dir(sys) else { return Vec::new() };
     let mut out: Vec<_> = rd
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .map(|e| e.path())
         .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().contains(':')))
         .filter_map(|p| Some((hex(&p, "idVendor")?, hex(&p, "idProduct")?, p)))
@@ -118,7 +118,7 @@ fn interfaces(dir: &Path) -> Vec<PathBuf> {
     let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return Vec::new() };
     let prefix = format!("{name}:");
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
-    rd.filter_map(|e| e.ok())
+    rd.filter_map(std::result::Result::ok)
         .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
         .map(|e| e.path())
         .collect()

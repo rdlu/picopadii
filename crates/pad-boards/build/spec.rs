@@ -5,13 +5,12 @@
 //! `pad_boards::spec` (feature `spec`). std only: it never reaches the
 //! firmware.
 
-// The tests use the checks but not every field.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "the tests use the checks but not every field")]
 
 use serde::Deserialize;
 // The std prelude: as `pad_boards::spec` this file is in a no_std crate.
 use std::collections::{BTreeMap, BTreeSet};
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "unused where std's prelude is already in scope")]
 use std::prelude::rust_2024::*;
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -108,7 +108,7 @@ impl WhichKey {
     /// Clears the screen and draws the bar with `lead`, `title` (and the
     /// unsaved icon) and the labels; the `marked` keys (a mask by model
     /// key index) underlined, the `dim` ones a short dash.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
     pub fn draw<D: DrawTarget<Color = BinaryColor>>(
         &self,
         target: &mut D,

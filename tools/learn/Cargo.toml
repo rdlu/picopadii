@@ -12,3 +12,6 @@ publish = false
 pad-learn.workspace = true
 pad-boards = { workspace = true, features = ["spec"] }
 crossterm = "0.29"
+
+[lints]
+workspace = true

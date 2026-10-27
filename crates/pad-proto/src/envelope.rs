@@ -297,7 +297,7 @@ impl<'a> Reply<'a> {
 }
 
 /// A frame from the pad, read by a host.
-#[allow(clippy::large_enum_variant)] // no allocator: no Box
+#[allow(clippy::large_enum_variant, reason = "no allocator: no Box")]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Incoming<'a> {
     /// The work for `header.seq` is not done yet.
