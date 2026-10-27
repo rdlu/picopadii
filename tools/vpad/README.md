@@ -15,7 +15,7 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 
 `hid` and `keyboard` have the control channel's vendor interface (M2
 part C), as the firmware builds them, and `vpad` runs the firmware's own
-channel code behind it (`src/channel.rs`, through `pad-rp-host-tests`),
+channel code behind it (`src/channel/`, through `pad-rp-host-tests`),
 on a RAM store that starts empty each run. EP0 answers the channel's
 requests in every identity but `learn`, the BOS, and (`hid`, `keyboard`)
 the MS OS 2.0 set. `xinput` has the four interfaces of a wired 360 pad

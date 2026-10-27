@@ -25,7 +25,7 @@ pad-identity.workspace = true
 pad-boards.workspace = true
 # config.rs: the schema and the store.
 pad-config.workspace = true
-# front.rs, channel.rs: the control channel.
+# front.rs, channel/: the control channel.
 pad-proto = { path = "../../crates/pad-proto" }
 minicbor = { workspace = true }
 pad-store = { path = "../../crates/pad-store" }

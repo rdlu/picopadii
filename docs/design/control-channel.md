@@ -700,7 +700,7 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 | 500 | `NotSupported` | a message whose capability is absent (in this build, identity or transport) |
 | 501 | `TooLarge` | a frame over 512 bytes, or a reply over the reply cache |
 
-**For the firmware side (`pad-rp/src/channel.rs`): the LED preset check
+**For the firmware side (`pad-rp/src/channel/`): the LED preset check
 (216).** `Apply` validates the config as it would be after the
 transaction: the staged sections over the live ones. Every
 `LedRef::Custom(n)` (a profile's `leds`, the game slot's, the global
@@ -740,7 +740,7 @@ glue, and the host tests include the same files:
 | File | Core | What |
 |---|---|---|
 | `pad-rp/src/front.rs` | both, under one lock | the USB side: two inboxes (EP0, vendor), the session and its reply cache, the published `Hello` reply, `Status`, the profile and LED preset lists, the event ring, the vendor outbox |
-| `pad-rp/src/channel.rs` | 1 | the work: `serve` takes a request, `Service::handle` does it on the RAM config, the reply goes into the cache; the slot index, the overlay, the transaction, the game slot, the tokens; `publish`, the config events (`Watch`), the input events (`Actions`) |
+| `pad-rp/src/channel/` | 1 | the work (`serve.rs`, `hello.rs`, `events.rs`, the rest in `mod.rs`): `serve` takes a request, `Service::handle` does it on the RAM config, the reply goes into the cache; the slot index, the overlay, the transaction, the game slot, the tokens; `publish`, the config events (`Watch`), the input events (`Actions`) |
 | `pad-rp/src/link.rs` | 0 and 1 | the shared `Front` (a `CriticalSectionRawMutex`, one RP2040 spinlock), the vendor endpoint tasks, the input edge queue, core 0's flash as core 1's `Storage` |
 | `pad-rp/src/usb.rs` | 0 | the BOS capability, the MS OS 2.0 set on `0x71`, the channel's vendor requests on EP0 |
 | `pad-rp/src/config_service.rs` | 1 | runs `serve` after the layer's keys, then publishes; carries out a restart after the reply has gone |
@@ -851,7 +851,7 @@ other strings are the capture's.
 
 **Sizes** (RP2040, release, default build, `arm-none-eabi-size`, against
 part G): flash 171 272 → 261 192 bytes (+89 920: pad-proto's messages and
-their minicbor code about 20 KB, the work in `channel.rs` about 25 KB,
+their minicbor code about 20 KB, the work in `channel/` about 25 KB,
 pad-config's encoders the firmware did not have yet, the front); static
 RAM 30 744 → 60 176 bytes (+29 432: the config service's task now holds
 the channel's service, its 4 KB staging buffer, the overlay and the

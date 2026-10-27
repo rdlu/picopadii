@@ -1,5 +1,5 @@
 //! The control channel's state machine (M2 part C, design §8.10): the
-//! firmware's USB side (`front.rs`) and core 1's work (`channel.rs`),
+//! firmware's USB side (`front.rs`) and core 1's work (`channel/`),
 //! with a fake USB (setup packets and data on EP0, frames on the vendor
 //! interface) and pad-store's mock flash in place of core 0.
 //!
