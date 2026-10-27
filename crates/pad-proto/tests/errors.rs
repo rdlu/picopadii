@@ -85,14 +85,21 @@ fn known_fields_match_the_records() {
             })
             .collect()
     }
-    let global =
-        GlobalRecord { sidebar: Some(Sidebar::Icons), inverted_bar: Some(true), ..factory_global(&S16).to_record() };
+    // Every optional field set: a field the factory leaves unset (the
+    // turbo ones) is missed otherwise.
+    let global = GlobalRecord {
+        sidebar: Some(Sidebar::Icons),
+        inverted_bar: Some(true),
+        turbo_rate: Some(12),
+        ..factory_global(&S16).to_record()
+    };
     assert_eq!(keys_of(&global), known_fields(SectionRef::Global));
     assert_eq!(keys_of(&factory_meta().to_record()), known_fields(SectionRef::ProfileMeta(0)));
     assert_eq!(keys_of(&ModelRecord::for_model(&S16)), known_fields(SectionRef::ModelId));
     let profile = ProfileRecord {
         mode: Some(InputMode::XInput),
         leds: Some(LedRef::Custom(0)),
+        turbo: Some(KeySet::new()),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
@@ -102,9 +109,9 @@ fn known_fields_match_the_records() {
 
 #[test]
 fn unknown_fields_are_listed() {
-    // {0: 1, 4: true, 11: 1, 12: "x", "k": 0}: 11 and 12 are not profile
+    // {0: 1, 4: true, 13: 1, 14: "x", "k": 0}: 13 and 14 are not profile
     // fields; "k" is not even a number.
-    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x0B, 0x01, 0x0C, 0x61, b'x', 0x61, b'k', 0x00];
+    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x0D, 0x01, 0x0E, 0x61, b'x', 0x61, b'k', 0x00];
     let got = ignored_fields(SectionRef::Profile(3), &b).unwrap();
     assert!(!got.more);
     let paths: Vec<&str> = got
@@ -115,7 +122,7 @@ fn unknown_fields_are_listed() {
             WireText::TooLong(_) => "",
         })
         .collect();
-    assert_eq!(paths, ["profile[3].#11", "profile[3].#12", "profile[3].#?"]);
+    assert_eq!(paths, ["profile[3].#13", "profile[3].#14", "profile[3].#?"]);
     // The factory sections have none.
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = encode_section(&factory_default(&S16).to_record(), &mut buf).unwrap();

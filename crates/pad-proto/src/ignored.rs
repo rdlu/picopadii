@@ -22,9 +22,9 @@ use pad_config::{DpadModeCode, InputMode, KeyAction, LedEffect, LedRef, LedSetti
 /// `record` module; a test checks them against full records).
 pub const fn known_fields(section: SectionRef) -> &'static [u64] {
     match section {
-        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
         SectionRef::ProfileMeta(_) => &[0, 1, 2],
-        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
