@@ -944,6 +944,36 @@ real hosts: Windows with the five-interface XInput identity (xusb22 on
 interface 0, WinUSB on 4 through the CCGP subset) is the first item of
 the next hardware round.
 
+**A host's restart, step by step (padctl, 2026-10-27).** What the
+first host on EP0 (`tools/padctl`) does, from the code above; it was
+not spelled out in one place:
+
+1. Only on a candidate: our VID:PID, and in a PC identity the vendor
+   interface in sysfs (class `FF`, subclass `70`, the interface
+   string). A `045E:028E` without it (a real pad, the fork) gets no
+   request at all.
+2. `Hello` (IN, `wIndex 0x7001`, `wValue` a random nonce, `wLength`
+   512): check the magic `PADP` on the head first, then the major, then
+   the nonce. A stall is "not this firmware". `300 Busy` (the first
+   moments after boot) means ask again.
+3. Check the capability (`9` for BOOTSEL, `8` for the pad).
+4. Submit (OUT, `wIndex 0x7020`, `wLength` the frame length) of
+   `[token, seq, 0]` + `[17, {0: into}]`, seq from `Seq::new(random)`.
+   A stall means refused: `Status.last_result` says why; `300` means
+   ask again.
+5. Collect (IN, `wIndex 0x7021`, `wValue` the seq, `wLength` 512) until
+   the frame is not Pending and `Header::answers` the request; another
+   client's frame means submit the same bytes again. With `wLength`
+   equal to the 512-byte cap, a full frame needs no zero-length packet.
+6. The pad restarts once the reply has been collected (or after
+   100 ms), so a Collect that fails right after the Submit is not an
+   error: the host looks for the new device (`2E8A:0003`).
+
+**`Restart` takes no confirm token.** Only `Save { force }` (302),
+`SetProfile` over unsaved changes (307) and `FactoryReset` (305) have
+one; `Restart { into: Bootsel }` needs only the session token from
+`Hello`. A host that wants a "are you sure" asks its own user.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |

@@ -17,6 +17,7 @@ members = [
   "tools/screen-fonts",
   "tools/vpad",
   "tools/learn",
+  "tools/padctl",
 ]
 exclude = ["pad-rp"]
 

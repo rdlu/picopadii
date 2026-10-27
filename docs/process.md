@@ -47,7 +47,8 @@ Three layers. Only the last one needs the owner.
    full speed, as the RP2040 does.
 3. **Hardware checks (the owner, in batches).** `tools/hwtest` (to
    build) guides one round: the owner flashes the UF2 with the S16 boot
-   button and runs the script. It checks the USB IDs and descriptors,
+   button (or the manager runs `mise run pad:flash`: [Flashing from the
+   PC](#flashing-from-the-pc-2026-10-27)) and runs the script. It checks the USB IDs and descriptors,
    asks for each key in turn and reads evdev, measures the reports per
    second with usbmon, and writes a report file. The manager reads the
    report and updates the docs. No builder reports a hardware result.
@@ -59,6 +60,31 @@ in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
 
 The S16 has no debug probe, so there are no defmt logs on it. Timing on
 the S16 is measured from the host with usbmon.
+
+## Flashing from the PC (2026-10-27)
+
+The manager can flash the S16 without the owner pressing the boot
+button, when the pad runs this firmware in any mode but learn (XInput,
+HID, keyboard, Switch): `mise run pad:flash` sees no RP2 boot device
+(`2e8a:0003`), runs `pad:bootsel` (`tools/padctl`: the channel's
+`Hello`, then `Restart { into: Bootsel }` on EP0), waits up to 5 s for
+the boot device, then runs `picotool load -v -x`. `mise run pad:hello`
+shows what the pad runs (model, build, mode) without changing anything.
+
+- **The owner still OKs every hardware round.** The task's `confirm`
+  stays; the manager runs a flash only after the owner's OK for that
+  round, as before. This removes the key press, not the OK.
+- It works only when our firmware answers: in learn mode (R3 at
+  plug-in), on the GP2040-CE fork, after a crash that hangs USB, or with
+  a build from before M2 part C, the owner still holds the boot button.
+  padctl leaves any device that is not ours alone and says why.
+- Access: the owner's `70-gamepadii.rules` gives the user `045e:028e`
+  (XInput) and `2e8a:0003` (BOOTSEL). The other modes' IDs (`1209:0001`,
+  `1209:0002`, `0f0d:0092`, `1209:0004`) need
+  `pkexec setfacl -m u:$USER:rw /dev/bus/usb/BBB/DDD` per plug-in, or a
+  rule; padctl prints the command. Flashing from XInput mode needs
+  neither.
+- Builders still never touch hardware.
 
 ## Sharing the S16 (proposal)
 

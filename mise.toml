@@ -9,7 +9,7 @@ fixture = "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin"
 # --- code ---------------------------------------------------------------
 
 [tasks.check]
-description = "The commit gates: fmt, clippy, host tests, hwtest unit tests"
+description = "The commit gates: fmt, clippy, host tests (padctl's included), hwtest unit tests"
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
@@ -90,11 +90,38 @@ usage = 'arg "<file>" help="a .bin from mise run pad:backup"'
 confirm = "Overwrite the whole flash of the pad with {{usage.file}}?"
 run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
 
+[tasks."pad:hello"]
+description = "Show the model, firmware build and mode of the pad running this firmware (the channel's Hello and Status on EP0; read-only)"
+run = "cargo run -q -p padctl -- hello"
+
+[tasks."pad:bootsel"]
+description = "Restart the pad running this firmware into BOOTSEL from the PC (any mode but learn); waits up to 5 s for 2e8a:0003"
+run = "cargo run -q -p padctl -- bootsel --wait 5"
+
 [tasks."pad:flash"]
-description = "Flash a UF2 to the pad (BOOTSEL mode) and run it"
+description = "Flash a UF2 to the pad and run it; a pad running this firmware (not in learn mode) is put into BOOTSEL first"
 usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp2040-m1.uf2"'
 confirm = "Flash {{usage.uf2}} to the pad?"
-run = 'picotool load -v -x "${usage_uf2}"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+bootsel() {
+  for d in /sys/bus/usb/devices/*; do
+    [ -f "$d/idVendor" ] || continue
+    [ "$(cat "$d/idVendor"):$(cat "$d/idProduct")" = 2e8a:0003 ] && return 0
+  done
+  return 1
+}
+if ! bootsel; then
+  echo "no RP2 boot device (2e8a:0003): asking the pad to restart into BOOTSEL"
+  mise run pad:bootsel
+  for _ in $(seq 50); do bootsel && break; sleep 0.1; done
+  bootsel || { echo "no 2e8a:0003 after pad:bootsel; hold the boot button at plug-in"; exit 1; }
+  # udev sets the node's access a moment after the device appears.
+  sleep 0.5
+fi
+picotool load -v -x "${usage_uf2}"
+'''
 
 [tasks."pad:crash"]
 description = "Print the crash record of the pad: running (reads and clears it) or in BOOTSEL (read-only)"
