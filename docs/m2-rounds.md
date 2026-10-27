@@ -588,3 +588,17 @@ far under the 16 384 B limit.
 | P6. Off stays off | a third Fn tap | normal: the main screen and the LEDs at 40 % (the state was still off before the tap) |
 | P7. No save | manager: `mise run pad:set --no-save led_brightness=30` | `PC` / `applied`; the floppy shows; then `cargo run -q -p padctl -- revert`: `PC` / `reverted`, the floppy goes away, the LEDs back at 40 % |
 | P8. Menu open | open the menu; manager: `mise run pad:set led_brightness=40` | the banner over the menu page; the menu stays open |
+
+### Round 16 results (2026-10-27, build 0c1bffc)
+
+| Step | Result |
+|---|---|
+| A1–A3. Auto on the Theme page | pass |
+| P1. Normal, a PC save | pass |
+| P2. Reads | pass: no banner |
+| P3. Zen, a PC save | pass |
+| P4. Off, a PC save | pass: the panel lights for the banner, then off; the LEDs stay off |
+| P5. Off, a read | pass |
+| P6. Off stays off | pass |
+| P7. No save, then revert | `PC` / `applied` and the floppy pass; **`padctl revert` gets no reply** (three times, also with nothing unsaved; padctl gives up after 15 s): a firmware bug, a fix is in work |
+| P8. Menu open | pass |
