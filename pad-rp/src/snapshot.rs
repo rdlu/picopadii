@@ -12,6 +12,7 @@ use crate::mode::Mode;
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_core::{Buttons, Dpad, PinSample, Settings};
+use pad_screen::Presses;
 
 /// A profile name, `Copy` for the snapshot: at most 16 bytes of UTF-8.
 #[derive(Clone, Copy)]
@@ -80,11 +81,21 @@ pub struct Snapshot {
     /// The debounced pins of the last pass (the screen's key map).
     pub pins: PinSample,
     /// The buttons of the last pass, after the map: what the identity
-    /// encodes (the screen's history). Empty in learn mode (no map).
+    /// encodes, with turbo's off half put back, so a held turbo key is
+    /// held (the screen's history). Empty in learn mode (no map).
     pub buttons: Buttons,
     /// The D-pad of the last pass, after SOCD and the D-pad mode, as the
-    /// host sees it (empty when the D-pad mode sends a stick).
+    /// host sees it (empty when the D-pad mode sends a stick), turbo's
+    /// off half put back.
     pub dpad: Dpad,
+    /// What the host got at the last pass (turbo's off half taken out):
+    /// for [`Snapshot::presses`].
+    pub out_buttons: Buttons,
+    pub out_dpad: Dpad,
+    /// Each input's re-presses while held (round 13): a turbo key's
+    /// pulses, for the history's count. Wrapping counts; the screen
+    /// takes the difference each frame.
+    pub presses: Presses,
     /// Sticky: every pin pressed at some pass since the screen last
     /// [`take`]s the snapshot, so a press shorter than a screen frame
     /// still shows. The inputs are below GPIO 32 (`board` checks).
@@ -106,9 +117,16 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// The input loop's part, each pass.
+    /// The input loop's part, each pass: `held` the buttons and the D-pad
+    /// with turbo's off half put back, `out` what the host gets.
     #[inline(always)]
-    pub fn input(&mut self, pins: PinSample, buttons: Buttons, dpad: Dpad) {
+    pub fn input(&mut self, pins: PinSample, held: (Buttons, Dpad), out: (Buttons, Dpad)) {
+        let (buttons, dpad) = held;
+        // With no turbo key held, `out` is `held` and nothing counts.
+        if out != held || (self.out_buttons, self.out_dpad) != (self.buttons, self.dpad) {
+            self.presses.count((self.buttons, self.dpad, self.out_buttons, self.out_dpad), held, out);
+        }
+        (self.out_buttons, self.out_dpad) = out;
         self.pins = pins;
         self.buttons = buttons;
         self.dpad = dpad;
@@ -122,6 +140,9 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     pins: PinSample(0),
     buttons: Buttons::NONE,
     dpad: Dpad::NONE,
+    out_buttons: Buttons::NONE,
+    out_dpad: Dpad::NONE,
+    presses: Presses::NONE,
     pins_seen: 0,
     buttons_seen: Buttons::NONE,
     dpad_seen: Dpad::NONE,

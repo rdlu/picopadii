@@ -16,7 +16,7 @@ use pad_core::{Dpad, DpadMode, SocdMode};
 use crate::buffer::StrBuf;
 use crate::font::ARROWS;
 use crate::history::{Entry, History};
-use crate::icons::{self, BARS_W, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED};
+use crate::icons::{self, BARS_W, BarIcon, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED_BAR};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
 use crate::names::Names;
 use crate::themes::{HeldMark, SidebarStyle, Theme};
@@ -338,6 +338,30 @@ impl MainScreen {
         s
     }
 
+    /// The count of a turbo entry (round 13): `12`, `99+` from 100 on;
+    /// `None` for a normal press. It follows a drawn × ([`times`]).
+    pub fn entry_count(&self, e: &Entry) -> Option<StrBuf<4>> {
+        if e.count < 2 {
+            return None;
+        }
+        let mut s = StrBuf::new();
+        match e.count {
+            c if c > MAX_COUNT => s.push_str("99+"),
+            c => {
+                let _ = write!(s, "{c}");
+            }
+        }
+        Some(s)
+    }
+
+    /// The pen advance of an entry: its text, then for a turbo entry the
+    /// × and the count.
+    pub fn entry_width(&self, e: &Entry) -> i32 {
+        let font = self.theme.small;
+        let count = self.entry_count(e).map_or(0, |c| times(font).w + 2 + font.width(c.as_str()));
+        font.width(self.entry_text(e).as_str()) + count
+    }
+
     fn compute_layout(&self) -> Layout {
         let (bar, small) = (self.theme.bar, self.theme.small);
         // Bar: 1 px above the ink, then the rule (or a gap under an
@@ -348,9 +372,11 @@ impl MainScreen {
 
         // History: a rule, 1 px, the held mark's top margin, the ink, the
         // mark's bottom margin.
-        let mut tokens = StrBuf::<16>::new();
+        let mut tokens = StrBuf::<48>::new();
         ARROWS.iter().for_each(|&c| tokens.push(c));
         tokens.push('+');
+        // The turbo count's digits (`A×12`, `99+`).
+        tokens.push_str("0123456789");
         let mut hist_ink = small.ink(tokens.as_str());
         for name in self.input_names() {
             hist_ink = ink_max(hist_ink, small.ink(name.as_str()));
@@ -514,7 +540,12 @@ impl MainScreen {
         // Top: the profile.
         let mut profile = StrBuf::<48>::new();
         let _ = write!(profile, "P{} {}", view.profile, view.profile_name);
-        draw_bar(target, &self.theme, (l.bar_h, l.bar_baseline), profile.as_str(), view.unsaved)?;
+        draw_bar_lead(
+            target,
+            &self.theme,
+            (l.bar_h, l.bar_baseline),
+            Title::new(None, profile.as_str(), view.unsaved),
+        )?;
 
         // Middle left: the keys.
         let set = l.shapes.set();
@@ -603,7 +634,7 @@ impl MainScreen {
         let mut used = 0;
         let mut first = entries.len();
         for (i, e) in entries.iter().enumerate().rev() {
-            let w = font.width(self.entry_text(e).as_str());
+            let w = self.entry_width(e);
             let gap = if first == entries.len() {
                 0
             } else if entries[i + 1].after_pause {
@@ -626,8 +657,15 @@ impl MainScreen {
             }
             let text = self.entry_text(e);
             let text = text.as_str();
-            let w = font.width(text);
+            let count = self.entry_count(e);
+            let w = self.entry_width(e);
             let (l, r) = font.ink_x(text).map_or((x, x), |(a, b)| (x + a, x + b - 1));
+            // A turbo entry's ink ends with its count.
+            let tail = x + w - count.as_ref().map_or(0, |c| font.width(c.as_str()));
+            let r = match count.as_ref().and_then(|c| font.ink_x(c.as_str())) {
+                Some((_, b)) => tail + b - 1,
+                None => r,
+            };
             let around =
                 |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
             let color = match (e.held, mark) {
@@ -653,7 +691,15 @@ impl MainScreen {
                     BinaryColor::On
                 }
             };
-            font.draw(target, text, Point::new(x, baseline), color)?;
+            let end = font.draw(target, text, Point::new(x, baseline), color)?;
+            if let Some(c) = count {
+                // × in the theme's fonts' place (they have no ×): drawn,
+                // centred on the capitals, 1 px each side.
+                let m = times(font);
+                let bottom = baseline - 1 - (font.cap_height() - m.h).max(0) / 2;
+                icons::draw_mark(target, m, Point::new(end + 1, bottom), color)?;
+                font.draw(target, c.as_str(), Point::new(end + m.w + 2, baseline), color)?;
+            }
             x += w + ENTRY_GAP;
         }
         Ok(())
@@ -670,35 +716,52 @@ pub(crate) fn bar_metrics(font: &crate::font::Font) -> (i32, i32) {
     (baseline + down.max(1) + 1, baseline)
 }
 
-/// Draws the bar (`(height, baseline)` from [`bar_metrics`]) with
-/// `text`, normal or inverted as the theme says, and the unsaved icon
-/// after the text.
-pub(crate) fn draw_bar<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    metrics: (i32, i32),
-    text: &str,
-    unsaved: bool,
-) -> Result<(), D::Error> {
-    draw_bar_lead(target, theme, metrics, None, text, unsaved)
+/// The title of a bar: an icon before the text (the menu's ≡, a layer's
+/// or a menu page's icon), the text, and the unsaved icon after it when
+/// `unsaved`.
+#[derive(Clone, Copy, Debug)]
+pub struct Title<'a> {
+    pub icon: Option<&'a BarIcon>,
+    pub text: &'a str,
+    pub unsaved: bool,
+}
+
+impl<'a> Title<'a> {
+    pub const fn new(icon: Option<&'a BarIcon>, text: &'a str, unsaved: bool) -> Self {
+        Self { icon, text, unsaved }
+    }
 }
 
 /// The width that [`draw_bar_lead`] takes for `text` after `lead`, with
 /// room for the unsaved icon, in `font`.
 pub(crate) fn bar_width(font: &crate::font::Font, lead_w: Option<i32>, text: &str) -> i32 {
-    2 + lead_w.map_or(0, |w| w + MARK_GAP + 1) + font.width(text) + MARK_GAP + UNSAVED.w
+    2 + lead_w.map_or(0, |w| w + MARK_GAP + 1) + font.width(text) + MARK_GAP + UNSAVED_BAR.max_w()
 }
 
-/// [`draw_bar`] with a mark before the text (the menu's ≡, a layer's
-/// icon), on the baseline.
+/// Where a bar icon goes in a bar of `font` on `baseline` (round 13,
+/// owner: the icons sat a row low and the Tiny8 gauge touched the rule):
+/// the tallest of its marks that is no taller than the capitals, and its
+/// bottom row, so that it is centred on the capitals (cap height to
+/// baseline; descenders do not count). The capitals' rows are inside the
+/// bar and clear of its rule ([`bar_metrics`]), so the icon is too.
+pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a BarIcon) -> (&'a Mark, i32) {
+    let cap = font.cap_height();
+    let m = icon.for_cap(cap);
+    let top = baseline - cap + (cap - m.h).div_euclid(2);
+    (m, top + m.h - 1)
+}
+
+/// Draws the bar (`(height, baseline)` from [`bar_metrics`]) of `font`,
+/// normal or inverted as the theme says, with the title: its icon, its
+/// text and the unsaved icon, the icons centred on the capitals
+/// ([`bar_icon`]). The one place that draws a bar.
 pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
     (bar_h, baseline): (i32, i32),
-    lead: Option<&Mark>,
-    text: &str,
-    unsaved: bool,
+    title: Title,
 ) -> Result<(), D::Error> {
+    let Title { icon: lead, text, unsaved } = title;
     let color = if theme.inverted_bar {
         Rectangle::new(Point::zero(), Size::new(WIDTH as u32, (bar_h - 1) as u32))
             .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
@@ -711,15 +774,29 @@ pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
         BinaryColor::On
     };
     let mut x = 2;
-    if let Some(m) = lead {
-        icons::draw_mark(target, m, Point::new(x, baseline), color)?;
+    if let Some(icon) = lead {
+        let (m, bottom) = bar_icon(theme.bar, baseline, icon);
+        icons::draw_mark(target, m, Point::new(x, bottom), color)?;
         x += m.w + MARK_GAP + 1;
     }
     let end = theme.bar.draw(target, text, Point::new(x, baseline), color)?;
     if unsaved {
-        icons::draw_mark(target, &UNSAVED, Point::new(end + MARK_GAP, baseline), color)?;
+        let (m, bottom) = bar_icon(theme.bar, baseline, &UNSAVED_BAR);
+        icons::draw_mark(target, m, Point::new(end + MARK_GAP, bottom), color)?;
     }
     Ok(())
+}
+
+/// A turbo entry shows its count up to this, then `99+`.
+const MAX_COUNT: u16 = 99;
+
+/// × for the turbo count: 5 × 5 where the capitals are at least 7 tall,
+/// else 3 × 3.
+const TIMES: Mark = icons::mark(5, &["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]);
+const TIMES_SMALL: Mark = icons::mark(3, &["#.#", ".#.", "#.#"]);
+
+fn times(font: &crate::font::Font) -> &'static Mark {
+    if font.cap_height() >= 7 { &TIMES } else { &TIMES_SMALL }
 }
 
 /// The history band that ends at row `bottom` (exclusive): its top (the
@@ -1037,6 +1114,63 @@ mod tests {
         }
     }
 
+    /// A history with turbo counts: B (plain), A held as turbo with 12
+    /// pulses, then ↓+RB with 150 (`99+`), still held.
+    pub(crate) fn turbo_history() -> History {
+        use crate::history::Presses;
+        let mut h = History::default();
+        let mut p = Presses::NONE;
+        h.update_counted(0, Dpad::NONE, Buttons::NONE, &p);
+        h.update_counted(20, Dpad::NONE, Buttons::EAST, &p);
+        h.update_counted(100, Dpad::NONE, Buttons::NONE, &p);
+        h.update_counted(200, Dpad::NONE, Buttons::SOUTH, &p);
+        p.buttons[0] = 11;
+        h.update_counted(1300, Dpad::NONE, Buttons::SOUTH, &p);
+        h.update_counted(1320, Dpad::NONE, Buttons::NONE, &p);
+        let rb = Buttons::TR;
+        h.update_counted(1400, Dpad::DOWN, rb, &p);
+        p.buttons[rb.0.trailing_zeros() as usize] = 149;
+        h.update_counted(1500, Dpad::DOWN, rb, &p);
+        h
+    }
+
+    /// Round 13 (owner): a held turbo key is one entry with its count,
+    /// `A×12`, `↓+RB×99+`; a plain press has none. In every theme and
+    /// held mark: the ink stays in the band, the newest entry ends on
+    /// the screen, and the × is drawn (the fonts have none).
+    #[test]
+    fn turbo_counts_fit_in_every_theme() {
+        let h = turbo_history();
+        for t in THEMES {
+            let s = MainScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Xbox));
+            let e = h.entries();
+            let counts: Vec<Option<String>> =
+                e.iter().map(|e| s.entry_count(e).map(|c| String::from(c.as_str()))).collect();
+            assert_eq!(counts, [None, Some("12".into()), Some("99+".into())], "{}", t.id);
+            assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["B", "A", "↓+RB"]);
+            let font = s.theme.small;
+            for (i, text) in ["B", "A", "↓+RB"].into_iter().enumerate() {
+                let extra = s.entry_width(&e[i]) - font.width(text);
+                assert_eq!(extra > 0, i > 0, "{} {text}", t.id);
+            }
+            for mark in HeldMark::ALL {
+                let mut fb = FrameBuffer::new();
+                s.draw_history(&mut fb, &h, mark, HEIGHT).unwrap();
+                let (top, _) = s.history_band(mark, HEIGHT);
+                assert!((0..top).all(|y| (0..WIDTH).all(|x| !fb.get(x, y))), "{} {mark:?}", t.id);
+                // All three fit, the newest ends before the edge.
+                let used = 2 + e.iter().map(|e| s.entry_width(e)).sum::<i32>() + 2 * ENTRY_GAP;
+                assert!(used + 2 <= WIDTH, "{} {mark:?}: {used}", t.id);
+                // The × of A×12: ink in its columns, between the A and the 1.
+                let x = 2 + s.entry_width(&e[0]) + ENTRY_GAP + font.width("A");
+                let m = times(font);
+                // A is released: drawn lit in every mark.
+                let lit = (x + 1..x + 1 + m.w).filter(|&c| (top + 1..HEIGHT).any(|y| fb.get(c, y))).count();
+                assert!(lit as i32 >= m.w - 1, "{} {mark:?}: the × ({lit})", t.id);
+            }
+        }
+    }
+
     #[test]
     fn a_long_history_keeps_the_newest_on_the_screen() {
         for t in THEMES {
@@ -1079,15 +1213,106 @@ mod tests {
                 for x in 0..WIDTH {
                     if with.get(x, y) != without.get(x, y) {
                         changed += 1;
-                        assert!(x >= x0 && x < x0 + UNSAVED.w && y < l.bar_h - 1, "{who:?}: {x},{y}");
+                        let w = UNSAVED_BAR.for_cap(s.theme.bar.cap_height()).w;
+                        assert!(x >= x0 && x < x0 + w && y < l.bar_h - 1, "{who:?}: {x},{y}");
                         assert_eq!(with.get(x, y), lit, "{who:?}");
                     }
                 }
             }
             assert!(changed >= 20, "{who:?}: {changed}");
-            // Its top is in the bar: the baseline is at least its height down.
-            assert!(l.bar_baseline - UNSAVED.h + 1 >= 0, "{who:?}");
         }
+    }
+
+    /// Every title a bar shows, with its icon (pad-rp's screen): the
+    /// layers, the menu and its pages, and the main screen's profile.
+    pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 14] = {
+        use crate::icons::*;
+        [
+            ("Menu", Some(&MENU_BAR)),
+            ("Quick settings", Some(&QUICK_BAR)),
+            ("User layer", Some(&USER_BAR)),
+            ("Profiles", Some(&PROFILES_BAR)),
+            ("LEDs", Some(&SUN_BAR)),
+            ("Theme", Some(&DISPLAY_BAR)),
+            ("Input mode", Some(&PAD_BAR)),
+            ("SOCD", Some(&SOCD_BAR)),
+            ("D-pad", Some(&DPAD_BAR)),
+            ("Turbo", Some(&BOLT_BAR)),
+            ("Default mode", Some(&PAD_BAR)),
+            ("Save", Some(&UNSAVED_BAR)),
+            ("BOOTSEL", Some(&CHIP_BAR)),
+            ("P1 Tekken", None),
+        ]
+    };
+
+    /// The rows (top, bottom) of the ink of a bar in columns `x0..x1`;
+    /// `None` for none.
+    fn ink_rows(fb: &FrameBuffer, inverted: bool, bar_h: i32, x0: i32, x1: i32) -> Option<(i32, i32)> {
+        let ink = |x: i32, y: i32| fb.get(x, y) != (inverted && y < bar_h - 1);
+        let rows: Vec<i32> = (0..bar_h - 1).filter(|&y| (x0..x1).any(|x| ink(x, y))).collect();
+        Some((*rows.first()?, *rows.last()?))
+    }
+
+    /// Round 13 (owner: the icons sat low; in Tiny8 the gauge touched the
+    /// rule): in every theme, with the bar either way, in every font a
+    /// bar may use (the theme's bar font, and the small and narrow ones
+    /// the which-key view falls back to), for every title: the lead icon
+    /// and the unsaved floppy are centred on the title's capitals (cap
+    /// height to baseline, descenders aside; in Tiny8 all of its ink)
+    /// within ±1 px, inside the bar, and clear of its rule (a blank row
+    /// between, as the letters keep).
+    #[test]
+    fn every_bar_icon_is_centred_on_the_capitals() {
+        let mut checked = 0;
+        for t in THEMES {
+            let fonts = [t.bar, t.small].into_iter().chain(crate::system::narrow_font());
+            for (n, font) in fonts.enumerate() {
+                for (text, icon) in BAR_TITLES {
+                    if bar_width(font, icon.map(BarIcon::max_w), text) > WIDTH {
+                        // A title the bar font does not fit: only the
+                        // which-key view's, which falls back to a smaller
+                        // font (system.rs tests that it fits there).
+                        assert!(n > 0 || matches!(text, "Quick settings" | "User layer"), "{} {text}", t.id);
+                        continue;
+                    }
+                    for inverted in [false, true] {
+                        let theme = Theme { bar: font, inverted_bar: inverted, ..**t };
+                        let (bar_h, baseline) = bar_metrics(font);
+                        let mut fb = FrameBuffer::new();
+                        draw_bar_lead(&mut fb, &theme, (bar_h, baseline), Title::new(icon, text, true)).unwrap();
+                        let who = (t.id, font.name, text, inverted);
+                        // The title's capitals and digits: their ink above
+                        // the baseline.
+                        let caps: String =
+                            text.chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
+                        let cap = font.ink(&caps).0;
+                        let (ctop, cbot) = (baseline - cap, baseline - 1);
+                        let mut x = 2;
+                        let mut spans = Vec::new();
+                        if let Some(i) = icon {
+                            let m = i.for_cap(font.cap_height());
+                            spans.push((x, x + m.w));
+                            x += m.w + MARK_GAP + 1;
+                        }
+                        let end = x + font.width(text);
+                        let floppy = UNSAVED_BAR.for_cap(font.cap_height());
+                        spans.push((end + MARK_GAP, end + MARK_GAP + floppy.w));
+                        // The title's own ink: the capitals' rows.
+                        let (ttop, _) = ink_rows(&fb, inverted, bar_h, x, end).unwrap();
+                        assert!(ttop <= ctop, "{who:?}: the title's top {ttop}, capitals {ctop}");
+                        for (x0, x1) in spans {
+                            let (itop, ibot) = ink_rows(&fb, inverted, bar_h, x0, x1).expect("the icon's ink");
+                            let off = (itop + ibot) - (ctop + cbot);
+                            assert!(off.abs() <= 2, "{who:?}: icon rows {itop}..={ibot}, capitals {ctop}..={cbot}");
+                            assert!(itop >= 1, "{who:?}: the icon at the top edge");
+                            assert!(ibot <= bar_h - 3, "{who:?}: the icon touches the rule at {}", bar_h - 1);
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 200, "{checked}");
     }
 
     /// The pending mark: after the mode in the text sidebar, the inverted

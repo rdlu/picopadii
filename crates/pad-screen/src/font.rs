@@ -135,6 +135,12 @@ impl Font {
         (up, down)
     }
 
+    /// The capitals' height: the rows of `H` above the baseline (a flat
+    /// capital: no overshoot, no descender).
+    pub fn cap_height(&self) -> i32 {
+        self.ink("H").0
+    }
+
     /// The horizontal ink extent of `text` from the pen start: the first
     /// lit column and one past the last. `None` for blank text.
     pub fn ink_x(&self, text: &str) -> Option<(i32, i32)> {

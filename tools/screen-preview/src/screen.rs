@@ -9,11 +9,13 @@ use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 use pad_screen::icons::{
-    BarIcon, CHIP, DISPLAY, DPAD, PAD, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SUN, USER, USER_BAR,
+    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, PAD, PAD_BAR, PROFILES,
+    PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::{
-    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Row, Theme, View, WIDTH, WhichKey,
+    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title, View, WIDTH,
+    WhichKey,
 };
 
 /// The key of `model` with this board input name, as a mask bit.
@@ -41,6 +43,24 @@ pub fn history() -> History {
     ] {
         h.update(t, d, b);
     }
+    h
+}
+
+/// The history with turbo counts (round 13): B, A held as turbo for 12
+/// pulses then released (`A×12`), and ↓+RB still held at 150 (`↓+RB×99+`).
+pub fn turbo_history() -> History {
+    let mut h = History::default();
+    let mut p = Presses::NONE;
+    h.update_counted(0, Dpad::NONE, Buttons::NONE, &p);
+    h.update_counted(20, Dpad::NONE, Buttons::EAST, &p);
+    h.update_counted(100, Dpad::NONE, Buttons::NONE, &p);
+    h.update_counted(200, Dpad::NONE, Buttons::SOUTH, &p);
+    p.buttons[Buttons::SOUTH.0.trailing_zeros() as usize] = 11;
+    h.update_counted(1300, Dpad::NONE, Buttons::SOUTH, &p);
+    h.update_counted(1320, Dpad::NONE, Buttons::NONE, &p);
+    h.update_counted(1400, Dpad::DOWN, Buttons::TR, &p);
+    p.buttons[Buttons::TR.0.trailing_zeros() as usize] = 149;
+    h.update_counted(1500, Dpad::DOWN, Buttons::TR, &p);
     h
 }
 
@@ -307,6 +327,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
         Item { icon: &PAD, label: "Input mode", value: "XInput" },
         Item { icon: &SOCD, label: "SOCD", value: "Last wins" },
         Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
+        Item { icon: &BOLT, label: "Turbo", value: "10/s" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "XInput" },
@@ -329,7 +350,8 @@ pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
     sidebar: usize,
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-    let fits = pad_screen::draw_theme_page(target, &theme, "Theme", false, selected, bar, sidebar, &keep)?;
+    let fits =
+        pad_screen::draw_theme_page(target, &theme, title(&DISPLAY_BAR, "Theme"), selected, bar, sidebar, &keep)?;
     assert!(fits, "{}: the Theme page does not fit", theme.id);
     Ok(())
 }
@@ -341,7 +363,7 @@ pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     let rows =
         [row("XInput", "now", false), row("HID", "", true), row("Keyboard", "", false), row("Switch", "", false)];
     let note = [Part::Text("applies at next plug-in")];
-    let fits = pad_screen::draw_list_page(target, &theme, "Default mode", false, &rows, 2, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 2, 0, &note)?;
     assert!(fits, "{}: the mode list does not fit", theme.id);
     Ok(())
 }
@@ -354,8 +376,17 @@ pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let choices = ["From profile", "Pressed"];
-    let fits =
-        pad_screen::draw_leds_page(target, &theme, "LEDs", true, selected, "Pressed", &choices, "60%", 6, &keep)?;
+    let fits = pad_screen::draw_leds_page(
+        target,
+        &theme,
+        title(&SUN_BAR, "LEDs"),
+        selected,
+        "Pressed",
+        &choices,
+        "60%",
+        6,
+        &keep,
+    )?;
     assert!(fits, "{}: the LEDs page does not fit", theme.id);
     Ok(())
 }
@@ -375,7 +406,7 @@ pub fn draw_menu_profiles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, th
         .enumerate()
         .map(|(i, t)| Row { text: t, font: None, tag: if i < 3 { "" } else { "empty" }, checked: i == 0 })
         .collect();
-    let fits = pad_screen::draw_list_page(target, &theme, "Profiles", false, &rows, 2, 0, &[])?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PROFILES_BAR, "Profiles"), &rows, 2, 0, &[])?;
     assert!(fits, "{}: the profiles page does not fit", theme.id);
     Ok(())
 }
@@ -385,8 +416,18 @@ pub fn draw_menu_socd<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     let names = ["Neutral", "Last wins", "Up priority", "First wins", "Off"];
     let rows: Vec<Row> =
         names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 1 }).collect();
-    let fits = pad_screen::draw_list_page(target, &theme, "SOCD", false, &rows, 2, 0, &[])?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&SOCD_BAR, "SOCD"), &rows, 2, 0, &[])?;
     assert!(fits, "{}: the SOCD page does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's D-pad page: D-pad checked, the cursor on Left stick.
+pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let names = ["D-pad", "Left stick", "Right stick"];
+    let rows: Vec<Row> =
+        names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 0 }).collect();
+    let fits = pad_screen::draw_list_page(target, &theme, title(&DPAD_BAR, "D-pad"), &rows, 1, 0, &[])?;
+    assert!(fits, "{}: the D-pad page does not fit", theme.id);
     Ok(())
 }
 
@@ -395,7 +436,7 @@ pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme
     let row = |text, tag| Row { text, font: None, tag, checked: false };
     let rows = [row("XInput", "now"), row("HID", ""), row("Keyboard", ""), row("Switch", "")];
     let note = [Part::Text("restarts the pad")];
-    let fits = pad_screen::draw_list_page(target, &theme, "Input mode", false, &rows, 3, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 3, 0, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }
@@ -403,9 +444,25 @@ pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme
 /// The BOOTSEL confirmation, Start held for half the time.
 pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let back = [Part::Text("Back to leave")];
-    let fits = pad_screen::draw_hold_page(target, &theme, "BOOTSEL", false, "Hold Start 2 s", Some(50), &back)?;
+    let fits =
+        pad_screen::draw_hold_page(target, &theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", Some(50), &back)?;
     assert!(fits, "{}: the BOOTSEL page does not fit", theme.id);
     Ok(())
+}
+
+/// The menu's Turbo page (round 13): the rate at 10/s.
+pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    let fits =
+        pad_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), "Rate", "10/s", &["30/s"], &keep)?;
+    assert!(fits, "{}: the Turbo page does not fit", theme.id);
+    Ok(())
+}
+
+/// A menu page's title with its icon (round 13), unsaved: the floppy
+/// shows how the icons line up.
+fn title(icon: &'static BarIcon, text: &'static str) -> Title<'static> {
+    Title::new(Some(icon), text, true)
 }
 
 /// The status marks: the main screen with unsaved changes and a pending

@@ -20,6 +20,10 @@
 //!   rows in the LEDs page's style, `Theme ◀ Modern B ▶`, `Bar ◀ Normal
 //!   ▶`, `Sidebar ◀ Icons ▶`, the whole page in the theme, bar and
 //!   sidebar style it shows.
+//! - **A value page** ([`draw_value_page`], round 13): one framed row,
+//!   `Rate ◀ 10/s ▶` (the Turbo entry).
+//! - Every page's bar takes a [`Title`]: the page's icon left of the
+//!   title (round 13), the text, the unsaved floppy.
 //! - **A hold page** ([`draw_hold_page`]): BOOTSEL: a line in the bar
 //!   font and a bar that fills while the key is held.
 //!
@@ -33,7 +37,7 @@ use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use crate::font::Font;
 use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, PAD_SMALL, mark};
-use crate::screen::{BAR_INK, bar_metrics, draw_bar, draw_bar_lead};
+use crate::screen::{Title, bar_metrics, draw_bar_lead};
 use crate::system::{LABEL_INK, font_for, fonts};
 use crate::themes::{SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
@@ -294,8 +298,8 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     // ≡ before the title (owner, 2026-10-26), as tall as the letters allow.
-    let menu = icons::MENU_BAR.for_height(theme.bar.ink(BAR_INK).0);
-    draw_bar_lead(target, theme, bar_metrics(theme.bar), Some(menu), title, unsaved)?;
+    let title = Title::new(Some(&icons::MENU_BAR), title, unsaved);
+    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
     let l = list_layout(theme, items);
     let (top, shown) = window(items.len(), cursor, top);
     let (up, down) = l.font.ink(LABEL_INK);
@@ -392,15 +396,14 @@ pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
 pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
-    title: &str,
-    unsaved: bool,
+    title: Title,
     list: &[Row],
     cursor: usize,
     top: usize,
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    draw_bar(target, theme, bar_metrics(theme.bar), title, unsaved)?;
+    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
     let l = rows_layout(theme, list, footer);
     let (top, shown) = window(list.len(), cursor, top);
     let right = right_edge(list.len());
@@ -447,8 +450,7 @@ fn effect_parts(effect: &str) -> [Part<'_>; 5] {
 pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
-    title: &str,
-    unsaved: bool,
+    title: Title,
     selected: usize,
     effect: &str,
     choices: &[&str],
@@ -458,7 +460,7 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let (bar_h, bar_baseline) = bar_metrics(theme.bar);
-    draw_bar(target, theme, (bar_h, bar_baseline), title, unsaved)?;
+    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
     let value = effect_parts(effect);
     let right = WIDTH - ICON_X;
     let fits = |f: &Font, e: &str| ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &effect_parts(e)) <= right;
@@ -608,15 +610,14 @@ fn draw_value<D: DrawTarget<Color = BinaryColor>>(
 pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
-    title: &str,
-    unsaved: bool,
+    title: Title,
     selected: usize,
     bar: usize,
     sidebar: usize,
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
-    draw_bar(target, theme, bar_metrics(theme.bar), title, unsaved)?;
+    draw_bar_lead(target, theme, bar_metrics(theme.bar), title)?;
     let l = theme_layout(theme, footer);
     let right = WIDTH - ICON_X;
     let icons = theme.sidebar == SidebarStyle::Icons;
@@ -639,6 +640,39 @@ pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
     Ok(l.fits && footer_fits && selected < 3)
 }
 
+/// A value page (round 13, the Turbo entry): the bar, then one framed
+/// row, `label ◀ value ▶` (`Rate ◀ 10/s ▶`), and `footer` at the bottom.
+/// The font is the first in which the row fits with every one of
+/// `widest` (the longest values), so it stays the same while Left/Right
+/// change the value (N15). Returns false if it does not fit.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: Title,
+    label: &str,
+    value: &str,
+    widest: &[&str],
+    footer: &[Part],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    let (bar_h, bar_baseline) = bar_metrics(theme.bar);
+    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
+    let right = WIDTH - ICON_X;
+    let fits = |f: &Font, v: &str| ICON_X + f.width(label) + VALUE_GAP + value_width(f, f, None, v) <= right;
+    let wide = |f: &Font| fits(f, value) && widest.iter().all(|v| fits(f, v));
+    let font = fonts(theme).find(|f| wide(f)).unwrap_or(theme.small);
+    let (up, down) = font.ink(LABEL_INK);
+    let bottom = HEIGHT - footer_height(theme, footer);
+    let r = rows(bar_h, bottom, 1, up + down);
+    let baseline = r.first + up;
+    font.draw(target, label, Point::new(ICON_X, baseline), BinaryColor::On)?;
+    draw_value(target, font, font, None, value, right, baseline)?;
+    draw_frame(target, r.first, up + down, WIDTH)?;
+    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
+    Ok(wide(font) && r.fits && footer_fits)
+}
+
 /// A hold page: the bar with `title`, `line` in the bar font when it fits
 /// (else the small font), a bar under it, filled to `progress` percent
 /// (`None`: empty), and `footer` at the bottom. Returns false if it does
@@ -646,15 +680,14 @@ pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
 pub fn draw_hold_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
-    title: &str,
-    unsaved: bool,
+    title: Title,
     line: &str,
     progress: Option<u8>,
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let (bar_h, bar_baseline) = bar_metrics(theme.bar);
-    draw_bar(target, theme, (bar_h, bar_baseline), title, unsaved)?;
+    draw_bar_lead(target, theme, (bar_h, bar_baseline), title)?;
     let max = WIDTH - 2 * MARGIN;
     let font = if theme.bar.width(line) <= max { theme.bar } else { font_for(theme, &[line], max) };
     let (up, down) = font.ink(line);
@@ -684,6 +717,11 @@ pub(crate) mod tests {
     use crate::buffer::FrameBuffer;
     use crate::icons::{CHIP, DISPLAY, PAD, PROFILES, QUICK, SUN, USER};
     use crate::themes::THEMES;
+
+    /// A title with no icon.
+    fn t(text: &'static str, unsaved: bool) -> Title<'static> {
+        Title::new(None, text, unsaved)
+    }
 
     /// The menu's pages with their longest texts (pad-rp's `menu.rs`).
     pub(crate) fn items(values: [&'static str; 4]) -> [Item<'static>; 4] {
@@ -820,7 +858,7 @@ pub(crate) mod tests {
                 let rows = own_font_rows(2);
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {cursor} {top}", theme.id);
-                assert!(draw_list_page(&mut fb, &theme, "Theme", true, &rows, cursor, top, &[]).unwrap(), "{who}");
+                assert!(draw_list_page(&mut fb, &theme, t("Theme", true), &rows, cursor, top, &[]).unwrap(), "{who}");
                 let l = rows_layout(&theme, &rows, &[]);
                 let y = l.first + (cursor - top) as i32 * l.pitch;
                 assert_frame(&fb, &theme, y, l.content, WIDTH - SCROLL_W, &who);
@@ -849,7 +887,7 @@ pub(crate) mod tests {
                     for sidebar in 0..SIDEBAR_VALUES.len() {
                         let mut fb = FrameBuffer::new();
                         let who = std::format!("{} {:?} {selected} {bar} {sidebar}", theme.id, theme.sidebar);
-                        let ok = draw_theme_page(&mut fb, &theme, "Theme", true, selected, bar, sidebar, &KEEP);
+                        let ok = draw_theme_page(&mut fb, &theme, t("Theme", true), selected, bar, sidebar, &KEEP);
                         assert!(ok.unwrap(), "{who}: {l:?}");
                         let y = l.first + selected as i32 * l.pitch;
                         assert_frame(&fb, &theme, y, l.up + l.down, WIDTH, &who);
@@ -878,7 +916,7 @@ pub(crate) mod tests {
                 for bar in 0..BAR_VALUES.len() {
                     for sidebar in 0..SIDEBAR_VALUES.len() {
                         let mut fb = FrameBuffer::new();
-                        draw_theme_page(&mut fb, &theme, "Theme", false, 1, bar, sidebar, &KEEP).unwrap();
+                        draw_theme_page(&mut fb, &theme, t("Theme", false), 1, bar, sidebar, &KEEP).unwrap();
                         let px: std::vec::Vec<bool> = (bar_h..HEIGHT)
                             .flat_map(|y| (0..40).map(move |x| (x, y)))
                             .map(|(x, y)| fb.get(x, y))
@@ -915,7 +953,7 @@ pub(crate) mod tests {
                 let who = std::format!("{} {cursor}", theme.id);
                 let rows = mode_rows();
                 assert!(
-                    draw_list_page(&mut fb, &theme, "Default mode", true, &rows, cursor, 0, &NOTE).unwrap(),
+                    draw_list_page(&mut fb, &theme, t("Default mode", true), &rows, cursor, 0, &NOTE).unwrap(),
                     "{who}"
                 );
                 let l = rows_layout(&theme, &rows, &NOTE);
@@ -936,7 +974,15 @@ pub(crate) mod tests {
                         let mut fb = FrameBuffer::new();
                         let who = std::format!("{} {effect} {level} {selected}", theme.id);
                         let ok = draw_leds_page(
-                            &mut fb, &theme, "LEDs", false, selected, effect, &CHOICES, level, cells, &KEEP,
+                            &mut fb,
+                            &theme,
+                            t("LEDs", false),
+                            selected,
+                            effect,
+                            &CHOICES,
+                            level,
+                            cells,
+                            &KEEP,
                         );
                         assert!(ok.unwrap(), "{who}");
                         assert_footer(&fb, footer_height(&theme, &KEEP), &who);
@@ -962,7 +1008,7 @@ pub(crate) mod tests {
             for effect in CHOICES {
                 for level in ["off", "60%", "100%"] {
                     let mut fb = FrameBuffer::new();
-                    draw_leds_page(&mut fb, &theme, "LEDs", false, 0, effect, &CHOICES, level, 6, &KEEP).unwrap();
+                    draw_leds_page(&mut fb, &theme, t("LEDs", false), 0, effect, &CHOICES, level, 6, &KEEP).unwrap();
                     // The left half of the rows: "Effect" and "Brightness".
                     let px: std::vec::Vec<bool> =
                         (0..HEIGHT).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
@@ -976,7 +1022,7 @@ pub(crate) mod tests {
     }
 
     /// The round 9 list (pad-rp's `menu::entries`): everything the quick
-    /// settings layer has too, nine entries, and eleven with the layers
+    /// settings layer has too, ten entries (Turbo since round 13), and twelve with the layers
     /// of a model with no Fn key; it scrolls, and fits at every cursor.
     pub(crate) fn full_items(layers: bool) -> std::vec::Vec<Item<'static>> {
         use crate::icons::{DPAD, SAVE, SOCD};
@@ -990,6 +1036,7 @@ pub(crate) mod tests {
             Item { icon: &PAD, label: "Input mode", value: "Switch" },
             Item { icon: &SOCD, label: "SOCD", value: "Up priority" },
             Item { icon: &DPAD, label: "D-pad", value: "Right stick" },
+            Item { icon: &crate::icons::BOLT, label: "Turbo", value: "30/s" },
             Item { icon: &SUN, label: "LEDs", value: "100%" },
             Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
             Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
@@ -1051,7 +1098,37 @@ pub(crate) mod tests {
             for (cursor, top) in [(0, 0), (5, 2), (15, 12)] {
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {cursor}", theme.id);
-                assert!(draw_list_page(&mut fb, &theme, "Profiles", true, &rows, cursor, top, &[]).unwrap(), "{who}");
+                assert!(
+                    draw_list_page(&mut fb, &theme, t("Profiles", true), &rows, cursor, top, &[]).unwrap(),
+                    "{who}"
+                );
+            }
+        }
+    }
+
+    /// The Turbo page (round 13): `Rate ◀ 10/s ▶` framed, in every theme
+    /// and bar, at every rate; the font the same for every rate (N15).
+    #[test]
+    fn the_turbo_page_fits_in_every_theme() {
+        let title = Title::new(Some(&crate::icons::BOLT_BAR), "Turbo", true);
+        for theme in each_theme() {
+            let mut first: Option<std::vec::Vec<bool>> = None;
+            for rate in 2..=30 {
+                let value = std::format!("{rate}/s");
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {rate}", theme.id);
+                assert!(draw_value_page(&mut fb, &theme, title, "Rate", &value, &["30/s"], &KEEP).unwrap(), "{who}");
+                assert_footer(&fb, footer_height(&theme, &KEEP), &who);
+                let (bar_h, _) = bar_metrics(theme.bar);
+                let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                assert_eq!(frame_rows, 2, "{who}");
+                // The label's pixels: the same font at every rate.
+                let px: std::vec::Vec<bool> =
+                    (bar_h..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
+                match &first {
+                    None => first = Some(px),
+                    Some(f) => assert_eq!(f, &px, "{who}"),
+                }
             }
         }
     }
@@ -1063,7 +1140,7 @@ pub(crate) mod tests {
             for progress in [None, Some(0), Some(50), Some(100)] {
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {progress:?}", theme.id);
-                let ok = draw_hold_page(&mut fb, &theme, "BOOTSEL", false, "Hold Start 2 s", progress, &back);
+                let ok = draw_hold_page(&mut fb, &theme, t("BOOTSEL", false), "Hold Start 2 s", progress, &back);
                 assert!(ok.unwrap(), "{who}");
                 assert_footer(&fb, footer_height(&theme, &back), &who);
             }

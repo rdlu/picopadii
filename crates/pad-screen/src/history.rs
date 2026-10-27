@@ -11,6 +11,15 @@
 //! its inputs is still down; a released entry fades out after
 //! [`Timing::fade_ms`]. An entry that comes after a pause gets a gap.
 //! Fixed capacity: the oldest entry goes when a new one does not fit.
+//!
+//! **Turbo counts** (round 13, owner): a held turbo key is one entry (the
+//! firmware feeds the buttons with turbo's off half put back), and the
+//! entry counts its pulses: `A×12`, counting up while held, frozen at the
+//! release. The pulses are faster than the screen's frames (30 a second
+//! is 60 edges), so core 0 counts them: [`Presses`] holds, per input,
+//! a wrapping count of the times its output went on again while it was
+//! held, and [`History::update_counted`] adds what each held entry's
+//! inputs gained since the last frame ([`Entry::count`]).
 
 use pad_core::{Buttons, Dpad};
 
@@ -55,6 +64,9 @@ pub struct Entry {
     pub start: u32,
     /// The last time it was held (its release, once released).
     pub last: u32,
+    /// Turbo: its pulses so far, the first press included (at least 2);
+    /// 0 for a normal press.
+    pub count: u16,
     /// Its direction is still the current one.
     dpad_held: bool,
     /// Its inputs that are still down.
@@ -69,9 +81,48 @@ impl Entry {
         after_pause: false,
         start: 0,
         last: 0,
+        count: 0,
         dpad_held: false,
         inputs_held: 0,
     };
+}
+
+/// Per input, a wrapping count of its re-presses: the times its output
+/// went on again while the input stayed held (a turbo key's pulses after
+/// the first). Core 0 counts them each pass; the screen reads them each
+/// frame ([`History::update_counted`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Presses {
+    /// By [`Buttons`] bit.
+    pub buttons: [u8; 32],
+    /// By [`Dpad`] bit (up, down, left, right).
+    pub dpad: [u8; 4],
+}
+
+impl Presses {
+    pub const NONE: Presses = Presses { buttons: [0; 32], dpad: [0; 4] };
+
+    /// One pass: `held` is what is held (turbo's off half included),
+    /// `out` what the host gets, `before` the last pass's pair. Each
+    /// input whose output went on again while it stayed held counts one.
+    /// With no turbo key held, a few compares.
+    pub fn count(&mut self, before: (Buttons, Dpad, Buttons, Dpad), held: (Buttons, Dpad), out: (Buttons, Dpad)) {
+        let (held_b, held_d, out_b, out_d) = before;
+        let mut b = out.0.0 & !out_b.0 & held_b.0 & held.0.0;
+        while b != 0 {
+            let i = b.trailing_zeros() as usize;
+            b &= b - 1;
+            self.buttons[i] = self.buttons[i].wrapping_add(1);
+        }
+        let mut d = out.1.0 & !out_d.0 & held_d.0 & held.1.0 & Dpad::ALL.0;
+        while d != 0 {
+            let i = d.trailing_zeros() as usize;
+            d &= d - 1;
+            if let Some(c) = self.dpad.get_mut(i) {
+                *c = c.wrapping_add(1);
+            }
+        }
+    }
 }
 
 /// The history: at most [`CAPACITY`] entries, oldest first.
@@ -84,6 +135,9 @@ pub struct History {
     prev_inputs: u32,
     /// Since when nothing is held; `None` while something is.
     idle_since: Option<u32>,
+    /// The re-press counts at the last [`History::update_counted`];
+    /// `None` before the first.
+    presses: Option<Presses>,
 }
 
 impl Default for History {
@@ -106,6 +160,7 @@ impl History {
             prev_dpad: Dpad::NONE,
             prev_inputs: 0,
             idle_since: None,
+            presses: None,
         }
     }
 
@@ -121,16 +176,24 @@ impl History {
     /// Takes the state at `now` (milliseconds, wrapping): the direction
     /// and the buttons as the host sees them.
     pub fn update(&mut self, now: u32, dpad: Dpad, buttons: Buttons) {
-        self.feed(now, dpad, buttons.0);
+        self.feed(now, dpad, buttons.0, None);
+    }
+
+    /// [`update`](Self::update) with the re-press counts: each held
+    /// entry counts what its held inputs gained since the last call (the
+    /// most of them, for an entry of two turbo keys). The first call
+    /// only takes the counts.
+    pub fn update_counted(&mut self, now: u32, dpad: Dpad, buttons: Buttons, presses: &Presses) {
+        self.feed(now, dpad, buttons.0, Some(presses));
     }
 
     /// Learn mode: the direction (none, with no map) and the pressed
     /// keys, a mask over the model's keys.
     pub fn update_keys(&mut self, now: u32, dpad: Dpad, keys: u32) {
-        self.feed(now, dpad, keys);
+        self.feed(now, dpad, keys, None);
     }
 
-    fn feed(&mut self, now: u32, dpad: Dpad, inputs: u32) {
+    fn feed(&mut self, now: u32, dpad: Dpad, inputs: u32, presses: Option<&Presses>) {
         let dpad = dpad & Dpad::ALL;
         // 1. What is still held.
         for e in &mut self.entries[..self.len] {
@@ -167,6 +230,7 @@ impl History {
                     after_pause,
                     start: now,
                     last: now,
+                    count: 0,
                     dpad_held: new_dpad,
                     inputs_held: new_inputs,
                 };
@@ -174,7 +238,31 @@ impl History {
             }
         }
 
-        // 3. Released entries fade out.
+        // 3. Turbo: the held entries count their inputs' new pulses.
+        if let Some(p) = presses {
+            if let Some(last) = self.presses {
+                for e in &mut self.entries[..self.len] {
+                    let mut gained = 0u8;
+                    let mut bits = e.inputs_held;
+                    while bits != 0 {
+                        let i = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        gained = gained.max(p.buttons[i].wrapping_sub(last.buttons[i]));
+                    }
+                    if e.dpad_held {
+                        for i in (0..4).filter(|i| e.dpad.0 >> i & 1 == 1) {
+                            gained = gained.max(p.dpad[i].wrapping_sub(last.dpad[i]));
+                        }
+                    }
+                    if gained > 0 {
+                        e.count = e.count.max(1).saturating_add(u16::from(gained));
+                    }
+                }
+            }
+            self.presses = Some(*p);
+        }
+
+        // 4. Released entries fade out.
         let fade = self.timing.fade_ms;
         self.retain(|e| e.held || elapsed(now, e.last) < fade);
 
@@ -329,6 +417,82 @@ mod tests {
         assert_eq!(h.entries().len(), CAPACITY);
         assert_eq!(h.entries()[CAPACITY - 1].inputs, 1 << (19 % 8));
         assert_eq!(h.entries()[0].start, (20 - CAPACITY as u32) * 100);
+    }
+
+    /// Core 0's side: one pass at a time, the output pulsing while held.
+    fn pulse(p: &mut Presses, prev: &mut (Buttons, Dpad, Buttons, Dpad), held: (Buttons, Dpad), out: (Buttons, Dpad)) {
+        p.count(*prev, held, out);
+        *prev = (held.0, held.1, out.0, out.1);
+    }
+
+    #[test]
+    fn presses_count_the_output_going_on_again_while_held() {
+        let mut p = Presses::NONE;
+        let mut prev = (NO, Dpad::NONE, NO, Dpad::NONE);
+        // A normal press: on, held, released: nothing counted.
+        pulse(&mut p, &mut prev, (LB, Dpad::NONE), (LB, Dpad::NONE));
+        pulse(&mut p, &mut prev, (LB, Dpad::NONE), (LB, Dpad::NONE));
+        pulse(&mut p, &mut prev, (NO, Dpad::NONE), (NO, Dpad::NONE));
+        assert_eq!(p, Presses::NONE);
+        // Turbo A: on (the press), off, on, off, on: two re-presses.
+        for out in [A, NO, A, NO, A] {
+            pulse(&mut p, &mut prev, (A, Dpad::NONE), (out, Dpad::NONE));
+        }
+        assert_eq!(p.buttons[0], 2);
+        // A release and a new press is not a re-press.
+        pulse(&mut p, &mut prev, (NO, Dpad::NONE), (NO, Dpad::NONE));
+        pulse(&mut p, &mut prev, (A, Dpad::NONE), (A, Dpad::NONE));
+        assert_eq!(p.buttons[0], 2);
+        // A turbo direction.
+        for out in [DOWN, Dpad::NONE, DOWN] {
+            pulse(&mut p, &mut prev, (NO, DOWN), (NO, out));
+        }
+        assert_eq!(p.dpad, [0, 1, 0, 0]);
+    }
+
+    /// A held turbo key: one entry, counting up while held, frozen at
+    /// the release; a normal press has no count.
+    #[test]
+    fn a_turbo_entry_counts_its_pulses() {
+        let mut h = History::default();
+        let mut p = Presses::NONE;
+        p.buttons[5] = 200; // Core 0's counts before the screen's first frame.
+        h.update_counted(0, Dpad::NONE, NO, &p);
+        h.update_counted(20, Dpad::NONE, A, &p);
+        assert_eq!(h.entries()[0].count, 0);
+        // Ten pulses a second, read each 20 ms frame: one re-press a 100 ms.
+        let mut t = 20;
+        for n in 1..=11u16 {
+            t += 100;
+            p.buttons[0] = p.buttons[0].wrapping_add(1);
+            h.update_counted(t, Dpad::NONE, A, &p);
+            assert_eq!(h.entries()[0].count, n + 1);
+        }
+        // Released: frozen, though the counts move on (another key).
+        h.update_counted(t + 20, Dpad::NONE, NO, &p);
+        p.buttons[0] = p.buttons[0].wrapping_add(3);
+        h.update_counted(t + 40, Dpad::NONE, NO, &p);
+        assert_eq!((h.entries()[0].count, h.entries()[0].held), (12, false));
+        // A normal press after it: no count.
+        h.update_counted(t + 60, Dpad::NONE, LB, &p);
+        h.update_counted(t + 80, Dpad::NONE, NO, &p);
+        assert_eq!(h.entries()[1].count, 0);
+        // Two pulses within one frame both count; the counts may wrap.
+        let mut h = History::default();
+        let mut p = Presses { buttons: [254; 32], dpad: [0; 4] };
+        h.update_counted(0, Dpad::NONE, A, &p);
+        p.buttons[0] = 0;
+        h.update_counted(20, Dpad::NONE, A, &p);
+        assert_eq!(h.entries()[0].count, 3);
+        // A turbo direction counts too; plain `update` never counts.
+        let mut h = History::default();
+        let mut p = Presses::NONE;
+        h.update_counted(0, DOWN, NO, &p);
+        p.dpad[1] = 4;
+        h.update_counted(20, DOWN, NO, &p);
+        assert_eq!(h.entries()[0].count, 5);
+        h.update(40, DOWN, NO);
+        assert_eq!(h.entries()[0].count, 5);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | normal | the main screen | the brightness setting |
 //! | zen | the profile name and the mode icon only, centred | 10 % of the setting |
-//! | off | blank | off |
+//! | off | display off (0xAE) | off |
 //!
 //! then normal again. The state is not saved: a plug-in starts normal.
 //! The Fn key's layers and the menu still open from zen and off (Fn +
@@ -18,7 +18,15 @@
 //! state in bits 0–1, a layer open in bit 2; core 0 is the only writer,
 //! so a load and a store do (no read-modify-write across cores).
 //!
-//! The rules are pure ([`Calm`]); the host tests include this file.
+//! The OLED in off (round 13, owner): the panel's own display-off
+//! command (0xAE, the same on the SSD1306 and the SH1106) instead of a
+//! blank frame, so the panel draws no current at all; display-on (0xAF)
+//! when it shows something again: off left, a layer or the menu opened,
+//! or a message banner. [`Panel`] keeps what the panel is and says what
+//! to send; the screen sends it.
+//!
+//! The rules are pure ([`Calm`], [`Panel`]); the host tests include this
+//! file.
 
 use core::sync::atomic::{AtomicU8, Ordering};
 
@@ -73,6 +81,64 @@ impl Calm {
             1 => Self::Zen,
             2 => Self::Off,
             _ => Self::Normal,
+        }
+    }
+}
+
+/// The panel's commands, the same on both controllers.
+pub const DISPLAY_OFF: u8 = 0xAE;
+pub const DISPLAY_ON: u8 = 0xAF;
+
+/// The panel's power, on the screen's side: lit after the init (which
+/// ends with display-on).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Panel {
+    lit: bool,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Panel {
+    pub const fn new() -> Self {
+        Self { lit: true }
+    }
+
+    #[allow(dead_code)] // The host tests.
+    pub const fn lit(&self) -> bool {
+        self.lit
+    }
+
+    /// A frame that should be `dark` (zen off, nothing over it) or not:
+    /// whether to send the frame, and the command to send after it. Going
+    /// dark sends no frame, only display-off (the panel keeps its RAM);
+    /// coming back sends the frame first, then display-on, so the old
+    /// frame never flashes.
+    pub const fn plan(&self, dark: bool) -> (bool, Option<u8>) {
+        match (self.lit, dark) {
+            (true, false) => (true, None),
+            (true, true) => (false, Some(DISPLAY_OFF)),
+            (false, true) => (false, None),
+            (false, false) => (true, Some(DISPLAY_ON)),
+        }
+    }
+
+    /// Whether a frame is dark: zen off shows, no layer page is up (the
+    /// layer view can trail core 0's flag by a frame) and no message
+    /// banner is over it.
+    pub const fn dark(shown: Calm, page_open: bool, banner: bool) -> bool {
+        matches!(shown, Calm::Off) && !page_open && !banner
+    }
+
+    /// `cmd` went out (a failed transfer is planned again next frame).
+    pub fn sent(&mut self, cmd: u8) {
+        match cmd {
+            DISPLAY_OFF => self.lit = false,
+            DISPLAY_ON => self.lit = true,
+            _ => {}
         }
     }
 }

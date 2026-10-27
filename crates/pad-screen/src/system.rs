@@ -38,7 +38,7 @@ use pad_boards::{Face, Model};
 
 use crate::font::Font;
 use crate::icons::BarIcon;
-use crate::screen::{BAR_INK, MAX_KEYS, bar_metrics, bar_width, draw_bar_lead};
+use crate::screen::{MAX_KEYS, Title, bar_metrics, bar_width, draw_bar_lead};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
 
@@ -120,8 +120,8 @@ impl WhichKey {
         dim: u32,
     ) -> Result<(), D::Error> {
         target.clear(BinaryColor::Off)?;
-        let mark = lead.map(|l| l.for_height(self.bar.ink(BAR_INK).0));
-        draw_bar_lead(target, &Theme { bar: self.bar, ..*theme }, bar_metrics(self.bar), mark, title, unsaved)?;
+        let bar = Theme { bar: self.bar, ..*theme };
+        draw_bar_lead(target, &bar, bar_metrics(self.bar), Title::new(lead, title, unsaved))?;
         for (i, p) in self.placed.iter().enumerate() {
             let Some(p) = p else { continue };
             if marked >> i & 1 == 1 {
@@ -453,7 +453,7 @@ mod tests {
                             }
                         }
                         let ink = |x: i32| (0..wk.top - 1).any(|y| fb.get(x, y) != inverted_bar);
-                        let m = lead.for_height(wk.bar.ink(BAR_INK).0);
+                        let m = lead.for_cap(wk.bar.cap_height());
                         assert!(ink(2), "{} {title}: no icon at the left", t.id);
                         assert!((0..2).all(|x| !ink(x)), "{} {title}", t.id);
                         assert!((2 + m.w..2 + m.w + 3).all(|x| !ink(x)), "{} {title}: no gap after the icon", t.id);

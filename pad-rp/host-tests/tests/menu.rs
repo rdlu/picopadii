@@ -75,6 +75,7 @@ fn the_list() {
             Entry::InputMode,
             Entry::Socd,
             Entry::Dpad,
+            Entry::Turbo,
             Entry::Leds,
             Entry::Theme,
             Entry::DefaultMode,
@@ -87,7 +88,7 @@ fn the_list() {
     assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Bootsel);
-    assert_eq!((l.menu.cursor, l.menu.top), (8, 5), "the list scrolls");
+    assert_eq!((l.menu.cursor, l.menu.top), (9, 6), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
@@ -129,7 +130,7 @@ fn back_from_a_menu_opened_directly_exits() {
 fn the_list_of_a_model_with_no_fn_key() {
     let ctx = Ctx { model: &S13, ..ctx() };
     let list = entries(&S13);
-    assert_eq!(list.len(), 11);
+    assert_eq!(list.len(), 12);
     assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Profiles]);
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
@@ -144,13 +145,16 @@ fn the_list_of_a_model_with_no_fn_key() {
     // The window: four lines, it follows the cursor down and up.
     l.open(Open::Menu, 0);
     let mut tops = vec![];
-    for _ in 0..11 {
+    for _ in 0..12 {
         l.press(keys::DOWN, &mut cfg, &ctx);
         tops.push((l.menu.cursor, l.menu.top));
     }
-    assert_eq!(tops, [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 3), (7, 4), (8, 5), (9, 6), (10, 7), (0, 0)]);
+    assert_eq!(
+        tops,
+        [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 3), (7, 4), (8, 5), (9, 6), (10, 7), (11, 8), (0, 0)]
+    );
     l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (10, 7));
+    assert_eq!((l.menu.cursor, l.menu.top), (11, 8));
     // Start on "User layer": that layer, which Back leaves for the menu.
     l.open(Open::Menu, 0);
     open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
@@ -338,6 +342,56 @@ fn a_theme_this_build_does_not_have_starts_on_the_default() {
     l.press(keys::RIGHT, &mut cfg, &ctx);
     assert_eq!(l.press(OK, &mut cfg, &ctx), changed());
     assert_eq!((cfg.global.theme.as_str(), cfg.global.inverted_bar), ("amiga", Some(false)));
+}
+
+/// The Turbo page (round 13): one row, the rate; Left/Right by 1 within
+/// 2–30, stopping at the ends; Start keeps it (the global turbo rate, in
+/// RAM: the input loop gets it with the next runtime), Back drops it.
+#[test]
+fn the_turbo_page_sets_the_rate() {
+    let (mut l, mut cfg) = menu();
+    assert_eq!(cfg.global.turbo_rate, 10);
+    assert_eq!(rate_text(10).as_str(), "10/s");
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Turbo);
+    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 10 });
+    // Right, Right, Left; Up/Down nothing.
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::LEFT, keys::UP, keys::DOWN]);
+    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 11 });
+    // Back drops it.
+    presses(&mut l, &mut cfg, &[BACK]);
+    assert_eq!((l.menu.page, cfg.global.turbo_rate), (MenuPage::List, 10));
+    assert!(!cfg.unsaved());
+    // The ends: 30 and 2, no wrap around.
+    presses(&mut l, &mut cfg, &[OK]);
+    for _ in 0..40 {
+        presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    }
+    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 30 });
+    for _ in 0..40 {
+        presses(&mut l, &mut cfg, &[keys::LEFT]);
+    }
+    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 2 });
+    // Start keeps it: the global field, unsaved (the floppy); the runtime has it.
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!((l.menu.page, cfg.global.turbo_rate), (MenuPage::List, 2));
+    assert!(cfg.unsaved());
+    assert_eq!(cfg.runtime(&MODEL, Mode::XInput).turbo_rate, 2);
+    // It opens on the kept rate; Start on the same rate changes nothing.
+    presses(&mut l, &mut cfg, &[OK]);
+    assert_eq!(l.menu.page, MenuPage::Turbo { rate: 2 });
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    // Back to 10: the flash's again, nothing unsaved.
+    presses(&mut l, &mut cfg, &[OK]);
+    for _ in 0..8 {
+        presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    }
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert_eq!(cfg.global.turbo_rate, 10);
+    assert!(!cfg.unsaved());
+    // Home on the page: closed, nothing kept.
+    presses(&mut l, &mut cfg, &[OK, keys::RIGHT]);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
+    assert_eq!(cfg.global.turbo_rate, 10);
 }
 
 /// The default mode list: XInput, HID, Keyboard, Switch; Start sets the

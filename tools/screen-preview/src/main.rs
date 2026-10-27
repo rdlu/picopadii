@@ -21,8 +21,12 @@
 //! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
-//! `overview-turbo-zen.png` (round 12: the main screen with turbo marks,
-//! with each bar and the icon sidebar, and the zen screen). The shipping themes need no
+//! `overview-turbo-zen.png` (round 12: the main screen with turbo marks
+//! and, since round 13, the turbo counts in the history, with each bar
+//! and the icon sidebar, and the zen screen). Round 13 also adds the
+//! quick settings with the other bar (`<theme>-layer-keys-otherbar`),
+//! the D-pad and Turbo pages (`<theme>-menu-dpad`, `<theme>-menu-turbo`),
+//! and draws every menu page with its icon and the unsaved floppy. The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -196,6 +200,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
         for (name, model, t, page, marked, title) in [
             ("keys", &S16, theme, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
+            ("keys-otherbar", &S16, other, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
             ("picker", &S16, theme, &screen::PICKER_PAGE[..], &["b2"][..], "Input mode"),
             ("keys-s13", &S13, theme, &screen::KEYS_PAGE[..], &[][..], "Quick settings"),
             ("profiles", &S16, theme, &screen::PROFILES_PAGE[..], &["b3"][..], "Profiles"),
@@ -211,6 +216,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 "picker" => "input mode picker, S16".into(),
                 "profiles" => "Fn + Capture, profiles, S16".into(),
                 "profiles-otherbar" => "profiles, the other bar".into(),
+                "keys-otherbar" => "quick settings, the other bar".into(),
                 "profiles-s13" => "profiles, S13 (P1-P15)".into(),
                 _ => "quick settings, S13".into(),
             };
@@ -279,6 +285,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ("menu-profiles", render(|m| screen::draw_menu_profiles(m, theme).unwrap()), "Profiles".into()),
                 ("menu-input", render(|m| screen::draw_menu_input(m, theme).unwrap()), "Input mode".into()),
                 ("menu-socd", render(|m| screen::draw_menu_socd(m, theme).unwrap()), "SOCD".into()),
+                ("menu-dpad", render(|m| screen::draw_menu_dpad(m, theme).unwrap()), "D-pad".into()),
+                ("menu-turbo", render(|m| screen::draw_menu_turbo(m, theme).unwrap()), "Turbo: the rate".into()),
                 ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
                 (
                     "menu-leds-level",
@@ -349,11 +357,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
         }
     }
 
-    // Round 11: the turbo marks on the main screen, and the zen screen.
+    // Round 12: the turbo marks on the main screen, with the turbo counts
+    // in the history (round 13), and the zen screen.
     let mut turbo_zen = Vec::new();
     for theme in themes::THEMES {
         let theme = **theme;
-        let history = screen::history();
+        let history = screen::turbo_history();
         for (name, t) in [
             ("turbo", theme),
             ("turbo-otherbar", Theme { inverted_bar: !theme.inverted_bar, ..theme }),
@@ -363,7 +372,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
             let m = render(|m| s.draw(m, &screen::turbo_view(&s, &history)).unwrap());
             let big = save_pair(&out, &format!("{}-{name}", theme.id), &m)?;
             let label = match name {
-                "turbo" => format!("{}: turbo on B1, B2, Left, Up", theme.id),
+                "turbo" => format!("{}: turbo on B1, B2, Left, Up; A×12", theme.id),
                 "turbo-otherbar" => "turbo, the other bar".into(),
                 _ => "turbo, icon sidebar".into(),
             };

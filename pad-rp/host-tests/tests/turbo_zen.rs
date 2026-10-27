@@ -235,6 +235,55 @@ fn the_zen_state_through_taps_and_layers() {
     assert_eq!(zen::shown(), Calm::Normal);
 }
 
+/// Round 13: off turns the panel off with its own command (0xAE) and
+/// sends no frames; normal, zen, a layer or the menu opened from off, or
+/// a banner, turn it on again (0xAF) after the frame; a failed transfer
+/// is planned again.
+#[test]
+fn off_uses_the_display_off_command() {
+    use zen::{DISPLAY_OFF, DISPLAY_ON, Panel};
+    assert_eq!((DISPLAY_OFF, DISPLAY_ON), (0xAE, 0xAF));
+    let mut panel = Panel::new();
+    assert!(panel.lit(), "the init ends with display-on");
+    // One frame of the screen loop: what it flushes and sends.
+    let frame = |panel: &mut Panel, shown: Calm, page: bool, banner: bool, ok: bool| {
+        let (flush, cmd) = panel.plan(Panel::dark(shown, page, banner));
+        if let (Some(c), true) = (cmd, ok) {
+            panel.sent(c);
+        }
+        (flush, cmd)
+    };
+    // Normal and zen: frames, no command.
+    assert_eq!(frame(&mut panel, Calm::Normal, false, false, true), (true, None));
+    assert_eq!(frame(&mut panel, Calm::Zen, false, false, true), (true, None));
+    // Off: display-off once, then nothing at all.
+    assert_eq!(frame(&mut panel, Calm::Off, false, false, true), (false, Some(DISPLAY_OFF)));
+    assert!(!panel.lit());
+    assert_eq!(frame(&mut panel, Calm::Off, false, false, true), (false, None));
+    // The menu opens from off (core 0 already shows normal; the layer
+    // view may come a frame earlier or later): the frame, then on.
+    assert_eq!(frame(&mut panel, Calm::Off, true, false, true), (true, Some(DISPLAY_ON)));
+    assert_eq!(frame(&mut panel, Calm::Normal, true, false, true), (true, None));
+    // Closed: off again.
+    assert_eq!(frame(&mut panel, Calm::Off, false, false, true), (false, Some(DISPLAY_OFF)));
+    // A banner (Fn + key's turbo toggle) lights it while it shows.
+    assert_eq!(frame(&mut panel, Calm::Off, false, true, true), (true, Some(DISPLAY_ON)));
+    assert_eq!(frame(&mut panel, Calm::Off, false, false, true), (false, Some(DISPLAY_OFF)));
+    // A failed display-on is sent again next frame.
+    assert_eq!(frame(&mut panel, Calm::Normal, false, false, false), (true, Some(DISPLAY_ON)));
+    assert!(!panel.lit());
+    assert_eq!(frame(&mut panel, Calm::Normal, false, false, true), (true, Some(DISPLAY_ON)));
+    assert!(panel.lit());
+    // The tap cycle: zen, off, normal.
+    let mut state = Calm::Normal;
+    let mut cmds = vec![];
+    for _ in 0..3 {
+        state = state.next();
+        cmds.push(frame(&mut panel, state.shown(false), false, false, true).1);
+    }
+    assert_eq!(cmds, [None, Some(DISPLAY_OFF), Some(DISPLAY_ON)]);
+}
+
 /// A quick Fn tap alone is the zen tap with the factory profile; a slow
 /// one, or one with another key, is not; a profile with a button tap has
 /// no zen tap (the button's pulse instead).

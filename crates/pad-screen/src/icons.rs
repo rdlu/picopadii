@@ -3,15 +3,17 @@
 //! LEDs, and five bars for the LED level; the status marks of M2 part E
 //! (owner, 2026-10-26): the unsaved icon of the profile bar (a floppy
 //! disk) and the pending-mode mark (an hourglass); and the menu icons of
-//! part G (a display for the theme, a chip for BOOTSEL); the icon of
-//! each layer of the Fn key (owner, 2026-10-26: a gauge for the quick
-//! settings, a person for the user layer, a list for the profiles, ≡ in
-//! the menu's bar): 8 × 8 in the menu of a model with no Fn key, and as
-//! a [`BarIcon`] left of the title in the bar of its which-key page.
+//! part G (a display for the theme, a chip for BOOTSEL, a bolt for
+//! turbo); the icon of each layer of the Fn key (owner, 2026-10-26: a
+//! gauge for the quick settings, a person for the user layer, a list for
+//! the profiles, ≡ in the menu's bar): 8 × 8 in the menu's list, and as
+//! a [`BarIcon`] left of the title in the bar of its which-key page or
+//! menu page (round 13).
 //!
 //! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
-//! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E4 (the
-//! gauge), U+F007 (the person), U+F03A (the list) and U+2630 (≡) of
+//! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E7 (the
+//! bolt), U+F0E4 (the gauge), U+F007 (the person), U+F03A (the list) and
+//! U+2630 (≡) of
 //! Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>),
 //! copied by hand from tools/screen-preview/fonts/bdf/cozette.bdf (the
 //! hourglass cut from 10 rows to 8, the pending mark redrawn at 5 × 5
@@ -135,47 +137,131 @@ pub const MENU: Mark = mark(5, &["#####", ".....", ".....", "#####", ".....", ".
 /// ≡ at 5 × 5, for a bar whose letters are shorter than 7 rows.
 pub const MENU_SMALL: Mark = mark(5, &["#####", ".....", "#####", ".....", "#####"]);
 
-/// A mark before a title in a bar (owner, 2026-10-26: the menu's ≡, and
-/// each layer's icon left of its title, as the menu does): the tall one
-/// where the bar's letters are at least as tall, else the small one.
+/// An icon in a bar (owner, 2026-10-26: the menu's ≡, each layer's icon
+/// and each menu page's icon left of its title; the unsaved floppy after
+/// it): the same drawing at a few heights, the tallest first. A bar
+/// draws the tallest one that is no taller than its font's capitals,
+/// centred on them ([`BarIcon::for_cap`], round 13: the icons sat a row
+/// low and could touch the bar's rule). The last one is at most 5 rows:
+/// every bar font's capitals are at least 5 tall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BarIcon {
-    pub tall: Mark,
-    pub small: Mark,
+    pub marks: &'static [Mark],
 }
 
 impl BarIcon {
-    /// The mark for a bar whose letters rise `up` rows over the baseline.
-    pub const fn for_height(&self, up: i32) -> &Mark {
-        if up >= self.tall.h { &self.tall } else { &self.small }
+    /// The mark for a bar whose capitals are `cap` rows tall: the tallest
+    /// that fits, else the smallest.
+    pub fn for_cap(&self, cap: i32) -> &Mark {
+        let last = &self.marks[self.marks.len() - 1];
+        self.marks.iter().find(|m| m.h <= cap).unwrap_or(last)
     }
 
-    /// The widest of the two: what a title must leave room for.
-    pub const fn max_w(&self) -> i32 {
-        if self.tall.w > self.small.w { self.tall.w } else { self.small.w }
+    /// The widest one: what a title must leave room for.
+    pub fn max_w(&self) -> i32 {
+        self.marks.iter().map(|m| m.w).max().unwrap_or(0)
     }
 }
 
 /// ≡ in the menu's bar.
-pub const MENU_BAR: BarIcon = BarIcon { tall: MENU, small: MENU_SMALL };
+pub const MENU_BAR: BarIcon = BarIcon { marks: &[MENU, MENU_SMALL] };
 /// The gauge in the quick settings' bar: Cozette's U+F0E4 rows 1–6
 /// (7 × 6), and a 7 × 5 redraw (the dial, the needle up right, the hub).
 pub const QUICK_BAR: BarIcon = BarIcon {
-    tall: mark(7, &["..###..", ".#.#.#.", "#######", "#.###.#", "####.##", ".##.##."]),
-    small: mark(7, &["..###..", ".#...#.", "#...#.#", "#..#..#", "#.###.#"]),
+    marks: &[
+        mark(7, &["..###..", ".#.#.#.", "#######", "#.###.#", "####.##", ".##.##."]),
+        mark(7, &["..###..", ".#...#.", "#...#.#", "#..#..#", "#.###.#"]),
+    ],
 };
 /// The person in the user layer's bar: 6 × 7 (Cozette U+F007 with a
 /// three-row head) and 5 × 5.
 pub const USER_BAR: BarIcon = BarIcon {
-    tall: mark(6, &["..##..", ".####.", "..##..", "......", ".####.", "######", "######"]),
-    small: mark(5, &[".###.", ".###.", ".....", ".###.", "#####"]),
+    marks: &[
+        mark(6, &["..##..", ".####.", "..##..", "......", ".####.", "######", "######"]),
+        mark(5, &[".###.", ".###.", ".....", ".###.", "#####"]),
+    ],
 };
-/// The list in the profiles layer's bar: Cozette U+F03A, 7 × 7, and
-/// three lines at 6 × 5.
+/// The list in the profiles layer's and the Profiles page's bar:
+/// Cozette U+F03A, 7 × 7, and three lines at 6 × 5.
 pub const PROFILES_BAR: BarIcon = BarIcon {
-    tall: mark(7, &["#.#####", ".......", "#.#####", ".......", "#.#####", ".......", "#.#####"]),
-    small: mark(6, &["#.####", "......", "#.####", "......", "#.####"]),
+    marks: &[
+        mark(7, &["#.#####", ".......", "#.#####", ".......", "#.#####", ".......", "#.#####"]),
+        mark(6, &["#.####", "......", "#.####", "......", "#.####"]),
+    ],
 };
+/// The floppy disk: the unsaved icon after a bar's title, and the Save
+/// entry's. [`UNSAVED`] (8 × 8), the same without the row between the
+/// shutter and the label (8 × 7), and 6 × 5.
+pub const UNSAVED_BAR: BarIcon = BarIcon {
+    marks: &[
+        UNSAVED,
+        mark(8, &["######..", "#.#..##.", "#.#..#.#", "#.####.#", "#.####.#", "#.#..#.#", "########"]),
+        mark(6, &["#####.", "#.#.##", "#....#", "#.##.#", "######"]),
+    ],
+};
+/// The display of the Theme page's bar: [`DISPLAY`]'s 7 × 7, and 7 × 5.
+pub const DISPLAY_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(7, &["#######", "#.....#", "#.....#", "#.....#", "#######", "#######", "..###.."]),
+        mark(7, &["#######", "#.....#", "#.....#", "#######", "..###.."]),
+    ],
+};
+/// The sun of the LEDs page's bar: [`SUN`]'s 7 × 7, and 5 × 5.
+pub const SUN_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(7, &["...#...", ".#...#.", "..###..", "#.###.#", "..###..", ".#...#.", "...#..."]),
+        mark(5, &["#.#.#", ".###.", "#####", ".###.", "#.#.#"]),
+    ],
+};
+/// The gamepad of the Input mode and Default mode pages' bar: [`PAD`]'s
+/// 8 × 6, and [`PAD_SMALL`].
+pub const PAD_BAR: BarIcon =
+    BarIcon { marks: &[mark(8, &[".######.", "##.###.#", "#...#.##", "##.#####", "########", "##....##"]), PAD_SMALL] };
+/// SOCD's arrowheads in the SOCD page's bar: [`SOCD`]'s 7 × 5.
+pub const SOCD_BAR: BarIcon = BarIcon { marks: &[mark(7, &["#..#..#", "##.#.##", "#######", "##.#.##", "#..#..#"])] };
+/// The D-pad page's bar: [`DPAD`]'s outlined plus, 7 × 7, and a plus at
+/// 5 × 5.
+pub const DPAD_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(7, &["..###..", "..#.#..", "###.###", "#.....#", "###.###", "..#.#..", "..###.."]),
+        mark(5, &["..#..", "..#..", "#####", "..#..", "..#.."]),
+    ],
+};
+/// The chip of the BOOTSEL page's bar: [`CHIP`]'s 6 × 7, and 5 × 5.
+pub const CHIP_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(6, &[".####.", "######", ".####.", "######", ".####.", "######", ".####."]),
+        mark(5, &[".###.", "#####", ".###.", "#####", ".###."]),
+    ],
+};
+/// A bolt, 6 × 8 (Cozette U+F0E7): the menu's Turbo entry (round 13).
+pub const BOLT: Icon =
+    icon(["..####..", "..###...", ".###....", ".##.....", "#####...", "..##....", "..#.....", ".#......"]);
+/// The bolt of the Turbo page's bar: [`BOLT`]'s 6 × 8, 6 × 7 (its second
+/// row left out) and 5 × 5.
+pub const BOLT_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(6, &["..####", "..###.", ".###..", ".##...", "#####.", "..##..", "..#...", ".#...."]),
+        mark(6, &["..####", ".###..", ".##...", "#####.", "..##..", "..#...", ".#...."]),
+        mark(5, &["..###", ".##..", "#####", "..##.", ".#..."]),
+    ],
+};
+
+/// Every bar icon, for the tests and the previews.
+pub const BAR_ICONS: [BarIcon; 12] = [
+    MENU_BAR,
+    QUICK_BAR,
+    USER_BAR,
+    PROFILES_BAR,
+    UNSAVED_BAR,
+    DISPLAY_BAR,
+    SUN_BAR,
+    PAD_BAR,
+    SOCD_BAR,
+    DPAD_BAR,
+    CHIP_BAR,
+    BOLT_BAR,
+];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
 pub fn draw_mark<D: DrawTarget<Color = BinaryColor>>(
@@ -227,7 +313,7 @@ mod tests {
 
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
@@ -240,8 +326,10 @@ mod tests {
 
     #[test]
     fn marks() {
-        let bar = [MENU_BAR, QUICK_BAR, USER_BAR, PROFILES_BAR];
-        for m in [UNSAVED, PENDING, MENU, MENU_SMALL].into_iter().chain(bar.iter().flat_map(|b| [b.tall, b.small])) {
+        for m in [UNSAVED, PENDING, MENU, MENU_SMALL]
+            .into_iter()
+            .chain(BAR_ICONS.iter().flat_map(|b| b.marks.iter().copied()))
+        {
             for (y, r) in m.rows.iter().enumerate() {
                 assert_eq!(r & !(u16::MAX << (16 - m.w)), 0, "row {y} wider than {}", m.w);
                 if y as i32 >= m.h {
@@ -250,6 +338,16 @@ mod tests {
             }
             assert!(m.rows[0] != 0 && m.rows[m.h as usize - 1] != 0, "the first and last rows have ink");
         }
+        // Bar icons: the tallest first, the last at most 5 rows (the
+        // shortest capitals of a bar font), at most 8 rows and wide.
+        for b in BAR_ICONS {
+            assert!(b.marks.windows(2).all(|w| w[0].h > w[1].h), "{b:?}");
+            assert!(b.marks[b.marks.len() - 1].h <= 5 && b.marks[0].h <= 8 && b.max_w() <= 8, "{b:?}");
+        }
+        assert_eq!(UNSAVED_BAR.for_cap(9).h, 8);
+        assert_eq!(UNSAVED_BAR.for_cap(7).h, 7);
+        assert_eq!(UNSAVED_BAR.for_cap(6).h, 5);
+        assert_eq!(UNSAVED_BAR.for_cap(3).h, 5);
         // The hourglass is symmetric both ways.
         for y in 0..5 {
             assert_eq!(PENDING.rows[y], PENDING.rows[4 - y]);

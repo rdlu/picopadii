@@ -181,6 +181,8 @@ pub struct LayerView {
     /// it; the snapshot has not).
     pub menu: Menu,
     pub default_mode: Mode,
+    /// The global turbo rate (the menu list's Turbo value).
+    pub turbo_rate: u8,
     /// The menu's Profiles page: the active slot, the slots that hold a
     /// profile, their names; its SOCD and D-pad pages: the active
     /// profile's settings as chosen (the snapshot's are for the host).
@@ -197,6 +199,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     until_ms: 0,
     menu: Menu::new(),
     default_mode: Mode::XInput,
+    turbo_rate: pad_config::DEFAULT_TURBO_RATE,
     slot: 0,
     present: 1,
     names: [Name::EMPTY; pad_config::MAX_PROFILES],
@@ -377,6 +380,7 @@ impl State {
             until_ms: self.until_ms,
             menu: self.layer.menu,
             default_mode: config::mode_of(cfg.global.default_mode),
+            turbo_rate: cfg.global.turbo_rate,
             slot: cfg.slot,
             present: ctx.present,
             names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),

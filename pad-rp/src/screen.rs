@@ -11,7 +11,9 @@
 //! The history runs here, at the screen's rate, from the snapshot. It
 //! shows what the host gets: the buttons after the map, named for the
 //! mode's platform ([`Mode::platform`]), and the directions after SOCD.
-//! Learn mode has no map: there it names the keys. A press shorter than
+//! Learn mode has no map: there it names the keys. A held turbo key is
+//! one entry with its pulses counted (`A×12`; core 0 counts them in the
+//! snapshot, round 13). A press shorter than
 //! a frame still counts: core 0 keeps the buttons, keys and directions
 //! pressed since the last frame ([`snapshot::take`]). The history's
 //! timing (the 50 ms combine window, the fades) has the resolution of a
@@ -35,6 +37,10 @@
 //! (round 11); the default mode list; the LEDs page (the lights show its
 //! brightness); the BOOTSEL hold.
 //!
+//! Zen off (round 13) turns the panel off with its display-off command
+//! and sends no frames; the next lit frame goes out first, then
+//! display-on ([`Panel`]).
+//!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
 //! columns of each page go out, a page in one transfer (a whole page
@@ -45,7 +51,7 @@ use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, LedRow, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
-use crate::zen::{self, Calm};
+use crate::zen::{self, Calm, Panel};
 use crate::{board, mode, snapshot, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -58,10 +64,11 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
-    BarIcon, CHIP, DISPLAY, DPAD, Icon, PAD, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SUN, USER, USER_BAR,
+    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, PAD, PAD_BAR, PROFILES,
+    PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::{
-    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, View, WhichKey,
+    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, View, WhichKey,
     key_mask, themes,
 };
 
@@ -345,7 +352,9 @@ impl Main {
 
     /// Takes the snapshot, feeds the history and draws the frame: the
     /// main screen, or the open layer's page; a message over either.
-    fn draw(&mut self, fb: &mut FrameBuffer) {
+    /// Returns true for a dark frame (zen off, nothing over it): nothing
+    /// is drawn, and the panel goes off ([`Panel`]).
+    fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
         let s = snapshot::take();
         let lv = config_service::layer_view();
         let style = s.config.style;
@@ -359,7 +368,8 @@ impl Main {
         let model = &board::MODEL;
         let now_ms = Instant::now().as_millis() as u32;
         match self.mode.platform() {
-            Some(_) => self.history.update(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0)),
+            // With turbo's pulses, for the count (round 13).
+            Some(_) => self.history.update_counted(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0), &s.presses),
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
 
@@ -388,6 +398,10 @@ impl Main {
         #[cfg(not(feature = "storage-test"))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
+        let banner = lv.message.is_some() && Instant::now().as_millis() < lv.until_ms;
+        if Panel::dark(zen::shown(), lv.page.is_some(), banner) {
+            return true;
+        }
         let led = match s.config.led_brightness {
             0 => Led::Off,
             p => Led::Level(p),
@@ -411,6 +425,7 @@ impl Main {
             None if zen::shown() == Calm::Zen => {
                 let _ = pad_screen::draw_zen(fb, &theme, &view);
             }
+            // Off with a banner over it: the banner on a blank screen.
             None if zen::shown() == Calm::Off => {
                 let _ = fb.clear(BinaryColor::Off);
             }
@@ -433,11 +448,12 @@ impl Main {
             }
         }
         if let Some(m) = lv.message
-            && Instant::now().as_millis() < lv.until_ms
+            && banner
         {
             let (title, value) = m.text();
             let _ = pad_screen::draw_banner(fb, &theme, title, &value);
         }
+        false
     }
 
     /// The menu's page: the list, or an entry's page.
@@ -445,11 +461,14 @@ impl Main {
         let theme = &self.screen.theme;
         let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
         let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+        // Each page's icon left of its title, as the layers (round 13).
+        let title = |icon: &'static BarIcon, text: &'static str| Title::new(Some(icon), text, unsaved);
         // Only the Theme page draws in another look (N15).
         let preview = menu::preview_look(lv.menu.page).map(|l| theme_of(style_of(l)));
         let ok = match lv.menu.page {
             MenuPage::List => {
                 let led = menu::brightness_text(brightness);
+                let rate = menu::rate_text(lv.turbo_rate);
                 let list = menu::entries(&board::MODEL);
                 let mut items: heapless::Vec<Item, 12> = heapless::Vec::new();
                 for e in list {
@@ -460,6 +479,7 @@ impl Main {
                         Entry::InputMode => (&PAD, self.mode.name()),
                         Entry::Socd => (&SOCD, menu::socd_label(lv.settings.socd)),
                         Entry::Dpad => (&DPAD, menu::dpad_label(lv.settings.dpad_mode)),
+                        Entry::Turbo => (&BOLT, rate.as_str()),
                         Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
                         Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                         Entry::Leds => (&SUN, led.as_str()),
@@ -490,7 +510,7 @@ impl Main {
                         }
                     })
                     .collect();
-                pad_screen::draw_list_page(fb, theme, "Profiles", unsaved, &rows, usize::from(at), usize::from(top), &[])
+                pad_screen::draw_list_page(fb, theme, title(&PROFILES_BAR, "Profiles"), &rows, usize::from(at), usize::from(top), &[])
             }
             MenuPage::InputMode { at } => {
                 let rows = menu::MODES.map(|m| Row {
@@ -500,7 +520,7 @@ impl Main {
                     checked: false,
                 });
                 let note = [Part::Text("restarts the pad")];
-                pad_screen::draw_list_page(fb, theme, "Input mode", unsaved, &rows, usize::from(at), 0, &note)
+                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Input mode"), &rows, usize::from(at), 0, &note)
             }
             MenuPage::Socd { at } => {
                 let rows = menu::SOCD_MODES.map(|m| Row {
@@ -510,7 +530,7 @@ impl Main {
                     checked: m == lv.settings.socd,
                 });
                 let top = usize::from(menu::scroll(0, at, rows.len()));
-                pad_screen::draw_list_page(fb, theme, "SOCD", unsaved, &rows, usize::from(at), top, &[])
+                pad_screen::draw_list_page(fb, theme, title(&SOCD_BAR, "SOCD"), &rows, usize::from(at), top, &[])
             }
             MenuPage::Dpad { at } => {
                 let rows = menu::DPAD_MODES.map(|m| Row {
@@ -519,14 +539,21 @@ impl Main {
                     tag: "",
                     checked: m == lv.settings.dpad_mode,
                 });
-                pad_screen::draw_list_page(fb, theme, "D-pad", unsaved, &rows, usize::from(at), 0, &[])
+                pad_screen::draw_list_page(fb, theme, title(&DPAD_BAR, "D-pad"), &rows, usize::from(at), 0, &[])
+            }
+            MenuPage::Turbo { rate } => {
+                // The font fits the widest rate, so it stays (N15).
+                let value = menu::rate_text(rate);
+                let widest = menu::rate_text(*menu::TURBO_RATES.end());
+                let t = title(&BOLT_BAR, "Turbo");
+                pad_screen::draw_value_page(fb, theme, t, "Rate", &value, &[&widest], &keep)
             }
             MenuPage::Theme { row, bar, sidebar, .. } => {
                 // The whole page in the chosen theme, bar and sidebar.
                 let shown = preview.unwrap_or(*theme);
                 let bar = menu::BAR_CHOICES.iter().position(|b| *b == bar).unwrap_or(0);
                 let sidebar = menu::SIDEBAR_CHOICES.iter().position(|s| *s == sidebar).unwrap_or(0);
-                pad_screen::draw_theme_page(fb, &shown, "Theme", unsaved, row.index(), bar, sidebar, &keep)
+                pad_screen::draw_theme_page(fb, &shown, title(&DISPLAY_BAR, "Theme"), row.index(), bar, sidebar, &keep)
             }
             MenuPage::DefaultMode { at } => {
                 let rows = menu::MODES.map(|m| Row {
@@ -536,7 +563,7 @@ impl Main {
                     checked: m == lv.default_mode,
                 });
                 let note = [Part::Text("applies at next plug-in")];
-                pad_screen::draw_list_page(fb, theme, "Default mode", unsaved, &rows, usize::from(at), 0, &note)
+                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Default mode"), &rows, usize::from(at), 0, &note)
             }
             MenuPage::Leds { row, from, at, brightness } => {
                 let choices = menu::led_choices(from);
@@ -548,12 +575,12 @@ impl Main {
                 let level = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
                 let selected = usize::from(row == LedRow::Brightness);
-                pad_screen::draw_leds_page(fb, theme, "LEDs", unsaved, selected, &name, &names, &level, cells, &keep)
+                pad_screen::draw_leds_page(fb, theme, title(&SUN_BAR, "LEDs"), selected, &name, &names, &level, cells, &keep)
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());
                 let back = [Part::Text("Back to leave")];
-                pad_screen::draw_hold_page(fb, theme, "BOOTSEL", unsaved, "Hold Start 2 s", progress, &back)
+                pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
             }
         };
         // pad-screen's tests check that every page fits in every theme.
@@ -684,6 +711,8 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     info!("screen: {} at {=u8:#04x}, status byte {=?}", found.controller, found.address, found.status);
 
     let mut display = Display { bus, found, shown: FrameBuffer::new(), known: [false; PAGES] };
+    // Zen off turns the panel off (round 13); the init turns it on.
+    let mut panel = Panel::new();
     let mut fb = FrameBuffer::new();
     let mut main = Main::new(mode::active(), snapshot::read().config.style);
     let splash_until = Instant::now() + Duration::from_millis(SPLASH_MS);
@@ -700,13 +729,22 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
                 init = false;
             }
             let start = Instant::now();
-            if start < splash_until {
+            let dark = if start < splash_until {
                 draw_splash(&mut fb, &found, &main.screen.theme);
+                false
             } else {
-                main.draw(&mut fb);
-            }
+                main.draw(&mut fb)
+            };
             let drawn = Instant::now();
-            display.flush(&fb).await?;
+            // Dark: no frames, the panel off; back: the frame, then on.
+            let (flush, command) = panel.plan(dark);
+            if flush {
+                display.flush(&fb).await?;
+            }
+            if let Some(c) = command {
+                write(&mut display.bus, found.address, &[ONE_CMD, c]).await?;
+                panel.sent(c);
+            }
             #[cfg(feature = "probe")]
             times.record((drawn - start).as_micros(), drawn.elapsed().as_micros());
             let _ = drawn;

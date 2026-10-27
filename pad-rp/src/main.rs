@@ -374,10 +374,12 @@ async fn input_task(
         }
         // The screen gets the buttons before the `measure` build's
         // virtual button: no history entry for it; and with what turbo's
-        // off half took, so a turbo key is one held entry.
+        // off half took, so a turbo key is one held entry, and what the
+        // host gets, so the snapshot counts the pulses (round 13).
         let (tb, td) = pipeline.turbo_dropped();
         let td = if pipeline.settings.dpad_mode == pad_core::DpadMode::Digital { td } else { pad_core::Dpad::NONE };
-        snapshot::publish(|s| s.input(sample, frame.buttons | tb, frame.dpad | td));
+        let (held, out) = ((frame.buttons | tb, frame.dpad | td), (frame.buttons, frame.dpad));
+        snapshot::publish(|s| s.input(sample, held, out));
         frame.buttons |= timing.sampled(sample);
 
         if !usb::in_enabled() {

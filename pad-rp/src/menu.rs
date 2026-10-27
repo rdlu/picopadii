@@ -10,7 +10,8 @@
 //!
 //! - **The list** (round 9, owner: the menu has everything the quick
 //!   settings layer has, for people who prefer menus): Profiles, Input
-//!   mode, SOCD, D-pad, LEDs, Theme, Default mode, Save, BOOTSEL; on a
+//!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Theme, Default mode,
+//!   Save, BOOTSEL; on a
 //!   model with no Fn key (only the fallback combo, which opens the menu)
 //!   first the Quick settings and User layer, which open those layers
 //!   ([`entries`]). Up/Down move (around the ends; the list scrolls past
@@ -33,6 +34,10 @@
 //!     the running one it becomes the default mode.
 //!   - *SOCD*, *D-pad*: the modes of the active profile, the current one
 //!     checked; confirm sets it (RAM).
+//!   - *Turbo* (round 13): one row, the turbo rate, `Rate ◀ 10/s ▶`.
+//!     Left/Right change it by 1 within [`TURBO_RATES`] (no wrap
+//!     around: 2 and 30 are ends, not neighbours); confirm keeps it (the
+//!     global turbo rate, RAM), back drops it.
 //!   - *Theme*, three rows ([`ThemeRow`], round 11, owner: in the style
 //!     of the LEDs entry): the theme, the bar (normal or inverted) and
 //!     the sidebar (text or icons). Up/Down select the row, Left/Right
@@ -74,7 +79,7 @@ use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES, Sidebar};
+use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES, MAX_TURBO_RATE, MIN_TURBO_RATE, Sidebar};
 use pad_core::{DpadMode, SocdMode};
 
 /// A confirm key of the menu: Start, or A (B1).
@@ -103,6 +108,7 @@ pub enum Entry {
     InputMode,
     Socd,
     Dpad,
+    Turbo,
     Leds,
     Theme,
     DefaultMode,
@@ -118,6 +124,7 @@ impl Entry {
             Entry::InputMode => "Input mode",
             Entry::Socd => "SOCD",
             Entry::Dpad => "D-pad",
+            Entry::Turbo => "Turbo",
             Entry::Leds => "LEDs",
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
@@ -128,12 +135,14 @@ impl Entry {
 }
 
 /// The order (round 9): what a player changes most first, then the
-/// look, then the rare ones.
-const SETTINGS: [Entry; 9] = [
+/// look, then the rare ones. Turbo (round 13) with the other game
+/// settings, after the D-pad.
+const SETTINGS: [Entry; 10] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
+    Entry::Turbo,
     Entry::Leds,
     Entry::Theme,
     Entry::DefaultMode,
@@ -142,13 +151,14 @@ const SETTINGS: [Entry; 9] = [
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 11] = [
+const WITH_LAYERS: [Entry; 12] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
+    Entry::Turbo,
     Entry::Leds,
     Entry::Theme,
     Entry::DefaultMode,
@@ -190,6 +200,16 @@ fn index_of<T: PartialEq>(list: &[T], v: &T) -> u8 {
 /// no Fn key (Fn + Start, Select, Capture open them elsewhere).
 pub fn entries(model: &Model) -> &'static [Entry] {
     if model.fn_key.is_some() { &SETTINGS } else { &WITH_LAYERS }
+}
+
+/// The turbo rates of the Turbo page, presses per second.
+pub const TURBO_RATES: core::ops::RangeInclusive<u8> = MIN_TURBO_RATE..=MAX_TURBO_RATE;
+
+/// A turbo rate on the Turbo page and in the list: `10/s`.
+pub fn rate_text(rate: u8) -> String<5> {
+    let mut t = String::new();
+    write!(t, "{rate}/s").unwrap_or_default();
+    t
 }
 
 /// The modes the default can be: the boot keys' modes, not learn mode
@@ -281,6 +301,10 @@ pub enum MenuPage {
     /// `at`: the index in [`DPAD_MODES`].
     Dpad {
         at: u8,
+    },
+    /// `rate`: the rate as chosen, in [`TURBO_RATES`].
+    Turbo {
+        rate: u8,
     },
     /// `at`: the index in the build's themes (`Ctx::themes`); `bar`,
     /// `sidebar`: the settings as chosen (`None`: the theme's own).
@@ -478,6 +502,7 @@ impl Layer {
                         Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
                         Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
                         Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
+                        Entry::Turbo => MenuPage::Turbo { rate: cfg.global.turbo_rate },
                         Entry::Theme => MenuPage::Theme {
                             row: ThemeRow::Theme,
                             at: theme_at(cfg, ctx),
@@ -549,6 +574,22 @@ impl Layer {
                     return Outcome { changed: true, ..Outcome::default() };
                 }
             }
+            MenuPage::Turbo { rate } => match d {
+                Some(Dir::Left | Dir::Right) => {
+                    let (lo, hi) = (*TURBO_RATES.start(), *TURBO_RATES.end());
+                    let rate = if forward { rate.saturating_add(1) } else { rate.saturating_sub(1) };
+                    m.page = MenuPage::Turbo { rate: rate.clamp(lo, hi) };
+                }
+                None if ok => {
+                    m.page = MenuPage::List;
+                    if cfg.global.turbo_rate == rate {
+                        return Outcome::default();
+                    }
+                    cfg.edit_global(|g| g.turbo_rate = rate);
+                    return Outcome { changed: true, ..Outcome::default() };
+                }
+                _ => {}
+            },
             MenuPage::Theme { row, at, bar, sidebar } => match d {
                 Some(Dir::Up | Dir::Down) => m.page = MenuPage::Theme { row: row.step(forward), at, bar, sidebar },
                 Some(Dir::Left | Dir::Right) => {
