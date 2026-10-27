@@ -493,3 +493,18 @@ service's 2 948 B (+24); the screen's draw 4 212 B, unchanged.
 | Z4. Tap off | Zen, Down, Right to `Off`, Start, Home | the floppy; a Fn tap now does nothing |
 | Z5. ZEN key | Fn + Start, R3 (`ZEN` on the key map) | the layer closes, the banner "Zen / on", then the zen screen; again from the layer: off; again: normal. Also with the tap off |
 | Z6. Tap on | Zen, Tap back to `On`, Start | the floppy goes away; a Fn tap cycles zen again |
+
+### Power-cut loop (M2 exit test 3, 2026-10-27)
+
+The normal firmware (f4d127d) with the PC saving real config in a loop
+(`padctl set global led_brightness=20/30`, about 6 saves a second, 1689
+saves), and the owner pulling the cable 11 times at random. Some cuts
+hit a Put, an Apply or a Save (USB errors 71 and 108 in the log). After
+every replug the pad came up, Global decoded and the next save
+succeeded; at the end every setting was intact (theme, bar, sidebar,
+hold, mode, turbo rate, zen tap), the brightness one of the two values,
+and no crash record. Pass.
+
+The `storage-test` build's combo (Start + Capture held) did nothing on
+the S16 (`#0`, no save, no floppy): not found yet; it was never run on
+hardware before. Its own loop is not needed for this test.
