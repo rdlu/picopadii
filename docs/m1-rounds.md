@@ -716,3 +716,7 @@ service task's future at spawn, unchanged since round 9; the limit is
 
 `pad:flash` from XInput with no key press works (padctl: Hello, Restart
 into BOOTSEL, picotool), first used to flash e6ecef9.
+| R6. Menu list | pass |
+| R7. Menu keys | pass |
+| R8. LEDs font | pass |
+| R9. SOCD page | pass |
