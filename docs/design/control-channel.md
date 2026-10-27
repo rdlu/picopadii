@@ -794,7 +794,9 @@ bit for core 1, nothing more.
 - **Tokens:** `302` (`Save` over a newer record), `307` (a host's
   `SetProfile` over unsaved changes) and `305` (`FactoryReset`) each
   refuse with a fresh random token; the same request with it does it.
-  The pad never asks on the OLED for a host.
+  The pad never asks on the OLED for a host; it only shows what a
+  host's request changed, as a 1.5 s banner (`PC` / `saved`, ...;
+  2026-10-27, configuration §7.4 "As built (round 16)").
 - **`ClearProfile`** of the active slot refuses (`200`, "active profile:
   switch first"). **`SetProfile`** to an empty slot is `212`.
   `persist` also sets `default_profile` in RAM.

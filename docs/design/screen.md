@@ -256,7 +256,11 @@ garbled on the panel (owner, round 10).
 
 **Messages and text pages.** After an adjust key (or the save key) a
 framed banner over the screen shows the title and the new value for
-1.5 s. The unsaved-changes prompt is a text page, centred, in the small
+1.5 s. A change from the PC (gamepadii or padctl over the control
+channel; owner, 2026-10-27) shows the same way, titled `PC`: `applied`
+(a transaction), `saved`, `reverted`, `profile P2`, `mode HID` (the next
+plug-in's), `P3 renamed`, `P3 cleared`, `preset cleared`, `game slot
+off`. The reads show nothing. The unsaved-changes prompt is a text page, centred, in the small
 font (Tiny8 when a line does not fit).
 
 ![A banner, the unsaved-changes prompt, the user layer](screen-images/overview-system-pages.png)
@@ -421,7 +425,10 @@ command (0xAE on both controllers; round 13, before that a blank
 frame), and sends no frames; a third goes back to the main screen
 (the frame first, then display-on, 0xAF, so the old frame never
 flashes). A layer, the menu or a banner from off turns it on for as
-long as it shows. A layer or the menu opened from either shows as usual. Tests:
+long as it shows: a banner (a key's, or a change from the PC,
+2026-10-27) lights the panel for its 1.5 s over a blank frame, then the
+panel goes off again; the LEDs stay off and the zen state stays. In zen
+the banner shows over the zen screen. A layer or the menu opened from either shows as usual. Tests:
 the longest names and modes fit and stay centred in every theme.
 Round 15: the menu's Zen page and the quick settings' ZEN key (R3; it
 closes the layer, the banner `Zen` / `on`, `off`, `normal`) set the

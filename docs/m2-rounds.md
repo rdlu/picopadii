@@ -544,3 +544,47 @@ Windows again with 9af7a9a (four interfaces, serial `PADP`): the Xbox
 The workspace lints and the `#[allow]` reasons, no logic change: the four
 modes, SOCD, the screen and the menu, the quick settings, zen and turbo
 work on the S16 (owner). Pass.
+
+## Round 16: Auto on the Theme page; a change from the PC shows
+
+What changed since round 15 (configuration §7.4 "As built (round 16)";
+screen §6.8.3; owner decisions of 2026-10-27): the Theme page's unset
+Bar and Sidebar value reads `Auto` (it read `Theme`). A change from the
+PC over the control channel (gamepadii, padctl) shows a 1.5 s banner
+titled `PC` (`applied`, `saved`, `reverted`, `profile P2`, `mode HID`,
+...), in normal, in zen (over the zen screen) and in off (the panel
+lit for the banner, then off again; the LEDs stay off). The zen state
+does not change. Reads show nothing. No wire change. The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput; padctl run by the manager.
+
+`pad:set` applies, then saves: two banners in a row, so `PC / saved`
+is the one that stays (1.5 s from the save); with `--no-save` it is
+`PC / applied`.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 15 (5180351): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 291 432, 0, 87 344 | 292 436, 0, 87 392 | +1 004 text, +48 bss |
+
+The bss: most likely the layer view static (what the screen reads), whose
+banner (the message and its end) is now one 8-byte aligned struct. The
+largest stack frame: 6 940 B, the main task (core 0), unchanged; the
+config service's 2 996 B (+48); the screen's draw 4 244 B (+32); all
+far under the 16 384 B limit.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| A1. Auto | the menu, Theme | `Bar ◀ Auto ▶`, `Sidebar ◀ Auto ▶` where unset; the rows and the font as in round 15 |
+| A2. Cycle | Down, Right three times; Down, Right three times | Auto → Normal → Inverted → Auto; Auto → Text → Icons → Auto; Back |
+| A3. Other themes | A1 in DOS, Commodore, Tiny8 | `AUTO` in the small caps fonts, the arrows in place; in Tiny8 the gamepad before `AUTO` (its own choice is icons) |
+| P1. Normal | main screen; manager: `mise run pad:set led_brightness=40` | the banner `PC` / `saved` for about 1.5 s over the main screen; the LEDs at 40 % |
+| P2. Read | manager: `mise run pad:get`, then `mise run pad:hello` | no banner |
+| P3. Zen | a Fn tap (zen: the name and the mode, LEDs dim); manager: `mise run pad:set led_brightness=60` | `PC` / `saved` over the zen screen for about 1.5 s, then the zen screen; the LEDs stay dim (a tenth of 60 %) |
+| P4. Off | a second Fn tap (the OLED and the LEDs off); manager: `mise run pad:set led_brightness=40` | the panel lights with `PC` / `saved` on a blank screen for about 1.5 s, then goes off again; the LEDs stay off throughout |
+| P5. Off, read | still off; manager: `mise run pad:get` | nothing: the panel stays off |
+| P6. Off stays off | a third Fn tap | normal: the main screen and the LEDs at 40 % (the state was still off before the tap) |
+| P7. No save | manager: `mise run pad:set --no-save led_brightness=30` | `PC` / `applied`; the floppy shows; then `cargo run -q -p padctl -- revert`: `PC` / `reverted`, the floppy goes away, the LEDs back at 40 % |
+| P8. Menu open | open the menu; manager: `mise run pad:set led_brightness=40` | the banner over the menu page; the menu stays open |

@@ -92,6 +92,16 @@ decision. Each line links to the section that has the details.
   shift: the owner sees no burn-in risk on this panel); Turbo + a
   special key still opens its layer from any zen state. A tap is
   Turbo pressed and released within about 300 ms with no other key.
+- A change from the PC shows on the pad (owner, 2026-10-27): a
+  control-channel request that changed something (a write applied, a
+  save, a revert, a profile switch, a mode set, a rename or a clear)
+  shows a 1.5 s banner, `PC` / `saved` and so on, in every state: in
+  zen over the zen screen, in off the panel lit for the banner and off
+  again (the LEDs stay off). The zen state does not change. The reads
+  show nothing. ([§7.4](design/configuration.md), round 16)
+- The Theme page's unset Bar and Sidebar value (the theme's own choice)
+  reads `Auto`, not `Theme` (owner, 2026-10-27).
+  ([§6.8.3](design/screen.md))
 - **Xbox and XInput++** (owner, 2026-10-27; replaces the "Xbox mode, to
   build when needed" of 2026-10-26). Windows refused the XInput identity
   with the channel's fifth interface: xusb22 matches 045e:028e itself,

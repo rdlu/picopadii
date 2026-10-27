@@ -854,7 +854,8 @@ alone").
   starts normal. The layers and the menu open from zen and off as
   always; while one is open the OLED and the LEDs are as in normal (the
   LEDs page previews the brightness), and the zen state comes back when
-  it closes. Banners (a turbo toggle) show over the zen screens. Core 0
+  it closes. Banners (a turbo toggle; since 2026-10-27 a change from the
+  PC, see below) show over the zen screens. Core 0
   owns the state (one atomic byte: the state and "a layer is open"),
   the screen and the lights read it.
 - *The Fn tap's action stays configurable* (`fn_tap`, field 7): `turbo`
@@ -985,3 +986,30 @@ in the menu and the quick settings.** Not yet tried on the S16
   R3 → `[12]`): `factory-global-s16.cbor` re-blessed; a new fixture
   `global-zen-tap-off-s16.cbor` (the factory record with `{14: false}`).
   The profile fixtures and the factory profile's hash are unchanged.
+
+**As built (round 16, 2026-10-27): Auto on the Theme page; a change
+from the PC shows.** Not yet tried on the S16 (`docs/m2-rounds.md`,
+round 16). Owner decisions of 2026-10-27.
+
+- *Auto*: the Theme page's Bar and Sidebar rows show their unset value
+  (the theme's own choice) as `Auto`, not `Theme`. Only the text; the
+  stored value is `None` as before, and the page's font is the same in
+  every theme (Inverted is the widest value).
+- *A change from the PC shows a banner*, in every zen state. A
+  control-channel request that changed something and succeeded
+  (`Apply`, `Save`, `Revert`, `SetProfile`, `SetMode`,
+  `SetProfileMeta`, `ClearProfile`, `ClearGameSlot`, `ClearLedPreset`)
+  names its change (`channel::pc_change`, `Handled::pc`); the config
+  service shows it as a message for 1.5 s, title `PC`, value
+  `applied`, `saved`, `reverted`, `profile P2`, `mode HID`, `P3
+  renamed`, `P3 cleared`, `preset cleared` or `game slot off`. The
+  reads (`Hello`, `Status`, `List*`, `Events`, `InputState`,
+  `GetSection`), `Begin` and `Put` (staged, not live), the restarts,
+  an error and a retry answered from the reply cache show nothing.
+  Before, nothing showed for a host's change in any state.
+- *In zen off* the screen already lit the panel for a banner: the
+  banner over a blank frame, display-on after it, and display-off when
+  it ends. The LEDs stay off (they read the zen state, which does not
+  change). *In zen* the banner is over the zen screen. Core 1 sets the
+  banner (`layer::Banner`) and draws it; core 0's zen byte is not
+  touched, so no new cross-core flag.
