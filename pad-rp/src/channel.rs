@@ -44,6 +44,13 @@
 //! fresh token; the same request with that token does it. The pad never
 //! asks on its OLED for a host's request.
 //!
+//! **The banner** (owner, 2026-10-27): a request that changed something
+//! and succeeded names its change in [`Handled::pc`] ([`pc_change`]); the
+//! config service shows it on the OLED as a message, in the zen states
+//! too. The reads never do, nor `Begin` and `Put` (only `Apply` makes a
+//! transaction live), nor the restarts (the pad goes away), nor an error.
+//! A retry is answered from the reply cache and shows nothing again.
+//!
 //! Pure: no hardware types. The host tests include this file and run it
 //! on pad-store's mock flash.
 
@@ -52,6 +59,7 @@
 #![allow(clippy::result_large_err, reason = "made once per request, never in a loop")]
 use crate::config::{self, Config, Loaded, Part, Runtime};
 use crate::front::{Admitted, ENTRY_BYTES, Entry, Front, Now, StatusFields, Transport, error_frame, frame_key};
+use crate::layer::Pc;
 use crate::mode::Mode;
 use heapless::Vec;
 use minicbor::Encode;
@@ -131,6 +139,35 @@ pub struct Handled {
     /// What the input loop runs changed: post [`Service::runtime`].
     pub runtime: bool,
     pub after: After,
+    /// What the request changed, for the OLED's banner.
+    pub pc: Option<Pc>,
+}
+
+/// The change a request makes when it succeeds, for the banner: `None`
+/// for the reads, the transaction's `Begin` and `Put`, and the restarts.
+pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
+    match *req {
+        Request::Hello(_)
+        | Request::Status(_)
+        | Request::ListProfiles(_)
+        | Request::Events(_)
+        | Request::InputState(_)
+        | Request::ListLedPresets(_)
+        | Request::GetSection(_)
+        | Request::Begin(_)
+        | Request::Put(_)
+        | Request::Restart(_)
+        | Request::FactoryReset(_) => None,
+        Request::Apply(_) => Some(Pc::Applied),
+        Request::Save(_) => Some(Pc::Saved),
+        Request::Revert(_) => Some(Pc::Reverted),
+        Request::ClearProfile(ref c) => Some(Pc::Cleared(c.slot)),
+        Request::SetProfileMeta(ref m) => Some(Pc::Renamed(m.slot)),
+        Request::SetProfile(ref s) => Some(Pc::Profile(s.slot)),
+        Request::ClearGameSlot(_) => Some(Pc::GameSlotOff),
+        Request::SetMode(ref m) => m.mode.map(|m| Pc::Mode(config::mode_of(m))),
+        Request::ClearLedPreset(_) => Some(Pc::PresetCleared),
+    }
 }
 
 /// One slot of the profile index.
@@ -540,10 +577,17 @@ impl Service {
         req: Result<Request<'_>, Code>,
         out: &mut [u8],
     ) -> Handled {
-        let mut h = Handled { len: 0, code: 0, runtime: false, after: After::Nothing };
+        let mut h = Handled { len: 0, code: 0, runtime: false, after: After::Nothing, pc: None };
         let r = match req {
             Err(code) => Err(Error::new(code)),
-            Ok(req) => self.run(cfg, env, storage, req, &mut h, out).await,
+            Ok(req) => {
+                let pc = pc_change(&req);
+                let r = self.run(cfg, env, storage, req, &mut h, out).await;
+                if r.is_ok() {
+                    h.pc = pc;
+                }
+                r
+            }
         };
         match r {
             Ok(Reply2::Done(to, done)) => {
@@ -1434,7 +1478,7 @@ pub async fn serve<S: Storage, L: FrontLock>(
 ) -> Option<Served> {
     let work = front.with(Front::take_work)?;
     let t = work.transport;
-    let none = Handled { len: 0, code: 0, runtime: false, after: After::Nothing };
+    let none = Handled { len: 0, code: 0, runtime: false, after: After::Nothing, pc: None };
     let frame: &mut [u8; MAX_FRAME_LEN] = (&mut out[..MAX_FRAME_LEN]).try_into().ok()?;
     // The vendor interface's direct reads and the frames that do not
     // decode: answered at once, not cached.

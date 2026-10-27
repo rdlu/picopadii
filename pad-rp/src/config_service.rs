@@ -45,7 +45,10 @@
 //! goes back through the reply cache. Writes to other slots and to the
 //! LED presets wait in the channel's overlay until a save; the save key
 //! saves them too. After each wake the service publishes what the direct
-//! reads answer from, and the config events.
+//! reads answer from, and the config events. A request that changed
+//! something shows a banner (`PC / applied`, `PC / saved`, ...; owner,
+//! 2026-10-27, [`channel::pc_change`]) the same way as a key's message,
+//! in the zen states too; the zen state is core 0's and stays as it is.
 //!
 //! **The shift layer's system actions** (part C): core 0 hands a press
 //! of a shift key whose action is a system action to [`shift_pass`];
@@ -57,7 +60,7 @@ use crate::channel::{self, After, Env, FrontLock, Service, Watch};
 use crate::config::{self, Config, Issue, Runtime};
 use crate::front::Now;
 use crate::handoff::Handoff;
-use crate::layer::{self, Ctx, Labels, Layer, Message, Open, Outcome, Page};
+use crate::layer::{self, Banner, Ctx, Labels, Layer, Message, Open, Outcome, Page};
 use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
@@ -177,9 +180,8 @@ pub struct LayerView {
     /// `None`: closed (the main screen).
     pub page: Option<Page>,
     pub labels: Labels,
-    /// A message, until `until_ms` (`Instant` ms).
-    pub message: Option<Message>,
-    pub until_ms: u64,
+    /// A message (a key's, or a host's change) while it lasts.
+    pub banner: Banner,
     /// The menu's page and cursor, and the default mode (its list shows
     /// it; the snapshot has not).
     pub menu: Menu,
@@ -198,8 +200,7 @@ pub struct LayerView {
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
     page: None,
     labels: Labels::NONE,
-    message: None,
-    until_ms: 0,
+    banner: Banner::NONE,
     menu: Menu::new(),
     default_mode: Mode::XInput,
     turbo_rate: pad_config::DEFAULT_TURBO_RATE,
@@ -297,8 +298,7 @@ struct State {
     running: Mode,
     settings: pad_core::Settings,
     layer: Layer,
-    message: Option<Message>,
-    until_ms: u64,
+    banner: Banner,
     svc: &'static mut Service,
     /// The channel's reply buffer.
     out: &'static mut [u8; channel::OUT_LEN],
@@ -308,8 +308,7 @@ struct State {
 
 impl State {
     fn show(&mut self, m: Message) {
-        self.message = Some(m);
-        self.until_ms = Instant::now().as_millis() + u64::from(layer::MESSAGE_MS);
+        self.banner.show(m, Instant::now().as_millis());
     }
 
     /// A new runtime for the input loop (the game slot's when it is
@@ -382,8 +381,7 @@ impl State {
         let view = LayerView {
             page: self.layer.page,
             labels: self.layer.labels(cfg, ctx),
-            message: self.message,
-            until_ms: self.until_ms,
+            banner: self.banner,
             menu: self.layer.menu,
             default_mode: config::mode_of(cfg.global.default_mode),
             turbo_rate: cfg.global.turbo_rate,
@@ -414,6 +412,11 @@ impl State {
             link::IN_WAKE.signal(());
             if s.handled.runtime {
                 self.post(cfg);
+            }
+            // A host's change shows on the OLED (2026-10-27), in the zen
+            // states too: the screen wakes the panel for the banner.
+            if let Some(pc) = s.handled.pc {
+                self.show(Message::Pc(pc));
             }
             if s.handled.after != After::Nothing {
                 after = s.handled.after;
@@ -469,8 +472,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
         running,
         settings: cfg.runtime(&board::MODEL, running).settings,
         layer: Layer::new(),
-        message: None,
-        until_ms: 0,
+        banner: Banner::NONE,
         svc,
         out,
         env,

@@ -29,7 +29,8 @@
 //! open the screen shows its page instead ([`config_service::layer_view`]):
 //! the which-key view under a bar with the layer's name, the menu (part
 //! G), or a text page (the unsaved-changes prompt); a message (an adjust
-//! key's new value, a save) shows as a banner for [`layer::MESSAGE_MS`].
+//! key's new value, a save, a host's change over the control channel)
+//! shows as a banner for [`layer::MESSAGE_MS`] ([`layer::Banner`]).
 //!
 //! The menu ([`crate::menu`]): the list, then each entry as a full-screen
 //! page in the list's style (owner, round 8): the Theme page's three
@@ -39,7 +40,10 @@
 //!
 //! Zen off (round 13) turns the panel off with its display-off command
 //! and sends no frames; the next lit frame goes out first, then
-//! display-on ([`Panel`]).
+//! display-on ([`Panel`]). A banner wakes it for as long as it shows,
+//! over a blank frame, then the panel goes off again (2026-10-27: so a
+//! host's change shows in zen off; the LEDs stay off). In zen the banner
+//! is drawn over the zen screen. The zen state itself never changes here.
 //!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
@@ -398,8 +402,8 @@ impl Main {
         #[cfg(not(feature = "storage-test"))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
-        let banner = lv.message.is_some() && Instant::now().as_millis() < lv.until_ms;
-        if Panel::dark(zen::shown(), lv.page.is_some(), banner) {
+        let message = lv.banner.at(Instant::now().as_millis());
+        if Panel::dark(zen::shown(), lv.page.is_some(), message.is_some()) {
             return true;
         }
         let led = match s.config.led_brightness {
@@ -447,9 +451,7 @@ impl Main {
                 Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme, unsaved)
             }
         }
-        if let Some(m) = lv.message
-            && banner
-        {
+        if let Some(m) = message {
             let (title, value) = m.text();
             let _ = pad_screen::draw_banner(fb, &theme, title, &value);
         }

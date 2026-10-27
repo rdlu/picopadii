@@ -21,7 +21,9 @@ use pad_rp_host_tests::board::{BOARD, MODEL, keys};
 use pad_rp_host_tests::channel::{self, Actions, After, Env, FrontLock, OUT_LEN, RawEdge, Service, Storage, Watch};
 use pad_rp_host_tests::config::{self, Config};
 use pad_rp_host_tests::front::{Cbor, EVENT_BYTES, Front, Now};
+use pad_rp_host_tests::layer::{Banner, MESSAGE_MS, Message, Pc};
 use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::zen::{self, Calm, DISPLAY_OFF, DISPLAY_ON, Panel};
 use pad_store::{RP2040_REGION, Store};
 
 struct Flash<'a>(Store<&'a mut MockFlash>);
@@ -60,6 +62,8 @@ struct Pad<'a> {
     /// What the last request asked the firmware to do after its reply.
     after: After,
     runtime_posts: u32,
+    /// The banners the requests asked for (2026-10-27), in order.
+    pcs: Vec<Pc>,
 }
 
 fn put_section<R: Record>(store: &mut Store<&mut MockFlash>, id: SectionId, rec: &R) {
@@ -84,7 +88,7 @@ impl<'a> Pad<'a> {
         };
         assert!(front.with(|f| f.publish_hello(&hello)));
         front.with(|f| f.set_keys(MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
-        let mut pad = Self { front, svc, cfg, flash, after: After::Nothing, runtime_posts: 0 };
+        let mut pad = Self { front, svc, cfg, flash, after: After::Nothing, runtime_posts: 0, pcs: Vec::new() };
         pad.publish();
         pad
     }
@@ -123,6 +127,7 @@ impl<'a> Pad<'a> {
                 self.runtime_posts += 1;
             }
             self.after = s.handled.after;
+            self.pcs.extend(s.handled.pc);
         }
         self.publish();
     }
@@ -1004,4 +1009,164 @@ fn the_profile_cycle_skips_empty_and_disabled_slots() {
     // The shift action: no switch over unsaved changes, a message.
     let out = pad_rp_host_tests::layer::shift_action(KeyAction::ProfileNext, &mut pad.cfg, Some(2));
     assert_eq!((out.switch, out.message), (None, Some(pad_rp_host_tests::layer::Message::Unsaved)));
+}
+
+// --- a host's change on the OLED (owner, 2026-10-27) ------------------------
+
+fn global_rec(brightness: u8) -> Vec<u8> {
+    record(&GlobalRecord { schema: Some(SCHEMA_VERSION), led_brightness: Some(brightness), ..GlobalRecord::default() })
+}
+
+/// The changes name themselves for the banner; the reads, `Begin`, `Put`,
+/// a restart and an error do not.
+#[test]
+fn a_change_from_the_pc_asks_for_a_banner_a_read_does_not() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    // The reads: EP0's direct reads, a vendor Status, GetSection.
+    pad.status();
+    pad.profiles();
+    let mut b = [0u8; MAX_FRAME_LEN];
+    let n = Request::Status(Status {}).to_frame(Header::request(t, 900), &mut b).unwrap();
+    vendor(&mut pad, &b[..n]);
+    pad.section(t, &mut seq, SectionRef::Global);
+    assert_eq!(pad.pcs, [], "reads");
+    // A transaction: only its Apply.
+    let g = global_rec(40);
+    pad.transaction(t, &mut seq, &[(SectionRef::Global, &g)], false);
+    assert_eq!(pad.pcs, [Pc::Applied]);
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    seq += 1;
+    pad.done(t, seq, &Request::SetMode(SetMode { mode: Some(InputMode::Hid), one_boot: true }));
+    seq += 1;
+    pad.done(t, seq, &Request::Revert(Revert {}));
+    assert_eq!(pad.pcs, [Pc::Applied, Pc::Saved, Pc::Mode(Mode::Hid), Pc::Reverted]);
+    // An error changes nothing and shows nothing; nor does a restart.
+    pad.pcs.clear();
+    seq += 1;
+    pad.error(t, seq, &Request::SetProfile(SetProfile { slot: 9, persist: false, confirm: None }));
+    seq += 1;
+    pad.done(t, seq, &Request::Restart(Restart { into: Some(RestartTarget::Bootsel) }));
+    assert_eq!(pad.pcs, []);
+    // A retry is answered from the cache: no second banner.
+    let req = Request::SetProfileMeta(SetProfileMeta { slot: 0, name: WireText::new("Once"), enabled: None });
+    let n = req.to_frame(Header::request(t, 500), &mut b).unwrap();
+    assert!(pad.submit(&b[..n]));
+    pad.step();
+    assert!(pad.submit(&b[..n]));
+    pad.step();
+    assert_eq!(pad.pcs, [Pc::Renamed(0)]);
+}
+
+/// One screen frame as `screen.rs` plans it (no layer page): the panel
+/// dark in zen off unless a banner shows. Whether the frame went out, and
+/// the command after it.
+fn frame(panel: &mut Panel, banner: &Banner, now_ms: u64) -> (bool, Option<u8>) {
+    let (flush, cmd) = panel.plan(Panel::dark(zen::shown(), false, banner.at(now_ms).is_some()));
+    if let Some(c) = cmd {
+        panel.sent(c);
+    }
+    (flush, cmd)
+}
+
+/// What the config service does after it served the requests: a change
+/// shows as a message.
+fn serve_into(pad: &mut Pad<'_>, banner: &mut Banner, now_ms: u64) {
+    for pc in core::mem::take(&mut pad.pcs) {
+        banner.show(Message::Pc(pc), now_ms);
+    }
+}
+
+/// Zen off (the OLED and the LEDs off): `led_brightness` set from the PC
+/// wakes the panel for the banner, `PC / applied`, for MESSAGE_MS; then
+/// the panel goes off again. The zen state stays off all along (the LEDs
+/// read it: they stay off). A read in off does nothing. In zen the
+/// banner shows over the minimal screen and zen stays.
+///
+/// One test for both: the zen state is one static in this binary.
+#[test]
+fn a_pc_change_shows_briefly_in_zen_and_in_off() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let mut panel = Panel::new();
+    let mut banner = Banner::NONE;
+    let ms = u64::from(MESSAGE_MS);
+
+    // Off: two taps (normal, zen, off); the panel goes dark.
+    zen::tap();
+    zen::tap();
+    assert_eq!(zen::state(), Calm::Off);
+    assert_eq!(frame(&mut panel, &banner, 0), (false, Some(DISPLAY_OFF)));
+
+    // A read: nothing; the panel stays off.
+    pad.section(t, &mut seq, SectionRef::Global);
+    serve_into(&mut pad, &mut banner, 100);
+    assert_eq!(frame(&mut panel, &banner, 100), (false, None));
+
+    // `pad:set led_brightness=40`: a transaction of the global section.
+    let g = global_rec(40);
+    pad.transaction(t, &mut seq, &[(SectionRef::Global, &g)], false);
+    assert_eq!(pad.cfg.global.led_brightness, 40);
+    serve_into(&mut pad, &mut banner, 1000);
+    assert_eq!(banner.at(1000).map(|m| m.text()), Some(("PC", "applied".try_into().unwrap())));
+    // The banner's frame, then display-on; frames while it lasts.
+    assert_eq!(frame(&mut panel, &banner, 1000), (true, Some(DISPLAY_ON)));
+    assert!(panel.lit());
+    assert_eq!(frame(&mut panel, &banner, 1000 + ms - 1), (true, None));
+    assert_eq!((zen::state(), zen::shown()), (Calm::Off, Calm::Off), "the zen state does not change");
+    assert_eq!(zen::shown().led_level(40), 0, "the LEDs stay off");
+    // Then off again, and it stays off.
+    assert_eq!(frame(&mut panel, &banner, 1000 + ms), (false, Some(DISPLAY_OFF)));
+    assert_eq!(frame(&mut panel, &banner, 5000), (false, None));
+    assert_eq!(zen::state(), Calm::Off);
+
+    // Zen (the minimal screen): the panel lit throughout, the banner over
+    // it for MESSAGE_MS, zen kept.
+    zen::tap(); // normal
+    zen::tap(); // zen
+    assert_eq!(zen::state(), Calm::Zen);
+    assert_eq!(frame(&mut panel, &banner, 6000), (true, Some(DISPLAY_ON)));
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    serve_into(&mut pad, &mut banner, 7000);
+    assert_eq!(banner.at(7000).map(|m| m.text()), Some(("PC", "saved".try_into().unwrap())));
+    assert_eq!(frame(&mut panel, &banner, 7000), (true, None));
+    assert_eq!(banner.at(7000 + ms), None, "gone after MESSAGE_MS");
+    assert_eq!(frame(&mut panel, &banner, 7000 + ms), (true, None));
+    assert_eq!(zen::state(), Calm::Zen, "zen stays");
+    zen::tap();
+    zen::tap();
+    assert_eq!(zen::state(), Calm::Normal);
+}
+
+/// Each change's banner fits in every theme.
+#[test]
+fn the_pc_banners_fit_in_every_theme() {
+    use pad_screen::FrameBuffer;
+    let all = [
+        Pc::Applied,
+        Pc::Saved,
+        Pc::Reverted,
+        Pc::Profile(15),
+        Pc::Mode(Mode::Switch),
+        Pc::Mode(Mode::XInput),
+        Pc::Renamed(15),
+        Pc::Cleared(15),
+        Pc::PresetCleared,
+        Pc::GameSlotOff,
+    ];
+    assert_eq!(Message::Pc(Pc::Profile(1)).text().1.as_str(), "profile P2");
+    assert_eq!(Message::Pc(Pc::Mode(Mode::Hid)).text().1.as_str(), "mode HID");
+    for theme in pad_screen::themes::THEMES {
+        for pc in all {
+            let (title, value) = Message::Pc(pc).text();
+            let mut fb = FrameBuffer::new();
+            assert!(pad_screen::draw_banner(&mut fb, theme, title, &value).unwrap(), "{} {pc:?}", theme.id);
+        }
+    }
 }

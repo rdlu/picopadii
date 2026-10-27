@@ -199,7 +199,31 @@ impl Open {
     }
 }
 
-/// What the OLED shows for a moment after a key.
+/// A change that a host made over the control channel (owner,
+/// 2026-10-27): the banner names it, so a change from gamepadii or padctl
+/// shows on the pad, in the zen states too. [`crate::channel`] picks it
+/// from a request that succeeded ([`crate::channel::pc_change`]); the
+/// reads, `Begin` and `Put` (staged, not live) and the restarts have none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pc {
+    /// A transaction made its sections live (`Apply`).
+    Applied,
+    Saved,
+    Reverted,
+    /// `SetProfile`: the slot is the active profile.
+    Profile(u8),
+    /// `SetMode`: the next plug-in's mode (one boot or the default).
+    Mode(Mode),
+    /// `SetProfileMeta` of a slot.
+    Renamed(u8),
+    /// `ClearProfile` of a slot.
+    Cleared(u8),
+    PresetCleared,
+    GameSlotOff,
+}
+
+/// What the OLED shows for a moment after a key, or after a host's
+/// change ([`Pc`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Message {
     Socd(SocdMode),
@@ -226,6 +250,8 @@ pub enum Message {
     Turbo(KeyId, bool),
     /// The ZEN key set the zen state (round 15): "Zen / on".
     Zen(Calm),
+    /// A host's change (2026-10-27): "PC / saved".
+    Pc(Pc),
 }
 
 impl Message {
@@ -305,8 +331,46 @@ impl Message {
                 });
                 "Zen"
             }
+            Message::Pc(pc) => {
+                let _ = match pc {
+                    Pc::Applied => write!(v, "applied"),
+                    Pc::Saved => write!(v, "saved"),
+                    Pc::Reverted => write!(v, "reverted"),
+                    Pc::Profile(slot) => write!(v, "profile {}", slot_label(slot)),
+                    Pc::Mode(m) => write!(v, "mode {}", m.name()),
+                    Pc::Renamed(slot) => write!(v, "{} renamed", slot_label(slot)),
+                    Pc::Cleared(slot) => write!(v, "{} cleared", slot_label(slot)),
+                    Pc::PresetCleared => write!(v, "preset cleared"),
+                    Pc::GameSlotOff => write!(v, "game slot off"),
+                };
+                "PC"
+            }
         };
         (title, v)
+    }
+}
+
+/// The message on the OLED and until when (`Instant` ms): core 1's
+/// config service sets it, the screen draws it while it lasts. The
+/// screen wakes the panel for it in zen off ([`crate::zen::Panel::dark`])
+/// and draws it over the zen screen; the zen state does not change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Banner {
+    message: Option<Message>,
+    until_ms: u64,
+}
+
+impl Banner {
+    pub const NONE: Self = Self { message: None, until_ms: 0 };
+
+    /// Shows `m` from `now_ms` for [`MESSAGE_MS`] (over the one before).
+    pub fn show(&mut self, m: Message, now_ms: u64) {
+        *self = Self { message: Some(m), until_ms: now_ms + u64::from(MESSAGE_MS) };
+    }
+
+    /// The message that shows at `now_ms`.
+    pub fn at(&self, now_ms: u64) -> Option<Message> {
+        self.message.filter(|_| now_ms < self.until_ms)
     }
 }
 

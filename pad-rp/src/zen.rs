@@ -22,7 +22,9 @@
 //! command (0xAE, the same on the SSD1306 and the SH1106) instead of a
 //! blank frame, so the panel draws no current at all; display-on (0xAF)
 //! when it shows something again: off left, a layer or the menu opened,
-//! or a message banner. [`Panel`] keeps what the panel is and says what
+//! or a message banner (a key's, or since 2026-10-27 a change from the
+//! PC: the panel is lit for the banner's [`crate::layer::MESSAGE_MS`],
+//! then off again; the LEDs and the state stay off). [`Panel`] keeps what the panel is and says what
 //! to send; the screen sends it.
 //!
 //! Round 15 (owner): the menu's Zen page and the quick settings' ZEN
