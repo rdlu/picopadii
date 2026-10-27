@@ -28,6 +28,21 @@ pub type UsbDriver = Driver<'static, USB>;
 pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
 pub type EpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
 
+/// Our identities' product string with the model after the firmware's
+/// name (owner, 2026-10-27): `picopadii (S16)`, `picopadii (S16)
+/// Keyboard`. Borrowed identities keep theirs. Once per boot.
+fn product(p: &'static str) -> &'static str {
+    use core::fmt::Write;
+    static PRODUCT: static_cell::StaticCell<heapless::String<48>> = static_cell::StaticCell::new();
+    let Some(rest) = p.strip_prefix("picopadii") else { return p };
+    let model = crate::board::MODEL.name.rsplit(' ').next().unwrap_or("");
+    let s = PRODUCT.init(heapless::String::new());
+    if write!(s, "picopadii ({model}){rest}").is_err() {
+        return p;
+    }
+    s.as_str()
+}
+
 /// The embassy-usb config for an identity's device descriptor.
 pub fn config(d: &Descriptors) -> Config<'static> {
     let dev = &d.device;
@@ -39,7 +54,7 @@ pub fn config(d: &Descriptors) -> Config<'static> {
     c.device_release = dev.release;
     c.max_packet_size_0 = dev.max_packet_size_0;
     c.manufacturer = Some(dev.manufacturer);
-    c.product = Some(dev.product);
+    c.product = Some(product(dev.product));
     // An empty serial is none: iSerialNumber 0 (descriptors.rs).
     c.serial_number = (!dev.serial.is_empty()).then_some(dev.serial);
     c.max_power = dev.max_power_ma;

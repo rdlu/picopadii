@@ -136,7 +136,7 @@ const DEVICE: Device = Device {
     product_id: 0x0001,
     release: 0x0100,
     manufacturer: "picopadii",
-    product: "picopadii HID Gamepad",
+    product: "picopadii",
     serial: "",
     max_power_ma: 500,
     self_powered: false,
