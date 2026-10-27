@@ -7,7 +7,7 @@
 
 #[path = "../../src/board.rs"]
 pub mod board;
-#[path = "../../src/channel.rs"]
+#[path = "../../src/channel/mod.rs"]
 pub mod channel;
 #[path = "../../src/config.rs"]
 pub mod config;
