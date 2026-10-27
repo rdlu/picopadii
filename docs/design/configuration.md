@@ -886,7 +886,7 @@ round 13). From the owner's round 12 feedback.
   layers do.
 - *The turbo count* (owner, option 1): a held turbo key is one history
   entry with its pulses, `A×12`, counting up while held, frozen at the
-  release, `A×99+` at most; a normal press has none. Core 0 counts the
+  release, after 99 it starts again from 0 (round 14); a normal press has none. Core 0 counts the
   pulses (the output going on again while the key stays held) per
   button and direction in the snapshot; the screen's history adds them
   to the held entries each frame. Learn mode has no turbo and no count.

@@ -384,7 +384,7 @@ the banner "Turbo / B1: on".
 
 *The turbo count* (round 13, owner: option 1): the entry of a held
 turbo key shows its pulses, `A×12`, counting up live while it is held
-and frozen at the release; from 100 on `A×99+`. A normal press has no
+and frozen at the release; after 99 the count starts again from 0 (owner, round 14; it was `99+`). A normal press has no
 count. The count is in the theme's small font; the fonts have no ×, so
 it is drawn, centred on the capitals, 5 × 5 where they are at least 7
 rows tall, else 3 × 3, a pixel each side. The pulses are faster than
@@ -394,7 +394,7 @@ while the input stayed held (`pad_screen::Presses`, in the snapshot);
 the history adds what each held entry's inputs gained since the last
 frame (`History::update_counted`). The band keeps room for the digits.
 Tests: the counting (core 0's side and the history's), and in every
-theme and held mark `B`, `A×12`, `↓+RB×99+` fit in the band with the ×
+theme and held mark `B`, `A×12`, `↓+RB×50` fit in the band with the ×
 drawn.
 
 The zen screen (a Fn tap; `pad_screen::draw_zen`): only the profile
@@ -409,7 +409,7 @@ flashes). A layer, the menu or a banner from off turns it on for as
 long as it shows. A layer or the menu opened from either shows as usual. Tests:
 the longest names and modes fit and stay centred in every theme.
 
-![Turbo on B1, B2, Left and Up (B1 and Left held), the history with B, A×12 and ↓+RB×99+ held, with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
+![Turbo on B1, B2, Left and Up (B1 and Left held), the history with B, A×12 and ↓+RB×50 held (150 wraps), with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
 
 ### 6.8.4 Open
 

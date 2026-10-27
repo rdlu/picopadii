@@ -338,19 +338,15 @@ impl MainScreen {
         s
     }
 
-    /// The count of a turbo entry (round 13): `12`, `99+` from 100 on;
+    /// The count of a turbo entry (round 13): `12`; after 99 it starts
+    /// again from 0 (owner, round 14: no `99+`), so two digits at most;
     /// `None` for a normal press. It follows a drawn × ([`times`]).
     pub fn entry_count(&self, e: &Entry) -> Option<StrBuf<4>> {
         if e.count < 2 {
             return None;
         }
         let mut s = StrBuf::new();
-        match e.count {
-            c if c > MAX_COUNT => s.push_str("99+"),
-            c => {
-                let _ = write!(s, "{c}");
-            }
-        }
+        let _ = write!(s, "{}", e.count % (MAX_COUNT + 1));
         Some(s)
     }
 
@@ -375,7 +371,7 @@ impl MainScreen {
         let mut tokens = StrBuf::<48>::new();
         ARROWS.iter().for_each(|&c| tokens.push(c));
         tokens.push('+');
-        // The turbo count's digits (`A×12`, `99+`).
+        // The turbo count's digits (`A×12`, two at most).
         tokens.push_str("0123456789");
         let mut hist_ink = small.ink(tokens.as_str());
         for name in self.input_names() {
@@ -835,7 +831,7 @@ pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// A turbo entry shows its count up to this, then `99+`.
+/// A turbo entry counts up to this, then starts again from 0.
 const MAX_COUNT: u16 = 99;
 
 /// × for the turbo count: 5 × 5 where the capitals are at least 7 tall,
@@ -1163,7 +1159,7 @@ mod tests {
     }
 
     /// A history with turbo counts: B (plain), A held as turbo with 12
-    /// pulses, then ↓+RB with 150 (`99+`), still held.
+    /// pulses, then ↓+RB with 150 (shown `50`), still held.
     pub(crate) fn turbo_history() -> History {
         use crate::history::Presses;
         let mut h = History::default();
@@ -1183,7 +1179,7 @@ mod tests {
     }
 
     /// Round 13 (owner): a held turbo key is one entry with its count,
-    /// `A×12`, `↓+RB×99+`; a plain press has none. In every theme and
+    /// `A×12`, `↓+RB×50` (150 wraps); a plain press has none. In every theme and
     /// held mark: the ink stays in the band, the newest entry ends on
     /// the screen, and the × is drawn (the fonts have none).
     #[test]
@@ -1194,7 +1190,7 @@ mod tests {
             let e = h.entries();
             let counts: Vec<Option<String>> =
                 e.iter().map(|e| s.entry_count(e).map(|c| String::from(c.as_str()))).collect();
-            assert_eq!(counts, [None, Some("12".into()), Some("99+".into())], "{}", t.id);
+            assert_eq!(counts, [None, Some("12".into()), Some("50".into())], "{}", t.id);
             assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["B", "A", "↓+RB"]);
             let font = s.theme.small;
             for (i, text) in ["B", "A", "↓+RB"].into_iter().enumerate() {
