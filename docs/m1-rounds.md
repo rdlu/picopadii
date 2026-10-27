@@ -720,3 +720,8 @@ into BOOTSEL, picotool), first used to flash e6ecef9.
 | R7. Menu keys | pass |
 | R8. LEDs font | pass |
 | R9. SOCD page | pass |
+| R4. Profiles layer | pass |
+| R10. Input mode page | works; the floppy showed after coming back to XInput (R9's SOCD change was still unsaved then: to recheck after a save) |
+| R12. Save entry | pass |
+| R3. Sparse save | pass |
+| R15. Reading | pass |
