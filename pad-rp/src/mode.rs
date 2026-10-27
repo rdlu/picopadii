@@ -151,13 +151,11 @@ impl Mode {
     }
 }
 
-/// The XInput set of interfaces of this build: the capture's four and the
-/// control channel's vendor interface (M2 part C); without it with the
-/// `no-channel-interface` feature (the fallback, if a host refuses the
-/// fifth interface: the channel is then EP0 only).
-#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01", feature = "no-channel-interface")))]
-pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS;
-#[cfg(all(feature = "no-channel-interface", not(any(feature = "xinput-if0", feature = "xinput-if01"))))]
+/// The XInput set of interfaces of this build: the capture's four only,
+/// the channel on EP0 (as in Switch mode). With the vendor interface as a
+/// fifth (M2 part C), Windows gave the whole device to xusb22 despite the
+/// MS OS 2.0 CCGP feature, and xusb22 failed with Code 10 (2026-10-27).
+#[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01")))]
 pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS_NO_CHANNEL;
 /// The HID gamepad and the keyboard: their interface and the vendor
 /// interface, or theirs alone with `no-channel-interface`.

@@ -19,15 +19,15 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     sets
 }
 
-/// The control channel (M2 part C): the PC identities have the vendor
-/// interface (none with `no-channel-interface`), the Switch and learn
-/// mode have not; a channel frame, the MS OS 2.0 set and the BOS fit
+/// The control channel (M2 part C): HID and keyboard have the vendor
+/// interface (none with `no-channel-interface`); XInput (Windows, Code 10
+/// with it, 2026-10-27), the Switch and learn mode have not; a channel frame, the MS OS 2.0 set and the BOS fit
 /// the firmware's buffers (`main.rs`: 64 bytes of BOS).
 #[test]
 fn the_channel_fits_and_is_where_it_should_be() {
     for mode in Mode::ALL {
         let d = mode.descriptors();
-        let pc = matches!(mode, Mode::XInput | Mode::Hid | Mode::Keyboard);
+        let pc = matches!(mode, Mode::Hid | Mode::Keyboard);
         let want = pc && !cfg!(feature = "no-channel-interface");
         assert_eq!(d.channel_interface().is_some(), want, "{mode:?}");
         assert_eq!(d.ms_os_20.is_some(), want, "{mode:?}");
