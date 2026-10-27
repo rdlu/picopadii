@@ -602,3 +602,70 @@ far under the 16 384 B limit.
 | P6. Off stays off | pass |
 | P7. No save, then revert | `PC` / `applied` and the floppy pass; **`padctl revert` gets no reply** (three times, also with nothing unsaved; padctl gives up after 15 s): a firmware bug, a fix is in work |
 | P8. Menu open | pass |
+
+## Round 16b: Revert
+
+The fix for P7 of round 16 (`padctl revert` got no reply). The cause
+was time, not a lost reply: padctl's "no reply to message 11" comes
+only after 2000 Collects that all answered Pending (about 10 s of
+5 ms pauses, 15 s with the transfers). A lost reply would have
+answered `103` or `104`, and the next request would have stalled with
+`300 Busy` if the work had never ended; `hello` and `get global` worked
+right after.
+
+`Revert` reloaded the globals and the active slot, then rebuilt the
+whole slot index as the boot does: 67 loads on core 0 (3, then the
+content twice and the meta once for each of the 16 slots, then the 16
+LED presets). Most were of keys the store does not have (empty slots,
+no presets), and pad-store's cache only knows where the stored keys
+are, so each of those loads scans the whole map: two reads per record
+(the header, then the data and its CRC) over all 15 pages, with a
+yield after each read, and the input loop runs a pass (20 kHz) between
+them. After the power-cut loop (1689 saves of Global) every page is
+full of old records. The 10 s or more over about 55 such loads makes
+about 200 ms or more per load of a missing key.
+
+Now `Revert` reads the globals and the active slot (3 loads, and the
+active slot's index entry comes from them), then refreshes only the
+profile slots and LED presets that the overlay held: 2 loads per slot,
+1 per preset. Every other change to the index goes through the
+overlay or a switch. A slot refresh reads the content once (it read it
+twice), so the boot's index is 48 loads (was 64). The reply is the
+same; only the time changes. No wire change.
+
+Probe log lines (defmt, seen only with a probe): `channel: slot index
+in N ms` at boot, and `channel: seq S took N ms (result C)` for any
+request that takes 100 ms or more. Open: the boot's index has the same
+cost per empty slot (48 loads, most of missing keys), and `Hello`
+answers `300 Busy` until it is built; on this pad that may be several
+seconds after a plug-in. The probe line measures it; a fix (pad-store
+remembering which keys it has) waits for that number.
+
+Tests (`pad-rp/host-tests/tests/channel.rs`): `revert_reads_only_what_it_must`
+(3 loads with nothing unsaved; 3 + 2 × 2 + 1 with a cleared slot, a new
+slot and a new preset in the overlay; the index after it equals a
+fresh boot's) and `revert_is_pending_while_it_reads_then_answers` (a
+Collect at each load answers Pending for the request's token and seq;
+one serve answers `Done`). Both fail on the old code (67 loads).
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 16 (391d7f1): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 292 564, 0, 87 392 | 294 156, 0, 87 392 | +1 592 text |
+
+The text: the two log lines and the revert's own refresh loops. The
+largest stack frames are unchanged: the main task 6 940 B, the config
+service 2 996 B.
+
+### Step by step
+
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput; padctl run by the
+manager.
+
+| Step | Action | Expected |
+|---|---|---|
+| R1. Revert | manager: `mise run pad:set --no-save led_brightness=30`, then `cargo run -q -p padctl -- revert` | `PC` / `applied` and the floppy; then within about a second `PC` / `reverted` on the OLED and `reverted` from padctl; the floppy goes away; the LEDs back at the saved brightness |
+| R2. Nothing unsaved | manager: `time cargo run -q -p padctl -- revert` again | `reverted` within about a second (was 15 s and no reply) |
+| R3. Reads after | manager: `mise run pad:hello`, `mise run pad:get` | as before; the brightness is the saved one |
+| R4. Plug-in | unplug, plug in; manager: `mise run pad:hello` at once | the reply (padctl asks again for 2 s while the pad is busy); if it says "the pad stayed busy", note it: the boot's index is slow too (the open point above) |

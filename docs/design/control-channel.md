@@ -784,7 +784,12 @@ bit for core 1, nothing more.
   name or an LED preset goes into an **overlay** in RAM (up to 16
   sections) until `Save` writes it or `Revert` drops it; a switch to
   such a slot reads the overlay. The pad's save key saves the overlay
-  too, and the unsaved mark counts it.
+  too, and the unsaved mark counts it. `Revert` reads the globals and
+  the active slot from the flash again (3 loads) and refreshes the slot
+  index only for the slots and LED presets the overlay held (round 16b:
+  rebuilding the whole index, as the boot does, took longer than
+  padctl's 10 s wait on a well-used store, since each key the store
+  lacks is a scan of the whole map).
 - **`Apply`** checks the length and the CRC-32, then decodes, resolves
   and validates every staged section (pad-config's checks, the LED
   presets with pad-config's `check_presets`, `216`) before it changes
@@ -857,13 +862,13 @@ RAM 30 744 → 60 176 bytes (+29 432: the config service's task now holds
 the channel's service, its 4 KB staging buffer, the overlay and the
 2 KB reply buffer, about 20 KB; the `Front` 6.9 KB; the vendor tasks).
 
-**Tests.** `pad-rp/host-tests/tests/channel.rs` (23 tests): the direct
+**Tests.** `pad-rp/host-tests/tests/channel.rs` (30 tests): the direct
 reads against minicbor's bytes, the model data in parts, retries,
 `Busy`, header checks, eviction, transactions (good, bad CRC, stale
 `Begin`), the LED preset check, `ignored`, `302`, `307`, the factory
-reset, `SetMode` and `Restart`, the game slot, `Revert`, the vendor
-interface and its pushed events, the ring, the input edges, the config
-events, the profile cycle. `modes.rs` checks where the vendor interface
+reset, `SetMode` and `Restart`, the game slot, `Revert` (its loads,
+Pending while it works), the vendor interface and its pushed events,
+the ring, the input edges, the config events, the profile cycle. `modes.rs` checks where the vendor interface
 is and that its descriptors fit the buffers. The virtual pad runs the
 same code (below, and `tools/vpad/README.md`).
 
