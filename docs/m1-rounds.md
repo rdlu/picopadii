@@ -725,3 +725,6 @@ into BOOTSEL, picotool), first used to flash e6ecef9.
 | R12. Save entry | pass |
 | R3. Sparse save | pass |
 | R15. Reading | pass |
+| R10 (recheck) | pass after the hand-off fix: HID and back to XInput leaves nothing unsaved |
+
+Owner (2026-10-27): the menu's Theme page should also set the inverted bar.
