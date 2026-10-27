@@ -411,3 +411,4 @@ screen's draw 4 844 B.
 
 Owner (round 13): the User layer and the Menu titles are big, the other layers small; every layer and menu title should be small, only the main screen profile bar big.
 | B1–B3 | pass: the icons are centred and each page has its icon |
+| C1–C3 | pass |
