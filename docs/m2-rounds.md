@@ -415,3 +415,41 @@ Owner (round 13): the User layer and the Menu titles are big, the other layers s
 Owner (R2): held Left/Right should keep changing the value, like keyboard auto-repeat (also Up/Down in lists).
 | R1–R5 | pass (the rate wants auto-repeat, see above) |
 | O1–O4 | pass |
+
+## Round 14: the small title bars, five lines, auto-repeat
+
+What changed since round 13 (configuration §7.4 "As built (round 14)";
+screen §6.8.3): every layer's and menu page's bar is in one small title
+font (the theme's small font, else Tiny8 3 × 5 in DOS and Commodore);
+only the main screen's profile bar keeps the big bar font. The menu's
+lists show five lines (four before). In the menu, a held direction
+repeats like a keyboard: the press, 400 ms, then every 80 ms, stopping
+at the release, a page change and the ends (no wrap on a repeat). The
+default UF2 (`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 13 (8d2e235): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 286 676, 0, 87 264 | 287 532, 0, 87 288 | +856 text, +24 bss |
+
+The bss: the layer's repeat state. The largest stack frame: 6 948 B,
+the main task (core 0), unchanged; the config service's 2 924 B (+16);
+the screen's draw 4 212 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| T1. Same bars | Modern B: Fn + Start (quick settings), Fn + Select (user layer), Fn + Capture (profiles), the menu, then Profiles, SOCD, Turbo, LEDs, Theme, BOOTSEL | every title the same small size and the same bar height; the icons centred on the capitals, clear of the line |
+| T2. Main bar | Home to the main screen | the profile name still big, as before |
+| T3. Tiny8, DOS | T1 in Tiny8 and DOS (bar Theme, then Inverted) | all titles in the 3 × 5 font, the same height; the inverted bar the same |
+| T4. Five lines | the menu; Down to the end and back | five lines, the frame clear of the bar's line, the scroll mark at the right; SOCD's page shows all five modes |
+| A1. Repeat a value | Turbo; hold Right 3 s | `11/s` at the press, a short pause, then up about 12 a second; stops at `30/s` |
+| A2. Release | Turbo at `10/s`; hold Left about half a second, let go | it stops at once (about `7/s`), no step after the release |
+| A3. One press | Turbo; tap Right five times | five steps, no repeat |
+| A4. Lists | the list; hold Down | the cursor runs down and stops at BOOTSEL (no wrap); a new Down goes to Profiles |
+| A5. Profiles | Profiles; hold Down | P1 to P16, then it stops |
+| A6. LEDs | LEDs, Brightness row; hold Left, then Right | the cells empty to `off`, then fill to `100%`; the lights follow |
+| A7. Page change | Turbo; hold Right and press Back | the list; holding Right does nothing more |
+| A8. Layers | Fn + Start; hold Left (SOCD) | one change only, no repeat |

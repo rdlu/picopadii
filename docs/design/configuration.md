@@ -904,3 +904,26 @@ round 13). From the owner's round 12 feedback.
   off). `zen::Panel` holds the panel's state and plans each frame (pure,
   host-tested with the cycle, a layer from off, a banner and a failed
   transfer).
+
+**As built (round 14, 2026-10-27): the small title bars, five lines,
+auto-repeat.** Not yet tried on the S16 (`docs/m2-rounds.md`, round 14).
+From the owner's round 13 feedback.
+
+- *One title bar* (design §6.8.3): every layer's bar (quick settings,
+  the input mode picker, user layer, profiles) and every menu bar (the
+  list and each entry's page: Profiles, Input mode, SOCD, D-pad, Turbo,
+  LEDs, Theme, Default mode, BOOTSEL) is in the theme's small font, else
+  Tiny8's 3 × 5 where a title does not fit (DOS, Commodore); the same
+  font and height on every such page of a theme. Only the main screen's
+  profile bar keeps the big bar font. The icons keep the round 13
+  rule (sized to the capitals, centred on them, clear of the rule).
+- *Five lines*: the menu's list and its list pages show five lines
+  (four before); the list scrolls by five (`menu::VISIBLE`, the same
+  number in pad-screen). SOCD's five modes fit without scrolling.
+- *Auto-repeat*: a held Up/Down in the menu's lists and a held
+  Left/Right on a value row (Turbo, the LEDs' two rows, the Theme
+  page's three) step at the press, after 400 ms, then each 80 ms, until
+  the release, another key, a page change or the end of the value (a
+  repeat does not wrap; a press does where the row wraps). The config
+  service polls the held key in the snapshot each 20 ms while it
+  repeats (core 0 still sends presses only). Not in the layers.

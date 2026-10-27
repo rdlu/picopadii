@@ -170,7 +170,32 @@ is gone.
 Built in M2 part E and part G, reshaped in round 8 and round 9
 (configuration §7.4, "As built (round 8)" and "As built (round 9)");
 round 13 lines the bar icons up and gives the menu's pages theirs
-("As built (round 13)").
+("As built (round 13)"); round 14 gives every layer and menu page the
+same small title bar, five lines to the menu's lists, and auto-repeat
+to the menu's keys ("As built (round 14)").
+
+*The title bars* (round 14, owner on the panel: the User layer's and
+the menu's titles were big, the other layers' small). Every bar of a
+layer (the quick settings and its input mode picker, the user layer,
+the profiles) and of the menu (the list and every entry's page) is in
+one title font per theme (`screen::title_font`): the theme's small
+font where every title (`screen::TITLES`, the longest `Quick
+settings`) fits in it with the widest bar icon and the floppy, else
+Tiny8's 3 × 5 (DOS and Commodore: their small fonts are 8 px wide;
+Tiny8 and Arcade have it as their small font). Only the main screen's
+profile bar keeps the theme's bar font. The bar heights: 8 rows in
+Tiny8's 3 × 5 (DOS, Commodore, Tiny8, Arcade), 9 in misc-fixed 5 × 8
+and Tiny5 (Unix, Modern A), 10 in Spleen 5 × 8 and Pixel Operator 8
+(Modern B, Mac), against 10 to 14 for the profile bar. The icons take
+their smaller drawings (the capitals are 5 to 7 rows), still centred on
+the capitals and a blank row clear of the rule. Tests:
+`layer_and_menu_bars_are_small_and_the_main_bar_big` (every theme, both
+bars, both sidebar styles, S16 and S13: the profile bar in the bar font,
+the title font the small one or Tiny8 and lower),
+`every_menu_page_has_the_small_title_bar` (the list and each kind of
+page draw their rule at the title bar's height) and the which-key test
+(each layer page's bar in the title font, its rule there); the icon
+test checks each title in the font its bar uses.
 
 **The which-key view.** While a layer is open (the quick settings, the
 user layer, the profiles) the whole screen is the pad under a bar with
@@ -183,9 +208,8 @@ rows overlap form a band, and in a band they keep their left-to-right
 order and are pushed apart by a pixel (`pad-screen`'s `system.rs`). The
 theme's small font is tried first, then Tiny8's 3 × 5 (most themes need
 it for the quick settings' thirteen labels and the profiles' twenty);
-the bar takes the theme's bar font, else a smaller one, so the labels
-keep their room and the icon, the title and the unsaved icon fit in the
-bar. The active profile and the running mode are underlined (inverted or
+the bar is the title bar of every layer and menu page (round 14, see
+above). The active profile and the running mode are underlined (inverted or
 framed labels were hard to read in the 3 × 5 font); an empty profile
 slot is a short dash (3 px) where its label would be.
 Tests check that every page fits, with nothing overlapping, on the S16
@@ -207,13 +231,16 @@ same drawing at a few heights, and the bar takes the tallest one that
 is no taller than its font's capitals (`H`), centred on them (cap
 height to baseline; descenders do not count). The capitals' rows are
 inside the bar with a blank row above the rule, so the icons are too.
+Since round 14 the layers' and the menu's bars are in the small title
+font, so they take the smaller drawings.
 Heights: ≡ 7 and 5; the gauge 6 and 5; the person 7 and 5; the list 7
 and 5; the floppy 8, 7 and 5; the display, the sun, the D-pad cross 7
 and 5; the gamepad 6 and 5; SOCD 5; the chip 7 and 5; the bolt 8, 7
 and 5. In Tiny8 (all capitals) the capitals are the whole ink: 10 rows
-in its bar font, 5 in the 3 × 5 font the which-key view falls back to.
+in its bar font, 5 in the 3 × 5 title font.
 A test (`every_bar_icon_is_centred_on_the_capitals`) draws every title
-in every theme, both bars, and every font a bar may use, and checks
+in every theme, both bars, in the font its bar uses (round 14: the
+profile in the bar font, the others in the title font), and checks
 that each icon's ink rows are centred on the title's capitals within
 ±1 px, at least a row below the top, and a blank row clear of the
 rule.
@@ -241,7 +268,8 @@ part G is gone):
 
 - *The bar*: ≡ (Cozette U+2630; 5 × 5 where the bar's capitals are
   shorter than 7 rows), the title, the unsaved icon; normal or inverted
-  as the user set it. Each entry's page (round 13) has its list icon
+  as the user set it; in the small title font (round 14), as the
+  layers' bars. Each entry's page (round 13) has its list icon
   left of its title, as the layers do: the list (Profiles), the gamepad
   (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
   bolt (Turbo), the sun (LEDs), the display (Theme), the chip
@@ -250,8 +278,12 @@ part G is gone):
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
   selected line is in a 1 px frame, 1 px away from the ink (inverted
-  text did not read well in the 3 × 5 font). Four lines fit under every
-  theme's bar; the list (round 9: Profiles, Input mode, SOCD, D-pad,
+  text did not read well in the 3 × 5 font). Five lines show under the
+  title bar in every theme (round 14; four before, under the big bar),
+  10 rows apart, the frame a blank row clear of the bar's rule (`rows`
+  keeps a blank row of gap between a frame and the next line only
+  where that and a blank row under the bar both fit: no theme has the
+  room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
   Turbo (round 13), LEDs, Theme, Default mode, Save, BOOTSEL; twelve
   entries with the quick settings and user layer first on a model with
   no Fn key)
@@ -260,7 +292,8 @@ part G is gone):
   D-pad cross, the bolt (Cozette U+F0E7), the sun, the display, a
   floppy disk (Save), the chip.
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
-  tagged `empty`, a check on the active one; it scrolls.
+  tagged `empty`, a check on the active one; it scrolls, five lines at
+  a time (round 14). SOCD's five modes now show without scrolling.
 - *Input mode*, *SOCD*, *D-pad* (round 9): list pages in the same
   style; the running mode tagged `now` and the note "restarts the pad";
   the profile's SOCD and D-pad mode checked.
@@ -296,12 +329,31 @@ part G is gone):
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 
+The other pages keep their rows (Theme 3, LEDs 2, Turbo 1, the
+lists of 3 or 4 with a note) and centre them in the extra rows the
+small bar leaves; nothing is stretched. In the 3 × 5 font a list page
+could show six lines, but every list scrolls by the same five (pad-rp's
+`menu::VISIBLE` equals pad-screen's; a host test checks it).
+
+*Auto-repeat* (round 14, owner: like a keyboard): in the menu a held
+Up/Down (the list, Profiles, Input mode, SOCD, D-pad, Default mode) or
+Left/Right on a value row (Turbo's rate, the LEDs' effect and
+brightness, the Theme page's theme, bar and sidebar) steps at the
+press, again 400 ms later, then every 80 ms (12.5 a second:
+`menu::REPEAT_DELAY_MS`, `REPEAT_EVERY_MS`), until the release, another
+key, another page, or an end of the value: a repeat never wraps around
+(a new press still does where the row wraps), so a held Down stops at
+the last entry and a held Right at `30/s`. Not Up/Down between the
+LEDs and Theme rows, and not in the layers (their keys are functions).
+Core 0 sends presses only; the config service ticks the repeat each
+20 ms with the held keys from the snapshot, as for the BOOTSEL hold.
+
 The bottom hints are in the theme's small font, else Tiny8. ◀ ▶ and the
 middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar: the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo, the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo, the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 
