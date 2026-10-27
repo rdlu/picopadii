@@ -728,3 +728,45 @@ into BOOTSEL, picotool), first used to flash e6ecef9.
 | R10 (recheck) | pass after the hand-off fix: HID and back to XInput leaves nothing unsaved |
 
 Owner (2026-10-27): the menu's Theme page should also set the inverted bar.
+
+## Next round: the Theme page's rows, unsaved against the flash, the stack
+
+What changed since round 10 (configuration §7.1 and §7.4 "As built
+(round 11)"; screen §6.8.3): the menu's Theme page is three rows
+(Theme, Bar, Sidebar) in the LEDs page's style, the whole page drawn in
+the chosen look; a part of the config is unsaved only while it differs
+from the flash (a change and its undo leave no floppy); a switch to a
+slot with channel writes waiting takes them into the RAM config; the
+channel's state is a static, so the config service's spawn frame on core
+1 is 1 724 B (was 16 292 B, 92 B under the limit). The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 10 (251673d): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 272 032, 0, 84 832 | 276 772, 0, 85 848 | +4 740 text, +1 016 bss |
+
+The bss: the channel's state (17 304 B) is a static now, and the config
+service's task storage shrank to 4 920 B; the reply buffer no longer
+shares the future's space with other states (+2 KB), the baseline copies
+add about 350 B. The largest stack frame (`tools/stack-frames.py`):
+6 540 B, the main task (core 0); the config service's spawn frame
+1 724 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| T1. Theme page | menu, Theme | three rows: `Theme ◀ Modern B ▶`, `Bar ◀ Theme ▶`, `Sidebar ◀ Theme ▶`; the Theme row framed; `Start keep · Back` |
+| T2. Rows | Down, Down, Down; Up | the frame moves Theme, Bar, Sidebar, Theme; Up goes back (both Up keys) |
+| T3. Live theme | on Theme, Right through all, Left | the whole page redraws in each theme; the name in its own font; DOS, Commodore, Arcade with Tiny8 labels |
+| T4. Live bar | on Bar, Right: Normal, Inverted, Theme | the bar normal, inverted, then the theme's own; the labels do not move or change font |
+| T5. Sidebar | on Sidebar, Right: Text, Icons | the gamepad before `Icons`; in Tiny8 also before `Theme` |
+| T6. Back drops | change all three, Back (and once B, once Home) | the menu (or the main screen) in the old look, no floppy |
+| T7. Keep | Tiny8, Inverted, Text; A | the menu and the main screen in Tiny8, the bar inverted, the text sidebar; the floppy |
+| T8. Not set kept | Theme page, all three back to Modern B, Theme, Theme; Start | no floppy (the flash's again); after a save, `padctl` GetSection global has no `inverted_bar`, no `sidebar` |
+| U1. Undo is clean | menu, SOCD, Up priority, Start; SOCD, the old mode, Start | the floppy, then none |
+| U2. Save, then change | Save; LEDs brightness +10 %, keep; back to the saved value | none after the save; the floppy; none again |
+| U3. Hand-off | change SOCD (floppy); Input mode HID; back to XInput | the floppy across both restarts; SOCD back, floppy gone |
+| S1. Stack | none: the build prints the frames | config service spawn 1 724 B; boot and the menu as before |

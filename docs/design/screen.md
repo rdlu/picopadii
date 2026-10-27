@@ -237,10 +237,23 @@ part G is gone):
 - *Input mode*, *SOCD*, *D-pad* (round 9): list pages in the same
   style; the running mode tagged `now` and the note "restarts the pad";
   the profile's SOCD and D-pad mode checked.
-- *Theme*: the same list of the eight themes, each name in its own
-  theme's small font, the page drawn in the theme under the cursor
-  (with the user's bar setting), a check mark (5 × 4) on the configured
-  one.
+- *Theme* (round 11, owner: in the style of the LEDs page; the
+  scrolling theme list of round 8 is gone): three rows, `Theme ◀ Modern
+  B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons ▶`, the selected one framed,
+  and the bottom line `Start keep · Back`. The bar and sidebar values
+  are Theme (not set: the theme's own choice), Normal, Inverted and
+  Theme, Text, Icons. The whole page is drawn in the chosen theme with
+  the chosen bar; the sidebar is not on the page, so where the chosen
+  style is the icon sidebar the Sidebar value has the gamepad before it
+  (8 × 5, the 8 × 8 one without its grips' row). The theme's name is in
+  its own small font; the labels and the other values in the theme's
+  small font, else Tiny8 (DOS, Commodore, Arcade: their small fonts are
+  8 px wide), the same for every value of a row (N15). Tests: every
+  theme, both bars, both sidebar styles, every row and value fit, with
+  the frame and the bottom line; the labels' pixels do not change with
+  the Bar and Sidebar values; each name in its own font where the page
+  is in the theme's small font. The page does not depend on the model
+  (the same on the S13).
 - *Default mode*: the four modes, the running one tagged `now`, the
   saved default checked, and one small bottom line "applies at next
   plug-in".
@@ -257,11 +270,13 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar: the list, the theme list, the default mode, the LEDs (both rows), BOOTSEL](screen-images/overview-menu.png)
+![The menu in each theme's own bar: the list, the Theme page, the default mode, the LEDs (both rows), BOOTSEL](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 
 ![A model with no Fn key: the list with the layers, scrolled, the other bar](screen-images/overview-menu-s13.png)
+
+![The Theme page in each theme: its own look, the other bar, the other sidebar style, both](screen-images/overview-menu-theme.png)
 
 **Status marks** (owner, 2026-10-26). *Unsaved*: an 8 × 8 floppy disk
 after the profile name in the bar (in the bar's colour, so it inverts

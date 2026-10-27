@@ -231,6 +231,31 @@ default is the compiled profile; host tests hold them equal).
   globals, the active slot's name and content. `config_gen` (a `u32`)
   goes up on every change of it, and `unsaved` says that it differs
   from the flash; both are in the snapshot.
+- *As built (round 11, 2026-10-27): unsaved means "differs from the
+  flash".* `Config` keeps the globals, the meta and the profile as the
+  flash has them (the baseline: loaded at boot, by a switch or a
+  revert, or last saved) and a part is unsaved only while it differs
+  from it. Before, an edit marked its part unsaved against the value
+  just before it, so SOCD changed and changed back still showed the
+  floppy. The baseline is a full copy, not a hash: the resolved values
+  are small (the profile is under 200 B; it is the sparse records that
+  can be large), a compare is cheap, and a hash could collide. Cost:
+  about 350 B more RAM in the config service's task. A save makes the
+  saved part the baseline (unless the part changed while the save ran:
+  then it stays unsaved until the next save); a switch and a revert
+  load the baseline with the values; the restart hand-off lays the
+  carried parts over the next boot's flash config as edits, so they are
+  unsaved only where they still differ (round 10's fix falls out of
+  this); the channel's writes to the active profile and the globals are
+  edits like the pad's. A switch to a slot with channel writes waiting
+  in the overlay loads the slot from the flash and lays those writes
+  over it: they leave the overlay and become the active profile's
+  unsaved changes (before, the overlay kept them and a save wrote them
+  after the RAM's, so an edit made after the switch was lost). Host
+  tests: a change and its undo, a save then a change, a switch and a
+  revert, the hand-off over a flash that differs from the factory, the
+  overlay taken into the RAM config, a host write back to the flash's
+  value.
 - A save (`request_save`, for the save key and the channel) encodes the
   changed sections on core 1 and hands each to core 0's storage task;
   nothing saves without a request. A section whose stored record came
@@ -719,4 +744,46 @@ the next round). Owner feedback from the round 9 hardware round.
   `sub sp, #N` and from `ldr rX, [pc]` + `add sp, rX` in
   `arm-none-eabi-objdump -d`. Today the largest is 16 292 B, the
   config service task's future written in place at spawn (the same
-  before round 9), 92 B under the limit.
+  before round 9), 92 B under the limit (round 11: 1 724 B, below).
+
+**As built (round 11, 2026-10-27): the Theme page's three rows, unsaved
+against the flash, the channel's state in a static.** Not yet tried on
+the S16 (`docs/m1-rounds.md`, the next round).
+
+- *The Theme page* (owner, 2026-10-27; in the style of the LEDs page):
+  three rows, `Theme ◀ Modern B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons
+  ▶`. Up/Down pick the row (around the ends; the selected one framed),
+  Left/Right change its value: the build's themes (around the ends);
+  Theme, Normal, Inverted; Theme, Text, Icons. "Theme" is the setting
+  not set, the theme's own choice (the schema's `None`); a row left on
+  it keeps `None`, so a later change of the theme's own choice still
+  reaches it, and a set value moved back to "Theme" is `None` again.
+  The whole page (bar and rows) is drawn in the chosen theme with the
+  chosen bar and sidebar style (`menu::preview_look`); the sidebar is
+  not on this page, so where the chosen style is the icon sidebar the
+  Sidebar value has the icon sidebar's gamepad (8 × 5) before it (on
+  Tiny8, whose own choice is icons, "Theme" shows it too). The theme's
+  name is in the theme's own small font where it fits (every shipping
+  theme); the labels in the theme's small font, else Tiny8 (DOS,
+  Commodore, Arcade); the font fits every value of the Bar and Sidebar
+  rows, so Left/Right there do not change it (N15). Confirm (Start, A)
+  keeps all three in RAM (one edit of the globals, the floppy), back
+  (Back, B, L3, R3) and Home drop all three. The scrolling theme list
+  is gone. The quick settings' theme key is unchanged (it cycles the
+  theme only). Design §6.8.3.
+- *Unsaved means "differs from the flash"*: see §7.1, "As built (round
+  11)". With the Theme page: a theme changed and changed back leaves
+  nothing unsaved.
+- *Stack*: the channel's `Service` (the overlay, the 4 KB staging
+  buffer, the slot index, the game slot) and its 2 KB reply buffer are
+  a `static` in `config_service.rs` (`CHANNEL`, a `StaticCell`), not
+  locals of the task: the task future, which embassy builds on core 1's
+  stack at spawn, shrank from about 16.3 KB to 4.9 KB, and its spawn
+  frame from 16 292 B to 1 724 B. One owner, no `unsafe`: the task
+  calls `StaticCell::init_with` once (a second call panics) and the
+  task is spawned once; `init_with` builds the value in place (no
+  temporary on the stack; the frame check would show one). A
+  `ConstStaticCell` was tried first: the value has non-zero bytes (the
+  `None` of some options, the token seed), so it went to `.data`, 17 KB
+  more flash and a copy at boot. The largest frame now is the main
+  task's, 6 540 B (core 0's stack).
