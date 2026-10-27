@@ -272,8 +272,8 @@ part G is gone):
   layers' bars. Each entry's page (round 13) has its list icon
   left of its title, as the layers do: the list (Profiles), the gamepad
   (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
-  bolt (Turbo), the sun (LEDs), the display (Theme), the chip
-  (BOOTSEL).
+  bolt (Turbo), the sun (LEDs), the moon (Zen, round 15), the display
+  (Theme), the chip (BOOTSEL).
 - *The list*: one line per entry: the icon, the label, and the value at
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
@@ -284,12 +284,13 @@ part G is gone):
   keeps a blank row of gap between a frame and the next line only
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
-  Turbo (round 13), LEDs, Theme, Default mode, Save, BOOTSEL; twelve
-  entries with the quick settings and user layer first on a model with
-  no Fn key)
+  Turbo (round 13), LEDs, Zen (round 15), Theme, Default mode, Save,
+  BOOTSEL; thirteen entries with the quick settings and user layer
+  first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
-  D-pad cross, the bolt (Cozette U+F0E7), the sun, the display, a
+  D-pad cross, the bolt (Cozette U+F0E7), the sun, a crescent moon
+  (after Cozette U+F186; Zen, value the state now), the display, a
   floppy disk (Save), the chip.
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
   tagged `empty`, a check on the active one; it scrolls, five lines at
@@ -314,10 +315,23 @@ part G is gone):
   the Bar and Sidebar values; each name in its own font where the page
   is in the theme's small font. The page does not depend on the model
   (the same on the S13).
-- *Turbo* (round 13): one framed row, `Rate ◀ 10/s ▶`, and `Start keep
-  · Back`. The font fits the widest rate (`30/s`), so it stays while
-  Left/Right change the rate (a test checks the label's pixels at
-  every rate, in every theme and bar).
+- *Turbo* (round 13; round 15: two rows, as the LEDs page): `Rate ◀
+  10/s ▶` and `Hold ◀ 3.0 s ▶` (how long the Fn key held alone opens
+  the menu, 0.5–10 s in steps of 0.5 s), the selected one framed, and
+  `Start keep · Back`. A value page (`draw_value_page`, rows of `label
+  ◀ value ▶`): the font is chosen from every value of every row
+  (`value_page_font`; pad-rp passes all 29 rates and all 20 holds), so
+  it stays while Left/Right change a value. "Menu hold" was the first
+  label: with `10.0 s` it does not fit the 8 px small fonts of DOS and
+  Commodore, so `Hold`. Tests: every theme, both bars, both sidebar
+  styles, either row selected, every rate and every hold fit in the
+  theme's own small font, with the frame and the bottom line; the
+  labels' pixels do not change with the value.
+- *Zen* (round 15): a value page, `Now ◀ Normal ▶` (Normal, Zen, Off)
+  and `Tap ◀ On ▶` (whether a Fn tap cycles zen; "Turbo tap" does not
+  fit DOS and Commodore), the bar's icon the moon (6 × 7 and 5 × 5).
+  The state kept here shows once the menu closes. The same tests as
+  Turbo.
 - *Default mode*: the four modes, the running one tagged `now`, the
   saved default checked, and one small bottom line "applies at next
   plug-in".
@@ -329,7 +343,7 @@ part G is gone):
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 
-The other pages keep their rows (Theme 3, LEDs 2, Turbo 1, the
+The other pages keep their rows (Theme 3, LEDs 2, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the
 small bar leaves; nothing is stretched. In the 3 × 5 font a list page
 could show six lines, but every list scrolls by the same five (pad-rp's
@@ -337,14 +351,15 @@ could show six lines, but every list scrolls by the same five (pad-rp's
 
 *Auto-repeat* (round 14, owner: like a keyboard): in the menu a held
 Up/Down (the list, Profiles, Input mode, SOCD, D-pad, Default mode) or
-Left/Right on a value row (Turbo's rate, the LEDs' effect and
-brightness, the Theme page's theme, bar and sidebar) steps at the
+Left/Right on a value row (Turbo's rate and hold, Zen's two rows, the
+LEDs' effect and brightness, the Theme page's theme, bar and sidebar)
+steps at the
 press, again 400 ms later, then every 80 ms (12.5 a second:
 `menu::REPEAT_DELAY_MS`, `REPEAT_EVERY_MS`), until the release, another
 key, another page, or an end of the value: a repeat never wraps around
 (a new press still does where the row wraps), so a held Down stops at
 the last entry and a held Right at `30/s`. Not Up/Down between the
-LEDs and Theme rows, and not in the layers (their keys are functions).
+rows of a page (Turbo, Zen, LEDs, Theme), and not in the layers (their keys are functions).
 Core 0 sends presses only; the config service ticks the repeat each
 20 ms with the held keys from the snapshot, as for the BOOTSEL hold.
 
@@ -353,7 +368,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo, the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 
@@ -408,6 +423,9 @@ frame), and sends no frames; a third goes back to the main screen
 flashes). A layer, the menu or a banner from off turns it on for as
 long as it shows. A layer or the menu opened from either shows as usual. Tests:
 the longest names and modes fit and stay centred in every theme.
+Round 15: the menu's Zen page and the quick settings' ZEN key (R3; it
+closes the layer, the banner `Zen` / `on`, `off`, `normal`) set the
+state too, and the Zen page's Tap row can turn the tap's cycle off.
 
 ![Turbo on B1, B2, Left and Up (B1 and Left held), the history with B, A×12 and ↓+RB×50 held (150 wraps), with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
 

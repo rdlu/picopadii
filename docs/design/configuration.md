@@ -927,3 +927,60 @@ From the owner's round 13 feedback.
   repeat does not wrap; a press does where the row wraps). The config
   service polls the held key in the snapshot each 20 ms while it
   repeats (core 0 still sends presses only). Not in the layers.
+
+**As built (round 15, 2026-10-27): the menu hold on the Turbo page; zen
+in the menu and the quick settings.** Not yet tried on the S16
+(`docs/m2-rounds.md`, round 15). From the owner's round 14 requests.
+
+- *The Turbo page has two rows* (owner: as the LEDs page): `Rate ◀
+  10/s ▶` and `Hold ◀ 3.0 s ▶`, how long the Fn key held alone opens
+  the menu (the global `fn_hold_ms`). The label is `Hold`: "Menu hold"
+  with the widest value (`10.0 s`) does not fit the 8 px small fonts of
+  DOS and Commodore, and the page would fall back to Tiny8 there. Up/Down
+  pick the row (no repeat), Left/Right change it with the auto-repeat:
+  the hold in steps of 0.5 s over the setting's whole range, 0.5–10 s
+  (`MIN_FN_HOLD_MS`, `MAX_FN_HOLD_MS`; 20 values; no wrap at the ends).
+  A hold set from the PC off the half seconds (3.2 s) shows in tenths
+  and steps to the half second on that side. Start keeps the rate and
+  the hold in one global edit (the floppy; unsaved means "differs from
+  the flash", §7.1), Back drops both; the list's Turbo line still shows
+  the rate. The kept hold reaches core 0 with the next runtime, as the
+  rate does (`Runtime::fn_setup`, applied between two passes): after
+  keeping 1.5 s, Fn held alone opens the menu at 1.5 s (host-tested
+  through the input loop). The shortest hold is longer than the tap
+  window (300 ms, `pad_core::fnkey::TAP_MAX_US`), so a quick press
+  stays a tap: a compile-time assert in `menu.rs`.
+- *Zen in the menu* (owner): an entry *Zen* after LEDs (a crescent moon,
+  after Cozette U+F186), two rows: `Now ◀ Normal ▶` (Normal, Zen, Off,
+  around the ends: the state, not saved, as before) and `Tap ◀ On ▶`
+  (the new global `zen_tap`; "Turbo tap" does not fit DOS and
+  Commodore either). Start keeps both: the state goes to core 0 and
+  shows when the menu closes (while it is open the panel and the
+  lights stay normal); the tap is a global edit (the floppy). Back
+  drops both.
+- *`zen_tap`*, the global record's field 14 (bool; not set: on, the
+  behaviour before the field; unset at its default, as `turbo_rate`).
+  Off: a Fn tap alone does nothing. The profile's `fn_tap` code
+  `turbo` (the factory one) still means "the zen cycle, when enabled";
+  a button or direction tap still pulses (`Runtime::zen_tap` is
+  `fn_tap == turbo && global.zen_tap`). padctl gets and sets it
+  (`zen_tap=off`); pad-proto knows field 14; the CDDL notes it.
+- *The ZEN key* in the quick settings (owner): R3 on the S16 and the
+  S13, label `ZEN`, a new quick function (`QuickFn::ZenCycle`, code 12)
+  in the factory quick table. R3 never had a factory quick function, so
+  a record saved before round 9 (its favourites on B3, B4, R1, L1)
+  does not hide it. A press cycles zen → off → normal from the current
+  state, as a tap, also with `zen_tap` off. It closes the layer, also
+  with "keep open": the state shows only with the layer closed; the
+  banner says `Zen` and `on`, `off` or `normal`. No config change.
+- *Core 1 sets the state, core 0 owns it* (`zen.rs`): the menu and the
+  ZEN key run on core 1; core 1 writes a request byte (the state and a
+  count), core 0 takes it before its next pass. One writer per byte,
+  as before (no read-modify-write across cores). The menu opens on, and
+  the ZEN key cycles from, the state as asked (`zen::wanted`: a
+  request not yet taken, else the state).
+- *Wire changes* (gamepadii): Global field 14 `zen_tap`; quick function
+  code 12; the factory Global changes (its quick table has ten entries,
+  R3 → `[12]`): `factory-global-s16.cbor` re-blessed; a new fixture
+  `global-zen-tap-off-s16.cbor` (the factory record with `{14: false}`).
+  The profile fixtures and the factory profile's hash are unchanged.
