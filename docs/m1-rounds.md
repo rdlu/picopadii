@@ -813,3 +813,12 @@ frame: 6 948 B, the main task (core 0); the config service's 2 868 B.
 | Z15. Toggle in zen | in zen: Fn + B2 | the banner over the zen screen |
 | Z16. Replug | in zen or off, replug | normal |
 | Z17. Reading | Z1, Z2, Z10 in Modern B and Tiny8 | the ring readable on large and small keys; the zen text centred |
+
+### Results (2026-10-27)
+
+| Step | Result |
+|---|---|
+| Z1–Z9 | pass (about 10 presses a second; directions never give the opposite) |
+
+Owner: the history shows a held turbo key as one entry; it should show
+the count, `A×12`, counting up while held (`A×99+` at most).
