@@ -15,14 +15,12 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
   (`padctl`, `pad:flash`).
 - To test on the S16: the Theme and unsaved steps (T1–T8, U1–U3) and
   the turbo and zen steps (Z1–Z17) in `m2-rounds.md`.
-- Left for the exit test: (1) gamepadii against the S16 over the
-  channel (read, change a profile, save; the owner to OK gamepadii
-  using the S16 for this); (3) the power-cut loop (pull the cable
-  during saves); the Windows checks (part C checklist). The vpad tests ran
-  on 2026-10-27, all seven pass with nothing skipped: xpad, hid-generic,
-  HORI, keyboard, learn, and the channel on the XInput and HID
-  identities (sysfs, BOS, MS OS 2.0, Hello, a profile written and saved
-  over the vendor interface).
+- **M2 is done (2026-10-27).** The exit test passes on the S16: (1)
+  gamepadii read the config, wrote the owner's GP2040-CE SilkSong
+  profile into P2 (RAM, read back, hashes equal), the owner checked the
+  keys and gamepadii saved it; (2) the system layer, rounds 8 to 16;
+  (3) the power-cut loop, 11 cuts in 1689 saves. The Windows checks pass
+  (XInput with four interfaces). Results in `m2-rounds.md`.
 - Open: the turbo rate's menu page; the OLED display-off command for
   zen "off"; the Xbox mode when a host needs it; the user layer's key
   table; the owner's S16 keeps a saved Fn hold of 5000 ms.

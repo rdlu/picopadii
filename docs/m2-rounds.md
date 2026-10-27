@@ -782,3 +782,14 @@ the test.
 | S4. Profile switch | pass |
 | S5. Save and replug | pass: 40 % after the replug, then 10 again |
 | S6. Hello after a plug-in | pass: 7 ms |
+
+### M2 exit test 1: gamepadii writes a profile (2026-10-27, build 81029e8)
+
+gamepadii (pin 93963c9), with the owner's OK: a backup; the owner's
+unsaved P1 change dropped first (owner's choice); the GP2040-CE
+SilkSong profile converted and written into P2 (slot index 1) with
+Begin, Put and Apply in RAM; the read back equal to the record; the
+Apply hash 6813e827 equal to the ListProfiles hash. The owner switched
+to P2 and checked the keys ("keys ok"), then gamepadii saved: Done with
+config_gen 8, ListProfiles 2 "SilkSong" 6813e827, unsaved no. Pass.
+M2's exit test is complete.
