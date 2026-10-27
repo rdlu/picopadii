@@ -247,8 +247,20 @@ pub const BOLT_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// A crescent moon, 6 × 7 (after Cozette U+F186): the menu's Zen entry
+/// (round 15).
+pub const MOON: Icon =
+    icon(["..####..", ".###....", "###.....", "###.....", "###.....", ".###....", "..####..", "........"]);
+/// The moon of the Zen page's bar: [`MOON`]'s 6 × 7, and 5 × 5.
+pub const MOON_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(6, &["..####", ".###..", "###...", "###...", "###...", ".###..", "..####"]),
+        mark(5, &[".####", "##...", "##...", "##...", ".####"]),
+    ],
+};
+
 /// Every bar icon, for the tests and the previews.
-pub const BAR_ICONS: [BarIcon; 12] = [
+pub const BAR_ICONS: [BarIcon; 13] = [
     MENU_BAR,
     QUICK_BAR,
     USER_BAR,
@@ -261,6 +273,7 @@ pub const BAR_ICONS: [BarIcon; 12] = [
     DPAD_BAR,
     CHIP_BAR,
     BOLT_BAR,
+    MOON_BAR,
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).

@@ -233,6 +233,41 @@ fn the_zen_state_through_taps_and_layers() {
     zen::set_layer_open(false);
     zen::tap();
     assert_eq!(zen::shown(), Calm::Normal);
+
+    // Round 15: core 1 asks (the menu's Zen page, the ZEN key), core 0
+    // applies it before its next pass. Asked while the menu is open: the
+    // state changes, the screen stays normal until the close.
+    zen::set_layer_open(true);
+    zen::request(Calm::Off);
+    assert_eq!((zen::state(), zen::wanted()), (Calm::Normal, Calm::Off), "not taken yet: wanted is the request");
+    zen::take_request();
+    assert_eq!((zen::state(), zen::shown(), zen::wanted()), (Calm::Off, Calm::Normal, Calm::Off));
+    zen::take_request();
+    assert_eq!(zen::state(), Calm::Off, "taken once");
+    zen::set_layer_open(false);
+    assert_eq!(zen::shown(), Calm::Off);
+    // A tap after it cycles from there; wanted follows the state.
+    zen::tap();
+    assert_eq!((zen::state(), zen::wanted()), (Calm::Normal, Calm::Normal));
+    // The same state asked again is a new request (the count).
+    zen::request(Calm::Zen);
+    zen::take_request();
+    zen::tap();
+    zen::tap();
+    assert_eq!(zen::state(), Calm::Normal);
+    zen::request(Calm::Zen);
+    zen::take_request();
+    assert_eq!(zen::state(), Calm::Zen);
+    assert_ne!(zen::next_request(0, Calm::Zen), zen::next_request(zen::next_request(0, Calm::Zen), Calm::Zen));
+    // Around the count: 64 requests later the byte is back, still fresh.
+    let mut r = 0u8;
+    for _ in 0..64 {
+        r = zen::next_request(r, Calm::Normal);
+    }
+    assert_eq!(r, Calm::Normal as u8);
+    zen::request(Calm::Normal);
+    zen::take_request();
+    assert_eq!(zen::state(), Calm::Normal);
 }
 
 /// Round 13: off turns the panel off with its own command (0xAE) and
@@ -310,4 +345,25 @@ fn the_fn_tap_is_the_zen_tap() {
     let mut cfg = Config::factory(&MODEL);
     cfg.profile.fn_tap = KeyAction::Button(Button::North);
     assert!(!cfg.runtime(&MODEL, Mode::XInput).zen_tap);
+}
+
+/// Round 15: the global `zen_tap` off: a Fn tap alone does nothing (no
+/// zen cycle); a button tap still pulses its button.
+#[test]
+fn zen_tap_off_turns_the_tap_off() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.global.zen_tap = false;
+    let mut lp = Loop::new(cfg.clone());
+    assert!(!lp.rt.zen_tap);
+    lp.run(&[keys::TURBO], 0);
+    let (pass, f) = lp.run(&[], 200 * MS);
+    assert!(pass.tapped, "core 0 still sees the tap");
+    assert_eq!(lp.taps, 0, "but it cycles nothing");
+    assert_eq!(f.buttons, Buttons::NONE);
+    // A button tap: the button, zen_tap or not.
+    cfg.profile.fn_tap = KeyAction::Button(Button::North);
+    let mut lp = Loop::new(cfg);
+    lp.run(&[keys::TURBO], 0);
+    let (_, f) = lp.run(&[], 200 * MS);
+    assert_eq!((f.buttons, lp.taps), (Buttons::NORTH, 0));
 }

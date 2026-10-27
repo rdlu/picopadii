@@ -64,7 +64,7 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
-    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, PAD, PAD_BAR, PROFILES,
+    BOLT, BOLT_BAR, BarIcon, MOON, MOON_BAR, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, PAD, PAD_BAR, PROFILES,
     PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::{
@@ -470,7 +470,7 @@ impl Main {
                 let led = menu::brightness_text(brightness);
                 let rate = menu::rate_text(lv.turbo_rate);
                 let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 12> = heapless::Vec::new();
+                let mut items: heapless::Vec<Item, 13> = heapless::Vec::new();
                 for e in list {
                     let (icon, value): (&'static Icon, &str) = match e {
                         Entry::Layer(Which::Quick) => (&QUICK, ""),
@@ -483,6 +483,7 @@ impl Main {
                         Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
                         Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                         Entry::Leds => (&SUN, led.as_str()),
+                        Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                         Entry::Save => (&SAVE, ""),
                         Entry::Bootsel => (&CHIP, ""),
                     };
@@ -556,6 +557,13 @@ impl Main {
                 let bar = menu::BAR_CHOICES.iter().position(|b| *b == bar).unwrap_or(0);
                 let sidebar = menu::SIDEBAR_CHOICES.iter().position(|s| *s == sidebar).unwrap_or(0);
                 pad_screen::draw_theme_page(fb, &shown, title(&DISPLAY_BAR, "Theme"), row.index(), bar, sidebar, &keep)
+            }
+            MenuPage::Zen { row, now, tap } => {
+                let rows = [
+                    ValueRow { label: pad_screen::menu::NOW, value: menu::zen_label(now), choices: &pad_screen::menu::ZEN_VALUES },
+                    ValueRow { label: pad_screen::menu::TAP, value: menu::on_off(tap), choices: &pad_screen::menu::TAP_VALUES },
+                ];
+                pad_screen::draw_value_page(fb, theme, title(&MOON_BAR, "Zen"), &rows, row.index(), &keep)
             }
             MenuPage::DefaultMode { at } => {
                 let rows = menu::MODES.map(|m| Row {

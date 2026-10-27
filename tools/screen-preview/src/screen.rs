@@ -9,8 +9,8 @@ use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 use pad_screen::icons::{
-    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, PAD, PAD_BAR, PROFILES,
-    PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
+    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, MOON, MOON_BAR, PAD, PAD_BAR,
+    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::{
@@ -181,7 +181,7 @@ pub fn draw_key_states<D: DrawTarget<Color = BinaryColor>>(target: &mut D) -> Re
 /// The quick settings layer's keys page (the labels of pad-rp's
 /// `layer.rs` with the factory quick functions; its host tests check
 /// them).
-pub const KEYS_PAGE: [(&str, &str); 13] = [
+pub const KEYS_PAGE: [(&str, &str); 14] = [
     ("b1", "Col-"),
     ("b2", "Col+"),
     ("r2", "Bri-"),
@@ -191,6 +191,7 @@ pub const KEYS_PAGE: [(&str, &str); 13] = [
     ("down", "Dpad"),
     ("right", "LED"),
     ("up", "Efx"),
+    ("r3", "ZEN"),
     ("a2", "Save"),
     ("a1", "Exit"),
     ("s1", "Back"),
@@ -329,6 +330,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
         Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
         Item { icon: &BOLT, label: "Turbo", value: "10/s" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
+        Item { icon: &MOON, label: "Zen", value: "Normal" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "XInput" },
         Item { icon: &SAVE, label: "Save", value: "" },
@@ -470,6 +472,24 @@ pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(
     ];
     let fits = pad_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), &rows, selected, &keep)?;
     assert!(fits, "{}: the Turbo page does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's Zen page (round 15): the state now Zen, the tap on,
+/// `selected` framed (0 the state, 1 the tap).
+pub fn draw_menu_zen<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: Theme,
+    selected: usize,
+) -> Result<(), D::Error> {
+    use pad_screen::menu::{NOW, TAP, TAP_VALUES, ZEN_VALUES};
+    let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    let rows = [
+        ValueRow { label: NOW, value: "Zen", choices: &ZEN_VALUES },
+        ValueRow { label: TAP, value: "On", choices: &TAP_VALUES },
+    ];
+    let fits = pad_screen::draw_value_page(target, &theme, title(&MOON_BAR, "Zen"), &rows, selected, &keep)?;
+    assert!(fits, "{}: the Zen page does not fit", theme.id);
     Ok(())
 }
 

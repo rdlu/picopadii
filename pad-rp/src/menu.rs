@@ -92,6 +92,7 @@ use crate::board::keys;
 use crate::config::{self, Config};
 use crate::layer::{BACK, Ctx, EXIT, Layer, Message, OK, Outcome, Page, Restart, Which, step_brightness};
 use crate::mode::Mode;
+use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
@@ -140,6 +141,7 @@ pub enum Entry {
     Dpad,
     Turbo,
     Leds,
+    Zen,
     Theme,
     DefaultMode,
     Save,
@@ -156,6 +158,7 @@ impl Entry {
             Entry::Dpad => "D-pad",
             Entry::Turbo => "Turbo",
             Entry::Leds => "LEDs",
+            Entry::Zen => "Zen",
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
             Entry::Save => "Save",
@@ -166,14 +169,16 @@ impl Entry {
 
 /// The order (round 9): what a player changes most first, then the
 /// look, then the rare ones. Turbo (round 13) with the other game
-/// settings, after the D-pad.
-const SETTINGS: [Entry; 10] = [
+/// settings, after the D-pad. Zen (round 15) with the look, after the
+/// LEDs.
+const SETTINGS: [Entry; 11] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
     Entry::Turbo,
     Entry::Leds,
+    Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
@@ -181,7 +186,7 @@ const SETTINGS: [Entry; 10] = [
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 12] = [
+const WITH_LAYERS: [Entry; 13] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -190,11 +195,29 @@ const WITH_LAYERS: [Entry; 12] = [
     Entry::Dpad,
     Entry::Turbo,
     Entry::Leds,
+    Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
     Entry::Bootsel,
 ];
+
+/// The zen states of the Zen page's Now row, in the tap's order.
+pub const ZEN_STATES: [Calm; 3] = [Calm::Normal, Calm::Zen, Calm::Off];
+
+/// A zen state on the Zen page and in the list.
+pub const fn zen_label(c: Calm) -> &'static str {
+    match c {
+        Calm::Normal => "Normal",
+        Calm::Zen => "Zen",
+        Calm::Off => "Off",
+    }
+}
+
+/// The Tap row's value.
+pub const fn on_off(on: bool) -> &'static str {
+    if on { "On" } else { "Off" }
+}
 
 /// The SOCD modes of the SOCD page, in the cycle's order.
 pub const SOCD_MODES: [SocdMode; 5] =
@@ -249,7 +272,7 @@ pub const HOLD_STEP_MS: u16 = 500;
 pub const HOLD_RANGE_MS: core::ops::RangeInclusive<u16> = MIN_FN_HOLD_MS..=MAX_FN_HOLD_MS;
 
 // The steps land on both ends.
-const _: () = assert!(MIN_FN_HOLD_MS % HOLD_STEP_MS == 0 && MAX_FN_HOLD_MS % HOLD_STEP_MS == 0);
+const _: () = assert!(MIN_FN_HOLD_MS.is_multiple_of(HOLD_STEP_MS) && MAX_FN_HOLD_MS.is_multiple_of(HOLD_STEP_MS));
 // A hold to open the menu is never as short as a tap (round 12, 300 ms):
 // a quick press must stay a tap, and the range keeps it so.
 const _: () = assert!(MIN_FN_HOLD_MS as u64 * 1000 > pad_core::fnkey::TAP_MAX_US);
@@ -269,7 +292,7 @@ pub fn step_hold(ms: u16, forward: bool) -> u16 {
     let at = ms / HOLD_STEP_MS;
     let ms = if forward {
         (at + 1).saturating_mul(HOLD_STEP_MS)
-    } else if ms % HOLD_STEP_MS != 0 {
+    } else if !ms.is_multiple_of(HOLD_STEP_MS) {
         at * HOLD_STEP_MS
     } else {
         at.saturating_sub(1) * HOLD_STEP_MS
@@ -367,6 +390,22 @@ impl TurboRow {
     }
 }
 
+/// The rows of the Zen entry (round 15).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ZenRow {
+    /// The zen state now (not saved).
+    Now,
+    /// The global `zen_tap`: a Fn tap cycles zen.
+    Tap,
+}
+
+impl ZenRow {
+    /// The row's index on the page, from the top.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// The rows of the LEDs entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LedRow {
@@ -408,6 +447,13 @@ pub enum MenuPage {
         at: u8,
         bar: Option<bool>,
         sidebar: Option<Sidebar>,
+    },
+    /// `now`: the zen state as chosen; `tap`: the `zen_tap` setting as
+    /// chosen (round 15).
+    Zen {
+        row: ZenRow,
+        now: Calm,
+        tap: bool,
     },
     /// `at`: the index in [`MODES`].
     DefaultMode {
@@ -589,7 +635,7 @@ impl Layer {
     /// The value a held `d` steps on the current page, if it repeats
     /// there: the list's cursor, a list page's line (Up/Down), a value
     /// row's value (Left/Right: the turbo rate and the menu hold (in
-    /// tenths of a second), the LED effect and
+    /// tenths of a second), the zen state and the tap, the LED effect and
     /// brightness, the theme, the bar, the sidebar).
     fn repeat_index(&self, d: Dir) -> Option<u8> {
         let vertical = matches!(d, Dir::Up | Dir::Down);
@@ -612,6 +658,10 @@ impl Layer {
                 ThemeRow::Theme => at,
                 ThemeRow::Bar => index_of(&BAR_CHOICES, &bar),
                 ThemeRow::Sidebar => index_of(&SIDEBAR_CHOICES, &sidebar),
+            }),
+            MenuPage::Zen { row, now, tap } if !vertical => Some(match row {
+                ZenRow::Now => index_of(&ZEN_STATES, &now),
+                ZenRow::Tap => u8::from(tap),
             }),
             MenuPage::Leds { row, at, brightness, .. } if !vertical => Some(match row {
                 LedRow::Effect => at,
@@ -706,6 +756,7 @@ impl Layer {
                             rate: cfg.global.turbo_rate,
                             hold: cfg.global.fn_hold_ms,
                         },
+                        Entry::Zen => MenuPage::Zen { row: ZenRow::Now, now: ctx.zen, tap: cfg.global.zen_tap },
                         Entry::Theme => MenuPage::Theme {
                             row: ThemeRow::Theme,
                             at: theme_at(cfg, ctx),
@@ -843,6 +894,36 @@ impl Layer {
                         g.sidebar = sidebar;
                     });
                     return Outcome { changed: true, ..Outcome::default() };
+                }
+                None => {}
+            },
+            MenuPage::Zen { row, now, tap } => match d {
+                Some(Dir::Up | Dir::Down) => {
+                    let row = match row {
+                        ZenRow::Now => ZenRow::Tap,
+                        ZenRow::Tap => ZenRow::Now,
+                    };
+                    m.page = MenuPage::Zen { row, now, tap };
+                }
+                Some(Dir::Left | Dir::Right) => {
+                    m.page = match row {
+                        ZenRow::Now => {
+                            let i = step(index_of(&ZEN_STATES, &now), ZEN_STATES.len(), forward);
+                            MenuPage::Zen { row, now: ZEN_STATES[i as usize], tap }
+                        }
+                        ZenRow::Tap => MenuPage::Zen { row, now, tap: !tap },
+                    };
+                }
+                None if ok => {
+                    m.page = MenuPage::List;
+                    // The state now: core 0 sets it; the screen and the
+                    // lights show it once the menu closes.
+                    let zen = (now != ctx.zen).then_some(now);
+                    let changed = tap != cfg.global.zen_tap;
+                    if changed {
+                        cfg.edit_global(|g| g.zen_tap = tap);
+                    }
+                    return Outcome { zen, changed, ..Outcome::default() };
                 }
                 None => {}
             },

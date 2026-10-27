@@ -42,7 +42,7 @@ fn zen_tap_unset_is_on_and_not_encoded() {
     for model in [&S16, &S13] {
         assert!(factory_global(model).zen_tap);
         assert_eq!(factory_global(model).to_record().zen_tap, None);
-        assert_eq!(GlobalRecord::default().resolve(model).unwrap().zen_tap, true);
+        assert!(GlobalRecord::default().resolve(model).unwrap().zen_tap);
     }
     let off = GlobalRecord { zen_tap: Some(false), ..Default::default() }.resolve(&S16).unwrap();
     assert!(!off.zen_tap);

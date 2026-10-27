@@ -27,7 +27,9 @@
 //! quick settings with the other bar (`<theme>-layer-keys-otherbar`),
 //! the D-pad and Turbo pages (`<theme>-menu-dpad`, `<theme>-menu-turbo`),
 //! and draws every menu page with its icon and the unsaved floppy; round
-//! 15 the Turbo page with its Hold row selected (`<theme>-menu-turbo-hold`). The shipping themes need no
+//! 15 the Turbo page with its Hold row selected (`<theme>-menu-turbo-hold`)
+//! and the Zen page with each row selected (`<theme>-menu-zen`,
+//! `<theme>-menu-zen-tap`); the quick settings show ZEN on R3. The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -293,6 +295,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     render(|m| screen::draw_menu_turbo(m, theme, 1).unwrap()),
                     "Turbo: the menu hold".into(),
                 ),
+                ("menu-zen", render(|m| screen::draw_menu_zen(m, theme, 0).unwrap()), "Zen: the state now".into()),
+                ("menu-zen-tap", render(|m| screen::draw_menu_zen(m, theme, 1).unwrap()), "Zen: the tap".into()),
                 ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
                 (
                     "menu-leds-level",

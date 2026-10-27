@@ -62,7 +62,7 @@ use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
-use crate::{board, restart, storage};
+use crate::{board, restart, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
@@ -350,6 +350,9 @@ impl State {
             self.svc.clear_game();
             self.post(cfg);
         }
+        if let Some(z) = out.zen {
+            zen::request(z);
+        }
         if let Some(m) = out.message {
             self.show(m);
         }
@@ -453,7 +456,7 @@ async fn idle() {
 pub async fn run(mut cfg: Config, running: Mode) {
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
-    let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1 };
+    let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1, zen: zen::wanted() };
     let env = Env {
         board: &board::BOARD,
         model: &board::MODEL,
@@ -506,6 +509,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
             None => WAKE.wait().await,
         }
         ctx.present = st.svc.present_mask(&cfg);
+        ctx.zen = zen::wanted();
         if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
             st.layer.open(to, Instant::now().as_millis());
         }

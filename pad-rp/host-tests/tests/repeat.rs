@@ -9,11 +9,12 @@ use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::zen::Calm;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 
 fn ctx() -> Ctx<'static> {
-    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001 }
+    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001, zen: Calm::Normal }
 }
 
 /// The menu open from the quick settings, on the factory config.

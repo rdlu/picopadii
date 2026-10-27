@@ -90,7 +90,7 @@ pub struct Runtime {
     pub turbo_pins: u64,
     pub turbo_rate: u8,
     /// A Fn tap cycles the zen mode (the profile's tap is `turbo`, the
-    /// factory one).
+    /// factory one, and the global `zen_tap` is on, round 15).
     pub zen_tap: bool,
 }
 
@@ -132,7 +132,7 @@ impl Runtime {
             shift_turbo: profile.turbo_toggle_pins(model),
             turbo_pins: profile.turbo_pins(model),
             turbo_rate: global.turbo_rate,
-            zen_tap: profile.fn_tap == KeyAction::Turbo,
+            zen_tap: profile.fn_tap == KeyAction::Turbo && global.zen_tap,
         }
     }
 

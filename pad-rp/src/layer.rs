@@ -28,7 +28,9 @@
 //!   (brightness, colour, the SOCD, D-pad, LED effect and theme cycles,
 //!   the LEDs on/off) keep the layer open, the banner showing the new
 //!   value; the *go* keys (a profile, a mode in the picker, save) close
-//!   it, unless the global "keep open" setting is on.
+//!   it, unless the global "keep open" setting is on. The ZEN key (round
+//!   15) always closes it: the zen state shows only with the layer
+//!   closed.
 //! - **Idle**: the layer closes by itself [`IDLE_CLOSE_MS`] after the
 //!   last key, from any page ([`Layer::idle`]).
 //! - **Picker** (the input mode key): one mode on each boot key's key
@@ -49,6 +51,7 @@ use crate::board::keys;
 use crate::config::{self, Config};
 use crate::menu::{Menu, MenuPage};
 use crate::mode::Mode;
+use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::String;
 use pad_boards::{KeyId, Model};
@@ -221,6 +224,8 @@ pub enum Message {
     Empty(u8),
     /// Fn + a key toggled the key's turbo (round 12): "Turbo / B1: on".
     Turbo(KeyId, bool),
+    /// The ZEN key set the zen state (round 15): "Zen / on".
+    Zen(Calm),
 }
 
 impl Message {
@@ -292,6 +297,14 @@ impl Message {
                 let _ = v.push_str(if on { ": on" } else { ": off" });
                 "Turbo"
             }
+            Message::Zen(c) => {
+                let _ = v.push_str(match c {
+                    Calm::Normal => "normal",
+                    Calm::Zen => "on",
+                    Calm::Off => "off",
+                });
+                "Zen"
+            }
         };
         (title, v)
     }
@@ -329,6 +342,9 @@ pub struct Outcome {
     pub message: Option<Message>,
     /// The RAM config changed: a new runtime for the input loop.
     pub changed: bool,
+    /// Set the zen state (round 15: the menu's Zen page, the ZEN key):
+    /// core 0 applies it; it shows once the layer is closed.
+    pub zen: Option<Calm>,
 }
 
 /// What the layer needs besides the config.
@@ -343,6 +359,9 @@ pub struct Ctx<'a> {
     /// always): the profiles layer and the menu's list draw the others
     /// dim and do not switch to them.
     pub present: u16,
+    /// The zen state as asked ([`crate::zen::wanted`]): the Zen page opens
+    /// on it, the ZEN key cycles from it.
+    pub zen: Calm,
 }
 
 impl Ctx<'_> {
@@ -578,6 +597,14 @@ impl Layer {
                 self.page = Some(Page::Picker);
                 Outcome::default()
             }
+            // Round 15: zen, off, normal, as a Fn tap (also with the tap's
+            // cycle off). It closes the layer, whatever "keep open" says:
+            // the state shows only with the layer closed; the banner says
+            // which.
+            QuickFn::ZenCycle => {
+                let next = ctx.zen.next();
+                Outcome { zen: Some(next), close: true, ..msg(Message::Zen(next)) }
+            }
         }
     }
 
@@ -757,6 +784,7 @@ pub fn quick_label(f: QuickFn) -> &'static str {
         QuickFn::LedsToggle => "LED",
         QuickFn::LedEffectCycle => "Efx",
         QuickFn::ThemeCycle => "Thm",
+        QuickFn::ZenCycle => "ZEN",
     }
 }
 

@@ -11,6 +11,7 @@ use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::zen::Calm;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 /// The eight themes of the build, in settings order.
@@ -18,7 +19,7 @@ const ALL_THEMES: [&str; 8] = ["mac", "dos", "unix", "modern-a", "modern-b", "co
 
 fn ctx() -> Ctx<'static> {
     // Slots 0 and 3 hold a profile.
-    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001 }
+    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001, zen: Calm::Normal }
 }
 
 /// The menu open from the quick settings (Fn + Start, then Start), on the
@@ -77,6 +78,7 @@ fn the_list() {
             Entry::Dpad,
             Entry::Turbo,
             Entry::Leds,
+            Entry::Zen,
             Entry::Theme,
             Entry::DefaultMode,
             Entry::Save,
@@ -88,7 +90,7 @@ fn the_list() {
     assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Bootsel);
-    assert_eq!((l.menu.cursor, l.menu.top), (9, 5), "the list scrolls");
+    assert_eq!((l.menu.cursor, l.menu.top), (10, 6), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
@@ -130,7 +132,7 @@ fn back_from_a_menu_opened_directly_exits() {
 fn the_list_of_a_model_with_no_fn_key() {
     let ctx = Ctx { model: &S13, ..ctx() };
     let list = entries(&S13);
-    assert_eq!(list.len(), 12);
+    assert_eq!(list.len(), 13);
     assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Profiles]);
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
@@ -145,16 +147,16 @@ fn the_list_of_a_model_with_no_fn_key() {
     // The window: five lines (round 14), it follows the cursor down and up.
     l.open(Open::Menu, 0);
     let mut tops = vec![];
-    for _ in 0..12 {
+    for _ in 0..13 {
         l.press(keys::DOWN, &mut cfg, &ctx);
         tops.push((l.menu.cursor, l.menu.top));
     }
     assert_eq!(
         tops,
-        [(1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (6, 2), (7, 3), (8, 4), (9, 5), (10, 6), (11, 7), (0, 0)]
+        [(1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (6, 2), (7, 3), (8, 4), (9, 5), (10, 6), (11, 7), (12, 8), (0, 0)]
     );
     l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (11, 7));
+    assert_eq!((l.menu.cursor, l.menu.top), (12, 8));
     // Start on "User layer": that layer, which Back leaves for the menu.
     l.open(Open::Menu, 0);
     open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
@@ -673,7 +675,7 @@ fn a_confirms_and_b_l3_r3_go_back() {
     }
     for ok in [OK, keys::B1] {
         let (mut l, mut cfg) = menu();
-        presses(&mut l, &mut cfg, &[keys::UP, keys::UP, keys::UP, keys::UP, keys::UP]);
+        presses(&mut l, &mut cfg, &[keys::UP, keys::UP, keys::UP, keys::UP, keys::UP, keys::UP]);
         assert_eq!(l.menu.entry(&MODEL), Entry::Leds, "the thumb Up moves up");
         presses(&mut l, &mut cfg, &[ok]);
         assert!(matches!(l.menu.page, MenuPage::Leds { .. }), "{ok:?}");
@@ -778,4 +780,66 @@ fn only_the_theme_page_previews_a_look() {
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
     assert_eq!(preview_look(l.menu.page), Some(Look { theme: 1, inverted_bar: None, sidebar: None }));
+}
+
+/// Round 15: the Zen page. Two rows: the state now (Normal, Zen, Off;
+/// around the ends, not saved) and Tap (the global `zen_tap`). Up/Down
+/// pick the row, Left/Right change it; Start keeps both: the state goes
+/// to core 0 in the outcome (it shows once the menu closes), the tap is
+/// a global edit (the floppy); Back drops both.
+#[test]
+fn the_zen_page() {
+    let (mut l, mut cfg) = menu();
+    assert!(cfg.global.zen_tap);
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Zen);
+    assert_eq!(l.menu.page, MenuPage::Zen { row: ZenRow::Now, now: Calm::Normal, tap: true });
+    // Right: Zen, Off, Normal, around; Left back.
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::LEFT]);
+    assert_eq!(l.menu.page, MenuPage::Zen { row: ZenRow::Now, now: Calm::Off, tap: true });
+    // Down: the tap row; Left/Right toggle it; Up: back.
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::RIGHT]);
+    assert_eq!(l.menu.page, MenuPage::Zen { row: ZenRow::Tap, now: Calm::Off, tap: false });
+    presses(&mut l, &mut cfg, &[keys::UP]);
+    assert_eq!(l.menu.page, MenuPage::Zen { row: ZenRow::Now, now: Calm::Off, tap: false });
+    // Back drops both.
+    presses(&mut l, &mut cfg, &[BACK]);
+    assert_eq!((l.menu.page, cfg.global.zen_tap), (MenuPage::List, true));
+    assert!(!cfg.unsaved());
+    // The state only: no config change, the state in the outcome.
+    presses(&mut l, &mut cfg, &[OK, keys::RIGHT]);
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { zen: Some(Calm::Zen), ..Outcome::default() });
+    assert!(!cfg.unsaved());
+    // The page opens on the state as asked (core 1 reads `zen::wanted`).
+    let zen_ctx = Ctx { zen: Calm::Zen, ..ctx() };
+    l.press(OK, &mut cfg, &zen_ctx);
+    assert_eq!(l.menu.page, MenuPage::Zen { row: ZenRow::Now, now: Calm::Zen, tap: true });
+    // Start with nothing changed: nothing.
+    assert_eq!(l.press(OK, &mut cfg, &zen_ctx), Outcome::default());
+    // Both: Off and the tap off, one confirm.
+    l.press(OK, &mut cfg, &zen_ctx);
+    for k in [keys::RIGHT, keys::DOWN, keys::LEFT] {
+        l.press(k, &mut cfg, &zen_ctx);
+    }
+    let out = l.press(OK, &mut cfg, &zen_ctx);
+    assert_eq!(out, Outcome { zen: Some(Calm::Off), changed: true, ..Outcome::default() });
+    assert!(!cfg.global.zen_tap && cfg.unsaved());
+    // The runtime: a Fn tap no longer cycles zen.
+    assert!(!cfg.runtime(&MODEL, Mode::XInput).zen_tap);
+    // The tap on again: the flash's value, nothing unsaved.
+    presses(&mut l, &mut cfg, &[OK, keys::DOWN, keys::RIGHT]);
+    assert_eq!(press(&mut l, &mut cfg, OK), changed());
+    assert!(cfg.global.zen_tap && !cfg.unsaved());
+    // Home on the page: closed, nothing kept.
+    presses(&mut l, &mut cfg, &[OK, keys::RIGHT, keys::DOWN, keys::RIGHT]);
+    assert_eq!(press(&mut l, &mut cfg, EXIT), close());
+    assert!(cfg.global.zen_tap);
+}
+
+/// The Zen page's texts: the same values as pad-screen's (the page's
+/// font is chosen from those).
+#[test]
+fn the_zen_page_texts() {
+    assert_eq!(ZEN_STATES.map(zen_label), pad_screen::menu::ZEN_VALUES);
+    assert_eq!([on_off(true), on_off(false)], pad_screen::menu::TAP_VALUES);
+    assert_eq!(Entry::Zen.label(), "Zen");
 }

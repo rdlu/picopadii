@@ -25,6 +25,11 @@
 //! or a message banner. [`Panel`] keeps what the panel is and says what
 //! to send; the screen sends it.
 //!
+//! Round 15 (owner): the menu's Zen page and the quick settings' ZEN
+//! key set the state too ([`request`]: core 1 asks, core 0 applies it
+//! between two passes); a global setting, `zen_tap`, turns the tap's
+//! cycle off (`config::Runtime::zen_tap`).
+//!
 //! The rules are pure ([`Calm`], [`Panel`]); the host tests include this
 //! file.
 
@@ -167,7 +172,47 @@ pub fn shown() -> Calm {
 }
 
 /// The state set by the taps, a layer open or not.
-#[allow(dead_code)] // The host tests.
 pub fn state() -> Calm {
     Calm::from_code(STATE.load(Ordering::Relaxed))
+}
+
+// --- a state asked for by core 1 (round 15) ------------------------------
+//
+// The menu's Zen page and the quick settings' ZEN key run on core 1, but
+// core 0 owns the state. Core 1 writes a request (the state in bits 0–1,
+// a count in bits 2–7, so the same state asked twice is two requests);
+// core 0 takes it between two passes and writes the request it took to
+// `TAKEN`. One writer per byte, so a load and a store do here too.
+
+static REQUEST: AtomicU8 = AtomicU8::new(0);
+static TAKEN: AtomicU8 = AtomicU8::new(0);
+
+/// The request byte after `prev` that asks for `c`.
+pub const fn next_request(prev: u8, c: Calm) -> u8 {
+    ((prev >> 2).wrapping_add(1) << 2) | c.code()
+}
+
+/// Core 1: set the state to `c` (core 0 applies it before its next
+/// pass; while a layer is open the screen and the lights stay normal,
+/// so it shows when the layer closes).
+pub fn request(c: Calm) {
+    REQUEST.store(next_request(REQUEST.load(Ordering::Relaxed), c), Ordering::Release);
+}
+
+/// Core 0, each pass: a new request, applied to the state (the layer bit
+/// kept).
+pub fn take_request() {
+    let r = REQUEST.load(Ordering::Acquire);
+    if r != TAKEN.load(Ordering::Relaxed) {
+        TAKEN.store(r, Ordering::Relaxed);
+        let s = STATE.load(Ordering::Relaxed);
+        STATE.store(Calm::from_code(r).code() | (s & LAYER_OPEN), Ordering::Relaxed);
+    }
+}
+
+/// Core 1: the state as asked: a request core 0 has not taken yet, else
+/// the state. The Zen page opens on it, the ZEN key cycles from it.
+pub fn wanted() -> Calm {
+    let r = REQUEST.load(Ordering::Relaxed);
+    if r != TAKEN.load(Ordering::Acquire) { Calm::from_code(r) } else { state() }
 }

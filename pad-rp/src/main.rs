@@ -315,6 +315,8 @@ async fn input_task(
         if pass.tapped && zen_tap {
             zen::tap();
         }
+        // The menu's Zen page, the ZEN key (core 1, round 15).
+        zen::take_request();
         if keys.is_open() != layer_open {
             layer_open = keys.is_open();
             zen::set_layer_open(layer_open);

@@ -713,6 +713,15 @@ pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
 pub const RATE: &str = "Rate";
 pub const HOLD: &str = "Hold";
 
+/// The Zen page's labels and values (round 15): the state now, and
+/// whether a Fn tap cycles zen. `Tap`: "Turbo tap" (the S16's Fn key is
+/// its Turbo key) does not fit the 8 px small fonts of DOS and
+/// Commodore with `◀ Off ▶`; the page title says what it taps.
+pub const NOW: &str = "Now";
+pub const TAP: &str = "Tap";
+pub const ZEN_VALUES: [&str; 3] = ["Normal", "Zen", "Off"];
+pub const TAP_VALUES: [&str; 2] = ["On", "Off"];
+
 /// A hold page: the bar with `title`, `line` in the bar font when it fits
 /// (else the small font), a bar under it, filled to `progress` percent
 /// (`None`: empty), and `footer` at the bottom. Returns false if it does
@@ -1203,6 +1212,53 @@ pub(crate) mod tests {
         }
     }
 
+    fn zen_rows<'a>(now: &'a str, tap: &'a str) -> [ValueRow<'a>; 2] {
+        [
+            ValueRow { label: NOW, value: now, choices: &ZEN_VALUES },
+            ValueRow { label: TAP, value: tap, choices: &TAP_VALUES },
+        ]
+    }
+
+    /// The Zen page (round 15): `Now ◀ Normal ▶` and `Tap ◀ On ▶`, the
+    /// selected one framed, in every theme, both bars and both sidebar
+    /// styles, at every value; the theme's own font, the same for every
+    /// value (N15).
+    #[test]
+    fn the_zen_page_fits_in_every_theme() {
+        let title = Title::new(Some(&crate::icons::MOON_BAR), "Zen", true);
+        for theme in theme_variants() {
+            let bar_h = title_bar_h(&theme);
+            assert!(core::ptr::eq(value_page_font(&theme, &zen_rows("", "")), theme.small), "{}", theme.id);
+            for selected in 0..2 {
+                let mut first: Option<std::vec::Vec<bool>> = None;
+                for now in ZEN_VALUES {
+                    for tap in TAP_VALUES {
+                        let mut fb = FrameBuffer::new();
+                        let who = std::format!(
+                            "{} {} {:?} {selected} {now} {tap}",
+                            theme.id,
+                            theme.inverted_bar,
+                            theme.sidebar
+                        );
+                        let rows = zen_rows(now, tap);
+                        assert!(draw_value_page(&mut fb, &theme, title, &rows, selected, &KEEP).unwrap(), "{who}");
+                        assert_footer(&fb, footer_height(&theme, &KEEP), &who);
+                        let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                        assert_eq!(frame_rows, 2, "{who}");
+                        let px: std::vec::Vec<bool> = (bar_h..HEIGHT)
+                            .flat_map(|y| (0..20).map(move |x| (x, y)))
+                            .map(|(x, y)| fb.get(x, y))
+                            .collect();
+                        match &first {
+                            None => first = Some(px),
+                            Some(f) => assert_eq!(f, &px, "{who}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_hold_page_fits_in_every_theme() {
         let back = [Part::Text("Back to leave")];
@@ -1250,7 +1306,7 @@ pub(crate) mod tests {
             let bar_h = title_bar_h(&theme);
             assert!(bar_h < crate::screen::bar_metrics(theme.bar).0, "{}", theme.id);
             type Draw<'a> = &'a dyn Fn(&mut FrameBuffer);
-            let pages: [(&str, Draw); 6] = [
+            let pages: [(&str, Draw); 7] = [
                 ("list", &|fb| {
                     draw_menu_list(fb, &theme, "Menu", true, &full_items(true), 0, 0).unwrap();
                 }),
@@ -1269,6 +1325,10 @@ pub(crate) mod tests {
                     let t = icon(&crate::icons::BOLT_BAR, "Turbo");
                     let rows = turbo_rows("10/s", "3.0 s", &["30/s"], &["10.0 s"]);
                     draw_value_page(fb, &theme, t, &rows, 1, &KEEP).unwrap();
+                }),
+                ("zen", &|fb| {
+                    let t = icon(&crate::icons::MOON_BAR, "Zen");
+                    draw_value_page(fb, &theme, t, &zen_rows("Normal", "On"), 0, &KEEP).unwrap();
                 }),
                 ("bootsel", &|fb| {
                     let t = icon(&crate::icons::CHIP_BAR, "BOOTSEL");

@@ -13,6 +13,7 @@ use pad_rp_host_tests::config::{self, Config, FALLBACK_COMBO_MS};
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::{Entry, MenuPage};
 use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::zen::Calm;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 const QUICK: Page = Page::Keys(Which::Quick);
@@ -20,7 +21,7 @@ const PROFILES: Page = Page::Keys(Which::Profiles);
 
 fn ctx(running: Mode) -> Ctx<'static> {
     // Slots 0–2 hold a profile.
-    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b111 }
+    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b111, zen: Calm::Normal }
 }
 
 /// The quick settings layer open (Fn + Start), on the factory config.
@@ -493,15 +494,45 @@ fn the_keys_page_labels() {
         ["Mode", "SOCD", "Dpad", "LED", "Efx"]
     );
     assert_eq!([at(keys::A2).0, at(keys::S2).0, at(keys::S1).0, at(keys::A1).0], ["Save", "Menu", "Back", "Exit"]);
-    assert_eq!([at(keys::TURBO).0, at(keys::L3).0, at(keys::R3).0, at(keys::L3B).0], ["", "", "", ""]);
+    // Round 15: ZEN on R3.
+    assert_eq!([at(keys::TURBO).0, at(keys::L3).0, at(keys::R3).0, at(keys::L3B).0], ["", "", "ZEN", ""]);
     // Every label is short.
-    for f in [QuickFn::Favorite(15), QuickFn::ThemeCycle, QuickFn::LedEffectCycle] {
+    for f in [QuickFn::Favorite(15), QuickFn::ThemeCycle, QuickFn::LedEffectCycle, QuickFn::ZenCycle] {
         assert!(quick_label(f).len() <= 4);
     }
     // The menu and the prompt show none.
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
     assert_eq!(l.labels(&cfg, &ctx(Mode::XInput)), Labels::NONE);
+}
+
+/// Round 15: the ZEN key (R3) in the quick settings cycles zen → off →
+/// normal from the state as asked, as a Fn tap, also with the tap's
+/// cycle off; it closes the layer (also with "keep open": the state shows
+/// only with the layer closed), the banner says which; no config change.
+#[test]
+fn the_zen_key() {
+    for (from, to, text) in
+        [(Calm::Normal, Calm::Zen, "on"), (Calm::Zen, Calm::Off, "off"), (Calm::Off, Calm::Normal, "normal")]
+    {
+        let (mut l, mut cfg) = open();
+        cfg.global.zen_tap = false;
+        cfg.global.keep_layer_open = true;
+        let c = Ctx { zen: from, ..ctx(Mode::XInput) };
+        let out = l.press(keys::R3, &mut cfg, &c);
+        assert_eq!(
+            out,
+            Outcome { zen: Some(to), close: true, message: Some(Message::Zen(to)), ..Outcome::default() },
+            "{from:?}"
+        );
+        assert!(!l.is_open());
+        assert_eq!(Message::Zen(to).text(), ("Zen", text.try_into().unwrap()));
+        assert!(!cfg.global.zen_tap, "no config change");
+    }
+    // The S13 has R3 too.
+    let s13 = Ctx { model: &S13, ..ctx(Mode::XInput) };
+    let (mut l, mut cfg) = open();
+    assert_eq!(l.press(keys::R3, &mut cfg, &s13).zen, Some(Calm::Zen));
 }
 
 #[test]
