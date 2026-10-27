@@ -863,6 +863,52 @@ fn revert_reads_only_what_it_must() {
     assert_eq!(preset_list(&mut pad), presets);
 }
 
+/// Round 17: on a store worn like the S16's (the globals saved 1700
+/// times), the boot's index (48 loads) and a revert read the flash only
+/// for the keys the store has. A load of a key it lacks reads nothing
+/// (on the pad each such load was a scan of the whole map, about 290 ms).
+#[test]
+fn the_boot_index_and_revert_read_only_stored_keys() {
+    let mut flash = MockFlash::new();
+    {
+        let (mut store, _) = block_on(Store::open(&mut flash, RP2040_REGION)).unwrap();
+        put_section(&mut store, SectionId::Profile(3), &profile_rec(SocdCode::FirstWins));
+        put_section(&mut store, SectionId::ProfileMeta(3), &meta_rec("Three"));
+        for b in 0..1700u32 {
+            let g = GlobalRecord {
+                schema: Some(SCHEMA_VERSION),
+                led_brightness: Some((b % 100) as u8),
+                ..GlobalRecord::default()
+            };
+            put_section(&mut store, SectionId::Global, &g);
+        }
+    }
+
+    // The boot as `main` and core 1 run it.
+    {
+        let (store, _) = block_on(Store::open(&mut flash, RP2040_REGION)).unwrap();
+        let mut store = Flash(store, 0);
+        let r0 = store.0.flash().reads;
+        block_on(config::boot(&mut store.0, &MODEL, None));
+        let mut svc = Service::new(0xC0FFEE);
+        block_on(svc.boot(&mut store, &ENV));
+        let reads = store.0.flash().reads - r0;
+        // 3 loads, then 48; of them only the globals and slot 3's content
+        // and name are stored: one record each, a header and the data.
+        assert_eq!(store.1, 48);
+        assert!(reads <= 3 * 2, "{reads} flash reads for the boot");
+    }
+
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    assert_eq!(pad.profiles().iter().map(|e| e.slot).collect::<Vec<_>>(), [0, 3]);
+    let r0 = pad.flash.0.flash().reads;
+    pad.done(t, 1, &Request::Revert(Revert {}));
+    // The globals, slot 0's name and content (not stored).
+    let reads = pad.flash.0.flash().reads - r0;
+    assert!(reads <= 2, "{reads} flash reads for a revert");
+}
+
 /// A storage that collects the request's seq on EP0 at each load: what
 /// a host sees while core 1 works on it.
 struct Watching<'a, 'f> {

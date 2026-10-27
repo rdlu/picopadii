@@ -6,6 +6,10 @@
 //! kind of cut ([`Cut`]). After each cut: power on, open, and
 //!
 //! - the open finds our map (`Valid`): a cut never formats the region,
+//! - the open finds the stored keys: every key with a value is in its set
+//!   (a key outside the set loads as none with no flash read),
+//! - when the open repairs the map (it writes), a cut at each step of
+//!   that repair leaves all of the above true at the next open,
 //! - the saved key reads back its old value or its new one, exactly,
 //! - every other key reads back its value,
 //! - a save after the cut works and reads back.
@@ -19,10 +23,37 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::*;
-use pad_store::{Error, Opened};
+use pad_store::{Error, MAX_VALUE, Opened, RP2040_REGION, SECTOR};
+use sequential_storage::cache::Cache;
+use sequential_storage::map::{MapConfig, MapStorage};
 
 /// The model: each key's value.
 type Values = BTreeMap<u16, Vec<u8>>;
+
+/// The stored keys that the open found hold every key that the map has:
+/// a map with no cache, over a copy of the flash, loads each key in
+/// `0..keys`. Call it right after the open, before a load changes the
+/// set. Returns the keys in the set that have no value (a save the cut
+/// stopped before its record).
+fn check_keys(store: &mut Mock<'_>, keys: u16, at: &str) -> usize {
+    let set = store.keys().unwrap_or_else(|| panic!("{at}: the open did not find the keys")).to_vec();
+    let mut copy = (**store.flash()).clone();
+    copy.cut_at = None;
+    copy.dead = false;
+    let mut map = MapStorage::<u16, _, _>::new(
+        copy,
+        MapConfig::try_new(RP2040_REGION.start + SECTOR..RP2040_REGION.end).unwrap(),
+        Cache::new_uncached(),
+    );
+    let mut buf = [0u8; MAX_VALUE + 64];
+    let mut extra = 0;
+    for key in 0..keys {
+        let has = block_on(map.fetch_item::<&[u8]>(&mut buf, &key)).unwrap_or_else(|e| panic!("{at}: {e:?}")).is_some();
+        assert!(!has || set.contains(&key), "{at}: key {key} has a value but is not in the set {set:?}");
+        extra += usize::from(!has && set.contains(&key));
+    }
+    extra
+}
 
 fn check_all(store: &mut Mock<'_>, values: &Values, skip: Option<u16>) {
     for (&key, want) in values {
@@ -36,6 +67,8 @@ fn check_all(store: &mut Mock<'_>, values: &Values, skip: Option<u16>) {
 struct Cost {
     saves: u32,
     cuts: u64,
+    /// Cuts in the repair that the open after a cut runs.
+    open_cuts: u64,
     read_old: u64,
     read_new: u64,
     worst_steps: usize,
@@ -89,8 +122,33 @@ fn history(name: &str, plan: &[(u16, usize)]) -> Cost {
                     assert!(block_on(store.store(key, &bytes)).is_err(), "{at}: the cut did not happen");
                 }
                 let mut f = f.power_on();
+                // The open repairs the map when the cut left a page half
+                // erased (it writes): cut that too, at each of its steps.
+                let open_steps = {
+                    let mut g = f.power_on();
+                    let s0 = g.steps;
+                    open(&mut g);
+                    g.steps - s0
+                };
+                for s in 0..open_steps {
+                    for cut in CUTS {
+                        cost.open_cuts += 1;
+                        let at = format!("{at}, the open cut at step {s} {cut:?}");
+                        let mut g = f.power_on();
+                        g.cut_at = Some((g.steps + s, cut));
+                        open(&mut g);
+                        assert!(g.dead, "{at}: the cut did not happen");
+                        let mut g = g.power_on();
+                        let (mut store, opened) = open(&mut g);
+                        assert_eq!(opened, Opened::Valid, "{at}: formatted");
+                        check_keys(&mut store, 38, &at);
+                        assert!(which(&load(&mut store, key), &[old.clone(), Some(bytes.clone())]).is_some(), "{at}");
+                        check_all(&mut store, &values, Some(key));
+                    }
+                }
                 let (mut store, opened) = open(&mut f);
                 assert_eq!(opened, Opened::Valid, "{at}: formatted");
+                check_keys(&mut store, 38, &at);
                 match which(&load(&mut store, key), &[old.clone(), Some(bytes.clone())]) {
                     Some(0) => cost.read_old += 1,
                     Some(_) => cost.read_new += 1,
@@ -166,20 +224,23 @@ fn cuts_in_a_random_history() {
     // Per key: the values it may read as (after a cut, two).
     let mut may: Vec<Vec<Option<Vec<u8>>>> = vec![vec![None]; KEYS as usize];
     let mut generation = 0u32;
-    let (mut cuts, mut load_cuts) = (0, 0);
+    let (mut cuts, mut load_cuts, mut open_cuts, mut extra_keys) = (0, 0, 0, 0);
     let mut cut_last = false;
 
     for round in 0..ROUNDS {
-        // Power on and open: the header is good, so the open only reads.
+        // Power on and open, maybe cut: after a cut, the open's scan of
+        // the keys (or a load) repairs the map, so it may write.
         flash = flash.power_on();
+        if cut_last && next(2) == 0 {
+            flash.cut_at = Some((flash.steps + next(4) as usize, CUTS[next(4) as usize]));
+        }
         let (mut store, opened) = open(&mut flash);
         assert_eq!(opened, Opened::Valid, "round {round}: formatted");
-        // The loads, maybe cut: a load after a cut repairs the map, so it
-        // may write.
-        if cut_last && next(2) == 0 {
-            let at = store.flash().steps + next(4) as usize;
-            store.flash().cut_at = Some((at, CUTS[next(4) as usize]));
+        if store.flash().dead {
+            open_cuts += 1;
+            continue;
         }
+        extra_keys += check_keys(&mut store, KEYS, &format!("round {round}"));
         let mut got = Vec::new();
         for key in 0..KEYS {
             let mut buf = [0u8; pad_store::MAX_VALUE];
@@ -226,7 +287,10 @@ fn cuts_in_a_random_history() {
             may[key as usize] = vec![new];
         }
     }
-    println!("random: {ROUNDS} rounds, {cuts} cuts in a save or a removal, {load_cuts} in a load");
+    println!(
+        "random: {ROUNDS} rounds, {cuts} cuts in a save or a removal, {open_cuts} in an open, {load_cuts} in a load; \
+         {extra_keys} times a key in the set had no value"
+    );
     assert!(cuts > ROUNDS / 8);
 }
 

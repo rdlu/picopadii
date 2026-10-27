@@ -58,6 +58,10 @@ pub struct MockFlash {
     /// Sector erases per sector, over the flash's life.
     pub erases: Vec<u64>,
     pub bytes_written: u64,
+    /// Read calls, and the bytes they read: on the pad each read call is
+    /// an XIP read and a yield to the input loop (`StepFlash`).
+    pub reads: u64,
+    pub bytes_read: u64,
     seed: u64,
 }
 
@@ -76,6 +80,8 @@ impl MockFlash {
             dead: false,
             erases: vec![0; REGION_LEN as usize / SECTOR as usize],
             bytes_written: 0,
+            reads: 0,
+            bytes_read: 0,
             seed: 0x9E37_79B9_7F4A_7C15,
         }
     }
@@ -162,6 +168,8 @@ impl ReadNorFlash for MockFlash {
         }
         let r = self.index(offset, bytes.len());
         bytes.copy_from_slice(&self.data[r]);
+        self.reads += 1;
+        self.bytes_read += bytes.len() as u64;
         Ok(())
     }
 

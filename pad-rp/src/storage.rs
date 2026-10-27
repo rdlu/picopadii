@@ -118,10 +118,11 @@ impl ReadNorFlash for StepFlash {
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
         let r = self.0.blocking_read(offset, bytes);
-        // A load may scan the map (a key that the cache does not know):
-        // many small XIP reads. A yield after each lets the input loop
-        // run between them, so a profile switch does not delay a pass by
-        // the whole scan.
+        // A scan of the map is many small XIP reads: the open's pass over
+        // the keys (before the input runs), or a load when the store does
+        // not know all its keys (`pad_store::Store::keys`). A yield after
+        // each lets the input loop run between them, so such a load does
+        // not delay a pass by the whole scan.
         embassy_futures::yield_now().await;
         r
     }
@@ -299,7 +300,9 @@ pub fn busy() -> bool {
 }
 
 /// Opens the store. The first boot over another firmware formats the
-/// region: 16 sector erases, under a second.
+/// region: 16 sector erases, under a second. On our map the open reads
+/// the map to find the stored keys (`pad_store::Store::open`): plain XIP
+/// reads, before the input task runs.
 pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
     #[cfg_attr(feature = "rp235x", allow(unused_mut, reason = "only the RP2040 reads the unique ID"))]
     let mut flash = StepFlash(Flash::new_blocking(flash));
@@ -318,7 +321,14 @@ pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
         // range outside the flash): a bug.
         Err(e) => defmt::panic!("storage open: {}", e),
     };
-    info!("storage: {} in {} ms", opened, start.elapsed().as_millis());
+    // The keys: their count, or none when the store does not know them
+    // all (then each load of a missing key scans the map).
+    info!(
+        "storage: {} in {} ms, {} keys",
+        opened,
+        start.elapsed().as_millis(),
+        store.keys().map(<[Key]>::len)
+    );
     store
 }
 

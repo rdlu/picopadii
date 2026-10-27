@@ -24,6 +24,12 @@
 //! answers `None`, which means "use the factory default". The header
 //! sector is erased only by a format, so it does not wear.
 //!
+//! The store knows which keys have a value ([`KeySet`], built by one scan
+//! of the map at [`Store::open`]): a load of a key without a value reads
+//! no flash. The open then loads each stored key once, so the map's own
+//! cache knows where its newest record is ([`CACHED_KEYS`]): a later load
+//! of a stored key reads that record only.
+//!
 //! The crate is generic over an `embedded-storage-async` NOR flash with
 //! multiwrite (a written bit may be cleared again, which a record's
 //! removal needs). The firmware passes the embassy-rp flash; the tests
@@ -31,6 +37,8 @@
 
 #![no_std]
 #![warn(clippy::unwrap_used)]
+
+mod keys;
 
 use core::ops::Range;
 
@@ -40,6 +48,9 @@ use sequential_storage::cache::key_pointers::ArrayKeyPointers;
 use sequential_storage::cache::page_pointers::ArrayPagePointers;
 use sequential_storage::cache::page_states::ArrayPageStates;
 use sequential_storage::map::{MapConfig, MapStorage};
+
+pub use keys::KNOWN_KEYS;
+use keys::KeySet;
 
 /// A config section.
 pub type Key = u16;
@@ -70,9 +81,17 @@ fn header(version: u32) -> [u8; HEADER_LEN] {
     h
 }
 
-/// The keys that the cache remembers the place of. More keys work, they
-/// are only found by a scan.
-pub const CACHED_KEYS: usize = 24;
+/// The key that the open loads to repair the map before it scans the
+/// keys ([`Store::open`]). A key no caller stores, so its load scans the
+/// whole map. Storing it is not an error, only slower at the open.
+pub const PROBE: Key = Key::MAX;
+
+/// The keys that the cache remembers the place of: every key of the
+/// config schema (50) and the storage test's. More keys work, they are
+/// only found by a scan. 8 bytes each.
+pub const CACHED_KEYS: usize = 64;
+// The open warms the cache with every key of the set: all must fit.
+const _: () = assert!(KNOWN_KEYS <= CACHED_KEYS);
 
 /// The map's work buffer: the key and the largest value, with room for
 /// the word alignment of any flash (`sequential-storage` pads to its
@@ -164,12 +183,19 @@ pub struct Store<F: MultiwriteNorFlash> {
     map: Option<Map<F>>,
     region: Range<u32>,
     buf: [u8; BUF_LEN],
+    keys: KeySet,
 }
 
 impl<F: MultiwriteNorFlash> Store<F> {
     /// Opens the map in `region` (offsets in `flash`), and formats the
     /// region when its header is not ours. A flash error (the power
     /// going) is an error, never a format.
+    ///
+    /// On our map it then finds the stored keys (one pass over the map)
+    /// and loads each once (see [`Store::keys`]). After a power cut that
+    /// may repair the map first, so the open may write. A failure there
+    /// is not an error of the open: the store then scans the map at each
+    /// load of a key, as it did without the set.
     pub async fn open(mut flash: F, region: Range<u32>) -> Result<(Self, Opened), Error> {
         if region.end.wrapping_sub(region.start) != REGION_LEN
             || !region.start.is_multiple_of(SECTOR)
@@ -180,8 +206,10 @@ impl<F: MultiwriteNorFlash> Store<F> {
         let mut h = [0u8; HEADER_LEN];
         flash.read(region.start, &mut h).await.map_err(|_| Error::Flash)?;
         let map = MapStorage::new(flash, map_config(&region)?, new_cache());
-        let mut store = Store { map: Some(map), region, buf: [0; BUF_LEN] };
+        let mut store = Store { map: Some(map), region, buf: [0; BUF_LEN], keys: KeySet::unknown() };
         let found = if h == header(LAYOUT_VERSION) {
+            store.keys = store.scan_keys().await;
+            store.warm_cache().await;
             return Ok((store, Opened::Valid));
         } else {
             let version = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
@@ -189,6 +217,65 @@ impl<F: MultiwriteNorFlash> Store<F> {
         };
         store.format().await?;
         Ok((store, found))
+    }
+
+    /// The keys that have a value: one pass over every record of the map
+    /// (the cost of one load of a missing key).
+    ///
+    /// After a power cut the map may need a repair first. A load repairs
+    /// the map when it meets the damage, but the record iterator of
+    /// `sequential-storage` 8.0.2 does not (its start returns the
+    /// `Corrupted` of a half-erased page before its repair runs). So when
+    /// the pass fails, a load of [`PROBE`] (a full scan, as no caller
+    /// stores that key) repairs the map, and the pass runs once more. A
+    /// second failure gives the unknown set: every load then scans the
+    /// map and meets the failure itself.
+    async fn scan_keys(&mut self) -> KeySet {
+        if let Some(keys) = self.try_scan_keys().await {
+            return keys;
+        }
+        let (map, buf) = self.parts();
+        if map.fetch_item::<&[u8]>(buf, &PROBE).await.is_err() {
+            return KeySet::unknown();
+        }
+        self.try_scan_keys().await.unwrap_or(KeySet::unknown())
+    }
+
+    async fn try_scan_keys(&mut self) -> Option<KeySet> {
+        let (map, buf) = self.parts();
+        let mut keys = KeySet::empty();
+        let mut items = map.fetch_all_items(buf).await.ok()?;
+        while let Some((key, _)) = items.next::<&[u8]>(buf).await.ok()? {
+            keys.insert(key);
+        }
+        Some(keys)
+    }
+
+    /// Loads each stored key once, so the map's cache knows where its
+    /// newest record is: a later load reads that record only. Each load
+    /// scans back from the newest page to the key's record. The firmware
+    /// opens the store before the input runs, so these reads are plain
+    /// XIP reads with nothing to yield to. An error here is left for the
+    /// later load of that key to meet.
+    async fn warm_cache(&mut self) {
+        let Some(stored) = self.keys.keys() else { return };
+        let mut keys = [0; KNOWN_KEYS];
+        let n = stored.len();
+        keys[..n].copy_from_slice(stored);
+        for key in &keys[..n] {
+            let (map, buf) = self.parts();
+            if map.fetch_item::<&[u8]>(buf, key).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// The keys that have a value, in ascending order. `None` when the
+    /// store does not know them all (more than [`KNOWN_KEYS`], or a scan
+    /// that failed at the open): then a load of any other key scans the
+    /// map. After a failed save the key may be here with no value.
+    pub fn keys(&self) -> Option<&[Key]> {
+        self.keys.keys()
     }
 
     /// Erases the region and writes the header: every key is gone. The
@@ -209,15 +296,21 @@ impl<F: MultiwriteNorFlash> Store<F> {
         // A new cache: the old one describes the erased map.
         let (flash, _) = self.map.take().expect("only format takes the map, and it puts it back").destroy();
         self.map = Some(MapStorage::new(flash, map_config(&region)?, new_cache()));
+        self.keys = KeySet::empty();
         Ok(())
     }
 
     /// Reads the value of `key` into `out`. `Ok(None)`: no value, the
-    /// caller uses the factory default. After a power cut it may repair
-    /// the map first, so it may write.
+    /// caller uses the factory default. A key without a value reads no
+    /// flash. After a power cut it may repair the map first, so it may
+    /// write.
     pub async fn load(&mut self, key: Key, out: &mut [u8]) -> Result<Option<usize>, Error> {
-        let (map, buf) = self.parts();
-        let Some(v) = map.fetch_item::<&[u8]>(buf, &key).await? else {
+        if !self.keys.may_have(key) {
+            return Ok(None);
+        }
+        let map = self.map.as_mut().expect("only format takes the map, and it puts it back");
+        let Some(v) = map.fetch_item::<&[u8]>(&mut self.buf, &key).await? else {
+            self.keys.remove(key);
             return Ok(None);
         };
         let dst = out.get_mut(..v.len()).ok_or(Error::BufferTooSmall(v.len()))?;
@@ -234,6 +327,8 @@ impl<F: MultiwriteNorFlash> Store<F> {
         if bytes.len() > MAX_VALUE {
             return Err(Error::TooBig);
         }
+        // In the set first: a save that fails may still leave the value.
+        self.keys.insert(key);
         let (map, buf) = self.parts();
         map.store_item(buf, &key, &bytes).await?;
         Ok(())
@@ -244,6 +339,8 @@ impl<F: MultiwriteNorFlash> Store<F> {
     pub async fn remove(&mut self, key: Key) -> Result<(), Error> {
         let (map, buf) = self.parts();
         map.remove_item(buf, &key).await?;
+        // Out of the set only now: a removal that fails may leave a value.
+        self.keys.remove(key);
         Ok(())
     }
 
