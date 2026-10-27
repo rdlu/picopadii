@@ -85,6 +85,9 @@ lint warning fails the build.
 - No `unwrap()`/`expect()` outside tests and the host tools, unless the
   value cannot be absent. Then write why in the `expect` message. On the
   pad, a panic resets it.
+  `clippy::unwrap_used` is on at each crate root (`#![warn(…)]`, not in
+  `[workspace.lints]`: Cargo cannot set a lint per target), and the root
+  `clippy.toml` allows unwrap in unit tests.
 - Convert a number for the wire (`pad-proto`, `pad-config`) with
   `try_from`, not `as`, unless the value always fits. Then write why in a
   comment.
