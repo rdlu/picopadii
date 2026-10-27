@@ -538,3 +538,9 @@ Windows that xusb22 still takes the pad with the new serial.
 Windows again with 9af7a9a (four interfaces, serial `PADP`): the Xbox
 360 Controller for Windows starts with no warning and works (owner,
 2026-10-27). Pass.
+
+### The lint branch (8738e03, 2026-10-27)
+
+The workspace lints and the `#[allow]` reasons, no logic change: the four
+modes, SOCD, the screen and the menu, the quick settings, zen and turbo
+work on the S16 (owner). Pass.
