@@ -71,6 +71,19 @@ fn a_picked_mode_becomes_the_default_in_ram() {
     assert!(!next.unsaved());
 }
 
+/// Round 10: HID picked (the default mode unsaved in RAM), then XInput
+/// picked: the default is the flash's again, nothing unsaved.
+#[test]
+fn picking_back_the_saved_mode_leaves_nothing_unsaved() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.edit_global(|g| g.default_mode = InputMode::Hid);
+    let rec = record(&cfg, Handoff { mode: Mode::XInput, ..H });
+    let mut next = Config::factory(&MODEL);
+    handoff::restore(&mut next, &handoff::read(&rec).unwrap(), &MODEL);
+    assert_eq!(next.global.default_mode, InputMode::XInput);
+    assert!(!next.unsaved());
+}
+
 #[test]
 fn the_largest_sections_fit() {
     let mut cfg = Config::factory(&MODEL);

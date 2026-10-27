@@ -147,12 +147,20 @@ pub fn read(rec: &[u8; LEN]) -> Option<Read<'_>> {
 /// the default mode. A carried section that does not resolve (it was
 /// valid when written, so a bug) is left out.
 pub fn restore(cfg: &mut Config, r: &Read<'_>, model: &Model) {
+    // The globals in one edit against the flash's: a carried default mode
+    // that the picked mode undoes is no change (round 10: HID, then back
+    // to XInput, showed the unsaved icon).
+    let mut global = cfg.global.clone();
     if let Some(b) = r.parts[Part::Global as usize] {
         let g = config::global_from(Ok(Some(b)), model);
         if g.issue.is_none() {
-            cfg.edit_global(|x| *x = g.value);
+            global = g.value;
         }
     }
+    if r.handoff.picked {
+        global.default_mode = config::input_mode_of(r.handoff.mode);
+    }
+    cfg.edit_global(|x| *x = global);
     if let Some(b) = r.parts[Part::Meta as usize] {
         let m = config::meta_from(Ok(Some(b)), cfg.slot);
         if m.issue.is_none() {
@@ -164,9 +172,5 @@ pub fn restore(cfg: &mut Config, r: &Read<'_>, model: &Model) {
         if p.issue.is_none() {
             cfg.edit_profile(|x| *x = p.value);
         }
-    }
-    if r.handoff.picked {
-        let mode = config::input_mode_of(r.handoff.mode);
-        cfg.edit_global(|g| g.default_mode = mode);
     }
 }
