@@ -16,7 +16,11 @@
 //! - A write to another slot, to its name, or to an LED preset is kept in
 //!   an **overlay** in RAM (the section's record, re-encoded from the
 //!   resolved value, or "removed"), until `Save` writes it or `Revert`
-//!   drops it. A switch to a slot reads its overlay first. A restart in
+//!   drops it. A switch to a slot loads it from the flash (the
+//!   [`Config`]'s baseline) and lays its overlay over it as RAM edits:
+//!   they leave the overlay and are the active profile's unsaved
+//!   changes from then on (round 11; before, the overlay kept them and
+//!   a save wrote them after the RAM's, over a later edit). A restart in
 //!   another mode carries the [`Config`]'s unsaved parts only
 //!   ([`crate::handoff`]): the overlay is lost then (an open question,
 //!   docs/m2-plan.md).
@@ -225,6 +229,21 @@ fn encode_into<T: Encode<()>>(v: &T, out: &mut [u8]) -> Option<usize> {
     Some(c.position())
 }
 
+/// A section as the flash has it (not the overlay's), as `config::*_from`
+/// takes it.
+async fn flash_fetched<'b, S: Storage>(
+    storage: &mut S,
+    id: SectionId,
+    buf: &'b mut [u8; MAX_SECTION_LEN],
+) -> config::Fetched<'b> {
+    let Some(key) = config::key(id) else { return Ok(None) };
+    match storage.load(key, buf).await {
+        Ok(Some(n)) => Ok(Some(&buf[..n])),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// A slot number that is in range.
 /// A stored profile or meta record of a slot, resolved and encoded as
 /// the full record into `buf` (`GetSection` of a slot that is not the
@@ -250,17 +269,24 @@ fn slot_ok(slot: u8, n: usize) -> Result<(), Error> {
     if (slot as usize) < n { Ok(()) } else { Err(Error::with_text(Code::BadSlot)) }
 }
 
+const NO_SLOT: SlotInfo =
+    SlotInfo { present: false, name: heapless::String::new(), enabled: false, hash: 0, newer: false };
+const NO_PRESET: PresetInfo = PresetInfo { present: false, name: heapless::String::new(), hash: 0, newer: false };
+
 impl Service {
-    pub fn new(seed: u32) -> Self {
+    /// The firmware keeps it in a static (`config_service`), not in the
+    /// config service's task (round 11: its future was built on core 1's
+    /// stack at spawn, 16 KB of a 32 KB stack).
+    pub const fn new(seed: u32) -> Self {
         Self {
-            profiles: core::array::from_fn(|_| SlotInfo::default()),
-            presets: core::array::from_fn(|_| PresetInfo::default()),
+            profiles: [NO_SLOT; MAX_PROFILES],
+            presets: [NO_PRESET; MAX_LED_PRESETS],
             overlay: Vec::new(),
             txn: None,
             staging: [0; STAGING_LEN],
             game: None,
             one_boot: None,
-            tokens: Tokens::default(),
+            tokens: Tokens { newer: None, unsaved: None, reset: None },
             rng: seed | 1,
             profiles_gen: 0,
             entries_crc: 0,
@@ -1122,17 +1148,30 @@ impl Service {
         Ok(())
     }
 
-    /// Makes `slot` the active profile (its overlay first); clears the
-    /// game slot. The unsaved changes of the profile that was active are
-    /// dropped (the caller asked).
+    /// Makes `slot` the active profile, as the flash has it, with its
+    /// overlay laid over it as RAM edits (unsaved while they differ from
+    /// the flash); clears the game slot. The unsaved changes of the
+    /// profile that was active are dropped (the caller asked).
     pub async fn switch<S: Storage>(&mut self, cfg: &mut Config, env: &Env, storage: &mut S, slot: u8) {
         let old = cfg.slot;
-        let (meta, profile) = self.load_slot(storage, env, slot).await;
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let meta = config::meta_from(flash_fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
+        let profile = flash_fetched(storage, SectionId::Profile(slot), &mut buf).await;
+        let profile = config::profile_from(profile, slot, env.model);
         cfg.switch(slot, meta, profile);
+        if let Some(i) = self.overlay.iter().position(|c| c.id == SectionId::ProfileMeta(slot)) {
+            let c = self.overlay.remove(i);
+            let m = config::meta_from(Ok(c.bytes.as_deref()), slot).value;
+            cfg.edit_meta(|x| *x = m);
+        }
+        if let Some(i) = self.overlay.iter().position(|c| c.id == SectionId::Profile(slot)) {
+            let c = self.overlay.remove(i);
+            let p = config::profile_from(Ok(c.bytes.as_deref()), slot, env.model).value;
+            cfg.edit_profile(|x| *x = p);
+        }
         self.game = None;
         // The slot left keeps its index entry from the flash (its unsaved
         // changes are gone).
-        let mut buf = [0u8; MAX_SECTION_LEN];
         self.refresh_profile(storage, env, old, &mut buf).await;
     }
 

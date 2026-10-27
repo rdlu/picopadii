@@ -126,6 +126,10 @@ pub const UNSAVED: Mark =
 /// lines), solid as Cozette's.
 pub const PENDING: Mark = mark(5, &["#####", ".###.", "..#..", ".###.", "#####"]);
 
+/// The gamepad of [`PAD`] at 8 × 5 (its grips' row left out): the
+/// Theme page's sign of the icon sidebar, before the Sidebar row's value.
+pub const PAD_SMALL: Mark = mark(8, &[".######.", "##.###.#", "#...#.##", "##.#####", "##....##"]);
+
 /// ≡, 5 × 7 (Cozette U+2630): the menu, before the title in its bar.
 pub const MENU: Mark = mark(5, &["#####", ".....", ".....", "#####", ".....", ".....", "#####"]);
 /// ≡ at 5 × 5, for a bar whose letters are shorter than 7 rows.

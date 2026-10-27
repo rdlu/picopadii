@@ -147,9 +147,10 @@ pub fn read(rec: &[u8; LEN]) -> Option<Read<'_>> {
 /// the default mode. A carried section that does not resolve (it was
 /// valid when written, so a bug) is left out.
 pub fn restore(cfg: &mut Config, r: &Read<'_>, model: &Model) {
-    // The globals in one edit against the flash's: a carried default mode
-    // that the picked mode undoes is no change (round 10: HID, then back
-    // to XInput, showed the unsaved icon).
+    // The globals in one edit. A part is unsaved only where it differs
+    // from the flash (round 11, `Config`'s baseline): a carried default
+    // mode that the picked mode undoes is no change (round 10: HID, then
+    // back to XInput, showed the unsaved icon).
     let mut global = cfg.global.clone();
     if let Some(b) = r.parts[Part::Global as usize] {
         let g = config::global_from(Ok(Some(b)), model);

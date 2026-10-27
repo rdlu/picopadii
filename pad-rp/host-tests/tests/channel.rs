@@ -794,6 +794,65 @@ fn revert_drops_every_ram_change() {
     assert_eq!(pad.cfg.profile, factory_default(&MODEL));
 }
 
+/// Round 11: a switch to a slot with writes in the overlay loads the
+/// slot from the flash and lays the writes over it: they are the active
+/// profile's unsaved changes (out of the overlay), so their undo is
+/// clean, and a later edit is what a save writes.
+#[test]
+fn a_switch_takes_the_slots_overlay_into_the_ram_config() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = record(&profile_rec(SocdCode::UpPriority));
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(3), &p)], false);
+    seq += 1;
+    pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 3, persist: false, confirm: None }));
+    assert_eq!((pad.cfg.slot, pad.cfg.profile.settings.socd), (3, pad_core::SocdMode::UpPriority));
+    assert_eq!(pad.cfg.unsaved_parts().collect::<Vec<_>>(), [config::Part::Profile]);
+    assert_ne!(pad.status().flags & status_flags::UNSAVED, 0);
+    // A later edit, then a save: the edit is what the flash gets.
+    pad.cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::FirstWins);
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
+    drop(pad);
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    seq += 1;
+    pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 3, persist: false, confirm: None }));
+    assert_eq!(pad.cfg.profile.settings.socd, pad_core::SocdMode::FirstWins);
+
+    // Undo: a slot written in the overlay, switched to, its change undone
+    // in RAM: nothing unsaved.
+    let p = record(&profile_rec(SocdCode::Off));
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(5), &p)], false);
+    seq += 1;
+    pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 5, persist: false, confirm: None }));
+    assert!(pad.cfg.unsaved());
+    pad.cfg.edit_profile(|p| *p = factory_default(&MODEL));
+    assert!(!pad.svc.unsaved(&pad.cfg));
+    pad.publish();
+    assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
+}
+
+/// A host's write that sets the active profile to what the flash has is
+/// no unsaved change.
+#[test]
+fn a_host_write_back_to_the_flash_is_clean() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = record(&profile_rec(SocdCode::FirstWins));
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &p)], false);
+    assert_ne!(pad.status().flags & status_flags::UNSAVED, 0);
+    let back = record(&factory_default(&MODEL).to_record());
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &back)], false);
+    assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
+}
+
 // --- the vendor interface and the events ---------------------------------------------
 
 /// Sends a frame over the vendor OUT endpoint in 64-byte packets, and

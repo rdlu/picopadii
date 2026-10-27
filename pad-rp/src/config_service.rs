@@ -72,6 +72,7 @@ use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
+use static_cell::StaticCell;
 
 const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
@@ -258,6 +259,29 @@ fn publish(cfg: &Config, unsaved: bool, settings: pad_core::Settings, running: M
     snapshot::publish(|s| s.config = view);
 }
 
+/// The control channel's state and its reply buffer, about 17.6 KB
+/// (the overlay, the staging buffer, the slot index, the game slot).
+///
+/// A static, not a local of [`run`] (round 11): a task's locals are its
+/// future, and embassy builds the future on the spawning stack before it
+/// moves it into the task's storage. With these in it, that frame on
+/// core 1's stack was 16 292 B, 92 B under `tools/stack-frames.py`'s
+/// limit (half of the 32 KB stack).
+///
+/// One owner: [`StaticCell::init_with`] hands out the only `&mut`, once
+/// (a second init panics), and only [`run`] calls it; the config service
+/// task is spawned once (its pool has one slot). No `unsafe`. The cell
+/// is in `.bss` (a `ConstStaticCell` would be in `.data`: the value has
+/// non-zero bytes, the `None` of some options, so 17 KB more flash and
+/// a copy at boot), and `init_with` builds the value in place: the
+/// task's frame shows no 17 KB temporary (`tools/stack-frames.py`).
+struct Channel {
+    svc: Service,
+    out: [u8; channel::OUT_LEN],
+}
+
+static CHANNEL: StaticCell<Channel> = StaticCell::new();
+
 /// The service's state besides the config.
 struct State {
     running: Mode,
@@ -265,7 +289,9 @@ struct State {
     layer: Layer,
     message: Option<Message>,
     until_ms: u64,
-    svc: Service,
+    svc: &'static mut Service,
+    /// The channel's reply buffer.
+    out: &'static mut [u8; channel::OUT_LEN],
     env: Env,
     storage: CoreZero,
 }
@@ -358,7 +384,6 @@ impl State {
     /// The channel's requests that wait, one at a time; then what a
     /// request asked for after its reply (a restart).
     async fn serve(&mut self, cfg: &mut Config) {
-        let mut out = [0u8; channel::OUT_LEN];
         let mut after = After::Nothing;
         loop {
             let snap = snapshot::read();
@@ -370,7 +395,7 @@ impl State {
             };
             let random = || RoscRng.next_u32();
             let served =
-                channel::serve(&Shared, &mut self.svc, cfg, &self.env, &mut self.storage, &now, random, &mut out).await;
+                channel::serve(&Shared, self.svc, cfg, &self.env, &mut self.storage, &now, random, self.out).await;
             let Some(s) = served else { break };
             link::IN_WAKE.signal(());
             if s.handled.runtime {
@@ -379,7 +404,7 @@ impl State {
             if s.handled.after != After::Nothing {
                 after = s.handled.after;
             }
-            channel::publish(&Shared, &mut self.svc, cfg, &self.env, self.layer.is_open());
+            channel::publish(&Shared, self.svc, cfg, &self.env, self.layer.is_open());
         }
         if after == After::Nothing {
             return;
@@ -425,13 +450,15 @@ pub async fn run(mut cfg: Config, running: Mode) {
         vendor: running.descriptors().channel_interface().is_some(),
     };
     let seed = RoscRng.next_u32();
+    let Channel { svc, out } = CHANNEL.init_with(|| Channel { svc: Service::new(seed), out: [0; channel::OUT_LEN] });
     let mut st = State {
         running,
         settings: cfg.runtime(&board::MODEL, running).settings,
         layer: Layer::new(),
         message: None,
         until_ms: 0,
-        svc: Service::new(seed),
+        svc,
+        out,
         env,
         storage: CoreZero,
     };
@@ -449,9 +476,9 @@ pub async fn run(mut cfg: Config, running: Mode) {
         }
     }
     link::set_actions(channel::Actions::of(&cfg.profile, &board::MODEL, running));
-    channel::publish(&Shared, &mut st.svc, &cfg, &env, false);
+    channel::publish(&Shared, st.svc, &cfg, &env, false);
     publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
-    let mut watch = Watch::of(&st.svc, &cfg, false);
+    let mut watch = Watch::of(st.svc, &cfg, false);
     loop {
         // Each 20 ms while Start is held on BOOTSEL; until the idle close
         // while a layer is open; else until a wake.
@@ -519,8 +546,8 @@ pub async fn run(mut cfg: Config, running: Mode) {
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
-        channel::publish(&Shared, &mut st.svc, &cfg, &env, st.layer.is_open());
-        let now = Watch::of(&st.svc, &cfg, st.layer.is_open());
+        channel::publish(&Shared, st.svc, &cfg, &env, st.layer.is_open());
+        let now = Watch::of(st.svc, &cfg, st.layer.is_open());
         let time_us = Instant::now().as_micros() as u32;
         for kind in watch.events(&now) {
             channel::push_event(&Shared, time_us, kind);

@@ -15,10 +15,12 @@
 //! prompt, the user layer "to be defined") and `overview-status.png`
 //! (the unsaved icon and the pending-mode mark); for the menu (M2 part
 //! G), `overview-menu.png` (each page with the theme's own bar: the
-//! list, the theme list, the default mode list, the LEDs page with each
+//! list, the Theme page, the default mode list, the LEDs page with each
 //! row selected, BOOTSEL), `overview-menu-pages.png` (the same with the
-//! other bar) and `overview-menu-s13.png` (the list of a model with no
-//! Fn key, with the layers: it scrolls). The shipping themes need no
+//! other bar), `overview-menu-s13.png` (the list of a model with no
+//! Fn key, with the layers: it scrolls) and `overview-menu-theme.png`
+//! (round 11: the Theme page of each theme, each row selected, both
+//! bars, both sidebar styles; it does not depend on the model). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -254,14 +256,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
     // The menu (M2 part G): the list and each entry's page, with the
     // theme's own bar and with the other one; the list of a model with
     // no Fn key.
-    let (mut menu, mut menu_pages, mut menu_s13) = (Vec::new(), Vec::new(), Vec::new());
-    for (at, theme) in themes::THEMES.iter().enumerate() {
+    let (mut menu, mut menu_pages, mut menu_s13, mut menu_theme) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for theme in themes::THEMES.iter() {
         for (tiles, inverted_bar) in [(&mut menu, theme.inverted_bar), (&mut menu_pages, !theme.inverted_bar)] {
             let theme = Theme { inverted_bar, ..**theme };
             let bar = if inverted_bar { "inverted bar" } else { "normal bar" };
             let suffix = if inverted_bar == theme_default_bar(&theme) { "" } else { "-otherbar" };
-            // The current theme is the default one: the check is on Modern B.
-            let current = themes::THEMES.iter().position(|t| t.id == "modern-b").unwrap_or(0);
             for (name, m, label) in [
                 (
                     "menu-list",
@@ -270,8 +270,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ),
                 (
                     "menu-theme",
-                    render(|m| screen::draw_menu_theme(m, theme, at, current).unwrap()),
-                    "Theme: the page in the theme under the cursor".into(),
+                    render(|m| screen::draw_menu_theme(m, theme, 0, usize::from(inverted_bar) + 1, 0).unwrap()),
+                    "Theme: the page in the chosen look".into(),
                 ),
                 ("menu-mode", render(|m| screen::draw_menu_mode(m, theme).unwrap()), "Default mode".into()),
                 ("menu-profiles", render(|m| screen::draw_menu_profiles(m, theme).unwrap()), "Profiles".into()),
@@ -292,6 +292,47 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 let big = save_pair(&out, &format!("{}-{name}{suffix}", theme.id), &m)?;
                 tiles.push((label, big));
             }
+        }
+        // The Theme page (round 11): the theme's own look ("Theme" for
+        // the bar and the sidebar), then the other bar and the other
+        // sidebar style, set, each with its row selected.
+        let own = **theme;
+        let other_sidebar = match own.sidebar {
+            SidebarStyle::Text => SidebarStyle::Icons,
+            SidebarStyle::Icons => SidebarStyle::Text,
+        };
+        let sidebar_value = |s: SidebarStyle| if s == SidebarStyle::Icons { 2 } else { 1 };
+        let bar_value = |inverted: bool| if inverted { 2 } else { 1 };
+        for (name, t, selected, bar, sidebar, label) in [
+            ("menu-theme-own", own, 0, 0, 0, format!("{}: Theme, its own look", own.id)),
+            (
+                "menu-theme-bar",
+                Theme { inverted_bar: !own.inverted_bar, ..own },
+                1,
+                bar_value(!own.inverted_bar),
+                0,
+                "Bar: the other one".into(),
+            ),
+            (
+                "menu-theme-sidebar",
+                Theme { sidebar: other_sidebar, ..own },
+                2,
+                0,
+                sidebar_value(other_sidebar),
+                "Sidebar: the other style".into(),
+            ),
+            (
+                "menu-theme-both",
+                Theme { inverted_bar: !own.inverted_bar, sidebar: other_sidebar, ..own },
+                2,
+                bar_value(!own.inverted_bar),
+                sidebar_value(other_sidebar),
+                "both set".into(),
+            ),
+        ] {
+            let m = render(|m| screen::draw_menu_theme(m, t, selected, bar, sidebar).unwrap());
+            let big = save_pair(&out, &format!("{}-{name}", own.id), &m)?;
+            menu_theme.push((label, big));
         }
         let theme = **theme;
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
@@ -333,6 +374,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu, "overview-menu.png"),
         (menu_pages, "overview-menu-pages.png"),
         (menu_s13, "overview-menu-s13.png"),
+        (menu_theme, "overview-menu-theme.png"),
     ] {
         if tiles.is_empty() {
             continue;

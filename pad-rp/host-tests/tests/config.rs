@@ -402,6 +402,81 @@ fn config_gen_and_unsaved() {
     assert!(!cfg.unsaved_parts().any(|p| p == Part::Profile));
 }
 
+/// Round 11: unsaved means "differs from the flash". A change and its
+/// undo leave nothing unsaved, in each part; `config_gen` still counts
+/// both changes.
+#[test]
+fn a_change_and_its_undo_leave_nothing_unsaved() {
+    let mut cfg = Config::factory(&MODEL);
+    let socd = cfg.profile.settings.socd;
+    cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::Neutral);
+    assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [Part::Profile]);
+    cfg.edit_profile(|p| p.settings.socd = socd);
+    assert!(!cfg.unsaved());
+    assert_eq!(cfg.generation(), 2);
+
+    // Two parts changed, one changed back: only the other is unsaved.
+    cfg.edit_global(|g| g.led_brightness = 80);
+    cfg.edit_meta(|m| m.name = "Main".try_into().unwrap());
+    cfg.edit_global(|g| g.led_brightness = DEFAULT_LED_BRIGHTNESS);
+    assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [Part::Meta]);
+    assert!(cfg.switch_loses_changes());
+    cfg.edit_meta(|m| m.name = factory_meta().name);
+    assert!(!cfg.unsaved() && !cfg.switch_loses_changes());
+}
+
+/// After a save the saved values are the baseline: a change is unsaved,
+/// its undo is clean, and the values before the save are a change now.
+#[test]
+fn a_save_moves_the_baseline() {
+    let mut flash = MockFlash::new();
+    let (mut store, _) = mock::open(&mut flash);
+    let mut cfg = boot(&mut store).config;
+    cfg.edit_global(|g| g.led_brightness = 40);
+    assert!(save(&mut cfg, &mut store, false).iter().all(Result::is_ok));
+    assert!(!cfg.unsaved());
+    cfg.edit_global(|g| g.led_brightness = 50);
+    assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [Part::Global]);
+    cfg.edit_global(|g| g.led_brightness = 40);
+    assert!(!cfg.unsaved(), "back to the saved value");
+    cfg.edit_global(|g| g.led_brightness = DEFAULT_LED_BRIGHTNESS);
+    assert!(cfg.unsaved(), "the factory value is not the flash's any more");
+    // A boot from that flash agrees.
+    let mut again = boot(&mut store).config;
+    assert_eq!(again.global.led_brightness, 40);
+    again.edit_global(|g| g.led_brightness = 40);
+    assert!(!again.unsaved());
+}
+
+/// A switch loads the slot as the flash has it: its baseline. A change
+/// to the new slot and its undo are clean; a revert is clean.
+#[test]
+fn a_switch_and_a_revert_set_the_baseline() {
+    let mut flash = MockFlash::new();
+    let (mut store, _) = mock::open(&mut flash);
+    put(&mut store, SectionId::Profile(2), &fight());
+    let mut cfg = boot(&mut store).config;
+    switch(&mut cfg, &mut store, 2);
+    assert!(!cfg.unsaved());
+    let socd = cfg.profile.settings.socd;
+    cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::FirstWins);
+    cfg.edit_profile(|p| p.settings.socd = socd);
+    assert!(!cfg.unsaved());
+    // The factory profile is a change on this slot.
+    cfg.edit_profile(|p| *p = factory_default(&MODEL));
+    assert!(cfg.switch_loses_changes());
+    // Revert: the flash's again, clean.
+    cfg.edit_global(|g| g.led_brightness = 5);
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let g = config::global_from(fetch(&mut store, SectionId::Global, &mut buf), &MODEL);
+    let m = config::meta_from(fetch(&mut store, SectionId::ProfileMeta(2), &mut buf), 2);
+    let p = config::profile_from(fetch(&mut store, SectionId::Profile(2), &mut buf), 2, &MODEL);
+    cfg.revert(g, m, p);
+    assert!(!cfg.unsaved());
+    cfg.edit_global(|g| g.led_brightness = 5);
+    assert!(cfg.unsaved());
+}
+
 #[test]
 fn a_switch_drops_the_old_profiles_unsaved_changes_but_not_the_globals() {
     let mut flash = MockFlash::new();

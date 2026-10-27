@@ -8,14 +8,18 @@
 //!   fits. The selected entry is framed (1 px, 1 px away from the ink: the
 //!   history's held mark; inverted text did not read well in the 3 × 5
 //!   font).
-//! - **A list page** ([`draw_list_page`]): the theme list and the
-//!   default mode list. The same bar and frame; a check before the
+//! - **A list page** ([`draw_list_page`]): the default mode list, the
+//!   profiles, the input mode, SOCD and D-pad lists. The same bar and frame; a check before the
 //!   current choice, a tag at the right (`now`), an optional line of
 //!   text at the bottom ([`Part`]s: a hint or a note). Past [`VISIBLE`]
 //!   lines a list scrolls, with a scroll mark at the right.
 //! - **The LEDs page** ([`draw_leds_page`]): two framed rows, the effect
 //!   (`Effect ◀ Pressed ▶`) and the brightness (`Brightness 60%` over ten
 //!   cells).
+//! - **The Theme page** ([`draw_theme_page`], round 11): three framed
+//!   rows in the LEDs page's style, `Theme ◀ Modern B ▶`, `Bar ◀ Normal
+//!   ▶`, `Sidebar ◀ Icons ▶`, the whole page in the theme, bar and
+//!   sidebar style it shows.
 //! - **A hold page** ([`draw_hold_page`]): BOOTSEL: a line in the bar
 //!   font and a bar that fills while the key is held.
 //!
@@ -28,10 +32,10 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use crate::font::Font;
-use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, mark};
+use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, PAD_SMALL, mark};
 use crate::screen::{BAR_INK, bar_metrics, draw_bar, draw_bar_lead};
 use crate::system::{LABEL_INK, font_for, fonts};
-use crate::themes::Theme;
+use crate::themes::{SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
 
 /// ◀ and ▶, 3 × 5.
@@ -320,7 +324,7 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
 #[derive(Clone, Copy, Debug)]
 pub struct Row<'a> {
     pub text: &'a str,
-    /// The line's own font (the theme list: each theme's name in its own
+    /// The line's own font (round 8: the theme list, each theme's name in its own
     /// small font); `None`: the page's.
     pub font: Option<&'static Font>,
     /// At the right, in the page's font (`now`); "" for none.
@@ -499,6 +503,142 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     Ok(wide(font) && bar_h + total <= bottom && footer_fits)
 }
 
+/// The Theme page's labels (round 11).
+pub const THEME: &str = "Theme";
+pub const BAR: &str = "Bar";
+pub const SIDEBAR: &str = "Sidebar";
+/// The Bar row's values, in the order pad-rp's menu cycles them:
+/// "Theme" is the setting not set (the theme's own choice).
+pub const BAR_VALUES: [&str; 3] = ["Theme", "Normal", "Inverted"];
+/// The Sidebar row's values, the same way.
+pub const SIDEBAR_VALUES: [&str; 3] = ["Theme", "Text", "Icons"];
+
+/// The Theme page's rows, values and font: the font fits every value of
+/// the Bar and Sidebar rows, so Left/Right there do not change it (N15).
+#[derive(Clone, Copy, Debug)]
+pub struct ThemeLayout {
+    /// The labels and the Bar and Sidebar values.
+    pub font: &'static Font,
+    /// The theme's name in its own small font (else in `font`).
+    pub own: bool,
+    /// The bottom line shows (it is left out where it does not fit).
+    pub footer: bool,
+    /// The first row's content top, the pitch, the rows' ink above and
+    /// below the baseline.
+    pub first: i32,
+    pub pitch: i32,
+    pub up: i32,
+    pub down: i32,
+    pub fits: bool,
+}
+
+/// The width of a value `◀ [mark ]text ▶`: the arrows and spaces in
+/// `font`, the text in `text_font`.
+fn value_width(font: &Font, text_font: &Font, mark: Option<&Mark>, text: &str) -> i32 {
+    LEFT.w + 1 + 2 * font.width(" ") + mark.map_or(0, |m| m.w + 2) + text_font.width(text) + RIGHT.w + 1
+}
+
+/// The layout of the Theme page in `theme` (the theme shown, with the bar
+/// and sidebar shown): the theme's small font if the rows fit in it,
+/// with the bottom line if it fits too, else the narrow font.
+pub fn theme_layout(theme: &Theme, footer: &[Part]) -> ThemeLayout {
+    let (bar_h, _) = bar_metrics(theme.bar);
+    let right = WIDTH - ICON_X;
+    let try_font = |font: &'static Font, with_footer: bool| {
+        let row = |label: &str, w: i32| ICON_X + font.width(label) + VALUE_GAP + w <= right;
+        let own = row(THEME, value_width(font, theme.small, None, theme.short));
+        let name_font = if own { theme.small } else { font };
+        let wide = row(THEME, value_width(font, name_font, None, theme.short))
+            && BAR_VALUES.iter().all(|v| row(BAR, value_width(font, font, None, v)))
+            && SIDEBAR_VALUES.iter().all(|v| row(SIDEBAR, value_width(font, font, Some(&PAD_SMALL), v)));
+        let (mut up, mut down) = font.ink(LABEL_INK);
+        let (nu, nd) = name_font.ink(theme.short);
+        (up, down) = (up.max(nu).max(PAD_SMALL.h), down.max(nd));
+        let foot = footer_font(theme, footer);
+        let foot_fits = MARGIN + line_width(foot, footer) <= WIDTH - MARGIN;
+        let bottom = HEIGHT - if with_footer { footer_height_in(foot, footer) } else { 0 };
+        let r = rows(bar_h, bottom, 3, up + down);
+        let fits = wide && r.fits && (!with_footer || foot_fits);
+        ThemeLayout { font, own, footer: with_footer, first: r.first, pitch: r.pitch, up, down, fits }
+    };
+    // The theme's own font before the hint: the page previews the theme.
+    let mut last = try_font(theme.small, false);
+    for (font, with_footer) in fonts(theme).flat_map(|f| [(f, true), (f, false)]) {
+        last = try_font(font, with_footer);
+        if last.fits {
+            return last;
+        }
+    }
+    last
+}
+
+/// Draws `◀ [mark ]text ▶` ending at `right` on `baseline`.
+#[allow(clippy::too_many_arguments)]
+fn draw_value<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    font: &Font,
+    text_font: &Font,
+    mark: Option<&Mark>,
+    text: &str,
+    right: i32,
+    baseline: i32,
+) -> Result<(), D::Error> {
+    let mut x = right - value_width(font, text_font, mark, text);
+    draw_on_caps(target, &LEFT, font, x, baseline)?;
+    x += LEFT.w + 1 + font.width(" ");
+    if let Some(m) = mark {
+        draw_on_caps(target, m, font, x, baseline)?;
+        x += m.w + 2;
+    }
+    x = text_font.draw(target, text, Point::new(x, baseline), BinaryColor::On)?;
+    x += font.width(" ");
+    draw_on_caps(target, &RIGHT, font, x, baseline)
+}
+
+/// The Theme page (round 11, owner: in the style of the LEDs page):
+/// three rows, the one at `selected` framed: `Theme ◀ Modern B ▶` (the
+/// name in the theme's own small font where it fits), `Bar ◀ Normal ▶`
+/// and `Sidebar ◀ Icons ▶` ([`BAR_VALUES`], [`SIDEBAR_VALUES`] by
+/// `bar` and `sidebar`). `theme` is the theme shown, with the bar and
+/// the sidebar style shown: the whole page is drawn in it. The sidebar
+/// is not on this page; where the shown style is the icon sidebar, the
+/// sidebar value has the icon sidebar's gamepad before it. `footer` at
+/// the bottom where it fits. Returns false if the page does not fit.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: &str,
+    unsaved: bool,
+    selected: usize,
+    bar: usize,
+    sidebar: usize,
+    footer: &[Part],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    draw_bar(target, theme, bar_metrics(theme.bar), title, unsaved)?;
+    let l = theme_layout(theme, footer);
+    let right = WIDTH - ICON_X;
+    let icons = theme.sidebar == SidebarStyle::Icons;
+    let name_font = if l.own { theme.small } else { l.font };
+    let rows: [(&str, &Font, Option<&Mark>, &str); 3] = [
+        (THEME, name_font, None, theme.short),
+        (BAR, l.font, None, BAR_VALUES.get(bar).copied().unwrap_or("")),
+        (SIDEBAR, l.font, icons.then_some(&PAD_SMALL), SIDEBAR_VALUES.get(sidebar).copied().unwrap_or("")),
+    ];
+    for (i, (label, text_font, mark, value)) in rows.into_iter().enumerate() {
+        let y = l.first + i as i32 * l.pitch;
+        let baseline = y + l.up;
+        l.font.draw(target, label, Point::new(ICON_X, baseline), BinaryColor::On)?;
+        draw_value(target, l.font, text_font, mark, value, right, baseline)?;
+        if i == selected {
+            draw_frame(target, y, l.up + l.down, WIDTH)?;
+        }
+    }
+    let footer_fits = if l.footer { draw_footer(target, footer_font(theme, footer), footer)? } else { true };
+    Ok(l.fits && footer_fits && selected < 3)
+}
+
 /// A hold page: the bar with `title`, `line` in the bar font when it fits
 /// (else the small font), a bar under it, filled to `progress` percent
 /// (`None`: empty), and `footer` at the bottom. Returns false if it does
@@ -645,9 +785,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// The theme list (pad-rp's screen): each name in its theme's small
-    /// font, the page in the theme under the cursor.
-    pub(crate) fn theme_rows(current: usize) -> std::vec::Vec<Row<'static>> {
+    /// A list page whose lines each have their own font (the round 8
+    /// theme list): each theme's name in its small font.
+    fn own_font_rows(current: usize) -> std::vec::Vec<Row<'static>> {
         THEMES
             .iter()
             .enumerate()
@@ -672,12 +812,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_theme_list_fits_in_every_theme() {
+    fn a_list_with_own_fonts_scrolls_in_every_theme() {
         let n = THEMES.len();
         assert!(n > VISIBLE, "the list scrolls");
         for theme in each_theme() {
             for (cursor, top) in [(0, 0), (3, 0), (4, 1), (n - 1, n - VISIBLE)] {
-                let rows = theme_rows(2);
+                let rows = own_font_rows(2);
                 let mut fb = FrameBuffer::new();
                 let who = std::format!("{} {cursor} {top}", theme.id);
                 assert!(draw_list_page(&mut fb, &theme, "Theme", true, &rows, cursor, top, &[]).unwrap(), "{who}");
@@ -688,6 +828,82 @@ pub(crate) mod tests {
                 assert!(last < HEIGHT, "{who}");
                 assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
             }
+        }
+    }
+
+    /// Every theme with the bar either way and either sidebar style: the
+    /// Theme page as pad-rp's screen draws it.
+    pub(crate) fn theme_variants() -> impl Iterator<Item = Theme> {
+        each_theme().flat_map(|t| [SidebarStyle::Text, SidebarStyle::Icons].map(|sidebar| Theme { sidebar, ..t }))
+    }
+
+    /// The Theme page (round 11) fits in every theme, bar and sidebar
+    /// style, with every row selected and every value: the frame on the
+    /// selected row, inside the screen, below the bar.
+    #[test]
+    fn the_theme_page_fits_in_every_theme() {
+        for theme in theme_variants() {
+            let l = theme_layout(&theme, &KEEP);
+            for selected in 0..3 {
+                for bar in 0..BAR_VALUES.len() {
+                    for sidebar in 0..SIDEBAR_VALUES.len() {
+                        let mut fb = FrameBuffer::new();
+                        let who = std::format!("{} {:?} {selected} {bar} {sidebar}", theme.id, theme.sidebar);
+                        let ok = draw_theme_page(&mut fb, &theme, "Theme", true, selected, bar, sidebar, &KEEP);
+                        assert!(ok.unwrap(), "{who}: {l:?}");
+                        let y = l.first + selected as i32 * l.pitch;
+                        assert_frame(&fb, &theme, y, l.up + l.down, WIDTH, &who);
+                        let (bar_h, _) = bar_metrics(theme.bar);
+                        let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                        assert_eq!(frame_rows, 2, "{who}");
+                        if l.footer {
+                            assert_footer(&fb, footer_height(&theme, &KEEP), &who);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// N15 for the Theme page: Left/Right on the Bar and Sidebar rows (and
+    /// the sidebar style they give) do not change the page's font; the
+    /// labels' pixels below the bar stay the same.
+    #[test]
+    fn the_theme_page_keeps_its_font_for_every_value() {
+        for theme in each_theme() {
+            let (bar_h, _) = bar_metrics(theme.bar);
+            let mut first: Option<std::vec::Vec<bool>> = None;
+            for sidebar_style in [SidebarStyle::Text, SidebarStyle::Icons] {
+                let theme = Theme { sidebar: sidebar_style, ..theme };
+                for bar in 0..BAR_VALUES.len() {
+                    for sidebar in 0..SIDEBAR_VALUES.len() {
+                        let mut fb = FrameBuffer::new();
+                        draw_theme_page(&mut fb, &theme, "Theme", false, 1, bar, sidebar, &KEEP).unwrap();
+                        let px: std::vec::Vec<bool> = (bar_h..HEIGHT)
+                            .flat_map(|y| (0..40).map(move |x| (x, y)))
+                            .map(|(x, y)| fb.get(x, y))
+                            .collect();
+                        match &first {
+                            None => first = Some(px),
+                            Some(f) => assert_eq!(f, &px, "{} {bar} {sidebar}", theme.id),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Each theme's name in its own small font where the row fits it:
+    /// always where the page is in the theme's small font.
+    #[test]
+    fn the_theme_page_names_each_theme_in_its_font() {
+        for theme in theme_variants() {
+            let l = theme_layout(&theme, &KEEP);
+            if core::ptr::eq(l.font, theme.small) {
+                assert!(l.own, "{}", theme.id);
+            }
+            // Today every shipping theme fits its name and the hint.
+            assert!(l.own && l.footer, "{}: {l:?}", theme.id);
         }
     }
 

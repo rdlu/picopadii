@@ -33,9 +33,16 @@
 //!     the running one it becomes the default mode.
 //!   - *SOCD*, *D-pad*: the modes of the active profile, the current one
 //!     checked; confirm sets it (RAM).
-//!   - *Theme*: a list of the build's themes, [`VISIBLE`] lines at a
-//!     time (it scrolls). Up/Down move; the screen draws the page in the
-//!     theme under the cursor.
+//!   - *Theme*, three rows ([`ThemeRow`], round 11, owner: in the style
+//!     of the LEDs entry): the theme, the bar (normal or inverted) and
+//!     the sidebar (text or icons). Up/Down select the row, Left/Right
+//!     change its value (the theme through the build's themes, around
+//!     the ends). The bar and the sidebar have a first value "Theme":
+//!     the setting not set, the theme's own choice ([`BAR_CHOICES`],
+//!     [`SIDEBAR_CHOICES`]); a setting left there stays not set. The
+//!     screen draws the whole page in the chosen theme with the chosen
+//!     bar and sidebar ([`preview_look`]). Confirm keeps all three, back
+//!     drops all three.
 //!   - *Default mode*: a list of XInput, HID, keyboard, Switch (not learn
 //!     mode). Start makes it the global default mode, used at the next
 //!     plug-in; no restart here (the layer's input mode picker does that).
@@ -67,7 +74,7 @@ use crate::mode::Mode;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES};
+use pad_config::{DEFAULT_THEME, LedEffect, LedSetting, MAX_PROFILES, Sidebar};
 use pad_core::{DpadMode, SocdMode};
 
 /// A confirm key of the menu: Start, or A (B1).
@@ -84,7 +91,7 @@ pub fn goes_back(key: KeyId) -> bool {
 /// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
 
-/// The lines of a list that show at once (the theme list scrolls).
+/// The lines of a list that show at once (a longer one scrolls).
 pub const VISIBLE: u8 = 4;
 
 /// The entries of the list.
@@ -208,6 +215,46 @@ pub enum Hold {
     Since(u64),
 }
 
+/// The rows of the Theme entry.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThemeRow {
+    Theme,
+    Bar,
+    Sidebar,
+}
+
+impl ThemeRow {
+    /// The row's index on the page, from the top.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    const fn step(self, forward: bool) -> Self {
+        match (self, forward) {
+            (ThemeRow::Theme, true) | (ThemeRow::Sidebar, false) => ThemeRow::Bar,
+            (ThemeRow::Bar, true) | (ThemeRow::Theme, false) => ThemeRow::Sidebar,
+            (ThemeRow::Sidebar, true) | (ThemeRow::Bar, false) => ThemeRow::Theme,
+        }
+    }
+}
+
+/// The Bar row's values, in the order Left/Right cycle them: not set
+/// (the theme's own choice, shown "Theme"), normal, inverted. The same
+/// order as pad-screen's `menu::BAR_VALUES`.
+pub const BAR_CHOICES: [Option<bool>; 3] = [None, Some(false), Some(true)];
+/// The Sidebar row's values: not set, text, icons (pad-screen's
+/// `menu::SIDEBAR_VALUES`).
+pub const SIDEBAR_CHOICES: [Option<Sidebar>; 3] = [None, Some(Sidebar::Text), Some(Sidebar::Icons)];
+
+/// The look a page draws in: the theme (its index in the build's
+/// themes) and the bar and sidebar settings over its own choices.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Look {
+    pub theme: u8,
+    pub inverted_bar: Option<bool>,
+    pub sidebar: Option<Sidebar>,
+}
+
 /// The rows of the LEDs entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LedRow {
@@ -235,11 +282,13 @@ pub enum MenuPage {
     Dpad {
         at: u8,
     },
-    /// `at`: the index in the build's themes (`Ctx::themes`); `top`: the
-    /// first one shown.
+    /// `at`: the index in the build's themes (`Ctx::themes`); `bar`,
+    /// `sidebar`: the settings as chosen (`None`: the theme's own).
     Theme {
+        row: ThemeRow,
         at: u8,
-        top: u8,
+        bar: Option<bool>,
+        sidebar: Option<Sidebar>,
     },
     /// `at`: the index in [`MODES`].
     DefaultMode {
@@ -429,10 +478,12 @@ impl Layer {
                         Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
                         Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
                         Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
-                        Entry::Theme => {
-                            let at = theme_at(cfg, ctx);
-                            MenuPage::Theme { at, top: scroll(0, at, ctx.themes.len()) }
-                        }
+                        Entry::Theme => MenuPage::Theme {
+                            row: ThemeRow::Theme,
+                            at: theme_at(cfg, ctx),
+                            bar: cfg.global.inverted_bar,
+                            sidebar: cfg.global.sidebar,
+                        },
                         Entry::DefaultMode => {
                             let now = config::mode_of(cfg.global.default_mode);
                             MenuPage::DefaultMode { at: index_of(&MODES, &now) }
@@ -498,20 +549,44 @@ impl Layer {
                     return Outcome { changed: true, ..Outcome::default() };
                 }
             }
-            MenuPage::Theme { at, top } => {
-                if vertical {
-                    let at = step(at, ctx.themes.len(), forward);
-                    m.page = MenuPage::Theme { at, top: scroll(top, at, ctx.themes.len()) };
-                } else if ok {
+            MenuPage::Theme { row, at, bar, sidebar } => match d {
+                Some(Dir::Up | Dir::Down) => m.page = MenuPage::Theme { row: row.step(forward), at, bar, sidebar },
+                Some(Dir::Left | Dir::Right) => {
+                    m.page = match row {
+                        ThemeRow::Theme => {
+                            MenuPage::Theme { row, at: step(at, ctx.themes.len(), forward), bar, sidebar }
+                        }
+                        ThemeRow::Bar => {
+                            let i = step(index_of(&BAR_CHOICES, &bar), BAR_CHOICES.len(), forward);
+                            MenuPage::Theme { row, at, bar: BAR_CHOICES[i as usize], sidebar }
+                        }
+                        ThemeRow::Sidebar => {
+                            let i = step(index_of(&SIDEBAR_CHOICES, &sidebar), SIDEBAR_CHOICES.len(), forward);
+                            MenuPage::Theme { row, at, bar, sidebar: SIDEBAR_CHOICES[i as usize] }
+                        }
+                    };
+                }
+                None if ok => {
                     m.page = MenuPage::List;
-                    let Some(id) = ctx.themes.get(at as usize) else { return Outcome::default() };
-                    if cfg.global.theme.as_str() == *id {
+                    // A theme this build does not have (the configured one
+                    // was unknown and the cursor never moved) stays.
+                    let theme = match ctx.themes.get(at as usize) {
+                        Some(id) if theme_at(cfg, ctx) != at => String::try_from(*id).unwrap_or_default(),
+                        _ => cfg.global.theme.clone(),
+                    };
+                    let g = &cfg.global;
+                    if (&g.theme, g.inverted_bar, g.sidebar) == (&theme, bar, sidebar) {
                         return Outcome::default();
                     }
-                    cfg.edit_global(|g| g.theme = String::try_from(*id).unwrap_or_default());
+                    cfg.edit_global(|g| {
+                        g.theme = theme;
+                        g.inverted_bar = bar;
+                        g.sidebar = sidebar;
+                    });
                     return Outcome { changed: true, ..Outcome::default() };
                 }
-            }
+                None => {}
+            },
             MenuPage::DefaultMode { at } => {
                 if vertical {
                     m.page = MenuPage::DefaultMode { at: step(at, MODES.len(), forward) };
@@ -607,11 +682,12 @@ impl Layer {
     }
 }
 
-/// The theme a menu page draws in, if not the configured one: only the
-/// Theme page previews the theme under its cursor (round 9, N15).
-pub fn preview_theme(page: MenuPage) -> Option<u8> {
+/// The look a menu page draws in, if not the configured one: only the
+/// Theme page previews its choices (round 9, N15; round 11: the bar and
+/// the sidebar too).
+pub fn preview_look(page: MenuPage) -> Option<Look> {
     match page {
-        MenuPage::Theme { at, .. } => Some(at),
+        MenuPage::Theme { at, bar, sidebar, .. } => Some(Look { theme: at, inverted_bar: bar, sidebar }),
         _ => None,
     }
 }

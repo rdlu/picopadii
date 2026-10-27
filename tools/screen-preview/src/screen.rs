@@ -12,7 +12,6 @@ use pad_screen::icons::{
     BarIcon, CHIP, DISPLAY, DPAD, PAD, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SUN, USER, USER_BAR,
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
-use pad_screen::themes;
 use pad_screen::{
     HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Row, Theme, View, WIDTH, WhichKey,
 };
@@ -303,25 +302,19 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// The theme list: the page in `theme` (the one under the cursor, `at`
-/// in the build's themes, with the user's bar setting), each name in its
-/// own theme's small font, the current one (`current`) checked.
+/// The Theme page (round 11): the page in `theme` (the chosen theme with
+/// the chosen bar and sidebar style), the row `selected` framed, the
+/// Bar and Sidebar values by index (`pad_screen::menu::BAR_VALUES`).
 pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: Theme,
-    at: usize,
-    current: usize,
+    selected: usize,
+    bar: usize,
+    sidebar: usize,
 ) -> Result<(), D::Error> {
-    let rows: Vec<Row> = themes::THEMES
-        .iter()
-        .enumerate()
-        .map(|(i, t)| Row { text: t.short, font: Some(t.small), tag: "", checked: i == current })
-        .collect();
-    // pad-rp's menu keeps the window: here the one that ends at `at`, or
-    // starts at 0.
-    let top = (at + 1).saturating_sub(pad_screen::menu::VISIBLE);
-    let fits = pad_screen::draw_list_page(target, &theme, "Theme", false, &rows, at, top, &[])?;
-    assert!(fits, "{}: the theme list does not fit", theme.id);
+    let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    let fits = pad_screen::draw_theme_page(target, &theme, "Theme", false, selected, bar, sidebar, &keep)?;
+    assert!(fits, "{}: the Theme page does not fit", theme.id);
     Ok(())
 }
 

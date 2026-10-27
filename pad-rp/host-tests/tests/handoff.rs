@@ -84,6 +84,39 @@ fn picking_back_the_saved_mode_leaves_nothing_unsaved() {
     assert!(!next.unsaved());
 }
 
+/// Round 11: the restored parts are unsaved only where they differ from
+/// the flash of the next boot, and their undo after the restart is
+/// clean.
+#[test]
+fn restored_parts_compare_with_the_flash() {
+    let mut flash = MockFlash::new();
+    let (mut store, _) = mock::open(&mut flash);
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    // The flash has brightness 40.
+    let mut cfg = block_on(config::boot(&mut store, &MODEL, None)).config;
+    cfg.edit_global(|g| g.led_brightness = 40);
+    let (key, n, _) = cfg.encode(&MODEL, config::Part::Global, &mut buf, false).unwrap();
+    block_on(store.store(key, &buf[..n])).unwrap();
+    // A RAM change to 90, then a restart in HID (not picked).
+    let mut cfg = block_on(config::boot(&mut store, &MODEL, None)).config;
+    cfg.edit_global(|g| g.led_brightness = 90);
+    let rec = record(&cfg, Handoff { mode: Mode::Hid, picked: false, ..H });
+    let mut next = block_on(config::boot(&mut store, &MODEL, None)).config;
+    handoff::restore(&mut next, &handoff::read(&rec).unwrap(), &MODEL);
+    assert_eq!(next.global.led_brightness, 90);
+    assert_eq!(next.unsaved_parts().collect::<Vec<_>>(), [config::Part::Global]);
+    // Back to 40 after the restart: the flash's, nothing unsaved.
+    next.edit_global(|g| g.led_brightness = 40);
+    assert!(!next.unsaved());
+
+    // A change undone before the restart carries nothing.
+    let mut cfg = block_on(config::boot(&mut store, &MODEL, None)).config;
+    cfg.edit_profile(|p| p.settings.socd = SocdMode::Neutral);
+    cfg.edit_profile(|p| p.settings.socd = SocdMode::LastWins);
+    let rec = record(&cfg, Handoff { mode: Mode::Hid, picked: false, ..H });
+    assert_eq!(handoff::read(&rec).unwrap().parts, [None, None, None]);
+}
+
 #[test]
 fn the_largest_sections_fit() {
     let mut cfg = Config::factory(&MODEL);

@@ -1,11 +1,11 @@
 //! The small OLED menu (M2 part G, `pad-rp/src/menu.rs`): the list, each
-//! entry's page on the RAM config (the theme list and its scroll, the
+//! entry's page on the RAM config (the Theme page's rows, the
 //! default mode list, the LEDs rows), and the BOOTSEL hold. The fixed
 //! keys: Start confirms, Back goes back, Home exits.
 
 use pad_boards::KeyId;
 use pad_boards::haute42_cosmox::S13;
-use pad_config::{InputMode, LedEffect, LedSetting};
+use pad_config::{InputMode, LedEffect, LedSetting, Sidebar};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -186,54 +186,144 @@ fn scroll_keeps_the_cursor_in_the_window() {
     assert_eq!([0, 1, 2].map(|at| scroll(0, at, 3)), [0; 3]);
 }
 
-/// The theme list: Up/Down move the cursor (the screen previews the
-/// theme under it), the window follows; Start keeps it, Back drops it.
+fn theme_page(row: ThemeRow, at: u8, bar: Option<bool>, sidebar: Option<Sidebar>) -> MenuPage {
+    MenuPage::Theme { row, at, bar, sidebar }
+}
+
+/// The Theme page (round 11): three rows; Up/Down pick the row (around
+/// the ends), Left/Right change its value; the preview is the whole look.
 #[test]
-fn the_theme_list() {
+fn the_theme_page_rows() {
     let ctx8 = Ctx { themes: &ALL_THEMES, ..ctx() };
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
     l.open(Open::Menu, 0);
-    // Modern B (the 5th) is the configured one: the window shows it.
+    // Modern B (the 5th) is the configured one; the bar and the sidebar
+    // are not set (the theme's own).
     open_entry(&mut l, &mut cfg, &ctx8, Entry::Theme);
-    assert_eq!(l.menu.page, MenuPage::Theme { at: 4, top: 1 });
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Theme, 4, None, None));
+    // Left/Right on the theme row go through the themes, around the ends.
     let mut seen = vec![];
-    for _ in 0..4 {
-        l.press(keys::DOWN, &mut cfg, &ctx8);
-        let MenuPage::Theme { at, top } = l.menu.page else { panic!() };
-        seen.push((at, top));
+    for k in [keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::LEFT] {
+        l.press(k, &mut cfg, &ctx8);
+        let MenuPage::Theme { at, .. } = l.menu.page else { panic!() };
+        seen.push(at);
     }
-    assert_eq!(seen, [(5, 2), (6, 3), (7, 4), (0, 0)]);
-    l.press(keys::UP2, &mut cfg, &ctx8);
-    assert_eq!(l.menu.page, MenuPage::Theme { at: 7, top: 4 });
-    // Left and Right do nothing here.
-    l.press(keys::LEFT, &mut cfg, &ctx8);
+    assert_eq!(seen, [5, 6, 7, 0, 7]);
+    // Down: the bar row; Left/Right: Theme, Normal, Inverted, around.
+    l.press(keys::DOWN, &mut cfg, &ctx8);
+    let mut seen = vec![];
+    for k in [keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::LEFT] {
+        l.press(k, &mut cfg, &ctx8);
+        let MenuPage::Theme { row, bar, .. } = l.menu.page else { panic!() };
+        assert_eq!(row, ThemeRow::Bar);
+        seen.push(bar);
+    }
+    assert_eq!(seen, [Some(false), Some(true), None, Some(true)]);
+    // Down: the sidebar row; then around to the theme row; Up back.
+    l.press(keys::DOWN, &mut cfg, &ctx8);
     l.press(keys::RIGHT, &mut cfg, &ctx8);
-    assert_eq!(l.menu.page, MenuPage::Theme { at: 7, top: 4 });
-    // A preview only: Back goes back to the list with the theme unchanged.
+    l.press(keys::RIGHT, &mut cfg, &ctx8);
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Sidebar, 7, Some(true), Some(Sidebar::Icons)));
+    l.press(keys::DOWN, &mut cfg, &ctx8);
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Theme, 7, Some(true), Some(Sidebar::Icons)));
+    l.press(keys::UP2, &mut cfg, &ctx8);
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Sidebar, 7, Some(true), Some(Sidebar::Icons)));
+    // The screen draws the page in all three.
+    let look = Look { theme: 7, inverted_bar: Some(true), sidebar: Some(Sidebar::Icons) };
+    assert_eq!(preview_look(l.menu.page), Some(look));
+    // Nothing in RAM changed yet.
     assert_eq!(cfg.global.theme.as_str(), "modern-b");
-    l.press(BACK, &mut cfg, &ctx8);
-    assert_eq!(l.menu.page, MenuPage::List);
+    assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (None, None));
     assert!(!cfg.unsaved());
-    // Home exits, unchanged.
-    l.press(OK, &mut cfg, &ctx8);
-    l.press(keys::DOWN, &mut cfg, &ctx8);
-    assert_eq!(l.press(EXIT, &mut cfg, &ctx8), close());
+}
+
+/// Back (and every back key) drops all three; Home exits without them.
+#[test]
+fn the_theme_page_drops_on_back_and_home() {
+    for back in [BACK, keys::B2, keys::L3, keys::R3, keys::L3B] {
+        let (mut l, mut cfg) = menu();
+        open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+        presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::RIGHT, keys::DOWN, keys::LEFT, back]);
+        assert_eq!(l.menu.page, MenuPage::List, "{back:?}");
+        assert_eq!(cfg.global.theme.as_str(), "modern-b");
+        assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (None, None));
+        assert!(!cfg.unsaved());
+        assert_eq!(preview_look(l.menu.page), None);
+    }
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::RIGHT]);
+    assert_eq!(l.press(EXIT, &mut cfg, &ctx()), close());
+    assert_eq!((cfg.global.theme.as_str(), cfg.global.inverted_bar), ("modern-b", None));
     assert!(!cfg.unsaved());
-    // Start keeps it, in RAM, and goes back to the list.
-    l.open(Open::Menu, 0);
-    open_entry(&mut l, &mut cfg, &ctx8, Entry::Theme);
-    l.press(keys::DOWN, &mut cfg, &ctx8);
-    l.press(keys::DOWN, &mut cfg, &ctx8);
-    assert_eq!(l.press(OK, &mut cfg, &ctx8), changed());
-    assert_eq!(cfg.global.theme.as_str(), "tiny8");
-    assert!(cfg.unsaved());
-    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
-    // The list starts on it next time; Start on the current one changes
-    // nothing.
-    l.press(OK, &mut cfg, &ctx8);
-    assert_eq!(l.menu.page, MenuPage::Theme { at: 6, top: 3 });
-    assert_eq!(l.press(OK, &mut cfg, &ctx8), Outcome::default());
+}
+
+/// Confirm (Start, A) keeps all three in RAM (the unsaved icon) and goes
+/// back to the list; the page opens on them next time.
+#[test]
+fn the_theme_page_keeps_all_three() {
+    for ok in [OK, keys::B1] {
+        let (mut l, mut cfg) = menu();
+        open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+        // Tiny8, inverted, text.
+        presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::LEFT, keys::DOWN, keys::RIGHT]);
+        assert_eq!(l.press(ok, &mut cfg, &ctx()), changed(), "{ok:?}");
+        assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
+        assert_eq!(cfg.global.theme.as_str(), "tiny8");
+        assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (Some(true), Some(Sidebar::Text)));
+        assert!(cfg.unsaved());
+        l.press(OK, &mut cfg, &ctx());
+        assert_eq!(l.menu.page, theme_page(ThemeRow::Theme, 1, Some(true), Some(Sidebar::Text)));
+        // Confirm with nothing changed changes nothing.
+        assert_eq!(l.press(ok, &mut cfg, &ctx()), Outcome::default());
+    }
+}
+
+/// "Theme" (not set) stays not set: a confirm that leaves the bar and
+/// the sidebar there stores `None`, not the theme's choice; and back to
+/// "Theme" from a set value is `None` again.
+#[test]
+fn the_theme_page_keeps_not_set() {
+    let (mut l, mut cfg) = menu();
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    // Only the theme changes.
+    presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
+    assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (None, None));
+    // Set both, keep; then both back to "Theme", keep.
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::RIGHT, keys::DOWN, keys::RIGHT, keys::RIGHT]);
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
+    assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (Some(false), Some(Sidebar::Icons)));
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::LEFT, keys::DOWN, keys::RIGHT]);
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Sidebar, 1, None, None));
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
+    assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (None, None));
+    // Back at the factory theme too: nothing differs from the flash.
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
+    presses(&mut l, &mut cfg, &[keys::LEFT]);
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
+    assert!(!cfg.unsaved(), "changed and changed back: nothing to save");
+}
+
+/// The pad-screen page's value names follow the menu's choices.
+#[test]
+fn the_theme_page_values_match_the_screen() {
+    use pad_screen::menu::{BAR_VALUES, SIDEBAR_VALUES};
+    let bar = BAR_CHOICES.map(|b| match b {
+        None => "Theme",
+        Some(false) => "Normal",
+        Some(true) => "Inverted",
+    });
+    assert_eq!(bar, BAR_VALUES);
+    let sidebar = SIDEBAR_CHOICES.map(|s| match s {
+        None => "Theme",
+        Some(Sidebar::Text) => "Text",
+        Some(Sidebar::Icons) => "Icons",
+    });
+    assert_eq!(sidebar, SIDEBAR_VALUES);
 }
 
 #[test]
@@ -242,7 +332,12 @@ fn a_theme_this_build_does_not_have_starts_on_the_default() {
     cfg.global.theme = "amiga".try_into().unwrap();
     let ctx = Ctx { themes: &["dos", "modern-b"], ..ctx() };
     open_entry(&mut l, &mut cfg, &ctx, Entry::Theme);
-    assert_eq!(l.menu.page, MenuPage::Theme { at: 1, top: 0 });
+    assert_eq!(l.menu.page, theme_page(ThemeRow::Theme, 1, None, None));
+    // A confirm of the bar alone keeps the unknown theme as it is.
+    l.press(keys::DOWN, &mut cfg, &ctx);
+    l.press(keys::RIGHT, &mut cfg, &ctx);
+    assert_eq!(l.press(OK, &mut cfg, &ctx), changed());
+    assert_eq!((cfg.global.theme.as_str(), cfg.global.inverted_bar), ("amiga", Some(false)));
 }
 
 /// The default mode list: XInput, HID, Keyboard, Switch; Start sets the
@@ -340,9 +435,11 @@ fn an_led_setting_the_lights_cannot_show_yet() {
         cfg.global.leds = from;
         open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
         assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 37 });
-        // Start on it changes nothing.
-        press(&mut l, &mut cfg, OK);
-        assert!(!cfg.unsaved());
+        // Start on it changes nothing (the setting was set past the
+        // edits, so the config differs from the flash already).
+        let generation = cfg.generation();
+        assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+        assert_eq!((cfg.generation(), cfg.global.leds), (generation, from));
     }
     assert_eq!(led_choices(LedSetting::Builtin(LedEffect::Pressed)).len(), 2);
     let names = [
@@ -502,18 +599,18 @@ fn the_save_entry() {
     assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
 }
 
-/// N15 (round 9): only the Theme page draws in another theme; the LEDs
+/// N15 (round 9): only the Theme page draws in another look; the LEDs
 /// page's Left/Right never do.
 #[test]
-fn only_the_theme_page_previews_a_theme() {
+fn only_the_theme_page_previews_a_look() {
     let (mut l, mut cfg) = menu();
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
     for k in [keys::RIGHT, keys::RIGHT, keys::LEFT, keys::DOWN, keys::RIGHT] {
         presses(&mut l, &mut cfg, &[k]);
-        assert_eq!(preview_theme(l.menu.page), None);
+        assert_eq!(preview_look(l.menu.page), None);
     }
     presses(&mut l, &mut cfg, &[BACK]);
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
-    presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(preview_theme(l.menu.page), Some(1));
+    presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    assert_eq!(preview_look(l.menu.page), Some(Look { theme: 1, inverted_bar: None, sidebar: None }));
 }

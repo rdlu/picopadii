@@ -30,10 +30,10 @@
 //! key's new value, a save) shows as a banner for [`layer::MESSAGE_MS`].
 //!
 //! The menu ([`crate::menu`]): the list, then each entry as a full-screen
-//! page in the list's style (owner, round 8): the theme list, drawn in
-//! the theme under the cursor (with the user's bar setting); the default
-//! mode list; the LEDs page (the lights show its brightness); the
-//! BOOTSEL hold.
+//! page in the list's style (owner, round 8): the Theme page's three
+//! rows, drawn in the chosen theme with the chosen bar and sidebar
+//! (round 11); the default mode list; the LEDs page (the lights show its
+//! brightness); the BOOTSEL hold.
 //!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
@@ -42,7 +42,7 @@
 
 use crate::config_service::{self, LayerView};
 use crate::layer::{self, Labels, Page, Which};
-use crate::menu::{self, Entry, LedRow, MenuPage};
+use crate::menu::{self, Entry, LedRow, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::{board, mode, snapshot, usb};
@@ -100,6 +100,15 @@ fn theme_of(style: ScreenStyle) -> Theme {
             None => base.sidebar,
         },
         ..base
+    }
+}
+
+/// The screen style of a menu page's look (the Theme page's preview).
+fn style_of(l: Look) -> ScreenStyle {
+    ScreenStyle {
+        theme: l.theme,
+        inverted_bar: l.inverted_bar,
+        icons: l.sidebar.map(|s| s == pad_config::Sidebar::Icons),
     }
 }
 
@@ -427,8 +436,8 @@ impl Main {
         let theme = &self.screen.theme;
         let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
         let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-        // Only the Theme page draws in another theme (N15).
-        let preview = menu::preview_theme(lv.menu.page).map(|at| theme_of(ScreenStyle { theme: at, ..self.style }));
+        // Only the Theme page draws in another look (N15).
+        let preview = menu::preview_look(lv.menu.page).map(|l| theme_of(style_of(l)));
         let ok = match lv.menu.page {
             MenuPage::List => {
                 let led = menu::brightness_text(brightness);
@@ -503,17 +512,12 @@ impl Main {
                 });
                 pad_screen::draw_list_page(fb, theme, "D-pad", unsaved, &rows, usize::from(at), 0, &[])
             }
-            MenuPage::Theme { at, top } => {
-                // The page in the theme under the cursor, with the user's
-                // bar setting; each name in its own theme's small font.
+            MenuPage::Theme { row, bar, sidebar, .. } => {
+                // The whole page in the chosen theme, bar and sidebar.
                 let shown = preview.unwrap_or(*theme);
-                let mut rows: heapless::Vec<Row, 16> = heapless::Vec::new();
-                for (i, t) in themes::THEMES.iter().enumerate() {
-                    let checked = i == usize::from(self.style.theme);
-                    let _ = rows.push(Row { text: t.short, font: Some(t.small), tag: "", checked });
-                }
-                let (at, top) = (usize::from(at), usize::from(top));
-                pad_screen::draw_list_page(fb, &shown, "Theme", unsaved, &rows, at, top, &[])
+                let bar = menu::BAR_CHOICES.iter().position(|b| *b == bar).unwrap_or(0);
+                let sidebar = menu::SIDEBAR_CHOICES.iter().position(|s| *s == sidebar).unwrap_or(0);
+                pad_screen::draw_theme_page(fb, &shown, "Theme", unsaved, row.index(), bar, sidebar, &keep)
             }
             MenuPage::DefaultMode { at } => {
                 let rows = menu::MODES.map(|m| Row {

@@ -11,8 +11,10 @@
 //! - **The mode at plug-in** ([`plug_in_mode`]): a boot key held, then
 //!   the starting profile's mode, then the global default mode.
 //! - **The config in RAM** ([`Config`]): the globals and the active
-//!   profile, the `config_gen` counter and which sections differ from
-//!   the flash. Core 1 owns it after boot (`config_service`); a save
+//!   profile, the `config_gen` counter, and the same three as the flash
+//!   has them (the baseline): a section is unsaved when it differs from
+//!   its baseline, so a change and its undo leave nothing to save
+//!   (round 11). Core 1 owns it after boot (`config_service`); a save
 //!   encodes the changed sections from it ([`Config::encode`]).
 //! - **What the input loop runs** ([`Runtime`]): the `PinMap` and the
 //!   `Settings` (SOCD adapted to the host), swapped in between passes.
@@ -339,8 +341,17 @@ pub enum SaveError {
     Codec,
 }
 
-/// The globals and the active profile in RAM, with what differs from
-/// the flash.
+/// The globals and the active profile in RAM, and the same as the flash
+/// has them.
+///
+/// **Unsaved means "differs from the flash"** (round 11): a part is
+/// unsaved when its value differs from its baseline, the value loaded
+/// from the flash (at boot, a switch, a revert) or last saved. So a
+/// change and its undo (SOCD to Last wins and back) leave nothing to
+/// save. The baseline is a full copy of each part, not a hash: the
+/// resolved values are small (the profile is a few hundred bytes; the
+/// sparse records are what can be large), a compare is a `memcmp`, and
+/// a hash could collide.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub global: Global,
@@ -348,14 +359,24 @@ pub struct Config {
     pub slot: u8,
     pub meta: ProfileMeta,
     pub profile: Profile,
+    /// The parts as the flash has them.
+    flash: Baseline,
     /// Goes up on every change of the RAM config (`config_gen` of the
     /// control channel): an edit that changes something, or a switch.
     generation: u32,
-    /// Per [`Part`]: the generation of its last change that is not saved
-    /// yet; `None`: the same as the flash.
-    unsaved: [Option<u32>; 3],
+    /// Per [`Part`]: the generation of its last change (a save that
+    /// encoded it before that does not make it the baseline).
+    changed_at: [u32; 3],
     /// Per [`Part`]: the stored record is from a newer firmware.
     newer: [bool; 3],
+}
+
+/// The globals and the active profile as the flash has them.
+#[derive(Clone, Debug)]
+struct Baseline {
+    global: Global,
+    meta: ProfileMeta,
+    profile: Profile,
 }
 
 // The edits are for the Fn key's layers (part E) and the channel (part C);
@@ -363,14 +384,25 @@ pub struct Config {
 #[allow(dead_code)]
 impl Config {
     pub fn new(global: Loaded<Global>, slot: u8, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) -> Self {
+        let flash = Baseline { global: global.value.clone(), meta: meta.value.clone(), profile: profile.value.clone() };
         Self {
             global: global.value,
             slot,
             meta: meta.value,
             profile: profile.value,
+            flash,
             generation: 0,
-            unsaved: [None; 3],
+            changed_at: [0; 3],
             newer: [global.newer, meta.newer, profile.newer],
+        }
+    }
+
+    /// `part` differs from the flash.
+    fn differs(&self, part: Part) -> bool {
+        match part {
+            Part::Global => self.global != self.flash.global,
+            Part::Meta => self.meta != self.flash.meta,
+            Part::Profile => self.profile != self.flash.profile,
         }
     }
 
@@ -387,18 +419,18 @@ impl Config {
 
     /// The RAM config differs from the flash.
     pub fn unsaved(&self) -> bool {
-        self.unsaved.iter().any(Option::is_some)
+        Part::ALL.into_iter().any(|p| self.differs(p))
     }
 
     /// A profile switch would drop changes: the active profile's name or
     /// content differs from the flash (the globals keep theirs).
     pub fn switch_loses_changes(&self) -> bool {
-        self.unsaved[Part::Meta as usize].is_some() || self.unsaved[Part::Profile as usize].is_some()
+        self.differs(Part::Meta) || self.differs(Part::Profile)
     }
 
     /// The sections that differ from the flash.
     pub fn unsaved_parts(&self) -> impl Iterator<Item = Part> + '_ {
-        Part::ALL.into_iter().filter(|p| self.unsaved[*p as usize].is_some())
+        Part::ALL.into_iter().filter(|p| self.differs(*p))
     }
 
     /// A stored section of the config came from a newer firmware.
@@ -408,10 +440,12 @@ impl Config {
 
     fn changed(&mut self, part: Part) {
         self.generation = self.generation.wrapping_add(1);
-        self.unsaved[part as usize] = Some(self.generation);
+        self.changed_at[part as usize] = self.generation;
     }
 
-    /// Changes the globals in RAM. Only a real change counts.
+    /// Changes the globals in RAM. Only a real change counts (for
+    /// `config_gen`); the part is unsaved while it differs from the
+    /// flash.
     pub fn edit_global(&mut self, f: impl FnOnce(&mut Global)) {
         let before = self.global.clone();
         f(&mut self.global);
@@ -449,25 +483,26 @@ impl Config {
     /// (the channel's `Revert`): nothing is unsaved, `config_gen` goes
     /// up.
     pub fn revert(&mut self, global: Loaded<Global>, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) {
+        self.flash.global = global.value.clone();
         self.global = global.value;
         self.newer[Part::Global as usize] = global.newer;
-        self.unsaved[Part::Global as usize] = None;
         let slot = self.slot;
         self.switch(slot, meta, profile);
     }
 
-    /// Makes `slot` the active profile, as loaded from the flash. Unsaved
-    /// changes of the profile that was active are dropped (the globals
-    /// keep theirs): only the active profile is in RAM (m2-plan, risks).
+    /// Makes `slot` the active profile, as loaded from the flash (they
+    /// are its baseline). Unsaved changes of the profile that was active
+    /// are dropped (the globals keep theirs): only the active profile is
+    /// in RAM (m2-plan, risks).
     pub fn switch(&mut self, slot: u8, meta: Loaded<ProfileMeta>, profile: Loaded<Profile>) {
         debug_assert!((slot as usize) < MAX_PROFILES);
         self.slot = slot;
+        self.flash.meta = meta.value.clone();
+        self.flash.profile = profile.value.clone();
         self.meta = meta.value;
         self.profile = profile.value;
         self.newer[Part::Meta as usize] = meta.newer;
         self.newer[Part::Profile as usize] = profile.newer;
-        self.unsaved[Part::Meta as usize] = None;
-        self.unsaved[Part::Profile as usize] = None;
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -505,14 +540,20 @@ impl Config {
         Ok((key, n, self.generation))
     }
 
-    /// The flash has `part` as it was at `generation`. A change made
-    /// after that (while the save ran) keeps it unsaved.
+    /// The flash has `part` as it was at `generation`: it becomes the
+    /// baseline. After a change made since (while the save ran) the
+    /// baseline is not known exactly: it stays as it was, and the part
+    /// shows unsaved until the next save.
     pub fn saved(&mut self, part: Part, generation: u32) {
-        let u = &mut self.unsaved[part as usize];
-        if u.is_some_and(|g| g <= generation) {
-            *u = None;
-            self.newer[part as usize] = false;
+        if self.changed_at[part as usize] > generation {
+            return;
         }
+        match part {
+            Part::Global => self.flash.global = self.global.clone(),
+            Part::Meta => self.flash.meta = self.meta.clone(),
+            Part::Profile => self.flash.profile = self.profile.clone(),
+        }
+        self.newer[part as usize] = false;
     }
 
     /// What the input loop runs for the active profile in `mode`.
