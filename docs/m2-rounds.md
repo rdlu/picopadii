@@ -793,3 +793,7 @@ Apply hash 6813e827 equal to the ListProfiles hash. The owner switched
 to P2 and checked the keys ("keys ok"), then gamepadii saved: Done with
 config_gen 8, ListProfiles 2 "SilkSong" 6813e827, unsaved no. Pass.
 M2's exit test is complete.
+
+After the exit test, gamepadii wrote the owner's other GP2040-CE profiles
+(Celeste in P3, DKC in P4, TGX in P5); the owner checked the keys and
+saved them. The pad's list: 1 Default, 2 SilkSong, 3 Celeste, 4 DKC, 5 TGX.
