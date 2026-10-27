@@ -139,15 +139,15 @@ mod tests {
     #[test]
     fn a_panic_record_on_the_wire() {
         let mut r = Record::new(Kind::Panic, 1, 0, 0, 0x01020304);
-        write!(r, "{}:{}: panic-test", short_path("/x/pad-rp/src/main.rs"), 42).unwrap();
+        write!(r, "{}:{}: panic-test", short_path("/x/firmware/src/main.rs"), 42).unwrap();
         assert!(r.is_valid());
-        assert_eq!(r.message(), b"pad-rp/src/main.rs:42: panic-test");
+        assert_eq!(r.message(), b"firmware/src/main.rs:42: panic-test");
         let b = r.to_bytes();
         assert_eq!(b[..4], *b"PCRA");
         assert_eq!(b[4..8], [VERSION, 1, 1, 33]);
         assert_eq!(b[8..16], [0; 8]);
         assert_eq!(b[16..20], [4, 3, 2, 1]);
-        assert_eq!(&b[20..53], b"pad-rp/src/main.rs:42: panic-test");
+        assert_eq!(&b[20..53], b"firmware/src/main.rs:42: panic-test");
         assert!(b[53..].iter().all(|&x| x == 0));
     }
 
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn short_paths() {
-        let registry = "/home/u/.cargo/registry/src/x/embassy-usb-0.6.0/src/lib.rs";
+        let registry = "/opt/u/.cargo/registry/src/x/embassy-usb-0.6.0/src/lib.rs";
         assert_eq!(short_path(registry), "embassy-usb-0.6.0/src/lib.rs");
         assert_eq!(short_path("src/main.rs"), "src/main.rs");
         assert_eq!(short_path("main.rs"), "main.rs");

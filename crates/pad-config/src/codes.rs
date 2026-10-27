@@ -292,7 +292,7 @@ impl From<DpadMode> for DpadModeCode {
     }
 }
 
-/// An input mode (the firmware's `Mode`, which lives in pad-rp).
+/// An input mode (the firmware's `Mode`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
 #[cbor(index_only)]
 pub enum InputMode {

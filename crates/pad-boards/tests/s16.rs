@@ -1,5 +1,5 @@
-//! The S16 data equals what the M0 firmware uses (`pad-rp/src/board.rs`,
-//! verified on the S16 on 2026-10-25), so pad-rp can switch to
+//! The S16 data equals what the M0 firmware uses (the firmware's `board.rs`,
+//! verified on the S16 on 2026-10-25), so the firmware can switch to
 //! `pad-boards` with no change in behaviour. The M0 values are copied
 //! here: pad-boards does not depend on the firmware.
 //!

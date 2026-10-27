@@ -1,5 +1,5 @@
 //! The factory defaults per model. The S16 profile equals the compiled
-//! M1 profile: `pad-rp/host-tests/tests/factory_profile.rs`.
+//! M1 profile: the firmware's host test `factory_profile.rs`.
 
 use pad_boards::haute42_cosmox::{S13, S16, keys};
 use pad_config::*;

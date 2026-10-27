@@ -1,7 +1,7 @@
 //! The factory defaults: what a pad runs with empty or broken storage,
 //! and what an unset field resolves to.
 //!
-//! The profile is the M1 compiled profile (`pad-rp/src/profile.rs`):
+//! The profile is the M1 compiled profile (the firmware's `profile.rs`):
 //! GP2040-CE's default action of each COSMOX pin, SOCD last wins, the
 //! Turbo key unmapped (it is the Fn key on the S16, §7.4). The globals
 //! hold the quick functions and the boot keys of §7.4.

@@ -1,4 +1,4 @@
-; pad-proto: the control channel, version 2.0 (picopadii design §8.10).
+; pad-proto: the control channel, version 2.0 (control channel design §8.10).
 ; CDDL, RFC 8610. The Rust types in pad-proto are the source of truth;
 ; the tests check every golden fixture in tests/fixtures/ against this
 ; file, and that it has a rule for every Rust message type.
