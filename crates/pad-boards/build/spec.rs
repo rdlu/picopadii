@@ -379,6 +379,11 @@ pub fn check_board(path: &str, b: &BoardFile) -> Vec<String> {
 }
 
 /// Tenths of a millimetre, if the value has at most one decimal.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the check before the cast keeps `t` a whole number in 0..=u16::MAX"
+)]
 pub fn tenths(mm: f64) -> Option<u16> {
     let t = (mm * 10.0).round();
     ((mm * 10.0 - t).abs() < 1e-6 && (0.0..=f64::from(u16::MAX)).contains(&t)).then_some(t as u16)

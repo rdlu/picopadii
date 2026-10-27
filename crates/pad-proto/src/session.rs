@@ -218,7 +218,9 @@ impl<const N: usize> ReplyCache<N> {
                 Some(i) => i,
                 None => {
                     let i = self.next_marker as usize;
-                    self.next_marker = ((i + 1) % EVICTED) as u8;
+                    #[allow(clippy::cast_possible_truncation, reason = "below EVICTED, 4")]
+                    let next = ((i + 1) % EVICTED) as u8;
+                    self.next_marker = next;
                     i
                 }
             },
@@ -292,7 +294,9 @@ impl<const N: usize> ReplyCache<N> {
         }
         let e = &mut self.entries[i];
         e.buf[..reply.len()].copy_from_slice(reply);
-        e.state = State::Done(reply.len() as u16);
+        #[allow(clippy::cast_possible_truncation, reason = "checked above: at most MAX_FRAME_LEN, 512")]
+        let len = reply.len() as u16;
+        e.state = State::Done(len);
         self.touch(i);
         Ok(())
     }

@@ -8,15 +8,15 @@ use core::convert::Infallible;
 
 const TABLE: [u32; 256] = {
     let mut t = [0u32; 256];
-    let mut i = 0;
+    let mut i: u32 = 0;
     while i < 256 {
-        let mut c = i as u32;
+        let mut c = i;
         let mut k = 0;
         while k < 8 {
             c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
-        t[i] = c;
+        t[i as usize] = c;
         i += 1;
     }
     t

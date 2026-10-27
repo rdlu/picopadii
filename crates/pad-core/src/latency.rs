@@ -99,10 +99,10 @@ impl Histogram {
         // The rank of the quantile, 1-based, rounded up.
         let rank = (n * per_mille as u64).div_ceil(1000).max(1);
         let mut seen = 0u64;
-        for (i, &c) in self.buckets.iter().enumerate() {
+        for (upper, &c) in (1u32..).zip(self.buckets.iter()) {
             seen += c as u64;
             if seen >= rank {
-                return ((i as u32 + 1) * BUCKET_US).min(self.summary.max);
+                return (upper * BUCKET_US).min(self.summary.max);
             }
         }
         self.summary.max
@@ -142,7 +142,7 @@ impl EdgeTimes {
 }
 
 fn us32(us: u64) -> u32 {
-    us.min(u32::MAX as u64) as u32
+    u32::try_from(us).unwrap_or(u32::MAX)
 }
 
 /// Everything the measure request reports.
@@ -190,14 +190,16 @@ impl Stats {
         let mut out = [0u8; PAGE_LEN];
         match index {
             0 => {
-                let sat16 = |v: u64| v.min(u16::MAX as u64) as u16;
+                let sat16 = |v: u64| u16::try_from(v).unwrap_or(u16::MAX);
                 let mut w = Le { out: &mut out, at: 0 };
                 w.u8(VERSION);
                 w.u8(self.flags);
                 w.u8(self.interfaces);
                 w.u8(0);
                 w.u16(self.debounce_us);
-                w.u16(BUCKET_US as u16);
+                #[allow(clippy::cast_possible_truncation, reason = "BUCKET_US is 64")]
+                let bucket_us = BUCKET_US as u16;
+                w.u16(bucket_us);
                 w.u32(uptime_ms);
                 w.u32(self.reports);
                 w.u32(self.pass.count);
@@ -223,7 +225,7 @@ impl Stats {
                 let first = if index % 2 == 1 { 0 } else { half };
                 let mut w = Le { out: &mut out, at: 0 };
                 for &c in &h.buckets[first..first + half] {
-                    w.u16(c.min(u16::MAX as u32) as u16);
+                    w.u16(u16::try_from(c).unwrap_or(u16::MAX));
                 }
             }
             _ => return None,

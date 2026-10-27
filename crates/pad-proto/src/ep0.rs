@@ -70,19 +70,25 @@ impl Ep0Op {
     /// The channel request of a setup packet; `None` when it is not ours
     /// (then the pad stalls it, or hands it to the identity).
     pub const fn parse(setup: &Setup) -> Option<Self> {
-        if setup.request != REQUEST || (setup.index >> 8) as u8 != WINDEX_TAG {
+        let [op, tag] = setup.index.to_le_bytes();
+        if setup.request != REQUEST || tag != WINDEX_TAG {
             return None;
         }
-        let op = setup.index as u8;
         let v = setup.value;
         match setup.request_type {
             REQUEST_TYPE_IN => match op {
                 1 => Some(Self::Hello(Hello { nonce: v })),
                 2 => Some(Self::Status),
-                3 if v <= u8::MAX as u16 => Some(Self::ListProfiles(ListProfiles { first: v as u8 })),
+                3 => match v.to_le_bytes() {
+                    [first, 0] => Some(Self::ListProfiles(ListProfiles { first })),
+                    _ => None,
+                },
                 4 => Some(Self::Events(Events { since: v })),
                 5 => Some(Self::InputState),
-                20 if v <= u8::MAX as u16 => Some(Self::ListLedPresets(ListLedPresets { first: v as u8 })),
+                20 => match v.to_le_bytes() {
+                    [first, 0] => Some(Self::ListLedPresets(ListLedPresets { first })),
+                    _ => None,
+                },
                 OP_COLLECT => Some(Self::Collect { seq: v }),
                 _ => None,
             },

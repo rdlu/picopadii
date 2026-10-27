@@ -24,6 +24,7 @@
 
 #![no_std]
 #![warn(clippy::unwrap_used)]
+#![cfg_attr(not(test), warn(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_possible_wrap))]
 
 #[cfg(test)]
 extern crate std;

@@ -55,6 +55,7 @@ pub const INTERFACE_CLASS: u8 = 0xFF;
 pub const INTERFACE_SUBCLASS: u8 = 0x70;
 
 /// The vendor interface: `bInterfaceProtocol`, the framing's major.
+#[allow(clippy::cast_possible_truncation, reason = "MAJOR is 2")]
 pub const INTERFACE_PROTOCOL: u8 = crate::MAJOR as u8;
 
 /// The vendor interface's string (`iInterface`): the passive signature

@@ -84,6 +84,10 @@ impl<'b> SectionReader<'b> {
 
     /// The `GetSection` to send next; `None` once the section is whole.
     #[allow(clippy::should_implement_trait, reason = "borrows, not an iterator")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "len is at most the section's total, and a section is at most MAX_SECTION_LEN"
+    )]
     pub fn next(&self) -> Option<GetSection> {
         (!self.done).then_some(GetSection { section: self.section, offset: self.len as u16 })
     }

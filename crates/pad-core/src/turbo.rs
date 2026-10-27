@@ -91,6 +91,10 @@ impl Turbo {
         self.held = held;
         // Released: off at once (and nothing to drop: not held).
         self.off &= held;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a 32-bit µs clock: it wraps after 71 minutes, and wrapping_sub keeps the differences right"
+        )]
         let now = now_us as u32;
         let mut bits = pressed;
         while bits != 0 {
@@ -104,18 +108,18 @@ impl Turbo {
             bits &= bits - 1;
             let bit = 1u64 << pin;
             let next = &mut self.next[pin];
-            let late = now.wrapping_sub(*next) as i32;
+            let late = now.wrapping_sub(*next).cast_signed();
             if late < 0 {
                 continue;
             }
-            if late as u32 >= self.on_us + self.off_us {
+            if late.cast_unsigned() >= self.on_us + self.off_us {
                 // More than a period late: start again from this pass.
                 self.off &= !bit;
                 *next = now.wrapping_add(self.on_us);
                 continue;
             }
             // One or two toggles are due.
-            while now.wrapping_sub(*next) as i32 >= 0 {
+            while now.wrapping_sub(*next).cast_signed() >= 0 {
                 let was_off = self.off & bit != 0;
                 self.off ^= bit;
                 *next = next.wrapping_add(if was_off { self.on_us } else { self.off_us });

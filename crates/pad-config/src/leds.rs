@@ -169,15 +169,15 @@ impl Rgb {
     }
 
     pub const fn r(self) -> u8 {
-        (self.0 >> 16) as u8
+        self.0.to_be_bytes()[1]
     }
 
     pub const fn g(self) -> u8 {
-        (self.0 >> 8) as u8
+        self.0.to_be_bytes()[2]
     }
 
     pub const fn b(self) -> u8 {
-        self.0 as u8
+        self.0.to_be_bytes()[3]
     }
 
     pub const fn is_valid(self) -> bool {
@@ -227,6 +227,7 @@ impl Default for LedPreset {
 /// Checks a slot in a [`LedRef`] or a [`LedSetting`].
 pub(crate) fn check_slot(slot: u8, section: SectionId, field: &'static str) -> Result<(), ConfigError> {
     if slot as usize >= MAX_LED_PRESETS {
+        #[allow(clippy::cast_possible_truncation, reason = "MAX_LED_PRESETS is 16")]
         let max = MAX_LED_PRESETS as u32 - 1;
         return Err(ConfigError::new(section, field, ErrorKind::OutOfRange { min: 0, max }));
     }

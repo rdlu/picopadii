@@ -115,6 +115,7 @@ impl CapSet {
         (n as usize) < CAP_SET_BITS && self.0[n as usize / 64] & (1 << (n % 64)) != 0
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "CAP_SET_BITS is 256")]
     pub fn iter(&self) -> impl Iterator<Item = u16> + '_ {
         (0..CAP_SET_BITS as u16).filter(|&n| self.contains(n))
     }

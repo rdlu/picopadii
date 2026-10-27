@@ -169,6 +169,7 @@ pub struct Put<'a> {
 
 impl<'a> Put<'a> {
     /// The `Put`s that stage all of `bytes` as `section`.
+    #[allow(clippy::cast_possible_truncation, reason = "a section is at most pad-config's MAX_SECTION_LEN, 600 bytes")]
     pub fn chunks(section: SectionRef, bytes: &'a [u8]) -> impl Iterator<Item = Put<'a>> {
         bytes.chunks(CHUNK_LEN).enumerate().map(move |(i, b)| Put { section, offset: (i * CHUNK_LEN) as u16, bytes: b })
     }

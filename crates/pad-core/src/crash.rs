@@ -112,7 +112,9 @@ impl fmt::Write for Record {
             n -= 1;
         }
         self.message[at..at + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len = (at + n) as u8;
+        #[allow(clippy::cast_possible_truncation, reason = "at + n is at most MESSAGE_LEN, 108")]
+        let len = (at + n) as u8;
+        self.len = len;
         Ok(())
     }
 }

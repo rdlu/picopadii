@@ -173,7 +173,9 @@ fn overlay<V: Clone, const N: usize>(
     field: &'static str,
 ) -> Result<(), ConfigError> {
     for (k, v) in over.iter() {
-        base.set(k, v.clone()).map_err(|_| ConfigError::new(section, field, ErrorKind::TooMany { max: N as u16 }))?;
+        base.set(k, v.clone()).map_err(|_| {
+            ConfigError::new(section, field, ErrorKind::TooMany { max: u16::try_from(N).unwrap_or(u16::MAX) })
+        })?;
     }
     Ok(())
 }
@@ -185,7 +187,9 @@ pub(crate) fn text<const N: usize>(
 ) -> Result<String<N>, ConfigError> {
     match t {
         WireText::Ok(s) => Ok(s.clone()),
-        WireText::TooLong(_) => Err(ConfigError::new(section, field, ErrorKind::TooLong { max: N as u16 })),
+        WireText::TooLong(_) => {
+            Err(ConfigError::new(section, field, ErrorKind::TooLong { max: u16::try_from(N).unwrap_or(u16::MAX) }))
+        }
     }
 }
 
@@ -221,7 +225,9 @@ impl GlobalRecord {
         let s = SectionId::Global;
         let mut g = factory_global(model);
         if let Some(n) = self.default_profile {
-            g.default_profile = range(n, 0, MAX_PROFILES as u8 - 1, s, "default_profile")?;
+            #[allow(clippy::cast_possible_truncation, reason = "MAX_PROFILES is 16")]
+            let last = MAX_PROFILES as u8 - 1;
+            g.default_profile = range(n, 0, last, s, "default_profile")?;
         }
         if let Some(t) = &self.theme {
             g.theme = text(t, s, "theme")?;
@@ -247,6 +253,7 @@ impl GlobalRecord {
                 if let QuickFn::Favorite(slot) = f
                     && *slot as usize >= MAX_PROFILES
                 {
+                    #[allow(clippy::cast_possible_truncation, reason = "MAX_PROFILES is 16")]
                     let max = MAX_PROFILES as u32 - 1;
                     return Err(ConfigError::at_key(s, "quick", k, ErrorKind::OutOfRange { min: 0, max }));
                 }

@@ -74,7 +74,9 @@ impl FourWay {
                 }
             }
         }
-        self.len = kept as u8;
+        #[allow(clippy::cast_possible_truncation, reason = "at most the 4 directions of `order`")]
+        let len = kept as u8;
+        self.len = len;
         if kept == 0 { Dpad::NONE } else { self.order[kept - 1] }
     }
 }
