@@ -97,6 +97,27 @@ run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
 description = "Show the model, firmware build and mode of the pad running this firmware (the channel's Hello and Status on EP0; read-only)"
 run = "cargo run -q -p padctl -- hello"
 
+[tasks."pad:get"]
+description = "Print the global settings of the pad running this firmware, field by field, set or default (padctl get global; read-only)"
+run = "cargo run -q -p padctl -- get global"
+
+[tasks."pad:set"]
+description = "Change global settings on the pad running this firmware, save, read back: e.g. pad:set fn_hold_ms=default (padctl set global)"
+usage = '''
+flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
+flag "--force" help="save over a record from a newer firmware (a 302)"
+arg "<assignments>..." var=#true help="FIELD=VALUE; VALUE default clears a field (the firmware default applies)"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+eval "set -- ${usage_assignments}"
+opts=()
+[ "${usage_no_save:-false}" = true ] && opts+=(--no-save)
+[ "${usage_force:-false}" = true ] && opts+=(--force)
+cargo run -q -p padctl -- set global "$@" "${opts[@]}"
+'''
+
 [tasks."pad:bootsel"]
 description = "Restart the pad running this firmware into BOOTSEL from the PC (any mode but learn); waits up to 5 s for 2e8a:0003"
 run = "cargo run -q -p padctl -- bootsel --wait 5"

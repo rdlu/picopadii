@@ -86,6 +86,13 @@ shows what the pad runs (model, build, mode) without changing anything.
   neither.
 - Builders still never touch hardware.
 
+**Settings from the PC.** `mise run pad:get` prints the global settings
+(read-only); `mise run pad:set FIELD=VALUE ...` changes them, saves and
+reads them back (`--no-save` for RAM only; `--force` only to save over a
+newer firmware's record, a `302`). `padctl revert` drops unsaved
+changes. Details in `tools/padctl/README.md`. A save writes the pad's
+config storage (not the firmware).
+
 ## Sharing the S16 (proposal)
 
 Changed 2026-10-26 (owner): the S16 belongs to picopadii now. gamepadii

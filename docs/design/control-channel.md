@@ -974,6 +974,20 @@ not spelled out in one place:
 one; `Restart { into: Bootsel }` needs only the session token from
 `Hello`. A host that wants a "are you sure" asks its own user.
 
+**A host's write of one global setting (padctl, 2026-10-27).** `padctl
+set global FIELD=VALUE` (`tools/padctl/README.md`) does the §8.10
+transaction on EP0, each request a Submit and Collect as above:
+`GetSection(Global)` in parts (`SectionReader`), the edit on the record
+read (`default` clears the field to `None`, so the pad's `resolve`
+gives the firmware default and the sparse save drops it), pad-config's
+`resolve` on the host before anything is sent, `Begin {
+expect_config_gen }` with the `config_gen` of the read, the `Put`s in
+`CHUNK_LEN` parts, `Apply { len, crc }`, `Save` (on `302`, with the
+confirm token only when the user passed `--force`), and the read back.
+The pad sends the full record, so "set or default" in `get global` is
+the host's comparison with the model's factory globals: the fields the
+sparse record would keep.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |

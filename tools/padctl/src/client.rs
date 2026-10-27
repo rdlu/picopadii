@@ -27,11 +27,16 @@
 //! at most that, so a 512-byte reply ends the transfer with no
 //! zero-length packet, and a shorter one ends with its short packet.
 
+use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
-use pad_proto::msg::{Cap, Hello, HelloHead, Restart, RestartTarget};
+use pad_proto::msg::{
+    Apply, Begin, Cap, Done, Hello, HelloHead, Put, Restart, RestartTarget, Revert, Save, SectionRef,
+};
 use pad_proto::session::Seq;
-use pad_proto::{Code, Effect, Incoming, InputMode, Reply, Request, decode_reply_frame};
+use pad_proto::{
+    Code, Effect, Incoming, InputMode, ReadError, Reply, Request, SectionReader, crc32, decode_reply_frame,
+};
 use std::fmt;
 use std::io;
 
@@ -203,12 +208,20 @@ pub enum Collected {
     Done(Option<Effect>),
 }
 
-/// Reads a collected frame for the request `req` with message ID `id`.
-pub fn parse_collected(frame: &[u8], req: &Header, id: u8) -> Result<Collected, ClientError> {
+/// What a collected frame is for the request `req`, whatever the message.
+#[allow(clippy::large_enum_variant)] // one at a time, on the stack
+enum Frame<'a> {
+    Pending,
+    NotOurs,
+    /// The reply to `req`, not an error.
+    Ours(Reply<'a>),
+}
+
+fn classify<'a>(frame: &'a [u8], req: &Header) -> Result<Frame<'a>, ClientError> {
     let incoming = decode_reply_frame(frame).map_err(|c| ClientError::Protocol(format!("collected frame: {c:?}")))?;
     let (h, reply) = match incoming {
-        Incoming::Pending(h) if h.token == req.token && h.seq == req.seq => return Ok(Collected::Pending),
-        Incoming::Pending(_) => return Ok(Collected::NotOurs),
+        Incoming::Pending(h) if h.token == req.token && h.seq == req.seq => return Ok(Frame::Pending),
+        Incoming::Pending(_) => return Ok(Frame::NotOurs),
         Incoming::Reply(h, r) => (h, r),
     };
     if !h.answers(req) {
@@ -218,14 +231,48 @@ pub fn parse_collected(frame: &[u8], req: &Header, id: u8) -> Result<Collected, 
         {
             return Err(ClientError::Refused(Box::new(e.clone())));
         }
-        return Ok(Collected::NotOurs);
+        return Ok(Frame::NotOurs);
     }
     match reply {
-        Reply::Done { to, done } if to == id => Ok(Collected::Done(done.effect)),
         Reply::Error(e) => Err(ClientError::Refused(Box::new(e))),
+        r => Ok(Frame::Ours(r)),
+    }
+}
+
+/// Reads a collected frame for the request `req` with message ID `id`.
+pub fn parse_collected(frame: &[u8], req: &Header, id: u8) -> Result<Collected, ClientError> {
+    match classify(frame, req)? {
+        Frame::Pending => Ok(Collected::Pending),
+        Frame::NotOurs => Ok(Collected::NotOurs),
+        Frame::Ours(Reply::Done { to, done }) if to == id => Ok(Collected::Done(done.effect)),
+        Frame::Ours(other) => Err(ClientError::Protocol(format!("reply {other:?} to message {id}"))),
+    }
+}
+
+/// The `Done` in a reply frame to the message `id` (a frame that
+/// [`Client::call`] returned).
+pub fn done_of(frame: &[u8], id: u8) -> Result<Done, ClientError> {
+    match decode_reply_frame(frame) {
+        Ok(Incoming::Reply(_, Reply::Done { to, done })) if to == id => Ok(done),
         other => Err(ClientError::Protocol(format!("reply {other:?} to message {id}"))),
     }
 }
+
+/// A section read whole: its bytes and the `config_gen` they were read
+/// at (the `expect_config_gen` of a `Begin` that writes it back).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SectionBytes {
+    pub bytes: Vec<u8>,
+    pub config_gen: u32,
+}
+
+/// How many times a section is read again from offset 0 when it changed
+/// while it was read.
+const READ_AGAIN: usize = 4;
+
+/// How many Pending frames a host takes for one submitted request: with
+/// the 5 ms pause, about 10 s (a `Save` waits for the flash).
+pub const COLLECT_TRIES: usize = 2000;
 
 /// How a restart went.
 #[derive(Debug)]
@@ -290,7 +337,7 @@ impl<T: Ep0> Client<T> {
                 Ok(f) => f,
                 Err(e) => return Ok(Restarted::Unconfirmed(e)),
             };
-            match parse_collected(&got, &header, pad_proto::envelope::id::RESTART)? {
+            match parse_collected(&got, &header, id::RESTART)? {
                 Collected::Pending => self.dev.pause(),
                 Collected::NotOurs => {
                     self.submit(&frame)?;
@@ -299,6 +346,114 @@ impl<T: Ep0> Client<T> {
             }
         }
         Err(ClientError::Protocol("no reply to Restart".into()))
+    }
+
+    /// Submits `req` with `token` and the next seq, and collects the
+    /// reply: the whole frame of a reply that answers it and is not an
+    /// error (an error is [`ClientError::Refused`]). Asks again while the
+    /// pad answers Pending (about 10 s); another client's frame makes a
+    /// retry (the same bytes and seq: never done twice).
+    pub fn call(&mut self, token: u32, seq: &mut Seq, req: &Request<'_>) -> Result<Vec<u8>, ClientError> {
+        let s = seq.next();
+        let header = Header::request(token, s);
+        let mut b = [0u8; MAX_FRAME_LEN];
+        let n = req.to_frame(header, &mut b).map_err(|e| ClientError::Protocol(format!("encode {req:?}: {e:?}")))?;
+        let frame = &b[..n];
+        self.submit(frame)?;
+        for _ in 0..COLLECT_TRIES {
+            let got = self.dev.control_in(setup_in(Ep0Op::Collect { seq: s }))?;
+            match classify(&got, &header)? {
+                Frame::Pending => self.dev.pause(),
+                Frame::NotOurs => self.submit(frame)?,
+                Frame::Ours(_) => return Ok(got),
+            }
+        }
+        Err(ClientError::Protocol(format!("no reply to message {} (seq {s}): the result is unknown", req.id())))
+    }
+
+    /// A whole section: `GetSection` in parts, joined and checked by
+    /// pad-proto's [`SectionReader`], and read again from the start when
+    /// it changed between two parts.
+    pub fn get_section(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        section: SectionRef,
+    ) -> Result<SectionBytes, ClientError> {
+        if !info.has(Cap::Reads) {
+            return Err(ClientError::NoCap(Cap::Reads));
+        }
+        let mut buf = vec![0u8; pad_proto::model::MAX_MODEL_DATA_LEN.max(pad_proto::pad_config::MAX_SECTION_LEN)];
+        let mut r = SectionReader::new(section, &mut buf);
+        let mut again = 0;
+        while let Some(g) = r.next() {
+            let f = self.call(info.token, seq, &Request::GetSection(g))?;
+            let d = match decode_reply_frame(&f) {
+                Ok(Incoming::Reply(_, Reply::GetSection(d))) => d,
+                other => return Err(ClientError::Protocol(format!("reply {other:?} to GetSection"))),
+            };
+            match r.push(&d) {
+                Ok(_) => {}
+                // The reader has started over.
+                Err(ReadError::Changed | ReadError::BadCrc | ReadError::Empty) if again < READ_AGAIN => again += 1,
+                Err(e) => return Err(ClientError::Protocol(format!("GetSection({section:?}): {e}"))),
+            }
+        }
+        let config_gen = r.config_gen().unwrap_or(0);
+        Ok(SectionBytes { bytes: r.bytes().unwrap_or_default().to_vec(), config_gen })
+    }
+
+    /// One transaction: `Begin` at `expect_config_gen` (else `301`), a
+    /// `Put` per [`CHUNK_LEN`](pad_proto::CHUNK_LEN) part of each section,
+    /// then `Apply` with the length and the CRC-32 of every staged byte.
+    /// The pad validates on `Apply` and changes nothing when it refuses.
+    /// RAM only: `Save` writes the flash.
+    pub fn write(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        expect_config_gen: u32,
+        sections: &[(SectionRef, &[u8])],
+    ) -> Result<Done, ClientError> {
+        if !info.has(Cap::Transactions) {
+            return Err(ClientError::NoCap(Cap::Transactions));
+        }
+        let f = self.call(info.token, seq, &Request::Begin(Begin { expect_config_gen }))?;
+        done_of(&f, id::BEGIN)?;
+        let mut all = Vec::new();
+        for (section, bytes) in sections {
+            for p in Put::chunks(*section, bytes) {
+                all.extend_from_slice(p.bytes);
+                let f = self.call(info.token, seq, &Request::Put(p))?;
+                let staged = done_of(&f, id::PUT)?.staged;
+                if staged != Some(all.len() as u16) {
+                    return Err(ClientError::Protocol(format!("Put: the pad staged {staged:?}, sent {}", all.len())));
+                }
+            }
+        }
+        let f = self.call(info.token, seq, &Request::Apply(Apply { len: all.len() as u32, crc: crc32(&all) }))?;
+        done_of(&f, id::APPLY)
+    }
+
+    /// `Save { force }`: the RAM config to the flash. Over a newer
+    /// firmware's record the pad refuses with `302` and a confirm token;
+    /// `force` with that token saves.
+    pub fn save(&mut self, info: &PadInfo, seq: &mut Seq, force: Option<u32>) -> Result<Done, ClientError> {
+        if !info.has(Cap::Transactions) {
+            return Err(ClientError::NoCap(Cap::Transactions));
+        }
+        let f = self.call(info.token, seq, &Request::Save(Save { force }))?;
+        done_of(&f, id::SAVE)
+    }
+
+    /// `Revert`: the RAM config from the flash again. Drops every unsaved
+    /// change (the pad's own too), an open transaction and the game slot.
+    pub fn revert(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Done, ClientError> {
+        if !info.has(Cap::Transactions) {
+            return Err(ClientError::NoCap(Cap::Transactions));
+        }
+        let f = self.call(info.token, seq, &Request::Revert(Revert {}))?;
+        done_of(&f, id::REVERT)
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.
