@@ -1,0 +1,34 @@
+---
+name: wire-change
+description: Checklist for a change that gamepadii can see - a config field, a code, an identity, or a fixture in a shared crate. Use when a change touches pad-proto, pad-config, pad-boards or pad-core's wire data, or a USB identity.
+---
+
+# A wire change
+
+gamepadii copies pad-proto, pad-config, pad-boards and pad-core at a
+pinned commit. Everything it reads must agree.
+
+**A new config field:**
+- the schema and its default in `pad-config` (sparse: not written at
+  its default);
+- the CDDL;
+- `known_fields` in `crates/pad-proto/src/ignored.rs` (otherwise the pad
+  reports the field as ignored on a write);
+- padctl's `get`/`set global` and its README;
+- a golden fixture and a test; re-bless the fixtures that change, and
+  say which.
+
+**A new code** (QuickFn, mode, request, capability): the enum, the CDDL,
+the name tables, the tests that list every value.
+
+**A USB identity change:** `pad_identity`, `pad_proto::usb::IDENTITIES`
+and its test, padctl's detection (`tools/padctl/src/find.rs`), the vpad
+tests (`mise run vpad-test`, needs dummy_hcd and raw_gadget loaded).
+XInput keeps four interfaces (Windows).
+
+**Then:**
+- `mise run check` (it runs `tools/check-shared-crates.sh`).
+- Tell the gamepadii session: the commit to copy, and each change in a
+  short list (field number, type, default; new codes; changed
+  fixtures). The shared crates have `[lints] workspace = true`: its copy
+  script must handle that line.

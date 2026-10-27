@@ -123,7 +123,7 @@ description = "Restart the pad running this firmware into BOOTSEL from the PC (a
 run = "cargo run -q -p padctl -- bootsel --wait 5"
 
 [tasks."pad:flash"]
-description = "Flash a UF2 to the pad and run it; a pad running this firmware (not in learn mode) is put into BOOTSEL first"
+description = "Flash a UF2 to the pad and run it; a pad running this firmware (not in learn mode) is put into BOOTSEL first; waits for its Hello after"
 usage = 'arg "[uf2]" help="the UF2 file" default="pad-rp/target/uf2/pad-rp-rp2040-m1.uf2"'
 confirm = "Flash {{usage.uf2}} to the pad?"
 run = '''
@@ -145,6 +145,17 @@ if ! bootsel; then
   sleep 0.5
 fi
 picotool load -v -x "${usage_uf2}"
+# The pad needs some seconds to boot and enumerate: wait for its Hello,
+# so a check right after the flash does not fail too early.
+cargo build -q -p padctl
+for _ in $(seq 30); do
+  if out=$(target/debug/padctl hello 2>/dev/null); then
+    echo "$out" | grep -E '^(firmware|mode):'
+    exit 0
+  fi
+  sleep 1
+done
+echo "the pad did not answer Hello within 30 s (learn mode, or another firmware?)"
 '''
 
 [tasks."pad:crash"]
