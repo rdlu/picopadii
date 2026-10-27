@@ -316,20 +316,20 @@ part G is gone):
   is in the theme's small font. The page does not depend on the model
   (the same on the S13).
 - *Turbo* (round 13; round 15: two rows, as the LEDs page): `Rate ◀
-  10/s ▶` and `Hold ◀ 3.0 s ▶` (how long the Fn key held alone opens
+  10/s ▶` and `Menu hold ◀ 3.0 s ▶` (how long the Fn key held alone opens
   the menu, 0.5–10 s in steps of 0.5 s), the selected one framed, and
   `Start keep · Back`. A value page (`draw_value_page`, rows of `label
   ◀ value ▶`): the font is chosen from every value of every row
   (`value_page_font`; pad-rp passes all 29 rates and all 20 holds), so
-  it stays while Left/Right change a value. "Menu hold" was the first
-  label: with `10.0 s` it does not fit the 8 px small fonts of DOS and
-  Commodore, so `Hold`. Tests: every theme, both bars, both sidebar
+  it stays while Left/Right change a value. The label was `Hold` first;
+  the owner wanted `Menu hold`, which with `10.0 s` does not fit the 8 px
+  small fonts of DOS and Commodore, so their page uses Tiny8. Tests: every theme, both bars, both sidebar
   styles, either row selected, every rate and every hold fit in the
   theme's own small font, with the frame and the bottom line; the
   labels' pixels do not change with the value.
 - *Zen* (round 15): a value page, `Now ◀ Normal ▶` (Normal, Zen, Off)
-  and `Tap ◀ On ▶` (whether a Fn tap cycles zen; "Turbo tap" does not
-  fit DOS and Commodore), the bar's icon the moon (6 × 7 and 5 × 5).
+  and `Turbo tap ◀ On ▶` (whether a Fn tap cycles zen; DOS and
+  Commodore use Tiny8 for it), the bar's icon the moon (6 × 7 and 5 × 5).
   The state kept here shows once the menu closes. The same tests as
   Turbo.
 - *Default mode*: the four modes, the running one tagged `now`, the

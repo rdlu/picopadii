@@ -461,7 +461,7 @@ Owner (round 14): zen in the main menu and in the quick settings; an option whet
 ## Round 15: the menu hold on the Turbo page; zen in the menu and the quick settings
 
 What changed since round 14 (configuration §7.4 "As built (round 15)";
-screen §6.8.3): the Turbo page has a second row, `Hold ◀ 3.0 s ▶`, the
+screen §6.8.3): the Turbo page has a second row, `Menu hold ◀ 3.0 s ▶`, the
 time Fn held alone takes to open the menu (0.5–10 s in 0.5 s steps).
 A new menu entry, Zen: the state now (Normal, Zen, Off) and Tap
 (whether a Fn tap cycles zen, a new global setting, field 14). The
@@ -487,7 +487,7 @@ service's 2 948 B (+24); the screen's draw 4 212 B, unchanged.
 | H3. Keep | at `1.5 s`, Start, then Home | the floppy shows; hold Fn alone: the menu opens after about 1.5 s; a quick tap is still a tap (zen) |
 | H4. Back | Turbo, change both rows, Back | nothing kept: the list's Turbo line the same rate, Fn held still 1.5 s |
 | H5. Restore | Turbo, Hold back to `3.0 s`, Start | the floppy goes away if the rate is the flash's too |
-| Z1. Zen page | the menu, Zen | the moon in the bar; `Now ◀ Normal ▶`, `Tap ◀ On ▶` |
+| Z1. Zen page | the menu, Zen | the moon in the bar; `Now ◀ Normal ▶`, `Turbo tap ◀ On ▶` |
 | Z2. Now | Right to `Zen`, Start, then Home | the menu stays normal until Home; then the zen screen and the dim LEDs |
 | Z3. Off | Fn held (the menu), Zen, `Off`, Start, Home | the panel and the LEDs go off after the close; a Fn tap brings normal back |
 | Z4. Tap off | Zen, Down, Right to `Off`, Start, Home | the floppy; a Fn tap now does nothing |

@@ -705,20 +705,20 @@ pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
     Ok(wide && r.fits && footer_fits && selected < list.len())
 }
 
-/// The Turbo page's labels. `Hold` (round 15): how long the Fn key held
-/// alone opens this menu. "Menu hold" was the first idea, but with the
-/// widest value (`10.0 s`) it does not fit the 8 px small fonts of DOS
-/// and Commodore, and the page would fall back to the narrow font in
-/// them; `Hold` fits every theme in its own font.
+/// The Turbo page's labels. `Menu hold` (round 15; the owner preferred it
+/// to `Hold`, 2026-10-27): how long the Fn key held alone opens this
+/// menu. With the widest value (`10.0 s`) it does not fit the 8 px small
+/// fonts of DOS and Commodore, so their Turbo page uses the narrow font.
 pub const RATE: &str = "Rate";
-pub const HOLD: &str = "Hold";
+pub const HOLD: &str = "Menu hold";
 
 /// The Zen page's labels and values (round 15): the state now, and
-/// whether a Fn tap cycles zen. `Tap`: "Turbo tap" (the S16's Fn key is
-/// its Turbo key) does not fit the 8 px small fonts of DOS and
-/// Commodore with `◀ Off ▶`; the page title says what it taps.
+/// whether a Fn tap cycles zen. `Turbo tap` (the owner preferred it to
+/// `Tap`, 2026-10-27; the S16's Fn key is its Turbo key): with `◀ Off ▶`
+/// it does not fit the 8 px small fonts of DOS and Commodore, so their
+/// Zen page uses the narrow font.
 pub const NOW: &str = "Now";
-pub const TAP: &str = "Tap";
+pub const TAP: &str = "Turbo tap";
 pub const ZEN_VALUES: [&str; 3] = ["Normal", "Zen", "Off"];
 pub const TAP_VALUES: [&str; 2] = ["On", "Off"];
 
@@ -1168,10 +1168,10 @@ pub(crate) mod tests {
     }
 
     /// The Turbo page (round 13; round 15: two rows): `Rate ◀ 10/s ▶`
-    /// and `Hold ◀ 3.0 s ▶`, the selected one framed, in every
+    /// and `Menu hold ◀ 3.0 s ▶`, the selected one framed, in every
     /// theme, both bars and both sidebar styles, at every rate and every
     /// hold; the font the same for every value (N15), and the theme's own
-    /// small font in every shipping theme.
+    /// small font in every shipping theme but DOS and Commodore.
     #[test]
     fn the_turbo_page_fits_in_every_theme() {
         let (rates, holds) = turbo_choices();
@@ -1182,7 +1182,11 @@ pub(crate) mod tests {
         for theme in theme_variants() {
             let bar_h = title_bar_h(&theme);
             let font = value_page_font(&theme, &turbo_rows("", "", &rates, &holds));
-            assert!(core::ptr::eq(font, theme.small), "{}: the theme's own font", theme.id);
+            // DOS and Commodore (8 px small fonts) take the narrow font
+            // for `Menu hold`; the others keep their own.
+            if !matches!(theme.id, "dos" | "commodore") {
+                assert!(core::ptr::eq(font, theme.small), "{}: the theme's own font", theme.id);
+            }
             for selected in 0..2 {
                 let mut first: Option<std::vec::Vec<bool>> = None;
                 let values = rates.iter().map(|r| (*r, "3.0 s")).chain(holds.iter().map(|h| ("10/s", *h)));
@@ -1219,16 +1223,18 @@ pub(crate) mod tests {
         ]
     }
 
-    /// The Zen page (round 15): `Now ◀ Normal ▶` and `Tap ◀ On ▶`, the
-    /// selected one framed, in every theme, both bars and both sidebar
-    /// styles, at every value; the theme's own font, the same for every
-    /// value (N15).
+    /// The Zen page (round 15): `Now ◀ Normal ▶` and `Turbo tap ◀ On ▶`,
+    /// the selected one framed, in every theme, both bars and both sidebar
+    /// styles, at every value; the theme's own font but in DOS and
+    /// Commodore, the same for every value (N15).
     #[test]
     fn the_zen_page_fits_in_every_theme() {
         let title = Title::new(Some(&crate::icons::MOON_BAR), "Zen", true);
         for theme in theme_variants() {
             let bar_h = title_bar_h(&theme);
-            assert!(core::ptr::eq(value_page_font(&theme, &zen_rows("", "")), theme.small), "{}", theme.id);
+            if !matches!(theme.id, "dos" | "commodore") {
+                assert!(core::ptr::eq(value_page_font(&theme, &zen_rows("", "")), theme.small), "{}", theme.id);
+            }
             for selected in 0..2 {
                 let mut first: Option<std::vec::Vec<bool>> = None;
                 for now in ZEN_VALUES {

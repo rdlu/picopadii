@@ -933,10 +933,11 @@ in the menu and the quick settings.** Not yet tried on the S16
 (`docs/m2-rounds.md`, round 15). From the owner's round 14 requests.
 
 - *The Turbo page has two rows* (owner: as the LEDs page): `Rate ◀
-  10/s ▶` and `Hold ◀ 3.0 s ▶`, how long the Fn key held alone opens
-  the menu (the global `fn_hold_ms`). The label is `Hold`: "Menu hold"
-  with the widest value (`10.0 s`) does not fit the 8 px small fonts of
-  DOS and Commodore, and the page would fall back to Tiny8 there. Up/Down
+  10/s ▶` and `Menu hold ◀ 3.0 s ▶`, how long the Fn key held alone
+  opens the menu (the global `fn_hold_ms`). The label was `Hold` first;
+  the owner wanted `Menu hold` (2026-10-27), which with `10.0 s` does
+  not fit the 8 px small fonts of DOS and Commodore, so their page uses
+  Tiny8. Up/Down
   pick the row (no repeat), Left/Right change it with the auto-repeat:
   the hold in steps of 0.5 s over the setting's whole range, 0.5–10 s
   (`MIN_FN_HOLD_MS`, `MAX_FN_HOLD_MS`; 20 values; no wrap at the ends).
@@ -952,9 +953,9 @@ in the menu and the quick settings.** Not yet tried on the S16
   stays a tap: a compile-time assert in `menu.rs`.
 - *Zen in the menu* (owner): an entry *Zen* after LEDs (a crescent moon,
   after Cozette U+F186), two rows: `Now ◀ Normal ▶` (Normal, Zen, Off,
-  around the ends: the state, not saved, as before) and `Tap ◀ On ▶`
-  (the new global `zen_tap`; "Turbo tap" does not fit DOS and
-  Commodore either). Start keeps both: the state goes to core 0 and
+  around the ends: the state, not saved, as before) and `Turbo tap ◀
+  On ▶` (the new global `zen_tap`; first `Tap`, renamed by the owner;
+  DOS and Commodore use Tiny8 for it). Start keeps both: the state goes to core 0 and
   shows when the menu closes (while it is open the panel and the
   lights stay normal); the tap is a global edit (the floppy). Back
   drops both.
