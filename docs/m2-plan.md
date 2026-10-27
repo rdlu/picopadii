@@ -7,30 +7,22 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
 2026-10-25, for the owner's review. Parts A to E, G and H are built
 (2026-10-26).
 
-## Where we are (end of 2026-10-26)
+## Where we are (2026-10-27)
 
-- Merged: parts A to H, the round 8 fixes (entry points, layers,
-  full-screen menu pages), the boot fault fix (embassy-usb
-  `max-interface-count-6`) and core 1's stack at 32 KB.
-- Hardware: rounds 8 and 9 done on the S16 (`m1-rounds.md`).
-- Merged and flashed on the S16 (not yet tested): the round 9 fixes
-  (layer icon left of the title, P1–P16 in the profiles layer, sparse
-  saves, a stack frame check, the menu keys, the full main menu, the
-  LEDs page font fix). Steps R1–R15 in `m1-rounds.md`.
-- Builder's open points: dotted empty slots (R14); no LED colour row
-  until M3; the BOOTSEL hold is Start only; no "apply now" in the
-  menu's Input mode page; the stack check passes by 92 B (move the
-  channel `Service` out of the task future); four themes use the small
-  bar font for "Quick settings".
-- Next: test the round 9 fixes (R1–R15); move the channel state out of
-  the config service task (stack headroom); the turbo engine with
-  Fn + key toggles (the four special keys excluded) and the zen mode on
-  a Fn tap (built in round 12, to test on the S16: `m1-rounds.md`); the Windows and channel hardware steps (part C checklist);
-  the vpad channel test (needs `pkexec modprobe -a dummy_hcd
-  raw_gadget`).
-- Open: the Xbox mode (XInput without the vendor interface) when a host
-  needs it; the user layer's key table (a schema change for gamepadii);
-  the owner's S16 keeps a saved Fn hold of 5000 ms until it is changed.
+- Merged and flashed on the S16: everything through round 12 (the
+  Theme page rows, unsaved against the flash, the channel state in a
+  static, turbo with Fn + key, the zen mode). Flashing from the PC works
+  (`padctl`, `pad:flash`).
+- To test on the S16: the Theme and unsaved steps (T1–T8, U1–U3) and
+  the turbo and zen steps (Z1–Z17) in `m1-rounds.md`.
+- Left for the exit test: (1) gamepadii against the S16 over the
+  channel (read, change a profile, save; the owner to OK gamepadii
+  using the S16 for this); (3) the power-cut loop (pull the cable
+  during saves); the Windows checks (part C checklist); the vpad
+  channel test (`pkexec modprobe -a dummy_hcd raw_gadget`).
+- Open: the turbo rate's menu page; the OLED display-off command for
+  zen "off"; the Xbox mode when a host needs it; the user layer's key
+  table; the owner's S16 keeps a saved Fn hold of 5000 ms.
 
 ## Goal and exit test
 
