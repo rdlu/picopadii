@@ -18,8 +18,11 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
 - Left for the exit test: (1) gamepadii against the S16 over the
   channel (read, change a profile, save; the owner to OK gamepadii
   using the S16 for this); (3) the power-cut loop (pull the cable
-  during saves); the Windows checks (part C checklist); the vpad
-  channel test (`pkexec modprobe -a dummy_hcd raw_gadget`).
+  during saves); the Windows checks (part C checklist). The vpad tests ran
+  on 2026-10-27, all seven pass with nothing skipped: xpad, hid-generic,
+  HORI, keyboard, learn, and the channel on the XInput and HID
+  identities (sysfs, BOS, MS OS 2.0, Hello, a profile written and saved
+  over the vendor interface).
 - Open: the turbo rate's menu page; the OLED display-off command for
   zen "off"; the Xbox mode when a host needs it; the user layer's key
   table; the owner's S16 keeps a saved Fn hold of 5000 ms.
