@@ -413,3 +413,4 @@ Owner (round 13): the User layer and the Menu titles are big, the other layers s
 | B1–B3 | pass: the icons are centred and each page has its icon |
 | C1–C3 | pass |
 Owner (R2): held Left/Right should keep changing the value, like keyboard auto-repeat (also Up/Down in lists).
+| R1–R5 | pass (the rate wants auto-repeat, see above) |
