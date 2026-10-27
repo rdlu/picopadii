@@ -139,15 +139,15 @@ mod tests {
     #[test]
     fn a_panic_record_on_the_wire() {
         let mut r = Record::new(Kind::Panic, 1, 0, 0, 0x01020304);
-        write!(r, "{}:{}: panic-test", short_path("/x/firmware/src/main.rs"), 42).unwrap();
+        write!(r, "{}:{}: panic-test", short_path("/x/device/src/main.rs"), 42).unwrap();
         assert!(r.is_valid());
-        assert_eq!(r.message(), b"firmware/src/main.rs:42: panic-test");
+        assert_eq!(r.message(), b"device/src/main.rs:42: panic-test");
         let b = r.to_bytes();
         assert_eq!(b[..4], *b"PCRA");
         assert_eq!(b[4..8], [VERSION, 1, 1, 33]);
         assert_eq!(b[8..16], [0; 8]);
         assert_eq!(b[16..20], [4, 3, 2, 1]);
-        assert_eq!(&b[20..53], b"firmware/src/main.rs:42: panic-test");
+        assert_eq!(&b[20..53], b"device/src/main.rs:42: panic-test");
         assert!(b[53..].iter().all(|&x| x == 0));
     }
 
