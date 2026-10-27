@@ -527,3 +527,10 @@ hardware before. Its own loop is not needed for this test.
 Fix: XInput without the vendor interface (23896f0), the channel on EP0
 as in Switch mode; to check on Windows. XInput++ for the channel on
 Windows ([decisions](decisions.md)).
+
+Follow-up (17eb501): the four-interface set is the XInput identity
+everywhere (pad-identity's `xinput::DESCRIPTORS`, pad-proto's
+`IDENTITIES`, vpad); the MS OS 2.0 CCGP code is gone. XInput's serial
+string is now `PADP` (`pad_proto::usb::SERIAL_MARK`), a passive mark
+that padctl reads in sysfs before any request on 045e:028e; to check on
+Windows that xusb22 still takes the pad with the new serial.
