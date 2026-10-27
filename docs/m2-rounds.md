@@ -771,3 +771,14 @@ the test.
 | S4. Profile switch | owner: switch to another profile on the pad, then back | each switch shows the profile's name on the OLED; the keys work at once |
 | S5. Save and replug | manager (with the owner's OK for the save): `mise run pad:set led_brightness=40`; unplug, plug in; `mise run pad:get`; then set it back to 10 | after the replug `led_brightness` is 40 and the LEDs are at 40 %; then 10 again |
 | S6. Plug-in again | unplug, plug in; manager: `mise run pad:hello` at once | the reply at once (padctl does not report "the pad stayed busy") |
+
+### Round 17 results (2026-10-27, build 81029e8)
+
+| Step | Result |
+|---|---|
+| S1. Restart to Hello | pass: 895, 902, 905 ms (was 15 927 ms) |
+| S2. Probe lines | not run (no probe build this round) |
+| S3. Revert | pass: 29 ms (0.4 s in round 16b) |
+| S4. Profile switch | pass |
+| S5. Save and replug | pass: 40 % after the replug, then 10 again |
+| S6. Hello after a plug-in | pass: 7 ms |
