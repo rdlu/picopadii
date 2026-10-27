@@ -14,7 +14,7 @@ The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
   static, turbo with Fn + key, the zen mode). Flashing from the PC works
   (`padctl`, `pad:flash`).
 - To test on the S16: the Theme and unsaved steps (T1–T8, U1–U3) and
-  the turbo and zen steps (Z1–Z17) in `m1-rounds.md`.
+  the turbo and zen steps (Z1–Z17) in `m2-rounds.md`.
 - Left for the exit test: (1) gamepadii against the S16 over the
   channel (read, change a profile, save; the owner to OK gamepadii
   using the S16 for this); (3) the power-cut loop (pull the cable
@@ -143,7 +143,7 @@ the new firmware on it.
    in the board file as `turbo` (input 20), and in the S16 model as a
    small key in the top row with Capture, Home, Back and Start, at
    the left end above Left (owner; no LED, not a common key). To do in the next round: confirm it on the S16 (learn mode,
-   [M1 rounds](m1-rounds.md#next-round-the-turbo-key-gpio-14)).
+   [M2 rounds](m2-rounds.md#round-8-the-turbo-key-and-the-fn-layer)).
    Then the turbo key is the Fn key, as §7.4 says. If it is not on
    GPIO 14, the fallback is S1 + S2 held for 1 s (§7.4).
 2. **The theme in M2** (decided 2026-10-26, changed the same day): a
@@ -365,7 +365,7 @@ it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the
 ## Part G: the small menu (done)
 
 Built 2026-10-26, on host tests only (the S16 is lent; the next round
-tries it, [M1 rounds](m1-rounds.md#next-round-the-turbo-key-gpio-14),
+tries it, [M2 rounds](m2-rounds.md#round-8-the-turbo-key-and-the-fn-layer),
 G1–G11). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key)
 ("As built (M2 part G)") and screen [§6.8.3](design/screen.md#683-the-system-layer-and-the-status-marks).
 

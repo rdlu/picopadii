@@ -499,7 +499,7 @@ The layer works like a prefix key in Emacs (`C-x`, then a key), and the
 OLED labels are its which-key: they show what each key does now.
 
 **As built (M2 part E, 2026-10-26).** Not yet tried on the S16 (the
-next hardware round, `docs/m1-rounds.md`). The entry points, the fixed
+next hardware round, `docs/m2-rounds.md`). The entry points, the fixed
 keys and the menu changed in round 8: see *As built (round 8)* below,
 which wins where the two differ.
 
@@ -607,7 +607,7 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
 - *Cost*: none on core 0; the drawing and the hold are on core 1.
 
 **As built (round 8, 2026-10-26): the entry points, the layers, the
-menu pages.** Not yet tried on the S16 (`docs/m1-rounds.md`, the next
+menu pages.** Not yet tried on the S16 (`docs/m2-rounds.md`, the next
 round). Code: `pad-core/src/fnkey.rs` (the entry), `pad-rp/src/layer.rs`
 (the layers), `pad-rp/src/menu.rs` (the menu), the screens in
 pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
@@ -678,7 +678,7 @@ style, the hints on one small bottom line.
   leave". At 2 s the pad restarts into the ROM's bootloader.
 
 **As built (round 9, 2026-10-26): the layer icons, P1–P16, the full
-menu, the menu keys.** Not yet tried on the S16 (`docs/m1-rounds.md`,
+menu, the menu keys.** Not yet tried on the S16 (`docs/m2-rounds.md`,
 the next round). Owner feedback from the round 9 hardware round.
 
 - *The layer's icon* goes left of the title in the bar of every
@@ -748,7 +748,7 @@ the next round). Owner feedback from the round 9 hardware round.
 
 **As built (round 11, 2026-10-27): the Theme page's three rows, unsaved
 against the flash, the channel's state in a static.** Not yet tried on
-the S16 (`docs/m1-rounds.md`, the next round).
+the S16 (`docs/m2-rounds.md`, the next round).
 
 - *The Theme page* (owner, 2026-10-27; in the style of the LEDs page):
   three rows, `Theme ◀ Modern B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons
@@ -789,7 +789,7 @@ the S16 (`docs/m1-rounds.md`, the next round).
   task's, 6 540 B (core 0's stack).
 
 **As built (round 12, 2026-10-27): turbo, Fn + key, the zen mode.**
-Not yet tried on the S16 (`docs/m1-rounds.md`, the next round). Owner
+Not yet tried on the S16 (`docs/m2-rounds.md`, the next round). Owner
 decisions of 2026-10-26 (`decisions.md`). It wins over the round 8
 table where they differ (the rows "Fn + any other key" and "Fn tapped
 alone").

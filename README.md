@@ -8,7 +8,7 @@ UI in the firmware.
 **Status: M0 done (embassy: go), M1 nearly done.** The S16 runs this
 firmware: XInput, HID gamepad, keyboard and Switch (HORI) modes, SOCD,
 the main screen on the OLED. See the [M0 spike](docs/spike-m0.md) and
-the [M1 rounds](docs/m1-rounds.md), and the [M2 plan](docs/m2-plan.md) (draft). Commands are mise tasks: `mise tasks`.
+the [M1 rounds](docs/m1-rounds.md), the [M2 plan](docs/m2-plan.md) and the [M2 rounds](docs/m2-rounds.md). Commands are mise tasks: `mise tasks`.
 A pad that runs this firmware can be flashed from the PC with no key
 press: `mise run pad:flash` puts it into BOOTSEL through the control
 channel first ([tools/padctl](tools/padctl/README.md)).

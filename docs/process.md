@@ -56,7 +56,7 @@ Three layers. Only the last one needs the owner.
 The commands for these layers are mise tasks: `mise run check`,
 `mise run vpad-test` (after `mise run host:vpad`), and the hardware round
 in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
-[M1 rounds](m1-rounds.md#round-4-step-by-step) pages.
+[M1 rounds](m1-rounds.md#round-4-step-by-step) and [M2 rounds](m2-rounds.md) pages.
 
 The S16 has no debug probe, so there are no defmt logs on it. Timing on
 the S16 is measured from the host with usbmon.

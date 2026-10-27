@@ -1,0 +1,362 @@
+---
+title: "M2 rounds"
+weight: 5
+---
+
+The hardware rounds of M2 ([plan](m2-plan.md)), on the S16. The M1
+rounds, and the boot keys, the modes and the sizes they describe, are in
+the [M1 rounds](m1-rounds.md) page. Since 2026-10-27 the manager
+flashes from the PC (`mise run pad:flash`, through the channel).
+
+## Round 8: the Turbo key and the Fn layer
+
+The S16 has a small key printed Turbo at the left end of the small-key
+row, above Left. GP2040-CE reads it on GPIO 14, but the board file had
+no GPIO 14 input, so the firmware never pulled the pin up or read it:
+M0's "20 of 20" and round 6's wizard missed it. Now the board file has
+input 20, `turbo`, on GPIO 14, and the S16 file a small key at (30, 30)
+mm with no LED and no label. It is not a common key (the S13 file leaves
+it out), and the board's `inputs` and the S16's `keys` are `unverified`
+until this round.
+
+The firmware: the pin gets its pull-up and is read with the others.
+Since M2 part E it is the S16's Fn key (`fn_key = "turbo"`): in the game
+modes it never reaches the host, a tap does nothing visible (the tap is
+Turbo, and there is no turbo engine yet), and the key map draws it when
+held. In learn mode there is no Fn key: it is bit 14 of the report and
+`TURBO` in the history.
+
+| Step | Action | Expected |
+|---|---|---|
+| T1. Learn mode | unplug; hold R3; plug in; release; press Turbo | the key map lights the small key above Left; the history shows `TURBO`; `evtest`: 0x13E (`BTN_THUMBR`, 0x130 + 14) |
+| T2. The wizard | `mise run learn -- --base s16`; press Turbo; Enter, Enter | GPIO 14, name `turbo`; then press the other 20 keys: "the same keys on the same GPIOs", never pressed: none |
+| T3. Game modes | XInput (no key at plug-in); tap Turbo; then hold it 2 s | no button in `evtest`/`jstest`; the key map draws Turbo held; the history shows nothing; nothing opens before 5 s |
+| T4. Every COSMOX case | (if an S13 or another case is at hand) T1 there | whether GPIO 14 is on every model: then `turbo` joins `common_keys` |
+
+If T1 and T2 pass: set `inputs = "verified"` in `board.toml` and
+`keys = "measured"` in `s16.toml` again (and the tests in
+`crates/pad-boards/tests/s16.rs` that pin them). If GPIO 14 gives
+nothing: find the pin with the wizard (any pin it reports that the board
+does not have), and the Fn key falls back to S1 + S2 held for 1 s
+(configuration §7.4).
+
+Then, on the same flash, the system layer (M2 part E; configuration
+§7.4, "As built"). Only after T1–T3 pass: the layer needs the Fn key.
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open, a game
+key held where a step says so.
+
+| Step | Action | Expected |
+|---|---|---|
+| L1. Long hold | hold Turbo alone 5 s | at 5 s the OLED shows the which-key view (labels at the keys, P1 underlined); `evtest` shows nothing at any time |
+| L2. Fn + Start | close (S2); hold Turbo, press S2 | the layer opens at once; release both: nothing reaches the host |
+| L3. Start first | hold S2, then press Turbo | no layer; Start reaches the host as usual |
+| L4. Neutral | hold B1 (A); open the layer with Turbo + S2 | `evtest`: A goes up when the layer opens; nothing while it is open; close with S2 while B1 is still held: A does not come back until B1 is released and pressed again |
+| L5. Shift layer | hold Turbo, press B1, release | B1 sends its own button (the factory shift layer is empty); no layer |
+| L6. Cycle keys | open; Left (SOCD) | banner "SOCD / <next>" 1.5 s; the layer closes; the floppy icon in the bar; SOCD works the new way |
+| L7. Brightness | open; R2 (Bri−) a few times, L2 (Bri+); Right (LEDs) twice | the LEDs dim, brighten, go off and come back; banners say the value |
+| L8. Colour, effect | open; B1 (Col−); open; thumb Up (Efx) | "LED colour: not yet"; "LED effect: Pressed only"; nothing else changes |
+| L9. Save | open; A2 | "Save: done"; the floppy goes; unplug, plug in: the change is still there |
+| L10. Favourites | change SOCD (L6, no save); open; R1 (P3) | the prompt "Unsaved changes / A2: save / P3 again: discard"; R1 again: switches to P3, the change gone; repeat with A2: saved, then switched; with B1: back to the keys |
+| L11. Picker | open; extra Up (Mode) | B1 Switch, B2 XInput (underlined), B3 HID, R2 Kbd; B2: "Default mode: XInput", layer closes |
+| L12. Restart | open; Mode; B3 (HID) | the pad leaves the bus and comes back as the HID gamepad (`lsusb`: `1209:0001`) within about 2 s; keys held through it send nothing until released; the profile and any unsaved change are kept (floppy) |
+| L13. Default mode | after L12: A2 in the layer; unplug, plug in with no key | the pad starts in HID; set XInput back the same way |
+| L14. Power cut | after a restart (L12), unplug and plug in | the saved default mode, not the restart's |
+| L15. Menu | open; A1; Down, Up, thumb Up, extra Up; S1; A1; S2 | the list (Theme, Default mode, LEDs, BOOTSEL, with icons); the frame moves and wraps around; S1 back to the keys; A1 the list again; S2 closes |
+| L16. BOOTSEL | hold S1 + S2 + A1 2 s | BOOTSEL, as before (the S16 has a Fn key, so S1 + S2 is no combo) |
+
+Then the menu (M2 part G; configuration §7.4, "As built (M2 part G)";
+screen §6.8.3). The same UF2.
+
+| Step | Action | Expected |
+|---|---|---|
+| G1. Theme | open; A1; A1 (Theme); Right a few times; press B1 and Down | the whole screen redraws in each theme, the line "◀ Tiny8 7/8 ▶ A1 keep"; the pressed keys show in the key map; `evtest` shows nothing |
+| G2. Theme back | in G1: S1 | the list in the old theme; no floppy |
+| G3. Theme keep | Theme; Right; A1 | the list in the new theme, the floppy in its bar; S2: the main screen in it; A2 in the layer saves it (plug in again: kept) |
+| G4. Bar settings | with an inverted bar or the icon sidebar set from gamepadii (or after G3 on Tiny8) | the preview keeps them in every theme |
+| G5. Default mode | Default mode; Left, Right; A1 on HID | "Running now: XInput"; the line "◀ HID ▶ A1 next plug-in"; no re-enumeration (`lsusb`); A2, unplug, plug in: HID; set XInput back |
+| G6. LEDs | LEDs; Up, Down; Left/Right | the LEDs change at once in 10 % steps (0: off); the line "◀ Pressed ▶ ▲▼ 60% A1 keep"; Left/Right: From profile and Pressed only |
+| G7. LEDs back | in G6: S1, then again with S2 | the LEDs go back to the old brightness at once; no floppy |
+| G8. LEDs keep | LEDs; Up twice; A1 | the list shows the new level; the floppy; the sidebar's `LED` line after S2 |
+| G9. BOOTSEL, let go | BOOTSEL; hold A1 1 s, let go | the bar fills, then empties; nothing else |
+| G10. BOOTSEL | BOOTSEL; hold A1 2 s | the pad goes to BOOTSEL (`picotool info`), as with the hotkey |
+| G11. Reading | each page in each theme (G1) | log any text that is cut or hard to read, and how the frame of the list reads |
+
+Log anything that leaks into `evtest`, a label that is hard to read,
+and the restart time.
+
+## Round 8 results (2026-10-26, M2 parts A, B, D, E, H)
+
+The S16 now belongs to picopadii (owner). First flash over the fork:
+the storage was formatted, and the factory default runs.
+
+| Step | Result |
+|---|---|
+| T1. Turbo in learn mode | the history shows `TURBO`: GPIO 14 is the Turbo key. The board's inputs are `verified` (21), the S16's keys `measured` again |
+| T3. Turbo in XInput | nothing in `evtest`. The key map does **not** draw Turbo held (expected it to): to fix, the Fn key should show while held |
+| L1. Long hold | the layer opens at 5 s; Bri− and LEDs off work |
+
+Changes from the owner's feedback (2026-10-26): adjust keys (brightness
+±, colour ±, the SOCD, D-pad and LED effect cycles) keep the layer open;
+the go keys (P1–P4, the mode picker, save) close it; the layer closes
+by itself after 10 s with no key. The keep-open setting then also keeps
+it open after the go keys.
+
+| L2. Fn + Start | pass |
+| L3. Start first | pass |
+| L4. Neutral | `evtest` correct (A up while the layer is open and after the close, until released and pressed again); the OLED shows A down: to check whether the key map (physical key, by design) or the history (should follow the host) |
+| L6. SOCD cycle | pass |
+| L9. Save | pass, kept over a replug |
+| L4 (OLED) | the key map shows B1 held: by design (the map shows the physical keys); the history is right |
+| L10. Unsaved prompt | pass |
+| L11. Mode picker | pass |
+| L12. Restart into HID | pass |
+| L13. Default mode saved | pass |
+| L14. Back to XInput | pass |
+| L16. BOOTSEL hotkey | pass (used to flash the part G build) |
+| G1. Theme picker | works, but not obvious that the screen is a preview: the bar should say so. Fix: during the preview the profile bar shows "Theme: Mac" (the theme's name) in place of the profile name |
+| G3. Theme keep | pass |
+| G5. Default mode | works; the page reads badly (the choice is the smallest text) |
+| G6. LEDs | works; the page reads badly |
+| G7. LEDs back | works; the page reads badly |
+
+Owner (2026-10-26): the main menu list "looks beautiful"; the submenus
+become classic full-screen lists in the same style, not a main-screen
+preview with the choice on the history line. The theme list draws each
+name in its own font, and the whole page redraws in the highlighted
+theme as the preview. LEDs: two rows (effect, brightness bar).
+
+## Round 9: the entry points, the layers, the menu pages
+
+What changed since round 8 (configuration §7.4, "As built (round 8)";
+screen §6.8.3): the Fn key's entry points (Fn held 3 s or Fn + Home: the
+menu; Fn + Start: the quick settings; Fn + Select: the user layer, to be
+defined; Fn + Capture: the profiles, P1–P4), the fixed keys (Start
+confirms, Home exits, Back goes back, Capture saves), the adjust keys
+keep a layer open, a layer closes 10 s after the last key, each layer
+has a badge, and the menu's entries are full-screen pages. The Fn key
+shows on the key map while held (T3). The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 8 (4686d5a): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 261 624, 0, 60 176 | 266 380, 0, 60 240 | +4 756 text, +64 bss |
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| N1. Fn on the key map | hold Turbo 1 s, let go | the key map draws Turbo held while it is down; `evtest` shows nothing |
+| N2. Long hold | hold Turbo alone 3 s | at 3 s the menu: "≡ Menu", Theme, Default mode, LEDs, BOOTSEL; `evtest` nothing |
+| N3. Fn + Home | hold Turbo, press A1 | the menu at once; Back (S1): closed |
+| N4. Fn + Start | hold Turbo, press S2; let both go | "Quick settings" with the gauge badge, no P1–P4; the menu does **not** open from that Start; press S2 again: the menu; Back: the quick settings again |
+| N5. Fn + Select | hold Turbo, press S1 | "User layer", the person badge, "to be defined"; only the fixed keys do something |
+| N6. Fn + Capture | hold Turbo, press A2 | "Profiles", the list badge, P1–P4 (P1 underlined); R1: switches to P3, closes |
+| N7. Adjust keys | Fn + Start; Left, R2, Right twice | each shows its banner and the layer stays open; Home: closed |
+| N8. Go keys | Fn + Start; A2 | "Save: done", the layer closes; again with keep-open on (gamepadii): it stays |
+| N9. Idle | Fn + Start; touch nothing 10 s | the layer closes by itself; same from the menu's LEDs page with a changed level: the LEDs go back |
+| N10. Hotkey from a layer | Fn + Select open; hold S1 + S2 + A1 2 s | BOOTSEL; nothing else happens on the screen before |
+| N11. Fn + hotkey | hold Turbo, then S1 + S2 + A1 together 2 s | no layer opens; BOOTSEL at 2 s |
+| N12. Fn + key | hold Turbo, press B1 | B1's Fn + key action (the factory map is empty: its own button); no layer |
+| N13. Theme list | menu; Start on Theme; Down through all eight | each name in its own font, the page in that theme, the scroll mark moves, a check on the configured one; Start keeps (floppy), Back drops |
+| N14. Default mode | menu; Default mode | XInput tagged "now" and checked; "applies at next plug-in"; Start on HID: the check moves after reopening, no re-enumeration |
+| N15. LEDs | menu; LEDs; Down; Right twice; Up; Right | the frame moves between "Effect" and "Brightness"; the LEDs follow the level at once; Start keeps both; again with Back: the LEDs go back |
+| N16. BOOTSEL page | menu; BOOTSEL; hold Start 1 s, let go; then 2 s | the bar fills and empties; at 2 s BOOTSEL |
+| N17. Reading | N4–N16 in Modern B and Tiny8 (and the others if time) | log any text cut or hard to read, and where the badge sits |
+
+Log anything that reaches `evtest` while a layer is open.
+
+### Results (2026-10-26)
+
+First flash: the pad went to BOOTSEL right after boot. The crash record
+(`picotool save -r`) showed embassy-usb's "interface list full": XInput
+has 5 interfaces with the channel, embassy-usb allowed 4 (fixed:
+`max-interface-count-6`). Linux: 5 interfaces, xpad on interface 0
+only, the vendor interface ff/70/02 unbound.
+
+| Step | Result |
+|---|---|
+| N1. Fn on the key map | pass: Turbo shows while held; `evtest` quiet (T3 fixed) |
+| N2. Long hold | opens at 5 s, not 3: the global saved in round 8 (L9) holds 5000, because a save writes every field (`resolve.rs`), so a new factory default never reaches a saved pad. Fix: a save writes only the fields that differ from the defaults |
+| N3. Fn + Home | pass |
+| N4. Fn + Start | pass. Owner: with the layer's name in the bar, the icon goes left of the title in every layer; no badge at the bottom right |
+| N5. Fn + Select | pass (the same note) |
+| N6. Fn + Capture | works; owner: more profiles, P1–P4 alone at the bottom looks odd. Fix: P1–P16 on the 16 keys that are not the special four |
+| N7. Adjust keys | pass |
+| N8. Go keys | pass |
+| N9. Idle | pass |
+| N10. Hotkey from a layer | pass |
+| N13. Theme list | pass. Owner: menu navigation should also confirm with A and the big Up, and go back with B, L3 and R3 |
+| N14. Default mode | pass. Owner: the main menu should also hold everything in the quick settings (a full menu for people used to menus) |
+| N15. LEDs | works, but changing the effect changes the page's font: a bug |
+| N11. Fn + hotkey | pass |
+| N16. BOOTSEL page | pass |
+
+Owner decision on N13: the big Up is not a confirm key (some models,
+e.g. the S12 Pro, have no second Up), so it stays Up on every model;
+confirm is A and Start, back is B, L3, R3 and Back. N15: the page took
+its font from the shown effect's name.
+
+## Round 10: the layer icons, P1–P16, the full menu, sparse saves
+
+What changed since round 9 (configuration §7.1 "Sparse saves", §7.4
+"As built (round 9)"; screen §6.8.3): each layer's icon left of its
+title (no badge), the profiles layer P1–P16 on the 16 keys that are not
+Start, Back, Home, Capture or Fn (empty slots dotted), the menu with
+Profiles, Input mode, SOCD, D-pad, LEDs, Theme, Default mode, Save,
+BOOTSEL, the menu keys (A confirms; B, L3, R3 back), the LEDs page font
+fixed, a save writes only what differs from the defaults, and a stack
+frame check in `mise run firmware`. The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+The S16 keeps its Fn hold of 5000 ms: the round 8 save stored it, and a
+stored value is a setting (no migration). Step R2 sets it back.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 9 (de06a01): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 266 940, 0, 84 824 | 272 180, 0, 84 832 | +5 240 text, +8 bss |
+
+The largest stack frame (`tools/stack-frames.py`): 16 292 B, the config
+service task's future at spawn, unchanged since round 9; the limit is
+16 384 B (half of core 1's 32 KB).
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| R1. Icons | Fn + Start, Fn + Select, Fn + Capture; in the quick settings, Up2 (the picker) | the gauge, the person, the list left of the title in the bar; nothing at the bottom right |
+| R2. Hold back to 3 s | with gamepadii (or `hwtest`), set `fn_hold_ms` 3000, Save; replug; hold Turbo | the menu at 3 s; the stored global has no `fn_hold_ms` (GetSection still reads 3000) |
+| R3. Sparse save | Fn + Start, Bri+, A2; replug | the brightness kept; the rest from the defaults |
+| R4. Profiles layer | Fn + Capture | P1 underlined on B3; P2–P16 dotted (only slot 0 holds a profile); P16 on the second L3 |
+| R5. Empty slot | Fn + Capture, B1 (P5) | the banner "P5: empty", the layer stays |
+| R6. A second profile | with gamepadii, write slot 3; Fn + Capture | P4 (L1) drawn plain; L1 switches to it and closes |
+| R7. Menu list | hold Turbo 3 s; Down through all | nine entries, the list scrolls, the values at the right where they fit |
+| R8. Menu keys | in the menu: B1 on Theme, B2; B1 on SOCD, L3; R3 on the list | B1 opens like Start; B2, L3, R3 go back like Back; the big Up moves up |
+| R9. Profiles page | menu, Profiles; Down to P4; B1 | the names, `empty` tags, a check on P1; switches to P4 |
+| R10. Input mode page | menu, Input mode; Down to HID; Start | the pad restarts as HID; back with the picker or the page |
+| R11. SOCD, D-pad | menu, SOCD, Up priority, Start; D-pad, Left stick, Start | the banner-free change, the unsaved icon; `evtest` shows the new behaviour |
+| R12. Save entry | menu, Save, Start | "Save: done", the menu stays |
+| R13. LEDs font (N15) | menu, LEDs; Left/Right on the effect | the page's font stays the same |
+| R14. Dotted labels | R4 in Modern B and Tiny8 | do the empty slots read as dim, or should they be left out? Result: garbled; now a short dash |
+| R15. Reading | R1–R13 in Modern B and Tiny8 (and others if time) | log any text cut or hard to read |
+
+### Results (2026-10-27)
+
+| Step | Result |
+|---|---|
+| R1. Layer icon | pass (left of the title) |
+| R14. Empty slots | dotted text looked garbled; now a short dash (0d4cec9) |
+| R2. Quick settings | pass |
+| R5. Empty slot | pass |
+
+`pad:flash` from XInput with no key press works (padctl: Hello, Restart
+into BOOTSEL, picotool), first used to flash e6ecef9.
+| R6. Menu list | pass |
+| R7. Menu keys | pass |
+| R8. LEDs font | pass |
+| R9. SOCD page | pass |
+| R4. Profiles layer | pass |
+| R10. Input mode page | works; the floppy showed after coming back to XInput (R9's SOCD change was still unsaved then: to recheck after a save) |
+| R12. Save entry | pass |
+| R3. Sparse save | pass |
+| R15. Reading | pass |
+| R10 (recheck) | pass after the hand-off fix: HID and back to XInput leaves nothing unsaved |
+
+Owner (2026-10-27): the menu's Theme page should also set the inverted bar.
+
+## Round 11: the Theme page's rows, unsaved against the flash, the stack
+
+What changed since round 10 (configuration §7.1 and §7.4 "As built
+(round 11)"; screen §6.8.3): the menu's Theme page is three rows
+(Theme, Bar, Sidebar) in the LEDs page's style, the whole page drawn in
+the chosen look; a part of the config is unsaved only while it differs
+from the flash (a change and its undo leave no floppy); a switch to a
+slot with channel writes waiting takes them into the RAM config; the
+channel's state is a static, so the config service's spawn frame on core
+1 is 1 724 B (was 16 292 B, 92 B under the limit). The default UF2
+(`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open.
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 10 (251673d): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 272 032, 0, 84 832 | 276 772, 0, 85 848 | +4 740 text, +1 016 bss |
+
+The bss: the channel's state (17 304 B) is a static now, and the config
+service's task storage shrank to 4 920 B; the reply buffer no longer
+shares the future's space with other states (+2 KB), the baseline copies
+add about 350 B. The largest stack frame (`tools/stack-frames.py`):
+6 540 B, the main task (core 0); the config service's spawn frame
+1 724 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| T1. Theme page | menu, Theme | three rows: `Theme ◀ Modern B ▶`, `Bar ◀ Theme ▶`, `Sidebar ◀ Theme ▶`; the Theme row framed; `Start keep · Back` |
+| T2. Rows | Down, Down, Down; Up | the frame moves Theme, Bar, Sidebar, Theme; Up goes back (both Up keys) |
+| T3. Live theme | on Theme, Right through all, Left | the whole page redraws in each theme; the name in its own font; DOS, Commodore, Arcade with Tiny8 labels |
+| T4. Live bar | on Bar, Right: Normal, Inverted, Theme | the bar normal, inverted, then the theme's own; the labels do not move or change font |
+| T5. Sidebar | on Sidebar, Right: Text, Icons | the gamepad before `Icons`; in Tiny8 also before `Theme` |
+| T6. Back drops | change all three, Back (and once B, once Home) | the menu (or the main screen) in the old look, no floppy |
+| T7. Keep | Tiny8, Inverted, Text; A | the menu and the main screen in Tiny8, the bar inverted, the text sidebar; the floppy |
+| T8. Not set kept | Theme page, all three back to Modern B, Theme, Theme; Start | no floppy (the flash's again); after a save, `padctl` GetSection global has no `inverted_bar`, no `sidebar` |
+| U1. Undo is clean | menu, SOCD, Up priority, Start; SOCD, the old mode, Start | the floppy, then none |
+| U2. Save, then change | Save; LEDs brightness +10 %, keep; back to the saved value | none after the save; the floppy; none again |
+| U3. Hand-off | change SOCD (floppy); Input mode HID; back to XInput | the floppy across both restarts; SOCD back, floppy gone |
+| S1. Stack | none: the build prints the frames | config service spawn 1 724 B; boot and the menu as before |
+
+## Round 12: turbo, Fn + key, the zen mode
+
+What changed since round 11 (configuration §7.4 "As built (round 12)";
+screen §6.8.3): the turbo engine; Fn + a key toggles that key's turbo
+in the active profile (unsaved until A2, the banner "Turbo / B1: on");
+the turbo keys have the inner ring on the key map; a quick Fn tap
+(under 300 ms) cycles zen (name and mode only, LEDs at a tenth), off
+(OLED and LEDs dark) and normal. Not saved: a replug starts normal.
+The default UF2 (`pad-rp-rp2040-m1.uf2`), XInput, `evtest` open (and a
+turbo tester, e.g. a 60 fps game's input display, if at hand).
+
+### Size (RP2040, release, `arm-none-eabi-size`)
+
+| Build | Round 11 (88db292): text, data, bss | Now: text, data, bss | Change |
+|---|---|---|---|
+| default | 276 772, 0, 85 848 | 282 344, 0, 87 128 | +5 572 text, +1 280 bss |
+
+The bss: the turbo phases in the input task (48 × 4 B and the masks),
+the profiles' turbo sets (8 B each), the zen byte. The largest stack
+frame: 6 948 B, the main task (core 0); the config service's 2 868 B.
+
+### Step by step
+
+| Step | Action | Expected |
+|---|---|---|
+| Z1. Toggle on | hold Turbo (Fn), press B1, let go of both | the banner "Turbo / B1: on"; the floppy; B1 on the key map has an inner ring; `evtest` shows nothing for B1 during the toggle |
+| Z2. Turbo runs | hold B1 2 s | `evtest`: BTN_SOUTH 1/0 about 10 times a second, the first press at once; the key map: B1 filled with a dark ring; the history one "A" entry |
+| Z3. Release | let go of B1 mid-way | BTN_SOUTH 0 at once |
+| Z4. Two keys | Fn + B2; hold B1 and B2 | each pulses on its own phase |
+| Z5. Directions | Fn + Left; hold Right, then also Left; then let go of Left | ABS_HAT0X goes -1, 0, -1, … (never +1) while Left is held; +1 again when Left is let go |
+| Z6. Plain again | Fn + B1 | "Turbo / B1: off"; B1 plain; with Z1's toggle undone and nothing else changed, no floppy |
+| Z7. Special keys | Fn + Start, Fn + Select, Fn + Home, Fn + Capture | each opens its layer as before; no turbo banner |
+| Z8. Save | Fn + B1 on, Fn + Capture, A2 (save), Home; replug | B1 still turbo after the replug (ring on the key map) |
+| Z9. Layer | hold B1 (turbo), Fn + Start | the report neutral at once (no more pulses); after the close, B1 waits for its release, then pulses again |
+| Z10. Zen | tap Turbo (quick) | only the profile name and the gamepad with "XInput", centred; the LEDs much dimmer; the pad still plays (`evtest`) |
+| Z11. Off | tap Turbo again | the OLED blank, the LEDs off; the pad still plays |
+| Z12. Normal | tap Turbo again | the main screen and the LEDs as before |
+| Z13. Slow tap | hold Turbo about 1 s, let go | nothing (no zen step, no menu) |
+| Z14. Layers from zen | in zen: Fn + Start; Home; in off: hold Turbo 3 s; Home | the layer and the menu as usual (LEDs normal while open); back to zen / off after the close |
+| Z15. Toggle in zen | in zen: Fn + B2 | the banner over the zen screen |
+| Z16. Replug | in zen or off, replug | normal |
+| Z17. Reading | Z1, Z2, Z10 in Modern B and Tiny8 | the ring readable on large and small keys; the zen text centred |
+
+### Results (2026-10-27)
+
+| Step | Result |
+|---|---|
+| Z1–Z9 | pass (about 10 presses a second; directions never give the opposite) |
+
+Owner: the history shows a held turbo key as one entry; it should show
+the count, `A×12`, counting up while held (`A×99+` at most).
