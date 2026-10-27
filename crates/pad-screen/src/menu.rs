@@ -516,10 +516,10 @@ pub const THEME: &str = "Theme";
 pub const BAR: &str = "Bar";
 pub const SIDEBAR: &str = "Sidebar";
 /// The Bar row's values, in the order pad-rp's menu cycles them:
-/// "Theme" is the setting not set (the theme's own choice).
-pub const BAR_VALUES: [&str; 3] = ["Theme", "Normal", "Inverted"];
+/// "Auto" is the setting not set (the theme's own choice).
+pub const BAR_VALUES: [&str; 3] = ["Auto", "Normal", "Inverted"];
 /// The Sidebar row's values, the same way.
-pub const SIDEBAR_VALUES: [&str; 3] = ["Theme", "Text", "Icons"];
+pub const SIDEBAR_VALUES: [&str; 3] = ["Auto", "Text", "Icons"];
 
 /// The Theme page's rows, values and font: the font fits every value of
 /// the Bar and Sidebar rows, so Left/Right there do not change it (N15).

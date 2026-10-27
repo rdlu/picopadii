@@ -294,9 +294,9 @@ fn the_theme_page_keeps_all_three() {
     }
 }
 
-/// "Theme" (not set) stays not set: a confirm that leaves the bar and
+/// "Auto" (not set) stays not set: a confirm that leaves the bar and
 /// the sidebar there stores `None`, not the theme's choice; and back to
-/// "Theme" from a set value is `None` again.
+/// "Auto" from a set value is `None` again.
 #[test]
 fn the_theme_page_keeps_not_set() {
     let (mut l, mut cfg) = menu();
@@ -305,7 +305,7 @@ fn the_theme_page_keeps_not_set() {
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
     assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
     assert_eq!((cfg.global.inverted_bar, cfg.global.sidebar), (None, None));
-    // Set both, keep; then both back to "Theme", keep.
+    // Set both, keep; then both back to "Auto", keep.
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Theme);
     presses(&mut l, &mut cfg, &[keys::DOWN, keys::RIGHT, keys::DOWN, keys::RIGHT, keys::RIGHT]);
     assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
@@ -327,13 +327,13 @@ fn the_theme_page_keeps_not_set() {
 fn the_theme_page_values_match_the_screen() {
     use pad_screen::menu::{BAR_VALUES, SIDEBAR_VALUES};
     let bar = BAR_CHOICES.map(|b| match b {
-        None => "Theme",
+        None => "Auto",
         Some(false) => "Normal",
         Some(true) => "Inverted",
     });
     assert_eq!(bar, BAR_VALUES);
     let sidebar = SIDEBAR_CHOICES.map(|s| match s {
-        None => "Theme",
+        None => "Auto",
         Some(Sidebar::Text) => "Text",
         Some(Sidebar::Icons) => "Icons",
     });

@@ -313,7 +313,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 tiles.push((label, big));
             }
         }
-        // The Theme page (round 11): the theme's own look ("Theme" for
+        // The Theme page (round 11): the theme's own look ("Auto" for
         // the bar and the sidebar), then the other bar and the other
         // sidebar style, set, each with its row selected.
         let own = **theme;

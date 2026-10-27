@@ -302,8 +302,8 @@ part G is gone):
   scrolling theme list of round 8 is gone): three rows, `Theme ◀ Modern
   B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons ▶`, the selected one framed,
   and the bottom line `Start keep · Back`. The bar and sidebar values
-  are Theme (not set: the theme's own choice), Normal, Inverted and
-  Theme, Text, Icons. The whole page is drawn in the chosen theme with
+  are Auto (not set: the theme's own choice; "Theme" before 2026-10-27),
+  Normal, Inverted and Auto, Text, Icons. The whole page is drawn in the chosen theme with
   the chosen bar; the sidebar is not on the page, so where the chosen
   style is the icon sidebar the Sidebar value has the gamepad before it
   (8 × 5, the 8 × 8 one without its grips' row). The theme's name is in

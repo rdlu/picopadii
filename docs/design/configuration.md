@@ -754,15 +754,15 @@ the S16 (`docs/m2-rounds.md`, the next round).
   three rows, `Theme ◀ Modern B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons
   ▶`. Up/Down pick the row (around the ends; the selected one framed),
   Left/Right change its value: the build's themes (around the ends);
-  Theme, Normal, Inverted; Theme, Text, Icons. "Theme" is the setting
-  not set, the theme's own choice (the schema's `None`); a row left on
+  Auto, Normal, Inverted; Auto, Text, Icons. "Auto" ("Theme" before
+  2026-10-27) is the setting not set, the theme's own choice (the schema's `None`); a row left on
   it keeps `None`, so a later change of the theme's own choice still
-  reaches it, and a set value moved back to "Theme" is `None` again.
+  reaches it, and a set value moved back to "Auto" is `None` again.
   The whole page (bar and rows) is drawn in the chosen theme with the
   chosen bar and sidebar style (`menu::preview_look`); the sidebar is
   not on this page, so where the chosen style is the icon sidebar the
   Sidebar value has the icon sidebar's gamepad (8 × 5) before it (on
-  Tiny8, whose own choice is icons, "Theme" shows it too). The theme's
+  Tiny8, whose own choice is icons, "Auto" shows it too). The theme's
   name is in the theme's own small font where it fits (every shipping
   theme); the labels in the theme's small font, else Tiny8 (DOS,
   Commodore, Arcade); the font fits every value of the Bar and Sidebar

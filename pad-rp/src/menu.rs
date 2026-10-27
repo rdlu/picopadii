@@ -47,7 +47,7 @@
 //!     of the LEDs entry): the theme, the bar (normal or inverted) and
 //!     the sidebar (text or icons). Up/Down select the row, Left/Right
 //!     change its value (the theme through the build's themes, around
-//!     the ends). The bar and the sidebar have a first value "Theme":
+//!     the ends). The bar and the sidebar have a first value "Auto":
 //!     the setting not set, the theme's own choice ([`BAR_CHOICES`],
 //!     [`SIDEBAR_CHOICES`]); a setting left there stays not set. The
 //!     screen draws the whole page in the chosen theme with the chosen
@@ -360,7 +360,7 @@ impl ThemeRow {
 }
 
 /// The Bar row's values, in the order Left/Right cycle them: not set
-/// (the theme's own choice, shown "Theme"), normal, inverted. The same
+/// (the theme's own choice, shown "Auto"), normal, inverted. The same
 /// order as pad-screen's `menu::BAR_VALUES`.
 pub const BAR_CHOICES: [Option<bool>; 3] = [None, Some(false), Some(true)];
 /// The Sidebar row's values: not set, text, icons (pad-screen's
