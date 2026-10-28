@@ -6,8 +6,11 @@
 //! - `get` reads one slot (`GetSection(LedPreset(n))`; an empty slot
 //!   reads with total 0).
 //! - `put` edits the slot's record (an empty slot starts from a record
-//!   with no fields: no name, every key dark, `Static`, speed 50), checks
-//!   it with pad-config, writes it in one transaction and saves.
+//!   with no fields: no name, every key dark), checks it with
+//!   pad-config, writes it in one transaction and saves. A preset holds
+//!   colours only (round 18): the effect is a profile's or the global
+//!   `led_effect`. A preset from before keeps its old effect and speed
+//!   (`effect=default` drops them).
 //! - `clear` is `ClearLedPreset`, then the save. The pad refuses a slot
 //!   that a profile or the global LED setting still names (`216`).
 //!
@@ -26,7 +29,7 @@ use pad_proto::pad_config::{
 use pad_proto::session::Seq;
 
 /// The fields `preset put` changes.
-pub const FIELDS: [&str; 5] = ["name", "effect", "speed", "pressed", "colours"];
+pub const FIELDS: [&str; 3] = ["name", "pressed", "colours"];
 
 pub fn decode(bytes: &[u8]) -> Result<LedPresetRecord, String> {
     decode_section(bytes).map_err(|e| format!("the LedPreset section does not decode: {e}"))
@@ -67,7 +70,7 @@ fn colours(value: &str, board: &Board, model: &Model, map: &mut KeyMap<Rgb, MAX_
 }
 
 /// Applies one `field=value` edit to `rec`. `value` `default` clears the
-/// field (`pressed=default`: the effect's own colour).
+/// field (`pressed=default`: a tint of each key's colour).
 pub fn set(rec: &mut LedPresetRecord, assignment: &str, board: &Board, model: &Model) -> Result<(), String> {
     let (field, value) = assignment.split_once('=').ok_or_else(|| format!("{assignment:?}: not field=value"))?;
     let (field, value) = (field.trim(), value.trim());
@@ -81,13 +84,15 @@ pub fn set(rec: &mut LedPresetRecord, assignment: &str, board: &Board, model: &M
                 Some(WireText::new(value).ok_or_else(|| bad(format!("longer than {NAME_LEN} bytes")))?)
             }
         }
-        "effect" => rec.effect = if clear { None } else { Some(leds::animation(value).map_err(bad)?) },
-        "speed" => {
-            rec.speed = if clear {
-                None
-            } else {
-                Some(value.parse().map_err(|_| bad(format!("{value:?} is not a number from 0 to 100")))?)
-            }
+        // The old effect and speed (from before round 18): only a clear.
+        "effect" | "speed" if clear => {
+            rec.effect = None;
+            rec.speed = None;
+        }
+        "effect" | "speed" => {
+            return Err(bad(
+                "a preset holds colours only; set the effect with led_effect (a profile's or the global one)".into(),
+            ));
         }
         "pressed" => rec.pressed = if clear { None } else { Some(leds::rgb(value).map_err(bad)?) },
         "colours" | "colors" => {
@@ -115,9 +120,16 @@ pub fn show(p: &LedPreset, board: &Board, model: &Model) -> String {
     let mut out = String::new();
     let name = if p.name.is_empty() { "(none)" } else { p.name.as_str() };
     out.push_str(&format!("name     {name}\n"));
-    out.push_str(&format!("effect   {}\n", leds::show_effect(p.effect)));
-    out.push_str(&format!("speed    {}\n", p.speed));
-    out.push_str(&format!("pressed  {}\n", p.pressed.map_or_else(|| "the effect's own".to_string(), leds::show_rgb)));
+    if let Some(e) = p.old_effect {
+        out.push_str(&format!(
+            "old effect {} (from before round 18: runs where a setting names this preset)\n",
+            leds::show_effect(e)
+        ));
+    }
+    out.push_str(&format!(
+        "pressed  {}\n",
+        p.pressed.map_or_else(|| "a tint of the key's colour".to_string(), leds::show_rgb)
+    ));
     out.push_str("colours  (a key not named is dark)\n");
     for k in model.keys {
         let c = p.colours.get(k.id).map_or_else(|| "dark".to_string(), |c| leds::show_rgb(*c));

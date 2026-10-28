@@ -1,7 +1,8 @@
 //! What the lights task gives the composer (`pad-lights`, design §6.5,
 //! M3 parts C to E), from the config and the snapshot:
 //!
-//! - [`led_choice`]: the LED choice that runs, with the menu's preview.
+//! - [`led_choice`]: the effect and the colours that run, with the
+//!   menu's preview ([`LedsPreview`]).
 //! - [`KeyActions`]: each model key's action in the running pin map, made
 //!   once per LED choice. From it, each frame: the keys in their turbo
 //!   off half ([`KeyActions::turbo_off`], part D), and once per choice the
@@ -12,26 +13,34 @@
 //! include this file.
 
 use pad_boards::Model;
-use pad_config::{Global, LedRef, LedSetting, Profile, resolve_leds};
+use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, resolve_leds};
 use pad_core::{Action, Buttons, Dpad, PinMap};
 use pad_identity::keyboard::Keymap;
 use pad_lights::{KeySet, MAX_KEYS};
 
-/// The LED choice that runs (`pad_config::resolve_leds`). `preview`:
-/// the OLED menu's LEDs entry is open on this setting, and the lights
-/// show it in place of the global setting until Start or Back.
+/// The OLED menu's LEDs entry is open: the global effect and colours as
+/// chosen there (`None`: from the profile). The lights show them in
+/// place of the global settings until Start or Back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LedsPreview {
+    pub effect: Option<EffectChoice>,
+    pub colours: Option<LedColours>,
+}
+
+/// The effect and the colours that run (`pad_config::resolve_leds`),
+/// with the menu's `preview`.
 pub fn led_choice(
     global: &Global,
-    preview: Option<LedSetting>,
+    preview: Option<LedsPreview>,
     profile: &Profile,
     has_preset: impl Fn(u8) -> bool,
-) -> LedRef {
+) -> LedChoice {
     match preview {
-        Some(leds) if leds != global.leds => {
-            let g = Global { leds, ..global.clone() };
+        Some(p) if (p.effect, p.colours) != (global.led_effect, global.led_colours) => {
+            let g = Global { led_effect: p.effect, led_colours: p.colours, ..global.clone() };
             resolve_leds(&g, profile, has_preset)
         }
-        _ => resolve_leds(global, profile, has_preset),
+        Some(_) | None => resolve_leds(global, profile, has_preset),
     }
 }
 

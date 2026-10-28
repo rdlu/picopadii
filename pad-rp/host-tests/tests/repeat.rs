@@ -204,13 +204,13 @@ fn lists_and_value_rows_repeat_not_the_rest() {
     });
     assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 }, "two rows: Up, Down");
     // The LEDs page: the brightness row repeats Left/Right; Up/Down
-    // (the rows) do not.
+    // (the rows) do not. Up from the effect row: the brightness row.
     let (mut l, mut cfg) = menu();
     while l.menu.entry(&MODEL) != Entry::Leds {
         l.press(keys::DOWN, &mut cfg, &ctx());
     }
     l.press(OK, &mut cfg, &ctx());
-    l.press(keys::DOWN, &mut cfg, &ctx());
+    l.press(keys::UP, &mut cfg, &ctx());
     assert!(!l.repeating());
     let level = |l: &Layer| match l.menu.page {
         MenuPage::Leds { brightness, .. } => brightness,

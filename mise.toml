@@ -129,13 +129,13 @@ usage = 'arg "<slot>" help="the profile slot, 0-15"'
 run = 'cargo run -q -p padctl -- get profile "${usage_slot}"'
 
 [tasks."pad:set-profile"]
-description = "Change a profile's leds or rumble_leds, save, read back: e.g. pad:set-profile 0 leds=rainbow rumble_leds=colour (padctl set profile). Writes the flash: the owner's OK each time"
+description = "Change a profile's led_effect, led_colours or rumble_leds, save, read back: e.g. pad:set-profile 0 led_effect=rainbow rumble_leds=blink-off (padctl set profile). Writes the flash: the owner's OK each time"
 usage = '''
 flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
 flag "--force" help="save over a record from a newer firmware (a 302)"
 flag "--new" help="an empty slot gets the factory profile with these changes"
 arg "<slot>" help="the profile slot, 0-15 (the screen shows slot + 1)"
-arg "<assignments>..." var=#true help="leds=EFFECT|custom:N|default, rumble_leds=off|dim|colour|colour:#RRGGBB|default"
+arg "<assignments>..." var=#true help="led_effect=EFFECT[:SPEED]|default, led_colours=COLOURS|custom:N|default, rumble_leds=off|dim|colour[:#RRGGBB]|blink-off|blink-dim|blink-colour[:#RRGGBB]|blink-set:SET|fast:EFFECT|default (a blink: :both, :rate or :depth)"
 '''
 run = '''
 #!/usr/bin/env bash
@@ -158,12 +158,12 @@ usage = 'arg "<slot>" help="the preset slot, 0-15"'
 run = 'cargo run -q -p padctl -- preset get "${usage_slot}"'
 
 [tasks."pad:preset-put"]
-description = "Write a custom LED preset, save, read back: e.g. pad:preset-put 0 name=Test effect=static colours=all:#202020,b1:#FF0000 (padctl preset put). Writes the flash: the owner's OK each time"
+description = "Write a custom LED preset, save, read back: e.g. pad:preset-put 0 name=Test colours=all:#202020,b1:#FF0000 (padctl preset put). Writes the flash: the owner's OK each time"
 usage = '''
 flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
 flag "--force" help="save over a record from a newer firmware (a 302)"
 arg "<slot>" help="the preset slot, 0-15"
-arg "<assignments>..." var=#true help="name=TEXT effect=ANIMATION speed=0-100 pressed=#RRGGBB|default colours=KEY:#RRGGBB,...|all:#RRGGBB|none"
+arg "<assignments>..." var=#true help="name=TEXT pressed=#RRGGBB|default colours=KEY:#RRGGBB,...|all:#RRGGBB|none effect=default (drops an old effect)"
 '''
 run = '''
 #!/usr/bin/env bash

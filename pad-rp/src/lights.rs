@@ -2,11 +2,13 @@
 //! parts C to E) from the newest snapshot each frame.
 //!
 //! - **The parts.** The `Layout` (about 2.4 KB) is made once, for the
-//!   model of this build. The `Theme` (about 0.6 KB) is made again when
-//!   the config service hands over a new [`LightsConfig`] ([`set_config`]):
-//!   a profile switch, an `Apply`, a preset write or clear, the menu's
-//!   LEDs entry (its preview too), the `LedEffectCycle` quick function.
-//!   Both are in a static ([`STATE`]): core 1's stack is 32 KB.
+//!   model of this build. The `Theme` is made again when the config
+//!   service hands over a new [`LightsConfig`] ([`set_config`]): a
+//!   profile switch, an `Apply`, a preset write or clear, the menu's
+//!   LEDs entry (its preview too), the `LedEffectCycle` and colour quick
+//!   functions. The `Motion` (the ripple rings, the rumble blink) is
+//!   updated each frame. All are in a static ([`STATE`]): core 1's stack
+//!   is 32 KB.
 //! - **The brightness**: the global setting (or the menu's preview), a
 //!   perceived level (`pad_lights` puts it through a CIE L* curve); the
 //!   zen mode shows a fixed 1 %, its off state none ([`crate::zen`]).
@@ -20,8 +22,11 @@
 //!   key is held, a frame comes each [`TURBO_FRAME_MS`] in place of
 //!   [`FRAME_MS`], so each half of a turbo period at the highest rate
 //!   (30/s: 16.7 ms) shows in at least two frames.
-//! - **Rumble** (part E): the stronger motor, as the active profile's
-//!   `rumble_leds` asks (`pad_lights::Input::rumble_leds`).
+//! - **Rumble** (part E; the blinks of round 18): the stronger motor, as
+//!   the active profile's `rumble_leds` asks (`pad_lights::Look::rumble`).
+//!   While a blink or a fast effect runs, a frame comes each
+//!   [`TURBO_FRAME_MS`] too, so a blink at 12/s shows in about five
+//!   frames a period.
 //! - **The frame time** ([`frame_time`]): the time to build the input and
 //!   compose one frame, in µs, the most in the last second and since
 //!   boot. The `lights-time` build shows both on the OLED's profile bar.
@@ -36,10 +41,10 @@ use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
-use pad_config::{LedEffect, LedPreset, LedRef, MAX_LED_BRIGHTNESS, RumbleLeds};
+use pad_config::{EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, RumbleLeds};
 use pad_core::PinMap;
 use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
-use pad_lights::{Choice, Input, KeySet, Layout, Rgb8, Ripples, Theme, compose};
+use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 // `swap` on the M0+: portable-atomic, over the critical section.
@@ -47,7 +52,8 @@ use portable_atomic::{AtomicBool, AtomicU32};
 
 /// One frame each 25 ms, as in design §6.5.
 pub const FRAME_MS: u64 = 25;
-/// The frame interval while a turbo key is held (part D).
+/// The frame interval while a turbo key is held (part D), or while a
+/// rumble blinks or runs a fast effect (round 18).
 pub const TURBO_FRAME_MS: u64 = 8;
 /// The keyboard LED bit of Caps Lock (`Snapshot::host_leds`).
 const CAPS_LOCK: u8 = 1 << 1;
@@ -56,10 +62,13 @@ const CAPS_LOCK: u8 = 1 << 1;
 /// when one of its parts changes.
 #[derive(Clone, Debug)]
 pub struct LightsConfig {
-    /// The resolved LED choice (with the menu's preview).
-    pub led: LedRef,
-    /// The preset of a custom choice; `None` for a built-in one, or a
-    /// preset that does not resolve (the lights then run `Pressed`).
+    /// The resolved effect (with the menu's preview; a preset's old
+    /// effect is read).
+    pub effect: EffectSpeed,
+    /// The resolved colours.
+    pub colours: LedColours,
+    /// The preset of custom colours; `None` for others, or a preset that
+    /// does not resolve (the lights then show the default colours).
     pub preset: Option<LedPreset>,
     /// The running profile's pin map: the colour sets, the turbo blink
     /// and the Caps Lock key read it.
@@ -99,11 +108,10 @@ pub fn frame_time() -> (u32, u32) {
 struct State {
     layout: Layout,
     theme: Theme,
-    ripples: Ripples,
+    motion: Motion,
     keys: KeyActions,
     /// The keys that send Caps Lock (keyboard mode).
     caps: KeySet,
-    rumble_leds: RumbleLeds,
 }
 
 static STATE: StaticCell<State> = StaticCell::new();
@@ -111,18 +119,18 @@ static STATE: StaticCell<State> = StaticCell::new();
 impl State {
     /// Makes the theme and the key actions for `c`.
     fn apply(&mut self, c: &LightsConfig, mode: Mode) {
-        let choice = match (c.led, &c.preset) {
-            (LedRef::Builtin(e), _) => Choice::Builtin(e),
-            (LedRef::Custom(_), Some(p)) => Choice::Custom(p),
-            (LedRef::Custom(_), None) => Choice::Builtin(LedEffect::Pressed),
+        let colours = match (c.colours, &c.preset) {
+            (LedColours::Default, _) | (LedColours::Custom(_), None) => Colours::Default,
+            (LedColours::Set(s), _) => Colours::Set(s),
+            (LedColours::Custom(_), Some(p)) => Colours::Custom(p),
         };
-        self.theme = Theme::new(&self.layout, choice, &c.pin_map);
+        let look = Look { effect: c.effect, colours, rumble: c.rumble_leds };
+        self.theme = Theme::new(&self.layout, look, &c.pin_map);
         self.keys = KeyActions::new(&board::MODEL, &c.pin_map);
         self.caps = match mode {
             Mode::Keyboard => self.keys.sending(&DEFAULT_KEYMAP, key::CAPS_LOCK),
             Mode::XInput | Mode::Hid | Mode::Switch | Mode::Learn => KeySet::EMPTY,
         };
-        self.rumble_leds = c.rumble_leds;
     }
 }
 
@@ -130,15 +138,9 @@ impl State {
 pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode) {
     let st = STATE.init_with(|| {
         let layout = Layout::new(&board::MODEL);
-        let theme = Theme::new(&layout, Choice::Builtin(LedEffect::Pressed), &PinMap::default());
-        State {
-            layout,
-            theme,
-            ripples: Ripples::new(),
-            keys: KeyActions::EMPTY,
-            caps: KeySet::EMPTY,
-            rumble_leds: RumbleLeds::Dim,
-        }
+        let look = Look { effect: EffectSpeed::DEFAULT, colours: Colours::Default, rumble: RumbleLeds::DEFAULT };
+        let theme = Theme::new(&layout, look, &PinMap::default());
+        State { layout, theme, motion: Motion::new(), keys: KeyActions::EMPTY, caps: KeySet::EMPTY }
     });
     let mut out = [RGB8::default(); LED_COUNT];
     let mut next = Instant::now();
@@ -153,22 +155,22 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         // The animations wrap after 49 days (`u32` ms).
         let now_ms = start.as_millis() as u32;
         let pressed = st.layout.keys_from_pins(s.pins.0);
-        st.ripples.update(pressed, now_ms);
         let mut input = Input::new(now_ms, pressed, level);
         if s.host_leds & CAPS_LOCK != 0 {
             input.caps = st.caps;
         }
         input.off = st.keys.turbo_off(s.pins.0, s.turbo, (s.buttons, s.dpad), (s.out_buttons, s.out_dpad));
         input.rumble = rumble_level(s.rumble);
-        input.rumble_leds = st.rumble_leds;
-        let frame: [Rgb8; LED_COUNT] = compose(&st.layout, &st.theme, &st.ripples, &input);
+        st.motion.update(&st.layout, &st.theme, &input);
+        let frame: [Rgb8; LED_COUNT] = compose(&st.layout, &st.theme, &st.motion, &input);
         let us = start.elapsed().as_micros() as u32;
         record(&mut window, us);
         for (o, c) in out.iter_mut().zip(frame) {
             *o = RGB8::new(c.r, c.g, c.b);
         }
         ws.write(&out).await;
-        let every = if s.pins.0 & s.turbo != 0 { TURBO_FRAME_MS } else { FRAME_MS };
+        let fast = s.pins.0 & s.turbo != 0 || st.theme.fast_frames(input.rumble);
+        let every = if fast { TURBO_FRAME_MS } else { FRAME_MS };
         next += Duration::from_millis(every);
         let now = Instant::now();
         if next < now {

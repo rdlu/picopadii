@@ -74,7 +74,7 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{LedRef, RumbleLeds, Sidebar};
+use pad_config::{LedChoice, RumbleLeds, Sidebar};
 use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
@@ -301,9 +301,11 @@ static CHANNEL: StaticCell<Channel> = StaticCell::new();
 /// these makes a new [`LightsConfig`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct LightsKey {
-    led: LedRef,
-    /// The custom preset's hash: a write to it changes the theme.
-    preset: Option<u32>,
+    choice: LedChoice,
+    /// The hashes of the presets the choice reads (the colours' preset,
+    /// and the preset whose old effect runs): a write to one changes the
+    /// theme.
+    presets: (Option<u32>, Option<u32>),
     pin_map: PinMap,
     rumble_leds: RumbleLeds,
 }
@@ -340,32 +342,45 @@ impl State {
         link::set_actions(channel::Actions::of(self.svc.profile(cfg), &board::MODEL, self.running));
     }
 
-    /// Hands the lights a new [`LightsConfig`] when the LED choice, its
-    /// preset, the pin map or `rumble_leds` changed (M3 part C): after
-    /// each wake, so every path that changes one (a switch, an `Apply`,
-    /// a preset write, the menu and its preview, a quick function) is
-    /// seen. A custom preset is read (the overlay first) only then.
+    /// Hands the lights a new [`LightsConfig`] when the effect, the
+    /// colours, a preset they read, the pin map or `rumble_leds` changed
+    /// (M3 part C; round 18: the effect and the colours are two
+    /// choices): after each wake, so every path that changes one (a
+    /// switch, an `Apply`, a preset write, the menu and its preview, a
+    /// quick function) is seen. A preset is read (the overlay first) only
+    /// then.
     async fn lights(&mut self, cfg: &Config) {
         let svc = &*self.svc;
         let profile = svc.profile(cfg);
         let preview = self.layer.preview_leds();
-        let led = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
-        let preset = match led {
-            LedRef::Custom(n) => svc.preset_hash(n),
-            LedRef::Builtin(_) => None,
-        };
-        let key = LightsKey { led, preset, pin_map: self.pin_map, rumble_leds: profile.rumble_leds };
+        let choice = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
+        let (colours_slot, effect_slot) = (choice.colours.preset(), choice.effect.preset());
+        let presets = (colours_slot.and_then(|n| svc.preset_hash(n)), effect_slot.and_then(|n| svc.preset_hash(n)));
+        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble_leds: profile.rumble_leds };
         if self.lights == Some(key) {
             return;
         }
-        let preset = match led {
-            LedRef::Custom(n) => self.svc.load_preset(&mut self.storage, &self.env, n).await,
-            LedRef::Builtin(_) => None,
+        let preset = match colours_slot {
+            Some(n) => self.svc.load_preset(&mut self.storage, &self.env, n).await,
+            None => None,
         };
-        if let (LedRef::Custom(n), None) = (led, &preset) {
-            warn!("lights: preset {} does not resolve, Pressed", n + 1);
+        if let (Some(n), None) = (colours_slot, &preset) {
+            warn!("lights: preset {} does not resolve, the default colours", n + 1);
         }
-        lights::set_config(LightsConfig { led, preset, pin_map: key.pin_map, rumble_leds: key.rumble_leds });
+        // A preset's old effect (a value from before round 18).
+        let old_effect = match effect_slot {
+            Some(n) if Some(n) == colours_slot => preset.as_ref().and_then(|p| p.old_effect),
+            Some(n) => self.svc.load_preset(&mut self.storage, &self.env, n).await.and_then(|p| p.old_effect),
+            None => None,
+        };
+        let effect = choice.effect.with_preset(old_effect);
+        lights::set_config(LightsConfig {
+            effect,
+            colours: choice.colours,
+            preset,
+            pin_map: key.pin_map,
+            rumble_leds: key.rumble_leds,
+        });
         self.lights = Some(key);
     }
 

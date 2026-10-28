@@ -9,7 +9,11 @@ part F waits. Wave 1 built parts A and B on the host
 ([as built](#as-built-wave-1-parts-a-and-b)). Wave 2 put them in the
 firmware with parts C, D and E
 ([as built](#as-built-wave-2-parts-c-d-and-e)); the hardware round is
-[round 18](m3-rounds.md#round-18-the-lights-run-pad-lights).
+[round 18](m3-rounds.md#round-18-the-lights-run-pad-lights). After it,
+the effect and the colours became two choices, rumble blinks, and
+Ripple got cheaper
+([as built](#as-built-the-effect-and-the-colours-after-round-18);
+[round 20](m3-rounds.md#round-20-the-effect-and-the-colours-rumble-blinks-ripples-frame-time)).
 
 ## Where we are (2026-10-28)
 
@@ -303,6 +307,75 @@ factory default changes, so two golden fixtures change (below).
   defaults), and the field's meaning is "perceived brightness": a
   brightness slider can say so. Copy the new `pad-config` (the default
   and the two fixtures).
+
+## As built (the effect and the colours, after round 18)
+
+The owner's decisions from round 18 (2026-10-28): the effect and the
+colours are two choices, a custom preset is colours only, rumble
+blinks, and Ripple's frame time is fixed. The wire and the rules are in
+configuration §7.1 ("As built, the effect and the colours" and "Rumble
+blinks"); the builder's choices are in [decisions](decisions.md).
+Hardware round:
+[round 20](m3-rounds.md#round-20-the-effect-and-the-colours-rumble-blinks-ripples-frame-time).
+
+- **pad-config.** `LedEffect` has the five effects (codes 0–4);
+  `ColourSet` has the 13 sets (16–28); `EffectSpeed` is `[effect,
+  speed]`; `LedColours` is the default colours, a set or a preset.
+  New fields: profile 13 and 14, global 15 to 18. The old fields
+  (`leds::old`: `OldLedRef`, `OldLedSetting`) decode with the same
+  look; nothing writes them but an old preset's effect
+  (`EffectChoice::OfPreset`). `resolve_leds` gives a `LedChoice` (the
+  effect and the colours, each resolved on its own). `LedPreset` is
+  `name`, `colours`, `pressed`, and `old_effect` (read only).
+  `RumbleLeds` has eight shapes (`leds::rumble`); unset is blink off.
+- **pad-proto.** The CDDL, `known_fields` (global 0–18, profile 0–14),
+  the ignored list's coded fields, the re-exports (`EffectSpeed`,
+  `ColourSet`, `LedColours` in place of `LedRef`, `LedSetting`).
+- **pad-lights.** A `Look` (the effect and speed, the `Colours`, the
+  rumble setting) makes the `Theme`: each key's colour, pressed colour
+  and brightest colour, and the `Rainbow` palette from the colours.
+  `Motion` replaces `Ripples`: at most 8 rings (`MAX_RINGS`), a ring
+  goes when it has passed every key (`Layout::reach`), and the blink's
+  phase. `compose` has one radius per ring, no division per key, and
+  the rumble blinks and fast effects.
+- **Why Ripple took 2 ms at rest** (round 18 T1). `Ripples` kept a ring
+  for each key for 60 s. Each frame, for each key, it went through
+  every ring and computed the ring's radius with a `u32` division. The
+  firmware does not turn on embassy-rp's `intrinsics` (the SIO
+  divider), so each division is a software routine of about 100
+  cycles or more. A ring at rest never lit a key, so the loop never
+  stopped early: 16 keys × 16 rings = 256 divisions a frame, with the
+  rest of the loop, about 2 ms at 125 MHz from flash. Now the radius is
+  once per ring (at most 8), and a ring past the plate goes, so at rest
+  there is no ring work.
+- **pad-rp.** `LightsConfig` carries the effect (an old preset effect
+  read), the colours, the colours' preset, the pin map and
+  `rumble_leds`. The config service reads up to two presets: the
+  colours' one and the one whose old effect runs. The menu's LEDs page
+  has three rows (effect, colours, brightness; `menu::effect_choices`,
+  `colour_choices`); the effect keeps the setting's speed. `Efx` steps
+  the global effect; `Col-` and `Col+` (until now "not yet") step the
+  global colours. A blink or a fast effect gives a frame each 8 ms.
+- **pad-screen.** `draw_leds_page` takes the value rows (`ValueRow`)
+  and the brightness: three rows. Its font is the first in which every
+  choice of every row fits, and the three rows fit under the bar; a
+  test checks every theme with every choice.
+- **padctl.** `set global` `led_effect`, `led_colours`,
+  `effect_fallback`, `colours_fallback`; `set profile` `led_effect`,
+  `led_colours`, `rumble_leds` (the blink and fast shapes); `preset put`
+  has no effect or speed (`effect=default` drops an old one). An edit
+  of an effect drops an old field and keeps its colours.
+- **Tests.** pad-config: the codes, the old values' look, the owner's
+  old global, the golden split fields, the blink shapes, the sparse
+  save. pad-lights: every effect with the default colours as before,
+  effects with sets and presets, the blinks (rate, depth, both; dim,
+  colour, set), the fast effects, the ring cap and a pad at rest with
+  no ring. host-tests: the choice and the preview, the three rows, the
+  speed kept, the colour keys. padctl: the value parsing, the golden
+  records sent, an old preset field.
+- **For gamepadii.** A wire change. Copy `pad-config` and `pad-proto`
+  (the new types and fields, the changed fixtures). See the builder's
+  report for the list.
 
 ## Order
 

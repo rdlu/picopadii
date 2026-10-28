@@ -131,7 +131,11 @@ fn the_largest_sections_fit() {
             let _ = p.shift.set(k.id, KeyAction::Button(Button::Misc1));
         }
         p.mode = Some(InputMode::Keyboard);
-        p.leds = Some(LedRef::Custom(15));
+        // The longest LED values: an effect at speed 100, a preset's
+        // colours, a blink toward a colour.
+        p.led_effect = Some(EffectChoice::Effect(EffectSpeed { effect: LedEffect::Ripple, speed: 100 }));
+        p.led_colours = Some(LedColours::Custom(15));
+        p.rumble_leds = RumbleLeds::BlinkColour(BlinkBy::Depth, Rgb(0xFF_FFFF));
     });
     cfg.edit_meta(|m| m.name = "0123456789abcdef".try_into().unwrap());
     let rec = record(&cfg, H);

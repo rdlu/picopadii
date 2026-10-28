@@ -8,28 +8,28 @@
 //! a slot that holds a profile (the pad resolves a stored sparse record),
 //! and nothing (total 0) for an empty slot. A field is *set* when the
 //! sparse record has it: it differs from the model's factory profile, and
-//! a save keeps it (as for the global fields, round 9). `leds` and
-//! `mode` not set mean "the global fallback" and "the global default
-//! mode".
+//! a save keeps it (as for the global fields, round 9). `led_effect`,
+//! `led_colours` and `mode` not set mean "the global fallback" and "the
+//! global default mode".
 //!
 //! **An edit** changes one field of the record read from the pad;
-//! `field=default` clears it. padctl sets `leds` and `rumble_leds` (M3
-//! round 18); it shows every field.
+//! `field=default` clears it. padctl sets `led_effect`, `led_colours`
+//! and `rumble_leds` (M3 round 18); it shows every field.
 
 use crate::client::{Client, Ep0, PadInfo};
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
 use crate::leds;
 use pad_boards::{Board, Model};
 use pad_proto::msg::SectionRef;
-use pad_proto::pad_config::Slot;
 use pad_proto::pad_config::{
     DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, Profile, ProfileRecord, SocdCode, decode_section,
     encode_section, factory_default,
 };
+use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 2] = ["leds", "rumble_leds"];
+pub const FIELDS: [&str; 3] = ["led_effect", "led_colours", "rumble_leds"];
 
 /// A profile slot, 0-based.
 pub fn slot(v: &str) -> Result<u8, String> {
@@ -95,7 +95,8 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
     let dpad = |p: &Profile| kebab(format!("{:?}", DpadModeCode::from(p.settings.dpad_mode)));
     let mode =
         |p: &Profile| p.mode.map_or_else(|| "global default".to_string(), |m| crate::global::mode_name(m).into());
-    let led = |p: &Profile| p.leds.map_or_else(|| "global fallback".to_string(), leds::show_ref);
+    let effect = |p: &Profile| p.led_effect.map_or_else(|| "global fallback".to_string(), leds::show_choice);
+    let colours = |p: &Profile| p.led_colours.map_or_else(|| "global fallback".to_string(), leds::show_colours);
     let turbo = |p: &Profile| {
         let names: Vec<_> = p.turbo.iter().map(|k| leds::key_name(k, board)).collect();
         if names.is_empty() { "none".to_string() } else { names.join(" ") }
@@ -117,7 +118,8 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
         line("fn_tap", action(p.fn_tap), sparse.fn_tap.is_some(), action(d.fn_tap)),
         line("shift", keys(p.shift.len()), sparse.shift.is_some(), keys(d.shift.len())),
         line("mode", mode(&p), sparse.mode.is_some(), mode(&d)),
-        line("leds", led(&p), sparse.leds.is_some(), led(&d)),
+        line("led_effect", effect(&p), sparse.led_effect.is_some() || sparse.leds.is_some(), effect(&d)),
+        line("led_colours", colours(&p), sparse.led_colours.is_some(), colours(&d)),
         line("turbo", turbo(&p), sparse.turbo.is_some(), turbo(&d)),
         line(
             "rumble_leds",
@@ -136,7 +138,19 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
     let clear = value == "default";
     let bad = |e: String| format!("{field}: {e}");
     match field {
-        "leds" => rec.leds = if clear { None } else { Some(leds::led_ref(value).map_err(bad)?) },
+        "led_effect" => {
+            let old_colours = |o: OldLedRef| o.split(SectionId::Profile(0), "leds").ok().map(|(_, c)| c);
+            leds::edit_effect(&mut rec.leds, &mut rec.led_colours, old_colours);
+            rec.led_effect = if clear { None } else { Some(leds::effect_speed(value).map_err(bad)?) };
+        }
+        "led_colours" => {
+            rec.led_colours = if clear {
+                leds::clear_colours(&rec.leds, "led_effect").map_err(bad)?;
+                None
+            } else {
+                Some(leds::colours(value).map_err(bad)?)
+            };
+        }
         "rumble_leds" => rec.rumble_leds = if clear { None } else { Some(leds::rumble(value).map_err(bad)?) },
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }

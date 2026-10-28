@@ -5,10 +5,11 @@
 
 use pad_boards::KeyId;
 use pad_boards::haute42_cosmox::S13;
-use pad_config::{InputMode, LedEffect, LedSetting, Sidebar};
+use pad_config::{ColourSet, EffectChoice, EffectSpeed, InputMode, LedColours, LedEffect, Sidebar};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
+use pad_rp_host_tests::lights_input::LedsPreview;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
@@ -538,37 +539,58 @@ fn the_default_mode_list() {
     assert_eq!(cfg.global.default_mode, InputMode::Hid);
 }
 
-/// The LEDs page: Up/Down select the row, Left/Right change its value;
-/// the lights preview the brightness; Start keeps both, Back and Home
-/// drop them.
+fn fx(effect: LedEffect) -> Option<EffectChoice> {
+    Some(EffectChoice::Effect(EffectSpeed::new(effect)))
+}
+
+/// The LEDs page from the factory settings (both "From profile").
+fn leds(row: LedRow, effect: u8, colours: u8, brightness: u8) -> MenuPage {
+    MenuPage::Leds { row, effect_from: None, effect, colours_from: None, colours, brightness }
+}
+
+/// The LEDs page (round 18: three rows): Up/Down select the row,
+/// Left/Right change its value; the lights preview the effect, the
+/// colours and the brightness; Start keeps all three in one edit, Back
+/// and Home drop them.
 #[test]
-fn the_leds_page_has_two_rows() {
+fn the_leds_page_has_three_rows() {
     let (mut l, mut cfg) = menu();
-    assert_eq!((cfg.global.leds, cfg.global.led_brightness), (LedSetting::FromProfile, 67));
+    let g = &cfg.global;
+    assert_eq!((g.led_effect, g.led_colours, g.led_brightness), (None, None, 67));
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
-    let from = LedSetting::FromProfile;
-    let leds = |row, at, brightness| MenuPage::Leds { row, from, at, brightness };
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 67));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 0, 67));
     assert_eq!(l.preview_brightness(), Some(67));
+    assert_eq!(l.preview_leds(), Some(LedsPreview { effect: None, colours: None }));
     // The effect row: "From profile" and the effects the lights run (M3:
     // all of them, Pressed first), around.
     let last = LedEffect::ALL.len() as u8;
-    assert_eq!(l.preview_leds(), Some(LedSetting::FromProfile));
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 67));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 0, 67));
     // M3 part C: the lights show the chosen setting at once too.
-    assert_eq!(l.preview_leds(), Some(LedSetting::Builtin(LedEffect::Pressed)));
+    assert_eq!(l.preview_leds(), Some(LedsPreview { effect: fx(LedEffect::Pressed), colours: None }));
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
-    assert_eq!(l.preview_leds(), Some(LedSetting::Builtin(LedEffect::Static)));
+    assert_eq!(l.preview_leds().unwrap().effect, fx(LedEffect::Static));
     presses(&mut l, &mut cfg, &[keys::LEFT]);
     presses(&mut l, &mut cfg, &[keys::LEFT, keys::LEFT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, last, 67));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, last, 0, 67));
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 67));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 0, 67));
+    // Down: the colours row: "From profile", the default colours, each
+    // colour set; the effect kept.
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(l.menu.page, leds(LedRow::Colours, 1, 0, 67));
+    presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    assert_eq!(l.preview_leds().unwrap().colours, Some(LedColours::Default));
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::RIGHT]);
+    let lavender = Some(LedColours::Set(ColourSet::Lavender));
+    assert_eq!(l.preview_leds(), Some(LedsPreview { effect: fx(LedEffect::Pressed), colours: lavender }));
+    presses(&mut l, &mut cfg, &[keys::LEFT; 5]);
+    assert_eq!(l.preview_leds().unwrap().colours, Some(LedColours::Set(ColourSet::Jewels)));
+    presses(&mut l, &mut cfg, &[keys::RIGHT; 5]);
     // Down: the brightness row; Left/Right walk the brightness steps
     // (67 is off the list: to 70); the lights follow.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 67));
+    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 4, 67));
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
     assert_eq!(l.preview_brightness(), Some(80));
     presses(&mut l, &mut cfg, &[keys::LEFT; 9]);
@@ -576,60 +598,88 @@ fn the_leds_page_has_two_rows() {
     presses(&mut l, &mut cfg, &[keys::LEFT; 2]);
     assert_eq!(l.preview_brightness(), Some(0));
     presses(&mut l, &mut cfg, &[keys::RIGHT; 9]);
-    // Up (either Up key): back to the effect row; its value kept.
+    // Down again: around to the effect row; Up (either Up key) back.
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 4, 60));
     presses(&mut l, &mut cfg, &[keys::UP2]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 60));
+    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 4, 60));
     presses(&mut l, &mut cfg, &[keys::UP]);
-    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 60));
+    assert_eq!(l.menu.page, leds(LedRow::Colours, 1, 4, 60));
     // Nothing in RAM until Start.
     assert!(!cfg.unsaved());
     assert_eq!(press(&mut l, &mut cfg, OK), changed());
-    assert_eq!((cfg.global.leds, cfg.global.led_brightness), (LedSetting::Builtin(LedEffect::Pressed), 60));
+    let g = &cfg.global;
+    assert_eq!((g.led_effect, g.led_colours, g.led_brightness), (fx(LedEffect::Pressed), lavender, 60));
     assert!(cfg.unsaved());
     assert_eq!((l.preview_brightness(), l.preview_leds()), (None, None));
     // It opens on the effect row again, with the kept values.
     presses(&mut l, &mut cfg, &[OK]);
-    let pressed = LedSetting::Builtin(LedEffect::Pressed);
-    assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from: pressed, at: 1, brightness: 60 });
+    let want = MenuPage::Leds {
+        row: LedRow::Effect,
+        effect_from: fx(LedEffect::Pressed),
+        effect: 1,
+        colours_from: lavender,
+        colours: 4,
+        brightness: 60,
+    };
+    assert_eq!(l.menu.page, want);
     // Back and Home drop the preview.
     for leave in [BACK, EXIT] {
         let (mut l, mut cfg) = menu();
         open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
-        presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::RIGHT]);
+        presses(&mut l, &mut cfg, &[keys::RIGHT, keys::DOWN, keys::RIGHT, keys::DOWN, keys::RIGHT]);
         press(&mut l, &mut cfg, leave);
         assert_eq!((l.preview_brightness(), l.preview_leds()), (None, None));
         assert!(!cfg.unsaved());
     }
 }
 
+/// An effect keeps the setting's speed (the page has no speed row).
 #[test]
-fn a_custom_preset_setting_is_kept() {
+fn the_effects_keep_the_speed() {
+    let slow = Some(EffectChoice::Effect(EffectSpeed { effect: LedEffect::Chase, speed: 10 }));
+    let c = effect_choices(slow);
+    assert_eq!(c.len(), LedEffect::ALL.len() + 1);
+    assert_eq!(c[0], None);
+    assert!(c[1..].iter().all(|e| matches!(e, Some(EffectChoice::Effect(EffectSpeed { speed: 10, .. })))));
+    assert!(c.contains(&slow));
+}
+
+#[test]
+fn a_preset_setting_is_kept() {
     // Choices: From profile, the setting itself, then every effect from
-    // Pressed (the menu offers no custom presets: gamepadii sets them).
-    let from = LedSetting::Custom(2);
-    let c = led_choices(from);
-    assert_eq!(c[..3], [LedSetting::FromProfile, from, LedSetting::Builtin(LedEffect::Pressed)]);
+    // Pressed (the menu offers no presets: gamepadii sets them).
+    let effect_from = Some(EffectChoice::OfPreset(2));
+    let c = effect_choices(effect_from);
+    assert_eq!(c[..3], [None, effect_from, fx(LedEffect::Pressed)]);
     assert_eq!(c.len(), LedEffect::ALL.len() + 2);
+    let colours_from = Some(LedColours::Custom(2));
+    let c = colour_choices(colours_from);
+    assert_eq!(c[..3], [None, colours_from, Some(LedColours::Default)]);
+    assert_eq!(c.len(), ColourSet::ALL.len() + 3);
+    assert_eq!(colour_choices(None).len(), ColourSet::ALL.len() + 2);
     let (mut l, mut cfg) = menu();
-    cfg.global.leds = from;
+    cfg.global.led_effect = effect_from;
+    cfg.global.led_colours = colours_from;
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
-    assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 67 });
+    let want = MenuPage::Leds { row: LedRow::Effect, effect_from, effect: 1, colours_from, colours: 1, brightness: 67 };
+    assert_eq!(l.menu.page, want);
     // Start on it changes nothing (the setting was set past the edits,
     // so the config differs from the flash already).
     let generation = cfg.generation();
     assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
-    assert_eq!((cfg.generation(), cfg.global.leds), (generation, from));
-    assert_eq!(led_choices(LedSetting::Builtin(LedEffect::Pressed)).len(), LedEffect::ALL.len() + 1);
-    let names = [
-        LedSetting::FromProfile,
-        LedSetting::Builtin(LedEffect::Pressed),
-        LedSetting::Builtin(LedEffect::FourColours),
-        LedSetting::Custom(15),
-    ]
-    .map(led_name);
+    assert_eq!(
+        (cfg.generation(), cfg.global.led_effect, cfg.global.led_colours),
+        (generation, effect_from, colours_from)
+    );
+    let names = [None, fx(LedEffect::Pressed), Some(EffectChoice::OfPreset(15))].map(effect_name);
+    assert_eq!(names.each_ref().map(heapless::string::StringInner::as_str), ["From profile", "Pressed", "Preset 16"]);
+    let names =
+        [None, Some(LedColours::Default), Some(LedColours::Set(ColourSet::FourColours)), Some(LedColours::Custom(15))]
+            .map(colours_name);
     assert_eq!(
         names.each_ref().map(heapless::string::StringInner::as_str),
-        ["From profile", "Pressed", "Four Colours", "Preset 16"]
+        ["From profile", "Default", "Four Colours", "Preset 16"]
     );
     assert_eq!(
         [0, 60, 100].map(brightness_text).each_ref().map(heapless::string::StringInner::as_str),

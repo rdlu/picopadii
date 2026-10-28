@@ -1,17 +1,31 @@
-//! The LED theme in the schema (M2 part H): which effect the lights run,
-//! and the custom presets. Data only: the light engine is a separate
-//! crate (M3), and runs what [`resolve_leds`] gives.
+//! The LED theme in the schema (M2 part H; split in M3, 2026-10-28):
+//! what the lights do. Data only: the light engine is a separate crate,
+//! and runs what [`resolve_leds`] gives.
 //!
-//! - A profile may name its lights ([`LedRef`]): a built-in effect or a
-//!   custom preset slot. Not set: the global fallback.
-//! - The global LED setting ([`LedSetting`]): "From profile" (the
-//!   default), or one built-in or custom choice for every profile.
+//! **Two choices** (owner, 2026-10-28): the *effect* is how the lights
+//! move ([`LedEffect`], with its speed: [`EffectSpeed`]); the *colours*
+//! are which colours they use ([`LedColours`]: the default colours, a
+//! built-in [`ColourSet`], or a custom preset). Any effect runs with any
+//! colours.
+//!
+//! - A profile may name its effect and its colours, each on its own.
+//!   Not set: the global fallback.
+//! - The global setting names an effect and colours for every profile;
+//!   not set: each profile's own ("From profile", the default).
+//! - The global fallback: the effect and the colours of a profile that
+//!   names none (`Pressed`, the default colours).
 //! - A custom preset is a section of its own ([`LedPresetRecord`], up to
-//!   [`MAX_LED_PRESETS`]): a name, a colour per key, an effect and its
-//!   speed.
-//! - [`resolve_leds`] gives the choice that the lights run.
+//!   [`MAX_LED_PRESETS`]): a name, a colour per key and a pressed colour.
+//!   Its old effect and speed fields are no longer used ([`old`]).
+//! - [`resolve_leds`] gives the effect and the colours that run.
 //!
-//! The brightness stays a global setting (`led_brightness`).
+//! The values from before the split (a profile's field 10, the global
+//! fields 11 and 12) still decode: [`old`] maps each to an effect and
+//! colours with the same look. The brightness stays a global setting
+//! (`led_brightness`); rumble is the profile's [`RumbleLeds`].
+
+pub mod old;
+pub mod rumble;
 
 use crate::error::{ConfigError, ErrorKind};
 use crate::keymap::KeyMap;
@@ -25,6 +39,9 @@ use minicbor::encode::{self, Encoder, Write};
 use minicbor::{Decode, Encode};
 use pad_boards::Model;
 
+pub use old::{OldLedCode, OldLedRef, OldLedSetting};
+pub use rumble::{BlinkBy, DEFAULT_RUMBLE_COLOUR, RumbleLeds};
+
 /// Custom preset slots.
 pub const MAX_LED_PRESETS: usize = 16;
 
@@ -32,34 +49,24 @@ pub const MAX_LED_PRESETS: usize = 16;
 pub const DEFAULT_LED_SPEED: u8 = 50;
 pub const MAX_LED_SPEED: u8 = 100;
 
-/// The highest code of an animation ([`LedEffect::is_animation`]); the
-/// colour sets start at 16.
-pub const MAX_ANIMATION_CODE: u8 = 15;
-
-/// A built-in effect. The codes are stable and never reused (§8.4);
-/// an unknown code reads as "not set".
-///
-/// Two ranges: 0–15 are animations, which a custom preset can run with
-/// its own colours; 16 and up are built-in colour sets. A colour set
-/// colours a key by the logical button it gives in the active profile.
-/// It is a shell (one colour on every key) or a full set (a body colour
-/// and colours for some buttons). The light engine has the colours.
-///
-/// The names are neutral: no console or brand names. The colour sets'
-/// inspiration is in the comments only.
+/// An effect: how the lights move. The codes are stable and never
+/// reused (§8.4); an unknown code reads as "not set". Codes 0–15 are for
+/// effects; the colour sets have codes from 16 up ([`ColourSet`]), so the
+/// two ranges never meet (the old values hold either, [`OldLedCode`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
 #[cbor(index_only)]
 pub enum LedEffect {
-    /// The M1 behaviour: an idle colour, white under a pressed key.
+    /// Each key in its colour; a pressed key in its pressed colour (the
+    /// M1 behaviour with the default colours).
     #[n(0)]
     Pressed,
     /// Each key in its colour, still.
     #[n(1)]
     Static,
-    /// A rainbow that moves across the keys, from left to right.
+    /// The colours move across the keys, from left to right.
     #[n(2)]
     Rainbow,
-    /// A light that runs from key to key, in the order of the keys'
+    /// A bright key runs from key to key, in the order of the keys'
     /// positions.
     #[n(3)]
     Chase,
@@ -67,6 +74,58 @@ pub enum LedEffect {
     /// distance from the model's key positions.
     #[n(4)]
     Ripple,
+}
+
+impl LedEffect {
+    pub const ALL: [LedEffect; 5] = [Self::Pressed, Self::Static, Self::Rainbow, Self::Chase, Self::Ripple];
+
+    /// Today's behaviour: the default fallback.
+    pub const DEFAULT: LedEffect = Self::Pressed;
+
+    /// The wire code.
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Pressed => 0,
+            Self::Static => 1,
+            Self::Rainbow => 2,
+            Self::Chase => 3,
+            Self::Ripple => 4,
+        }
+    }
+
+    /// The light engine has it (M3: every effect). A new code is `false`
+    /// here until its engine is built: the lights run `Pressed` for it,
+    /// and the menu leaves it out.
+    pub const fn implemented(self) -> bool {
+        match self {
+            Self::Pressed | Self::Static | Self::Rainbow | Self::Chase | Self::Ripple => true,
+        }
+    }
+
+    /// The name in a menu and in gamepadii.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Pressed => "Pressed",
+            Self::Static => "Static",
+            Self::Rainbow => "Rainbow",
+            Self::Chase => "Chase",
+            Self::Ripple => "Ripple",
+        }
+    }
+}
+
+/// A built-in colour set (M3, inspired by classic consoles). The codes
+/// are the old `LedEffect` codes of the sets (16–28), unchanged, and
+/// never reused. A colour set colours a key by the logical button it
+/// gives in the active profile. It is a shell (one colour on every key)
+/// or a full set (a body colour and colours for some buttons). The light
+/// engine has the colours.
+///
+/// The names are neutral: no console or brand names. The inspiration is
+/// in the comments only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum ColourSet {
     /// Full set: a light grey body; east red, south yellow, north blue,
     /// west green (inspired by the Super Famicom and the PAL SNES).
     #[n(16)]
@@ -116,13 +175,8 @@ pub enum LedEffect {
     Jewels,
 }
 
-impl LedEffect {
-    pub const ALL: [LedEffect; 18] = [
-        Self::Pressed,
-        Self::Static,
-        Self::Rainbow,
-        Self::Chase,
-        Self::Ripple,
+impl ColourSet {
+    pub const ALL: [ColourSet; 13] = [
         Self::FourColours,
         Self::Symbols,
         Self::Lavender,
@@ -138,17 +192,9 @@ impl LedEffect {
         Self::Jewels,
     ];
 
-    /// Today's behaviour: the default fallback.
-    pub const DEFAULT: LedEffect = Self::Pressed;
-
-    /// The wire code.
+    /// The wire code: the same number as before the split.
     pub const fn code(self) -> u8 {
         match self {
-            Self::Pressed => 0,
-            Self::Static => 1,
-            Self::Rainbow => 2,
-            Self::Chase => 3,
-            Self::Ripple => 4,
             Self::FourColours => 16,
             Self::Symbols => 17,
             Self::Lavender => 18,
@@ -165,45 +211,9 @@ impl LedEffect {
         }
     }
 
-    /// An animation (codes 0–15): a custom preset may run it.
-    pub const fn is_animation(self) -> bool {
-        self.code() <= MAX_ANIMATION_CODE
-    }
-
-    /// The light engine has it (M3: every effect). A new code is `false`
-    /// here until its engine is built: the lights run `Pressed` for it,
-    /// and the menu leaves it out.
-    pub const fn implemented(self) -> bool {
-        match self {
-            Self::Pressed
-            | Self::Static
-            | Self::Rainbow
-            | Self::Chase
-            | Self::Ripple
-            | Self::FourColours
-            | Self::Symbols
-            | Self::Lavender
-            | Self::Grape
-            | Self::ClearPurple
-            | Self::Glacier
-            | Self::ClearPink
-            | Self::DotMatrix
-            | Self::Brick
-            | Self::Primary
-            | Self::BigGreen
-            | Self::Indigo
-            | Self::Jewels => true,
-        }
-    }
-
     /// The name in a menu and in gamepadii.
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Pressed => "Pressed",
-            Self::Static => "Static",
-            Self::Rainbow => "Rainbow",
-            Self::Chase => "Chase",
-            Self::Ripple => "Ripple",
             Self::FourColours => "Four Colours",
             Self::Symbols => "Symbols",
             Self::Lavender => "Lavender",
@@ -221,39 +231,135 @@ impl LedEffect {
     }
 }
 
-/// A profile's lights, or the fallback: a built-in effect or a custom
-/// preset slot. CBOR: `[0, effect]` or `[1, slot]`.
+/// An effect and its speed: what moves, and how fast. CBOR:
+/// `[effect, speed]`, the speed required (one encoding for each value).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
-#[cbor(flat)]
-pub enum LedRef {
+#[cbor(array)]
+pub struct EffectSpeed {
     #[n(0)]
-    Builtin(#[n(0)] LedEffect),
-    /// A custom preset slot, 0-based, below [`MAX_LED_PRESETS`].
+    pub effect: LedEffect,
+    /// Percent, 0 (still) to [`MAX_LED_SPEED`].
     #[n(1)]
-    Custom(#[n(0)] u8),
+    pub speed: u8,
 }
 
-impl Default for LedRef {
-    fn default() -> Self {
-        Self::Builtin(LedEffect::DEFAULT)
+impl EffectSpeed {
+    /// `Pressed` at the default speed: the factory fallback.
+    pub const DEFAULT: Self = Self::new(LedEffect::DEFAULT);
+    /// `Static` at the default speed: an old custom preset with no effect.
+    pub const STATIC: Self = Self::new(LedEffect::Static);
+
+    /// `effect` at the default speed.
+    pub const fn new(effect: LedEffect) -> Self {
+        Self { effect, speed: DEFAULT_LED_SPEED }
+    }
+
+    /// Refuses a speed over [`MAX_LED_SPEED`].
+    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
+        if self.speed > MAX_LED_SPEED {
+            let max = u32::from(MAX_LED_SPEED);
+            return Err(ConfigError::new(section, field, ErrorKind::OutOfRange { min: 0, max }));
+        }
+        Ok(self)
     }
 }
 
-/// The global LED setting (the LED entry of the OLED menu). CBOR: `[0]`,
-/// `[1, effect]` or `[2, slot]`.
+impl Default for EffectSpeed {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// The colours the lights use. CBOR: `[0]`, `[1, set]` or `[2, slot]`.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(flat)]
-pub enum LedSetting {
-    /// Each profile's own choice; a profile with none gets the fallback.
+pub enum LedColours {
+    /// The colours from before the colour sets: every key the idle blue
+    /// `0x000041`, white under a pressed key; with `Rainbow`, the full
+    /// rainbow.
     #[default]
     #[n(0)]
-    FromProfile,
-    /// One built-in effect for every profile.
+    Default,
+    /// A built-in colour set, by the logical button of each key.
     #[n(1)]
-    Builtin(#[n(0)] LedEffect),
-    /// One custom preset for every profile.
+    Set(#[n(0)] ColourSet),
+    /// A custom preset slot, 0-based, below [`MAX_LED_PRESETS`].
     #[n(2)]
     Custom(#[n(0)] u8),
+}
+
+impl LedColours {
+    /// Refuses a slot out of range.
+    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
+        if let Self::Custom(n) = self {
+            check_slot(n, section, field)?;
+        }
+        Ok(self)
+    }
+
+    /// The preset slot it names, if any.
+    pub const fn preset(self) -> Option<u8> {
+        match self {
+            Self::Custom(n) => Some(n),
+            Self::Default | Self::Set(_) => None,
+        }
+    }
+}
+
+/// A level's effect, resolved: an effect and its speed, or, from an old
+/// `[1, slot]` value only, the old effect of a custom preset.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EffectChoice {
+    Effect(EffectSpeed),
+    /// An old value that named a custom preset (before the split): the
+    /// preset's old effect and speed ([`LedPreset::old_effect`]), or
+    /// `Static` at 50 when the preset has none. Never made by a new
+    /// field; it goes back to the old field on a write.
+    OfPreset(u8),
+}
+
+impl EffectChoice {
+    /// The factory fallback: `Pressed` at 50.
+    pub const DEFAULT: Self = Self::Effect(EffectSpeed::DEFAULT);
+
+    /// The effect that runs, with the preset that an [`OfPreset`]
+    /// names (its old effect; `None`: it has none, or it is gone).
+    ///
+    /// [`OfPreset`]: EffectChoice::OfPreset
+    pub fn with_preset(self, old_effect: Option<EffectSpeed>) -> EffectSpeed {
+        match self {
+            Self::Effect(e) => e,
+            Self::OfPreset(_) => old_effect.unwrap_or(EffectSpeed::STATIC),
+        }
+    }
+
+    /// The preset slot it names, if any.
+    pub const fn preset(self) -> Option<u8> {
+        match self {
+            Self::OfPreset(n) => Some(n),
+            Self::Effect(_) => None,
+        }
+    }
+
+    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
+        match self {
+            Self::Effect(e) => e.check(section, field).map(Self::Effect),
+            Self::OfPreset(n) => check_slot(n, section, field).map(|()| self),
+        }
+    }
+}
+
+impl Default for EffectChoice {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// What the lights run: [`resolve_leds`]'s result.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct LedChoice {
+    pub effect: EffectChoice,
+    pub colours: LedColours,
 }
 
 /// A colour, `0xRRGGBB`. CBOR: an unsigned number. A value over 24 bits
@@ -297,79 +403,24 @@ impl<'b, C> Decode<'b, C> for Rgb {
     }
 }
 
-/// The colour of [`RumbleLeds::Colour`] that a host offers first: a
-/// soft teal (owner, 2026-10-28). Not red: saturated red hurts the eyes.
-/// Not indigo: it is near the idle blue of [`LedEffect::Pressed`].
-pub const DEFAULT_RUMBLE_COLOUR: Rgb = Rgb(0x40_C0B0);
-
-/// What a profile's lights do while the host asks for rumble (M3 part
-/// E). The rumble level comes from the input mode; the modes with no
-/// rumble (HID, keyboard) never set it. CBOR: `[0]`, `[1]` or
-/// `[2, rgb]`; the colour is required (one encoding for each value, so
-/// the profile hash is stable). An unknown code reads as "not set".
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
-#[cbor(flat)]
-pub enum RumbleLeds {
-    /// The lights ignore rumble.
-    #[n(0)]
-    Off,
-    /// The LEDs go darker as the rumble gets stronger, to off at full
-    /// rumble.
-    #[default]
-    #[n(1)]
-    Dim,
-    /// The LEDs go to this colour, its strength from the rumble level.
-    #[n(2)]
-    Colour(#[n(0)] Rgb),
-}
-
-impl RumbleLeds {
-    /// The name in a menu and in gamepadii.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::Dim => "Dim",
-            Self::Colour(_) => "Colour",
-        }
-    }
-
-    /// Refuses a colour over 24 bits.
-    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
-        match self {
-            Self::Off | Self::Dim => Ok(self),
-            Self::Colour(c) => check_rgb(c, section, field).map(Self::Colour),
-        }
-    }
-}
-
-/// A custom preset, resolved.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// A custom preset, resolved: colours only (owner, 2026-10-28).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LedPreset {
     pub name: String<NAME_LEN>,
     /// Key → colour, sorted by key. A key that is not named is dark.
     pub colours: KeyMap<Rgb, MAX_MAP_KEYS>,
-    /// An animation ([`LedEffect::is_animation`]).
-    pub effect: LedEffect,
-    /// Percent.
-    pub speed: u8,
-    /// The colour under a pressed key; `None`: the effect's own choice.
+    /// The colour under a pressed key; `None`: a lighter tint of the
+    /// key's colour.
     pub pressed: Option<Rgb>,
+    /// The effect and speed of a record from before the split (fields 3
+    /// and 4); `None` when it has neither. Only an old `[1, slot]` value
+    /// uses it ([`EffectChoice::OfPreset`]). A host does not write them
+    /// any more; the full record keeps them so an old preset's hash does
+    /// not change.
+    pub old_effect: Option<EffectSpeed>,
 }
 
-impl Default for LedPreset {
-    /// A record with no fields: no name, every key dark, still.
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            colours: KeyMap::new(),
-            effect: LedEffect::Static,
-            speed: DEFAULT_LED_SPEED,
-            pressed: None,
-        }
-    }
-}
-
-/// Checks a slot in a [`LedRef`] or a [`LedSetting`].
+/// Checks a slot in a [`LedColours`] or an old value.
 pub(crate) fn check_slot(slot: u8, section: SectionId, field: &'static str) -> Result<(), ConfigError> {
     if slot as usize >= MAX_LED_PRESETS {
         #[allow(clippy::cast_possible_truncation, reason = "MAX_LED_PRESETS is 16")]
@@ -379,49 +430,31 @@ pub(crate) fn check_slot(slot: u8, section: SectionId, field: &'static str) -> R
     Ok(())
 }
 
-fn check_rgb(c: Rgb, section: SectionId, field: &'static str) -> Result<Rgb, ConfigError> {
+pub(crate) fn check_rgb(c: Rgb, section: SectionId, field: &'static str) -> Result<Rgb, ConfigError> {
     if !c.is_valid() {
         return Err(ConfigError::new(section, field, ErrorKind::OutOfRange { min: 0, max: Rgb::MAX }));
     }
     Ok(c)
 }
 
-impl LedRef {
-    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
-        if let Self::Custom(n) = self {
-            check_slot(n, section, field)?;
-        }
-        Ok(self)
-    }
-
-    /// `Err(NoPreset)` when it names a custom slot that holds no preset
-    /// (the channel's `Apply` checks the staged config with this).
-    pub fn check_preset(
-        self,
-        section: SectionId,
-        field: &'static str,
-        has_preset: impl Fn(u8) -> bool,
-    ) -> Result<(), ConfigError> {
-        match self {
-            Self::Custom(n) if !has_preset(n) => Err(ConfigError::new(section, field, ErrorKind::NoPreset)),
-            _ => Ok(()),
-        }
-    }
-}
-
-impl LedSetting {
-    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
-        if let Self::Custom(n) = self {
-            check_slot(n, section, field)?;
-        }
-        Ok(self)
+/// `Err(NoPreset)` when `slot` holds no preset (the channel's `Apply`
+/// checks the staged config with this).
+fn check_preset(
+    slot: Option<u8>,
+    section: SectionId,
+    field: &'static str,
+    has_preset: impl Fn(u8) -> bool,
+) -> Result<(), ConfigError> {
+    match slot {
+        Some(n) if !has_preset(n) => Err(ConfigError::new(section, field, ErrorKind::NoPreset)),
+        _ => Ok(()),
     }
 }
 
 impl LedPresetRecord {
     /// Checks the record against the model (each key on the model, once;
-    /// colours of 24 bits; an animation; the speed in range) and fills
-    /// in the defaults ([`LedPreset::default`]).
+    /// colours of 24 bits; the old speed in range) and fills in the
+    /// defaults ([`LedPreset::default`]).
     pub fn resolve(&self, slot: u8, model: &Model) -> Result<LedPreset, ConfigError> {
         let s = SectionId::LedPreset(slot);
         let mut p = LedPreset::default();
@@ -439,19 +472,12 @@ impl LedPresetRecord {
                 let _ = p.colours.set(k, *c);
             }
         }
-        if let Some(e) = self.effect {
-            if !e.is_animation() {
-                let max = MAX_ANIMATION_CODE as u32;
-                return Err(ConfigError::new(s, "effect", ErrorKind::OutOfRange { min: 0, max }));
-            }
-            p.effect = e;
-        }
-        if let Some(v) = self.speed {
-            if v > MAX_LED_SPEED {
-                let max = MAX_LED_SPEED as u32;
-                return Err(ConfigError::new(s, "speed", ErrorKind::OutOfRange { min: 0, max }));
-            }
-            p.speed = v;
+        if self.effect.is_some() || self.speed.is_some() {
+            let old = EffectSpeed {
+                effect: self.effect.unwrap_or(LedEffect::Static),
+                speed: self.speed.unwrap_or(DEFAULT_LED_SPEED),
+            };
+            p.old_effect = Some(old.check(s, "speed")?);
         }
         if let Some(c) = self.pressed {
             p.pressed = Some(check_rgb(c, s, "pressed")?);
@@ -461,44 +487,50 @@ impl LedPresetRecord {
 }
 
 impl LedPreset {
-    /// The full record.
+    /// The full record. The old effect and speed only when the record
+    /// had them.
     pub fn to_record(&self) -> LedPresetRecord {
         LedPresetRecord {
             schema: Some(SCHEMA_VERSION),
             name: Some(crate::WireText::Ok(self.name.clone())),
             colours: Some(self.colours.clone()),
-            effect: Some(self.effect),
-            speed: Some(self.speed),
+            effect: self.old_effect.map(|e| e.effect),
+            speed: self.old_effect.map(|e| e.speed),
             pressed: self.pressed,
         }
     }
 }
 
-/// The lights that run for `profile` under `global`:
+/// The first of `levels` that `usable` takes; else `default`.
+fn first<T: Copy>(levels: [Option<T>; 3], usable: impl Fn(T) -> bool, default: T) -> T {
+    levels.into_iter().flatten().find(|v| usable(*v)).unwrap_or(default)
+}
+
+/// The effect and the colours that run for `profile` under `global`,
+/// each on its own:
 ///
-/// 1. The global setting, when it is a built-in or a custom choice.
-/// 2. "From profile": the profile's own choice, if it has one.
+/// 1. The global setting, when it names one for every profile.
+/// 2. Else the profile's own, if it has one.
 /// 3. Else the global fallback.
 ///
 /// A custom slot with no preset (`has_preset` false) is skipped: the
-/// next step decides, and in the end the default ([`LedEffect::Pressed`]).
-/// The result may be an effect that a firmware does not run
-/// ([`LedEffect::implemented`]); the lights run `Pressed` for it.
-pub fn resolve_leds(global: &Global, profile: &Profile, has_preset: impl Fn(u8) -> bool) -> LedRef {
-    let usable = |r: LedRef| match r {
-        LedRef::Custom(n) => has_preset(n),
-        LedRef::Builtin(_) => true,
-    };
-    let forced = match global.leds {
-        LedSetting::FromProfile => None,
-        LedSetting::Builtin(e) => Some(LedRef::Builtin(e)),
-        LedSetting::Custom(n) => Some(LedRef::Custom(n)),
-    };
-    let profile_own = match global.leds {
-        LedSetting::FromProfile => profile.leds,
-        _ => None,
-    };
-    [forced, profile_own, Some(global.led_fallback)].into_iter().flatten().find(|r| usable(*r)).unwrap_or_default()
+/// next step decides, and in the end the default (`Pressed`, the default
+/// colours). When the global setting names a gone preset, the fallback
+/// decides, not the profile (the user chose one for all).
+pub fn resolve_leds(global: &Global, profile: &Profile, has_preset: impl Fn(u8) -> bool) -> LedChoice {
+    let own_effect = if global.led_effect.is_none() { profile.led_effect } else { None };
+    let own_colours = if global.led_colours.is_none() { profile.led_colours } else { None };
+    let effect = first(
+        [global.led_effect, own_effect, Some(global.effect_fallback)],
+        |e: EffectChoice| e.preset().is_none_or(&has_preset),
+        EffectChoice::DEFAULT,
+    );
+    let colours = first(
+        [global.led_colours, own_colours, Some(global.colours_fallback)],
+        |c: LedColours| c.preset().is_none_or(&has_preset),
+        LedColours::Default,
+    );
+    LedChoice { effect, colours }
 }
 
 impl Global {
@@ -506,10 +538,11 @@ impl Global {
     /// empty preset slot.
     pub fn check_presets(&self, has_preset: impl Fn(u8) -> bool) -> Result<(), ConfigError> {
         let s = SectionId::Global;
-        if let LedSetting::Custom(n) = self.leds {
-            LedRef::Custom(n).check_preset(s, "leds", &has_preset)?;
-        }
-        self.led_fallback.check_preset(s, "led_fallback", &has_preset)
+        let effect = self.led_effect.and_then(EffectChoice::preset);
+        check_preset(effect, s, "led_effect", &has_preset)?;
+        check_preset(self.led_colours.and_then(LedColours::preset), s, "led_colours", &has_preset)?;
+        check_preset(self.effect_fallback.preset(), s, "effect_fallback", &has_preset)?;
+        check_preset(self.colours_fallback.preset(), s, "colours_fallback", &has_preset)
     }
 }
 
@@ -517,9 +550,7 @@ impl Profile {
     /// `Err(NoPreset)` when the profile's lights name an empty preset
     /// slot.
     pub fn check_presets(&self, section: SectionId, has_preset: impl Fn(u8) -> bool) -> Result<(), ConfigError> {
-        match self.leds {
-            Some(r) => r.check_preset(section, "leds", has_preset),
-            None => Ok(()),
-        }
+        check_preset(self.led_effect.and_then(EffectChoice::preset), section, "led_effect", &has_preset)?;
+        check_preset(self.led_colours.and_then(LedColours::preset), section, "led_colours", &has_preset)
     }
 }

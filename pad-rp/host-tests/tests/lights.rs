@@ -1,16 +1,19 @@
 //! What the lights task gives the composer (M3 parts C to E,
-//! `pad-rp/src/lights_input.rs`): the LED choice with the menu's
-//! preview, the keys in their turbo off half, the keys that send Caps
+//! `pad-rp/src/lights_input.rs`): the effect and the colours with the
+//! menu's preview, the keys in their turbo off half, the keys that send Caps
 //! Lock, the rumble level. The expected keys come from the S16's factory
 //! pin map (`profile::PIN_MAP`).
 
 use pad_boards::KeyId;
-use pad_config::{Global, LedEffect, LedRef, LedSetting, Profile, factory_default, factory_global};
+use pad_config::{
+    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, factory_default,
+    factory_global,
+};
 use pad_core::{Buttons, Dpad, PinMap};
 use pad_identity::keyboard::{DEFAULT_KEYMAP, Keymap, key};
 use pad_lights::KeySet;
 use pad_rp_host_tests::board::{MODEL, gpio, keys};
-use pad_rp_host_tests::lights_input::{KeyActions, led_choice, rumble_level};
+use pad_rp_host_tests::lights_input::{KeyActions, LedsPreview, led_choice, rumble_level};
 use pad_rp_host_tests::profile::PIN_MAP;
 
 /// The key index (the model file's order) of `id`.
@@ -32,27 +35,45 @@ fn config() -> (Global, Profile) {
 
 const NONE: (Buttons, Dpad) = (Buttons::NONE, Dpad::NONE);
 
+fn fx(effect: LedEffect) -> EffectChoice {
+    EffectChoice::Effect(EffectSpeed::new(effect))
+}
+
+fn choice(effect: EffectChoice, colours: LedColours) -> LedChoice {
+    LedChoice { effect, colours }
+}
+
+/// Round 18: the effect and the colours resolve each on its own.
 #[test]
 fn the_choice_follows_the_settings_and_the_preview() {
     let (mut g, mut p) = config();
     let none = |_| false;
-    // The factory config: no profile choice, the fallback (Pressed).
-    assert_eq!(led_choice(&g, None, &p, none), LedRef::Builtin(LedEffect::Pressed));
-    p.leds = Some(LedRef::Builtin(LedEffect::Chase));
-    assert_eq!(led_choice(&g, None, &p, none), LedRef::Builtin(LedEffect::Chase));
+    // The factory config: no profile choice, the fallbacks (Pressed, the
+    // default colours).
+    assert_eq!(led_choice(&g, None, &p, none), choice(fx(LedEffect::Pressed), LedColours::Default));
+    p.led_effect = Some(fx(LedEffect::Chase));
+    p.led_colours = Some(LedColours::Set(ColourSet::Jewels));
+    let chase_jewels = choice(fx(LedEffect::Chase), LedColours::Set(ColourSet::Jewels));
+    assert_eq!(led_choice(&g, None, &p, none), chase_jewels);
     // The menu's preview wins while it shows; "From profile" there is the
-    // profile's choice, also when the global setting forces an effect.
-    let rainbow = Some(LedSetting::Builtin(LedEffect::Rainbow));
-    assert_eq!(led_choice(&g, rainbow, &p, none), LedRef::Builtin(LedEffect::Rainbow));
-    g.leds = LedSetting::Builtin(LedEffect::Static);
-    assert_eq!(led_choice(&g, None, &p, none), LedRef::Builtin(LedEffect::Static));
-    assert_eq!(led_choice(&g, Some(LedSetting::FromProfile), &p, none), LedRef::Builtin(LedEffect::Chase));
-    // A custom slot runs only when it holds a preset.
-    g.leds = LedSetting::FromProfile;
-    p.leds = Some(LedRef::Custom(2));
-    assert_eq!(led_choice(&g, None, &p, none), LedRef::Builtin(LedEffect::Pressed));
-    assert_eq!(led_choice(&g, None, &p, |n| n == 2), LedRef::Custom(2));
-    assert_eq!(led_choice(&g, Some(LedSetting::Custom(5)), &p, |n| n == 5), LedRef::Custom(5));
+    // profile's choice, also when the global setting forces one.
+    let rainbow = LedsPreview { effect: Some(fx(LedEffect::Rainbow)), colours: None };
+    let want = choice(fx(LedEffect::Rainbow), LedColours::Set(ColourSet::Jewels));
+    assert_eq!(led_choice(&g, Some(rainbow), &p, none), want);
+    g.led_effect = Some(fx(LedEffect::Static));
+    g.led_colours = Some(LedColours::Default);
+    assert_eq!(led_choice(&g, None, &p, none), choice(fx(LedEffect::Static), LedColours::Default));
+    let from_profile = LedsPreview { effect: None, colours: None };
+    assert_eq!(led_choice(&g, Some(from_profile), &p, none), chase_jewels);
+    // A preset runs only when its slot holds one.
+    g.led_effect = None;
+    g.led_colours = None;
+    p.led_colours = Some(LedColours::Custom(2));
+    assert_eq!(led_choice(&g, None, &p, none), choice(fx(LedEffect::Chase), LedColours::Default));
+    assert_eq!(led_choice(&g, None, &p, |n| n == 2), choice(fx(LedEffect::Chase), LedColours::Custom(2)));
+    let custom = LedsPreview { effect: Some(EffectChoice::OfPreset(5)), colours: Some(LedColours::Custom(5)) };
+    let want = choice(EffectChoice::OfPreset(5), LedColours::Custom(5));
+    assert_eq!(led_choice(&g, Some(custom), &p, |n| n == 5), want);
 }
 
 /// Part D: a held turbo key is in its off half when its button is in

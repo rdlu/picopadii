@@ -22,7 +22,8 @@ use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::{KeyBits, KeyMap, KeySet};
-use crate::leds::{LedRef, LedSetting, RumbleLeds};
+use crate::leds::old::old_ref_for;
+use crate::leds::{EffectChoice, LedColours, OldLedRef, OldLedSetting, RumbleLeds};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -57,10 +58,15 @@ pub struct Global {
     pub default_mode: InputMode,
     /// Key → mode at plug-in; `None` entries as in `quick`.
     pub boot_keys: KeyMap<Option<InputMode>, MAX_BOOT_KEYS>,
-    /// The LED setting; see [`crate::resolve_leds`].
-    pub leds: LedSetting,
-    /// The lights of a profile that names none.
-    pub led_fallback: LedRef,
+    /// The effect for every profile; `None`: each profile's own. See
+    /// [`crate::resolve_leds`].
+    pub led_effect: Option<EffectChoice>,
+    /// The colours for every profile; `None`: each profile's own.
+    pub led_colours: Option<LedColours>,
+    /// The effect of a profile that names none.
+    pub effect_fallback: EffectChoice,
+    /// The colours of a profile that names none.
+    pub colours_fallback: LedColours,
     /// Presses per second of a turbo key.
     pub turbo_rate: u8,
     /// A Fn tap alone cycles the zen mode (with the profile's tap
@@ -90,8 +96,10 @@ pub struct Profile {
     /// The input mode at plug-in when this profile starts; `None`: the
     /// global default mode (§7.4). A switch to it never re-enumerates.
     pub mode: Option<InputMode>,
-    /// The profile's lights; `None`: the global fallback.
-    pub leds: Option<LedRef>,
+    /// The profile's effect; `None`: the global fallback.
+    pub led_effect: Option<EffectChoice>,
+    /// The profile's colours; `None`: the global fallback.
+    pub led_colours: Option<LedColours>,
     /// The keys with turbo on. A key that cannot have turbo
     /// ([`turbo_able`]) is kept here but never runs it.
     pub turbo: KeyBits,
@@ -280,11 +288,24 @@ impl GlobalRecord {
             check_keys(b, s, "boot_keys", model)?;
             overlay(&mut g.boot_keys, b, s, "boot_keys")?;
         }
-        if let Some(l) = self.leds {
-            g.leds = l.check(s, "leds")?;
+        // The old fields first; a new field at the same level wins.
+        if let Some((e, c)) = self.leds.map(|l| l.split(s, "leds")).transpose()?.flatten() {
+            (g.led_effect, g.led_colours) = (Some(e), Some(c));
         }
-        if let Some(l) = self.led_fallback {
-            g.led_fallback = l.check(s, "led_fallback")?;
+        if let Some((e, c)) = self.led_fallback.map(|l| l.split(s, "led_fallback")).transpose()? {
+            (g.effect_fallback, g.colours_fallback) = (e, c);
+        }
+        if let Some(e) = self.led_effect {
+            g.led_effect = Some(EffectChoice::Effect(e).check(s, "led_effect")?);
+        }
+        if let Some(c) = self.led_colours {
+            g.led_colours = Some(c.check(s, "led_colours")?);
+        }
+        if let Some(e) = self.effect_fallback {
+            g.effect_fallback = EffectChoice::Effect(e).check(s, "effect_fallback")?;
+        }
+        if let Some(c) = self.colours_fallback {
+            g.colours_fallback = c.check(s, "colours_fallback")?;
         }
         if let Some(r) = self.turbo_rate {
             g.turbo_rate = range(r, MIN_TURBO_RATE, MAX_TURBO_RATE, s, "turbo_rate")?;
@@ -311,13 +332,37 @@ impl Global {
             quick: Some(self.quick.clone()),
             default_mode: Some(self.default_mode),
             boot_keys: Some(self.boot_keys.clone()),
-            leds: Some(self.leds),
-            led_fallback: Some(self.led_fallback),
             // Unset at the default: the factory record (a wire fixture)
             // is the same as before the field (round 12).
             turbo_rate: differs(self.turbo_rate, DEFAULT_TURBO_RATE),
             // The same (round 15).
             zen_tap: differs(self.zen_tap, DEFAULT_ZEN_TAP),
+            // Unset at the default; the old fields only for a preset's old
+            // effect (`leds::old`).
+            ..self.led_fields(&factory_led_defaults())
+        }
+    }
+
+    /// The LED fields of a record (full or sparse: the same, as the
+    /// factory sets none of them): the new fields, unset at the default,
+    /// and an old one only where an effect is a preset's old one.
+    fn led_fields(&self, d: &(EffectChoice, LedColours)) -> GlobalRecord {
+        let (old, led_colours) = old_ref_for(self.led_effect, self.led_colours);
+        let (old_fallback, fallback_colours) = old_ref_for(Some(self.effect_fallback), Some(self.colours_fallback));
+        GlobalRecord {
+            leds: old.map(OldLedSetting::Custom),
+            led_fallback: old_fallback.map(OldLedRef::Custom),
+            led_effect: self.led_effect.and_then(new_effect),
+            led_colours,
+            effect_fallback: differs(self.effect_fallback, d.0).and_then(new_effect),
+            // With the old field, any other colours are written (the old
+            // field gives the preset's).
+            colours_fallback: if old_fallback.is_some() {
+                fallback_colours
+            } else {
+                fallback_colours.and_then(|c| differs(c, d.1))
+            },
+            ..GlobalRecord::default()
         }
     }
 
@@ -338,10 +383,9 @@ impl Global {
             quick: map_diff(&self.quick, &d.quick),
             default_mode: differs(self.default_mode, d.default_mode),
             boot_keys: map_diff(&self.boot_keys, &d.boot_keys),
-            leds: differs(self.leds, d.leds),
-            led_fallback: differs(self.led_fallback, d.led_fallback),
             turbo_rate: differs(self.turbo_rate, d.turbo_rate),
             zen_tap: differs(self.zen_tap, d.zen_tap),
+            ..self.led_fields(&(d.effect_fallback, d.colours_fallback))
         }
     }
 
@@ -435,8 +479,15 @@ impl ProfileRecord {
         if let Some(m) = self.mode {
             p.mode = Some(not_learn(m, s, "mode")?);
         }
-        if let Some(l) = self.leds {
-            p.leds = Some(l.check(s, "leds")?);
+        // The old field first; a new field wins (`leds::old`).
+        if let Some((e, c)) = self.leds.map(|l| l.split(s, "leds")).transpose()? {
+            (p.led_effect, p.led_colours) = (Some(e), Some(c));
+        }
+        if let Some(e) = self.led_effect {
+            p.led_effect = Some(EffectChoice::Effect(e).check(s, "led_effect")?);
+        }
+        if let Some(c) = self.led_colours {
+            p.led_colours = Some(c.check(s, "led_colours")?);
         }
         if let Some(t) = &self.turbo {
             check_set(t, s, "turbo", model)?;
@@ -539,14 +590,18 @@ impl Profile {
             // Not set stays not set: the factory profile's record (and
             // its hash) is the same as before the field existed.
             mode: self.mode,
-            // Unset stays unset: "the global fallback" is a choice.
-            leds: self.leds,
+            // Unset stays unset: "the global fallback" is a choice. The
+            // old field only for a preset's old effect (`leds::old`).
+            leds: self.old_leds(),
+            led_effect: self.led_effect.and_then(new_effect),
+            led_colours: old_ref_for(self.led_effect, self.led_colours).1,
             // None is unset: the factory record and its hash are as
             // before the field (round 12).
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
             // Unset at the default: the factory record and its hash are
-            // as before the field (M3 part E).
-            rumble_leds: differs(self.rumble_leds, RumbleLeds::default()),
+            // as before the field (M3 part E). The default is blink off
+            // since round 18; `Dim` is written as `[1]`.
+            rumble_leds: differs(self.rumble_leds, RumbleLeds::DEFAULT),
         }
     }
 
@@ -568,11 +623,18 @@ impl Profile {
             shift: map_diff(&self.shift, &d.shift),
             // The factory profile has neither: unset is the default.
             mode: self.mode,
-            leds: self.leds,
+            leds: self.old_leds(),
+            led_effect: self.led_effect.and_then(new_effect),
+            led_colours: old_ref_for(self.led_effect, self.led_colours).1,
             // The factory profile has none.
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
             rumble_leds: differs(self.rumble_leds, d.rumble_leds),
         }
+    }
+
+    /// The old field, only for a preset's old effect.
+    fn old_leds(&self) -> Option<OldLedRef> {
+        old_ref_for(self.led_effect, self.led_colours).0.map(OldLedRef::Custom)
     }
 
     /// The profile hash (§8.10): the CRC-32 of the full record with no
@@ -591,5 +653,18 @@ impl Profile {
                 None => unreachable!(),
             },
         }
+    }
+}
+
+/// The factory fallback: `Pressed` at 50, the default colours.
+fn factory_led_defaults() -> (EffectChoice, LedColours) {
+    (EffectChoice::DEFAULT, LedColours::Default)
+}
+
+/// A new effect field's value: an effect, not a preset's old one.
+fn new_effect(e: EffectChoice) -> Option<crate::leds::EffectSpeed> {
+    match e {
+        EffectChoice::Effect(e) => Some(e),
+        EffectChoice::OfPreset(_) => None,
     }
 }

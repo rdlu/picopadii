@@ -32,11 +32,11 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble: `[0]` off, `[1]` dim, `[2, rgb]` a colour; unset: dim) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble, below; unset: blink off), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
-| LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, an animation, default `Static`), `speed` (4, 0–100 %, default 50), `pressed` (5, the colour under a pressed key; unset: the effect's own) | 320 B |
+| LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, old: unused since round 18, read only), `speed` (4, old, read only), `pressed` (5, the colour under a pressed key; unset: a tint of the key's colour) | 320 B |
 
 - Slots *n* = 0–15. The name and the cycle flag are a section of their
   own: a rename or an enable is one small write (`SetProfileMeta`), and
@@ -89,7 +89,9 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   `LedPreset` 304 B (the pipeline's `PinMap` is 384 B).
 
 **The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
-Data only. The light engine is `pad-lights` (M3, architecture §6.5):
+Since round 18 the effect and the colours are two choices (below,
+"As built, the effect and the colours"); this part is the M2 schema,
+whose values still decode. Data only. The light engine is `pad-lights` (M3, architecture §6.5):
 it has the rules and the colours of each effect.
 
 | Built-in effect | Code | Kind | Since |
@@ -148,7 +150,7 @@ the lights do while the host asks for rumble. Owner decisions of
 | Value | CBOR | The lights |
 |---|---|---|
 | `Off` | `[0]` | ignore rumble |
-| `Dim` (the default) | `[1]` | go darker as the rumble gets stronger, to off at full rumble |
+| `Dim` (the default until round 18) | `[1]` | go darker as the rumble gets stronger, to off at full rumble |
 | `Colour(rgb)` | `[2, rgb]` | go to the colour, its strength from the rumble level |
 
 - The colour is required in `[2, rgb]`. A host offers
@@ -176,6 +178,98 @@ the lights do while the host asks for rumble. Owner decisions of
   `rumble_leds=colour:#RRGGBB`, `off`, `dim` or `default`. The same
   command sets the profile's `leds` (an effect or `custom:<slot>`), and
   `padctl preset put` writes a custom preset. gamepadii sets them too.
+
+**As built (round 18, 2026-10-28): the effect and the colours.** The
+owner's decision of 2026-10-28: the effect is how the lights move, the
+colours are which colours they use, and any effect runs with any
+colours. A custom preset is colours only.
+
+| Type | CBOR | Values |
+|---|---|---|
+| `LedEffect` | a code | `Pressed` 0, `Static` 1, `Rainbow` 2, `Chase` 3, `Ripple` 4 (the codes of before; 5–15 free) |
+| `EffectSpeed` | `[effect, speed]` | an effect and its speed, 0–100 % (50 is the old default) |
+| `ColourSet` | a code | the 13 colour sets, `Four Colours` 16 to `Jewels` 28 (the codes of before) |
+| `LedColours` | `[0]`, `[1, set]`, `[2, slot]` | the default colours (the idle blue `000041` and a white press), a colour set, a custom preset's colours |
+| `BlinkBy` | a code | what the rumble strength changes in a blink: `Both` 0, `Rate` 1, `Depth` 2 |
+
+- **The fields.** Profile 13 `led_effect` and 14 `led_colours`; global
+  15 `led_effect` and 16 `led_colours` (unset: each profile's own), 17
+  `effect_fallback` and 18 `colours_fallback`. Each resolves on its
+  own (`resolve_leds`, `LedChoice`): the global value, else the
+  profile's own (only when the global one is unset), else the
+  fallback. A preset slot with no preset is skipped; in the end
+  `Pressed` and the default colours. `Apply` refuses an empty slot
+  (`check_presets`, `216`, at `led_effect` or `led_colours`).
+- **The speed lives with the effect** (`[effect, speed]`), in the
+  profile and in the global setting.
+- **The old fields still decode, with the same look.** The profile's
+  10 and the global 11 and 12 (`OldLedRef`, `OldLedSetting`) map to an
+  effect and colours (`leds::old`):
+
+| Old value | Effect | Colours |
+|---|---|---|
+| `[0, 0–4]`, an effect | that effect at 50 | the default colours |
+| `[0, 16–28]`, a colour set | `Pressed` at 50 (the old sets tinted a pressed key) | that set |
+| `[1, slot]`, a custom preset | the preset's old effect and speed (`Static` at 50 when not set) | the preset's |
+| the global `[0]` ("From profile") | each profile's own | each profile's own |
+
+- A new field wins over an old one at the same level. A save writes
+  the new fields only, with one exception: an effect that is "the
+  preset's old effect" (`EffectChoice::OfPreset`) has no new encoding,
+  so it is written back as the old `[1, slot]`. Every other value is
+  written in the new fields, and the old field goes.
+- **A custom preset is colours only**: `colours` and `pressed`. Its
+  fields 3 and 4 (the old effect and speed) still decode
+  (`LedPreset::old_effect`) and are written back as they were; nothing
+  new writes them. They run only where an old value names the preset.
+- **The factory records.** The factory global no longer writes fields
+  11 and 12: `factory-global-s16.cbor` and
+  `global-zen-tap-off-s16.cbor` lose `{11: [1, 0], 12: [0, 0]}`. The
+  bytes of before are `global-s16-before-split.cbor`, which decodes to
+  the same settings. The factory profile and its hash are unchanged.
+- **New fixtures**, written by hand from this schema:
+  `profile-leds-split-s16.cbor` (Chase at 80, Lavender),
+  `profile-colours-custom-s16.cbor` (the colours of preset 0),
+  `global-leds-split-s16.cbor` (the four global fields),
+  `global-s16-old-leds-pressed.cbor` (an old global, `{11: [1, 0], 12:
+  [0, 0]}`: the owner's S16), `profile-rumble-blink-s16.cbor` (below).
+
+The effects with colours (`pad-lights`, `theme.rs`):
+
+| Effect | With the colours |
+|---|---|
+| `Pressed` | each key in its colour; a pressed key in the preset's pressed colour, else white (the default colours), else its tint (halfway to white) |
+| `Static` | each key in its colour; a press changes nothing |
+| `Rainbow` | the colours' palette, blended, moves left to right across the keys' x: the full rainbow (the default colours), a set's colours (the body first, then the buttons; a shell: its colour and a quarter of it), a preset's named keys by x |
+| `Chase` | each key at a quarter of its brightest colour; the head at its brightest (the colour scaled until its strongest channel is 255) |
+| `Ripple` | each key in its colour; a ring lights a key in its pressed colour (the default colours: a white ring) |
+
+**Rumble blinks (round 18 R1, 2026-10-28).** `rumble_leds` has five
+new shapes after the three of before; the codes 0–2 are kept:
+
+| Value | CBOR | The lights while the host rumbles |
+|---|---|---|
+| `Off` | `[0]` | ignore rumble |
+| `Dim` | `[1]` | darker by the strength (the default before round 18) |
+| `Colour(rgb)` | `[2, rgb]` | toward the colour by the strength |
+| `BlinkOff(by)` | `[3, by]` | blink: off in the other half (**the default**, unset) |
+| `BlinkDim(by)` | `[4, by]` | blink: dim (three quarters of the depth) in the other half |
+| `BlinkColour(by, rgb)` | `[5, by, rgb]` | blink: toward the colour in the other half |
+| `BlinkSet(by, set)` | `[6, by, set]` | blink: toward each key's colour in the set in the other half |
+| `Fast(effect)` | `[7, effect]` | `Rainbow`, `Chase` or `Ripple` at full speed while the rumble lasts, over the lights' colours |
+
+- The strength (the stronger motor, 0–255) gives the blink's rate (4 to
+  12 blinks a second) and its depth (96 to 255 of 255). `by` picks:
+  `Both`, `Rate` (the full depth), `Depth` (a fixed 8 a second). A
+  rumble starts in the other half, so a short one shows.
+- While a blink or a fast effect runs, the lights make a frame each
+  8 ms (as for a turbo key).
+- `Dim` is now encoded (`[1]`): unset is blink off. The factory profile
+  has no field 12, so its record and hash are unchanged; a profile
+  saved with `Dim` before round 18 had no field 12 either, so it now
+  blinks (the owner's decision).
+- `Fast` with `Pressed` or `Static` is refused (`out of range`).
+- Fixture: `profile-rumble-blink-s16.cbor`, `{12: [5, 0, 0x40C0B0]}`.
 
 ### 7.2 Codec and storage
 
@@ -694,15 +788,19 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
 - *Default mode*: XInput, HID, keyboard, Switch (not learn mode); A1
   makes it the global default mode. The line says "A1 next plug-in":
   no re-enumeration here, the layer's input mode picker does that.
-- *LEDs*: one entry, two axes. Left/Right the LED setting: "From
-  profile", then the built-in effects that the lights run
-  (`LedEffect::implemented`: all 18 since M3). A custom preset that
+- *LEDs*: three rows (round 18), Up/Down between them, Left/Right on
+  the value. *Effect*: "From profile", then the effects that the lights
+  run (`LedEffect::implemented`), each at the setting's speed (the page
+  has no room for a speed row: padctl and gamepadii set it). *Colours*:
+  "From profile", the default colours, each colour set. A preset that
   gamepadii set stays as a choice after "From profile", so A1 on it
-  changes nothing (the menu offers no other presets). Up/Down the
-  brightness, by the brightness steps (below; 0 is off). The lights preview the setting
-  and the brightness at once (M3 part C: the config service gives the
-  lights the setting, and puts the brightness in the snapshot); "◀
-  Pressed ▶ ▲▼ 60% A1 keep". A1 keeps both.
+  changes nothing (the menu offers no other presets). *Brightness*: the
+  brightness steps (below; 0 is off). The lights preview the three at
+  once (M3 part C: the config service gives the lights the settings,
+  and puts the brightness in the snapshot). A1 keeps the three in one
+  edit. The colour quick functions (`ColourPrev`, `ColourNext`, B1 and
+  B2 in the factory quick settings) step the global colours through the
+  same list, as `LedEffectCycle` steps the effect.
 - *BOOTSEL*: "A1 hold 2 s: BOOTSEL · S1 back". While A1 is held a bar
   fills; at 2 s the pad restarts into the ROM's USB bootloader, the path
   of the BOOTSEL hotkey (after any flash step). A release before that

@@ -17,16 +17,17 @@ use core::fmt::Write as _;
 use minicbor::Decode;
 use minicbor::decode::{Decoder, Error};
 use pad_config::{
-    DpadModeCode, InputMode, KeyAction, LedEffect, LedRef, LedSetting, QuickFn, RumbleLeds, Sidebar, SocdCode,
+    DpadModeCode, EffectSpeed, InputMode, KeyAction, LedColours, LedEffect, OldLedRef, OldLedSetting, QuickFn,
+    RumbleLeds, Sidebar, SocdCode,
 };
 
 /// The field indexes that this build's records have (pad-config's
 /// `record` module; a test checks them against full records).
 pub const fn known_fields(section: SectionRef) -> &'static [u64] {
     match section {
-        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+        SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
         SectionRef::ProfileMeta(_) => &[0, 1, 2],
-        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
@@ -67,8 +68,12 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
             (8, "quick", Kind::Map(unknown::<QuickFn>)),
             (9, "default_mode", Kind::Code(unknown::<InputMode>)),
             (10, "boot_keys", Kind::Map(unknown::<InputMode>)),
-            (11, "leds", Kind::Code(unknown::<LedSetting>)),
-            (12, "led_fallback", Kind::Code(unknown::<LedRef>)),
+            (11, "leds", Kind::Code(unknown::<OldLedSetting>)),
+            (12, "led_fallback", Kind::Code(unknown::<OldLedRef>)),
+            (15, "led_effect", Kind::Code(unknown::<EffectSpeed>)),
+            (16, "led_colours", Kind::Code(unknown::<LedColours>)),
+            (17, "effect_fallback", Kind::Code(unknown::<EffectSpeed>)),
+            (18, "colours_fallback", Kind::Code(unknown::<LedColours>)),
         ],
         SectionRef::Profile(_) | SectionRef::GameSlot => &[
             (1, "map", Kind::Map(unknown::<KeyAction>)),
@@ -76,8 +81,10 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
             (3, "dpad_mode", Kind::Code(unknown::<DpadModeCode>)),
             (7, "fn_tap", Kind::Code(unknown::<KeyAction>)),
             (8, "shift", Kind::Map(unknown::<KeyAction>)),
-            (10, "leds", Kind::Code(unknown::<LedRef>)),
+            (10, "leds", Kind::Code(unknown::<OldLedRef>)),
             (12, "rumble_leds", Kind::Code(unknown::<RumbleLeds>)),
+            (13, "led_effect", Kind::Code(unknown::<EffectSpeed>)),
+            (14, "led_colours", Kind::Code(unknown::<LedColours>)),
         ],
         SectionRef::LedPreset(_) => &[(3, "effect", Kind::Code(unknown::<LedEffect>))],
         SectionRef::ProfileMeta(_) | SectionRef::ModelId | SectionRef::Model => &[],

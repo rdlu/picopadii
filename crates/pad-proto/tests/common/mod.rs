@@ -138,8 +138,14 @@ pub const TYPES: &[(&str, &str)] = &[
     ("InputMode", "input-mode"),
     ("KeyAction", "key-action"),
     ("LedEffect", "led-effect"),
-    ("LedRef", "led-ref"),
-    ("LedSetting", "led-setting"),
+    ("ColourSet", "colour-set"),
+    ("EffectSpeed", "effect-speed"),
+    ("LedColours", "led-colours"),
+    ("OldLedCode", "old-led-code"),
+    ("OldLedRef", "old-led-ref"),
+    ("OldLedSetting", "old-led-setting"),
+    ("RumbleLeds", "rumble-leds"),
+    ("BlinkBy", "blink-by"),
     ("Rgb", "rgb"),
     ("LedPresetRecord", "led-preset"),
 ];
@@ -185,9 +191,9 @@ pub fn led_preset_bytes() -> Vec<u8> {
     let p = LedPreset {
         name: "Arcade".try_into().unwrap(),
         colours,
-        effect: LedEffect::Static,
-        speed: 50,
         pressed: Some(Rgb::new(255, 255, 255)),
+        // Written before M3's split (fields 3 and 4): the fixture stays.
+        old_effect: Some(EffectSpeed::STATIC),
     };
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = encode_section(&p.to_record(), &mut buf).unwrap();
@@ -540,7 +546,7 @@ pub fn samples() -> Vec<Sample> {
         rep(
             "error-preset-in-use",
             Reply::Error(pad_proto::Error {
-                path: Some(text("profile[1].leds")),
+                path: Some(text("profile[1].led_colours")),
                 ..pad_proto::Error::with_text(Code::NoPreset)
             }),
         ),
@@ -548,7 +554,7 @@ pub fn samples() -> Vec<Sample> {
         rep(
             "error-no-preset",
             Reply::Error({
-                let p = Profile { leds: Some(LedRef::Custom(3)), ..factory_default(&S16) };
+                let p = Profile { led_colours: Some(LedColours::Custom(3)), ..factory_default(&S16) };
                 let e = p.check_presets(SectionId::Profile(1), |_| false).unwrap_err();
                 pad_proto::Error::from_config(&e)
             }),

@@ -10,11 +10,11 @@
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
 //! padctl get profile N      profile slot N's fields (0-based), set or default
-//! padctl set profile N F=V  change slot N's leds or rumble_leds, then save; --new: an
+//! padctl set profile N F=V  change slot N's led_effect, led_colours or rumble_leds, then save; --new: an
 //!                           empty slot gets the factory profile with the changes
 //! padctl preset list        the custom LED presets: slot, name, hash
 //! padctl preset get N       preset slot N's fields and colours
-//! padctl preset put N F=V   write preset slot N (name effect speed pressed colours), then save
+//! padctl preset put N F=V   write preset slot N (name pressed colours), then save
 //! padctl preset clear N     empty preset slot N, then save
 //! padctl save [--force]     save the RAM config to the flash
 //! padctl revert             drop the unsaved changes (the flash's config again)
@@ -49,17 +49,26 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   set global FIELD=VALUE ...  change global settings, then save and read back
       [--no-save] [--force]   --no-save: RAM only; --force: save over a newer firmware's record
       fields: default_profile theme inverted_bar sidebar led_brightness fn_hold_ms
-              keep_layer_open default_mode turbo_rate zen_tap leds led_fallback;
-              VALUE `default` clears one
+              keep_layer_open default_mode turbo_rate zen_tap led_effect led_colours
+              effect_fallback colours_fallback; VALUE `default` clears one
+      led_effect=EFFECT[:SPEED]|from-profile    EFFECT: pressed static rainbow chase ripple (or 0-4);
+                                                SPEED: 0-100, 50 if not given
+      led_colours=COLOURS|from-profile          COLOURS: default-colours, a colour set (lavender,
+                                                four-colours) or its code (18), custom:PRESET
   get profile SLOT            a profile's fields, and which are set (SLOT 0-15: the screen shows SLOT+1)
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
-      leds=EFFECT|custom:PRESET|default         EFFECT: a name (rainbow, four-colours) or a code (18)
-      rumble_leds=off|dim|colour|colour:#RRGGBB|default   colour alone: the teal #40C0B0
+      led_effect=EFFECT[:SPEED]|default led_colours=COLOURS|default   default: the global fallback
+      rumble_leds=off|dim|colour[:#RRGGBB]|blink-off[:BY]|blink-dim[:BY]|blink-colour[:#RRGGBB][:BY]
+                 |blink-set:SET[:BY]|fast:EFFECT|default
+                              BY: what the strength changes, both (if not given), rate or depth;
+                              colour alone: the teal #40C0B0; default: blink-off; fast: rainbow,
+                              chase or ripple at full speed
   preset list                 the custom LED presets: slot, name, hash
   preset get SLOT             a preset's fields and each key's colour (SLOT 0-15)
   preset put SLOT FIELD=VALUE ...   write a preset, then save and read back [--no-save] [--force]
-      name=TEXT effect=ANIMATION speed=0-100 pressed=#RRGGBB|default
+      name=TEXT pressed=#RRGGBB|default (default: a tint of each key's colour)
+      effect=default          drop an old effect and speed (a preset from before round 18)
       colours=KEY:#RRGGBB,... (KEY: b1, left, turbo...; all:#RRGGBB for every key; a later
               entry wins; none: all dark)
   preset clear SLOT           empty a preset slot, then save [--no-save] [--force]

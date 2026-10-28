@@ -299,8 +299,13 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ("menu-zen-tap", render(|m| screen::draw_menu_zen(m, theme, 1).unwrap()), "Zen: the tap".into()),
                 ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
                 (
-                    "menu-leds-level",
+                    "menu-leds-colours",
                     render(|m| screen::draw_menu_leds(m, theme, 1).unwrap()),
+                    "LEDs: the colours".into(),
+                ),
+                (
+                    "menu-leds-level",
+                    render(|m| screen::draw_menu_leds(m, theme, 2).unwrap()),
                     "LEDs: the brightness".into(),
                 ),
                 (

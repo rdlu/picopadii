@@ -56,19 +56,20 @@
 //!   - *Default mode*: a list of XInput, HID, keyboard, Switch (not learn
 //!     mode). Start makes it the global default mode, used at the next
 //!     plug-in; no restart here (the layer's input mode picker does that).
-//!   - *LEDs*, two rows ([`LedRow`]): Up/Down select the row, Left/Right
-//!     change its value: the LED setting, or the brightness by the
-//!     layer's brightness steps ([`crate::layer::BRIGHTNESS_STEPS`]:
-//!     finer at the low end). The lights show the chosen
-//!     setting and brightness at once ([`Layer::preview_leds`],
-//!     [`Layer::preview_brightness`]; M3 part C). The settings are "From
-//!     profile" and the built-in effects that this firmware runs
-//!     ([`LedEffect::implemented`]: every effect since M3): an effect
-//!     that the lights cannot show is not offered, as its preview would
-//!     be a lie; a new effect joins the list by itself. A setting that is
-//!     not on the list (a custom preset, which gamepadii sets) is kept as
-//!     the first choice after "From profile", so Back and Start on it
-//!     change nothing.
+//!   - *LEDs*, three rows ([`LedRow`], round 18): the effect, the
+//!     colours and the brightness. Up/Down select the row, Left/Right
+//!     change its value; the brightness goes by the layer's brightness
+//!     steps ([`crate::layer::BRIGHTNESS_STEPS`]: finer at the low end).
+//!     The lights show the chosen settings at once
+//!     ([`Layer::preview_leds`], [`Layer::preview_brightness`]; M3 part
+//!     C). The effects are "From profile" and the effects that this
+//!     firmware runs ([`LedEffect::implemented`]: every effect since M3),
+//!     each at the setting's speed: the page has no room for a speed row,
+//!     so padctl and gamepadii set the speed. The colours are "From
+//!     profile", the default colours and each colour set. A setting that
+//!     is not on its list (a preset, which gamepadii sets) is kept as the
+//!     first choice after "From profile", so Back and Start on it change
+//!     nothing.
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
@@ -93,14 +94,15 @@
 use crate::board::keys;
 use crate::config::{self, Config};
 use crate::layer::{BACK, Ctx, EXIT, Layer, Message, OK, Outcome, Page, Restart, Which, step_brightness};
+use crate::lights_input::LedsPreview;
 use crate::mode::Mode;
 use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
 use pad_config::{
-    DEFAULT_THEME, LedEffect, LedSetting, MAX_FN_HOLD_MS, MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE,
-    Sidebar,
+    ColourSet, DEFAULT_LED_SPEED, DEFAULT_THEME, EffectChoice, EffectSpeed, LedColours, LedEffect, MAX_FN_HOLD_MS,
+    MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, Sidebar,
 };
 use pad_core::{DpadMode, SocdMode};
 
@@ -408,11 +410,28 @@ impl ZenRow {
     }
 }
 
-/// The rows of the LEDs entry.
+/// The rows of the LEDs entry (round 18: the effect and the colours are
+/// two rows).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LedRow {
     Effect,
+    Colours,
     Brightness,
+}
+
+impl LedRow {
+    /// The row's index on the page, from the top.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    const fn step(self, forward: bool) -> Self {
+        match (self, forward) {
+            (LedRow::Effect, true) | (LedRow::Brightness, false) => LedRow::Colours,
+            (LedRow::Colours, true) | (LedRow::Effect, false) => LedRow::Brightness,
+            (LedRow::Brightness, true) | (LedRow::Colours, false) => LedRow::Effect,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -461,12 +480,15 @@ pub enum MenuPage {
     DefaultMode {
         at: u8,
     },
-    /// `from`: the setting when the entry opened (the choices come from
-    /// it, [`led_choices`]); `at`: the index in them.
+    /// `effect_from`, `colours_from`: the global settings when the entry
+    /// opened (the choices come from them, [`effect_choices`] and
+    /// [`colour_choices`]); `effect`, `colours`: the indexes in them.
     Leds {
         row: LedRow,
-        from: LedSetting,
-        at: u8,
+        effect_from: Option<EffectChoice>,
+        effect: u8,
+        colours_from: Option<LedColours>,
+        colours: u8,
         brightness: u8,
     },
     Bootsel {
@@ -547,54 +569,97 @@ pub fn theme_at(cfg: &Config, ctx: &Ctx) -> u8 {
     at(cfg.global.theme.as_str()).or_else(|| at(DEFAULT_THEME)).unwrap_or(0) as u8
 }
 
-/// The most LED settings the entry offers: "From profile", `from`, and
-/// every built-in effect.
-pub const LED_CHOICES: usize = LedEffect::ALL.len() + 2;
+/// The most effects the entry offers: "From profile", `from`, and every
+/// effect.
+pub const EFFECT_CHOICES: usize = LedEffect::ALL.len() + 2;
+/// The most colours the entry offers: "From profile", `from`, the default
+/// colours and every colour set.
+pub const COLOUR_CHOICES: usize = ColourSet::ALL.len() + 3;
 
-/// The LED settings that the entry offers, starting from `from`: "From
-/// profile", `from` itself when it is not on the list (a custom preset:
-/// gamepadii sets those), and the built-in effects that this firmware
-/// runs (every effect since M3).
-pub fn led_choices(from: LedSetting) -> Vec<LedSetting, LED_CHOICES> {
+/// The global effect settings that the entry offers, starting from
+/// `from`: "From profile" (`None`), `from` itself when it is not on the
+/// list (a preset's old effect, [`EffectChoice::OfPreset`]: gamepadii
+/// sets those), and the effects that this firmware runs
+/// ([`LedEffect::implemented`]: every effect since M3). Each effect has
+/// `from`'s speed, so a speed set in gamepadii stays (the menu has no
+/// speed row: it does not fit the page).
+pub fn effect_choices(from: Option<EffectChoice>) -> Vec<Option<EffectChoice>, EFFECT_CHOICES> {
     let mut v = Vec::new();
-    let _ = v.push(LedSetting::FromProfile);
-    if !listed(from) {
+    let _ = v.push(None);
+    let speed = match from {
+        Some(EffectChoice::Effect(e)) => e.speed,
+        Some(EffectChoice::OfPreset(_)) | None => DEFAULT_LED_SPEED,
+    };
+    if let Some(EffectChoice::OfPreset(_)) = from {
         let _ = v.push(from);
     }
-    for e in LedEffect::ALL.into_iter().filter(|e| e.implemented()) {
-        let _ = v.push(LedSetting::Builtin(e));
+    for effect in LedEffect::ALL.into_iter().filter(|e| e.implemented()) {
+        let _ = v.push(Some(EffectChoice::Effect(EffectSpeed { effect, speed })));
     }
     v
 }
 
-/// The setting after `from` on the entry's list, around: the
-/// `LedEffectCycle` quick function (M3 part C).
-pub fn next_led(from: LedSetting) -> LedSetting {
-    let c = led_choices(from);
-    let at = c.iter().position(|s| *s == from).unwrap_or(0);
-    c.get((at + 1) % c.len()).copied().unwrap_or(from)
-}
-
-/// The list has this setting without `from`.
-fn listed(s: LedSetting) -> bool {
-    match s {
-        LedSetting::FromProfile => true,
-        LedSetting::Builtin(e) => e.implemented(),
-        LedSetting::Custom(_) => false,
+/// The global colours settings that the entry offers, starting from
+/// `from`: "From profile" (`None`), `from` itself when it is a preset
+/// (gamepadii sets those), the default colours and each colour set.
+pub fn colour_choices(from: Option<LedColours>) -> Vec<Option<LedColours>, COLOUR_CHOICES> {
+    let mut v = Vec::new();
+    let _ = v.push(None);
+    if let Some(LedColours::Custom(_)) = from {
+        let _ = v.push(from);
     }
+    let _ = v.push(Some(LedColours::Default));
+    for s in ColourSet::ALL {
+        let _ = v.push(Some(LedColours::Set(s)));
+    }
+    v
 }
 
-/// The name of an LED setting in the LEDs entry, the list and the
-/// banner: `From profile`, `Pressed`, `Preset 3`.
-pub fn led_name(s: LedSetting) -> String<16> {
+/// The item after (or before) `from` in `list`, around.
+fn around<T: Copy + PartialEq>(list: &[T], from: T, forward: bool) -> T {
+    let at = step(index_of(list, &from), list.len(), forward);
+    list.get(usize::from(at)).copied().unwrap_or(from)
+}
+
+/// The effect after `from` on the entry's list, around: the
+/// `LedEffectCycle` quick function (M3 part C).
+pub fn next_effect(from: Option<EffectChoice>) -> Option<EffectChoice> {
+    around(&effect_choices(from), from, true)
+}
+
+/// The colours after (or before) `from` on the entry's list, around: the
+/// `ColourNext` and `ColourPrev` quick functions (round 18).
+pub fn step_colours(from: Option<LedColours>, forward: bool) -> Option<LedColours> {
+    around(&colour_choices(from), from, forward)
+}
+
+/// The name of an effect setting in the LEDs entry, the list and the
+/// banner: `From profile`, `Pressed`, `Preset 3` (a preset's old
+/// effect).
+pub fn effect_name(s: Option<EffectChoice>) -> String<16> {
     let mut t = String::new();
     match s {
-        LedSetting::FromProfile => t.push_str("From profile").unwrap_or_default(),
-        LedSetting::Builtin(e) => t.push_str(e.name()).unwrap_or_default(),
-        LedSetting::Custom(n) => write!(t, "Preset {}", u16::from(n) + 1).unwrap_or_default(),
+        None => t.push_str(FROM_PROFILE).unwrap_or_default(),
+        Some(EffectChoice::Effect(e)) => t.push_str(e.effect.name()).unwrap_or_default(),
+        Some(EffectChoice::OfPreset(n)) => write!(t, "Preset {}", u16::from(n) + 1).unwrap_or_default(),
     }
     t
 }
+
+/// The name of a colours setting in the LEDs entry, the list and the
+/// banner: `From profile`, `Default`, `Lavender`, `Preset 3`.
+pub fn colours_name(s: Option<LedColours>) -> String<16> {
+    let mut t = String::new();
+    match s {
+        None => t.push_str(FROM_PROFILE).unwrap_or_default(),
+        Some(LedColours::Default) => t.push_str("Default").unwrap_or_default(),
+        Some(LedColours::Set(set)) => t.push_str(set.name()).unwrap_or_default(),
+        Some(LedColours::Custom(n)) => write!(t, "Preset {}", u16::from(n) + 1).unwrap_or_default(),
+    }
+    t
+}
+
+const FROM_PROFILE: &str = "From profile";
 
 /// A brightness in the LEDs entry and the list: `60%`, `off`.
 pub fn brightness_text(p: u8) -> String<4> {
@@ -673,8 +738,9 @@ impl Layer {
                 ZenRow::Now => index_of(&ZEN_STATES, &now),
                 ZenRow::Tap => u8::from(tap),
             }),
-            MenuPage::Leds { row, at, brightness, .. } if !vertical => Some(match row {
-                LedRow::Effect => at,
+            MenuPage::Leds { row, effect, colours, brightness, .. } if !vertical => Some(match row {
+                LedRow::Effect => effect,
+                LedRow::Colours => colours,
                 LedRow::Brightness => brightness,
             }),
             _ => None,
@@ -778,9 +844,15 @@ impl Layer {
                             MenuPage::DefaultMode { at: index_of(&MODES, &now) }
                         }
                         Entry::Leds => {
-                            let from = cfg.global.leds;
-                            let at = led_choices(from).iter().position(|s| *s == from).unwrap_or(0) as u8;
-                            MenuPage::Leds { row: LedRow::Effect, from, at, brightness: cfg.global.led_brightness }
+                            let (effect_from, colours_from) = (cfg.global.led_effect, cfg.global.led_colours);
+                            MenuPage::Leds {
+                                row: LedRow::Effect,
+                                effect_from,
+                                effect: index_of(&effect_choices(effect_from), &effect_from),
+                                colours_from,
+                                colours: index_of(&colour_choices(colours_from), &colours_from),
+                                brightness: cfg.global.led_brightness,
+                            }
                         }
                         // At once; the menu stays (the banner says done).
                         Entry::Save => return Outcome { save: true, ..Outcome::default() },
@@ -950,32 +1022,34 @@ impl Layer {
                     return Outcome { changed: true, ..Outcome::default() };
                 }
             }
-            MenuPage::Leds { row, from, at, brightness } => match d {
+            MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness } => match d {
                 Some(Dir::Up | Dir::Down) => {
-                    let row = match row {
-                        LedRow::Effect => LedRow::Brightness,
-                        LedRow::Brightness => LedRow::Effect,
-                    };
-                    m.page = MenuPage::Leds { row, from, at, brightness };
+                    let row = row.step(forward);
+                    m.page = MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness };
                 }
                 Some(Dir::Left | Dir::Right) => {
-                    m.page = match row {
-                        LedRow::Effect => {
-                            MenuPage::Leds { row, from, at: step(at, led_choices(from).len(), forward), brightness }
-                        }
-                        LedRow::Brightness => {
-                            MenuPage::Leds { row, from, at, brightness: step_brightness(brightness, forward) }
-                        }
-                    };
+                    let (mut effect, mut colours, mut brightness) = (effect, colours, brightness);
+                    match row {
+                        LedRow::Effect => effect = step(effect, effect_choices(effect_from).len(), forward),
+                        LedRow::Colours => colours = step(colours, colour_choices(colours_from).len(), forward),
+                        LedRow::Brightness => brightness = step_brightness(brightness, forward),
+                    }
+                    m.page = MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness };
                 }
                 None if ok => {
                     m.page = MenuPage::List;
-                    let leds = led_choices(from).get(at as usize).copied().unwrap_or(from);
-                    if (cfg.global.leds, cfg.global.led_brightness) == (leds, brightness) {
+                    let led_effect =
+                        effect_choices(effect_from).get(usize::from(effect)).copied().unwrap_or(effect_from);
+                    let led_colours =
+                        colour_choices(colours_from).get(usize::from(colours)).copied().unwrap_or(colours_from);
+                    let g = &cfg.global;
+                    if (g.led_effect, g.led_colours, g.led_brightness) == (led_effect, led_colours, brightness) {
                         return Outcome::default();
                     }
+                    // One edit: two in a row leave a wrong "unsaved" mark.
                     cfg.edit_global(|g| {
-                        g.leds = leds;
+                        g.led_effect = led_effect;
+                        g.led_colours = led_colours;
                         g.led_brightness = brightness;
                     });
                     return Outcome { changed: true, ..Outcome::default() };
@@ -1031,11 +1105,17 @@ impl Layer {
         }
     }
 
-    /// The LED setting the lights show now in place of the global one:
-    /// the LEDs entry's preview (M3 part C).
-    pub fn preview_leds(&self) -> Option<LedSetting> {
+    /// The LED settings the lights show now in place of the global ones:
+    /// the LEDs entry's preview (M3 part C; round 18: the effect and the
+    /// colours).
+    pub fn preview_leds(&self) -> Option<LedsPreview> {
         match (self.page, self.menu.page) {
-            (Some(Page::Menu), MenuPage::Leds { from, at, .. }) => led_choices(from).get(usize::from(at)).copied(),
+            (Some(Page::Menu), MenuPage::Leds { effect_from, effect, colours_from, colours, .. }) => {
+                Some(LedsPreview {
+                    effect: effect_choices(effect_from).get(usize::from(effect)).copied().unwrap_or(effect_from),
+                    colours: colour_choices(colours_from).get(usize::from(colours)).copied().unwrap_or(colours_from),
+                })
+            }
             _ => None,
         }
     }

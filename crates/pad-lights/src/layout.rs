@@ -46,6 +46,9 @@ pub struct Layout {
     pub(crate) chase_len: usize,
     /// The distance between two key centres, in tenths of a mm.
     dist: [[u16; MAX_KEYS]; MAX_KEYS],
+    /// The farthest key with an LED from each key, in tenths of a mm: a
+    /// ring from the key past this and the ring width lights nothing.
+    pub(crate) reach: [u16; MAX_KEYS],
     /// Half the width of a ripple ring, in tenths of a mm: the large key
     /// diameter. A key lights while its centre is this close to the ring.
     pub(crate) ring: u16,
@@ -64,6 +67,7 @@ impl Layout {
             chase: [0; MAX_KEYS],
             chase_len: 0,
             dist: [[0; MAX_KEYS]; MAX_KEYS],
+            reach: [0; MAX_KEYS],
             ring: model.large,
         };
         let width = u32::from(model.plate_width).max(1);
@@ -81,6 +85,9 @@ impl Layout {
                 let dy = u64::from(l.y[a].abs_diff(l.y[b]));
                 l.dist[a][b] = u16::try_from((dx * dx + dy * dy).isqrt()).unwrap_or(u16::MAX);
             }
+        }
+        for a in 0..l.count {
+            l.reach[a] = (0..l.count).filter(|b| !l.leds[*b].is_empty()).map(|b| l.dist[a][b]).max().unwrap_or(0);
         }
         let leds = l.leds;
         let mut chase = [0; MAX_KEYS];

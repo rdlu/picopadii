@@ -70,8 +70,18 @@ fn each_global_field_alone() {
         ("fn_hold_ms", Global { fn_hold_ms: 5000, ..f() }),
         ("keep_layer_open", Global { keep_layer_open: true, ..f() }),
         ("default_mode", Global { default_mode: InputMode::Hid, ..f() }),
-        ("leds", Global { leds: LedSetting::Custom(2), ..f() }),
-        ("led_fallback", Global { led_fallback: LedRef::Builtin(LedEffect::Static), ..f() }),
+        ("led_effect", Global { led_effect: Some(EffectChoice::Effect(EffectSpeed::STATIC)), ..f() }),
+        ("led_colours", Global { led_colours: Some(LedColours::Custom(2)), ..f() }),
+        ("effect_fallback", Global { effect_fallback: EffectChoice::Effect(EffectSpeed::STATIC), ..f() }),
+        ("colours_fallback", Global { colours_fallback: LedColours::Set(ColourSet::Brick), ..f() }),
+        (
+            "leds (an old preset effect)",
+            Global { led_effect: Some(EffectChoice::OfPreset(2)), led_colours: Some(LedColours::Custom(2)), ..f() },
+        ),
+        (
+            "led_fallback (an old preset effect)",
+            Global { effect_fallback: EffectChoice::OfPreset(3), colours_fallback: LedColours::Custom(3), ..f() },
+        ),
         ("turbo_rate", Global { turbo_rate: 20, ..f() }),
     ];
     let mut q = f();
@@ -114,7 +124,14 @@ fn each_profile_field_alone() {
         ("invert_y", set(pad_core::Settings { invert_y: true, ..s })),
         ("fn_tap", Profile { fn_tap: KeyAction::None, ..f() }),
         ("mode", Profile { mode: Some(InputMode::Switch), ..f() }),
-        ("leds", Profile { leds: Some(LedRef::Custom(0)), ..f() }),
+        ("led_effect", Profile { led_effect: Some(EffectChoice::Effect(EffectSpeed::STATIC)), ..f() }),
+        ("led_colours", Profile { led_colours: Some(LedColours::Custom(0)), ..f() }),
+        (
+            "an old preset effect",
+            Profile { led_effect: Some(EffectChoice::OfPreset(0)), led_colours: Some(LedColours::Custom(0)), ..f() },
+        ),
+        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Dim, ..f() }),
+        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Fast(LedEffect::Chase), ..f() }),
         ("rumble_leds", Profile { rumble_leds: RumbleLeds::Off, ..f() }),
         ("rumble_leds", Profile { rumble_leds: RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR), ..f() }),
     ];
@@ -225,10 +242,12 @@ fn random_global(r: &mut Rng, model: &Model) -> Global {
         }
     }
     if r.coin() {
-        g.leds = [LedSetting::FromProfile, LedSetting::Custom(1)][r.below(2) as usize];
+        (g.led_effect, g.led_colours) = random_leds(r, 1);
     }
     if r.coin() {
-        g.led_fallback = [LedRef::Builtin(LedEffect::Pressed), LedRef::Custom(3)][r.below(2) as usize];
+        let (e, c) = random_leds(r, 3);
+        g.effect_fallback = e.unwrap_or_default();
+        g.colours_fallback = c.unwrap_or_default();
     }
     if r.coin() {
         g.turbo_rate = [MIN_TURBO_RATE, DEFAULT_TURBO_RATE, 15, MAX_TURBO_RATE][r.below(4) as usize];
@@ -267,12 +286,18 @@ fn random_profile(r: &mut Rng, model: &Model) -> Profile {
         p.fn_tap = actions[r.below(5) as usize];
     }
     p.mode = [None, Some(InputMode::XInput), Some(InputMode::Switch)][r.below(3) as usize];
-    p.leds = [None, Some(LedRef::Custom(0)), Some(LedRef::Builtin(LedEffect::Static))][r.below(3) as usize];
+    (p.led_effect, p.led_colours) = random_leds(r, 0);
     for _ in 0..r.below(4) {
         let k = random_key(r, model);
         let _ = p.toggle_turbo(model, k);
     }
-    p.rumble_leds = [RumbleLeds::Dim, RumbleLeds::Off, RumbleLeds::Colour(Rgb(0x12_3456))][r.below(3) as usize];
+    p.rumble_leds = [
+        RumbleLeds::Dim,
+        RumbleLeds::Off,
+        RumbleLeds::Colour(Rgb(0x12_3456)),
+        RumbleLeds::DEFAULT,
+        RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Glacier),
+    ][r.below(5) as usize];
     p
 }
 
@@ -291,4 +316,19 @@ fn random_configs_resolve_the_same() {
             assert!(bytes(&p.to_sparse_record(model)).len() <= bytes(&p.to_record()).len());
         }
     }
+}
+
+/// A level's effect and colours: not set, new values, or an old preset
+/// value (its effect always with colours, as an old field gives them).
+fn random_leds(r: &mut Rng, slot: u8) -> (Option<EffectChoice>, Option<LedColours>) {
+    let chase = Some(EffectChoice::Effect(EffectSpeed { effect: LedEffect::Chase, speed: 80 }));
+    let set = Some(LedColours::Set(ColourSet::Lavender));
+    [
+        (None, None),
+        (chase, None),
+        (None, set),
+        (chase, Some(LedColours::Custom(slot))),
+        (Some(EffectChoice::OfPreset(slot)), Some(LedColours::Custom(slot))),
+        (Some(EffectChoice::OfPreset(slot)), set),
+    ][r.below(6) as usize]
 }

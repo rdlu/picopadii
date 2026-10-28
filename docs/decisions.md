@@ -82,7 +82,25 @@ decision. Each line links to the section that has the details.
   one colour), and a fast effect while the rumble lasts (Rainbow,
   Chase, Ripple). The rumble strength changes the blink rate and the
   depth; a setting picks rate, depth or both. The default is **blink
-  off**. To build with the effect and colours split.
+  off**. Built with the split (builder choices, for the owner to
+  confirm in round 20; [§7.1](design/configuration.md#71-schema)
+  "Rumble blinks"):
+  - The codes: `[3, by]` blink off, `[4, by]` blink dim, `[5, by, rgb]`
+    blink colour, `[6, by, set]` blink set, `[7, effect]` fast effect;
+    `by` is 0 both, 1 rate, 2 depth. The colour and the set are
+    required, as in `[2, rgb]`.
+  - The rate goes from 4 to 12 blinks a second with the strength; with
+    `depth` only, a fixed 8. The depth goes from 96 to 255 of 255; with
+    `rate` only, 255. A rumble starts in the other half, so a short one
+    shows.
+  - Blink dim goes three quarters of the depth: a quarter of the light
+    stays at full rumble.
+  - A fast effect runs at speed 100 over the lights' colours, with no
+    press shown; Ripple then starts a ring each 250 ms from the keys in
+    the chase order. `Pressed` and `Static` are refused.
+  - While a blink or a fast effect runs, a frame comes each 8 ms.
+  - `Dim` is written as `[1]`; unset is blink off. A profile saved with
+    `Dim` before (no field) now blinks: the owner's default.
 - **The effect and the colours are two choices** (owner, after round
   18's L1–L6). The effect is how the lights move (Pressed, Static,
   Rainbow, Chase, Ripple); the colours are which colours they use
@@ -92,7 +110,41 @@ decision. Each line links to the section that has the details.
   the speed are chosen next to it. Rainbow cycles the colour set's
   colours (the full rainbow with Default). Profiles and the global
   setting get the two as separate fields; old values still decode.
-  Round 18 finishes on its build first. To build next.
+  Built (builder choices, for the owner to confirm in round 20;
+  [§7.1](design/configuration.md#71-schema) "As built, the effect and
+  the colours"):
+  - New fields: profile 13 `led_effect` and 14 `led_colours`; global 15
+    and 16 (unset: each profile's own), 17 `effect_fallback` and 18
+    `colours_fallback`. The old fields (profile 10, global 11 and 12)
+    are read only; their numbers are not used again.
+  - The speed is in the effect's value, `[effect, speed]`.
+  - `LedEffect` keeps the codes 0–4; the colour sets are a new type,
+    `ColourSet`, with their codes of before (16–28).
+  - An old colour set (`[0, 16–28]`) reads as `Pressed` with the set,
+    not `Static`: the old sets tinted a pressed key, so the look stays.
+    (The manager's example said Static + Lavender.)
+  - An old preset (`[1, slot]`) reads as the preset's colours with its
+    old effect (`Static` at 50 when it has none). That effect has no
+    new encoding, so a save writes it back as the old `[1, slot]`.
+  - With colours: `Pressed` tints a pressed key (a preset's pressed
+    colour first; white with the default colours); `Chase` lights its
+    head at the key's brightest colour, the others at a quarter of it;
+    `Ripple` lights a key in its pressed colour as the ring passes;
+    `Rainbow` cycles the set's colours (the body first), a shell's
+    colour and a quarter of it, or a preset's named keys by x.
+  - The factory global no longer writes the old fields, so two
+    fixtures change; the factory profile and its hash do not.
+  - The menu's LEDs page has three rows: effect, colours, brightness.
+    A speed row does not fit: padctl and gamepadii set the speed, and
+    the menu keeps it. The colour quick functions (`Col-`, `Col+`)
+    step the global colours, as `Efx` steps the effect.
+- **Ripple's frame time** (round 18 T1, builder): the old ring state
+  kept each key's ring for 60 s and computed every ring's radius for
+  each key with a software division: about 256 divisions a frame at
+  rest. Now at most the newest 8 rings, a ring goes once it has passed
+  every key, and one radius per ring a frame. The `Rainbow` blend has
+  no division per key either. The target is under 1 ms for every
+  effect; round 20 T1 measures it.
 - The colour sets (`Four Colours`, `Symbols`) colour a key by the
   logical button it gives in the active profile, not by its place.
 - `Rainbow` and `Chase` follow the model's key positions, not the LED

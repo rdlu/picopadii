@@ -13,7 +13,7 @@ cargo run -q -p padctl -- restart   # restart the pad in its boot mode
 mise run pad:get       # padctl get global: the global settings, set or default
 mise run pad:set fn_hold_ms=default   # padctl set global ...: change, save, read back
 mise run pad:get-profile 0                 # padctl get profile 0: slot 0's fields
-mise run pad:set-profile 0 leds=rainbow    # padctl set profile 0 ...: change, save, read back
+mise run pad:set-profile 0 led_effect=rainbow   # padctl set profile 0 ...: change, save, read back
 mise run pad:presets                       # padctl preset list
 mise run pad:preset-get 0                  # padctl preset get 0
 mise run pad:preset-put 0 name=Test colours=all:#202020   # padctl preset put 0 ...
@@ -62,8 +62,14 @@ pad-config, not read from the pad.
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true`/`false` (default `true`): a Fn tap alone cycles the zen mode (with the profile's tap `turbo`) |
 | `sidebar` | `text`, `icons` |
-| `leds` | `from-profile` (each profile's own choice), an effect, or `custom:<slot>`: one choice for every profile |
-| `led_fallback` | an effect or `custom:<slot>`: the lights of a profile that names none |
+| `led_effect` | `from-profile` (each profile's own effect; also `default`), or an effect with its speed: one effect for every profile |
+| `led_colours` | `from-profile` (each profile's own colours; also `default`), or colours: the same colours for every profile |
+| `effect_fallback` | an effect with its speed: the effect of a profile that names none (default `pressed:50`) |
+| `colours_fallback` | colours: the colours of a profile that names none (default `default-colours`) |
+
+Round 18 made the effect and the colours two settings. A pad that saved
+the old `leds` or `led_fallback` keeps its look: the firmware reads the
+old fields as an effect and colours (`get global` shows them so).
 
 `VALUE` `default` clears a field: the record goes out with it unset, the
 pad lays it over the factory defaults, so the firmware's default runs and
@@ -137,7 +143,7 @@ Submit only means "look for the new device"; `bootsel` waits for
 default, as `get global` does. "Set" is a difference from the model's
 factory profile. An empty slot says so.
 
-`set profile SLOT FIELD=VALUE ...` changes `leds` and `rumble_leds`,
+`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours` and `rumble_leds`,
 with the same steps as `set global` (one `Apply`, then `Save`, then the
 read back; `--no-save` and `--force` as there). An empty slot is
 refused before anything is written, unless `--new`: then the model's
@@ -150,46 +156,63 @@ screen's "profile 1" is slot 0. padctl prints both.
 
 | Field | Values |
 |---|---|
-| `leds` | an effect, `custom:<slot>` (a custom preset, 0–15), or `default` (not set: the global `led_fallback`) |
-| `rumble_leds` | `off`, `dim` (the default), `colour` (the teal `#40C0B0`), `colour:#RRGGBB` (or `colour:0xRRGGBB`), `default` |
+| `led_effect` | an effect with its speed, or `default` (not set: the global `effect_fallback`) |
+| `led_colours` | colours, or `default` (not set: the global `colours_fallback`) |
+| `rumble_leds` | what the lights do while the host rumbles (below), or `default` (`blink-off`) |
 
 **An effect** is its name or its code, with case, spaces, `-` and `_`
-ignored: `rainbow`, `four-colours`, `FourColours`, `"Four Colours"`,
-`18`. The names: `pressed` (0), `static` (1), `rainbow` (2), `chase`
-(3), `ripple` (4); the colour sets `four-colours` (16), `symbols`,
-`lavender`, `grape`, `clear-purple`, `glacier`, `clear-pink`,
-`dot-matrix`, `brick`, `primary`, `big-green`, `indigo`, `jewels` (28).
+ignored, and a speed (0–100 percent, 50 if not given) after a colon:
+`rainbow`, `chase:80`, `Ripple:20`, `4`. The effects: `pressed` (0),
+`static` (1), `rainbow` (2), `chase` (3), `ripple` (4).
+
+**Colours** are `default-colours` (the idle blue and a white press), a
+colour set by name or code (`four-colours` (16), `symbols`, `lavender`,
+`grape`, `clear-purple`, `glacier`, `clear-pink`, `dot-matrix`, `brick`,
+`primary`, `big-green`, `indigo`, `jewels` (28)), or `custom:<slot>`: the
+colours of a custom preset (0–15). Any effect runs with any colours.
+
+**`rumble_leds`**: `off`; `dim` (darker by the strength); `colour` or
+`colour:#RRGGBB` (toward the colour by the strength; alone, the teal
+`#40C0B0`); the blinks `blink-off`, `blink-dim`, `blink-colour[:#RRGGBB]`
+and `blink-set:SET` (off, dim, the colour or the colour set's colour in
+the other half of each blink); `fast:EFFECT` (`rainbow`, `chase` or
+`ripple` at full speed while the rumble lasts). A blink takes `:both`
+(the default), `:rate` or `:depth` at the end: what the strength changes.
+A stronger rumble blinks faster (4 to 12 a second) and deeper.
 
 A profile that names an empty preset slot is refused by the pad (`216`,
-at `profile[N].leds`): write the preset first.
+at `profile[N].led_colours`): write the preset first.
 
 ```sh
 padctl get profile 0
-padctl set profile 0 leds=rainbow
-padctl set profile 1 leds=custom:0 rumble_leds=colour
-padctl set profile 1 rumble_leds=colour:#FF8000
-padctl set profile 1 leds=default rumble_leds=default
-padctl set profile 1 leds=four-colours --new   # slot 1 empty: the factory profile with four-colours
+padctl set profile 0 led_effect=rainbow
+padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_leds=blink-colour
+padctl set profile 1 rumble_leds=blink-set:lavender:rate
+padctl set profile 1 rumble_leds=fast:ripple
+padctl set profile 1 led_effect=default led_colours=default rumble_leds=default
+padctl set profile 1 led_colours=four-colours --new   # slot 1 empty: the factory profile with four-colours
 ```
 
 ## The custom LED presets
 
 A preset is a section of its own per slot (0–15): a name, a colour per
-key, an animation and its speed, and the colour under a pressed key.
+key, and the colour under a pressed key. Since round 18 a preset is
+colours only: a profile or the global setting picks the effect. A preset
+saved before keeps its old effect and speed (`preset get` shows them as
+`old effect`): they run where an old setting names the preset.
 
 | Command | What it does |
 |---|---|
 | `preset list` | the slots that hold a preset: slot, name, hash (`ListLedPresets`, a direct read) |
 | `preset get SLOT` | the preset's fields, and each key of the model with its colour (or `dark`) |
-| `preset put SLOT FIELD=VALUE ...` | changes the given fields, then `Apply`, `Save`, the read back (`--no-save`, `--force`). The other fields stay as they are; an empty slot starts with no name, every key dark, `static`, speed 50 |
+| `preset put SLOT FIELD=VALUE ...` | changes the given fields, then `Apply`, `Save`, the read back (`--no-save`, `--force`). The other fields stay as they are; an empty slot starts with no name and every key dark |
 | `preset clear SLOT` | `ClearLedPreset`, then `Save`. An empty slot: nothing is sent |
 
 | Field | Values |
 |---|---|
 | `name` | up to 16 bytes |
-| `effect` | an animation: `pressed`, `static`, `rainbow`, `chase`, `ripple` (or the code 0–4); not a colour set |
-| `speed` | 0–100 (default 50) |
-| `pressed` | `#RRGGBB`, or `default` (the effect's own) |
+| `pressed` | `#RRGGBB`, or `default` (a tint of each key's colour) |
+| `effect` | only `default`: drops the old effect and speed |
 | `colours` | `KEY:#RRGGBB,...`; `all:#RRGGBB` gives every key that colour; a later entry wins (`all:#202020,b1:#FF0000`); `none`: every key dark. It replaces the whole map. A key that is not named is dark |
 
 **A key** is the board's input name, case ignored: on the S16 `left`,
@@ -202,14 +225,15 @@ The key names are checked against the model from `Hello`, so a typo in
 `preset put` sends only `Hello`, no config request.
 
 **A slot in use.** The pad refuses `preset clear` while a profile or
-the global `leds`/`led_fallback` names the slot: `216 NoPreset` with the
-field's path (`profile[1].leds`). padctl shows the path and what to do:
-`padctl set profile 1 leds=...` (or `set global leds=...`) first.
+a global LED setting names the slot: `216 NoPreset` with the field's
+path (`profile[1].led_colours`). padctl shows the path and what to do:
+`padctl set profile 1 led_colours=...` (or `set global led_colours=...`)
+first.
 
 ```sh
 padctl preset list
-padctl preset put 0 name=Test effect=static colours=all:#202020,b1:#FF0000,b2:#00FF00
-padctl preset put 0 effect=chase speed=80 pressed=#FFFFFF
+padctl preset put 0 name=Test colours=all:#202020,b1:#FF0000,b2:#00FF00
+padctl preset put 0 pressed=#FFFFFF
 padctl preset get 0
 padctl preset clear 0
 ```
@@ -224,6 +248,8 @@ a refused `Apply`, Busy and Pending, `302` with and without `--force`,
 `301`, chunked reads and writes, `Revert`. `tests/leds.rs` parses the
 LED values, and runs `set profile` and `preset` on a scripted pad with
 profile and preset sections: the bytes sent are pad-config's golden
-records (`profile-rumble-colour-s16`, `profile-leds-s16`,
-`led-preset-s16`) and pad-proto's (`19-clear-led-preset`); the list and
-the "in use" refusal are pad-proto's fixtures.
+records (`profile-rumble-colour-s16`, `profile-rumble-blink-s16`,
+`profile-colours-custom-s16`, `profile-leds-split-s16`,
+`led-preset-s16`) and pad-proto's (`19-clear-led-preset`). A profile
+from before round 18 is `profile-leds-s16`. The list and the "in use"
+refusal are pad-proto's fixtures.

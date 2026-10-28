@@ -35,10 +35,12 @@ fn max_profile() -> ProfileRecord {
         fn_tap: Some(ACTION),
         shift: keys(ACTION),
         mode: Some(InputMode::Learn),
-        leds: Some(LedRef::Builtin(LedEffect::Symbols)),
+        leds: Some(OldLedRef::Builtin(OldLedCode::Set(ColourSet::Jewels))),
         turbo: Some(KeySet((0..MAX_MAP_KEYS).map(|i| KeyId(255 - i as u8)).collect())),
         // A colour of 32 bits: the longest CBOR number.
-        rumble_leds: Some(RumbleLeds::Colour(Rgb(u32::MAX))),
+        rumble_leds: Some(RumbleLeds::BlinkColour(BlinkBy::Depth, Rgb(u32::MAX))),
+        led_effect: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
+        led_colours: Some(LedColours::Set(ColourSet::Jewels)),
     }
 }
 
@@ -55,10 +57,14 @@ fn max_global() -> GlobalRecord {
         quick: keys(QuickFn::Favorite(u8::MAX)),
         default_mode: Some(InputMode::Learn),
         boot_keys: keys(Some(InputMode::Learn)),
-        leds: Some(LedSetting::Custom(u8::MAX)),
-        led_fallback: Some(LedRef::Custom(u8::MAX)),
+        leds: Some(OldLedSetting::Custom(u8::MAX)),
+        led_fallback: Some(OldLedRef::Custom(u8::MAX)),
         turbo_rate: Some(u8::MAX),
         zen_tap: Some(false),
+        led_effect: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
+        led_colours: Some(LedColours::Custom(u8::MAX)),
+        effect_fallback: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
+        colours_fallback: Some(LedColours::Custom(u8::MAX)),
     }
 }
 
@@ -68,7 +74,7 @@ fn max_preset() -> LedPresetRecord {
         schema: Some(u16::MAX),
         name: text(),
         colours: keys(Rgb(u32::MAX)),
-        effect: Some(LedEffect::Symbols),
+        effect: Some(LedEffect::Ripple),
         speed: Some(u8::MAX),
         pressed: Some(Rgb(u32::MAX)),
     }

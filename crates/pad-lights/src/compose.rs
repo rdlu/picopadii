@@ -4,7 +4,7 @@
 use crate::brightness::scale;
 use crate::colour::{Rgb8, blend, fade, mix, quarter};
 use crate::layout::{KeySet, Layout};
-use crate::ripple::{RING_MAX_MS, Ripples};
+use crate::motion::{Motion, active};
 use crate::theme::{Animation, Theme};
 use pad_config::{Rgb, RumbleLeds};
 
@@ -44,57 +44,63 @@ pub struct Input {
     /// tenth of full).
     pub brightness: u8,
     /// The rumble level from the host, 0 (none) to 255 (full): the
-    /// stronger motor (part E).
+    /// stronger motor (part E). What it does is the theme's
+    /// `rumble_leds` ([`crate::Look::rumble`]).
     pub rumble: u8,
-    /// What rumble does to the frame: the active profile's
-    /// `rumble_leds`. `Off`: nothing; `Dim`: the frame goes darker by
-    /// `rumble / 255`, off at full; `Colour(c)`: each key goes toward
-    /// `c` by `rumble / 255`, all `c` at full.
-    pub rumble_leds: RumbleLeds,
 }
 
 impl Input {
-    /// No marks, no keys forced off, no rumble (`rumble_leds` the
-    /// default, `Dim`).
+    /// No marks, no keys forced off, no rumble.
     pub const fn new(now_ms: u32, pressed: KeySet, brightness: u8) -> Self {
-        Self {
-            now_ms,
-            pressed,
-            caps: KeySet::EMPTY,
-            off: KeySet::EMPTY,
-            brightness,
-            rumble: 0,
-            rumble_leds: RumbleLeds::Dim,
-        }
+        Self { now_ms, pressed, caps: KeySet::EMPTY, off: KeySet::EMPTY, brightness, rumble: 0 }
     }
 }
 
 /// The LED frame: one value per LED of the chain (`N` LEDs). An LED
-/// with no key, or past the layout, is dark.
-pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples, input: &Input) -> [Rgb8; N] {
+/// with no key, or past the layout, is dark. `motion` is updated for
+/// this frame ([`Motion::update`]).
+///
+/// The work per frame (round 18 T1: Ripple took 2 ms on the RP2040): a
+/// division or two for the chase and the rainbow, one per live ring (at
+/// most [`crate::MAX_RINGS`]), then per key a few table reads and
+/// compares. The brightness stage comes last.
+pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, input: &Input) -> [Rgb8; N] {
     let mut out = [Rgb8::OFF; N];
     let level = input.brightness;
-    let head = chase_head(layout, theme, input.now_ms);
-    let shift = rainbow_shift(theme, input.now_ms);
+    let (animation, speed) = active(theme, input.rumble);
+    // A fast effect under rumble shows no press.
+    let presses = theme.presses && animation == theme.animation;
+    let head = match animation {
+        Animation::Chase => chase_head(layout, speed, input.now_ms),
+        Animation::Still | Animation::Rainbow | Animation::Ripple => None,
+    };
+    let shift = match animation {
+        Animation::Rainbow => rainbow_shift(theme, speed, input.now_ms),
+        Animation::Still | Animation::Chase | Animation::Ripple => 0,
+    };
+    let lit = match animation {
+        Animation::Ripple => ring_keys(layout, motion, speed, input.now_ms),
+        Animation::Still | Animation::Rainbow | Animation::Chase => KeySet::EMPTY,
+    };
     for k in 0..layout.count {
         if layout.leds[k].is_empty() {
             continue;
         }
-        let mut c = match theme.animation {
+        let mut c = match animation {
             Animation::Still => theme.colours[k],
             Animation::Rainbow => rainbow(theme, layout.across[k], shift),
-            Animation::Chase if head == Some(k) => theme.colours[k],
-            Animation::Chase => quarter(theme.colours[k]),
-            Animation::Ripple if in_ring(layout, theme, ripples, k, input.now_ms) => theme.ring,
+            Animation::Chase if head == Some(k) => theme.heads[k],
+            Animation::Chase => quarter(theme.heads[k]),
+            Animation::Ripple if lit.contains(k) => theme.pressed[k],
             Animation::Ripple => theme.colours[k],
         };
-        if let Some(p) = theme.pressed[k].filter(|_| input.pressed.contains(k)) {
-            c = p;
+        if presses && input.pressed.contains(k) {
+            c = theme.pressed[k];
         }
         if input.caps.contains(k) {
             c = CAPS_MARK;
         }
-        c = with_rumble(c, input);
+        c = with_rumble(c, theme, motion, input.rumble, k);
         if input.off.contains(k) {
             c = Rgb(0);
         }
@@ -108,25 +114,36 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples
     out
 }
 
-/// Rumble on one key's colour (part E): see [`Input::rumble_leds`].
-fn with_rumble(c: Rgb, input: &Input) -> Rgb {
-    if input.rumble == 0 {
+/// Rumble on key `k`'s colour (part E; the blinks since round 18):
+/// `Dim` darker by the level, `Colour` toward the colour by the level;
+/// a blink in its other state (`motion.blink`, the depth) goes off, dim
+/// (three quarters of the depth), toward the colour or toward the set's
+/// colour of the key. A fast effect changes the animation, not the
+/// colour.
+fn with_rumble(c: Rgb, theme: &Theme, motion: &Motion, rumble: u8, k: usize) -> Rgb {
+    if rumble == 0 {
         return c;
     }
-    match input.rumble_leds {
-        RumbleLeds::Off => c,
-        RumbleLeds::Dim => fade(c, input.rumble),
-        RumbleLeds::Colour(to) => mix(c, to, input.rumble),
+    let blink = motion.blink;
+    match theme.rumble {
+        RumbleLeds::Off | RumbleLeds::Fast(_) => c,
+        RumbleLeds::Dim => fade(c, rumble),
+        RumbleLeds::Colour(to) => mix(c, to, rumble),
+        RumbleLeds::BlinkOff(_) => fade(c, blink),
+        // 191 at most: a quarter of the light stays.
+        RumbleLeds::BlinkDim(_) => fade(c, u8::try_from(u32::from(blink) * 3 / 4).unwrap_or(u8::MAX)),
+        RumbleLeds::BlinkColour(_, to) => mix(c, to, blink),
+        RumbleLeds::BlinkSet(..) => mix(c, theme.rumble_colours[k], blink),
     }
 }
 
 /// The key at the chase's head: one step each `CHASE_MS_AT_1 / speed`
 /// ms through the chase order; at speed 0, the first key.
-fn chase_head(layout: &Layout, theme: &Theme, now_ms: u32) -> Option<usize> {
+fn chase_head(layout: &Layout, speed: u8, now_ms: u32) -> Option<usize> {
     if layout.chase_len == 0 {
         return None;
     }
-    let step = match theme.speed {
+    let step = match speed {
         0 => 0,
         s => now_ms / (CHASE_MS_AT_1 / u32::from(s)),
     };
@@ -135,11 +152,11 @@ fn chase_head(layout: &Layout, theme: &Theme, now_ms: u32) -> Option<usize> {
     layout.chase.get(usize::try_from(rank).unwrap_or(0)).map(|k| usize::from(*k))
 }
 
-/// How far the rainbow has moved: 0 to `palette_len * 256`, one whole
-/// palette each `RAINBOW_MS_AT_1 / speed` ms.
-fn rainbow_shift(theme: &Theme, now_ms: u32) -> u32 {
+/// How far the rainbow has moved: 0 to below `palette_len * 256`, one
+/// whole palette each `RAINBOW_MS_AT_1 / speed` ms.
+fn rainbow_shift(theme: &Theme, speed: u8, now_ms: u32) -> u32 {
     let total = palette_span(theme);
-    match theme.speed {
+    match speed {
         0 => 0,
         s => {
             let cycle = RAINBOW_MS_AT_1 / u32::from(s);
@@ -157,28 +174,44 @@ fn palette_span(theme: &Theme) -> u32 {
 
 /// The rainbow at a key: the palette spans the plate once, left to
 /// right (`across` 0 to 255 is 0 to `palette_len * 255`), and moves
-/// right by `shift`. Between two palette colours, a blend.
+/// right by `shift` (below the span). Between two palette colours, a
+/// blend. No division per key: a key's place is below twice the span.
 fn rainbow(theme: &Theme, across: u8, shift: u32) -> Rgb {
     let total = palette_span(theme);
     if total == 0 {
         return Rgb(0);
     }
-    let n = total / 256;
-    let u = (u32::from(across) * n + total - shift % total) % total;
-    let i = usize::try_from(u / 256).unwrap_or(0);
-    let next = (i + 1) % theme.palette_len;
-    blend(theme.palette[i], theme.palette[next], u % 256)
+    let n = total >> 8;
+    let mut u = u32::from(across) * n + total - shift;
+    if u >= total {
+        u -= total;
+    }
+    let i = usize::try_from(u >> 8).unwrap_or(0);
+    let next = if i + 1 == theme.palette_len { 0 } else { i + 1 };
+    blend(theme.palette[i], theme.palette[next], u & 0xFF)
 }
 
-/// A ring passes key `k`: some press's ring (radius `elapsed × speed ×
-/// 2 / 25`) is within the layout's ring width of the key's centre.
-fn in_ring(layout: &Layout, theme: &Theme, ripples: &Ripples, k: usize, now_ms: u32) -> bool {
-    if theme.speed == 0 {
-        return false;
+/// The ripple ring's radius after `ms`, in tenths of a mm: it grows
+/// `speed × 2 / 25` tenths of a mm per ms.
+pub(crate) fn ring_radius(ms: u32, speed: u8) -> u32 {
+    ms * u32::from(speed) * RING_PER_MS_NUM / RING_PER_MS_DEN
+}
+
+/// The keys a ring passes now: within the layout's ring width of some
+/// ring. One radius per ring, then one compare per ring and key.
+fn ring_keys(layout: &Layout, motion: &Motion, speed: u8, now_ms: u32) -> KeySet {
+    let mut lit = KeySet::EMPTY;
+    if speed == 0 {
+        return lit;
     }
-    let speed = u32::from(theme.speed);
-    ripples.rings(now_ms).filter(|(_, t)| *t <= RING_MAX_MS).any(|(from, t)| {
-        let radius = t * speed * RING_PER_MS_NUM / RING_PER_MS_DEN;
-        u32::from(layout.distance(from, k)).abs_diff(radius) <= u32::from(layout.ring)
-    })
+    let width = u32::from(layout.ring);
+    for (from, t) in motion.live(now_ms) {
+        let radius = ring_radius(t, speed);
+        for k in 0..layout.count {
+            if u32::from(layout.distance(from, k)).abs_diff(radius) <= width {
+                lit = lit.with(k);
+            }
+        }
+    }
+    lit
 }

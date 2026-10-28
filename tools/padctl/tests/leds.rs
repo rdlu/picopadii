@@ -16,8 +16,9 @@ use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
 use pad_proto::pad_config::{
-    DEFAULT_RUMBLE_COLOUR, LedEffect, LedPresetRecord, LedRef, LedSetting, ProfileRecord, Rgb, RumbleLeds, SectionId,
-    Slot, decode_section, encode_section, factory_default,
+    BlinkBy, ColourSet, DEFAULT_RUMBLE_COLOUR, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord,
+    OldLedRef, OldLedSetting, ProfileRecord, Rgb, RumbleLeds, SectionId, Slot, decode_section, encode_section,
+    factory_default,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
@@ -87,42 +88,55 @@ fn effects_by_name_and_code() {
     for (text, want) in [
         ("rainbow", LedEffect::Rainbow),
         ("Rainbow", LedEffect::Rainbow),
-        ("four-colours", LedEffect::FourColours),
-        ("Four Colours", LedEffect::FourColours),
-        ("FOUR_COLOURS", LedEffect::FourColours),
-        ("fourcolours", LedEffect::FourColours),
-        ("18", LedEffect::Lavender),
+        ("RIP_PLE", LedEffect::Ripple),
+        ("4", LedEffect::Ripple),
         ("0", LedEffect::Pressed),
-        ("clear-purple", LedEffect::ClearPurple),
     ] {
         assert_eq!(leds::effect(text), Ok(want), "{text}");
     }
     for bad in ["", "rainbows", "5", "99", "custom:1"] {
         assert!(leds::effect(bad).is_err(), "{bad}");
     }
+    // A colour set is colours, not an effect (round 18).
+    let e = leds::effect("four-colours").unwrap_err();
+    assert!(e.contains("a colour set"), "{e}");
     // Every effect's own name reads back as itself.
     for e in LedEffect::ALL {
         assert_eq!(leds::effect(e.name()), Ok(e));
         assert_eq!(leds::effect(&e.code().to_string()), Ok(e));
     }
-    assert_eq!(leds::animation("chase"), Ok(LedEffect::Chase));
-    let e = leds::animation("four-colours").unwrap_err();
-    assert!(e.contains("not an animation"), "{e}");
+    // The speed after a colon; 50 if not given.
+    assert_eq!(leds::effect_speed("chase:80"), Ok(EffectSpeed { effect: LedEffect::Chase, speed: 80 }));
+    assert_eq!(leds::effect_speed("ripple"), Ok(EffectSpeed::new(LedEffect::Ripple)));
+    assert!(leds::effect_speed("chase:fast").is_err());
+    assert_eq!(leds::show_effect(EffectSpeed { effect: LedEffect::Chase, speed: 80 }), "chase:80");
+    assert_eq!(leds::show_choice(EffectChoice::OfPreset(4)), "custom:4 (the preset's old effect)");
 }
 
 #[test]
-fn led_refs_settings_and_slots() {
-    assert_eq!(leds::led_ref("custom:3"), Ok(LedRef::Custom(3)));
-    assert_eq!(leds::led_ref("Custom: 15"), Ok(LedRef::Custom(15)));
-    assert_eq!(leds::led_ref("jewels"), Ok(LedRef::Builtin(LedEffect::Jewels)));
-    assert!(leds::led_ref("custom:16").is_err());
-    assert!(leds::led_ref("custom:x").is_err());
-    assert_eq!(leds::led_setting("from-profile"), Ok(LedSetting::FromProfile));
-    assert_eq!(leds::led_setting("From Profile"), Ok(LedSetting::FromProfile));
-    assert_eq!(leds::led_setting("custom:2"), Ok(LedSetting::Custom(2)));
-    assert_eq!(leds::led_setting("ripple"), Ok(LedSetting::Builtin(LedEffect::Ripple)));
-    assert_eq!(leds::show_ref(LedRef::Builtin(LedEffect::FourColours)), "Four Colours (16)");
-    assert_eq!(leds::show_ref(LedRef::Custom(4)), "custom:4");
+fn colours_sets_and_slots() {
+    assert_eq!(leds::colours("custom:3"), Ok(LedColours::Custom(3)));
+    assert_eq!(leds::colours("Custom: 15"), Ok(LedColours::Custom(15)));
+    assert_eq!(leds::colours("default-colours"), Ok(LedColours::Default));
+    for (text, want) in [
+        ("four-colours", ColourSet::FourColours),
+        ("Four Colours", ColourSet::FourColours),
+        ("FOUR_COLOURS", ColourSet::FourColours),
+        ("18", ColourSet::Lavender),
+        ("clear-purple", ColourSet::ClearPurple),
+        ("jewels", ColourSet::Jewels),
+    ] {
+        assert_eq!(leds::colours(text), Ok(LedColours::Set(want)), "{text}");
+    }
+    for bad in ["custom:16", "custom:x", "rainbow", "2", "default", ""] {
+        assert!(leds::colours(bad).is_err(), "{bad}");
+    }
+    for s in ColourSet::ALL {
+        assert_eq!(leds::colours(&leds::show_colours(LedColours::Set(s))), Ok(LedColours::Set(s)));
+    }
+    assert_eq!(leds::show_colours(LedColours::Set(ColourSet::FourColours)), "four-colours");
+    assert_eq!(leds::show_colours(LedColours::Custom(4)), "custom:4");
+    assert_eq!(leds::show_colours(LedColours::Default), "default-colours");
 }
 
 #[test]
@@ -133,16 +147,34 @@ fn colours_and_rumble() {
     for bad in ["#40C0B", "#40C0B0FF", "red", "#GGGGGG", ""] {
         assert!(leds::rgb(bad).is_err(), "{bad}");
     }
-    assert_eq!(leds::rumble("off"), Ok(RumbleLeds::Off));
-    assert_eq!(leds::rumble("Dim"), Ok(RumbleLeds::Dim));
-    assert_eq!(leds::rumble("colour"), Ok(RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR)));
-    assert_eq!(leds::rumble("color"), Ok(RumbleLeds::Colour(Rgb(0x40_C0B0))));
-    assert_eq!(leds::rumble("colour:#102030"), Ok(RumbleLeds::Colour(Rgb(0x10_2030))));
-    assert_eq!(leds::rumble("colour:0x102030"), Ok(RumbleLeds::Colour(Rgb(0x10_2030))));
-    for bad in ["bright", "off:#102030", "colour:#1020", ""] {
+    let teal = DEFAULT_RUMBLE_COLOUR;
+    for (text, want) in [
+        ("off", RumbleLeds::Off),
+        ("Dim", RumbleLeds::Dim),
+        ("colour", RumbleLeds::Colour(teal)),
+        ("color", RumbleLeds::Colour(Rgb(0x40_C0B0))),
+        ("colour:#102030", RumbleLeds::Colour(Rgb(0x10_2030))),
+        ("colour:0x102030", RumbleLeds::Colour(Rgb(0x10_2030))),
+        ("blink-off", RumbleLeds::BlinkOff(BlinkBy::Both)),
+        ("blink-off:rate", RumbleLeds::BlinkOff(BlinkBy::Rate)),
+        ("blink-dim:depth", RumbleLeds::BlinkDim(BlinkBy::Depth)),
+        ("blink-colour", RumbleLeds::BlinkColour(BlinkBy::Both, teal)),
+        ("blink-colour:#FF0000", RumbleLeds::BlinkColour(BlinkBy::Both, Rgb(0xFF_0000))),
+        ("blink-colour:#FF0000:rate", RumbleLeds::BlinkColour(BlinkBy::Rate, Rgb(0xFF_0000))),
+        ("blink-colour:depth", RumbleLeds::BlinkColour(BlinkBy::Depth, teal)),
+        ("blink-set:lavender", RumbleLeds::BlinkSet(BlinkBy::Both, ColourSet::Lavender)),
+        ("blink-set:jewels:rate", RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Jewels)),
+        ("fast:ripple", RumbleLeds::Fast(LedEffect::Ripple)),
+    ] {
+        assert_eq!(leds::rumble(text), Ok(want), "{text}");
+        // Shown as `set` takes it.
+        assert_eq!(leds::rumble(&leds::show_rumble(want)), Ok(want), "{text}");
+    }
+    for bad in ["bright", "off:#102030", "colour:#1020", "", "blink-off:fast", "blink-set", "fast", "blink-dim:a:b"] {
         assert!(leds::rumble(bad).is_err(), "{bad}");
     }
     assert_eq!(leds::show_rumble(RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR)), "colour:#40C0B0");
+    assert_eq!(leds::show_rumble(RumbleLeds::BlinkOff(BlinkBy::Both)), "blink-off");
 }
 
 #[test]
@@ -162,17 +194,49 @@ fn profile_slots_and_edits() {
     assert!(profile::slot("16").unwrap_err().contains("0-based"));
     assert!(profile::slot("one").is_err());
     let mut r = ProfileRecord::default();
-    profile::set(&mut r, "leds=rainbow").unwrap();
+    profile::set(&mut r, "led_effect=rainbow").unwrap();
+    profile::set(&mut r, "led_colours=lavender").unwrap();
     profile::set(&mut r, "rumble_leds=colour:#FF8000").unwrap();
-    assert_eq!(r.leds, Some(LedRef::Builtin(LedEffect::Rainbow)));
+    assert_eq!(r.led_effect, Some(EffectSpeed::new(LedEffect::Rainbow)));
+    assert_eq!(r.led_colours, Some(LedColours::Set(ColourSet::Lavender)));
     assert_eq!(r.rumble_leds, Some(RumbleLeds::Colour(Rgb(0xFF_8000))));
-    profile::set(&mut r, "leds=default").unwrap();
+    profile::set(&mut r, "led_effect=default").unwrap();
+    profile::set(&mut r, "led_colours=default").unwrap();
     profile::set(&mut r, "rumble_leds=default").unwrap();
-    assert_eq!((r.leds, r.rumble_leds), (None, None));
-    for bad in ["socd=neutral", "leds", "leds=nope", "rumble_leds=loud"] {
+    assert_eq!((r.led_effect, r.led_colours, r.rumble_leds), (None, None, None));
+    for bad in
+        ["socd=neutral", "leds=rainbow", "led_effect", "led_effect=nope", "led_colours=rainbow", "rumble_leds=loud"]
+    {
         assert!(profile::set(&mut r, bad).is_err(), "{bad}");
     }
     assert!(profile::check_edits(&[]).is_err());
+}
+
+/// A record from before round 18 names a preset's old effect in the old
+/// field: an effect edit drops it and keeps its colours; clearing the
+/// colours alone is refused.
+#[test]
+fn an_old_preset_field_and_the_edits() {
+    let old = ProfileRecord { leds: Some(OldLedRef::Custom(2)), ..ProfileRecord::default() };
+    let mut r = old.clone();
+    profile::set(&mut r, "led_effect=chase").unwrap();
+    assert_eq!((r.leds, r.led_colours), (None, Some(LedColours::Custom(2))));
+    let mut r = old.clone();
+    let e = profile::set(&mut r, "led_colours=default").unwrap_err();
+    assert!(e.contains("set led_effect first"), "{e}");
+    profile::set(&mut r, "led_colours=jewels").unwrap();
+    assert_eq!((r.leds, r.led_colours), (old.leds, Some(LedColours::Set(ColourSet::Jewels))));
+
+    let mut g = pad_proto::pad_config::GlobalRecord {
+        leds: Some(OldLedSetting::Custom(1)),
+        led_fallback: Some(OldLedRef::Custom(1)),
+        ..Default::default()
+    };
+    global::set(&mut g, "led_effect=from-profile").unwrap();
+    assert_eq!((g.leds, g.led_effect, g.led_colours), (None, None, Some(LedColours::Custom(1))));
+    assert!(global::set(&mut g, "colours_fallback=default").is_err());
+    global::set(&mut g, "effect_fallback=static").unwrap();
+    assert_eq!((g.led_fallback, g.colours_fallback), (None, Some(LedColours::Custom(1))));
 }
 
 #[test]
@@ -189,17 +253,23 @@ fn preset_edits() {
     preset::set(&mut r, "pressed=#FFFFFF", board, model).unwrap();
     preset::set(&mut r, "pressed=default", board, model).unwrap();
     assert_eq!(r.pressed, None);
+    // Round 18: colours only; an old effect can be dropped.
+    let mut r = LedPresetRecord { effect: Some(LedEffect::Chase), speed: Some(80), ..Default::default() };
+    preset::set(&mut r, "effect=default", board, model).unwrap();
+    assert_eq!((r.effect, r.speed), (None, None));
     for bad in [
-        "effect=four-colours",
+        "effect=chase",
+        "speed=50",
         "colours=b1",
         "colours=x9:#FF0000",
         "colours=b1:red",
         "name=a-name-longer-than-16",
-        "speed=fast",
         "brightness=5",
     ] {
         assert!(preset::set(&mut LedPresetRecord::default(), bad, board, model).is_err(), "{bad}");
     }
+    let e = preset::set(&mut LedPresetRecord::default(), "effect=chase", board, model).unwrap_err();
+    assert!(e.contains("led_effect"), "{e}");
     assert!(leds::slot("16").is_err());
 }
 
@@ -484,39 +554,88 @@ fn set_profile_rumble_colour_sends_the_golden_record() {
     assert_eq!(sim.flash, sim.ram, "saved");
     assert!(log.iter().any(|l| l.contains("saved to flash")), "{log:?}");
 
-    // Read back as `get profile` shows it: set, the default `dim`.
+    // Read back as `get profile` shows it: set, the default blink off
+    // (round 18).
     let (board, model) = s16();
     let lines = profile::lines(&out.after, 0, board, model).unwrap();
     let l = lines.iter().find(|l| l.field == "rumble_leds").unwrap();
-    assert_eq!((l.value.as_str(), l.set.as_deref()), ("colour:#40C0B0", Some("dim")));
+    assert_eq!((l.value.as_str(), l.set.as_deref()), ("colour:#40C0B0", Some("blink-off")));
 
-    // Off, then back to the default: the field is gone from the record.
-    let (sim, r, _) = set_profile(sim, 0, &["rumble_leds=off"]);
-    assert_eq!(r.unwrap().after.rumble_leds, Some(RumbleLeds::Off));
+    // Dim (the old default) is now a value of its own; then back to the
+    // default: the field is gone from the record.
+    let (sim, r, _) = set_profile(sim, 0, &["rumble_leds=dim"]);
+    assert_eq!(r.unwrap().after.rumble_leds, Some(RumbleLeds::Dim));
     let (sim, r, _) = set_profile(sim, 0, &["rumble_leds=default"]);
     r.unwrap();
-    assert_eq!(sim.profile(0).rumble_leds, None, "dim is the default: not in the full record");
+    assert_eq!(sim.profile(0).rumble_leds, None, "blink off is the default: not in the full record");
 }
 
-/// Round 18, L8: a profile names custom preset 0. The bytes sent are
-/// pad-config's golden `profile-leds-s16`.
+/// Round 18: a blink toward the teal. The bytes sent are pad-config's
+/// golden `profile-rumble-blink-s16` (`{12: [5, 0, 0x40C0B0]}`).
 #[test]
-fn set_profile_leds_to_a_custom_preset_sends_the_golden_record() {
-    let (sim, r, _) = set_profile(Sim::new().with_preset(0), 0, &["leds=custom:0"]);
+fn set_profile_rumble_blink_sends_the_golden_record() {
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["rumble_leds=blink-colour"]);
+    let out = r.unwrap();
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-rumble-blink-s16.cbor"))]);
+    assert_eq!(out.after.rumble_leds, Some(RumbleLeds::BlinkColour(BlinkBy::Both, DEFAULT_RUMBLE_COLOUR)));
+}
+
+/// Round 18, L8: a profile takes the colours of custom preset 0. The
+/// bytes sent are pad-config's golden `profile-colours-custom-s16`.
+#[test]
+fn set_profile_colours_to_a_custom_preset_sends_the_golden_record() {
+    let (sim, r, _) = set_profile(Sim::new().with_preset(0), 0, &["led_colours=custom:0"]);
     r.unwrap();
-    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-leds-s16.cbor"))]);
-    assert_eq!(sim.profile(0).leds, Some(LedRef::Custom(0)));
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-colours-custom-s16.cbor"))]);
+    assert_eq!(sim.profile(0).led_colours, Some(LedColours::Custom(0)));
+}
+
+/// Chase at 80 % with Lavender: pad-config's golden
+/// `profile-leds-split-s16`.
+#[test]
+fn set_profile_effect_and_colours_send_the_golden_record() {
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["led_effect=chase:80", "led_colours=lavender"]);
+    let out = r.unwrap();
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-leds-split-s16.cbor"))]);
+    let (board, model) = s16();
+    let lines = profile::lines(&out.after, 0, board, model).unwrap();
+    let value = |f| lines.iter().find(|l| l.field == f).unwrap().value.clone();
+    assert_eq!((value("led_effect"), value("led_colours")), ("chase:80".into(), "lavender".into()));
+}
+
+/// A profile saved before round 18 with a preset in the old field
+/// (pad-config's golden `profile-leds-s16`, `{10: [1, 0]}`): `get
+/// profile` shows the preset's colours and its old effect; an effect
+/// edit keeps the colours.
+#[test]
+fn set_profile_over_an_old_preset_field() {
+    let mut sim = Sim::new().with_preset(0);
+    sim.ram.insert(SectionId::Profile(0), config_fixture("profile-leds-s16.cbor"));
+    let (board, model) = s16();
+    let mut c = Client::new(sim);
+    let (rec, _) = profile::read(&mut c, &info(), &mut Seq::new(1), 0).unwrap();
+    let lines = profile::lines(&rec.unwrap(), 0, board, model).unwrap();
+    let value = |f| lines.iter().find(|l| l.field == f).unwrap().value.clone();
+    assert_eq!(value("led_effect"), "custom:0 (the preset's old effect)");
+    assert_eq!(value("led_colours"), "custom:0");
+    let (sim, r, _) = set_profile(c.dev, 0, &["led_effect=ripple"]);
+    r.unwrap();
+    let p = sim.profile(0);
+    assert_eq!(
+        (p.leds, p.led_effect, p.led_colours),
+        (None, Some(EffectSpeed::new(LedEffect::Ripple)), Some(LedColours::Custom(0)))
+    );
 }
 
 #[test]
 fn set_profile_leds_to_an_effect_and_back() {
-    let (sim, r, _) = set_profile(Sim::new(), 0, &["leds=Four Colours"]);
-    assert_eq!(r.unwrap().after.leds, Some(LedRef::Builtin(LedEffect::FourColours)));
-    let (sim, r, _) = set_profile(sim, 0, &["leds=default"]);
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["led_effect=static"]);
+    assert_eq!(r.unwrap().after.led_effect, Some(EffectSpeed::new(LedEffect::Static)));
+    let (sim, r, _) = set_profile(sim, 0, &["led_effect=default"]);
     r.unwrap();
-    assert_eq!(sim.profile(0).leds, None);
+    assert_eq!(sim.profile(0).led_effect, None);
     // The same value again: nothing to write, the save still runs.
-    let (sim, r, log) = set_profile(sim, 0, &["leds=default"]);
+    let (sim, r, log) = set_profile(sim, 0, &["led_effect=default"]);
     assert!(!r.unwrap().written);
     assert_eq!(sim.requests[12..], ["GetSection", "Save", "GetSection"], "the third command");
     assert!(log.iter().any(|l| l.contains("nothing to write")), "{log:?}");
@@ -524,7 +643,7 @@ fn set_profile_leds_to_an_effect_and_back() {
 
 #[test]
 fn set_profile_on_an_empty_slot_sends_nothing() {
-    let (sim, r, _) = set_profile(Sim::new(), 3, &["leds=rainbow"]);
+    let (sim, r, _) = set_profile(Sim::new(), 3, &["led_effect=rainbow"]);
     let e = r.unwrap_err();
     assert!(e.contains("slot 3 holds no profile") && e.contains("profile 4 on the screen"), "{e}");
     assert!(e.contains("--new"), "{e}");
@@ -537,27 +656,25 @@ fn set_profile_new_fills_an_empty_slot() {
     let (_, model) = s16();
     let mut c = Client::new(Sim::new());
     let mut log = Vec::new();
-    let r =
-        profile::set_profile(&mut c, &info(), &mut Seq::new(1), 3, &edits(&["leds=rainbow"]), SAVE, true, &mut |s| {
-            log.push(s)
-        });
+    let e = edits(&["led_effect=rainbow"]);
+    let r = profile::set_profile(&mut c, &info(), &mut Seq::new(1), 3, &e, SAVE, true, &mut |s| log.push(s));
     let out = r.unwrap();
     assert!(out.created && out.written);
     assert_eq!(c.dev.requests, ["GetSection", "Begin", "Put", "Apply", "Save", "GetSection"]);
-    let want =
-        pad_proto::pad_config::Profile { leds: Some(LedRef::Builtin(LedEffect::Rainbow)), ..factory_default(model) };
+    let rainbow = Some(EffectChoice::Effect(EffectSpeed::new(LedEffect::Rainbow)));
+    let want = pad_proto::pad_config::Profile { led_effect: rainbow, ..factory_default(model) };
     assert_eq!(c.dev.puts, [(SectionRef::Profile(3), enc(&want.to_record()))]);
-    assert_eq!(c.dev.profile(3).leds, Some(LedRef::Builtin(LedEffect::Rainbow)));
+    assert_eq!(c.dev.profile(3).led_effect, Some(EffectSpeed::new(LedEffect::Rainbow)));
     assert!(log.iter().any(|l| l.contains("--new")), "{log:?}");
-    // The factory profile alone (`leds=default`) is a write too.
-    let r =
-        profile::set_profile(&mut c, &info(), &mut Seq::new(20), 4, &edits(&["leds=default"]), SAVE, true, &mut |_| {});
+    // The factory profile alone (`led_effect=default`) is a write too.
+    let e = edits(&["led_effect=default"]);
+    let r = profile::set_profile(&mut c, &info(), &mut Seq::new(20), 4, &e, SAVE, true, &mut |_| {});
     assert!(r.unwrap().written);
 }
 
 #[test]
 fn set_profile_bad_edits_send_nothing() {
-    for bad in ["leds=nope", "rumble_leds=loud", "socd=off", "leds=custom:16"] {
+    for bad in ["led_effect=nope", "rumble_leds=loud", "socd=off", "led_colours=custom:16", "leds=rainbow"] {
         let (sim, r, _) = set_profile(Sim::new(), 0, &[bad]);
         assert!(r.is_err(), "{bad}");
         assert!(sim.requests.is_empty(), "{bad}: {:?}", sim.requests);
@@ -568,11 +685,11 @@ fn set_profile_bad_edits_send_nothing() {
 /// the error says what to do, and nothing is saved.
 #[test]
 fn set_profile_leds_to_an_empty_preset_is_refused() {
-    let (sim, r, _) = set_profile(Sim::new(), 0, &["leds=custom:5"]);
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["led_colours=custom:5"]);
     let e = r.unwrap_err();
-    assert!(e.contains("216") && e.contains("profile[0].leds") && e.contains("padctl preset put"), "{e}");
+    assert!(e.contains("216") && e.contains("profile[0].led_colours") && e.contains("padctl preset put"), "{e}");
     assert_eq!(sim.requests, ["GetSection", "Begin", "Put", "Apply"]);
-    assert_eq!(sim.profile(0).leds, None);
+    assert_eq!(sim.profile(0).led_colours, None);
 }
 
 #[test]
@@ -595,65 +712,81 @@ fn get_profile_shows_every_field() {
             "fn_tap",
             "shift",
             "mode",
-            "leds",
+            "led_effect",
+            "led_colours",
             "turbo",
             "rumble_leds"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");
     let t = global::show(&lines);
-    assert!(t.contains("global fallback") && t.contains("dim") && t.contains("turbo"), "{t}");
+    assert!(t.contains("global fallback") && t.contains("blink-off") && t.contains("turbo"), "{t}");
     // An empty slot reads as None.
     let (rec, _) = profile::read(&mut c, &info(), &mut Seq::new(9), 5).unwrap();
     assert_eq!(rec, None);
 }
 
-/// The golden preset of pad-config (`led-preset-s16`), written with
-/// `preset put` on an empty slot.
+/// pad-config's golden preset (`led-preset-s16`): a preset from before
+/// round 18 with its old effect (Static at 50). `preset put` writes
+/// colours only, so the bytes sent are the golden ones once the old
+/// effect is the record's.
 #[test]
-fn preset_put_sends_the_golden_preset() {
-    let e = [
-        "name=Arcade",
-        "effect=static",
-        "speed=50",
-        "pressed=#FFFFFF",
-        "colours=b1:#0000FF,b2:#FF0000,b3:#00FF00,b4:#FFFF00,r1:#FF00FF,l1:#00FFFF",
-    ];
-    let (sim, r) = put_preset(Sim::new(), 2, &e);
+fn preset_put_keeps_an_old_effect_and_sends_the_golden_preset() {
+    let e =
+        ["name=Arcade", "pressed=#FFFFFF", "colours=b1:#0000FF,b2:#FF0000,b3:#00FF00,b4:#FFFF00,r1:#FF00FF,l1:#00FFFF"];
+    let mut sim = Sim::new();
+    let old = LedPresetRecord { effect: Some(LedEffect::Static), speed: Some(50), ..Default::default() };
+    sim.ram.insert(SectionId::LedPreset(2), enc(&old));
+    let (sim, r) = put_preset(sim, 2, &e);
     let out = r.unwrap();
-    assert_eq!(out.before, None);
     assert!(out.written);
     assert_eq!(sim.requests, ["GetSection", "Begin", "Put", "Apply", "Save", "GetSection"]);
     assert_eq!(sim.puts, [(SectionRef::LedPreset(2), config_fixture("led-preset-s16.cbor"))]);
     assert_eq!(out.after.name.as_str(), "Arcade");
+    assert_eq!(out.after.old_effect, Some(EffectSpeed::STATIC));
     assert_eq!(sim.flash, sim.ram);
+    let (board, model) = s16();
+    assert!(preset::show(&out.after, board, model).contains("old effect static:50"));
+}
+
+/// On an empty slot: colours only, no effect or speed in the record.
+#[test]
+fn preset_put_on_an_empty_slot_writes_colours_only() {
+    let (sim, r) = put_preset(Sim::new(), 2, &["name=Arcade", "colours=b1:#0000FF"]);
+    let out = r.unwrap();
+    assert_eq!(out.before, None);
+    let rec: LedPresetRecord = decode_section(&sim.puts[0].1).unwrap();
+    assert_eq!((rec.effect, rec.speed), (None, None));
+    assert_eq!(out.after.old_effect, None);
 }
 
 #[test]
 fn preset_put_changes_only_the_fields_given() {
     let (_, model) = s16();
-    let (sim, r) = put_preset(Sim::new().with_preset(3), 3, &["effect=rainbow", "speed=80"]);
+    let (sim, r) = put_preset(Sim::new().with_preset(3), 3, &["pressed=#102030"]);
     let out = r.unwrap();
     let before = out.before.unwrap();
-    assert_eq!((out.after.effect, out.after.speed), (LedEffect::Rainbow, 80));
+    assert_eq!(out.after.pressed, Some(Rgb(0x10_2030)));
     assert_eq!(out.after.colours, before.colours, "the colours kept");
     assert_eq!(out.after.name, before.name);
+    assert_eq!(out.after.old_effect, before.old_effect, "the old effect kept");
     // Every key one colour.
-    let (_, r) = put_preset(sim, 3, &["colours=all:#202020"]);
+    let (sim, r) = put_preset(sim, 3, &["colours=all:#202020"]);
     let out = r.unwrap();
     assert_eq!(out.after.colours.len(), model.keys.len());
     assert!(out.after.colours.iter().all(|(_, c)| *c == Rgb(0x20_2020)));
+    // The old effect dropped.
+    let (_, r) = put_preset(sim, 3, &["effect=default"]);
+    assert_eq!(r.unwrap().after.old_effect, None);
 }
 
 #[test]
-fn preset_put_out_of_range_sends_nothing_but_the_read() {
-    let (sim, r) = put_preset(Sim::new(), 0, &["speed=101"]);
-    let e = r.unwrap_err();
-    assert!(e.contains("not sent") && e.contains("speed"), "{e}");
-    assert_eq!(sim.requests, ["GetSection"]);
-    let (sim, r) = put_preset(Sim::new(), 0, &["colours=x9:#FF0000"]);
-    assert!(r.is_err());
-    assert!(sim.requests.is_empty());
+fn preset_put_bad_edits_send_nothing() {
+    for bad in ["speed=101", "effect=rainbow", "colours=x9:#FF0000"] {
+        let (sim, r) = put_preset(Sim::new(), 0, &[bad]);
+        assert!(r.is_err(), "{bad}");
+        assert!(sim.requests.is_empty(), "{bad}");
+    }
 }
 
 #[test]
@@ -685,15 +818,15 @@ fn preset_clear_sends_the_golden_request_then_saves() {
 }
 
 /// A slot still in use: pad-proto's golden refusal (`216` at
-/// `profile[1].leds`). The error names the field and what to do; no save.
+/// `profile[1].led_colours`). The error names the field and what to do; no save.
 #[test]
 fn preset_clear_of_a_slot_in_use_is_refused_clearly() {
     let mut sim = Sim::new().with_preset(3);
     sim.clear = Some("00-error-preset-in-use.rep.cbor");
     let mut c = Client::new(sim);
     let e = preset::clear(&mut c, &info(), &mut Seq::new(1), 3, SAVE, &mut |_| {}).unwrap_err();
-    assert!(e.contains("216") && e.contains("profile[1].leds"), "{e}");
-    assert!(e.contains("padctl set profile N leds="), "{e}");
+    assert!(e.contains("216") && e.contains("profile[1].led_colours"), "{e}");
+    assert!(e.contains("padctl set profile N led_colours="), "{e}");
     assert_eq!(c.dev.requests, ["ListLedPresets", "ClearLedPreset"], "no Save");
 }
 
@@ -701,12 +834,12 @@ fn preset_clear_of_a_slot_in_use_is_refused_clearly() {
 /// profile names the slot, then names an effect, then the clear works.
 #[test]
 fn preset_clear_after_the_profile_lets_go() {
-    let (sim, r, _) = set_profile(Sim::new().with_preset(1), 0, &["leds=custom:1"]);
+    let (sim, r, _) = set_profile(Sim::new().with_preset(1), 0, &["led_colours=custom:1"]);
     r.unwrap();
     let mut c = Client::new(sim);
     let e = preset::clear(&mut c, &info(), &mut Seq::new(1), 1, SAVE, &mut |_| {}).unwrap_err();
-    assert!(e.contains("216") && e.contains("profile[0].leds"), "{e}");
-    let (sim, r, _) = set_profile(c.dev, 0, &["leds=rainbow"]);
+    assert!(e.contains("216") && e.contains("profile[0].led_colours"), "{e}");
+    let (sim, r, _) = set_profile(c.dev, 0, &["led_colours=jewels"]);
     r.unwrap();
     let mut c = Client::new(sim);
     preset::clear(&mut c, &info(), &mut Seq::new(1), 1, SAVE, &mut |_| {}).unwrap();
@@ -718,12 +851,19 @@ fn preset_clear_after_the_profile_lets_go() {
 }
 
 #[test]
-fn global_leds_and_fallback() {
+fn global_effect_colours_and_fallbacks() {
     let mut r = pad_proto::pad_config::GlobalRecord::default();
-    global::set(&mut r, "leds=from-profile").unwrap();
-    global::set(&mut r, "led_fallback=custom:2").unwrap();
-    assert_eq!((r.leds, r.led_fallback), (Some(LedSetting::FromProfile), Some(LedRef::Custom(2))));
-    global::set(&mut r, "leds=default").unwrap();
-    assert_eq!(r.leds, None);
-    assert!(global::set(&mut r, "led_fallback=from-profile").is_err(), "the fallback is an effect or a preset");
+    global::set(&mut r, "led_effect=ripple:20").unwrap();
+    global::set(&mut r, "led_colours=four-colours").unwrap();
+    global::set(&mut r, "effect_fallback=static").unwrap();
+    global::set(&mut r, "colours_fallback=custom:2").unwrap();
+    assert_eq!(r.led_effect, Some(EffectSpeed { effect: LedEffect::Ripple, speed: 20 }));
+    assert_eq!(r.led_colours, Some(LedColours::Set(ColourSet::FourColours)));
+    assert_eq!((r.effect_fallback, r.colours_fallback), (Some(EffectSpeed::STATIC), Some(LedColours::Custom(2))));
+    global::set(&mut r, "led_effect=from-profile").unwrap();
+    global::set(&mut r, "led_colours=default").unwrap();
+    assert_eq!((r.led_effect, r.led_colours), (None, None));
+    for bad in ["effect_fallback=from-profile", "leds=rainbow", "led_fallback=custom:2", "led_colours=chase"] {
+        assert!(global::set(&mut r, bad).is_err(), "{bad}");
+    }
 }

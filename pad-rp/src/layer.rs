@@ -55,7 +55,9 @@ use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::String;
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_LED_BRIGHTNESS, InputMode, LedSetting, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn};
+use pad_config::{
+    DEFAULT_LED_BRIGHTNESS, EffectChoice, InputMode, LedColours, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn,
+};
 use pad_core::{DpadMode, SocdMode};
 
 /// The most keys a model may have (pad-screen's masks are `u32`).
@@ -235,11 +237,12 @@ pub enum Message {
     Dpad(DpadMode),
     Brightness(u8),
     Leds(bool),
-    /// The colour keys: the LED colours come with M3.
-    Colour,
-    /// The effect key (`LedEffectCycle`, M3 part C): the new global LED
-    /// setting, "LED effect / Rainbow".
-    Effect(LedSetting),
+    /// The colour keys (round 18): the new global colours setting, "LED
+    /// colours / Lavender".
+    Colour(Option<LedColours>),
+    /// The effect key (`LedEffectCycle`, M3 part C): the new global
+    /// effect setting, "LED effect / Rainbow".
+    Effect(Option<EffectChoice>),
     Theme(&'static str),
     /// The running mode was picked: it is the default mode now (in RAM).
     DefaultMode(Mode),
@@ -289,12 +292,12 @@ impl Message {
                 let _ = v.push_str(if on { "on" } else { "off" });
                 "LEDs"
             }
-            Message::Colour => {
-                let _ = v.push_str("not yet");
-                "LED colour"
+            Message::Colour(s) => {
+                let _ = v.push_str(&crate::menu::colours_name(s));
+                "LED colours"
             }
             Message::Effect(s) => {
-                let _ = v.push_str(&crate::menu::led_name(s));
+                let _ = v.push_str(&crate::menu::effect_name(s));
                 "LED effect"
             }
             Message::Theme(id) => {
@@ -626,7 +629,8 @@ impl Layer {
             // A favourite of the quick table: ignored since round 9 (the
             // profiles layer has every slot).
             QuickFn::None | QuickFn::Favorite(_) => Outcome::default(),
-            QuickFn::ColourPrev | QuickFn::ColourNext => msg(Message::Colour),
+            QuickFn::ColourPrev => colour_step(cfg, false),
+            QuickFn::ColourNext => colour_step(cfg, true),
             QuickFn::LedEffectCycle => effect_cycle(cfg),
             QuickFn::BrightnessDown | QuickFn::BrightnessUp => {
                 let up = quick(cfg, key) == QuickFn::BrightnessUp;
@@ -878,14 +882,25 @@ pub fn toggle_turbo(cfg: &mut Config, model: &Model, key: KeyId) -> Outcome {
     }
 }
 
-/// The effect key (`LedEffectCycle`, M3 part C): the global LED setting
-/// steps to the next one of the menu's LEDs list ([`crate::menu::next_led`]:
-/// "From profile", then each built-in effect, around), in RAM. The
-/// lights follow; the banner names the new setting.
+/// The effect key (`LedEffectCycle`, M3 part C): the global effect
+/// setting steps to the next one of the menu's LEDs list
+/// ([`crate::menu::next_effect`]: "From profile", then each effect,
+/// around), in RAM. The colours stay. The lights follow; the banner names
+/// the new setting.
 pub fn effect_cycle(cfg: &mut Config) -> Outcome {
-    let next = crate::menu::next_led(cfg.global.leds);
-    cfg.edit_global(|g| g.leds = next);
+    let next = crate::menu::next_effect(cfg.global.led_effect);
+    cfg.edit_global(|g| g.led_effect = next);
     Outcome { changed: true, message: Some(Message::Effect(next)), ..Outcome::default() }
+}
+
+/// The colour keys (`ColourPrev`, `ColourNext`; round 18): the global
+/// colours setting steps to the previous or next one of the menu's LEDs
+/// list ([`crate::menu::step_colours`]: "From profile", the default
+/// colours, each colour set, around), in RAM. The effect stays.
+pub fn colour_step(cfg: &mut Config, forward: bool) -> Outcome {
+    let next = crate::menu::step_colours(cfg.global.led_colours, forward);
+    cfg.edit_global(|g| g.led_colours = next);
+    Outcome { changed: true, message: Some(Message::Colour(next)), ..Outcome::default() }
 }
 
 /// A system action of the shift layer (Fn + key, M2 part C): the key's

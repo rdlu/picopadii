@@ -32,16 +32,25 @@ weight: 11
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
-| rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker) or a colour (configuration §7.1). |
+| rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker), a colour, a rumble blink, or a fast effect (configuration §7.1). |
+| rumble blink | The lights blink while the host rumbles: in the other half of each blink they go off, dim, to a colour or to a colour set's colours. The rumble strength sets the blink rate, the depth, or both. |
+| blink depth | How far a rumble blink goes from the lights' colour toward its other state, 0 to 255: 255 is all the way. |
+| fast effect | A `rumble_leds` value: `Rainbow`, `Chase` or `Ripple` runs at full speed, over the lights' colours, while the rumble lasts. |
 | frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
 | off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
-| colour set | A built-in LED effect (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell or a full set. |
+| effect | How the lights move: `Pressed`, `Static`, `Rainbow`, `Chase` or `Ripple`, with a speed. Since round 18 a choice of its own, next to the colours. |
+| colours | Which colours the lights use: the default colours, a colour set, or a custom preset's colours. Any effect runs with any colours. |
+| default colours | The colours of the M1 lights: the idle blue `000041` on each key and white under a pressed key. |
+| colour set | A built-in set of colours (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell or a full set. Before round 18 it was an effect of its own. |
+| custom preset | A user's colours in a preset slot: a colour per key and a pressed colour. Since round 18 it has no effect; an old preset keeps its old effect for old settings. |
+| old field | A config field from before a schema change that still decodes, with the same meaning, and that a save writes no more (the LED fields of before round 18). |
+| brightest colour | A key's colour scaled until its strongest channel is 255. `Chase` shows it on its head. |
 | shell | A colour set with one colour on every key, as a console's case. |
 | full set | A colour set with a body colour and a colour for some logical buttons. |
 | body colour | The colour of a key that has no colour of its own in a colour set. |
-| tint | The colour of a pressed key in a colour set: each channel halfway from the key's colour to 255. |
-| ripple ring | The circle that a key press starts in the `Ripple` effect. It grows from the key at the effect's speed, and a key lights while the ring passes it. |
+| tint | The colour of a pressed key with a colour set or a preset with no pressed colour: each channel halfway from the key's colour to 255. |
+| ripple ring | The circle that a key press starts in the `Ripple` effect (at most the newest 8; a ring goes when it has passed every key). It grows from the key at the effect's speed, and a key lights while the ring passes it. |
 | chase order | The keys with an LED, by x, then y: the order in which the `Chase` effect lights them. |
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 | perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |

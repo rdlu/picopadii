@@ -675,8 +675,9 @@ ID of its request; `0` is `Error`.
   (`profile[3].map[18]`, the key ID as in a validation error; also
   `shift`, `global.quick`, `global.boot_keys`); a field whose enum code
   is unknown and decodes as "not set" (`profile[3].socd`, `fn_tap`,
-  `leds`, `global.sidebar`, `default_mode`, `leds`, `led_fallback`,
-  `led_preset[n].effect`). `Done.ignored_more` (index 7, `true`) says
+  `leds`, `led_effect`, `led_colours`, `rumble_leds`, `global.sidebar`,
+  `default_mode`, `leds`, `led_fallback`, `led_effect`, `led_colours`,
+  `effect_fallback`, `colours_fallback`, `led_preset[n].effect`). `Done.ignored_more` (index 7, `true`) says
   that more than 8 were found and the rest are not listed; not set
   means none more (`ignored::Ignored { paths, more }`,
   `Done::set_ignored`).
@@ -701,7 +702,8 @@ ID of its request; `0` is `Error`.
   the 504 bytes after the header (`tests/sizes.rs`).
 - **Re-exports for a host:** `pad_proto::pad_config`, `crc32`, and the
   code enums that messages carry (`InputMode`, `Button`, `Direction`,
-  `KeyAction`, `LedEffect`, `LedRef`, `LedSetting`, `Rgb`). `Error`,
+  `KeyAction`, `LedEffect`, `EffectSpeed`, `ColourSet`, `LedColours`,
+  `Rgb`; round 18 removed `LedRef` and `LedSetting`). `Error`,
   `FrameError` and `ReadError` implement `core::error::Error`.
 
 **Errors** (`pad_proto::error`): `Error { code, text, path,
@@ -753,15 +755,16 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 
 **For the firmware side (`pad-rp/src/channel/`): the LED preset check
 (216).** `Apply` validates the config as it would be after the
-transaction: the staged sections over the live ones. Every
-`LedRef::Custom(n)` (a profile's `leds`, the game slot's, the global
-`led_fallback`) and `LedSetting::Custom(n)` (the global `leds`) must name
-a slot that holds a preset, counting a preset staged in the same
-transaction (pad-config's `check_presets`). Otherwise `Apply` fails with
-`216` and the path of the first such field (`profile[1].leds`), and
+transaction: the staged sections over the live ones. Every preset
+slot that an effect or colours field names (a profile's `led_effect`
+and `led_colours`, the game slot's, the global ones and the global
+fallbacks; an old field reads into these, configuration §7.1) must
+hold a preset, counting a preset staged in the same transaction
+(pad-config's `check_presets`). Otherwise `Apply` fails with `216` and
+the path of the first such field (`profile[1].led_colours`), and
 changes nothing. `ClearLedPreset` refuses the same way while any field
 names the slot, so no request reaches a state that `Apply` would refuse.
-The global `led_fallback` covers only a preset that is gone for another
+The global fallbacks cover only a preset that is gone for another
 reason (a flash record that could not be read).
 
 **The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
@@ -1068,7 +1071,7 @@ sparse record would keep.
 
 **A profile's LED fields and the custom presets (padctl,
 2026-10-28).** `padctl set profile N` does the same transaction on
-`Profile(N)`: the full record read, the edit (`leds`, `rumble_leds`),
+`Profile(N)`: the full record read, the edit (`led_effect`, `led_colours`, `rumble_leds`),
 `ProfileRecord::resolve`, one `Apply`, the `Save`. An empty slot
 (total 0) is refused before the write. `padctl preset put N` does it
 on `LedPreset(N)`; an empty slot starts from a record with no fields.

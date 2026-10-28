@@ -354,10 +354,10 @@ fn presets_named_must_exist() {
     let mut pad = Pad::boot(&mut flash);
     let t = pad.hello();
     let mut seq = 0;
-    let p = record(&ProfileRecord { leds: Some(LedRef::Custom(2)), ..profile_rec(SocdCode::Neutral) });
+    let p = record(&ProfileRecord { led_colours: Some(LedColours::Custom(2)), ..profile_rec(SocdCode::Neutral) });
     let f = pad.transaction(t, &mut seq, &[(SectionRef::Profile(1), &p)], false);
     let e = error_of(&f);
-    assert_eq!((code(&e), e.path.clone()), (Code::NoPreset, WireText::new("profile[1].leds")));
+    assert_eq!((code(&e), e.path.clone()), (Code::NoPreset, WireText::new("profile[1].led_colours")));
     // With the preset in the same transaction: fine.
     let preset =
         record(&LedPresetRecord { schema: Some(SCHEMA_VERSION), name: WireText::new("Fire"), ..Default::default() });
@@ -374,7 +374,7 @@ fn presets_named_must_exist() {
     // In use: not cleared.
     seq += 1;
     let e = pad.error(t, seq, &Request::ClearLedPreset(ClearLedPreset { slot: 2 }));
-    assert_eq!((code(&e), e.path.clone()), (Code::NoPreset, WireText::new("profile[1].leds")));
+    assert_eq!((code(&e), e.path.clone()), (Code::NoPreset, WireText::new("profile[1].led_colours")));
     seq += 1;
     pad.done(t, seq, &Request::ClearProfile(ClearProfile { slot: 1 }));
     seq += 1;

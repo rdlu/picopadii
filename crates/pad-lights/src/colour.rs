@@ -38,6 +38,16 @@ pub(crate) fn quarter(c: Rgb) -> Rgb {
     map(c, |v| v / 4)
 }
 
+/// The colour at its brightest: each channel scaled so the strongest is
+/// 255 (the chase's head). Dark stays dark. `0x000041` gives `0x0000FF`.
+pub(crate) fn bright(c: Rgb) -> Rgb {
+    let top = u32::from(c.r().max(c.g()).max(c.b()));
+    if top == 0 {
+        return c;
+    }
+    map(c, |v| v * 255 / top)
+}
+
 /// `a` to `b` by `f` / 256 (`f` below 256).
 pub(crate) fn blend(a: Rgb, b: Rgb, f: u32) -> Rgb {
     let mix = |x: u8, y: u8| byte((u32::from(x) * (256 - f) + u32::from(y) * f) / 256);

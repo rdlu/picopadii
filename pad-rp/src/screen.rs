@@ -52,7 +52,7 @@
 
 use crate::config_service::{self, LayerView};
 use crate::layer::{self, Labels, Page, Which};
-use crate::menu::{self, Entry, LedRow, Look, MenuPage};
+use crate::menu::{self, Entry, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::zen::{self, Calm, Panel};
@@ -604,29 +604,32 @@ impl Main {
                 let note = [Part::Text("applies at next plug-in")];
                 pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Default mode"), &rows, usize::from(at), 0, &note)
             }
-            MenuPage::Leds { row, from, at, brightness } => {
-                let choices = menu::led_choices(from);
-                let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
+            MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness } => {
                 // Every choice's name: the page's font fits them all, so it
                 // does not change with Left/Right (N15).
-                let names: heapless::Vec<heapless::String<16>, { menu::LED_CHOICES }> =
-                    choices.iter().map(|c| menu::led_name(*c)).collect();
-                let names: heapless::Vec<&str, { menu::LED_CHOICES }> =
-                    names.iter().map(heapless::string::StringInner::as_str).collect();
+                let effects: heapless::Vec<heapless::String<16>, { menu::EFFECT_CHOICES }> =
+                    menu::effect_choices(effect_from).iter().map(|c| menu::effect_name(*c)).collect();
+                let effects: heapless::Vec<&str, { menu::EFFECT_CHOICES }> =
+                    effects.iter().map(heapless::string::StringInner::as_str).collect();
+                let sets: heapless::Vec<heapless::String<16>, { menu::COLOUR_CHOICES }> =
+                    menu::colour_choices(colours_from).iter().map(|c| menu::colours_name(*c)).collect();
+                let sets: heapless::Vec<&str, { menu::COLOUR_CHOICES }> =
+                    sets.iter().map(heapless::string::StringInner::as_str).collect();
+                let rows = [
+                    ValueRow {
+                        label: pad_screen::menu::EFFECT,
+                        value: effects.get(usize::from(effect)).copied().unwrap_or(""),
+                        choices: &effects,
+                    },
+                    ValueRow {
+                        label: pad_screen::menu::COLOURS,
+                        value: sets.get(usize::from(colours)).copied().unwrap_or(""),
+                        choices: &sets,
+                    },
+                ];
                 let level = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
-                let selected = usize::from(row == LedRow::Brightness);
-                pad_screen::draw_leds_page(
-                    fb,
-                    theme,
-                    title(&SUN_BAR, "LEDs"),
-                    selected,
-                    &name,
-                    &names,
-                    &level,
-                    cells,
-                    &keep,
-                )
+                pad_screen::draw_leds_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, cells, &keep)
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());

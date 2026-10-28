@@ -1,13 +1,15 @@
 //! Golden frames: each expected LED value comes from the effect's rule
-//! (M3 plan, part B; the rules in `pad-lights`' docs), worked out by
-//! hand in the comments, not from the composer's output.
+//! (M3 plan, part B; the effect and colours split of round 18; the rules
+//! in `pad-lights`' docs), worked out by hand in the comments, not from
+//! the composer's output. Most frames are at brightness 100, where the
+//! curve gives each value as it is.
 
 use pad_boards::haute42_cosmox::{S16, keys};
 use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Size, Status};
-use pad_config::{KeyMap, LedEffect, LedPreset, Rgb, RumbleLeds, factory_default};
+use pad_config::{BlinkBy, ColourSet, EffectSpeed, KeyMap, LedEffect, LedPreset, Rgb, RumbleLeds, factory_default};
 use pad_core::{Action, Buttons, PinMap};
 use pad_lights::sets::colour_set;
-use pad_lights::{CAPS_MARK, Choice, Input, KeySet, Layout, Rgb8, Ripples, Theme, compose};
+use pad_lights::{CAPS_MARK, Colours, Input, KeySet, Layout, Look, MAX_RINGS, Motion, Rgb8, Theme, compose};
 
 const NO_LABELS: Labels = Labels { xbox: None, ps: None, switch: None };
 
@@ -45,16 +47,37 @@ fn s16_pins() -> PinMap {
     factory_default(&S16).to_runtime(&S16).0
 }
 
+/// LINE's pins: key 0 (GPIO 0) gives east; the others nothing.
+fn line_pins() -> PinMap {
+    PinMap::empty().with(0, Action::Button(Buttons::EAST))
+}
+
 fn s16_index(id: KeyId) -> usize {
     Layout::new(&S16).index(id).unwrap()
 }
 
-fn frame<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples, input: Input) -> [Rgb8; N] {
-    compose(layout, theme, ripples, &input)
+/// `effect` at 50 % with `colours`, rumble blink off (the default).
+fn look(effect: LedEffect, colours: Colours<'_>) -> Look<'_> {
+    Look { effect: EffectSpeed::new(effect), colours, rumble: RumbleLeds::DEFAULT }
 }
 
-fn line_frame(theme: &Theme, ripples: &Ripples, now: u32) -> [Rgb8; 4] {
-    frame(&Layout::new(&LINE), theme, ripples, Input::new(now, KeySet::EMPTY, 100))
+fn new_theme(layout: &Layout, effect: LedEffect, colours: Colours<'_>, pins: &PinMap) -> Theme {
+    Theme::new(layout, look(effect, colours), pins)
+}
+
+fn frame<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, input: Input) -> [Rgb8; N] {
+    compose(layout, theme, motion, &input)
+}
+
+fn line_frame(theme: &Theme, motion: &Motion, now: u32) -> [Rgb8; 4] {
+    frame(&Layout::new(&LINE), theme, motion, Input::new(now, KeySet::EMPTY, 100))
+}
+
+/// Updates `motion` for a frame of `input` on LINE, then composes it.
+fn line_step(theme: &Theme, motion: &mut Motion, input: Input) -> [Rgb8; 4] {
+    let l = Layout::new(&LINE);
+    motion.update(&l, theme, &input);
+    compose(&l, theme, motion, &input)
 }
 
 // --- The layout ----------------------------------------------------------
@@ -79,46 +102,48 @@ fn pins_give_key_indexes() {
     assert_eq!(set, KeySet::EMPTY.with(s16_index(keys::B1)).with(s16_index(keys::TURBO)));
 }
 
-// --- Pressed and Static ---------------------------------------------------
+// --- Pressed and Static, the default colours --------------------------------
 
 /// The M1 lights at the default 67 % (perceived, CIE L*): Y(67) =
 /// ((67 + 16) / 116)³ = 0.3663; idle 0x41 × 0.3663 = 23.8, so 24; white
-/// 255 × 0.3663 = 93.4, so 93 (M1 96, M2 94). B1 is LED 8.
+/// 255 × 0.3663 = 93.4, so 93 (M1 96, M2 94). B1 is LED 8. Pressed with
+/// the default colours looks as before the split.
 #[test]
 fn pressed_is_the_m1_behaviour() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Default, &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::B1));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 67));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 67));
     let mut want = [Rgb8::new(0, 0, 24); 16];
     want[8] = Rgb8::new(93, 93, 93);
     assert_eq!(f, want);
     // Brightness 0: dark; over 100: as 100 (0x41 = 65).
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 0));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 0));
     assert_eq!(f, [Rgb8::OFF; 16]);
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, KeySet::EMPTY, 200));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, KeySet::EMPTY, 200));
     assert_eq!(f, [Rgb8::new(0, 0, 65); 16]);
     // 10 %: Y(10) = (26 / 116)³ = 0.01126; white 2.87, so 3; idle 0.73,
     // so 1.
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 10));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 10));
     let mut want = [Rgb8::new(0, 0, 1); 16];
     want[8] = Rgb8::new(3, 3, 3);
     assert_eq!(f, want);
     // 1 %: Y(1) = 1 / 903.3; white 0.28 and idle 0.07 round to 0, but a
     // lit key stays lit: its strongest channels show 1.
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 1));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 1));
     let mut want = [Rgb8::new(0, 0, 1); 16];
     want[8] = Rgb8::new(1, 1, 1);
     assert_eq!(f, want);
 }
 
-/// Proposal 2: every key the idle blue, and a press changes nothing.
+/// Static with the default colours: every key the idle blue, and a press
+/// changes nothing.
 #[test]
 fn static_is_the_idle_blue() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Static), &s16_pins());
+    let theme = new_theme(&l, LedEffect::Static, Colours::Default, &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::B1));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(5000, pressed, 67));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(5000, pressed, 67));
     assert_eq!(f, [Rgb8::new(0, 0, 24); 16]);
 }
 
@@ -126,21 +151,22 @@ fn static_is_the_idle_blue() {
 #[test]
 fn leds_with_no_key_are_dark() {
     let l = Layout::new(&LINE);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &PinMap::empty());
-    let f: [Rgb8; 6] = frame(&l, &theme, &Ripples::new(), Input::new(0, KeySet::EMPTY, 100));
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Default, &PinMap::empty());
+    let f: [Rgb8; 6] = frame(&l, &theme, &Motion::new(), Input::new(0, KeySet::EMPTY, 100));
     let idle = Rgb8::new(0, 0, 0x41);
     assert_eq!(f, [idle, idle, idle, idle, Rgb8::OFF, Rgb8::OFF]);
 }
 
 // --- Rainbow --------------------------------------------------------------
 
-/// LINE: `across` = x × 255 / 300 = 0, 85, 170, 255. Six palette colours,
-/// so u = across × 6 = 0, 510, 1020, 1530 (of 1536); colour u / 256,
-/// blended by (u % 256) / 256 into the next.
+/// LINE: `across` = x × 255 / 300 = 0, 85, 170, 255. Six palette colours
+/// (the default colours: the wheel), so u = across × 6 = 0, 510, 1020,
+/// 1530 (of 1536); colour u / 256, blended by (u % 256) / 256 into the
+/// next.
 #[test]
 fn rainbow_follows_x_not_the_chain() {
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Builtin(LedEffect::Rainbow), &PinMap::empty());
-    let f = line_frame(&theme, &Ripples::new(), 0);
+    let theme = new_theme(&Layout::new(&LINE), LedEffect::Rainbow, Colours::Default, &PinMap::empty());
+    let f = line_frame(&theme, &Motion::new(), 0);
     // Key 0: u 0, red. LED 3.
     assert_eq!(f[3], rgb(0xFF0000));
     // Key 1: u 510, yellow → green by 254: r = 255 × 2 / 256 = 1.
@@ -157,26 +183,71 @@ fn rainbow_follows_x_not_the_chain() {
 /// of u 1152 was right of key 0 before: the rainbow moves right.
 #[test]
 fn rainbow_moves_right() {
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Builtin(LedEffect::Rainbow), &PinMap::empty());
-    let f = line_frame(&theme, &Ripples::new(), 1000);
+    let theme = new_theme(&Layout::new(&LINE), LedEffect::Rainbow, Colours::Default, &PinMap::empty());
+    let f = line_frame(&theme, &Motion::new(), 1000);
     assert_eq!(f[3], Rgb8::new(127, 0, 255));
     // One whole cycle later: as at 0.
-    assert_eq!(line_frame(&theme, &Ripples::new(), 4000), line_frame(&theme, &Ripples::new(), 0));
+    assert_eq!(line_frame(&theme, &Motion::new(), 4000), line_frame(&theme, &Motion::new(), 0));
+}
+
+/// Rainbow over Four Colours: the palette is the set's colours, the body
+/// first: grey 606060, then east red FF0000, south yellow FFC000, north
+/// blue 0000FF, west green 00C000 (the set's order). Five colours: u =
+/// across × 5 = 0, 425, 850, 1275 (of 1280).
+#[test]
+fn rainbow_cycles_a_sets_colours() {
+    let theme = new_theme(&Layout::new(&LINE), LedEffect::Rainbow, Colours::Set(ColourSet::FourColours), &line_pins());
+    let f = line_frame(&theme, &Motion::new(), 0);
+    // Key 0: u 0, the body.
+    assert_eq!(f[3], rgb(0x606060));
+    // Key 1: u 425, red → yellow by 169: g = 192 × 169 / 256 = 126.8, so
+    // 126.
+    assert_eq!(f[2], Rgb8::new(255, 126, 0));
+    // Key 2: u 850, blue → green by 82: g = 192 × 82 / 256 = 61.5, so 61;
+    // b = 255 × 174 / 256 = 173.3, so 173.
+    assert_eq!(f[1], Rgb8::new(0, 61, 173));
+    // Key 3: u 1275, green → grey by 251: r = 96 × 251 / 256 = 94.1; g =
+    // (192 × 5 + 96 × 251) / 256 = 97.9; b = 94.1.
+    assert_eq!(f[0], Rgb8::new(94, 97, 94));
+    // A shell runs between its colour and a quarter of it: Grape 6A0DAD
+    // and 1A032B; key 0 shows the first.
+    let grape = theme_of(LedEffect::Rainbow, Colours::Set(ColourSet::Grape));
+    assert_eq!(line_frame(&grape, &Motion::new(), 0)[3], rgb(0x6A0DAD));
+    // u 255 (key 3, two colours: 255 × 2 = 510 − 256): quarter → grape
+    // by 254: r = (26 × 2 + 106 × 254) / 256 = 105.4; g = (3 × 2 + 13 ×
+    // 254) / 256 = 12.9; b = (43 × 2 + 173 × 254) / 256 = 171.98, so 171.
+    assert_eq!(line_frame(&grape, &Motion::new(), 0)[0], Rgb8::new(105, 12, 171));
+}
+
+fn theme_of(effect: LedEffect, colours: Colours<'_>) -> Theme {
+    new_theme(&Layout::new(&LINE), effect, colours, &line_pins())
 }
 
 // --- Chase ------------------------------------------------------------------
 
-/// Speed 50: one key each 10 000 / 50 = 200 ms, in x order. The head is
-/// 0x0000FF, the others a quarter: 0x3F.
+/// Speed 50: one key each 10 000 / 50 = 200 ms, in x order. With the
+/// default colours the head is the idle blue at its brightest, 0x0000FF,
+/// the others a quarter: 0x3F (as before the split).
 #[test]
 fn chase_runs_in_position_order() {
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Builtin(LedEffect::Chase), &PinMap::empty());
+    let theme = new_theme(&Layout::new(&LINE), LedEffect::Chase, Colours::Default, &PinMap::empty());
     let (head, rest) = (Rgb8::new(0, 0, 255), Rgb8::new(0, 0, 63));
     // 0 ms: key 0 (LED 3). 450 ms: step 2, key 2 (LED 1). 800 ms: step
     // 4, back to key 0.
-    assert_eq!(line_frame(&theme, &Ripples::new(), 0), [rest, rest, rest, head]);
-    assert_eq!(line_frame(&theme, &Ripples::new(), 450), [rest, head, rest, rest]);
-    assert_eq!(line_frame(&theme, &Ripples::new(), 800), [rest, rest, rest, head]);
+    assert_eq!(line_frame(&theme, &Motion::new(), 0), [rest, rest, rest, head]);
+    assert_eq!(line_frame(&theme, &Motion::new(), 450), [rest, head, rest, rest]);
+    assert_eq!(line_frame(&theme, &Motion::new(), 800), [rest, rest, rest, head]);
+}
+
+/// Chase over Four Colours: each key at its brightest as the head passes,
+/// a quarter of that otherwise. Key 0 red FF0000 (quarter 3F0000); the
+/// body 606060 at its brightest is white (quarter 3F3F3F).
+#[test]
+fn chase_lights_each_key_in_its_own_colour() {
+    let theme = theme_of(LedEffect::Chase, Colours::Set(ColourSet::FourColours));
+    let grey = rgb(0x3F3F3F);
+    assert_eq!(line_frame(&theme, &Motion::new(), 0), [grey, grey, grey, rgb(0xFF0000)]);
+    assert_eq!(line_frame(&theme, &Motion::new(), 250), [grey, grey, rgb(0xFFFFFF), rgb(0x3F0000)]);
 }
 
 /// The S16's keys with an LED, by x then y (the model file): left
@@ -188,10 +259,10 @@ fn chase_runs_in_position_order() {
 #[test]
 fn chase_on_the_s16() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Chase), &s16_pins());
+    let theme = new_theme(&l, LedEffect::Chase, Colours::Default, &s16_pins());
     let order = [0, 15, 1, 12, 2, 3, 4, 8, 13, 14, 5, 9, 6, 10, 7, 11];
     for (step, led) in order.iter().enumerate() {
-        let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(200 * step as u32, KeySet::EMPTY, 100));
+        let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(200 * step as u32, KeySet::EMPTY, 100));
         let lit: Vec<usize> = (0..16).filter(|i| f[*i] == Rgb8::new(0, 0, 255)).collect();
         assert_eq!(lit, [*led], "step {step}");
     }
@@ -201,48 +272,89 @@ fn chase_on_the_s16() {
 
 /// Speed 50: the radius grows 50 × 2 / 25 = 4 tenths of a mm per ms. The
 /// ring is 100 (the large diameter) wide on each side. Keys at 0, 100,
-/// 200, 300 from key 0.
+/// 200, 300 from key 0. The default colours: a white ring over the idle
+/// blue (as before the split).
 #[test]
 fn ripple_rings_spread_from_the_press() {
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Builtin(LedEffect::Ripple), &PinMap::empty());
-    let (idle, ring) = (Rgb8::new(0, 0, 0x41), Rgb8::new(255, 255, 255));
     let l = Layout::new(&LINE);
-    let mut ripples = Ripples::new();
-    ripples.update(l.keys_from_pins(1 << 0), 1000);
+    let theme = new_theme(&l, LedEffect::Ripple, Colours::Default, &PinMap::empty());
+    let (idle, ring) = (Rgb8::new(0, 0, 0x41), Rgb8::new(255, 255, 255));
+    let mut m = Motion::new();
+    let at = |now, pins| Input::new(now, l.keys_from_pins(pins), 100);
     // r 0: keys within 100: keys 0 and 1 (LEDs 3, 2).
-    assert_eq!(line_frame(&theme, &ripples, 1000), [idle, idle, ring, ring]);
+    assert_eq!(line_step(&theme, &mut m, at(1000, 1)), [idle, idle, ring, ring]);
     // r 200: 100 to 300: keys 1, 2, 3.
-    assert_eq!(line_frame(&theme, &ripples, 1050), [ring, ring, ring, idle]);
+    assert_eq!(line_step(&theme, &mut m, at(1050, 1)), [ring, ring, ring, idle]);
     // r 400: 300 to 500: key 3.
-    assert_eq!(line_frame(&theme, &ripples, 1100), [ring, idle, idle, idle]);
-    // r 800: none.
-    assert_eq!(line_frame(&theme, &ripples, 1200), [idle; 4]);
+    assert_eq!(line_step(&theme, &mut m, at(1100, 1)), [ring, idle, idle, idle]);
+    assert_eq!(m.rings(), 1);
+    // r 404: past key 0's reach (300) and the width (100): dropped.
+    assert_eq!(line_step(&theme, &mut m, at(1101, 1)), [idle; 4]);
+    assert_eq!(m.rings(), 0);
     // A held key starts no new ring; a new press does.
-    ripples.update(l.keys_from_pins(1 << 0), 1200);
-    assert_eq!(line_frame(&theme, &ripples, 1200), [idle; 4]);
-    ripples.update(l.keys_from_pins(0), 1210);
-    ripples.update(l.keys_from_pins(1 << 3), 1220);
+    assert_eq!(line_step(&theme, &mut m, at(1200, 1)), [idle; 4]);
+    line_step(&theme, &mut m, at(1210, 0));
     // From key 3 at r 0: keys 3 and 2 (LEDs 0, 1).
-    assert_eq!(line_frame(&theme, &ripples, 1220), [ring, ring, idle, idle]);
+    assert_eq!(line_step(&theme, &mut m, at(1220, 1 << 3)), [ring, ring, idle, idle]);
+}
+
+/// Ripple over Four Colours: each key its colour, and the ring lights a
+/// key in its tint: key 0 red FF0000 → FF7F7F; the body 606060 → 96 +
+/// 159 / 2 = 175, AFAFAF.
+#[test]
+fn ripple_rings_in_the_keys_colours() {
+    let theme = theme_of(LedEffect::Ripple, Colours::Set(ColourSet::FourColours));
+    let mut m = Motion::new();
+    let grey = rgb(0x606060);
+    let f = line_step(&theme, &mut m, Input::new(1000, KeySet::EMPTY.with(0), 100));
+    assert_eq!(f, [grey, grey, rgb(0xAFAFAF), rgb(0xFF7F7F)]);
+}
+
+/// At most the newest eight rings (round 18 T1): a ninth press takes the
+/// oldest one's place. A pad at rest has no ring once they leave the
+/// plate: the ring work of a frame is then none.
+#[test]
+fn rings_are_capped_and_leave() {
+    let l = Layout::new(&S16);
+    let theme = new_theme(&l, LedEffect::Ripple, Colours::Default, &s16_pins());
+    let mut m = Motion::new();
+    for k in 0..12 {
+        let input = Input::new(k * 10, KeySet::EMPTY.with(k as usize), 100);
+        m.update(&l, &theme, &input);
+        assert_eq!(m.rings(), (k as usize + 1).min(MAX_RINGS));
+    }
+    // The S16's farthest pair is about 180 mm apart: at 0.4 m/s every
+    // ring is past it and its width within about 0.5 s.
+    let rest = Input::new(1000, KeySet::EMPTY, 100);
+    m.update(&l, &theme, &rest);
+    assert_eq!(m.rings(), 0);
+    let f: [Rgb8; 16] = compose(&l, &theme, &m, &rest);
+    assert_eq!(f, [Rgb8::new(0, 0, 0x41); 16]);
 }
 
 // --- Colour sets ------------------------------------------------------------
 
-/// Four Colours on the S16's factory profile: B1 south (LED 8) yellow, B2
-/// east (LED 9) red, B3 west (LED 4) green, B4 north (LED 5) blue; the
-/// other keys the body. A pressed key: each channel halfway to 255.
+/// Four Colours with Pressed on the S16's factory profile: B1 south (LED
+/// 8) yellow, B2 east (LED 9) red, B3 west (LED 4) green, B4 north (LED
+/// 5) blue; the other keys the body. A pressed key: each channel halfway
+/// to 255. This is the old `[0, 16]` look.
 #[test]
 fn four_colours_follow_the_logical_button() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::FourColours), &s16_pins());
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Set(ColourSet::FourColours), &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::B2));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 100));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 100));
     let mut want = [rgb(0x606060); 16];
     want[8] = rgb(0xFFC000);
     // Red pressed: (255, 0 + 255 / 2, 0 + 255 / 2).
     want[9] = rgb(0xFF7F7F);
     want[4] = rgb(0x00C000);
     want[5] = rgb(0x0000FF);
+    assert_eq!(f, want);
+    // Static: the same colours, and a press changes nothing.
+    let theme = new_theme(&l, LedEffect::Static, Colours::Set(ColourSet::FourColours), &s16_pins());
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 100));
+    want[9] = rgb(0xFF0000);
     assert_eq!(f, want);
 }
 
@@ -252,18 +364,19 @@ fn four_colours_follow_the_logical_button() {
 fn a_remapped_key_takes_its_buttons_colour() {
     let l = Layout::new(&S16);
     let pins = s16_pins().with(6, Action::Button(Buttons::EAST)).with(7, Action::None);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::FourColours), &pins);
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, KeySet::EMPTY, 100));
+    let theme = new_theme(&l, LedEffect::Static, Colours::Set(ColourSet::FourColours), &pins);
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, KeySet::EMPTY, 100));
     assert_eq!((f[8], f[9]), (rgb(0xFF0000), rgb(0x606060)));
 }
 
-/// A shell: one colour on every key; a pressed key in its tint.
+/// A shell: one colour on every key; with Pressed a pressed key in its
+/// tint.
 #[test]
 fn a_shell_is_one_colour() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Grape), &s16_pins());
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Set(ColourSet::Grape), &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::LEFT));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 100));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 100));
     let mut want = [rgb(0x6A0DAD); 16];
     // 0x6A + (0xFF − 0x6A) / 2 = 106 + 74 = 180 (0xB4); 0x0D + 121 = 0x86;
     // 0xAD + 41 = 0xD6.
@@ -271,20 +384,14 @@ fn a_shell_is_one_colour() {
     assert_eq!(f, want);
 }
 
-/// Every set: a shell has no button colours, a full set has some; a
-/// non-set code has none. The kinds as the M3 plan's table says.
+/// Every set: a shell has no button colours, a full set has some. The
+/// kinds as the M3 plan's table says.
 #[test]
 fn every_colour_set_has_its_kind() {
-    use LedEffect::*;
+    use ColourSet::*;
     let shells = [Grape, ClearPurple, Glacier, ClearPink, Indigo];
-    let full = [FourColours, Symbols, Lavender, DotMatrix, Brick, Primary, BigGreen, Jewels];
-    for e in LedEffect::ALL {
-        let set = colour_set(e);
-        assert_eq!(set.is_some(), !e.is_animation(), "{e:?}");
-        if let Some(set) = set {
-            assert_eq!(set.is_shell(), shells.contains(&e), "{e:?}");
-            assert!(shells.contains(&e) || full.contains(&e), "{e:?}");
-        }
+    for s in ColourSet::ALL {
+        assert_eq!(colour_set(s).is_shell(), shells.contains(&s), "{s:?}");
     }
 }
 
@@ -292,47 +399,49 @@ fn every_colour_set_has_its_kind() {
 /// and west lavender.
 #[test]
 fn lavender_faces() {
-    let set = colour_set(LedEffect::Lavender).unwrap();
+    let set = colour_set(ColourSet::Lavender);
     let c = |b| set.colour(Action::Button(b));
     assert_eq!((c(Buttons::SOUTH), c(Buttons::EAST)), (Rgb(0x501490), Rgb(0x501490)));
     assert_eq!((c(Buttons::NORTH), c(Buttons::WEST)), (Rgb(0xB48CFF), Rgb(0xB48CFF)));
     assert_eq!(set.colour(Action::None), set.body);
 }
 
-// --- Custom presets ---------------------------------------------------------
+// --- Custom presets: colours only --------------------------------------------
 
-fn preset(effect: LedEffect, colours: &[(u8, u32)], pressed: Option<u32>) -> LedPreset {
+fn preset(colours: &[(u8, u32)], pressed: Option<u32>) -> LedPreset {
     let mut map = KeyMap::new();
     for (k, c) in colours {
         map.set(KeyId(*k), Rgb(*c)).unwrap();
     }
-    LedPreset { colours: map, effect, pressed: pressed.map(Rgb), ..LedPreset::default() }
+    LedPreset { colours: map, pressed: pressed.map(Rgb), ..LedPreset::default() }
 }
 
 /// `Pressed` over the preset's colours: an unnamed key is dark; the
-/// preset's pressed colour under a pressed key.
+/// preset's pressed colour under a pressed key; with none, a tint of the
+/// key's colour.
 #[test]
 fn custom_pressed_uses_its_colours() {
-    let p = preset(LedEffect::Pressed, &[(0, 0x112233), (2, 0x445566)], Some(0x102030));
+    let p = preset(&[(0, 0x112233), (2, 0x445566)], Some(0x102030));
     let l = Layout::new(&LINE);
-    let theme = Theme::new(&l, Choice::Custom(&p), &PinMap::empty());
-    let f: [Rgb8; 4] = frame(&l, &theme, &Ripples::new(), Input::new(0, l.keys_from_pins(1 << 2 | 1 << 3), 100));
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Custom(&p), &PinMap::empty());
+    let f: [Rgb8; 4] = frame(&l, &theme, &Motion::new(), Input::new(0, l.keys_from_pins(1 << 2 | 1 << 3), 100));
     // Key 3 (LED 0) unnamed but pressed: the pressed colour.
     assert_eq!(f, [rgb(0x102030), rgb(0x102030), Rgb8::OFF, rgb(0x112233)]);
-    // No pressed colour: `Pressed`'s own white.
-    let p = preset(LedEffect::Pressed, &[(0, 0x112233)], None);
-    let theme = Theme::new(&l, Choice::Custom(&p), &PinMap::empty());
-    let f: [Rgb8; 4] = frame(&l, &theme, &Ripples::new(), Input::new(0, l.keys_from_pins(1 << 0), 100));
-    assert_eq!(f[3], rgb(0xFFFFFF));
+    // No pressed colour: the tint, 0x11 + 0xEE / 2 = 0x88, 0x22 + 0x6E =
+    // 0x90, 0x33 + 0x66 = 0x99; an unnamed key's tint is 7F7F7F.
+    let p = preset(&[(0, 0x112233)], None);
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Custom(&p), &PinMap::empty());
+    let f: [Rgb8; 4] = frame(&l, &theme, &Motion::new(), Input::new(0, l.keys_from_pins(1 << 0 | 1 << 1), 100));
+    assert_eq!((f[3], f[2]), (rgb(0x889099), rgb(0x7F7F7F)));
 }
 
-/// `Static` with no pressed colour: a press changes nothing.
+/// `Static`: a press changes nothing.
 #[test]
 fn custom_static_ignores_a_press() {
-    let p = preset(LedEffect::Static, &[(1, 0x00FF00)], None);
+    let p = preset(&[(1, 0x00FF00)], None);
     let l = Layout::new(&LINE);
-    let theme = Theme::new(&l, Choice::Custom(&p), &PinMap::empty());
-    let f: [Rgb8; 4] = frame(&l, &theme, &Ripples::new(), Input::new(0, l.keys_from_pins(0b1111), 100));
+    let theme = new_theme(&l, LedEffect::Static, Colours::Custom(&p), &PinMap::empty());
+    let f: [Rgb8; 4] = frame(&l, &theme, &Motion::new(), Input::new(0, l.keys_from_pins(0b1111), 100));
     assert_eq!(f, [Rgb8::OFF, Rgb8::OFF, rgb(0x00FF00), Rgb8::OFF]);
 }
 
@@ -341,9 +450,9 @@ fn custom_static_ignores_a_press() {
 /// 512 steps. u = across × 2 = 0, 170, 340, 510.
 #[test]
 fn custom_rainbow_blends_its_colours() {
-    let p = preset(LedEffect::Rainbow, &[(3, 0x0000FF), (1, 0xFF0000)], None);
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Custom(&p), &PinMap::empty());
-    let f = line_frame(&theme, &Ripples::new(), 0);
+    let p = preset(&[(3, 0x0000FF), (1, 0xFF0000)], None);
+    let theme = new_theme(&Layout::new(&LINE), LedEffect::Rainbow, Colours::Custom(&p), &PinMap::empty());
+    let f = line_frame(&theme, &Motion::new(), 0);
     // u 0: red.
     assert_eq!(f[3], rgb(0xFF0000));
     // u 170: red → blue by 170: r = 255 × 86 / 256 = 85, b = 255 × 170 /
@@ -356,30 +465,32 @@ fn custom_rainbow_blends_its_colours() {
     assert_eq!(f[0], Rgb8::new(253, 0, 1));
 }
 
-/// The chase over the preset's colours at its own speed (100: 100 ms a
-/// key); the ripple's ring in the preset's pressed colour.
+/// The chase over the preset's colours at the effect's speed (100: 100
+/// ms a key); the ripple's ring in the preset's pressed colour.
 #[test]
 fn custom_chase_and_ripple() {
-    let mut p = preset(LedEffect::Chase, &[(0, 0x0000FF), (1, 0x00FF00), (2, 0xFF0000)], None);
-    p.speed = 100;
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Custom(&p), &PinMap::empty());
-    // 150 ms: step 1, key 1 (LED 2) full; key 3 named nothing: dark.
-    assert_eq!(line_frame(&theme, &Ripples::new(), 150), [Rgb8::OFF, rgb(0x3F0000), rgb(0x00FF00), rgb(0x00003F)]);
-    // Speed 0: still, the head stays on the first key.
-    p.speed = 0;
-    let theme = Theme::new(&Layout::new(&LINE), Choice::Custom(&p), &PinMap::empty());
-    assert_eq!(line_frame(&theme, &Ripples::new(), 150), [Rgb8::OFF, rgb(0x3F0000), rgb(0x003F00), rgb(0x0000FF)]);
-
-    let p = preset(LedEffect::Ripple, &[(0, 0x000010), (3, 0x000010)], Some(0xFF8000));
+    let p = preset(&[(0, 0x0000FF), (1, 0x00FF00), (2, 0xFF0000)], None);
     let l = Layout::new(&LINE);
-    let theme = Theme::new(&l, Choice::Custom(&p), &PinMap::empty());
-    let mut ripples = Ripples::new();
-    ripples.update(l.keys_from_pins(1 << 0), 0);
-    ripples.update(KeySet::EMPTY, 10);
+    let at = |speed| Look {
+        effect: EffectSpeed { effect: LedEffect::Chase, speed },
+        colours: Colours::Custom(&p),
+        rumble: RumbleLeds::DEFAULT,
+    };
+    let theme = Theme::new(&l, at(100), &PinMap::empty());
+    // 150 ms: step 1, key 1 (LED 2) full; key 3 named nothing: dark.
+    assert_eq!(line_frame(&theme, &Motion::new(), 150), [Rgb8::OFF, rgb(0x3F0000), rgb(0x00FF00), rgb(0x00003F)]);
+    // Speed 0: still, the head stays on the first key.
+    let theme = Theme::new(&l, at(0), &PinMap::empty());
+    assert_eq!(line_frame(&theme, &Motion::new(), 150), [Rgb8::OFF, rgb(0x3F0000), rgb(0x003F00), rgb(0x0000FF)]);
+
+    let p = preset(&[(0, 0x000010), (3, 0x000010)], Some(0xFF8000));
+    let theme = new_theme(&l, LedEffect::Ripple, Colours::Custom(&p), &PinMap::empty());
+    let mut m = Motion::new();
+    line_step(&theme, &mut m, Input::new(0, KeySet::EMPTY.with(0), 100));
     // 50 ms at speed 50: r 200, keys 1, 2, 3 in the ring. Key 0 is
     // released: its own colour.
     let ring = rgb(0xFF8000);
-    assert_eq!(line_frame(&theme, &ripples, 50), [ring, ring, ring, rgb(0x000010)]);
+    assert_eq!(line_step(&theme, &mut m, Input::new(50, KeySet::EMPTY, 100)), [ring, ring, ring, rgb(0x000010)]);
 }
 
 // --- Marks and forced-off keys ----------------------------------------------
@@ -391,35 +502,53 @@ fn marks_and_forced_off_keys() {
     let l = Layout::new(&S16);
     let b1 = s16_index(keys::B1);
     for e in LedEffect::ALL {
-        let theme = Theme::new(&l, Choice::Builtin(e), &s16_pins());
-        let mut input = Input::new(1234, KeySet::EMPTY.with(b1), 100);
-        input.caps = KeySet::EMPTY.with(b1);
-        let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
-        assert_eq!(f[8], rgb(CAPS_MARK.0), "{e:?}");
-        input.off = KeySet::EMPTY.with(b1);
-        let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
-        assert_eq!(f[8], Rgb8::OFF, "{e:?}");
+        for c in [Colours::Default, Colours::Set(ColourSet::Jewels)] {
+            let theme = new_theme(&l, e, c, &s16_pins());
+            let mut input = Input::new(1234, KeySet::EMPTY.with(b1), 100);
+            input.caps = KeySet::EMPTY.with(b1);
+            let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), input);
+            assert_eq!(f[8], rgb(CAPS_MARK.0), "{e:?}");
+            input.off = KeySet::EMPTY.with(b1);
+            let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), input);
+            assert_eq!(f[8], Rgb8::OFF, "{e:?}");
+        }
     }
 }
 
-// --- Rumble (part E) ------------------------------------------------------------
+// --- Rumble (part E; the blinks of round 18) --------------------------------
 
-/// `Pressed` on the S16 with B1 (LED 8) pressed: B1 white, every other
-/// key (B2 is LED 9) the idle blue `000041`.
-fn rumble_frame(rumble: u8, rumble_leds: RumbleLeds, brightness: u8) -> [Rgb8; 16] {
+/// `Pressed` with the default colours on the S16, B1 (LED 8) pressed: B1
+/// white, every other key (B2 is LED 9) the idle blue `000041`. The
+/// motion is updated for the frame at `now`.
+fn rumble_at(m: &mut Motion, rumble_leds: RumbleLeds, rumble: u8, now: u32, brightness: u8) -> [Rgb8; 16] {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
-    let mut input = Input::new(0, KeySet::EMPTY.with(s16_index(keys::B1)), brightness);
+    let look = Look { effect: EffectSpeed::new(LedEffect::Pressed), colours: Colours::Default, rumble: rumble_leds };
+    let theme = Theme::new(&l, look, &s16_pins());
+    let mut input = Input::new(now, KeySet::EMPTY.with(s16_index(keys::B1)), brightness);
     input.rumble = rumble;
-    input.rumble_leds = rumble_leds;
-    frame(&l, &theme, &Ripples::new(), input)
+    m.update(&l, &theme, &input);
+    compose(&l, &theme, m, &input)
 }
+
+fn rumble_frame(rumble: u8, rumble_leds: RumbleLeds, brightness: u8) -> [Rgb8; 16] {
+    rumble_at(&mut Motion::new(), rumble_leds, rumble, 0, brightness)
+}
+
+const BOTH: BlinkBy = BlinkBy::Both;
 
 /// No rumble: every mode leaves the frame as it is.
 #[test]
 fn no_rumble_changes_nothing() {
     let plain = rumble_frame(0, RumbleLeds::Off, 100);
-    for r in [RumbleLeds::Dim, RumbleLeds::Colour(Rgb(0x40C0B0))] {
+    for r in [
+        RumbleLeds::Dim,
+        RumbleLeds::Colour(Rgb(0x40C0B0)),
+        RumbleLeds::BlinkOff(BOTH),
+        RumbleLeds::BlinkDim(BOTH),
+        RumbleLeds::BlinkColour(BOTH, Rgb(0x40C0B0)),
+        RumbleLeds::BlinkSet(BOTH, ColourSet::Lavender),
+        RumbleLeds::Fast(LedEffect::Chase),
+    ] {
         assert_eq!(rumble_frame(0, r, 100), plain, "{r:?}");
     }
     assert_eq!((plain[8], plain[9]), (rgb(0xFFFFFF), rgb(0x000041)));
@@ -466,22 +595,121 @@ fn rumble_colour_blends_to_the_colour() {
     assert_eq!(rumble_frame(255, teal, 67)[0], Rgb8::new(23, 70, 64));
 }
 
+/// Blink off, rate and depth from the strength. Full rumble: depth 255,
+/// rate 12 a second (12 000 thousandths). A rumble starts in the off
+/// half (phase 500 000 of 1 000 000); the phase goes up 12 000 a ms, so
+/// the on half comes after 500 000 / 12 000 = 41.7 ms: at 42 ms.
+#[test]
+fn blink_off_at_full_rumble() {
+    let r = RumbleLeds::BlinkOff(BOTH);
+    let mut m = Motion::new();
+    assert_eq!(rumble_at(&mut m, r, 255, 1000, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_at(&mut m, r, 255, 1041, 100), [Rgb8::OFF; 16]);
+    let on = rumble_frame(0, RumbleLeds::Off, 100);
+    assert_eq!(rumble_at(&mut m, r, 255, 1042, 100), on);
+    // Phase 4 000 + 41 × 12 000 = 496 000 at 1083: still on; 1084: off.
+    assert_eq!(rumble_at(&mut m, r, 255, 1083, 100), on);
+    assert_eq!(rumble_at(&mut m, r, 255, 1084, 100), [Rgb8::OFF; 16]);
+    // The rumble stops: the lights are normal; the next one starts off.
+    assert_eq!(rumble_at(&mut m, r, 0, 1100, 100), on);
+    assert_eq!(rumble_at(&mut m, r, 255, 1110, 100), [Rgb8::OFF; 16]);
+}
+
+/// A weaker rumble blinks slower and less deep. Level 128 with both:
+/// depth 96 + 159 × 128 / 255 = 96 + 79.8, so 175; rate 4 000 + 8 000 ×
+/// 128 / 255 = 4 000 + 4 015.7, so 8 015: the on half after 500 000 /
+/// 8 015 = 62.4 ms. In the off half white 255 × 80 / 255 = 80 and the
+/// idle blue 65 × 80 / 255 = 20.4, so 20.
+#[test]
+fn blink_rate_and_depth_follow_the_strength() {
+    let mut m = Motion::new();
+    let f = rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 0, 100);
+    assert_eq!((f[8], f[9]), (Rgb8::new(80, 80, 80), Rgb8::new(0, 0, 20)));
+    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 62, 100)[8], Rgb8::new(80, 80, 80));
+    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 63, 100)[8], rgb(0xFFFFFF));
+    // Rate only: the full depth, the same rate.
+    let mut m = Motion::new();
+    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BlinkBy::Rate), 128, 0, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BlinkBy::Rate), 128, 63, 100)[8], rgb(0xFFFFFF));
+    // Depth only: depth 175, the fixed 8 a second: on after 62.5 ms.
+    let mut m = Motion::new();
+    let r = RumbleLeds::BlinkOff(BlinkBy::Depth);
+    assert_eq!(rumble_at(&mut m, r, 255, 0, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_at(&mut m, r, 255, 62, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_at(&mut m, r, 255, 63, 100)[8], rgb(0xFFFFFF));
+}
+
+/// Blink dim: three quarters of the depth, so a quarter stays at full
+/// rumble: white 255 × 64 / 255 = 64, idle 65 × 64 / 255 = 16.3. Blink
+/// colour: the colour in the other half. Blink set: each key in the
+/// set's colour (Lavender: B1 south 501490, B2 east 501490, the body
+/// 606060 elsewhere).
+#[test]
+fn blink_dim_colour_and_set() {
+    let f = rumble_frame(255, RumbleLeds::BlinkDim(BOTH), 100);
+    assert_eq!((f[8], f[9], f[0]), (Rgb8::new(64, 64, 64), Rgb8::new(0, 0, 16), Rgb8::new(0, 0, 16)));
+    let f = rumble_frame(255, RumbleLeds::BlinkColour(BOTH, Rgb(0x40C0B0)), 100);
+    assert_eq!(f, [rgb(0x40C0B0); 16]);
+    let f = rumble_frame(255, RumbleLeds::BlinkSet(BOTH, ColourSet::Lavender), 100);
+    assert_eq!((f[8], f[9], f[0]), (rgb(0x501490), rgb(0x501490), rgb(0x606060)));
+}
+
+/// A fast effect while the rumble lasts: Chase at 100 % (a key each 100
+/// ms) over the lights' colours, no press shown; then the normal lights.
+#[test]
+fn a_fast_effect_while_the_rumble_lasts() {
+    let l = Layout::new(&LINE);
+    let look = Look {
+        effect: EffectSpeed::new(LedEffect::Pressed),
+        colours: Colours::Default,
+        rumble: RumbleLeds::Fast(LedEffect::Chase),
+    };
+    let theme = Theme::new(&l, look, &PinMap::empty());
+    let mut m = Motion::new();
+    let (head, rest, idle, white) = (rgb(0x0000FF), rgb(0x00003F), rgb(0x000041), rgb(0xFFFFFF));
+    let mut input = Input::new(150, KeySet::EMPTY.with(3), 100);
+    input.rumble = 40;
+    assert_eq!(line_step(&theme, &mut m, input), [rest, rest, head, rest]);
+    input.rumble = 0;
+    assert_eq!(line_step(&theme, &mut m, input), [white, idle, idle, idle]);
+    assert!(!theme.fast_frames(0));
+    assert!(theme.fast_frames(1));
+
+    // Ripple: the rumble starts a ring each 250 ms from the keys in the
+    // chase order; at 100 % the radius grows 8 a ms. A white ring.
+    let look = Look { rumble: RumbleLeds::Fast(LedEffect::Ripple), ..look };
+    let theme = Theme::new(&l, look, &PinMap::empty());
+    let mut m = Motion::new();
+    let mut input = Input::new(1000, KeySet::EMPTY, 100);
+    input.rumble = 200;
+    // From key 0 at r 0: keys 0 and 1.
+    assert_eq!(line_step(&theme, &mut m, input), [idle, idle, white, white]);
+    // 1250: r 2000 from key 0 (gone: past 300 + 100); a new ring at key 1.
+    input.now_ms = 1250;
+    assert_eq!(line_step(&theme, &mut m, input), [idle, white, white, white]);
+    assert_eq!(m.rings(), 1);
+    // No blink and no other colour under Dim or Off.
+    let plain = Theme::new(&l, Look { rumble: RumbleLeds::Dim, ..look }, &PinMap::empty());
+    assert!(!plain.fast_frames(255));
+}
+
 /// Rumble changes the Caps Lock mark too; a key forced off stays dark.
 #[test]
 fn rumble_over_the_mark_under_forced_off() {
     let l = Layout::new(&S16);
-    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
     let (b1, b2) = (s16_index(keys::B1), s16_index(keys::B2));
+    let with = |r| {
+        let look = Look { effect: EffectSpeed::new(LedEffect::Pressed), colours: Colours::Default, rumble: r };
+        Theme::new(&l, look, &s16_pins())
+    };
     let mut input = Input::new(0, KeySet::EMPTY, 100);
     input.caps = KeySet::EMPTY.with(b1);
     input.off = KeySet::EMPTY.with(b2);
     input.rumble = 255;
-    input.rumble_leds = RumbleLeds::Colour(Rgb(0x40C0B0));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
+    let f: [Rgb8; 16] = frame(&l, &with(RumbleLeds::Colour(Rgb(0x40C0B0))), &Motion::new(), input);
     assert_eq!((f[8], f[9]), (rgb(0x40C0B0), Rgb8::OFF));
     // Dim at 128: the mark 00C000 gives 192 × 127 / 255 = 95.6, so 95.
     input.rumble = 128;
-    input.rumble_leds = RumbleLeds::Dim;
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
+    let f: [Rgb8; 16] = frame(&l, &with(RumbleLeds::Dim), &Motion::new(), input);
     assert_eq!((f[8], f[9]), (Rgb8::new(0, 95, 0), Rgb8::OFF));
 }

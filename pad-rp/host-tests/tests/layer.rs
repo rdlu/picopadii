@@ -214,45 +214,62 @@ fn brightness_and_the_leds_key() {
     assert_eq!(cfg.global.led_brightness, DEFAULT_LED_BRIGHTNESS);
 }
 
-#[test]
-fn colour_says_not_yet_and_changes_nothing() {
-    for k in [keys::B1, keys::B2] {
-        let (mut l, mut cfg) = open();
-        let out = press(&mut l, &mut cfg, k);
-        assert_eq!(out, Outcome { message: Some(Message::Colour), ..Outcome::default() });
-        assert!(l.is_open());
-        assert!(!cfg.unsaved());
-    }
+fn fx(effect: LedEffect) -> Option<EffectChoice> {
+    Some(EffectChoice::Effect(EffectSpeed::new(effect)))
 }
 
-/// M3 part C: the effect key (Up) steps the global LED setting through
-/// the menu's list (From profile, then each built-in effect, around), in
-/// RAM; the layer stays open, the banner names the setting.
+/// Round 18: the colour keys (B1 back, B2 on) step the global colours
+/// through the menu's list (From profile, the default colours, each
+/// colour set, around), in RAM; the effect stays; the banner names them.
+#[test]
+fn the_colour_keys_step_the_colours() {
+    let (mut l, mut cfg) = open();
+    assert_eq!(cfg.global.led_colours, None);
+    let out = press(&mut l, &mut cfg, keys::B2);
+    assert_eq!(out.message, Some(Message::Colour(Some(LedColours::Default))));
+    assert!(out.changed && l.is_open());
+    assert_eq!(cfg.global.led_colours, Some(LedColours::Default));
+    let out = press(&mut l, &mut cfg, keys::B2);
+    assert_eq!(out.message, Some(Message::Colour(Some(LedColours::Set(ColourSet::FourColours)))));
+    press(&mut l, &mut cfg, keys::B1);
+    press(&mut l, &mut cfg, keys::B1);
+    assert_eq!(cfg.global.led_colours, None);
+    assert!(!cfg.unsaved());
+    let out = press(&mut l, &mut cfg, keys::B1);
+    assert_eq!(out.message, Some(Message::Colour(Some(LedColours::Set(ColourSet::Jewels)))));
+    assert_eq!(cfg.global.led_effect, None);
+    assert_eq!(Message::Colour(Some(LedColours::Set(ColourSet::ClearPurple))).text().1.as_str(), "Clear Purple");
+}
+
+/// M3 part C: the effect key (Up) steps the global effect through the
+/// menu's list (From profile, then each effect, around), in RAM; the
+/// colours stay; the layer stays open, the banner names the setting.
 #[test]
 fn the_effect_key_cycles_the_led_setting() {
     let (mut l, mut cfg) = open();
-    assert_eq!(cfg.global.leds, LedSetting::FromProfile);
+    assert_eq!(cfg.global.led_effect, None);
     let mut seen = vec![];
     for _ in 0..LedEffect::ALL.len() + 1 {
         let out = press(&mut l, &mut cfg, keys::UP);
         let Some(Message::Effect(s)) = out.message else { panic!("no effect banner: {out:?}") };
         assert!(out.changed && l.is_open());
-        assert_eq!(cfg.global.leds, s);
+        assert_eq!(cfg.global.led_effect, s);
         seen.push(s);
     }
-    let mut want: Vec<_> = LedEffect::ALL.into_iter().map(LedSetting::Builtin).collect();
-    want.push(LedSetting::FromProfile);
+    let mut want: Vec<_> = LedEffect::ALL.into_iter().map(fx).collect();
+    want.push(None);
     assert_eq!(seen, want);
+    assert_eq!(cfg.global.led_colours, None);
     // Back at the start: nothing differs from the flash.
     assert!(!cfg.unsaved());
     press(&mut l, &mut cfg, keys::UP);
     assert!(cfg.unsaved());
-    // A custom preset (set by gamepadii) steps to the first effect.
-    cfg.global.leds = LedSetting::Custom(3);
-    assert_eq!(effect_cycle(&mut cfg).message, Some(Message::Effect(LedSetting::Builtin(LedEffect::Pressed))));
+    // A preset's old effect (set by gamepadii) steps to the first effect.
+    cfg.global.led_effect = Some(EffectChoice::OfPreset(3));
+    assert_eq!(effect_cycle(&mut cfg).message, Some(Message::Effect(fx(LedEffect::Pressed))));
     // The shift layer's system action does the same.
     let out = shift_action(KeyAction::LedEffectCycle, &mut cfg, None);
-    assert_eq!(out.message, Some(Message::Effect(LedSetting::Builtin(LedEffect::Static))));
+    assert_eq!(out.message, Some(Message::Effect(fx(LedEffect::Static))));
 }
 
 /// The profiles layer (Fn + Capture): a slot per key (round 9). The go
@@ -585,11 +602,9 @@ fn texts() {
     assert_eq!(Message::Socd(SocdMode::UpPriority).text(), ("SOCD", "up priority".try_into().unwrap()));
     assert_eq!(Message::Brightness(60).text().1.as_str(), "60%");
     assert_eq!(Message::Brightness(0).text().1.as_str(), "off");
-    assert_eq!(
-        Message::Effect(LedSetting::Builtin(LedEffect::Rainbow)).text(),
-        ("LED effect", "Rainbow".try_into().unwrap())
-    );
-    assert_eq!(Message::Effect(LedSetting::Custom(2)).text().1.as_str(), "Preset 3");
+    assert_eq!(Message::Effect(fx(LedEffect::Rainbow)).text(), ("LED effect", "Rainbow".try_into().unwrap()));
+    assert_eq!(Message::Effect(Some(EffectChoice::OfPreset(2))).text().1.as_str(), "Preset 3");
+    assert_eq!(Message::Colour(None).text(), ("LED colours", "From profile".try_into().unwrap()));
     let lines = prompt_lines(2, false);
     assert_eq!(
         [lines[0].as_str(), lines[1].as_str(), lines[2].as_str()],

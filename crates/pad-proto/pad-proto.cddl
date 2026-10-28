@@ -102,11 +102,25 @@ key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
 ; section are pad-config's record.
 section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
 
-; --- the LED theme (pad-config, M2 part H) --------------------------------
-; The profile record's field 10 is a led-ref (not set: the global
-; fallback); the global record's field 11 is a led-setting (not set:
-; [0], from the profile) and field 12 a led-ref (the fallback; not set:
-; [0, 0], pressed). Profile field 9 is the input mode (input-mode; not
+; --- the LED theme (pad-config, M2 part H; split in M3) -------------------
+; The effect (how the lights move) and the colours (which colours) are two
+; choices (M3, 2026-10-28). The profile record's field 13 is an
+; effect-speed and field 14 a led-colours (each not set: the global
+; fallback). The global record's field 15 is an effect-speed and field 16
+; a led-colours for every profile (each not set: the profile's own, "from
+; profile"); field 17 is the fallback effect-speed (not set: [0, 50],
+; pressed) and field 18 the fallback led-colours (not set: [0], default).
+; A new field wins over an old one at the same level.
+;
+; Old fields (before the split), read only: the profile's field 10
+; (old-led-ref) and the global fields 11 (old-led-setting) and 12
+; (old-led-ref, the fallback). They map to the new fields with the same
+; look: [0, effect] is that effect at 50 with the default colours;
+; [0, colour-set] is static at 50 with that set; [1, slot] is the
+; preset's colours with the preset's old effect (led-preset fields 3 and
+; 4; static at 50 when not set). A write never has an old field, but
+; [1, slot] (or the global [2, slot]) while the effect is still the
+; preset's old one. Profile field 9 is the input mode (input-mode; not
 ; set: the global default mode).
 ;
 ; Turbo (round 12): the profile record's field 11 is turbo-keys (not
@@ -124,34 +138,46 @@ turbo-rate = 2..30
 ; code 12 is the zen cycle ([12]; the factory quick table has it on R3).
 zen-tap = bool
 ;
-; Rumble as light (M3 part E): the profile record's field 12 is
-; rumble-leds (not set: [1], dim). [0] off: the lights ignore rumble;
-; [1] dim: the LEDs go darker as the rumble gets stronger, to off at
-; full rumble; [2, rgb] colour: the LEDs go to the colour, its strength
-; from the rumble level. The colour is required; a host offers 0x40C0B0
+; Rumble as light (M3 part E; blinks since round 18): the profile
+; record's field 12 is rumble-leds (not set: [3, 0], blink off, both;
+; before round 18 not set was dim, now written [1]). [0] off: the lights
+; ignore rumble; [1] dim: darker as the rumble gets stronger, off at full;
+; [2, rgb] colour: toward the colour by the rumble level; [3, by] blink
+; on and off; [4, by] blink full and dim, same colours; [5, by, rgb] blink
+; between the lights' colours and the colour; [6, by, colour-set] blink
+; between the lights' colours and the set's; [7, effect] the effect
+; (rainbow, chase or ripple only) fast while the rumble lasts. by: what
+; the rumble strength changes, the blink rate (4-12 blinks/s; 8 when it
+; changes the depth only) and the depth (96-255 of 255; full when it
+; changes the rate only). Every part is required; a host offers 0x40C0B0
 ; (a soft teal) first. An unknown code reads as not set.
-rumble-leds = [0] / [1] / [2, rgb]
+blink-by = &(both: 0, rate: 1, depth: 2)
+rumble-leds = [0] / [1] / [2, rgb] / [3, blink-by] / [4, blink-by] /
+              [5, blink-by, rgb] / [6, blink-by, colour-set] / [7, led-effect]
 
-; A built-in effect: 0-15 animations, 16 and up colour sets (M3: a
-; shell or a full set, by the logical button of each key).
-led-effect = &(pressed: 0, static: 1, rainbow: 2, chase: 3, ripple: 4,
-               four-colours: 16, symbols: 17, lavender: 18, grape: 19,
+; An effect (0-15) and a colour set (16 and up): two code ranges that
+; never meet, so an old value holds either (old-led-code).
+led-effect = &(pressed: 0, static: 1, rainbow: 2, chase: 3, ripple: 4)
+colour-set = &(four-colours: 16, symbols: 17, lavender: 18, grape: 19,
                clear-purple: 20, glacier: 21, clear-pink: 22,
                dot-matrix: 23, brick: 24, primary: 25, big-green: 26,
                indigo: 27, jewels: 28)
-led-ref = [0, led-effect] / [1, slot]              ; built-in, custom preset
-led-setting = [0] / [1, led-effect] / [2, slot]    ; from profile, built-in, custom
+effect-speed = [led-effect, uint .le 100]          ; the speed in percent
+led-colours = [0] / [1, colour-set] / [2, slot]    ; default, a set, a custom preset
+old-led-code = led-effect / colour-set
+old-led-ref = [0, old-led-code] / [1, slot]                 ; built-in, custom preset
+old-led-setting = [0] / [1, old-led-code] / [2, slot]       ; from profile, built-in, custom
 rgb = uint .le 16777215                            ; 0xRRGGBB
 ; Key ID => colour, at most 32 keys.
-led-colours = { * uint => rgb }   ; the key IDs are u8 (a validator quirk keeps uint here)
-; The bytes of section [6, n].
+key-colours = { * uint => rgb }   ; the key IDs are u8 (a validator quirk keeps uint here)
+; The bytes of section [6, n]: colours only since M3's split.
 led-preset = {
   ? 0: u16,                   ; schema
   ? 1: name,
-  ? 2: led-colours,           ; a key not named is dark
-  ? 3: led-effect,            ; an animation (0-15); not set: static
-  ? 4: uint .le 100,          ; speed, percent; not set: 50
-  ? 5: rgb,                   ; the colour under a pressed key
+  ? 2: key-colours,           ; a key not named is dark
+  ? 3: led-effect,            ; old, unused: for an old [1, slot]; not set: static
+  ? 4: uint .le 100,          ; old, unused: its speed, percent; not set: 50
+  ? 5: rgb,                   ; the colour under a pressed key; not set: a lighter tint
   extra
 }
 

@@ -13,9 +13,9 @@
 //!   current choice, a tag at the right (`now`), an optional line of
 //!   text at the bottom ([`Part`]s: a hint or a note). Past [`VISIBLE`]
 //!   lines a list scrolls, with a scroll mark at the right.
-//! - **The LEDs page** ([`draw_leds_page`]): two framed rows, the effect
-//!   (`Effect ◀ Pressed ▶`) and the brightness (`Brightness 60%` over ten
-//!   cells).
+//! - **The LEDs page** ([`draw_leds_page`]): three framed rows, the
+//!   effect (`Effect ◀ Pressed ▶`), the colours (`Colours ◀ Lavender ▶`,
+//!   round 18) and the brightness (`Brightness 60%` over ten cells).
 //! - **The Theme page** ([`draw_theme_page`], round 11): three framed
 //!   rows in the LEDs page's style, `Theme ◀ Modern B ▶`, `Bar ◀ Normal
 //!   ▶`, `Sidebar ◀ Icons ▶`, the whole page in the theme, bar and
@@ -438,28 +438,24 @@ pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
 
 /// The LEDs page's labels.
 pub const EFFECT: &str = "Effect";
+pub const COLOURS: &str = "Colours";
 pub const BRIGHTNESS: &str = "Brightness";
 
-/// The effect row's value: `◀ Pressed ▶`.
-fn effect_parts(effect: &str) -> [Part<'_>; 5] {
-    [Part::Mark(&LEFT), Part::Text(" "), Part::Text(effect), Part::Text(" "), Part::Mark(&RIGHT)]
-}
-
-/// The LEDs page: the bar, then two rows, the one at `selected` (0 the
-/// effect, 1 the brightness) framed: `Effect ◀ Pressed ▶`, and
-/// `Brightness 60%` over ten cells, `cells` of them lit; `footer` at the
-/// bottom. The font is the first in which every one of `choices` (the
-/// effect row's values) fits, so it stays the same while Left/Right
-/// change the effect (round 9, N15: it changed with the effect's name).
-/// Returns false if it does not fit.
+/// The LEDs page (round 18: the effect and the colours are two rows):
+/// the bar, then `values` as `label ◀ value ▶` rows (`Effect ◀ Pressed
+/// ▶`, `Colours ◀ Lavender ▶`), then `Brightness 60%` over ten cells,
+/// `cells` of them lit; the row at `selected` (the brightness is
+/// `values.len()`) framed; `footer` at the bottom. The font is the first
+/// in which every row fits with every one of its choices, and all the
+/// rows fit under the bar, so it stays the same while Left/Right change
+/// a value (round 9, N15). Returns false if it does not fit.
 #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
 pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: &Theme,
     title: Title,
     selected: usize,
-    effect: &str,
-    choices: &[&str],
+    values: &[ValueRow],
     level: &str,
     cells: u8,
     footer: &[Part],
@@ -467,31 +463,40 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
     target.clear(BinaryColor::Off)?;
     let bar_h = title_bar_h(theme);
     draw_title_bar(target, theme, title)?;
-    let value = effect_parts(effect);
     let right = WIDTH - ICON_X;
-    let fits = |f: &Font, e: &str| ICON_X + f.width(EFFECT) + VALUE_GAP + line_width(f, &effect_parts(e)) <= right;
+    let bottom = HEIGHT - footer_height(theme, footer);
+    // The value rows' frames (content + 4 each) 1 px apart, then the
+    // brightness row's: its line, a gap and the cells.
+    let total = |c: i32| values.len() as i32 * (c + 5) + c + 2 + CELL_H + 4;
     let wide = |f: &Font| {
-        fits(f, effect)
-            && choices.iter().all(|e| fits(f, e))
+        values
+            .iter()
+            .all(|r| value_row_fits(f, r.label, r.value) && r.choices.iter().all(|v| value_row_fits(f, r.label, v)))
             && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width("100%") <= right
             && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width(level) <= right
     };
-    let font = fonts(theme).find(|f| wide(f)).unwrap_or(theme.small);
+    let tall = |f: &Font| {
+        let (up, down) = f.ink(LABEL_INK);
+        bar_h + total(up + down) <= bottom
+    };
+    let font = fonts(theme).find(|f| wide(f) && tall(f)).unwrap_or(theme.small);
     let (up, down) = font.ink(LABEL_INK);
     let c = up + down;
-    // The two frames (content + 4 each) 1 px apart; the second row's
-    // content is its line, a gap and the cells.
-    let total = (c + 4) + 1 + (c + 2 + CELL_H + 4);
-    let bottom = HEIGHT - footer_height(theme, footer);
-    let first = bar_h + (bottom - bar_h - total).max(0) / 2 + 2;
-    let second = first + c + 5;
-    let baseline = |y: i32| y + up;
-    font.draw(target, EFFECT, Point::new(ICON_X, baseline(first)), BinaryColor::On)?;
-    draw_parts(target, font, &value, right - line_width(font, &value), baseline(first))?;
-    font.draw(target, BRIGHTNESS, Point::new(ICON_X, baseline(second)), BinaryColor::On)?;
-    font.draw(target, level, Point::new(right - font.width(level), baseline(second)), BinaryColor::On)?;
+    let first = bar_h + (bottom - bar_h - total(c)).max(0) / 2 + 2;
+    let pitch = c + 5;
+    for (i, row) in values.iter().enumerate() {
+        let y = first + i as i32 * pitch;
+        font.draw(target, row.label, Point::new(ICON_X, y + up), BinaryColor::On)?;
+        draw_value(target, font, font, None, row.value, right, y + up)?;
+        if i == selected {
+            draw_frame(target, y, c, WIDTH)?;
+        }
+    }
+    let last = first + values.len() as i32 * pitch;
+    font.draw(target, BRIGHTNESS, Point::new(ICON_X, last + up), BinaryColor::On)?;
+    font.draw(target, level, Point::new(right - font.width(level), last + up), BinaryColor::On)?;
     let cells_x = (WIDTH - (CELLS * (CELL_W + 1) - 1)) / 2;
-    let cells_y = second + c + 2;
+    let cells_y = last + c + 2;
     for i in 0..CELLS {
         let r =
             Rectangle::new(Point::new(cells_x + i * (CELL_W + 1), cells_y), Size::new(CELL_W as u32, CELL_H as u32));
@@ -502,15 +507,12 @@ pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
         };
         r.into_styled(style).draw(target)?;
     }
-    if selected == 0 {
-        draw_frame(target, first, c, WIDTH)?;
-    } else {
-        draw_frame(target, second, c + 2 + CELL_H, WIDTH)?;
+    if selected == values.len() {
+        draw_frame(target, last, c + 2 + CELL_H, WIDTH)?;
     }
     let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
-    Ok(wide(font) && bar_h + total <= bottom && footer_fits)
+    Ok(wide(font) && tall(font) && footer_fits && selected <= values.len())
 }
-
 /// The Theme page's labels (round 11).
 pub const THEME: &str = "Theme";
 pub const BAR: &str = "Bar";
@@ -1014,25 +1016,49 @@ pub(crate) mod tests {
         }
     }
 
+    /// The LEDs page's choices (pad-rp's menu: "From profile", a preset
+    /// kept as it is, the effects; the colours: the default ones and
+    /// pad-config's colour set names).
+    const EFFECTS: [&str; 7] = ["From profile", "Preset 16", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
+    const COLOUR_NAMES: [&str; 16] = [
+        "From profile",
+        "Preset 16",
+        "Default",
+        "Four Colours",
+        "Symbols",
+        "Lavender",
+        "Grape",
+        "Clear Purple",
+        "Glacier",
+        "Clear Pink",
+        "Dot Matrix",
+        "Brick",
+        "Primary",
+        "Big Green",
+        "Indigo",
+        "Jewels",
+    ];
+
+    fn led_rows<'a>(effect: &'a str, colours: &'a str) -> [ValueRow<'a>; 2] {
+        [
+            ValueRow { label: EFFECT, value: effect, choices: &EFFECTS },
+            ValueRow { label: COLOURS, value: colours, choices: &COLOUR_NAMES },
+        ]
+    }
+
     #[test]
     fn the_leds_page_fits_in_every_theme() {
         for theme in each_theme() {
-            for effect in ["From profile", "Pressed", "Preset 16 M3", "Four Colours M3"] {
+            for (effect, colours) in
+                [("From profile", "Clear Purple"), ("Preset 16", "Four Colours"), ("Pressed", "Default")]
+            {
                 for (level, cells) in [("off", 0), ("60%", 6), ("100%", 10)] {
-                    for selected in [0, 1] {
+                    for selected in 0..3 {
                         let mut fb = FrameBuffer::new();
-                        let who = std::format!("{} {effect} {level} {selected}", theme.id);
-                        let ok = draw_leds_page(
-                            &mut fb,
-                            &theme,
-                            t("LEDs", false),
-                            selected,
-                            effect,
-                            &CHOICES,
-                            level,
-                            cells,
-                            &KEEP,
-                        );
+                        let who = std::format!("{} {effect} {colours} {level} {selected}", theme.id);
+                        let rows = led_rows(effect, colours);
+                        let ok =
+                            draw_leds_page(&mut fb, &theme, t("LEDs", false), selected, &rows, level, cells, &KEEP);
                         assert!(ok.unwrap(), "{who}");
                         assert_footer(&fb, footer_height(&theme, &KEEP), &who);
                         // The frame's top row is lit across the screen.
@@ -1045,8 +1071,6 @@ pub(crate) mod tests {
         }
     }
 
-    const CHOICES: [&str; 4] = ["From profile", "Pressed", "Preset 16 M3", "Four Colours M3"];
-
     /// N15 (round 9): Left/Right on the effect row changed the page's
     /// font with the effect's name. The labels' pixels stay the same for
     /// every choice and level.
@@ -1054,16 +1078,20 @@ pub(crate) mod tests {
     fn the_leds_page_keeps_its_font_for_every_choice() {
         for theme in each_theme() {
             let mut first: Option<std::vec::Vec<bool>> = None;
-            for effect in CHOICES {
-                for level in ["off", "60%", "100%"] {
-                    let mut fb = FrameBuffer::new();
-                    draw_leds_page(&mut fb, &theme, t("LEDs", false), 0, effect, &CHOICES, level, 6, &KEEP).unwrap();
-                    // The left half of the rows: "Effect" and "Brightness".
-                    let px: std::vec::Vec<bool> =
-                        (0..HEIGHT).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
-                    match &first {
-                        None => first = Some(px),
-                        Some(f) => assert_eq!(f, &px, "{} {effect} {level}", theme.id),
+            for effect in EFFECTS {
+                for colours in COLOUR_NAMES {
+                    for level in ["off", "60%", "100%"] {
+                        let mut fb = FrameBuffer::new();
+                        let rows = led_rows(effect, colours);
+                        draw_leds_page(&mut fb, &theme, t("LEDs", false), 0, &rows, level, 6, &KEEP).unwrap();
+                        // The left part of the rows: "Effect", "Colours" and
+                        // "Brightness".
+                        let px: std::vec::Vec<bool> =
+                            (0..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
+                        match &first {
+                            None => first = Some(px),
+                            Some(f) => assert_eq!(f, &px, "{} {effect} {colours} {level}", theme.id),
+                        }
                     }
                 }
             }
@@ -1322,7 +1350,7 @@ pub(crate) mod tests {
                 }),
                 ("leds", &|fb| {
                     let t = icon(&crate::icons::SUN_BAR, "LEDs");
-                    draw_leds_page(fb, &theme, t, 0, "Pressed", &CHOICES, "60%", 6, &KEEP).unwrap();
+                    draw_leds_page(fb, &theme, t, 0, &led_rows("Pressed", "Default"), "60%", 6, &KEEP).unwrap();
                 }),
                 ("theme", &|fb| {
                     draw_theme_page(fb, &theme, icon(&crate::icons::DISPLAY_BAR, "Theme"), 0, 0, 0, &KEEP).unwrap();

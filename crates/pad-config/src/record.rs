@@ -14,7 +14,7 @@
 
 use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::{KeyMap, KeySet};
-use crate::leds::{LedEffect, LedRef, LedSetting, Rgb, RumbleLeds};
+use crate::leds::{EffectSpeed, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds};
 use crate::text::WireText;
 use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
 use minicbor::{Decode, Encode};
@@ -78,16 +78,17 @@ pub struct GlobalRecord {
     /// The boot keys: over the defaults, key by key; `null` removes one.
     #[n(10)]
     pub boot_keys: Option<KeyMap<Option<InputMode>, MAX_BOOT_KEYS>>,
-    /// The LED setting: from the profile (the default), or one built-in
-    /// effect or custom preset for every profile.
+    /// Old (before the split of the effect and the colours, M3): the LED
+    /// setting. Read only: it maps to fields 15 and 16 where they are not
+    /// set (`leds::old`); a write leaves it out (but `[2, slot]` while
+    /// the effect is still the preset's old one).
     #[n(11)]
     #[cbor(decode_with = "crate::codes::lenient")]
-    pub leds: Option<LedSetting>,
-    /// The lights of a profile that names none (and of a custom preset
-    /// that is gone). Not set: `Pressed`, the M1 behaviour.
+    pub leds: Option<OldLedSetting>,
+    /// Old: the fallback. Read only, as field 11; maps to 17 and 18.
     #[n(12)]
     #[cbor(decode_with = "crate::codes::lenient")]
-    pub led_fallback: Option<LedRef>,
+    pub led_fallback: Option<OldLedRef>,
     /// The turbo rate, presses per second (2–30). Not set: 10, the
     /// GP2040-CE fork's default (round 12).
     #[n(13)]
@@ -97,6 +98,24 @@ pub struct GlobalRecord {
     /// field (round 15).
     #[n(14)]
     pub zen_tap: Option<bool>,
+    /// The effect and its speed for every profile. Not set: each
+    /// profile's own ("From profile").
+    #[n(15)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub led_effect: Option<EffectSpeed>,
+    /// The colours for every profile. Not set: each profile's own.
+    #[n(16)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub led_colours: Option<LedColours>,
+    /// The effect of a profile that names none. Not set: `Pressed` at 50.
+    #[n(17)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub effect_fallback: Option<EffectSpeed>,
+    /// The colours of a profile that names none (and of a custom preset
+    /// that is gone). Not set: the default colours.
+    #[n(18)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub colours_fallback: Option<LedColours>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -152,23 +171,35 @@ pub struct ProfileRecord {
     #[n(9)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub mode: Option<InputMode>,
-    /// The profile's lights. Not set: the global fallback.
+    /// Old (before the split, M3): the profile's lights. Read only: it
+    /// maps to fields 13 and 14 where they are not set (`leds::old`).
     #[n(10)]
     #[cbor(decode_with = "crate::codes::lenient")]
-    pub leds: Option<LedRef>,
+    pub leds: Option<OldLedRef>,
     /// The keys with turbo on (round 12), sorted. Not set: none. Start,
     /// Select, Home, Capture and the Fn key are never turbo: the firmware
     /// leaves them out.
     #[n(11)]
     pub turbo: Option<KeySet<MAX_MAP_KEYS>>,
-    /// The lights under rumble (M3 part E). Not set: `Dim`.
+    /// The lights under rumble (M3 part E). Not set: blink off
+    /// (`RumbleLeds::DEFAULT`; `Dim` before round 18's decisions).
     #[n(12)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub rumble_leds: Option<RumbleLeds>,
+    /// The profile's effect and its speed. Not set: the global fallback.
+    #[n(13)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub led_effect: Option<EffectSpeed>,
+    /// The profile's colours. Not set: the global fallback.
+    #[n(14)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub led_colours: Option<LedColours>,
 }
 
-/// A custom LED preset: a section of its own per slot (M2 part H). The
-/// light engine (M3) runs its effect over its colours.
+/// A custom LED preset: a section of its own per slot (M2 part H). Since
+/// M3's split it is colours only: a colour per key and a pressed colour.
+/// The effect and its speed are chosen next to it (a profile's or the
+/// global `led_effect`).
 #[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct LedPresetRecord {
@@ -181,14 +212,18 @@ pub struct LedPresetRecord {
     /// named is dark.
     #[n(2)]
     pub colours: Option<KeyMap<Rgb, MAX_MAP_KEYS>>,
-    /// An animation (codes 0–15). Not set: `Static`.
+    /// Unused since M3's split; old records only. The effect for an old
+    /// `[1, slot]` value that names this preset. Not set: `Static`. A
+    /// host does not write it.
     #[n(3)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub effect: Option<LedEffect>,
-    /// In percent, 0–100. Not set: 50.
+    /// Unused since M3's split; old records only: the old effect's speed,
+    /// in percent, 0–100. Not set: 50. A host does not write it.
     #[n(4)]
     pub speed: Option<u8>,
-    /// The colour under a pressed key. Not set: the effect's own.
+    /// The colour under a pressed key. Not set: a lighter tint of the
+    /// key's colour.
     #[n(5)]
     pub pressed: Option<Rgb>,
 }
@@ -206,7 +241,7 @@ impl GlobalRecord {
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
             fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate,
-            zen_tap);
+            zen_tap, led_effect, led_colours, effect_fallback, colours_fallback);
     }
 }
 
@@ -221,7 +256,7 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds);
+            turbo, rumble_leds, led_effect, led_colours);
     }
 }
 

@@ -99,9 +99,9 @@ fn sample_preset() -> LedPreset {
     LedPreset {
         name: "Arcade".try_into().unwrap(),
         colours,
-        effect: LedEffect::Static,
-        speed: 50,
         pressed: Some(Rgb::new(255, 255, 255)),
+        // Written before M3's split: the fixture has fields 3 and 4.
+        old_effect: Some(EffectSpeed::STATIC),
     }
 }
 
@@ -112,11 +112,16 @@ fn led_preset() {
     assert_eq!(p.to_record().resolve(0, &S16).unwrap(), p);
 }
 
-/// A profile that names its lights: the factory profile with custom
-/// preset 0 (field 10).
+/// A profile that names its lights the old way: the factory profile
+/// with custom preset 0 (field 10, `[1, 0]`). It reads as the preset's
+/// colours with the preset's old effect, and writes the same bytes.
 #[test]
 fn profile_with_leds() {
-    let p = Profile { leds: Some(LedRef::Custom(0)), ..factory_default(&S16) };
+    let p = Profile {
+        led_effect: Some(EffectChoice::OfPreset(0)),
+        led_colours: Some(LedColours::Custom(0)),
+        ..factory_default(&S16)
+    };
     check("profile-leds-s16.cbor", &p.to_record());
     // The hash covers the lights.
     assert_ne!(p.content_hash(), factory_default(&S16).content_hash());
@@ -137,6 +142,7 @@ fn the_global_section_before_the_led_fields() {
     let rec: GlobalRecord = decode_section(&bytes).unwrap();
     assert_eq!(rec.leds, None);
     assert_eq!(rec.led_fallback, None);
+    assert_eq!(rec.led_effect, None);
     let mut want = Global { fn_hold_ms: 5000, led_brightness: 37, ..pad_config::factory_global(&S16) };
     for (slot, k) in [keys::B3, keys::B4, keys::R1, keys::L1].into_iter().enumerate() {
         want.quick.set(k, QuickFn::Favorite(slot as u8)).unwrap();

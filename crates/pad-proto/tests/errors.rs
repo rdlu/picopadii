@@ -105,6 +105,12 @@ fn known_fields_match_the_records() {
         inverted_bar: Some(true),
         turbo_rate: Some(12),
         zen_tap: Some(false),
+        leds: Some(OldLedSetting::FromProfile),
+        led_fallback: Some(OldLedRef::Custom(0)),
+        led_effect: Some(EffectSpeed::STATIC),
+        led_colours: Some(LedColours::Default),
+        effect_fallback: Some(EffectSpeed::STATIC),
+        colours_fallback: Some(LedColours::Custom(1)),
         ..factory_global(&S16).to_record()
     };
     assert_eq!(keys_of(&global), known_fields(SectionRef::Global));
@@ -112,21 +118,24 @@ fn known_fields_match_the_records() {
     assert_eq!(keys_of(&ModelRecord::for_model(&S16)), known_fields(SectionRef::ModelId));
     let profile = ProfileRecord {
         mode: Some(InputMode::XInput),
-        leds: Some(LedRef::Custom(0)),
+        leds: Some(OldLedRef::Custom(0)),
         turbo: Some(KeySet::new()),
         rumble_leds: Some(RumbleLeds::Off),
+        led_effect: Some(EffectSpeed::STATIC),
+        led_colours: Some(LedColours::Default),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
-    let preset = LedPreset { pressed: Some(Rgb(0)), ..LedPreset::default() }.to_record();
+    let preset =
+        LedPreset { pressed: Some(Rgb(0)), old_effect: Some(EffectSpeed::STATIC), ..LedPreset::default() }.to_record();
     assert_eq!(keys_of(&preset), known_fields(SectionRef::LedPreset(0)));
 }
 
 #[test]
 fn unknown_fields_are_listed() {
-    // {0: 1, 4: true, 13: 1, 14: "x", "k": 0}: 13 and 14 are not profile
+    // {0: 1, 4: true, 15: 1, 16: "x", "k": 0}: 15 and 16 are not profile
     // fields; "k" is not even a number.
-    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x0D, 0x01, 0x0E, 0x61, b'x', 0x61, b'k', 0x00];
+    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x0F, 0x01, 0x10, 0x61, b'x', 0x61, b'k', 0x00];
     let got = ignored_fields(SectionRef::Profile(3), &b).unwrap();
     assert!(!got.more);
     let paths: Vec<&str> = got
@@ -137,7 +146,7 @@ fn unknown_fields_are_listed() {
             WireText::TooLong(_) => "",
         })
         .collect();
-    assert_eq!(paths, ["profile[3].#13", "profile[3].#14", "profile[3].#?"]);
+    assert_eq!(paths, ["profile[3].#15", "profile[3].#16", "profile[3].#?"]);
     // The factory sections have none.
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = encode_section(&factory_default(&S16).to_record(), &mut buf).unwrap();

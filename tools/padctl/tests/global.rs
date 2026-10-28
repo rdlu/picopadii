@@ -465,7 +465,7 @@ fn a_refused_apply_changes_nothing() {
     // padctl does not do); no Save follows.
     sim.refuse_apply = Some(Error::from_config(&pad_proto::pad_config::ConfigError {
         section: pad_proto::pad_config::SectionId::Global,
-        field: "leds",
+        field: "led_colours",
         key: None,
         kind: pad_proto::pad_config::ErrorKind::NoPreset,
     }));

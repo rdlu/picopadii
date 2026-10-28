@@ -370,25 +370,20 @@ pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     Ok(())
 }
 
-/// The LEDs entry: the effect row or the brightness row selected.
+/// The LEDs entry: the effect, colours or brightness row selected.
 pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: Theme,
     selected: usize,
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-    let choices = ["From profile", "Pressed"];
-    let fits = pad_screen::draw_leds_page(
-        target,
-        &theme,
-        title(&SUN_BAR, "LEDs"),
-        selected,
-        "Pressed",
-        &choices,
-        "60%",
-        6,
-        &keep,
-    )?;
+    let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
+    let colours = ["From profile", "Default", "Four Colours", "Clear Purple", "Lavender"];
+    let rows = [
+        pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Ripple", choices: &effects },
+        pad_screen::ValueRow { label: pad_screen::menu::COLOURS, value: "Lavender", choices: &colours },
+    ];
+    let fits = pad_screen::draw_leds_page(target, &theme, title(&SUN_BAR, "LEDs"), selected, &rows, "60%", 6, &keep)?;
     assert!(fits, "{}: the LEDs page does not fit", theme.id);
     Ok(())
 }

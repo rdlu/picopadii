@@ -21,14 +21,14 @@ use crate::leds;
 use pad_boards::{BOARDS, Board, Model};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, Sidebar, WireText, decode_section, encode_section,
-    factory_global,
+    Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, SectionId, Sidebar, WireText, decode_section,
+    encode_section, factory_global,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Group};
 
 /// The fields `set global` changes, in record order.
-pub const FIELDS: [&str; 12] = [
+pub const FIELDS: [&str; 14] = [
     "default_profile",
     "theme",
     "inverted_bar",
@@ -39,8 +39,10 @@ pub const FIELDS: [&str; 12] = [
     "default_mode",
     "turbo_rate",
     "zen_tap",
-    "leds",
-    "led_fallback",
+    "led_effect",
+    "led_colours",
+    "effect_fallback",
+    "colours_fallback",
 ];
 
 /// The board and model of a pad, from `Hello`'s board and model IDs.
@@ -135,14 +137,31 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
         line("zen_tap", g.zen_tap.to_string(), sparse.zen_tap.is_some(), d.zen_tap.to_string()),
         line("quick", keys(g.quick.len()), sparse.quick.is_some(), keys(d.quick.len())),
         line("boot_keys", keys(g.boot_keys.len()), sparse.boot_keys.is_some(), keys(d.boot_keys.len())),
-        line("leds", leds::show_setting(g.leds), sparse.leds.is_some(), leds::show_setting(d.leds)),
+        line("led_effect", effect(g.led_effect), sparse.led_effect.is_some(), effect(d.led_effect)),
+        line("led_colours", colours(g.led_colours), sparse.led_colours.is_some(), colours(d.led_colours)),
         line(
-            "led_fallback",
-            leds::show_ref(g.led_fallback),
-            sparse.led_fallback.is_some(),
-            leds::show_ref(d.led_fallback),
+            "effect_fallback",
+            leds::show_choice(g.effect_fallback),
+            sparse.effect_fallback.is_some() || sparse.led_fallback.is_some(),
+            leds::show_choice(d.effect_fallback),
+        ),
+        line(
+            "colours_fallback",
+            leds::show_colours(g.colours_fallback),
+            sparse.colours_fallback.is_some(),
+            leds::show_colours(d.colours_fallback),
         ),
     ])
+}
+
+/// A global effect setting: not set is "from profile".
+fn effect(e: Option<pad_proto::pad_config::EffectChoice>) -> String {
+    e.map_or_else(|| "from-profile".to_string(), leds::show_choice)
+}
+
+/// A global colours setting: not set is "from profile".
+fn colours(c: Option<pad_proto::pad_config::LedColours>) -> String {
+    c.map_or_else(|| "from-profile".to_string(), leds::show_colours)
 }
 
 /// The lines as a table.
@@ -216,11 +235,46 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         }
         "turbo_rate" => rec.turbo_rate = if clear { None } else { Some(num(value).map_err(bad)?) },
         "zen_tap" => rec.zen_tap = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
-        "leds" => rec.leds = if clear { None } else { Some(leds::led_setting(value).map_err(bad)?) },
-        "led_fallback" => rec.led_fallback = if clear { None } else { Some(leds::led_ref(value).map_err(bad)?) },
+        // Round 18: the effect and the colours are two settings. Not set
+        // (`default`, or `from-profile`): each profile's own.
+        "led_effect" => {
+            let old_colours = |o: pad_proto::pad_config::OldLedSetting| {
+                o.split(SectionId::Global, "leds").ok().flatten().map(|(_, c)| c)
+            };
+            leds::edit_effect(&mut rec.leds, &mut rec.led_colours, old_colours);
+            rec.led_effect =
+                if clear || is_from_profile(value) { None } else { Some(leds::effect_speed(value).map_err(bad)?) };
+        }
+        "led_colours" => {
+            rec.led_colours = if clear || is_from_profile(value) {
+                leds::clear_colours(&rec.leds, "led_effect").map_err(bad)?;
+                None
+            } else {
+                Some(leds::colours(value).map_err(bad)?)
+            };
+        }
+        "effect_fallback" => {
+            let old_colours =
+                |o: pad_proto::pad_config::OldLedRef| o.split(SectionId::Global, "led_fallback").ok().map(|(_, c)| c);
+            leds::edit_effect(&mut rec.led_fallback, &mut rec.colours_fallback, old_colours);
+            rec.effect_fallback = if clear { None } else { Some(leds::effect_speed(value).map_err(bad)?) };
+        }
+        "colours_fallback" => {
+            rec.colours_fallback = if clear {
+                leds::clear_colours(&rec.led_fallback, "effect_fallback").map_err(bad)?;
+                None
+            } else {
+                Some(leds::colours(value).map_err(bad)?)
+            };
+        }
         _ => return Err(format!("{field:?}: not a field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
+}
+
+/// `from-profile` (any case, `-` or `_`): a global LED setting not set.
+fn is_from_profile(v: &str) -> bool {
+    v.chars().filter(char::is_ascii_alphanumeric).collect::<String>().eq_ignore_ascii_case("fromprofile")
 }
 
 /// The model's factory record, as `GetSection(Global)` gives it on a pad
@@ -253,7 +307,8 @@ pub fn explain(e: &ClientError) -> String {
         Some(Code::NoPreset) => {
             "the field named above names a custom LED preset slot: a slot with no preset, or (for `preset \
              clear`) a slot that the field still uses. Write the preset first (`padctl preset put`), or change \
-             the field (`padctl set profile N leds=...`, `padctl set global leds=...`); nothing changed"
+             the field (`padctl set profile N led_colours=...`, `padctl set global led_colours=...`); nothing \
+             changed"
         }
         Some(Code::BadToken | Code::NoSession) => {
             "the session ended (the pad restarted or was re-plugged): run it again"

@@ -164,33 +164,45 @@ different time. Integer math only, no allocation, no hardware types.
   (x across the plate, 0–255), the chase order (the keys with an LED,
   by x, then y), and the key-to-key distances (32 × 32, tenths of a
   mm). About 2.4 KB: a static on the pad.
-- `Theme`, once per LED choice (a profile switch, an `Apply`, a preset
-  write): each key's colour, the colour under a pressed key, the
-  animation, the speed. A colour set colours a key by the logical
-  button that the profile's pin map gives it.
+- `Theme`, once per `Look` (a profile switch, an `Apply`, a preset
+  write; round 18: the effect with its speed, the colours and the
+  profile's `rumble_leds`): each key's colour, pressed colour and
+  brightest colour, the palette of `Rainbow`, the animation, the speed.
+  A colour set colours a key by the logical button that the profile's
+  pin map gives it.
+- `Motion`, updated before each frame: the ripple rings (at most the
+  newest 8, each with its key and start; a ring goes when it has passed
+  every key, so a pad at rest has none) and the rumble blink's phase.
 - `compose`, each frame: a pure function of the layout, the theme, the
-  ripple rings and the `Input` (the time in ms, the pressed keys, the
-  marks, the keys forced off, the brightness, the rumble level and the
-  profile's `rumble_leds`). The order in a frame: the animation, the
+  motion and the `Input` (the time in ms, the pressed keys, the marks,
+  the keys forced off, the brightness, the rumble level). The order in
+  a frame: the animation (a fast one while rumble asks for it), the
   pressed colour, the Caps Lock mark, rumble (`Dim`: `v × (255 − r) /
-  255`; `Colour(c)`: `(v × (255 − r) + c × r) / 255`; `Off`: nothing),
-  the keys forced off (the turbo blink), the brightness. The
+  255`; `Colour(c)`: `(v × (255 − r) + c × r) / 255`; a blink: off,
+  dim or a colour by the blink's depth in its other half; `Off`:
+  nothing), the keys forced off (the turbo blink), the brightness. The
   brightness is a perceived level: a CIE L* table (101 entries) gives
   each percent's share of the light, and each channel is `v × share`,
   rounded. A lit key stays lit: when all three channels round to 0,
   its strongest channel shows 1 (round 18, configuration §7.4).
-- `Ripples` keeps the start time of each key's ring. The lights task
-  updates it from the pressed keys before each frame.
+- The work of a frame (round 18 T1: Ripple took about 2 ms at rest).
+  The old ripple state kept a ring for each key for 60 s, and each
+  frame computed the radius of each live ring for each key, with a
+  software division (the M0+ has no divider instruction in this
+  build): 256 divisions a frame at rest. Now: one radius for each live
+  ring, a compare for each ring and key, and no division for each key
+  in `Rainbow`. The lights-time build measures it.
 
 **The lights task (M3 parts C to E, `pad-rp/src/lights.rs`).** The
-layout, the theme, the ripples and each key's action are in one static
+layout, the theme, the motion and each key's action are in one static
 (about 4 KB), never on core 1's stack.
 
-- The config service resolves the LED choice after each wake: the
-  running profile (the game slot's when it is set), the global setting
-  or the menu's preview of it, and the preset index. When the choice,
-  the custom preset's hash, the running pin map or `rumble_leds`
-  changes, it reads the preset (the channel's overlay first) and hands
+- The config service resolves the effect and the colours after each
+  wake: the running profile (the game slot's when it is set), the
+  global settings or the menu's preview of them, and the preset index.
+  When the choice, a preset's hash (the colours' preset, or the preset
+  whose old effect runs), the running pin map or `rumble_leds` changes,
+  it reads the preset (the channel's overlay first) and hands
   the lights a `LightsConfig` (a flag and a short lock). The lights
   task makes the theme again at its next frame. So a profile switch,
   an `Apply`, a preset write or clear, the menu, and the

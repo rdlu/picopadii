@@ -323,12 +323,7 @@ pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
     };
     // The keys: their count, or none when the store does not know them
     // all (then each load of a missing key scans the map).
-    info!(
-        "storage: {} in {} ms, {} keys",
-        opened,
-        start.elapsed().as_millis(),
-        store.keys().map(<[Key]>::len)
-    );
+    info!("storage: {} in {} ms, {} keys", opened, start.elapsed().as_millis(), store.keys().map(<[Key]>::len));
     store
 }
 
