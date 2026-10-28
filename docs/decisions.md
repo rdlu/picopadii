@@ -17,6 +17,18 @@ decision. Each line links to the section that has the details.
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 
+## 2026-10-28
+
+**M3** ([M3 plan](m3-plan.md))
+
+- The colour sets (`Four Colours`, `Symbols`) colour a key by the
+  logical button it gives in the active profile, not by its place.
+- `Rainbow` and `Chase` follow the model's key positions, not the LED
+  chain order.
+- Rumble as light is a profile field `rumble_leds`: `off`, `dim` (the
+  default) or `colour`. No "another effect" option.
+- The polished main screen (part F) waits; the lights come first.
+
 ## 2026-10-25
 
 **M1**

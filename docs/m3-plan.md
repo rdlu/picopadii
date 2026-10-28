@@ -4,7 +4,8 @@ weight: 4
 ---
 
 The plan for M3, **Feedback** ([roadmap](roadmap.md)). Draft,
-2026-10-28, for the owner's review. Nothing is built yet.
+2026-10-28. The owner decided proposals 1, 3 and 5 the same day;
+part F waits. Nothing is built yet.
 
 ## Where we are (2026-10-28)
 
@@ -53,7 +54,7 @@ Exit test, on the S16:
 
 ## Proposals for the owner
 
-1. **The colour sets follow the logical button.** `Four Colours` and
+1. **Decided (owner, 2026-10-28). The colour sets follow the logical button.** `Four Colours` and
    `Symbols` colour a key by the button it gives in the active profile
    (south, east, west, north), not by its place. A remapped key keeps
    the colour of its button. The other keys are dark (or the idle
@@ -61,7 +62,7 @@ Exit test, on the S16:
 2. **Built-in `Static`** has no colours of its own. Proposal: every key
    in the idle colour of `Pressed` (blue). A user who wants colours per
    key makes a custom preset.
-3. **`Rainbow` and `Chase` follow the key positions**, not the LED
+3. **Decided (owner, 2026-10-28). `Rainbow` and `Chase` follow the key positions**, not the LED
    order: the rainbow moves from left to right across the model's `x`,
    and the chase goes in the order of the keys' positions. The S16's
    LED chain order then does not show.
@@ -69,7 +70,7 @@ Exit test, on the S16:
    grows at a fixed speed (the preset's speed) and a key lights while
    the ring passes it. The key-to-key distances come from the model
    once, at a model load, into a table (16 × 16 values for the S16).
-5. **Rumble as light**, a profile field `rumble_leds`:
+5. **Decided (owner, 2026-10-28). Rumble as light**, a profile field `rumble_leds`:
    - `off`: the lights ignore rumble;
    - `dim` (default): the LEDs go darker as the rumble gets stronger,
      to off at full rumble;
@@ -83,13 +84,13 @@ Exit test, on the S16:
 6. **The Caps Lock colour** (keyboard mode) stays, as a mark over any
    effect: the key that gives Caps Lock in the profile shows green.
    *(Today the whole idle colour turns green.)*
-7. **The polished main screen**: the roadmap says "Haute42 layout,
+7. **The polished main screen** (decide later, owner 2026-10-28): the roadmap says "Haute42 layout,
    status row". The owner says what is still wrong or missing on the
    M2 screen; that list becomes part F.
 
 ## Order
 
-1. The owner reviews this plan and decides the proposals.
+1. The owner decides proposals 2 and 6 (or accepts them as written).
 2. **Wave 1, host only:** A and B (one builder), E's schema and wire
    part (with the wire-change checklist). No hardware.
 3. **Wave 2, firmware:** C and D, then E's firmware side. One
