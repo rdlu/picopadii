@@ -31,6 +31,8 @@ weight: 11
 | host port | The second USB-C port of the pad, driven by PIO, where a dongle or a controller for authentication is plugged in. |
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
+| LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
+| golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 
 Words from the gamepadii glossary keep their meaning here: control
