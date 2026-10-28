@@ -16,8 +16,42 @@ decision. Each line links to the section that has the details.
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
+| Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-10-28
+
+**Control channel** ([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
+- **A. Learn mode is for one boot only** (owner). The pad refuses
+  `SetMode { learn, one_boot: false }`: learn mode as the default
+  starts every boot with no channel and no Fn layer, so no host can
+  undo it. A global record with `default_mode` learn fails the same
+  way, through `Apply` or at boot (`200`, path `global.default_mode`).
+  `SetMode { learn, one_boot: true }` stays (the learn wizard).
+  Builder choices: a profile's `mode` of learn is refused too (the
+  same trap when that profile is active; path `profile[n].mode`); the
+  code is `200 Invalid`, not a new code; pad-config gets
+  `ErrorKind::LearnAtPlugIn`. A stored record with learn (only an
+  older build could write it) no longer resolves: that section boots
+  with its factory values. padctl's `set global default_mode=learn`
+  already refused before it sent anything.
+- **B. `Status` names the unsaved sections** (owner): bit sets
+  `unsaved_profiles` (index 8) and `unsaved_presets` (9), and the flags
+  `UNSAVED_GLOBAL` (64) and `UNSAVED_MODEL` (128). The `UNSAVED` bit
+  stays.
+- **C. `Status` gives the next restart's mode** (owner): `next_mode`
+  (10), the mode of a `Restart { Pad }` now; `default_mode` (11), the
+  global setting in RAM; the flag `ONE_BOOT` (256). `RESTART_PENDING`
+  stays.
+- **D. More for syncing** (owner: "anything that can help syncing the
+  states"). Built: `presets_gen` (12), as `profiles_gen` for the LED
+  presets; `channel_gen` (13), `config_gen` after the last channel
+  change, so a host sees a change made on the pad. `config_gen` keeps
+  its meaning. The rest are proposals (above).
+- The new `Status` fields are optional, so an older host and an older
+  pad still work. The minor stays 0 (no release yet; the same as the
+  LED preset fields). The largest `Status` is 76 bytes with the header
+  (it was 52): two 64-byte packets at most on the vendor interface.
 
 **M3** ([M3 plan](m3-plan.md))
 

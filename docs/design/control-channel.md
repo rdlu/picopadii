@@ -245,7 +245,11 @@ The firmware never depends on a check that only the host does.
 3. **Validation of every write**, whatever the host checked before:
    ranges, keys that exist on the model, hotkeys and boot keys that do not
    lock the user out of BOOTSEL (§6.7), sizes, the CRC of a transaction.
-   A failed transaction changes nothing.
+   A failed transaction changes nothing. No write makes learn mode the
+   mode at plug-in (owner, 2026-10-28): learn mode has no channel and
+   no Fn layer, so no host could undo it. `SetMode { learn, one_boot:
+   false }`, a global `default_mode` of learn and a profile `mode` of
+   learn fail with `200` and the field's path; learn for one boot stays.
 4. **No silent loss in a write.** A newer host can send a field that this
    firmware does not know. The firmware does not apply the write as if it
    were complete: the reply lists the paths of the fields it did not
@@ -305,7 +309,7 @@ repository until it is public.
 | Message | `wValue` | Reply |
 |---|---|---|
 | `Hello` | host nonce | magic, major 2, minor, capabilities, `build_id`, token, board ID (the flash unique ID), board name, `model_id`, `model_hash`, the key count, the modes this build has, the profile slot count (16), the max name length (16 bytes) |
-| `Status` | – | mode, active profile slot, flags (unsaved, system layer open, newer config, game slot active), uptime, `config_gen`, `profiles_gen`, last result |
+| `Status` | – | mode, active profile slot, flags (unsaved, system layer open, newer config, game slot active), uptime, `config_gen`, `profiles_gen`, last result; since 2026-10-28 the unsaved sections, the next restart's mode, the default mode, `presets_gen` and `channel_gen` (see "Status for syncing") |
 | `ListProfiles` | first slot | up to 16 × `{ slot, name, enabled, hash }`, empty slots left out; the pad keeps the hashes in RAM (computed at boot and after each write) |
 | `Events` | `since` seq | a batch of events (§8.5): input edges (the key ID and the logical result), and profile changed, mode changed, system layer opened or closed, `config_gen` changed, game slot cleared |
 | `InputState` | – | keys held (a `u64` mask by key ID), logical buttons (a `u64` mask; the bit-to-name table is fixed in `pad-proto`, no strings on the wire), D-pad. The field indexes of the sticks and triggers are reserved now; the S16 sends none. A model with more than 64 keys gets a list form in a new field |
@@ -548,7 +552,7 @@ ID of its request; `0` is `Error`.
 | ID | Request (body fields) | Reply | Kind |
 |---|---|---|---|
 | 1 | `Hello { nonce }` | `HelloReply { magic, major, minor, nonce, token, capabilities, build_id, board_uid (8 bytes), board, board_name, model_id, model_hash, key_count, modes, slot_count, name_len, staging_len, led_preset_count }` | direct, no session |
-| 2 | `Status {}` | `StatusReply { mode, profile, flags, uptime_ms, config_gen, profiles_gen, last_result, event_seq }` | direct, no session |
+| 2 | `Status {}` | `StatusReply { mode, profile, flags, uptime_ms, config_gen, profiles_gen, last_result, event_seq, unsaved_profiles, unsaved_presets, next_mode, default_mode, presets_gen, channel_gen }`; 8–13 optional | direct, no session |
 | 3 | `ListProfiles { first }` | `ProfileList { entries: [{ slot, name, enabled, hash }], next }` | direct |
 | 4 | `Events { since }` | `EventBatch { events: [{ seq, time_us, kind }], next, more }` | direct |
 | 5 | `InputState {}` | `InputStateReply { keys, buttons, dpad, event_seq }`; 4–9 kept for the sticks and triggers, 10 for a key list | direct |
@@ -562,7 +566,7 @@ ID of its request; `0` is `Error`.
 | 13 | `SetProfileMeta { slot, name, enabled }` | `Done` | submit |
 | 14 | `SetProfile { slot, persist }` | `Done` | submit |
 | 15 | `ClearGameSlot {}` | `Done` | submit |
-| 16 | `SetMode { mode, one_boot }` | `Done { effect: NeedsRestart }` | submit |
+| 16 | `SetMode { mode, one_boot }` | `Done { effect: NeedsRestart }`, or `200` for learn mode with `one_boot` false | submit |
 | 17 | `Restart { into }` | `Done { effect: Reenumerates }` | submit |
 | 18 | `FactoryReset { confirm_token }` | `Done`, or error `305` with a token | submit |
 | 19 | `ClearLedPreset { slot }` | `Done { config_gen }`, or `216` while a field names the slot | submit |
@@ -592,6 +596,52 @@ ID of its request; `0` is `Error`.
   entries with 16-byte names.
 - **Hashes:** the host stores the pad's hash (a profile's, a preset's)
   and never computes it. A different hash means the content changed.
+- **Status for syncing** (owner decisions B, C and D, 2026-10-28). New
+  optional fields; a pad built before sends none, and a host then reads
+  `None` and uses the `UNSAVED` bit alone. Nothing is renumbered.
+
+  | Index or flag | Field | Meaning |
+  |---|---|---|
+  | flag 64 | `UNSAVED_GLOBAL` | the global section differs from the flash |
+  | flag 128 | `UNSAVED_MODEL` | the model ID section waits for a save |
+  | flag 256 | `ONE_BOOT` | a `SetMode { one_boot: true }` waits; `next_mode` is it |
+  | 8 | `unsaved_profiles: u16` | bit *n*: profile slot *n* has unsaved changes (name, cycle flag or content; a cleared slot too) |
+  | 9 | `unsaved_presets: u16` | bit *n*: LED preset slot *n* has unsaved changes |
+  | 10 | `next_mode: input-mode` | the mode of a `Restart { Pad }` now: the one-boot mode, else the active profile's mode, else `default_mode` (no boot key) |
+  | 11 | `default_mode: input-mode` | the global `default_mode` in RAM; never learn |
+  | 12 | `presets_gen: u32` | goes up when a preset's slot, name or content changes, as `profiles_gen` does for the profiles |
+  | 13 | `channel_gen: u32` | `config_gen` just after the last channel request that changed the config (any client's) |
+
+  `UNSAVED` stays, with its meaning ("RAM differs from the flash"): it
+  is set when any of the above is. "Unsaved" means "differs from the
+  flash", so a change and its undo on the pad clear the bit. A
+  `SetProfile` drops the active slot's changes only (bit `profile`);
+  the other slots' changes stay in RAM until `Save` or `Revert`.
+
+  How a host uses them: before a mode change, `unsaved_*` and the two
+  flags say what a restart without `Save` would lose (the hand-off keeps
+  the active profile and the globals only). After a lost reply, `Status`
+  settles the state: `ONE_BOOT` and `next_mode` say if a `SetMode` was
+  taken; `UNSAVED` and the bit sets say if a `Save` was; `config_gen`
+  against the host's last `Done.config_gen` says if an `Apply` was.
+  `config_gen > channel_gen` means the pad itself (the system layer, a
+  hotkey, the menu) changed the config after the last channel change:
+  read the sections again. `config_gen` keeps its meaning and can still
+  jump by more than one.
+
+  Size: the largest `StatusReply` is 68 bytes (76 with the header; it
+  was 44 and 52). One frame on both transports; on the vendor
+  interface it is two 64-byte packets at most. A typical one (small
+  counters) is about 40 bytes, one packet. On EP0 the host reads with
+  `wLength` 512, as for every direct read.
+- **Proposals for syncing, not built** (for the owner; decisions page):
+  a per-section counter (`global_gen`, a counter per slot), so a host
+  reads only the section that changed; a reason for the last
+  `config_gen` change (the section and the source) in `Status` or in
+  the `ConfigChanged` event; the active profile's content hash in
+  `Status` (now in `ListProfiles` only); an event for "saved" and
+  "reverted"; the unsaved bits in the `ConfigChanged` event, so a host
+  on the vendor interface needs no `Status` poll.
 
 - Sections (`SectionRef`, `[code]` or `[code, slot]`): 0 global,
   1 slot meta, 2 slot content, 3 game slot, 4 model data (read only),
@@ -646,7 +696,8 @@ ID of its request; `0` is `Error`.
   should show it, a `GameSlotMeta` section is a new section code later.
 - The largest messages: `SectionData` 480 B, `ProfileList` with 16 full
   entries 472 B, `Put` 464 B, `Done` 465 B, `EventBatch` with 16 input
-  edges 459 B, `LedPresetList` 440 B, `HelloReply` 326 B. All are under
+  edges 459 B, `LedPresetList` 440 B, `HelloReply` 326 B, `StatusReply`
+  68 B. All are under
   the 504 bytes after the header (`tests/sizes.rs`).
 - **Re-exports for a host:** `pad_proto::pad_config`, `crc32`, and the
   code enums that messages carry (`InputMode`, `Button`, `Direction`,
@@ -670,7 +721,7 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 | 106 | `UnknownFlags` | an unknown header flag |
 | 107 | `BadMessage` | the body does not decode |
 | 109 | `BadSeq` | seq 0 in a submitted request |
-| 200 | `Invalid` | not valid; the text says why |
+| 200 | `Invalid` | not valid; the text says why. Also learn mode as a mode at plug-in (pad-config `ErrorKind::LearnAtPlugIn`; path `global.default_mode` or `profile[n].mode`) |
 | 201 | `KeyNotOnModel` | pad-config `ErrorKind::KeyNotOnModel` |
 | 202 | `KeySetTwice` | `ErrorKind::KeySetTwice` |
 | 203 | `OutOfRange` | `ErrorKind::OutOfRange`; the text has the range |
@@ -715,7 +766,7 @@ reason (a flash record that could not be read).
 
 **The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
 (RFC 8610) has every message, body, field index and code.
-`crates/pad-proto/tests/fixtures/` has the golden bytes (64 files). There are 56
+`crates/pad-proto/tests/fixtures/` has the golden bytes (68 files). There are 60
 messages, at least one request and one reply for each ID
 (`NN-name.req.cbor`, `NN-name.rep.cbor`), the S16's model data and its
 hash, four whole frames, and the EP0 setup packets. A deliberate change

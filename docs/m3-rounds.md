@@ -176,3 +176,61 @@ smaller: the old scale divided by 100 per channel.
 | B5. Zen | at 30 % or more: a Fn tap (zen), another (off), another (normal) | zen: every key at its faintest glow (1 %), much darker than the normal level; a pressed key still shows (white 1 next to blue 1). Off: dark. Normal: the level is back |
 | B6. Zen at 0 | brightness off (LEDs on/off key); a Fn tap (zen) | zen stays dark |
 | B7. The factory default | (only with the owner's OK, it needs `pad:set`) `mise run pad:set led_brightness=default`; look; then set the owner's level back | 67 %: the same colours as M2 (idle blue 24, pressed white 93) |
+
+## Round 19: Status for syncing; learn mode for one boot only
+
+The manager can join this round and "Brightness" above in one flash.
+Build: the channel's sync fields (design §8.10, "Status for
+syncing"; [decisions](decisions.md), 2026-10-28, A to D). A wire
+change: `StatusReply` fields 8 to 13 and three flags, all optional;
+pad-config `ErrorKind::LearnAtPlugIn`. The storage is not changed.
+
+### Size (RP2040, release, `arm-none-eabi-size -A`)
+
+Against main (4c0040c), both built from paths of the same length (the
+panic messages hold the source path).
+
+| Section | Before | Now | Change |
+|---|---|---|---|
+| `.text` | 255 272 | 256 932 | +1 660 |
+| `.rodata` | 52 892 | 52 932 | +40 |
+| `.data` | 2 744 | 2 744 | 0 |
+| `.bss` | 91 908 | 91 948 | +40 |
+
+The text: the unsaved sections, the next mode and the new Status
+encoding; padctl's new commands are on the PC. The bss: the preset
+entries' CRC, `presets_gen` and `channel_gen`. The stack: the channel's
+`run` frame is 5 708 B (was 5 700 B); the config service's is 3 068 B
+(the same).
+
+The largest `Status` frame is 76 B (was 52 B). A typical one is about
+47 B: one 64-byte packet.
+
+### What the manager needs
+
+- **The default UF2** (`mise run uf2`).
+- **Reads**: `mise run pad:status` and `mise run pad:hello` (read-only,
+  no OK).
+- **RAM writes with no save**: `cargo run -q -p padctl -- mode …`,
+  `padctl set … --no-save` and `padctl revert` change RAM only, never
+  the flash. Make sure that the gamepadii session is not in a live test
+  on the pad. Each step ends with a `revert`, so the pad is as before.
+- **S8 restarts the pad** into learn mode; a replug brings the default
+  mode back. Skip it if the owner does not want a restart.
+- A slot is 0-based: the screen's P1 is slot 0. Before S1, note
+  `pad:status`'s "next mode" and "default": the steps say "the
+  default" for that mode. If slot 1 holds no profile, use a slot that
+  `padctl hello` or the menu shows, in S3.
+
+### Step by step
+
+| Step | What to do | What to expect |
+|---|---|---|
+| S1. At rest | `mise run pad:status` | `unsaved: none`; `next mode: <the default>, the mode at plug-in` (or the active profile's mode, if it has one); `default:` the default mode; `channel_gen` and `presets_gen` are numbers, not "not sent"; flags without `unsaved` |
+| S2. A change on the pad, on P1 | on P1 (switch to it first): Fn + Start (quick settings), the SOCD key once; then `mise run pad:status` | `unsaved: profile slots 0`; flags `unsaved`; `channel_gen: <n> (the pad changed the config since)` |
+| S3. Undo on the pad | press the SOCD key again until SOCD is back to its first value; `mise run pad:status` | `unsaved: none` again (unsaved means "differs from the flash") |
+| S4. Another slot and the globals, from the PC | `cargo run -q -p padctl -- set profile 1 leds=rainbow --no-save`; `cargo run -q -p padctl -- set global turbo_rate=12 --no-save`; `mise run pad:status`; `mise run pad:hello` | status: `unsaved: global, profile slots 1`; flags `unsaved, unsaved-global`; `channel_gen` equal to `config_gen` ("came from the channel"); `presets_gen` unchanged. hello: the same `unsaved:` line |
+| S5. Revert | `cargo run -q -p padctl -- revert`; `mise run pad:status` | `unsaved: none` |
+| S6. Learn as the default is refused | `cargo run -q -p padctl -- mode learn`; `mise run pad:status` | `padctl: SetMode: the pad refused: error 200 at global.default_mode: learn mode is for one boot only`. Status: `default:` unchanged, `next mode` unchanged, no `restart-pending`, `last result: 200`. The OLED shows no banner |
+| S7. The next mode after SetMode | `cargo run -q -p padctl -- mode hid`; then `cargo run -q -p padctl -- mode switch --one-boot`; then `cargo run -q -p padctl -- revert`; `mise run pad:status` after each | after `mode hid`: `next: hid, the mode at plug-in` (`switch` etc. if P1 has its own mode: then the profile's mode), `unsaved: global`, flags with `restart-pending`. After `--one-boot`: `next: switch, for one boot (a SetMode)`, flags with `one-boot`. After `revert`: `next mode` and `default` as in S1, `unsaved: none`, no `one-boot` (`restart-pending` stays until a restart) |
+| S8. Learn for one boot (optional) | `cargo run -q -p padctl -- mode learn --one-boot`; `cargo run -q -p padctl -- restart`; then unplug and plug in with no key held | `SetMode taken`, `next: learn, for one boot`. The pad comes back in learn mode (`1209:0003`, the OLED says Learn). After the replug: the default mode again; `mise run pad:status` as in S1 |

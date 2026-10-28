@@ -4,7 +4,9 @@ A small CLI for the control channel on EP0 (design §8.10, §8.11),
 through Linux usbfs, with no library. All the encoding is `pad-proto`'s.
 
 ```sh
-mise run pad:hello     # padctl hello: model, firmware build, mode
+mise run pad:hello     # padctl hello: model, firmware build, mode, unsaved sections, next mode
+mise run pad:status    # padctl status: every Status field
+cargo run -q -p padctl -- mode hid [--one-boot]   # SetMode: RAM only, no restart, no save
 mise run pad:bootsel   # padctl bootsel --wait 5: restart into BOOTSEL
 mise run pad:flash     # BOOTSEL first if needed, then picotool load -v -x
 cargo run -q -p padctl -- restart   # restart the pad in its boot mode
@@ -19,6 +21,24 @@ mise run pad:preset-clear 0                # padctl preset clear 0
 cargo run -q -p padctl -- save [--force]   # save the RAM config to the flash
 cargo run -q -p padctl -- revert           # drop every unsaved change
 ```
+
+## Status and the mode
+
+`padctl status` prints every `Status` field (design §8.10, "Status for
+syncing"): the flags by name, the unsaved sections (`global`, `model`,
+the profile and preset slots, 0-based), the next restart's mode and
+where it comes from, the default mode, and the gens. `channel_gen`
+below `config_gen` means the pad itself changed the config after the
+last channel change. A pad built before 2026-10-28 sends none of the
+new fields: those lines say "not sent".
+
+`padctl mode MODE` sends `SetMode`: MODE becomes the default mode in
+RAM (`padctl save` keeps it); with `--one-boot`, only the next boot
+uses it. It does not restart: `padctl restart` does. `padctl revert`
+drops both. The pad refuses `learn` as the default (`error 200 at
+global.default_mode: learn mode is for one boot only`); `learn
+--one-boot` is taken. `set global default_mode=learn` is refused by
+padctl before it sends anything.
 
 ## The global settings
 
