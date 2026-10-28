@@ -15,6 +15,7 @@
 #   pad-rp-rp2040-m1-if01.uf2      XInput interface 0 and the security interface
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
 #   pad-rp-rp2040-m1-storage-test.uf2  the settings storage: S2 + A2 held for 1 s saves a counter (docs/m2-plan.md)
+#   pad-rp-rp2040-m1-lights-time.uf2  the profile bar shows the lights' frame time in µs (docs/m3-plan.md part C)
 #
 # Needs picotool. Usage: tools/build-uf2.sh
 
@@ -37,6 +38,7 @@ variants=(
   "-if01"    "xinput-if01"
   "-panic-test" "panic-test"
   "-storage-test" "storage-test"
+  "-lights-time" "lights-time"
   "-no-channel" "no-channel-interface"
 )
 

@@ -6,8 +6,10 @@ weight: 4
 The plan for M3, **Feedback** ([roadmap](roadmap.md)). Draft,
 2026-10-28. The owner decided proposals 1, 3 and 5 the same day;
 part F waits. Wave 1 built parts A and B on the host
-([as built](#as-built-wave-1-parts-a-and-b)); the firmware does not
-use them yet.
+([as built](#as-built-wave-1-parts-a-and-b)). Wave 2 put them in the
+firmware with parts C, D and E
+([as built](#as-built-wave-2-parts-c-d-and-e)); the hardware round is
+[round 18](m3-rounds.md#round-18-the-lights-run-pad-lights).
 
 ## Where we are (2026-10-28)
 
@@ -16,9 +18,9 @@ use them yet.
   profile's `leds`, the global `leds` and `led_fallback`, and
   `resolve_leds`. The channel has `ClearLedPreset` and
   `ListLedPresets`.
-- The firmware runs only `Pressed` (`LedEffect::implemented`). The
-  lights task (`pad-rp/src/lights.rs`) has the M1 colours, the Caps
-  Lock colour and red for rumble in it.
+- Before wave 2, the firmware ran only `Pressed`. The lights task
+  (`pad-rp/src/lights.rs`) had the M1 colours, the Caps Lock colour
+  and red for rumble in it.
 - Already built in M2, so not in M3: the brightness quick functions
   (`BrightnessDown`, `BrightnessUp`, `LedEffectCycle`), the LEDs entry
   of the menu (its effect list grows by itself with `implemented`),
@@ -203,6 +205,68 @@ The crate `crates/pad-lights` (2026-10-28). Host tests:
 - **The menu.** Every effect is `implemented`, so the OLED menu's LED
   entry lists all 18 (and "From profile"). Until part C, the lights
   task still runs `Pressed` for each of them.
+
+## As built (wave 2, parts C, D and E)
+
+The firmware side (2026-10-28). Hardware round:
+[round 18](m3-rounds.md#round-18-the-lights-run-pad-lights).
+
+- **Part C, the lights task** (`pad-rp/src/lights.rs`, architecture
+  §6.5). The `Layout` is made once at the task's start (the model is
+  the build's); the `Theme` again when the config service hands over a
+  new `LightsConfig`. Both, the ripples and each key's action are in
+  one static (about 4 KB of bss). The config service resolves the
+  choice after each wake (`lights_input::led_choice`, the running
+  profile: the game slot's when it is set) and compares the choice,
+  the custom preset's hash (the slot index has it), the running pin
+  map and `rumble_leds` with the last ones. Only on a change does it
+  read the preset (the overlay first, `Service::load_preset`). It does
+  this once before the slot index is built (a custom preset then shows
+  the fallback for that time) and once after. A preset that does not
+  resolve runs `Pressed` (and logs a warning on the probe).
+- **The menu.** The LEDs entry previews the effect too
+  (`Layer::preview_leds`), not only the brightness. The `M3` mark is
+  gone: every effect runs. A custom preset set by gamepadii stays a
+  choice after "From profile".
+- **`LedEffectCycle`** (the quick settings' Up key, `Efx`, and the
+  shift layer's action) steps the global LED setting through the
+  menu's list, around, in RAM (the unsaved icon), with the banner
+  "LED effect / Rainbow". Before, it only said "Pressed only".
+- **The brightness** is the global setting or the menu's preview, and
+  the zen mode's tenth or off, as in M2 (`zen::Calm::led_level`).
+- **The Caps Lock mark** (proposal 6 as written): the keys that send
+  Caps Lock (`0x39`) in keyboard mode, by the keyboard identity's
+  keymap. The default keymap has no Caps Lock key, so today no key
+  shows the mark. M2 turned the whole idle colour green; that is gone.
+  A keymap in the profile (not yet in the schema) would make it show.
+- **Part D, the turbo blink** (`KeyActions::turbo_off`): a pressed
+  turbo key whose button (or direction) is in the snapshot's `held`
+  and not in its `out` is forced off. A button that a second key gives
+  too stays in `out`, so the turbo key stays lit (as the host sees
+  it). While a turbo key is held the lights make a frame each 8 ms in
+  place of 25 ms: each half of a turbo period at 30/s (16.7 ms) shows
+  in two frames or more.
+- **Part E, rumble as light** (`pad-lights`): `Input` has `rumble` (0
+  to 255, the stronger motor) and `rumble_leds`. After the Caps Lock
+  mark: `Dim` makes each channel `v × (255 − r) / 255` (off at 255);
+  `Colour(c)` makes it `(v × (255 − r) + c × r) / 255` (all `c` at
+  255). Then the keys forced off, then the brightness. Golden frames
+  in `crates/pad-lights/tests/frames.rs`. The red for rumble is gone.
+- **The frame time** (exit test 4): the input and `compose`, in µs,
+  the most in the last second and since boot. The `lights-time` build
+  (`pad-rp-rp2040-m1-lights-time.uf2`) shows `LED 640/910us` (the
+  last second / since boot) on the OLED's
+  profile bar in place of the profile name. No wire change: the
+  channel does not carry it.
+- **Tests.** `pad-lights`: rumble frames (no rumble, off, dim, colour,
+  over the mark, under a key forced off), `fade` and `mix`.
+  `pad-rp/host-tests/tests/lights.rs`: the choice with the preview,
+  the turbo off keys (a button, a direction, a button that two keys
+  give, no map), the keys that send a key, the rumble level.
+  `layer.rs`: the effect key's cycle. `menu.rs`: the effect preview.
+- **For gamepadii.** No wire change: no field, code or fixture. The
+  shared crates are unchanged except `pad-lights`, which gamepadii
+  does not copy.
 
 ## Order
 

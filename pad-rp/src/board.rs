@@ -25,7 +25,10 @@ pub const fn gpio(id: KeyId) -> u8 {
 /// The GPIO mask of the inputs, as a pin sample sees them.
 pub const INPUT_MASK: u64 = BOARD.input_mask();
 
-/// The GPIO of the key above each LED, in chain order.
+/// The GPIO of the key above each LED, in chain order. Since M3 the
+/// lights take each key's LEDs from `pad_lights::Layout`; the host tests
+/// hold this against the M0 round.
+#[allow(dead_code, reason = "the host tests read it, the firmware not since M3")]
 pub const LED_PINS: [u8; LED_COUNT] = {
     let mut pins = [0u8; LED_COUNT];
     let mut i = 0;

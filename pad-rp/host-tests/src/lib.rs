@@ -17,6 +17,8 @@ pub mod front;
 pub mod handoff;
 #[path = "../../src/layer.rs"]
 pub mod layer;
+#[path = "../../src/lights_input.rs"]
+pub mod lights_input;
 #[path = "../../src/menu.rs"]
 pub mod menu;
 #[path = "../../src/mode.rs"]

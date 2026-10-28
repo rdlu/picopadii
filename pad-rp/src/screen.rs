@@ -399,7 +399,18 @@ impl Main {
         };
         #[cfg(feature = "storage-test")]
         let (profile_name, unsaved) = (storage_line.as_str(), crate::storage::busy());
-        #[cfg(not(feature = "storage-test"))]
+        // `lights-time` (M3 part C): the lights' frame time in place of
+        // the profile name, the most µs in the last second / since boot.
+        #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]
+        let lights_line = {
+            let (window, boot) = crate::lights::frame_time();
+            let mut line = StrBuf::<24>::new();
+            let _ = write!(line, "LED {}/{}us", window, boot);
+            line
+        };
+        #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]
+        let (profile_name, unsaved) = (lights_line.as_str(), s.config.unsaved);
+        #[cfg(not(any(feature = "storage-test", feature = "lights-time")))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
         let message = lv.banner.at(Instant::now().as_millis());

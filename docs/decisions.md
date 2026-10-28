@@ -50,6 +50,16 @@ decision. Each line links to the section that has the details.
   table. Proposals 2 (`Static`) and 6 (the Caps Lock mark) are built
   as written and wait for the owner.
 - The polished main screen (part F) waits; the lights come first.
+- Wave 2 (builder, parts C to E; the owner can change each): the
+  `LedEffectCycle` quick function steps the global LED setting through
+  the menu's list ("From profile", then each built-in effect). The
+  menu's LEDs entry previews the effect too, not only the brightness.
+  While a turbo key is held the lights make a frame each 8 ms (25 ms
+  otherwise), so the blink keeps up at 30/s. The Caps Lock mark goes
+  only on a key that sends Caps Lock: the default keymap has none, so
+  today no key shows it. The old red for rumble is gone; the profile's
+  `rumble_leds` decides. ([§6.5](design/architecture.md#65-the-cores-and-the-tasks-pad-rp),
+  [M3 plan](m3-plan.md#as-built-wave-2-parts-c-d-and-e))
 
 ## 2026-10-25
 

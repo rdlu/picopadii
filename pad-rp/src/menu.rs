@@ -59,15 +59,15 @@
 //!   - *LEDs*, two rows ([`LedRow`]): Up/Down select the row, Left/Right
 //!     change its value: the LED setting, or the brightness in steps of
 //!     10 % (the layer's brightness keys). The lights show the chosen
-//!     brightness at once ([`Layer::preview_brightness`]). The settings
-//!     are "From profile" and the built-in effects that this firmware
-//!     runs ([`LedEffect::implemented`]: every effect since M3 wave 1;
-//!     the lights task runs them from M3 part C): an effect that the
-//!     lights cannot show is not offered, as its preview would be a
-//!     lie; a new effect joins the list by itself. A setting that is
-//!     not on the list (one that gamepadii set: an effect of M3, a custom
-//!     preset) is kept as the first choice after "From profile", marked
-//!     `M3`, so Back and Start on it change nothing.
+//!     setting and brightness at once ([`Layer::preview_leds`],
+//!     [`Layer::preview_brightness`]; M3 part C). The settings are "From
+//!     profile" and the built-in effects that this firmware runs
+//!     ([`LedEffect::implemented`]: every effect since M3): an effect
+//!     that the lights cannot show is not offered, as its preview would
+//!     be a lie; a new effect joins the list by itself. A setting that is
+//!     not on the list (a custom preset, which gamepadii sets) is kept as
+//!     the first choice after "From profile", so Back and Start on it
+//!     change nothing.
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
@@ -551,12 +551,13 @@ pub fn theme_at(cfg: &Config, ctx: &Ctx) -> u8 {
 pub const LED_CHOICES: usize = LedEffect::ALL.len() + 2;
 
 /// The LED settings that the entry offers, starting from `from`: "From
-/// profile", the built-in effects that this firmware runs, and `from`
-/// itself when it is none of those.
+/// profile", `from` itself when it is not on the list (a custom preset:
+/// gamepadii sets those), and the built-in effects that this firmware
+/// runs (every effect since M3).
 pub fn led_choices(from: LedSetting) -> Vec<LedSetting, LED_CHOICES> {
     let mut v = Vec::new();
     let _ = v.push(LedSetting::FromProfile);
-    if from != LedSetting::FromProfile && !runs(from) {
+    if !listed(from) {
         let _ = v.push(from);
     }
     for e in LedEffect::ALL.into_iter().filter(|e| e.implemented()) {
@@ -565,9 +566,16 @@ pub fn led_choices(from: LedSetting) -> Vec<LedSetting, LED_CHOICES> {
     v
 }
 
-/// The lights run this setting as it is (M2: `Pressed`, and "From
-/// profile", which resolves to the profile's choice).
-fn runs(s: LedSetting) -> bool {
+/// The setting after `from` on the entry's list, around: the
+/// `LedEffectCycle` quick function (M3 part C).
+pub fn next_led(from: LedSetting) -> LedSetting {
+    let c = led_choices(from);
+    let at = c.iter().position(|s| *s == from).unwrap_or(0);
+    c.get((at + 1) % c.len()).copied().unwrap_or(from)
+}
+
+/// The list has this setting without `from`.
+fn listed(s: LedSetting) -> bool {
     match s {
         LedSetting::FromProfile => true,
         LedSetting::Builtin(e) => e.implemented(),
@@ -575,18 +583,14 @@ fn runs(s: LedSetting) -> bool {
     }
 }
 
-/// The name of an LED setting in the LEDs entry and the list: `From
-/// profile`, `Pressed`, `Rainbow M3`, `Preset 3 M3` (`M3`: the lights
-/// run `Pressed` until M3 builds it).
+/// The name of an LED setting in the LEDs entry, the list and the
+/// banner: `From profile`, `Pressed`, `Preset 3`.
 pub fn led_name(s: LedSetting) -> String<16> {
     let mut t = String::new();
     match s {
         LedSetting::FromProfile => t.push_str("From profile").unwrap_or_default(),
         LedSetting::Builtin(e) => t.push_str(e.name()).unwrap_or_default(),
         LedSetting::Custom(n) => write!(t, "Preset {}", u16::from(n) + 1).unwrap_or_default(),
-    }
-    if !runs(s) {
-        let _ = t.push_str(" M3");
     }
     t
 }
@@ -1022,6 +1026,15 @@ impl Layer {
     pub fn preview_brightness(&self) -> Option<u8> {
         match (self.page, self.menu.page) {
             (Some(Page::Menu), MenuPage::Leds { brightness, .. }) => Some(brightness),
+            _ => None,
+        }
+    }
+
+    /// The LED setting the lights show now in place of the global one:
+    /// the LEDs entry's preview (M3 part C).
+    pub fn preview_leds(&self) -> Option<LedSetting> {
+        match (self.page, self.menu.page) {
+            (Some(Page::Menu), MenuPage::Leds { from, at, .. }) => led_choices(from).get(usize::from(at)).copied(),
             _ => None,
         }
     }

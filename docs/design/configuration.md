@@ -636,8 +636,9 @@ which wins where the two differ.
   and Colour+ say "LED colour: not yet" (M3). Bright− and Bright+ step
   the brightness to the next multiple of 10 % (0 is off); the lights
   scale with it (the factory 37 % is the M1 colours). LEDs on/off sets
-  0 % and back to the last level. The LED effect key says "LED effect:
-  Pressed only" (the one effect so far). SOCD and D-pad cycle the active
+  0 % and back to the last level. The LED effect key steps the global LED
+  setting through the menu's list ("From profile", then each built-in
+  effect, around; M3 part C) and says "LED effect: Rainbow". SOCD and D-pad cycle the active
   profile's setting. A theme key (none by default) cycles the themes.
   Each shows its new value on the OLED for 1.5 s; the change is RAM
   only (the unsaved icon) until A2.
@@ -691,15 +692,14 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
   makes it the global default mode. The line says "A1 next plug-in":
   no re-enumeration here, the layer's input mode picker does that.
 - *LEDs*: one entry, two axes. Left/Right the LED setting: "From
-  profile", then the built-in effects that the lights run (M2:
-  `Pressed`). The effects of M3 are not offered yet, since their
-  preview would show `Pressed`; they join the list when
-  `LedEffect::implemented` says so. A setting that gamepadii set and the
-  lights cannot show yet (an M3 effect, a custom preset) stays as a
-  choice, marked `M3`, so A1 on it changes nothing. Up/Down the
-  brightness, in 10 % steps (0 is off). The lights preview the
-  brightness at once (the service puts it in the snapshot); "◀ Pressed
-  ▶ ▲▼ 60% A1 keep". A1 keeps both.
+  profile", then the built-in effects that the lights run
+  (`LedEffect::implemented`: all 18 since M3). A custom preset that
+  gamepadii set stays as a choice after "From profile", so A1 on it
+  changes nothing (the menu offers no other presets). Up/Down the
+  brightness, in 10 % steps (0 is off). The lights preview the setting
+  and the brightness at once (M3 part C: the config service gives the
+  lights the setting, and puts the brightness in the snapshot); "◀
+  Pressed ▶ ▲▼ 60% A1 keep". A1 keeps both.
 - *BOOTSEL*: "A1 hold 2 s: BOOTSEL · S1 back". While A1 is held a bar
   fills; at 2 s the pad restarts into the ROM's USB bootloader, the path
   of the BOOTSEL hotkey (after any flash step). A release before that

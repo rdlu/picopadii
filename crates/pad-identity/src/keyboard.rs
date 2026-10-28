@@ -164,6 +164,7 @@ pub mod key {
     pub const Z: u8 = 0x1D;
     pub const ENTER: u8 = 0x28;
     pub const ESCAPE: u8 = 0x29;
+    pub const CAPS_LOCK: u8 = 0x39;
     pub const F1: u8 = 0x3A;
     pub const F2: u8 = 0x3B;
     pub const RIGHT: u8 = 0x4F;

@@ -170,12 +170,40 @@ different time. Integer math only, no allocation, no hardware types.
   button that the profile's pin map gives it.
 - `compose`, each frame: a pure function of the layout, the theme, the
   ripple rings and the `Input` (the time in ms, the pressed keys, the
-  marks, the keys forced off, the brightness). The order in a frame:
-  the animation, the pressed colour, the Caps Lock mark, the keys
-  forced off (the turbo blink), the brightness (`v × level / 100`).
-  Rumble goes in after the mark, as one more `Input` field.
+  marks, the keys forced off, the brightness, the rumble level and the
+  profile's `rumble_leds`). The order in a frame: the animation, the
+  pressed colour, the Caps Lock mark, rumble (`Dim`: `v × (255 − r) /
+  255`; `Colour(c)`: `(v × (255 − r) + c × r) / 255`; `Off`: nothing),
+  the keys forced off (the turbo blink), the brightness (`v × level /
+  100`).
 - `Ripples` keeps the start time of each key's ring. The lights task
   updates it from the pressed keys before each frame.
+
+**The lights task (M3 parts C to E, `pad-rp/src/lights.rs`).** The
+layout, the theme, the ripples and each key's action are in one static
+(about 4 KB), never on core 1's stack.
+
+- The config service resolves the LED choice after each wake: the
+  running profile (the game slot's when it is set), the global setting
+  or the menu's preview of it, and the preset index. When the choice,
+  the custom preset's hash, the running pin map or `rumble_leds`
+  changes, it reads the preset (the channel's overlay first) and hands
+  the lights a `LightsConfig` (a flag and a short lock). The lights
+  task makes the theme again at its next frame. So a profile switch,
+  an `Apply`, a preset write or clear, the menu, and the
+  `LedEffectCycle` quick function all change the lights the same way.
+- Each frame it reads the snapshot: the pressed keys, the turbo GPIOs,
+  the buttons and the D-pad as `held` (turbo's off half put back) and
+  as `out` (the report), the rumble, the host's keyboard LEDs. A
+  pressed turbo key whose button is in `held` and not in `out` is
+  forced off. The Caps Lock mark goes on the keys that send Caps Lock
+  in keyboard mode (none with the default keymap).
+- A frame each 25 ms; each 8 ms while a turbo key is held, so each half
+  of a turbo period (16.7 ms at the highest rate, 30/s) shows in at
+  least two frames.
+- The frame time (the input and `compose`, not the WS2812 write) is
+  kept in µs: the most in the last second and since boot. The
+  `lights-time` build shows both on the OLED's profile bar.
 
 ### 6.6 Identities (pad-identity)
 

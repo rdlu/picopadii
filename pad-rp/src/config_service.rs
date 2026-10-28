@@ -61,11 +61,12 @@ use crate::config::{self, Config, Issue, Runtime};
 use crate::front::Now;
 use crate::handoff::Handoff;
 use crate::layer::{self, Banner, Ctx, Labels, Layer, Message, Open, Outcome, Page};
+use crate::lights::{self, LightsConfig};
 use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
-use crate::{board, restart, storage, zen};
+use crate::{board, lights_input, restart, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
@@ -73,8 +74,8 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::Sidebar;
-use pad_core::KeyPass;
+use pad_config::{LedRef, RumbleLeds, Sidebar};
+use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
@@ -296,10 +297,25 @@ struct Channel {
 
 static CHANNEL: StaticCell<Channel> = StaticCell::new();
 
+/// What the lights' theme comes from (M3 part C): a change of one of
+/// these makes a new [`LightsConfig`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LightsKey {
+    led: LedRef,
+    /// The custom preset's hash: a write to it changes the theme.
+    preset: Option<u32>,
+    pin_map: PinMap,
+    rumble_leds: RumbleLeds,
+}
+
 /// The service's state besides the config.
 struct State {
     running: Mode,
     settings: pad_core::Settings,
+    /// The running profile's pin map (the game slot's when it is set).
+    pin_map: PinMap,
+    /// What the lights run now.
+    lights: Option<LightsKey>,
     layer: Layer,
     banner: Banner,
     svc: &'static mut Service,
@@ -319,8 +335,38 @@ impl State {
     fn post(&mut self, cfg: &Config) {
         let rt = self.svc.runtime(cfg, &self.env);
         self.settings = rt.settings;
+        self.pin_map = rt.pin_map;
         post_runtime(rt);
         link::set_actions(channel::Actions::of(self.svc.profile(cfg), &board::MODEL, self.running));
+    }
+
+    /// Hands the lights a new [`LightsConfig`] when the LED choice, its
+    /// preset, the pin map or `rumble_leds` changed (M3 part C): after
+    /// each wake, so every path that changes one (a switch, an `Apply`,
+    /// a preset write, the menu and its preview, a quick function) is
+    /// seen. A custom preset is read (the overlay first) only then.
+    async fn lights(&mut self, cfg: &Config) {
+        let svc = &*self.svc;
+        let profile = svc.profile(cfg);
+        let preview = self.layer.preview_leds();
+        let led = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
+        let preset = match led {
+            LedRef::Custom(n) => svc.preset_hash(n),
+            LedRef::Builtin(_) => None,
+        };
+        let key = LightsKey { led, preset, pin_map: self.pin_map, rumble_leds: profile.rumble_leds };
+        if self.lights == Some(key) {
+            return;
+        }
+        let preset = match led {
+            LedRef::Custom(n) => self.svc.load_preset(&mut self.storage, &self.env, n).await,
+            LedRef::Builtin(_) => None,
+        };
+        if let (LedRef::Custom(n), None) = (led, &preset) {
+            warn!("lights: preset {} does not resolve, Pressed", n + 1);
+        }
+        lights::set_config(LightsConfig { led, preset, pin_map: key.pin_map, rumble_leds: key.rumble_leds });
+        self.lights = Some(key);
     }
 
     async fn switch(&mut self, cfg: &mut Config, slot: u8) {
@@ -478,9 +524,12 @@ pub async fn run(mut cfg: Config, running: Mode) {
     };
     let seed = RoscRng.next_u32();
     let Channel { svc, out } = CHANNEL.init_with(|| Channel { svc: Service::new(seed), out: [0; channel::OUT_LEN] });
+    let runtime = cfg.runtime(&board::MODEL, running);
     let mut st = State {
         running,
-        settings: cfg.runtime(&board::MODEL, running).settings,
+        settings: runtime.settings,
+        pin_map: runtime.pin_map,
+        lights: None,
         layer: Layer::new(),
         banner: Banner::NONE,
         svc,
@@ -488,11 +537,15 @@ pub async fn run(mut cfg: Config, running: Mode) {
         env,
         storage: CoreZero,
     };
+    // The lights at once, before the index: a custom preset is not known
+    // yet, so its profile shows the fallback until the index is built.
+    st.lights(&cfg).await;
     // The channel: the slot index (32 reads on core 0), the Hello reply,
     // the model's keys for InputState.
     let start = Instant::now();
     st.svc.boot(&mut st.storage, &env).await;
     info!("channel: slot index in {} ms", start.elapsed().as_millis());
+    st.lights(&cfg).await;
     if running.has_channel() {
         let mut b = [0u8; pad_proto::MAX_FRAME_LEN];
         let info = channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() };
@@ -587,6 +640,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
             st.save(&mut cfg, r == SAVE_FORCED).await;
         }
         st.serve(&mut cfg).await;
+        st.lights(&cfg).await;
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());

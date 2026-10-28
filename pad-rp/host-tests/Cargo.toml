@@ -25,6 +25,8 @@ pad-identity.workspace = true
 pad-boards.workspace = true
 # config.rs: the schema and the store.
 pad-config.workspace = true
+# lights_input.rs: the composer's key sets.
+pad-lights.workspace = true
 # front.rs, channel/: the control channel.
 pad-proto = { path = "../../crates/pad-proto" }
 minicbor = { workspace = true }

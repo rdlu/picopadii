@@ -33,6 +33,8 @@ weight: 11
 | tier | A group of identities with the same cost and the same hardware need (§5). |
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
 | rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker) or a colour (configuration §7.1). |
+| frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
+| off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
 | colour set | A built-in LED effect (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell or a full set. |
 | shell | A colour set with one colour on every key, as a console's case. |

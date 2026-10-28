@@ -80,9 +80,9 @@ use minicbor::encode::write::Cursor;
 use pad_boards::{Board, Model};
 use pad_config::crc::{Crc32, crc32};
 use pad_config::{
-    Global, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile, ProfileMeta,
-    ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section, encode_section,
-    resolve_model,
+    Global, LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile,
+    ProfileMeta, ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section,
+    encode_section, resolve_model,
 };
 use pad_proto::ep0::Ep0Op;
 use pad_proto::error::{Code, Error};
@@ -483,6 +483,22 @@ impl Service {
 
     fn has_preset(&self, slot: u8) -> bool {
         self.presets.get(slot as usize).is_some_and(|p| p.present)
+    }
+
+    /// The CRC-32 of a preset slot's bytes (the overlay's, else the
+    /// store's), or `None` when the slot holds no preset. The lights
+    /// resolve the LED choice with it, and see a preset write by it.
+    pub fn preset_hash(&self, slot: u8) -> Option<u32> {
+        self.presets.get(slot as usize).filter(|p| p.present).map(|p| p.hash)
+    }
+
+    /// A preset slot, resolved for the lights (the overlay first). `None`
+    /// for an empty slot, or one that does not read, decode or resolve.
+    pub async fn load_preset<S: Storage>(&self, storage: &mut S, env: &Env, slot: u8) -> Option<LedPreset> {
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let n = self.fetch(storage, SectionId::LedPreset(slot), &mut buf).await.ok()??;
+        let rec = decode_section::<LedPresetRecord>(&buf[..n]).ok()?;
+        rec.resolve(slot, env.model).ok()
     }
 
     /// The slot that profile next (`up`) or prev goes to: the next slot

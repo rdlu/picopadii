@@ -55,7 +55,7 @@ use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::String;
 use pad_boards::{KeyId, Model};
-use pad_config::{DEFAULT_LED_BRIGHTNESS, InputMode, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn};
+use pad_config::{DEFAULT_LED_BRIGHTNESS, InputMode, LedSetting, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn};
 use pad_core::{DpadMode, SocdMode};
 
 /// The most keys a model may have (pad-screen's masks are `u32`).
@@ -232,8 +232,9 @@ pub enum Message {
     Leds(bool),
     /// The colour keys: the LED colours come with M3.
     Colour,
-    /// The effect key: only `Pressed` exists so far.
-    Effect,
+    /// The effect key (`LedEffectCycle`, M3 part C): the new global LED
+    /// setting, "LED effect / Rainbow".
+    Effect(LedSetting),
     Theme(&'static str),
     /// The running mode was picked: it is the default mode now (in RAM).
     DefaultMode(Mode),
@@ -287,8 +288,8 @@ impl Message {
                 let _ = v.push_str("not yet");
                 "LED colour"
             }
-            Message::Effect => {
-                let _ = v.push_str("Pressed only");
+            Message::Effect(s) => {
+                let _ = v.push_str(&crate::menu::led_name(s));
                 "LED effect"
             }
             Message::Theme(id) => {
@@ -621,7 +622,7 @@ impl Layer {
             // profiles layer has every slot).
             QuickFn::None | QuickFn::Favorite(_) => Outcome::default(),
             QuickFn::ColourPrev | QuickFn::ColourNext => msg(Message::Colour),
-            QuickFn::LedEffectCycle => msg(Message::Effect),
+            QuickFn::LedEffectCycle => effect_cycle(cfg),
             QuickFn::BrightnessDown | QuickFn::BrightnessUp => {
                 let up = quick(cfg, key) == QuickFn::BrightnessUp;
                 let p = step_brightness(cfg.global.led_brightness, up);
@@ -873,6 +874,16 @@ pub fn toggle_turbo(cfg: &mut Config, model: &Model, key: KeyId) -> Outcome {
     }
 }
 
+/// The effect key (`LedEffectCycle`, M3 part C): the global LED setting
+/// steps to the next one of the menu's LEDs list ([`crate::menu::next_led`]:
+/// "From profile", then each built-in effect, around), in RAM. The
+/// lights follow; the banner names the new setting.
+pub fn effect_cycle(cfg: &mut Config) -> Outcome {
+    let next = crate::menu::next_led(cfg.global.leds);
+    cfg.edit_global(|g| g.leds = next);
+    Outcome { changed: true, message: Some(Message::Effect(next)), ..Outcome::default() }
+}
+
 /// A system action of the shift layer (Fn + key, M2 part C): the key's
 /// shift entry is one of [`KeyAction::SYSTEM`](pad_config::KeyAction).
 /// The same changes as the layer's quick functions, in RAM; no page
@@ -899,7 +910,7 @@ pub fn shift_action(a: pad_config::KeyAction, cfg: &mut Config, cycle: Option<u8
             cfg.edit_global(|g| g.led_brightness = p);
             Outcome { changed: true, ..msg(Message::Brightness(p)) }
         }
-        K::LedEffectCycle => msg(Message::Effect),
+        K::LedEffectCycle => effect_cycle(cfg),
         K::ProfilePrev | K::ProfileNext => match cycle {
             Some(slot) if slot != cfg.slot && cfg.switch_loses_changes() => msg(Message::Unsaved),
             Some(slot) if slot != cfg.slot => Outcome { switch: Some(slot), ..Outcome::default() },

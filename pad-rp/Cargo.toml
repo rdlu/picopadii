@@ -58,6 +58,10 @@ inject = ["measure"]
 # save hand-off. The profile bar shows the
 # counter read back from the flash and the save's time.
 storage-test = []
+# The lights' frame time (M3 part C): the profile bar shows the most µs
+# that one frame took to compose in the last second and since boot
+# (`LED 640/910us`), in place of the profile name. No probe needed.
+lights-time = []
 # The XInput descriptor test (docs/spike-m0.md): only interface 0, or
 # interface 0 and the security interface. Default: the four of the capture.
 xinput-if0 = []
@@ -73,6 +77,8 @@ pad-boards = { path = "../crates/pad-boards" }
 # The main screen (screen.rs), with every shipping theme: the theme is a
 # global setting (M2 part E).
 pad-screen = { path = "../crates/pad-screen" }
+# The LED composer (lights.rs, M3).
+pad-lights = { path = "../crates/pad-lights" }
 
 embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }

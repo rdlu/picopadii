@@ -1090,6 +1090,7 @@ dependencies = [
  "pad-config",
  "pad-core",
  "pad-identity",
+ "pad-lights",
  "pad-proto",
  "pad-screen",
  "pad-store",

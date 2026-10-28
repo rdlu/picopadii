@@ -27,6 +27,7 @@ mod front;
 mod handoff;
 mod layer;
 mod lights;
+mod lights_input;
 mod link;
 mod measure;
 mod menu;
@@ -145,7 +146,7 @@ async fn main(spawner: Spawner) {
     spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
-            spawner.spawn(lights::run(ws).expect("each task is spawned once"));
+            spawner.spawn(lights::run(ws, mode).expect("each task is spawned once"));
             spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).expect("each task is spawned once"));
             spawner.spawn(config_service::run(cfg, mode).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
