@@ -21,6 +21,16 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **The effect and the colours are two choices** (owner, after round
+  18's L1–L6). The effect is how the lights move (Pressed, Static,
+  Rainbow, Chase, Ripple); the colours are which colours they use
+  (Default, a colour set, or a custom preset). Any effect runs with any
+  colours: Ripple in Lavender, Chase in Brick. A custom preset becomes
+  colours only (a colour per key and a pressed colour): the effect and
+  the speed are chosen next to it. Rainbow cycles the colour set's
+  colours (the full rainbow with Default). Profiles and the global
+  setting get the two as separate fields; old values still decode.
+  Round 18 finishes on its build first. To build next.
 - The colour sets (`Four Colours`, `Symbols`) colour a key by the
   logical button it gives in the active profile, not by its place.
 - `Rainbow` and `Chase` follow the model's key positions, not the LED
