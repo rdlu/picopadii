@@ -48,7 +48,11 @@ decision. Each line links to the section that has the details.
   can rename them before gamepadii shows them).
 - `Ripple`: the key-to-key distances come from the model once, into a
   table. Proposals 2 (`Static`) and 6 (the Caps Lock mark) are built
-  as written and wait for the owner.
+  as written.
+- The owner accepts five wave 1 choices for now, and decides again
+  after round 18: the names `Dot Matrix` and `Indigo`; only `Pressed`
+  reacts to a press; `Primary` has no yellow keys; `Static` is the idle
+  blue; the Caps Lock mark is on its own key only.
 - The polished main screen (part F) waits; the lights come first.
 - Wave 2 (builder, parts C to E; the owner can change each): the
   `LedEffectCycle` quick function steps the global LED setting through
