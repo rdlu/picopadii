@@ -177,6 +177,16 @@ smaller: the old scale divided by 100 per channel.
 | B6. Zen at 0 | brightness off (LEDs on/off key); a Fn tap (zen) | zen stays dark |
 | B7. The factory default | (only with the owner's OK, it needs `pad:set`) `mise run pad:set led_brightness=default`; look; then set the owner's level back | 67 %: the same colours as M2 (idle blue 24, pressed white 93) |
 
+## Flash of 7350c82 (2026-10-28)
+
+The owner asked for the build on main before rounds 19 and 20 run.
+`pad:flash` of the default UF2; no steps. The store was kept: the
+global settings and the five profiles read back the same. The saved
+`leds = Pressed` reads as `led_effect pressed:50` and `led_colours
+default-colours`. Unsaved none, no presets. Now different on the pad:
+`rumble_leds` not set is blink off, and the saved brightness 10 shows
+through the new curve. Rounds 19 and 20 still wait for their steps.
+
 ## Round 19: Status for syncing; learn mode for one boot only
 
 The manager can join this round and "Brightness" above in one flash.
