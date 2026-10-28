@@ -1,11 +1,12 @@
 //! One frame: the animation, the pressed colour, the marks, rumble, the
 //! keys forced off, the brightness.
 
-use crate::colour::{Rgb8, blend, fade, mix, quarter, scale};
+use crate::brightness::scale;
+use crate::colour::{Rgb8, blend, fade, mix, quarter};
 use crate::layout::{KeySet, Layout};
 use crate::ripple::{RING_MAX_MS, Ripples};
 use crate::theme::{Animation, Theme};
-use pad_config::{MAX_LED_BRIGHTNESS, Rgb, RumbleLeds};
+use pad_config::{Rgb, RumbleLeds};
 
 /// The key that gives Caps Lock, while the host has Caps Lock on
 /// (keyboard mode; M3 proposal 6, not yet decided). It shows over any
@@ -38,7 +39,9 @@ pub struct Input {
     /// The keys that are dark this frame, over everything (the turbo
     /// blink's off half, part D).
     pub off: KeySet,
-    /// Percent, 0 (off) to 100; more counts as 100.
+    /// The perceived brightness, percent, 0 (off) to 100; more counts
+    /// as 100. A curve gives the LED output (CIE L*: 10 % looks like a
+    /// tenth of full).
     pub brightness: u8,
     /// The rumble level from the host, 0 (none) to 255 (full): the
     /// stronger motor (part E).
@@ -70,7 +73,7 @@ impl Input {
 /// with no key, or past the layout, is dark.
 pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples, input: &Input) -> [Rgb8; N] {
     let mut out = [Rgb8::OFF; N];
-    let level = input.brightness.min(MAX_LED_BRIGHTNESS);
+    let level = input.brightness;
     let head = chase_head(layout, theme, input.now_ms);
     let shift = rainbow_shift(theme, input.now_ms);
     for k in 0..layout.count {

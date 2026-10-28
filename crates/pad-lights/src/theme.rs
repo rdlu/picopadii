@@ -10,8 +10,8 @@ use pad_core::PinMap;
 
 /// The colours of the built-in effects, at full scale (the brightness
 /// scales them). The idle blue is the M1 colour: `(0, 0, 24)` at the
-/// default brightness (37 %). The M1 white `(96, 96, 96)` shows as
-/// `(94, 94, 94)` at 37 %.
+/// default brightness (67 % perceived, 37 % of the light). The M1 white
+/// `(96, 96, 96)` shows as `(93, 93, 93)` at 67 %.
 pub mod builtin {
     use pad_config::Rgb;
 

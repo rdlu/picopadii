@@ -24,7 +24,22 @@ decision. Each line links to the section that has the details.
 - **The LED brightness** (owner, round 18): 10 % is too bright. A
   gamma curve on the brightness, finer steps at the low end (1, 2, 3,
   5, 7, 10, 15, 20, 30, …), and zen as a fixed low level, not a tenth.
-  To build with the effect and colours split.
+  Built (builder choices, for the owner to confirm in the next round;
+  [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) "The
+  brightness"):
+  - The curve is CIE L*, not gamma 2.2: L* is linear near 0, so the
+    low steps still give light (gamma 2.2 gives 0 below about 8 %).
+    A table of 101 entries, integer math, in the brightness stage only.
+  - The colour channels get no curve: a colour is the LED value at
+    100 %.
+  - A lit key stays lit: when all channels round to 0, the strongest
+    channel shows 1.
+  - The steps are 0, 1, 7, 10, 15, 20, 30, 40 … 100. 2, 3 and 5 are
+    out: with 8-bit channels they look the same as 1.
+  - Zen is a fixed 1 %, never more than the setting.
+  - The factory brightness is 67 (37 % of the light: the M1 and M2
+    colours). Not a wire change; two golden fixtures change by one
+    byte.
 - **Rumble blinks** (owner, round 18 R1): the static dim is not the
   idea; rumble blinks the lights, as the turbo blink does. New
   `rumble_leds` options next to `off`, `dim` and `colour` (their codes

@@ -81,22 +81,35 @@ fn pins_give_key_indexes() {
 
 // --- Pressed and Static ---------------------------------------------------
 
-/// The M1 lights at the default 37 %: idle 0x41 × 37 / 100 = 24; white
-/// 255 × 37 / 100 = 94. B1 is LED 8.
+/// The M1 lights at the default 67 % (perceived, CIE L*): Y(67) =
+/// ((67 + 16) / 116)³ = 0.3663; idle 0x41 × 0.3663 = 23.8, so 24; white
+/// 255 × 0.3663 = 93.4, so 93 (M1 96, M2 94). B1 is LED 8.
 #[test]
 fn pressed_is_the_m1_behaviour() {
     let l = Layout::new(&S16);
     let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::B1));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 37));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 67));
     let mut want = [Rgb8::new(0, 0, 24); 16];
-    want[8] = Rgb8::new(94, 94, 94);
+    want[8] = Rgb8::new(93, 93, 93);
     assert_eq!(f, want);
     // Brightness 0: dark; over 100: as 100 (0x41 = 65).
     let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 0));
     assert_eq!(f, [Rgb8::OFF; 16]);
     let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, KeySet::EMPTY, 200));
     assert_eq!(f, [Rgb8::new(0, 0, 65); 16]);
+    // 10 %: Y(10) = (26 / 116)³ = 0.01126; white 2.87, so 3; idle 0.73,
+    // so 1.
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 10));
+    let mut want = [Rgb8::new(0, 0, 1); 16];
+    want[8] = Rgb8::new(3, 3, 3);
+    assert_eq!(f, want);
+    // 1 %: Y(1) = 1 / 903.3; white 0.28 and idle 0.07 round to 0, but a
+    // lit key stays lit: its strongest channels show 1.
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(0, pressed, 1));
+    let mut want = [Rgb8::new(0, 0, 1); 16];
+    want[8] = Rgb8::new(1, 1, 1);
+    assert_eq!(f, want);
 }
 
 /// Proposal 2: every key the idle blue, and a press changes nothing.
@@ -105,7 +118,7 @@ fn static_is_the_idle_blue() {
     let l = Layout::new(&S16);
     let theme = Theme::new(&l, Choice::Builtin(LedEffect::Static), &s16_pins());
     let pressed = KeySet::EMPTY.with(s16_index(keys::B1));
-    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(5000, pressed, 37));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), Input::new(5000, pressed, 67));
     assert_eq!(f, [Rgb8::new(0, 0, 24); 16]);
 }
 
@@ -427,10 +440,10 @@ fn rumble_dim_darkens_to_off() {
     assert_eq!((f[8], f[9]), (Rgb8::new(127, 127, 127), Rgb8::new(0, 0, 32)));
     // Full rumble: every LED off.
     assert_eq!(rumble_frame(255, RumbleLeds::Dim, 100), [Rgb8::OFF; 16]);
-    // The brightness comes after: 127 × 37 / 100 = 46.99, so 46; 32 × 37
-    // / 100 = 11.84, so 11.
-    let f = rumble_frame(128, RumbleLeds::Dim, 37);
-    assert_eq!((f[8], f[9]), (Rgb8::new(46, 46, 46), Rgb8::new(0, 0, 11)));
+    // The brightness comes after, at 67 % (Y = 0.3663): 127 × 0.3663 =
+    // 46.5, so 47; 32 × 0.3663 = 11.7, so 12.
+    let f = rumble_frame(128, RumbleLeds::Dim, 67);
+    assert_eq!((f[8], f[9]), (Rgb8::new(47, 47, 47), Rgb8::new(0, 0, 12)));
 }
 
 /// `Colour`: each channel (v × (255 − level) + c × level) / 255; the
@@ -448,9 +461,9 @@ fn rumble_colour_blends_to_the_colour() {
     // = 30783 / 255 = 120.7, so 120.
     let f = rumble_frame(128, teal, 100);
     assert_eq!((f[8], f[9]), (Rgb8::new(159, 223, 215), Rgb8::new(32, 96, 120)));
-    // Full rumble at 37 %: 64 × 37 / 100 = 23.7, 192 × 37 / 100 = 71.0,
-    // 176 × 37 / 100 = 65.1.
-    assert_eq!(rumble_frame(255, teal, 37)[0], Rgb8::new(23, 71, 65));
+    // Full rumble at 67 % (Y = 0.3663): 64 × 0.3663 = 23.4, 192 × 0.3663
+    // = 70.3, 176 × 0.3663 = 64.5.
+    assert_eq!(rumble_frame(255, teal, 67)[0], Rgb8::new(23, 70, 64));
 }
 
 /// Rumble changes the Caps Lock mark too; a key forced off stays dark.

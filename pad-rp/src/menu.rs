@@ -57,8 +57,9 @@
 //!     mode). Start makes it the global default mode, used at the next
 //!     plug-in; no restart here (the layer's input mode picker does that).
 //!   - *LEDs*, two rows ([`LedRow`]): Up/Down select the row, Left/Right
-//!     change its value: the LED setting, or the brightness in steps of
-//!     10 % (the layer's brightness keys). The lights show the chosen
+//!     change its value: the LED setting, or the brightness by the
+//!     layer's brightness steps ([`crate::layer::BRIGHTNESS_STEPS`]:
+//!     finer at the low end). The lights show the chosen
 //!     setting and brightness at once ([`Layer::preview_leds`],
 //!     [`Layer::preview_brightness`]; M3 part C). The settings are "From
 //!     profile" and the built-in effects that this firmware runs

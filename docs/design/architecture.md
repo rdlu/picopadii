@@ -174,8 +174,11 @@ different time. Integer math only, no allocation, no hardware types.
   profile's `rumble_leds`). The order in a frame: the animation, the
   pressed colour, the Caps Lock mark, rumble (`Dim`: `v × (255 − r) /
   255`; `Colour(c)`: `(v × (255 − r) + c × r) / 255`; `Off`: nothing),
-  the keys forced off (the turbo blink), the brightness (`v × level /
-  100`).
+  the keys forced off (the turbo blink), the brightness. The
+  brightness is a perceived level: a CIE L* table (101 entries) gives
+  each percent's share of the light, and each channel is `v × share`,
+  rounded. A lit key stays lit: when all three channels round to 0,
+  its strongest channel shows 1 (round 18, configuration §7.4).
 - `Ripples` keeps the start time of each key's ring. The lights task
   updates it from the pressed keys before each frame.
 

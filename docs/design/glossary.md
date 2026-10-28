@@ -44,6 +44,8 @@ weight: 11
 | ripple ring | The circle that a key press starts in the `Ripple` effect. It grows from the key at the effect's speed, and a key lights while the ring passes it. |
 | chase order | The keys with an LED, by x, then y: the order in which the `Chase` effect lights them. |
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
+| perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |
+| brightness step | One value that the brightness keys and the menu's brightness row go to: 0, 1, 7, 10, 15, 20, 30, … 100 (configuration §7.4). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

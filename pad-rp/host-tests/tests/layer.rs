@@ -180,10 +180,25 @@ fn an_adjust_key_changes_the_ram_config_shows_the_value_and_stays() {
 
 #[test]
 fn brightness_and_the_leds_key() {
-    assert_eq!([0, 5, 37, 40, 95, 100].map(|p| step_brightness(p, true)), [10, 10, 40, 50, 100, 100]);
-    assert_eq!([0, 5, 37, 40, 100].map(|p| step_brightness(p, false)), [0, 0, 30, 30, 90]);
+    // Values off the list (from the PC) go to the next step.
+    assert_eq!([0, 5, 37, 40, 67, 95, 100].map(|p| step_brightness(p, true)), [1, 7, 40, 50, 70, 100, 100]);
+    assert_eq!([0, 5, 37, 40, 67, 100, 200].map(|p| step_brightness(p, false)), [0, 1, 30, 30, 60, 90, 90]);
+    // Up from off walks every step; down walks them back.
+    let mut walk = vec![0];
+    while let Some(&p) = walk.last().filter(|p| **p < 100) {
+        walk.push(step_brightness(p, true));
+    }
+    assert_eq!(walk, [0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    assert_eq!(walk, BRIGHTNESS_STEPS);
+    for w in walk.windows(2) {
+        assert_eq!(step_brightness(w[1], false), w[0]);
+    }
     let (mut l, mut cfg) = open();
-    assert_eq!(press(&mut l, &mut cfg, keys::L2).message, Some(Message::Brightness(40)));
+    assert_eq!(cfg.global.led_brightness, 67);
+    assert_eq!(press(&mut l, &mut cfg, keys::L2).message, Some(Message::Brightness(70)));
+    assert_eq!(press(&mut l, &mut cfg, keys::R2).message, Some(Message::Brightness(60)));
+    assert_eq!(press(&mut l, &mut cfg, keys::R2).message, Some(Message::Brightness(50)));
+    assert_eq!(press(&mut l, &mut cfg, keys::R2).message, Some(Message::Brightness(40)));
     assert_eq!(press(&mut l, &mut cfg, keys::R2).message, Some(Message::Brightness(30)));
     // Off, then on again at the level it had.
     assert_eq!(press(&mut l, &mut cfg, keys::RIGHT).message, Some(Message::Leds(false)));

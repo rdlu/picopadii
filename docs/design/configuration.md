@@ -32,7 +32,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
 | Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble: `[0]` off, `[1]` dim, `[2, rgb]` a colour; unset: dim) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
@@ -637,8 +637,8 @@ which wins where the two differ.
 - *Quick functions* (the defaults above): Fav 1–4 switch to slots 0–3
   (the active one is underlined; a press on it does nothing). Colour−
   and Colour+ say "LED colour: not yet" (M3). Bright− and Bright+ step
-  the brightness to the next multiple of 10 % (0 is off); the lights
-  scale with it (the factory 37 % is the M1 colours). LEDs on/off sets
+  the brightness through the brightness steps (below; 0 is off); the
+  lights scale with it (the factory 67 % is the M1 colours). LEDs on/off sets
   0 % and back to the last level. The LED effect key steps the global LED
   setting through the menu's list ("From profile", then each built-in
   effect, around; M3 part C) and says "LED effect: Rainbow". SOCD and D-pad cycle the active
@@ -699,7 +699,7 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
   (`LedEffect::implemented`: all 18 since M3). A custom preset that
   gamepadii set stays as a choice after "From profile", so A1 on it
   changes nothing (the menu offers no other presets). Up/Down the
-  brightness, in 10 % steps (0 is off). The lights preview the setting
+  brightness, by the brightness steps (below; 0 is off). The lights preview the setting
   and the brightness at once (M3 part C: the config service gives the
   lights the setting, and puts the brightness in the snapshot); "◀
   Pressed ▶ ▲▼ 60% A1 keep". A1 keeps both.
@@ -953,8 +953,8 @@ alone").
   OLED shows only the profile name (the bar font, the small font when
   too wide; `P3` for a profile with no name) and the mode's icon and
   name (the hourglass while the mode is pending), centred
-  (`pad_screen::draw_zen`); the LEDs at a tenth of the brightness (at
-  least 1 %). Off: the OLED blank, the LEDs off. Not saved: a plug-in
+  (`pad_screen::draw_zen`); the LEDs at a fixed 1 % (below; until
+  2026-10-28 a tenth of the brightness). Off: the OLED blank, the LEDs off. Not saved: a plug-in
   starts normal. The layers and the menu open from zen and off as
   always; while one is open the OLED and the LEDs are as in normal (the
   LEDs page previews the brightness), and the zen state comes back when
@@ -962,6 +962,43 @@ alone").
   PC, see below) show over the zen screens. Core 0
   owns the state (one atomic byte: the state and "a layer is open"),
   the screen and the lights read it.
+- *The brightness* (owner, round 18, 2026-10-28: 10 % was too bright).
+  `led_brightness` is a percent of the perceived brightness: 10 looks
+  like a tenth of full. `pad-lights` puts it through the CIE L* curve
+  (`crates/pad-lights/src/brightness.rs`, a table of 101 entries,
+  integer math): L* up to 8 gives `L / 903.3` of the light, above it
+  `((L + 16) / 116)³`. 10 % gives 1.1 % of the light (before, 10 %),
+  50 % gives 18 %, 67 % gives 37 %. Each channel is `v × share`,
+  rounded to the nearest value.
+  - *The colours get no curve*: a colour is the value the LED gets at
+    100 %. The colour sets and the presets keep their look at full
+    brightness.
+  - *A lit key stays lit*: at a low level all three channels of a key
+    can round to 0. Then its strongest channel (or channels) shows 1,
+    and the others stay 0. The hue can change at that level; the key
+    does not go dark or white. Black and level 0 stay dark.
+  - *The steps* (the quick settings' Bright− and Bright+, the menu's
+    brightness row): 0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90,
+    100 (`layer::BRIGHTNESS_STEPS`). The owner asked for 1, 2, 3, 5, 7,
+    10, 15, 20, 30, …; the LED channels have 8 bits, so 2, 3 and 5 %
+    show a full white key as 1, the same as 1 %. The list keeps only
+    steps that change a white key: 1 % (1), 7 % (2), 10 % (3), 15 %
+    (5), 20 % (8), 30 % (16). A dim colour such as the idle blue
+    (`000041`) shows 1 from 1 % to 15 %. A value off the list (set from
+    the PC) goes to the next step in the key's direction: 67 up is 70,
+    down is 60.
+  - *The default* is 67 %: 37 % of the light, the M1 and M2 colours
+    (the idle blue 24, the pressed white 93; M2 gave 94). A record that
+    has no brightness gets the new default, so the light does not
+    change. A record that has a brightness keeps the number, and the
+    number now gives less light: a saved 10 % gave 25 of 255 for white,
+    now 3. The owner's S16 has a saved 10: it now looks much darker.
+    The light of the old 10 % is now about 38 %, and the owner found
+    it too bright; about 25 to 30 % is a good start. A saved 37 % gives
+    the old light at 67 %.
+  - *Zen* shows a fixed 1 % (`zen::ZEN_LED_LEVEL`), the faintest glow
+    of each lit key, and never more than the setting: off stays off.
+    Before, zen showed a tenth of the brightness.
 - *The Fn tap's action stays configurable* (`fn_tap`, field 7): `turbo`
   (code 3, the factory tap) is the zen cycle; a button or a direction
   is a 50 ms press as before (that profile has no zen tap); `none` and

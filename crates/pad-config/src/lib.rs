@@ -107,7 +107,8 @@ pub const DEFAULT_ZEN_TAP: bool = true;
 pub const MIN_TURBO_RATE: u8 = pad_core::turbo::MIN_RATE;
 pub const MAX_TURBO_RATE: u8 = pad_core::turbo::MAX_RATE;
 
-/// The LED brightness, in percent. The default is the level of the M1
-/// build (the pressed white, 96 of 255).
-pub const DEFAULT_LED_BRIGHTNESS: u8 = 37;
+/// The LED brightness, in percent of the perceived brightness (CIE L*:
+/// 10 looks like a tenth of full). The default gives the light of the
+/// M1 build: L* 67 is 37 % of the light (the pressed white, 93 of 255).
+pub const DEFAULT_LED_BRIGHTNESS: u8 = 67;
 pub const MAX_LED_BRIGHTNESS: u8 = 100;

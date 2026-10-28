@@ -544,35 +544,38 @@ fn the_default_mode_list() {
 #[test]
 fn the_leds_page_has_two_rows() {
     let (mut l, mut cfg) = menu();
-    assert_eq!((cfg.global.leds, cfg.global.led_brightness), (LedSetting::FromProfile, 37));
+    assert_eq!((cfg.global.leds, cfg.global.led_brightness), (LedSetting::FromProfile, 67));
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
     let from = LedSetting::FromProfile;
     let leds = |row, at, brightness| MenuPage::Leds { row, from, at, brightness };
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 37));
-    assert_eq!(l.preview_brightness(), Some(37));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 67));
+    assert_eq!(l.preview_brightness(), Some(67));
     // The effect row: "From profile" and the effects the lights run (M3:
     // all of them, Pressed first), around.
     let last = LedEffect::ALL.len() as u8;
     assert_eq!(l.preview_leds(), Some(LedSetting::FromProfile));
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 37));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 67));
     // M3 part C: the lights show the chosen setting at once too.
     assert_eq!(l.preview_leds(), Some(LedSetting::Builtin(LedEffect::Pressed)));
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
     assert_eq!(l.preview_leds(), Some(LedSetting::Builtin(LedEffect::Static)));
     presses(&mut l, &mut cfg, &[keys::LEFT]);
     presses(&mut l, &mut cfg, &[keys::LEFT, keys::LEFT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, last, 37));
+    assert_eq!(l.menu.page, leds(LedRow::Effect, last, 67));
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 37));
-    // Down: the brightness row; Left/Right step 10 %; the lights follow.
+    assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 67));
+    // Down: the brightness row; Left/Right walk the brightness steps
+    // (67 is off the list: to 70); the lights follow.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 37));
+    assert_eq!(l.menu.page, leds(LedRow::Brightness, 1, 67));
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
-    assert_eq!(l.preview_brightness(), Some(50));
-    presses(&mut l, &mut cfg, &[keys::LEFT; 7]);
+    assert_eq!(l.preview_brightness(), Some(80));
+    presses(&mut l, &mut cfg, &[keys::LEFT; 9]);
+    assert_eq!(l.preview_brightness(), Some(7));
+    presses(&mut l, &mut cfg, &[keys::LEFT; 2]);
     assert_eq!(l.preview_brightness(), Some(0));
-    presses(&mut l, &mut cfg, &[keys::RIGHT; 6]);
+    presses(&mut l, &mut cfg, &[keys::RIGHT; 9]);
     // Up (either Up key): back to the effect row; its value kept.
     presses(&mut l, &mut cfg, &[keys::UP2]);
     assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 60));
@@ -610,7 +613,7 @@ fn a_custom_preset_setting_is_kept() {
     let (mut l, mut cfg) = menu();
     cfg.global.leds = from;
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
-    assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 37 });
+    assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 67 });
     // Start on it changes nothing (the setting was set past the edits,
     // so the config differs from the flash already).
     let generation = cfg.generation();

@@ -13,7 +13,7 @@ use pad_rp_host_tests::channel::Actions;
 use pad_rp_host_tests::config::{Config, Runtime};
 use pad_rp_host_tests::layer::{self, Message};
 use pad_rp_host_tests::mode::Mode;
-use pad_rp_host_tests::zen::{self, Calm};
+use pad_rp_host_tests::zen::{self, Calm, ZEN_LED_LEVEL};
 
 const MS: u64 = 1000;
 
@@ -200,11 +200,13 @@ fn the_zen_cycle() {
     assert_eq!(Calm::Normal.next(), Calm::Zen);
     assert_eq!(Calm::Zen.next(), Calm::Off);
     assert_eq!(Calm::Off.next(), Calm::Normal);
-    // The LEDs: all, a tenth (at least 1 % when on), none.
-    assert_eq!(Calm::Normal.led_level(37), 37);
-    assert_eq!(Calm::Zen.led_level(37), 4);
-    assert_eq!(Calm::Zen.led_level(100), 10);
+    // The LEDs: all, a fixed 1 % (never more than the setting), none.
+    assert_eq!(ZEN_LED_LEVEL, 1);
+    assert_eq!(Calm::Normal.led_level(67), 67);
+    assert_eq!(Calm::Zen.led_level(67), 1);
+    assert_eq!(Calm::Zen.led_level(100), 1);
     assert_eq!(Calm::Zen.led_level(3), 1);
+    assert_eq!(Calm::Zen.led_level(1), 1);
     assert_eq!(Calm::Zen.led_level(0), 0);
     assert_eq!(Calm::Off.led_level(100), 0);
     // A layer open shows normal.

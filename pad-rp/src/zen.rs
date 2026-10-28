@@ -4,7 +4,7 @@
 //! | State | OLED | LEDs |
 //! |---|---|---|
 //! | normal | the main screen | the brightness setting |
-//! | zen | the profile name and the mode icon only, centred | 10 % of the setting |
+//! | zen | the profile name and the mode icon only, centred | [`ZEN_LED_LEVEL`] (1 %) |
 //! | off | display off (0xAE) | off |
 //!
 //! then normal again. The state is not saved: a plug-in starts normal.
@@ -37,6 +37,13 @@
 
 use core::sync::atomic::{AtomicU8, Ordering};
 
+/// The LED brightness in zen, in percent (perceived), when the setting
+/// is not off (owner, round 18: a fixed low level, not a tenth). 1 % is
+/// the lowest brightness step: each lit key shows 1 on its strongest
+/// channel, the faintest glow of the LEDs (`pad_lights` keeps a lit key
+/// lit). A setting below it shows the setting.
+pub const ZEN_LED_LEVEL: u8 = 1;
+
 /// The zen state (`Calm::Zen` is the zen mode itself).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Calm {
@@ -56,16 +63,13 @@ impl Calm {
     }
 
     /// The LED brightness (percent) that the lights show for the
-    /// setting `level`: all of it, a tenth (at least 1 % when the
-    /// setting is not off), or none.
+    /// setting `level`: all of it, [`ZEN_LED_LEVEL`] (never more than
+    /// the setting, so off stays off), or none.
     pub const fn led_level(self, level: u8) -> u8 {
         match self {
             Self::Normal => level,
-            Self::Zen if level == 0 => 0,
-            Self::Zen => {
-                let l = (level as u16 + 5) / 10;
-                if l == 0 { 1 } else { l as u8 }
-            }
+            Self::Zen if level < ZEN_LED_LEVEL => level,
+            Self::Zen => ZEN_LED_LEVEL,
             Self::Off => 0,
         }
     }

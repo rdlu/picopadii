@@ -61,8 +61,13 @@ use pad_core::{DpadMode, SocdMode};
 /// The most keys a model may have (pad-screen's masks are `u32`).
 pub const MAX_KEYS: usize = 32;
 
-/// A brightness key moves to the next multiple of this, in percent.
-pub const BRIGHTNESS_STEP: u8 = 10;
+/// The brightness steps, in percent (perceived), of the brightness keys
+/// and the menu's brightness row (owner, round 18: finer at the low
+/// end). Each step changes a full white key on the LEDs: with the CIE
+/// L* curve and 8-bit channels, 2 %, 3 % and 5 % show the same as 1 %
+/// (white 1), so they are not steps. 1 % is the faintest glow, 7 %
+/// white 2, 10 % white 3, 15 % white 5.
+pub const BRIGHTNESS_STEPS: [u8; 14] = [0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 /// How long a message shows on the OLED, in ms.
 pub const MESSAGE_MS: u32 = 1500;
@@ -814,16 +819,15 @@ fn mark(l: &mut Labels, model: &Model, key: KeyId) {
     }
 }
 
-/// The next brightness: to the next multiple of [`BRIGHTNESS_STEP`] up
-/// or down, from 0 (off) to 100.
+/// The next brightness: the next of [`BRIGHTNESS_STEPS`] up or down,
+/// from 0 (off) to 100. A value off the list (set from the PC) goes to
+/// the step next to it in that direction.
 pub fn step_brightness(p: u8, up: bool) -> u8 {
     let p = p.min(MAX_LED_BRIGHTNESS);
     if up {
-        (p / BRIGHTNESS_STEP + 1).saturating_mul(BRIGHTNESS_STEP).min(MAX_LED_BRIGHTNESS)
-    } else if !p.is_multiple_of(BRIGHTNESS_STEP) {
-        p - p % BRIGHTNESS_STEP
+        BRIGHTNESS_STEPS.iter().copied().find(|s| *s > p).unwrap_or(MAX_LED_BRIGHTNESS)
     } else {
-        p.saturating_sub(BRIGHTNESS_STEP)
+        BRIGHTNESS_STEPS.iter().copied().rev().find(|s| *s < p).unwrap_or(0)
     }
 }
 

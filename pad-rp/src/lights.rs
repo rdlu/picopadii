@@ -7,9 +7,10 @@
 //!   a profile switch, an `Apply`, a preset write or clear, the menu's
 //!   LEDs entry (its preview too), the `LedEffectCycle` quick function.
 //!   Both are in a static ([`STATE`]): core 1's stack is 32 KB.
-//! - **The brightness**: the global setting (or the menu's preview); the
-//!   zen mode shows a tenth of it, its off state none ([`crate::zen`]).
-//!   The factory 37 % gives the M1 colours.
+//! - **The brightness**: the global setting (or the menu's preview), a
+//!   perceived level (`pad_lights` puts it through a CIE L* curve); the
+//!   zen mode shows a fixed 1 %, its off state none ([`crate::zen`]).
+//!   The factory 67 % gives the M1 colours.
 //! - **The Caps Lock mark** (keyboard mode, while the host has Caps Lock
 //!   on): only the keys that send Caps Lock in the keyboard keymap
 //!   (M3 proposal 6). The default keymap has no Caps Lock key, so no key

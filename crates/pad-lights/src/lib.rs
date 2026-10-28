@@ -15,7 +15,8 @@
 //! The order in a frame: the animation, then the pressed colour, then
 //! the Caps Lock mark, then rumble (part E: the profile's `rumble_leds`
 //! dims the key or blends it toward a colour), then the keys forced off
-//! (turbo blink, part D), then the brightness.
+//! (turbo blink, part D), then the brightness (a perceived level: a
+//! CIE L* curve gives the LED output; a lit key stays lit).
 //!
 //! `no_std`, no allocation, integer math only (the RP2040 has no FPU),
 //! no hardware types. Keys are model key indexes (the model file's
@@ -37,6 +38,7 @@
 #![warn(clippy::unwrap_used)]
 #![cfg_attr(not(test), warn(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_possible_wrap))]
 
+mod brightness;
 mod colour;
 mod compose;
 mod layout;

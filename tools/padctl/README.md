@@ -35,7 +35,7 @@ pad-config, not read from the pad.
 |---|---|
 | `fn_hold_ms` | 500–10000 (default 3000) |
 | `turbo_rate` | 2–30 presses per second (default 10) |
-| `led_brightness` | 0–100 percent (default 37) |
+| `led_brightness` | 0–100 percent of the perceived brightness (default 67) |
 | `default_mode` | `xinput`, `hid`, `keyboard`, `switch` (not `learn`: it has no channel). Takes effect at the next plug-in |
 | `default_profile` | slot 0–15 (0-based) |
 | `theme` | a theme ID (`modern-b`); an ID this build does not have means the default theme |

@@ -165,8 +165,9 @@ The crate `crates/pad-lights` (2026-10-28). Host tests:
   the time in ms, the pressed keys, the Caps Lock keys, the keys forced
   off, the brightness. Part D sets `off` for a turbo key's off half.
   Part E adds a rumble field; the callers do not change.
-- **The brightness**: every colour is full scale, and the frame shows
-  `v × level / 100`. `Pressed` keeps the M1 colours at the default 37 %:
+- **The brightness**: every colour is full scale, and the frame showed
+  `v × level / 100` (until 2026-10-28; now a curve, see "As built, the
+  brightness" below). `Pressed` kept the M1 colours at the default 37 %:
   idle `000041` gives `(0, 0, 24)`; white gives `(94, 94, 94)`, M1 gave
   `(96, 96, 96)`.
 - **The built-in animations** run at the default speed (50 %):
@@ -233,7 +234,9 @@ The firmware side (2026-10-28). Hardware round:
   menu's list, around, in RAM (the unsaved icon), with the banner
   "LED effect / Rainbow". Before, it only said "Pressed only".
 - **The brightness** is the global setting or the menu's preview, and
-  the zen mode's tenth or off, as in M2 (`zen::Calm::led_level`).
+  the zen mode's level or off (`zen::Calm::led_level`). Since
+  2026-10-28 zen is a fixed 1 %, not a tenth (see "As built, the
+  brightness" below).
 - **The Caps Lock mark** (proposal 6 as written): the keys that send
   Caps Lock (`0x39`) in keyboard mode, by the keyboard identity's
   keymap. The default keymap has no Caps Lock key, so today no key
@@ -267,6 +270,39 @@ The firmware side (2026-10-28). Hardware round:
 - **For gamepadii.** No wire change: no field, code or fixture. The
   shared crates are unchanged except `pad-lights`, which gamepadii
   does not copy.
+
+## As built (the brightness, after round 18)
+
+The owner's three changes from round 18 (2026-10-28; configuration
+§7.4 "The brightness"). No wire change: no field and no code. The
+factory default changes, so two golden fixtures change (below).
+
+- **The curve** (`crates/pad-lights/src/brightness.rs`): the brightness
+  stage of `compose` puts the percent through a CIE L* table (101
+  `u16` entries, the share of the light out of 65 535) and rounds each
+  channel to the nearest value. 10 % is 1.1 % of the light. The
+  colour channels get no curve. A lit key stays lit: when all three
+  channels round to 0, the strongest channel shows 1.
+- **The steps** (`layer::BRIGHTNESS_STEPS`, `step_brightness`): 0, 1,
+  7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, for the quick
+  settings' keys and the menu's row. 2, 3 and 5 are not steps: with
+  8-bit channels they look the same as 1.
+- **Zen** (`zen::ZEN_LED_LEVEL`): a fixed 1 %, never more than the
+  setting.
+- **The default** (`pad_config::DEFAULT_LED_BRIGHTNESS`): 67, not 37.
+  67 % perceived is 37 % of the light, so `Pressed` shows the idle blue
+  24 and the white 93 (94 before). Re-blessed: `factory-global-s16.cbor`
+  and `global-zen-tap-off-s16.cbor` (one byte each: field 5, 37 to 67).
+  A global record written with every field (before round 9) keeps its
+  37, which is now darker.
+- **Tests.** `pad-lights`: the curve rises, levels from the CIE formula,
+  a lit key stays lit; the golden frames at 67, 10 and 1 %.
+  `host-tests`: the steps up and down (from values off the list too),
+  the menu's row, zen at 1 %.
+- **For gamepadii.** The default of `led_brightness` is 67 (it shows
+  defaults), and the field's meaning is "perceived brightness": a
+  brightness slider can say so. Copy the new `pad-config` (the default
+  and the two fixtures).
 
 ## Order
 

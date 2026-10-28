@@ -141,6 +141,38 @@ To fix with the split:
 
 - The brightness: a gamma curve, finer steps at the low end (1, 2, 3,
   5, 7, 10, 15, 20, 30, …), and zen as a fixed low level. The owner
-  finds 10 % too bright; zen at 10 % is 1 %.
+  finds 10 % too bright; zen at 10 % is 1 %. Built: see "Brightness"
+  below.
 - Ripple's frame time: fewer rings (for example the newest 8), and find
   why it takes about 2 000 µs with no ring.
+
+## Brightness (for the next round)
+
+The manager merges this section into the next round (19 or later).
+Build: the brightness change ([as built](m3-plan.md#as-built-the-brightness-after-round-18);
+configuration §7.4 "The brightness"). No wire change; the factory
+brightness is 67, not 37. The owner's S16 has a saved 10: after the
+flash its lights are much darker. That is expected (B4).
+
+Size (RP2040, release, `arm-none-eabi-size -A`), against main's code
+(the round 18 build, cb14be7):
+
+| Section | Before | Now | Change |
+|---|---|---|---|
+| `.text` | 255 524 | 255 272 | −252 |
+| `.rodata` | 52 052 | 52 268 | +216 |
+| `.data` | 2 744 | 2 744 | 0 |
+| `.bss` | 91 908 | 91 908 | 0 |
+
+The rodata: the curve's table (202 B) and the step list. The text is
+smaller: the old scale divided by 100 per channel.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| B1. The saved 10 | flash; plug in, LEDs Pressed; press keys | much darker than before at 10 %: the idle keys a faint blue, a pressed key a dim white. Every key still lit |
+| B2. Each step up | quick settings (Fn + Start); Bright+ again and again from 10 | the banner shows 15, 20, 30, 40, 50, 60, 70, 80, 90, 100 %; each step brighter, the low steps by small amounts, the top ones by large amounts |
+| B3. Each step down | Bright− again and again to off | 90 … 20, 15, 10, 7, 1 %, then off. At 7 % and 1 % the idle blue looks the same (1 of 255); the white of a pressed key gets dimmer (2, then 1). At 1 % each key shows its faintest glow. Off: dark |
+| B4. The old look | Bright+ to 30 %, then 20 %; then the menu (Fn held 3 s), LEDs, Brightness row, Left/Right | 30 % is about the light of the old 10 % or a little less; pick a level the owner likes (25 to 30 is the guess). The menu's row walks the same steps as the keys. Start keeps it; then A2 saves it |
+| B5. Zen | at 30 % or more: a Fn tap (zen), another (off), another (normal) | zen: every key at its faintest glow (1 %), much darker than the normal level; a pressed key still shows (white 1 next to blue 1). Off: dark. Normal: the level is back |
+| B6. Zen at 0 | brightness off (LEDs on/off key); a Fn tap (zen) | zen stays dark |
+| B7. The factory default | (only with the owner's OK, it needs `pad:set`) `mise run pad:set led_brightness=default`; look; then set the owner's level back | 67 %: the same colours as M2 (idle blue 24, pressed white 93) |

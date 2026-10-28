@@ -59,12 +59,6 @@ pub(crate) fn mix(a: Rgb, b: Rgb, l: u8) -> Rgb {
     Rgb::new(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
-/// The colour at `level` percent (100 or less): `v * level / 100`.
-pub(crate) fn scale(c: Rgb, level: u8) -> Rgb8 {
-    let s = |v: u8| byte(u32::from(v) * u32::from(level) / 100);
-    Rgb8::new(s(c.r()), s(c.g()), s(c.b()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,10 +72,6 @@ mod tests {
         assert_eq!(blend(Rgb(0xFF0000), Rgb(0x0000FF), 0), Rgb(0xFF0000));
         // 255 * 128 / 256 = 127.5.
         assert_eq!(blend(Rgb(0xFF0000), Rgb(0x0000FF), 128), Rgb(0x7F007F));
-        assert_eq!(scale(Rgb(0xFFFFFF), 37), Rgb8::new(94, 94, 94));
-        assert_eq!(scale(Rgb(0x000041), 37), Rgb8::new(0, 0, 24));
-        assert_eq!(scale(Rgb(0xFFFFFF), 0), Rgb8::OFF);
-        assert_eq!(scale(Rgb(0x123456), 100), Rgb8::new(0x12, 0x34, 0x56));
         assert_eq!(fade(Rgb(0xFF8041), 0), Rgb(0xFF8041));
         // 255 × 127 / 255 = 127; 128 × 127 / 255 = 63.7; 65 × 127 / 255 = 32.4.
         assert_eq!(fade(Rgb(0xFF8041), 128), Rgb(0x7F3F20));

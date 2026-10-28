@@ -2,7 +2,10 @@
 //! profile's hash. Re-blessed in round 9 (2026-10-26):
 //! `factory-global-s16.cbor` (the factory quick table lost its four
 //! favourites, field 8 has 9 entries); again in round 15 (2026-10-27):
-//! the zen cycle (quick code 12) on R3, field 8 has 10 entries. A change in the encoding fails here; a deliberate one
+//! the zen cycle (quick code 12) on R3, field 8 has 10 entries; again
+//! on 2026-10-28: the factory LED brightness (field 5) is 67, not 37
+//! (the brightness became a perceived level, the light stays the same).
+//! A change in the encoding fails here; a deliberate one
 //! rewrites the fixtures with `PAD_CONFIG_BLESS=1 cargo test -p
 //! pad-config --test golden` and is reviewed as a wire change (gamepadii
 //! and pad-proto test against the same bytes).
@@ -123,7 +126,8 @@ fn profile_with_leds() {
 /// it still decodes, and resolves to today's factory settings (the LED
 /// setting "From profile", the fallback `Pressed`), but its Fn hold of
 /// 5 s: the factory hold is 3 s since 2026-10-26, and a written hold is
-/// a setting. Its favourites (B3, B4, R1, L1 → slots 0–3) stay in the
+/// a setting; and its brightness of 37: the factory brightness is 67
+/// since 2026-10-28 (a perceived level). Its favourites (B3, B4, R1, L1 → slots 0–3) stay in the
 /// quick table: the factory table has none since round 9, and the
 /// firmware ignores them.
 #[test]
@@ -133,7 +137,7 @@ fn the_global_section_before_the_led_fields() {
     let rec: GlobalRecord = decode_section(&bytes).unwrap();
     assert_eq!(rec.leds, None);
     assert_eq!(rec.led_fallback, None);
-    let mut want = Global { fn_hold_ms: 5000, ..pad_config::factory_global(&S16) };
+    let mut want = Global { fn_hold_ms: 5000, led_brightness: 37, ..pad_config::factory_global(&S16) };
     for (slot, k) in [keys::B3, keys::B4, keys::R1, keys::L1].into_iter().enumerate() {
         want.quick.set(k, QuickFn::Favorite(slot as u8)).unwrap();
     }
