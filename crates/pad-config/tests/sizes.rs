@@ -37,6 +37,8 @@ fn max_profile() -> ProfileRecord {
         mode: Some(InputMode::Learn),
         leds: Some(LedRef::Builtin(LedEffect::Symbols)),
         turbo: Some(KeySet((0..MAX_MAP_KEYS).map(|i| KeyId(255 - i as u8)).collect())),
+        // A colour of 32 bits: the longest CBOR number.
+        rumble_leds: Some(RumbleLeds::Colour(Rgb(u32::MAX))),
     }
 }
 

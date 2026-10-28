@@ -109,6 +109,14 @@ fn the_spec_refuses_bad_messages() {
     assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x65]).is_err());
     assert!(validate("led-preset", &[0xA1, 0x05, 0x1A, 0x01, 0x00, 0x00, 0x00]).is_err());
     assert!(validate("led-preset", &[0xA1, 0x04, 0x18, 0x64]).is_ok());
+    // Rumble as light: [0], [1], [2, 0x40C0B0]; [2] has no colour, and
+    // a colour over 24 bits is refused.
+    for ok in [&[0x81, 0x00][..], &[0x81, 0x01], &[0x82, 0x02, 0x1A, 0x00, 0x40, 0xC0, 0xB0]] {
+        assert!(validate("rumble-leds", ok).is_ok(), "{ok:02X?}");
+    }
+    assert!(validate("rumble-leds", &[0x81, 0x02]).is_err());
+    assert!(validate("rumble-leds", &[0x82, 0x02, 0x1A, 0x01, 0x00, 0x00, 0x00]).is_err());
+    assert!(validate("rumble-leds", &[0x82, 0x00, 0x00]).is_err());
     // [19, {0: 16}]: preset slot 16 does not exist.
     assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x10]).is_err());
     assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x0F]).is_ok());

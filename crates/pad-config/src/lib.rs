@@ -44,7 +44,9 @@ pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, 
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
 pub use keymap::{KeyBits, KeyMap, KeySet};
-pub use leds::{LedEffect, LedPreset, LedRef, LedSetting, MAX_LED_PRESETS, Rgb, resolve_leds};
+pub use leds::{
+    DEFAULT_RUMBLE_COLOUR, LedEffect, LedPreset, LedRef, LedSetting, MAX_LED_PRESETS, Rgb, RumbleLeds, resolve_leds,
+};
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};

@@ -101,6 +101,7 @@ fn known_fields_match_the_records() {
         mode: Some(InputMode::XInput),
         leds: Some(LedRef::Custom(0)),
         turbo: Some(KeySet::new()),
+        rumble_leds: Some(RumbleLeds::Off),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
@@ -252,4 +253,18 @@ fn errors_are_std_errors() {
     is_error(&Error::new(Code::Busy));
     is_error(&pad_proto::FrameError::Short);
     is_error(&pad_proto::ReadError::Changed);
+}
+
+/// Rumble as light (M3 part E): profile field 12 with a newer firmware's
+/// code reads as "not set" and is listed; a known one is not.
+#[test]
+fn an_unknown_rumble_leds_code_is_listed() {
+    // {12: [9]}
+    let b = [0xA1, 0x0C, 0x81, 0x09];
+    let rec: ProfileRecord = decode_section(&b).unwrap();
+    assert_eq!(rec.rumble_leds, None);
+    assert_eq!(paths(SectionRef::Profile(2), &b), ["profile[2].rumble_leds"]);
+    // {12: [2, 0x40C0B0]}
+    let b = [0xA1, 0x0C, 0x82, 0x02, 0x1A, 0x00, 0x40, 0xC0, 0xB0];
+    assert!(paths(SectionRef::GameSlot, &b).is_empty());
 }

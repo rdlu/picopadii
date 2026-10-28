@@ -30,6 +30,9 @@ decision. Each line links to the section that has the details.
 - The default rumble colour is a soft teal (`0x40C0B0`), not red:
   saturated red hurts the eyes. Not indigo: it is near the idle blue
   of `Pressed`. A profile can set another colour.
+- On the wire (builder, wave 1): profile field 12, `[0]` off, `[1]`
+  dim, `[2, rgb]` colour, with the colour required (one encoding for
+  each value). ([§7.1](design/configuration.md#71-schema))
 - Colour sets inspired by classic consoles (owner): shells (one
   colour, as a case: the translucent GBAs) and full themes (a body and
   button colours). One console can give both (the SNES: a purple shell,

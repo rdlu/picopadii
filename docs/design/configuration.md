@@ -32,9 +32,9 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, %), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, the LED setting, default "From profile"), `led_fallback` (12, the lights of a profile that names none, default `Pressed`), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, a `LedRef`; unset: the global fallback), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble: `[0]` off, `[1]` dim, `[2, rgb]` a colour; unset: dim) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, an animation, default `Static`), `speed` (4, 0–100 %, default 50), `pressed` (5, the colour under a pressed key; unset: the effect's own) | 320 B |
 
@@ -85,7 +85,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 - `Profile::to_runtime(&model)` gives the `PinMap` and `Settings` of the
   pipeline. The factory profile (`factory_default(&model)`) is the M1
   compiled profile; a host test proves that for the S16.
-- In RAM: `Global` 176 B, `Profile` 176 B, `ProfileMeta` 32 B,
+- In RAM: `Global` 176 B, `Profile` 192 B (M3 part E), `ProfileMeta` 32 B,
   `LedPreset` 304 B (the pipeline's `PinMap` is 384 B).
 
 **The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
@@ -128,6 +128,40 @@ lights) whatever is chosen.
   every field), and the bytes before them are kept as
   `global-s16-before-leds.cbor`, which still decodes to the same
   factory settings.
+
+**As built (M3 part E, the schema, 2026-10-28): rumble as light.** The
+profile's field 12, `rumble_leds` (`pad_config::RumbleLeds`), says what
+the lights do while the host asks for rumble. Owner decisions of
+2026-10-28. The lights side (`pad-lights`, the firmware) is wave 2.
+
+| Value | CBOR | The lights |
+|---|---|---|
+| `Off` | `[0]` | ignore rumble |
+| `Dim` (the default) | `[1]` | go darker as the rumble gets stronger, to off at full rumble |
+| `Colour(rgb)` | `[2, rgb]` | go to the colour, its strength from the rumble level |
+
+- The colour is required in `[2, rgb]`. A host offers
+  `DEFAULT_RUMBLE_COLOUR`, a soft teal `0x40C0B0`, first. Not red:
+  saturated red hurts the eyes. Not indigo: it is near the idle blue of
+  `Pressed`. A required colour gives one encoding for each value, so
+  the profile hash is stable, and the resolved type has no hidden
+  default. `[2]` alone does not decode (the record is refused).
+- An unknown code reads as "not set" (`codes::lenient`), and the
+  channel lists it as ignored (`profile[n].rumble_leds`). A colour over
+  24 bits is refused (`out of range`).
+- Unset at the default (`Dim`), in the full record too: the factory
+  profile's record and its hash are as before the field. A save writes
+  it only when it differs from `Dim`.
+- The input modes with no rumble (HID, keyboard) never set a level, so
+  the field has no effect there.
+- Sizes: the largest profile measures 345 B (8 B more); `Profile` in
+  RAM is 192 B (8 B more).
+- Fixture: `profile-rumble-colour-s16.cbor` is new, written by hand
+  (the factory fixture with one entry more and `{12: [2, 0x40C0B0]}` at
+  the end). The other fixtures and the factory profile's hash are
+  unchanged.
+- padctl has no profile `get`/`set` yet (only `global`), so it has no
+  command for this field. gamepadii sets it.
 
 ### 7.2 Codec and storage
 

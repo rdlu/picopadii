@@ -197,6 +197,51 @@ impl<'b, C> Decode<'b, C> for Rgb {
     }
 }
 
+/// The colour of [`RumbleLeds::Colour`] that a host offers first: a
+/// soft teal (owner, 2026-10-28). Not red: saturated red hurts the eyes.
+/// Not indigo: it is near the idle blue of [`LedEffect::Pressed`].
+pub const DEFAULT_RUMBLE_COLOUR: Rgb = Rgb(0x40_C0B0);
+
+/// What a profile's lights do while the host asks for rumble (M3 part
+/// E). The rumble level comes from the input mode; the modes with no
+/// rumble (HID, keyboard) never set it. CBOR: `[0]`, `[1]` or
+/// `[2, rgb]`; the colour is required (one encoding for each value, so
+/// the profile hash is stable). An unknown code reads as "not set".
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(flat)]
+pub enum RumbleLeds {
+    /// The lights ignore rumble.
+    #[n(0)]
+    Off,
+    /// The LEDs go darker as the rumble gets stronger, to off at full
+    /// rumble.
+    #[default]
+    #[n(1)]
+    Dim,
+    /// The LEDs go to this colour, its strength from the rumble level.
+    #[n(2)]
+    Colour(#[n(0)] Rgb),
+}
+
+impl RumbleLeds {
+    /// The name in a menu and in gamepadii.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Dim => "Dim",
+            Self::Colour(_) => "Colour",
+        }
+    }
+
+    /// Refuses a colour over 24 bits.
+    pub(crate) fn check(self, section: SectionId, field: &'static str) -> Result<Self, ConfigError> {
+        match self {
+            Self::Off | Self::Dim => Ok(self),
+            Self::Colour(c) => check_rgb(c, section, field).map(Self::Colour),
+        }
+    }
+}
+
 /// A custom preset, resolved.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LedPreset {

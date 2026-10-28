@@ -52,6 +52,21 @@ Exit test, on the S16:
 | E | **Rumble as light.** A new profile field (a wire change, see below). The lights take the rumble level from the snapshot. | `pad-config`, `pad-proto`, `pad-lights`, padctl | C |
 | F | **The polished main screen.** To define with the owner (see below). | `pad-screen` | – |
 
+**As built, part E's schema and wire part (wave 1, 2026-10-28).** The
+profile's field 12, `rumble_leds` (`pad_config::RumbleLeds`): `[0]`
+off, `[1]` dim (the default, unset), `[2, rgb]` a colour.
+`DEFAULT_RUMBLE_COLOUR` is `0x40C0B0`. The colour is **required** in
+`[2, rgb]`: each value then has one encoding, so the profile hash is
+stable, and the resolved type keeps no hidden default. The teal is the
+colour that a host (gamepadii, the OLED menu) offers first. An unknown
+code reads as "not set" and the channel lists it as ignored. Unset at
+`Dim` in the full record too, so the factory record and its hash do
+not change. Done: the schema, resolve, merge, the sparse save, the
+CDDL, `known_fields` and the ignored list, a hand-written fixture
+(`profile-rumble-colour-s16.cbor`), and design §7.1. padctl has no
+profile `get`/`set`, so it has no command for the field. The lights
+side waits for wave 2.
+
 ## Proposals for the owner
 
 1. **Decided (owner, 2026-10-28). The colour sets follow the logical

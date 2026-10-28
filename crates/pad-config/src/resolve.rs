@@ -22,7 +22,7 @@ use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::{KeyBits, KeyMap, KeySet};
-use crate::leds::{LedRef, LedSetting};
+use crate::leds::{LedRef, LedSetting, RumbleLeds};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -95,6 +95,8 @@ pub struct Profile {
     /// The keys with turbo on. A key that cannot have turbo
     /// ([`turbo_able`]) is kept here but never runs it.
     pub turbo: KeyBits,
+    /// The lights under rumble (M3 part E).
+    pub rumble_leds: RumbleLeds,
 }
 
 /// The four special keys (round 12, owner 2026-10-26): Start, Select
@@ -435,6 +437,9 @@ impl ProfileRecord {
             }
             p.turbo = bits;
         }
+        if let Some(r) = self.rumble_leds {
+            p.rumble_leds = r.check(s, "rumble_leds")?;
+        }
         Ok(p)
     }
 }
@@ -528,6 +533,9 @@ impl Profile {
             // None is unset: the factory record and its hash are as
             // before the field (round 12).
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
+            // Unset at the default: the factory record and its hash are
+            // as before the field (M3 part E).
+            rumble_leds: differs(self.rumble_leds, RumbleLeds::default()),
         }
     }
 
@@ -552,6 +560,7 @@ impl Profile {
             leds: self.leds,
             // The factory profile has none.
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
+            rumble_leds: differs(self.rumble_leds, d.rumble_leds),
         }
     }
 

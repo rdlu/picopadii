@@ -16,7 +16,9 @@ use crate::msg::{MAX_IGNORED, SectionRef};
 use core::fmt::Write as _;
 use minicbor::Decode;
 use minicbor::decode::{Decoder, Error};
-use pad_config::{DpadModeCode, InputMode, KeyAction, LedEffect, LedRef, LedSetting, QuickFn, Sidebar, SocdCode};
+use pad_config::{
+    DpadModeCode, InputMode, KeyAction, LedEffect, LedRef, LedSetting, QuickFn, RumbleLeds, Sidebar, SocdCode,
+};
 
 /// The field indexes that this build's records have (pad-config's
 /// `record` module; a test checks them against full records).
@@ -24,7 +26,7 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
     match section {
         SectionRef::Global => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
         SectionRef::ProfileMeta(_) => &[0, 1, 2],
-        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        SectionRef::Profile(_) | SectionRef::GameSlot => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
@@ -75,6 +77,7 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
             (7, "fn_tap", Kind::Code(unknown::<KeyAction>)),
             (8, "shift", Kind::Map(unknown::<KeyAction>)),
             (10, "leds", Kind::Code(unknown::<LedRef>)),
+            (12, "rumble_leds", Kind::Code(unknown::<RumbleLeds>)),
         ],
         SectionRef::LedPreset(_) => &[(3, "effect", Kind::Code(unknown::<LedEffect>))],
         SectionRef::ProfileMeta(_) | SectionRef::ModelId | SectionRef::Model => &[],

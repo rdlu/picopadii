@@ -123,6 +123,14 @@ turbo-rate = 2..30
 ; nothing, a button or direction tap still pulses). The quick function
 ; code 12 is the zen cycle ([12]; the factory quick table has it on R3).
 zen-tap = bool
+;
+; Rumble as light (M3 part E): the profile record's field 12 is
+; rumble-leds (not set: [1], dim). [0] off: the lights ignore rumble;
+; [1] dim: the LEDs go darker as the rumble gets stronger, to off at
+; full rumble; [2, rgb] colour: the LEDs go to the colour, its strength
+; from the rumble level. The colour is required; a host offers 0x40C0B0
+; (a soft teal) first. An unknown code reads as not set.
+rumble-leds = [0] / [1] / [2, rgb]
 
 ; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
 ; pressed (the M1 lights) only; the others are reserved for M3.

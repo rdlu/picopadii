@@ -115,6 +115,8 @@ fn each_profile_field_alone() {
         ("fn_tap", Profile { fn_tap: KeyAction::None, ..f() }),
         ("mode", Profile { mode: Some(InputMode::Switch), ..f() }),
         ("leds", Profile { leds: Some(LedRef::Custom(0)), ..f() }),
+        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Off, ..f() }),
+        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR), ..f() }),
     ];
     let mut p = f();
     p.map.set(keys::B1, KeyAction::Button(Button::East)).unwrap();
@@ -270,6 +272,7 @@ fn random_profile(r: &mut Rng, model: &Model) -> Profile {
         let k = random_key(r, model);
         let _ = p.toggle_turbo(model, k);
     }
+    p.rumble_leds = [RumbleLeds::Dim, RumbleLeds::Off, RumbleLeds::Colour(Rgb(0x12_3456))][r.below(3) as usize];
     p
 }
 
