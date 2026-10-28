@@ -44,6 +44,21 @@ pub(crate) fn blend(a: Rgb, b: Rgb, f: u32) -> Rgb {
     Rgb::new(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
+/// The colour darker by `l` / 255: `v × (255 − l) / 255`, so 255 is
+/// off (rumble `Dim`, part E).
+pub(crate) fn fade(c: Rgb, l: u8) -> Rgb {
+    let keep = 255 - u32::from(l);
+    map(c, |v| v * keep / 255)
+}
+
+/// `a` to `b` by `l` / 255: `(a × (255 − l) + b × l) / 255`, so 255 is
+/// `b` exactly (rumble `Colour`, part E).
+pub(crate) fn mix(a: Rgb, b: Rgb, l: u8) -> Rgb {
+    let (l, keep) = (u32::from(l), 255 - u32::from(l));
+    let m = |x: u8, y: u8| byte((u32::from(x) * keep + u32::from(y) * l) / 255);
+    Rgb::new(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
 /// The colour at `level` percent (100 or less): `v * level / 100`.
 pub(crate) fn scale(c: Rgb, level: u8) -> Rgb8 {
     let s = |v: u8| byte(u32::from(v) * u32::from(level) / 100);
@@ -67,5 +82,11 @@ mod tests {
         assert_eq!(scale(Rgb(0x000041), 37), Rgb8::new(0, 0, 24));
         assert_eq!(scale(Rgb(0xFFFFFF), 0), Rgb8::OFF);
         assert_eq!(scale(Rgb(0x123456), 100), Rgb8::new(0x12, 0x34, 0x56));
+        assert_eq!(fade(Rgb(0xFF8041), 0), Rgb(0xFF8041));
+        // 255 × 127 / 255 = 127; 128 × 127 / 255 = 63.7; 65 × 127 / 255 = 32.4.
+        assert_eq!(fade(Rgb(0xFF8041), 128), Rgb(0x7F3F20));
+        assert_eq!(fade(Rgb(0xFFFFFF), 255), Rgb(0));
+        assert_eq!(mix(Rgb(0x000041), Rgb(0x40C0B0), 0), Rgb(0x000041));
+        assert_eq!(mix(Rgb(0x000041), Rgb(0x40C0B0), 255), Rgb(0x40C0B0));
     }
 }

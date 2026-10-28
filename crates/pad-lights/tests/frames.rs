@@ -4,7 +4,7 @@
 
 use pad_boards::haute42_cosmox::{S16, keys};
 use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Size, Status};
-use pad_config::{KeyMap, LedEffect, LedPreset, Rgb, factory_default};
+use pad_config::{KeyMap, LedEffect, LedPreset, Rgb, RumbleLeds, factory_default};
 use pad_core::{Action, Buttons, PinMap};
 use pad_lights::sets::colour_set;
 use pad_lights::{CAPS_MARK, Choice, Input, KeySet, Layout, Rgb8, Ripples, Theme, compose};
@@ -387,4 +387,88 @@ fn marks_and_forced_off_keys() {
         let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
         assert_eq!(f[8], Rgb8::OFF, "{e:?}");
     }
+}
+
+// --- Rumble (part E) ------------------------------------------------------------
+
+/// `Pressed` on the S16 with B1 (LED 8) pressed: B1 white, every other
+/// key (B2 is LED 9) the idle blue `000041`.
+fn rumble_frame(rumble: u8, rumble_leds: RumbleLeds, brightness: u8) -> [Rgb8; 16] {
+    let l = Layout::new(&S16);
+    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
+    let mut input = Input::new(0, KeySet::EMPTY.with(s16_index(keys::B1)), brightness);
+    input.rumble = rumble;
+    input.rumble_leds = rumble_leds;
+    frame(&l, &theme, &Ripples::new(), input)
+}
+
+/// No rumble: every mode leaves the frame as it is.
+#[test]
+fn no_rumble_changes_nothing() {
+    let plain = rumble_frame(0, RumbleLeds::Off, 100);
+    for r in [RumbleLeds::Dim, RumbleLeds::Colour(Rgb(0x40C0B0))] {
+        assert_eq!(rumble_frame(0, r, 100), plain, "{r:?}");
+    }
+    assert_eq!((plain[8], plain[9]), (rgb(0xFFFFFF), rgb(0x000041)));
+}
+
+/// `Off` ignores rumble at any level.
+#[test]
+fn rumble_off_ignores_it() {
+    assert_eq!(rumble_frame(255, RumbleLeds::Off, 100), rumble_frame(0, RumbleLeds::Off, 100));
+}
+
+/// `Dim`: each channel × (255 − level) / 255; off at full rumble.
+#[test]
+fn rumble_dim_darkens_to_off() {
+    // Level 128: white 255 × 127 / 255 = 127; idle blue 65 × 127 / 255
+    // = 32.4, so 32.
+    let f = rumble_frame(128, RumbleLeds::Dim, 100);
+    assert_eq!((f[8], f[9]), (Rgb8::new(127, 127, 127), Rgb8::new(0, 0, 32)));
+    // Full rumble: every LED off.
+    assert_eq!(rumble_frame(255, RumbleLeds::Dim, 100), [Rgb8::OFF; 16]);
+    // The brightness comes after: 127 × 37 / 100 = 46.99, so 46; 32 × 37
+    // / 100 = 11.84, so 11.
+    let f = rumble_frame(128, RumbleLeds::Dim, 37);
+    assert_eq!((f[8], f[9]), (Rgb8::new(46, 46, 46), Rgb8::new(0, 0, 11)));
+}
+
+/// `Colour`: each channel (v × (255 − level) + c × level) / 255; the
+/// colour itself at full rumble, on every key with an LED.
+#[test]
+fn rumble_colour_blends_to_the_colour() {
+    let teal = RumbleLeds::Colour(Rgb(0x40C0B0));
+    // Full rumble: 0x40C0B0 on all 16 LEDs.
+    assert_eq!(rumble_frame(255, teal, 100), [rgb(0x40C0B0); 16]);
+    // Level 128. White (255, 255, 255) toward (64, 192, 176):
+    // r (255 × 127 + 64 × 128) / 255 = (32385 + 8192) / 255 = 159.1, so
+    // 159; g (32385 + 24576) / 255 = 223.4, so 223; b (32385 + 22528) / 255 =
+    // 215.3, so 215. The idle blue (0, 0, 65): r 64 × 128 / 255 = 32.1, so
+    // 32; g 192 × 128 / 255 = 96.4, so 96; b (65 × 127 + 176 × 128) / 255
+    // = 30783 / 255 = 120.7, so 120.
+    let f = rumble_frame(128, teal, 100);
+    assert_eq!((f[8], f[9]), (Rgb8::new(159, 223, 215), Rgb8::new(32, 96, 120)));
+    // Full rumble at 37 %: 64 × 37 / 100 = 23.7, 192 × 37 / 100 = 71.0,
+    // 176 × 37 / 100 = 65.1.
+    assert_eq!(rumble_frame(255, teal, 37)[0], Rgb8::new(23, 71, 65));
+}
+
+/// Rumble changes the Caps Lock mark too; a key forced off stays dark.
+#[test]
+fn rumble_over_the_mark_under_forced_off() {
+    let l = Layout::new(&S16);
+    let theme = Theme::new(&l, Choice::Builtin(LedEffect::Pressed), &s16_pins());
+    let (b1, b2) = (s16_index(keys::B1), s16_index(keys::B2));
+    let mut input = Input::new(0, KeySet::EMPTY, 100);
+    input.caps = KeySet::EMPTY.with(b1);
+    input.off = KeySet::EMPTY.with(b2);
+    input.rumble = 255;
+    input.rumble_leds = RumbleLeds::Colour(Rgb(0x40C0B0));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
+    assert_eq!((f[8], f[9]), (rgb(0x40C0B0), Rgb8::OFF));
+    // Dim at 128: the mark 00C000 gives 192 × 127 / 255 = 95.6, so 95.
+    input.rumble = 128;
+    input.rumble_leds = RumbleLeds::Dim;
+    let f: [Rgb8; 16] = frame(&l, &theme, &Ripples::new(), input);
+    assert_eq!((f[8], f[9]), (Rgb8::new(0, 95, 0), Rgb8::OFF));
 }

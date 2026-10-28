@@ -13,9 +13,9 @@
 //!   pressed keys, the marks, the brightness).
 //!
 //! The order in a frame: the animation, then the pressed colour, then
-//! the Caps Lock mark, then the keys forced off (turbo blink, part D),
-//! then the brightness. Rumble (part E) goes in after the mark, as one
-//! more [`Input`] field.
+//! the Caps Lock mark, then rumble (part E: the profile's `rumble_leds`
+//! dims the key or blends it toward a colour), then the keys forced off
+//! (turbo blink, part D), then the brightness.
 //!
 //! `no_std`, no allocation, integer math only (the RP2040 has no FPU),
 //! no hardware types. Keys are model key indexes (the model file's

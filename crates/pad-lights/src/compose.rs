@@ -1,15 +1,15 @@
-//! One frame: the animation, the pressed colour, the marks, the keys
-//! forced off, the brightness.
+//! One frame: the animation, the pressed colour, the marks, rumble, the
+//! keys forced off, the brightness.
 
-use crate::colour::{Rgb8, blend, quarter, scale};
+use crate::colour::{Rgb8, blend, fade, mix, quarter, scale};
 use crate::layout::{KeySet, Layout};
 use crate::ripple::{RING_MAX_MS, Ripples};
 use crate::theme::{Animation, Theme};
-use pad_config::{MAX_LED_BRIGHTNESS, Rgb};
+use pad_config::{MAX_LED_BRIGHTNESS, Rgb, RumbleLeds};
 
 /// The key that gives Caps Lock, while the host has Caps Lock on
 /// (keyboard mode; M3 proposal 6, not yet decided). It shows over any
-/// effect.
+/// effect; rumble changes it as any other colour.
 pub const CAPS_MARK: Rgb = Rgb(0x00_C000);
 
 /// The rainbow moves its whole palette across the plate in this time at
@@ -23,8 +23,8 @@ const RING_PER_MS_NUM: u32 = 2;
 const RING_PER_MS_DEN: u32 = 25;
 
 /// What changes from frame to frame. Make it with [`Input::new`], then
-/// set the other fields; a later part adds fields (rumble, part E)
-/// without a change to the callers.
+/// set the other fields; a later part can add fields without a change
+/// to the callers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct Input {
@@ -40,12 +40,29 @@ pub struct Input {
     pub off: KeySet,
     /// Percent, 0 (off) to 100; more counts as 100.
     pub brightness: u8,
+    /// The rumble level from the host, 0 (none) to 255 (full): the
+    /// stronger motor (part E).
+    pub rumble: u8,
+    /// What rumble does to the frame: the active profile's
+    /// `rumble_leds`. `Off`: nothing; `Dim`: the frame goes darker by
+    /// `rumble / 255`, off at full; `Colour(c)`: each key goes toward
+    /// `c` by `rumble / 255`, all `c` at full.
+    pub rumble_leds: RumbleLeds,
 }
 
 impl Input {
-    /// No marks and no keys forced off.
+    /// No marks, no keys forced off, no rumble (`rumble_leds` the
+    /// default, `Dim`).
     pub const fn new(now_ms: u32, pressed: KeySet, brightness: u8) -> Self {
-        Self { now_ms, pressed, caps: KeySet::EMPTY, off: KeySet::EMPTY, brightness }
+        Self {
+            now_ms,
+            pressed,
+            caps: KeySet::EMPTY,
+            off: KeySet::EMPTY,
+            brightness,
+            rumble: 0,
+            rumble_leds: RumbleLeds::Dim,
+        }
     }
 }
 
@@ -74,6 +91,7 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples
         if input.caps.contains(k) {
             c = CAPS_MARK;
         }
+        c = with_rumble(c, input);
         if input.off.contains(k) {
             c = Rgb(0);
         }
@@ -85,6 +103,18 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, ripples: &Ripples
         }
     }
     out
+}
+
+/// Rumble on one key's colour (part E): see [`Input::rumble_leds`].
+fn with_rumble(c: Rgb, input: &Input) -> Rgb {
+    if input.rumble == 0 {
+        return c;
+    }
+    match input.rumble_leds {
+        RumbleLeds::Off => c,
+        RumbleLeds::Dim => fade(c, input.rumble),
+        RumbleLeds::Colour(to) => mix(c, to, input.rumble),
+    }
 }
 
 /// The key at the chase's head: one step each `CHASE_MS_AT_1 / speed`
