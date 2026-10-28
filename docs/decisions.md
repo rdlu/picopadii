@@ -55,6 +55,13 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **The brightness curve stays** (owner, on 7350c82): at first the
+  low steps looked flat (1 % to 15 % the same), and the owner chose
+  even ratio steps. After more tests on the S16 the owner found that it
+  works: the flat low steps come from the effect and the colours (the
+  default idle blue is only 0x41, so it reaches the LED's lowest value
+  early), not from the curve. The ratio steps were stopped and not
+  built.
 - **The LED brightness** (owner, round 18): 10 % is too bright. A
   gamma curve on the brightness, finer steps at the low end (1, 2, 3,
   5, 7, 10, 15, 20, 30, …), and zen as a fixed low level, not a tenth.
