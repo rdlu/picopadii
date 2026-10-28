@@ -229,8 +229,93 @@ The largest `Status` frame is 76 B (was 52 B). A typical one is about
 | S1. At rest | `mise run pad:status` | `unsaved: none`; `next mode: <the default>, the mode at plug-in` (or the active profile's mode, if it has one); `default:` the default mode; `channel_gen` and `presets_gen` are numbers, not "not sent"; flags without `unsaved` |
 | S2. A change on the pad, on P1 | on P1 (switch to it first): Fn + Start (quick settings), the SOCD key once; then `mise run pad:status` | `unsaved: profile slots 0`; flags `unsaved`; `channel_gen: <n> (the pad changed the config since)` |
 | S3. Undo on the pad | press the SOCD key again until SOCD is back to its first value; `mise run pad:status` | `unsaved: none` again (unsaved means "differs from the flash") |
-| S4. Another slot and the globals, from the PC | `cargo run -q -p padctl -- set profile 1 leds=rainbow --no-save`; `cargo run -q -p padctl -- set global turbo_rate=12 --no-save`; `mise run pad:status`; `mise run pad:hello` | status: `unsaved: global, profile slots 1`; flags `unsaved, unsaved-global`; `channel_gen` equal to `config_gen` ("came from the channel"); `presets_gen` unchanged. hello: the same `unsaved:` line |
+| S4. Another slot and the globals, from the PC | `cargo run -q -p padctl -- set profile 1 led_effect=rainbow --no-save` (`leds=rainbow` before round 20's build); `cargo run -q -p padctl -- set global turbo_rate=12 --no-save`; `mise run pad:status`; `mise run pad:hello` | status: `unsaved: global, profile slots 1`; flags `unsaved, unsaved-global`; `channel_gen` equal to `config_gen` ("came from the channel"); `presets_gen` unchanged. hello: the same `unsaved:` line |
 | S5. Revert | `cargo run -q -p padctl -- revert`; `mise run pad:status` | `unsaved: none` |
 | S6. Learn as the default is refused | `cargo run -q -p padctl -- mode learn`; `mise run pad:status` | `padctl: SetMode: the pad refused: error 200 at global.default_mode: learn mode is for one boot only`. Status: `default:` unchanged, `next mode` unchanged, no `restart-pending`, `last result: 200`. The OLED shows no banner |
 | S7. The next mode after SetMode | `cargo run -q -p padctl -- mode hid`; then `cargo run -q -p padctl -- mode switch --one-boot`; then `cargo run -q -p padctl -- revert`; `mise run pad:status` after each | after `mode hid`: `next: hid, the mode at plug-in` (`switch` etc. if P1 has its own mode: then the profile's mode), `unsaved: global`, flags with `restart-pending`. After `--one-boot`: `next: switch, for one boot (a SetMode)`, flags with `one-boot`. After `revert`: `next mode` and `default` as in S1, `unsaved: none`, no `one-boot` (`restart-pending` stays until a restart) |
 | S8. Learn for one boot (optional) | `cargo run -q -p padctl -- mode learn --one-boot`; `cargo run -q -p padctl -- restart`; then unplug and plug in with no key held | `SetMode taken`, `next: learn, for one boot`. The pad comes back in learn mode (`1209:0003`, the OLED says Learn). After the replug: the default mode again; `mise run pad:status` as in S1 |
+
+## Round 20: the effect and the colours; rumble blinks; Ripple's frame time
+
+Build: the effect and colours split, the rumble blinks and the ring cap
+([as built](m3-plan.md#as-built-the-effect-and-the-colours-after-round-18);
+configuration §7.1; [decisions](decisions.md), 2026-10-28). A wire
+change: new fields (profile 13 and 14, global 15 to 18), new
+`rumble_leds` shapes (codes 3 to 7), the LED preset is colours only.
+The storage is not changed: the old fields still read.
+
+### Size (RP2040, release, `arm-none-eabi-size -A`)
+
+Against main (c8cf8f3). Main was built from a longer path: the panic
+messages hold the source path, so the rodata change is not exact.
+
+| Section | Before | Now | Change |
+|---|---|---|---|
+| `.text` | 256 936 | 270 292 | +13 356 |
+| `.rodata` | 53 004 | 53 044 | +40 |
+| `.data` | 2 744 | 2 744 | 0 |
+| `.bss` | 91 948 | 92 004 | +56 |
+
+The text: the codecs of the new types and of the old ones (both
+decode), `RumbleLeds` with eight shapes, the blinks and the fast
+effects, the menu's colours row and the colour keys. The bss: the
+`Motion` (8 rings and the blink) in the lights' static and the larger
+`LightsConfig`. The stack: the lights task's frame is 7 004 B (was
+7 052 B); the screen's `draw` 4 380 B (was 4 268 B); the config
+service's 3 012 B (was 3 068 B).
+
+### What the manager needs
+
+- **UF2 files** (`mise run uf2`): `pad-rp-rp2040-m1.uf2` (the default)
+  and `pad-rp-rp2040-m1-lights-time.uf2` (T1).
+- **The owner's saved LED settings.** The S16's global record has the
+  old `leds` (Pressed) and `led_fallback` (Pressed). After the flash
+  they read as the effect `pressed:50` and the default colours: the
+  lights look the same. A save (A2, or a padctl save) writes them as
+  the new fields 15 and 16 and drops the old ones.
+- **The padctl writes.** L7, L8 and the restore save to the pad's
+  config storage (`pad:set`, `pad:set-profile`, `pad:preset-put`,
+  `pad:preset-clear`): ask the owner's OK with the round's OK. R2 to
+  R4 use `--no-save` and end with `padctl revert` (RAM only). Make sure
+  that the gamepadii session is not in a live test on the pad.
+- **Before C1**, note the start state: `mise run pad:get`,
+  `mise run pad:get-profile 0`, `mise run pad:get-profile 1` and
+  `mise run pad:presets`. If slot 1 holds no profile, L7 makes one with
+  `--new`. If `pad:presets` lists slot 0, use a free slot in L8.
+- **After L8**, put the settings back, in this order (the pad refuses to
+  clear a preset that a profile still names):
+  `mise run pad:set-profile 0 led_effect=default led_colours=default`,
+  `mise run pad:set-profile 1 led_effect=default led_colours=default`,
+  `mise run pad:preset-clear 0`, then
+  `mise run pad:set led_effect=pressed led_colours=default-colours`
+  (the owner's look, now in the new fields).
+- **Rumble from the PC**: Linux, the pad in XInput (B2 held at
+  plug-in, or the default), `fftest /dev/input/eventN` as in round 18:
+  effect 4 is about 128 on the left motor for 5 s, effect 5 about 192
+  on the right motor.
+
+### Step by step
+
+The default UF2 for C1 to R4, then the `lights-time` UF2 for T1. The
+S16's Fn key is the Turbo key. A slot is 0-based: the screen's P1 is
+slot 0.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| C1. The saved settings | flash; plug in; press keys; `mise run pad:get` | the lights as before: idle blue, white under a pressed key. `pad:get`: `led_effect pressed:50  set (default from-profile)`, `led_colours default-colours  set (default from-profile)`, `effect_fallback pressed:50  default`, `colours_fallback default-colours  default` |
+| C2. The menu's three rows | Fn held 3 s (menu), LEDs; Down, Down, Down; Up | three framed rows: `Effect ◀ Pressed ▶`, `Colours ◀ Default ▶`, `Brightness` with its cells. Down goes round the three rows; Up goes back. Left/Right on a row does not change the page's font |
+| C3. Pressed with colours | Effect Pressed; on the Colours row: Four Colours, Lavender, Grape, Brick, Jewels; press keys on each | each key in its set colour by its button (Four Colours: B1 yellow, B2 red, B3 green, B4 blue, the rest grey); a pressed key a lighter tint. As round 18's L3 |
+| C4. Static with colours | Effect Static, then the same sets | the same colours as C3; a press changes nothing. With Default: every key the idle blue |
+| C5. Rainbow with colours | Effect Rainbow; Colours Default, then Four Colours, Grape, Jewels | Default: the full rainbow moving left to right in about 4 s, as before. Four Colours: grey, red, yellow, blue and green blending across the keys. Grape: purple fading to a dark purple and back. Jewels: its colours blending |
+| C6. Chase with colours | Effect Chase; Colours Default, then Four Colours, Brick | Default: one bright blue key at a time, the rest dim blue, about 5 keys a second, as before. A set: every key dim in its own colour; the head key bright in its own colour (a grey key bright white) |
+| C7. Ripple with colours | Effect Ripple; Colours Default, then Lavender; press several keys fast; then stop | Default: white rings over the idle blue, as before. Lavender: the rings light each key in a lighter tint of its colour. At most 8 rings at a time; once the keys are released, the lights are still within about half a second |
+| C8. Back and Start | change both rows, then Back; open LEDs again, pick Ripple and Lavender, A1 | Back: the lights return to the settings before. A1: Ripple in Lavender stays; the unsaved icon shows |
+| C9. The quick keys | Fn + Start (quick settings); Up (`Efx`) a few times; then B2 (`Col+`) a few times, then B1 (`Col−`) | Efx: the next effect of the menu's list each time (after Ripple: `LED effect / From profile`, then `Pressed`, `Static` …); the colours stay. Col+: the next colours each time (after Lavender: `LED colours / Grape`, then `Glacier` …); Col−: back the same way; the effect stays. The lights follow each key. Then A2 (save) or the menu's Save, if the owner wants to keep the choice |
+| L7. Profile switch | `mise run pad:set led_effect=from-profile led_colours=from-profile`; `mise run pad:set-profile 0 led_effect=rainbow led_colours=default-colours`; `mise run pad:set-profile 1 led_effect=chase:80 led_colours=four-colours` (if slot 1 holds no profile: `mise run pad:set-profile --new 1 led_effect=chase:80 led_colours=four-colours`); switch between P1 and P2 (Fn + Capture, the slot key) | each command ends with "saved to flash"; the read back marks the changed lines. P1: the full rainbow. P2: Chase in Four Colours, about 8 keys a second. The lights change at the switch |
+| L8. Custom preset colours | `mise run pad:preset-put 0 name=Round20 colours=b1:#FF0000,b2:#00FF00,b3:#0000FF,b4:#FFFF00`; `mise run pad:set-profile 1 led_effect=static led_colours=custom:0`; switch to P2. Then `mise run pad:preset-put 0 colours=b1:#FFFFFF,b2:#00FF00,b3:#0000FF,b4:#FFFF00`; then `mise run pad:set-profile 1 led_effect=ripple`, press keys; then `mise run pad:preset-clear 0` | B1 red, B2 green, B3 blue, B4 yellow, every other key dark. The second put: B1 turns white at once, with no switch. Ripple: the rings light the four keys in a lighter tint and the dark keys grey. The clear is refused: `error 216 at profile[1].led_colours` and the hint to change that field first; the lights do not change. Then the restore steps above |
+| L9. Caps Lock (keyboard) | plug in with R2 held (keyboard mode); press Caps Lock on the PC keyboard | as round 18 L9: no key turns green (the default keymap has no Caps Lock key) |
+| R1. Blink off, the default | XInput, P1, Effect Pressed (the menu), `rumble_leds` not set; `fftest` effect 4, then effect 5 | effect 4: every LED blinks about 8 times a second; the dark half is not black (about a third of the light). Effect 5: faster (about 10 a second) and darker in the dark half. Then the lights are normal |
+| R2. The blink options | for each value: `cargo run -q -p padctl -- set profile 0 rumble_leds=VALUE --no-save`, then `fftest` effect 4 (and effect 5 where it says): `blink-dim`; `blink-colour`; `blink-set:lavender`; `blink-off:rate` (4 and 5); `blink-off:depth` (4 and 5) | blink-dim: the same rate; the other half dimmer, never dark. blink-colour: the keys go to teal in the other half. blink-set: to the Lavender colours (B1 and B2 dark purple, B3 and B4 lavender, the rest grey). rate: the other half black; effect 5 blinks faster than 4. depth: about 8 a second both times; effect 5 goes darker than 4 |
+| R3. The fast effects | the same way: `fast:rainbow`, `fast:chase`, `fast:ripple`, each with effect 4 | while the rumble lasts: a fast rainbow (one cycle in about 2 s); a fast chase (about 10 keys a second); white rings that start from one key after another, about 4 a second. No press shows meanwhile. After it: the normal Pressed lights |
+| R4. The old values | `rumble_leds=dim --no-save`, effect 4; `rumble_leds=colour --no-save`, effect 4; then `cargo run -q -p padctl -- revert` | dim: as round 18 R1 (darker, no blink). colour: as round 18 R4 (halfway to teal). After the revert: `pad:get-profile 0` shows `rumble_leds blink-off  default` |
+| T1. Frame time, every effect | flash `pad-rp-rp2040-m1-lights-time.uf2`; for each effect (the menu: Pressed, Static, Rainbow, Chase, Ripple), with Default and with Four Colours: 10 s at rest; then Ripple with many fast presses; then `--no-save` `rumble_leds=fast:ripple` with `fftest` effect 4; then `padctl revert` | the profile bar shows `LED <a>/<b>us`. Write down `a` for each line. The target: every `a` and the final `b` under 1 000 µs. Ripple at rest should now be close to Pressed (round 18: about 2 000 µs) |
