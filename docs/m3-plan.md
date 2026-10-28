@@ -74,8 +74,9 @@ Exit test, on the S16:
    - `off`: the lights ignore rumble;
    - `dim` (default): the LEDs go darker as the rumble gets stronger,
      to off at full rumble;
-   - `colour`: the LEDs go to a colour (a soft amber, `0xFFA040`, by default; owner, 2026-10-28: not red, which hurts the eyes), its strength
-     from the rumble level.
+   - `colour`: the LEDs go to a colour, its strength from the rumble
+     level. The default is a soft amber, `0xFFA040` (owner,
+     2026-10-28: not red, which hurts the eyes).
 
    "Another effect" from the roadmap is left out: a short rumble is
    too short to see an effect start. The input modes with no rumble
