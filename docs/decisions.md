@@ -21,6 +21,15 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **Rumble blinks** (owner, round 18 R1): the static dim is not the
+  idea; rumble blinks the lights, as the turbo blink does. New
+  `rumble_leds` options next to `off`, `dim` and `colour` (their codes
+  stay): blink off (on and off), blink dim (full and dim in the same
+  colours), blink colour (the lights' colours and another colour set or
+  one colour), and a fast effect while the rumble lasts (Rainbow,
+  Chase, Ripple). The rumble strength changes the blink rate and the
+  depth; a setting picks rate, depth or both. The default is **blink
+  off**. To build with the effect and colours split.
 - **The effect and the colours are two choices** (owner, after round
   18's L1–L6). The effect is how the lights move (Pressed, Static,
   Rainbow, Chase, Ripple); the colours are which colours they use
