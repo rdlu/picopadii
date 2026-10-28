@@ -346,6 +346,9 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
     assert_eq!(e.name, WireText::new("vpad").unwrap());
     let Reply::Status(s) = reply(&dev.ep0(Ep0Op::Status, &[]).unwrap()) else { panic!() };
     assert_eq!(s.flags & status_flags::UNSAVED, 0, "saved");
+    // The fields of 2026-10-28 come through EP0 too.
+    assert_eq!((s.unsaved_profiles, s.unsaved_presets), (Some(0), Some(0)), "saved");
+    assert!(s.next_mode.is_some() && s.default_mode.is_some() && s.channel_gen.is_some(), "{s:?}");
     note(&format!(
         "vpad: the channel: Hello, GetSection(Model) and Begin/Put/Apply/Save of slot 2 ({} bytes); {events} events pushed",
         all.len()

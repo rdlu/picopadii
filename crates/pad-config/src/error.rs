@@ -22,6 +22,10 @@ pub enum ErrorKind {
     /// A custom LED preset slot that holds no preset (checked across
     /// sections, when a config is applied).
     NoPreset,
+    /// Learn mode as a mode at plug-in (the global `default_mode`, a
+    /// profile's `mode`): learn mode has no control channel and no Fn
+    /// layer, so no host could set it back. Learn is for one boot only.
+    LearnAtPlugIn,
 }
 
 impl fmt::Display for ErrorKind {
@@ -34,6 +38,7 @@ impl fmt::Display for ErrorKind {
             Self::TooMany { max } => write!(f, "more than {max} keys"),
             Self::UnknownModel => f.write_str("not a model of this board"),
             Self::NoPreset => f.write_str("no LED preset in this slot"),
+            Self::LearnAtPlugIn => f.write_str("learn mode is for one boot only"),
         }
     }
 }

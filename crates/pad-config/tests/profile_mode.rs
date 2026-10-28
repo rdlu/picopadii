@@ -99,3 +99,26 @@ fn golden_profile_with_a_mode() {
     grown.extend_from_slice(&[0x09, 0x03]);
     assert_eq!(want, grown);
 }
+
+/// Learn mode is never a mode at plug-in (owner, 2026-10-28): it has no
+/// control channel and no Fn layer, so nothing could set it back. The
+/// global `default_mode` and a profile's `mode` refuse it with a field
+/// error; every other mode resolves.
+#[test]
+fn learn_is_not_a_mode_at_plug_in() {
+    let g = GlobalRecord { default_mode: Some(InputMode::Learn), ..Default::default() };
+    let e = g.resolve(&S16).unwrap_err();
+    assert_eq!((e.section, e.field, e.kind), (SectionId::Global, "default_mode", ErrorKind::LearnAtPlugIn));
+    let p = ProfileRecord { mode: Some(InputMode::Learn), ..Default::default() };
+    let e = p.resolve(Slot::Stored(4), &S16).unwrap_err();
+    assert_eq!((e.section, e.field, e.kind), (SectionId::Profile(4), "mode", ErrorKind::LearnAtPlugIn));
+    assert!(p.resolve(Slot::Game, &S16).is_err());
+    for m in [InputMode::XInput, InputMode::Hid, InputMode::Keyboard, InputMode::Switch] {
+        let g = GlobalRecord { default_mode: Some(m), ..Default::default() };
+        assert_eq!(g.resolve(&S16).unwrap().default_mode, m);
+        let p = ProfileRecord { mode: Some(m), ..Default::default() };
+        assert_eq!(p.resolve(Slot::Stored(4), &S16).unwrap().mode, Some(m));
+    }
+    // The boot keys still pick learn mode for one boot (R3).
+    assert!(factory_global(&S16).boot_keys.iter().any(|(_, m)| *m == Some(InputMode::Learn)));
+}

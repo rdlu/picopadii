@@ -43,6 +43,7 @@ fn every_validation_error_has_a_code() {
         (ErrorKind::TooMany { max: 32 }, 205),
         (ErrorKind::UnknownModel, 206),
         (ErrorKind::NoPreset, 216),
+        (ErrorKind::LearnAtPlugIn, 200),
     ];
     for (k, n) in kinds {
         assert_eq!(config_code(k) as u16, n, "{k:?}");
@@ -66,6 +67,18 @@ fn a_validation_error_has_its_path() {
     assert_eq!(e.code(), Some(Code::OutOfRange));
     assert_eq!(e.path, WireText::new("global.led_brightness"));
     assert_eq!(e.text, WireText::new("out of range (0–100)"));
+}
+
+/// Learn mode as a mode at plug-in: `200 Invalid` with the field's path
+/// (owner, 2026-10-28), from a global record and from a profile.
+#[test]
+fn learn_at_plug_in_is_invalid() {
+    let rec = GlobalRecord { default_mode: Some(InputMode::Learn), ..Default::default() };
+    let e = Error::from_config(&rec.resolve(&S16).unwrap_err());
+    assert_eq!(e.to_string(), "error 200 at global.default_mode: learn mode is for one boot only");
+    let rec = ProfileRecord { mode: Some(InputMode::Learn), ..Default::default() };
+    let e = Error::from_config(&rec.resolve(Slot::Stored(2), &S16).unwrap_err());
+    assert_eq!(e.to_string(), "error 200 at profile[2].mode: learn mode is for one boot only");
 }
 
 /// The known field lists are the indexes of pad-config's records: a

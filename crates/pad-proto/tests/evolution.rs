@@ -54,6 +54,18 @@ fn a_missing_optional_field_is_none() {
     assert_eq!(Request::decode(&[0x82, 0x0A, 0xA0]).unwrap(), Request::Save(Save { force: None }));
     // [9, {}]: a Done with nothing set.
     assert_eq!(Reply::decode(&[0x82, 0x09, 0xA0]).unwrap(), Reply::Done { to: 9, done: Done::default() });
+    // A Status from a pad built before 2026-10-28 (fields 0-7 only): the
+    // unsaved sections, the modes and the two gens are `None`.
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(2).unwrap().map(8).unwrap();
+        for (k, v) in [(0u8, 0u64), (1, 0), (2, 1), (3, 99), (4, 5), (5, 6), (6, 0), (7, 8)] {
+            e.u8(k).unwrap().u64(v).unwrap();
+        }
+    });
+    let Reply::Status(s) = Reply::decode(&b).unwrap() else { panic!() };
+    assert_eq!(s.flags, status_flags::UNSAVED);
+    assert_eq!((s.unsaved_profiles, s.unsaved_presets, s.presets_gen, s.channel_gen), (None, None, None, None));
+    assert_eq!((s.next_mode, s.default_mode), (None, None));
 }
 
 #[test]

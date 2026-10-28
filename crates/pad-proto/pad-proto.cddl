@@ -232,12 +232,20 @@ hello-head-body = {
 status-reply-body = {
   0: input-mode,              ; mode
   1: slot,                    ; profile
-  2: u32,                     ; flags: 1 unsaved, 2 system layer, 4 newer config, 8 game slot, 16 restart pending, 32 transaction
+  2: u32,                     ; flags: 1 unsaved, 2 system layer, 4 newer config, 8 game slot, 16 restart pending, 32 transaction,
+                              ;   64 unsaved global, 128 unsaved model ID, 256 one-boot mode waits
   3: u64,                     ; uptime_ms
   4: u32,                     ; config_gen
   5: u32,                     ; profiles_gen
   6: u16,                     ; last_result
   7: u16,                     ; event_seq
+  ; 8-13 and the flags 64-256 came on 2026-10-28; a pad built before sends none.
+  ? 8: u16,                   ; unsaved_profiles: bit n = profile slot n
+  ? 9: u16,                   ; unsaved_presets: bit n = LED preset slot n
+  ? 10: input-mode,           ; next_mode: the mode of a Restart { Pad } now
+  ? 11: input-mode,           ; default_mode: the global default_mode in RAM (never learn)
+  ? 12: u32,                  ; presets_gen
+  ? 13: u32,                  ; channel_gen: config_gen after the last channel change
   extra
 }
 

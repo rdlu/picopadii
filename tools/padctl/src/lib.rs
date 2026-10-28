@@ -1,6 +1,6 @@
 //! padctl: the control channel on EP0 from a Linux host (design §8.10,
 //! §8.11), for what a flash round and the owner need: `Hello`, `Status`,
-//! `Restart` and `Restart { into: Bootsel }`, the global settings, a
+//! `Restart` and `Restart { into: Bootsel }`, `SetMode`, the global settings, a
 //! profile's LED fields and the custom LED presets (`GetSection`,
 //! `Begin`/`Put`/`Apply`, `Save`, `Revert`, `ListLedPresets`,
 //! `ClearLedPreset`).
@@ -14,6 +14,7 @@
 //!   `set profile` (`leds`, `rumble_leds`).
 //! - [`preset`]: the custom LED presets: `list`, `get`, `put`, `clear`.
 //! - [`leds`]: the LED values as text, both ways.
+//! - [`status`]: `Status` as text (the unsaved sections, the next mode).
 //! - [`find`]: the candidates in sysfs by VID:PID, and the passive
 //!   signature of the PC identities (the vendor interface; in XInput the
 //!   serial number mark).
@@ -27,4 +28,5 @@ pub mod global;
 pub mod leds;
 pub mod preset;
 pub mod profile;
+pub mod status;
 pub mod usbfs;

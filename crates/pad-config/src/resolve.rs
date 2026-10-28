@@ -203,6 +203,17 @@ fn range<T: Copy + Into<u32>>(v: T, min: T, max: T, section: SectionId, field: &
     Ok(v)
 }
 
+/// A mode at plug-in (the global `default_mode`, a profile's `mode`):
+/// never learn mode, which has no control channel and no Fn layer, so
+/// nothing could set it back (owner, 2026-10-28). A boot key and a
+/// one-boot `SetMode` can still pick learn mode.
+fn not_learn(m: InputMode, section: SectionId, field: &'static str) -> Result<InputMode, ConfigError> {
+    match m {
+        InputMode::Learn => Err(ConfigError::new(section, field, ErrorKind::LearnAtPlugIn)),
+        InputMode::XInput | InputMode::Hid | InputMode::Keyboard | InputMode::Switch => Ok(m),
+    }
+}
+
 /// The model of a [`ModelRecord`]: the board's default model when unset.
 pub fn resolve_model(rec: &ModelRecord, board: &Board) -> Result<&'static Model, ConfigError> {
     let s = SectionId::Model;
@@ -263,7 +274,7 @@ impl GlobalRecord {
             overlay(&mut g.quick, q, s, "quick")?;
         }
         if let Some(m) = self.default_mode {
-            g.default_mode = m;
+            g.default_mode = not_learn(m, s, "default_mode")?;
         }
         if let Some(b) = &self.boot_keys {
             check_keys(b, s, "boot_keys", model)?;
@@ -421,8 +432,8 @@ impl ProfileRecord {
             check_keys(m, s, "shift", model)?;
             overlay(&mut p.shift, m, s, "shift")?;
         }
-        if self.mode.is_some() {
-            p.mode = self.mode;
+        if let Some(m) = self.mode {
+            p.mode = Some(not_learn(m, s, "mode")?);
         }
         if let Some(l) = self.leds {
             p.leds = Some(l.check(s, "leds")?);

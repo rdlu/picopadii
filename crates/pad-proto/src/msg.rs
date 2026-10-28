@@ -515,6 +515,13 @@ pub mod status_flags {
     pub const RESTART_PENDING: u32 = 1 << 4;
     /// A transaction is open (`Begin` with no `Apply` yet).
     pub const TRANSACTION: u32 = 1 << 5;
+    /// The global section in RAM differs from the flash (added 2026-10-28).
+    pub const UNSAVED_GLOBAL: u32 = 1 << 6;
+    /// The model ID section waits for a save (added 2026-10-28).
+    pub const UNSAVED_MODEL: u32 = 1 << 7;
+    /// A `SetMode { one_boot: true }` waits: `StatusReply::next_mode` is
+    /// that mode (added 2026-10-28).
+    pub const ONE_BOOT: u32 = 1 << 8;
 }
 
 /// The reply to `Status`: one direct read, all that waybar needs.
@@ -546,6 +553,41 @@ pub struct StatusReply {
     /// The seq that the next event gets.
     #[n(7)]
     pub event_seq: u16,
+    // Fields 8–13 and flags 64, 128, 256 came on 2026-10-28 (owner
+    // decisions B, C, D). A pad built before sends none of them: a host
+    // reads `None` there and uses `UNSAVED` alone.
+    /// The profile slots with unsaved changes: bit `n` is slot `n` (its
+    /// name, its cycle flag or its content differs from the flash, or
+    /// the slot was cleared and not saved). A `SetProfile` away from the
+    /// active slot drops that slot's changes.
+    #[n(8)]
+    pub unsaved_profiles: Option<u16>,
+    /// The custom LED preset slots with unsaved changes: bit `n` is slot
+    /// `n` (written or cleared, not saved).
+    #[n(9)]
+    pub unsaved_presets: Option<u16>,
+    /// The mode of a `Restart { into: Pad }` now: the one-boot mode of a
+    /// `SetMode` if one waits (`ONE_BOOT`), else the mode at plug-in
+    /// with no boot key held (the active profile's mode, else
+    /// `default_mode`).
+    #[n(10)]
+    #[cbor(decode_with = "lenient")]
+    pub next_mode: Option<InputMode>,
+    /// The global `default_mode` in RAM (the flash's value unless
+    /// `UNSAVED_GLOBAL`). Never `learn`.
+    #[n(11)]
+    #[cbor(decode_with = "lenient")]
+    pub default_mode: Option<InputMode>,
+    /// Goes up when a custom LED preset's slot, name or content changes,
+    /// as `profiles_gen` does for the profiles: read `ListLedPresets`
+    /// again only then.
+    #[n(12)]
+    pub presets_gen: Option<u32>,
+    /// `config_gen` just after the last channel request that changed the
+    /// config (any client's). `config_gen` above it: the pad itself (the
+    /// system layer, a hotkey, the menu) changed the config since.
+    #[n(13)]
+    pub channel_gen: Option<u32>,
 }
 
 /// One slot in [`ProfileList`].

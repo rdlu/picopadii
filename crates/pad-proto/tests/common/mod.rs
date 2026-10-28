@@ -351,6 +351,37 @@ pub fn samples() -> Vec<Sample> {
                 profiles_gen: 7,
                 last_result: 0,
                 event_seq: 311,
+                // A pad built before 2026-10-28: fields 8-13 not sent.
+                unsaved_profiles: None,
+                unsaved_presets: None,
+                next_mode: None,
+                default_mode: None,
+                presets_gen: None,
+                channel_gen: None,
+            }),
+        ),
+        // The fields of 2026-10-28: slots 1 and 2 and preset 0 unsaved,
+        // the globals too, a one-boot Switch waits.
+        rep(
+            "status-sync",
+            Reply::Status(StatusReply {
+                mode: Some(InputMode::XInput),
+                profile: 1,
+                flags: status_flags::UNSAVED
+                    | status_flags::RESTART_PENDING
+                    | status_flags::UNSAVED_GLOBAL
+                    | status_flags::ONE_BOOT,
+                uptime_ms: 3_600_000,
+                config_gen: 42,
+                profiles_gen: 7,
+                last_result: 0,
+                event_seq: 0,
+                unsaved_profiles: Some(0b110),
+                unsaved_presets: Some(0b1),
+                next_mode: Some(InputMode::Switch),
+                default_mode: Some(InputMode::Hid),
+                presets_gen: Some(3),
+                channel_gen: Some(40),
             }),
         ),
         rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
@@ -574,6 +605,12 @@ pub fn frames() -> Vec<(String, Vec<u8>)> {
         profiles_gen: 1,
         last_result: 0,
         event_seq: 0,
+        unsaved_profiles: None,
+        unsaved_presets: None,
+        next_mode: None,
+        default_mode: None,
+        presets_gen: None,
+        channel_gen: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

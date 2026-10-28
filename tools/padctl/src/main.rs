@@ -2,6 +2,8 @@
 //!
 //! ```text
 //! padctl hello              the pad's model, firmware build and mode
+//! padctl status             every Status field: the unsaved sections, the next mode
+//! padctl mode MODE          SetMode: the default mode in RAM; --one-boot: the next boot only
 //! padctl bootsel [--wait S] restart into BOOTSEL; wait S seconds (5) for 2e8a:0003
 //! padctl restart            restart the pad (its boot mode)
 //! padctl get global         the global settings, set or default
@@ -24,19 +26,23 @@
 //! `PADP`, and claims no interface: the kernel
 //! driver of interface 0 stays bound (src/usbfs.rs).
 
+use pad_proto::InputMode;
 use pad_proto::msg::{Cap, RestartTarget, status_flags};
 use pad_proto::session::Seq;
 use padctl::client::{Client, ClientError, PadInfo, Restarted, mode_name, random_u16};
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate, Verdict};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{preset, profile};
+use padctl::{preset, profile, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: padctl [--sys DIR] <command>
   hello                       the pad's model, firmware build and mode
+  status                      every Status field: the unsaved sections, the next restart's mode
+  mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput, hid, keyboard, switch
+                              or learn (one boot only); --one-boot: for the next boot only
   bootsel [--wait SECONDS]    restart into BOOTSEL and wait for 2e8a:0003
   restart                     restart the pad in its boot mode
   get global                  the global settings, and which are set
@@ -131,11 +137,52 @@ fn hello(sys: &Path) -> Result<(), String> {
     let modes: Vec<_> = i.modes.iter().map(|m| mode_name(Some(*m))).collect();
     println!("modes:    {}", modes.join(", "));
     println!("uptime:   {:.1} s", status.uptime_ms as f64 / 1000.0);
+    println!("profile:  slot {} (the screen's P{})", status.profile, u16::from(status.profile) + 1);
+    println!("unsaved:  {}", status::unsaved(&status));
+    println!("next:     {}", status::next(&status));
     println!(
         "restart:  {}; bootsel: {}",
         if i.has(Cap::Restart) { "yes" } else { "no" },
         if i.has(Cap::RestartBootsel) { "yes" } else { "no" }
     );
+    Ok(())
+}
+
+fn show_status(sys: &Path) -> Result<(), String> {
+    let mut f = find_pad(sys)?;
+    let s = f.client.status().map_err(|e| format!("Status: {e}"))?;
+    println!("{} at {}: build {}", f.candidate.id(), f.candidate.node().display(), f.info.build_id);
+    print!("{}", status::show(&s));
+    Ok(())
+}
+
+fn set_mode(sys: &Path, mode: &str, one_boot: bool) -> Result<(), String> {
+    let mode = match mode {
+        "xinput" => InputMode::XInput,
+        "hid" => InputMode::Hid,
+        "keyboard" => InputMode::Keyboard,
+        "switch" => InputMode::Switch,
+        // Sent as asked: the pad refuses learn mode as the default.
+        "learn" => InputMode::Learn,
+        _ => return Err(format!("{mode:?}: xinput, hid, keyboard, switch or learn")),
+    };
+    let (mut f, mut seq) = open_config(sys)?;
+    let d = f
+        .client
+        .set_mode(&f.info, &mut seq, mode, one_boot)
+        .map_err(|e| format!("SetMode: {}", global::explain(&e)))?;
+    if one_boot {
+        println!("SetMode taken ({:?}): {} for the next boot only", d.effect, mode_name(Some(mode)));
+    } else {
+        println!(
+            "SetMode taken ({:?}): {} is the default mode in RAM; `padctl save` keeps it",
+            d.effect,
+            mode_name(Some(mode))
+        );
+    }
+    let s = f.client.status().map_err(|e| format!("Status: {e}"))?;
+    println!("next:    {}; `padctl restart` starts it, `padctl revert` drops it", status::next(&s));
+    println!("unsaved: {}", status::unsaved(&s));
     Ok(())
 }
 
@@ -330,6 +377,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut wait = Duration::from_secs(5);
     let mut opts = global::SetOptions { save: true, force: false };
     let mut create = false;
+    let mut one_boot = false;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -342,6 +390,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--force" => opts.force = true,
             "--no-save" => opts.save = false,
             "--new" => create = true,
+            "--one-boot" => one_boot = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -353,6 +402,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["hello"] => hello(&sys),
+        ["status"] => show_status(&sys),
+        ["mode", mode] => set_mode(&sys, mode, one_boot),
         ["bootsel"] => restart(&sys, RestartTarget::Bootsel, wait),
         ["restart"] => restart(&sys, RestartTarget::Pad, wait),
         ["get", "global"] => get_global(&sys),

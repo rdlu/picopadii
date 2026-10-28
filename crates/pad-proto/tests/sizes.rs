@@ -89,6 +89,12 @@ fn the_largest_messages_fit_a_frame() {
                 profiles_gen: u32::MAX,
                 last_result: u16::MAX,
                 event_seq: u16::MAX,
+                unsaved_profiles: Some(u16::MAX),
+                unsaved_presets: Some(u16::MAX),
+                next_mode: Some(InputMode::Learn),
+                default_mode: Some(InputMode::Learn),
+                presets_gen: Some(u32::MAX),
+                channel_gen: Some(u32::MAX),
             })),
         ),
         (

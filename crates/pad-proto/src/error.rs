@@ -256,6 +256,7 @@ pub const fn config_code(kind: ErrorKind) -> Code {
         ErrorKind::TooMany { .. } => Code::TooMany,
         ErrorKind::UnknownModel => Code::UnknownModel,
         ErrorKind::NoPreset => Code::NoPreset,
+        ErrorKind::LearnAtPlugIn => Code::Invalid,
     }
 }
 

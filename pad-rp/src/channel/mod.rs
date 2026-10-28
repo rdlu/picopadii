@@ -183,6 +183,19 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
     }
 }
 
+/// The sections that differ from the flash, for `Status`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Unsaved {
+    /// The global section.
+    pub global: bool,
+    /// The model ID section.
+    pub model: bool,
+    /// Bit `n`: profile slot `n` (its name, cycle flag or content).
+    pub profiles: u16,
+    /// Bit `n`: LED preset slot `n`.
+    pub presets: u16,
+}
+
 /// One slot of the profile index.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct SlotInfo {
@@ -252,6 +265,13 @@ pub struct Service {
     /// The CRC-32 of the published profile entries: a change bumps
     /// `profiles_gen`.
     entries_crc: u32,
+    /// Goes up when the published LED preset entries change.
+    presets_gen: u32,
+    /// The CRC-32 of the published preset entries; `None` before the
+    /// first publish (the CRC of no presets is 0).
+    presets_crc: Option<u32>,
+    /// `config_gen` after the last request that changed the config.
+    channel_gen: u32,
     restart_pending: bool,
 }
 
@@ -340,6 +360,9 @@ impl Service {
             rng: seed | 1,
             profiles_gen: 0,
             entries_crc: 0,
+            presets_gen: 0,
+            presets_crc: None,
+            channel_gen: 0,
             restart_pending: false,
         }
     }
@@ -540,6 +563,7 @@ impl Service {
         use status_flags::*;
         let mut flags = 0;
         let newer = cfg.newer() || self.profiles.iter().any(|p| p.newer) || self.presets.iter().any(|p| p.newer);
+        let u = self.unsaved_sections(cfg);
         for (on, bit) in [
             (self.unsaved(cfg), UNSAVED),
             (layer, SYSTEM_LAYER),
@@ -547,6 +571,9 @@ impl Service {
             (self.game.is_some(), GAME_SLOT),
             (self.restart_pending, RESTART_PENDING),
             (self.txn.is_some(), TRANSACTION),
+            (u.global, UNSAVED_GLOBAL),
+            (u.model, UNSAVED_MODEL),
+            (self.one_boot.is_some(), ONE_BOOT),
         ] {
             if on {
                 flags |= bit;
@@ -559,7 +586,34 @@ impl Service {
             config_gen: cfg.generation(),
             profiles_gen: self.profiles_gen,
             last_result,
+            unsaved_profiles: u.profiles,
+            unsaved_presets: u.presets,
+            next_mode: config::input_mode_of(self.next_mode(cfg)) as u8,
+            default_mode: cfg.global.default_mode as u8,
+            presets_gen: self.presets_gen,
+            channel_gen: self.channel_gen,
         }
+    }
+
+    /// Which sections differ from the flash (`Status`, owner decision B
+    /// of 2026-10-28): the active slot's from the [`Config`], the other
+    /// slots', the presets' and the model's from the overlay.
+    pub fn unsaved_sections(&self, cfg: &Config) -> Unsaved {
+        let mut u = Unsaved { global: cfg.part_unsaved(Part::Global), model: false, profiles: 0, presets: 0 };
+        if cfg.part_unsaved(Part::Meta) || cfg.part_unsaved(Part::Profile) {
+            u.profiles |= 1 << cfg.slot;
+        }
+        for c in &self.overlay {
+            match c.id {
+                SectionId::Profile(n) | SectionId::ProfileMeta(n) => u.profiles |= 1 << n,
+                SectionId::LedPreset(n) => u.presets |= 1 << n,
+                SectionId::Model => u.model = true,
+                SectionId::Global => u.global = true,
+                // RAM only: never saved.
+                SectionId::GameSlot => {}
+            }
+        }
+        u
     }
 
     /// The `ProfileEntry` of each slot, encoded (empty: no profile).
@@ -598,15 +652,25 @@ impl Service {
         out
     }
 
-    /// The `LedPresetEntry` of each slot, encoded.
-    pub fn preset_entries(&self) -> [Entry; MAX_LED_PRESETS] {
+    /// The `LedPresetEntry` of each slot, encoded. Bumps `presets_gen`
+    /// when they changed since the last call.
+    pub fn preset_entries(&mut self) -> [Entry; MAX_LED_PRESETS] {
         let mut out = [Entry::EMPTY; MAX_LED_PRESETS];
+        let mut crc = Crc32::new();
         for (slot, p) in self.presets.iter().enumerate().filter(|(_, p)| p.present) {
             let e = LedPresetEntry { slot: slot as u8, name: WireText::Ok(p.name.clone()), hash: p.hash };
             let mut b = [0u8; ENTRY_BYTES];
             if let Some(n) = encode_into(&e, &mut b) {
+                crc.update(&b[..n]);
                 out[slot] = Entry::new(&b[..n]).unwrap_or(Entry::EMPTY);
             }
+        }
+        let crc = Some(crc.finish());
+        if crc != self.presets_crc {
+            if self.presets_crc.is_some() {
+                self.presets_gen = self.presets_gen.wrapping_add(1);
+            }
+            self.presets_crc = crc;
         }
         out
     }
@@ -626,6 +690,7 @@ impl Service {
         out: &mut [u8],
     ) -> Handled {
         let mut h = Handled { len: 0, code: 0, runtime: false, after: After::Nothing, pc: None };
+        let before = cfg.generation();
         let r = match req {
             Err(code) => Err(Error::new(code)),
             Ok(req) => {
@@ -637,6 +702,9 @@ impl Service {
                 r
             }
         };
+        if cfg.generation() != before {
+            self.channel_gen = cfg.generation();
+        }
         match r {
             Ok(Reply2::Done(to, done)) => {
                 h.len = Reply::Done { to, done }.to_frame(header, out).unwrap_or(0);
@@ -728,6 +796,18 @@ impl Service {
             }
             Request::SetMode(m) => {
                 let mode = m.mode.ok_or_else(|| Error::with_text(Code::UnknownCode))?;
+                if mode == InputMode::Learn && !m.one_boot {
+                    // Owner, 2026-10-28: learn mode as the default would
+                    // start every boot with no channel and no Fn layer.
+                    // The same error as a global record with it.
+                    let e = pad_config::ConfigError {
+                        section: SectionId::Global,
+                        field: "default_mode",
+                        key: None,
+                        kind: pad_config::ErrorKind::LearnAtPlugIn,
+                    };
+                    return Err(Error::from_config(&e));
+                }
                 if m.one_boot {
                     self.one_boot = Some(mode);
                 } else {

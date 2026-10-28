@@ -42,6 +42,13 @@ fn status_frame(last_result: u16) -> Vec<u8> {
         profiles_gen: 1,
         last_result,
         event_seq: 0,
+        // A pad built before 2026-10-28: no unsaved sections, no next mode.
+        unsaved_profiles: None,
+        unsaved_presets: None,
+        next_mode: None,
+        default_mode: None,
+        presets_gen: None,
+        channel_gen: None,
     };
     let mut b = [0u8; MAX_FRAME_LEN];
     let n = Reply::Status(s).to_frame(Header::reply(0, 0), &mut b).unwrap();
@@ -201,6 +208,28 @@ fn hello_waits_while_busy() {
 fn status_gives_the_mode() {
     let s = parse_status(&frame(Header::reply(0, 0), &fixture("02-status.rep.cbor"))).unwrap();
     assert_eq!(mode_name(s.mode), "xinput");
+    // A pad built before 2026-10-28: unsaved, but not which sections.
+    assert_eq!(padctl::status::unsaved(&s), "yes (this pad does not say which sections)");
+    assert!(padctl::status::next(&s).starts_with("not sent"));
+}
+
+/// The fields of 2026-10-28, from the golden fixture.
+#[test]
+fn status_names_the_unsaved_sections_and_the_next_mode() {
+    let s = parse_status(&frame(Header::reply(0, 0), &fixture("02-status-sync.rep.cbor"))).unwrap();
+    assert_eq!(padctl::status::unsaved(&s), "global, profile slots 1 2, preset slots 0");
+    assert_eq!(padctl::status::next(&s), "switch, for one boot (a SetMode)");
+    assert_eq!(padctl::status::flag_names(s.flags), "unsaved, restart-pending, unsaved-global, one-boot");
+    assert_eq!(padctl::status::flag_names(1 << 20), "bit20");
+    let text = padctl::status::show(&s);
+    for line in [
+        "default:      hid\n",
+        "channel_gen:  40 (the pad changed the config since)\n",
+        "presets_gen:  3\n",
+        "profile:      slot 1 (the screen's P2)\n",
+    ] {
+        assert!(text.contains(line), "{line:?} not in:\n{text}");
+    }
 }
 
 fn info() -> PadInfo {

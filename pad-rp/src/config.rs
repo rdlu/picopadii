@@ -451,6 +451,11 @@ impl Config {
         self.generation
     }
 
+    /// `part` differs from the flash (`Status`'s unsaved sections).
+    pub fn part_unsaved(&self, part: Part) -> bool {
+        self.differs(part)
+    }
+
     /// The RAM config differs from the flash.
     pub fn unsaved(&self) -> bool {
         Part::ALL.into_iter().any(|p| self.differs(p))

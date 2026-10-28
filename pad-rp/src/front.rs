@@ -116,6 +116,17 @@ pub struct StatusFields {
     pub config_gen: u32,
     pub profiles_gen: u32,
     pub last_result: u16,
+    /// Bit `n`: profile slot `n` has unsaved changes.
+    pub unsaved_profiles: u16,
+    /// Bit `n`: LED preset slot `n` has unsaved changes.
+    pub unsaved_presets: u16,
+    /// `InputMode` code of the mode a `Restart { Pad }` would start.
+    pub next_mode: u8,
+    /// `InputMode` code of the global `default_mode` in RAM.
+    pub default_mode: u8,
+    pub presets_gen: u32,
+    /// `config_gen` after the last channel request that changed it.
+    pub channel_gen: u32,
 }
 
 /// One pre-encoded list entry (a `ProfileEntry` or a `LedPresetEntry`),
@@ -272,7 +283,20 @@ impl Front {
             ep0: Inbox::new(),
             vendor: Inbox::new(),
             outbox: None,
-            status: StatusFields { mode: 0, profile: 0, flags: 0, config_gen: 0, profiles_gen: 0, last_result: 0 },
+            status: StatusFields {
+                mode: 0,
+                profile: 0,
+                flags: 0,
+                config_gen: 0,
+                profiles_gen: 0,
+                last_result: 0,
+                unsaved_profiles: 0,
+                unsaved_presets: 0,
+                next_mode: 0,
+                default_mode: 0,
+                presets_gen: 0,
+                channel_gen: 0,
+            },
             hello: HelloParts { ready: false, head: [0; 16], head_len: 0, tail: [0; MAX_FRAME_LEN], tail_len: 0 },
             profiles: [Entry::EMPTY; 16],
             presets: [Entry::EMPTY; 16],
@@ -597,7 +621,7 @@ impl Front {
             Ep0Op::Status => {
                 let s = &self.status;
                 let mut w = Cbor::frame(header, out);
-                w.raw(&[0x82, id::STATUS]).map(8);
+                w.raw(&[0x82, id::STATUS]).map(14);
                 w.uint(0).uint(s.mode as u64);
                 w.uint(1).uint(s.profile as u64);
                 w.uint(2).uint(s.flags as u64);
@@ -606,6 +630,12 @@ impl Front {
                 w.uint(5).uint(s.profiles_gen as u64);
                 w.uint(6).uint(s.last_result as u64);
                 w.uint(7).uint(self.ring.next as u64);
+                w.uint(8).uint(s.unsaved_profiles as u64);
+                w.uint(9).uint(s.unsaved_presets as u64);
+                w.uint(10).uint(s.next_mode as u64);
+                w.uint(11).uint(s.default_mode as u64);
+                w.uint(12).uint(s.presets_gen as u64);
+                w.uint(13).uint(s.channel_gen as u64);
                 w.end()
             }
             Ep0Op::InputState => {

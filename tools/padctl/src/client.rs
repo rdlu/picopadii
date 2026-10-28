@@ -32,7 +32,7 @@ use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
     Apply, Begin, Cap, ClearLedPreset, Done, Hello, HelloHead, LedPresetList, ListLedPresets, Put, Restart,
-    RestartTarget, Revert, Save, SectionRef,
+    RestartTarget, Revert, Save, SectionRef, SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -455,6 +455,23 @@ impl<T: Ep0> Client<T> {
         }
         let f = self.call(info.token, seq, &Request::Revert(Revert {}))?;
         done_of(&f, id::REVERT)
+    }
+
+    /// `SetMode { mode, one_boot }`: the mode of the next restart, for
+    /// one boot or as the global `default_mode` (RAM; `Save` keeps it).
+    /// The pad refuses learn mode as the default (`200`).
+    pub fn set_mode(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        mode: InputMode,
+        one_boot: bool,
+    ) -> Result<Done, ClientError> {
+        if !info.has(Cap::SetMode) {
+            return Err(ClientError::NoCap(Cap::SetMode));
+        }
+        let f = self.call(info.token, seq, &Request::SetMode(SetMode { mode: Some(mode), one_boot }))?;
+        done_of(&f, id::SET_MODE)
     }
 
     /// `ListLedPresets` (a direct read on EP0, from slot `first`): the

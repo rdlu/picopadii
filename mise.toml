@@ -98,6 +98,10 @@ run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
 description = "Show the model, firmware build and mode of the pad running this firmware (the channel's Hello and Status on EP0; read-only)"
 run = "cargo run -q -p padctl -- hello"
 
+[tasks."pad:status"]
+description = "Show every Status field of the pad running this firmware: the unsaved sections, the next restart's mode, the gens (padctl status; read-only)"
+run = "cargo run -q -p padctl -- status"
+
 [tasks."pad:get"]
 description = "Print the global settings of the pad running this firmware, field by field, set or default (padctl get global; read-only)"
 run = "cargo run -q -p padctl -- get global"

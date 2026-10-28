@@ -79,6 +79,12 @@ fn a_reader_that_starts_mid_frame_resyncs() {
         profiles_gen: 0,
         last_result: 0,
         event_seq: 0,
+        unsaved_profiles: None,
+        unsaved_presets: None,
+        next_mode: None,
+        default_mode: None,
+        presets_gen: None,
+        channel_gen: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();
