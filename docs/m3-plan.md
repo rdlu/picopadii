@@ -5,7 +5,9 @@ weight: 4
 
 The plan for M3, **Feedback** ([roadmap](roadmap.md)). Draft,
 2026-10-28. The owner decided proposals 1, 3 and 5 the same day;
-part F waits. Nothing is built yet.
+part F waits. Wave 1 built parts A and B on the host
+([as built](#as-built-wave-1-parts-a-and-b)); the firmware does not
+use them yet.
 
 ## Where we are (2026-10-28)
 
@@ -126,25 +128,81 @@ guess: check each one against photos of the console on the S16's LEDs
 (the WS2812s show a colour differently from a screen). A translucent
 case shows best as a tinted body with a bright pressed colour.
 
-| Name (proposal) | Kind | Inspiration | Colours |
-|---|---|---|---|
-| Lavender | Full | the SNES (North America) | body light grey; south and east dark purple; north and west lavender |
-| Grape | Shell | the SNES (North America) | purple |
-| Four Colours (code 16) | Full | the Super Famicom and the PAL SNES | body light grey; east red, south yellow, north blue, west green |
-| Symbols (code 17) | Full | the PlayStation | body grey; north green, east red, south blue, west pink |
-| Clear Purple | Shell | the translucent purple GBA | translucent purple |
-| Glacier | Shell | the translucent light blue GBA | ice blue |
-| Clear Pink | Shell | the translucent pink GBA | pink |
-| Pocket | Full | the first Game Boy's screen | body darkest green; face buttons and Start light green |
-| Brick | Full | the NES | body grey; face buttons red; Start and Select black (dark) |
-| Primary | Full | the N64 | body grey; south blue, west green, the right stick's keys yellow, Start red |
-| Big Green | Full | the GameCube | body indigo; south green, west red, north and east light grey |
-| Cube | Shell | the GameCube | indigo |
-| Jewels | Full | the Xbox 360 | body white; south green, east red, west blue, north yellow |
+| Name | Code | Kind | Inspiration | Colours (first guess, `0xRRGGBB`) |
+|---|---|---|---|---|
+| Four Colours | 16 | Full | the Super Famicom and the PAL SNES | body light grey `606060`; east red `FF0000`, south yellow `FFC000`, north blue `0000FF`, west green `00C000` |
+| Symbols | 17 | Full | the PlayStation | body grey `404040`; north green `00FF60`, east red `FF2020`, south blue `4060FF`, west pink `FF60C0` |
+| Lavender | 18 | Full | the SNES (North America) | body light grey `606060`; south (B) and east (A) dark purple `501490`; north (X) and west (Y) lavender `B48CFF` |
+| Grape | 19 | Shell | the SNES (North America) | purple `6A0DAD` |
+| Clear Purple | 20 | Shell | the translucent purple GBA | translucent purple `7020C0` |
+| Glacier | 21 | Shell | the translucent light blue GBA | ice blue `60C0FF` |
+| Clear Pink | 22 | Shell | the translucent pink GBA | pink `FF4080` |
+| Dot Matrix | 23 | Full | the first Game Boy's screen | body darkest green `0F380F`; face buttons and Start light green `9BBC0F` |
+| Brick | 24 | Full | the NES | body grey `505050`; face buttons red `E00000`; Start and Select dark `000000` |
+| Primary | 25 | Full | the N64 | body grey `505050`; south blue `0030FF`, west green `00B000`, Start red `FF0000`; the right stick's keys yellow when the profile map has stick actions |
+| Big Green | 26 | Full | the GameCube | body indigo `2A1B6E`; south green `00D040`, west red `FF2020`, north and east light grey `A0A0A0` |
+| Indigo | 27 | Shell | the GameCube | indigo `4030A0` |
+| Jewels | 28 | Full | the Xbox 360 | body white `808080`; south green `00FF00`, east red `FF0000`, west blue `0040FF`, north yellow `FFC000` |
 
-The owner picks the list for M3; the others wait. Each set is one
-small table in `pad-lights` (a body colour and up to eight button
-colours, about 30 bytes), so the flash cost is small.
+The owner wants every set in M3 (2026-10-28). Each set is one small
+table in `pad-lights` (`sets.rs`, `colour_set`: a body colour and up to
+six button colours), so the flash cost is small. Two names differ from
+the first proposal, because they are parts of product names: `Pocket`
+is `Dot Matrix`, `Cube` is `Indigo`.
+
+## As built (wave 1, parts A and B)
+
+The crate `crates/pad-lights` (2026-10-28). Host tests:
+`crates/pad-lights/tests/frames.rs`, golden frames from each rule.
+
+- **The API.** `Layout::new(&model)` once per model; `Theme::new(&layout,
+  choice, &pin_map)` once per LED choice; `compose(&layout, &theme,
+  &ripples, &input) -> [Rgb8; N]` each frame; `Ripples::update(pressed,
+  now_ms)` before each frame. Architecture §6.5 has the parts.
+- **The input** (`Input`, `#[non_exhaustive]`, made with `Input::new`):
+  the time in ms, the pressed keys, the Caps Lock keys, the keys forced
+  off, the brightness. Part D sets `off` for a turbo key's off half.
+  Part E adds a rumble field; the callers do not change.
+- **The brightness**: every colour is full scale, and the frame shows
+  `v × level / 100`. `Pressed` keeps the M1 colours at the default 37 %:
+  idle `000041` gives `(0, 0, 24)`; white gives `(94, 94, 94)`, M1 gave
+  `(96, 96, 96)`.
+- **The built-in animations** run at the default speed (50 %):
+  - `Pressed`: idle blue, white under a pressed key.
+  - `Static`: every key idle blue; a press changes nothing (proposal 2,
+    `builtin::STATIC`).
+  - `Rainbow`: red, yellow, green, cyan, blue, magenta, blended. The
+    palette spans the plate once by x and moves right, one whole palette
+    each `200 000 / speed` ms (4 s).
+  - `Chase`: the keys with an LED, by x then y. The head is blue
+    `0000FF`, the other keys a quarter of it. One key each `10 000 /
+    speed` ms (200 ms).
+  - `Ripple`: idle blue; a press starts a white ring at the key. The
+    radius grows `speed × 2 / 25` tenths of a mm per ms (0.4 m/s); a
+    key lights while its centre is within one large key diameter of the
+    ring.
+  - Only `Pressed` changes a pressed key; the others show a press by
+    their own rule (or not at all). This is easy to change in
+    `Theme::builtin`.
+- **A colour set** is still. Each key takes the colour of the first
+  button of the set that its pin-map action has; a direction or no
+  action gets the body. A pressed key shows its tint: each channel
+  halfway to 255.
+- **A custom preset** runs its animation over its own colours (a key it
+  does not name is dark), at its own speed (0: still). Its pressed
+  colour shows under a pressed key and is the ripple ring; not set:
+  white under a pressed key for `Pressed`, nothing for the others, and
+  a white ring. `Rainbow` over a preset blends the named keys' colours
+  in x order. `Chase` shows the head in its own colour, the others at
+  a quarter.
+- **The Caps Lock mark** (proposal 6): the keys in `Input::caps` show
+  green `00C000` over any effect (`CAPS_MARK`). The firmware finds the
+  key that gives Caps Lock (part C).
+- **Sizes.** `Layout` about 2.4 KB, `Theme` about 0.6 KB: statics on
+  the pad. The firmware does not link `pad-lights` yet.
+- **The menu.** Every effect is `implemented`, so the OLED menu's LED
+  entry lists all 18 (and "From profile"). Until part C, the lights
+  task still runs `Pressed` for each of them.
 
 ## Order
 

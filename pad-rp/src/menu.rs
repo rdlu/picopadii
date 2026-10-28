@@ -61,9 +61,10 @@
 //!     10 % (the layer's brightness keys). The lights show the chosen
 //!     brightness at once ([`Layer::preview_brightness`]). The settings
 //!     are "From profile" and the built-in effects that this firmware
-//!     runs ([`LedEffect::implemented`]: `Pressed` in M2): an effect that
-//!     the lights cannot show is not offered, as its preview would be a
-//!     lie; M3's effects join the list by themselves. A setting that is
+//!     runs ([`LedEffect::implemented`]: every effect since M3 wave 1;
+//!     the lights task runs them from M3 part C): an effect that the
+//!     lights cannot show is not offered, as its preview would be a
+//!     lie; a new effect joins the list by itself. A setting that is
 //!     not on the list (one that gamepadii set: an effect of M3, a custom
 //!     preset) is kept as the first choice after "From profile", marked
 //!     `M3`, so Back and Start on it change nothing.
@@ -545,10 +546,14 @@ pub fn theme_at(cfg: &Config, ctx: &Ctx) -> u8 {
     at(cfg.global.theme.as_str()).or_else(|| at(DEFAULT_THEME)).unwrap_or(0) as u8
 }
 
+/// The most LED settings the entry offers: "From profile", `from`, and
+/// every built-in effect.
+pub const LED_CHOICES: usize = LedEffect::ALL.len() + 2;
+
 /// The LED settings that the entry offers, starting from `from`: "From
 /// profile", the built-in effects that this firmware runs, and `from`
 /// itself when it is none of those.
-pub fn led_choices(from: LedSetting) -> Vec<LedSetting, 10> {
+pub fn led_choices(from: LedSetting) -> Vec<LedSetting, LED_CHOICES> {
     let mut v = Vec::new();
     let _ = v.push(LedSetting::FromProfile);
     if from != LedSetting::FromProfile && !runs(from) {

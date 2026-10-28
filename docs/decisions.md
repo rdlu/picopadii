@@ -38,6 +38,17 @@ decision. Each line links to the section that has the details.
   button colours). One console can give both (the SNES: a purple shell,
   and the PAL and Japanese face colours). Neutral names. The list is in
   the [M3 plan](m3-plan.md#console-colour-sets).
+- Every colour set of the plan's table is in M3 (owner). Each set has
+  its own `LedEffect` code from 18 up (16 and 17 stay). The colours are
+  a first guess in one table (`pad-lights`, `sets.rs`); a hardware
+  round checks them. On the North American SNES, B (south) and A
+  (east) are dark purple, X (north) and Y (west) lavender.
+- The proposed names `Pocket` and `Cube` are parts of product names:
+  the sets are `Dot Matrix` and `Indigo` (builder, wave 1; the owner
+  can rename them before gamepadii shows them).
+- `Ripple`: the key-to-key distances come from the model once, into a
+  table. Proposals 2 (`Static`) and 6 (the Caps Lock mark) are built
+  as written and wait for the owner.
 - The polished main screen (part F) waits; the lights come first.
 
 ## 2026-10-25

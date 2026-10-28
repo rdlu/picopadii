@@ -34,6 +34,13 @@ weight: 11
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
 | rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker) or a colour (configuration §7.1). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
+| colour set | A built-in LED effect (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell or a full set. |
+| shell | A colour set with one colour on every key, as a console's case. |
+| full set | A colour set with a body colour and a colour for some logical buttons. |
+| body colour | The colour of a key that has no colour of its own in a colour set. |
+| tint | The colour of a pressed key in a colour set: each channel halfway from the key's colour to 255. |
+| ripple ring | The circle that a key press starts in the `Ripple` effect. It grows from the key at the effect's speed, and a key lights while the ring passes it. |
+| chase order | The keys with an LED, by x, then y: the order in which the `Chase` effect lights them. |
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 
 Words from the gamepadii glossary keep their meaning here: control

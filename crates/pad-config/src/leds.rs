@@ -1,6 +1,6 @@
 //! The LED theme in the schema (M2 part H): which effect the lights run,
-//! and the custom presets. Data only: the effect engine is M3
-//! (`pad-lights`); M2 runs [`LedEffect::Pressed`] whatever is chosen.
+//! and the custom presets. Data only: the light engine is a separate
+//! crate (M3), and runs what [`resolve_leds`] gives.
 //!
 //! - A profile may name its lights ([`LedRef`]): a built-in effect or a
 //!   custom preset slot. Not set: the global fallback.
@@ -40,46 +40,103 @@ pub const MAX_ANIMATION_CODE: u8 = 15;
 /// an unknown code reads as "not set".
 ///
 /// Two ranges: 0–15 are animations, which a custom preset can run with
-/// its own colours; 16 and up are built-in colour sets. Only
-/// [`Pressed`](Self::Pressed) is built in M2; the others are reserved
-/// codes for M3 and the firmware runs `Pressed` for them until then
-/// ([`implemented`](Self::implemented)).
+/// its own colours; 16 and up are built-in colour sets. A colour set
+/// colours a key by the logical button it gives in the active profile.
+/// It is a shell (one colour on every key) or a full set (a body colour
+/// and colours for some buttons). The light engine has the colours.
 ///
 /// The names are neutral: no console or brand names. The colour sets'
 /// inspiration is in the comments only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
 #[cbor(index_only)]
 pub enum LedEffect {
-    /// The M1 behaviour: an idle colour, white under a pressed key (and
-    /// the rumble and Caps Lock colours of the input modes).
+    /// The M1 behaviour: an idle colour, white under a pressed key.
     #[n(0)]
     Pressed,
     /// Each key in its colour, still.
     #[n(1)]
     Static,
-    /// A rainbow that moves across the keys.
+    /// A rainbow that moves across the keys, from left to right.
     #[n(2)]
     Rainbow,
-    /// A light that runs from key to key.
+    /// A light that runs from key to key, in the order of the keys'
+    /// positions.
     #[n(3)]
     Chase,
-    /// A press spreads to the keys around it, by distance from the
-    /// model's key positions (roadmap, M3).
+    /// A press starts a ring that spreads to the keys around it, by
+    /// distance from the model's key positions.
     #[n(4)]
     Ripple,
-    /// The four face buttons in red, yellow, green and blue (inspired by
-    /// the Super Famicom / SNES face buttons).
+    /// Full set: a light grey body; east red, south yellow, north blue,
+    /// west green (inspired by the Super Famicom and the PAL SNES).
     #[n(16)]
     FourColours,
-    /// The four face buttons in green, red, blue and pink (inspired by
-    /// the PlayStation symbols: triangle, circle, cross, square).
+    /// Full set: a grey body; north green, east red, south blue, west
+    /// pink (inspired by the PlayStation symbols).
     #[n(17)]
     Symbols,
+    /// Full set: a light grey body; south and east dark purple, north
+    /// and west lavender (inspired by the North American SNES).
+    #[n(18)]
+    Lavender,
+    /// Shell: purple (inspired by the North American SNES).
+    #[n(19)]
+    Grape,
+    /// Shell: translucent purple (inspired by the purple GBA).
+    #[n(20)]
+    ClearPurple,
+    /// Shell: ice blue (inspired by the translucent light blue GBA).
+    #[n(21)]
+    Glacier,
+    /// Shell: pink (inspired by the translucent pink GBA).
+    #[n(22)]
+    ClearPink,
+    /// Full set: a darkest green body; the face buttons and Start light
+    /// green (inspired by the first Game Boy's screen).
+    #[n(23)]
+    DotMatrix,
+    /// Full set: a grey body; the face buttons red; Start and Select
+    /// dark (inspired by the NES).
+    #[n(24)]
+    Brick,
+    /// Full set: a grey body; south blue, west green, Start red
+    /// (inspired by the N64).
+    #[n(25)]
+    Primary,
+    /// Full set: an indigo body; south green, west red, north and east
+    /// light grey (inspired by the GameCube).
+    #[n(26)]
+    BigGreen,
+    /// Shell: indigo (inspired by the GameCube).
+    #[n(27)]
+    Indigo,
+    /// Full set: a white body; south green, east red, west blue, north
+    /// yellow (inspired by the Xbox 360).
+    #[n(28)]
+    Jewels,
 }
 
 impl LedEffect {
-    pub const ALL: [LedEffect; 7] =
-        [Self::Pressed, Self::Static, Self::Rainbow, Self::Chase, Self::Ripple, Self::FourColours, Self::Symbols];
+    pub const ALL: [LedEffect; 18] = [
+        Self::Pressed,
+        Self::Static,
+        Self::Rainbow,
+        Self::Chase,
+        Self::Ripple,
+        Self::FourColours,
+        Self::Symbols,
+        Self::Lavender,
+        Self::Grape,
+        Self::ClearPurple,
+        Self::Glacier,
+        Self::ClearPink,
+        Self::DotMatrix,
+        Self::Brick,
+        Self::Primary,
+        Self::BigGreen,
+        Self::Indigo,
+        Self::Jewels,
+    ];
 
     /// Today's behaviour: the default fallback.
     pub const DEFAULT: LedEffect = Self::Pressed;
@@ -94,6 +151,17 @@ impl LedEffect {
             Self::Ripple => 4,
             Self::FourColours => 16,
             Self::Symbols => 17,
+            Self::Lavender => 18,
+            Self::Grape => 19,
+            Self::ClearPurple => 20,
+            Self::Glacier => 21,
+            Self::ClearPink => 22,
+            Self::DotMatrix => 23,
+            Self::Brick => 24,
+            Self::Primary => 25,
+            Self::BigGreen => 26,
+            Self::Indigo => 27,
+            Self::Jewels => 28,
         }
     }
 
@@ -102,9 +170,30 @@ impl LedEffect {
         self.code() <= MAX_ANIMATION_CODE
     }
 
-    /// This firmware runs it. M2: only `Pressed`.
+    /// The light engine has it (M3: every effect). A new code is `false`
+    /// here until its engine is built: the lights run `Pressed` for it,
+    /// and the menu leaves it out.
     pub const fn implemented(self) -> bool {
-        matches!(self, Self::Pressed)
+        match self {
+            Self::Pressed
+            | Self::Static
+            | Self::Rainbow
+            | Self::Chase
+            | Self::Ripple
+            | Self::FourColours
+            | Self::Symbols
+            | Self::Lavender
+            | Self::Grape
+            | Self::ClearPurple
+            | Self::Glacier
+            | Self::ClearPink
+            | Self::DotMatrix
+            | Self::Brick
+            | Self::Primary
+            | Self::BigGreen
+            | Self::Indigo
+            | Self::Jewels => true,
+        }
     }
 
     /// The name in a menu and in gamepadii.
@@ -117,6 +206,17 @@ impl LedEffect {
             Self::Ripple => "Ripple",
             Self::FourColours => "Four Colours",
             Self::Symbols => "Symbols",
+            Self::Lavender => "Lavender",
+            Self::Grape => "Grape",
+            Self::ClearPurple => "Clear Purple",
+            Self::Glacier => "Glacier",
+            Self::ClearPink => "Clear Pink",
+            Self::DotMatrix => "Dot Matrix",
+            Self::Brick => "Brick",
+            Self::Primary => "Primary",
+            Self::BigGreen => "Big Green",
+            Self::Indigo => "Indigo",
+            Self::Jewels => "Jewels",
         }
     }
 }
@@ -382,7 +482,7 @@ impl LedPreset {
 ///
 /// A custom slot with no preset (`has_preset` false) is skipped: the
 /// next step decides, and in the end the default ([`LedEffect::Pressed`]).
-/// The result may be an effect that this firmware does not run yet
+/// The result may be an effect that a firmware does not run
 /// ([`LedEffect::implemented`]); the lights run `Pressed` for it.
 pub fn resolve_leds(global: &Global, profile: &Profile, has_preset: impl Fn(u8) -> bool) -> LedRef {
     let usable = |r: LedRef| match r {

@@ -598,9 +598,10 @@ impl Main {
                 let name = menu::led_name(choices.get(usize::from(at)).copied().unwrap_or(from));
                 // Every choice's name: the page's font fits them all, so it
                 // does not change with Left/Right (N15).
-                let names: heapless::Vec<heapless::String<16>, 10> =
+                let names: heapless::Vec<heapless::String<16>, { menu::LED_CHOICES }> =
                     choices.iter().map(|c| menu::led_name(*c)).collect();
-                let names: heapless::Vec<&str, 10> = names.iter().map(heapless::string::StringInner::as_str).collect();
+                let names: heapless::Vec<&str, { menu::LED_CHOICES }> =
+                    names.iter().map(heapless::string::StringInner::as_str).collect();
                 let level = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
                 let selected = usize::from(row == LedRow::Brightness);

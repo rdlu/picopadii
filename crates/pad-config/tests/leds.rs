@@ -35,17 +35,34 @@ fn effect_codes_are_stable() {
             (3, "Chase"),
             (4, "Ripple"),
             (16, "Four Colours"),
-            (17, "Symbols")
+            (17, "Symbols"),
+            (18, "Lavender"),
+            (19, "Grape"),
+            (20, "Clear Purple"),
+            (21, "Glacier"),
+            (22, "Clear Pink"),
+            (23, "Dot Matrix"),
+            (24, "Brick"),
+            (25, "Primary"),
+            (26, "Big Green"),
+            (27, "Indigo"),
+            (28, "Jewels"),
         ]
     );
     for e in LedEffect::ALL {
-        // The wire code is the `code()`.
-        assert_eq!(encode(&e), [e.code()]);
+        // The wire code is the `code()` (one byte below 24, two from
+        // 24 up), and it decodes back.
+        assert_eq!(encode(&e), encode(&e.code()));
+        assert_eq!(minicbor::decode::<LedEffect>(&encode(&e.code())).unwrap(), e);
         assert_eq!(e.is_animation(), e.code() <= 15);
+        // An OLED menu row: at most 12 characters.
+        assert!(e.name().len() <= 12, "{}", e.name());
     }
-    // M2 runs only the M1 behaviour.
-    let built: Vec<_> = LedEffect::ALL.into_iter().filter(|e| e.implemented()).collect();
-    assert_eq!(built, [LedEffect::Pressed]);
+    // M3 runs every effect.
+    assert!(LedEffect::ALL.iter().all(|e| e.implemented()));
+    // Codes 5-15 and 29 up are free: they read as "not set".
+    assert!(minicbor::decode::<LedEffect>(&[0x05]).is_err());
+    assert!(minicbor::decode::<LedEffect>(&[0x18, 29]).is_err());
     assert_eq!(LedRef::default(), LedRef::Builtin(LedEffect::Pressed));
 
     assert_eq!(encode(&LedRef::Builtin(LedEffect::Ripple)), [0x82, 0x00, 0x04]);

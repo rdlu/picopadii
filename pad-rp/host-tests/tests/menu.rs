@@ -550,13 +550,14 @@ fn the_leds_page_has_two_rows() {
     let leds = |row, at, brightness| MenuPage::Leds { row, from, at, brightness };
     assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 37));
     assert_eq!(l.preview_brightness(), Some(37));
-    // The effect row: "From profile" and the effects the lights run (M2:
-    // Pressed), around.
+    // The effect row: "From profile" and the effects the lights run (M3:
+    // all of them, Pressed first), around.
+    let last = LedEffect::ALL.len() as u8;
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
     assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 37));
-    presses(&mut l, &mut cfg, &[keys::RIGHT]);
-    assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 37));
-    presses(&mut l, &mut cfg, &[keys::LEFT]);
+    presses(&mut l, &mut cfg, &[keys::LEFT, keys::LEFT]);
+    assert_eq!(l.menu.page, leds(LedRow::Effect, last, 37));
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
     assert_eq!(l.menu.page, leds(LedRow::Effect, 1, 37));
     // Down: the brightness row; Left/Right step 10 %; the lights follow.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
@@ -594,21 +595,22 @@ fn the_leds_page_has_two_rows() {
 
 #[test]
 fn an_led_setting_the_lights_cannot_show_yet() {
-    // Choices: From profile, the setting itself, then Pressed.
-    for from in [LedSetting::Builtin(LedEffect::Rainbow), LedSetting::Custom(2)] {
-        let c = led_choices(from);
-        assert_eq!(c.as_slice(), [LedSetting::FromProfile, from, LedSetting::Builtin(LedEffect::Pressed)]);
-        let (mut l, mut cfg) = menu();
-        cfg.global.leds = from;
-        open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
-        assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 37 });
-        // Start on it changes nothing (the setting was set past the
-        // edits, so the config differs from the flash already).
-        let generation = cfg.generation();
-        assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
-        assert_eq!((cfg.generation(), cfg.global.leds), (generation, from));
-    }
-    assert_eq!(led_choices(LedSetting::Builtin(LedEffect::Pressed)).len(), 2);
+    // Choices: From profile, the setting itself, then every effect from
+    // Pressed (a custom preset waits for the lights task, M3 part C).
+    let from = LedSetting::Custom(2);
+    let c = led_choices(from);
+    assert_eq!(c[..3], [LedSetting::FromProfile, from, LedSetting::Builtin(LedEffect::Pressed)]);
+    assert_eq!(c.len(), LedEffect::ALL.len() + 2);
+    let (mut l, mut cfg) = menu();
+    cfg.global.leds = from;
+    open_entry(&mut l, &mut cfg, &ctx(), Entry::Leds);
+    assert_eq!(l.menu.page, MenuPage::Leds { row: LedRow::Effect, from, at: 1, brightness: 37 });
+    // Start on it changes nothing (the setting was set past the edits,
+    // so the config differs from the flash already).
+    let generation = cfg.generation();
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    assert_eq!((cfg.generation(), cfg.global.leds), (generation, from));
+    assert_eq!(led_choices(LedSetting::Builtin(LedEffect::Pressed)).len(), LedEffect::ALL.len() + 1);
     let names = [
         LedSetting::FromProfile,
         LedSetting::Builtin(LedEffect::Pressed),
@@ -618,7 +620,7 @@ fn an_led_setting_the_lights_cannot_show_yet() {
     .map(led_name);
     assert_eq!(
         names.each_ref().map(heapless::string::StringInner::as_str),
-        ["From profile", "Pressed", "Four Colours M3", "Preset 16 M3"]
+        ["From profile", "Pressed", "Four Colours", "Preset 16 M3"]
     );
     assert_eq!(
         [0, 60, 100].map(brightness_text).each_ref().map(heapless::string::StringInner::as_str),

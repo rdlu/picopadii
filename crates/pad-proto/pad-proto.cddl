@@ -132,10 +132,13 @@ zen-tap = bool
 ; (a soft teal) first. An unknown code reads as not set.
 rumble-leds = [0] / [1] / [2, rgb]
 
-; A built-in effect: 0-15 animations, 16 and up colour sets. M2 runs
-; pressed (the M1 lights) only; the others are reserved for M3.
+; A built-in effect: 0-15 animations, 16 and up colour sets (M3: a
+; shell or a full set, by the logical button of each key).
 led-effect = &(pressed: 0, static: 1, rainbow: 2, chase: 3, ripple: 4,
-               four-colours: 16, symbols: 17)
+               four-colours: 16, symbols: 17, lavender: 18, grape: 19,
+               clear-purple: 20, glacier: 21, clear-pink: 22,
+               dot-matrix: 23, brick: 24, primary: 25, big-green: 26,
+               indigo: 27, jewels: 28)
 led-ref = [0, led-effect] / [1, slot]              ; built-in, custom preset
 led-setting = [0] / [1, led-effect] / [2, slot]    ; from profile, built-in, custom
 rgb = uint .le 16777215                            ; 0xRRGGBB

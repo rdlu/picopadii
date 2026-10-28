@@ -22,7 +22,8 @@ Read before a change:
   (USB identities as bytes), `pad-boards` (boards and models, from
   `boards/`), `pad-config` (the config schema, CBOR), `pad-proto` (the
   control channel), `pad-store` (the settings storage), `pad-screen`
-  (the OLED). Host only: `pad-learn` (the learn wizard's logic).
+  (the OLED), `pad-lights` (the LED composer). Host only: `pad-learn`
+  (the learn wizard's logic).
 - `pad-rp/`: the firmware binary. It is its own workspace (the root
   excludes it) and builds only for the thumb targets.
   `pad-rp/host-tests` tests its pure modules on the host.

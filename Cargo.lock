@@ -1058,6 +1058,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pad-lights"
+version = "2026.44.0"
+dependencies = [
+ "pad-boards",
+ "pad-config",
+ "pad-core",
+]
+
+[[package]]
 name = "pad-proto"
 version = "2026.44.0"
 dependencies = [

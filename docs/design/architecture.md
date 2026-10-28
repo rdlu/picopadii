@@ -157,6 +157,26 @@ async state machines there.
 
 Core 0 never waits for core 1. Core 1 only reads what core 0 published.
 
+**The LED composer (pad-lights, M3).** Three parts, each made at a
+different time. Integer math only, no allocation, no hardware types.
+
+- `Layout`, once per model: each key's LEDs, its place in the rainbow
+  (x across the plate, 0–255), the chase order (the keys with an LED,
+  by x, then y), and the key-to-key distances (32 × 32, tenths of a
+  mm). About 2.4 KB: a static on the pad.
+- `Theme`, once per LED choice (a profile switch, an `Apply`, a preset
+  write): each key's colour, the colour under a pressed key, the
+  animation, the speed. A colour set colours a key by the logical
+  button that the profile's pin map gives it.
+- `compose`, each frame: a pure function of the layout, the theme, the
+  ripple rings and the `Input` (the time in ms, the pressed keys, the
+  marks, the keys forced off, the brightness). The order in a frame:
+  the animation, the pressed colour, the Caps Lock mark, the keys
+  forced off (the turbo blink), the brightness (`v × level / 100`).
+  Rumble goes in after the mark, as one more `Input` field.
+- `Ripples` keeps the start time of each key's ring. The lights task
+  updates it from the pressed keys before each frame.
+
 ### 6.6 Identities (pad-identity)
 
 One trait, one struct per platform:

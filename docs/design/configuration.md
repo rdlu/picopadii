@@ -89,18 +89,29 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   `LedPreset` 304 B (the pipeline's `PinMap` is 384 B).
 
 **The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
-Data only: the effect engine is M3, and M2 runs `Pressed` (the M1
-lights) whatever is chosen.
+Data only. The light engine is `pad-lights` (M3, architecture §6.5):
+it has the rules and the colours of each effect.
 
-| Built-in effect | Code | Kind | In M2 |
+| Built-in effect | Code | Kind | Since |
 |---|---|---|---|
-| `Pressed`: an idle colour, white under a pressed key (the M1 lights) | 0 | animation | built |
-| `Static` | 1 | animation | reserved |
-| `Rainbow` | 2 | animation | reserved |
-| `Chase` | 3 | animation | reserved |
-| `Ripple`: a press spreads by distance from the model's key positions | 4 | animation | reserved |
-| `Four Colours`: red, yellow, green, blue face buttons | 16 | colour set | reserved |
-| `Symbols`: green, red, blue, pink face buttons | 17 | colour set | reserved |
+| `Pressed`: an idle colour, white under a pressed key (the M1 lights) | 0 | animation | M1 |
+| `Static`: each key in its colour, still | 1 | animation | M3 |
+| `Rainbow`: moves from left to right across the keys' x | 2 | animation | M3 |
+| `Chase`: one key at a time, in the keys' position order | 3 | animation | M3 |
+| `Ripple`: a press starts a ring that grows across the key positions | 4 | animation | M3 |
+| `Four Colours` | 16 | colour set, full | M3 |
+| `Symbols` | 17 | colour set, full | M3 |
+| `Lavender` | 18 | colour set, full | M3 |
+| `Grape` | 19 | colour set, shell | M3 |
+| `Clear Purple` | 20 | colour set, shell | M3 |
+| `Glacier` | 21 | colour set, shell | M3 |
+| `Clear Pink` | 22 | colour set, shell | M3 |
+| `Dot Matrix` | 23 | colour set, full | M3 |
+| `Brick` | 24 | colour set, full | M3 |
+| `Primary` | 25 | colour set, full | M3 |
+| `Big Green` | 26 | colour set, full | M3 |
+| `Indigo` | 27 | colour set, shell | M3 |
+| `Jewels` | 28 | colour set, full | M3 |
 
 - Codes 0–15 are animations (a custom preset runs one with its own
   colours), 16 and up built-in colour sets. A code is never reused; an

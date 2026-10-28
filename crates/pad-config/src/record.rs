@@ -168,7 +168,7 @@ pub struct ProfileRecord {
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). The
-/// effect engine is M3.
+/// light engine (M3) runs its effect over its colours.
 #[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct LedPresetRecord {
