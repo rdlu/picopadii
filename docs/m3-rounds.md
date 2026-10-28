@@ -148,6 +148,14 @@ To fix with the split:
 
 ## Brightness (for the next round)
 
+**The owner's first look, on 7350c82 (2026-10-28):** the curve stays
+([decisions](decisions.md)). At 1 % a key tends to show one channel
+only (the "a lit key stays lit" rule keeps the strongest channel), so
+the colours look wrong; the owner keeps 1 % as an option. At 7 % the
+colours start to differ from each other, and the yellow tones change
+most (red and green round to few values). From about 15 % the colours
+look right.
+
 The manager merges this section into the next round (19 or later).
 Build: the brightness change ([as built](m3-plan.md#as-built-the-brightness-after-round-18);
 configuration §7.4 "The brightness"). No wire change; the factory
