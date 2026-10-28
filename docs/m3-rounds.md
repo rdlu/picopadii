@@ -9,7 +9,7 @@ from the PC (`mise run pad:flash`, through the channel).
 
 ## Round 18: the lights run pad-lights
 
-Build: *(the commit of the round; the manager fills it in)*. M3 parts
+Build: cb14be7 (2026-10-28). M3 parts
 C, D and E ([as built](m3-plan.md#as-built-wave-2-parts-c-d-and-e)):
 the lights task runs `pad-lights` with the resolved LED choice, a held
 turbo key blinks, and rumble shows on the LEDs as the profile's
@@ -95,6 +95,52 @@ T2's numbers are from M1 (round 5): the M2 rounds did not time the
 input loop. If a value is off, run T2 on main's inject UF2 too, to get
 an M2 baseline.
 
-### Round 18 results
+### Round 18 results (2026-10-28, build cb14be7)
 
-*(The manager fills them in.)*
+The flash kept the store: the global settings and the five profiles
+read back the same as before the round.
+
+| Step | Result |
+|---|---|
+| L1–L6 | pass. The owner then changed the design: the effect and the colours become two choices ([decisions](decisions.md)) |
+| L7, L8 | not run (they wait for the effect and colours split) |
+| L9 | not run |
+| D1–D3 | pass |
+| R1 | pass (dimmed both times, no red). The owner wants a blink, not a static dim ([decisions](decisions.md)) |
+| R2, R3 | pass |
+| R4 | pass: `padctl set profile 0 rumble_leds=colour --no-save` changed the active profile at once; the lights went to teal, in zen too. Then `padctl revert` |
+| T1 | fail against the 2 000 µs target: Ripple 1 200–1 500 µs with every key pressed, about 2 000 µs at rest; the most since boot 2 155 µs. Only Ripple was timed. The lights are on core 1, so the input does not wait for them |
+| T2 | pass against the build before the lights (0bd5aaa, the same `inject` build), see below |
+
+T2, the `inject` build, 15 s captures, no usbmon drops:
+
+| Build, LEDs, the owner's taps | Pass mean | Pass max | Injected p50 | Injected p99 | Injected max | Keys p99 |
+|---|---|---|---|---|---|---|
+| 0bd5aaa, Pressed, no taps | 17.9 µs | 273 µs | ≤ 768 µs | ≤ 1 152 µs | 1 176 µs | – |
+| cb14be7, Pressed, no taps | 14.0 µs | 329 µs | ≤ 704 µs | ≤ 1 216 µs | 1 301 µs | – |
+| cb14be7, Ripple, taps | 22.1 µs | 685 µs | ≤ 768 µs | ≤ 2 176 µs | 10 680 µs | ≤ 3 008 µs |
+| cb14be7, Pressed, taps | 24.5 µs | 754 µs | ≤ 768 µs | ≤ 3 584 µs | 16 378 µs | ≤ 3 264 µs |
+| 0bd5aaa, Pressed, taps | 29.0 µs | 687 µs | ≤ 1 856 µs | ≤ 4 096 µs | 20 562 µs | ≤ 2 944 µs |
+
+- The lights do not slow the input: the build before them gives the
+  same numbers, with taps and without.
+- The pass mean went from M1's 6.5 µs to 14–18 µs in M2 (the layers,
+  turbo, zen, the channel). The M2 rounds did not time it.
+- With the owner's taps the tail is long in both builds (keys p99 about
+  3 ms; injected presses up to 20 ms, and some skipped). Open: is it
+  the input path, or the injector waiting while real keys are held?
+  It is older than M3.
+
+Owner decisions from the round (in [decisions](decisions.md)): the
+effect and colours split, the rumble blink, and the brightness changes
+below. After the round, the owner's saved `turbo_rate` 15 and `leds`
+Ripple (a save during the round) went back to 10 and Pressed
+(`pad:set`, with the owner's OK).
+
+To fix with the split:
+
+- The brightness: a gamma curve, finer steps at the low end (1, 2, 3,
+  5, 7, 10, 15, 20, 30, …), and zen as a fixed low level. The owner
+  finds 10 % too bright; zen at 10 % is 1 %.
+- Ripple's frame time: fewer rings (for example the newest 8), and find
+  why it takes about 2 000 µs with no ring.

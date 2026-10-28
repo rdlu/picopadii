@@ -21,6 +21,10 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **The LED brightness** (owner, round 18): 10 % is too bright. A
+  gamma curve on the brightness, finer steps at the low end (1, 2, 3,
+  5, 7, 10, 15, 20, 30, …), and zen as a fixed low level, not a tenth.
+  To build with the effect and colours split.
 - **Rumble blinks** (owner, round 18 R1): the static dim is not the
   idea; rumble blinks the lights, as the turbo blink does. New
   `rumble_leds` options next to `off`, `dim` and `colour` (their codes
