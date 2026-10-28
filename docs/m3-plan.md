@@ -46,7 +46,7 @@ Exit test, on the S16:
 | # | Part | Where | Depends on |
 |---|---|---|---|
 | A | **The LED composer.** A new `no_std` crate, `pad-lights`, with no hardware types. Input: the model's keys (positions and LED indexes), the pressed keys, the time in ms, the resolved choice (a built-in effect or a preset), the brightness. Output: one RGB value per LED. Integer math only (the RP2040 has no FPU). Host tests with golden frames. | `crates/pad-lights` (new) | – |
-| B | **The effects.** `Pressed` (as M1), `Static`, `Rainbow`, `Chase`, `Ripple`, `Four Colours`, `Symbols`. A custom preset runs its animation over its own colours, with its speed and its pressed colour. `LedEffect::implemented` becomes true for each one when it is built. | `pad-lights`, `pad-config` | A |
+| B | **The effects.** `Pressed` (as M1), `Static`, `Rainbow`, `Chase`, `Ripple`, and the console colour sets ([below](#console-colour-sets)), `Four Colours` and `Symbols` among them. A custom preset runs its animation over its own colours, with its speed and its pressed colour. `LedEffect::implemented` becomes true for each one when it is built. | `pad-lights`, `pad-config` | A |
 | C | **The firmware side.** The lights task calls `pad-lights`. Core 1 keeps the resolved choice and a copy of the active preset in a static; it resolves again after a profile switch, an `Apply` or a preset write. The frame time is measured on the S16. | `pad-rp/src/lights.rs` | A, B |
 | D | **Turbo blink.** A held turbo key blinks its LED at the turbo rate, in phase with the reports: the LED is off while the report has the key's off half (`snapshot` `held` against `out`). | `pad-lights`, `pad-rp` | C |
 | E | **Rumble as light.** A new profile field (a wire change, see below). The lights take the rumble level from the snapshot. | `pad-config`, `pad-proto`, `pad-lights`, padctl | C |
@@ -54,23 +54,24 @@ Exit test, on the S16:
 
 ## Proposals for the owner
 
-1. **Decided (owner, 2026-10-28). The colour sets follow the logical button.** `Four Colours` and
-   `Symbols` colour a key by the button it gives in the active profile
-   (south, east, west, north), not by its place. A remapped key keeps
-   the colour of its button. The other keys are dark (or the idle
-   colour, to decide).
+1. **Decided (owner, 2026-10-28). The colour sets follow the logical
+   button.** A colour set colours a key by the button it gives in the
+   active profile (south, east, west, north, …), not by its place. A
+   remapped key keeps the colour of its button. The other keys get the
+   set's body colour ([below](#console-colour-sets)).
 2. **Built-in `Static`** has no colours of its own. Proposal: every key
    in the idle colour of `Pressed` (blue). A user who wants colours per
    key makes a custom preset.
-3. **Decided (owner, 2026-10-28). `Rainbow` and `Chase` follow the key positions**, not the LED
-   order: the rainbow moves from left to right across the model's `x`,
+3. **Decided (owner, 2026-10-28). `Rainbow` and `Chase` follow the key
+   positions**, not the LED order: the rainbow moves from left to right across the model's `x`,
    and the chase goes in the order of the keys' positions. The S16's
    LED chain order then does not show.
 4. **`Ripple`**: a press starts a ring at the key's position. The ring
    grows at a fixed speed (the preset's speed) and a key lights while
    the ring passes it. The key-to-key distances come from the model
    once, at a model load, into a table (16 × 16 values for the S16).
-5. **Decided (owner, 2026-10-28). Rumble as light**, a profile field `rumble_leds`:
+5. **Decided (owner, 2026-10-28). Rumble as light**, a profile field
+   `rumble_leds`:
    - `off`: the lights ignore rumble;
    - `dim` (default): the LEDs go darker as the rumble gets stronger,
      to off at full rumble;
@@ -86,9 +87,49 @@ Exit test, on the S16:
 6. **The Caps Lock colour** (keyboard mode) stays, as a mark over any
    effect: the key that gives Caps Lock in the profile shows green.
    *(Today the whole idle colour turns green.)*
-7. **The polished main screen** (decide later, owner 2026-10-28): the roadmap says "Haute42 layout,
-   status row". The owner says what is still wrong or missing on the
+7. **The polished main screen** (decide later, owner 2026-10-28): the
+   roadmap says "Haute42 layout, status row". The owner says what is still wrong or missing on the
    M2 screen; that list becomes part F.
+
+## Console colour sets
+
+The owner asked for colour sets inspired by classic consoles
+(2026-10-28). Each set is a built-in effect with a code from 16 up
+(`LedEffect`, the colour-set range). The names are neutral: no console,
+brand or marketing names. The inspiration is in the code comments only.
+
+A set has two kinds:
+
+- **Shell**: one colour on every key, as a console's case. A pressed
+  key shows a lighter tint of it.
+- **Full**: a body colour, and a colour for some logical buttons (the
+  face buttons, the shoulders, Start). A pressed key shows a lighter
+  tint of its own colour.
+
+One console can give a set of each kind. The values below are a first
+guess: check each one against photos of the console on the S16's LEDs
+(the WS2812s show a colour differently from a screen). A translucent
+case shows best as a tinted body with a bright pressed colour.
+
+| Name (proposal) | Kind | Inspiration | Colours |
+|---|---|---|---|
+| Lavender | Full | the SNES (North America) | body light grey; south and east dark purple; north and west lavender |
+| Grape | Shell | the SNES (North America) | purple |
+| Four Colours (code 16) | Full | the Super Famicom and the PAL SNES | body light grey; east red, south yellow, north blue, west green |
+| Symbols (code 17) | Full | the PlayStation | body grey; north green, east red, south blue, west pink |
+| Clear Purple | Shell | the translucent purple GBA | translucent purple |
+| Glacier | Shell | the translucent light blue GBA | ice blue |
+| Clear Pink | Shell | the translucent pink GBA | pink |
+| Pocket | Full | the first Game Boy's screen | body darkest green; face buttons and Start light green |
+| Brick | Full | the NES | body grey; face buttons red; Start and Select black (dark) |
+| Primary | Full | the N64 | body grey; south blue, west green, the right stick's keys yellow, Start red |
+| Big Green | Full | the GameCube | body indigo; south green, west red, north and east light grey |
+| Cube | Shell | the GameCube | indigo |
+| Jewels | Full | the Xbox 360 | body white; south green, east red, west blue, north yellow |
+
+The owner picks the list for M3; the others wait. Each set is one
+small table in `pad-lights` (a body colour and up to eight button
+colours, about 30 bytes), so the flash cost is small.
 
 ## Order
 

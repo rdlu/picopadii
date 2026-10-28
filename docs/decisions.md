@@ -30,6 +30,11 @@ decision. Each line links to the section that has the details.
 - The default rumble colour is a soft teal (`0x40C0B0`), not red:
   saturated red hurts the eyes. Not indigo: it is near the idle blue
   of `Pressed`. A profile can set another colour.
+- Colour sets inspired by classic consoles (owner): shells (one
+  colour, as a case: the translucent GBAs) and full themes (a body and
+  button colours). One console can give both (the SNES: a purple shell,
+  and the PAL and Japanese face colours). Neutral names. The list is in
+  the [M3 plan](m3-plan.md#console-colour-sets).
 - The polished main screen (part F) waits; the lights come first.
 
 ## 2026-10-25
