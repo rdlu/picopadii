@@ -171,8 +171,11 @@ the lights do while the host asks for rumble. Owner decisions of
   (the factory fixture with one entry more and `{12: [2, 0x40C0B0]}` at
   the end). The other fixtures and the factory profile's hash are
   unchanged.
-- padctl has no profile `get`/`set` yet (only `global`), so it has no
-  command for this field. gamepadii sets it.
+- padctl gets and sets it (2026-10-28, for round 18):
+  `padctl set profile 0 rumble_leds=colour` (the teal),
+  `rumble_leds=colour:#RRGGBB`, `off`, `dim` or `default`. The same
+  command sets the profile's `leds` (an effect or `custom:<slot>`), and
+  `padctl preset put` writes a custom preset. gamepadii sets them too.
 
 ### 7.2 Codec and storage
 

@@ -95,8 +95,12 @@ shows what the pad runs (model, build, mode) without changing anything.
 (read-only); `mise run pad:set FIELD=VALUE ...` changes them, saves and
 reads them back (`--no-save` for RAM only; `--force` only to save over a
 newer firmware's record, a `302`). `padctl revert` drops unsaved
-changes. Details in `tools/padctl/README.md`. A save writes the pad's
-config storage (not the firmware).
+changes. The same for a profile's LED fields (`pad:get-profile`,
+`pad:set-profile`) and the custom LED presets (`pad:presets`,
+`pad:preset-get`, `pad:preset-put`, `pad:preset-clear`). Details in
+`tools/padctl/README.md`. A save writes the pad's config storage (not
+the firmware): `pad:set`, `pad:set-profile`, `pad:preset-put` and
+`pad:preset-clear` need the owner's OK each time.
 
 ## Sharing the S16 (proposal)
 

@@ -64,6 +64,14 @@ decision. Each line links to the section that has the details.
   today no key shows it. The old red for rumble is gone; the profile's
   `rumble_leds` decides. ([§6.5](design/architecture.md#65-the-cores-and-the-tasks-pad-rp),
   [M3 plan](m3-plan.md#as-built-wave-2-parts-c-d-and-e))
+- padctl writes the LED settings for round 18 (owner): gamepadii's LED
+  support can take a long time, so the round does not wait for it.
+  padctl gets `get profile`, `set profile` (`leds`, `rumble_leds`),
+  `set global` `leds` and `led_fallback`, and `preset list`, `get`,
+  `put` and `clear`. A slot number is 0-based, as on the wire; the
+  screen shows slot + 1. No wire change.
+  (`tools/padctl/README.md`,
+  [M3 rounds](m3-rounds.md#round-18-the-lights-run-pad-lights))
 
 ## 2026-10-25
 

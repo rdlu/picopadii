@@ -103,7 +103,7 @@ description = "Print the global settings of the pad running this firmware, field
 run = "cargo run -q -p padctl -- get global"
 
 [tasks."pad:set"]
-description = "Change global settings on the pad running this firmware, save, read back: e.g. pad:set fn_hold_ms=default (padctl set global)"
+description = "Change global settings on the pad running this firmware, save, read back: e.g. pad:set fn_hold_ms=default (padctl set global). Writes the flash: the owner's OK each time"
 usage = '''
 flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
 flag "--force" help="save over a record from a newer firmware (a 302)"
@@ -117,6 +117,74 @@ opts=()
 [ "${usage_no_save:-false}" = true ] && opts+=(--no-save)
 [ "${usage_force:-false}" = true ] && opts+=(--force)
 cargo run -q -p padctl -- set global "$@" "${opts[@]}"
+'''
+
+[tasks."pad:get-profile"]
+description = "Print a profile slot's fields (0-based; the screen shows slot + 1), set or default: e.g. pad:get-profile 0 (padctl get profile; read-only)"
+usage = 'arg "<slot>" help="the profile slot, 0-15"'
+run = 'cargo run -q -p padctl -- get profile "${usage_slot}"'
+
+[tasks."pad:set-profile"]
+description = "Change a profile's leds or rumble_leds, save, read back: e.g. pad:set-profile 0 leds=rainbow rumble_leds=colour (padctl set profile). Writes the flash: the owner's OK each time"
+usage = '''
+flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
+flag "--force" help="save over a record from a newer firmware (a 302)"
+flag "--new" help="an empty slot gets the factory profile with these changes"
+arg "<slot>" help="the profile slot, 0-15 (the screen shows slot + 1)"
+arg "<assignments>..." var=#true help="leds=EFFECT|custom:N|default, rumble_leds=off|dim|colour|colour:#RRGGBB|default"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+eval "set -- ${usage_assignments}"
+opts=()
+[ "${usage_no_save:-false}" = true ] && opts+=(--no-save)
+[ "${usage_force:-false}" = true ] && opts+=(--force)
+[ "${usage_new:-false}" = true ] && opts+=(--new)
+cargo run -q -p padctl -- set profile "${usage_slot}" "$@" "${opts[@]}"
+'''
+
+[tasks."pad:presets"]
+description = "List the custom LED presets on the pad: slot, name, hash (padctl preset list; read-only)"
+run = "cargo run -q -p padctl -- preset list"
+
+[tasks."pad:preset-get"]
+description = "Print a custom LED preset: name, effect, speed, each key's colour: e.g. pad:preset-get 0 (padctl preset get; read-only)"
+usage = 'arg "<slot>" help="the preset slot, 0-15"'
+run = 'cargo run -q -p padctl -- preset get "${usage_slot}"'
+
+[tasks."pad:preset-put"]
+description = "Write a custom LED preset, save, read back: e.g. pad:preset-put 0 name=Test effect=static colours=all:#202020,b1:#FF0000 (padctl preset put). Writes the flash: the owner's OK each time"
+usage = '''
+flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
+flag "--force" help="save over a record from a newer firmware (a 302)"
+arg "<slot>" help="the preset slot, 0-15"
+arg "<assignments>..." var=#true help="name=TEXT effect=ANIMATION speed=0-100 pressed=#RRGGBB|default colours=KEY:#RRGGBB,...|all:#RRGGBB|none"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+eval "set -- ${usage_assignments}"
+opts=()
+[ "${usage_no_save:-false}" = true ] && opts+=(--no-save)
+[ "${usage_force:-false}" = true ] && opts+=(--force)
+cargo run -q -p padctl -- preset put "${usage_slot}" "$@" "${opts[@]}"
+'''
+
+[tasks."pad:preset-clear"]
+description = "Empty a custom LED preset slot, then save; the pad refuses a slot still in use (padctl preset clear). Writes the flash: the owner's OK each time"
+usage = '''
+flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
+flag "--force" help="save over a record from a newer firmware (a 302)"
+arg "<slot>" help="the preset slot, 0-15"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+opts=()
+[ "${usage_no_save:-false}" = true ] && opts+=(--no-save)
+[ "${usage_force:-false}" = true ] && opts+=(--force)
+cargo run -q -p padctl -- preset clear "${usage_slot}" "${opts[@]}"
 '''
 
 [tasks."pad:bootsel"]

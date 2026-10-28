@@ -1,6 +1,6 @@
 [package]
 name = "padctl"
-description = "A small host CLI for the control channel on EP0 (Linux usbfs): Hello, Restart into BOOTSEL, the global settings."
+description = "A small host CLI for the control channel on EP0 (Linux usbfs): Hello, Restart into BOOTSEL, the global settings, a profile's LED fields, the custom LED presets."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

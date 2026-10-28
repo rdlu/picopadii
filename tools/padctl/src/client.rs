@@ -31,7 +31,8 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
-    Apply, Begin, Cap, Done, Hello, HelloHead, Put, Restart, RestartTarget, Revert, Save, SectionRef,
+    Apply, Begin, Cap, ClearLedPreset, Done, Hello, HelloHead, LedPresetList, ListLedPresets, Put, Restart,
+    RestartTarget, Revert, Save, SectionRef,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -454,6 +455,32 @@ impl<T: Ep0> Client<T> {
         }
         let f = self.call(info.token, seq, &Request::Revert(Revert {}))?;
         done_of(&f, id::REVERT)
+    }
+
+    /// `ListLedPresets` (a direct read on EP0, from slot `first`): the
+    /// slots that hold a preset, with their names and hashes. The direct
+    /// read sends every slot from `first` on in one frame.
+    pub fn list_led_presets(&mut self, info: &PadInfo, first: u8) -> Result<LedPresetList, ClientError> {
+        if !info.has(Cap::LedPresets) {
+            return Err(ClientError::NoCap(Cap::LedPresets));
+        }
+        let f = self.dev.control_in(setup_in(Ep0Op::ListLedPresets(ListLedPresets { first })))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::ListLedPresets(l))) => Ok(l),
+            Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
+            other => Err(ClientError::Protocol(format!("ListLedPresets reply: {other:?}"))),
+        }
+    }
+
+    /// `ClearLedPreset { slot }`: empties the slot in RAM (`Save` keeps
+    /// it). The pad refuses with `216` while a profile or the global LED
+    /// setting names the slot; the error's path names that field.
+    pub fn clear_led_preset(&mut self, info: &PadInfo, seq: &mut Seq, slot: u8) -> Result<Done, ClientError> {
+        if !info.has(Cap::LedPresets) {
+            return Err(ClientError::NoCap(Cap::LedPresets));
+        }
+        let f = self.call(info.token, seq, &Request::ClearLedPreset(ClearLedPreset { slot }))?;
+        done_of(&f, id::CLEAR_LED_PRESET)
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.

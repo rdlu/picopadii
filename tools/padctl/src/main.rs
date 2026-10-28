@@ -7,6 +7,13 @@
 //! padctl get global         the global settings, set or default
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
+//! padctl get profile N      profile slot N's fields (0-based), set or default
+//! padctl set profile N F=V  change slot N's leds or rumble_leds, then save; --new: an
+//!                           empty slot gets the factory profile with the changes
+//! padctl preset list        the custom LED presets: slot, name, hash
+//! padctl preset get N       preset slot N's fields and colours
+//! padctl preset put N F=V   write preset slot N (name effect speed pressed colours), then save
+//! padctl preset clear N     empty preset slot N, then save
 //! padctl save [--force]     save the RAM config to the flash
 //! padctl revert             drop the unsaved changes (the flash's config again)
 //! ```
@@ -23,6 +30,7 @@ use padctl::client::{Client, ClientError, PadInfo, Restarted, mode_name, random_
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate, Verdict};
 use padctl::global;
 use padctl::usbfs::UsbDev;
+use padctl::{preset, profile};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -35,7 +43,20 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   set global FIELD=VALUE ...  change global settings, then save and read back
       [--no-save] [--force]   --no-save: RAM only; --force: save over a newer firmware's record
       fields: default_profile theme inverted_bar sidebar led_brightness fn_hold_ms
-              keep_layer_open default_mode turbo_rate zen_tap; VALUE `default` clears one
+              keep_layer_open default_mode turbo_rate zen_tap leds led_fallback;
+              VALUE `default` clears one
+  get profile SLOT            a profile's fields, and which are set (SLOT 0-15: the screen shows SLOT+1)
+  set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
+      [--new]                 --new: an empty slot gets the factory profile with these changes
+      leds=EFFECT|custom:PRESET|default         EFFECT: a name (rainbow, four-colours) or a code (18)
+      rumble_leds=off|dim|colour|colour:#RRGGBB|default   colour alone: the teal #40C0B0
+  preset list                 the custom LED presets: slot, name, hash
+  preset get SLOT             a preset's fields and each key's colour (SLOT 0-15)
+  preset put SLOT FIELD=VALUE ...   write a preset, then save and read back [--no-save] [--force]
+      name=TEXT effect=ANIMATION speed=0-100 pressed=#RRGGBB|default
+      colours=KEY:#RRGGBB,... (KEY: b1, left, turbo...; all:#RRGGBB for every key; a later
+              entry wins; none: all dark)
+  preset clear SLOT           empty a preset slot, then save [--no-save] [--force]
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)";
 
@@ -196,12 +217,94 @@ fn set_global(sys: &Path, edits: &[String], opts: global::SetOptions) -> Result<
     let before = global::lines(&out.before, board, model)?;
     let after = global::lines(&out.after, board, model)?;
     println!("global, read back:");
-    for (b, a) in before.iter().zip(&after) {
+    print_changes(&before, &after);
+    unsaved_note(&mut f);
+    Ok(())
+}
+
+/// The lines read back, with the changed ones marked.
+fn print_changes(before: &[global::Line], after: &[global::Line]) {
+    for (b, a) in before.iter().zip(after) {
         let mark = if b != a { "*" } else { " " };
         let line = global::show(std::slice::from_ref(a));
         let was = if b.value != a.value { format!("   (was {})", b.value) } else { String::new() };
         println!("{mark} {}{was}", line.trim_end());
     }
+}
+
+fn get_profile(sys: &Path, slot: &str) -> Result<(), String> {
+    let n = profile::slot(slot)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
+    let (rec, config_gen) = profile::read(&mut f.client, &f.info, &mut seq, n)?;
+    let Some(rec) = rec else {
+        println!("slot {n} (profile {} on the screen) holds no profile", n + 1);
+        return Ok(());
+    };
+    println!(
+        "profile slot {n} (profile {} on the screen; config_gen {config_gen}; set = differs from the factory \
+         profile, a save keeps it):",
+        n + 1
+    );
+    print!("{}", global::show(&profile::lines(&rec, n, board, model)?));
+    unsaved_note(&mut f);
+    Ok(())
+}
+
+fn set_profile(sys: &Path, slot: &str, edits: &[String], opts: global::SetOptions, create: bool) -> Result<(), String> {
+    let n = profile::slot(slot)?;
+    profile::check_edits(edits)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
+    let out = profile::set_profile(&mut f.client, &f.info, &mut seq, n, edits, opts, create, &mut |s| println!("{s}"))?;
+    let before = profile::lines(&out.before, n, board, model)?;
+    let after = profile::lines(&out.after, n, board, model)?;
+    println!("profile slot {n}, read back:");
+    print_changes(&before, &after);
+    unsaved_note(&mut f);
+    Ok(())
+}
+
+fn preset_list(sys: &Path) -> Result<(), String> {
+    let (mut f, _) = open_config(sys)?;
+    let l = f.client.list_led_presets(&f.info, 0).map_err(|e| format!("ListLedPresets: {}", global::explain(&e)))?;
+    print!("{}", preset::show_list(&l));
+    Ok(())
+}
+
+fn preset_get(sys: &Path, slot: &str) -> Result<(), String> {
+    let n = padctl::leds::slot(slot)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
+    let (rec, config_gen) = preset::read(&mut f.client, &f.info, &mut seq, n)?;
+    let Some(rec) = rec else {
+        println!("preset slot {n} is empty");
+        return Ok(());
+    };
+    println!("preset slot {n} (config_gen {config_gen}):");
+    print!("{}", preset::show(&preset::validate(&rec, n, board, model)?, board, model));
+    unsaved_note(&mut f);
+    Ok(())
+}
+
+fn preset_put(sys: &Path, slot: &str, edits: &[String], opts: global::SetOptions) -> Result<(), String> {
+    let n = padctl::leds::slot(slot)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
+    let out = preset::put(&mut f.client, &f.info, &mut seq, n, edits, opts, &mut |s| println!("{s}"))?;
+    if out.before.is_none() {
+        println!("preset slot {n} was empty: a new preset");
+    }
+    println!("preset slot {n}, read back:");
+    print!("{}", preset::show(&out.after, board, model));
+    unsaved_note(&mut f);
+    Ok(())
+}
+
+fn preset_clear(sys: &Path, slot: &str, opts: global::SetOptions) -> Result<(), String> {
+    let n = padctl::leds::slot(slot)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    preset::clear(&mut f.client, &f.info, &mut seq, n, opts, &mut |s| println!("{s}"))?;
     unsaved_note(&mut f);
     Ok(())
 }
@@ -226,6 +329,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut sys = PathBuf::from(find::SYS_USB);
     let mut wait = Duration::from_secs(5);
     let mut opts = global::SetOptions { save: true, force: false };
+    let mut create = false;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -237,6 +341,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             "--force" => opts.force = true,
             "--no-save" => opts.save = false,
+            "--new" => create = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -251,14 +356,21 @@ fn run(args: &[String]) -> Result<(), String> {
         ["bootsel"] => restart(&sys, RestartTarget::Bootsel, wait),
         ["restart"] => restart(&sys, RestartTarget::Pad, wait),
         ["get", "global"] => get_global(&sys),
-        ["set", "global", edits @ ..] => {
-            let edits: Vec<String> = edits.iter().map(std::string::ToString::to_string).collect();
-            set_global(&sys, &edits, opts)
-        }
+        ["set", "global", edits @ ..] => set_global(&sys, &owned(edits), opts),
+        ["get", "profile", slot] => get_profile(&sys, slot),
+        ["set", "profile", slot, edits @ ..] => set_profile(&sys, slot, &owned(edits), opts, create),
+        ["preset", "list"] => preset_list(&sys),
+        ["preset", "get", slot] => preset_get(&sys, slot),
+        ["preset", "put", slot, edits @ ..] => preset_put(&sys, slot, &owned(edits), opts),
+        ["preset", "clear", slot] => preset_clear(&sys, slot, opts),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
         _ => Err(USAGE.into()),
     }
+}
+
+fn owned(words: &[&str]) -> Vec<String> {
+    words.iter().map(std::string::ToString::to_string).collect()
 }
 
 fn main() -> ExitCode {

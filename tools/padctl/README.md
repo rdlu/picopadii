@@ -10,6 +10,12 @@ mise run pad:flash     # BOOTSEL first if needed, then picotool load -v -x
 cargo run -q -p padctl -- restart   # restart the pad in its boot mode
 mise run pad:get       # padctl get global: the global settings, set or default
 mise run pad:set fn_hold_ms=default   # padctl set global ...: change, save, read back
+mise run pad:get-profile 0                 # padctl get profile 0: slot 0's fields
+mise run pad:set-profile 0 leds=rainbow    # padctl set profile 0 ...: change, save, read back
+mise run pad:presets                       # padctl preset list
+mise run pad:preset-get 0                  # padctl preset get 0
+mise run pad:preset-put 0 name=Test colours=all:#202020   # padctl preset put 0 ...
+mise run pad:preset-clear 0                # padctl preset clear 0
 cargo run -q -p padctl -- save [--force]   # save the RAM config to the flash
 cargo run -q -p padctl -- revert           # drop every unsaved change
 ```
@@ -36,11 +42,13 @@ pad-config, not read from the pad.
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true`/`false` (default `true`): a Fn tap alone cycles the zen mode (with the profile's tap `turbo`) |
 | `sidebar` | `text`, `icons` |
+| `leds` | `from-profile` (each profile's own choice), an effect, or `custom:<slot>`: one choice for every profile |
+| `led_fallback` | an effect or `custom:<slot>`: the lights of a profile that names none |
 
 `VALUE` `default` clears a field: the record goes out with it unset, the
 pad lays it over the factory defaults, so the firmware's default runs and
 a save no longer stores the field. The other global fields (`quick`,
-`boot_keys`, `leds`, `led_fallback`) are shown and written back as read.
+`boot_keys`) are shown and written back as read.
 
 The steps (`src/global.rs`, `src/client.rs`):
 
@@ -103,6 +111,89 @@ restarts once the reply is collected, so a failed Collect after the
 Submit only means "look for the new device"; `bootsel` waits for
 `2e8a:0003`.
 
+## A profile's LED fields
+
+`get profile SLOT` reads `Profile(SLOT)` and prints every field, set or
+default, as `get global` does. "Set" is a difference from the model's
+factory profile. An empty slot says so.
+
+`set profile SLOT FIELD=VALUE ...` changes `leds` and `rumble_leds`,
+with the same steps as `set global` (one `Apply`, then `Save`, then the
+read back; `--no-save` and `--force` as there). An empty slot is
+refused before anything is written, unless `--new`: then the model's
+factory profile with the changes goes into the slot, and the slot holds
+a profile from then on (the menu's list and the profile switch show
+it).
+
+**The slot is 0-based**, as on the wire and in `default_profile`: the
+screen's "profile 1" is slot 0. padctl prints both.
+
+| Field | Values |
+|---|---|
+| `leds` | an effect, `custom:<slot>` (a custom preset, 0–15), or `default` (not set: the global `led_fallback`) |
+| `rumble_leds` | `off`, `dim` (the default), `colour` (the teal `#40C0B0`), `colour:#RRGGBB` (or `colour:0xRRGGBB`), `default` |
+
+**An effect** is its name or its code, with case, spaces, `-` and `_`
+ignored: `rainbow`, `four-colours`, `FourColours`, `"Four Colours"`,
+`18`. The names: `pressed` (0), `static` (1), `rainbow` (2), `chase`
+(3), `ripple` (4); the colour sets `four-colours` (16), `symbols`,
+`lavender`, `grape`, `clear-purple`, `glacier`, `clear-pink`,
+`dot-matrix`, `brick`, `primary`, `big-green`, `indigo`, `jewels` (28).
+
+A profile that names an empty preset slot is refused by the pad (`216`,
+at `profile[N].leds`): write the preset first.
+
+```sh
+padctl get profile 0
+padctl set profile 0 leds=rainbow
+padctl set profile 1 leds=custom:0 rumble_leds=colour
+padctl set profile 1 rumble_leds=colour:#FF8000
+padctl set profile 1 leds=default rumble_leds=default
+padctl set profile 1 leds=four-colours --new   # slot 1 empty: the factory profile with four-colours
+```
+
+## The custom LED presets
+
+A preset is a section of its own per slot (0–15): a name, a colour per
+key, an animation and its speed, and the colour under a pressed key.
+
+| Command | What it does |
+|---|---|
+| `preset list` | the slots that hold a preset: slot, name, hash (`ListLedPresets`, a direct read) |
+| `preset get SLOT` | the preset's fields, and each key of the model with its colour (or `dark`) |
+| `preset put SLOT FIELD=VALUE ...` | changes the given fields, then `Apply`, `Save`, the read back (`--no-save`, `--force`). The other fields stay as they are; an empty slot starts with no name, every key dark, `static`, speed 50 |
+| `preset clear SLOT` | `ClearLedPreset`, then `Save`. An empty slot: nothing is sent |
+
+| Field | Values |
+|---|---|
+| `name` | up to 16 bytes |
+| `effect` | an animation: `pressed`, `static`, `rainbow`, `chase`, `ripple` (or the code 0–4); not a colour set |
+| `speed` | 0–100 (default 50) |
+| `pressed` | `#RRGGBB`, or `default` (the effect's own) |
+| `colours` | `KEY:#RRGGBB,...`; `all:#RRGGBB` gives every key that colour; a later entry wins (`all:#202020,b1:#FF0000`); `none`: every key dark. It replaces the whole map. A key that is not named is dark |
+
+**A key** is the board's input name, case ignored: on the S16 `left`,
+`down`, `right`, `up`, `b1`–`b4`, `r1`, `r2`, `l1`, `l2`, `s1` (Select),
+`s2` (Start), `l3`, `l3b`, `r3`, `up2`, `a1` (Home), `a2` (Capture) and
+`turbo` (`preset get` lists the keys of the model). pad-config's errors
+name keys the same way.
+
+The key names are checked against the model from `Hello`, so a typo in
+`preset put` sends only `Hello`, no config request.
+
+**A slot in use.** The pad refuses `preset clear` while a profile or
+the global `leds`/`led_fallback` names the slot: `216 NoPreset` with the
+field's path (`profile[1].leds`). padctl shows the path and what to do:
+`padctl set profile 1 leds=...` (or `set global leds=...`) first.
+
+```sh
+padctl preset list
+padctl preset put 0 name=Test effect=static colours=all:#202020,b1:#FF0000,b2:#00FF00
+padctl preset put 0 effect=chase speed=80 pressed=#FFFFFF
+padctl preset get 0
+padctl preset clear 0
+```
+
 The host tests (`cargo test -p padctl`, part of `mise run check`) run
 the client on a scripted EP0 against pad-proto's golden fixtures, and
 the sysfs search on a tree in a temporary directory. `tests/global.rs`
@@ -110,4 +201,9 @@ runs the config commands on a scripted pad that keeps a Global record
 in RAM and flash as the firmware does: `fn_hold_ms` back to the
 default, several fields, `--no-save`, values refused before sending,
 a refused `Apply`, Busy and Pending, `302` with and without `--force`,
-`301`, chunked reads and writes, `Revert`.
+`301`, chunked reads and writes, `Revert`. `tests/leds.rs` parses the
+LED values, and runs `set profile` and `preset` on a scripted pad with
+profile and preset sections: the bytes sent are pad-config's golden
+records (`profile-rumble-colour-s16`, `profile-leds-s16`,
+`led-preset-s16`) and pad-proto's (`19-clear-led-preset`); the list and
+the "in use" refusal are pad-proto's fixtures.

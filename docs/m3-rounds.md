@@ -37,14 +37,25 @@ check's limit is 16 384 B); the config service's is 3 012 B (was
 - **UF2 files** (`mise run uf2`): `pad-rp-rp2040-m1.uf2` (the default),
   `pad-rp-rp2040-m1-lights-time.uf2` (the frame time on the OLED) and
   `pad-rp-rp2040-m1-inject.uf2` (the input timing).
-- **A custom preset.** padctl cannot write one (it has no preset
-  command). gamepadii writes presets (sections `0x30`–`0x3F`, since M2
-  part H). Ask the gamepadii session to write one, set a profile's
-  `leds` to it, and save.
-- **A profile's `rumble_leds`.** padctl has no profile `get` or `set`.
-  gamepadii must write field 12 (`[2, rgb]` for a colour); its vendored
-  `pad-config` must be at 6296ba5 or later. Without it, only `Dim` (the
-  default) can be tested; R4 waits.
+- **The LED settings from padctl** (owner, 2026-10-28: the round does
+  not wait for gamepadii's LED support). L7, L8 and R4 use the padctl
+  tasks (`tools/padctl/README.md`). A profile slot is 0-based: the
+  screen's P1 is slot 0, P2 slot 1. `pad:set`, `pad:set-profile`,
+  `pad:preset-put` and `pad:preset-clear` save to the pad's config
+  storage: ask the owner's OK for them with the round's OK. The reads
+  need no OK.
+- **Before L1**, note the start state: `mise run pad:get`,
+  `mise run pad:get-profile 0`, `mise run pad:get-profile 1` and
+  `mise run pad:presets`. If slot 1 holds no profile, L7 makes one with
+  `--new`. If `pad:presets` lists slot 0, use a free slot in L8 instead
+  of 0 (in each L8 command and in `custom:0`).
+- **After R4**, put the settings back (in this order: the pad refuses to
+  clear a preset that a profile still names):
+  `mise run pad:set-profile 0 leds=default rumble_leds=default`,
+  `mise run pad:set-profile 1 leds=default`, then
+  `mise run pad:preset-clear 0`, and `mise run pad:set leds=default`
+  if `pad:get` showed `leds` at the default before L1. A profile that L7
+  made with `--new` stays (the factory profile).
 - **Rumble from the PC**: Linux, the pad in XInput (B2 held at plug-in,
   or the default). `fftest /dev/input/eventN` (pacman package
   `linuxconsole`; `N` from `evtest` or `/proc/bus/input/devices`, the
@@ -67,8 +78,8 @@ default brightness is 37 %.
 | L4. Back and Start | Back on an effect; open LEDs again, pick Rainbow, A1 | Back: the lights return to the setting before. A1: Rainbow stays; the unsaved icon shows |
 | L5. The effect key | Fn + Start (quick settings), then Up (`Efx`) a few times | each press: the next setting in the menu's order; the banner "LED effect / Static" (and so on); the lights follow |
 | L6. Brightness and zen | Bright+ and Bright− in the quick settings; then a Fn tap (zen), another (off), another (normal) | the lights scale with the brightness on every effect; zen shows a tenth; off is dark; normal is back |
-| L7. Profile switch | set the global LEDs to "From profile"; give two profiles different `leds` (gamepadii); switch between them (Fn + Capture, the slot key) | the lights change to each profile's choice at the switch |
-| L8. Custom preset | gamepadii writes a preset to a slot, sets a profile's `leds` to it, saves; switch to that profile | the preset's colours and animation; a key it does not name is dark; then gamepadii changes one colour and applies: the lights change without a switch |
+| L7. Profile switch | `mise run pad:set leds=from-profile`; `mise run pad:set-profile 0 leds=rainbow`; `mise run pad:set-profile 1 leds=four-colours` (if `pad:get-profile 1` says the slot holds no profile: `mise run pad:set-profile --new 1 leds=four-colours`); switch between P1 and P2 (Fn + Capture, the slot key) | each command ends with "saved to flash" and the read back marks the changed line `*`. P1: Rainbow; P2: Four Colours. The lights change at the switch |
+| L8. Custom preset | `mise run pad:preset-put 0 name=Round18 effect=static colours=b1:#FF0000,b2:#00FF00,b3:#0000FF,b4:#FFFF00`; `mise run pad:set-profile 1 leds=custom:0`; switch to P2. Then, on P2: `mise run pad:preset-put 0 colours=b1:#FFFFFF,b2:#00FF00,b3:#0000FF,b4:#FFFF00`; then `mise run pad:preset-put 0 effect=chase speed=80`; then `mise run pad:preset-clear 0` | B1 red, B2 green, B3 blue, B4 yellow, every other key dark. The second put: B1 turns white at once, with no switch. The third: the four keys at a quarter of their colours; the chase's head moves one key about 8 times a second and shows each key's full colour (a dark key stays dark). The clear is refused: `error 216 at profile[1].leds` and the hint to change that field first; the lights do not change |
 | L9. Caps Lock (keyboard) | plug in with R2 held (keyboard mode); press Caps Lock on the PC keyboard | no key turns green (the default keymap has no Caps Lock key; M2 turned the whole idle colour green). Note it for proposal 6 |
 | D1. Turbo blink | LEDs: Pressed. Fn + B1 (turbo on B1); hold B1 for 3 s | B1's LED blinks white and dark, about 10 times a second (the default rate), as the report pulses |
 | D2. Turbo at 30/s | menu, Turbo, the rate to 30; hold B1 | a fast, even flicker (30 times a second), not a slow beat |
@@ -76,7 +87,7 @@ default brightness is 37 %.
 | R1. Rumble Dim | XInput, Pressed, the default `rumble_leds`; `fftest`, effect 4, then effect 5 | effect 4: every LED at about half its brightness for the 5 s; effect 5: at about a quarter; then the lights are normal again. No red |
 | R2. Rumble with another effect | Rainbow; effect 4 | the rainbow, darker, still moving |
 | R3. Rumble in zen | zen (a Fn tap); effect 4 | the zen lights, about half as bright |
-| R4. Rumble Colour | gamepadii sets the profile's `rumble_leds` to colour `0x40C0B0` (the teal) and applies; effect 4, then effect 5 | effect 4: every key halfway to teal; effect 5: three quarters of the way; then normal. With `off` (gamepadii `[0]`): no change at all |
+| R4. Rumble Colour | on P1 (slot 0), Pressed: `mise run pad:set-profile 0 rumble_leds=colour` (the teal `#40C0B0`); `fftest` effect 4, then effect 5. Then `mise run pad:set-profile 0 rumble_leds=off`; effect 4 again | the read back shows `rumble_leds colour:#40C0B0 set (default dim)`. Effect 4: every key halfway to teal; effect 5: three quarters of the way; then normal. With `off`: no change at all |
 | T1. Frame time | flash `pad-rp-rp2040-m1-lights-time.uf2`; on the main screen, run each effect for 10 s (L2's list), press several keys during Ripple | the profile bar shows `LED <a>/<b>us` (for example `LED 640/910us`): `a` the most in the last second, `b` the most since boot. Write down `a` for each effect and the final `b`. Exit test 4 wants both under 2 000 |
 | T2. Input loop unchanged | flash `pad-rp-rp2040-m1-inject.uf2`; Rainbow (the menu, A1); `mise run hwtest picopadii-m3-inject-xinput --measure`; then the same with Ripple while you press keys | input pass mean about 6.5 µs and max as in M1 (6.48 µs, 258 µs); injected press to taken p50 ≤ 0.64 ms, p99 ≤ 1.73 ms; no usbmon drops |
 

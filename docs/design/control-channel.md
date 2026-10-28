@@ -1015,6 +1015,18 @@ The pad sends the full record, so "set or default" in `get global` is
 the host's comparison with the model's factory globals: the fields the
 sparse record would keep.
 
+**A profile's LED fields and the custom presets (padctl,
+2026-10-28).** `padctl set profile N` does the same transaction on
+`Profile(N)`: the full record read, the edit (`leds`, `rumble_leds`),
+`ProfileRecord::resolve`, one `Apply`, the `Save`. An empty slot
+(total 0) is refused before the write. `padctl preset put N` does it
+on `LedPreset(N)`; an empty slot starts from a record with no fields.
+`preset list` is the direct read `ListLedPresets` (`wIndex 0x7014`).
+`preset clear N` sends `ClearLedPreset`, then `Save`. The pad checks
+the preset slots on `Apply` and on `ClearLedPreset` (`216 NoPreset`,
+with the path of the field that names the slot); padctl shows that
+path and what to change.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |

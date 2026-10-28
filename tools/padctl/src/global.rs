@@ -17,17 +17,18 @@
 //! validated here with the same `resolve` before anything is sent.
 
 use crate::client::{Client, ClientError, Ep0, PadInfo};
+use crate::leds;
 use pad_boards::{BOARDS, Board, Model};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    Global, GlobalRecord, ID_LEN, InputMode, LedRef, LedSetting, MAX_GLOBAL_LEN, Sidebar, WireText, decode_section,
-    encode_section, factory_global,
+    Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, Sidebar, WireText, decode_section, encode_section,
+    factory_global,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Group};
 
 /// The fields `set global` changes, in record order.
-pub const FIELDS: [&str; 10] = [
+pub const FIELDS: [&str; 12] = [
     "default_profile",
     "theme",
     "inverted_bar",
@@ -38,6 +39,8 @@ pub const FIELDS: [&str; 10] = [
     "default_mode",
     "turbo_rate",
     "zen_tap",
+    "leds",
+    "led_fallback",
 ];
 
 /// The board and model of a pad, from `Hello`'s board and model IDs.
@@ -75,21 +78,6 @@ fn sidebar_name(s: Sidebar) -> &'static str {
     match s {
         Sidebar::Text => "text",
         Sidebar::Icons => "icons",
-    }
-}
-
-fn led_ref(r: LedRef) -> String {
-    match r {
-        LedRef::Builtin(e) => e.name().to_string(),
-        LedRef::Custom(n) => format!("preset {n}"),
-    }
-}
-
-fn led_setting(s: LedSetting) -> String {
-    match s {
-        LedSetting::FromProfile => "from-profile".into(),
-        LedSetting::Builtin(e) => e.name().to_string(),
-        LedSetting::Custom(n) => format!("preset {n}"),
     }
 }
 
@@ -147,8 +135,13 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
         line("zen_tap", g.zen_tap.to_string(), sparse.zen_tap.is_some(), d.zen_tap.to_string()),
         line("quick", keys(g.quick.len()), sparse.quick.is_some(), keys(d.quick.len())),
         line("boot_keys", keys(g.boot_keys.len()), sparse.boot_keys.is_some(), keys(d.boot_keys.len())),
-        line("leds", led_setting(g.leds), sparse.leds.is_some(), led_setting(d.leds)),
-        line("led_fallback", led_ref(g.led_fallback), sparse.led_fallback.is_some(), led_ref(d.led_fallback)),
+        line("leds", leds::show_setting(g.leds), sparse.leds.is_some(), leds::show_setting(d.leds)),
+        line(
+            "led_fallback",
+            leds::show_ref(g.led_fallback),
+            sparse.led_fallback.is_some(),
+            leds::show_ref(d.led_fallback),
+        ),
     ])
 }
 
@@ -223,6 +216,8 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         }
         "turbo_rate" => rec.turbo_rate = if clear { None } else { Some(num(value).map_err(bad)?) },
         "zen_tap" => rec.zen_tap = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "leds" => rec.leds = if clear { None } else { Some(leds::led_setting(value).map_err(bad)?) },
+        "led_fallback" => rec.led_fallback = if clear { None } else { Some(leds::led_ref(value).map_err(bad)?) },
         _ => return Err(format!("{field:?}: not a field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
@@ -255,6 +250,11 @@ pub fn explain(e: &ClientError) -> String {
              (`padctl get global`) before you resend"
         }
         Some(Code::NoTransaction) => "the pad dropped the transaction (a Revert or a restart in between): run it again",
+        Some(Code::NoPreset) => {
+            "the field named above names a custom LED preset slot: a slot with no preset, or (for `preset \
+             clear`) a slot that the field still uses. Write the preset first (`padctl preset put`), or change \
+             the field (`padctl set profile N leds=...`, `padctl set global leds=...`); nothing changed"
+        }
         Some(Code::BadToken | Code::NoSession) => {
             "the session ended (the pad restarted or was re-plugged): run it again"
         }
@@ -326,6 +326,55 @@ pub struct SetOutcome {
     pub saved: Saved,
 }
 
+/// The tail of every `set`: the one transaction that writes `write` (a
+/// section and its bytes; `None`: nothing to write), then `Save` per
+/// `opts`. One `Apply` for the whole change, so the pad's "unsaved" mark
+/// stays right. The save runs with nothing written too (so a change made
+/// earlier with `--no-save` is saved).
+pub fn write_and_save<T: Ep0>(
+    c: &mut Client<T>,
+    info: &PadInfo,
+    seq: &mut Seq,
+    config_gen: u32,
+    write: Option<(SectionRef, &[u8])>,
+    opts: SetOptions,
+    log: &mut dyn FnMut(String),
+) -> Result<Saved, String> {
+    match write {
+        Some((section, bytes)) => {
+            let done = c
+                .write(info, seq, config_gen, &[(section, bytes)])
+                .map_err(|e| format!("the write (Begin, Put, Apply): {}", explain(&e)))?;
+            let g = done.config_gen.map_or("?".into(), |g| g.to_string());
+            log(format!("applied ({} bytes, config_gen {g}): live in RAM", bytes.len()));
+            if let Some(paths) = &done.ignored {
+                let p: Vec<String> = paths.iter().map(|p| format!("{p:?}")).collect();
+                log(format!("the pad ignored fields it does not know: {}", p.join(", ")));
+            }
+        }
+        None => log("the pad already has these values: nothing to write".into()),
+    }
+    save_per(c, info, seq, opts, log)
+}
+
+/// `Save` per `opts`, with the log line.
+pub fn save_per<T: Ep0>(
+    c: &mut Client<T>,
+    info: &PadInfo,
+    seq: &mut Seq,
+    opts: SetOptions,
+    log: &mut dyn FnMut(String),
+) -> Result<Saved, String> {
+    if opts.save {
+        let s = save(c, info, seq, opts.force, log)?;
+        log("saved to flash".into());
+        Ok(s)
+    } else {
+        log("not saved (--no-save): the pad's save key or `padctl save` keeps it, `padctl revert` drops it".into());
+        Ok(Saved::NotAsked)
+    }
+}
+
 /// The edits parse (names and value syntax; the ranges are checked
 /// against the model later): run before anything goes to the pad.
 pub fn check_edits(edits: &[String]) -> Result<(), String> {
@@ -360,31 +409,12 @@ pub fn set_global<T: Ep0>(
     // `default` over a value at the default changes the record, not the
     // settings: nothing to write then.
     let written = validate(&before, board, model).ok() != Some(new);
-    if written {
-        let bytes = encode(&rec)?;
-        let done = c
-            .write(info, seq, config_gen, &[(SectionRef::Global, &bytes)])
-            .map_err(|e| format!("the write (Begin, Put, Apply): {}", explain(&e)))?;
-        let g = done.config_gen.map_or("?".into(), |g| g.to_string());
-        log(format!("applied ({} bytes, config_gen {g}): live in RAM", bytes.len()));
-        if let Some(paths) = &done.ignored {
-            let p: Vec<String> = paths.iter().map(|p| format!("{p:?}")).collect();
-            log(format!("the pad ignored fields it does not know: {}", p.join(", ")));
-        }
-        if rec.default_mode != before.default_mode {
-            log("default_mode takes effect at the next plug-in or restart".into());
-        }
-    } else {
-        log("the pad already has these values: nothing to write".into());
+    let bytes = if written { Some(encode(&rec)?) } else { None };
+    if written && rec.default_mode != before.default_mode {
+        log("default_mode takes effect at the next plug-in or restart".into());
     }
-    let saved = if opts.save {
-        let s = save(c, info, seq, opts.force, log)?;
-        log("saved to flash".into());
-        s
-    } else {
-        log("not saved (--no-save): the pad's save key or `padctl save` keeps it, `padctl revert` drops it".into());
-        Saved::NotAsked
-    };
+    let write = bytes.as_deref().map(|b| (SectionRef::Global, b));
+    let saved = write_and_save(c, info, seq, config_gen, write, opts, log)?;
     let (after, _) = read(c, info, seq)?;
     Ok(SetOutcome { before, after, written, saved })
 }
