@@ -75,8 +75,9 @@ Exit test, on the S16:
    - `dim` (default): the LEDs go darker as the rumble gets stronger,
      to off at full rumble;
    - `colour`: the LEDs go to a colour, its strength from the rumble
-     level. The default is a soft amber, `0xFFA040` (owner,
-     2026-10-28: not red, which hurts the eyes).
+     level. The default is a soft teal, `0x40C0B0` (owner,
+     2026-10-28: not red, which hurts the eyes; teal, not indigo,
+     because indigo is near the idle blue of `Pressed`).
 
    "Another effect" from the roadmap is left out: a short rumble is
    too short to see an effect start. The input modes with no rumble
