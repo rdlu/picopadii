@@ -27,6 +27,8 @@ decision. Each line links to the section that has the details.
   chain order.
 - Rumble as light is a profile field `rumble_leds`: `off`, `dim` (the
   default) or `colour`. No "another effect" option.
+- The default rumble colour is a soft amber (`0xFFA040`), not red:
+  saturated red hurts the eyes. A profile can set another colour.
 - The polished main screen (part F) waits; the lights come first.
 
 ## 2026-10-25
