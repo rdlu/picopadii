@@ -33,8 +33,8 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
-    Apply, Begin, Cap, ClearLedPreset, Done, Hello, HelloHead, LedPresetList, ListLedPresets, Put, Restart,
-    RestartTarget, Revert, Save, SectionRef, SetMode,
+    Apply, Begin, Cap, ClearLedPreset, ClearProfile, Done, Hello, HelloHead, LedPresetList, ListLedPresets,
+    ListProfiles, ProfileList, Put, Restart, RestartTarget, Revert, Save, SectionRef, SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -456,6 +456,30 @@ impl<T: Ep0> Client<T> {
         }
         let f = self.call(info.token, seq, &Request::ClearLedPreset(ClearLedPreset { slot }))?;
         done_of(&f, id::CLEAR_LED_PRESET)
+    }
+
+    /// `ListProfiles { first }` (direct read): the slots from `first` on
+    /// that hold a profile, with their names, cycle flags and hashes.
+    pub fn list_profiles(&mut self, info: &PadInfo, first: u8) -> Result<ProfileList, ClientError> {
+        if !info.has(Cap::Reads) {
+            return Err(ClientError::NoCap(Cap::Reads));
+        }
+        let f = self.dev.control_in(setup_in(Ep0Op::ListProfiles(ListProfiles { first })))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::ListProfiles(l))) => Ok(l),
+            Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
+            other => Err(unexpected("ListProfiles", &other)),
+        }
+    }
+
+    /// `ClearProfile { slot }`: empties the slot in RAM (`Save` keeps it).
+    /// The pad refuses the active slot with `200`.
+    pub fn clear_profile(&mut self, info: &PadInfo, seq: &mut Seq, slot: u8) -> Result<Done, ClientError> {
+        if !info.has(Cap::Slots) {
+            return Err(ClientError::NoCap(Cap::Slots));
+        }
+        let f = self.call(info.token, seq, &Request::ClearProfile(ClearProfile { slot }))?;
+        done_of(&f, id::CLEAR_PROFILE)
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.

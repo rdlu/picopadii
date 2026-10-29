@@ -71,6 +71,8 @@ enum Step {
 struct Pad {
     hello: VecDeque<Result<Vec<u8>, TransportError>>,
     status: VecDeque<Result<Vec<u8>, TransportError>>,
+    /// The ListProfiles replies, with the slot each one expects.
+    profiles: VecDeque<(u8, Vec<u8>)>,
     submit: VecDeque<Result<(), TransportError>>,
     collect: VecDeque<Step>,
     /// Every setup packet, in order, and the submitted frames.
@@ -86,6 +88,11 @@ impl Ep0 for Pad {
         match Ep0Op::parse(&setup).expect("a channel request") {
             Ep0Op::Hello(_) => self.hello.pop_front().expect("a scripted Hello"),
             Ep0Op::Status => self.status.pop_front().expect("a scripted Status"),
+            Ep0Op::ListProfiles(l) => {
+                let (first, f) = self.profiles.pop_front().expect("a scripted ListProfiles");
+                assert_eq!(l.first, first);
+                Ok(f)
+            }
             Ep0Op::Collect { seq } => {
                 let last = self.submitted.last().expect("a Collect after a Submit");
                 let h = Header::from_bytes(last[..HEADER_LEN].try_into().unwrap());
@@ -421,4 +428,24 @@ fn the_client_and_its_errors_are_send() {
     let mut c = Client::new(Pad { hello: [Ok(hello_frame())].into(), ..Pad::default() });
     let token = std::thread::spawn(move || c.hello(NONCE).map(|i| i.token)).join().unwrap();
     assert_eq!(token.unwrap(), TOKEN);
+}
+
+#[test]
+fn list_profiles_reads_the_fixture() {
+    let reply = fixture("03-list-profiles.rep.cbor");
+    let Ok(Reply::ListProfiles(want)) = Reply::decode(&reply) else { panic!("not a ProfileList") };
+    let pad = Pad { profiles: [(0, frame(Header::reply(0, 0), &reply))].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    assert_eq!(c.list_profiles(&info(), 0).unwrap(), want);
+}
+
+#[test]
+fn clear_profile_submits_the_golden_request() {
+    let req = fixture("12-clear-profile.req.cbor");
+    let Ok(Request::ClearProfile(r)) = Request::decode(&req) else { panic!("not a ClearProfile") };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("12-clear-profile.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(7);
+    c.clear_profile(&info(), &mut seq, r.slot).unwrap();
+    assert_eq!(c.dev.submitted, [frame(Header::request(TOKEN, 7), &req)]);
 }
