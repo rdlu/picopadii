@@ -125,6 +125,11 @@ fn colours_sets_and_slots() {
         ("18", ColourSet::Lavender),
         ("clear-purple", ColourSet::ClearPurple),
         ("jewels", ColourSet::Jewels),
+        ("arcade-four", ColourSet::ArcadeFour),
+        ("Red Trio", ColourSet::RedTrio),
+        ("black_six", ColourSet::BlackSix),
+        ("32", ColourSet::VioletSix),
+        ("pastels", ColourSet::Pastels),
     ] {
         assert_eq!(leds::colours(text), Ok(LedColours::Set(want)), "{text}");
     }

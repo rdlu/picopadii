@@ -48,6 +48,10 @@ const WEST: Buttons = Buttons::WEST;
 const NORTH: Buttons = Buttons::NORTH;
 const START: Buttons = Buttons::START;
 const SELECT: Buttons = Buttons::SELECT;
+const L1: Buttons = Buttons::TL;
+const R1: Buttons = Buttons::TR;
+const L2: Buttons = Buttons::TL2;
+const R2: Buttons = Buttons::TR2;
 
 const fn shell(body: u32) -> SetColours {
     SetColours { body: Rgb(body), buttons: &[] }
@@ -126,6 +130,68 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         ColourSet::Jewels => SetColours {
             body: Rgb(0x808080),
             buttons: &[(SOUTH, Rgb(0x00FF00)), (EAST, Rgb(0xFF0000)), (WEST, Rgb(0x0040FF)), (NORTH, Rgb(0xFFC000))],
+        },
+        // The Neo Geo (AES pad, MVS panel): A red, B yellow, C green, D
+        // blue. A to D as the NEOGEO mini's pad and its USB mode: A west,
+        // B south, C north, D east. On the factory map: B3 A, B4 C on top;
+        // B1 B, B2 D below. The black body is a dim grey: black reads as
+        // off.
+        ColourSet::ArcadeFour => SetColours {
+            body: Rgb(0x303030),
+            buttons: &[(WEST, Rgb(0xFF0000)), (SOUTH, Rgb(0xFFC000)), (NORTH, Rgb(0x00C000)), (EAST, Rgb(0x0030FF))],
+        },
+        // The first Japanese Mega Drive pad: a black body, A B C with red
+        // letters, a blue Start. A B C as the Mega Drive Mini's USB mode
+        // and the all-button pads: south, east, R2 (B1 B2 R2, one row).
+        ColourSet::RedTrio => SetColours {
+            body: Rgb(0x303030),
+            buttons: &[(SOUTH, Rgb(0xE00000)), (EAST, Rgb(0xE00000)), (R2, Rgb(0xE00000)), (START, Rgb(0x0030FF))],
+        },
+        // The black six-button pads (Mega Drive, Genesis, the black
+        // Saturn): black buttons on a black body. Black reads as off, so
+        // A B C (south, east, R2) are white and X Y Z (west, north, R1)
+        // grey, as the pad's two rows: B1 B2 R2 under B3 B4 R1.
+        ColourSet::BlackSix => SetColours {
+            body: Rgb(0x303030),
+            buttons: &[
+                (SOUTH, Rgb(0xC0C0C0)),
+                (EAST, Rgb(0xC0C0C0)),
+                (R2, Rgb(0xC0C0C0)),
+                (WEST, Rgb(0x606060)),
+                (NORTH, Rgb(0x606060)),
+                (R1, Rgb(0x606060)),
+            ],
+        },
+        // The first grey Japanese Saturn pad: a grey body, the six main
+        // buttons and Start blue-violet. A B C X Y Z as in `BlackSix`.
+        ColourSet::VioletSix => SetColours {
+            body: Rgb(0x505050),
+            buttons: &[
+                (SOUTH, Rgb(0x5028E0)),
+                (EAST, Rgb(0x5028E0)),
+                (R2, Rgb(0x5028E0)),
+                (WEST, Rgb(0x5028E0)),
+                (NORTH, Rgb(0x5028E0)),
+                (R1, Rgb(0x5028E0)),
+                (START, Rgb(0x5028E0)),
+            ],
+        },
+        // The white Japanese Saturn pad: A green, B yellow, C blue, X Y Z
+        // light grey, L, R and Start pink. A B C X Y Z as in `BlackSix`;
+        // L and R on the two keys left over, L1 and L2.
+        ColourSet::Pastels => SetColours {
+            body: Rgb(0x707070),
+            buttons: &[
+                (SOUTH, Rgb(0x00C040)),
+                (EAST, Rgb(0xFFC000)),
+                (R2, Rgb(0x0060FF)),
+                (WEST, Rgb(0xB0B0B0)),
+                (NORTH, Rgb(0xB0B0B0)),
+                (R1, Rgb(0xB0B0B0)),
+                (L1, Rgb(0xFF60A0)),
+                (L2, Rgb(0xFF60A0)),
+                (START, Rgb(0xFF60A0)),
+            ],
         },
     }
 }

@@ -584,8 +584,9 @@ fn the_leds_page_has_three_rows() {
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::RIGHT]);
     let lavender = Some(LedColours::Set(ColourSet::Lavender));
     assert_eq!(l.preview_leds(), Some(LedsPreview { effect: fx(LedEffect::Pressed), colours: lavender }));
+    // Left past "From profile": around to the last colour set.
     presses(&mut l, &mut cfg, &[keys::LEFT; 5]);
-    assert_eq!(l.preview_leds().unwrap().colours, Some(LedColours::Set(ColourSet::Jewels)));
+    assert_eq!(l.preview_leds().unwrap().colours, Some(LedColours::Set(ColourSet::Pastels)));
     presses(&mut l, &mut cfg, &[keys::RIGHT; 5]);
     // Down: the brightness row; Left/Right walk the brightness steps
     // (67 is off the list: to 70); the lights follow.

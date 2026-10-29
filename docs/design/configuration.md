@@ -114,6 +114,11 @@ it has the rules and the colours of each effect.
 | `Big Green` | 26 | colour set, full | M3 |
 | `Indigo` | 27 | colour set, shell | M3 |
 | `Jewels` | 28 | colour set, full | M3 |
+| `Arcade Four` | 29 | colour set, full | M3 |
+| `Red Trio` | 30 | colour set, full | M3 |
+| `Black Six` | 31 | colour set, full | M3 |
+| `Violet Six` | 32 | colour set, full | M3 |
+| `Pastels` | 33 | colour set, full | M3 |
 
 - Codes 0–15 are animations (a custom preset runs one with its own
   colours), 16 and up built-in colour sets. A code is never reused; an
@@ -188,7 +193,7 @@ colours. A custom preset is colours only.
 |---|---|---|
 | `LedEffect` | a code | `Pressed` 0, `Static` 1, `Rainbow` 2, `Chase` 3, `Ripple` 4 (the codes of before; 5–15 free) |
 | `EffectSpeed` | `[effect, speed]` | an effect and its speed, 0–100 % (50 is the old default) |
-| `ColourSet` | a code | the 13 colour sets, `Four Colours` 16 to `Jewels` 28 (the codes of before) |
+| `ColourSet` | a code | the 18 colour sets: `Four Colours` 16 to `Jewels` 28 (the codes of before), `Arcade Four` 29 to `Pastels` 33 (added after round 20) |
 | `LedColours` | `[0]`, `[1, set]`, `[2, slot]` | the default colours (the idle blue `000041` and a white press), a colour set, a custom preset's colours |
 | `BlinkBy` | a code | what the rumble strength changes in a blink: `Both` 0, `Rate` 1, `Depth` 2 |
 

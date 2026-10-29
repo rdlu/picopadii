@@ -411,6 +411,99 @@ fn lavender_faces() {
     assert_eq!(set.colour(Action::None), set.body);
 }
 
+/// `set` with Static on the S16's factory profile, nothing pressed.
+fn s16_static(set: ColourSet) -> [Rgb8; 16] {
+    let l = Layout::new(&S16);
+    let theme = new_theme(&l, LedEffect::Static, Colours::Set(set), &s16_pins());
+    frame(&l, &theme, &Motion::new(), Input::new(0, KeySet::EMPTY, 100))
+}
+
+/// The S16's factory profile, by LED: B3 west (4), B4 north (5), R1 (6),
+/// L1 (7) on top; B1 south (8), B2 east (9), R2 (10), L2 (11) below. The
+/// D-pad keys, the stick keys and Start (no LED) give no set colour.
+const B3: usize = 4;
+const B4: usize = 5;
+const R1: usize = 6;
+const L1: usize = 7;
+const B1: usize = 8;
+const B2: usize = 9;
+const R2: usize = 10;
+const L2: usize = 11;
+
+/// Arcade Four (the Neo Geo): A west red, B south yellow, C north green,
+/// D east blue. On the factory map: B3 red, B4 green on top; B1 yellow,
+/// B2 blue below; the rest the dim body.
+#[test]
+fn arcade_four_on_the_factory_map() {
+    let mut want = [rgb(0x303030); 16];
+    want[B3] = rgb(0xFF0000);
+    want[B4] = rgb(0x00C000);
+    want[B1] = rgb(0xFFC000);
+    want[B2] = rgb(0x0030FF);
+    assert_eq!(s16_static(ColourSet::ArcadeFour), want);
+}
+
+/// Red Trio (the three-button Mega Drive pad): A B C on B1 B2 R2 red;
+/// Start blue has no LED on the S16.
+#[test]
+fn red_trio_on_the_factory_map() {
+    let mut want = [rgb(0x303030); 16];
+    for i in [B1, B2, R2] {
+        want[i] = rgb(0xE00000);
+    }
+    assert_eq!(s16_static(ColourSet::RedTrio), want);
+    let set = colour_set(ColourSet::RedTrio);
+    assert_eq!(set.colour(Action::Button(Buttons::START)), Rgb(0x0030FF));
+}
+
+/// Black Six: A B C (B1 B2 R2) white, X Y Z (B3 B4 R1) grey.
+#[test]
+fn black_six_on_the_factory_map() {
+    let mut want = [rgb(0x303030); 16];
+    for i in [B1, B2, R2] {
+        want[i] = rgb(0xC0C0C0);
+    }
+    for i in [B3, B4, R1] {
+        want[i] = rgb(0x606060);
+    }
+    assert_eq!(s16_static(ColourSet::BlackSix), want);
+}
+
+/// Violet Six: the six main keys violet, L1 and L2 the grey body. A
+/// pressed key: each channel halfway to 255, (0x50 + 0xAF / 2, 0x28 +
+/// 0xD7 / 2, 0xE0 + 0x1F / 2) = (0xA7, 0x93, 0xEF).
+#[test]
+fn violet_six_on_the_factory_map() {
+    let mut want = [rgb(0x505050); 16];
+    for i in [B1, B2, R2, B3, B4, R1] {
+        want[i] = rgb(0x5028E0);
+    }
+    assert_eq!(s16_static(ColourSet::VioletSix), want);
+    let l = Layout::new(&S16);
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Set(ColourSet::VioletSix), &s16_pins());
+    let pressed = KeySet::EMPTY.with(s16_index(keys::R2));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 100));
+    want[R2] = rgb(0xA793EF);
+    assert_eq!(f, want);
+}
+
+/// Pastels (the white Japanese Saturn pad): A B C green, yellow, blue;
+/// X Y Z light grey; L and R (L1, L2) pink; the rest the white body.
+#[test]
+fn pastels_on_the_factory_map() {
+    let mut want = [rgb(0x707070); 16];
+    want[B1] = rgb(0x00C040);
+    want[B2] = rgb(0xFFC000);
+    want[R2] = rgb(0x0060FF);
+    for i in [B3, B4, R1] {
+        want[i] = rgb(0xB0B0B0);
+    }
+    for i in [L1, L2] {
+        want[i] = rgb(0xFF60A0);
+    }
+    assert_eq!(s16_static(ColourSet::Pastels), want);
+}
+
 // --- Custom presets: colours only --------------------------------------------
 
 fn preset(colours: &[(u8, u32)], pressed: Option<u32>) -> LedPreset {

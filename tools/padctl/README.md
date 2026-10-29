@@ -169,7 +169,8 @@ ignored, and a speed (0–100 percent, 50 if not given) after a colon:
 **Colours** are `default-colours` (the idle blue and a white press), a
 colour set by name or code (`four-colours` (16), `symbols`, `lavender`,
 `grape`, `clear-purple`, `glacier`, `clear-pink`, `dot-matrix`, `brick`,
-`primary`, `big-green`, `indigo`, `jewels` (28)), or `custom:<slot>`: the
+`primary`, `big-green`, `indigo`, `jewels` (28), `arcade-four` (29),
+`red-trio`, `black-six`, `violet-six`, `pastels` (33)), or `custom:<slot>`: the
 colours of a custom preset (0–15). Any effect runs with any colours.
 
 **`rumble_leds`**: `off`; `dim` (darker by the strength); `colour` or

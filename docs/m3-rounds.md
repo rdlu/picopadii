@@ -390,3 +390,28 @@ the checks there.
 | S5. The fast effects | `... set profile 0 rumble_leds=fast:ripple rumble_speed=N --no-save` for N 0, 50, 100; effect 4 each. Then `fast:chase` and `fast:rainbow` at 50 and 100 | ripple: rings from key after key, about 4 a second at 0 (round 20's), 7 at 50, 10 at 100, each ring faster. chase at 50: about 17 keys a second; at 100 about 25. rainbow: one cycle in about 1.1 s at 50, 0.8 s at 100 |
 | S6. Read back and revert | `cargo run -q -p padctl -- get profile 0`; then `cargo run -q -p padctl -- revert` | `get`: `rumble_speed 100  set (default 50)` (the last value). After the revert: `rumble_leds blink-off  default`, `rumble_speed 50  default`, unsaved none |
 | S7. Out of range | `... set profile 0 rumble_speed=101 --no-save` | refused before it sends: "the rumble speed is 0 to 100"; nothing changes |
+
+## Sega and Neo Geo colour sets (for the next round)
+
+Build: five new colour sets, codes 29 to 33
+([M3 plan](m3-plan.md#console-colour-sets); [decisions](decisions.md),
+2026-10-28). A wire change: new `ColourSet` codes only. The storage
+is not changed. Size (RP2040, release, against main 22a2a4b): `.text`
++248 B, `.rodata` +56 B, `.bss` +0 B.
+
+The factory profile, Effect Static (a press changes nothing), then
+Pressed for S6. The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2.
+"The rest" is the D-pad keys and the stick keys. The colours are a
+first guess: note each one that looks wrong on the LEDs (too dark, the
+wrong hue, two colours that look the same).
+
+| Step | What to do | What to expect |
+|---|---|---|
+| G1. The list | menu (Fn held 3 s), LEDs, the Colours row; Right past Jewels | after Jewels: Arcade Four, Red Trio, Black Six, Violet Six, Pastels, then From profile. The page's font does not change |
+| G2. Arcade Four | stop on Arcade Four | B3 red, B4 green (top); B1 yellow, B2 blue (bottom); R1, L1, R2, L2 and the rest a dim grey, not off |
+| G3. Red Trio | stop on Red Trio | B1, B2, R2 red; the rest a dim grey |
+| G4. Black Six | stop on Black Six | B1, B2, R2 white; B3, B4, R1 grey, clearly darker than the white; L1, L2 and the rest a dim grey, darker again |
+| G5. Violet Six | stop on Violet Six | B1, B2, R2, B3, B4, R1 violet (blue-purple); L1, L2 and the rest a mid grey |
+| G6. Pastels | stop on Pastels | B1 green, B2 yellow, R2 blue; B3, B4, R1 light grey; L1, L2 pink; the rest a white-grey, a little darker than B3 |
+| G7. Pressed | Effect Pressed; press B1 and R2 on each of the five sets | the pressed key a lighter tint of its colour (red to pink, violet to lavender) |
+| G8. Back | Back | the lights return to the settings before |

@@ -1020,7 +1020,7 @@ pub(crate) mod tests {
     /// kept as it is, the effects; the colours: the default ones and
     /// pad-config's colour set names).
     const EFFECTS: [&str; 7] = ["From profile", "Preset 16", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
-    const COLOUR_NAMES: [&str; 16] = [
+    const COLOUR_NAMES: [&str; 21] = [
         "From profile",
         "Preset 16",
         "Default",
@@ -1037,6 +1037,11 @@ pub(crate) mod tests {
         "Big Green",
         "Indigo",
         "Jewels",
+        "Arcade Four",
+        "Red Trio",
+        "Black Six",
+        "Violet Six",
+        "Pastels",
     ];
 
     fn led_rows<'a>(effect: &'a str, colours: &'a str) -> [ValueRow<'a>; 2] {
@@ -1049,9 +1054,12 @@ pub(crate) mod tests {
     #[test]
     fn the_leds_page_fits_in_every_theme() {
         for theme in each_theme() {
-            for (effect, colours) in
-                [("From profile", "Clear Purple"), ("Preset 16", "Four Colours"), ("Pressed", "Default")]
-            {
+            for (effect, colours) in [
+                ("From profile", "Clear Purple"),
+                ("Preset 16", "Four Colours"),
+                ("Pressed", "Default"),
+                ("Ripple", "Arcade Four"),
+            ] {
                 for (level, cells) in [("off", 0), ("60%", 6), ("100%", 10)] {
                     for selected in 0..3 {
                         let mut fb = FrameBuffer::new();

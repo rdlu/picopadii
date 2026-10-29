@@ -115,8 +115,8 @@ impl LedEffect {
 }
 
 /// A built-in colour set (M3, inspired by classic consoles). The codes
-/// are the old `LedEffect` codes of the sets (16–28), unchanged, and
-/// never reused. A colour set colours a key by the logical button it
+/// 16–28 are the old `LedEffect` codes of the sets, unchanged; the sets
+/// added later take the next codes (29 up). A code is never reused. A colour set colours a key by the logical button it
 /// gives in the active profile. It is a shell (one colour on every key)
 /// or a full set (a body colour and colours for some buttons). The light
 /// engine has the colours.
@@ -173,10 +173,32 @@ pub enum ColourSet {
     /// yellow (inspired by the Xbox 360).
     #[n(28)]
     Jewels,
+    /// Full set: a black body; west red, south yellow, north green, east
+    /// blue (inspired by the Neo Geo's A B C D).
+    #[n(29)]
+    ArcadeFour,
+    /// Full set: a black body; south, east and R2 red, Start blue
+    /// (inspired by the first Japanese Mega Drive pad's A B C).
+    #[n(30)]
+    RedTrio,
+    /// Full set: a black body; south, east and R2 white; west, north and
+    /// R1 grey (inspired by the black six-button Mega Drive and Saturn
+    /// pads, A B C under X Y Z).
+    #[n(31)]
+    BlackSix,
+    /// Full set: a grey body; south, east, R2, west, north, R1 and Start
+    /// violet (inspired by the first grey Japanese Saturn pad).
+    #[n(32)]
+    VioletSix,
+    /// Full set: a white body; south green, east yellow, R2 blue; west,
+    /// north and R1 light grey; L1, L2 and Start pink (inspired by the
+    /// white Japanese Saturn pad).
+    #[n(33)]
+    Pastels,
 }
 
 impl ColourSet {
-    pub const ALL: [ColourSet; 13] = [
+    pub const ALL: [ColourSet; 18] = [
         Self::FourColours,
         Self::Symbols,
         Self::Lavender,
@@ -190,9 +212,14 @@ impl ColourSet {
         Self::BigGreen,
         Self::Indigo,
         Self::Jewels,
+        Self::ArcadeFour,
+        Self::RedTrio,
+        Self::BlackSix,
+        Self::VioletSix,
+        Self::Pastels,
     ];
 
-    /// The wire code: the same number as before the split.
+    /// The wire code: for 16–28, the same number as before the split.
     pub const fn code(self) -> u8 {
         match self {
             Self::FourColours => 16,
@@ -208,6 +235,11 @@ impl ColourSet {
             Self::BigGreen => 26,
             Self::Indigo => 27,
             Self::Jewels => 28,
+            Self::ArcadeFour => 29,
+            Self::RedTrio => 30,
+            Self::BlackSix => 31,
+            Self::VioletSix => 32,
+            Self::Pastels => 33,
         }
     }
 
@@ -227,6 +259,11 @@ impl ColourSet {
             Self::BigGreen => "Big Green",
             Self::Indigo => "Indigo",
             Self::Jewels => "Jewels",
+            Self::ArcadeFour => "Arcade Four",
+            Self::RedTrio => "Red Trio",
+            Self::BlackSix => "Black Six",
+            Self::VioletSix => "Violet Six",
+            Self::Pastels => "Pastels",
         }
     }
 }

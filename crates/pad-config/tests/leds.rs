@@ -63,6 +63,11 @@ fn effect_and_colour_set_codes_are_stable() {
             (26, "Big Green"),
             (27, "Indigo"),
             (28, "Jewels"),
+            (29, "Arcade Four"),
+            (30, "Red Trio"),
+            (31, "Black Six"),
+            (32, "Violet Six"),
+            (33, "Pastels"),
         ]
     );
     for e in LedEffect::ALL {
@@ -79,9 +84,13 @@ fn effect_and_colour_set_codes_are_stable() {
     // A colour set is not an effect, and an effect not a colour set.
     assert!(minicbor::decode::<LedEffect>(&[0x10]).is_err());
     assert!(minicbor::decode::<ColourSet>(&[0x02]).is_err());
-    // Codes 5-15 and 29 up are free.
+    // Codes 5-15 and 34 up are free.
     assert!(minicbor::decode::<LedEffect>(&[0x05]).is_err());
-    assert!(minicbor::decode::<ColourSet>(&[0x18, 29]).is_err());
+    assert!(minicbor::decode::<ColourSet>(&[0x18, 34]).is_err());
+    // From 24 up, a code takes two bytes (CBOR: 0x18, then the value).
+    assert_eq!(encode(&ColourSet::ArcadeFour), [0x18, 0x1D]);
+    assert_eq!(encode(&LedColours::Set(ColourSet::Pastels)), [0x82, 0x01, 0x18, 0x21]);
+    assert_eq!(minicbor::decode::<LedColours>(&[0x82, 0x01, 0x18, 0x1E]).unwrap(), LedColours::Set(ColourSet::RedTrio));
 
     assert_eq!(encode(&EffectSpeed { effect: LedEffect::Ripple, speed: 80 }), [0x82, 0x04, 0x18, 0x50]);
     assert_eq!(encode(&LedColours::Default), [0x81, 0x00]);

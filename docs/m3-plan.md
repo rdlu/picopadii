@@ -149,10 +149,39 @@ case shows best as a tinted body with a bright pressed colour.
 | Big Green | 26 | Full | the GameCube | body indigo `2A1B6E`; south green `00D040`, west red `FF2020`, north and east light grey `A0A0A0` |
 | Indigo | 27 | Shell | the GameCube | indigo `4030A0` |
 | Jewels | 28 | Full | the Xbox 360 | body white `808080`; south green `00FF00`, east red `FF0000`, west blue `0040FF`, north yellow `FFC000` |
+| Arcade Four | 29 | Full | the Neo Geo (AES pad, MVS panel): A red, B yellow, C green, D blue | body black, dim grey `303030`; A west red `FF0000`, B south yellow `FFC000`, C north green `00C000`, D east blue `0030FF` |
+| Red Trio | 30 | Full | the first Japanese Mega Drive pad: red letters on A B C, a blue Start | body black, dim grey `303030`; A south, B east, C R2 red `E00000`; Start blue `0030FF` |
+| Black Six | 31 | Full | the black six-button pads (Mega Drive, Genesis, the black Saturn) | body black, dim grey `303030`; A south, B east, C R2 white `C0C0C0`; X west, Y north, Z R1 grey `606060` |
+| Violet Six | 32 | Full | the first grey Japanese Saturn pad: blue-violet buttons | body grey `505050`; A B C X Y Z and Start violet `5028E0` |
+| Pastels | 33 | Full | the white Japanese Saturn pad | body white `707070`; A south green `00C040`, B east yellow `FFC000`, C R2 blue `0060FF`; X Y Z (west, north, R1) light grey `B0B0B0`; L and R (L1, L2) and Start pink `FF60A0` |
+
+**The Sega and Neo Geo sets** (owner, 2026-10-28, round 20: "we
+forgot to add themes for 3 and 6 main buttons (Sega) and Neo Geo").
+Codes 29 to 33. The logical buttons of each pad's letters:
+
+- **A B C, X Y Z** (Sega): A south, B east, C R2; X west, Y north,
+  Z R1. On the factory map that is the pad's two rows: B1 B2 R2 under
+  B3 B4 R1. The all-button pads with a Sega layout print the labels
+  there, and the Mega Drive Mini's USB pad mode reads them so. The
+  Saturn's L and R are on L1 and L2, the two keys left over.
+- **A B C D** (Neo Geo): A west, B south, C north, D east, as the
+  NEOGEO mini's pad (a diamond: A left, B bottom, C top, D right) and
+  its USB pad mode. On the factory map: B3 A, B4 C on top; B1 B, B2 D
+  below, the usual layout for the four-button fighting games on an
+  eight-button stick. One row (A B C D across B3 B4 R1 L1) was the
+  other choice; a user who wants it maps the row to west, south,
+  north, east, and the colours follow.
+
+One set for each pad that looks different. The Genesis and the
+European three-button pads (black buttons) and the black Saturn pad
+have no own set: they are dark, so `Black Six` stands for them with
+lit buttons. A black body is a dim grey `303030`, because black reads
+as off. Start has no LED on the S16, so Start's colour shows on other
+models only.
 
 The owner wants every set in M3 (2026-10-28). Each set is one small
-table in `pad-lights` (`sets.rs`, `colour_set`: a body colour and up to
-six button colours), so the flash cost is small. Two names differ from
+table in `pad-lights` (`sets.rs`, `colour_set`: a body colour and a few
+button colours; Pastels has the most, nine), so the flash cost is small. Two names differ from
 the first proposal, because they are parts of product names: `Pocket`
 is `Dot Matrix`, `Cube` is `Indigo`.
 

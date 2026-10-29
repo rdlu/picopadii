@@ -55,6 +55,19 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **Sega and Neo Geo colour sets** (owner, round 20: "we forgot to
+  add themes for 3 and 6 main buttons (Sega) and Neo Geo"). Builder
+  choices: five full sets, codes 29 to 33: `Arcade Four` (Neo Geo),
+  `Red Trio` (the first Japanese Mega Drive pad), `Black Six` (the
+  black six-button pads), `Violet Six` (the first grey Japanese
+  Saturn pad), `Pastels` (the white Japanese Saturn pad). Sega's A B C
+  are south, east and R2, X Y Z west, north and R1: the two rows B1
+  B2 R2 and B3 B4 R1 of the factory map. The Neo Geo's A B C D are
+  west, south, north and east, as the NEOGEO mini's pad. The Saturn's
+  L and R are L1 and L2. The black pads get lit buttons (black reads
+  as off), and a black body is a dim grey. The colours are a first
+  guess for the next round. Details in the
+  [M3 plan](m3-plan.md#console-colour-sets).
 - **The rumble speed** (owner, round 20 R2 and R3 on 7350c82): the
   blink options look right, "but I was expecting faster speeds for
   both" (rate and depth). The fast effects look right but are too slow

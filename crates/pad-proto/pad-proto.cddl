@@ -171,7 +171,8 @@ led-effect = &(pressed: 0, static: 1, rainbow: 2, chase: 3, ripple: 4)
 colour-set = &(four-colours: 16, symbols: 17, lavender: 18, grape: 19,
                clear-purple: 20, glacier: 21, clear-pink: 22,
                dot-matrix: 23, brick: 24, primary: 25, big-green: 26,
-               indigo: 27, jewels: 28)
+               indigo: 27, jewels: 28, arcade-four: 29, red-trio: 30,
+               black-six: 31, violet-six: 32, pastels: 33)
 effect-speed = [led-effect, uint .le 100]          ; the speed in percent
 led-colours = [0] / [1, colour-set] / [2, slot]    ; default, a set, a custom preset
 old-led-code = led-effect / colour-set

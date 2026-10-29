@@ -235,8 +235,9 @@ fn the_colour_keys_step_the_colours() {
     press(&mut l, &mut cfg, keys::B1);
     assert_eq!(cfg.global.led_colours, None);
     assert!(!cfg.unsaved());
+    // Back from "From profile": the last colour set.
     let out = press(&mut l, &mut cfg, keys::B1);
-    assert_eq!(out.message, Some(Message::Colour(Some(LedColours::Set(ColourSet::Jewels)))));
+    assert_eq!(out.message, Some(Message::Colour(Some(LedColours::Set(ColourSet::Pastels)))));
     assert_eq!(cfg.global.led_effect, None);
     assert_eq!(Message::Colour(Some(LedColours::Set(ColourSet::ClearPurple))).text().1.as_str(), "Clear Purple");
 }
