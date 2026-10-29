@@ -635,7 +635,7 @@ presets (only the counters started again).
 | R1. Lightning, real rumble | pass |
 | R2. Fire, strong and weak | pass |
 | R3. Glacier melt | pass |
-| R3. Earthquake | **fail: "similar"** at 15 % and 100 % (`tools/rumble.py`). The strength set only the shake depth; the fast ripple looks the same at every strength. Fixed after the round: the strength now also sets the ripple's speed and the rings' light, and the shake is deeper (not linear, up to 220 of 255). Test again |
+| R3. Earthquake | **fail: "similar"** at 15 % and 100 % (`tools/rumble.py`). The strength set only the shake depth; the fast ripple looks the same at every strength. Fixed after the round: the strength now also sets the ripple's speed and the rings' light, and the shake is deeper (not linear, up to 220 of 255). **Pass on 6cef3da**: "much better now!" |
 | R4. Speed (Fire, 0 and 100) | pass |
 | P1, P2, P8, P9. A list pick keeps | pass |
 | K1. Drop it | `padctl revert`: done |
