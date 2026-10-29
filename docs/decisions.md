@@ -26,9 +26,21 @@ A game launcher (ES-DE or another game GUI) runs gamepadii at each
 game start. gamepadii puts a temporary profile in the game slot (RAM
 only) and clears it after the game.
 
-- **The theme in a profile.** The OLED theme becomes a profile field.
-  The global theme is the fallback, as with the LEDs. The game slot can
-  then carry a theme.
+- **A game screen, not the OLED theme** (owner, corrected the same
+  day). The OLED theme stays global. A game profile carries a *game
+  screen*: a logo, a large and a small font, the game name, a short
+  text that gamepadii defines (subtitle, system, year), and an action
+  label for each button. The game screen can show the action map in
+  place of the button map, or the logo with the name and the text in
+  the small font. It can hide the other status marks to make room.
+  Proposal, to confirm before a build:
+  - the fonts are the pad's built-in fonts, picked by key (the pad's
+    choice list names them); no font upload;
+  - the logo is a 1-bit bitmap, at most 128×64 (1 KB);
+  - an action label has a short form for a map cell and a long form
+    ("LP - Low Punch") for a list;
+  - the game screen is a section of the game slot (RAM only, about
+    2 KB), so it costs no flash; stored profiles do not carry it yet.
 - **The game slot stays through a mode restart.** The restart hand-off
   carries it, as it carries the unsaved sections now. The buttons need
   no translation: a key action names a button by its position (South,
@@ -36,10 +48,7 @@ only) and clears it after the game.
   position into its own report. The keyboard mode uses its own keymap.
 - **No one-message "play" request now.** Hello, then Begin, Put and
   Apply are enough: the game loads at the same time.
-- **Game screen content, later.** A game logo and action labels (for
-  example "LP - Low Punch") for the OLED. They go in a section that
-  Put and Apply carry with the game profile. The shape is not designed
-  yet. gamepadii gets it when it is.
+- **The game screen is built later.** gamepadii reviews its shape first.
 
 **pad-client: one host client for padctl and gamepadii** ([§8.11](design/control-channel.md#811-the-transport-in-m2-2026-10-26); owner OK, with gamepadii)
 
