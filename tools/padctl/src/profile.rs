@@ -59,43 +59,15 @@ pub fn validate(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Res
     rec.resolve(Slot::Stored(n), model).map_err(|e| format!("{}", e.named(board)))
 }
 
-/// `LastWins` as `last-wins`.
-fn kebab(debug: String) -> String {
-    let mut out = String::new();
-    for (i, c) in debug.chars().enumerate() {
-        if c.is_ascii_uppercase() && i > 0 {
-            out.push('-');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
-}
-
-/// A key action: `south`, `dpad-up`, `turbo`, `socd-cycle`.
-fn action(a: KeyAction) -> String {
-    match a {
-        KeyAction::Button(b) => b.name().into(),
-        KeyAction::Dpad(d) => format!("dpad-{}", kebab(format!("{d:?}"))),
-        KeyAction::None
-        | KeyAction::Turbo
-        | KeyAction::SocdCycle
-        | KeyAction::DpadCycle
-        | KeyAction::BrightnessDown
-        | KeyAction::BrightnessUp
-        | KeyAction::LedEffectCycle
-        | KeyAction::ProfilePrev
-        | KeyAction::ProfileNext => kebab(format!("{a:?}")),
-    }
-}
-
 /// The profile's fields as `get global`'s lines.
 pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result<Vec<crate::global::Line>, String> {
     let p = validate(rec, n, board, model)?;
     let d = factory_default(model);
     let sparse = p.to_sparse_record(model);
     let keys = |k: usize| format!("{k} keys");
-    let socd = |p: &Profile| kebab(format!("{:?}", SocdCode::from(p.settings.socd)));
-    let dpad = |p: &Profile| kebab(format!("{:?}", DpadModeCode::from(p.settings.dpad_mode)));
+    let socd = |p: &Profile| SocdCode::from(p.settings.socd).key().to_string();
+    let dpad = |p: &Profile| DpadModeCode::from(p.settings.dpad_mode).key().to_string();
+    let action = |a: KeyAction| a.key().to_string();
     let mode =
         |p: &Profile| p.mode.map_or_else(|| "global default".to_string(), |m| crate::global::mode_name(m).into());
     let effect = |p: &Profile| p.led_effect.map_or_else(|| "global fallback".to_string(), leds::show_choice);

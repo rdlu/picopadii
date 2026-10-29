@@ -3,12 +3,13 @@
 //! preset's colour map. Round 18: the effect and the colours are two
 //! settings.
 //!
-//! - An effect: its name ([`LedEffect::name`]) with case, spaces, `-`
+//! - An effect: its key ([`LedEffect::key`]) with case, spaces, `-`
 //!   and `_` ignored (`ripple`), or its code (`4`); a speed after a colon
 //!   (`chase:80`, percent; 50 if not given).
 //! - Colours: `default-colours` (the idle blue and the white press), a
-//!   colour set by name (`four-colours`, `Lavender`) or code (`18`), or
+//!   colour set by key (`four-colours`, `Lavender`) or code (`18`), or
 //!   `custom:<slot>` (a preset, 0-based, below 16).
+//! - padctl prints each value by its key (pad-config `Keyed`).
 //! - A colour: `#RRGGBB`, `0xRRGGBB` or `RRGGBB`.
 //! - A key: the board's input name (`b1`, `left`, `turbo`), case
 //!   ignored, as pad-config's errors name keys.
@@ -25,17 +26,12 @@ fn squash(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, ' ' | '-' | '_')).flat_map(char::to_lowercase).collect()
 }
 
-/// A name as padctl writes it: `four-colours`.
-pub fn cli(name: &str) -> String {
-    name.to_lowercase().replace(' ', "-")
-}
-
 fn effect_names() -> String {
-    LedEffect::ALL.into_iter().map(|e| cli(e.name())).collect::<Vec<_>>().join(", ")
+    LedEffect::ALL.map(LedEffect::key).join(", ")
 }
 
 fn set_names() -> String {
-    ColourSet::ALL.into_iter().map(|s| cli(s.name())).collect::<Vec<_>>().join(", ")
+    ColourSet::ALL.map(ColourSet::key).join(", ")
 }
 
 /// An effect by name or code, without a speed.
@@ -47,12 +43,12 @@ pub fn effect(v: &str) -> Result<LedEffect, String> {
             .find(|e| e.code() == code)
             .ok_or_else(|| format!("{v:?}: no effect has the code {code}"));
     }
-    if ColourSet::ALL.into_iter().any(|c| squash(c.name()) == s) {
+    if ColourSet::ALL.into_iter().any(|c| squash(c.key()) == s) {
         return Err(format!("{v:?}: a colour set, not an effect (set it as the colours)"));
     }
     LedEffect::ALL
         .into_iter()
-        .find(|e| squash(e.name()) == s)
+        .find(|e| squash(e.key()) == s)
         .ok_or_else(|| format!("{v:?}: not an effect ({})", effect_names()))
 }
 
@@ -77,7 +73,7 @@ pub fn colour_set(v: &str) -> Result<ColourSet, String> {
     }
     ColourSet::ALL
         .into_iter()
-        .find(|c| squash(c.name()) == s)
+        .find(|c| squash(c.key()) == s)
         .ok_or_else(|| format!("{v:?}: not a colour set ({})", set_names()))
 }
 
@@ -121,10 +117,7 @@ pub fn rgb(v: &str) -> Result<Rgb, String> {
 
 /// What the strength changes in a blink: `both`, `rate` or `depth`.
 pub fn blink_by(v: &str) -> Result<BlinkBy, String> {
-    BlinkBy::ALL
-        .into_iter()
-        .find(|b| b.name().eq_ignore_ascii_case(v.trim()))
-        .ok_or_else(|| format!("{v:?}: both, rate or depth"))
+    BlinkBy::from_key(&v.trim().to_lowercase()).ok_or_else(|| format!("{v:?}: both, rate or depth"))
 }
 
 /// The rumble effect's keys, for the messages.
@@ -187,7 +180,7 @@ pub fn show_rumble_colour(c: RumbleColour) -> String {
 
 /// A `BlinkBy` as `set` takes it: `both`, `rate`, `depth`.
 pub fn show_blink_by(b: BlinkBy) -> String {
-    b.name().to_lowercase()
+    b.key().into()
 }
 
 /// A key of `model` by the board's input name.
@@ -211,7 +204,7 @@ pub fn show_rgb(c: Rgb) -> String {
 
 /// An effect and its speed: `chase:80`, as `set` takes it.
 pub fn show_effect(e: EffectSpeed) -> String {
-    format!("{}:{}", cli(e.effect.name()), e.speed)
+    format!("{}:{}", e.effect.key(), e.speed)
 }
 
 /// An effect setting: `chase:80`, or `custom:3 (the preset's old
@@ -228,7 +221,7 @@ pub fn show_choice(e: EffectChoice) -> String {
 pub fn show_colours(c: LedColours) -> String {
     match c {
         LedColours::Default => "default-colours".into(),
-        LedColours::Set(s) => cli(s.name()),
+        LedColours::Set(s) => s.key().into(),
         LedColours::Custom(n) => format!("custom:{n}"),
     }
 }

@@ -550,14 +550,7 @@ fn unexpected(to: &str, got: &impl core::fmt::Debug) -> ClientError {
 
 /// The CDDL name of a mode.
 pub fn mode_name(m: Option<InputMode>) -> &'static str {
-    match m {
-        Some(InputMode::XInput) => "xinput",
-        Some(InputMode::Hid) => "hid",
-        Some(InputMode::Keyboard) => "keyboard",
-        Some(InputMode::Switch) => "switch",
-        Some(InputMode::Learn) => "learn",
-        None => "unknown",
-    }
+    m.map_or("unknown", InputMode::key)
 }
 
 /// A random u16 from the std hasher's keys (no dependency): the nonce

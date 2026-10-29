@@ -76,13 +76,6 @@ pub fn mode_name(m: InputMode) -> &'static str {
     pad_client::mode_name(Some(m))
 }
 
-fn sidebar_name(s: Sidebar) -> &'static str {
-    match s {
-        Sidebar::Text => "text",
-        Sidebar::Icons => "icons",
-    }
-}
-
 /// One line of `get global`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Line {
@@ -100,7 +93,7 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
     let sparse = g.to_sparse_record(model);
     let theme_own = || "theme's own".to_string();
     let opt_bool = |v: Option<bool>| v.map_or_else(theme_own, |b| b.to_string());
-    let opt_side = |v: Option<Sidebar>| v.map_or_else(theme_own, |s| sidebar_name(s).to_string());
+    let opt_side = |v: Option<Sidebar>| v.map_or_else(theme_own, |s| s.key().to_string());
     let keys = |n: usize| format!("{n} keys");
     let line =
         |field, value: String, is_set: bool, default: String| Line { field, value, set: is_set.then_some(default) };
@@ -213,9 +206,7 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         "sidebar" => {
             rec.sidebar = match value {
                 "default" => None,
-                "text" => Some(Sidebar::Text),
-                "icons" => Some(Sidebar::Icons),
-                _ => return Err(bad(format!("{value:?}: text, icons or default"))),
+                _ => Some(Sidebar::from_key(value).ok_or_else(|| bad(format!("{value:?}: text, icons or default")))?),
             }
         }
         "led_brightness" => rec.led_brightness = if clear { None } else { Some(num(value).map_err(bad)?) },
@@ -224,13 +215,14 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         "default_mode" => {
             rec.default_mode = match value {
                 "default" => None,
-                "xinput" => Some(InputMode::XInput),
-                "hid" => Some(InputMode::Hid),
-                "keyboard" => Some(InputMode::Keyboard),
-                "switch" => Some(InputMode::Switch),
-                // Learn mode has no channel: the PC could not set it back.
-                "learn" => return Err(bad("learn is not a default mode (it has no control channel)".into())),
-                _ => return Err(bad(format!("{value:?}: xinput, hid, keyboard, switch or default"))),
+                _ => match InputMode::from_key(value) {
+                    // Learn mode has no channel: the PC could not set it back.
+                    Some(InputMode::Learn) => {
+                        return Err(bad("learn is not a default mode (it has no control channel)".into()));
+                    }
+                    Some(m @ (InputMode::XInput | InputMode::Hid | InputMode::Keyboard | InputMode::Switch)) => Some(m),
+                    None => return Err(bad(format!("{value:?}: xinput, hid, keyboard, switch or default"))),
+                },
             }
         }
         "turbo_rate" => rec.turbo_rate = if clear { None } else { Some(num(value).map_err(bad)?) },
