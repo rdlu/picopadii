@@ -14,6 +14,8 @@
 //! - `choices`: the pad's choice lists (`ListChoices`, 2026-10-29), in
 //!   [`leds`].
 //! - [`preset`]: the custom LED presets: `list`, `get`, `put`, `clear`.
+//! - [`game`]: the game slot: `put`, `get`, `clear` (for a hardware
+//!   round; gamepadii is the real client).
 //! - [`leds`]: the LED values as text, both ways.
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
 //! - [`find`]: the candidates in sysfs by VID:PID, and the inputs of the
@@ -27,6 +29,7 @@
 //! validation pad-config's.
 
 pub mod find;
+pub mod game;
 pub mod global;
 pub mod leds;
 pub mod preset;

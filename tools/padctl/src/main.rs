@@ -17,6 +17,9 @@
 //! padctl preset get N       preset slot N's fields and colours
 //! padctl preset put N F=V   write preset slot N (name pressed colours), then save
 //! padctl preset clear N     empty preset slot N, then save
+//! padctl game put SRC        the game slot (RAM only) from `profile N` or a CBOR file
+//! padctl game get            the game slot's fields, or "not set"
+//! padctl game clear          ClearGameSlot: the active profile runs again
 //! padctl save [--force]     save the RAM config to the flash
 //! padctl revert             drop the unsaved changes (the flash's config again)
 //! ```
@@ -34,7 +37,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{preset, profile, status};
+use padctl::{game, preset, profile, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -77,6 +80,10 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       colours=KEY:#RRGGBB,... (KEY: b1, left, turbo...; all:#RRGGBB for every key; a later
               entry wins; none: all dark)
   preset clear SLOT           empty a preset slot, then save [--no-save] [--force]
+  game put profile SLOT|FILE  put the game slot (RAM only, never saved) from a profile slot, or from
+                              a file with a ProfileRecord's CBOR
+  game get                    the game slot's fields, or \"not set\"
+  game clear                  clear the game slot: the active profile runs again
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)";
 
@@ -380,6 +387,32 @@ fn preset_clear(sys: &Path, slot: &str, opts: global::SetOptions) -> Result<(), 
     Ok(())
 }
 
+/// `game put`, `game get` (no source, not clear) and `game clear`.
+fn game_cmd(sys: &Path, src: Option<game::Source>, clear: bool) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
+    let rec = if clear {
+        game::clear(&mut f.client, &f.info, &mut seq)?;
+        println!("game slot cleared: the active profile runs");
+        None
+    } else if let Some(src) = src {
+        Some(game::put(&mut f.client, &f.info, &mut seq, &src, &mut |s| println!("{s}"))?)
+    } else {
+        game::read(&mut f.client, &f.info, &mut seq)?.0
+    };
+    match rec {
+        Some(rec) => {
+            println!("game slot (RAM only; a mode restart keeps it, a plug-out clears it):");
+            print!("{}", global::show(&profile::lines(&rec, 0, board, model)?));
+        }
+        None if !clear => println!("game slot: not set"),
+        None => {}
+    }
+    let s = f.client.status().map_err(|e| format!("Status: {e}"))?;
+    println!("status: game-slot flag {}", if s.flags & status_flags::GAME_SLOT != 0 { "on" } else { "off" });
+    Ok(())
+}
+
 fn save(sys: &Path, force: bool) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     match global::save(&mut f.client, &f.info, &mut seq, force, &mut |s| println!("{s}"))? {
@@ -439,6 +472,9 @@ fn run(args: &[String]) -> Result<(), String> {
         ["preset", "get", slot] => preset_get(&sys, slot),
         ["preset", "put", slot, edits @ ..] => preset_put(&sys, slot, &owned(edits), opts),
         ["preset", "clear", slot] => preset_clear(&sys, slot, opts),
+        ["game", "put", src @ ..] => game_cmd(&sys, Some(game::source(src)?), false),
+        ["game", "get"] => game_cmd(&sys, None, false),
+        ["game", "clear"] => game_cmd(&sys, None, true),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
         _ => Err(USAGE.into()),
