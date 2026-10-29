@@ -17,9 +17,9 @@ use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
 use pad_proto::pad_config::{
-    BlinkBy, ColourSet, DEFAULT_RUMBLE_COLOUR, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord,
-    OldLedRef, OldLedSetting, ProfileRecord, Rgb, RumbleLeds, SectionId, Slot, decode_section, encode_section,
-    factory_default,
+    BlinkBy, ColourSet, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord, OldLedRef, OldLedSetting,
+    ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId, Slot, SolidColour, decode_section,
+    encode_section, factory_default,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
@@ -53,6 +53,8 @@ fn info() -> PadInfo {
         name_len: 16,
         staging_len: 4096,
         led_preset_count: 16,
+        unsaved_sections: Some(16),
+        staged_sections: Some(40),
     }
 }
 
@@ -158,34 +160,64 @@ fn colours_and_rumble() {
     for bad in ["#40C0B", "#40C0B0FF", "red", "#GGGGGG", ""] {
         assert!(leds::rgb(bad).is_err(), "{bad}");
     }
-    let teal = DEFAULT_RUMBLE_COLOUR;
-    for (text, want) in [
-        ("off", RumbleLeds::Off),
-        ("Dim", RumbleLeds::Dim),
-        ("colour", RumbleLeds::Colour(teal)),
-        ("color", RumbleLeds::Colour(Rgb(0x40_C0B0))),
-        ("colour:#102030", RumbleLeds::Colour(Rgb(0x10_2030))),
-        ("colour:0x102030", RumbleLeds::Colour(Rgb(0x10_2030))),
-        ("blink-off", RumbleLeds::BlinkOff(BlinkBy::Both)),
-        ("blink-off:rate", RumbleLeds::BlinkOff(BlinkBy::Rate)),
-        ("blink-dim:depth", RumbleLeds::BlinkDim(BlinkBy::Depth)),
-        ("blink-colour", RumbleLeds::BlinkColour(BlinkBy::Both, teal)),
-        ("blink-colour:#FF0000", RumbleLeds::BlinkColour(BlinkBy::Both, Rgb(0xFF_0000))),
-        ("blink-colour:#FF0000:rate", RumbleLeds::BlinkColour(BlinkBy::Rate, Rgb(0xFF_0000))),
-        ("blink-colour:depth", RumbleLeds::BlinkColour(BlinkBy::Depth, teal)),
-        ("blink-set:lavender", RumbleLeds::BlinkSet(BlinkBy::Both, ColourSet::Lavender)),
-        ("blink-set:jewels:rate", RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Jewels)),
-        ("fast:ripple", RumbleLeds::Fast(LedEffect::Ripple)),
-    ] {
-        assert_eq!(leds::rumble(text), Ok(want), "{text}");
-        // Shown as `set` takes it.
-        assert_eq!(leds::rumble(&leds::show_rumble(want)), Ok(want), "{text}");
+    // The rumble effects and colours by key (2026-10-29), case ignored, or
+    // by code; shown as `set` takes them.
+    for e in RumbleEffect::ALL {
+        assert_eq!(leds::rumble_effect(e.key()), Ok(e.code()));
+        assert_eq!(leds::rumble_effect(&e.key().to_uppercase()), Ok(e.code()));
+        assert_eq!(leds::show_rumble_effect(e.code()), e.key());
     }
-    for bad in ["bright", "off:#102030", "colour:#1020", "", "blink-off:fast", "blink-set", "fast", "blink-dim:a:b"] {
-        assert!(leds::rumble(bad).is_err(), "{bad}");
+    assert_eq!(leds::rumble_effect("10"), Ok(RumbleEffect::GlacierMelt.code()));
+    assert_eq!(leds::rumble_effect("200"), Ok(200), "a newer firmware's code goes as it is");
+    assert!(leds::show_rumble_effect(200).starts_with("200"));
+    for c in SolidColour::ALL {
+        assert_eq!(leds::rumble_colour(c.key()), Ok(RumbleColour::Solid(c.code())));
+        assert_eq!(leds::show_rumble_colour(RumbleColour::Solid(c.code())), c.key());
     }
-    assert_eq!(leds::show_rumble(RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR)), "colour:#40C0B0");
-    assert_eq!(leds::show_rumble(RumbleLeds::BlinkOff(BlinkBy::Both)), "blink-off");
+    assert_eq!(leds::rumble_colour("own"), Ok(RumbleColour::Own));
+    assert_eq!(leds::rumble_colour("#102030"), Ok(RumbleColour::Exact(Rgb(0x10_2030))));
+    assert_eq!(leds::rumble_colour("4"), Ok(RumbleColour::Solid(4)));
+    assert_eq!(leds::show_rumble_colour(RumbleColour::Exact(Rgb(0x10_2030))), "#102030");
+    assert_eq!(leds::show_rumble_colour(RumbleColour::Own), "own");
+    for bad in ["bright", "blink-off", "fast:ripple", "", "300"] {
+        assert!(leds::rumble_effect(bad).is_err(), "{bad}");
+    }
+    for bad in ["lavender", "#1020", "", "300"] {
+        assert!(leds::rumble_colour(bad).is_err(), "{bad}");
+    }
+    assert_eq!(leds::blink_by("Rate"), Ok(BlinkBy::Rate));
+    assert_eq!(leds::show_blink_by(BlinkBy::Depth), "depth");
+}
+
+/// `padctl choices`: the kind by name or code; each entry on a line with
+/// its code, key, name and what the pad says of it.
+#[test]
+fn the_choice_lists() {
+    assert_eq!(leds::choice_kind("rumble-effects"), Ok(0));
+    assert_eq!(leds::choice_kind("Rumble_Colours"), Ok(1));
+    assert_eq!(leds::choice_kind("7"), Ok(7));
+    assert!(leds::choice_kind("leds").is_err());
+    let all = |kind| {
+        let mut out = Vec::new();
+        let mut first = 0;
+        loop {
+            let l = pad_proto::choices::list(ListChoices { kind, first });
+            out.extend(l.entries.iter().cloned());
+            match l.next {
+                Some(n) => first = n,
+                None => return out,
+            }
+        }
+    };
+    let text = leds::show_choices(&all(0));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 11);
+    assert!(lines[3].contains("blink") && lines[3].contains("uses colour blink_by speed"), "{}", lines[3]);
+    assert!(lines[8].contains("lightning") && lines[8].contains("own colour white"), "{}", lines[8]);
+    assert!(lines[0].contains("uses nothing"), "{}", lines[0]);
+    let text = leds::show_choices(&all(1));
+    assert!(text.lines().next().unwrap().contains("teal") && text.contains("#40C0B0"), "{text}");
+    assert_eq!(leds::show_choices(&[]), "none (the pad does not have this kind)\n");
 }
 
 #[test]
@@ -207,14 +239,34 @@ fn profile_slots_and_edits() {
     let mut r = ProfileRecord::default();
     profile::set(&mut r, "led_effect=rainbow").unwrap();
     profile::set(&mut r, "led_colours=lavender").unwrap();
-    profile::set(&mut r, "rumble_leds=colour:#FF8000").unwrap();
+    profile::set(&mut r, "rumble_colour=#FF8000").unwrap();
     assert_eq!(r.led_effect, Some(EffectSpeed::new(LedEffect::Rainbow)));
     assert_eq!(r.led_colours, Some(LedColours::Set(ColourSet::Lavender)));
-    assert_eq!(r.rumble_leds, Some(RumbleLeds::Colour(Rgb(0xFF_8000))));
+    // One part each: the other parts stay.
+    let exact = RumbleColour::Exact(Rgb(0xFF_8000));
+    assert_eq!(r.rumble, Some(Rumble { colour: exact, ..Rumble::DEFAULT }.to_record()));
+    profile::set(&mut r, "rumble_effect=fire").unwrap();
+    profile::set(&mut r, "rumble_blink_by=depth").unwrap();
+    let fire = Rumble { effect: RumbleEffect::Fire.code(), colour: exact, blink_by: BlinkBy::Depth };
+    assert_eq!(r.rumble, Some(fire.to_record()));
+    profile::set(&mut r, "rumble_colour=default").unwrap();
+    assert_eq!(r.rumble, Some(Rumble { colour: RumbleColour::Own, ..fire }.to_record()));
     profile::set(&mut r, "led_effect=default").unwrap();
     profile::set(&mut r, "led_colours=default").unwrap();
-    profile::set(&mut r, "rumble_leds=default").unwrap();
-    assert_eq!((r.led_effect, r.led_colours, r.rumble_leds), (None, None, None));
+    profile::set(&mut r, "rumble_effect=default").unwrap();
+    profile::set(&mut r, "rumble_blink_by=default").unwrap();
+    assert_eq!((r.led_effect, r.led_colours, r.rumble), (None, None, None), "all default: no field");
+    // An old field 12 (an older firmware's record) goes to field 16; its
+    // teal is the solid Teal (FIELDS.md, the mapping).
+    r.rumble_leds = Some(RumbleLeds::BlinkColour(BlinkBy::Rate, Rgb(0x40_C0B0)));
+    profile::set(&mut r, "rumble_effect=blink-dim").unwrap();
+    let want = Rumble {
+        effect: RumbleEffect::BlinkDim.code(),
+        colour: RumbleColour::Solid(SolidColour::Teal.code()),
+        blink_by: BlinkBy::Rate,
+    };
+    assert_eq!((r.rumble_leds, r.rumble), (None, Some(want.to_record())));
+    r.rumble = None;
     profile::set(&mut r, "rumble_speed=80").unwrap();
     assert_eq!(r.rumble_speed, Some(80));
     profile::set(&mut r, "rumble_speed=0").unwrap();
@@ -227,7 +279,10 @@ fn profile_slots_and_edits() {
         "led_effect",
         "led_effect=nope",
         "led_colours=rainbow",
-        "rumble_leds=loud",
+        "rumble_leds=dim",
+        "rumble_effect=loud",
+        "rumble_colour=lavender",
+        "rumble_blink_by=fast",
         "rumble_speed=101",
         "rumble_speed=fast",
     ] {
@@ -564,44 +619,59 @@ fn put_preset(sim: Sim, n: u8, e: &[&str]) -> (Sim, Result<preset::PutOutcome, S
     (c.dev, r)
 }
 
-/// Round 18, R4: the teal rumble colour. The bytes sent are pad-config's
-/// golden profile with `{12: [2, 0x40C0B0]}`.
+/// 2026-10-29: Lightning in red at speed 80. The bytes sent are
+/// pad-config's golden `profile-rumble-split-s16` (`{15: 80, 16: {0: 8,
+/// 1: 2}}`).
 #[test]
-fn set_profile_rumble_colour_sends_the_golden_record() {
-    let (sim, r, log) = set_profile(Sim::new(), 0, &["rumble_leds=colour"]);
+fn set_profile_rumble_sends_the_golden_record() {
+    let edits = ["rumble_effect=lightning", "rumble_colour=red", "rumble_speed=80"];
+    let (sim, r, log) = set_profile(Sim::new(), 0, &edits);
     let out = r.unwrap();
     assert!(out.written);
     assert_eq!(out.saved, Saved::Saved);
     assert_eq!(sim.requests, ["GetSection", "Begin", "Put", "Apply", "Save", "GetSection"]);
-    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-rumble-colour-s16.cbor"))]);
-    assert_eq!(out.after.rumble_leds, Some(RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR)));
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-rumble-split-s16.cbor"))]);
+    let want = Rumble { colour: RumbleColour::Solid(SolidColour::Red.code()), ..Rumble::of(RumbleEffect::Lightning) };
+    assert_eq!(out.after.rumble, Some(want.to_record()));
     assert_eq!(sim.flash, sim.ram, "saved");
     assert!(log.iter().any(|l| l.contains("saved to flash")), "{log:?}");
 
-    // Read back as `get profile` shows it: set, the default blink off
-    // (round 18).
+    // Read back as `get profile` shows it: set, with the defaults.
     let (board, model) = s16();
     let lines = profile::lines(&out.after, 0, board, model).unwrap();
-    let l = lines.iter().find(|l| l.field == "rumble_leds").unwrap();
-    assert_eq!((l.value.as_str(), l.set.as_deref()), ("colour:#40C0B0", Some("blink-off")));
+    let line = |f: &str| {
+        let l = lines.iter().find(|l| l.field == f).unwrap();
+        (l.value.clone(), l.set.clone())
+    };
+    assert_eq!(line("rumble_effect"), ("lightning".into(), Some("blink".into())));
+    assert_eq!(line("rumble_colour"), ("red".into(), Some("own".into())));
+    assert_eq!(line("rumble_blink_by"), ("both".into(), None));
 
-    // Dim (the old default) is now a value of its own; then back to the
-    // default: the field is gone from the record.
-    let (sim, r, _) = set_profile(sim, 0, &["rumble_leds=dim"]);
-    assert_eq!(r.unwrap().after.rumble_leds, Some(RumbleLeds::Dim));
-    let (sim, r, _) = set_profile(sim, 0, &["rumble_leds=default"]);
+    // Back to the defaults: the field is gone from the record.
+    let (sim, r, _) = set_profile(sim, 0, &["rumble_effect=default", "rumble_colour=default"]);
     r.unwrap();
-    assert_eq!(sim.profile(0).rumble_leds, None, "blink off is the default: not in the full record");
+    assert_eq!(sim.profile(0).rumble, None, "the default blink is not in the full record");
 }
 
-/// Round 18: a blink toward the teal. The bytes sent are pad-config's
-/// golden `profile-rumble-blink-s16` (`{12: [5, 0, 0x40C0B0]}`).
+/// A record from an older firmware with the old field 12 (pad-config's
+/// golden `profile-rumble-blink-s16`, `{12: [5, 0, 0x40C0B0]}`): `get
+/// profile` shows it mapped (a blink in teal); an edit writes field 16.
 #[test]
-fn set_profile_rumble_blink_sends_the_golden_record() {
-    let (sim, r, _) = set_profile(Sim::new(), 0, &["rumble_leds=blink-colour"]);
-    let out = r.unwrap();
-    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-rumble-blink-s16.cbor"))]);
-    assert_eq!(out.after.rumble_leds, Some(RumbleLeds::BlinkColour(BlinkBy::Both, DEFAULT_RUMBLE_COLOUR)));
+fn an_old_rumble_field_is_shown_and_mapped() {
+    let mut sim = Sim::new();
+    sim.ram.insert(SectionId::Profile(0), config_fixture("profile-rumble-blink-s16.cbor"));
+    sim.flash = sim.ram.clone();
+    let (board, model) = s16();
+    let old = sim.profile(0);
+    let lines = profile::lines(&old, 0, board, model).unwrap();
+    let value = |f: &str| lines.iter().find(|l| l.field == f).unwrap().value.clone();
+    assert_eq!((value("rumble_effect"), value("rumble_colour")), ("blink".into(), "teal".into()));
+    let (sim, r, _) = set_profile(sim, 0, &["rumble_blink_by=rate"]);
+    r.unwrap();
+    let want =
+        Rumble { colour: RumbleColour::Solid(SolidColour::Teal.code()), blink_by: BlinkBy::Rate, ..Rumble::DEFAULT };
+    let p = sim.profile(0);
+    assert_eq!((p.rumble_leds, p.rumble), (None, Some(want.to_record())));
 }
 
 /// Round 18, L8: a profile takes the colours of custom preset 0. The
@@ -739,13 +809,15 @@ fn get_profile_shows_every_field() {
             "led_effect",
             "led_colours",
             "turbo",
-            "rumble_leds",
+            "rumble_effect",
+            "rumble_colour",
+            "rumble_blink_by",
             "rumble_speed"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");
     let t = global::show(&lines);
-    assert!(t.contains("global fallback") && t.contains("blink-off") && t.contains("turbo"), "{t}");
+    assert!(t.contains("global fallback") && t.contains("blink") && t.contains("turbo"), "{t}");
     // An empty slot reads as None.
     let (rec, _) = profile::read(&mut c, &info(), &mut Seq::new(9), 5).unwrap();
     assert_eq!(rec, None);

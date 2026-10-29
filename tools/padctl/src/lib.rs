@@ -2,14 +2,17 @@
 //! §8.11), for what a flash round and the owner need: `Hello`, `Status`,
 //! `Restart` and `Restart { into: Bootsel }`, `SetMode`, the global settings, a
 //! profile's LED fields and the custom LED presets (`GetSection`,
-//! `Begin`/`Put`/`Apply`, `Save`, `Revert`, `ListLedPresets`,
+//! `Begin`/`Put`/`Apply`, `Save`, `Revert`, `ListLedPresets`, `ListChoices`,
 //! `ClearLedPreset`).
 //!
 //! - [`global`]: the Global record's fields by name, the edits, and the
 //!   `get global` / `set global` flows; the write-and-save step that
 //!   every `set` shares.
 //! - [`profile`]: a profile slot's fields, and `get profile` /
-//!   `set profile` (`leds`, `rumble_leds`, `rumble_speed`).
+//!   `set profile` (the LED fields, the rumble effect, colour, blink by
+//!   and speed).
+//! - `choices`: the pad's choice lists (`ListChoices`, 2026-10-29), in
+//!   [`leds`].
 //! - [`preset`]: the custom LED presets: `list`, `get`, `put`, `clear`.
 //! - [`leds`]: the LED values as text, both ways.
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).

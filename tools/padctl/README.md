@@ -15,6 +15,7 @@ mise run pad:set fn_hold_ms=default   # padctl set global ...: change, save, rea
 mise run pad:get-profile 0                 # padctl get profile 0: slot 0's fields
 mise run pad:set-profile 0 led_effect=rainbow   # padctl set profile 0 ...: change, save, read back
 mise run pad:presets                       # padctl preset list
+cargo run -q -p padctl -- choices rumble-effects   # the rumble effects the pad has (ListChoices)
 mise run pad:preset-get 0                  # padctl preset get 0
 mise run pad:preset-put 0 name=Test colours=all:#202020   # padctl preset put 0 ...
 mise run pad:preset-clear 0                # padctl preset clear 0
@@ -138,13 +139,14 @@ restarts once the reply is collected, so a failed Collect after the
 Submit only means "look for the new device"; `bootsel` waits for
 `2e8a:0003`.
 
-## A profile's LED fields
+## A profile's LED and rumble fields
 
 `get profile SLOT` reads `Profile(SLOT)` and prints every field, set or
 default, as `get global` does. "Set" is a difference from the model's
 factory profile. An empty slot says so.
 
-`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours`, `rumble_leds` and `rumble_speed`,
+`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours`,
+`rumble_effect`, `rumble_colour`, `rumble_blink_by` and `rumble_speed`,
 with the same steps as `set global` (one `Apply`, then `Save`, then the
 read back; `--no-save` and `--force` as there). An empty slot is
 refused before anything is written, unless `--new`: then the model's
@@ -159,8 +161,10 @@ screen's "profile 1" is slot 0. padctl prints both.
 |---|---|
 | `led_effect` | an effect with its speed, or `default` (not set: the global `effect_fallback`) |
 | `led_colours` | colours, or `default` (not set: the global `colours_fallback`) |
-| `rumble_leds` | what the lights do while the host rumbles (below), or `default` (`blink-off`) |
-| `rumble_speed` | 0–100: how fast the rumble blinks and the fast effect go, or `default` (50) |
+| `rumble_effect` | what the lights do while the host rumbles (below), or `default` (`blink`) |
+| `rumble_colour` | the rumble's colour (below), or `default` (`own`) |
+| `rumble_blink_by` | `both`, `rate`, `depth`, or `default` (`both`) |
+| `rumble_speed` | 0–100: how fast the rumble effects go, or `default` (50) |
 
 **An effect** is its name or its code, with case, spaces, `-` and `_`
 ignored, and a speed (0–100 percent, 50 if not given) after a colon:
@@ -175,19 +179,39 @@ colour set by name or code (`four-colours` (16), `symbols`, `lavender`,
 is retired), or `custom:<slot>`: the
 colours of a custom preset (0–15). Any effect runs with any colours.
 
-**`rumble_leds`**: `off`; `dim` (darker by the strength); `colour` or
-`colour:#RRGGBB` (toward the colour by the strength; alone, the teal
-`#40C0B0`); the blinks `blink-off`, `blink-dim`, `blink-colour[:#RRGGBB]`
-and `blink-set:SET` (off, dim, the colour or the colour set's colour in
-the other half of each blink); `fast:EFFECT` (`rainbow`, `chase` or
-`ripple`, fast, while the rumble lasts). A blink takes `:both`
-(the default), `:rate` or `:depth` at the end: what the strength changes.
-A stronger rumble blinks faster and deeper.
+**The rumble** (profile field 16, 2026-10-29) has three parts, each a
+field of its own for padctl. An edit of one part keeps the others.
+padctl writes field 16 only; the old field 12 (`rumble_leds`, from an
+older firmware) goes at the first rumble edit, mapped as FIELDS.md
+says.
 
-**`rumble_speed`** (0–100, not set: 50) sets the blink rates and the
-fast effect's speed:
+- **`rumble_effect`**: the effect's key (case ignored) or its code.
+  `off` (0), `dim` (1: darker by the strength), `colour` (2: toward the
+  colour by the strength), `blink` (3: the colour or dark in the other
+  half), `blink-dim` (4), `fast-rainbow` (5), `fast-chase` (6),
+  `earthquake` (7: a fast ripple and a shake across the rows),
+  `lightning` (8: dark keys, random short flashes in the colour),
+  `fire` (9: a flame from the lowest keys up), `glacier-melt` (10: ice
+  blue keys, white drips that run down). A code that padctl does not
+  know goes to the pad as it is; the pad refuses a code that it does
+  not know (`207`). Not set: `blink`.
+- **`rumble_colour`**: a solid colour's key or code (`teal` (0),
+  `white`, `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `indigo`,
+  `purple`, `pink` (10)), an exact `#RRGGBB`, or `own`: the effect's own
+  colour (none for the blink: it goes dark; teal for `colour`; white for
+  `lightning`). Fire, Glacier melt, Dim and the fast effects ignore it.
+  Not set: `own`.
+- **`rumble_blink_by`**: what the strength changes in a blink: `both`
+  (not set), `rate` or `depth`.
 
-| `rumble_speed` | blink, `both` or `rate` (weak to full rumble) | blink, `depth` | fast effect (effect speed) |
+A stronger rumble blinks faster and deeper, strikes more often, burns
+higher, and melts faster. `padctl choices rumble-effects` and `padctl
+choices rumble-colours` list what the pad has, with each code, key and
+name (`ListChoices`).
+
+**`rumble_speed`** (0–100, not set: 50) sets how fast the effects go:
+
+| `rumble_speed` | blink, `both` or `rate` (weak to full rumble) | blink, `depth` | the other effects (effect speed) |
 |---|---|---|---|
 | 0 | 4–12 a second | 8 a second | 100 |
 | 50 (default) | 7–21 a second | 14 a second | 175 |
@@ -201,13 +225,15 @@ at `profile[N].led_colours`): write the preset first.
 ```sh
 padctl get profile 0
 padctl set profile 0 led_effect=rainbow
-padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_leds=blink-colour
-padctl set profile 1 rumble_leds=blink-set:lavender:rate
-padctl set profile 1 rumble_leds=fast:ripple
-padctl set profile 0 rumble_leds=blink-off:rate rumble_speed=80 --no-save
-padctl set profile 1 led_effect=default led_colours=default rumble_leds=default
+padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_effect=blink rumble_colour=teal
+padctl set profile 1 rumble_effect=lightning rumble_colour=red
+padctl set profile 1 rumble_effect=fire rumble_speed=80
+padctl set profile 0 rumble_blink_by=rate rumble_speed=80 --no-save
+padctl set profile 1 led_effect=default led_colours=default rumble_effect=default rumble_colour=default
 padctl set profile 1 led_colours=four-colours --new   # slot 1 empty: the factory profile with four-colours
+padctl choices rumble-effects
 ```
+
 
 ## The custom LED presets
 
@@ -264,7 +290,8 @@ a refused `Apply`, Busy and Pending, `302` with and without `--force`,
 `301`, chunked reads and writes, `Revert`. `tests/leds.rs` parses the
 LED values, and runs `set profile` and `preset` on a scripted pad with
 profile and preset sections: the bytes sent are pad-config's golden
-records (`profile-rumble-colour-s16`, `profile-rumble-blink-s16`,
+records (`profile-rumble-split-s16`; an older firmware's
+`profile-rumble-blink-s16` is read and mapped),
 `profile-colours-custom-s16`, `profile-leds-split-s16`,
 `led-preset-s16`) and pad-proto's (`19-clear-led-preset`). A profile
 from before round 18 is `profile-leds-s16`. The list and the "in use"

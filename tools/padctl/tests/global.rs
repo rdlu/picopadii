@@ -43,6 +43,8 @@ fn info() -> PadInfo {
         name_len: 16,
         staging_len: 4096,
         led_preset_count: 16,
+        unsaved_sections: Some(16),
+        staged_sections: Some(40),
     }
 }
 

@@ -14,7 +14,8 @@
 //!
 //! **An edit** changes one field of the record read from the pad;
 //! `field=default` clears it. padctl sets `led_effect`, `led_colours`
-//! and `rumble_leds` (M3 round 18), and `rumble_speed` (round 20); it
+//! (M3 round 18), `rumble_speed` (round 20), and the rumble's effect,
+//! colour and blink by (field 16, 2026-10-29: each part an edit); it
 //! shows every field.
 
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
@@ -23,14 +24,15 @@ use pad_boards::{Board, Model};
 use pad_client::{Client, Ep0, PadInfo};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, SocdCode,
+    DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, Rumble, SocdCode,
     decode_section, encode_section, factory_default,
 };
 use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 4] = ["led_effect", "led_colours", "rumble_leds", "rumble_speed"];
+pub const FIELDS: [&str; 6] =
+    ["led_effect", "led_colours", "rumble_effect", "rumble_colour", "rumble_blink_by", "rumble_speed"];
 
 /// A profile slot, 0-based.
 pub fn slot(v: &str) -> Result<u8, String> {
@@ -123,10 +125,22 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
         line("led_colours", colours(&p), sparse.led_colours.is_some(), colours(&d)),
         line("turbo", turbo(&p), sparse.turbo.is_some(), turbo(&d)),
         line(
-            "rumble_leds",
-            leds::show_rumble(p.rumble_leds),
-            sparse.rumble_leds.is_some(),
-            leds::show_rumble(d.rumble_leds),
+            "rumble_effect",
+            leds::show_rumble_effect(p.rumble.effect),
+            p.rumble.effect != d.rumble.effect,
+            leds::show_rumble_effect(d.rumble.effect),
+        ),
+        line(
+            "rumble_colour",
+            leds::show_rumble_colour(p.rumble.colour),
+            p.rumble.colour != d.rumble.colour,
+            leds::show_rumble_colour(d.rumble.colour),
+        ),
+        line(
+            "rumble_blink_by",
+            leds::show_blink_by(p.rumble.blink_by),
+            p.rumble.blink_by != d.rumble.blink_by,
+            leds::show_blink_by(d.rumble.blink_by),
         ),
         line("rumble_speed", p.rumble_speed.to_string(), sparse.rumble_speed.is_some(), d.rumble_speed.to_string()),
     ])
@@ -153,11 +167,36 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
                 Some(leds::colours(value).map_err(bad)?)
             };
         }
-        "rumble_leds" => rec.rumble_leds = if clear { None } else { Some(leds::rumble(value).map_err(bad)?) },
+        "rumble_effect" | "rumble_colour" | "rumble_blink_by" => {
+            let mut r = rumble_of(rec).map_err(bad)?;
+            let d = Rumble::DEFAULT;
+            match field {
+                "rumble_effect" => r.effect = if clear { d.effect } else { leds::rumble_effect(value).map_err(bad)? },
+                "rumble_colour" => r.colour = if clear { d.colour } else { leds::rumble_colour(value).map_err(bad)? },
+                _ => r.blink_by = if clear { d.blink_by } else { leds::blink_by(value).map_err(bad)? },
+            }
+            // Field 16 only: the old field 12 goes (field 16 wins over it).
+            rec.rumble_leds = None;
+            rec.rumble = (r != d).then(|| r.to_record());
+        }
         "rumble_speed" => rec.rumble_speed = if clear { None } else { Some(rumble_speed(value).map_err(bad)?) },
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
+}
+
+/// The record's rumble, as the pad resolves it: field 16, else the old
+/// field 12 (a record from an older firmware), else the default.
+fn rumble_of(rec: &ProfileRecord) -> Result<Rumble, String> {
+    let s = SectionId::Profile(0);
+    if let Some(r) = &rec.rumble {
+        return r.resolve(s, "rumble").map_err(|e| e.to_string());
+    }
+    match rec.rumble_leds {
+        // `validate` checks the old value before the write.
+        Some(old) => Ok(old.to_rumble()),
+        None => Ok(Rumble::DEFAULT),
+    }
 }
 
 /// A rumble speed: 0 to 100 percent.

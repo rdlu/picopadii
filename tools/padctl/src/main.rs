@@ -10,8 +10,9 @@
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
 //! padctl get profile N      profile slot N's fields (0-based), set or default
-//! padctl set profile N F=V  change slot N's led_effect, led_colours, rumble_leds or rumble_speed, then save; --new: an
+//! padctl set profile N F=V  change slot N's LED and rumble fields, then save; --new: an
 //!                           empty slot gets the factory profile with the changes
+//! padctl choices KIND       the choices the pad has: rumble-effects, rumble-colours
 //! padctl preset list        the custom LED presets: slot, name, hash
 //! padctl preset get N       preset slot N's fields and colours
 //! padctl preset put N F=V   write preset slot N (name pressed colours), then save
@@ -59,13 +60,16 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
       led_effect=EFFECT[:SPEED]|default led_colours=COLOURS|default   default: the global fallback
-      rumble_leds=off|dim|colour[:#RRGGBB]|blink-off[:BY]|blink-dim[:BY]|blink-colour[:#RRGGBB][:BY]
-                 |blink-set:SET[:BY]|fast:EFFECT|default
-                              BY: what the strength changes, both (if not given), rate or depth;
-                              colour alone: the teal #40C0B0; default: blink-off; fast: rainbow,
-                              chase or ripple, fast
-      rumble_speed=0-100|default  the blink rates and the fast effect's speed (default: 50)
-  preset list                 the custom LED presets: slot, name, hash
+      rumble_effect=EFFECT|default   off dim colour blink blink-dim fast-rainbow fast-chase earthquake
+                                     lightning fire glacier-melt, or a code (default: blink)
+      rumble_colour=COLOUR|default   own, a solid colour (teal white red orange yellow green cyan blue
+                                     indigo purple pink), #RRGGBB, or a code (default: own: none for
+                                     the blink, teal for colour, white for lightning)
+      rumble_blink_by=both|rate|depth|default  what the strength changes in a blink (default: both)
+      rumble_speed=0-100|default  how fast the rumble effects go (default: 50)
+  choices KIND                the choices the pad has, with their codes and keys: rumble-effects,
+                              rumble-colours
+  preset list                the custom LED presets: slot, name, hash
   preset get SLOT             a preset's fields and each key's colour (SLOT 0-15)
   preset put SLOT FIELD=VALUE ...   write a preset, then save and read back [--no-save] [--force]
       name=TEXT pressed=#RRGGBB|default (default: a tint of each key's colour)
@@ -329,6 +333,16 @@ fn preset_list(sys: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `ListChoices` (2026-10-29): the choices of a kind that the pad has.
+fn choices(sys: &Path, kind: &str) -> Result<(), String> {
+    let kind = padctl::leds::choice_kind(kind)?;
+    let mut f = find_pad(sys)?;
+    let l = f.client.all_choices(&f.info, kind).map_err(|e| format!("ListChoices: {}", global::explain(&e)))?;
+    println!("{} at {}: build {}; kind {kind}:", f.candidate.id(), f.candidate.node().display(), f.info.build_id);
+    print!("{}", padctl::leds::show_choices(&l));
+    Ok(())
+}
+
 fn preset_get(sys: &Path, slot: &str) -> Result<(), String> {
     let n = padctl::leds::slot(slot)?;
     let (mut f, mut seq) = open_config(sys)?;
@@ -421,6 +435,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["get", "profile", slot] => get_profile(&sys, slot),
         ["set", "profile", slot, edits @ ..] => set_profile(&sys, slot, &owned(edits), opts, create),
         ["preset", "list"] => preset_list(&sys),
+        ["choices", kind] => choices(&sys, kind),
         ["preset", "get", slot] => preset_get(&sys, slot),
         ["preset", "put", slot, edits @ ..] => preset_put(&sys, slot, &owned(edits), opts),
         ["preset", "clear", slot] => preset_clear(&sys, slot, opts),

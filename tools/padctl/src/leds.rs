@@ -1,5 +1,5 @@
 //! The LED values as text, both ways: the effects with their speed, the
-//! colours, a profile's `rumble_leds`, colours as RGB, and the keys of a
+//! colours, a profile's rumble effect and colour, colours as RGB, and the keys of a
 //! preset's colour map. Round 18: the effect and the colours are two
 //! settings.
 //!
@@ -14,9 +14,10 @@
 //!   ignored, as pad-config's errors name keys.
 
 use pad_boards::{Board, KeyId, Model};
+use pad_proto::msg::{ChoiceEntry, ChoiceKind};
 use pad_proto::pad_config::{
-    BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, EffectChoice, EffectSpeed, LedColours, LedEffect,
-    MAX_LED_PRESETS, Rgb, RumbleLeds,
+    BlinkBy, ColourSet, DEFAULT_LED_SPEED, EffectChoice, EffectSpeed, LedColours, LedEffect, MAX_LED_PRESETS, Rgb,
+    RumbleColour, RumbleEffect, SolidColour, WireText,
 };
 
 /// The name without case, spaces, `-` or `_`.
@@ -118,58 +119,75 @@ pub fn rgb(v: &str) -> Result<Rgb, String> {
     u32::from_str_radix(hex, 16).map(Rgb).map_err(|_| format!("{v:?}: not a colour (#RRGGBB or 0xRRGGBB)"))
 }
 
-const RUMBLE_FORMS: &str = "off, dim, colour[:#RRGGBB], blink-off[:BY], blink-dim[:BY], blink-colour[:#RRGGBB][:BY], \
-                            blink-set:SET[:BY], fast:EFFECT (BY: both, rate or depth)";
-
 /// What the strength changes in a blink: `both`, `rate` or `depth`.
-fn blink_by(v: &str) -> Result<BlinkBy, String> {
+pub fn blink_by(v: &str) -> Result<BlinkBy, String> {
     BlinkBy::ALL
         .into_iter()
         .find(|b| b.name().eq_ignore_ascii_case(v.trim()))
         .ok_or_else(|| format!("{v:?}: both, rate or depth"))
 }
 
-/// A profile's `rumble_leds` (round 18: the blinks and the fast effect):
-/// `off`, `dim`, `colour[:#RRGGBB]` (the default teal alone),
-/// `blink-off[:BY]`, `blink-dim[:BY]`, `blink-colour[:#RRGGBB][:BY]`,
-/// `blink-set:SET[:BY]`, `fast:EFFECT`. BY is what the strength changes
-/// (`both` if not given). (`default` is the caller's: blink off.)
-pub fn rumble(v: &str) -> Result<RumbleLeds, String> {
-    let parts: Vec<&str> = v.split(':').map(str::trim).collect();
-    let head = squash(parts[0]);
-    let bad = || format!("{v:?}: {RUMBLE_FORMS}");
-    // The optional BY at the end, after `n` other parts.
-    let by_at = |n: usize| match parts.len() {
-        l if l == n => Ok(BlinkBy::Both),
-        l if l == n + 1 => blink_by(parts[n]),
-        _ => Err(bad()),
-    };
-    match head.as_str() {
-        "off" if parts.len() == 1 => Ok(RumbleLeds::Off),
-        "dim" if parts.len() == 1 => Ok(RumbleLeds::Dim),
-        "colour" | "color" => match parts.len() {
-            1 => Ok(RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR)),
-            2 => rgb(parts[1]).map(RumbleLeds::Colour),
-            _ => Err(bad()),
-        },
-        "blinkoff" => by_at(1).map(RumbleLeds::BlinkOff),
-        "blinkdim" => by_at(1).map(RumbleLeds::BlinkDim),
-        "blinkcolour" | "blinkcolor" => {
-            // A colour, a BY, both or neither.
-            match parts.get(1).map(|p| rgb(p)) {
-                Some(Ok(c)) => Ok(RumbleLeds::BlinkColour(by_at(2)?, c)),
-                Some(Err(_)) if parts.len() == 2 => Ok(RumbleLeds::BlinkColour(by_at(1)?, DEFAULT_RUMBLE_COLOUR)),
-                Some(Err(e)) => Err(e),
-                None => Ok(RumbleLeds::BlinkColour(BlinkBy::Both, DEFAULT_RUMBLE_COLOUR)),
-            }
-        }
-        "blinkset" => {
-            let set = colour_set(parts.get(1).ok_or_else(bad)?)?;
-            Ok(RumbleLeds::BlinkSet(by_at(2)?, set))
-        }
-        "fast" if parts.len() == 2 => effect(parts[1]).map(RumbleLeds::Fast),
-        _ => Err(bad()),
+/// The rumble effect's keys, for the messages.
+fn effect_keys() -> String {
+    RumbleEffect::ALL.iter().map(|e| e.key()).collect::<Vec<_>>().join(", ")
+}
+
+/// The solid colours' keys, for the messages.
+fn colour_keys() -> String {
+    SolidColour::ALL.iter().map(|c| c.key()).collect::<Vec<_>>().join(", ")
+}
+
+/// A rumble effect (profile field 16, 2026-10-29): its key
+/// (`glacier-melt`; case ignored) or its code (`10`). A code that padctl
+/// does not know goes to the pad as it is: a newer firmware can know it,
+/// and the pad refuses a code that it does not know.
+pub fn rumble_effect(v: &str) -> Result<u8, String> {
+    let t = v.trim().to_lowercase();
+    if let Some(e) = RumbleEffect::from_key(&t) {
+        return Ok(e.code());
     }
+    t.parse().map_err(|_| format!("{v:?}: not a rumble effect ({}, or a code)", effect_keys()))
+}
+
+/// A rumble colour: a solid colour's key (`teal`) or code, an exact
+/// colour (`#RRGGBB`), or `own` (the effect's own colour: none for the
+/// blink).
+pub fn rumble_colour(v: &str) -> Result<RumbleColour, String> {
+    let t = v.trim().to_lowercase();
+    if t == "own" {
+        return Ok(RumbleColour::Own);
+    }
+    if let Some(c) = SolidColour::from_key(&t) {
+        return Ok(RumbleColour::Solid(c.code()));
+    }
+    if let Ok(n) = t.parse::<u8>() {
+        return Ok(RumbleColour::Solid(n));
+    }
+    rgb(v)
+        .map(RumbleColour::Exact)
+        .map_err(|_| format!("{v:?}: not a rumble colour (own, #RRGGBB, a code, or a solid colour: {})", colour_keys()))
+}
+
+/// A rumble effect as `set` takes it: its key, or `code N` for a code
+/// padctl does not know.
+pub fn show_rumble_effect(code: u8) -> String {
+    RumbleEffect::from_code(code).map_or_else(|| format!("{code} (a code padctl does not know)"), |e| e.key().into())
+}
+
+/// A rumble colour as `set` takes it.
+pub fn show_rumble_colour(c: RumbleColour) -> String {
+    match c {
+        RumbleColour::Own => "own".into(),
+        RumbleColour::Exact(rgb) => show_rgb(rgb),
+        RumbleColour::Solid(n) => {
+            SolidColour::from_code(n).map_or_else(|| format!("{n} (a code padctl does not know)"), |s| s.key().into())
+        }
+    }
+}
+
+/// A `BlinkBy` as `set` takes it: `both`, `rate`, `depth`.
+pub fn show_blink_by(b: BlinkBy) -> String {
+    b.name().to_lowercase()
 }
 
 /// A key of `model` by the board's input name.
@@ -215,24 +233,6 @@ pub fn show_colours(c: LedColours) -> String {
     }
 }
 
-/// `rumble_leds` as `set` takes it.
-pub fn show_rumble(r: RumbleLeds) -> String {
-    let by = |b: BlinkBy| match b {
-        BlinkBy::Both => String::new(),
-        BlinkBy::Rate | BlinkBy::Depth => format!(":{}", b.name().to_lowercase()),
-    };
-    match r {
-        RumbleLeds::Off => "off".into(),
-        RumbleLeds::Dim => "dim".into(),
-        RumbleLeds::Colour(c) => format!("colour:{}", show_rgb(c)),
-        RumbleLeds::BlinkOff(b) => format!("blink-off{}", by(b)),
-        RumbleLeds::BlinkDim(b) => format!("blink-dim{}", by(b)),
-        RumbleLeds::BlinkColour(b, c) => format!("blink-colour:{}{}", show_rgb(c), by(b)),
-        RumbleLeds::BlinkSet(b, s) => format!("blink-set:{}{}", cli(s.name()), by(b)),
-        RumbleLeds::Fast(e) => format!("fast:{}", cli(e.name())),
-    }
-}
-
 /// An edit of an effect field. A record from the pad has an old LED
 /// field (from before round 18) only for a preset's old effect: the
 /// edit drops it, and its colours go to the new colours field when that
@@ -259,4 +259,52 @@ pub fn clear_colours<T>(old: &Option<T>, effect_field: &str) -> Result<(), Strin
         ));
     }
     Ok(())
+}
+
+// --- the pad's choice lists (2026-10-29) -------------------------------------
+
+/// A choice kind: `rumble-effects`, `rumble-colours`, or its code.
+pub fn choice_kind(v: &str) -> Result<u8, String> {
+    match squash(v).as_str() {
+        "rumbleeffects" => Ok(ChoiceKind::RumbleEffects.code()),
+        "rumblecolours" | "rumblecolors" => Ok(ChoiceKind::RumbleColours.code()),
+        _ => v.trim().parse().map_err(|_| format!("{v:?}: rumble-effects, rumble-colours, or a kind code")),
+    }
+}
+
+fn text(t: &pad_proto::Name) -> String {
+    match t {
+        WireText::Ok(s) => s.to_string(),
+        WireText::TooLong(n) => format!("({n} bytes, too long)"),
+    }
+}
+
+/// The pad's choices, one a line: the code, the key, the name, and what
+/// the pad says of each (the parameters, the own colour, the RGB).
+pub fn show_choices(entries: &[ChoiceEntry]) -> String {
+    use pad_proto::pad_config::leds::rumble::params;
+    let mut out = String::new();
+    for e in entries {
+        let mut notes = Vec::new();
+        if let Some(p) = e.params {
+            let uses: Vec<&str> =
+                [(params::COLOUR, "colour"), (params::BLINK_BY, "blink_by"), (params::SPEED, "speed")]
+                    .into_iter()
+                    .filter(|(bit, _)| p & bit != 0)
+                    .map(|(_, n)| n)
+                    .collect();
+            notes.push(if uses.is_empty() { "uses nothing".to_string() } else { format!("uses {}", uses.join(" ")) });
+        }
+        if let Some(c) = e.colour {
+            notes.push(format!("own colour {}", show_rumble_colour(RumbleColour::Solid(c))));
+        }
+        if let Some(c) = e.rgb {
+            notes.push(show_rgb(c));
+        }
+        out += &format!("{:>3}  {:<14} {:<14} {}\n", e.code, text(&e.key), text(&e.name), notes.join("; "));
+    }
+    if entries.is_empty() {
+        out += "none (the pad does not have this kind)\n";
+    }
+    out
 }
