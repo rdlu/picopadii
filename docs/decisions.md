@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**The input tail with taps waits for play** ([M3 rounds](m3-rounds.md), round 18; owner)
+
+Round 18's long tail (injected presses up to 20 ms while the owner
+tapped real keys, in builds from before M3 too) does not block M3. The
+owner plays on the S16 from 2026-10-30 and reports any late or lost
+input. With a report, the work starts in M4: first the injector records
+whether it waited for a real key, so a test tells a test artifact from
+a delay in the input path.
+
 **Part F closed** ([M3 plan](m3-plan.md); owner)
 
 The polished main screen needs no more work: the rounds fixed it along
