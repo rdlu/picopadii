@@ -50,9 +50,20 @@ impl Status {
     }
 }
 
-/// A key ID: stable within a board, the same switch input in every
-/// model. On the wire and in the gamepadii library, keys are named by
-/// this, not by GPIO.
+/// The key names of every board, in key ID order: the input with the
+/// name `KEY_NAMES[n]` has the key ID `n` on each board (owner,
+/// 2026-10-29). So one profile works on every model, and a key keeps its
+/// name and its ID across boards. A board leaves out the keys it does not
+/// have. A new kind of key gets a new name at the end of this list; an
+/// old name never gets a new meaning, and no name is removed.
+pub const KEY_NAMES: &[&str] = &[
+    "left", "down", "right", "up", "b1", "b2", "r2", "l2", "b3", "b4", "r1", "l1", "s1", "s2", "l3", "r3", "a1", "a2",
+    "l3b", "up2", "turbo",
+];
+
+/// A key ID: the index of the key's name in [`KEY_NAMES`], the same on
+/// every board and the same switch input in every model. On the wire and
+/// in the gamepadii library, keys are named by this, not by GPIO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyId(pub u8);
 

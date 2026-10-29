@@ -40,7 +40,8 @@ screen = "verified"   # SSD1306 at 0x3C on I2C0, GPIO 0 and 1
 bootsel = "verified"  # S1 + S2 at plug-in, S1 + S2 + A1 held: both used in the M0 rounds
 reserved = "unverified"
 
-# The key inputs. `id` is the key ID: stable on this board, used on the
+# The key inputs. `id` is the key ID: the place of `name` in pad-boards'
+# `KEY_NAMES`, the same on every board (2026-10-29), used on the
 # wire and in the gamepadii library. `name` is for people and for the
 # model files; it follows the GP2040-CE default action of the pin, which
 # is what the M0 round checked on the S16.

@@ -20,6 +20,16 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**One key name list for every board** (pad-boards `KEY_NAMES`; owner, through gamepadii)
+
+One profile works on every model: a profile file names keys by the
+board's input names and keeps only what differs from each model's
+default. So every board uses the names in `KEY_NAMES`, and the key ID of
+a name is its place in that list, on every board. A board leaves out the
+keys it does not have. A new kind of key gets a new name at the end; an
+old name never gets a new meaning. A test checks each board. The COSMOX
+board already had these IDs, so nothing changed on the wire.
+
 **The game slot for a game launcher** (configuration §7; owner, with gamepadii; not built yet)
 
 A game launcher (ES-DE or another game GUI) runs gamepadii at each
