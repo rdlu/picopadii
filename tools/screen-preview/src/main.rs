@@ -33,8 +33,8 @@
 //! (owner): the LEDs page at 15 % with the dim warning
 //! (`<theme>-menu-leds-dim`), the brightness banner with it
 //! (`<theme>-layer-banner-dim`), the Rumble page with each row selected
-//! (`<theme>-menu-rumble`, `-rumble-blink`, `-rumble-speed` in HID) and
-//! its style list (`<theme>-menu-list-rumble`). The shipping themes need no
+//! (`<theme>-menu-rumble`, `-rumble-colour`, `-rumble-speed` in HID) and
+//! its effect list (`<theme>-menu-list-rumble`). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -330,7 +330,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     "Rumble: the style".into(),
                 ),
                 (
-                    "menu-rumble-blink",
+                    "menu-rumble-colour",
                     render(|m| screen::draw_menu_rumble(m, theme, 1, true).unwrap()),
                     "Rumble: the blink".into(),
                 ),
@@ -341,7 +341,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ),
                 (
                     "menu-list-rumble",
-                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::RumbleStyles).unwrap()),
+                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::RumbleEffects).unwrap()),
                     "A on Style: the list".into(),
                 ),
                 (

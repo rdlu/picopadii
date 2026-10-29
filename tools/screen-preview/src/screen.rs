@@ -405,37 +405,32 @@ pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// pad-rp's rumble style names (`menu::style_names`).
-fn rumble_styles() -> Vec<String> {
-    let mut v: Vec<String> =
-        ["Off", "Dim", "Colour", "Blink off", "Blink dim", "Blink colour"].iter().map(|s| (*s).into()).collect();
-    let sets = [
-        "Four Colours",
-        "Symbols",
-        "Lavender",
-        "Grape",
-        "Clear Purple",
-        "Glacier",
-        "Clear Pink",
-        "Dot Matrix",
-        "Brick",
-        "Primary",
-        "Big Green",
-        "Indigo",
-        "Jewels",
-        "Arcade Four",
-        "Red Trio",
-        "Violet Six",
-        "Pastels",
-    ];
-    v.extend(sets.iter().map(|s| format!("Blink {s}")));
-    v.extend(["Rainbow", "Chase", "Ripple"].iter().map(|e| format!("Fast {e}")));
-    v
-}
+/// pad-rp's rumble effect names (`menu::effect_names`, 2026-10-29).
+const RUMBLE_EFFECTS: [&str; 13] = [
+    "Off",
+    "Dim",
+    "Colour",
+    "Blink",
+    "Blink rate",
+    "Blink depth",
+    "Blink dim",
+    "Fast rainbow",
+    "Fast chase",
+    "Earthquake",
+    "Lightning",
+    "Fire",
+    "Glacier melt",
+];
 
-/// The Rumble entry (owner, 2026-10-29): the style, the blink or the
+/// pad-rp's Colour row texts (`menu::colour_names`, `COLOUR_TEXTS`).
+const RUMBLE_COLOURS: [&str; 16] = [
+    "Default", "None", "Custom", "Teal", "White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Indigo",
+    "Purple", "Pink", "Unknown", "-",
+];
+
+/// The Rumble entry (owner, 2026-10-29): the effect, the colour or the
 /// speed row selected; `xinput`: the bottom line of XInput (else the
-/// note of a mode with no rumble).
+/// note of a mode with no rumble). Lightning in red.
 pub fn draw_menu_rumble<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: Theme,
@@ -444,15 +439,9 @@ pub fn draw_menu_rumble<D: DrawTarget<Color = BinaryColor>>(
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let note = [Part::Text("Rumble: XInput only")];
-    let names = rumble_styles();
-    let styles: Vec<&str> = names.iter().map(String::as_str).collect();
     let rows = [
-        pad_screen::ValueRow { label: pad_screen::menu::STYLE, value: "Blink Lavender", choices: &styles },
-        pad_screen::ValueRow {
-            label: pad_screen::menu::BLINK_BY,
-            value: "Both",
-            choices: &["Both", "Rate", "Depth", "-"],
-        },
+        pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Lightning", choices: &RUMBLE_EFFECTS },
+        pad_screen::ValueRow { label: pad_screen::menu::COLOUR, value: "Red", choices: &RUMBLE_COLOURS },
     ];
     let footer: &[Part] = if xinput { &keep } else { &note };
     let level = Level::speed("50", 5);
@@ -473,9 +462,9 @@ pub enum ValueList {
     /// The theme checked (the list draws in it), the cursor one line
     /// on; each name in its theme's bar font.
     Themes,
-    /// The rumble styles (owner, 2026-10-29): Blink off checked, the
-    /// cursor on Blink Lavender (scrolled).
-    RumbleStyles,
+    /// The rumble effects (owner, 2026-10-29): Blink checked, the
+    /// cursor on Lightning (scrolled).
+    RumbleEffects,
 }
 
 /// A value list, as pad-rp's screen draws it.
@@ -524,15 +513,15 @@ pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
     let plain = |names: &[&'static str], before: usize| -> Vec<Row<'static>> {
         names.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == before }).collect()
     };
-    let rumble = rumble_styles();
+
     let (icon, text, rows, cursor, top): (_, _, Vec<Row>, _, _) = match list {
-        ValueList::RumbleStyles => {
-            let rows = rumble
+        ValueList::RumbleEffects => {
+            let rows = RUMBLE_EFFECTS
                 .iter()
                 .enumerate()
-                .map(|(i, text)| Row { text: text.as_str(), font: None, tag: "", checked: i == 3 })
+                .map(|(i, text)| Row { text, font: None, tag: "", checked: i == 3 })
                 .collect();
-            (&RUMBLE_BAR, pad_screen::menu::STYLE, rows, 8, 4)
+            (&RUMBLE_BAR, pad_screen::menu::EFFECT, rows, 10, 6)
         }
         ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain(&effects, 1), 3, 0),
         ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain(&colours, 1), 7, 3),
