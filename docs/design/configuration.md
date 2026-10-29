@@ -1051,7 +1051,7 @@ alone").
   OLED shows only the profile name (the bar font, the small font when
   too wide; `P3` for a profile with no name) and the mode's icon and
   name (the hourglass while the mode is pending), centred
-  (`pad_screen::draw_zen`); the LEDs at a fixed 1 % (below; until
+  (`pad_screen::draw_zen`); the LEDs at a fixed 10 % (below; until
   2026-10-28 a tenth of the brightness). Off: the OLED blank, the LEDs off. Not saved: a plug-in
   starts normal. The layers and the menu open from zen and off as
   always; while one is open the OLED and the LEDs are as in normal (the
@@ -1094,8 +1094,9 @@ alone").
     The light of the old 10 % is now about 38 %, and the owner found
     it too bright; about 25 to 30 % is a good start. A saved 37 % gives
     the old light at 67 %.
-  - *Zen* shows a fixed 1 % (`zen::ZEN_LED_LEVEL`), the faintest glow
-    of each lit key, and never more than the setting: off stays off.
+  - *Zen* shows a fixed 10 % (`zen::ZEN_LED_LEVEL`; 1 % until the
+    owner's look at 7350c82), and never more than the setting: off
+    stays off.
     Before, zen showed a tenth of the brightness.
 - *The Fn tap's action stays configurable* (`fn_tap`, field 7): `turbo`
   (code 3, the factory tap) is the zen cycle; a button or a direction

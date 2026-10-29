@@ -4,7 +4,7 @@
 //! | State | OLED | LEDs |
 //! |---|---|---|
 //! | normal | the main screen | the brightness setting |
-//! | zen | the profile name and the mode icon only, centred | [`ZEN_LED_LEVEL`] (1 %) |
+//! | zen | the profile name and the mode icon only, centred | [`ZEN_LED_LEVEL`] (10 %) |
 //! | off | display off (0xAE) | off |
 //!
 //! then normal again. The state is not saved: a plug-in starts normal.
@@ -38,11 +38,11 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 
 /// The LED brightness in zen, in percent (perceived), when the setting
-/// is not off (owner, round 18: a fixed low level, not a tenth). 1 % is
-/// the lowest brightness step: each lit key shows 1 on its strongest
-/// channel, the faintest glow of the LEDs (`pad_lights` keeps a lit key
-/// lit). A setting below it shows the setting.
-pub const ZEN_LED_LEVEL: u8 = 1;
+/// is not off (owner, round 18: a fixed low level, not a tenth; 10 %
+/// after the owner's look at 7350c82: at 1 % a key shows one channel
+/// only, and the colours look right from about 10–15 %). A setting below
+/// it shows the setting.
+pub const ZEN_LED_LEVEL: u8 = 10;
 
 /// The zen state (`Calm::Zen` is the zen mode itself).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

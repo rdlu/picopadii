@@ -181,7 +181,7 @@ smaller: the old scale divided by 100 per channel.
 | B2. Each step up | quick settings (Fn + Start); Bright+ again and again from 10 | the banner shows 15, 20, 30, 40, 50, 60, 70, 80, 90, 100 %; each step brighter, the low steps by small amounts, the top ones by large amounts |
 | B3. Each step down | Bright− again and again to off | 90 … 20, 15, 10, 7, 1 %, then off. At 7 % and 1 % the idle blue looks the same (1 of 255); the white of a pressed key gets dimmer (2, then 1). At 1 % each key shows its faintest glow. Off: dark |
 | B4. The old look | Bright+ to 30 %, then 20 %; then the menu (Fn held 3 s), LEDs, Brightness row, Left/Right | 30 % is about the light of the old 10 % or a little less; pick a level the owner likes (25 to 30 is the guess). The menu's row walks the same steps as the keys. Start keeps it; then A2 saves it |
-| B5. Zen | at 30 % or more: a Fn tap (zen), another (off), another (normal) | zen: every key at its faintest glow (1 %), much darker than the normal level; a pressed key still shows (white 1 next to blue 1). Off: dark. Normal: the level is back |
+| B5. Zen | at 30 % or more: a Fn tap (zen), another (off), another (normal) | zen: every key at 10 %, darker than the normal level, with the colours still right. Off: dark. Normal: the level is back |
 | B6. Zen at 0 | brightness off (LEDs on/off key); a Fn tap (zen) | zen stays dark |
 | B7. The factory default | (only with the owner's OK, it needs `pad:set`) `mise run pad:set led_brightness=default`; look; then set the owner's level back | 67 %: the same colours as M2 (idle blue 24, pressed white 93) |
 

@@ -200,12 +200,13 @@ fn the_zen_cycle() {
     assert_eq!(Calm::Normal.next(), Calm::Zen);
     assert_eq!(Calm::Zen.next(), Calm::Off);
     assert_eq!(Calm::Off.next(), Calm::Normal);
-    // The LEDs: all, a fixed 1 % (never more than the setting), none.
-    assert_eq!(ZEN_LED_LEVEL, 1);
+    // The LEDs: all, a fixed 10 % (never more than the setting), none.
+    assert_eq!(ZEN_LED_LEVEL, 10);
     assert_eq!(Calm::Normal.led_level(67), 67);
-    assert_eq!(Calm::Zen.led_level(67), 1);
-    assert_eq!(Calm::Zen.led_level(100), 1);
-    assert_eq!(Calm::Zen.led_level(3), 1);
+    assert_eq!(Calm::Zen.led_level(67), 10);
+    assert_eq!(Calm::Zen.led_level(100), 10);
+    assert_eq!(Calm::Zen.led_level(10), 10);
+    assert_eq!(Calm::Zen.led_level(7), 7);
     assert_eq!(Calm::Zen.led_level(1), 1);
     assert_eq!(Calm::Zen.led_level(0), 0);
     assert_eq!(Calm::Off.led_level(100), 0);

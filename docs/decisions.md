@@ -55,6 +55,10 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **Zen at 10 %** (owner, on 7350c82): at 1 % a key shows one channel
+  only and the colours look wrong; at 7 % the yellows change most; from
+  about 15 % the colours look right. Zen shows a fixed 10 %, never more
+  than the setting. 1 % stays a brightness step.
 - **The brightness curve stays** (owner, on 7350c82): at first the
   low steps looked flat (1 % to 15 % the same), and the owner chose
   even ratio steps. After more tests on the S16 the owner found that it

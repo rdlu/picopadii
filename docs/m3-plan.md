@@ -291,8 +291,8 @@ factory default changes, so two golden fixtures change (below).
   7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, for the quick
   settings' keys and the menu's row. 2, 3 and 5 are not steps: with
   8-bit channels they look the same as 1.
-- **Zen** (`zen::ZEN_LED_LEVEL`): a fixed 1 %, never more than the
-  setting.
+- **Zen** (`zen::ZEN_LED_LEVEL`): a fixed 10 % (1 % at first; owner,
+  2026-10-28), never more than the setting.
 - **The default** (`pad_config::DEFAULT_LED_BRIGHTNESS`): 67, not 37.
   67 % perceived is 37 % of the light, so `Pressed` shows the idle blue
   24 and the white 93 (94 before). Re-blessed: `factory-global-s16.cbor`
