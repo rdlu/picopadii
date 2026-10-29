@@ -40,6 +40,10 @@ pub struct Layout {
     /// The key's x across the plate, 0 (left edge) to 255 (right edge):
     /// its place in the rainbow.
     pub(crate) across: [u8; MAX_KEYS],
+    /// The key's height on the plate, 0 (the lowest key with an LED) to
+    /// 255 (the highest): the rumble effects that run up or down (Fire,
+    /// Glacier melt) and the rows of the Earthquake's shake.
+    pub(crate) up: [u8; MAX_KEYS],
     /// The keys with an LED, in position order (by x, then y): the
     /// chase order.
     pub(crate) chase: [u8; MAX_KEYS],
@@ -64,6 +68,7 @@ impl Layout {
             x: [0; MAX_KEYS],
             y: [0; MAX_KEYS],
             across: [0; MAX_KEYS],
+            up: [0; MAX_KEYS],
             chase: [0; MAX_KEYS],
             chase_len: 0,
             dist: [[0; MAX_KEYS]; MAX_KEYS],
@@ -89,11 +94,27 @@ impl Layout {
         for a in 0..l.count {
             l.reach[a] = (0..l.count).filter(|b| !l.leds[*b].is_empty()).map(|b| l.dist[a][b]).max().unwrap_or(0);
         }
+        l.set_heights();
         let leds = l.leds;
         let mut chase = [0; MAX_KEYS];
         l.chase_len = l.by_position(|i| !leds[i].is_empty(), &mut chase);
         l.chase = chase;
         l
+    }
+
+    /// Each key's height ([`Layout::up`]) from the y of the keys with an
+    /// LED (y goes down the plate). All at one y: all 0.
+    fn set_heights(&mut self) {
+        let lit = || (0..self.count).filter(|k| !self.leds[*k].is_empty()).map(|k| self.y[k]);
+        let (Some(top), Some(bottom)) = (lit().min(), lit().max()) else { return };
+        let span = u32::from(bottom - top);
+        if span == 0 {
+            return;
+        }
+        for k in 0..self.count {
+            let below_top = u32::from(self.y[k].clamp(top, bottom) - top);
+            self.up[k] = u8::try_from(255 - below_top * 255 / span).unwrap_or(0);
+        }
     }
 
     /// The number of keys.

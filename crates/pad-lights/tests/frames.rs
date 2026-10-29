@@ -7,8 +7,8 @@
 use pad_boards::haute42_cosmox::{S16, keys};
 use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Size, Status};
 use pad_config::{
-    BlinkBy, ColourSet, DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyMap, LedEffect, LedPreset, Rgb, RumbleLeds,
-    factory_default,
+    BlinkBy, ColourSet, DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyMap, LedEffect, LedPreset, Rgb, Rumble, RumbleColour,
+    RumbleEffect, SolidColour, factory_default,
 };
 use pad_core::{Action, Buttons, PinMap};
 use pad_lights::sets::colour_set;
@@ -63,7 +63,7 @@ fn s16_index(id: KeyId) -> usize {
 
 /// `effect` at 50 % with `colours`, rumble blink off (the default).
 fn look(effect: LedEffect, colours: Colours<'_>) -> Look<'_> {
-    Look { effect: EffectSpeed::new(effect), colours, rumble: RumbleLeds::DEFAULT, rumble_speed: DEFAULT_RUMBLE_SPEED }
+    Look { effect: EffectSpeed::new(effect), colours, rumble: Rumble::DEFAULT, rumble_speed: DEFAULT_RUMBLE_SPEED }
 }
 
 fn new_theme(layout: &Layout, effect: LedEffect, colours: Colours<'_>, pins: &PinMap) -> Theme {
@@ -606,7 +606,7 @@ fn custom_chase_and_ripple() {
     let at = |speed| Look {
         effect: EffectSpeed { effect: LedEffect::Chase, speed },
         colours: Colours::Custom(&p),
-        rumble: RumbleLeds::DEFAULT,
+        rumble: Rumble::DEFAULT,
         rumble_speed: DEFAULT_RUMBLE_SPEED,
     };
     let theme = Theme::new(&l, at(100), &PinMap::empty());
@@ -650,17 +650,32 @@ fn marks_and_forced_off_keys() {
 
 // --- Rumble (part E; the blinks of round 18) --------------------------------
 
+/// An effect with its own colour and `Both`.
+fn rum(e: RumbleEffect) -> Rumble {
+    Rumble::of(e)
+}
+
+/// An effect with `blink_by`.
+fn rum_by(e: RumbleEffect, by: BlinkBy) -> Rumble {
+    Rumble { blink_by: by, ..Rumble::of(e) }
+}
+
+/// An effect with an exact colour.
+fn rum_rgb(e: RumbleEffect, c: Rgb) -> Rumble {
+    Rumble { colour: RumbleColour::Exact(c), ..Rumble::of(e) }
+}
+
 /// `Pressed` with the default colours on the S16, B1 (LED 8) pressed: B1
 /// white, every other key (B2 is LED 9) the idle blue `000041`. The
 /// motion is updated for the frame at `now`. Rumble speed 0: the band
 /// from before the speed setting (4 to 12 blinks a second, 8 for depth
 /// only), so the numbers below are round 18's.
-fn rumble_at(m: &mut Motion, rumble_leds: RumbleLeds, rumble: u8, now: u32, brightness: u8) -> [Rgb8; 16] {
+fn rumble_at(m: &mut Motion, rumble_leds: Rumble, rumble: u8, now: u32, brightness: u8) -> [Rgb8; 16] {
     rumble_at_speed(m, rumble_leds, 0, rumble, now, brightness)
 }
 
 /// As [`rumble_at`], at rumble speed `speed`.
-fn rumble_at_speed(m: &mut Motion, r: RumbleLeds, speed: u8, rumble: u8, now: u32, brightness: u8) -> [Rgb8; 16] {
+fn rumble_at_speed(m: &mut Motion, r: Rumble, speed: u8, rumble: u8, now: u32, brightness: u8) -> [Rgb8; 16] {
     let l = Layout::new(&S16);
     let effect = EffectSpeed::new(LedEffect::Pressed);
     let look = Look { effect, colours: Colours::Default, rumble: r, rumble_speed: speed };
@@ -671,7 +686,7 @@ fn rumble_at_speed(m: &mut Motion, r: RumbleLeds, speed: u8, rumble: u8, now: u3
     compose(&l, &theme, m, &input)
 }
 
-fn rumble_frame(rumble: u8, rumble_leds: RumbleLeds, brightness: u8) -> [Rgb8; 16] {
+fn rumble_frame(rumble: u8, rumble_leds: Rumble, brightness: u8) -> [Rgb8; 16] {
     rumble_at(&mut Motion::new(), rumble_leds, rumble, 0, brightness)
 }
 
@@ -680,15 +695,14 @@ const BOTH: BlinkBy = BlinkBy::Both;
 /// No rumble: every mode leaves the frame as it is.
 #[test]
 fn no_rumble_changes_nothing() {
-    let plain = rumble_frame(0, RumbleLeds::Off, 100);
+    let plain = rumble_frame(0, rum(RumbleEffect::Off), 100);
     for r in [
-        RumbleLeds::Dim,
-        RumbleLeds::Colour(Rgb(0x40C0B0)),
-        RumbleLeds::BlinkOff(BOTH),
-        RumbleLeds::BlinkDim(BOTH),
-        RumbleLeds::BlinkColour(BOTH, Rgb(0x40C0B0)),
-        RumbleLeds::BlinkSet(BOTH, ColourSet::Lavender),
-        RumbleLeds::Fast(LedEffect::Chase),
+        rum(RumbleEffect::Dim),
+        rum_rgb(RumbleEffect::Colour, Rgb(0x40C0B0)),
+        rum_by(RumbleEffect::Blink, BOTH),
+        rum_by(RumbleEffect::BlinkDim, BOTH),
+        rum_rgb(RumbleEffect::Blink, Rgb(0x40C0B0)),
+        rum(RumbleEffect::FastChase),
     ] {
         assert_eq!(rumble_frame(0, r, 100), plain, "{r:?}");
     }
@@ -698,7 +712,7 @@ fn no_rumble_changes_nothing() {
 /// `Off` ignores rumble at any level.
 #[test]
 fn rumble_off_ignores_it() {
-    assert_eq!(rumble_frame(255, RumbleLeds::Off, 100), rumble_frame(0, RumbleLeds::Off, 100));
+    assert_eq!(rumble_frame(255, rum(RumbleEffect::Off), 100), rumble_frame(0, rum(RumbleEffect::Off), 100));
 }
 
 /// `Dim`: each channel × (255 − level) / 255; off at full rumble.
@@ -706,13 +720,13 @@ fn rumble_off_ignores_it() {
 fn rumble_dim_darkens_to_off() {
     // Level 128: white 255 × 127 / 255 = 127; idle blue 65 × 127 / 255
     // = 32.4, so 32.
-    let f = rumble_frame(128, RumbleLeds::Dim, 100);
+    let f = rumble_frame(128, rum(RumbleEffect::Dim), 100);
     assert_eq!((f[8], f[9]), (Rgb8::new(127, 127, 127), Rgb8::new(0, 0, 32)));
     // Full rumble: every LED off.
-    assert_eq!(rumble_frame(255, RumbleLeds::Dim, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_frame(255, rum(RumbleEffect::Dim), 100), [Rgb8::OFF; 16]);
     // The brightness comes after, at 67 % (Y = 0.3663): 127 × 0.3663 =
     // 46.5, so 47; 32 × 0.3663 = 11.7, so 12.
-    let f = rumble_frame(128, RumbleLeds::Dim, 67);
+    let f = rumble_frame(128, rum(RumbleEffect::Dim), 67);
     assert_eq!((f[8], f[9]), (Rgb8::new(47, 47, 47), Rgb8::new(0, 0, 12)));
 }
 
@@ -720,7 +734,7 @@ fn rumble_dim_darkens_to_off() {
 /// colour itself at full rumble, on every key with an LED.
 #[test]
 fn rumble_colour_blends_to_the_colour() {
-    let teal = RumbleLeds::Colour(Rgb(0x40C0B0));
+    let teal = rum_rgb(RumbleEffect::Colour, Rgb(0x40C0B0));
     // Full rumble: 0x40C0B0 on all 16 LEDs.
     assert_eq!(rumble_frame(255, teal, 100), [rgb(0x40C0B0); 16]);
     // Level 128. White (255, 255, 255) toward (64, 192, 176):
@@ -742,11 +756,11 @@ fn rumble_colour_blends_to_the_colour() {
 /// the on half comes after 500 000 / 12 000 = 41.7 ms: at 42 ms.
 #[test]
 fn blink_off_at_full_rumble() {
-    let r = RumbleLeds::BlinkOff(BOTH);
+    let r = rum_by(RumbleEffect::Blink, BOTH);
     let mut m = Motion::new();
     assert_eq!(rumble_at(&mut m, r, 255, 1000, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at(&mut m, r, 255, 1041, 100), [Rgb8::OFF; 16]);
-    let on = rumble_frame(0, RumbleLeds::Off, 100);
+    let on = rumble_frame(0, rum(RumbleEffect::Off), 100);
     assert_eq!(rumble_at(&mut m, r, 255, 1042, 100), on);
     // Phase 4 000 + 41 × 12 000 = 496 000 at 1083: still on; 1084: off.
     assert_eq!(rumble_at(&mut m, r, 255, 1083, 100), on);
@@ -764,17 +778,17 @@ fn blink_off_at_full_rumble() {
 #[test]
 fn blink_rate_and_depth_follow_the_strength() {
     let mut m = Motion::new();
-    let f = rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 0, 100);
+    let f = rumble_at(&mut m, rum_by(RumbleEffect::Blink, BOTH), 128, 0, 100);
     assert_eq!((f[8], f[9]), (Rgb8::new(80, 80, 80), Rgb8::new(0, 0, 20)));
-    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 62, 100)[8], Rgb8::new(80, 80, 80));
-    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BOTH), 128, 63, 100)[8], rgb(0xFFFFFF));
+    assert_eq!(rumble_at(&mut m, rum_by(RumbleEffect::Blink, BOTH), 128, 62, 100)[8], Rgb8::new(80, 80, 80));
+    assert_eq!(rumble_at(&mut m, rum_by(RumbleEffect::Blink, BOTH), 128, 63, 100)[8], rgb(0xFFFFFF));
     // Rate only: the full depth, the same rate.
     let mut m = Motion::new();
-    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BlinkBy::Rate), 128, 0, 100), [Rgb8::OFF; 16]);
-    assert_eq!(rumble_at(&mut m, RumbleLeds::BlinkOff(BlinkBy::Rate), 128, 63, 100)[8], rgb(0xFFFFFF));
+    assert_eq!(rumble_at(&mut m, rum_by(RumbleEffect::Blink, BlinkBy::Rate), 128, 0, 100), [Rgb8::OFF; 16]);
+    assert_eq!(rumble_at(&mut m, rum_by(RumbleEffect::Blink, BlinkBy::Rate), 128, 63, 100)[8], rgb(0xFFFFFF));
     // Depth only: depth 175, the fixed 8 a second: on after 62.5 ms.
     let mut m = Motion::new();
-    let r = RumbleLeds::BlinkOff(BlinkBy::Depth);
+    let r = rum_by(RumbleEffect::Blink, BlinkBy::Depth);
     assert_eq!(rumble_at(&mut m, r, 255, 0, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at(&mut m, r, 255, 62, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at(&mut m, r, 255, 63, 100)[8], rgb(0xFFFFFF));
@@ -782,17 +796,29 @@ fn blink_rate_and_depth_follow_the_strength() {
 
 /// Blink dim: three quarters of the depth, so a quarter stays at full
 /// rumble: white 255 × 64 / 255 = 64, idle 65 × 64 / 255 = 16.3. Blink
-/// colour: the colour in the other half. Blink set: each key in the
-/// set's colour (Lavender: B1 south 501490, B2 east 501490, the body
-/// 606060 elsewhere).
+/// colour: the colour in the other half; a solid colour by its code
+/// (Purple 9000FF, FIELDS.md); a solid code this build does not know
+/// plays Teal 40C0B0.
 #[test]
-fn blink_dim_colour_and_set() {
-    let f = rumble_frame(255, RumbleLeds::BlinkDim(BOTH), 100);
+fn blink_dim_colour_and_solid() {
+    let f = rumble_frame(255, rum_by(RumbleEffect::BlinkDim, BOTH), 100);
     assert_eq!((f[8], f[9], f[0]), (Rgb8::new(64, 64, 64), Rgb8::new(0, 0, 16), Rgb8::new(0, 0, 16)));
-    let f = rumble_frame(255, RumbleLeds::BlinkColour(BOTH, Rgb(0x40C0B0)), 100);
+    let f = rumble_frame(255, rum_rgb(RumbleEffect::Blink, Rgb(0x40C0B0)), 100);
     assert_eq!(f, [rgb(0x40C0B0); 16]);
-    let f = rumble_frame(255, RumbleLeds::BlinkSet(BOTH, ColourSet::Lavender), 100);
-    assert_eq!((f[8], f[9], f[0]), (rgb(0x501490), rgb(0x501490), rgb(0x606060)));
+    let purple = Rumble { colour: RumbleColour::Solid(SolidColour::Purple.code()), ..rum(RumbleEffect::Blink) };
+    assert_eq!(rumble_frame(255, purple, 100), [rgb(0x9000FF); 16]);
+    let unknown = Rumble { colour: RumbleColour::Solid(200), ..rum(RumbleEffect::Blink) };
+    assert_eq!(rumble_frame(255, unknown, 100), [rgb(0x40C0B0); 16]);
+}
+
+/// A stored effect code this build does not know (a downgrade) plays
+/// Blink, with the colour the profile has.
+#[test]
+fn an_unknown_effect_plays_blink() {
+    let unknown = Rumble { effect: 200, ..rum_rgb(RumbleEffect::Blink, Rgb(0x40C0B0)) };
+    assert_eq!(rumble_frame(255, unknown, 100), [rgb(0x40C0B0); 16]);
+    let unknown = Rumble { effect: 200, ..rum(RumbleEffect::Blink) };
+    assert_eq!(rumble_frame(255, unknown, 100), [Rgb8::OFF; 16]);
 }
 
 /// A fast effect while the rumble lasts: Chase at 100 % (rumble speed 0;
@@ -803,7 +829,7 @@ fn a_fast_effect_while_the_rumble_lasts() {
     let look = Look {
         effect: EffectSpeed::new(LedEffect::Pressed),
         colours: Colours::Default,
-        rumble: RumbleLeds::Fast(LedEffect::Chase),
+        rumble: rum(RumbleEffect::FastChase),
         rumble_speed: 0,
     };
     let theme = Theme::new(&l, look, &PinMap::empty());
@@ -817,21 +843,25 @@ fn a_fast_effect_while_the_rumble_lasts() {
     assert!(!theme.fast_frames(0));
     assert!(theme.fast_frames(1));
 
-    // Ripple: the rumble starts a ring each 250 ms from the keys in the
-    // chase order; at 100 % the radius grows 8 a ms. A white ring.
-    let look = Look { rumble: RumbleLeds::Fast(LedEffect::Ripple), ..look };
+    // Earthquake: the fast Ripple. The rumble starts a ring each 250 ms
+    // from the keys in the chase order; at 100 % the radius grows 8 a ms.
+    // A white ring. The shake darkens the one row of LINE the same on
+    // every key: the ring keys are the bright ones.
+    let look = Look { rumble: rum(RumbleEffect::Earthquake), ..look };
     let theme = Theme::new(&l, look, &PinMap::empty());
     let mut m = Motion::new();
     let mut input = Input::new(1000, KeySet::EMPTY, 100);
     input.rumble = 200;
-    // From key 0 at r 0: keys 0 and 1.
-    assert_eq!(line_step(&theme, &mut m, input), [idle, idle, white, white]);
+    // From key 0 at r 0: keys 0 and 1 (LEDs 3 and 2).
+    let f = line_step(&theme, &mut m, input);
+    assert!(f[0] == f[1] && f[2] == f[3] && f[0] != f[2] && f[2] != white, "{f:?}");
     // 1250: r 2000 from key 0 (gone: past 300 + 100); a new ring at key 1.
     input.now_ms = 1250;
-    assert_eq!(line_step(&theme, &mut m, input), [idle, white, white, white]);
+    let f = line_step(&theme, &mut m, input);
+    assert!(f[1] == f[2] && f[2] == f[3] && f[0] != f[1], "{f:?}");
     assert_eq!(m.rings(), 1);
     // No blink and no other colour under Dim or Off.
-    let plain = Theme::new(&l, Look { rumble: RumbleLeds::Dim, ..look }, &PinMap::empty());
+    let plain = Theme::new(&l, Look { rumble: rum(RumbleEffect::Dim), ..look }, &PinMap::empty());
     assert!(!plain.fast_frames(255));
 }
 
@@ -849,11 +879,11 @@ fn rumble_over_the_mark_under_forced_off() {
     input.caps = KeySet::EMPTY.with(b1);
     input.off = KeySet::EMPTY.with(b2);
     input.rumble = 255;
-    let f: [Rgb8; 16] = frame(&l, &with(RumbleLeds::Colour(Rgb(0x40C0B0))), &Motion::new(), input);
+    let f: [Rgb8; 16] = frame(&l, &with(rum_rgb(RumbleEffect::Colour, Rgb(0x40C0B0))), &Motion::new(), input);
     assert_eq!((f[8], f[9]), (rgb(0x40C0B0), Rgb8::OFF));
     // Dim at 128: the mark 00C000 gives 192 × 127 / 255 = 95.6, so 95.
     input.rumble = 128;
-    let f: [Rgb8; 16] = frame(&l, &with(RumbleLeds::Dim), &Motion::new(), input);
+    let f: [Rgb8; 16] = frame(&l, &with(rum(RumbleEffect::Dim)), &Motion::new(), input);
     assert_eq!((f[8], f[9]), (Rgb8::new(0, 95, 0), Rgb8::OFF));
 }
 
@@ -866,8 +896,8 @@ fn rumble_over_the_mark_under_forced_off() {
 /// 520 000: at 34 ms; at 33 ms the phase is 490 000, still on.
 #[test]
 fn speed_100_blinks_30_a_second() {
-    let r = RumbleLeds::BlinkOff(BlinkBy::Rate);
-    let on = rumble_frame(0, RumbleLeds::Off, 100);
+    let r = rum_by(RumbleEffect::Blink, BlinkBy::Rate);
+    let on = rumble_frame(0, rum(RumbleEffect::Off), 100);
     let mut m = Motion::new();
     assert_eq!(rumble_at_speed(&mut m, r, 100, 255, 1000, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at_speed(&mut m, r, 100, 255, 1016, 100), [Rgb8::OFF; 16]);
@@ -880,8 +910,8 @@ fn speed_100_blinks_30_a_second() {
 /// 10 078 thousandths; on after 500 000 / 10 078 = 49.6 ms: at 50.
 #[test]
 fn speed_100_weak_rumble_blinks_10_a_second() {
-    let r = RumbleLeds::BlinkOff(BlinkBy::Rate);
-    let on = rumble_frame(0, RumbleLeds::Off, 100);
+    let r = rum_by(RumbleEffect::Blink, BlinkBy::Rate);
+    let on = rumble_frame(0, rum(RumbleEffect::Off), 100);
     let mut m = Motion::new();
     assert_eq!(rumble_at_speed(&mut m, r, 100, 1, 0, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at_speed(&mut m, r, 100, 1, 49, 100), [Rgb8::OFF; 16]);
@@ -893,13 +923,13 @@ fn speed_100_weak_rumble_blinks_10_a_second() {
 /// (7 000 + 21 000) / 2 = 14 000; on after 35.7 ms, at 36. Full depth.
 #[test]
 fn the_default_speed_blinks_21_and_14_a_second() {
-    let on = rumble_frame(0, RumbleLeds::Off, 100);
-    let r = RumbleLeds::BlinkOff(BOTH);
+    let on = rumble_frame(0, rum(RumbleEffect::Off), 100);
+    let r = rum_by(RumbleEffect::Blink, BOTH);
     let mut m = Motion::new();
     assert_eq!(rumble_at_speed(&mut m, r, DEFAULT_RUMBLE_SPEED, 255, 0, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at_speed(&mut m, r, DEFAULT_RUMBLE_SPEED, 255, 23, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at_speed(&mut m, r, DEFAULT_RUMBLE_SPEED, 255, 24, 100), on);
-    let r = RumbleLeds::BlinkOff(BlinkBy::Depth);
+    let r = rum_by(RumbleEffect::Blink, BlinkBy::Depth);
     let mut m = Motion::new();
     assert_eq!(rumble_at_speed(&mut m, r, DEFAULT_RUMBLE_SPEED, 255, 0, 100), [Rgb8::OFF; 16]);
     assert_eq!(rumble_at_speed(&mut m, r, DEFAULT_RUMBLE_SPEED, 255, 35, 100), [Rgb8::OFF; 16]);
@@ -909,10 +939,10 @@ fn the_default_speed_blinks_21_and_14_a_second() {
 /// A speed over 100 (validation refuses it) counts as 100: 30 a second.
 #[test]
 fn a_speed_over_100_counts_as_100() {
-    let r = RumbleLeds::BlinkOff(BlinkBy::Rate);
+    let r = rum_by(RumbleEffect::Blink, BlinkBy::Rate);
     let mut m = Motion::new();
     rumble_at_speed(&mut m, r, 200, 255, 0, 100);
-    assert_eq!(rumble_at_speed(&mut m, r, 200, 255, 17, 100), rumble_frame(0, RumbleLeds::Off, 100));
+    assert_eq!(rumble_at_speed(&mut m, r, 200, 255, 17, 100), rumble_frame(0, rum(RumbleEffect::Off), 100));
 }
 
 /// The fast effect's speed is 100 + 1.5 × the rumble speed (owner,
@@ -928,7 +958,7 @@ fn the_fast_effect_follows_the_speed() {
         let look = Look {
             effect: EffectSpeed::new(LedEffect::Pressed),
             colours: Colours::Default,
-            rumble: RumbleLeds::Fast(LedEffect::Chase),
+            rumble: rum(RumbleEffect::FastChase),
             rumble_speed: speed,
         };
         Theme::new(&l, look, &PinMap::empty())

@@ -12,7 +12,7 @@
 //! key, with a division each time.
 //!
 //! **The blink** (round 18, owner): while the host asks for rumble and
-//! the profile's `rumble_leds` is a blink, the lights alternate between
+//! the profile's rumble effect is a blink, the lights alternate between
 //! their own look and the blink's other state. The rumble strength sets
 //! the rate and the depth (96 to 255 of 255), as `BlinkBy` asks. The
 //! profile's rumble speed sets the rate band (round 20): 4 to 12 blinks a
@@ -25,7 +25,7 @@ use crate::compose::{Input, ring_radius};
 use crate::layout::{KeySet, Layout, MAX_KEYS};
 use crate::theme::{Animation, Theme};
 use pad_config::leds::rumble::{MIN_BLINK_DEPTH, blink_rates, fast_effect_speed};
-use pad_config::{BlinkBy, LedEffect, RumbleLeds};
+use pad_config::{BlinkBy, RumbleEffect};
 
 /// The most rings at once: the newest (round 18 T1).
 pub const MAX_RINGS: usize = 8;
@@ -117,13 +117,25 @@ impl Motion {
             }
         }
         self.held = input.pressed;
-        if animation == Animation::Ripple && matches!(theme.rumble, RumbleLeds::Fast(_)) && input.rumble > 0 {
+        if animation == Animation::Ripple && theme.rumble == RumbleEffect::Earthquake && input.rumble > 0 {
             self.rumble_rings(layout, rumble_ring_ms(speed), now);
         } else {
             self.auto_at = None;
         }
         self.drop_rings(layout, speed, now);
-        self.blink(theme.rumble, theme.rumble_speed, input.rumble, now);
+        let blink = match theme.rumble {
+            RumbleEffect::Blink | RumbleEffect::BlinkDim => Some(theme.blink_by),
+            RumbleEffect::Off
+            | RumbleEffect::Dim
+            | RumbleEffect::Colour
+            | RumbleEffect::FastRainbow
+            | RumbleEffect::FastChase
+            | RumbleEffect::Earthquake
+            | RumbleEffect::Lightning
+            | RumbleEffect::Fire
+            | RumbleEffect::GlacierMelt => None,
+        };
+        self.blink(blink, theme.rumble_speed, input.rumble, now);
     }
 
     /// The rings now: (key index, the ms since its start).
@@ -178,8 +190,8 @@ impl Motion {
         self.oldest = 0;
     }
 
-    fn blink(&mut self, rumble_leds: RumbleLeds, speed: u8, rumble: u8, now: u32) {
-        let Some(by) = rumble_leds.blink().filter(|_| rumble > 0) else {
+    fn blink(&mut self, blink: Option<BlinkBy>, speed: u8, rumble: u8, now: u32) {
+        let Some(by) = blink.filter(|_| rumble > 0) else {
             self.blink = 0;
             self.last_ms = None;
             return;
@@ -208,19 +220,22 @@ const MIN_DEPTH: u32 = MIN_BLINK_DEPTH as u32;
 /// theme's own.
 pub(crate) fn active(theme: &Theme, rumble: u8) -> (Animation, u8) {
     let own = (theme.animation, theme.speed);
+    if rumble == 0 {
+        return own;
+    }
+    let fast = |a: Animation| (a, fast_effect_speed(theme.rumble_speed));
     match theme.rumble {
-        RumbleLeds::Fast(e @ (LedEffect::Rainbow | LedEffect::Chase | LedEffect::Ripple)) if rumble > 0 => {
-            (Animation::of(e), fast_effect_speed(theme.rumble_speed))
-        }
-        // Validation refuses a still fast effect: the theme's own.
-        RumbleLeds::Fast(LedEffect::Rainbow | LedEffect::Chase | LedEffect::Ripple)
-        | RumbleLeds::Fast(LedEffect::Pressed | LedEffect::Static)
-        | RumbleLeds::Off
-        | RumbleLeds::Dim
-        | RumbleLeds::Colour(_)
-        | RumbleLeds::BlinkOff(_)
-        | RumbleLeds::BlinkDim(_)
-        | RumbleLeds::BlinkColour(..)
-        | RumbleLeds::BlinkSet(..) => own,
+        RumbleEffect::FastRainbow => fast(Animation::Rainbow),
+        RumbleEffect::FastChase => fast(Animation::Chase),
+        // The fast ripple, with the shake in the composer.
+        RumbleEffect::Earthquake => fast(Animation::Ripple),
+        RumbleEffect::Off
+        | RumbleEffect::Dim
+        | RumbleEffect::Colour
+        | RumbleEffect::Blink
+        | RumbleEffect::BlinkDim
+        | RumbleEffect::Lightning
+        | RumbleEffect::Fire
+        | RumbleEffect::GlacierMelt => own,
     }
 }

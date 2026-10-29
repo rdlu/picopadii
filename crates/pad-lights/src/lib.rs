@@ -19,7 +19,8 @@
 //!
 //! The order in a frame: the animation (a fast one while rumble asks
 //! for it), then the pressed colour, then the Caps Lock mark, then
-//! rumble (the profile's `rumble_leds`: dim, a colour, or a blink), then
+//! rumble (the profile's rumble effect: dim, a colour, a blink, or a look
+//! of its own: [`rumble`]), then
 //! the keys forced off (turbo blink, part D), then the brightness (a
 //! perceived level: a CIE L* curve gives the LED output; a lit key stays
 //! lit).
@@ -32,7 +33,7 @@
 //! let layout = Layout::new(&S16);
 //! let effect = EffectSpeed::new(LedEffect::Ripple);
 //! let colours = Colours::Set(ColourSet::Lavender);
-//! let look = Look { effect, colours, rumble: RumbleLeds::DEFAULT, rumble_speed: DEFAULT_RUMBLE_SPEED };
+//! let look = Look { effect, colours, rumble: Rumble::DEFAULT, rumble_speed: DEFAULT_RUMBLE_SPEED };
 //! let theme = Theme::new(&layout, look, &pins);
 //! let mut motion = Motion::new();
 //! // Each frame:
@@ -53,6 +54,7 @@ mod colour;
 mod compose;
 mod layout;
 mod motion;
+pub mod rumble;
 pub mod sets;
 mod theme;
 

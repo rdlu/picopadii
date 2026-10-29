@@ -25,7 +25,7 @@
 use crate::colour::{bright, quarter, tint};
 use crate::layout::{Layout, MAX_KEYS};
 use crate::sets::colour_set;
-use pad_config::{ColourSet, EffectSpeed, LedEffect, LedPreset, Rgb, RumbleLeds};
+use pad_config::{BlinkBy, ColourSet, EffectSpeed, LedEffect, LedPreset, Rgb, Rumble, RumbleEffect};
 use pad_core::PinMap;
 
 /// The default colours, at full scale (the brightness scales them). The
@@ -57,7 +57,7 @@ pub enum Colours<'a> {
 pub struct Look<'a> {
     pub effect: EffectSpeed,
     pub colours: Colours<'a>,
-    pub rumble: RumbleLeds,
+    pub rumble: Rumble,
     /// The profile's `rumble_speed`, percent (round 20): the blink rates
     /// and the fast effect's speed.
     pub rumble_speed: u8,
@@ -106,12 +106,14 @@ pub struct Theme {
     /// The rainbow's colours, in order.
     pub(crate) palette: [Rgb; MAX_KEYS],
     pub(crate) palette_len: usize,
-    /// What rumble does.
-    pub(crate) rumble: RumbleLeds,
+    /// The rumble effect that plays (Blink for a code this build does
+    /// not know).
+    pub(crate) rumble: RumbleEffect,
+    /// The rumble colour that plays; `None`: no colour.
+    pub(crate) rumble_rgb: Option<Rgb>,
+    pub(crate) blink_by: BlinkBy,
     /// The rumble speed, percent.
     pub(crate) rumble_speed: u8,
-    /// Each key's colour in the rumble's colour set (`BlinkSet`).
-    pub(crate) rumble_colours: [Rgb; MAX_KEYS],
 }
 
 impl Theme {
@@ -128,9 +130,10 @@ impl Theme {
             heads: [Rgb(0); MAX_KEYS],
             palette: [Rgb(0); MAX_KEYS],
             palette_len: 0,
-            rumble: look.rumble,
+            rumble: look.rumble.plays(),
+            rumble_rgb: look.rumble.rgb(),
+            blink_by: look.rumble.blink_by,
             rumble_speed: look.rumble_speed,
-            rumble_colours: [Rgb(0); MAX_KEYS],
         };
         match look.colours {
             Colours::Default => {
@@ -158,9 +161,6 @@ impl Theme {
         }
         for i in 0..layout.count {
             t.heads[i] = bright(t.colours[i]);
-        }
-        if let RumbleLeds::BlinkSet(_, set) = look.rumble {
-            t.rumble_colours = set_colours(layout, set, pins);
         }
         t
     }
@@ -202,17 +202,10 @@ impl Theme {
     }
 
     /// The frames come fast (each 8 ms, as for a turbo key) while
-    /// `rumble` (0–255) moves the lights: a blink or a fast effect.
+    /// `rumble` (0–255) moves the lights: every rumble effect but Off,
+    /// Dim and Colour.
     pub fn fast_frames(&self, rumble: u8) -> bool {
-        rumble > 0
-            && match self.rumble {
-                RumbleLeds::Off | RumbleLeds::Dim | RumbleLeds::Colour(_) => false,
-                RumbleLeds::BlinkOff(_)
-                | RumbleLeds::BlinkDim(_)
-                | RumbleLeds::BlinkColour(..)
-                | RumbleLeds::BlinkSet(..)
-                | RumbleLeds::Fast(_) => true,
-            }
+        rumble > 0 && self.rumble.moves()
     }
 }
 

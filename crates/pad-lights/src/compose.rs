@@ -5,8 +5,9 @@ use crate::brightness::scale;
 use crate::colour::{Rgb8, blend, fade, mix, quarter};
 use crate::layout::{KeySet, Layout};
 use crate::motion::{Motion, active};
+use crate::rumble::RumbleFrame;
 use crate::theme::{Animation, Theme};
-use pad_config::{Rgb, RumbleLeds};
+use pad_config::{DEFAULT_RUMBLE_COLOUR, Rgb, RumbleEffect, SolidColour};
 
 /// The key that gives Caps Lock, while the host has Caps Lock on
 /// (keyboard mode; M3 proposal 6, not yet decided). It shows over any
@@ -45,14 +46,43 @@ pub struct Input {
     pub brightness: u8,
     /// The rumble level from the host, 0 (none) to 255 (full): the
     /// stronger motor (part E). What it does is the theme's
-    /// `rumble_leds` ([`crate::Look::rumble`]).
+    /// rumble effect ([`crate::Look::rumble`]).
     pub rumble: u8,
+    /// The seed of the random rumble effects (Lightning's strikes, Fire's
+    /// flicker, Glacier melt's drips): the same seed and time give the
+    /// same frame.
+    pub seed: u32,
 }
 
 impl Input {
-    /// No marks, no keys forced off, no rumble.
+    /// No marks, no keys forced off, no rumble, seed 0.
     pub const fn new(now_ms: u32, pressed: KeySet, brightness: u8) -> Self {
-        Self { now_ms, pressed, caps: KeySet::EMPTY, off: KeySet::EMPTY, brightness, rumble: 0 }
+        Self { now_ms, pressed, caps: KeySet::EMPTY, off: KeySet::EMPTY, brightness, rumble: 0, seed: 0 }
+    }
+}
+
+/// The work of this frame's rumble effect that does not depend on the
+/// key; `None` for an effect with no look of its own.
+fn rumble_frame(theme: &Theme, input: &Input) -> Option<RumbleFrame> {
+    let (now, seed, r, speed) = (input.now_ms, input.seed, input.rumble, theme.rumble_speed);
+    if r == 0 {
+        return None;
+    }
+    match theme.rumble {
+        RumbleEffect::Earthquake => Some(RumbleFrame::shake(now, r, speed)),
+        RumbleEffect::Lightning => {
+            let colour = theme.rumble_rgb.unwrap_or(SolidColour::White.rgb());
+            Some(RumbleFrame::lightning(now, seed, r, speed, colour))
+        }
+        RumbleEffect::Fire => Some(RumbleFrame::fire(now, seed, r, speed)),
+        RumbleEffect::GlacierMelt => Some(RumbleFrame::glacier(now, seed, r, speed)),
+        RumbleEffect::Off
+        | RumbleEffect::Dim
+        | RumbleEffect::Colour
+        | RumbleEffect::Blink
+        | RumbleEffect::BlinkDim
+        | RumbleEffect::FastRainbow
+        | RumbleEffect::FastChase => None,
     }
 }
 
@@ -82,6 +112,7 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
         Animation::Ripple => ring_keys(layout, motion, speed, input.now_ms),
         Animation::Still | Animation::Rainbow | Animation::Chase => KeySet::EMPTY,
     };
+    let rumble = rumble_frame(theme, input);
     for k in 0..layout.count {
         if layout.leds[k].is_empty() {
             continue;
@@ -100,7 +131,10 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
         if input.caps.contains(k) {
             c = CAPS_MARK;
         }
-        c = with_rumble(c, theme, motion, input.rumble, k);
+        c = with_rumble(c, theme, motion, input.rumble);
+        if let Some(f) = &rumble {
+            c = f.key(layout, k, c);
+        }
         if input.off.contains(k) {
             c = Rgb(0);
         }
@@ -114,26 +148,34 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
     out
 }
 
-/// Rumble on key `k`'s colour (part E; the blinks since round 18):
-/// `Dim` darker by the level, `Colour` toward the colour by the level;
-/// a blink in its other state (`motion.blink`, the depth) goes off, dim
-/// (three quarters of the depth), toward the colour or toward the set's
-/// colour of the key. A fast effect changes the animation, not the
-/// colour.
-fn with_rumble(c: Rgb, theme: &Theme, motion: &Motion, rumble: u8, k: usize) -> Rgb {
+/// Rumble on a key's colour (part E; the blinks since round 18; the
+/// effects since 2026-10-29): `Dim` darker by the level, `Colour`
+/// toward the colour by the level; a blink in its other state
+/// (`motion.blink`, the depth) goes off (no colour), toward the colour,
+/// or dim (three quarters of the depth). A fast effect changes the
+/// animation; the effects with a look of their own are in
+/// [`crate::rumble`].
+fn with_rumble(c: Rgb, theme: &Theme, motion: &Motion, rumble: u8) -> Rgb {
     if rumble == 0 {
         return c;
     }
     let blink = motion.blink;
     match theme.rumble {
-        RumbleLeds::Off | RumbleLeds::Fast(_) => c,
-        RumbleLeds::Dim => fade(c, rumble),
-        RumbleLeds::Colour(to) => mix(c, to, rumble),
-        RumbleLeds::BlinkOff(_) => fade(c, blink),
+        RumbleEffect::Dim => fade(c, rumble),
+        RumbleEffect::Colour => mix(c, theme.rumble_rgb.unwrap_or(DEFAULT_RUMBLE_COLOUR), rumble),
+        RumbleEffect::Blink => match theme.rumble_rgb {
+            Some(to) => mix(c, to, blink),
+            None => fade(c, blink),
+        },
         // 191 at most: a quarter of the light stays.
-        RumbleLeds::BlinkDim(_) => fade(c, u8::try_from(u32::from(blink) * 3 / 4).unwrap_or(u8::MAX)),
-        RumbleLeds::BlinkColour(_, to) => mix(c, to, blink),
-        RumbleLeds::BlinkSet(..) => mix(c, theme.rumble_colours[k], blink),
+        RumbleEffect::BlinkDim => fade(c, u8::try_from(u32::from(blink) * 3 / 4).unwrap_or(u8::MAX)),
+        RumbleEffect::Off
+        | RumbleEffect::FastRainbow
+        | RumbleEffect::FastChase
+        | RumbleEffect::Earthquake
+        | RumbleEffect::Lightning
+        | RumbleEffect::Fire
+        | RumbleEffect::GlacierMelt => c,
     }
 }
 
