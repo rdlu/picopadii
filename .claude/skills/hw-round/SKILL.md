@@ -12,7 +12,9 @@ The owner OKs the round first. The OK covers the flashes of this round.
      If it said it started one, wait for its "finished" message.
    - Record the settings: `mise run pad:get`. Keep the output.
 2. **Build.** On `main`, each as its own command; stop at the first
-   failure: `mise run check`, `mise run firmware`, `mise run uf2`.
+   failure: `mise run check:changed`, then `mise run uf2:default` (or
+   `mise run uf2` when the round needs a test build). The full gates
+   (`check`, `firmware`, `uf2`) run only at a milestone.
 3. **Flash.** `mise run --yes pad:flash` (or with a UF2 path for a test
    build). It puts the pad into BOOTSEL, flashes, and waits for the
    pad's `Hello`. If padctl cannot find the pad (learn mode, or an old

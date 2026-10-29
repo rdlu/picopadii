@@ -53,7 +53,9 @@ Three layers. Only the last one needs the owner.
    second with usbmon, and writes a report file. The manager reads the
    report and updates the docs. No builder reports a hardware result.
 
-The commands for these layers are mise tasks: `mise run check`,
+The commands for these layers are mise tasks: `mise run check:changed`
+before each commit, the full `mise run check` (with `mise run firmware`
+and `mise run uf2`) at each milestone (owner, 2026-10-28),
 `mise run vpad-test` (after `mise run host:vpad`), and the hardware round
 in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
 [M1 rounds](m1-rounds.md#round-4-step-by-step) and [M2 rounds](m2-rounds.md) pages.

@@ -27,7 +27,7 @@ tests (`mise run vpad-test`, needs dummy_hcd and raw_gadget loaded).
 XInput keeps four interfaces (Windows).
 
 **Then:**
-- `mise run check` (it runs `tools/check-shared-crates.sh`).
+- `mise run check:changed` (it runs `tools/check-shared-crates.sh`).
 - Tell the gamepadii session: the commit to copy, and each change in a
   short list (field number, type, default; new codes; changed
   fixtures). The shared crates have `[lints] workspace = true`: its copy

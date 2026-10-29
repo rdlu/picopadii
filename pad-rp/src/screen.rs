@@ -672,17 +672,17 @@ impl Main {
         let plain = || {
             names.iter().enumerate().map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) })
         };
-        let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LED_LIST_MAX }>) =
-            match of {
-                menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
-                menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
-                // Each name in its theme's bar font: a font picker.
-                menu::ListOf::Themes => {
-                    let rows = themes::THEMES.iter().enumerate();
-                    let rows = rows.map(|(i, t)| Row { text: t.short, font: Some(t.bar), tag: "", checked: checked(i) });
-                    (&DISPLAY_BAR, "Theme", rows.collect())
-                }
-            };
+        let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LED_LIST_MAX }>) = match of
+        {
+            menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
+            menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
+            // Each name in its theme's bar font: a font picker.
+            menu::ListOf::Themes => {
+                let rows = themes::THEMES.iter().enumerate();
+                let rows = rows.map(|(i, t)| Row { text: t.short, font: Some(t.bar), tag: "", checked: checked(i) });
+                (&DISPLAY_BAR, "Theme", rows.collect())
+            }
+        };
         let title = Title::new(Some(icon), title, unsaved);
         pad_screen::draw_list_page(fb, theme, title, &rows, usize::from(at), usize::from(pick.top), &[])
     }

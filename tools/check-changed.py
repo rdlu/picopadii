@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""The commit gates for the changed crates only (owner, 2026-10-28).
+
+    check-changed.py [--base REF] [--dry-run]
+
+The full gates (`mise run check`, `mise run firmware`, `mise run uf2`)
+run at each milestone. Between milestones this script checks only what a
+change can break:
+
+- the changed files, from `git diff BASE` (the working tree too) and the
+  untracked files. BASE: the merge base with main on a branch; on main,
+  `HEAD` (the changes not committed yet). Give `--base` to check commits
+  already on main (e.g. `--base HEAD~3`);
+- the root workspace's packages that hold a changed file, and every
+  package that depends on them (`cargo metadata`): rustfmt, clippy and
+  the tests on those;
+- the no_std crates in that set, built for the RP2040;
+- the firmware (`pad-rp`) when a file in it, or in a crate it uses,
+  changed: clippy and the build for the RP2040, and the stack frames.
+  The RP2350 build and the feature builds wait for the full gates;
+- the hwtest unit tests when `tools/hwtest` changed;
+- the shared-crate check, always (it is fast).
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIRMWARE = ROOT / "pad-rp"
+# Built for the RP2040 by the full `check` too: they stay no_std, no alloc.
+THUMB_CRATES = {"pad-config", "pad-proto", "pad-lights"}
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def changed_files(base: str | None) -> list[str]:
+    if base is None:
+        branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        base = "HEAD" if branch == "main" else git("merge-base", "HEAD", "main").strip()
+    files = git("diff", "--name-only", base).split()
+    files += git("ls-files", "--others", "--exclude-standard").split()
+    return sorted(set(files))
+
+
+def metadata(manifest: Path) -> dict:
+    out = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(manifest)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return json.loads(out)
+
+
+def owner(path: Path, dirs: dict[Path, str]) -> str | None:
+    """The package whose directory holds `path` (the deepest one)."""
+    best = None
+    for d, name in dirs.items():
+        if path.is_relative_to(d) and (best is None or len(d.parts) > len(best[0].parts)):
+            best = (d, name)
+    return best[1] if best else None
+
+
+def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
+    meta = metadata(ROOT / "Cargo.toml")
+    ids = {p["id"]: p["name"] for p in meta["packages"]}
+    members = {ids[i] for i in meta["workspace_members"]}
+    dirs = {Path(p["manifest_path"]).parent: p["name"] for p in meta["packages"] if p["name"] in members}
+    users: dict[str, set[str]] = {m: set() for m in members}
+    for node in meta["resolve"]["nodes"]:
+        name = ids[node["id"]]
+        if name not in members:
+            continue
+        for dep in node["deps"]:
+            if ids[dep["pkg"]] in members:
+                users[ids[dep["pkg"]]].add(name)
+
+    fw_meta = metadata(FIRMWARE / "Cargo.toml")
+    fw_uses = {p["name"] for p in fw_meta["packages"] if p["name"] in members}
+
+    changed: set[str] = set()
+    firmware = False
+    hwtest = False
+    for f in files:
+        path = ROOT / f
+        if path.is_relative_to(FIRMWARE) and not path.is_relative_to(FIRMWARE / "host-tests"):
+            firmware = True
+            # The host tests build the firmware's pure modules from src/.
+            changed.add("pad-rp-host-tests")
+            continue
+        if path.is_relative_to(ROOT / "tools/hwtest"):
+            hwtest = True
+            continue
+        name = owner(path, dirs)
+        if name is not None:
+            changed.add(name)
+        elif f in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", "clippy.toml", "rust-toolchain.toml"):
+            changed |= members  # A workspace file: every package.
+            firmware = True
+
+    affected = set(changed)
+    todo = list(changed)
+    while todo:
+        for user in users[todo.pop()]:
+            if user not in affected:
+                affected.add(user)
+                todo.append(user)
+    firmware = firmware or bool(affected & fw_uses)
+
+    steps: list[tuple[str, list[str], Path]] = []
+    if changed:
+        steps.append(("rustfmt", ["cargo", "fmt", "--check", *(f"-p{p}" for p in sorted(changed))], ROOT))
+    if affected:
+        ps = [f"-p{p}" for p in sorted(affected)]
+        steps.append(("clippy", ["cargo", "clippy", *ps, "--all-targets", "--", "-D", "warnings"], ROOT))
+        steps.append(("tests", ["cargo", "test", "-q", *ps], ROOT))
+        thumb = sorted(affected & THUMB_CRATES)
+        if thumb:
+            cmd = ["cargo", "build", "-q", *(f"-p{p}" for p in thumb), "--target", "thumbv6m-none-eabi"]
+            steps.append(("no_std build", cmd, ROOT))
+    if firmware:
+        steps.append(("firmware rustfmt", ["cargo", "fmt", "--check"], FIRMWARE))
+        steps.append(("firmware clippy", ["cargo", "clippy", "--release", "--", "-D", "warnings"], FIRMWARE))
+        steps.append(("firmware build", ["cargo", "build", "--release"], FIRMWARE))
+        elf = "target/thumbv6m-none-eabi/release/pad-rp"
+        steps.append(("stack frames", ["python3", "-I", "../tools/stack-frames.py", elf, "--main", "src/main.rs"], FIRMWARE))
+    if hwtest:
+        steps.append(("hwtest", ["python3", "-I", "-m", "unittest", "-q"], ROOT / "tools/hwtest"))
+    steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))
+    return steps
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--base", help="the git ref to compare with (default: the merge base with main, or HEAD on main)")
+    ap.add_argument("--dry-run", action="store_true", help="print the steps, run nothing")
+    args = ap.parse_args()
+
+    files = changed_files(args.base)
+    print(f"check-changed: {len(files)} changed file(s)")
+    steps = plan(files)
+    for label, cmd, cwd in steps:
+        where = cwd.relative_to(ROOT) if cwd != ROOT else "."
+        print(f"== {label} ({where}): {' '.join(cmd)}", flush=True)
+        if args.dry_run:
+            continue
+        if subprocess.run(cmd, cwd=cwd).returncode != 0:
+            print(f"check-changed: {label} failed", file=sys.stderr)
+            return 1
+    if not args.dry_run:
+        print("check-changed: all steps pass")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

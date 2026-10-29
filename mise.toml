@@ -8,10 +8,16 @@ fixture = "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin"
 
 # --- code ---------------------------------------------------------------
 
+[tasks."check:changed"]
+description = "The commit gates for the changed crates and their users only (between milestones): fmt, clippy, tests, the RP2040 firmware if it is affected"
+run = "python3 -I tools/check-changed.py"
+
 [tasks.check]
-description = "The commit gates: fmt, clippy, host tests (padctl's included), hwtest unit tests"
+description = "The full gates at a milestone: fmt, clippy, host tests (padctl's included), hwtest unit tests"
 run = [
   "cargo fmt --all --check",
+  # pad-rp is its own workspace: --all above does not reach its src/.
+  "cd pad-rp && cargo fmt --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
   "cargo test --workspace",
   # pad-config, pad-proto and pad-lights are not all in the firmware yet:
@@ -57,6 +63,15 @@ run = [
 [tasks.uf2]
 description = "Build the UF2 files of the hardware round into pad-rp/target/uf2/"
 run = "bash tools/build-uf2.sh"
+
+[tasks."uf2:default"]
+description = "Build only the default RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1.uf2), for a flash between milestones"
+dir = "pad-rp"
+run = [
+  "cargo build --release",
+  "mkdir -p target/uf2",
+  "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1.uf2",
+]
 
 [tasks.learn]
 description = "The learn wizard: a model file from the pad in learn mode (hold R3 at plug-in). Options after --, e.g. -- --base s16"

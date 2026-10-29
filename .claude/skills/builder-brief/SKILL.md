@@ -20,9 +20,10 @@ Frame:
   Claude-Session trailer.
 - Read CLAUDE.md (rules, gotchas, style). Shared crates (pad-proto,
   pad-config, pad-boards, pad-core) never name the firmware or paths.
-- Before you report: `mise run check`, `mise run firmware`,
-  `mise run uf2` all pass in your worktree (clippy runs with
-  -D warnings: closures that only call a method fail).
+- Before you report: `mise run check:changed` passes in your worktree
+  (the changed crates and their users; the RP2040 firmware if it is
+  affected; clippy runs with -D warnings: closures that only call a
+  method fail). The full gates run only at a milestone.
 - Docs in the same change: the design page, a decisions.md entry for an
   owner decision, and a round in docs/m2-rounds.md (or the current
   milestone's rounds page) with sizes and the owner's test steps as a
@@ -34,5 +35,6 @@ Frame:
 ```
 
 When it reports: rebase its branch on `main`, merge with `--ff-only`,
-run the gates on `main` (the lints can catch its tests), then remove
+run `python3 -I tools/check-changed.py --base <main before the merge>`
+on `main` (the lints can catch its tests), then remove
 the worktree and the branch. Each step as its own command.

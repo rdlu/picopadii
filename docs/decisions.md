@@ -108,6 +108,15 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **Partial gates between milestones** (owner): "the firmware is now
+  pretty stable and it's easier to recover than to wait a full test".
+  Before a commit and a flash: `mise run check:changed`
+  (`tools/check-changed.py`: rustfmt, clippy and the tests of the
+  changed crates and the crates that use them; the RP2040 firmware
+  build and its stack frames when it is affected; the shared-crate
+  check). The full gates (`check`, `firmware`, `uf2`, `vpad-test`) run at
+  each milestone. `check` now also runs rustfmt in `pad-rp`'s own
+  workspace: the first partial run found `screen.rs` not formatted.
 - **Black Six removed, code 31 retired** (owner, on b9b6a17: "the
   black six color has no difference at all, maybe it should be
   removed"). On the WS2812s its white `C0C0C0`, grey `606060` and body

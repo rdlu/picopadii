@@ -45,14 +45,20 @@ length (`pad-core/src/crash.rs`).
 Commands are mise tasks (`mise tasks` lists them all).
 
 ```sh
-mise run check      # the commit gates: fmt, clippy, host tests, hwtest unit tests, shared-crate check
+mise run check:changed  # the gates for the changed crates and their users (between milestones)
+mise run check      # the full gates: fmt, clippy, host tests, hwtest unit tests, shared-crate check
 mise run firmware   # clippy and build for the RP2040 and the RP2350, stack-frame check
-mise run uf2        # the UF2 files of a hardware round
+mise run uf2        # all the UF2 files of a hardware round
+mise run uf2:default  # only the default UF2, for a flash
 mise run vpad-test  # the identities and the channel on the virtual pad (after mise run host:vpad)
 mise run docs       # serve the docs site
 ```
 
-`mise run check` and `mise run firmware` must pass before a commit. CI
+`mise run check:changed` must pass before a commit (owner, 2026-10-28:
+partial gates between milestones, because the firmware is stable and a
+bad flash is easy to recover). The full gates (`mise run check`, `mise
+run firmware`, `mise run uf2`, and `mise run vpad-test`) run at each
+milestone. CI
 (`.github/workflows/ci.yml`) runs fmt, clippy, the host tests and both
 firmware builds.
 
