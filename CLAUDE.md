@@ -131,7 +131,8 @@ These cost a round or a bug before. Check them in each change.
 - **A new config field** goes into all of these in the same change: the
   schema in `pad-config`, the CDDL, `known_fields` in
   `crates/pad-proto/src/ignored.rs` (otherwise the pad reports the field
-  as ignored), padctl's `get`/`set global`, and a golden fixture.
+  as ignored), padctl's `get`/`set global`, a golden fixture, and
+  `crates/pad-config/FIELDS.md`.
 - **Global settings change in one `edit_global`.** Two edits in a row
   leave a wrong "unsaved" mark. "Unsaved" means "differs from the copy
   of the flash".

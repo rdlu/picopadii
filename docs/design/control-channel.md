@@ -5,6 +5,11 @@ weight: 8
 
 ## 8. The control channel, version 2
 
+**The reference is `crates/pad-proto/PROTOCOL.md`** (and the config
+fields: `crates/pad-config/FIELDS.md`). This page holds the design, its
+drafts and its history. Where it and the code disagree, the code is
+correct (decisions, 2026-10-29).
+
 gamepadii is ours, so the protocol is ours. gamepadii is a sister
 project: the two repositories agree on changes in a joint session, and
 `pad-proto` is the shared spec. What gamepadii asks for is in its

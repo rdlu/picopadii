@@ -48,6 +48,23 @@ decision. Each line links to the section that has the details.
   2026-10-29): gamepadii uses these crates as a git dependency fixed to
   a commit; it does not copy them.
 
+**Protocol and field references in the shared crates** ([§8](design/control-channel.md#8-the-control-channel-version-2), [§7](design/configuration.md#7-configuration); owner)
+
+- `crates/pad-proto/PROTOCOL.md` (the channel: transports, framing,
+  session, messages, Status, errors, events, evolution, USB identities)
+  and `crates/pad-config/FIELDS.md` (each section's fields, the enums,
+  the retired and read-only values) go with the crates. gamepadii gets
+  them with its git dependency; it does not get `docs/`.
+- **The code is the authority**, with `pad-proto.cddl` and the golden
+  fixtures. The two pages summarize them. Where a design page and the
+  code disagree, the code is correct; the design pages keep the
+  history and the reasons.
+- Tests keep the tables true: `tests/protocol_doc.rs` in pad-proto and
+  `tests/fields_doc.rs` in pad-config check the IDs, the names, the
+  field indexes, the codes and some defaults against the code.
+- A wire change updates the two pages in the same change (the
+  `wire-change` skill).
+
 **The dim warning and the Rumble page** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks); owner, after build f08626d)
 
 - **The dim warning** (owner: "add some sort of warning symbol if the

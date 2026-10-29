@@ -17,10 +17,16 @@ must agree.
   reports the field as ignored on a write);
 - padctl's `get`/`set global` and its README;
 - a golden fixture and a test; re-bless the fixtures that change, and
-  say which.
+  say which;
+- update `crates/pad-config/FIELDS.md` (its test `fields_doc` fails
+  until the page has the field).
 
 **A new code** (QuickFn, mode, request, capability): the enum, the CDDL,
 the name tables, the tests that list every value.
+
+**Every wire change:** update `crates/pad-proto/PROTOCOL.md` /
+`crates/pad-config/FIELDS.md` in the same change. Their tests
+(`protocol_doc`, `fields_doc`) check the IDs, names, indexes and codes.
 
 **A USB identity change:** `pad_identity`, `pad_proto::usb::IDENTITIES`
 and its test, pad-client's `Identity` and `verdict` (the probe policy;

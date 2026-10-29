@@ -5,6 +5,11 @@ weight: 7
 
 ## 7. Configuration
 
+**The field reference is `crates/pad-config/FIELDS.md`**: each
+section's fields, types, ranges, defaults and codes. This page holds
+the design and its history. Where it and the code disagree, the code
+is correct (decisions, 2026-10-29).
+
 ### 7.1 Schema
 
 A Rust struct tree, derived from today's `Config` but cleaned:
