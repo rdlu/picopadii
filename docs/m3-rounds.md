@@ -415,3 +415,12 @@ wrong hue, two colours that look the same).
 | G6. Pastels | stop on Pastels | B1 green, B2 yellow, R2 blue; B3, B4, R1 light grey; L1, L2 pink; the rest a white-grey, a little darker than B3 |
 | G7. Pressed | Effect Pressed; press B1 and R2 on each of the five sets | the pressed key a lighter tint of its colour (red to pink, violet to lavender) |
 | G8. Back | Back | the lights return to the settings before |
+
+### Flash of b9b6a17 (2026-10-28, end of round 20)
+
+The default UF2 of main: zen at 10 %, `rumble_speed`, and the Sega and
+Neo Geo colour sets. The saved settings, the five profiles and the two
+presets read back the same. The global `led_effect ripple:50` from the
+T1 steps was not saved, so the flash dropped it (`from-profile`, as
+saved). Unsaved none. Not tested on the pad yet: the rumble speed
+steps and the steps G1–G8 of the new colour sets.
