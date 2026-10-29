@@ -20,6 +20,34 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**pad-client: one host client for padctl and gamepadii** ([§8.11](design/control-channel.md#811-the-transport-in-m2-2026-10-26); owner OK, with gamepadii)
+
+- A new shared crate, `crates/pad-client`, has the EP0 flow of padctl's
+  `client.rs` (`Hello`, `Status`, Submit and Collect with the header
+  match, the restart, the section read and write, `Save`, `Revert`,
+  `SetMode`, the LED presets) and the probe policy of its `find.rs`.
+  gamepadii uses it, so it does not write the EP0 flow a second time.
+  padctl keeps sysfs, usbfs, its command line and its text.
+- The conditions: std, but small (no CLI parsing, no printing, no C
+  library); typed errors with a stable kind each (gamepadii returns
+  them as JSON); a blocking `Ep0` trait, and a `Send` transport makes a
+  `Send` client (a GUI's worker thread), with no async runtime; room
+  for the pushed events of the interrupt endpoint as a second trait
+  later (a doc comment now, not built).
+- gamepadii's two requests: the transport error is the crate's own
+  (`TransportError { Stall, Timeout, Disconnected, Other }`), because
+  nusb reports a stall as its own error, not as an errno; and the probe
+  policy is a pure function, `verdict(identity, has_vendor_interface,
+  serial)`, which each host fills from its own source (sysfs, nusb).
+- Builder choices: the identity input is the crate's `Identity` enum,
+  built on pad-proto's `usb::IDENTITIES` (no pad-proto type fits, and
+  pad-identity is not a shared crate). The reason to leave a device
+  alone is an enum too (`LeaveAlone`). A usbfs error other than `EPIPE`,
+  `ETIMEDOUT` and `ENODEV` is `Other` with the `io::Error` inside.
+- The shared crates are five now. The wording changes (owner,
+  2026-10-29): gamepadii uses these crates as a git dependency fixed to
+  a commit; it does not copy them.
+
 **The dim warning and the Rumble page** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks); owner, after build f08626d)
 
 - **The dim warning** (owner: "add some sort of warning symbol if the

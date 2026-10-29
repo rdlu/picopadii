@@ -1,12 +1,13 @@
 ---
 name: wire-change
-description: Checklist for a change that gamepadii can see - a config field, a code, an identity, or a fixture in a shared crate. Use when a change touches pad-proto, pad-config, pad-boards or pad-core's wire data, or a USB identity.
+description: Checklist for a change that gamepadii can see - a config field, a code, an identity, or a fixture in a shared crate. Use when a change touches pad-proto, pad-config, pad-boards or pad-core's wire data, pad-client's API, or a USB identity.
 ---
 
 # A wire change
 
-gamepadii copies pad-proto, pad-config, pad-boards and pad-core at a
-pinned commit. Everything it reads must agree.
+gamepadii uses pad-proto, pad-config, pad-boards, pad-core and
+pad-client as a git dependency fixed to a commit. Everything it reads
+must agree.
 
 **A new config field:**
 - the schema and its default in `pad-config` (sparse: not written at
@@ -22,13 +23,15 @@ pinned commit. Everything it reads must agree.
 the name tables, the tests that list every value.
 
 **A USB identity change:** `pad_identity`, `pad_proto::usb::IDENTITIES`
-and its test, padctl's detection (`tools/padctl/src/find.rs`), the vpad
+and its test, pad-client's `Identity` and `verdict` (the probe policy;
+padctl's `tools/padctl/src/find.rs` reads its inputs), the vpad
 tests (`mise run vpad-test`, needs dummy_hcd and raw_gadget loaded).
 XInput keeps four interfaces (Windows).
 
 **Then:**
 - `mise run check:changed` (it runs `tools/check-shared-crates.sh`).
-- Tell the gamepadii session: the commit to copy, and each change in a
+- Tell the gamepadii session: the commit to use, and each change in a
   short list (field number, type, default; new codes; changed
-  fixtures). The shared crates have `[lints] workspace = true`: its copy
-  script must handle that line.
+  fixtures; a changed pad-client type or function). The shared crates
+  have `[lints] workspace = true` and `.workspace = true` dependencies:
+  a git dependency reads them from this workspace's root `Cargo.toml`.

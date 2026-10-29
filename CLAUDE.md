@@ -23,7 +23,8 @@ Read before a change:
   `boards/`), `pad-config` (the config schema, CBOR), `pad-proto` (the
   control channel), `pad-store` (the settings storage), `pad-screen`
   (the OLED), `pad-lights` (the LED composer). Host only: `pad-learn`
-  (the learn wizard's logic).
+  (the learn wizard's logic), `pad-client` (the host client of the
+  control channel and the probe policy; padctl and gamepadii use it).
 - `pad-rp/`: the firmware binary. It is its own workspace (the root
   excludes it) and builds only for the thumb targets.
   `pad-rp/host-tests` tests its pure modules on the host.
@@ -33,10 +34,10 @@ Read before a change:
   `screen-preview` renders the OLED pages to PNG.
 - `site/`: the Hugo site of `docs/`.
 
-**Shared crates.** gamepadii copies `pad-proto`, `pad-config`,
-`pad-boards` and `pad-core` into its `vendor/`. In these four: do not
-name this project or `pad-rp`, write no local paths, and depend only on
-each other and crates.io. `tools/check-shared-crates.sh` checks this.
+**Shared crates.** gamepadii uses `pad-proto`, `pad-config`,
+`pad-boards`, `pad-core` and `pad-client` as a git dependency fixed to a
+commit. In these five: do not name this project or `pad-rp`, write no
+local paths, and depend only on each other and crates.io. `tools/check-shared-crates.sh` checks this.
 A test string in these crates that stands for a path must keep its
 length (`pad-core/src/crash.rs`).
 
@@ -146,7 +147,7 @@ These cost a round or a bug before. Check them in each change.
   does not fit the 8 px fonts of DOS and Commodore makes those themes
   use Tiny8 on that page. A test checks every theme.
 - **A wire change** (a field, a code, a fixture in a shared crate): tell
-  the gamepadii session the new commit to copy, and what changed.
+  the gamepadii session the new commit to use, and what changed.
 - **The crash record.** After a panic the pad goes to BOOTSEL. Read the
   record there with `picotool save -r 0x20040000 0x20040600 <file>`,
   then `python3 tools/crash.py --file <file>`.

@@ -24,8 +24,9 @@ run = [
   # build them for the RP2040 here, so they stay no_std and no alloc.
   "cargo build -q -p pad-config -p pad-proto -p pad-lights --target thumbv6m-none-eabi",
   "cd tools/hwtest && python3 -I -m unittest -q",
-  # gamepadii (public) copies these four crates: no firmware name or
-  # local paths in them, and no other workspace crates as dependencies.
+  # gamepadii (public) uses these five crates as a git dependency fixed
+  # to a commit: no firmware name or local paths in them, and no other
+  # workspace crates as dependencies.
   "bash tools/check-shared-crates.sh",
 ]
 

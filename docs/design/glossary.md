@@ -70,6 +70,10 @@ weight: 11
 | dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
 | rumble style | The profile's `rumble_leds`: what the lights do while the host rumbles (off, dim, a colour, a blink, a fast effect). The menu's Rumble page sets it (configuration §7.4). |
 | rumble preview | The lights show the Rumble page's style and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |
+| shared crate | A crate that gamepadii uses as a git dependency fixed to a commit: `pad-proto`, `pad-config`, `pad-boards`, `pad-core`, `pad-client`. It does not name this project and depends only on the other shared crates and crates.io. |
+| host client | `pad-client`: the code that a host tool uses to talk to the pad over EP0 (Hello, Submit and Collect, the section read and write) and to choose which device gets a request. It is blocking and does no printing (§8.11). |
+| probe policy | The rule that decides, before any request, which device gets the channel's `Hello`: from the identity, the vendor interface and the serial number mark (`pad_client::verdict`, §8.11). |
+| transport error | How a control transfer failed, in the host client's own terms: a stall, a timeout, a device that left the bus, or another failure of the host's USB layer (§8.11). |
 | menu page (L2/R2) | The lines that a vertical list shows at once (five). L2 and R2 move the cursor and the window by this number and stop at the ends. |
 
 Words from the gamepadii glossary keep their meaning here: control

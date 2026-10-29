@@ -1081,6 +1081,43 @@ the preset slots on `Apply` and on `ClearLedPreset` (`216 NoPreset`,
 with the path of the field that names the slot); padctl shows that
 path and what to change.
 
+#### As built (the host client, `crates/pad-client`, 2026-10-29)
+
+The EP0 flow above (the restart, the write of a section, the preset
+requests) and the probe policy are in `crates/pad-client`, the host
+client. padctl and gamepadii use the same code. padctl keeps only
+sysfs, usbfs, its command line and its text.
+
+- **`Ep0`**: the transport trait. `control_in` and `control_out` are
+  blocking and return `TransportError` (`Stall`, `Timeout`,
+  `Disconnected`, `Other`). The host maps its USB layer's errors to it.
+  padctl's usbfs maps `EPIPE` to `Stall`, `ETIMEDOUT` to `Timeout` and
+  `ENODEV` to `Disconnected`. nusb has its own stall error. Each rule
+  that depends on a stall uses `TransportError::Stall`: a stalled
+  `Hello` is "not this firmware", and a stalled Submit makes the client
+  read `Status.last_result`.
+- **`Client`**: `hello`, `status`, `restart`, `call` (Submit, then
+  Collect until the frame is not Pending and `Header::answers` the
+  request), `get_section`, `write`, `save`, `revert`, `set_mode`,
+  `list_led_presets`, `clear_led_preset`. A `Send` transport makes a
+  `Send` client, so a GUI can run it on a worker thread. There is no
+  async runtime.
+- **`ClientError`**: each kind is a variant (`NotOurs`, `OtherMajor`,
+  `Refused`, `NoCap`, `Protocol`, `Transport`), with a stable name from
+  `kind()`. `NotOurs` and `Protocol` hold enums too, not text, so
+  gamepadii can report an error as JSON.
+- **`verdict(identity, has_vendor_interface, serial)`**: the probe
+  policy as a pure function. The rules, in order: learn, never; the
+  vendor interface shown, `Signature`; XInput with the serial mark,
+  `SerialMark`; XInput without it, leave it alone; an identity that has
+  the vendor interface but shows none, leave it alone; anything else,
+  `Probe`. `Identity` is the crate's enum of the rows of
+  `usb::IDENTITIES`. padctl reads the inputs in sysfs; gamepadii reads
+  them from the nusb descriptors.
+- **The events (planned).** The frames that the pad pushes on the
+  interrupt endpoint (§8.5) get a second trait next to `Ep0`, with the
+  same `TransportError`. The crate doc has its draft; it is not built.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
