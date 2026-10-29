@@ -23,9 +23,7 @@ use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::{KeyBits, KeyMap, KeySet};
 use crate::leds::old::old_ref_for;
-use crate::leds::{
-    DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, MAX_RUMBLE_SPEED, OldLedRef, OldLedSetting, RumbleLeds,
-};
+use crate::leds::{DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, MAX_RUMBLE_SPEED, OldLedRef, OldLedSetting, Rumble};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -105,8 +103,9 @@ pub struct Profile {
     /// The keys with turbo on. A key that cannot have turbo
     /// ([`turbo_able`]) is kept here but never runs it.
     pub turbo: KeyBits,
-    /// The lights under rumble (M3 part E).
-    pub rumble_leds: RumbleLeds,
+    /// The lights under rumble: the effect, the colour and the blink
+    /// (owner, 2026-10-29; field 16, or the old field 12).
+    pub rumble: Rumble,
     /// The rumble speed, percent, 0–100 (round 20): the blink rates and
     /// the fast effect's speed.
     pub rumble_speed: u8,
@@ -504,8 +503,12 @@ impl ProfileRecord {
             }
             p.turbo = bits;
         }
+        // The old field first; the new one wins (`leds::rumble::old`).
         if let Some(r) = self.rumble_leds {
-            p.rumble_leds = r.check(s, "rumble_leds")?;
+            p.rumble = r.check(s, "rumble_leds")?.to_rumble();
+        }
+        if let Some(r) = &self.rumble {
+            p.rumble = r.resolve(s, "rumble")?;
         }
         if let Some(v) = self.rumble_speed {
             if v > MAX_RUMBLE_SPEED {
@@ -610,13 +613,14 @@ impl Profile {
             // None is unset: the factory record and its hash are as
             // before the field (round 12).
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
-            // Unset at the default: the factory record and its hash are
-            // as before the field (M3 part E). The default is blink off
-            // since round 18; `Dim` is written as `[1]`.
-            rumble_leds: differs(self.rumble_leds, RumbleLeds::DEFAULT),
+            // The old field is read only (`leds::rumble::old`).
+            rumble_leds: None,
             // Unset at the default: the factory record and its hash are
             // as before the field (round 20).
             rumble_speed: differs(self.rumble_speed, DEFAULT_RUMBLE_SPEED),
+            // Unset at the default (Blink, no colour, Both): the factory
+            // record and its hash are as before the field.
+            rumble: differs(self.rumble, Rumble::DEFAULT).map(Rumble::to_record),
         }
     }
 
@@ -643,9 +647,18 @@ impl Profile {
             led_colours: old_ref_for(self.led_effect, self.led_colours).1,
             // The factory profile has none.
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
-            rumble_leds: differs(self.rumble_leds, d.rumble_leds),
+            rumble_leds: None,
             rumble_speed: differs(self.rumble_speed, d.rumble_speed),
+            rumble: differs(self.rumble, d.rumble).map(Rumble::to_record),
         }
+    }
+
+    /// The open codes are known to this firmware (owner, 2026-10-29): the
+    /// channel's `Apply` refuses a write with a rumble effect or colour
+    /// code that this build does not have. Loading a record does not
+    /// check it, so a code from a newer firmware stays after a downgrade.
+    pub fn check_codes(&self, section: SectionId) -> Result<(), ConfigError> {
+        self.rumble.check_codes(section)
     }
 
     /// The old field, only for a preset's old effect.

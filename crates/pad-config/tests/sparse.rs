@@ -130,10 +130,10 @@ fn each_profile_field_alone() {
             "an old preset effect",
             Profile { led_effect: Some(EffectChoice::OfPreset(0)), led_colours: Some(LedColours::Custom(0)), ..f() },
         ),
-        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Dim, ..f() }),
-        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Fast(LedEffect::Chase), ..f() }),
-        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Off, ..f() }),
-        ("rumble_leds", Profile { rumble_leds: RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR), ..f() }),
+        ("rumble", Profile { rumble: Rumble::of(RumbleEffect::Dim), ..f() }),
+        ("rumble", Profile { rumble: Rumble::of(RumbleEffect::FastChase), ..f() }),
+        ("rumble", Profile { rumble: Rumble::of(RumbleEffect::Off), ..f() }),
+        ("rumble", Profile { rumble: RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR).to_rumble(), ..f() }),
     ];
     let mut p = f();
     p.map.set(keys::B1, KeyAction::Button(Button::East)).unwrap();
@@ -291,12 +291,12 @@ fn random_profile(r: &mut Rng, model: &Model) -> Profile {
         let k = random_key(r, model);
         let _ = p.toggle_turbo(model, k);
     }
-    p.rumble_leds = [
-        RumbleLeds::Dim,
-        RumbleLeds::Off,
-        RumbleLeds::Colour(Rgb(0x12_3456)),
-        RumbleLeds::DEFAULT,
-        RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Glacier),
+    p.rumble = [
+        Rumble::of(RumbleEffect::Dim),
+        Rumble::of(RumbleEffect::Off),
+        RumbleLeds::Colour(Rgb(0x12_3456)).to_rumble(),
+        Rumble::DEFAULT,
+        RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Glacier).to_rumble(),
     ][r.below(5) as usize];
     p
 }

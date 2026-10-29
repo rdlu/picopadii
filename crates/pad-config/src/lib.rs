@@ -47,7 +47,8 @@ pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{
     BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, EffectChoice, EffectSpeed,
     LedChoice, LedColours, LedEffect, LedPreset, MAX_LED_PRESETS, MAX_LED_SPEED, MAX_RUMBLE_SPEED, OldLedCode,
-    OldLedRef, OldLedSetting, Rgb, RumbleLeds, resolve_leds,
+    OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord, SolidColour,
+    resolve_leds,
 };
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};

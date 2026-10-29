@@ -42,6 +42,13 @@ fn max_profile() -> ProfileRecord {
         led_effect: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
         led_colours: Some(LedColours::Set(ColourSet::Jewels)),
         rumble_speed: Some(u8::MAX),
+        // Every part at its widest; part 2 a colour of 32 bits.
+        rumble: Some(RumbleRecord {
+            effect: Some(u8::MAX),
+            colour: Some(u8::MAX),
+            rgb: Some(Rgb(u32::MAX)),
+            blink_by: Some(BlinkBy::Depth),
+        }),
     }
 }
 

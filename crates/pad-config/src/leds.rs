@@ -22,7 +22,7 @@
 //! The values from before the split (a profile's field 10, the global
 //! fields 11 and 12) still decode: [`old`] maps each to an effect and
 //! colours with the same look. The brightness stays a global setting
-//! (`led_brightness`); rumble is the profile's [`RumbleLeds`].
+//! (`led_brightness`); rumble is the profile's [`Rumble`].
 
 pub mod old;
 pub mod rumble;
@@ -40,7 +40,11 @@ use minicbor::{Decode, Encode};
 use pad_boards::Model;
 
 pub use old::{OldLedCode, OldLedRef, OldLedSetting};
-pub use rumble::{BlinkBy, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, MAX_RUMBLE_SPEED, RumbleLeds};
+pub use rumble::old::RumbleLeds;
+pub use rumble::{
+    BlinkBy, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, MAX_RUMBLE_SPEED, Rumble, RumbleColour, RumbleEffect,
+    RumbleRecord, SolidColour,
+};
 
 /// Custom preset slots.
 pub const MAX_LED_PRESETS: usize = 16;

@@ -97,19 +97,49 @@ The same record for a stored slot and for the game slot.
 | 9 | `mode` | InputMode | not `learn` | the global `default_mode` | 2026-10-26 |
 | 10 | `leds` | OldLedRef | slot 0–15 | read only (below) | 2026-10-26 |
 | 11 | `turbo` | `[key ID]`, sorted | ≤ 32 keys, ID < 64 | no keys | 2026-10-27 |
-| 12 | `rumble_leds` | RumbleLeds | | `[3, 0]` (BlinkOff, Both) | 2026-10-28 |
+| 12 | `rumble_leds` | RumbleLeds | | read only (below) | 2026-10-28 |
 | 13 | `led_effect` | EffectSpeed | speed 0–100 | the global fallback | 2026-10-28 |
 | 14 | `led_colours` | LedColours | slot 0–15 | the global fallback | 2026-10-28 |
 | 15 | `rumble_speed` | `u8` | 0–100 % | `50` | 2026-10-28 |
+| 16 | `rumble` | the parts below | known codes on a write | Blink, no colour, Both | 2026-10-29 |
 
 - `mode` is read only at plug-in, when no boot key is held.
 - `shift`: Fn + a key with no entry, or with `[3]`, toggles that key's
   turbo. Start, Select, Home, Capture and the Fn key never have turbo.
-- `rumble_leds` before 2026-10-28 (round 18): not set was `Dim`. Now
-  `Dim` is written as `[1]`.
 - `rumble_speed` scales the blink rate band (4–12 blinks/s at 0, 7–21
-  at 50, 10–30 at 100) and the fast effect's speed (100 + 1.5 × speed).
+  at 50, 10–30 at 100), the fast effects' speed (100 + 1.5 × speed)
+  and the speed of Lightning, Fire and Glacier melt.
 - The profile hash is the CRC-32 of the full record with no field 0.
+
+## Profile field 16: rumble
+
+What the lights do under rumble (2026-10-29): a map of numbered parts,
+each optional. A reader skips a part that it does not know, so later
+parameters fit in. A write sets only the parts that differ from "not
+set", and never both 1 and 2.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `effect` | RumbleEffect code | an open `u8` | `3` (Blink) | 2026-10-29 |
+| 1 | `colour` | SolidColour code | an open `u8` | the effect's own colour | 2026-10-29 |
+| 2 | `rgb` | rgb | 24 bits; wins over 1 | the effect's own colour | 2026-10-29 |
+| 3 | `blink_by` | BlinkBy | | `0` (Both) | 2026-10-29 |
+
+- **Open codes.** The effect and the colour are `u8` codes that a later
+  firmware adds to. A code is never used again or renumbered. The pad
+  lists the codes it knows with pad-proto's `ListChoices` (kinds 0 and
+  1); a host builds its menus from that list.
+- **An unknown code** in a write (`Apply`) is refused: `207
+  UnknownCode`, with the path `profile[n].rumble.effect` or
+  `profile[n].rumble.colour`. A stored record keeps an unknown code (a
+  downgrade): the lights play Blink for an unknown effect and teal for
+  an unknown colour, and the code comes back after an upgrade.
+- **The own colour** (parts 1 and 2 not set): teal for Colour, white
+  for Lightning, none for Blink (the other half is dark). Each effect's
+  entry in `ListChoices` gives its own colour.
+- **The parameters** of each effect are in the table RumbleEffect
+  below, and in `ListChoices` (`params`). Fire and Glacier melt use
+  their own palette and ignore the colour.
 
 ## Profile meta
 
@@ -149,6 +179,7 @@ the global section.
 |---|---|
 | Global 11 `leds`, global 12 `led_fallback`, profile 10 `leds` | Read only since 2026-10-28 (the split of the effect and the colours). A new field at the same level wins. A write leaves them out, except `[1, slot]` (global 11: `[2, slot]`) while the effect is still that preset's old effect. |
 | LED preset 3 `effect`, 4 `speed` | Read only since 2026-10-28. Used only where an old `[1, slot]` names the preset. Kept on a write, so the preset's hash stays the same. |
+| Profile 12 `rumble_leds` | Read only since 2026-10-29 (the split of the rumble effect and the colour). Field 16 wins. A write leaves it out. |
 | ColourSet 31 (Black Six) | Retired 2026-10-28. Reads as "not set". Never used again. |
 | `Favorite` in `quick` | Valid, but the firmware ignores it since 2026-10-26 (round 9). |
 
@@ -161,6 +192,26 @@ How an old value maps to the new fields:
 | `[1, slot]` (OldLedRef), `[2, slot]` (OldLedSetting) | the preset's fields 3 and 4 (`[1, 50]` when not set) | `[2, slot]` |
 | `[0]` (OldLedSetting only: from profile) | each profile's own | each profile's own |
 
+The profile's field 12 `rumble_leds` is read only since 2026-10-29 (the
+split of the rumble effect and the colour). Field 16 wins. A write
+leaves field 12 out. Its values map to field 16 so:
+
+| Old value | Effect | Colour | Blink by |
+|---|---|---|---|
+| `[0]` off, `[1]` dim | Off, Dim | own | Both |
+| `[2, rgb]` colour | Colour | the solid colour with exactly that RGB, else the RGB | Both |
+| `[3, by]` blink off | Blink | own (the other half dark) | `by` |
+| `[4, by]` blink dim | Blink dim | own | `by` |
+| `[5, by, rgb]` blink colour | Blink | as for colour | `by` |
+| `[6, by, set]` blink set | Blink | the set's nearest solid colour (below) | `by` |
+| `[7, 2]`, `[7, 3]` fast Rainbow, Chase | Fast rainbow, Fast chase | own | Both |
+| `[7, 4]` fast Ripple | Earthquake | own | Both |
+
+A colour set's solid colour: Red for FourColours, Brick, ArcadeFour and
+RedTrio; Green for Symbols, DotMatrix and Jewels; Purple for Lavender,
+Grape, ClearPurple and VioletSix; Cyan for Glacier; Pink for ClearPink
+and Pastels; Blue for Primary; Indigo for BigGreen and Indigo.
+
 ## Types
 
 The CBOR shape of each type. The CDDL has the same rules.
@@ -172,7 +223,8 @@ The CBOR shape of each type. The CDDL has the same rules.
 | LedColours | `[0]` default, `[1, ColourSet]`, `[2, slot]` custom preset |
 | OldLedRef | `[0, LedEffect or ColourSet code]`, `[1, slot]` |
 | OldLedSetting | `[0]` from profile, `[1, LedEffect or ColourSet code]`, `[2, slot]` |
-| RumbleLeds | the table below; every part is required |
+| RumbleLeds | the table below; every part is required (read only) |
+| RumbleRecord | a map of parts (profile field 16) |
 
 ### InputMode
 
@@ -326,7 +378,51 @@ What the rumble strength changes in a blink.
 | 1 | `Rate` |
 | 2 | `Depth` |
 
+### RumbleEffect
+
+Field 16, part 0. An open code: a later firmware adds codes. The
+parameters: C the colour, B `blink_by`, S the profile's `rumble_speed`.
+The rumble strength (the host's level) drives every effect but Off.
+The key is stable (kebab-case, for a host's files and padctl): it never
+changes once it is out; the name can. `ListChoices` sends both.
+
+| Code | Name | Parameters | Own colour | What it does | Key |
+|---|---|---|---|---|---|
+| 0 | `Off` | | | The lights ignore rumble. | `off` |
+| 1 | `Dim` | | | Darker as the rumble gets stronger, off at full rumble. | `dim` |
+| 2 | `Colour` | C | Teal | Toward the colour as the rumble gets stronger. | `colour` |
+| 3 | `Blink` | C B S | none | Blinks; the other half dark, or the colour. | `blink` |
+| 4 | `BlinkDim` | B S | | Blinks between full and dim. | `blink-dim` |
+| 5 | `FastRainbow` | S | | The rainbow, fast. | `fast-rainbow` |
+| 6 | `FastChase` | S | | The chase, fast. | `fast-chase` |
+| 7 | `Earthquake` | S | | The fast ripple and a shake across the rows; more strength, a deeper shake. | `earthquake` |
+| 8 | `Lightning` | C S | White | Dark keys, short random flashes; more strength, more flashes. | `lightning` |
+| 9 | `Fire` | S | | A flicker from the bottom up, red and orange; more strength, hotter and taller. | `fire` |
+| 10 | `GlacierMelt` | S | | Pale blue, white drips down the keys; more strength, a faster melt. | `glacier-melt` |
+
+### SolidColour
+
+Field 16, part 1. An open code, with a stable key as above. The RGB at full scale (the brightness
+scales it).
+
+| Code | Name | RGB | Key |
+|---|---|---|---|
+| 0 | `Teal` | `0x40C0B0` | `teal` |
+| 1 | `White` | `0xFFF0E0` | `white` |
+| 2 | `Red` | `0xFF0000` | `red` |
+| 3 | `Orange` | `0xFF3800` | `orange` |
+| 4 | `Yellow` | `0xFF9800` | `yellow` |
+| 5 | `Green` | `0x10FF20` | `green` |
+| 6 | `Cyan` | `0x00D0FF` | `cyan` |
+| 7 | `Blue` | `0x0020FF` | `blue` |
+| 8 | `Indigo` | `0x3800FF` | `indigo` |
+| 9 | `Purple` | `0x9000FF` | `purple` |
+| 10 | `Pink` | `0xFF1870` | `pink` |
+
 ### RumbleLeds
+
+Read only since 2026-10-29 (profile field 12; see "Retired and
+read-only values").
 
 | Code | Name | CBOR |
 |---|---|---|
@@ -339,4 +435,4 @@ What the rumble strength changes in a blink.
 | 6 | `BlinkSet` | `[6, BlinkBy, ColourSet]` |
 | 7 | `Fast` | `[7, LedEffect]`: Rainbow, Chase or Ripple only |
 
-A host offers the colour `0x40C0B0` (a soft teal) first.
+

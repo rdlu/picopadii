@@ -14,7 +14,7 @@
 use crate::codes::{Button, Direction, InputMode, KeyAction, QuickFn};
 use crate::keymap::KeyBits;
 use crate::keymap::KeyMap;
-use crate::leds::{DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, RumbleLeds};
+use crate::leds::{DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, Rumble};
 use crate::resolve::{Global, Profile, ProfileMeta};
 use crate::{DEFAULT_FN_HOLD_MS, DEFAULT_LED_BRIGHTNESS, DEFAULT_THEME, DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP};
 use heapless::String;
@@ -102,7 +102,7 @@ pub fn factory_default(model: &Model) -> Profile {
         led_effect: None,
         led_colours: None,
         turbo: KeyBits::new(),
-        rumble_leds: RumbleLeds::DEFAULT,
+        rumble: Rumble::DEFAULT,
         rumble_speed: DEFAULT_RUMBLE_SPEED,
     }
 }

@@ -14,7 +14,7 @@
 
 use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::{KeyMap, KeySet};
-use crate::leds::{EffectSpeed, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds};
+use crate::leds::{EffectSpeed, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord};
 use crate::text::WireText;
 use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
 use minicbor::{Decode, Encode};
@@ -181,8 +181,9 @@ pub struct ProfileRecord {
     /// leaves them out.
     #[n(11)]
     pub turbo: Option<KeySet<MAX_MAP_KEYS>>,
-    /// The lights under rumble (M3 part E). Not set: blink off
-    /// (`RumbleLeds::DEFAULT`; `Dim` before round 18's decisions).
+    /// Old (before the split of the effect and the colour, 2026-10-29):
+    /// the lights under rumble. Read only: it maps to field 16 where that
+    /// is not set (`leds::rumble::old`); a write leaves it out.
     #[n(12)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub rumble_leds: Option<RumbleLeds>,
@@ -199,6 +200,11 @@ pub struct ProfileRecord {
     /// set: `DEFAULT_RUMBLE_SPEED` (50).
     #[n(15)]
     pub rumble_speed: Option<u8>,
+    /// The lights under rumble (owner, 2026-10-29): the effect, the
+    /// colour and the blink's `BlinkBy`, as numbered parts
+    /// (`RumbleRecord`). Not set: Blink, no colour, Both.
+    #[n(16)]
+    pub rumble: Option<RumbleRecord>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). Since
@@ -261,7 +267,7 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds, led_effect, led_colours, rumble_speed);
+            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble);
     }
 }
 

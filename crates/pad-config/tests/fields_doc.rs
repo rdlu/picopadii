@@ -146,6 +146,7 @@ fn full_profile() -> ProfileRecord {
         led_effect: Some(EffectSpeed::DEFAULT),
         led_colours: Some(LedColours::Default),
         rumble_speed: Some(50),
+        rumble: Some(RumbleRecord::default()),
     }
 }
 
@@ -183,7 +184,6 @@ fn profile() {
         (5, diag_of(&p.settings.invert_x)),
         (6, diag_of(&p.settings.invert_y)),
         (7, diag_of(&p.fn_tap)),
-        (12, diag_of(&p.rumble_leds)),
         (15, diag_of(&p.rumble_speed)),
     ];
     check_record("## Profile", fields(&full_profile()), &defaults);
@@ -213,6 +213,15 @@ fn led_preset() {
     let defaults =
         [(0, diag_of(&SCHEMA_VERSION)), (3, diag_of(&old(&speed_only).effect)), (4, diag_of(&old(&effect_only).speed))];
     check_record("## LED preset", fields(&full), &defaults);
+}
+
+/// The parts of the profile's field 16 (owner, 2026-10-29).
+#[test]
+fn rumble_parts() {
+    let full = RumbleRecord { effect: Some(9), colour: Some(1), rgb: Some(Rgb(0)), blink_by: Some(BlinkBy::Rate) };
+    let d = Rumble::DEFAULT;
+    let defaults = [(0, diag_of(&d.effect)), (3, diag_of(&d.blink_by))];
+    check_record("## Profile field 16: rumble", fields(&full), &defaults);
 }
 
 #[test]
@@ -295,6 +304,22 @@ fn enums() {
     check_arrays::<KeyAction>("### KeyAction");
     check_arrays::<QuickFn>("### QuickFn");
     check_arrays::<RumbleLeds>("### RumbleLeds");
+    check_codes::<RumbleEffect>("### RumbleEffect");
+    check_codes::<SolidColour>("### SolidColour");
+}
+
+/// The rumble enums' stable keys (2026-10-29) are on the page, in the
+/// last column.
+#[test]
+fn the_rumble_keys() {
+    let page = page();
+    let key = |r: &Vec<String>| r.last().unwrap().trim_matches('`').to_string();
+    let rows = table(&page, "### RumbleEffect");
+    let keys: Vec<String> = rows.iter().map(key).collect();
+    assert_eq!(keys, RumbleEffect::ALL.map(|e| e.key().to_string()));
+    let rows = table(&page, "### SolidColour");
+    let keys: Vec<String> = rows.iter().map(key).collect();
+    assert_eq!(keys, SolidColour::ALL.map(|c| c.key().to_string()));
 }
 
 /// Every colour set is on the page (a gap in the codes would hide one

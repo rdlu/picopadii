@@ -19,6 +19,9 @@ pub enum ErrorKind {
     TooMany { max: u16 },
     /// The model ID is not a model of this board.
     UnknownModel,
+    /// A code that this firmware does not know, in an open code field
+    /// (a rumble effect or colour), on a write over the channel.
+    UnknownCode,
     /// A custom LED preset slot that holds no preset (checked across
     /// sections, when a config is applied).
     NoPreset,
@@ -37,6 +40,7 @@ impl fmt::Display for ErrorKind {
             Self::TooLong { max } => write!(f, "longer than {max} bytes"),
             Self::TooMany { max } => write!(f, "more than {max} keys"),
             Self::UnknownModel => f.write_str("not a model of this board"),
+            Self::UnknownCode => f.write_str("not a code this firmware knows"),
             Self::NoPreset => f.write_str("no LED preset in this slot"),
             Self::LearnAtPlugIn => f.write_str("learn mode is for one boot only"),
         }
