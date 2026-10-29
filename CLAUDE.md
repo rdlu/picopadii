@@ -31,7 +31,8 @@ Read before a change:
 - `tools/`: host tools. `padctl` talks to the pad over the control
   channel; `vpad` is the virtual pad; `hwtest` is the guided hardware
   round; `learn` makes a model file from a pad in learn mode;
-  `screen-preview` renders the OLED pages to PNG.
+  `screen-preview` renders the OLED pages to PNG; `rumble.py` plays a
+  rumble of a known strength.
 - `site/`: the Hugo site of `docs/`.
 
 **Shared crates.** gamepadii uses `pad-proto`, `pad-config`,
