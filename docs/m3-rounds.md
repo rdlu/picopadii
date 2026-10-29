@@ -485,3 +485,15 @@ and the presets "Silk" and "Summit" read back the same. Unsaved none.
 
 To test next: "Rumble speed (for the next round)", "Sega and Neo Geo
 colour sets" (G1–G11) and "Menu lists" (V1–V18).
+
+### Colour sets and menu lists: results (2026-10-29, build f08626d)
+
+| Steps | Result |
+|---|---|
+| Sega and Neo Geo colour sets, the clear shells (G1–G11) | pass: "the color sets are good now" |
+| Menu lists (V1–V18) | pass: "the menu lists are good" |
+| Rumble speed | not run: the menu has no place for it yet. The owner asked for a Rumble page (2026-10-29, to build) |
+
+The owner also asked for a warning mark under 20 % brightness: from
+there the colours use only the basic RGB and lose fidelity. Zen keeps
+its low level without the mark.
