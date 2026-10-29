@@ -30,13 +30,17 @@ only) and clears it after the game.
   day). The OLED theme stays global. A game profile carries a *game
   screen*: a logo, a large and a small font, the game name, a short
   text that gamepadii defines (subtitle, system, year), and an action
-  label for each button. The game screen can show the action map in
-  place of the button map, or the logo with the name and the text in
-  the small font. It can hide the other status marks to make room.
+  label for each button. Where it shows (owner, changed the same day):
+  - **the main screen:** the action map can replace the button map;
+  - **zen only:** the logo, some status icons, and either the profile
+    name or the game name. The logo is not on the main screen.
+  It can hide the other status marks to make room.
   Proposal, to confirm before a build:
   - the fonts are the pad's built-in fonts, picked by key (the pad's
     choice list names them); no font upload;
-  - the logo is a 1-bit bitmap, at most 128×64 (1 KB);
+  - the logo is a 1-bit bitmap, smaller than the screen; its size is
+    still open: it leaves room for the game or profile name and some
+    status icons (owner: "it will not be the full screen");
   - an action label has a short form for a map cell and a long form
     ("LP - Low Punch") for a list;
   - the game screen is a section of the game slot (RAM only, about
