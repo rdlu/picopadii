@@ -347,6 +347,9 @@ slot 0.
 | R2 | pass: blink-dim, blink-colour, blink-set:lavender, blink-off:rate and blink-off:depth look right. The owner wants faster blinks: a profile setting `rumble_speed` ([decisions](decisions.md)) |
 | R3 | pass, but too slow for the owner: the speed setting scales the fast effects too. `fast:ripple` looks best, "an earthquake effect" |
 | R4 | pass: dim and colour as in round 18; `padctl revert` gives `blink-off` (default) and unsaved none |
+| L7 | pass: the global `led_effect` and `led_colours` set to from-profile and saved; P2 (SilkSong) got Ripple at 60 with the preset "Silk" (slot 0) and `fast:ripple`; P3 (Celeste) got Pressed with "Summit" (slot 1) and `blink-colour:#3C78FF`; each profile shows its own lights at the switch. The owner keeps both |
+| L8 | pass: `preset put 1 … --no-save` changed Summit's face keys to gold on P3 at once; the owner liked it and it was saved |
+| T1 | pass (build 0f2676b, the lights-time UF2; the most in a second, µs): Pressed 300 at rest, 600 pressing (most 718); Static the same; Rainbow 500 / 800; Chase 400 / 700; Ripple 350 / 850 (most 875; round 18 about 2 000 at rest); fast Ripple during rumble on P2 450–500. All under 1 000 |
 
 ### Round 19 results (2026-10-28, build 7350c82)
 
