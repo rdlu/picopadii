@@ -105,9 +105,9 @@ it has the rules and the colours of each effect.
 | `Symbols` | 17 | colour set, full | M3 |
 | `Lavender` | 18 | colour set, full | M3 |
 | `Grape` | 19 | colour set, shell | M3 |
-| `Clear Purple` | 20 | colour set, shell | M3 |
-| `Glacier` | 21 | colour set, shell | M3 |
-| `Clear Pink` | 22 | colour set, shell | M3 |
+| `Clear Purple` | 20 | colour set, clear | M3 |
+| `Glacier` | 21 | colour set, clear | M3 |
+| `Clear Pink` | 22 | colour set, clear | M3 |
 | `Dot Matrix` | 23 | colour set, full | M3 |
 | `Brick` | 24 | colour set, full | M3 |
 | `Primary` | 25 | colour set, full | M3 |
@@ -116,13 +116,16 @@ it has the rules and the colours of each effect.
 | `Jewels` | 28 | colour set, full | M3 |
 | `Arcade Four` | 29 | colour set, full | M3 |
 | `Red Trio` | 30 | colour set, full | M3 |
-| `Black Six` | 31 | colour set, full | M3 |
+| (retired: `Black Six`) | 31 | none: reads as not set | M3, removed 2026-10-28 |
 | `Violet Six` | 32 | colour set, full | M3 |
 | `Pastels` | 33 | colour set, full | M3 |
 
 - Codes 0–15 are animations (a custom preset runs one with its own
   colours), 16 and up built-in colour sets. A code is never reused; an
-  unknown one reads as "not set". The names are neutral: the colour
+  unknown one reads as "not set". Retired: 31 (`Black Six`, owner
+  2026-10-28). A stored or received 31 is an unknown code: the field
+  reads as not set, its fallback applies, and a write lists the field
+  as ignored. The names are neutral: the colour
   sets' console inspiration is in the code comments only.
 - `LedRef` (a profile's `leds`, the global `led_fallback`): `[0,
   effect]` a built-in, `[1, slot]` a custom preset. `LedSetting` (the
@@ -243,7 +246,7 @@ The effects with colours (`pad-lights`, `theme.rs`):
 
 | Effect | With the colours |
 |---|---|
-| `Pressed` | each key in its colour; a pressed key in the preset's pressed colour, else white (the default colours), else its tint (halfway to white) |
+| `Pressed` | each key in its colour; a pressed key in the preset's pressed colour, else white (the default colours), else a clear shell's glow, else its tint (halfway to white) |
 | `Static` | each key in its colour; a press changes nothing |
 | `Rainbow` | the colours' palette, blended, moves left to right across the keys' x: the full rainbow (the default colours), a set's colours (the body first, then the buttons; a shell: its colour and a quarter of it), a preset's named keys by x |
 | `Chase` | each key at a quarter of its brightest colour; the head at its brightest (the colour scaled until its strongest channel is 255) |

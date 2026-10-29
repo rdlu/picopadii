@@ -65,7 +65,6 @@ fn effect_and_colour_set_codes_are_stable() {
             (28, "Jewels"),
             (29, "Arcade Four"),
             (30, "Red Trio"),
-            (31, "Black Six"),
             (32, "Violet Six"),
             (33, "Pastels"),
         ]
@@ -84,9 +83,12 @@ fn effect_and_colour_set_codes_are_stable() {
     // A colour set is not an effect, and an effect not a colour set.
     assert!(minicbor::decode::<LedEffect>(&[0x10]).is_err());
     assert!(minicbor::decode::<ColourSet>(&[0x02]).is_err());
-    // Codes 5-15 and 34 up are free.
+    // Codes 5-15 and 34 up are free. 31 (Black Six) is retired: an
+    // unknown code, never used again.
     assert!(minicbor::decode::<LedEffect>(&[0x05]).is_err());
     assert!(minicbor::decode::<ColourSet>(&[0x18, 34]).is_err());
+    assert!(minicbor::decode::<ColourSet>(&[0x18, 0x1F]).unwrap_err().is_unknown_variant());
+    assert!(!ColourSet::ALL.iter().any(|s| s.code() == 31));
     // From 24 up, a code takes two bytes (CBOR: 0x18, then the value).
     assert_eq!(encode(&ColourSet::ArcadeFour), [0x18, 0x1D]);
     assert_eq!(encode(&LedColours::Set(ColourSet::Pastels)), [0x82, 0x01, 0x18, 0x21]);
@@ -295,6 +297,31 @@ fn an_unknown_led_code_is_not_set() {
     });
     let r: LedPresetRecord = decode_section(&bytes).unwrap();
     assert_eq!(r, LedPresetRecord { speed: Some(10), ..Default::default() });
+}
+
+/// Black Six (code 31) is retired (owner, 2026-10-28). A pad or a host
+/// can still hold it: it reads as "not set", and the fallback applies.
+#[test]
+fn the_retired_black_six_reads_as_not_set() {
+    // `[1, 31]`, a colour set with code 31: an unknown variant.
+    let black_six = [0x82, 0x01, 0x18, 0x1F];
+    assert!(minicbor::decode::<LedColours>(&black_six).unwrap_err().is_unknown_variant());
+    // Global {16: [1, 31], 18: [1, 31], 5: 40}: led_colours and
+    // colours_fallback read as not set; the other fields still read.
+    let mut bytes = vec![0xA3, 0x10];
+    bytes.extend(black_six);
+    bytes.push(0x12);
+    bytes.extend(black_six);
+    bytes.extend([0x05, 0x18, 0x28]);
+    let r: GlobalRecord = decode_section(&bytes).unwrap();
+    assert_eq!(r, GlobalRecord { led_brightness: Some(40), ..Default::default() });
+    // Resolved: no global colours, and the factory fallback colours.
+    let g = r.resolve(&S16).unwrap();
+    assert_eq!((g.led_colours, g.colours_fallback), (None, LedColours::Default));
+    // Profile {14: [1, 31]}: the profile's colours read as not set.
+    let mut bytes = vec![0xA1, 0x0E];
+    bytes.extend(black_six);
+    assert_eq!(decode_section::<ProfileRecord>(&bytes).unwrap(), ProfileRecord::default());
 }
 
 #[test]

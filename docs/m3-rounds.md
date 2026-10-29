@@ -399,6 +399,12 @@ Build: five new colour sets, codes 29 to 33
 is not changed. Size (RP2040, release, against main 22a2a4b): `.text`
 +248 B, `.rodata` +56 B, `.bss` +0 B.
 
+Changed after the owner's look on b9b6a17 (2026-10-28): Black Six (31)
+is retired, so G4 is removed; Clear Purple, Glacier and Clear Pink are
+clear shells (a faint colour, a bright glow under a press), checked in
+G9 to G11. A wire change: code 31 retired only. Size (RP2040, release,
+against main bb8b165): `.text` +112 B, `.rodata` −676 B, `.bss` +0 B.
+
 The factory profile, Effect Static (a press changes nothing), then
 Pressed for S6. The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2.
 "The rest" is the D-pad keys and the stick keys. The colours are a
@@ -407,14 +413,17 @@ wrong hue, two colours that look the same).
 
 | Step | What to do | What to expect |
 |---|---|---|
-| G1. The list | menu (Fn held 3 s), LEDs, the Colours row; Right past Jewels | after Jewels: Arcade Four, Red Trio, Black Six, Violet Six, Pastels, then From profile. The page's font does not change |
+| G1. The list | menu (Fn held 3 s), LEDs, the Colours row; Right past Jewels | after Jewels: Arcade Four, Red Trio, Violet Six, Pastels, then From profile. No Black Six. The page's font does not change |
 | G2. Arcade Four | stop on Arcade Four | B3 red, B4 green (top); B1 yellow, B2 blue (bottom); R1, L1, R2, L2 and the rest a dim grey, not off |
 | G3. Red Trio | stop on Red Trio | B1, B2, R2 red; the rest a dim grey |
-| G4. Black Six | stop on Black Six | B1, B2, R2 white; B3, B4, R1 grey, clearly darker than the white; L1, L2 and the rest a dim grey, darker again |
+| G4. (removed) | Black Six is retired (owner, 2026-10-28: "the black six color has no difference at all") | — |
 | G5. Violet Six | stop on Violet Six | B1, B2, R2, B3, B4, R1 violet (blue-purple); L1, L2 and the rest a mid grey |
 | G6. Pastels | stop on Pastels | B1 green, B2 yellow, R2 blue; B3, B4, R1 light grey; L1, L2 pink; the rest a white-grey, a little darker than B3 |
-| G7. Pressed | Effect Pressed; press B1 and R2 on each of the five sets | the pressed key a lighter tint of its colour (red to pink, violet to lavender) |
+| G7. Pressed | Effect Pressed; press B1 and R2 on each of the four sets | the pressed key a lighter tint of its colour (red to pink, violet to lavender) |
 | G8. Back | Back | the lights return to the settings before |
+| G9. Grape and Clear Purple | Effect Pressed, brightness 67 %; stop on Grape, then Clear Purple; press B1 on each | Grape: every key a saturated deep purple; B1 a lighter purple. Clear Purple: every key a faint grey-violet, dimmer and greyer than Grape; B1 a bright, near-white violet glow. The two sets clearly differ |
+| G10. Glacier and Clear Pink | the same on Glacier, then Clear Pink | Glacier: a faint grey-blue, a white-blue glow. Clear Pink: a faint grey-pink, a white-pink glow. Blue against pink: they differ |
+| G11. The ring | Effect Ripple on Clear Purple; press B1 | the ring is the bright glow over the faint keys |
 
 ### Flash of b9b6a17 (2026-10-28, end of round 20)
 

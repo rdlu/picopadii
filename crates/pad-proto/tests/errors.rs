@@ -223,6 +223,18 @@ fn keys_dropped_for_an_unknown_code_are_listed() {
     let _: GlobalRecord = decode_section(&g).unwrap();
     assert_eq!(paths(SectionRef::Global, &g), ["global.quick[2]", "global.boot_keys[3]", "global.leds"]);
 
+    // A retired colour set (Black Six, 31) is an unknown code: the field
+    // is listed. Global {16: [1, 31], 18: [1, 31]}; profile {14: [1, 31]}.
+    let black_six = [0x82, 0x01, 0x18, 0x1F];
+    let mut g = vec![0xA2, 0x10];
+    g.extend(black_six);
+    g.push(0x12);
+    g.extend(black_six);
+    assert_eq!(paths(SectionRef::Global, &g), ["global.led_colours", "global.colours_fallback"]);
+    let mut p = vec![0xA1, 0x0E];
+    p.extend(black_six);
+    assert_eq!(paths(SectionRef::Profile(2), &p), ["profile[2].led_colours"]);
+
     // A preset with an effect from a newer firmware.
     let p = cbor(|e| {
         e.map(1).unwrap().u8(3).unwrap().u8(12).unwrap();

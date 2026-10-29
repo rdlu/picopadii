@@ -389,15 +389,62 @@ fn a_shell_is_one_colour() {
     assert_eq!(f, want);
 }
 
-/// Every set: a shell has no button colours, a full set has some. The
+/// Every set: a shell has one colour and a tint under a press; a clear
+/// shell a faint colour and a glow; a full set has button colours. The
 /// kinds as the M3 plan's table says.
 #[test]
 fn every_colour_set_has_its_kind() {
     use ColourSet::*;
-    let shells = [Grape, ClearPurple, Glacier, ClearPink, Indigo];
+    let shells = [Grape, Indigo];
+    let clears = [ClearPurple, Glacier, ClearPink];
     for s in ColourSet::ALL {
-        assert_eq!(colour_set(s).is_shell(), shells.contains(&s), "{s:?}");
+        let set = colour_set(s);
+        assert_eq!(set.is_shell(), shells.contains(&s), "{s:?}");
+        assert_eq!(set.is_clear(), clears.contains(&s), "{s:?}");
+        let full = !set.buttons.is_empty();
+        assert_eq!(full, !shells.contains(&s) && !clears.contains(&s), "{s:?}");
     }
+}
+
+/// A clear shell (owner, 2026-10-28): every key the faint colour; with
+/// Pressed a pressed key in the glow, not a tint. Clear Purple: 584078,
+/// glow E0C8FF.
+#[test]
+fn a_clear_shell_glows_under_a_press() {
+    let l = Layout::new(&S16);
+    let theme = new_theme(&l, LedEffect::Pressed, Colours::Set(ColourSet::ClearPurple), &s16_pins());
+    let pressed = KeySet::EMPTY.with(s16_index(keys::LEFT));
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 100));
+    let mut want = [rgb(0x584078); 16];
+    want[0] = rgb(0xE0C8FF);
+    assert_eq!(f, want);
+    // Ripple: the ring is the glow too (its pressed colour).
+    let theme = new_theme(&l, LedEffect::Ripple, Colours::Set(ColourSet::Glacier), &s16_pins());
+    let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, KeySet::EMPTY, 100));
+    assert_eq!(f, [rgb(0x386078); 16]);
+}
+
+/// Grape and Clear Purple at the default 67 % (owner, 2026-10-28: as two
+/// shells they looked the same). Y(67) = 0.3663, each channel `v ×
+/// 0.3663`, rounded. Grape 6A0DAD: (38.8, 4.8, 63.4) = (39, 5, 63), a
+/// saturated purple; its press tint B486D6: (65.9, 49.1, 78.4) = (66,
+/// 49, 78). Clear Purple 584078: (32.2, 23.4, 43.9) = (32, 23, 44), a
+/// grey-violet; its glow E0C8FF: (82.0, 73.3, 93.4) = (82, 73, 93).
+/// Glacier 386078: (20.5, 35.2, 44.0) = (21, 35, 44); Clear Pink
+/// 784058: (44.0, 23.4, 32.2) = (44, 23, 32): blue against pink.
+#[test]
+fn grape_and_the_clear_shells_differ_at_67() {
+    let l = Layout::new(&S16);
+    let at_67 = |set, pressed| {
+        let theme = new_theme(&l, LedEffect::Pressed, Colours::Set(set), &s16_pins());
+        let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(0, pressed, 67));
+        (f[1], f[0])
+    };
+    let left = KeySet::EMPTY.with(s16_index(keys::LEFT));
+    assert_eq!(at_67(ColourSet::Grape, left), (Rgb8::new(39, 5, 63), Rgb8::new(66, 49, 78)));
+    assert_eq!(at_67(ColourSet::ClearPurple, left), (Rgb8::new(32, 23, 44), Rgb8::new(82, 73, 93)));
+    assert_eq!(at_67(ColourSet::Glacier, KeySet::EMPTY).0, Rgb8::new(21, 35, 44));
+    assert_eq!(at_67(ColourSet::ClearPink, KeySet::EMPTY).0, Rgb8::new(44, 23, 32));
 }
 
 /// Lavender (the North American SNES): south and east dark purple, north
@@ -454,19 +501,6 @@ fn red_trio_on_the_factory_map() {
     assert_eq!(s16_static(ColourSet::RedTrio), want);
     let set = colour_set(ColourSet::RedTrio);
     assert_eq!(set.colour(Action::Button(Buttons::START)), Rgb(0x0030FF));
-}
-
-/// Black Six: A B C (B1 B2 R2) white, X Y Z (B3 B4 R1) grey.
-#[test]
-fn black_six_on_the_factory_map() {
-    let mut want = [rgb(0x303030); 16];
-    for i in [B1, B2, R2] {
-        want[i] = rgb(0xC0C0C0);
-    }
-    for i in [B3, B4, R1] {
-        want[i] = rgb(0x606060);
-    }
-    assert_eq!(s16_static(ColourSet::BlackSix), want);
 }
 
 /// Violet Six: the six main keys violet, L1 and L2 the grey body. A

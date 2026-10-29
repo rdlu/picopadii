@@ -116,8 +116,11 @@ impl LedEffect {
 
 /// A built-in colour set (M3, inspired by classic consoles). The codes
 /// 16–28 are the old `LedEffect` codes of the sets, unchanged; the sets
-/// added later take the next codes (29 up). A code is never reused. A colour set colours a key by the logical button it
-/// gives in the active profile. It is a shell (one colour on every key)
+/// added later take the next codes (29 up). A code is never reused.
+/// Retired codes: 31 (Black Six: on the LEDs its white, grey and body
+/// looked the same). A retired code reads as "not set", as any unknown
+/// code. A colour set colours a key by the logical button it gives in
+/// the active profile. It is a shell (one colour on every key)
 /// or a full set (a body colour and colours for some buttons). The light
 /// engine has the colours.
 ///
@@ -181,11 +184,7 @@ pub enum ColourSet {
     /// (inspired by the first Japanese Mega Drive pad's A B C).
     #[n(30)]
     RedTrio,
-    /// Full set: a black body; south, east and R2 white; west, north and
-    /// R1 grey (inspired by the black six-button Mega Drive and Saturn
-    /// pads, A B C under X Y Z).
-    #[n(31)]
-    BlackSix,
+    // Code 31 is retired (Black Six). Do not use it again.
     /// Full set: a grey body; south, east, R2, west, north, R1 and Start
     /// violet (inspired by the first grey Japanese Saturn pad).
     #[n(32)]
@@ -198,7 +197,7 @@ pub enum ColourSet {
 }
 
 impl ColourSet {
-    pub const ALL: [ColourSet; 18] = [
+    pub const ALL: [ColourSet; 17] = [
         Self::FourColours,
         Self::Symbols,
         Self::Lavender,
@@ -214,7 +213,6 @@ impl ColourSet {
         Self::Jewels,
         Self::ArcadeFour,
         Self::RedTrio,
-        Self::BlackSix,
         Self::VioletSix,
         Self::Pastels,
     ];
@@ -237,7 +235,7 @@ impl ColourSet {
             Self::Jewels => 28,
             Self::ArcadeFour => 29,
             Self::RedTrio => 30,
-            Self::BlackSix => 31,
+            // 31: retired (Black Six).
             Self::VioletSix => 32,
             Self::Pastels => 33,
         }
@@ -261,7 +259,6 @@ impl ColourSet {
             Self::Jewels => "Jewels",
             Self::ArcadeFour => "Arcade Four",
             Self::RedTrio => "Red Trio",
-            Self::BlackSix => "Black Six",
             Self::VioletSix => "Violet Six",
             Self::Pastels => "Pastels",
         }

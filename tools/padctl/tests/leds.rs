@@ -127,13 +127,13 @@ fn colours_sets_and_slots() {
         ("jewels", ColourSet::Jewels),
         ("arcade-four", ColourSet::ArcadeFour),
         ("Red Trio", ColourSet::RedTrio),
-        ("black_six", ColourSet::BlackSix),
         ("32", ColourSet::VioletSix),
         ("pastels", ColourSet::Pastels),
     ] {
         assert_eq!(leds::colours(text), Ok(LedColours::Set(want)), "{text}");
     }
-    for bad in ["custom:16", "custom:x", "rainbow", "2", "default", ""] {
+    // Black Six (31) is retired: neither its name nor its code reads.
+    for bad in ["custom:16", "custom:x", "rainbow", "2", "default", "", "black-six", "31"] {
         assert!(leds::colours(bad).is_err(), "{bad}");
     }
     for s in ColourSet::ALL {

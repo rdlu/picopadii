@@ -43,11 +43,14 @@ weight: 11
 | effect | How the lights move: `Pressed`, `Static`, `Rainbow`, `Chase` or `Ripple`, with a speed. Since round 18 a choice of its own, next to the colours. |
 | colours | Which colours the lights use: the default colours, a colour set, or a custom preset's colours. Any effect runs with any colours. |
 | default colours | The colours of the M1 lights: the idle blue `000041` on each key and white under a pressed key. |
-| colour set | A built-in set of colours (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell or a full set. Before round 18 it was an effect of its own. |
+| colour set | A built-in set of colours (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell, a clear shell or a full set. Before round 18 it was an effect of its own. |
 | custom preset | A user's colours in a preset slot: a colour per key and a pressed colour. Since round 18 it has no effect; an old preset keeps its old effect for old settings. |
 | old field | A config field from before a schema change that still decodes, with the same meaning, and that a save writes no more (the LED fields of before round 18). |
 | brightest colour | A key's colour scaled until its strongest channel is 255. `Chase` shows it on its head. |
 | shell | A colour set with one colour on every key, as a console's case. |
+| clear shell | A colour set with a faint colour of low saturation on every key and a bright, near-white glow of it under a pressed key: light through a translucent case. |
+| glow | The pressed colour of a clear shell. It is also the `Ripple` ring. |
+| retired code | A code that the firmware does not use now and never uses again. It reads as an unknown code: "not set". |
 | full set | A colour set with a body colour and a colour for some logical buttons. |
 | body colour | The colour of a key that has no colour of its own in a colour set. |
 | tint | The colour of a pressed key with a colour set or a preset with no pressed colour: each channel halfway from the key's colour to 255. |

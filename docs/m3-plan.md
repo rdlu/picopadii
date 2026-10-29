@@ -121,10 +121,14 @@ The owner asked for colour sets inspired by classic consoles
 (`LedEffect`, the colour-set range). The names are neutral: no console,
 brand or marketing names. The inspiration is in the code comments only.
 
-A set has two kinds:
+A set has three kinds:
 
 - **Shell**: one colour on every key, as a console's case. A pressed
   key shows a lighter tint of it.
+- **Clear** (a clear shell, owner 2026-10-28): a faint tint of the
+  colour on every key (dim, low saturation), and a bright, whiter
+  glow of the colour under a pressed key, as light through a
+  translucent case. The `Ripple` ring is the glow too.
 - **Full**: a body colour, and a colour for some logical buttons (the
   face buttons, the shoulders, Start). A pressed key shows a lighter
   tint of its own colour.
@@ -140,9 +144,9 @@ case shows best as a tinted body with a bright pressed colour.
 | Symbols | 17 | Full | the PlayStation | body grey `404040`; north green `00FF60`, east red `FF2020`, south blue `4060FF`, west pink `FF60C0` |
 | Lavender | 18 | Full | the SNES (North America) | body light grey `606060`; south (B) and east (A) dark purple `501490`; north (X) and west (Y) lavender `B48CFF` |
 | Grape | 19 | Shell | the SNES (North America) | purple `6A0DAD` |
-| Clear Purple | 20 | Shell | the translucent purple GBA | translucent purple `7020C0` |
-| Glacier | 21 | Shell | the translucent light blue GBA | ice blue `60C0FF` |
-| Clear Pink | 22 | Shell | the translucent pink GBA | pink `FF4080` |
+| Clear Purple | 20 | Clear | the translucent purple GBA | faint grey-violet `584078`; glow white-violet `E0C8FF` (was a shell, `7020C0`) |
+| Glacier | 21 | Clear | the translucent light blue GBA | faint grey-blue `386078`; glow white-blue `C8F0FF` (was a shell, `60C0FF`) |
+| Clear Pink | 22 | Clear | the translucent pink GBA | faint grey-pink `784058`; glow white-pink `FFC8E0` (was a shell, `FF4080`) |
 | Dot Matrix | 23 | Full | the first Game Boy's screen | body darkest green `0F380F`; face buttons and Start light green `9BBC0F` |
 | Brick | 24 | Full | the NES | body grey `505050`; face buttons red `E00000`; Start and Select dark `000000` |
 | Primary | 25 | Full | the N64 | body grey `505050`; south blue `0030FF`, west green `00B000`, Start red `FF0000`; the right stick's keys yellow when the profile map has stick actions |
@@ -151,13 +155,13 @@ case shows best as a tinted body with a bright pressed colour.
 | Jewels | 28 | Full | the Xbox 360 | body white `808080`; south green `00FF00`, east red `FF0000`, west blue `0040FF`, north yellow `FFC000` |
 | Arcade Four | 29 | Full | the Neo Geo (AES pad, MVS panel): A red, B yellow, C green, D blue | body black, dim grey `303030`; A west red `FF0000`, B south yellow `FFC000`, C north green `00C000`, D east blue `0030FF` |
 | Red Trio | 30 | Full | the first Japanese Mega Drive pad: red letters on A B C, a blue Start | body black, dim grey `303030`; A south, B east, C R2 red `E00000`; Start blue `0030FF` |
-| Black Six | 31 | Full | the black six-button pads (Mega Drive, Genesis, the black Saturn) | body black, dim grey `303030`; A south, B east, C R2 white `C0C0C0`; X west, Y north, Z R1 grey `606060` |
+| ~~Black Six~~ | 31, retired | — | the black six-button pads (Mega Drive, Genesis, the black Saturn) | removed (owner, 2026-10-28, on b9b6a17: "the black six color has no difference at all, maybe it should be removed"). Its white `C0C0C0`, grey `606060` and body `303030` looked the same on the WS2812s. Code 31 is never reused; a stored 31 reads as not set |
 | Violet Six | 32 | Full | the first grey Japanese Saturn pad: blue-violet buttons | body grey `505050`; A B C X Y Z and Start violet `5028E0` |
 | Pastels | 33 | Full | the white Japanese Saturn pad | body white `707070`; A south green `00C040`, B east yellow `FFC000`, C R2 blue `0060FF`; X Y Z (west, north, R1) light grey `B0B0B0`; L and R (L1, L2) and Start pink `FF60A0` |
 
 **The Sega and Neo Geo sets** (owner, 2026-10-28, round 20: "we
 forgot to add themes for 3 and 6 main buttons (Sega) and Neo Geo").
-Codes 29 to 33. The logical buttons of each pad's letters:
+Codes 29 to 33; 31 (Black Six) is retired, so four sets stay. The logical buttons of each pad's letters:
 
 - **A B C, X Y Z** (Sega): A south, B east, C R2; X west, Y north,
   Z R1. On the factory map that is the pad's two rows: B1 B2 R2 under
@@ -174,8 +178,9 @@ Codes 29 to 33. The logical buttons of each pad's letters:
 
 One set for each pad that looks different. The Genesis and the
 European three-button pads (black buttons) and the black Saturn pad
-have no own set: they are dark, so `Black Six` stands for them with
-lit buttons. A black body is a dim grey `303030`, because black reads
+have no own set. `Black Six` stood for them with lit buttons, but
+its whites and greys looked the same on the LEDs, so the owner
+removed it (2026-10-28). A black body is a dim grey `303030`, because black reads
 as off. Start has no LED on the S16, so Start's colour shows on other
 models only.
 

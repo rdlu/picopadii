@@ -4,9 +4,11 @@
 //! not by its place; the other keys get the body colour. Any effect runs
 //! over a set's colours (the theme module says how).
 //!
-//! Two kinds: a **shell** has a body colour only (one colour on every
-//! key, as a console's case); a **full set** has a body colour and
-//! colours for some buttons.
+//! Three kinds: a **shell** has a body colour only (one colour on every
+//! key, as a console's case); a **clear shell** has a faint body colour
+//! and a bright glow under a pressed key (light through a translucent
+//! case, owner 2026-10-28); a **full set** has a body colour and colours
+//! for some buttons.
 //!
 //! The colours are a first guess, from photos. They are checked on the
 //! S16's LEDs in a hardware round, so all of them are in [`colour_set`]
@@ -24,12 +26,20 @@ pub struct SetColours {
     /// Each entry is one button; the first entry that a key's buttons
     /// have gives its colour.
     pub buttons: &'static [(Buttons, Rgb)],
+    /// The pressed colour of every key (a clear shell's glow). `None`:
+    /// a lighter tint of the key's colour.
+    pub glow: Option<Rgb>,
 }
 
 impl SetColours {
-    /// One colour on every key.
+    /// One colour on every key, and a tint of it under a press.
     pub const fn is_shell(&self) -> bool {
-        self.buttons.is_empty()
+        self.buttons.is_empty() && self.glow.is_none()
+    }
+
+    /// A faint colour on every key, and a bright glow under a press.
+    pub const fn is_clear(&self) -> bool {
+        self.buttons.is_empty() && self.glow.is_some()
     }
 
     /// The colour of a key that does `action` in the profile. A
@@ -54,7 +64,13 @@ const L2: Buttons = Buttons::TL2;
 const R2: Buttons = Buttons::TR2;
 
 const fn shell(body: u32) -> SetColours {
-    SetColours { body: Rgb(body), buttons: &[] }
+    SetColours { body: Rgb(body), buttons: &[], glow: None }
+}
+
+/// A clear shell: `tint` is dim and of low saturation (the colour of the
+/// case); `glow` is bright and near white (the light through it).
+const fn clear(tint: u32, glow: u32) -> SetColours {
+    SetColours { body: Rgb(tint), buttons: &[], glow: Some(Rgb(glow)) }
 }
 
 /// The colours of a colour set.
@@ -64,32 +80,39 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // yellow, X (north) blue, Y (west) green.
         ColourSet::FourColours => SetColours {
             body: Rgb(0x606060),
+            glow: None,
             buttons: &[(EAST, Rgb(0xFF0000)), (SOUTH, Rgb(0xFFC000)), (NORTH, Rgb(0x0000FF)), (WEST, Rgb(0x00C000))],
         },
         // The PlayStation: triangle (north) green, circle (east) red,
         // cross (south) blue, square (west) pink.
         ColourSet::Symbols => SetColours {
             body: Rgb(0x404040),
+            glow: None,
             buttons: &[(NORTH, Rgb(0x00FF60)), (EAST, Rgb(0xFF2020)), (SOUTH, Rgb(0x4060FF)), (WEST, Rgb(0xFF60C0))],
         },
         // The North American SNES: B (south) and A (east) concave, dark
         // purple; X (north) and Y (west) convex, lavender.
         ColourSet::Lavender => SetColours {
             body: Rgb(0x606060),
+            glow: None,
             buttons: &[(SOUTH, Rgb(0x501490)), (EAST, Rgb(0x501490)), (NORTH, Rgb(0xB48CFF)), (WEST, Rgb(0xB48CFF))],
         },
         // The North American SNES's purple.
         ColourSet::Grape => shell(0x6A0DAD),
-        // The translucent purple GBA.
-        ColourSet::ClearPurple => shell(0x7020C0),
-        // The translucent light blue GBA.
-        ColourSet::Glacier => shell(0x60C0FF),
-        // The translucent pink GBA.
-        ColourSet::ClearPink => shell(0xFF4080),
+        // The translucent purple GBA: a faint grey-violet, a white-violet
+        // glow. Grape is the solid, deep purple; as a plain shell the two
+        // looked the same on the LEDs (owner, 2026-10-28).
+        ColourSet::ClearPurple => clear(0x584078, 0xE0C8FF),
+        // The translucent light blue GBA: a faint grey-blue, a white-blue
+        // glow.
+        ColourSet::Glacier => clear(0x386078, 0xC8F0FF),
+        // The translucent pink GBA: a faint grey-pink, a white-pink glow.
+        ColourSet::ClearPink => clear(0x784058, 0xFFC8E0),
         // The first Game Boy's screen: the darkest green, and the
         // lightest green for the buttons.
         ColourSet::DotMatrix => SetColours {
             body: Rgb(0x0F380F),
+            glow: None,
             buttons: &[
                 (SOUTH, Rgb(0x9BBC0F)),
                 (EAST, Rgb(0x9BBC0F)),
@@ -101,6 +124,7 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // The NES: grey, red A and B, black Start and Select.
         ColourSet::Brick => SetColours {
             body: Rgb(0x505050),
+            glow: None,
             buttons: &[
                 (SOUTH, Rgb(0xE00000)),
                 (EAST, Rgb(0xE00000)),
@@ -115,12 +139,14 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // stick actions yet, so they get the body colour.
         ColourSet::Primary => SetColours {
             body: Rgb(0x505050),
+            glow: None,
             buttons: &[(SOUTH, Rgb(0x0030FF)), (WEST, Rgb(0x00B000)), (START, Rgb(0xFF0000))],
         },
         // The GameCube: an indigo case, the big green A (south), red B
         // (west), light grey X (east) and Y (north).
         ColourSet::BigGreen => SetColours {
             body: Rgb(0x2A1B6E),
+            glow: None,
             buttons: &[(SOUTH, Rgb(0x00D040)), (WEST, Rgb(0xFF2020)), (NORTH, Rgb(0xA0A0A0)), (EAST, Rgb(0xA0A0A0))],
         },
         // The GameCube's indigo case.
@@ -129,6 +155,7 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // (west) blue, Y (north) yellow.
         ColourSet::Jewels => SetColours {
             body: Rgb(0x808080),
+            glow: None,
             buttons: &[(SOUTH, Rgb(0x00FF00)), (EAST, Rgb(0xFF0000)), (WEST, Rgb(0x0040FF)), (NORTH, Rgb(0xFFC000))],
         },
         // The Neo Geo (AES pad, MVS panel): A red, B yellow, C green, D
@@ -138,6 +165,7 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // off.
         ColourSet::ArcadeFour => SetColours {
             body: Rgb(0x303030),
+            glow: None,
             buttons: &[(WEST, Rgb(0xFF0000)), (SOUTH, Rgb(0xFFC000)), (NORTH, Rgb(0x00C000)), (EAST, Rgb(0x0030FF))],
         },
         // The first Japanese Mega Drive pad: a black body, A B C with red
@@ -145,27 +173,16 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
         // and the all-button pads: south, east, R2 (B1 B2 R2, one row).
         ColourSet::RedTrio => SetColours {
             body: Rgb(0x303030),
+            glow: None,
             buttons: &[(SOUTH, Rgb(0xE00000)), (EAST, Rgb(0xE00000)), (R2, Rgb(0xE00000)), (START, Rgb(0x0030FF))],
         },
-        // The black six-button pads (Mega Drive, Genesis, the black
-        // Saturn): black buttons on a black body. Black reads as off, so
-        // A B C (south, east, R2) are white and X Y Z (west, north, R1)
-        // grey, as the pad's two rows: B1 B2 R2 under B3 B4 R1.
-        ColourSet::BlackSix => SetColours {
-            body: Rgb(0x303030),
-            buttons: &[
-                (SOUTH, Rgb(0xC0C0C0)),
-                (EAST, Rgb(0xC0C0C0)),
-                (R2, Rgb(0xC0C0C0)),
-                (WEST, Rgb(0x606060)),
-                (NORTH, Rgb(0x606060)),
-                (R1, Rgb(0x606060)),
-            ],
-        },
         // The first grey Japanese Saturn pad: a grey body, the six main
-        // buttons and Start blue-violet. A B C X Y Z as in `BlackSix`.
+        // buttons and Start blue-violet. A B C as the pad's lower row
+        // (south, east, R2), X Y Z as its upper row (west, north, R1):
+        // B1 B2 R2 under B3 B4 R1.
         ColourSet::VioletSix => SetColours {
             body: Rgb(0x505050),
+            glow: None,
             buttons: &[
                 (SOUTH, Rgb(0x5028E0)),
                 (EAST, Rgb(0x5028E0)),
@@ -177,10 +194,11 @@ pub const fn colour_set(set: ColourSet) -> SetColours {
             ],
         },
         // The white Japanese Saturn pad: A green, B yellow, C blue, X Y Z
-        // light grey, L, R and Start pink. A B C X Y Z as in `BlackSix`;
+        // light grey, L, R and Start pink. A B C X Y Z as in `VioletSix`;
         // L and R on the two keys left over, L1 and L2.
         ColourSet::Pastels => SetColours {
             body: Rgb(0x707070),
+            glow: None,
             buttons: &[
                 (SOUTH, Rgb(0x00C040)),
                 (EAST, Rgb(0xFFC000)),

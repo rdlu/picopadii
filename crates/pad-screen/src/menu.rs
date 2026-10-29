@@ -1020,7 +1020,7 @@ pub(crate) mod tests {
     /// kept as it is, the effects; the colours: the default ones and
     /// pad-config's colour set names).
     const EFFECTS: [&str; 7] = ["From profile", "Preset 16", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
-    const COLOUR_NAMES: [&str; 21] = [
+    const COLOUR_NAMES: [&str; 20] = [
         "From profile",
         "Preset 16",
         "Default",
@@ -1039,7 +1039,6 @@ pub(crate) mod tests {
         "Jewels",
         "Arcade Four",
         "Red Trio",
-        "Black Six",
         "Violet Six",
         "Pastels",
     ];

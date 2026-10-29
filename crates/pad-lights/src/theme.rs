@@ -14,7 +14,8 @@
 //!   pressed colour.
 //!
 //! **The pressed colour**: white with the default colours, the preset's
-//! pressed colour, else a lighter tint of `c` ([`tint`]).
+//! pressed colour, a clear shell's glow, else a lighter tint of `c`
+//! ([`tint`]).
 //!
 //! With the default colours every effect looks as before the split:
 //! `Pressed` idle blue and white, `Static` idle blue, `Rainbow` the
@@ -138,11 +139,11 @@ impl Theme {
                 t.set_palette(&builtin::WHEEL);
             }
             Colours::Set(set) => {
+                let s = colour_set(set);
                 t.colours = set_colours(layout, set, pins);
                 for i in 0..layout.count {
-                    t.pressed[i] = tint(t.colours[i]);
+                    t.pressed[i] = s.glow.unwrap_or_else(|| tint(t.colours[i]));
                 }
-                let s = colour_set(set);
                 let mut palette = [s.body; 8];
                 let mut n = 1;
                 for (_, c) in s.buttons {

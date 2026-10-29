@@ -55,6 +55,24 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **Black Six removed, code 31 retired** (owner, on b9b6a17: "the
+  black six color has no difference at all, maybe it should be
+  removed"). On the WS2812s its white `C0C0C0`, grey `606060` and body
+  `303030` looked the same. The code is never reused. A stored or
+  received 31 is an unknown code: it reads as not set, the fallback
+  applies, and a write lists the field as ignored. The CDDL keeps a
+  "31 retired" comment.
+- **Clear Purple is a clear shell** (owner: "the grape and clear
+  purple are basically the same as well"). The owner chose to make
+  Clear Purple distinct, not to remove it. Clear Purple, Glacier and
+  Clear Pink are now clear shells: a faint colour of low saturation on
+  the keys, and a bright, whiter glow of the colour under a pressed
+  key (light through a clear case). Grape stays a solid deep purple
+  shell. Builder choices: the colours (Clear Purple `584078`, glow
+  `E0C8FF`; Glacier `386078`, glow `C8F0FF`; Clear Pink `784058`, glow
+  `FFC8E0`); the glow is also the `Ripple` ring. At 67 %: Grape
+  (39, 5, 63), Clear Purple (32, 23, 44), its glow (82, 73, 93). No
+  wire change: the kind is in `pad-lights` only.
 - **Sega and Neo Geo colour sets** (owner, round 20: "we forgot to
   add themes for 3 and 6 main buttons (Sega) and Neo Geo"). Builder
   choices: five full sets, codes 29 to 33: `Arcade Four` (Neo Geo),
