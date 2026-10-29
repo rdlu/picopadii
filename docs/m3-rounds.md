@@ -444,6 +444,11 @@ main 62a6357): `.text` +3 008 B, `.rodata` −628 B, `.bss` +0 B. The
 largest core 1 frame of the screen, `screen::Main::draw`, is 4 428 B
 (+32 B).
 
+The theme list as a font picker (V18; owner, 2026-10-28 on 846204e):
+each name in its theme's bar font, four lines. Size (RP2040, release,
+against main 6cefb8e): `.text` +184 B, `.rodata` +24 B, `.bss` +0 B.
+`screen::Main::draw` is 4 404 B (−24 B).
+
 The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2. A is B1. Open the
 menu with Fn held 3 s. Nothing here saves: Home at the end of each
 step leaves the settings as they were. Make sure that the gamepadii
@@ -459,7 +464,7 @@ session is not in a live test.
 | V6. The colours list | Down to the Colours row; B1 | the list titled `Colours`: From profile, Default, then each colour set. The font does not change as the frame moves |
 | V7. Page down | R2, R2, R2, R2 | the frame and the window move five lines at each press, the LEDs follow; at the last colour (Pastels) R2 does nothing more |
 | V8. Page up | L2 until the top | five lines up each press; at From profile L2 does nothing more. Up at the top wraps to Pastels |
-| V9. The theme list | Back, Home; menu again, Theme; B1 on the Theme row | the list titled `Theme`, every theme, the current one checked. Down: the whole screen draws in the theme under the frame |
+| V9. The theme list | Back, Home; menu again, Theme; B1 on the Theme row | the list titled `Theme`, every theme, the current one checked. Each name is in its theme's bar font (see V18) |
 | V10. Theme pick and keep | Down to another theme; B1; Start | B1: back to the Theme page in that theme. Start: kept in RAM (the unsaved floppy); the main screen uses it after Home |
 | V11. Rows with no list | Theme page, Down to the Bar row; B1 | B1 confirms the page as before (back to the list of entries); no list opens. The same on LEDs' Brightness row and on Turbo |
 | V12. Groups | open LEDs; R1 several times | Zen, Theme, Default mode, BOOTSEL, Profiles, Input mode, SOCD, D-pad, Turbo, LEDs, around. Save is skipped. L1 goes back the same way |
@@ -467,7 +472,8 @@ session is not in a live test.
 | V14. Groups from a list | LEDs, B1, Down, then L1 | the list closes with no change, then the Turbo page shows |
 | V15. Groups on the list | on the list of entries, L1 and R1 | nothing |
 | V16. Pages on the lists | on the list of entries, R2, R2, L2; then Profiles, R2 | the list: five entries down, then to BOOTSEL (the end), then up five. Profiles: P6 framed, P6–P10 shown |
-| V17. Every theme | for each theme (Theme page, Start, Home), open the three value lists once | each list fits the screen; DOS and Commodore show it in their 8 px font or in Tiny8, the same font at every line |
+| V17. Every theme | for each theme (Theme page, Start, Home), open the three value lists once | each list fits the screen; DOS and Commodore show it in their 8 px font or in Tiny8, the same font at every line. In the theme list each name keeps its own font |
+| V18. The font picker | Theme page; B1 on the Theme row; Down through every theme, then R2 and L2 | each name in its theme's bar font (Mac, DOS, Unix, Modern A, Modern B, Commodore, Tiny8, Arcade); four lines show. The lines, the title bar and the check do not move or change while the frame moves; only the window scrolls. R2 and L2 move four lines. B1 picks: the Theme page shows in that theme |
 
 ### Flash of 846204e (2026-10-28, end of the day)
 
@@ -478,4 +484,4 @@ dropped (owner's choice). The saved global settings, the five profiles
 and the presets "Silk" and "Summit" read back the same. Unsaved none.
 
 To test next: "Rumble speed (for the next round)", "Sega and Neo Geo
-colour sets" (G1–G11) and "Menu lists" (V1–V17).
+colour sets" (G1–G11) and "Menu lists" (V1–V18).

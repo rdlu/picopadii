@@ -396,7 +396,8 @@ pub enum ValueList {
     Effects,
     /// Default checked, the cursor on Glacier (scrolled).
     Colours,
-    /// The theme checked, the cursor on it (the page draws in it).
+    /// The theme checked (the list draws in it), the cursor one line
+    /// on; each name in its theme's bar font.
     Themes,
 }
 
@@ -429,15 +430,37 @@ pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
         "Violet Six",
         "Pastels",
     ];
-    let themes: Vec<&str> = pad_screen::themes::THEMES.iter().map(|t| t.short).collect();
-    let here = pad_screen::themes::THEMES.iter().position(|t| t.id == theme.id).unwrap_or(0);
-    let (icon, text, names, before, cursor, top): (_, _, &[&str], _, _, _) = match list {
-        ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, &effects, 1, 3, 0),
-        ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, &colours, 1, 7, 3),
-        ValueList::Themes => (&DISPLAY_BAR, "Theme", &themes, here, here, here.saturating_sub(4)),
+    let themes = pad_screen::themes::THEMES;
+    let here = themes.iter().position(|t| t.id == theme.id).unwrap_or(0);
+    // The theme list: the cursor one line on from the theme (the last
+    // one: one line back), the window as pad-rp's menu keeps it.
+    let next = if here + 1 < themes.len() { here + 1 } else { here.saturating_sub(1) };
+    let visible = pad_screen::menu::PREVIEW_VISIBLE;
+    let open_top = here.saturating_sub(visible - 1).min(themes.len().saturating_sub(visible));
+    let next_top = if next < open_top {
+        next
+    } else if next >= open_top + visible {
+        next + 1 - visible
+    } else {
+        open_top
     };
-    let rows: Vec<Row> =
-        names.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == before }).collect();
+    let plain = |names: &[&'static str], before: usize| -> Vec<Row<'static>> {
+        names.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == before }).collect()
+    };
+    let (icon, text, rows, cursor, top): (_, _, Vec<Row>, _, _) = match list {
+        ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain(&effects, 1), 3, 0),
+        ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain(&colours, 1), 7, 3),
+        // Each name in its theme's bar font; the list around them in the
+        // theme from before (owner, 2026-10-28).
+        ValueList::Themes => {
+            let rows = themes
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Row { text: t.short, font: Some(t.bar), tag: "", checked: i == here })
+                .collect();
+            (&DISPLAY_BAR, "Theme", rows, next, next_top)
+        }
+    };
     let fits = pad_screen::draw_list_page(target, &theme, title(icon, text), &rows, cursor, top, &[])?;
     assert!(fits, "{}: the {list:?} list does not fit", theme.id);
     Ok(())

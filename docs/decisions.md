@@ -60,6 +60,19 @@ decision. Each line links to the section that has the details.
   L3) and not confirm keys. B2 is a back key since round 9, so it
   closes a value list too; no new key is necessary for that. Turbo
   (Fn + a key) and the quick functions work only outside the menu.
+- **The theme list is a font picker** (owner, on 846204e: "can the
+  themes list use the fonts of each one. it was some sort of good
+  looking preview"). Each theme's name in the theme list is in that
+  theme's bar font. Builder choices: the bar font, not the small font,
+  because the bar fonts are the largest and look the most different.
+  All lines have the height of the tallest name (Tiny8 ×2, 10 px), so
+  no line moves with the cursor; four lines fit, not five, so the
+  window and an L2/R2 page are four lines in this list. The title bar,
+  the check, the frame and the scroll mark are in the theme from
+  before (the checked one, with the page's bar and sidebar), not in
+  the theme under the cursor as on 846204e: the names are the preview
+  now, and a title bar that changes height with the cursor would move
+  the lines. The other value lists do not change.
  ([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
 
 - **A. Learn mode is for one boot only** (owner). The pad refuses

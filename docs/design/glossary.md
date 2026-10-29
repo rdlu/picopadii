@@ -63,7 +63,8 @@ weight: 11
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
 | one-boot mode | A mode that a `SetMode { one_boot: true }` sets for the next boot only. The boot after that uses the mode at plug-in again. |
 | next mode | The mode that a channel `Restart { Pad }` would start now: the one-boot mode if one waits, else the mode at plug-in (`Status.next_mode`). |
-| vertical list | A menu page that shows one value or entry on each line, five lines at a time, with a frame on the selected line: the list of entries, a list page, a value list. |
+| vertical list | A menu page that shows one value or entry on each line, five lines at a time (four in the theme list), with a frame on the selected line: the list of entries, a list page, a value list. |
+| theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
 | value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the theme). It shows every value of the row; A or Start picks one (screen §6.8.3). |
 | group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save and the layers' entries are not groups. |
 | menu page (L2/R2) | The lines that a vertical list shows at once (five). L2 and R2 move the cursor and the window by this number and stop at the ends. |

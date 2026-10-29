@@ -482,7 +482,11 @@ impl Main {
         if let Some(pick) = lv.menu.pick
             && let Some((of, at, _)) = lv.menu.page.pick_list(themes::THEMES.len())
         {
-            let shown = preview.unwrap_or(*theme);
+            // The theme list's lines are the preview (each name in its
+            // theme's bar font), so the list around them stays in the
+            // theme from before: the lines do not move with the cursor.
+            let before = menu::preview_look(lv.menu.page).map(|l| Look { theme: pick.before, ..l });
+            let shown = before.map_or(*theme, |l| theme_of(style_of(l)));
             let _ = Self::draw_value_list(fb, &shown, lv.menu.page, of, at, pick, unsaved);
             return;
         }
@@ -651,8 +655,9 @@ impl Main {
 
     /// A row's value list (owner, 2026-10-28): every value of the row,
     /// the one from before checked, the cursor (`at`, the row's value)
-    /// framed, a scroll mark at the right. The theme list draws in the
-    /// theme under the cursor (`theme`, the page's preview).
+    /// framed, a scroll mark at the right. The theme list has each name
+    /// in its theme's bar font, a font picker (owner, 2026-10-28), in
+    /// `theme`: the theme from before, with the page's bar and sidebar.
     fn draw_value_list(
         fb: &mut FrameBuffer,
         theme: &Theme,
@@ -663,19 +668,21 @@ impl Main {
         unsaved: bool,
     ) -> Result<bool, core::convert::Infallible> {
         let names = menu::led_list_names(page, of);
-        let (icon, title, texts): (&'static BarIcon, &'static str, heapless::Vec<&str, { menu::LED_LIST_MAX }>) =
+        let checked = |i: usize| i == usize::from(pick.before);
+        let plain = || {
+            names.iter().enumerate().map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) })
+        };
+        let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LED_LIST_MAX }>) =
             match of {
-                menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, names.iter().map(heapless::string::StringInner::as_str).collect()),
-                menu::ListOf::Colours => {
-                    (&SUN_BAR, pad_screen::menu::COLOURS, names.iter().map(heapless::string::StringInner::as_str).collect())
+                menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
+                menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
+                // Each name in its theme's bar font: a font picker.
+                menu::ListOf::Themes => {
+                    let rows = themes::THEMES.iter().enumerate();
+                    let rows = rows.map(|(i, t)| Row { text: t.short, font: Some(t.bar), tag: "", checked: checked(i) });
+                    (&DISPLAY_BAR, "Theme", rows.collect())
                 }
-                menu::ListOf::Themes => (&DISPLAY_BAR, "Theme", themes::THEMES.iter().map(|t| t.short).collect()),
             };
-        let rows: heapless::Vec<Row, { menu::LED_LIST_MAX }> = texts
-            .iter()
-            .enumerate()
-            .map(|(i, text)| Row { text, font: None, tag: "", checked: i == usize::from(pick.before) })
-            .collect();
         let title = Title::new(Some(icon), title, unsaved);
         pad_screen::draw_list_page(fb, theme, title, &rows, usize::from(at), usize::from(pick.top), &[])
     }

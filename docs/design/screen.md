@@ -393,21 +393,38 @@ changed.
   before checked, the cursor framed, the scroll mark at the right. The
   font is the first that fits every value of the list (with DOS and
   Commodore, `Clear Purple` fits the 8 px font), so it does not change
-  as the cursor moves. The theme list draws in the theme under the
-  cursor, as the Theme page does. The list opens with the value at the
-  bottom of the window when it is past the first five lines.
+  as the cursor moves. The list opens with the value at the bottom of
+  the window when it is past the first lines.
+- *The theme list* (owner, 2026-10-28, on 846204e: "can the themes list
+  use the fonts of each one"): a font picker. Each theme's name is in
+  that theme's bar font (`Row::font`). The bar font is the theme's
+  largest and most different font; the small fonts look much the same.
+  All lines have one height, the tallest name's ink (Tiny8 ×2, 10 px),
+  so no line moves while the cursor moves. Four lines show
+  (`PREVIEW_VISIBLE`, pad-rp's `THEME_LIST_VISIBLE`), not five; the
+  scroll window and an L2/R2 page are four lines there. The title bar,
+  the check, the frame and the scroll mark are in the theme from before
+  (the checked one, with the page's bar and sidebar), not in the theme
+  under the cursor: the names are the preview, and a title bar whose
+  height changes with the cursor would move the lines. The Theme page
+  shows the new theme after A.
+  The style marks (the inverted bar, the sidebar) are not on the lines:
+  a line has no place for them.
 - *A group*: an entry of the list that opens a page. L1/R1 skip Save
   and the layers' entries. The list's cursor follows, so Back goes back
   to the list at the new entry.
-- *A page* (L2/R2): five lines, the lines that show. The cursor and the
-  window move by five and stop at the ends (ES-DE's `IList::scroll`
+- *A page* (L2/R2): the lines that show (five; four in the theme
+  list). The cursor and the window move by that many and stop at the ends (ES-DE's `IList::scroll`
   stops there too when it moves more than one line). No repeat.
 
 Tests: `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
 the ends, the groups on both list kinds, the repeat in a list) and
 pad-screen's `the_value_lists_fit_in_every_theme` (every list, every
 cursor, every theme, both bars: it fits, the font stays, the scroll
-mark shows).
+mark shows) and `a_list_with_own_fonts_scrolls_in_every_theme` (the
+theme list around every theme, every checked theme, every cursor: four
+lines of one height, each name's ink inside its line, the frame and
+the thumb).
 
 The bottom hints are in the theme's small font, else Tiny8. ◀ ▶ and the
 middle dot are drawn (the fonts are ASCII). Tests check that every page

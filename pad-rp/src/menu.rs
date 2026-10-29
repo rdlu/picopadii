@@ -182,6 +182,11 @@ pub const REPEAT_EVERY_MS: u64 = 80;
 /// since round 14, as pad-screen draws (`pad_screen::menu::VISIBLE`).
 pub const VISIBLE: u8 = 5;
 
+/// The lines of the theme list that show at once: each theme's name is
+/// in its bar font (owner, 2026-10-28), so four lines fit, as pad-screen
+/// draws (`pad_screen::menu::PREVIEW_VISIBLE`).
+pub const THEME_LIST_VISIBLE: u8 = 4;
+
 /// The entries of the list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
@@ -555,6 +560,16 @@ pub enum ListOf {
     Themes,
 }
 
+impl ListOf {
+    /// The lines that show at once: the scroll window and an L2/R2 page.
+    pub const fn visible(self) -> u8 {
+        match self {
+            ListOf::Effects | ListOf::Colours => VISIBLE,
+            ListOf::Themes => THEME_LIST_VISIBLE,
+        }
+    }
+}
+
 /// An open value list (owner, 2026-10-28): the cursor is the row's value
 /// on the page, so the preview follows it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -676,11 +691,16 @@ fn step(at: u8, n: usize, forward: bool) -> u8 {
 /// [`VISIBLE`] lines of `n`: it moves only when the cursor leaves the
 /// window (a wrap around moves it to the other end).
 pub fn scroll(top: u8, at: u8, n: usize) -> u8 {
-    let last = (n as u8).saturating_sub(VISIBLE);
+    scroll_in(top, at, n, VISIBLE)
+}
+
+/// [`scroll`] with `visible` lines shown.
+pub fn scroll_in(top: u8, at: u8, n: usize, visible: u8) -> u8 {
+    let last = (n as u8).saturating_sub(visible);
     if at < top {
         at
-    } else if at >= top + VISIBLE {
-        at + 1 - VISIBLE
+    } else if at >= top + visible {
+        at + 1 - visible
     } else {
         top.min(last)
     }
@@ -691,14 +711,19 @@ pub fn scroll(top: u8, at: u8, n: usize) -> u8 {
 /// ends (ES-DE's jump keys stop there too: no wrap). Returns the cursor
 /// and the first line shown.
 pub fn page(at: u8, top: u8, n: usize, forward: bool) -> (u8, u8) {
+    page_in(at, top, n, forward, VISIBLE)
+}
+
+/// [`page`] with `visible` lines shown: a page is `visible` lines.
+pub fn page_in(at: u8, top: u8, n: usize, forward: bool, visible: u8) -> (u8, u8) {
     let n8 = u8::try_from(n).unwrap_or(u8::MAX);
-    let (last, top_last) = (n8.saturating_sub(1), n8.saturating_sub(VISIBLE));
+    let (last, top_last) = (n8.saturating_sub(1), n8.saturating_sub(visible));
     let (at, top) = if forward {
-        (at.saturating_add(VISIBLE).min(last), top.saturating_add(VISIBLE).min(top_last))
+        (at.saturating_add(visible).min(last), top.saturating_add(visible).min(top_last))
     } else {
-        (at.saturating_sub(VISIBLE), top.saturating_sub(VISIBLE))
+        (at.saturating_sub(visible), top.saturating_sub(visible))
     };
-    (at, scroll(top, at, n))
+    (at, scroll_in(top, at, n, visible))
 }
 
 /// What an entry of the list opens.
@@ -1022,9 +1047,9 @@ impl Layer {
             }
             // A on a row with a value list opens it.
             if key == OPEN_LIST
-                && let Some((_, at, n)) = self.menu.page.pick_list(ctx.themes.len())
+                && let Some((of, at, n)) = self.menu.page.pick_list(ctx.themes.len())
             {
-                self.menu.pick = Some(Pick { top: scroll(0, at, n), before: at });
+                self.menu.pick = Some(Pick { top: scroll_in(0, at, n, of.visible()), before: at });
                 return Outcome::default();
             }
         }
@@ -1276,10 +1301,11 @@ impl Layer {
     /// next group.
     fn on_pick(&mut self, key: KeyId, p: Pick, cfg: &mut Config, ctx: &Ctx) -> Outcome {
         let m = &mut self.menu;
-        let Some((_, at, n)) = m.page.pick_list(ctx.themes.len()) else {
+        let Some((of, at, n)) = m.page.pick_list(ctx.themes.len()) else {
             m.pick = None;
             return Outcome::default();
         };
+        let visible = of.visible();
         if goes_back(key) {
             m.page = m.page.with_pick(p.before);
             m.pick = None;
@@ -1290,7 +1316,7 @@ impl Layer {
             m.pick = None;
             self.go_to_group(forward, cfg, ctx);
         } else if let Some(forward) = page_key(key) {
-            let (at, top) = page(at, p.top, n, forward);
+            let (at, top) = page_in(at, p.top, n, forward, visible);
             m.page = m.page.with_pick(at);
             m.pick = Some(Pick { top, ..p });
         } else {
@@ -1298,7 +1324,7 @@ impl Layer {
                 Some(d @ (Dir::Up | Dir::Down)) => {
                     let at = step(at, n, d == Dir::Down);
                     m.page = m.page.with_pick(at);
-                    m.pick = Some(Pick { top: scroll(p.top, at, n), ..p });
+                    m.pick = Some(Pick { top: scroll_in(p.top, at, n, visible), ..p });
                 }
                 Some(Dir::Left | Dir::Right) | None => {}
             }

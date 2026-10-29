@@ -56,6 +56,12 @@ pub const CHECK: Mark = mark(5, &["....#", "...#.", "#.#..", ".#..."]);
 /// more in every theme; pad-rp's menu scrolls by the same number).
 pub const VISIBLE: usize = 5;
 
+/// The lines that show at once in a list whose lines have their own
+/// fonts: the theme list, each theme's name in its bar font (owner,
+/// 2026-10-28: a font picker). The tallest bar font (Tiny8 x2, 10 px)
+/// leaves room for four. pad-rp's theme list scrolls by the same number.
+pub const PREVIEW_VISIBLE: usize = 4;
+
 /// A piece of a line of text with drawings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part<'a> {
@@ -224,10 +230,11 @@ fn draw_scroll<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     r: &Rows,
     content: i32,
-    total: usize,
+    (total, visible): (usize, usize),
     top: usize,
 ) -> Result<(), D::Error> {
-    let (visible, total) = (VISIBLE as i32, total as i32);
+    // Both at most a list's length, which is small.
+    let (visible, total) = (visible as i32, total as i32);
     let y0 = r.first - 2;
     let y1 = r.first + (visible - 1) * r.pitch + content + 1;
     let span = y1 - y0 + 1;
@@ -241,11 +248,11 @@ fn draw_scroll<D: DrawTarget<Color = BinaryColor>>(
         .draw(target)
 }
 
-/// The window of `VISIBLE` lines from `top` that shows `cursor`, as
+/// The window of `visible` lines from `top` that shows `cursor`, as
 /// pad-rp's menu keeps it: `top` itself when the cursor is in it.
-fn window(len: usize, cursor: usize, top: usize) -> (usize, bool) {
-    let top = top.min(len.saturating_sub(VISIBLE));
-    (top, cursor >= top && cursor < top + VISIBLE)
+fn window(len: usize, visible: usize, cursor: usize, top: usize) -> (usize, bool) {
+    let top = top.min(len.saturating_sub(visible));
+    (top, cursor >= top && cursor < top + visible)
 }
 
 /// One line of the menu list.
@@ -272,14 +279,14 @@ pub struct ListLayout {
 }
 
 /// The right edge of a list's text: before the scroll mark when it
-/// scrolls.
-fn right_edge(len: usize) -> i32 {
-    WIDTH - ICON_X - if len > VISIBLE { SCROLL_W } else { 0 }
+/// scrolls (more than `visible` lines).
+fn right_edge(len: usize, visible: usize) -> i32 {
+    WIDTH - ICON_X - if len > visible { SCROLL_W } else { 0 }
 }
 
 /// The list's layout below the bar of `theme`.
 pub fn list_layout(theme: &Theme, items: &[Item]) -> ListLayout {
-    let right = right_edge(items.len());
+    let right = right_edge(items.len(), VISIBLE);
     let label_fits = |f: &Font| items.iter().all(|i| TEXT_X + f.width(i.label) <= right);
     let font = fonts(theme).find(|f| label_fits(f)).unwrap_or(theme.small);
     let (up, down) = font.ink(LABEL_INK);
@@ -309,9 +316,9 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
     let title = Title::new(Some(&icons::MENU_BAR), title, unsaved);
     draw_title_bar(target, theme, title)?;
     let l = list_layout(theme, items);
-    let (top, shown) = window(items.len(), cursor, top);
+    let (top, shown) = window(items.len(), VISIBLE, cursor, top);
     let (up, down) = l.font.ink(LABEL_INK);
-    let right = right_edge(items.len());
+    let right = right_edge(items.len(), VISIBLE);
     for (k, (i, item)) in items.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
         let y = l.first + k as i32 * l.pitch;
         icons::draw_icon(target, item.icon, Point::new(ICON_X, y + (l.content - ICON_W) / 2))?;
@@ -327,7 +334,7 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
     }
     if items.len() > VISIBLE {
         let r = Rows { first: l.first, pitch: l.pitch, fits: l.fits };
-        draw_scroll(target, &r, l.content, items.len(), top)?;
+        draw_scroll(target, &r, l.content, (items.len(), VISIBLE), top)?;
     }
     Ok(l.fits && shown)
 }
@@ -336,8 +343,9 @@ pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
 #[derive(Clone, Copy, Debug)]
 pub struct Row<'a> {
     pub text: &'a str,
-    /// The line's own font (round 8: the theme list, each theme's name in its own
-    /// small font); `None`: the page's.
+    /// The line's own font (the theme list, each theme's name in its bar
+    /// font: owner, 2026-10-28); `None`: the page's. A list with one
+    /// shows [`PREVIEW_VISIBLE`] lines.
     pub font: Option<&'static Font>,
     /// At the right, in the page's font (`now`); "" for none.
     pub tag: &'a str,
@@ -354,7 +362,12 @@ pub struct RowsLayout {
     pub footer: &'static Font,
     pub first: i32,
     pub pitch: i32,
+    /// The content height of every line: the tallest line's ink, so
+    /// the lines do not move when the cursor moves.
     pub content: i32,
+    /// The lines that show at once: [`VISIBLE`], or [`PREVIEW_VISIBLE`]
+    /// when a line has its own font.
+    pub visible: usize,
     pub fits: bool,
 }
 
@@ -372,7 +385,8 @@ fn row_ink(font: &Font, r: &Row) -> (i32, i32) {
 /// bottom line (the small one first), else in the narrow one.
 pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
     let bar_h = title_bar_h(theme);
-    let right = right_edge(list.len());
+    let visible = if list.iter().any(|r| r.font.is_some()) { PREVIEW_VISIBLE } else { VISIBLE };
+    let right = right_edge(list.len(), visible);
     let try_font = |font: &'static Font, foot: &'static Font| {
         let bottom = HEIGHT - footer_height_in(foot, footer);
         let foot_fits = MARGIN + line_width(foot, footer) <= WIDTH - MARGIN;
@@ -381,8 +395,9 @@ pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
             ROW_TEXT_X + r.font.unwrap_or(font).width(r.text) + tag <= right
         });
         let content = list.iter().map(|r| row_ink(font, r)).map(|(u, d)| u + d).max().unwrap_or(0).max(CHECK.h);
-        let r = rows(bar_h, bottom, list.len().min(VISIBLE), content);
-        RowsLayout { font, footer: foot, first: r.first, pitch: r.pitch, content, fits: wide && foot_fits && r.fits }
+        let r = rows(bar_h, bottom, list.len().min(visible), content);
+        let fits = wide && foot_fits && r.fits;
+        RowsLayout { font, footer: foot, first: r.first, pitch: r.pitch, content, visible, fits }
     };
     let mut last = try_font(theme.small, theme.small);
     for f in fonts(theme) {
@@ -397,7 +412,7 @@ pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
 }
 
 /// A list page: the bar with `title` (and the unsaved icon), the lines
-/// from `top` ([`VISIBLE`] of them; a scroll mark past that), the one at
+/// from `top` ([`RowsLayout::visible`] of them; a scroll mark past that), the one at
 /// `cursor` framed, and `footer` at the bottom. Returns false if it does
 /// not fit.
 #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
@@ -413,9 +428,9 @@ pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
     target.clear(BinaryColor::Off)?;
     draw_title_bar(target, theme, title)?;
     let l = rows_layout(theme, list, footer);
-    let (top, shown) = window(list.len(), cursor, top);
-    let right = right_edge(list.len());
-    for (k, (i, r)) in list.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
+    let (top, shown) = window(list.len(), l.visible, cursor, top);
+    let right = right_edge(list.len(), l.visible);
+    for (k, (i, r)) in list.iter().enumerate().skip(top).take(l.visible).enumerate() {
         let y = l.first + k as i32 * l.pitch;
         let font = r.font.unwrap_or(l.font);
         let (up, down) = row_ink(l.font, r);
@@ -431,8 +446,9 @@ pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
             draw_frame(target, y, l.content, right + ICON_X)?;
         }
     }
-    if list.len() > VISIBLE {
-        draw_scroll(target, &Rows { first: l.first, pitch: l.pitch, fits: l.fits }, l.content, list.len(), top)?;
+    if list.len() > l.visible {
+        let r = Rows { first: l.first, pitch: l.pitch, fits: l.fits };
+        draw_scroll(target, &r, l.content, (list.len(), l.visible), top)?;
     }
     let footer_fits = draw_footer(target, l.footer, footer)?;
     Ok(l.fits && shown && footer_fits)
@@ -876,13 +892,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// A list page whose lines each have their own font (the round 8
-    /// theme list): each theme's name in its small font.
+    /// The theme list as pad-rp's screen draws it (owner, 2026-10-28):
+    /// each theme's name in its bar font, the theme from before checked.
     fn own_font_rows(current: usize) -> std::vec::Vec<Row<'static>> {
         THEMES
             .iter()
             .enumerate()
-            .map(|(i, t)| Row { text: t.short, font: Some(t.small), tag: "", checked: i == current })
+            .map(|(i, t)| Row { text: t.short, font: Some(t.bar), tag: "", checked: i == current })
             .collect()
     }
 
@@ -902,22 +918,42 @@ pub(crate) mod tests {
         assert!((HEIGHT - h..HEIGHT).all(|y| !fb.get(0, y) && !fb.get(WIDTH - 1, y)), "{who}: the margins");
     }
 
+    /// The theme list, each name in its theme's bar font (owner,
+    /// 2026-10-28), with every theme around it (the theme from before):
+    /// [`PREVIEW_VISIBLE`] lines of one height (the tallest name's ink),
+    /// so no line moves while the cursor moves; the frame and the thumb
+    /// at every cursor; each name's ink inside its line.
     #[test]
     fn a_list_with_own_fonts_scrolls_in_every_theme() {
         let n = THEMES.len();
-        assert!(n > VISIBLE, "the list scrolls");
+        assert!(n > PREVIEW_VISIBLE, "the list scrolls");
+        let tallest = THEMES.iter().map(|t| t.bar.ink(t.short)).map(|(u, d)| u + d).max().unwrap();
         for theme in each_theme() {
-            for (cursor, top) in [(0, 0), (4, 0), (5, 1), (n - 1, n - VISIBLE)] {
-                let rows = own_font_rows(2);
-                let mut fb = FrameBuffer::new();
-                let who = std::format!("{} {cursor} {top}", theme.id);
-                assert!(draw_list_page(&mut fb, &theme, t("Theme", true), &rows, cursor, top, &[]).unwrap(), "{who}");
+            for current in 0..n {
+                let rows = own_font_rows(current);
                 let l = rows_layout(&theme, &rows, &[]);
-                let y = l.first + (cursor - top) as i32 * l.pitch;
-                assert_frame(&fb, &theme, y, l.content, WIDTH - SCROLL_W, &who);
-                let last = l.first + (VISIBLE as i32 - 1) * l.pitch + l.content + 1;
-                assert!(last < HEIGHT, "{who}");
-                assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
+                assert_eq!((l.visible, l.content.max(tallest)), (PREVIEW_VISIBLE, l.content), "{}", theme.id);
+                for cursor in 0..n {
+                    let top = cursor.saturating_sub(PREVIEW_VISIBLE - 1);
+                    let mut fb = FrameBuffer::new();
+                    let who = std::format!("{} {current} {cursor} {top}", theme.id);
+                    let fits = draw_list_page(&mut fb, &theme, t("Theme", true), &rows, cursor, top, &[]).unwrap();
+                    assert!(fits, "{who}");
+                    let y = l.first + (cursor - top) as i32 * l.pitch;
+                    assert_frame(&fb, &theme, y, l.content, WIDTH - SCROLL_W, &who);
+                    let last = l.first + (PREVIEW_VISIBLE as i32 - 1) * l.pitch + l.content + 1;
+                    assert!(last < HEIGHT, "{who}");
+                    assert!(lit_rows(&fb, WIDTH - 3, l.first - 2, last) >= 3, "{who}: the thumb");
+                    // Each name's ink between its line's frame rows.
+                    for (k, th) in THEMES.iter().skip(top).take(PREVIEW_VISIBLE).enumerate() {
+                        let y = l.first + k as i32 * l.pitch;
+                        let x1 = ROW_TEXT_X + th.bar.width(th.short);
+                        let lit = |r: i32| (ROW_TEXT_X..x1).any(|x| fb.get(x, r));
+                        assert!((y..y + l.content).any(lit), "{who}: {}", th.id);
+                        // The rows between the ink and the frame stay dark.
+                        assert!(!lit(y - 1) && !lit(y + l.content), "{who}: {} outside its line", th.id);
+                    }
+                }
             }
         }
     }
@@ -1196,22 +1232,26 @@ pub(crate) mod tests {
     /// colours and the themes, as pad-rp's screen draws them (a list page
     /// with a check on the value from before), fit in every theme at
     /// every cursor. The font comes from every line, so it is the same at
-    /// every cursor; a long list shows the scroll mark.
+    /// every cursor; a long list shows the scroll mark. The theme list
+    /// has each name in its own bar font (owner, 2026-10-28).
     #[test]
     fn the_value_lists_fit_in_every_theme() {
-        let themes: std::vec::Vec<&str> = THEMES.iter().map(|t| t.short).collect();
-        for (title, list) in [("Effect", &EFFECTS[..]), ("Colours", &COLOUR_NAMES[..]), ("Theme", &themes[..])] {
-            let rows: std::vec::Vec<Row> =
-                list.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == 1 }).collect();
+        let plain = |list: &[&'static str]| -> std::vec::Vec<Row<'static>> {
+            list.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == 1 }).collect()
+        };
+        for (title, rows) in
+            [("Effect", plain(&EFFECTS)), ("Colours", plain(&COLOUR_NAMES)), ("Theme", own_font_rows(1))]
+        {
             for theme in each_theme() {
-                let font = rows_layout(&theme, &rows, &[]).font;
+                let l = rows_layout(&theme, &rows, &[]);
+                let (font, visible) = (l.font, l.visible);
                 for cursor in 0..rows.len() {
-                    let top = cursor.saturating_sub(VISIBLE - 1);
+                    let top = cursor.saturating_sub(visible - 1);
                     let mut fb = FrameBuffer::new();
                     let who = std::format!("{} {title} {cursor}", theme.id);
                     assert!(draw_list_page(&mut fb, &theme, t(title, true), &rows, cursor, top, &[]).unwrap(), "{who}");
                     assert!(core::ptr::eq(rows_layout(&theme, &rows, &[]).font, font), "{who}");
-                    if rows.len() > VISIBLE {
+                    if rows.len() > visible {
                         let right = WIDTH - 2;
                         assert!(lit_rows(&fb, right, title_bar_h(&theme), HEIGHT - 1) > 3, "{who}: the scroll mark");
                     }

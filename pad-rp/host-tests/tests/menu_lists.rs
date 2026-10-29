@@ -123,16 +123,18 @@ fn the_new_keys_are_not_back_or_confirm_keys() {
     assert!(confirms(OPEN_LIST));
 }
 
-/// The Theme page's theme row has a list: the page draws in the theme
-/// under the cursor. The bar and sidebar rows have none: A confirms.
+/// The Theme page's theme row has a list: the page's theme follows the
+/// cursor. The bar and sidebar rows have none: A confirms.
 #[test]
 fn the_theme_list() {
     let (mut l, mut cfg) = page_of(Entry::Theme);
-    // modern-b: the factory theme, index 4.
+    // modern-b: the factory theme, index 4; four lines show (each name
+    // in its bar font), so the window starts at 1.
     presses(&mut l, &mut cfg, &[OPEN_LIST]);
-    assert_eq!(l.menu.pick, Some(Pick { top: 0, before: 4 }));
+    assert_eq!(l.menu.pick, Some(Pick { top: 1, before: 4 }));
     presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN]);
     assert_eq!(preview_look(l.menu.page).map(|p| p.theme), Some(6));
+    assert_eq!(l.menu.pick.map(|p| p.top), Some(3));
     // Home exits: nothing kept.
     assert!(l.press(EXIT, &mut cfg, &ctx()).close);
     assert_eq!(l.menu.pick, None);
@@ -196,6 +198,37 @@ fn page_stops_at_the_ends() {
     // A short list: to its ends.
     assert_eq!(page(1, 0, 4, true), (3, 0));
     assert_eq!(page(3, 0, 4, false), (0, 0));
+}
+
+/// The theme list shows four lines, as pad-screen draws it (each name in
+/// its bar font, owner 2026-10-28): its window and its L2/R2 page are
+/// four lines; the other lists keep five.
+#[test]
+fn the_theme_list_pages_by_its_four_lines() {
+    assert_eq!(usize::from(THEME_LIST_VISIBLE), pad_screen::menu::PREVIEW_VISIBLE);
+    assert_eq!(usize::from(VISIBLE), pad_screen::menu::VISIBLE);
+    assert_eq!(
+        (ListOf::Themes.visible(), ListOf::Effects.visible(), ListOf::Colours.visible()),
+        (THEME_LIST_VISIBLE, VISIBLE, VISIBLE)
+    );
+    let n = THEMES.len();
+    assert_eq!(n, 8, "the host tests build every theme");
+    let (mut l, mut cfg) = page_of(Entry::Theme);
+    let at = |l: &Layer| (l.menu.page.pick_list(n).map(|p| p.1), l.menu.pick.map(|p| p.top));
+    // From modern-b (4): the window 1..=4.
+    presses(&mut l, &mut cfg, &[OPEN_LIST]);
+    assert_eq!(at(&l), (Some(4), Some(1)));
+    // R2: four lines on, stopped at the end (the window 4..=7).
+    presses(&mut l, &mut cfg, &[keys::R2]);
+    assert_eq!(at(&l), (Some(7), Some(4)));
+    presses(&mut l, &mut cfg, &[keys::L2]);
+    assert_eq!(at(&l), (Some(3), Some(0)));
+    // Down to the window's last line: the window stays.
+    presses(&mut l, &mut cfg, &[keys::L2, keys::DOWN, keys::DOWN, keys::DOWN]);
+    assert_eq!(at(&l), (Some(3), Some(0)));
+    // One more: the window moves one line.
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(at(&l), (Some(4), Some(1)));
 }
 
 /// L2/R2 on the list of entries and on the list pages.
