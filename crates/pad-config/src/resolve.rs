@@ -23,7 +23,9 @@ use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::{KeyBits, KeyMap, KeySet};
 use crate::leds::old::old_ref_for;
-use crate::leds::{EffectChoice, LedColours, OldLedRef, OldLedSetting, RumbleLeds};
+use crate::leds::{
+    DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, MAX_RUMBLE_SPEED, OldLedRef, OldLedSetting, RumbleLeds,
+};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -105,6 +107,9 @@ pub struct Profile {
     pub turbo: KeyBits,
     /// The lights under rumble (M3 part E).
     pub rumble_leds: RumbleLeds,
+    /// The rumble speed, percent, 0–100 (round 20): the blink rates and
+    /// the fast effect's speed.
+    pub rumble_speed: u8,
 }
 
 /// The four special keys (round 12, owner 2026-10-26): Start, Select
@@ -502,6 +507,13 @@ impl ProfileRecord {
         if let Some(r) = self.rumble_leds {
             p.rumble_leds = r.check(s, "rumble_leds")?;
         }
+        if let Some(v) = self.rumble_speed {
+            if v > MAX_RUMBLE_SPEED {
+                let max = u32::from(MAX_RUMBLE_SPEED);
+                return Err(ConfigError::new(s, "rumble_speed", ErrorKind::OutOfRange { min: 0, max }));
+            }
+            p.rumble_speed = v;
+        }
         Ok(p)
     }
 }
@@ -602,6 +614,9 @@ impl Profile {
             // as before the field (M3 part E). The default is blink off
             // since round 18; `Dim` is written as `[1]`.
             rumble_leds: differs(self.rumble_leds, RumbleLeds::DEFAULT),
+            // Unset at the default: the factory record and its hash are
+            // as before the field (round 20).
+            rumble_speed: differs(self.rumble_speed, DEFAULT_RUMBLE_SPEED),
         }
     }
 
@@ -629,6 +644,7 @@ impl Profile {
             // The factory profile has none.
             turbo: (!self.turbo.is_empty()).then(|| self.turbo.to_set()),
             rumble_leds: differs(self.rumble_leds, d.rumble_leds),
+            rumble_speed: differs(self.rumble_speed, d.rumble_speed),
         }
     }
 

@@ -194,6 +194,11 @@ pub struct ProfileRecord {
     #[n(14)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub led_colours: Option<LedColours>,
+    /// The rumble speed (round 20), percent, 0–100: the blink rate band
+    /// and the fast effect's speed (`leds::rumble::blink_rates`). Not
+    /// set: `DEFAULT_RUMBLE_SPEED` (50).
+    #[n(15)]
+    pub rumble_speed: Option<u8>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). Since
@@ -256,7 +261,7 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds, led_effect, led_colours);
+            turbo, rumble_leds, led_effect, led_colours, rumble_speed);
     }
 }
 

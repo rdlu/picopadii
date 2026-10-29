@@ -25,8 +25,12 @@
 //! - **Rumble** (part E; the blinks of round 18): the stronger motor, as
 //!   the active profile's `rumble_leds` asks (`pad_lights::Look::rumble`).
 //!   While a blink or a fast effect runs, a frame comes each
-//!   [`TURBO_FRAME_MS`] too, so a blink at 12/s shows in about five
-//!   frames a period.
+//!   [`TURBO_FRAME_MS`] too. The profile's `rumble_speed` (round 20)
+//!   sets the blink rates, at most 30/s: a half blink is 16.7 ms, two
+//!   frames or more, so every blink shows. A shorter frame time is not
+//!   needed (and the WS2812 write of 16 LEDs takes about 0.5 ms each
+//!   frame). The fast effect at its top speed (250) moves the chase a key
+//!   each 40 ms and the ripple ring 16 mm a frame, below its width.
 //! - **The frame time** ([`frame_time`]): the time to build the input and
 //!   compose one frame, in µs, the most in the last second and since
 //!   boot. The `lights-time` build shows both on the OLED's profile bar.
@@ -41,7 +45,7 @@ use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
-use pad_config::{EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, RumbleLeds};
+use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, RumbleLeds};
 use pad_core::PinMap;
 use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
 use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
@@ -74,6 +78,8 @@ pub struct LightsConfig {
     /// and the Caps Lock key read it.
     pub pin_map: PinMap,
     pub rumble_leds: RumbleLeds,
+    /// The profile's rumble speed, percent (round 20).
+    pub rumble_speed: u8,
 }
 
 static CONFIG: Mutex<CriticalSectionRawMutex, RefCell<Option<LightsConfig>>> = Mutex::new(RefCell::new(None));
@@ -124,7 +130,7 @@ impl State {
             (LedColours::Set(s), _) => Colours::Set(s),
             (LedColours::Custom(_), Some(p)) => Colours::Custom(p),
         };
-        let look = Look { effect: c.effect, colours, rumble: c.rumble_leds };
+        let look = Look { effect: c.effect, colours, rumble: c.rumble_leds, rumble_speed: c.rumble_speed };
         self.theme = Theme::new(&self.layout, look, &c.pin_map);
         self.keys = KeyActions::new(&board::MODEL, &c.pin_map);
         self.caps = match mode {
@@ -138,7 +144,12 @@ impl State {
 pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode) {
     let st = STATE.init_with(|| {
         let layout = Layout::new(&board::MODEL);
-        let look = Look { effect: EffectSpeed::DEFAULT, colours: Colours::Default, rumble: RumbleLeds::DEFAULT };
+        let look = Look {
+            effect: EffectSpeed::DEFAULT,
+            colours: Colours::Default,
+            rumble: RumbleLeds::DEFAULT,
+            rumble_speed: DEFAULT_RUMBLE_SPEED,
+        };
         let theme = Theme::new(&layout, look, &PinMap::default());
         State { layout, theme, motion: Motion::new(), keys: KeyActions::EMPTY, caps: KeySet::EMPTY }
     });

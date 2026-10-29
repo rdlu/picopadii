@@ -10,7 +10,7 @@
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
 //! padctl get profile N      profile slot N's fields (0-based), set or default
-//! padctl set profile N F=V  change slot N's led_effect, led_colours or rumble_leds, then save; --new: an
+//! padctl set profile N F=V  change slot N's led_effect, led_colours, rumble_leds or rumble_speed, then save; --new: an
 //!                           empty slot gets the factory profile with the changes
 //! padctl preset list        the custom LED presets: slot, name, hash
 //! padctl preset get N       preset slot N's fields and colours
@@ -63,7 +63,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                  |blink-set:SET[:BY]|fast:EFFECT|default
                               BY: what the strength changes, both (if not given), rate or depth;
                               colour alone: the teal #40C0B0; default: blink-off; fast: rainbow,
-                              chase or ripple at full speed
+                              chase or ripple, fast
+      rumble_speed=0-100|default  the blink rates and the fast effect's speed (default: 50)
   preset list                 the custom LED presets: slot, name, hash
   preset get SLOT             a preset's fields and each key's colour (SLOT 0-15)
   preset put SLOT FIELD=VALUE ...   write a preset, then save and read back [--no-save] [--force]

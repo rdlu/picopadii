@@ -14,7 +14,8 @@
 //!
 //! **An edit** changes one field of the record read from the pad;
 //! `field=default` clears it. padctl sets `led_effect`, `led_colours`
-//! and `rumble_leds` (M3 round 18); it shows every field.
+//! and `rumble_leds` (M3 round 18), and `rumble_speed` (round 20); it
+//! shows every field.
 
 use crate::client::{Client, Ep0, PadInfo};
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
@@ -22,14 +23,14 @@ use crate::leds;
 use pad_boards::{Board, Model};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, Profile, ProfileRecord, SocdCode, decode_section,
-    encode_section, factory_default,
+    DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, SocdCode,
+    decode_section, encode_section, factory_default,
 };
 use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 3] = ["led_effect", "led_colours", "rumble_leds"];
+pub const FIELDS: [&str; 4] = ["led_effect", "led_colours", "rumble_leds", "rumble_speed"];
 
 /// A profile slot, 0-based.
 pub fn slot(v: &str) -> Result<u8, String> {
@@ -127,6 +128,7 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
             sparse.rumble_leds.is_some(),
             leds::show_rumble(d.rumble_leds),
         ),
+        line("rumble_speed", p.rumble_speed.to_string(), sparse.rumble_speed.is_some(), d.rumble_speed.to_string()),
     ])
 }
 
@@ -152,9 +154,19 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
             };
         }
         "rumble_leds" => rec.rumble_leds = if clear { None } else { Some(leds::rumble(value).map_err(bad)?) },
+        "rumble_speed" => rec.rumble_speed = if clear { None } else { Some(rumble_speed(value).map_err(bad)?) },
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
+}
+
+/// A rumble speed: 0 to 100 percent.
+fn rumble_speed(v: &str) -> Result<u8, String> {
+    let n: u8 = v.parse().map_err(|_| format!("{v:?}: not a number (0-{MAX_RUMBLE_SPEED})"))?;
+    if n > MAX_RUMBLE_SPEED {
+        return Err(format!("{n}: the rumble speed is 0 to {MAX_RUMBLE_SPEED}"));
+    }
+    Ok(n)
 }
 
 /// The edits parse: run before anything goes to the pad.

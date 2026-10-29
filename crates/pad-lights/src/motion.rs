@@ -14,15 +14,17 @@
 //! **The blink** (round 18, owner): while the host asks for rumble and
 //! the profile's `rumble_leds` is a blink, the lights alternate between
 //! their own look and the blink's other state. The rumble strength sets
-//! the rate (4 to 12 blinks a second) and the depth (96 to 255 of 255),
-//! as `BlinkBy` asks; the constants are in `pad_config::leds::rumble`. The
-//! phase is kept from frame to frame, so a change of the rate does not
-//! jump. A new rumble starts in the other state: a short rumble shows.
+//! the rate and the depth (96 to 255 of 255), as `BlinkBy` asks. The
+//! profile's rumble speed sets the rate band (round 20): 4 to 12 blinks a
+//! second at speed 0, 7 to 21 at the default 50, 10 to 30 at 100
+//! (`pad_config::leds::rumble::blink_rates`). The phase is kept from
+//! frame to frame, so a change of the rate does not jump. A new rumble
+//! starts in the other state: a short rumble shows.
 
 use crate::compose::{Input, ring_radius};
 use crate::layout::{KeySet, Layout, MAX_KEYS};
 use crate::theme::{Animation, Theme};
-use pad_config::leds::rumble::{FAST_EFFECT_SPEED, FIXED_BLINK_RATE, MAX_BLINK_RATE, MIN_BLINK_DEPTH, MIN_BLINK_RATE};
+use pad_config::leds::rumble::{MIN_BLINK_DEPTH, blink_rates, fast_effect_speed};
 use pad_config::{BlinkBy, LedEffect, RumbleLeds};
 
 /// The most rings at once: the newest (round 18 T1).
@@ -30,9 +32,19 @@ pub const MAX_RINGS: usize = 8;
 /// A ring older than this is dropped, whatever its speed (a minute). It
 /// also keeps the time difference far from the `u32` wrap.
 pub const RING_MAX_MS: u32 = 60_000;
-/// A fast `Ripple` under rumble starts a ring this often, from the keys
-/// in the chase order in turn.
+/// A fast `Ripple` under rumble starts a ring this often at effect speed
+/// 100 (rumble speed 0), from the keys in the chase order in turn. A
+/// faster effect starts rings more often ([`rumble_ring_ms`]).
 pub const RUMBLE_RING_MS: u32 = 250;
+
+/// The time between two rings of a fast `Ripple` at effect speed
+/// `speed`: [`RUMBLE_RING_MS`] × 100 / speed (round 20 R3: the owner
+/// asked for faster fast effects). 250 ms at 100, 142 at 175 (the
+/// default rumble speed), 100 at 250 (rumble speed 100).
+pub const fn rumble_ring_ms(speed: u8) -> u32 {
+    let s = if speed == 0 { 1 } else { speed as u32 };
+    RUMBLE_RING_MS * 100 / s
+}
 
 /// One blink cycle, in millionths: the phase goes up by the rate in
 /// thousandths of a blink a second, each ms.
@@ -106,12 +118,12 @@ impl Motion {
         }
         self.held = input.pressed;
         if animation == Animation::Ripple && matches!(theme.rumble, RumbleLeds::Fast(_)) && input.rumble > 0 {
-            self.rumble_rings(layout, now);
+            self.rumble_rings(layout, rumble_ring_ms(speed), now);
         } else {
             self.auto_at = None;
         }
         self.drop_rings(layout, speed, now);
-        self.blink(theme.rumble, input.rumble, now);
+        self.blink(theme.rumble, theme.rumble_speed, input.rumble, now);
     }
 
     /// The rings now: (key index, the ms since its start).
@@ -131,7 +143,7 @@ impl Motion {
         }
     }
 
-    fn rumble_rings(&mut self, layout: &Layout, now: u32) {
+    fn rumble_rings(&mut self, layout: &Layout, every_ms: u32, now: u32) {
         if layout.chase_len == 0 {
             return;
         }
@@ -142,7 +154,7 @@ impl Motion {
             let k = usize::from(layout.chase[self.auto_step % layout.chase_len]);
             self.start(k, now);
             self.auto_step = (self.auto_step + 1) % layout.chase_len;
-            self.auto_at = Some(now.wrapping_add(RUMBLE_RING_MS));
+            self.auto_at = Some(now.wrapping_add(every_ms));
         }
     }
 
@@ -166,7 +178,7 @@ impl Motion {
         self.oldest = 0;
     }
 
-    fn blink(&mut self, rumble_leds: RumbleLeds, rumble: u8, now: u32) {
+    fn blink(&mut self, rumble_leds: RumbleLeds, speed: u8, rumble: u8, now: u32) {
         let Some(by) = rumble_leds.blink().filter(|_| rumble > 0) else {
             self.blink = 0;
             self.last_ms = None;
@@ -174,10 +186,11 @@ impl Motion {
         };
         let r = u32::from(rumble);
         let span = |lo: u32, hi: u32| lo + (hi - lo) * r / 255;
-        let (rate, depth) = match by {
-            BlinkBy::Both => (span(rate_milli(MIN_BLINK_RATE), rate_milli(MAX_BLINK_RATE)), span(MIN_DEPTH, 255)),
-            BlinkBy::Rate => (span(rate_milli(MIN_BLINK_RATE), rate_milli(MAX_BLINK_RATE)), 255),
-            BlinkBy::Depth => (rate_milli(FIXED_BLINK_RATE), span(MIN_DEPTH, 255)),
+        let (slow, fast) = blink_rates(by, speed);
+        let rate = span(slow, fast);
+        let depth = match by {
+            BlinkBy::Both | BlinkBy::Depth => span(MIN_DEPTH, 255),
+            BlinkBy::Rate => 255,
         };
         self.phase = match self.last_ms {
             None => HALF,
@@ -190,18 +203,14 @@ impl Motion {
 
 const MIN_DEPTH: u32 = MIN_BLINK_DEPTH as u32;
 
-/// Blinks a second, in thousandths.
-const fn rate_milli(r: u8) -> u32 {
-    r as u32 * 1000
-}
-
 /// The animation and its speed this frame: a fast effect while the
-/// rumble lasts, else the theme's own.
+/// rumble lasts (its speed from the rumble speed, 50 to 150), else the
+/// theme's own.
 pub(crate) fn active(theme: &Theme, rumble: u8) -> (Animation, u8) {
     let own = (theme.animation, theme.speed);
     match theme.rumble {
         RumbleLeds::Fast(e @ (LedEffect::Rainbow | LedEffect::Chase | LedEffect::Ripple)) if rumble > 0 => {
-            (Animation::of(e), FAST_EFFECT_SPEED)
+            (Animation::of(e), fast_effect_speed(theme.rumble_speed))
         }
         // Validation refuses a still fast effect: the theme's own.
         RumbleLeds::Fast(LedEffect::Rainbow | LedEffect::Chase | LedEffect::Ripple)

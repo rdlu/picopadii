@@ -204,9 +204,22 @@ fn profile_slots_and_edits() {
     profile::set(&mut r, "led_colours=default").unwrap();
     profile::set(&mut r, "rumble_leds=default").unwrap();
     assert_eq!((r.led_effect, r.led_colours, r.rumble_leds), (None, None, None));
-    for bad in
-        ["socd=neutral", "leds=rainbow", "led_effect", "led_effect=nope", "led_colours=rainbow", "rumble_leds=loud"]
-    {
+    profile::set(&mut r, "rumble_speed=80").unwrap();
+    assert_eq!(r.rumble_speed, Some(80));
+    profile::set(&mut r, "rumble_speed=0").unwrap();
+    assert_eq!(r.rumble_speed, Some(0));
+    profile::set(&mut r, "rumble_speed=default").unwrap();
+    assert_eq!(r.rumble_speed, None);
+    for bad in [
+        "socd=neutral",
+        "leds=rainbow",
+        "led_effect",
+        "led_effect=nope",
+        "led_colours=rainbow",
+        "rumble_leds=loud",
+        "rumble_speed=101",
+        "rumble_speed=fast",
+    ] {
         assert!(profile::set(&mut r, bad).is_err(), "{bad}");
     }
     assert!(profile::check_edits(&[]).is_err());
@@ -715,7 +728,8 @@ fn get_profile_shows_every_field() {
             "led_effect",
             "led_colours",
             "turbo",
-            "rumble_leds"
+            "rumble_leds",
+            "rumble_speed"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");

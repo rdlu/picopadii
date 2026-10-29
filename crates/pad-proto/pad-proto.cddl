@@ -147,13 +147,23 @@ zen-tap = bool
 ; between the lights' colours and the colour; [6, by, colour-set] blink
 ; between the lights' colours and the set's; [7, effect] the effect
 ; (rainbow, chase or ripple only) fast while the rumble lasts. by: what
-; the rumble strength changes, the blink rate (4-12 blinks/s; 8 when it
-; changes the depth only) and the depth (96-255 of 255; full when it
+; the rumble strength changes, the blink rate (in the band of the
+; rumble speed, below; its middle when it changes the depth only) and the depth (96-255 of 255; full when it
 ; changes the rate only). Every part is required; a host offers 0x40C0B0
 ; (a soft teal) first. An unknown code reads as not set.
 blink-by = &(both: 0, rate: 1, depth: 2)
 rumble-leds = [0] / [1] / [2, rgb] / [3, blink-by] / [4, blink-by] /
               [5, blink-by, rgb] / [6, blink-by, colour-set] / [7, led-effect]
+;
+; The rumble speed (round 20): the profile record's field 15 is
+; rumble-speed in percent (not set: 50). It scales the blink rates and
+; the fast effect. The blink rate band is 4-12 blinks/s at 0, 7-21 at 50
+; and 10-30 at 100, each end in a straight line between (in thousandths:
+; 4000 + 60 * speed to 12000 + 180 * speed); the strength picks inside
+; the band, and a depth-only blink takes the band's middle (8, 14, 20).
+; A fast effect runs at the effect speed 100 + 150 * speed / 100 (100 at
+; 0, 175 at 50, 250 at 100: faster than any normal effect).
+rumble-speed = uint .le 100
 
 ; An effect (0-15) and a colour set (16 and up): two code ranges that
 ; never meet, so an old value holds either (old-led-code).

@@ -11,7 +11,7 @@
 //!   `get global` / `set global` flows; the write-and-save step that
 //!   every `set` shares.
 //! - [`profile`]: a profile slot's fields, and `get profile` /
-//!   `set profile` (`leds`, `rumble_leds`).
+//!   `set profile` (`leds`, `rumble_leds`, `rumble_speed`).
 //! - [`preset`]: the custom LED presets: `list`, `get`, `put`, `clear`.
 //! - [`leds`]: the LED values as text, both ways.
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).

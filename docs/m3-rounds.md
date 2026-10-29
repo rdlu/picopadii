@@ -360,3 +360,30 @@ slot 0.
 | S6 | pass: `mode learn` refused with error 200 at `global.default_mode`, "learn mode is for one boot only"; nothing changed |
 | S7 | pass: `mode hid` gives next hid and default hid (unsaved global, restart pending); `mode switch --one-boot` gives next switch "for one boot", default hid, flag one-boot; revert gives next xinput, default xinput. `restart-pending` stays set after the revert, as documented |
 | S8 | not run (optional) |
+
+## Rumble speed (for the next round)
+
+Build: the profile's `rumble_speed` (field 15, 0–100, not set: 50)
+([as built](m3-plan.md#as-built-the-rumble-speed-after-round-20);
+configuration §7.1 "The rumble speed"; [decisions](decisions.md),
+2026-10-28). A wire change: one new profile field. The storage is not
+changed. Size (RP2040, release, against main 0f2676b): `.text` +652 B,
+`.rodata` +16 B, `.bss` +8 B.
+
+XInput, P1 (slot 0), Effect Pressed. `fftest /dev/input/eventN` as in
+round 20: effect 4 is about 128 on the left motor for 5 s, effect 5
+about 192 on the right. Every `set` uses `--no-save`; the last step
+reverts. Make sure that the gamepadii session is not in a live test.
+The rates below are from the formula (configuration §7.1); the eye
+cannot count above about 10 a second, so "faster" and "a flicker" are
+the checks there.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| S1. The default is faster | `cargo run -q -p padctl -- set profile 0 rumble_leds=blink-off:rate --no-save` (`rumble_speed` not set: 50); `fftest` effect 4, then 5 | effect 4 about 14 blinks a second, effect 5 about 17: clearly faster than round 20's R2 (about 8 and 10). The other half black |
+| S2. Speed 0, round 20's rate | `... set profile 0 rumble_speed=0 --no-save`; effect 4, then 5 | as round 20's R2 `blink-off:rate`: about 8 and 10 a second |
+| S3. Speed 100 | `... set profile 0 rumble_speed=100 --no-save`; effect 4, then 5 | about 20 and 25 a second: a fast flicker, each blink still dark (not a steady dim) |
+| S4. Depth only | `... set profile 0 rumble_leds=blink-off:depth rumble_speed=N --no-save` for N 0, 50, 100; effect 4 each | the same rate for effects 4 and 5 at one speed: about 8, 14 and 20 a second |
+| S5. The fast effects | `... set profile 0 rumble_leds=fast:ripple rumble_speed=N --no-save` for N 0, 50, 100; effect 4 each. Then `fast:chase` and `fast:rainbow` at 50 and 100 | ripple: rings from key after key, about 4 a second at 0 (round 20's), 7 at 50, 10 at 100, each ring faster. chase at 50: about 17 keys a second; at 100 about 25. rainbow: one cycle in about 1.1 s at 50, 0.8 s at 100 |
+| S6. Read back and revert | `cargo run -q -p padctl -- get profile 0`; then `cargo run -q -p padctl -- revert` | `get`: `rumble_speed 100  set (default 50)` (the last value). After the revert: `rumble_leds blink-off  default`, `rumble_speed 50  default`, unsaved none |
+| S7. Out of range | `... set profile 0 rumble_speed=101 --no-save` | refused before it sends: "the rumble speed is 0 to 100"; nothing changes |

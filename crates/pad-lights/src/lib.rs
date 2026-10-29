@@ -31,7 +31,8 @@
 //! ```ignore
 //! let layout = Layout::new(&S16);
 //! let effect = EffectSpeed::new(LedEffect::Ripple);
-//! let look = Look { effect, colours: Colours::Set(ColourSet::Lavender), rumble: RumbleLeds::DEFAULT };
+//! let colours = Colours::Set(ColourSet::Lavender);
+//! let look = Look { effect, colours, rumble: RumbleLeds::DEFAULT, rumble_speed: DEFAULT_RUMBLE_SPEED };
 //! let theme = Theme::new(&layout, look, &pins);
 //! let mut motion = Motion::new();
 //! // Each frame:
@@ -58,5 +59,5 @@ mod theme;
 pub use colour::Rgb8;
 pub use compose::{CAPS_MARK, Input, compose};
 pub use layout::{KeySet, Layout, MAX_KEYS};
-pub use motion::{MAX_RINGS, Motion, RING_MAX_MS, RUMBLE_RING_MS};
+pub use motion::{MAX_RINGS, Motion, RING_MAX_MS, RUMBLE_RING_MS, rumble_ring_ms};
 pub use theme::{Colours, Look, Theme, builtin};

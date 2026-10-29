@@ -202,3 +202,72 @@ fn golden_profile_with_rumble_blink() {
     assert_eq!(&want[factory.len()..], [0x0C, 0x83, 0x05, 0x00, 0x1A, 0x00, 0x40, 0xC0, 0xB0]);
     assert_eq!(decode_section::<ProfileRecord>(&want).unwrap().resolve(Slot::Stored(0), &S16).unwrap(), p);
 }
+
+// --- The rumble speed (round 20), field 15 ----------------------------------
+
+/// `{15: 80}` and `{15: 0}`, written by hand: field 15, then the number
+/// (80 is `0x18 0x50`; 0 is `0x00`).
+#[test]
+fn rumble_speed_bytes() {
+    let rec = |v| ProfileRecord { rumble_speed: Some(v), ..Default::default() };
+    for (v, want) in [(80, &[0xA1, 0x0F, 0x18, 0x50][..]), (0, &[0xA1, 0x0F, 0x00]), (100, &[0xA1, 0x0F, 0x18, 0x64])] {
+        assert_eq!(encode(&rec(v)), want, "{v}");
+        assert_eq!(decode_section::<ProfileRecord>(want).unwrap(), rec(v));
+    }
+}
+
+/// Not set: 50, not encoded, so the factory record and its hash do not
+/// change. 50 sent by a host is unset again. Over 100 is refused.
+#[test]
+fn rumble_speed_default_and_range() {
+    let f = factory_default(&S16);
+    assert_eq!(f.rumble_speed, DEFAULT_RUMBLE_SPEED);
+    assert_eq!(DEFAULT_RUMBLE_SPEED, 50);
+    assert_eq!(f.to_record().rumble_speed, None);
+    assert_eq!(f.to_sparse_record(&S16).rumble_speed, None);
+    let rec = |v| ProfileRecord { rumble_speed: Some(v), ..Default::default() };
+    let p = rec(50).resolve(Slot::Stored(0), &S16).unwrap();
+    assert_eq!(p, f);
+    assert_eq!(p.content_hash(), f.content_hash());
+    let p = rec(100).resolve(Slot::Stored(0), &S16).unwrap();
+    assert_eq!(p.rumble_speed, 100);
+    assert_ne!(p.content_hash(), f.content_hash());
+    assert_eq!(p.to_sparse_record(&S16).rumble_speed, Some(100));
+    let e = rec(101).resolve(Slot::Stored(0), &S16).unwrap_err();
+    assert_eq!((e.field, e.kind), ("rumble_speed", ErrorKind::OutOfRange { min: 0, max: 100 }));
+    let mut m = ProfileRecord::default();
+    m.merge_from(&rec(0));
+    m.merge_from(&ProfileRecord::default());
+    assert_eq!(m.rumble_speed, Some(0));
+}
+
+/// The rates in thousandths of a blink a second, by hand: lo = 4 000 +
+/// 60 × speed, hi = 12 000 + 180 × speed; depth only the middle.
+#[test]
+fn the_blink_rates_by_speed() {
+    use pad_config::leds::rumble::{blink_rates, fast_effect_speed};
+    assert_eq!(blink_rates(BlinkBy::Both, 0), (4_000, 12_000));
+    assert_eq!(blink_rates(BlinkBy::Rate, 50), (7_000, 21_000));
+    assert_eq!(blink_rates(BlinkBy::Rate, 100), (10_000, 30_000));
+    assert_eq!(blink_rates(BlinkBy::Depth, 0), (8_000, 8_000));
+    assert_eq!(blink_rates(BlinkBy::Depth, 50), (14_000, 14_000));
+    assert_eq!(blink_rates(BlinkBy::Depth, 100), (20_000, 20_000));
+    assert_eq!(blink_rates(BlinkBy::Both, 255), blink_rates(BlinkBy::Both, 100));
+    // The fast effect: 100 + 150 × speed / 100.
+    assert_eq!([0, 50, 80, 100, 255].map(fast_effect_speed), [100, 175, 220, 250, 250]);
+}
+
+/// Golden bytes of a profile that blinks off by the rate at speed 80 (a
+/// new fixture, written by hand: the factory fixture with two entries
+/// more, `{12: [3, 1], 15: 80}` at the end).
+#[test]
+fn golden_profile_with_rumble_speed() {
+    let p = Profile { rumble_leds: RumbleLeds::BlinkOff(BlinkBy::Rate), rumble_speed: 80, ..factory_default(&S16) };
+    let want = std::fs::read(fixture("profile-rumble-speed-s16.cbor")).unwrap();
+    assert_eq!(encode(&p.to_record()), want, "the encoding changed");
+    let factory = std::fs::read(fixture("factory-profile-s16.cbor")).unwrap();
+    assert_eq!(want[0], factory[0] + 2);
+    assert_eq!(&want[1..factory.len()], &factory[1..]);
+    assert_eq!(&want[factory.len()..], [0x0C, 0x82, 0x03, 0x01, 0x0F, 0x18, 0x50]);
+    assert_eq!(decode_section::<ProfileRecord>(&want).unwrap().resolve(Slot::Stored(0), &S16).unwrap(), p);
+}

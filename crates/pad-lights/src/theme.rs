@@ -57,6 +57,9 @@ pub struct Look<'a> {
     pub effect: EffectSpeed,
     pub colours: Colours<'a>,
     pub rumble: RumbleLeds,
+    /// The profile's `rumble_speed`, percent (round 20): the blink rates
+    /// and the fast effect's speed.
+    pub rumble_speed: u8,
 }
 
 /// How the colours move.
@@ -104,6 +107,8 @@ pub struct Theme {
     pub(crate) palette_len: usize,
     /// What rumble does.
     pub(crate) rumble: RumbleLeds,
+    /// The rumble speed, percent.
+    pub(crate) rumble_speed: u8,
     /// Each key's colour in the rumble's colour set (`BlinkSet`).
     pub(crate) rumble_colours: [Rgb; MAX_KEYS],
 }
@@ -123,6 +128,7 @@ impl Theme {
             palette: [Rgb(0); MAX_KEYS],
             palette_len: 0,
             rumble: look.rumble,
+            rumble_speed: look.rumble_speed,
             rumble_colours: [Rgb(0); MAX_KEYS],
         };
         match look.colours {

@@ -377,6 +377,50 @@ Hardware round:
   (the new types and fields, the changed fixtures). See the builder's
   report for the list.
 
+## As built (the rumble speed, after round 20)
+
+The owner's input from round 20 R2 and R3 (2026-10-28): the blinks and
+the fast effects are too slow. A profile setting scales both. The wire
+and the rates are in configuration §7.1 ("The rumble speed"); the
+builder's choices are in [decisions](decisions.md). Hardware steps:
+[rumble speed](m3-rounds.md#rumble-speed-for-the-next-round).
+
+- **pad-config.** The profile's field 15 `rumble_speed` (`u8`, 0–100,
+  not set: `DEFAULT_RUMBLE_SPEED`, 50; over 100 refused). `Profile`
+  has `rumble_speed`. `leds::rumble::blink_rates(by, speed)` gives the
+  band in thousandths of a blink a second (4–12 at 0, 7–21 at 50,
+  10–30 at 100; `Depth` the middle); `fast_effect_speed(speed)` gives
+  100 + 1.5 × speed (100 to 250). The constants `MIN_BLINK_RATE`,
+  `MAX_BLINK_RATE`, `FIXED_BLINK_RATE` and `FAST_EFFECT_SPEED` are
+  gone; `BLINK_RATES_AT_0`, `BLINK_RATES_AT_100`, `FAST_SPEED_AT_0`
+  and `FAST_SPEED_AT_100` replace them.
+- **pad-proto.** The CDDL rule `rumble-speed` and its comment;
+  `known_fields` profile 0–15.
+- **pad-lights.** `Look` and `Theme` have `rumble_speed`. The blink
+  takes its rates from `blink_rates`; a fast effect runs at
+  `fast_effect_speed`; a fast Ripple starts a ring each
+  `rumble_ring_ms(speed)` (250 ms × 100 / speed).
+- **pad-rp.** `LightsConfig` and the config service's `LightsKey`
+  carry the profile's `rumble_speed`, so a change makes a new theme.
+  The frame time during a blink stays 8 ms: the fastest blink (30/s)
+  has two frames or more in each half.
+- **padctl.** `get profile` shows `rumble_speed`; `set profile`
+  takes `rumble_speed=0-100|default`.
+- **Tests.** pad-config: the bytes of field 15, the default not
+  encoded (the factory hash unchanged), the range, the merge, the rates
+  and the fast speeds by hand, the golden fixture
+  `profile-rumble-speed-s16.cbor` (new, by hand). pad-proto: the CDDL
+  rule, `known_fields`. pad-lights: the blink timing at 0 (round 18's
+  tests), 50 and 100, a weak rumble at 100, a speed over 100, the fast
+  chase at 0, 50 and 100, the ring period. padctl: the parsing and the
+  `get profile` lines.
+- **Size** (RP2040, release, against main 0f2676b): `.text` +652 B,
+  `.rodata` +16 B, `.bss` +8 B.
+- **For gamepadii.** A wire change: copy `pad-config` and `pad-proto`.
+  The new field 15, its range and default; the removed constants; the
+  new fixture. A host shows the rumble speed next to `rumble_leds`,
+  with the note on flashes.
+
 ## Order
 
 1. The owner decides proposals 2 and 6 (or accepts them as written).

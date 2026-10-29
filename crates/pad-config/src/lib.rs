@@ -45,9 +45,9 @@ pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
 pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{
-    BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, EffectChoice, EffectSpeed, LedChoice, LedColours,
-    LedEffect, LedPreset, MAX_LED_PRESETS, MAX_LED_SPEED, OldLedCode, OldLedRef, OldLedSetting, Rgb, RumbleLeds,
-    resolve_leds,
+    BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, EffectChoice, EffectSpeed,
+    LedChoice, LedColours, LedEffect, LedPreset, MAX_LED_PRESETS, MAX_LED_SPEED, MAX_RUMBLE_SPEED, OldLedCode,
+    OldLedRef, OldLedSetting, Rgb, RumbleLeds, resolve_leds,
 };
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};

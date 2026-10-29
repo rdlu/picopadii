@@ -143,7 +143,7 @@ Submit only means "look for the new device"; `bootsel` waits for
 default, as `get global` does. "Set" is a difference from the model's
 factory profile. An empty slot says so.
 
-`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours` and `rumble_leds`,
+`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours`, `rumble_leds` and `rumble_speed`,
 with the same steps as `set global` (one `Apply`, then `Save`, then the
 read back; `--no-save` and `--force` as there). An empty slot is
 refused before anything is written, unless `--new`: then the model's
@@ -159,6 +159,7 @@ screen's "profile 1" is slot 0. padctl prints both.
 | `led_effect` | an effect with its speed, or `default` (not set: the global `effect_fallback`) |
 | `led_colours` | colours, or `default` (not set: the global `colours_fallback`) |
 | `rumble_leds` | what the lights do while the host rumbles (below), or `default` (`blink-off`) |
+| `rumble_speed` | 0–100: how fast the rumble blinks and the fast effect go, or `default` (50) |
 
 **An effect** is its name or its code, with case, spaces, `-` and `_`
 ignored, and a speed (0–100 percent, 50 if not given) after a colon:
@@ -176,9 +177,20 @@ colours of a custom preset (0–15). Any effect runs with any colours.
 `#40C0B0`); the blinks `blink-off`, `blink-dim`, `blink-colour[:#RRGGBB]`
 and `blink-set:SET` (off, dim, the colour or the colour set's colour in
 the other half of each blink); `fast:EFFECT` (`rainbow`, `chase` or
-`ripple` at full speed while the rumble lasts). A blink takes `:both`
+`ripple`, fast, while the rumble lasts). A blink takes `:both`
 (the default), `:rate` or `:depth` at the end: what the strength changes.
-A stronger rumble blinks faster (4 to 12 a second) and deeper.
+A stronger rumble blinks faster and deeper.
+
+**`rumble_speed`** (0–100, not set: 50) sets the blink rates and the
+fast effect's speed:
+
+| `rumble_speed` | blink, `both` or `rate` (weak to full rumble) | blink, `depth` | fast effect (effect speed) |
+|---|---|---|---|
+| 0 | 4–12 a second | 8 a second | 100 |
+| 50 (default) | 7–21 a second | 14 a second | 175 |
+| 100 | 10–30 a second | 20 a second | 250 |
+
+Flashes of 3 to 30 a second can trouble photosensitive eyes.
 
 A profile that names an empty preset slot is refused by the pad (`216`,
 at `profile[N].led_colours`): write the preset first.
@@ -189,6 +201,7 @@ padctl set profile 0 led_effect=rainbow
 padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_leds=blink-colour
 padctl set profile 1 rumble_leds=blink-set:lavender:rate
 padctl set profile 1 rumble_leds=fast:ripple
+padctl set profile 0 rumble_leds=blink-off:rate rumble_speed=80 --no-save
 padctl set profile 1 led_effect=default led_colours=default rumble_leds=default
 padctl set profile 1 led_colours=four-colours --new   # slot 1 empty: the factory profile with four-colours
 ```

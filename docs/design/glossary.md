@@ -35,7 +35,8 @@ weight: 11
 | rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker), a colour, a rumble blink, or a fast effect (configuration §7.1). |
 | rumble blink | The lights blink while the host rumbles: in the other half of each blink they go off, dim, to a colour or to a colour set's colours. The rumble strength sets the blink rate, the depth, or both. |
 | blink depth | How far a rumble blink goes from the lights' colour toward its other state, 0 to 255: 255 is all the way. |
-| fast effect | A `rumble_leds` value: `Rainbow`, `Chase` or `Ripple` runs at full speed, over the lights' colours, while the rumble lasts. |
+| fast effect | A `rumble_leds` value: `Rainbow`, `Chase` or `Ripple` runs fast, over the lights' colours, while the rumble lasts. The rumble speed sets how fast. |
+| rumble speed | A profile's `rumble_speed`, 0–100 %: the rate band of the rumble blinks and the speed of the fast effect (configuration §7.1). |
 | frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
 | off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |

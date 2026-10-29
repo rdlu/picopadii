@@ -34,7 +34,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
 | Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble, below; unset: blink off), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble, below; unset: blink off), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, the rumble blink rates and the fast effect's speed; unset: 50) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, old: unused since round 18, read only), `speed` (4, old, read only), `pressed` (5, the colour under a pressed key; unset: a tint of the key's colour) | 320 B |
 
@@ -258,9 +258,10 @@ new shapes after the three of before; the codes 0–2 are kept:
 | `BlinkSet(by, set)` | `[6, by, set]` | blink: toward each key's colour in the set in the other half |
 | `Fast(effect)` | `[7, effect]` | `Rainbow`, `Chase` or `Ripple` at full speed while the rumble lasts, over the lights' colours |
 
-- The strength (the stronger motor, 0–255) gives the blink's rate (4 to
-  12 blinks a second) and its depth (96 to 255 of 255). `by` picks:
-  `Both`, `Rate` (the full depth), `Depth` (a fixed 8 a second). A
+- The strength (the stronger motor, 0–255) gives the blink's rate (in
+  the band of the rumble speed, below; 4 to 12 blinks a second before
+  round 20) and its depth (96 to 255 of 255). `by` picks: `Both`,
+  `Rate` (the full depth), `Depth` (a fixed rate, the band's middle). A
   rumble starts in the other half, so a short one shows.
 - While a blink or a fast effect runs, the lights make a frame each
   8 ms (as for a turbo key).
@@ -268,6 +269,48 @@ new shapes after the three of before; the codes 0–2 are kept:
   has no field 12, so its record and hash are unchanged; a profile
   saved with `Dim` before round 18 had no field 12 either, so it now
   blinks (the owner's decision).
+
+**The rumble speed (round 20, 2026-10-28).** The owner found the blinks
+and the fast effects too slow (round 20 R2 and R3). The profile's field
+15, `rumble_speed` (`u8`, 0–100 %, not set: `DEFAULT_RUMBLE_SPEED`,
+50), scales both. It is a profile field only, as `rumble_leds`. The
+`rumble_leds` shapes do not change.
+
+| `rumble_speed` | `Both`, `Rate` (weak to full rumble) | `Depth` | fast effect (effect speed) | fast `Ripple`: a ring each |
+|---|---|---|---|---|
+| 0 | 4–12 blinks/s (round 18's) | 8/s | 100 (round 18's) | 250 ms |
+| 50, the default | 7–21 blinks/s | 14/s | 175 | 142 ms |
+| 100 | 10–30 blinks/s | 20/s | 250 | 100 ms |
+
+- **The blink band** (`leds::rumble::blink_rates`): each end moves in a
+  straight line with the speed, in thousandths of a blink a second:
+  4 000 + 60 × speed to 12 000 + 180 × speed. The strength picks inside
+  the band for `Both` and `Rate`; `Depth` takes the band's middle.
+  Integer math, exact.
+- **The fast effect** (`leds::rumble::fast_effect_speed`): the effect
+  speed 100 + 1.5 × the rumble speed (rounded down), up to 250: faster
+  than any normal effect (the normal scale stops at 100). At 250 the
+  chase moves a key each 40 ms, the rainbow crosses its palette in
+  0.8 s, and the ripple ring grows 2 mm a ms. A fast `Ripple` starts a
+  ring each 250 ms × 100 / the effect speed (`pad_lights::rumble_ring_ms`).
+- **The frames.** While a blink or a fast effect runs, a frame comes
+  each 8 ms. The fastest blink (30/s) has halves of 16.7 ms, two frames
+  or more each, so it shows; the frame time stays 8 ms (no more WS2812
+  writes, about 0.5 ms each, on core 1). At 250 the ripple ring moves
+  16 mm in a frame, below its width (2 × 24 mm on the S16), so it never
+  jumps over a key.
+- **Eyes.** Flashes of about 3 to 30 a second can trouble
+  photosensitive eyes. A host shows a note next to the setting.
+- Unset at 50, in the full record too: the factory profile's record and
+  hash are unchanged. A save writes it only when it is not 50. Over
+  100 is refused (`out of range`, `rumble_speed`).
+- Sizes: the largest profile measures 360 B (limit 600); `Profile` in
+  RAM is 192 B (unchanged: the byte fits in padding).
+- Fixture: `profile-rumble-speed-s16.cbor` is new, written by hand (the
+  factory fixture with two entries more, `{12: [3, 1], 15: 80}`, at
+  the end). The other fixtures are unchanged.
+- padctl: `padctl set profile 0 rumble_speed=80`, `rumble_speed=default`;
+  `get profile` shows it.
 - `Fast` with `Pressed` or `Static` is refused (`out of range`).
 - Fixture: `profile-rumble-blink-s16.cbor`, `{12: [5, 0, 0x40C0B0]}`.
 

@@ -308,6 +308,7 @@ struct LightsKey {
     presets: (Option<u32>, Option<u32>),
     pin_map: PinMap,
     rumble_leds: RumbleLeds,
+    rumble_speed: u8,
 }
 
 /// The service's state besides the config.
@@ -343,7 +344,8 @@ impl State {
     }
 
     /// Hands the lights a new [`LightsConfig`] when the effect, the
-    /// colours, a preset they read, the pin map or `rumble_leds` changed
+    /// colours, a preset they read, the pin map, `rumble_leds` or
+    /// `rumble_speed` changed
     /// (M3 part C; round 18: the effect and the colours are two
     /// choices): after each wake, so every path that changes one (a
     /// switch, an `Apply`, a preset write, the menu and its preview, a
@@ -356,7 +358,13 @@ impl State {
         let choice = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
         let (colours_slot, effect_slot) = (choice.colours.preset(), choice.effect.preset());
         let presets = (colours_slot.and_then(|n| svc.preset_hash(n)), effect_slot.and_then(|n| svc.preset_hash(n)));
-        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble_leds: profile.rumble_leds };
+        let key = LightsKey {
+            choice,
+            presets,
+            pin_map: self.pin_map,
+            rumble_leds: profile.rumble_leds,
+            rumble_speed: profile.rumble_speed,
+        };
         if self.lights == Some(key) {
             return;
         }
@@ -380,6 +388,7 @@ impl State {
             preset,
             pin_map: key.pin_map,
             rumble_leds: key.rumble_leds,
+            rumble_speed: key.rumble_speed,
         });
         self.lights = Some(key);
     }

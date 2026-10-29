@@ -129,13 +129,13 @@ usage = 'arg "<slot>" help="the profile slot, 0-15"'
 run = 'cargo run -q -p padctl -- get profile "${usage_slot}"'
 
 [tasks."pad:set-profile"]
-description = "Change a profile's led_effect, led_colours or rumble_leds, save, read back: e.g. pad:set-profile 0 led_effect=rainbow rumble_leds=blink-off (padctl set profile). Writes the flash: the owner's OK each time"
+description = "Change a profile's led_effect, led_colours, rumble_leds or rumble_speed, save, read back: e.g. pad:set-profile 0 led_effect=rainbow rumble_leds=blink-off (padctl set profile). Writes the flash: the owner's OK each time"
 usage = '''
 flag "--no-save" help="apply in RAM only (the pad's save key or padctl save keeps it)"
 flag "--force" help="save over a record from a newer firmware (a 302)"
 flag "--new" help="an empty slot gets the factory profile with these changes"
 arg "<slot>" help="the profile slot, 0-15 (the screen shows slot + 1)"
-arg "<assignments>..." var=#true help="led_effect=EFFECT[:SPEED]|default, led_colours=COLOURS|custom:N|default, rumble_leds=off|dim|colour[:#RRGGBB]|blink-off|blink-dim|blink-colour[:#RRGGBB]|blink-set:SET|fast:EFFECT|default (a blink: :both, :rate or :depth)"
+arg "<assignments>..." var=#true help="led_effect=EFFECT[:SPEED]|default, led_colours=COLOURS|custom:N|default, rumble_leds=off|dim|colour[:#RRGGBB]|blink-off|blink-dim|blink-colour[:#RRGGBB]|blink-set:SET|fast:EFFECT|default (a blink: :both, :rate or :depth), rumble_speed=0-100|default"
 '''
 run = '''
 #!/usr/bin/env bash

@@ -55,6 +55,34 @@ decision. Each line links to the section that has the details.
 
 **M3** ([M3 plan](m3-plan.md))
 
+- **The rumble speed** (owner, round 20 R2 and R3 on 7350c82): the
+  blink options look right, "but I was expecting faster speeds for
+  both" (rate and depth). The fast effects look right but are too slow
+  too ("I was expecting them faster as well"); `fast:ripple` looked
+  best, "an earthquake effect". The owner chose a speed setting: a
+  profile setting, as the effect speed (0–100), that scales the blink
+  rate and the fast effects, with a range past the normal effect
+  speed, and a default faster than before. Built (builder choices, for
+  the owner to confirm in the next round;
+  [§7.1](design/configuration.md#71-schema) "The rumble speed"):
+  - The profile's field 15 `rumble_speed`, 0–100, not set: 50. A
+    profile field only. The `rumble_leds` shapes do not change.
+  - The blink band moves in a straight line with the speed: 4–12
+    blinks a second at 0 (round 18's), 7–21 at 50, 10–30 at 100. The
+    strength picks inside it for `both` and `rate`; `depth` takes the
+    band's middle (8, 14, 20). The default 50 is near the proposal
+    "rate 6–20, depth 15".
+  - The fast effect's speed is 100 + 1.5 × the rumble speed: 100 at 0
+    (round 18's), 175 at the default, 250 (2.5 times) at 100. A fast
+    Ripple starts a ring each 250 ms × 100 / that speed: 142 ms at the
+    default, 100 ms at 100.
+  - The frame time stays 8 ms during a blink or a fast effect: the
+    fastest blink (30/s) still has two frames or more in each half,
+    and the fastest ring moves 16 mm in a frame, below its width.
+  - Flashes of about 3 to 30 a second can trouble photosensitive eyes;
+    the docs and padctl's README say so, and a host shows a note next
+    to the setting. 30 a second is the top for that reason too.
+
 - **Zen at 10 %** (owner, on 7350c82): at 1 % a key shows one channel
   only and the colours look wrong; at 7 % the yellows change most; from
   about 15 % the colours look right. Zen shows a fixed 10 %, never more

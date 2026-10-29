@@ -40,7 +40,7 @@ use minicbor::{Decode, Encode};
 use pad_boards::Model;
 
 pub use old::{OldLedCode, OldLedRef, OldLedSetting};
-pub use rumble::{BlinkBy, DEFAULT_RUMBLE_COLOUR, RumbleLeds};
+pub use rumble::{BlinkBy, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, MAX_RUMBLE_SPEED, RumbleLeds};
 
 /// Custom preset slots.
 pub const MAX_LED_PRESETS: usize = 16;
