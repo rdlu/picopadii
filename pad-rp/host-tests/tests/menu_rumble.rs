@@ -220,7 +220,7 @@ fn a_held_right_repeats_the_speed() {
 
 /// A (B1) on the Style row opens its value list: the style from before
 /// checked, Up/Down move and the preview follows, a back key goes back to
-/// it, A picks; Start on the page keeps.
+/// it, A picks and keeps at once (owner, 2026-10-29).
 #[test]
 fn the_style_list_opens_on_a() {
     let (mut l, mut cfg) = rumble();
@@ -235,9 +235,10 @@ fn the_style_list_opens_on_a() {
     // R2 pages down and stops at the last line: Fast Ripple.
     presses(&mut l, &mut cfg, &[OPEN_LIST, keys::R2, keys::R2, keys::R2, keys::R2, keys::R2]);
     assert_eq!(shown(&l).1, RumbleLeds::Fast(LedEffect::Ripple));
-    presses(&mut l, &mut cfg, &[keys::B1]);
+    assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), changed());
     assert_eq!(l.menu.pick, None);
-    assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
+    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::Fast(LedEffect::Ripple));
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
     assert_eq!(cfg.profile.rumble_leds, RumbleLeds::Fast(LedEffect::Ripple));
 }
 

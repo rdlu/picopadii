@@ -16,10 +16,13 @@
 //!   [`MenuPage::pick_list`]), A (B1) opens a full-screen vertical list
 //!   of the values. The row's value is checked and selected. Up/Down
 //!   move (around the ends, with the auto-repeat), and the preview
-//!   follows the cursor. A or Start picks and goes back to the row; each
-//!   back key (Back, B, L3, R3) goes back with the value from before. The
-//!   page keeps its choice only at Start on the page, as before. On a
-//!   row with no list, A confirms the page, as before.
+//!   follows the cursor. A or Start picks, keeps that row's value at
+//!   once (owner, 2026-10-29: one edit, unsaved until a save) and goes
+//!   back to the row; a later back key on the page does not drop it.
+//!   Only the picked row is kept: the other rows' Left/Right changes stay
+//!   a preview until Start ([`pick`]). Each back key in the list (Back,
+//!   B, L3, R3) goes back with the value from before and changes
+//!   nothing. On a row with no list, A confirms the page, as before.
 //! - *Groups* ([`group_key`]): on an entry's page, L1 and R1 go to the
 //!   page of the previous and next entry in the list's order, around the
 //!   ends. Save and the layers' entries have no page and are skipped. A
@@ -46,7 +49,8 @@
 //!   list's style): Start keeps the choice and goes back to the list,
 //!   Back goes back to the list without it, Home exits without it. The
 //!   choice is a preview until Start: nothing in the RAM config changes
-//!   before, so a back or an exit leaves it as it was.
+//!   before, so a back or an exit leaves it as it was. The exception is
+//!   a pick in a value list (2026-10-29): it keeps its row at once.
 //!   - *Profiles*: P1–P16, each with its name (`P1 Default`), the empty
 //!     ones tagged `empty`, the active one checked. Confirm switches (a
 //!     go key: the layer closes, unless "keep open"), with the
@@ -140,6 +144,9 @@ use pad_core::{DpadMode, SocdMode};
 #[path = "menu/rumble.rs"]
 mod rumble;
 pub use rumble::*;
+#[path = "menu/pick.rs"]
+mod pick;
+pub use pick::*;
 
 /// A confirm key of the menu: Start, or A (B1).
 pub fn confirms(key: KeyId) -> bool {
@@ -574,92 +581,6 @@ pub enum MenuPage {
     Bootsel {
         hold: Hold,
     },
-}
-
-/// The values that a row's value list shows ([`MenuPage::pick_list`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ListOf {
-    /// [`effect_choices`] of the LEDs page's `effect_from`.
-    Effects,
-    /// [`colour_choices`] of the LEDs page's `colours_from`.
-    Colours,
-    /// The build's themes (`Ctx::themes`).
-    Themes,
-    /// [`rumble_styles`] of the Rumble page's `from`.
-    RumbleStyles,
-}
-
-impl ListOf {
-    /// The lines that show at once: the scroll window and an L2/R2 page.
-    pub const fn visible(self) -> u8 {
-        match self {
-            ListOf::Effects | ListOf::Colours | ListOf::RumbleStyles => VISIBLE,
-            ListOf::Themes => THEME_LIST_VISIBLE,
-        }
-    }
-}
-
-/// An open value list (owner, 2026-10-28): the cursor is the row's value
-/// on the page, so the preview follows it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Pick {
-    /// The first line shown.
-    pub top: u8,
-    /// The row's value when the list opened: checked, and back to it at
-    /// a back key.
-    pub before: u8,
-}
-
-impl MenuPage {
-    /// The value list of the selected row, if it has one: what it lists,
-    /// the row's value (an index in the list) and the list's length.
-    /// `themes`: the number of the build's themes.
-    pub fn pick_list(self, themes: usize) -> Option<(ListOf, u8, usize)> {
-        match self {
-            MenuPage::Leds { row, effect_from, effect, colours_from, colours, .. } => match row {
-                LedRow::Effect => Some((ListOf::Effects, effect, effect_choices(effect_from).len())),
-                LedRow::Colours => Some((ListOf::Colours, colours, colour_choices(colours_from).len())),
-                LedRow::Brightness => None,
-            },
-            MenuPage::Theme { row, at, .. } => match row {
-                ThemeRow::Theme => Some((ListOf::Themes, at, themes)),
-                ThemeRow::Bar | ThemeRow::Sidebar => None,
-            },
-            MenuPage::Rumble { row, style, .. } => match row {
-                RumbleRow::Style => Some((ListOf::RumbleStyles, style, RUMBLE_STYLES)),
-                RumbleRow::Blink | RumbleRow::Speed => None,
-            },
-            MenuPage::List
-            | MenuPage::Profiles { .. }
-            | MenuPage::InputMode { .. }
-            | MenuPage::Socd { .. }
-            | MenuPage::Dpad { .. }
-            | MenuPage::Turbo { .. }
-            | MenuPage::Zen { .. }
-            | MenuPage::DefaultMode { .. }
-            | MenuPage::Bootsel { .. } => None,
-        }
-    }
-
-    /// The page with `v` as the selected row's value (the row of
-    /// [`MenuPage::pick_list`]); the same page for a row with no list.
-    const fn with_pick(self, v: u8) -> Self {
-        match self {
-            MenuPage::Leds { row: LedRow::Effect, effect_from, colours_from, colours, brightness, .. } => {
-                MenuPage::Leds { row: LedRow::Effect, effect_from, effect: v, colours_from, colours, brightness }
-            }
-            MenuPage::Leds { row: LedRow::Colours, effect_from, effect, colours_from, brightness, .. } => {
-                MenuPage::Leds { row: LedRow::Colours, effect_from, effect, colours_from, colours: v, brightness }
-            }
-            MenuPage::Theme { row: ThemeRow::Theme, bar, sidebar, .. } => {
-                MenuPage::Theme { row: ThemeRow::Theme, at: v, bar, sidebar }
-            }
-            MenuPage::Rumble { row: RumbleRow::Style, from, by, speed, .. } => {
-                MenuPage::Rumble { row: RumbleRow::Style, from, style: v, by, speed }
-            }
-            page => page,
-        }
-    }
 }
 
 /// The menu's state, in the layer.
@@ -1336,43 +1257,6 @@ impl Layer {
                 if key == OK {
                     m.page = MenuPage::Bootsel { hold: Hold::Pressed };
                 }
-            }
-        }
-        Outcome::default()
-    }
-
-    /// A key in an open value list (`p`): Up/Down move, L2/R2 go a page,
-    /// A or Start picks (back to the row), a back key goes back to the
-    /// row with the value from before, L1/R1 do that and then go to the
-    /// next group.
-    fn on_pick(&mut self, key: KeyId, p: Pick, cfg: &mut Config, ctx: &Ctx) -> Outcome {
-        let m = &mut self.menu;
-        let Some((of, at, n)) = m.page.pick_list(ctx.themes.len()) else {
-            m.pick = None;
-            return Outcome::default();
-        };
-        let visible = of.visible();
-        if goes_back(key) {
-            m.page = m.page.with_pick(p.before);
-            m.pick = None;
-        } else if confirms(key) {
-            m.pick = None;
-        } else if let Some(forward) = group_key(key) {
-            m.page = m.page.with_pick(p.before);
-            m.pick = None;
-            self.go_to_group(forward, cfg, ctx);
-        } else if let Some(forward) = page_key(key) {
-            let (at, top) = page_in(at, p.top, n, forward, visible);
-            m.page = m.page.with_pick(at);
-            m.pick = Some(Pick { top, ..p });
-        } else {
-            match dir(key) {
-                Some(d @ (Dir::Up | Dir::Down)) => {
-                    let at = step(at, n, d == Dir::Down);
-                    m.page = m.page.with_pick(at);
-                    m.pick = Some(Pick { top: scroll_in(p.top, at, n, visible), ..p });
-                }
-                Some(Dir::Left | Dir::Right) | None => {}
             }
         }
         Outcome::default()

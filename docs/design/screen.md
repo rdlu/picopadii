@@ -417,9 +417,9 @@ ES-DE; [decisions](../decisions.md)). The keys in the menu:
 |---|---|---|---|
 | Up/Down | move (wrap, repeat) | the row, or the line of a list page | move (wrap, repeat); the preview follows |
 | Left/Right | Right opens | the row's value (repeat) | nothing |
-| A (B1) | opens | a row with a value list: opens it; else confirms | picks, back to the row |
-| Start (S2) | opens | confirms | picks, back to the row |
-| Back, B (B2), L3, R3 | back to the layer, or out | back to the list, nothing kept | back to the row, the value from before |
+| A (B1) | opens | a row with a value list: opens it; else confirms | picks and keeps that row, back to the row |
+| Start (S2) | opens | confirms | picks and keeps that row, back to the row |
+| Back, B (B2), L3, R3 | back to the layer, or out | back to the list; the Left/Right changes not kept, a picked value stays | back to the row, the value from before, no change |
 | L1 / R1 | nothing | the previous / next entry's page, around; nothing kept | as back, then as on the page |
 | L2 / R2 | a page up / down | a list page: a page up / down; else nothing | a page up / down |
 | Home (A1) | out | out, nothing kept | out, nothing kept |
@@ -428,6 +428,22 @@ ES-DE; [decisions](../decisions.md)). The keys in the menu:
 Before this change, L1, R1, L2 and R2 did nothing in the menu, and A
 confirmed on every page. Only A on the three rows with a value list
 changed.
+
+*A pick keeps* (owner, 2026-10-29, on 0a4f0cb: "if I select an item
+with A, then I press B to go back, it should keep the item I selected";
+[decisions](../decisions.md)). A or Start in a value list keeps the
+picked value at once, with one edit, as Start on the page does: the
+LEDs' effect and colours and the theme with one `edit_global`, the
+rumble style with one `edit_profile` on the active profile. The value
+is unsaved until a save. A back key, L1/R1 or Home on the page after
+that does not drop it. A pick of the value that the setting has
+already makes no edit. Only the picked row is kept: the other rows'
+Left/Right changes stay a preview, Start keeps them and a back key
+drops them. So a pick never keeps a value that the user did not look
+at in the list. The rumble style takes the profile's blink (the Blink
+by row), not the page's. The preview shows the page, so it shows the
+picked value; the theme list's pick changes the theme at once, and the
+screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
 
 - *A value list*: the LEDs' Effect and Colours rows, the Rumble page's
   Style row (2026-10-29) and the Theme page's Theme row
@@ -467,7 +483,10 @@ speed steps and repeat, a mode with no rumble; the dim warning),
 pad-screen's `menu/rumble_tests.rs` (the Rumble page, the style list,
 the warning on the LEDs page and in the banner, every theme),
 `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
-the ends, the groups on both list kinds, the repeat in a list) and
+the ends, the groups on both list kinds, the repeat in a list),
+`pad-rp/host-tests/tests/menu_pick.rs` (a pick keeps, for each list:
+one edit, the unsaved part, a later back key, B in the list, a pick of
+the value now, only the picked row) and
 pad-screen's `the_value_lists_fit_in_every_theme` (every list, every
 cursor, every theme, both bars: it fits, the font stays, the scroll
 mark shows) and `a_list_with_own_fonts_scrolls_in_every_theme` (the

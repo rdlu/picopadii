@@ -531,9 +531,37 @@ photosensitive eyes.
 | R4. The styles | on Style, Right step by step through the list | the LEDs follow each style: Blink dim (full and a quarter), Blink colour (the lights and teal), Blink Four Colours … Blink Pastels (the lights and that set), Fast Rainbow, Fast Chase, Fast Ripple (an earthquake ripple), Off (no change), Dim (the lights dim), Colour (all teal). The font of the page does not change |
 | R5. Blink by | Style `Blink off`; Down to Blink by; Right (Rate), Right (Depth) | the row reads Rate, then Depth; the blink rate changes a little (a fixed preview strength). On Style `Off`, `Dim`, `Colour` or a fast effect, the row reads `-` and Down goes past it to Speed |
 | R6. The speed | Down to Speed; Right to 100, then Left to 0 | the number in steps of 10, the cells follow; at 100 the blink is about 25 a second, at 0 about 10. Right at 100 and Left at 0 do nothing more. A held Right repeats |
-| R7. The style list | Up to Style; B1 | a full-screen list titled `Style`, 26 lines, `Blink off` checked and framed; Down moves and the LEDs follow; R2 and L2 move five lines; B2 closes it with `Blink off` again |
-| R8. Back drops | change a row; Back | the list of entries; the LEDs return to the normal effect (no blink); no unsaved floppy |
-| K1. Keep | Rumble page: Style `Blink Lavender` (B1, pick, B1), Blink by `Rate`, Speed `80`; Start | the list of entries; the unsaved floppy shows; the LEDs stop blinking (no rumble now). `mise run pad:get-profile 0`: `rumble_leds` the blink set Lavender by rate, `rumble_speed 80  set` |
+| R7. The style list | Up to Style; B1 | a full-screen list titled `Style`, 26 lines, `Blink off` checked and framed; Down moves and the LEDs follow; R2 and L2 move five lines; B2 closes it with `Blink off` again and changes nothing: no unsaved floppy (a pick with B1 keeps at once: see K1) |
+| R8. Back drops | change a row with Left/Right (not with a list pick); Back | the list of entries; the LEDs return to the normal effect (no blink); no unsaved floppy |
+| K1. Keep | Rumble page: Style `Blink Lavender` (B1, Down to it, B1), Blink by `Rate`, Speed `80`; Start | the B1 pick keeps the style at once (2026-10-29): the unsaved floppy shows when the list closes. Start: the list of entries, the floppy still shows; the LEDs stop blinking (no rumble now). `mise run pad:get-profile 0`: `rumble_leds` the blink set Lavender by rate, `rumble_speed 80  set` |
 | K2. The real rumble | XInput on Linux; `fftest /dev/input/eventN` (the pad's event device), effect 4 (about 128 on one motor for 5 s) | the LEDs blink between the lights and Lavender's colours, at about the rate of R6 at 80 for a weaker rumble; it stops with the effect |
 | K3. A mode with no rumble | restart in HID (B3 held at plug-in); menu, Rumble | the bottom line reads `Rumble: XInput only`; the rows work, the preview blinks, Start keeps (the floppy). Back to XInput after (plug in with B2 held, or nothing held) |
 | K4. Drop it | `cargo run -q -p padctl -- revert`, or plug out and in (nothing was saved) | `pad:get-profile 0`: `rumble_leds blink-off  default`, `rumble_speed 50  default`; unsaved none |
+
+## A list pick keeps (for the next round)
+
+Build: a pick in a value list keeps the picked value at once (owner,
+2026-10-29, in the round on 0a4f0cb; screen
+[§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks),
+configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key);
+[decisions](decisions.md), 2026-10-29). Only the picked row is kept:
+the page's other Left/Right changes stay a preview until Start. No wire
+change; the storage is not changed.
+
+The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2. A is B1. Open the
+menu with Fn held 3 s. Start from nothing unsaved (no floppy). Each
+step changes the RAM config only; nothing saves. Make sure that the
+gamepadii session is not in a live test.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| P1. LEDs: a pick keeps | LEDs; on Effect press B1, Down to another effect, B1 | back to the Effect row with that effect; the unsaved floppy shows at once; the LEDs run that effect |
+| P2. LEDs: B keeps the pick | B2 | the list of entries; the floppy stays; the LEDs keep the picked effect. Open LEDs again: the Effect row shows it |
+| P3. LEDs: only the picked row | Down to Brightness, Left twice; Up to Colours, B1, Down, B1; then B2 | after the pick the LEDs show the new colours at the lower brightness (the preview). After B2: the new colours stay, the brightness returns to the value from before |
+| P4. LEDs: B in a list | Colours row; B1, Down twice, B2 | the list closes with the colours from before; nothing more changes |
+| P5. LEDs: the same value | Effect row; B1, then B1 on the checked line | the list closes; no new change (the effect of P1 stays) |
+| P6. Rumble: a style pick keeps | Rumble; Up to Speed, Right three times to `80`; Down to Style; B1, Down to `Blink dim`, B1 | back to Style `Blink dim`; the LEDs blink dim at speed 80 (the preview of the page) |
+| P7. Rumble: B keeps the style only | B2 | the list of entries. `mise run pad:get-profile 0`: `rumble_leds` blink dim by both, `rumble_speed 50` (the speed was not kept) |
+| P8. Theme: a pick keeps | Theme; B1 on the Theme row, Down to another theme, B1 | the Theme page in that theme at once; the floppy shows |
+| P9. Theme: B keeps it | B2, then Home | the main screen in the picked theme |
+| P10. Drop it all | `cargo run -q -p padctl -- revert`, or plug out and in | the effect, the colours, the rumble style and the theme from before; unsaved none |

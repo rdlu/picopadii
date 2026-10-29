@@ -56,8 +56,8 @@ fn leds(row: LedRow, effect: u8, colours: u8) -> MenuPage {
 }
 
 /// A on the effect row opens its list on the row's value; Up/Down move
-/// and the lights follow; A picks and goes back to the row; the page
-/// keeps the choice at Start only.
+/// and the lights follow; A picks, keeps the value at once (owner,
+/// 2026-10-29) and goes back to the row.
 #[test]
 fn a_opens_the_effect_list_and_picks() {
     let (mut l, mut cfg) = page_of(Entry::Leds);
@@ -72,21 +72,23 @@ fn a_opens_the_effect_list_and_picks() {
     // Left/Right do nothing in the list.
     presses(&mut l, &mut cfg, &[keys::LEFT, keys::RIGHT]);
     assert_eq!(l.menu.page, leds(LedRow::Effect, 2, 0));
-    // A picks: back to the row with Static, nothing in RAM yet.
-    presses(&mut l, &mut cfg, &[keys::B1]);
+    // A picks: back to the row with Static, kept in RAM at once.
+    assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), Outcome { changed: true, ..Outcome::default() });
     assert_eq!((l.menu.pick, l.menu.page), (None, leds(LedRow::Effect, 2, 0)));
-    assert!(!cfg.unsaved());
-    // Start on the page keeps it.
-    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome { changed: true, ..Outcome::default() });
+    assert_eq!(cfg.global.led_effect, fx(LedEffect::Static));
+    // Start on the page has nothing more to keep.
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
     assert_eq!(cfg.global.led_effect, fx(LedEffect::Static));
 }
 
-/// Start in a list picks too (it confirms, as A does).
+/// Start in a list picks too (it confirms, as A does), and keeps.
 #[test]
 fn start_picks_in_a_list() {
     let (mut l, mut cfg) = page_of(Entry::Leds);
-    presses(&mut l, &mut cfg, &[OPEN_LIST, keys::DOWN, OK]);
+    presses(&mut l, &mut cfg, &[OPEN_LIST, keys::DOWN]);
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome { changed: true, ..Outcome::default() });
     assert_eq!((l.menu.pick, l.menu.page), (None, leds(LedRow::Effect, 1, 0)));
+    assert_eq!(cfg.global.led_effect, effect_choices(None)[1]);
 }
 
 /// Each back key closes the list with the value from before: the
@@ -139,12 +141,16 @@ fn the_theme_list() {
     assert!(l.press(EXIT, &mut cfg, &ctx()).close);
     assert_eq!(l.menu.pick, None);
     assert_eq!(cfg.global.theme.as_str(), "modern-b");
-    // Pick tiny8, then A on the Bar row confirms the page.
+    // Pick tiny8 (kept at once), then A on the Bar row confirms the page.
     let (mut l, mut cfg) = page_of(Entry::Theme);
-    presses(&mut l, &mut cfg, &[OPEN_LIST, keys::DOWN, keys::DOWN, OPEN_LIST, keys::DOWN]);
+    presses(&mut l, &mut cfg, &[OPEN_LIST, keys::DOWN, keys::DOWN]);
+    assert_eq!(l.press(OPEN_LIST, &mut cfg, &ctx()), Outcome { changed: true, ..Outcome::default() });
+    assert_eq!(cfg.global.theme.as_str(), "tiny8");
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::RIGHT]);
     assert_eq!(l.menu.page.pick_list(THEMES.len()), None);
     assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), Outcome { changed: true, ..Outcome::default() });
     assert_eq!((l.menu.page, cfg.global.theme.as_str()), (MenuPage::List, "tiny8"));
+    assert_eq!(cfg.global.inverted_bar, Some(false));
 }
 
 /// Rows with no list: A confirms as before (Turbo, Zen, the

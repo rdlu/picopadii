@@ -65,6 +65,31 @@ decision. Each line links to the section that has the details.
 - A wire change updates the two pages in the same change (the
   `wire-change` skill).
 
+**A pick in a value list keeps** ([§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks), [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key); owner, in the round on build 0a4f0cb)
+
+- The owner: "whenever I select something on the list, I can't confirm
+  it anymore. So on the vertical list, if I select an item with A,
+  then I press B to go back, it should keep the item I selected on the
+  lists."
+- The chosen option: A or Start in a value list keeps the picked value
+  at once, with the same edit that Start on the page does. A global
+  setting (the LEDs' effect and colours, the theme) changes with one
+  `edit_global`, the rumble style with one `edit_profile` on the active
+  profile. The value is unsaved until a save. A back key, L1/R1 or Home
+  on the page after that does not drop it. A pick of the value that the
+  setting has already makes no edit. B (and each back key) in the list
+  still closes it with no change. Left/Right on the page still only
+  preview: Start keeps them, a back key drops them.
+- Builder rule for the other rows: a pick keeps **only the picked row**.
+  The page's other Left/Right changes stay a preview. So a pick never
+  keeps a value that the owner did not look at in the list. For the
+  rumble style, the kept style takes the profile's blink (`BlinkBy`),
+  not the page's Blink by row; a profile style that does not blink
+  gives `Both`.
+- The preview shows the page, so it shows the picked value. The theme
+  list's pick changes the theme at once; after Back the screen keeps
+  it. Code: `pad-rp/src/menu/pick.rs`. No wire change.
+
 **The dim warning and the Rumble page** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks); owner, after build f08626d)
 
 - **The dim warning** (owner: "add some sort of warning symbol if the

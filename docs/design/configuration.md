@@ -995,8 +995,13 @@ the next round). Owner feedback from the round 9 hardware round.
   not back.
 - *Value lists, groups and pages* (owner, 2026-10-28): A on the LEDs'
   Effect or Colours row, or on the Theme page's Theme row, opens a
-  vertical list of the row's values; A or Start picks, a back key goes
-  back with no change. L1/R1 go to the previous/next entry's page. L2/R2
+  vertical list of the row's values (also the Rumble page's Style row,
+  2026-10-29); A or Start picks, a back key goes back with no change.
+  A pick keeps the picked value at once (owner, 2026-10-29): one
+  `edit_global` for a global setting, one `edit_profile` for the rumble
+  style, no edit for the value that the setting has. A back key on the
+  page after that does not drop it. Only the picked row is kept: the
+  page's other Left/Right changes stay a preview until Start. L1/R1 go to the previous/next entry's page. L2/R2
   move a page in a vertical list and stop at the ends. The key table is
   in screen §6.8.3.
 - *N15 fix*: the LEDs page chose its font from the shown effect's name,
@@ -1347,7 +1352,10 @@ choices ([decisions](../decisions.md)). No wire change.
 
   Start keeps all three with one `edit_profile` (one "unsaved" change,
   the floppy; nothing changes when the values are the same). Back (and
-  B, L3, R3), L1/R1 and Home drop them. Left/Right repeat while held, as
+  B, L3, R3), L1/R1 and Home drop them. A pick in the Style row's value
+  list keeps the style at once with one `edit_profile` (2026-10-29),
+  with the profile's blink and speed: a back key after it keeps that
+  style and drops only the Left/Right changes. Left/Right repeat while held, as
   on the other value rows.
 - *What the menu offers*: Off, Dim, Colour, Blink off, Blink dim, Blink
   colour, a blink to each of the 17 colour sets (`Blink Lavender`:
