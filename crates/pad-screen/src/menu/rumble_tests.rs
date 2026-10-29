@@ -2,55 +2,70 @@
 //! theme: the page fits with every value it can show and keeps its font;
 //! the warning shows on the LEDs page and in the banner, and fits.
 
-use super::tests::{COLOUR_NAMES, KEEP, assert_footer, each_theme, t};
+use super::tests::{KEEP, assert_footer, each_theme, t};
 use super::*;
 use crate::buffer::FrameBuffer;
 use crate::system::{draw_banner, draw_banner_marked};
 use crate::themes::THEMES;
-use std::string::String;
 use std::vec::Vec;
 
-/// Every style name of pad-rp's Rumble page (`menu::style_names`): the
-/// six plain styles, a blink to each colour set, the fast effects.
-fn style_names() -> Vec<String> {
-    let mut v: Vec<String> =
-        ["Off", "Dim", "Colour", "Blink off", "Blink dim", "Blink colour"].iter().map(|s| (*s).into()).collect();
-    // The colour sets: COLOUR_NAMES from "Four Colours" on.
-    v.extend(COLOUR_NAMES[3..].iter().map(|s| std::format!("Blink {s}")));
-    v.extend(["Rainbow", "Chase", "Ripple"].iter().map(|e| std::format!("Fast {e}")));
-    v
-}
+/// Every name of pad-rp's Effect row and list (`menu::effect_names`):
+/// pad-config's effects, the blink by rate and by depth, an unknown
+/// code.
+const EFFECTS: [&str; 14] = [
+    "Off",
+    "Dim",
+    "Colour",
+    "Blink",
+    "Blink rate",
+    "Blink depth",
+    "Blink dim",
+    "Fast rainbow",
+    "Fast chase",
+    "Earthquake",
+    "Lightning",
+    "Fire",
+    "Glacier melt",
+    "Unknown",
+];
 
-const BLINK_BYS: [&str; 4] = ["Both", "Rate", "Depth", "-"];
+/// Every text of pad-rp's Colour row and list (`menu::colour_names`,
+/// `menu::COLOUR_TEXTS`): the own colour, none, an exact colour, the
+/// solid colours, an unknown code, `-` (not used).
+const COLOURS: [&str; 16] = [
+    "Default", "None", "Custom", "Teal", "White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Indigo",
+    "Purple", "Pink", "Unknown", "-",
+];
+
 const XINPUT_ONLY: [Part<'static>; 1] = [Part::Text("Rumble: XInput only")];
 
-fn rumble_rows<'a>(style: &'a str, by: &'a str, styles: &'a [&'a str]) -> [ValueRow<'a>; 2] {
+fn rumble_rows<'a>(effect: &'a str, colour: &'a str) -> [ValueRow<'a>; 2] {
     [
-        ValueRow { label: STYLE, value: style, choices: styles },
-        ValueRow { label: BLINK_BY, value: by, choices: &BLINK_BYS },
+        ValueRow { label: EFFECT, value: effect, choices: &EFFECTS },
+        ValueRow { label: COLOUR, value: colour, choices: &COLOURS },
     ]
 }
 
 #[test]
 fn the_rumble_page_fits_in_every_theme() {
-    let names = style_names();
-    assert_eq!(names.len(), 26);
-    let styles: Vec<&str> = names.iter().map(String::as_str).collect();
     for theme in each_theme() {
         for footer in [&KEEP[..], &XINPUT_ONLY[..]] {
-            for style in &styles {
-                for (speed, cells) in [("0", 0), ("50", 5), ("100", 10)] {
-                    for selected in 0..3 {
-                        let mut fb = FrameBuffer::new();
-                        let who = std::format!("{} {style} {speed} {selected}", theme.id);
-                        let rows = rumble_rows(style, "Depth", &styles);
-                        let level = Level::speed(speed, cells);
-                        let ok = draw_level_page(&mut fb, &theme, t("Rumble", true), selected, &rows, &level, footer);
-                        assert!(ok.unwrap(), "{who}");
-                        assert_footer(&fb, footer_height(&theme, footer), &who);
-                        let bar_h = title_bar_h(&theme);
-                        let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
-                        assert_eq!(frame_rows, 2, "{who}");
+            for effect in EFFECTS {
+                for colour in COLOURS {
+                    for (speed, cells) in [("0", 0), ("100", 10)] {
+                        for selected in 0..3 {
+                            let mut fb = FrameBuffer::new();
+                            let who = std::format!("{} {effect} {colour} {speed} {selected}", theme.id);
+                            let rows = rumble_rows(effect, colour);
+                            let level = Level::speed(speed, cells);
+                            let title = t("Rumble", true);
+                            let ok = draw_level_page(&mut fb, &theme, title, selected, &rows, &level, footer);
+                            assert!(ok.unwrap(), "{who}");
+                            assert_footer(&fb, footer_height(&theme, footer), &who);
+                            let bar_h = title_bar_h(&theme);
+                            let frame_rows = (bar_h..HEIGHT).filter(|&y| (0..WIDTH).all(|x| fb.get(x, y))).count();
+                            assert_eq!(frame_rows, 2, "{who}");
+                        }
                     }
                 }
             }
@@ -58,26 +73,24 @@ fn the_rumble_page_fits_in_every_theme() {
     }
 }
 
-/// N15: the labels' pixels stay the same for every style, blink and
+/// N15: the labels' pixels stay the same for every effect, colour and
 /// speed (the font fits them all).
 #[test]
 fn the_rumble_page_keeps_its_font_for_every_choice() {
-    let names = style_names();
-    let styles: Vec<&str> = names.iter().map(String::as_str).collect();
     for theme in each_theme() {
         let mut first: Option<Vec<bool>> = None;
-        for style in &styles {
-            for by in BLINK_BYS {
+        for effect in EFFECTS {
+            for colour in COLOURS {
                 for speed in ["0", "50", "100"] {
                     let mut fb = FrameBuffer::new();
-                    let rows = rumble_rows(style, by, &styles);
+                    let rows = rumble_rows(effect, colour);
                     draw_level_page(&mut fb, &theme, t("Rumble", false), 0, &rows, &Level::speed(speed, 5), &KEEP)
                         .unwrap();
                     let px: Vec<bool> =
                         (0..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
                     match &first {
                         None => first = Some(px),
-                        Some(f) => assert_eq!(f, &px, "{} {style} {by} {speed}", theme.id),
+                        Some(f) => assert_eq!(f, &px, "{} {effect} {colour} {speed}", theme.id),
                     }
                 }
             }
@@ -100,7 +113,7 @@ fn warning_pixels(fb: &FrameBuffer, theme: &Theme, rows: &[ValueRow], level: &Le
 fn the_dim_warning_shows_on_the_leds_page() {
     let rows = [
         ValueRow { label: EFFECT, value: "Pressed", choices: &["Pressed"] },
-        ValueRow { label: COLOURS, value: "Default", choices: &["Default"] },
+        ValueRow { label: COLOURS_LABEL, value: "Default", choices: &["Default"] },
     ];
     for theme in each_theme() {
         for text in DIM_TEXTS {
@@ -113,6 +126,9 @@ fn the_dim_warning_shows_on_the_leds_page() {
         }
     }
 }
+
+/// The LEDs page's label, beside this file's list of rumble colours.
+const COLOURS_LABEL: &str = super::COLOURS;
 
 /// The brightness banner with the warning fits in every theme, with
 /// each dim level, and has more lit pixels than the plain one.
@@ -133,19 +149,20 @@ fn the_dim_banner_fits_in_every_theme() {
     }
 }
 
-/// The Style row's value list fits in every theme at every cursor (the
-/// window as pad-rp scrolls it).
+/// The Effect and Colour value lists fit in every theme at every cursor
+/// (the window as pad-rp scrolls it).
 #[test]
-fn the_style_list_fits_in_every_theme() {
-    let names = style_names();
-    let rows: Vec<Row> =
-        names.iter().enumerate().map(|(i, n)| Row { text: n, font: None, tag: "", checked: i == 3 }).collect();
-    for theme in each_theme() {
-        for cursor in 0..rows.len() {
-            let top = cursor.saturating_sub(VISIBLE - 1);
-            let mut fb = FrameBuffer::new();
-            let ok = draw_list_page(&mut fb, &theme, t("Style", false), &rows, cursor, top, &[]).unwrap();
-            assert!(ok, "{} {cursor}", theme.id);
+fn the_rumble_lists_fit_in_every_theme() {
+    for (title, names) in [("Effect", &EFFECTS[..]), ("Colour", &COLOURS[..COLOURS.len() - 1])] {
+        let rows: Vec<Row> =
+            names.iter().enumerate().map(|(i, n)| Row { text: n, font: None, tag: "", checked: i == 3 }).collect();
+        for theme in each_theme() {
+            for cursor in 0..rows.len() {
+                let top = cursor.saturating_sub(VISIBLE - 1);
+                let mut fb = FrameBuffer::new();
+                let ok = draw_list_page(&mut fb, &theme, t(title, false), &rows, cursor, top, &[]).unwrap();
+                assert!(ok, "{} {title} {cursor}", theme.id);
+            }
         }
     }
 }

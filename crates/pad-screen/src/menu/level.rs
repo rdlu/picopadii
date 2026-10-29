@@ -27,8 +27,7 @@ pub const DIM_TEXTS: [&str; 19] = [
 ];
 
 /// The Rumble page's labels (owner, 2026-10-29).
-pub const STYLE: &str = "Style";
-pub const BLINK_BY: &str = "Blink by";
+pub const COLOUR: &str = "Colour";
 pub const SPEED: &str = "Speed";
 
 /// The last row of a level page: `label` and `text` over ten cells,
