@@ -347,3 +347,16 @@ slot 0.
 | R2 | pass: blink-dim, blink-colour, blink-set:lavender, blink-off:rate and blink-off:depth look right. The owner wants faster blinks: a profile setting `rumble_speed` ([decisions](decisions.md)) |
 | R3 | pass, but too slow for the owner: the speed setting scales the fast effects too. `fast:ripple` looks best, "an earthquake effect" |
 | R4 | pass: dim and colour as in round 18; `padctl revert` gives `blink-off` (default) and unsaved none |
+
+### Round 19 results (2026-10-28, build 7350c82)
+
+| Step | Result |
+|---|---|
+| S1 | pass: unsaved none; next xinput (the mode at plug-in); default xinput; the counters sent |
+| S2 | pass: SOCD on the pad gives `unsaved: profile slots 0`, flags unsaved and system-layer, `config_gen` 109 over `channel_gen` 108 ("the pad changed the config since") |
+| S3 | pass: SOCD back gives `unsaved: none` |
+| S4 | pass: `unsaved: global, profile slots 1`, flags unsaved and unsaved-global |
+| S5 | pass: revert gives `unsaved: none` |
+| S6 | pass: `mode learn` refused with error 200 at `global.default_mode`, "learn mode is for one boot only"; nothing changed |
+| S7 | pass: `mode hid` gives next hid and default hid (unsaved global, restart pending); `mode switch --one-boot` gives next switch "for one boot", default hid, flag one-boot; revert gives next xinput, default xinput. `restart-pending` stays set after the revert, as documented |
+| S8 | not run (optional) |
