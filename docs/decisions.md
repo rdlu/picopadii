@@ -20,6 +20,11 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**Part F closed** ([M3 plan](m3-plan.md); owner)
+
+The polished main screen needs no more work: the rounds fixed it along
+the way. M3 has no feature left to build.
+
 **One key name list for every board** (pad-boards `KEY_NAMES`; owner, through gamepadii)
 
 One profile works on every model: a profile file names keys by the

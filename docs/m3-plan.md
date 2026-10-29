@@ -113,6 +113,8 @@ side waits for wave 2.
 7. **The polished main screen** (decide later, owner 2026-10-28): the
    roadmap says "Haute42 layout, status row". The owner says what is still wrong or missing on the
    M2 screen; that list becomes part F.
+   **Closed 2026-10-29:** the owner: "the main screen looks quite good
+   actually. we fixed things along the way." Part F has no work left.
 
 ## Console colour sets
 
