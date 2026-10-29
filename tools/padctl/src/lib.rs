@@ -5,8 +5,6 @@
 //! `Begin`/`Put`/`Apply`, `Save`, `Revert`, `ListLedPresets`,
 //! `ClearLedPreset`).
 //!
-//! - [`client`]: the requests and the replies over any EP0 transport (a
-//!   trait, so the tests run on recorded frames with no hardware).
 //! - [`global`]: the Global record's fields by name, the edits, and the
 //!   `get global` / `set global` flows; the write-and-save step that
 //!   every `set` shares.
@@ -15,14 +13,16 @@
 //! - [`preset`]: the custom LED presets: `list`, `get`, `put`, `clear`.
 //! - [`leds`]: the LED values as text, both ways.
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
-//! - [`find`]: the candidates in sysfs by VID:PID, and the passive
-//!   signature of the PC identities (the vendor interface; in XInput the
-//!   serial number mark).
+//! - [`find`]: the candidates in sysfs by VID:PID, and the inputs of the
+//!   probe policy (the vendor interface; in XInput the serial number
+//!   mark).
 //! - [`usbfs`]: the transport, control transfers on `/dev/bus/usb/BBB/DDD`.
 //!
-//! All the encoding is pad-proto's, the validation pad-config's.
+//! The EP0 flow (`Hello`, Submit and Collect, the section read and write)
+//! and the probe policy are pad-client's; padctl keeps sysfs, usbfs, the
+//! command line and the text. All the encoding is pad-proto's, the
+//! validation pad-config's.
 
-pub mod client;
 pub mod find;
 pub mod global;
 pub mod leds;

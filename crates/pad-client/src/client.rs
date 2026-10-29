@@ -1,7 +1,7 @@
-//! The host side of the channel on EP0 (design §8.2, §8.10): a direct read
-//! is one IN control transfer; a request that changes something is a
-//! Submit (OUT, the request frame with the session token) and then
-//! Collect (IN, by seq) until the reply is there.
+//! The client: the host side of the channel on EP0 (design §8.2,
+//! §8.10). A direct read is one IN control transfer; a request that
+//! changes something is a Submit (OUT, the request frame with the session
+//! token) and then Collect (IN, by seq) until the reply is there.
 //!
 //! **The flow of a restart.**
 //!
@@ -27,6 +27,8 @@
 //! at most that, so a 512-byte reply ends the transfer with no
 //! zero-length packet, and a shorter one ends with its short packet.
 
+use crate::error::{ClientError, NotOurs, ProtocolError};
+use crate::transport::{Ep0, TransportError};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
@@ -38,21 +40,6 @@ use pad_proto::session::Seq;
 use pad_proto::{
     Code, Effect, Incoming, InputMode, ReadError, Reply, Request, SectionReader, crc32, decode_reply_frame,
 };
-use std::fmt;
-use std::io;
-
-/// An EP0 transport: control transfers to the device.
-pub trait Ep0 {
-    /// A vendor IN request: the bytes the device sent (at most
-    /// `setup.length`).
-    fn control_in(&mut self, setup: Setup) -> io::Result<Vec<u8>>;
-    /// A vendor OUT request with `data` (`setup.length` is its length).
-    fn control_out(&mut self, setup: Setup, data: &[u8]) -> io::Result<()>;
-    /// Wait a moment before asking again (a Pending reply, `300 Busy`).
-    fn pause(&mut self) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
 
 /// How many times a host asks again: a Pending, a `Busy`, another
 /// client's frame. With the 5 ms pause, about 2 s.
@@ -61,11 +48,13 @@ pub const TRIES: usize = 400;
 /// The setup packet of a direct read or a Collect: `wLength` is the frame
 /// cap.
 pub fn setup_in(op: Ep0Op) -> Setup {
+    // MAX_FRAME_LEN is 512: it fits.
     op.setup(MAX_FRAME_LEN as u16)
 }
 
 /// The setup packet of a Submit of `frame`.
 pub fn setup_submit(frame: &[u8]) -> Setup {
+    // A frame is at most MAX_FRAME_LEN (512) bytes: it fits.
     Ep0Op::Submit.setup(frame.len() as u16)
 }
 
@@ -99,57 +88,11 @@ impl PadInfo {
     }
 }
 
-#[derive(Debug)]
-pub enum ClientError {
-    /// The device stalls the channel's `Hello`, or answers with another
-    /// magic: not this firmware. Nothing else was sent.
-    NotOurs(String),
-    /// This firmware's magic, another major: only the head was read.
-    OtherMajor {
-        major: u16,
-        minor: u16,
-    },
-    /// The pad refused the request.
-    Refused(Box<pad_proto::Error>),
-    /// The pad does not list the capability.
-    NoCap(Cap),
-    /// A frame that does not decode, or does not answer the request.
-    Protocol(String),
-    Io(io::Error),
-}
-
-impl fmt::Display for ClientError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotOurs(why) => write!(f, "not this firmware: {why}"),
-            Self::OtherMajor { major, minor } => {
-                write!(f, "this firmware, but channel version {major}.{minor}; this tool speaks {}.x", pad_proto::MAJOR)
-            }
-            Self::Refused(e) => write!(f, "the pad refused: {e}"),
-            Self::NoCap(c) => write!(f, "the pad does not list the capability {c:?}"),
-            Self::Protocol(s) => write!(f, "protocol: {s}"),
-            Self::Io(e) => write!(f, "USB: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for ClientError {}
-
-impl From<io::Error> for ClientError {
-    fn from(e: io::Error) -> Self {
-        Self::Io(e)
-    }
-}
-
-fn is_stall(e: &io::Error) -> bool {
-    e.raw_os_error() == Some(libc::EPIPE)
-}
-
 /// Reads a Hello reply frame: the pad's info, or why it is not ours. The
 /// magic is checked first, on the head only (any major has it).
 pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
     if frame.len() < HEADER_LEN {
-        return Err(ClientError::NotOurs(format!("a {}-byte reply to Hello", frame.len())));
+        return Err(ClientError::NotOurs(NotOurs::Short(frame.len())));
     }
     let head = match HelloHead::from_frame(frame) {
         Ok(h) => h,
@@ -157,23 +100,23 @@ pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
         Err(Code::UnknownMessage) => {
             return match decode_reply_frame(frame) {
                 Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
-                _ => Err(ClientError::NotOurs("the reply to Hello is not a Hello".into())),
+                _ => Err(ClientError::NotOurs(NotOurs::NotHello)),
             };
         }
-        Err(_) => return Err(ClientError::NotOurs("the reply to Hello does not decode".into())),
+        Err(_) => return Err(ClientError::NotOurs(NotOurs::NoDecode)),
     };
     if head.magic != pad_proto::HELLO_MAGIC {
-        return Err(ClientError::NotOurs(format!("magic {:#010x}, not PADP", head.magic)));
+        return Err(ClientError::NotOurs(NotOurs::Magic(head.magic)));
     }
     if head.major != pad_proto::MAJOR {
         return Err(ClientError::OtherMajor { major: head.major, minor: head.minor });
     }
     if head.nonce != nonce {
-        return Err(ClientError::Protocol(format!("Hello echoed nonce {:#06x}, sent {nonce:#06x}", head.nonce)));
+        return Err(ProtocolError::Nonce { sent: nonce, echoed: head.nonce }.into());
     }
     let h = match decode_reply_frame(frame) {
         Ok(Incoming::Reply(_, Reply::Hello(h))) => h,
-        other => return Err(ClientError::Protocol(format!("Hello reply: {other:?}"))),
+        other => return Err(unexpected("Hello", &other)),
     };
     Ok(PadInfo {
         major: h.major,
@@ -194,7 +137,7 @@ pub fn parse_status(frame: &[u8]) -> Result<pad_proto::StatusReply, ClientError>
     match decode_reply_frame(frame) {
         Ok(Incoming::Reply(_, Reply::Status(s))) => Ok(s),
         Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
-        other => Err(ClientError::Protocol(format!("Status reply: {other:?}"))),
+        other => Err(unexpected("Status", &other)),
     }
 }
 
@@ -219,7 +162,7 @@ enum Frame<'a> {
 }
 
 fn classify<'a>(frame: &'a [u8], req: &Header) -> Result<Frame<'a>, ClientError> {
-    let incoming = decode_reply_frame(frame).map_err(|c| ClientError::Protocol(format!("collected frame: {c:?}")))?;
+    let incoming = decode_reply_frame(frame).map_err(ProtocolError::Decode)?;
     let (h, reply) = match incoming {
         Incoming::Pending(h) if h.token == req.token && h.seq == req.seq => return Ok(Frame::Pending),
         Incoming::Pending(_) => return Ok(Frame::NotOurs),
@@ -246,7 +189,7 @@ pub fn parse_collected(frame: &[u8], req: &Header, id: u8) -> Result<Collected, 
         Frame::Pending => Ok(Collected::Pending),
         Frame::NotOurs => Ok(Collected::NotOurs),
         Frame::Ours(Reply::Done { to, done }) if to == id => Ok(Collected::Done(done.effect)),
-        Frame::Ours(other) => Err(ClientError::Protocol(format!("reply {other:?} to message {id}"))),
+        Frame::Ours(other) => Err(unexpected(&format!("message {id}"), &other)),
     }
 }
 
@@ -255,7 +198,7 @@ pub fn parse_collected(frame: &[u8], req: &Header, id: u8) -> Result<Collected, 
 pub fn done_of(frame: &[u8], id: u8) -> Result<Done, ClientError> {
     match decode_reply_frame(frame) {
         Ok(Incoming::Reply(_, Reply::Done { to, done })) if to == id => Ok(done),
-        other => Err(ClientError::Protocol(format!("reply {other:?} to message {id}"))),
+        other => Err(unexpected(&format!("message {id}"), &other)),
     }
 }
 
@@ -282,7 +225,7 @@ pub enum Restarted {
     Done(Option<Effect>),
     /// The Submit was taken, then the Collect failed: the pad may have
     /// restarted before the reply reached the host. Look for the device.
-    Unconfirmed(io::Error),
+    Unconfirmed(TransportError),
 }
 
 /// A client on one device.
@@ -301,9 +244,7 @@ impl<T: Ep0> Client<T> {
         for _ in 0..TRIES {
             let frame = match self.dev.control_in(setup_in(Ep0Op::Hello(Hello { nonce }))) {
                 Ok(f) => f,
-                Err(e) if is_stall(&e) => {
-                    return Err(ClientError::NotOurs("the device stalls the channel's Hello (bRequest 0x70)".into()));
-                }
+                Err(TransportError::Stall) => return Err(ClientError::NotOurs(NotOurs::Stall)),
                 Err(e) => return Err(e.into()),
             };
             match parse_hello(&frame, nonce) {
@@ -311,7 +252,7 @@ impl<T: Ep0> Client<T> {
                 r => return r,
             }
         }
-        Err(ClientError::Protocol("the pad stayed busy".into()))
+        Err(ProtocolError::StayedBusy.into())
     }
 
     pub fn status(&mut self) -> Result<pad_proto::StatusReply, ClientError> {
@@ -346,7 +287,7 @@ impl<T: Ep0> Client<T> {
                 Collected::Done(effect) => return Ok(Restarted::Done(effect)),
             }
         }
-        Err(ClientError::Protocol("no reply to Restart".into()))
+        Err(ProtocolError::NoReply { id: id::RESTART, seq: s }.into())
     }
 
     /// Submits `req` with `token` and the next seq, and collects the
@@ -358,7 +299,7 @@ impl<T: Ep0> Client<T> {
         let s = seq.next();
         let header = Header::request(token, s);
         let mut b = [0u8; MAX_FRAME_LEN];
-        let n = req.to_frame(header, &mut b).map_err(|e| ClientError::Protocol(format!("encode {req:?}: {e:?}")))?;
+        let n = req.to_frame(header, &mut b).map_err(|_| ProtocolError::Encode { id: req.id() })?;
         let frame = &b[..n];
         self.submit(frame)?;
         for _ in 0..COLLECT_TRIES {
@@ -369,7 +310,7 @@ impl<T: Ep0> Client<T> {
                 Frame::Ours(_) => return Ok(got),
             }
         }
-        Err(ClientError::Protocol(format!("no reply to message {} (seq {s}): the result is unknown", req.id())))
+        Err(ProtocolError::NoReply { id: req.id(), seq: s }.into())
     }
 
     /// A whole section: `GetSection` in parts, joined and checked by
@@ -391,13 +332,13 @@ impl<T: Ep0> Client<T> {
             let f = self.call(info.token, seq, &Request::GetSection(g))?;
             let d = match decode_reply_frame(&f) {
                 Ok(Incoming::Reply(_, Reply::GetSection(d))) => d,
-                other => return Err(ClientError::Protocol(format!("reply {other:?} to GetSection"))),
+                other => return Err(unexpected("GetSection", &other)),
             };
             match r.push(&d) {
                 Ok(_) => {}
                 // The reader has started over.
                 Err(ReadError::Changed | ReadError::BadCrc | ReadError::Empty) if again < READ_AGAIN => again += 1,
-                Err(e) => return Err(ClientError::Protocol(format!("GetSection({section:?}): {e}"))),
+                Err(error) => return Err(ProtocolError::Section { section, error }.into()),
             }
         }
         let config_gen = r.config_gen().unwrap_or(0);
@@ -427,12 +368,14 @@ impl<T: Ep0> Client<T> {
                 all.extend_from_slice(p.bytes);
                 let f = self.call(info.token, seq, &Request::Put(p))?;
                 let staged = done_of(&f, id::PUT)?.staged;
-                if staged != Some(all.len() as u16) {
-                    return Err(ClientError::Protocol(format!("Put: the pad staged {staged:?}, sent {}", all.len())));
+                if staged.map(usize::from) != Some(all.len()) {
+                    return Err(ProtocolError::Staged { staged, sent: all.len() }.into());
                 }
             }
         }
-        let f = self.call(info.token, seq, &Request::Apply(Apply { len: all.len() as u32, crc: crc32(&all) }))?;
+        // At most a few sections of MAX_SECTION_LEN bytes: far below u32::MAX.
+        let len = u32::try_from(all.len()).map_err(|_| ProtocolError::Staged { staged: None, sent: all.len() })?;
+        let f = self.call(info.token, seq, &Request::Apply(Apply { len, crc: crc32(&all) }))?;
         done_of(&f, id::APPLY)
     }
 
@@ -485,7 +428,7 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::ListLedPresets(l))) => Ok(l),
             Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
-            other => Err(ClientError::Protocol(format!("ListLedPresets reply: {other:?}"))),
+            other => Err(unexpected("ListLedPresets", &other)),
         }
     }
 
@@ -505,7 +448,7 @@ impl<T: Ep0> Client<T> {
         for _ in 0..TRIES {
             match self.dev.control_out(setup_submit(frame), frame) {
                 Ok(()) => return Ok(()),
-                Err(e) if is_stall(&e) => {
+                Err(TransportError::Stall) => {
                     let code = self.status()?.last_result;
                     if code == Code::Busy as u16 {
                         self.dev.pause();
@@ -520,8 +463,13 @@ impl<T: Ep0> Client<T> {
                 Err(e) => return Err(e.into()),
             }
         }
-        Err(ClientError::Protocol("the pad stayed busy".into()))
+        Err(ProtocolError::StayedBusy.into())
     }
+}
+
+/// A reply of another kind than `to` expects.
+fn unexpected(to: &str, got: &impl core::fmt::Debug) -> ClientError {
+    ProtocolError::Unexpected { to: to.into(), got: format!("{got:?}") }.into()
 }
 
 /// The CDDL name of a mode.
@@ -542,5 +490,6 @@ pub fn random_u16() -> u16 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+    // The low 16 bits of the hash, on purpose.
     h.finish() as u16
 }

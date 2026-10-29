@@ -16,9 +16,9 @@
 //! firmware's default and a save no longer writes it. The record is
 //! validated here with the same `resolve` before anything is sent.
 
-use crate::client::{Client, ClientError, Ep0, PadInfo};
 use crate::leds;
 use pad_boards::{BOARDS, Board, Model};
+use pad_client::{Client, ClientError, Ep0, PadInfo};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
     Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, SectionId, Sidebar, WireText, decode_section,
@@ -73,7 +73,7 @@ pub fn validate(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Glob
 }
 
 pub fn mode_name(m: InputMode) -> &'static str {
-    crate::client::mode_name(Some(m))
+    pad_client::mode_name(Some(m))
 }
 
 fn sidebar_name(s: Sidebar) -> &'static str {

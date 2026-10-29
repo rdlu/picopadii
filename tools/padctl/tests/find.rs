@@ -1,6 +1,7 @@
 //! The candidates and the passive signature, on a sysfs tree written to
 //! a temporary directory.
 
+use pad_client::{Identity, Verdict};
 use padctl::find::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,7 +51,7 @@ fn our_xinput_pad_has_the_serial_mark() {
     device(&sys, "3-1", "046d", "c52b", 2); // a mouse receiver
     let c = candidates(&sys);
     assert_eq!(c.len(), 1);
-    assert_eq!((c[0].identity, c[0].id().as_str()), ("xinput", "045e:028e"));
+    assert_eq!((c[0].identity, c[0].id().as_str()), (Identity::XInput, "045e:028e"));
     assert_eq!(c[0].node(), PathBuf::from("/dev/bus/usb/003/007"));
     assert_eq!(verdict(&c[0]), Verdict::SerialMark);
 }
@@ -94,11 +95,11 @@ fn console_and_learn_identities() {
     device(&sys, "3-2", "0f0d", "0092", 9);
     device(&sys, "1-4", "1209", "0003", 3);
     let c = candidates(&sys);
-    let by = |id: &str| c.iter().find(|c| c.identity == id).unwrap();
+    let by = |id: Identity| c.iter().find(|c| c.identity == id).unwrap();
     // No vendor interface in the Switch identity: Hello decides.
-    assert_eq!(verdict(by("switch")), Verdict::Probe);
+    assert_eq!(verdict(by(Identity::Switch)), Verdict::Probe);
     // The learn identity has no channel at all.
-    assert!(matches!(verdict(by("learn")), Verdict::LeaveAlone(_)));
+    assert!(matches!(verdict(by(Identity::Learn)), Verdict::LeaveAlone(_)));
 }
 
 #[test]

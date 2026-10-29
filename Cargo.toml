@@ -13,6 +13,7 @@ members = [
   "crates/pad-config",
   "crates/pad-store",
   "crates/pad-proto",
+  "crates/pad-client",
   "pad-rp/host-tests",
   "tools/screen-preview",
   "tools/screen-fonts",
@@ -36,6 +37,7 @@ pad-boards = { path = "crates/pad-boards" }
 pad-learn = { path = "crates/pad-learn" }
 pad-config = { path = "crates/pad-config" }
 pad-proto = { path = "crates/pad-proto" }
+pad-client = { path = "crates/pad-client" }
 pad-screen = { path = "crates/pad-screen", default-features = false }
 pad-lights = { path = "crates/pad-lights" }
 embedded-graphics = "=0.8.2"

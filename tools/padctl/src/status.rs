@@ -2,7 +2,7 @@
 //! sections by slot. A pad built before 2026-10-28 sends no unsaved
 //! sections and no next mode: those lines say "not sent".
 
-use crate::client::mode_name;
+use pad_client::mode_name;
 use pad_proto::StatusReply;
 use pad_proto::msg::status_flags;
 

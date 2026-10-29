@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The crates the public host tool copies (pad-proto, pad-config,
-# pad-boards, pad-core): no firmware name, no firmware crate paths, no
-# home paths, and only each other (plus crates.io) as dependencies.
+# The crates the public host tool uses as a git dependency fixed to a
+# commit (pad-proto, pad-config, pad-boards, pad-core, pad-client): no
+# firmware name, no firmware crate paths, no home paths, and only each
+# other (plus crates.io) as dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-shared=(pad-proto pad-config pad-boards pad-core)
+shared=(pad-proto pad-config pad-boards pad-core pad-client)
 dirs=("${shared[@]/#/crates/}")
 fail=0
 if grep -rnI -i -e 'picopadii' -e 'pad-rp' -e '/home/' --exclude-dir=target "${dirs[@]}"; then

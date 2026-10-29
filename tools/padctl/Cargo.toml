@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 pad-proto.workspace = true
+pad-client.workspace = true
 pad-boards.workspace = true
 libc.workspace = true
 

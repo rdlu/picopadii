@@ -1,18 +1,11 @@
 //! The pad in sysfs (`/sys/bus/usb/devices`): the candidates by VID:PID,
 //! and the passive signature (design §8.11) before any request.
 //!
-//! VID:PID never proves the pad: XInput (`045E:028E`) and the Switch
-//! identity (`0F0D:0092`) borrow real products' IDs, and the GP2040-CE
-//! fork uses some of them too. In HID and keyboard the pad has the vendor
-//! interface (class `FF`, subclass `70`, the string "pad-proto control
-//! channel"); in XInput it has the serial number mark (`serial` starts
-//! with `PADP`, pad-proto's `SERIAL_MARK`), as XInput has no vendor
-//! interface (Windows refused it). A device with those IDs and neither
-//! gets no request at all. The other identities have no passive
-//! signature; there the channel's `Hello` decides (a device that does not
-//! know it stalls it).
+//! The probe policy itself is pad-client's [`verdict`](pad_client::verdict):
+//! this module reads its inputs from sysfs.
 
-use pad_proto::usb::{IDENTITIES, INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS, SERIAL_MARK};
+use pad_client::{Identity, Verdict};
+use pad_proto::usb::{INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -30,10 +23,7 @@ pub struct Candidate {
     pub dir: PathBuf,
     pub vid: u16,
     pub pid: u16,
-    /// The identity's name (pad-proto's `IDENTITIES`).
-    pub identity: &'static str,
-    /// This identity has the vendor interface.
-    pub vendor_interface: bool,
+    pub identity: Identity,
     pub busnum: u32,
     pub devnum: u32,
 }
@@ -47,22 +37,6 @@ impl Candidate {
     pub fn id(&self) -> String {
         format!("{:04x}:{:04x}", self.vid, self.pid)
     }
-}
-
-/// What to do with a candidate before any request.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Verdict {
-    /// The vendor interface is there (HID, keyboard, or an XInput build
-    /// from before 2026-10-27): send `Hello` to confirm.
-    Signature,
-    /// XInput: the serial number starts with the mark. Send `Hello` to
-    /// confirm.
-    SerialMark,
-    /// No vendor interface in this identity (Switch, config): `Hello`
-    /// decides.
-    Probe,
-    /// Leave it alone, with why.
-    LeaveAlone(String),
 }
 
 fn attr(dir: &Path, name: &str) -> Option<String> {
@@ -93,17 +67,9 @@ pub fn candidates(sys: &Path) -> Vec<Candidate> {
     devices(sys)
         .into_iter()
         .filter_map(|(dir, vid, pid)| {
-            let &(_, _, identity, vendor_interface) = IDENTITIES.iter().find(|i| i.0 == vid && i.1 == pid)?;
+            let identity = Identity::from_ids(vid, pid)?;
             let num = |f: &str| attr(&dir, f)?.parse::<u32>().ok();
-            Some(Candidate {
-                busnum: num("busnum")?,
-                devnum: num("devnum")?,
-                dir,
-                vid,
-                pid,
-                identity,
-                vendor_interface,
-            })
+            Some(Candidate { busnum: num("busnum")?, devnum: num("devnum")?, dir, vid, pid, identity })
         })
         .collect()
 }
@@ -134,28 +100,8 @@ pub fn has_vendor_interface(dir: &Path) -> bool {
     })
 }
 
-/// The device's serial number (sysfs `serial`) starts with the mark.
-pub fn has_serial_mark(dir: &Path) -> bool {
-    attr(dir, "serial").is_some_and(|s| s.starts_with(SERIAL_MARK))
-}
-
-/// What to do with `c` before any request.
+/// What to do with `c` before any request: pad-client's policy on what
+/// sysfs shows.
 pub fn verdict(c: &Candidate) -> Verdict {
-    match c.identity {
-        "learn" => Verdict::LeaveAlone(
-            "the learn identity has no channel: restart the pad without holding R3 at plug-in".into(),
-        ),
-        _ if has_vendor_interface(&c.dir) => Verdict::Signature,
-        "xinput" if has_serial_mark(&c.dir) => Verdict::SerialMark,
-        "xinput" => Verdict::LeaveAlone(format!(
-            "no pad-proto vendor interface and no serial number mark ({SERIAL_MARK}): a real pad, the \
-             GP2040-CE fork, or a build of this firmware before M2 part C; no request sent"
-        )),
-        _ if c.vendor_interface => Verdict::LeaveAlone(
-            "no pad-proto vendor interface: a real pad, the GP2040-CE fork, or a build of this \
-             firmware before M2 part C; no request sent"
-                .into(),
-        ),
-        _ => Verdict::Probe,
-    }
+    pad_client::verdict(c.identity, has_vendor_interface(&c.dir), attr(&c.dir, "serial").as_deref())
 }

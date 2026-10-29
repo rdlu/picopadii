@@ -11,7 +11,7 @@
 //! usbhid on the HID identities, bound and running; opening the node does
 //! not touch them either. `tools/crash.py` relies on the same rule.
 
-use crate::client::Ep0;
+use pad_client::{Ep0, TransportError};
 use pad_proto::ep0::Setup;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -66,17 +66,29 @@ impl UsbDev {
     }
 }
 
+/// The usbfs error as pad-client's: `EPIPE` is a stall, `ETIMEDOUT` the
+/// timeout, `ENODEV` a device that left the bus; anything else is
+/// [`TransportError::Other`].
+pub fn transport_error(e: io::Error) -> TransportError {
+    match e.raw_os_error() {
+        Some(libc::EPIPE) => TransportError::Stall,
+        Some(libc::ETIMEDOUT) => TransportError::Timeout,
+        Some(libc::ENODEV) => TransportError::Disconnected,
+        _ => TransportError::Other(Box::new(e)),
+    }
+}
+
 impl Ep0 for UsbDev {
-    fn control_in(&mut self, setup: Setup) -> io::Result<Vec<u8>> {
+    fn control_in(&mut self, setup: Setup) -> Result<Vec<u8>, TransportError> {
         let mut buf = vec![0u8; setup.length as usize];
-        let n = self.control(setup, &mut buf)?;
+        let n = self.control(setup, &mut buf).map_err(transport_error)?;
         buf.truncate(n);
         Ok(buf)
     }
 
-    fn control_out(&mut self, setup: Setup, data: &[u8]) -> io::Result<()> {
+    fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), TransportError> {
         let mut buf = data.to_vec();
-        self.control(setup, &mut buf)?;
+        self.control(setup, &mut buf).map_err(transport_error)?;
         Ok(())
     }
 }

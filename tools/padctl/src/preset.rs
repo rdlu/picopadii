@@ -17,10 +17,10 @@
 //! The slot is 0-based (0–15). A key is named by the board's input name
 //! (`b1`, `left`, `turbo`).
 
-use crate::client::{Client, Ep0, PadInfo};
 use crate::global::{Saved, SetOptions, explain, model_of, save_per, write_and_save};
 use crate::leds;
 use pad_boards::{Board, Model};
+use pad_client::{Client, Ep0, PadInfo};
 use pad_proto::msg::{LedPresetList, SectionRef};
 use pad_proto::pad_config::{
     KeyMap, LedPreset, LedPresetRecord, MAX_LED_PRESET_LEN, MAX_MAP_KEYS, NAME_LEN, Rgb, WireText, decode_section,

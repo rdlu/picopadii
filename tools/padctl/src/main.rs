@@ -26,11 +26,11 @@
 //! `PADP`, and claims no interface: the kernel
 //! driver of interface 0 stays bound (src/usbfs.rs).
 
+use pad_client::{Client, ClientError, PadInfo, Restarted, Verdict, mode_name, random_u16};
 use pad_proto::InputMode;
 use pad_proto::msg::{Cap, RestartTarget, status_flags};
 use pad_proto::session::Seq;
-use padctl::client::{Client, ClientError, PadInfo, Restarted, mode_name, random_u16};
-use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate, Verdict};
+use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
 use padctl::{preset, profile, status};

@@ -76,7 +76,7 @@ pad lays it over the factory defaults, so the firmware's default runs and
 a save no longer stores the field. The other global fields (`quick`,
 `boot_keys`) are shown and written back as read.
 
-The steps (`src/global.rs`, `src/client.rs`):
+The steps (`src/global.rs`, and pad-client's `Client`):
 
 1. The edits parse before padctl looks for the pad: a typo sends nothing.
 2. `GetSection(Global)` and its `config_gen`.
@@ -116,6 +116,7 @@ subclass `70`, the string "pad-proto control channel"); in XInput, which
 has no vendor interface (Windows refused it), the serial number
 (`serial`) starting with `PADP` (pad-proto's `SERIAL_MARK`; a real 360
 pad has its own serial). A device without it gets no request at all.
+The rule is pad-client's `verdict`; padctl reads its inputs in sysfs.
 Then `Hello`
 must answer with the magic `PADP` and major 2; a device that stalls the
 request or answers otherwise is reported and left alone.
@@ -130,7 +131,7 @@ The owner's `70-gamepadii.rules` covers `045e:028e` and `2e8a:0003` with
 `uaccess`. `1209:0001`, `1209:0002`, `0f0d:0092` and `1209:0004` are not
 covered: padctl prints the `pkexec setfacl` line for the node.
 
-**The restart flow** (`src/client.rs`): `Hello` for a session token, a
+**The restart flow** (pad-client's `Client::restart`): `Hello` for a session token, a
 Submit of `Restart { into }` with that token and a random seq, then
 Collect until the reply. `Restart` needs no confirm token. The pad
 restarts once the reply is collected, so a failed Collect after the

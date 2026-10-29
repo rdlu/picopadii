@@ -1028,6 +1028,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pad-client"
+version = "2026.44.0"
+dependencies = [
+ "pad-proto",
+]
+
+[[package]]
 name = "pad-config"
 version = "2026.44.0"
 dependencies = [
@@ -1121,6 +1128,7 @@ version = "2026.44.0"
 dependencies = [
  "libc",
  "pad-boards",
+ "pad-client",
  "pad-proto",
 ]
 

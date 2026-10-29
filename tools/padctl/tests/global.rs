@@ -8,15 +8,14 @@
 #![allow(clippy::result_large_err, reason = "the scripted pad answers with the wire's `Error`, as the firmware does")]
 
 use pad_boards::{Board, Model};
+use pad_client::*;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
 use pad_proto::pad_config::{GlobalRecord, decode_section, encode_section};
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
-use padctl::client::*;
 use padctl::global::{self, Saved, SetOptions};
-use std::io;
 
 const TOKEN: u32 = 0x1357_9BDF;
 /// The confirm token of the scripted pad's `302`.
@@ -258,7 +257,7 @@ impl Sim {
 }
 
 impl Ep0 for Sim {
-    fn control_in(&mut self, setup: Setup) -> io::Result<Vec<u8>> {
+    fn control_in(&mut self, setup: Setup) -> Result<Vec<u8>, TransportError> {
         assert_eq!(setup.length as usize, MAX_FRAME_LEN);
         match Ep0Op::parse(&setup).expect("a channel request") {
             Ep0Op::Status => Ok(self.status()),
@@ -275,13 +274,13 @@ impl Ep0 for Sim {
         }
     }
 
-    fn control_out(&mut self, setup: Setup, data: &[u8]) -> io::Result<()> {
+    fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), TransportError> {
         assert_eq!(Ep0Op::parse(&setup), Some(Ep0Op::Submit));
         if self.busy_submits > 0 {
             self.busy_submits -= 1;
             self.stalls += 1;
             self.last_result = Code::Busy as u16;
-            return Err(io::Error::from_raw_os_error(libc::EPIPE));
+            return Err(TransportError::Stall);
         }
         let (h, req) = decode_request_frame(data).expect("a request frame");
         assert_eq!(h.token, TOKEN);
@@ -496,7 +495,8 @@ fn a_pad_that_stays_pending_is_an_unknown_result() {
     let mut c = Client::new(sim);
     let r = c.save(&info(), &mut Seq::new(1), None);
     let Err(ClientError::Protocol(e)) = r else { panic!("{r:?}") };
-    assert!(e.contains("unknown"), "{e}");
+    assert!(matches!(e, ProtocolError::NoReply { .. }), "{e:?}");
+    assert!(e.to_string().contains("unknown"), "{e}");
 }
 
 #[test]

@@ -17,10 +17,10 @@
 //! and `rumble_leds` (M3 round 18), and `rumble_speed` (round 20); it
 //! shows every field.
 
-use crate::client::{Client, Ep0, PadInfo};
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
 use crate::leds;
 use pad_boards::{Board, Model};
+use pad_client::{Client, Ep0, PadInfo};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
     DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, SocdCode,

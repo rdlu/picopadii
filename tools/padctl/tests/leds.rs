@@ -12,6 +12,7 @@
 
 use pad_boards::haute42_cosmox::keys;
 use pad_boards::{Board, Model};
+use pad_client::*;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
@@ -22,10 +23,9 @@ use pad_proto::pad_config::{
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
-use padctl::client::*;
 use padctl::global::{self, Saved, SetOptions};
 use padctl::{leds, preset, profile};
-use std::io;
+
 use std::path::PathBuf;
 
 const TOKEN: u32 = 0x1357_9BDF;
@@ -483,7 +483,7 @@ impl Sim {
 }
 
 impl Ep0 for Sim {
-    fn control_in(&mut self, setup: Setup) -> io::Result<Vec<u8>> {
+    fn control_in(&mut self, setup: Setup) -> Result<Vec<u8>, TransportError> {
         match Ep0Op::parse(&setup).expect("a channel request") {
             Ep0Op::Status => {
                 let s = StatusReply {
@@ -521,7 +521,7 @@ impl Ep0 for Sim {
         }
     }
 
-    fn control_out(&mut self, setup: Setup, data: &[u8]) -> io::Result<()> {
+    fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), TransportError> {
         assert_eq!(Ep0Op::parse(&setup), Some(Ep0Op::Submit));
         let (h, req) = decode_request_frame(data).expect("a request frame");
         assert_eq!(h.token, TOKEN);
