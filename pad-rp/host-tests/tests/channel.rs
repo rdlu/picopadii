@@ -39,6 +39,11 @@ fn hello_and_status_need_no_session_the_other_reads_do() {
     assert!(h.capabilities.has(Cap::VendorInterface) && h.capabilities.has(Cap::FactoryReset));
     assert!(!h.capabilities.has(Cap::RestartConfigIdentity));
     assert_eq!(h.staging_len, channel::STAGING_LEN as u16);
+    assert!(h.capabilities.has(Cap::Choices));
+    assert_eq!(
+        (h.unsaved_sections, h.staged_sections),
+        (Some(channel::OVERLAY as u8), Some(channel::STAGED_SECTIONS as u8))
+    );
     assert_eq!(pad.profiles().len(), 1, "slot 0: the factory profile");
     // Not ours: no answer, the identity's handler or a stall.
     let other = Setup { request_type: 0xC0, request: 0x47, value: 0, index: 0x5001, length: 64 };
@@ -61,6 +66,10 @@ fn the_direct_reads_are_minicbors_bytes() {
         Ep0Op::InputState,
         Ep0Op::ListProfiles(ListProfiles { first: 0 }),
         Ep0Op::ListLedPresets(ListLedPresets { first: 0 }),
+        Ep0Op::ListChoices(ListChoices { kind: 0, first: 0 }),
+        Ep0Op::ListChoices(ListChoices { kind: 0, first: 8 }),
+        Ep0Op::ListChoices(ListChoices { kind: 1, first: 3 }),
+        Ep0Op::ListChoices(ListChoices { kind: 9, first: 0 }),
         Ep0Op::Events(Events { since: 0 }),
         Ep0Op::Events(Events { since: 2 }),
     ] {
@@ -346,6 +355,29 @@ fn begin_with_a_stale_config_gen_is_refused() {
     let apply = Request::Apply(Apply { len: p.len() as u32, crc: pad_proto::crc32(&p) });
     assert_eq!(code(&pad.error(t, 6, &apply)), Code::ConfigChanged);
     assert_eq!(pad.profiles().len(), 1);
+}
+
+/// A rumble code that this build does not know is refused on a write
+/// (2026-10-29): `207`, the path names the part. A known one is fine.
+#[test]
+fn an_unknown_rumble_code_is_refused() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let with = |effect, colour| ProfileRecord {
+        rumble: Some(RumbleRecord { effect: Some(effect), colour, ..Default::default() }),
+        ..profile_rec(SocdCode::Neutral)
+    };
+    let p = record(&with(200, None));
+    let e = error_of(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(1), &p)], false));
+    assert_eq!((code(&e), e.path.clone()), (Code::UnknownCode, WireText::new("profile[1].rumble.effect")));
+    let p = record(&with(RumbleEffect::Fire.code(), Some(99)));
+    let e = error_of(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(1), &p)], false));
+    assert_eq!((code(&e), e.path.clone()), (Code::UnknownCode, WireText::new("profile[1].rumble.colour")));
+    let p = record(&with(RumbleEffect::Fire.code(), Some(SolidColour::Red.code())));
+    let f = pad.transaction(t, &mut seq, &[(SectionRef::Profile(1), &p)], false);
+    assert!(matches!(reply(&f), Reply::Done { .. }), "{:?}", reply(&f));
 }
 
 #[test]

@@ -99,10 +99,10 @@
 //!     first choice after "From profile", so Back and Start on it change
 //!     nothing.
 //!   - *Rumble* (owner, 2026-10-29; [`rumble`]): the active profile's
-//!     rumble style, its blink and the rumble speed, three rows in the
+//!     rumble effect, its colour and the rumble speed, three rows in the
 //!     LEDs page's style. Start keeps them in the profile (one edit),
-//!     back drops them. The lights preview the style as if a rumble
-//!     were on ([`Layer::preview_rumble`]).
+//!     back drops them. The lights preview them as if a rumble were on
+//!     ([`Layer::preview_rumble`]).
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
@@ -568,14 +568,15 @@ pub enum MenuPage {
         colours: u8,
         brightness: u8,
     },
-    /// `from`: the profile's `rumble_leds` when the entry opened (the
-    /// list comes from it, [`rumble_styles`]); `style`: the index in it;
-    /// `by`: the blink's `BlinkBy`; `speed`: the rumble speed as chosen.
+    /// `from`: the profile's rumble when the entry opened (the lists come
+    /// from it, [`effect_picks`] and [`colour_picks`]); `effect`,
+    /// `colour`: the indexes in them; `speed`: the rumble speed as
+    /// chosen.
     Rumble {
         row: RumbleRow,
-        from: pad_config::RumbleLeds,
-        style: u8,
-        by: pad_config::BlinkBy,
+        from: pad_config::Rumble,
+        effect: u8,
+        colour: u8,
         speed: u8,
     },
     Bootsel {
@@ -837,8 +838,12 @@ const FROM_PROFILE: &str = "From profile";
 /// The most lines of an LED value list: the longer of the two lists.
 pub const LED_LIST_MAX: usize = if EFFECT_CHOICES > COLOUR_CHOICES { EFFECT_CHOICES } else { COLOUR_CHOICES };
 /// The most lines of a value list but the themes': the LEDs' lists and
-/// the rumble styles.
-pub const LIST_MAX: usize = if LED_LIST_MAX > RUMBLE_STYLES { LED_LIST_MAX } else { RUMBLE_STYLES };
+/// the rumble effects and colours.
+pub const LIST_MAX: usize = max(max(LED_LIST_MAX, RUMBLE_EFFECTS), RUMBLE_COLOURS);
+
+const fn max(a: usize, b: usize) -> usize {
+    if a > b { a } else { b }
+}
 
 /// The names in the LEDs page's value list of `of` (owner, 2026-10-28):
 /// the effects or the colours that the page offers. Empty for the themes
@@ -848,7 +853,7 @@ pub fn led_list_names(page: MenuPage, of: ListOf) -> Vec<String<16>, LED_LIST_MA
     match of {
         ListOf::Effects => effect_choices(effect_from).iter().map(|c| effect_name(*c)).collect(),
         ListOf::Colours => colour_choices(colours_from).iter().map(|c| colours_name(*c)).collect(),
-        ListOf::Themes | ListOf::RumbleStyles => Vec::new(),
+        ListOf::Themes | ListOf::RumbleEffects | ListOf::RumbleColours => Vec::new(),
     }
 }
 
@@ -939,9 +944,9 @@ impl Layer {
                 LedRow::Colours => colours,
                 LedRow::Brightness => brightness,
             }),
-            MenuPage::Rumble { row, style, by, speed, .. } if !vertical => Some(match row {
-                RumbleRow::Style => style,
-                RumbleRow::Blink => index_of(&BLINK_BYS, &by),
+            MenuPage::Rumble { row, effect, colour, speed, .. } if !vertical => Some(match row {
+                RumbleRow::Effect => effect,
+                RumbleRow::Colour => colour,
                 RumbleRow::Speed => speed,
             }),
             _ => None,

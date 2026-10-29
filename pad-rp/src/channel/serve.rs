@@ -26,6 +26,7 @@ const fn op_of(r: &Request<'_>) -> Option<Ep0Op> {
         Request::Events(e) => Ep0Op::Events(e),
         Request::InputState(_) => Ep0Op::InputState,
         Request::ListLedPresets(l) => Ep0Op::ListLedPresets(l),
+        Request::ListChoices(l) => Ep0Op::ListChoices(l),
         _ => return None,
     })
 }

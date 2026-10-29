@@ -30,10 +30,12 @@
 //! Pure: no hardware types. The host tests include this file.
 
 use pad_config::crc::crc32;
+use pad_proto::choices;
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::error::Code;
 use pad_proto::frame::{FLAG_REPLY, HEADER_LEN, Header, MAX_FRAME_LEN, split};
+use pad_proto::msg::{ListChoices, MAX_CHOICES};
 use pad_proto::session::{Admit, Collect, Session};
 
 /// Events the ring keeps (design §8.10: at least 64, about 1 s of fast
@@ -655,6 +657,7 @@ impl Front {
             }
             Ep0Op::ListProfiles(l) => list_frame(header, id::LIST_PROFILES, &self.profiles, l.first, out),
             Ep0Op::ListLedPresets(l) => list_frame(header, id::LIST_LED_PRESETS, &self.presets, l.first, out),
+            Ep0Op::ListChoices(l) => choices_frame(header, *l, out),
             Ep0Op::Events(e) => {
                 let start = self.ring.start(e.since);
                 self.events_frame(header, start, out).0
@@ -706,6 +709,49 @@ fn list_frame(h: Header, msg: u8, entries: &[Entry; 16], first: u8, out: &mut [u
         w.raw(e.bytes());
     }
     w.end()
+}
+
+/// A `ChoiceList` (2026-10-29): pad-proto's `choices::list`, written
+/// with [`Cbor`] (the USB side has no minicbor). The same bytes as the
+/// encoder (a host test).
+pub fn choices_frame(h: Header, l: ListChoices, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
+    let total = choices::total(l.kind);
+    let from = usize::from(l.first).min(total);
+    let to = (from + MAX_CHOICES).min(total);
+    let mut w = Cbor::frame(h, out);
+    w.raw(&[0x82, id::LIST_CHOICES]).map(if to < total { 4 } else { 3 });
+    w.uint(0).uint(u64::from(l.kind));
+    w.uint(1).uint(total as u64);
+    w.uint(2).array((to - from) as u64);
+    for i in from..to {
+        let Some(e) = choices::entry(l.kind, i) else { continue };
+        let parts = 3 + u64::from(e.params.is_some()) + u64::from(e.rgb.is_some()) + u64::from(e.colour.is_some());
+        w.map(parts);
+        w.uint(0).uint(u64::from(e.code));
+        w.uint(1).text(wire_str(&e.name));
+        if let Some(p) = e.params {
+            w.uint(2).uint(u64::from(p));
+        }
+        if let Some(c) = e.rgb {
+            w.uint(3).uint(u64::from(c.0));
+        }
+        if let Some(c) = e.colour {
+            w.uint(4).uint(u64::from(c));
+        }
+        w.uint(5).text(wire_str(&e.key));
+    }
+    if to < total {
+        w.uint(3).uint(to as u64);
+    }
+    w.end()
+}
+
+/// The text of a name from pad-config's tables (each fits: a test).
+fn wire_str(t: &pad_proto::Name) -> &str {
+    match t {
+        pad_config::WireText::Ok(s) => s.as_str(),
+        pad_config::WireText::TooLong(_) => "",
+    }
 }
 
 /// A frame's header and the frame's CRC-32: core 1's cache key.
@@ -769,6 +815,11 @@ impl<'a> Cbor<'a> {
 
     pub fn map(&mut self, n: u64) -> &mut Self {
         self.head(5, n)
+    }
+
+    /// A text string (major type 3).
+    pub fn text(&mut self, s: &str) -> &mut Self {
+        self.head(3, s.len() as u64).raw(s.as_bytes())
     }
 
     pub fn bool(&mut self, b: bool) -> &mut Self {

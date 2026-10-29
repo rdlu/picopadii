@@ -6,7 +6,7 @@
 
 use pad_boards::KeyId;
 use pad_config::{
-    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, RumbleLeds,
+    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, Rumble, RumbleEffect,
     factory_default, factory_global,
 };
 use pad_core::{Buttons, Dpad, PinMap};
@@ -144,7 +144,8 @@ fn the_rumble_preview_is_a_fixed_strength() {
 #[test]
 fn the_rumble_choice_takes_the_preview() {
     let profile = factory_default(&MODEL);
-    assert_eq!(rumble_choice(&profile, None), (profile.rumble_leds, profile.rumble_speed, false));
-    let p = RumblePreview { leds: RumbleLeds::Fast(LedEffect::Ripple), speed: 100 };
-    assert_eq!(rumble_choice(&profile, Some(p)), (RumbleLeds::Fast(LedEffect::Ripple), 100, true));
+    assert_eq!(rumble_choice(&profile, None), (profile.rumble, profile.rumble_speed, false));
+    let quake = Rumble::of(RumbleEffect::Earthquake);
+    let p = RumblePreview { rumble: quake, speed: 100 };
+    assert_eq!(rumble_choice(&profile, Some(p)), (quake, 100, true));
 }

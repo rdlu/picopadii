@@ -23,7 +23,7 @@
 //!   [`FRAME_MS`], so each half of a turbo period at the highest rate
 //!   (30/s: 16.7 ms) shows in at least two frames.
 //! - **Rumble** (part E; the blinks of round 18): the stronger motor, as
-//!   the active profile's `rumble_leds` asks (`pad_lights::Look::rumble`).
+//!   the active profile's the rumble effect asks (`pad_lights::Look::rumble`).
 //!   The menu's Rumble page previews its choice as if a rumble were on
 //!   (`LightsConfig::rumble_preview`, owner 2026-10-29).
 //!   While a blink or a fast effect runs, a frame comes each
@@ -47,7 +47,7 @@ use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
-use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, RumbleLeds};
+use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
 use pad_core::PinMap;
 use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
 use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
@@ -79,10 +79,10 @@ pub struct LightsConfig {
     /// The running profile's pin map: the colour sets, the turbo blink
     /// and the Caps Lock key read it.
     pub pin_map: PinMap,
-    pub rumble_leds: RumbleLeds,
+    pub rumble: Rumble,
     /// The profile's rumble speed, percent (round 20).
     pub rumble_speed: u8,
-    /// The menu's Rumble page is open (owner, 2026-10-29): `rumble_leds`
+    /// The menu's Rumble page is open (owner, 2026-10-29): the rumble effect
     /// and `rumble_speed` are its choices, and the lights show them as
     /// if a rumble were on (`lights_input::RUMBLE_PREVIEW_LEVEL`).
     pub rumble_preview: bool,
@@ -138,7 +138,7 @@ impl State {
             (LedColours::Set(s), _) => Colours::Set(s),
             (LedColours::Custom(_), Some(p)) => Colours::Custom(p),
         };
-        let look = Look { effect: c.effect, colours, rumble: c.rumble_leds, rumble_speed: c.rumble_speed };
+        let look = Look { effect: c.effect, colours, rumble: c.rumble, rumble_speed: c.rumble_speed };
         self.theme = Theme::new(&self.layout, look, &c.pin_map);
         self.keys = KeyActions::new(&board::MODEL, &c.pin_map);
         self.rumble_preview = c.rumble_preview;
@@ -156,7 +156,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         let look = Look {
             effect: EffectSpeed::DEFAULT,
             colours: Colours::Default,
-            rumble: RumbleLeds::DEFAULT,
+            rumble: Rumble::DEFAULT,
             rumble_speed: DEFAULT_RUMBLE_SPEED,
         };
         let theme = Theme::new(&layout, look, &PinMap::default());

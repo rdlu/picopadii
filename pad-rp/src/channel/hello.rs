@@ -24,6 +24,7 @@ pub fn capabilities(env: &Env) -> CapSet {
         Cap::FactoryReset,
         Cap::ModelData,
         Cap::LedPresets,
+        Cap::Choices,
     ] {
         c = c.with_cap(cap);
     }
@@ -59,6 +60,8 @@ pub fn hello_message(env: &Env, info: &HelloInfo<'_>, out: &mut [u8]) -> Option<
         name_len: pad_config::NAME_LEN as u8,
         staging_len: STAGING_LEN as u16,
         led_preset_count: MAX_LED_PRESETS as u8,
+        unsaved_sections: Some(super::OVERLAY as u8),
+        staged_sections: Some(super::STAGED_SECTIONS as u8),
     };
     Reply::Hello(r).encode(out).ok()
 }

@@ -166,6 +166,7 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::Events(_)
         | Request::InputState(_)
         | Request::ListLedPresets(_)
+        | Request::ListChoices(_)
         | Request::GetSection(_)
         | Request::Begin(_)
         | Request::Put(_)
@@ -744,7 +745,8 @@ impl Service {
             | Request::ListProfiles(_)
             | Request::Events(_)
             | Request::InputState(_)
-            | Request::ListLedPresets(_) => Err(Error::with_text(Code::BadMessage)),
+            | Request::ListLedPresets(_)
+            | Request::ListChoices(_) => Err(Error::with_text(Code::BadMessage)),
             Request::GetSection(g) => self.get_section(cfg, env, storage, g, out).await,
             Request::Begin(b) => {
                 if b.expect_config_gen != cfg.generation() {
@@ -1403,12 +1405,16 @@ fn check(section: SectionRef, bytes: &[u8], env: &Env, has: &impl Fn(u8) -> bool
         SectionRef::Profile(n) => {
             let p = decode_section::<ProfileRecord>(bytes).map_err(codec)?;
             let p = p.resolve(Slot::Stored(n), env.model).map_err(cfgerr)?;
-            p.check_presets(SectionId::Profile(n), has).map_err(cfgerr)
+            p.check_presets(SectionId::Profile(n), has).map_err(cfgerr)?;
+            // A rumble code this build does not know is refused on a write
+            // (2026-10-29); a stored one plays Blink.
+            p.check_codes(SectionId::Profile(n)).map_err(cfgerr)
         }
         SectionRef::GameSlot => {
             let p = decode_section::<ProfileRecord>(bytes).map_err(codec)?;
             let p = p.resolve(Slot::Game, env.model).map_err(cfgerr)?;
-            p.check_presets(SectionId::GameSlot, has).map_err(cfgerr)
+            p.check_presets(SectionId::GameSlot, has).map_err(cfgerr)?;
+            p.check_codes(SectionId::GameSlot).map_err(cfgerr)
         }
         SectionRef::LedPreset(n) => {
             decode_section::<LedPresetRecord>(bytes).map_err(codec)?.resolve(n, env.model).map_err(cfgerr).map(|_| ())

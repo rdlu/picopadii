@@ -132,10 +132,14 @@ fn the_largest_sections_fit() {
         }
         p.mode = Some(InputMode::Keyboard);
         // The longest LED values: an effect at speed 100, a preset's
-        // colours, a blink toward a colour.
+        // colours, a blink toward an exact colour.
         p.led_effect = Some(EffectChoice::Effect(EffectSpeed { effect: LedEffect::Ripple, speed: 100 }));
         p.led_colours = Some(LedColours::Custom(15));
-        p.rumble_leds = RumbleLeds::BlinkColour(BlinkBy::Depth, Rgb(0xFF_FFFF));
+        p.rumble = Rumble {
+            effect: RumbleEffect::Blink.code(),
+            colour: RumbleColour::Exact(Rgb(0xFF_FFFF)),
+            blink_by: BlinkBy::Depth,
+        };
     });
     cfg.edit_meta(|m| m.name = "0123456789abcdef".try_into().unwrap());
     let rec = record(&cfg, H);

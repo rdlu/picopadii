@@ -1,11 +1,11 @@
 //! The menu's Rumble page and the dim warning (owner, 2026-10-29;
 //! `pad-rp/src/menu/rumble.rs`, `pad-rp/src/layer.rs`): the active
-//! profile's rumble style, blink and speed, kept with one profile edit,
-//! previewed on the lights; the warning mark at a brightness of 1 % to
-//! 19 %, not at 0, not from 20 %, not in zen.
+//! profile's rumble effect, colour and speed, kept with one profile
+//! edit, previewed on the lights; the warning mark at a brightness of 1 %
+//! to 19 %, not at 0, not from 20 %, not in zen.
 
 use pad_boards::KeyId;
-use pad_config::{BlinkBy, ColourSet, DEFAULT_RUMBLE_COLOUR, LedEffect, Rgb, RumbleLeds};
+use pad_config::{BlinkBy, Rgb, Rumble, RumbleColour, RumbleEffect, SolidColour};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -46,43 +46,74 @@ fn rumble() -> (Layer, Config) {
     rumble_on(Config::factory(&MODEL))
 }
 
-/// The page's row and its chosen style and speed.
-fn shown(l: &Layer) -> (RumbleRow, RumbleLeds, u8) {
-    let MenuPage::Rumble { row, from, style, by, speed } = l.menu.page else { panic!("{:?}", l.menu.page) };
-    (row, rumble_at(from, style, by), speed)
+/// The page's row and its chosen rumble and speed.
+fn shown(l: &Layer) -> (RumbleRow, Rumble, u8) {
+    let MenuPage::Rumble { row, from, effect, colour, speed } = l.menu.page else { panic!("{:?}", l.menu.page) };
+    (row, rumble_at(from, effect, colour), speed)
 }
 
 fn changed() -> Outcome {
     Outcome { changed: true, ..Outcome::default() }
 }
 
-/// The list's order (a capture of the owner's choice): six plain styles,
-/// a blink to each colour set, the three fast effects.
+fn of(e: RumbleEffect) -> Rumble {
+    Rumble::of(e)
+}
+
+fn solid(c: SolidColour) -> RumbleColour {
+    RumbleColour::Solid(c.code())
+}
+
+/// The Effect list (owner, 2026-10-29): pad-config's effects in their
+/// order, with the blink by rate and by depth after Blink.
 #[test]
-fn the_style_list() {
-    let teal = DEFAULT_RUMBLE_COLOUR;
-    let list = rumble_styles(teal);
-    assert_eq!(list.len(), RUMBLE_STYLES);
-    assert_eq!(RUMBLE_STYLES, 26);
-    let both = BlinkBy::Both;
+fn the_effect_list() {
+    let names = effect_names(Rumble::DEFAULT);
     assert_eq!(
-        list[..6],
+        names[..],
         [
-            RumbleLeds::Off,
-            RumbleLeds::Dim,
-            RumbleLeds::Colour(teal),
-            RumbleLeds::BlinkOff(both),
-            RumbleLeds::BlinkDim(both),
-            RumbleLeds::BlinkColour(both, teal),
+            "Off",
+            "Dim",
+            "Colour",
+            "Blink",
+            "Blink rate",
+            "Blink depth",
+            "Blink dim",
+            "Fast rainbow",
+            "Fast chase",
+            "Earthquake",
+            "Lightning",
+            "Fire",
+            "Glacier melt"
         ]
     );
-    assert_eq!(list[6], RumbleLeds::BlinkSet(both, ColourSet::FourColours));
-    assert_eq!(list[22], RumbleLeds::BlinkSet(both, ColourSet::Pastels));
-    assert_eq!(list[23..], [LedEffect::Rainbow, LedEffect::Chase, LedEffect::Ripple].map(RumbleLeds::Fast));
-    let names = style_names(RumbleLeds::DEFAULT);
-    let names: Vec<&str> = names.iter().map(heapless::string::StringInner::as_str).collect();
-    assert_eq!(names[..6], ["Off", "Dim", "Colour", "Blink off", "Blink dim", "Blink colour"]);
-    assert_eq!((names[8], names[10], names[25]), ("Blink Lavender", "Blink Clear Purple", "Fast Ripple"));
+    let picks = effect_picks(Rumble::DEFAULT);
+    assert_eq!(picks[4], EffectPick { effect: RumbleEffect::Blink.code(), by: Some(BlinkBy::Rate) });
+    assert_eq!(picks[6], EffectPick { effect: RumbleEffect::BlinkDim.code(), by: None });
+    // A code this build does not know: an entry at the end.
+    let unknown = Rumble { effect: 200, ..Rumble::DEFAULT };
+    assert_eq!(effect_names(unknown).last(), Some(&"Unknown"));
+    assert_eq!(effect_names(unknown).len(), RUMBLE_EFFECTS);
+}
+
+/// The Colour list: the own colour (`None` for the blink, `Default` for
+/// Colour and Lightning), the solid colours; `Custom` for an exact colour,
+/// `Unknown` for a code this build does not know.
+#[test]
+fn the_colour_list() {
+    let names = colour_names(Rumble::DEFAULT, RumbleEffect::Blink);
+    assert_eq!(
+        names[..],
+        ["None", "Teal", "White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Indigo", "Purple", "Pink"]
+    );
+    assert_eq!(colour_names(Rumble::DEFAULT, RumbleEffect::Lightning)[0], "Default");
+    let exact = Rumble { colour: RumbleColour::Exact(Rgb(0x123456)), ..Rumble::DEFAULT };
+    assert_eq!(colour_names(exact, RumbleEffect::Blink)[..3], ["None", "Custom", "Teal"]);
+    let unknown = Rumble { colour: RumbleColour::Solid(99), ..Rumble::DEFAULT };
+    assert_eq!(colour_names(unknown, RumbleEffect::Blink).last(), Some(&"Unknown"));
+    for c in COLOUR_TEXTS {
+        assert!(c.len() <= 16);
+    }
 }
 
 /// R1 on the LEDs page goes to the Rumble page; L1 goes back.
@@ -102,50 +133,62 @@ fn l1_r1_reach_it_next_to_the_leds() {
     assert_eq!(Entry::Rumble.label(), "Rumble");
 }
 
-/// The page opens on the active profile: the factory blink off, both,
-/// speed 50. The factory style blinks, so Down goes to the Blink row.
+/// The page opens on the active profile: the factory Blink, no colour,
+/// speed 50. The blink uses a colour, so Down goes to the Colour row.
 #[test]
 fn it_opens_on_the_profile_and_moves_between_rows() {
     let (mut l, mut cfg) = rumble();
-    assert_eq!(shown(&l), (RumbleRow::Style, RumbleLeds::BlinkOff(BlinkBy::Both), 50));
+    assert_eq!(shown(&l), (RumbleRow::Effect, Rumble::DEFAULT, 50));
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(shown(&l).0, RumbleRow::Blink);
+    assert_eq!(shown(&l).0, RumbleRow::Colour);
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(shown(&l).0, RumbleRow::Speed);
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(shown(&l).0, RumbleRow::Style);
+    assert_eq!(shown(&l).0, RumbleRow::Effect);
     presses(&mut l, &mut cfg, &[keys::UP]);
     assert_eq!(shown(&l).0, RumbleRow::Speed);
-    // Off does not blink: Up/Down skip the Blink row.
+    // Off uses no colour: Up/Down skip the Colour row.
     presses(&mut l, &mut cfg, &[keys::DOWN, keys::LEFT, keys::LEFT, keys::LEFT]);
-    assert_eq!(shown(&l), (RumbleRow::Style, RumbleLeds::Off, 50));
+    assert_eq!(shown(&l), (RumbleRow::Effect, of(RumbleEffect::Off), 50));
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(shown(&l).0, RumbleRow::Speed);
     presses(&mut l, &mut cfg, &[keys::UP]);
-    assert_eq!(shown(&l).0, RumbleRow::Style);
-    assert_eq!(blink_by_text(RumbleLeds::Off, BlinkBy::Rate), "-");
-    assert_eq!(blink_by_text(RumbleLeds::BlinkDim(BlinkBy::Rate), BlinkBy::Rate), "Rate");
+    assert_eq!(shown(&l).0, RumbleRow::Effect);
+    // So does Fire (its own palette): Left twice from Off, around.
+    for _ in 0..2 {
+        presses(&mut l, &mut cfg, &[keys::LEFT]);
+    }
+    assert_eq!(shown(&l).1, of(RumbleEffect::Fire));
+    presses(&mut l, &mut cfg, &[keys::DOWN]);
+    assert_eq!(shown(&l).0, RumbleRow::Speed);
 }
 
-/// Left/Right step the style around the list; Start keeps the style and
-/// the speed with one profile edit (the unsaved mark).
+/// Left/Right step the effect and the colour around their lists; Start
+/// keeps the effect, the colour and the speed with one profile edit.
 #[test]
 fn start_keeps_with_one_profile_edit() {
     let (mut l, mut cfg) = rumble();
     let generation = cfg.generation();
-    // Left from Blink off (3): Colour; Right four times: Lavender's blink.
+    // Left from Blink (3): Colour; Right eight times: Lightning.
     presses(&mut l, &mut cfg, &[keys::LEFT]);
-    assert_eq!(shown(&l).1, RumbleLeds::Colour(DEFAULT_RUMBLE_COLOUR));
-    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::RIGHT]);
-    assert_eq!(shown(&l).1, RumbleLeds::BlinkSet(BlinkBy::Both, ColourSet::Lavender));
-    // The Blink row: Right is Rate. The Speed row: Right twice is 70.
-    presses(&mut l, &mut cfg, &[keys::DOWN, keys::RIGHT, keys::DOWN, keys::RIGHT, keys::RIGHT]);
-    assert_eq!(shown(&l), (RumbleRow::Speed, RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Lavender), 70));
+    assert_eq!(shown(&l).1, of(RumbleEffect::Colour));
+    for _ in 0..8 {
+        presses(&mut l, &mut cfg, &[keys::RIGHT]);
+    }
+    assert_eq!(shown(&l).1, of(RumbleEffect::Lightning));
+    // The Colour row: Right three times is Red. The Speed row: Right
+    // twice is 70.
+    presses(
+        &mut l,
+        &mut cfg,
+        &[keys::DOWN, keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::DOWN, keys::RIGHT, keys::RIGHT],
+    );
+    let want = Rumble { colour: solid(SolidColour::Red), ..of(RumbleEffect::Lightning) };
+    assert_eq!(shown(&l), (RumbleRow::Speed, want, 70));
     assert!(!cfg.unsaved(), "a choice is not in RAM before Start");
     assert_eq!(l.press(OK, &mut cfg, &ctx()), changed());
     assert_eq!(l.menu.page, MenuPage::List);
-    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::BlinkSet(BlinkBy::Rate, ColourSet::Lavender));
-    assert_eq!(cfg.profile.rumble_speed, 70);
+    assert_eq!((cfg.profile.rumble, cfg.profile.rumble_speed), (want, 70));
     assert_eq!(cfg.generation(), generation + 1, "one edit");
     assert!(cfg.unsaved());
     assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [pad_rp_host_tests::config::Part::Profile]);
@@ -181,7 +224,7 @@ fn back_drops_the_choice() {
     presses(&mut l, &mut cfg, &[keys::RIGHT]);
     assert!(l.press(EXIT, &mut cfg, &ctx()).close);
     assert_eq!(l.preview_rumble(), None);
-    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::DEFAULT);
+    assert_eq!(cfg.profile.rumble, Rumble::DEFAULT);
 }
 
 /// The speed goes in steps of 10 from 0 to 100, no wrap; a value from the
@@ -218,53 +261,82 @@ fn a_held_right_repeats_the_speed() {
     assert_eq!(shown(&l).2, 100);
 }
 
-/// A (B1) on the Style row opens its value list: the style from before
+/// A (B1) on the Effect row opens its value list: the effect from before
 /// checked, Up/Down move and the preview follows, a back key goes back to
-/// it, A picks and keeps at once (owner, 2026-10-29).
+/// it, A picks and keeps at once (owner, 2026-10-29). The Colour row has
+/// a list too.
 #[test]
-fn the_style_list_opens_on_a() {
+fn the_value_lists_open_on_a() {
     let (mut l, mut cfg) = rumble();
     presses(&mut l, &mut cfg, &[OPEN_LIST]);
     assert_eq!(l.menu.pick, Some(Pick { top: 0, before: 3 }));
-    assert_eq!(l.menu.page.pick_list(THEMES.len()), Some((ListOf::RumbleStyles, 3, RUMBLE_STYLES)));
+    assert_eq!(l.menu.page.pick_list(THEMES.len()), Some((ListOf::RumbleEffects, 3, 13)));
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    let dim = RumbleLeds::BlinkDim(BlinkBy::Both);
-    assert_eq!(l.preview_rumble(), Some(RumblePreview { leds: dim, speed: 50 }));
+    let rate = Rumble { blink_by: BlinkBy::Rate, ..Rumble::DEFAULT };
+    assert_eq!(l.preview_rumble(), Some(RumblePreview { rumble: rate, speed: 50 }));
     presses(&mut l, &mut cfg, &[keys::B2]);
-    assert_eq!((l.menu.pick, shown(&l).1), (None, RumbleLeds::BlinkOff(BlinkBy::Both)));
-    // R2 pages down and stops at the last line: Fast Ripple.
+    assert_eq!((l.menu.pick, shown(&l).1), (None, Rumble::DEFAULT));
+    // R2 pages down and stops at the last line: Glacier melt.
     presses(&mut l, &mut cfg, &[OPEN_LIST, keys::R2, keys::R2, keys::R2, keys::R2, keys::R2]);
-    assert_eq!(shown(&l).1, RumbleLeds::Fast(LedEffect::Ripple));
+    assert_eq!(shown(&l).1, of(RumbleEffect::GlacierMelt));
     assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), changed());
     assert_eq!(l.menu.pick, None);
-    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::Fast(LedEffect::Ripple));
+    assert_eq!(cfg.profile.rumble, of(RumbleEffect::GlacierMelt));
     assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
-    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::Fast(LedEffect::Ripple));
+    assert_eq!(cfg.profile.rumble, of(RumbleEffect::GlacierMelt));
+    // The Colour list, from the blink: a pick keeps the colour only.
+    let (mut l, mut cfg) = rumble();
+    presses(&mut l, &mut cfg, &[keys::DOWN, OPEN_LIST]);
+    assert_eq!(l.menu.page.pick_list(THEMES.len()), Some((ListOf::RumbleColours, 0, 12)));
+    presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN]);
+    assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), changed());
+    assert_eq!(cfg.profile.rumble, Rumble { colour: solid(SolidColour::White), ..Rumble::DEFAULT });
 }
 
-/// The colour of Colour and Blink colour is the profile's: the menu
-/// keeps it (an arbitrary RGB is PC-only); with none, the default teal.
+/// An exact colour from the PC is kept: `Custom` on the list; a change of
+/// the effect keeps it and the profile's `BlinkBy`. Every stored rumble is
+/// on its own lists, at its place.
 #[test]
-fn the_colour_is_kept() {
+fn an_exact_colour_is_kept() {
     let mut cfg = Config::factory(&MODEL);
-    let pink = Rgb(0xFF_40C0);
-    cfg.edit_profile(|p| p.rumble_leds = RumbleLeds::BlinkColour(BlinkBy::Depth, pink));
+    let pink = RumbleColour::Exact(Rgb(0xFF_40C0));
+    let stored = Rumble { colour: pink, blink_by: BlinkBy::Depth, ..Rumble::DEFAULT };
+    cfg.edit_profile(|p| p.rumble = stored);
     let (mut l, mut cfg) = rumble_on(cfg);
-    assert_eq!(shown(&l).1, RumbleLeds::BlinkColour(BlinkBy::Depth, pink));
-    // Left three times: Colour, in the same pink, and the blink kept.
+    assert_eq!(shown(&l).1, stored);
+    let MenuPage::Rumble { effect, colour, .. } = l.menu.page else { panic!() };
+    assert_eq!((effect, colour), (5, 1), "Blink depth, Custom");
+    // Left three times: Colour, in the same pink.
     presses(&mut l, &mut cfg, &[keys::LEFT, keys::LEFT, keys::LEFT]);
-    assert_eq!(shown(&l).1, RumbleLeds::Colour(pink));
-    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT]);
-    assert_eq!(shown(&l).1, RumbleLeds::BlinkDim(BlinkBy::Depth));
-    // From the factory style, Colour is the default teal.
-    assert_eq!(rumble_rgb(RumbleLeds::DEFAULT), DEFAULT_RUMBLE_COLOUR);
-    // Every stored style is on its own list, at its place.
-    for r in rumble_styles(pink) {
-        for by in BlinkBy::ALL {
-            let r = with_blink_by(r, by);
-            assert_eq!(rumble_at(r, style_index(r), r.blink().unwrap_or_default()), r, "{r:?}");
+    assert_eq!(shown(&l).1, Rumble { effect: RumbleEffect::Colour.code(), ..stored });
+    // Right four times: Blink dim, by depth (the profile's).
+    presses(&mut l, &mut cfg, &[keys::RIGHT, keys::RIGHT, keys::RIGHT, keys::RIGHT]);
+    assert_eq!(shown(&l).1, Rumble { effect: RumbleEffect::BlinkDim.code(), ..stored });
+    for e in effect_picks(stored) {
+        for c in colour_picks(stored) {
+            let r = Rumble { effect: e.effect, colour: c, blink_by: e.by.unwrap_or(BlinkBy::Rate) };
+            assert_eq!(rumble_at(r, effect_index(r), colour_index(r)), r, "{r:?}");
         }
     }
+}
+
+/// A stored code this build does not know (a downgrade): the page shows
+/// `Unknown`, and Start with no change keeps the codes.
+#[test]
+fn an_unknown_code_is_kept() {
+    let mut cfg = Config::factory(&MODEL);
+    let stored = Rumble { effect: 200, colour: RumbleColour::Solid(99), ..Rumble::DEFAULT };
+    cfg.edit_profile(|p| p.rumble = stored);
+    let generation = cfg.generation();
+    let (mut l, mut cfg) = rumble_on(cfg);
+    let MenuPage::Rumble { effect, colour, .. } = l.menu.page else { panic!() };
+    assert_eq!((effect, colour), (13, 12));
+    assert_eq!(shown(&l).1, stored);
+    assert_eq!(rumble_value(stored), "Unknown");
+    presses(&mut l, &mut cfg, &[OK]);
+    assert_eq!((cfg.profile.rumble, cfg.generation()), (stored, generation));
+    assert_eq!(rumble_value(Rumble { blink_by: BlinkBy::Depth, ..Rumble::DEFAULT }), "Blink depth");
+    assert_eq!(rumble_value(of(RumbleEffect::Fire)), "Fire");
 }
 
 /// A mode with no rumble (HID, keyboard, Switch): the page still edits
@@ -282,18 +354,18 @@ fn the_page_works_in_a_mode_with_no_rumble() {
         l.press(OK, &mut cfg, &ctx);
         l.press(keys::RIGHT, &mut cfg, &ctx);
         assert_eq!(l.press(OK, &mut cfg, &ctx), changed(), "{running:?}");
-        assert_eq!(cfg.profile.rumble_leds, RumbleLeds::BlinkDim(BlinkBy::Both));
+        assert_eq!(cfg.profile.rumble, Rumble { blink_by: BlinkBy::Rate, ..Rumble::DEFAULT });
     }
 }
 
 /// The preview: only while the Rumble page (or its list) shows, with the
-/// chosen style and speed; never on another page.
+/// chosen rumble and speed; never on another page.
 #[test]
 fn the_preview_follows_the_page() {
     let (mut l, mut cfg) = rumble();
-    assert_eq!(l.preview_rumble(), Some(RumblePreview { leds: RumbleLeds::DEFAULT, speed: 50 }));
+    assert_eq!(l.preview_rumble(), Some(RumblePreview { rumble: Rumble::DEFAULT, speed: 50 }));
     presses(&mut l, &mut cfg, &[keys::UP, keys::LEFT]);
-    assert_eq!(l.preview_rumble(), Some(RumblePreview { leds: RumbleLeds::DEFAULT, speed: 40 }));
+    assert_eq!(l.preview_rumble(), Some(RumblePreview { rumble: Rumble::DEFAULT, speed: 40 }));
     assert_eq!(l.preview_leds(), None);
     presses(&mut l, &mut cfg, &[keys::L1]);
     assert_eq!(l.preview_rumble(), None);

@@ -15,7 +15,7 @@
 //! include this file.
 
 use pad_boards::Model;
-use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, RumbleLeds, resolve_leds};
+use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, Rumble, resolve_leds};
 use pad_core::{Action, Buttons, Dpad, PinMap};
 use pad_identity::keyboard::Keymap;
 use pad_lights::{KeySet, MAX_KEYS};
@@ -133,21 +133,21 @@ pub fn rumble_level(rumble: (u8, u8), preview: bool) -> u8 {
 /// depth follow the strength).
 pub const RUMBLE_PREVIEW_LEVEL: u8 = 191;
 
-/// The OLED menu's Rumble page is open (owner, 2026-10-29): the style
-/// and the speed as chosen there. The lights show them in place of the
+/// The OLED menu's Rumble page is open (owner, 2026-10-29): the rumble
+/// (effect, colour) and the speed as chosen there. The lights show them in place of the
 /// profile's, as if a rumble of [`RUMBLE_PREVIEW_LEVEL`] were on, until
 /// the page closes. No host rumble is faked on core 0.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RumblePreview {
-    pub leds: RumbleLeds,
+    pub rumble: Rumble,
     pub speed: u8,
 }
 
-/// The rumble style and speed the lights take, and whether they preview:
+/// The rumble and its speed that the lights take, and whether they preview:
 /// the profile's, or the Rumble page's `preview`.
-pub fn rumble_choice(profile: &Profile, preview: Option<RumblePreview>) -> (RumbleLeds, u8, bool) {
+pub fn rumble_choice(profile: &Profile, preview: Option<RumblePreview>) -> (Rumble, u8, bool) {
     match preview {
-        Some(p) => (p.leds, p.speed, true),
-        None => (profile.rumble_leds, profile.rumble_speed, false),
+        Some(p) => (p.rumble, p.speed, true),
+        None => (profile.rumble, profile.rumble_speed, false),
     }
 }

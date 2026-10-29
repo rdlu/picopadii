@@ -512,7 +512,7 @@ impl Main {
                         Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
                         Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                         Entry::Leds => (&SUN, led.as_str()),
-                        Entry::Rumble => (&RUMBLE, lv.rumble_leds.name()),
+                        Entry::Rumble => (&RUMBLE, menu::rumble_value(lv.rumble)),
                         Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                         Entry::Save => (&SAVE, ""),
                         Entry::Bootsel => (&CHIP, ""),
@@ -651,22 +651,30 @@ impl Main {
                 let level = Level::brightness(&text, cells, layer::dim_warning(brightness, zen::shown()));
                 pad_screen::draw_level_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, &keep)
             }
-            MenuPage::Rumble { row, from, style, by, speed } => {
-                // Every style's name: the font fits them all (N15).
-                let names = menu::style_names(from);
-                let styles: heapless::Vec<&str, { menu::RUMBLE_STYLES }> =
-                    names.iter().map(heapless::string::StringInner::as_str).collect();
+            MenuPage::Rumble { row, from, effect, colour, speed } => {
+                // Every name of both lists: the font fits them all (N15).
+                let plays = menu::rumble_at(from, effect, colour).plays();
+                let effects = menu::effect_names(from);
+                let names = menu::colour_names(from, plays);
+                let shown = if plays.uses_colour() {
+                    names.get(usize::from(colour)).copied().unwrap_or("")
+                } else {
+                    menu::NOT_USED
+                };
+                let mut colours: heapless::Vec<&str, { menu::RUMBLE_COLOURS + menu::COLOUR_TEXTS.len() }> =
+                    names.iter().copied().collect();
+                for t in menu::COLOUR_TEXTS {
+                    if !colours.contains(&t) {
+                        let _ = colours.push(t);
+                    }
+                }
                 let rows = [
                     ValueRow {
-                        label: pad_screen::menu::STYLE,
-                        value: styles.get(usize::from(style)).copied().unwrap_or(""),
-                        choices: &styles,
+                        label: pad_screen::menu::EFFECT,
+                        value: effects.get(usize::from(effect)).copied().unwrap_or(""),
+                        choices: &effects,
                     },
-                    ValueRow {
-                        label: pad_screen::menu::BLINK_BY,
-                        value: menu::blink_by_text(menu::rumble_at(from, style, by), by),
-                        choices: &menu::BLINK_BY_TEXTS,
-                    },
+                    ValueRow { label: pad_screen::menu::COLOUR, value: shown, choices: &colours },
                 ];
                 let text = menu::speed_text(speed);
                 let level = Level::speed(&text, (speed.min(100) + 5) / 10);
@@ -700,8 +708,6 @@ impl Main {
         unsaved: bool,
     ) -> Result<bool, core::convert::Infallible> {
         let names = menu::led_list_names(page, of);
-        let styles =
-            if let MenuPage::Rumble { from, .. } = page { menu::style_names(from) } else { heapless::Vec::new() };
         let checked = |i: usize| i == usize::from(pick.before);
         let plain = || {
             names.iter().enumerate().map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) })
@@ -709,10 +715,18 @@ impl Main {
         let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LIST_MAX }>) = match of {
             menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
             menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
-            menu::ListOf::RumbleStyles => {
-                let rows = styles.iter().enumerate();
-                let rows = rows.map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) });
-                (&RUMBLE_BAR, pad_screen::menu::STYLE, rows.collect())
+            menu::ListOf::RumbleEffects | menu::ListOf::RumbleColours => {
+                let MenuPage::Rumble { from, effect, colour, .. } = page else { return Ok(false) };
+                let effects = menu::effect_names(from);
+                let colours = menu::colour_names(from, menu::rumble_at(from, effect, colour).plays());
+                let (label, names) = if of == menu::ListOf::RumbleEffects {
+                    (pad_screen::menu::EFFECT, &effects[..])
+                } else {
+                    (pad_screen::menu::COLOUR, &colours[..])
+                };
+                let rows = names.iter().enumerate();
+                let rows = rows.map(|(i, n)| Row { text: n, font: None, tag: "", checked: checked(i) });
+                (&RUMBLE_BAR, label, rows.collect())
             }
             // Each name in its theme's bar font: a font picker.
             menu::ListOf::Themes => {

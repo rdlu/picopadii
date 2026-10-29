@@ -5,7 +5,7 @@
 //! no edit, and only the picked row is kept.
 
 use pad_boards::KeyId;
-use pad_config::{BlinkBy, LedColours, RumbleLeds};
+use pad_config::{BlinkBy, LedColours, Rumble, RumbleColour, SolidColour};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::{Config, Part};
 use pad_rp_host_tests::layer::*;
@@ -82,12 +82,12 @@ const CASES: [Case; 4] = [
         factory: |c| c.global.theme.as_str() == "modern-b",
     },
     Case {
-        of: ListOf::RumbleStyles,
+        of: ListOf::RumbleEffects,
         entry: Entry::Rumble,
         to_row: &[],
         part: Part::Profile,
-        one_down: |c| c.profile.rumble_leds == RumbleLeds::BlinkDim(BlinkBy::Both),
-        factory: |c| c.profile.rumble_leds == RumbleLeds::DEFAULT,
+        one_down: |c| c.profile.rumble == Rumble { blink_by: BlinkBy::Rate, ..Rumble::DEFAULT },
+        factory: |c| c.profile.rumble == Rumble::DEFAULT,
     },
 ];
 
@@ -221,23 +221,26 @@ fn theme_a_pick_keeps_only_its_row() {
     assert_eq!((cfg.global.theme.as_str(), cfg.global.inverted_bar), ("commodore", factory.inverted_bar));
 }
 
-/// The Rumble page: a style pick keeps the style with the profile's
-/// blink, not the page's; the speed changed with Left/Right is dropped at
-/// Back. The preview shows the page.
+/// The Rumble page: an effect pick keeps the effect with the profile's
+/// colour, not the page's; the speed changed with Left/Right is dropped
+/// at Back. The preview shows the page.
 #[test]
 fn rumble_a_pick_keeps_only_its_row() {
     let (mut l, mut cfg) = page_of(Entry::Rumble);
-    // Speed one step down, the blink to the next one, then the style list.
+    // Speed one step down, the colour to Teal, then the effect list one
+    // down: Blink rate.
     presses(&mut l, &mut cfg, &[keys::UP, keys::LEFT, keys::UP, keys::RIGHT, keys::UP, OPEN_LIST, keys::DOWN]);
-    let MenuPage::Rumble { by, .. } = l.menu.page else { panic!("{:?}", l.menu.page) };
-    assert_ne!(by, BlinkBy::Both);
+    let MenuPage::Rumble { colour, .. } = l.menu.page else { panic!("{:?}", l.menu.page) };
+    assert_eq!(colour, 1);
     assert_eq!(l.press(keys::B1, &mut cfg, &ctx()), changed());
-    assert_eq!(cfg.profile.rumble_leds, RumbleLeds::BlinkDim(BlinkBy::Both));
+    let rate = Rumble { blink_by: BlinkBy::Rate, ..Rumble::DEFAULT };
+    assert_eq!(cfg.profile.rumble, rate);
     assert_eq!(cfg.profile.rumble_speed, 50);
-    assert_eq!(l.preview_rumble(), Some(RumblePreview { leds: RumbleLeds::BlinkDim(by), speed: 40 }));
+    let teal = Rumble { colour: RumbleColour::Solid(SolidColour::Teal.code()), ..rate };
+    assert_eq!(l.preview_rumble(), Some(RumblePreview { rumble: teal, speed: 40 }));
     presses(&mut l, &mut cfg, &[keys::B2]);
     assert_eq!((l.menu.page, l.preview_rumble()), (MenuPage::List, None));
-    assert_eq!((cfg.profile.rumble_leds, cfg.profile.rumble_speed), (RumbleLeds::BlinkDim(BlinkBy::Both), 50));
+    assert_eq!((cfg.profile.rumble, cfg.profile.rumble_speed), (rate, 50));
     assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [Part::Profile]);
 }
 

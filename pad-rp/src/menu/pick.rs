@@ -5,25 +5,25 @@
 //! **A pick keeps** (owner, 2026-10-29): A or Start in the list keeps the
 //! picked value at once, with one edit ([`keep_pick`]). The global
 //! settings (the LEDs' effect and colours, the theme) change with one
-//! `edit_global`, the rumble style with one `edit_profile` on the active
-//! profile. The value is unsaved until a save. A back key on the page
+//! `edit_global`, the rumble effect or colour with one `edit_profile`
+//! on the active profile. The value is unsaved until a save. A back key on the page
 //! after that does not drop it. A pick of the value that the setting
 //! has already makes no edit.
 //!
 //! **Only the picked row** is kept. The page's other rows keep their
 //! Left/Right changes as a preview: Start on the page keeps them, a back
 //! key drops them. So a pick never keeps a value that the owner did not
-//! look at in the list. The rumble style keeps the profile's `BlinkBy`
-//! (the Blink by row), not the page's: a style that does not blink in
-//! the profile gives `Both`.
+//! look at in the list. A rumble effect with no `BlinkBy` of its own
+//! (all but Blink, Blink rate and Blink depth) keeps the profile's
+//! `BlinkBy`.
 //!
 //! A back key in the list (Back, B, L3, R3) closes it with the value
 //! from before and changes nothing. L1/R1 do that, then go to the next
 //! group.
 
 use super::{
-    Dir, LedRow, MenuPage, RUMBLE_STYLES, RumbleRow, THEME_LIST_VISIBLE, ThemeRow, VISIBLE, colour_choices, confirms,
-    dir, effect_choices, goes_back, group_key, page_in, page_key, rumble_at, scroll_in, step, theme_at,
+    Dir, LedRow, MenuPage, RumbleRow, THEME_LIST_VISIBLE, ThemeRow, VISIBLE, colour_choices, colour_picks, confirms,
+    dir, effect_choices, effect_picks, goes_back, group_key, page_in, page_key, rumble_at, scroll_in, step, theme_at,
 };
 use crate::config::Config;
 use crate::layer::{Ctx, Layer, Outcome};
@@ -39,15 +39,17 @@ pub enum ListOf {
     Colours,
     /// The build's themes (`Ctx::themes`).
     Themes,
-    /// [`rumble_styles`] of the Rumble page's `from`.
-    RumbleStyles,
+    /// [`effect_picks`] of the Rumble page's `from`.
+    RumbleEffects,
+    /// [`colour_picks`] of the Rumble page's `from`.
+    RumbleColours,
 }
 
 impl ListOf {
     /// The lines that show at once: the scroll window and an L2/R2 page.
     pub const fn visible(self) -> u8 {
         match self {
-            ListOf::Effects | ListOf::Colours | ListOf::RumbleStyles => VISIBLE,
+            ListOf::Effects | ListOf::Colours | ListOf::RumbleEffects | ListOf::RumbleColours => VISIBLE,
             ListOf::Themes => THEME_LIST_VISIBLE,
         }
     }
@@ -79,9 +81,10 @@ impl MenuPage {
                 ThemeRow::Theme => Some((ListOf::Themes, at, themes)),
                 ThemeRow::Bar | ThemeRow::Sidebar => None,
             },
-            MenuPage::Rumble { row, style, .. } => match row {
-                RumbleRow::Style => Some((ListOf::RumbleStyles, style, RUMBLE_STYLES)),
-                RumbleRow::Blink | RumbleRow::Speed => None,
+            MenuPage::Rumble { row, from, effect, colour, .. } => match row {
+                RumbleRow::Effect => Some((ListOf::RumbleEffects, effect, effect_picks(from).len())),
+                RumbleRow::Colour => Some((ListOf::RumbleColours, colour, colour_picks(from).len())),
+                RumbleRow::Speed => None,
             },
             MenuPage::List
             | MenuPage::Profiles { .. }
@@ -108,8 +111,11 @@ impl MenuPage {
             MenuPage::Theme { row: ThemeRow::Theme, bar, sidebar, .. } => {
                 MenuPage::Theme { row: ThemeRow::Theme, at: v, bar, sidebar }
             }
-            MenuPage::Rumble { row: RumbleRow::Style, from, by, speed, .. } => {
-                MenuPage::Rumble { row: RumbleRow::Style, from, style: v, by, speed }
+            MenuPage::Rumble { row: RumbleRow::Effect, from, colour, speed, .. } => {
+                MenuPage::Rumble { row: RumbleRow::Effect, from, effect: v, colour, speed }
+            }
+            MenuPage::Rumble { row: RumbleRow::Colour, from, effect, speed, .. } => {
+                MenuPage::Rumble { row: RumbleRow::Colour, from, effect, colour: v, speed }
             }
             page => page,
         }
@@ -193,18 +199,24 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
             }
             ThemeRow::Bar | ThemeRow::Sidebar => return false,
         },
-        MenuPage::Rumble { row, from, style, .. } => match row {
-            RumbleRow::Style => {
-                // The profile's blink, not the page's: only the picked row.
-                let by = cfg.profile.rumble_leds.blink().unwrap_or_default();
-                let v = rumble_at(from, style, by);
-                if cfg.profile.rumble_leds == v {
-                    return false;
+        MenuPage::Rumble { row, from, effect, colour, .. } => {
+            // Only the picked row: the other part stays the profile's.
+            let p = cfg.profile.rumble;
+            let picked = rumble_at(from, effect, colour);
+            let v = match row {
+                // A pick with no `BlinkBy` of its own keeps the profile's.
+                RumbleRow::Effect => {
+                    let by = effect_picks(from).get(usize::from(effect)).and_then(|e| e.by).unwrap_or(p.blink_by);
+                    pad_config::Rumble { effect: picked.effect, blink_by: by, ..p }
                 }
-                cfg.edit_profile(|p| p.rumble_leds = v);
+                RumbleRow::Colour => pad_config::Rumble { colour: picked.colour, ..p },
+                RumbleRow::Speed => return false,
+            };
+            if p == v {
+                return false;
             }
-            RumbleRow::Blink | RumbleRow::Speed => return false,
-        },
+            cfg.edit_profile(|p| p.rumble = v);
+        }
         MenuPage::List
         | MenuPage::Profiles { .. }
         | MenuPage::InputMode { .. }

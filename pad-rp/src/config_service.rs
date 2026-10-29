@@ -74,7 +74,7 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{LedChoice, RumbleLeds, Sidebar};
+use pad_config::{LedChoice, Rumble, Sidebar};
 use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
@@ -199,8 +199,8 @@ pub struct LayerView {
     pub present: u16,
     pub names: [Name; pad_config::MAX_PROFILES],
     pub settings: pad_core::Settings,
-    /// The active profile's rumble style (the menu list's Rumble value).
-    pub rumble_leds: RumbleLeds,
+    /// The active profile's rumble (the menu list's Rumble value: the effect).
+    pub rumble: Rumble,
 }
 
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
@@ -214,7 +214,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     present: 1,
     names: [Name::EMPTY; pad_config::MAX_PROFILES],
     settings: pad_core::Settings::new(),
-    rumble_leds: RumbleLeds::DEFAULT,
+    rumble: Rumble::DEFAULT,
 }));
 
 /// The screen's read, each frame.
@@ -310,7 +310,7 @@ struct LightsKey {
     /// theme.
     presets: (Option<u32>, Option<u32>),
     pin_map: PinMap,
-    rumble_leds: RumbleLeds,
+    rumble: Rumble,
     rumble_speed: u8,
     /// The menu's Rumble page previews (owner, 2026-10-29).
     rumble_preview: bool,
@@ -349,7 +349,7 @@ impl State {
     }
 
     /// Hands the lights a new [`LightsConfig`] when the effect, the
-    /// colours, a preset they read, the pin map, `rumble_leds`,
+    /// colours, a preset they read, the pin map, the rumble effect,
     /// `rumble_speed` or the Rumble page's preview changed
     /// (M3 part C; round 18: the effect and the colours are two
     /// choices): after each wake, so every path that changes one (a
@@ -363,9 +363,8 @@ impl State {
         let choice = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
         let (colours_slot, effect_slot) = (choice.colours.preset(), choice.effect.preset());
         let presets = (colours_slot.and_then(|n| svc.preset_hash(n)), effect_slot.and_then(|n| svc.preset_hash(n)));
-        let (rumble_leds, rumble_speed, rumble_preview) =
-            lights_input::rumble_choice(profile, self.layer.preview_rumble());
-        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble_leds, rumble_speed, rumble_preview };
+        let (rumble, rumble_speed, rumble_preview) = lights_input::rumble_choice(profile, self.layer.preview_rumble());
+        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble, rumble_speed, rumble_preview };
         if self.lights == Some(key) {
             return;
         }
@@ -388,7 +387,7 @@ impl State {
             colours: choice.colours,
             preset,
             pin_map: key.pin_map,
-            rumble_leds: key.rumble_leds,
+            rumble: key.rumble,
             rumble_speed: key.rumble_speed,
             rumble_preview: key.rumble_preview,
         });
@@ -464,7 +463,7 @@ impl State {
             present: ctx.present,
             names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),
             settings: cfg.profile.settings,
-            rumble_leds: cfg.profile.rumble_leds,
+            rumble: cfg.profile.rumble,
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
