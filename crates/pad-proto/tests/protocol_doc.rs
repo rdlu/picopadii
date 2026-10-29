@@ -127,6 +127,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::FactoryReset(FactoryReset::default()),
         Request::ClearLedPreset(ClearLedPreset::default()),
         Request::ListLedPresets(ListLedPresets::default()),
+        Request::ListChoices(ListChoices::default()),
     ]
 }
 
@@ -194,6 +195,7 @@ fn ep0_requests() {
         Ep0Op::Events(Events::default()),
         Ep0Op::InputState,
         Ep0Op::ListLedPresets(ListLedPresets::default()),
+        Ep0Op::ListChoices(ListChoices::default()),
         Ep0Op::Submit,
         Ep0Op::Collect { seq: 1 },
     ];

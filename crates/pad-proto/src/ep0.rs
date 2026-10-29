@@ -9,6 +9,7 @@
 //! | `0xC0` IN | `0x70` | `0x7004` Events | `since` seq | reply frame |
 //! | `0xC0` IN | `0x70` | `0x7005` InputState | 0 | reply frame |
 //! | `0xC0` IN | `0x70` | `0x7014` ListLedPresets | first slot | reply frame |
+//! | `0xC0` IN | `0x70` | `0x7015` ListChoices | kind, first entry << 8 | reply frame |
 //! | `0x40` OUT | `0x70` | `0x7020` Submit | 0 | request frame |
 //! | `0xC0` IN | `0x70` | `0x7021` Collect | seq | reply frame |
 //!
@@ -23,7 +24,7 @@
 //!
 //! [`MAX_FRAME_LEN`]: crate::frame::MAX_FRAME_LEN
 
-use crate::msg::{Events, Hello, InputState, ListLedPresets, ListProfiles, Status};
+use crate::msg::{Events, Hello, InputState, ListChoices, ListLedPresets, ListProfiles, Status};
 use crate::usb::{REQUEST, REQUEST_TYPE_IN, REQUEST_TYPE_OUT, WINDEX_TAG};
 
 /// The low byte of `wIndex`. A direct read's op is its message ID.
@@ -35,6 +36,7 @@ pub enum Ep0Op {
     Events(Events),
     InputState,
     ListLedPresets(ListLedPresets),
+    ListChoices(ListChoices),
     /// OUT: one request frame (§8.2, submit then collect).
     Submit,
     /// IN: the reply to `seq`, or a Pending frame.
@@ -89,6 +91,10 @@ impl Ep0Op {
                     [first, 0] => Some(Self::ListLedPresets(ListLedPresets { first })),
                     _ => None,
                 },
+                21 => {
+                    let [kind, first] = v.to_le_bytes();
+                    Some(Self::ListChoices(ListChoices { kind, first }))
+                }
                 OP_COLLECT => Some(Self::Collect { seq: v }),
                 _ => None,
             },
@@ -107,6 +113,7 @@ impl Ep0Op {
             Self::Events(e) => (4, e.since),
             Self::InputState => (5, 0),
             Self::ListLedPresets(l) => (20, l.first as u16),
+            Self::ListChoices(l) => (21, u16::from_le_bytes([l.kind, l.first])),
             Self::Submit => (OP_SUBMIT, 0),
             Self::Collect { seq } => (OP_COLLECT, seq),
         };
@@ -125,6 +132,7 @@ impl Ep0Op {
             Self::Events(e) => Some(R::Events(e)),
             Self::InputState => Some(R::InputState(InputState {})),
             Self::ListLedPresets(l) => Some(R::ListLedPresets(l)),
+            Self::ListChoices(l) => Some(R::ListChoices(l)),
             Self::Submit | Self::Collect { .. } => None,
         }
     }

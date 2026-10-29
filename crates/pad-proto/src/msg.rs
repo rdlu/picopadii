@@ -65,6 +65,19 @@ pub struct ListLedPresets {
     pub first: u8,
 }
 
+/// The choices of one kind that this firmware has (owner, 2026-10-29:
+/// the pad describes its choices), from entry `first` on. `kind` is an
+/// open code ([`ChoiceKind`]); a kind this firmware does not have gives
+/// an empty list with `total` 0. On EP0 `wValue` is `kind | first << 8`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ListChoices {
+    #[n(0)]
+    pub kind: u8,
+    #[n(1)]
+    pub first: u8,
+}
+
 // --- submit, then collect -------------------------------------------------
 
 /// A section on the channel. CBOR: `[code]` or `[code, slot]`.
@@ -385,6 +398,14 @@ pub struct HelloReply<'a> {
     /// Custom LED preset slots: 16 (pad-config's `MAX_LED_PRESETS`).
     #[n(17)]
     pub led_preset_count: u8,
+    /// The most changed sections that the RAM config holds unsaved
+    /// (2026-10-29). Not set: an older pad (16 there).
+    #[n(18)]
+    pub unsaved_sections: Option<u8>,
+    /// The most sections in one transaction (2026-10-29). Not set: an
+    /// older pad (40 there).
+    #[n(19)]
+    pub staged_sections: Option<u8>,
 }
 
 /// The first four fields of `HelloReply`, which every major version keeps
@@ -470,10 +491,12 @@ pub enum Cap {
     /// The custom LED presets: the `LedPreset` section, `ClearLedPreset`,
     /// `ListLedPresets`.
     LedPresets = 13,
+    /// `ListChoices`: the pad lists its choices (owner, 2026-10-29).
+    Choices = 14,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 14] = [
+    pub const ALL: [Cap; 15] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -488,6 +511,7 @@ impl Cap {
         Self::FactoryReset,
         Self::ModelData,
         Self::LedPresets,
+        Self::Choices,
     ];
 }
 
@@ -646,6 +670,91 @@ pub struct LedPresetList {
     /// The first slot not looked at, when the reply was full: ask again
     /// from there.
     #[n(1)]
+    pub next: Option<u8>,
+}
+
+/// A kind of choice list ([`ListChoices`]): an open code. A later
+/// firmware adds kinds (the LED effects, the colour sets); a code is
+/// never used again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChoiceKind {
+    /// pad-config's `RumbleEffect`s: code, name, `params` (bit flags:
+    /// 1 the colour, 2 `blink_by`, 4 the rumble speed) and, when it has
+    /// one, `colour` (its own `SolidColour` code).
+    RumbleEffects,
+    /// pad-config's `SolidColour`s: code, name, `rgb`.
+    RumbleColours,
+}
+
+impl ChoiceKind {
+    pub const ALL: [ChoiceKind; 2] = [Self::RumbleEffects, Self::RumbleColours];
+
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::RumbleEffects => 0,
+            Self::RumbleColours => 1,
+        }
+    }
+
+    /// `None` for a kind this firmware does not have.
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::RumbleEffects),
+            1 => Some(Self::RumbleColours),
+            _ => None,
+        }
+    }
+}
+
+/// The most entries in one [`ChoiceList`]: the longest reply fits a
+/// frame (a host test).
+pub const MAX_CHOICES: usize = 8;
+
+/// One entry in [`ChoiceList`]. The parts after `name` depend on the
+/// kind ([`ChoiceKind`]); a host skips a part it does not know.
+#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ChoiceEntry {
+    /// The code that the config field takes.
+    #[n(0)]
+    pub code: u8,
+    /// The name to show, at most 16 bytes.
+    #[n(1)]
+    pub name: Name,
+    /// The parameters the choice uses: bit flags (pad-config's
+    /// `leds::rumble::params`).
+    #[n(2)]
+    pub params: Option<u8>,
+    /// The colour, `0xRRGGBB`.
+    #[n(3)]
+    pub rgb: Option<pad_config::Rgb>,
+    /// The choice's own colour, a `SolidColour` code: what it shows when
+    /// the profile names no colour. Not set: no colour.
+    #[n(4)]
+    pub colour: Option<u8>,
+    /// The stable key (kebab-case, at most 16 bytes): the string of a
+    /// host's profile file. It never changes once it is out; the name
+    /// can.
+    #[n(5)]
+    pub key: Name,
+}
+
+/// The reply to `ListChoices`: the entries of `kind` from `first` on, in
+/// the order a menu shows them.
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ChoiceList {
+    #[n(0)]
+    pub kind: u8,
+    /// The number of entries of this kind (0: the pad does not have the
+    /// kind).
+    #[n(1)]
+    pub total: u8,
+    #[n(2)]
+    pub entries: List<ChoiceEntry, MAX_CHOICES>,
+    /// The first entry not sent, when the reply was full: ask again from
+    /// there.
+    #[n(3)]
     pub next: Option<u8>,
 }
 

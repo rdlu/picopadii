@@ -33,6 +33,7 @@ pub mod id {
     pub const FACTORY_RESET: u8 = 18;
     pub const CLEAR_LED_PRESET: u8 = 19;
     pub const LIST_LED_PRESETS: u8 = 20;
+    pub const LIST_CHOICES: u8 = 21;
 }
 
 /// A request, host to pad.
@@ -58,6 +59,7 @@ pub enum Request<'a> {
     FactoryReset(FactoryReset),
     ClearLedPreset(ClearLedPreset),
     ListLedPresets(ListLedPresets),
+    ListChoices(ListChoices),
 }
 
 /// A reply, pad to host.
@@ -71,6 +73,7 @@ pub enum Reply<'a> {
     InputState(InputStateReply),
     GetSection(SectionData<'a>),
     ListLedPresets(LedPresetList),
+    ListChoices(ChoiceList),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -146,6 +149,7 @@ impl<'a> Request<'a> {
             Self::FactoryReset(_) => id::FACTORY_RESET,
             Self::ClearLedPreset(_) => id::CLEAR_LED_PRESET,
             Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
+            Self::ListChoices(_) => id::LIST_CHOICES,
         }
     }
 
@@ -160,6 +164,7 @@ impl<'a> Request<'a> {
                 | Self::Events(_)
                 | Self::InputState(_)
                 | Self::ListLedPresets(_)
+                | Self::ListChoices(_)
         )
     }
 
@@ -186,6 +191,7 @@ impl<'a> Request<'a> {
             Self::FactoryReset(b) => write(self.id(), b, buf),
             Self::ClearLedPreset(b) => write(self.id(), b, buf),
             Self::ListLedPresets(b) => write(self.id(), b, buf),
+            Self::ListChoices(b) => write(self.id(), b, buf),
         }
     }
 
@@ -215,6 +221,7 @@ impl<'a> Request<'a> {
             id::FACTORY_RESET => Self::FactoryReset(body(d)?),
             id::CLEAR_LED_PRESET => Self::ClearLedPreset(body(d)?),
             id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
+            id::LIST_CHOICES => Self::ListChoices(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -248,6 +255,7 @@ impl<'a> Reply<'a> {
             Self::InputState(_) => id::INPUT_STATE,
             Self::GetSection(_) => id::GET_SECTION,
             Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
+            Self::ListChoices(_) => id::LIST_CHOICES,
             Self::Done { to, .. } => *to,
         }
     }
@@ -267,6 +275,7 @@ impl<'a> Reply<'a> {
             Self::InputState(b) => write(self.id(), b, buf),
             Self::GetSection(b) => write(self.id(), b, buf),
             Self::ListLedPresets(b) => write(self.id(), b, buf),
+            Self::ListChoices(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -285,6 +294,7 @@ impl<'a> Reply<'a> {
             id::INPUT_STATE => Self::InputState(body(d)?),
             id::GET_SECTION => Self::GetSection(body(d)?),
             id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
+            id::LIST_CHOICES => Self::ListChoices(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

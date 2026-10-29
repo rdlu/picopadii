@@ -62,7 +62,8 @@ pub enum Code {
     /// `ErrorKind::UnknownModel`.
     UnknownModel = 206,
     /// An enum code this firmware does not know in a field it needs (a
-    /// mode in `SetMode`).
+    /// mode in `SetMode`, a rumble effect or colour in a written profile:
+    /// `ErrorKind::UnknownCode`).
     UnknownCode = 207,
     /// `Apply`: the CRC-32 of the staged bytes is not the host's.
     BadCrc = 208,
@@ -255,6 +256,7 @@ pub const fn config_code(kind: ErrorKind) -> Code {
         ErrorKind::TooLong { .. } => Code::TooLong,
         ErrorKind::TooMany { .. } => Code::TooMany,
         ErrorKind::UnknownModel => Code::UnknownModel,
+        ErrorKind::UnknownCode => Code::UnknownCode,
         ErrorKind::NoPreset => Code::NoPreset,
         ErrorKind::LearnAtPlugIn => Code::Invalid,
     }

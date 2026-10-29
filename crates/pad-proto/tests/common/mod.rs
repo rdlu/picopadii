@@ -67,6 +67,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::FactoryReset(_) => "factory-reset",
         Request::ClearLedPreset(_) => "clear-led-preset",
         Request::ListLedPresets(_) => "list-led-presets",
+        Request::ListChoices(_) => "list-choices",
     }
 }
 
@@ -80,6 +81,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::InputState(_) => "input-state-reply",
         Reply::GetSection(_) => "section-data",
         Reply::ListLedPresets(_) => "led-preset-list",
+        Reply::ListChoices(_) => "choice-list",
         Reply::Done { .. } => "done",
     }
 }
@@ -107,6 +109,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ("FactoryReset", "factory-reset-body"),
     ("ClearLedPreset", "clear-led-preset-body"),
     ("ListLedPresets", "list-led-presets-body"),
+    ("ListChoices", "list-choices-body"),
     ("Error", "error-body"),
     ("HelloReply", "hello-reply-body"),
     ("HelloHead", "hello-head-body"),
@@ -121,6 +124,8 @@ pub const TYPES: &[(&str, &str)] = &[
     ("SectionData", "section-data-body"),
     ("LedPresetList", "led-preset-list-body"),
     ("LedPresetEntry", "led-preset-entry"),
+    ("ChoiceList", "choice-list-body"),
+    ("ChoiceEntry", "choice-entry"),
     ("SectionRef", "section-ref"),
     ("Done", "done-body"),
     ("SlotHash", "slot-hash"),
@@ -146,6 +151,9 @@ pub const TYPES: &[(&str, &str)] = &[
     ("OldLedSetting", "old-led-setting"),
     ("RumbleLeds", "rumble-leds"),
     ("BlinkBy", "blink-by"),
+    ("RumbleEffect", "rumble-effect"),
+    ("SolidColour", "solid-colour"),
+    ("RumbleRecord", "rumble-record"),
     ("Rgb", "rgb"),
     ("LedPresetRecord", "led-preset"),
 ];
@@ -237,6 +245,8 @@ pub fn hello_reply() -> HelloReply<'static> {
         name_len: NAME_LEN as u8,
         staging_len: 2048,
         led_preset_count: MAX_LED_PRESETS as u8,
+        unsaved_sections: Some(16),
+        staged_sections: Some(40),
     }
 }
 
@@ -287,6 +297,9 @@ pub fn samples() -> Vec<Sample> {
         req("put-led-preset", Request::Put(Put { section: SectionRef::LedPreset(3), offset: 0, bytes: preset })),
         req("clear-led-preset", Request::ClearLedPreset(ClearLedPreset { slot: 3 })),
         req("list-led-presets", Request::ListLedPresets(ListLedPresets { first: 0 })),
+        // The pad describes its choices (2026-10-29).
+        req("list-choices", Request::ListChoices(ListChoices { kind: 0, first: 0 })),
+        req("list-choices-colours", Request::ListChoices(ListChoices { kind: 1, first: 4 })),
         // The firmware side of part C: a switch that drops the unsaved
         // changes, confirmed with the token of a 307.
         req(
@@ -542,6 +555,14 @@ pub fn samples() -> Vec<Sample> {
                 },
                 next: None,
             }),
+        ),
+        // The pad's choice lists (2026-10-29): every kind, and a kind it
+        // does not have.
+        rep("choice-list", Reply::ListChoices(pad_proto::choices::list(ListChoices { kind: 0, first: 0 }))),
+        rep("choice-list-colours", Reply::ListChoices(pad_proto::choices::list(ListChoices { kind: 1, first: 0 }))),
+        rep(
+            "choice-list-unknown-kind",
+            Reply::ListChoices(pad_proto::choices::list(ListChoices { kind: 9, first: 0 })),
         ),
         rep(
             "error-preset-in-use",

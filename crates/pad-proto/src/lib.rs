@@ -13,6 +13,7 @@
 //! - [`model`]: the model data, for a host to draw the pad.
 //! - [`error`]: the error codes.
 //! - [`ignored`]: the fields of a write that this firmware does not know.
+//! - [`choices`]: the choice lists that `ListChoices` answers.
 //! - [`reader`]: a host joins the parts of a section.
 //!
 //! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
@@ -31,6 +32,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod choices;
 pub mod envelope;
 pub mod ep0;
 pub mod error;

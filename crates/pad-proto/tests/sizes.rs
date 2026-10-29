@@ -69,6 +69,24 @@ fn the_largest_messages_fit_a_frame() {
                 name_len: u8::MAX,
                 staging_len: u16::MAX,
                 led_preset_count: u8::MAX,
+                unsaved_sections: Some(u8::MAX),
+                staged_sections: Some(u8::MAX),
+            })),
+        ),
+        (
+            "ChoiceList",
+            len_rep(Reply::ListChoices(ChoiceList {
+                kind: u8::MAX,
+                total: u8::MAX,
+                entries: list(ChoiceEntry {
+                    code: u8::MAX,
+                    name: text(),
+                    params: Some(u8::MAX),
+                    rgb: Some(pad_config::Rgb(u32::MAX)),
+                    colour: Some(u8::MAX),
+                    key: text(),
+                }),
+                next: Some(u8::MAX),
             })),
         ),
         (

@@ -28,10 +28,11 @@ request = hello / status / list-profiles / events / input-state /
           get-section / begin / put / apply / save / revert /
           clear-profile / set-profile-meta / set-profile /
           clear-game-slot / set-mode / restart / factory-reset /
-          clear-led-preset / list-led-presets
+          clear-led-preset / list-led-presets / list-choices
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
-        input-state-reply / section-data / led-preset-list / done
+        input-state-reply / section-data / led-preset-list / choice-list /
+        done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -56,6 +57,8 @@ factory-reset = [18, factory-reset-body]
 clear-led-preset = [19, clear-led-preset-body]
 ; A direct read (on EP0 wIndex 0x7014, the first slot in wValue).
 list-led-presets = [20, list-led-presets-body]
+; A direct read (on EP0 wIndex 0x7015, wValue kind | first << 8).
+list-choices = [21, list-choices-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -65,6 +68,7 @@ event-batch = [4, event-batch-body]
 input-state-reply = [5, input-state-reply-body]
 section-data = [6, section-data-body]
 led-preset-list = [20, led-preset-list-body]
+choice-list = [21, choice-list-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset).
 done = [7..19, done-body]
 
@@ -138,9 +142,40 @@ turbo-rate = 2..30
 ; code 12 is the zen cycle ([12]; the factory quick table has it on R3).
 zen-tap = bool
 ;
-; Rumble as light (M3 part E; blinks since round 18): the profile
-; record's field 12 is rumble-leds (not set: [3, 0], blink off, both;
-; before round 18 not set was dim, now written [1]). [0] off: the lights
+; Rumble as light (2026-10-29: the effect and the colour as two
+; choices): the profile record's field 16 is rumble-record, a map of
+; numbered parts, each optional; a reader skips a part it does not know.
+; 0 effect: an open rumble-effect code (not set: 3, blink); 1 colour: an
+; open solid-colour code; 2 rgb: an exact colour, it wins over 1 (1 and
+; 2 not set: the effect's own colour: teal for colour, white for
+; lightning, none for blink); 3 blink-by (not set: both). A write sets
+; only the parts that differ from not set, and never both 1 and 2. A
+; write with a code the pad does not know fails with 207 (the path
+; profile[n].rumble.effect or .colour); a stored unknown code is kept
+; and plays blink (teal for a colour). The pad lists the codes it knows
+; (list-choices, kinds 0 and 1). The parameters of each effect: the
+; colour for colour, blink and lightning; blink-by for blink and
+; blink-dim; the rumble speed for all but off, dim and colour.
+rumble-effect = &(off: 0, dim: 1, colour: 2, blink: 3, blink-dim: 4,
+                  fast-rainbow: 5, fast-chase: 6, earthquake: 7,
+                  lightning: 8, fire: 9, glacier-melt: 10)
+solid-colour = &(teal: 0, white: 1, red: 2, orange: 3, yellow: 4, green: 5,
+                 cyan: 6, blue: 7, indigo: 8, purple: 9, pink: 10)
+rumble-record = {
+  ? 0: u8,                    ; effect: a rumble-effect code (open)
+  ? 1: u8,                    ; colour: a solid-colour code (open)
+  ? 2: uint,                  ; rgb: 0xRRGGBB, 24 bits
+  ? 3: blink-by,
+  extra
+}
+;
+; Old (read only since 2026-10-29): the profile record's field 12 is
+; rumble-leds. Field 16 wins; a write leaves 12 out. It maps to field
+; 16: off, dim and colour the same (a colour that is a solid colour
+; exactly gives its code); blink off: blink; blink dim: blink-dim; blink
+; colour: blink with the rgb; blink set: blink with the set's nearest
+; solid colour; fast rainbow and chase: fast-rainbow and fast-chase;
+; fast ripple: earthquake. Before 2026-10-29: [0] off: the lights
 ; ignore rumble; [1] dim: darker as the rumble gets stronger, off at full;
 ; [2, rgb] colour: toward the colour by the rumble level; [3, by] blink
 ; on and off; [4, by] blink full and dim, same colours; [5, by, rgb] blink
@@ -218,6 +253,8 @@ restart-body = { 0: restart-target, extra }       ; into
 factory-reset-body = { ? 0: u32, extra }          ; confirm_token
 clear-led-preset-body = { 0: slot, extra }        ; refused (216) while a field names it
 list-led-presets-body = { 0: u8, extra }          ; first slot
+; kind: an open code (0 rumble effects, 1 rumble colours); first entry.
+list-choices-body = { 0: u8, 1: u8, extra }
 
 ; --- reply bodies ---------------------------------------------------------
 
@@ -253,6 +290,8 @@ hello-reply-body = {
   15: u8,                     ; name_len
   16: u16,                    ; staging_len
   17: u8,                     ; led_preset_count: custom LED preset slots (16)
+  ? 18: u8,                   ; unsaved_sections: the most changed sections held unsaved
+  ? 19: u8,                   ; staged_sections: the most sections in one transaction
   extra
 }
 
@@ -322,6 +361,28 @@ section-data-body = {
 ; the host stores it and never computes it.
 led-preset-entry = { 0: slot, 1: name, 2: u32, extra }        ; slot, name, hash
 led-preset-list-body = { 0: [0*16 led-preset-entry], ? 1: u8, extra }  ; entries, next
+
+; The pad describes its choices (2026-10-29). An entry: the code a config
+; field takes, the name to show, then parts by kind. Kind 0 (rumble
+; effects): 2 params (bit flags: 1 the colour, 2 blink-by, 4 the rumble
+; speed) and, when it has one, 4 its own solid-colour code. Kind 1
+; (rumble colours): 3 the rgb. A kind the pad does not have: total 0.
+choice-entry = {
+  0: u8,                      ; code
+  1: name,
+  ? 2: u8,                    ; params
+  ? 3: uint,                  ; rgb, 0xRRGGBB
+  ? 4: u8,                    ; own colour: a solid-colour code
+  5: name,                    ; key: stable, kebab-case
+  extra
+}
+choice-list-body = {
+  0: u8,                      ; kind
+  1: u8,                      ; total: the entries of this kind
+  2: [0*8 choice-entry],      ; from first on
+  ? 3: u8,                    ; next: the first entry not sent
+  extra
+}
 
 effect = &(live: 0, needs-restart: 1, reenumerates: 2)
 ; ignored: profile[3].#9 (an unknown field), profile[3].map[18] (a key

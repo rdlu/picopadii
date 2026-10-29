@@ -73,6 +73,7 @@ that is not the channel's.
 | `0x7004` | IN | `since` seq | `Events` |
 | `0x7005` | IN | 0 | `InputState` |
 | `0x7014` | IN | the first slot | `ListLedPresets` |
+| `0x7015` | IN | the kind, the first entry × 256 | `ListChoices` |
 | `0x7020` | OUT | 0 | Submit: one request frame |
 | `0x7021` | IN | seq | Collect: the reply frame, or a Pending frame |
 
@@ -141,6 +142,7 @@ token of the error in brackets.
 | 18 | `FactoryReset { confirm_token }` | `Done` | submit | `confirm_token` (305) |
 | 19 | `ClearLedPreset { slot }` | `Done` | submit | |
 | 20 | `ListLedPresets { first }` | `LedPresetList { entries: [{ slot, name, hash }], next }` | direct | |
+| 21 | `ListChoices { kind, first }` | `ChoiceList { kind, total, entries: [{ code, name, params, rgb, colour, key }], next }` | direct | |
 
 Notes on the requests:
 
@@ -161,6 +163,21 @@ Notes on the requests:
   reply, or after 100 ms. It takes no confirm token.
 - **`ClearProfile`** of the active slot fails with `200`.
   **`ClearLedPreset`** fails with `216` while a field names the slot.
+- **`ListChoices { kind, first }`** (2026-10-29): the pad describes its
+  choices, so a host builds its menus from the pad and a new choice is
+  a firmware change only. `kind` is an open code: `0` the rumble
+  effects (profile field 16, part 0), `1` the rumble colours (part 1).
+  Each entry has the `code` that the field takes and the `name` to
+  show. Kind 0 adds `params` (bit flags: `1` the effect uses the
+  colour, `2` `blink_by`, `4` the rumble speed) and `colour` (the
+  effect's own solid-colour code, when it has one; an effect with the
+  colour flag and no own colour also has "no colour" as a choice). Kind
+  1 adds `rgb`. Every entry has a `key`: a stable kebab-case string
+  (`blink-dim`, `glacier-melt`, `teal`) that a host keeps in its files;
+  it never changes once it is out, and the `name` can. At most 8
+  entries in a reply; `next` is the first entry not sent. A kind that the pad does not have gives `total` 0 and
+  no entries, not an error. Later kinds (the LED effects, the colour
+  sets) take new codes.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
   A preset's hash is the CRC-32 of its section bytes. A host stores the
   pad's hash and never computes one.
@@ -194,6 +211,8 @@ and `config_gen` in each part, else start again from offset 0.
 | 15 | `name_len` | `u8` | The longest name in bytes: 16. |
 | 16 | `staging_len` | `u16` | The most bytes one transaction can stage. |
 | 17 | `led_preset_count` | `u8` | Custom LED preset slots: 16. |
+| 18 | `unsaved_sections` | `u8`, optional | The most changed sections that the RAM config holds unsaved: 16. Not set: an older pad. |
+| 19 | `staged_sections` | `u8`, optional | The most sections in one transaction: 40. Not set: an older pad. |
 
 ## StatusReply
 
@@ -280,7 +299,7 @@ A code is never used again. 104 and 108 are not used.
 | 204 | `TooLong` | A text over its limit. The pad never cuts a text. |
 | 205 | `TooMany` | Too many entries. |
 | 206 | `UnknownModel` | Not a model of this board. |
-| 207 | `UnknownCode` | An enum code that the request needs and the pad does not know. |
+| 207 | `UnknownCode` | An enum code that the request needs and the pad does not know: a mode in `SetMode`, a rumble effect or colour in a written profile (the text has the path). |
 | 208 | `BadCrc` | `Apply`: the CRC-32 is not the host's. |
 | 209 | `BadLength` | `Apply`: the length is not the host's, or a section is too long. |
 | 210 | `BadOffset` | A `Put` out of order, or a `GetSection` past the end. |
@@ -327,6 +346,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 11 | `FactoryReset` | `FactoryReset`. |
 | 12 | `ModelData` | `GetSection` of section `[4]`. |
 | 13 | `LedPresets` | Section `[6, n]`, `ClearLedPreset`, `ListLedPresets`. |
+| 14 | `Choices` | `ListChoices`. |
 
 ## Events
 
