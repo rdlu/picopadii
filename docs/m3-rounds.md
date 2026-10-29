@@ -617,3 +617,29 @@ event device in XInput), effect 4 (about 128 on one motor for 5 s).
 | R4. Speed | `padctl set profile 0 rumble_effect=fire rumble_speed=0 --no-save`, preview in the menu; then `rumble_speed=100` | at 0 the flicker is slow; at 100 fast. The same for Glacier and Lightning |
 | T1. Frame time (optional) | flash `pad-rp-rp2040-m1-lights-time.uf2`; Rumble page open (the preview) on each new effect for 10 s | the profile bar's `LED <a>/<b>us`: `a` under 1 000 for Lightning, Fire and Glacier; Earthquake under 2 000 |
 | K1. Drop it | `cargo run -q -p padctl -- revert`, or plug out and in | the values of O1 again; unsaved none |
+
+### Rumble effects and colours, and the list pick: results (2026-10-29, build 52b3fe3)
+
+The pad came back after the flash with the same settings, profiles and
+presets (only the counters started again).
+
+| Step | Result |
+|---|---|
+| O1. The old value | pass: P2's fast ripple read as `earthquake`; P3 kept its blink colour #3C78FF; the others `blink` |
+| M1–M7. The page and the effects | pass |
+| M8. Keep | pass on the second try (Lightning, Red, 80; profile slot 0 unsaved). On the first try the owner had changed more and saved, so the read-back showed other values: not a fault |
+| M9. A pick keeps one row | pass: the colour Teal kept, the effect stayed Lightning |
+| R1. Lightning, real rumble | pass |
+| R2. Fire, strong and weak | pass |
+| R3. Glacier melt | pass |
+| R3. Earthquake | **fail: "similar"** at 15 % and 100 % (`tools/rumble.py`). The strength set only the shake depth; the fast ripple looks the same at every strength. Fix in progress |
+| R4. Speed (Fire, 0 and 100) | pass |
+| P1, P2, P8, P9. A list pick keeps | pass |
+| K1. Drop it | `padctl revert`: done |
+
+fftest is not a strength test for the lights: its effect 4 is the heavy
+motor at 50 %, its effect 5 the light motor at 75 %, and the lights use
+the stronger motor. `tools/rumble.py` plays an exact strength.
+
+P1's saved rumble is blink, orange, by depth, speed 100: the owner
+saved it during M8's first try.
