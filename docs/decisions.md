@@ -41,6 +41,18 @@ only) and clears it after the game.
     ("LP - Low Punch") for a list;
   - the game screen is a section of the game slot (RAM only, about
     2 KB), so it costs no flash; stored profiles do not carry it yet.
+  gamepadii's review (the same day), for the design:
+  - give each font's character set and the glyph for a missing
+    character, so gamepadii can warn before it sends text;
+  - state the logo's bit layout (rows first, MSB the left pixel, each
+    row padded to a byte?) and the logo area in each layout;
+  - key the action labels by the action (`Button` position, `KeyAction`),
+    not by the key ID, so one game profile fits every model; state the
+    byte limits of the short and the long form;
+  - the section is over `MAX_SECTION_LEN` (600 B): it needs its own
+    limit (it fits `staging_len`);
+  - a hash of the game screen in `Status` or `ListProfiles`, so a
+    launcher skips the send when the screen did not change.
 - **The game slot stays through a mode restart.** The restart hand-off
   carries it, as it carries the unsaved sections now. The buttons need
   no translation: a key action names a button by its position (South,
