@@ -20,6 +20,9 @@ change can break:
   The RP2350 build and the feature builds wait for the full gates;
 - the hwtest unit tests when `tools/hwtest` changed;
 - the shared-crate check, always (it is fast).
+
+vpad's test files (the virtual pad on the dummy UDC) wait for `mise run
+vpad-test`: only its unit tests run here.
 """
 
 import argparse
@@ -119,7 +122,11 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     if affected:
         ps = [f"-p{p}" for p in sorted(affected)]
         steps.append(("clippy", ["cargo", "clippy", *ps, "--all-targets", "--", "-D", "warnings"], ROOT))
-        steps.append(("tests", ["cargo", "test", "-q", *ps], ROOT))
+        # vpad's test files put a virtual pad on the dummy UDC: they belong to
+        # `mise run vpad-test` (milestones), and gamepadii may hold the UDC.
+        steps.append(("tests", ["cargo", "test", "-q", *(p for p in ps if p != "-pvpad")], ROOT))
+        if "vpad" in affected:
+            steps.append(("vpad unit tests", ["cargo", "test", "-q", "-pvpad", "--lib", "--bins"], ROOT))
         thumb = sorted(affected & THUMB_CRATES)
         if thumb:
             cmd = ["cargo", "build", "-q", *(f"-p{p}" for p in thumb), "--target", "thumbv6m-none-eabi"]
