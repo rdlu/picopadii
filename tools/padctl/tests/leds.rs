@@ -47,6 +47,12 @@ fn info() -> PadInfo {
         board_uid: [0; 8],
         caps: Cap::ALL.iter().map(|c| *c as u16).collect(),
         modes: vec![pad_proto::InputMode::XInput],
+        model_hash: 0,
+        key_count: 16,
+        slot_count: 16,
+        name_len: 16,
+        staging_len: 4096,
+        led_preset_count: 16,
     }
 }
 

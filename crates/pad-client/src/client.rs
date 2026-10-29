@@ -80,6 +80,15 @@ pub struct PadInfo {
     pub board_uid: [u8; 8],
     pub caps: Vec<u16>,
     pub modes: Vec<InputMode>,
+    /// The CRC-32 of the model data: read the model again only when it changes.
+    pub model_hash: u32,
+    pub key_count: u8,
+    pub slot_count: u8,
+    /// The longest profile name, in bytes.
+    pub name_len: u8,
+    /// The most bytes one transaction can stage.
+    pub staging_len: u16,
+    pub led_preset_count: u8,
 }
 
 impl PadInfo {
@@ -129,6 +138,12 @@ pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
         board_uid: h.board_uid,
         caps: h.capabilities.iter().collect(),
         modes: h.modes.iter().copied().collect(),
+        model_hash: h.model_hash,
+        key_count: h.key_count,
+        slot_count: h.slot_count,
+        name_len: h.name_len,
+        staging_len: h.staging_len,
+        led_preset_count: h.led_preset_count,
     })
 }
 

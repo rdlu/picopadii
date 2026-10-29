@@ -157,6 +157,12 @@ fn hello_reads_the_fixture() {
     assert!(info.has(Cap::RestartBootsel) && info.has(Cap::Restart));
     assert!(!info.has(Cap::RestartConfigIdentity));
     assert_eq!(info.modes.len(), 5);
+    let fixture = fixture("01-hello.rep.cbor");
+    let pad_proto::Reply::Hello(h) = pad_proto::Reply::decode(&fixture).unwrap() else { panic!("not a Hello reply") };
+    assert_eq!(
+        (info.model_hash, info.key_count, info.slot_count, info.name_len, info.staging_len, info.led_preset_count),
+        (h.model_hash, h.key_count, h.slot_count, h.name_len, h.staging_len, h.led_preset_count)
+    );
     let r = parse_hello(&hello_frame(), 0x9999);
     assert!(
         matches!(r, Err(ClientError::Protocol(ProtocolError::Nonce { sent: 0x9999, echoed: NONCE }))),
