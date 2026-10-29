@@ -53,6 +53,11 @@ only) and clears it after the game.
     limit (it fits `staging_len`);
   - a hash of the game screen in `Status` or `ListProfiles`, so a
     launcher skips the send when the screen did not change.
+  - gamepadii's proposal for the labels: an action on two keys shows
+    its short label in both map cells and its long label one time in
+    the list; an action on no key is not in the map, and the list
+    marks it "no key" (gamepadii warns before the send); a key with no
+    label shows the button name, as now.
 - **The game slot stays through a mode restart.** The restart hand-off
   carries it, as it carries the unsaved sections now. The buttons need
   no translation: a key action names a button by its position (South,
