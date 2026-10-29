@@ -337,3 +337,13 @@ slot 0.
 | R3. The fast effects | the same way: `fast:rainbow`, `fast:chase`, `fast:ripple`, each with effect 4 | while the rumble lasts: a fast rainbow (one cycle in about 2 s); a fast chase (about 10 keys a second); white rings that start from one key after another, about 4 a second. No press shows meanwhile. After it: the normal Pressed lights |
 | R4. The old values | `rumble_leds=dim --no-save`, effect 4; `rumble_leds=colour --no-save`, effect 4; then `cargo run -q -p padctl -- revert` | dim: as round 18 R1 (darker, no blink). colour: as round 18 R4 (halfway to teal). After the revert: `pad:get-profile 0` shows `rumble_leds blink-off  default` |
 | T1. Frame time, every effect | flash `pad-rp-rp2040-m1-lights-time.uf2`; for each effect (the menu: Pressed, Static, Rainbow, Chase, Ripple), with Default and with Four Colours: 10 s at rest; then Ripple with many fast presses; then `--no-save` `rumble_leds=fast:ripple` with `fftest` effect 4; then `padctl revert` | the profile bar shows `LED <a>/<b>us`. Write down `a` for each line. The target: every `a` and the final `b` under 1 000 µs. Ripple at rest should now be close to Pressed (round 18: about 2 000 µs) |
+
+### Round 20 results (2026-10-28, build 7350c82)
+
+| Step | Result |
+|---|---|
+| C2–C9 | pass |
+| R1 | pass: blinks with both rumbles, then normal |
+| R2 | pass: blink-dim, blink-colour, blink-set:lavender, blink-off:rate and blink-off:depth look right. The owner wants faster blinks: a profile setting `rumble_speed` ([decisions](decisions.md)) |
+| R3 | pass, but too slow for the owner: the speed setting scales the fast effects too. `fast:ripple` looks best, "an earthquake effect" |
+| R4 | pass: dim and colour as in round 18; `padctl revert` gives `blink-off` (default) and unsaved none |
