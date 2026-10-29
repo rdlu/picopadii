@@ -843,15 +843,15 @@ fn a_fast_effect_while_the_rumble_lasts() {
     assert!(!theme.fast_frames(0));
     assert!(theme.fast_frames(1));
 
-    // Earthquake: the fast Ripple. The rumble starts a ring each 250 ms
-    // from the keys in the chase order; at 100 % the radius grows 8 a ms.
-    // A white ring. The shake darkens the one row of LINE the same on
-    // every key: the ring keys are the bright ones.
+    // Earthquake: the fast Ripple. At full rumble the rumble starts a
+    // ring each 250 ms from the keys in the chase order; at 100 % the
+    // radius grows 8 a ms. A white ring. The shake darkens the one row
+    // of LINE the same on every key: the ring keys are the bright ones.
     let look = Look { rumble: rum(RumbleEffect::Earthquake), ..look };
     let theme = Theme::new(&l, look, &PinMap::empty());
     let mut m = Motion::new();
     let mut input = Input::new(1000, KeySet::EMPTY, 100);
-    input.rumble = 200;
+    input.rumble = 255;
     // From key 0 at r 0: keys 0 and 1 (LEDs 3 and 2).
     let f = line_step(&theme, &mut m, input);
     assert!(f[0] == f[1] && f[2] == f[3] && f[0] != f[2] && f[2] != white, "{f:?}");

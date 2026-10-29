@@ -23,6 +23,7 @@
 
 use crate::compose::{Input, ring_radius};
 use crate::layout::{KeySet, Layout, MAX_KEYS};
+use crate::rumble::quake_speed;
 use crate::theme::{Animation, Theme};
 use pad_config::leds::rumble::{MIN_BLINK_DEPTH, blink_rates, fast_effect_speed};
 use pad_config::{BlinkBy, RumbleEffect};
@@ -216,8 +217,9 @@ impl Motion {
 const MIN_DEPTH: u32 = MIN_BLINK_DEPTH as u32;
 
 /// The animation and its speed this frame: a fast effect while the
-/// rumble lasts (its speed from the rumble speed, 50 to 150), else the
-/// theme's own.
+/// rumble lasts (its speed from the rumble speed, 100 to 250), else the
+/// theme's own. Earthquake's ripple also goes faster with the strength
+/// ([`quake_speed`]).
 pub(crate) fn active(theme: &Theme, rumble: u8) -> (Animation, u8) {
     let own = (theme.animation, theme.speed);
     if rumble == 0 {
@@ -228,7 +230,7 @@ pub(crate) fn active(theme: &Theme, rumble: u8) -> (Animation, u8) {
         RumbleEffect::FastRainbow => fast(Animation::Rainbow),
         RumbleEffect::FastChase => fast(Animation::Chase),
         // The fast ripple, with the shake in the composer.
-        RumbleEffect::Earthquake => fast(Animation::Ripple),
+        RumbleEffect::Earthquake => (Animation::Ripple, quake_speed(fast_effect_speed(theme.rumble_speed), rumble)),
         RumbleEffect::Off
         | RumbleEffect::Dim
         | RumbleEffect::Colour

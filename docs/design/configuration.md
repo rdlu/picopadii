@@ -363,6 +363,12 @@ authority.
   strength (the host's level) and `rumble_speed` change each effect
   (`pad_lights::rumble`): a stronger rumble blinks faster, shakes
   deeper, strikes more often, burns higher and hotter, melts faster.
+  Earthquake (changed after the round of 2026-10-29, where 15 % and
+  100 % looked "similar"): the strength sets the ripple's speed (about
+  half the effect speed for a weak rumble, all of it at 255), the
+  rings' light (40 % of the way from the key's colour to the ring's
+  colour, up to all of it) and the shake's depth (strength² × 220 /
+  255², of 255: 4 at 15 %, 220 at 100 %, so some light stays).
 - **The solid colours** (`SolidColour`): Teal 0 (`40C0B0`), White 1,
   Red 2, Orange 3, Yellow 4, Green 5, Cyan 6, Blue 7, Indigo 8, Purple
   9, Pink 10. The colour sets leave the rumble.

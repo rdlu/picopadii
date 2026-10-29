@@ -5,7 +5,7 @@ use crate::brightness::scale;
 use crate::colour::{Rgb8, blend, fade, mix, quarter};
 use crate::layout::{KeySet, Layout};
 use crate::motion::{Motion, active};
-use crate::rumble::RumbleFrame;
+use crate::rumble::{RumbleFrame, quake_ring_light};
 use crate::theme::{Animation, Theme};
 use pad_config::{DEFAULT_RUMBLE_COLOUR, Rgb, RumbleEffect, SolidColour};
 
@@ -113,6 +113,22 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
         Animation::Still | Animation::Rainbow | Animation::Chase => KeySet::EMPTY,
     };
     let rumble = rumble_frame(theme, input);
+    // Earthquake's rings: dimmer for a weaker rumble (255: the ring's
+    // own colour).
+    let ring_light = match theme.rumble {
+        RumbleEffect::Earthquake if input.rumble > 0 => quake_ring_light(input.rumble),
+        RumbleEffect::Earthquake
+        | RumbleEffect::Off
+        | RumbleEffect::Dim
+        | RumbleEffect::Colour
+        | RumbleEffect::Blink
+        | RumbleEffect::BlinkDim
+        | RumbleEffect::FastRainbow
+        | RumbleEffect::FastChase
+        | RumbleEffect::Lightning
+        | RumbleEffect::Fire
+        | RumbleEffect::GlacierMelt => u8::MAX,
+    };
     for k in 0..layout.count {
         if layout.leds[k].is_empty() {
             continue;
@@ -122,7 +138,8 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
             Animation::Rainbow => rainbow(theme, layout.across[k], shift),
             Animation::Chase if head == Some(k) => theme.heads[k],
             Animation::Chase => quarter(theme.heads[k]),
-            Animation::Ripple if lit.contains(k) => theme.pressed[k],
+            Animation::Ripple if lit.contains(k) && ring_light == u8::MAX => theme.pressed[k],
+            Animation::Ripple if lit.contains(k) => mix(theme.colours[k], theme.pressed[k], ring_light),
             Animation::Ripple => theme.colours[k],
         };
         if presses && input.pressed.contains(k) {

@@ -9,9 +9,21 @@
 //!
 //! - **Earthquake**: the fast ripple ([`crate::motion`]) and a shake: a
 //!   triangle wave of darkness that runs across the rows, each row a
-//!   quarter wave behind the one below. The strength sets the depth (up
-//!   to 160 of 255: never a full on and off); the speed sets the wave's
-//!   period ([`SHAKE_MS_AT_100`]).
+//!   quarter wave behind the one below. The strength changes three
+//!   things, so a weak rumble is a light tremor and a full rumble a
+//!   violent quake (the round of 2026-10-29, R3: at 15 % and at 100 %
+//!   the owner saw "similar"):
+//!   - the ripple's speed ([`quake_speed`]): about half the effect speed
+//!     for a weak rumble, the full effect speed at 255;
+//!   - the rings' light ([`quake_ring_light`]): 40 % of the way from the
+//!     key's colour to the ring's colour for a weak rumble, all of it at
+//!     255;
+//!   - the shake's depth: strength² × [`SHAKE_DEPTH`] (220 of 255) /
+//!     255², so a weak rumble almost does not shake (4 at 15 %), and full
+//!     rumble keeps some light (never a full on and off).
+//!
+//!   The rumble speed sets the effect speed under the ripple's speed, and
+//!   the shake wave's period ([`SHAKE_MS_AT_100`]).
 //! - **Lightning**: the keys are dark. In each slot of [`STRIKE_SLOT_MS`]
 //!   a strike comes or not, from a hash of the seed and the slot: random,
 //!   not periodic. No strike comes in the slot after a strike. A strike
@@ -35,8 +47,32 @@ use pad_config::leds::rumble::fast_effect_speed;
 /// The Earthquake's shake: one wave in this time at effect speed 100
 /// (rumble speed 0); at the default speed (175) 91 ms.
 pub const SHAKE_MS_AT_100: u32 = 160;
-/// The deepest shake, of 255, at full rumble.
-pub const SHAKE_DEPTH: u32 = 160;
+/// The deepest shake, of 255, at full rumble: about 14 % of the light
+/// stays.
+pub const SHAKE_DEPTH: u32 = 220;
+/// The Earthquake ring's light for the weakest rumble, of 255: 40 %.
+const RING_LIGHT_MIN: u32 = 102;
+/// The Earthquake ripple's speed for the weakest rumble, of 255 of the
+/// effect speed: about half.
+const QUAKE_SPEED_MIN: u32 = 128;
+
+/// The Earthquake ripple's speed at effect speed `speed` for `strength`
+/// (1–255): from about half of `speed` up to `speed` at 255, in a
+/// straight line. The ring growth and the time between rings both
+/// follow it ([`crate::motion`]).
+pub fn quake_speed(speed: u8, strength: u8) -> u8 {
+    let r = u32::from(strength);
+    // At most `speed` (the factor is at most 255 / 255).
+    byte(u32::from(speed) * (QUAKE_SPEED_MIN + (255 - QUAKE_SPEED_MIN) * r / 255) / 255)
+}
+
+/// The Earthquake ring's light for `strength` (1–255), of 255: from
+/// [`RING_LIGHT_MIN`] (40 %) to 255 at full rumble, in a straight line.
+/// The composer blends the key's colour to the ring's colour by it, so a
+/// ring is never darker than both of them.
+pub fn quake_ring_light(strength: u8) -> u8 {
+    byte(RING_LIGHT_MIN + (255 - RING_LIGHT_MIN) * u32::from(strength) / 255)
+}
 
 /// A Lightning slot: a strike lasts one slot, and fades in two more.
 pub const STRIKE_SLOT_MS: u32 = 30;
@@ -116,7 +152,9 @@ impl RumbleFrame {
     /// The Earthquake's shake at `now` for `strength` (1–255).
     pub(crate) fn shake(now: u32, strength: u8, rumble_speed: u8) -> Self {
         let period = (SHAKE_MS_AT_100 * 100 / effect_speed(rumble_speed)).max(1);
-        Self::Shake { phase: now % period * 256 / period, depth: u32::from(strength) * SHAKE_DEPTH / 255 }
+        // Strength squared: a weak rumble almost does not shake.
+        let r = u32::from(strength);
+        Self::Shake { phase: now % period * 256 / period, depth: r * r * SHAKE_DEPTH / (255 * 255) }
     }
 
     /// Lightning's strikes at `now`.
@@ -232,5 +270,25 @@ mod tests {
         assert_eq!(fire_colour(128), FIRE[2]);
         // 255: at the last step, 252 of 256 toward yellow.
         assert_eq!(fire_colour(255), blend(FIRE[3], FIRE[4], 252));
+    }
+
+    fn depth(strength: u8) -> u32 {
+        match RumbleFrame::shake(0, strength, 50) {
+            RumbleFrame::Shake { depth, .. } => depth,
+            RumbleFrame::Lightning { .. } | RumbleFrame::Fire { .. } | RumbleFrame::Glacier { .. } => 0,
+        }
+    }
+
+    /// The Earthquake's numbers for a weak rumble (15 %: 38) and full
+    /// rumble, from the formulas in the module doc.
+    #[test]
+    fn the_quake_by_strength() {
+        // 38² × 220 / 255² = 4.9; 128² × 220 / 255² = 55.4.
+        assert_eq!((depth(1), depth(38), depth(128), depth(255)), (0, 4, 55, 220));
+        // 175 × (128 + 127 × 38 / 255) / 255 = 175 × 146 / 255 = 100.2.
+        assert_eq!((quake_speed(175, 38), quake_speed(175, 255), quake_speed(250, 255)), (100, 175, 250));
+        assert_eq!(quake_speed(175, 1), 87);
+        // 102 + 153 × 38 / 255 = 124.8.
+        assert_eq!((quake_ring_light(1), quake_ring_light(38), quake_ring_light(255)), (102, 124, 255));
     }
 }

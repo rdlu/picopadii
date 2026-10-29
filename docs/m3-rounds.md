@@ -595,7 +595,10 @@ flash.
 Before the flash: `mise run pad:get-profile 0` on the old firmware.
 Write down `rumble_leds` and `rumble_speed` (O1 needs them). For the
 effects with the real rumble: `fftest /dev/input/eventN` (the pad's
-event device in XInput), effect 4 (about 128 on one motor for 5 s).
+event device in XInput), effect 4 (about 128 on one motor for 5 s). For a
+known strength: `python3 tools/rumble.py /dev/input/eventN STRONG
+[WEAK]` (percent of the heavy and the light motor; the lights use the
+stronger one).
 
 | Step | What to do | What to expect |
 |---|---|---|
@@ -613,7 +616,7 @@ event device in XInput), effect 4 (about 128 on one motor for 5 s).
 | M9. A pick keeps one row | Rumble; Down to Colour; B1, Down to `Teal`, B1; then Up to Effect, Right once; B2 | after the B1 pick: the floppy, and `get profile 0` shows `rumble_colour teal` with the effect of M8. After B2: the effect of M8 stays (the Right was a preview) |
 | R1. Strength, Lightning | effect Lightning (M8); `fftest`, effect 4 | flashes while the effect lasts, more often than the preview at 75 % would give at speed 80 for a full rumble; none after it stops |
 | R2. Strength, Fire | `padctl set profile 0 rumble_effect=fire --no-save`; `fftest` effect 4, then effect 5 if it has a stronger one | a flame from the bottom; a stronger rumble burns higher and brighter (yellow at the base) |
-| R3. Strength, Glacier and Earthquake | as R2 with `glacier-melt`, then `earthquake` | Glacier: drips run faster with a stronger rumble. Earthquake: a deeper shake with a stronger rumble |
+| R3. Strength, Glacier and Earthquake | as R2 with `glacier-melt`, then `earthquake`; for each, `python3 tools/rumble.py /dev/input/eventN 15`, then `python3 tools/rumble.py /dev/input/eventN 100` (the heavy motor at 15 % and at 100 %, 3 s each). Do not use fftest's effects 4 and 5 here: effect 5 is the light motor at 75 %, so for the lights it is stronger than effect 4 | Glacier: drips run faster with a stronger rumble. Earthquake at 15 %: a light tremor, slow dim rings and almost no shake. At 100 %: a violent quake, fast white rings and a deep shake of the rows. The two are clearly different at a glance |
 | R4. Speed | `padctl set profile 0 rumble_effect=fire rumble_speed=0 --no-save`, preview in the menu; then `rumble_speed=100` | at 0 the flicker is slow; at 100 fast. The same for Glacier and Lightning |
 | T1. Frame time (optional) | flash `pad-rp-rp2040-m1-lights-time.uf2`; Rumble page open (the preview) on each new effect for 10 s | the profile bar's `LED <a>/<b>us`: `a` under 1 000 for Lightning, Fire and Glacier; Earthquake under 2 000 |
 | K1. Drop it | `cargo run -q -p padctl -- revert`, or plug out and in | the values of O1 again; unsaved none |
@@ -632,7 +635,7 @@ presets (only the counters started again).
 | R1. Lightning, real rumble | pass |
 | R2. Fire, strong and weak | pass |
 | R3. Glacier melt | pass |
-| R3. Earthquake | **fail: "similar"** at 15 % and 100 % (`tools/rumble.py`). The strength set only the shake depth; the fast ripple looks the same at every strength. Fix in progress |
+| R3. Earthquake | **fail: "similar"** at 15 % and 100 % (`tools/rumble.py`). The strength set only the shake depth; the fast ripple looks the same at every strength. Fixed after the round: the strength now also sets the ripple's speed and the rings' light, and the shake is deeper (not linear, up to 220 of 255). Test again |
 | R4. Speed (Fire, 0 and 100) | pass |
 | P1, P2, P8, P9. A list pick keeps | pass |
 | K1. Drop it | `padctl revert`: done |

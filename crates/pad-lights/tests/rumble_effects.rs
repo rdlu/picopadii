@@ -184,3 +184,62 @@ fn earthquake_shakes_by_rows() {
     assert!(deepest < plain[0].b, "a full shake keeps some light");
     assert!(weak_deepest < deepest, "{weak_deepest} {deepest}");
 }
+
+/// The frames of `ms` of rumble at `strength`, one each 8 ms (the fast
+/// frames), with the rings kept from frame to frame.
+fn run(rumble: Rumble, speed: u8, strength: u8, ms: u32) -> Vec<[Rgb8; 16]> {
+    let l = Layout::new(&S16);
+    let t = theme(&l, rumble, speed);
+    let mut m = Motion::new();
+    (0..ms / 8)
+        .map(|i| {
+            let mut input = Input::new(1000 + i * 8, KeySet::EMPTY, 100);
+            input.rumble = strength;
+            m.update(&l, &t, &input);
+            compose(&l, &t, &m, &input)
+        })
+        .collect()
+}
+
+/// The change from frame to frame, summed over the keys and the frames.
+fn motion_of(frames: &[[Rgb8; 16]]) -> u32 {
+    frames
+        .windows(2)
+        .map(|w| {
+            w[0].iter()
+                .zip(&w[1])
+                .map(|(a, b)| {
+                    u32::from(a.r.abs_diff(b.r)) + u32::from(a.g.abs_diff(b.g)) + u32::from(a.b.abs_diff(b.b))
+                })
+                .sum::<u32>()
+        })
+        .sum()
+}
+
+/// Earthquake at 15 % (38) and at full rumble (the round of 2026-10-29,
+/// R3: the owner saw "similar"), over the same 2 s at the default rumble
+/// speed. The weak rumble gives dimmer rings, almost no shake and much
+/// less change from frame to frame. (The share of ring frames stays
+/// about the same: a slower ring starts less often and stays longer on a
+/// key.)
+#[test]
+fn earthquake_weak_and_full_differ() {
+    let q = Rumble::of(RumbleEffect::Earthquake);
+    let (weak, full) = (run(q, 50, 38, 2000), run(q, 50, 255, 2000));
+    // The brightest ring key: the ring's white (255) at full rumble;
+    // 124 of 255 of the way from the idle blue to white at 15 %.
+    let red = |f: &[[Rgb8; 16]]| f.iter().flatten().map(|c| c.r).max().unwrap_or(0);
+    assert_eq!((red(&weak), red(&full)), (124, 255));
+    // The shake: the darkest idle key against the idle blue (65). Full
+    // rumble takes 220 of 255 of it (57 at the deepest, 8 stays); 15 %
+    // takes 4 of 255 (at most 2 after the rounding).
+    let plain = at(Rumble::of(RumbleEffect::Off), 50, 0, 0, 0)[0].b;
+    let shake =
+        |f: &[[Rgb8; 16]]| f.iter().flatten().filter(|c| c.r == 0 && c.g == 0).map(|c| plain - c.b).max().unwrap_or(0);
+    let (weak_shake, full_shake) = (shake(&weak), shake(&full));
+    assert!(weak_shake <= 2 && full_shake >= plain * 3 / 4 && full_shake < plain, "{weak_shake} {full_shake}");
+    // The motion that the eye sees: 87 452 and 277 877 now; ask for
+    // at least 2.5 times.
+    let (weak_motion, full_motion) = (motion_of(&weak), motion_of(&full));
+    assert!(weak_motion * 5 < full_motion * 2, "{weak_motion} {full_motion}");
+}

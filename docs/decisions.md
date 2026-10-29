@@ -25,6 +25,19 @@ decision. Each line links to the section that has the details.
 The polished main screen needs no more work: the rounds fixed it along
 the way. M3 has no feature left to build.
 
+**Earthquake: the strength sets the ripple too** (pad-lights `rumble`; the round of 2026-10-29, R3)
+
+At 15 % and at 100 % rumble the owner saw "similar": the strength set
+only the shake, and the fast ripple under it looked the same. Now the
+strength also sets the ripple's speed (about half the effect speed for
+a weak rumble, all of it at 255) and the rings' light (40 % of the way
+from the key's colour to the ring's colour, up to all of it). The
+shake's depth is strength² × 220 / 255², of 255 (before: linear, up to
+160). A weak rumble is a light tremor; a full rumble is a violent
+quake. The rings blend from the key's colour, not fade: a weak ring is
+between the key's colour and the ring's colour. `tools/rumble.py` plays
+a rumble of a known strength for this test.
+
 **One key name list for every board** (pad-boards `KEY_NAMES`; owner, through gamepadii)
 
 One profile works on every model: a profile file names keys by the
