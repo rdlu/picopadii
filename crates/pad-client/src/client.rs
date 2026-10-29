@@ -33,8 +33,9 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
-    Apply, Begin, Cap, ClearLedPreset, ClearProfile, Done, Hello, HelloHead, LedPresetList, ListLedPresets,
-    ListProfiles, ProfileList, Put, Restart, RestartTarget, Revert, Save, SectionRef, SetMode,
+    Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, Hello, HelloHead, LedPresetList,
+    ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart, RestartTarget, Revert, Save, SectionRef,
+    SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -89,6 +90,11 @@ pub struct PadInfo {
     /// The most bytes one transaction can stage.
     pub staging_len: u16,
     pub led_preset_count: u8,
+    /// The most changed sections that the pad holds unsaved; `None`: an
+    /// older pad that does not say.
+    pub unsaved_sections: Option<u8>,
+    /// The most sections in one transaction; `None`: an older pad.
+    pub staged_sections: Option<u8>,
 }
 
 impl PadInfo {
@@ -144,6 +150,8 @@ pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
         name_len: h.name_len,
         staging_len: h.staging_len,
         led_preset_count: h.led_preset_count,
+        unsaved_sections: h.unsaved_sections,
+        staged_sections: h.staged_sections,
     })
 }
 
@@ -444,6 +452,35 @@ impl<T: Ep0> Client<T> {
             Ok(Incoming::Reply(_, Reply::ListLedPresets(l))) => Ok(l),
             Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
             other => Err(unexpected("ListLedPresets", &other)),
+        }
+    }
+
+    /// `ListChoices` (a direct read on EP0): the choices of `kind` that
+    /// the pad has, from entry `first` on (at most 8; `next` says where
+    /// the rest starts). A kind the pad does not have gives `total` 0.
+    pub fn list_choices(&mut self, info: &PadInfo, kind: u8, first: u8) -> Result<ChoiceList, ClientError> {
+        if !info.has(Cap::Choices) {
+            return Err(ClientError::NoCap(Cap::Choices));
+        }
+        let f = self.dev.control_in(setup_in(Ep0Op::ListChoices(ListChoices { kind, first })))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::ListChoices(l))) => Ok(l),
+            Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
+            other => Err(unexpected("ListChoices", &other)),
+        }
+    }
+
+    /// Every choice of `kind`: [`Client::list_choices`] page by page.
+    pub fn all_choices(&mut self, info: &PadInfo, kind: u8) -> Result<Vec<ChoiceEntry>, ClientError> {
+        let mut out = Vec::new();
+        let mut first = 0;
+        loop {
+            let l = self.list_choices(info, kind, first)?;
+            out.extend(l.entries.iter().cloned());
+            match l.next {
+                Some(n) if n > first => first = n,
+                Some(_) | None => return Ok(out),
+            }
         }
     }
 

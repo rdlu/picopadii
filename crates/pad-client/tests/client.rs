@@ -93,6 +93,22 @@ impl Ep0 for Pad {
                 assert_eq!(l.first, first);
                 Ok(f)
             }
+            // The first pages are the golden replies; a later page comes
+            // from pad-proto's table.
+            Ep0Op::ListChoices(l) if l.first > 0 => {
+                let mut buf = [0u8; MAX_FRAME_LEN];
+                let reply = pad_proto::Reply::ListChoices(pad_proto::choices::list(l));
+                let n = reply.to_frame(Header::reply(0, 0), &mut buf).unwrap();
+                Ok(buf[..n].to_vec())
+            }
+            Ep0Op::ListChoices(l) => Ok(frame(
+                Header::reply(0, 0),
+                &fixture(match l.kind {
+                    0 => "21-choice-list.rep.cbor",
+                    1 => "21-choice-list-colours.rep.cbor",
+                    _ => "21-choice-list-unknown-kind.rep.cbor",
+                }),
+            )),
             Ep0Op::Collect { seq } => {
                 let last = self.submitted.last().expect("a Collect after a Submit");
                 let h = Header::from_bytes(last[..HEADER_LEN].try_into().unwrap());
@@ -170,6 +186,8 @@ fn hello_reads_the_fixture() {
         (info.model_hash, info.key_count, info.slot_count, info.name_len, info.staging_len, info.led_preset_count),
         (h.model_hash, h.key_count, h.slot_count, h.name_len, h.staging_len, h.led_preset_count)
     );
+    assert_eq!((info.unsaved_sections, info.staged_sections), (Some(16), Some(40)));
+    assert_eq!((info.unsaved_sections, info.staged_sections), (h.unsaved_sections, h.staged_sections));
     let r = parse_hello(&hello_frame(), 0x9999);
     assert!(
         matches!(r, Err(ClientError::Protocol(ProtocolError::Nonce { sent: 0x9999, echoed: NONCE }))),
@@ -448,4 +466,23 @@ fn clear_profile_submits_the_golden_request() {
     let mut seq = Seq::new(7);
     c.clear_profile(&info(), &mut seq, r.slot).unwrap();
     assert_eq!(c.dev.submitted, [frame(Header::request(TOKEN, 7), &req)]);
+}
+
+/// `ListChoices` (2026-10-29): a direct read, the golden replies; no
+/// request without the capability.
+#[test]
+fn list_choices_reads_the_golden_replies() {
+    let mut c = Client::new(Pad::default());
+    let i = info();
+    assert!(i.has(Cap::Choices));
+    let l = c.list_choices(&i, 0, 0).unwrap();
+    assert_eq!((l.kind, l.total, l.entries.len(), l.next), (0, 11, 8, Some(8)));
+    let all = c.all_choices(&i, 1).unwrap();
+    assert_eq!(all.len(), 11);
+    assert_eq!(all[0].rgb, Some(pad_proto::Rgb(0x40C0B0)));
+    assert_eq!(all[0].key, pad_proto::pad_config::WireText::new("teal").unwrap());
+    let none = c.list_choices(&i, 9, 0).unwrap();
+    assert_eq!((none.total, none.entries.len()), (0, 0));
+    let old = PadInfo { caps: vec![], ..i };
+    assert!(matches!(c.list_choices(&old, 0, 0), Err(ClientError::NoCap(Cap::Choices))));
 }
