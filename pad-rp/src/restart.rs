@@ -14,6 +14,8 @@
 use crate::config::Config;
 use crate::handoff::{self, Handoff, LEN};
 use core::mem::MaybeUninit;
+use core::sync::atomic::{Ordering, compiler_fence};
+use pad_config::Profile;
 
 #[unsafe(link_section = ".handoff")]
 static mut RECORD: MaybeUninit<[u8; LEN]> = MaybeUninit::uninit();
@@ -65,14 +67,19 @@ pub fn reboot() -> ! {
     }
 }
 
-/// Writes the hand-off for `h` from `cfg` and resets the chip into the
-/// firmware. The caller makes sure no flash work runs (`storage::busy`).
-pub fn restart(cfg: &Config, h: Handoff) -> ! {
-    let mut out = [0u8; LEN];
-    handoff::write(cfg, h, &mut out);
-    // SAFETY: nothing else writes the record at run time, and nothing
-    // runs after this but the reset.
-    unsafe { core::ptr::write_volatile((&raw mut RECORD).cast::<[u8; LEN]>(), out) };
+/// Writes the hand-off for `h` from `cfg` and the game slot `game`, and
+/// resets the chip into the firmware. The caller makes sure no flash
+/// work runs (`storage::busy`).
+pub fn restart(cfg: &Config, game: Option<&Profile>, h: Handoff) -> ! {
+    // In place: the record is 1764 B, too large for a copy on core 1's
+    // stack (`tools/stack-frames.py`).
+    // SAFETY: nothing else writes the record at run time, no reference
+    // from `pending` lives after the boot's `clear`, and nothing runs
+    // after this but the reset.
+    let rec = unsafe { &mut *(&raw mut RECORD).cast::<[u8; LEN]>() };
+    handoff::write(cfg, game, h, rec);
+    // The writes reach the RAM before the reset.
+    compiler_fence(Ordering::SeqCst);
     cortex_m::asm::dsb();
     // SAFETY: the firmware never uses the watchdog otherwise (the crash
     // handler does, and does not return).

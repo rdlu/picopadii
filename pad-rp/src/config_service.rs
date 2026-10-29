@@ -74,7 +74,7 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{LedChoice, Rumble, Sidebar};
+use pad_config::{LedChoice, Profile, Rumble, Sidebar};
 use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
@@ -439,7 +439,7 @@ impl State {
         if let Some(r) = out.restart {
             idle().await;
             info!("config: restart in {}", r.mode.name());
-            restart::restart(cfg, Handoff { mode: r.mode, slot: cfg.slot, picked: r.picked });
+            restart::restart(cfg, self.svc.game(), Handoff { mode: r.mode, slot: cfg.slot, picked: r.picked });
         }
         if out.bootsel {
             idle().await;
@@ -519,7 +519,7 @@ impl State {
         match after {
             After::Restart(mode) => {
                 info!("config: restart in {} (channel)", mode.name());
-                restart::restart(cfg, Handoff { mode, slot: cfg.slot, picked: false });
+                restart::restart(cfg, self.svc.game(), Handoff { mode, slot: cfg.slot, picked: false });
             }
             After::Bootsel => restart::bootsel(),
             After::Reboot => restart::reboot(),
@@ -538,7 +538,7 @@ async fn idle() {
 /// Core 1: owns the config after boot. `running` is the mode of this
 /// plug-in.
 #[embassy_executor::task]
-pub async fn run(mut cfg: Config, running: Mode) {
+pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
     let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1, zen: zen::wanted() };
@@ -550,7 +550,10 @@ pub async fn run(mut cfg: Config, running: Mode) {
     };
     let seed = RoscRng.next_u32();
     let Channel { svc, out } = CHANNEL.init_with(|| Channel { svc: Service::new(seed), out: [0; channel::OUT_LEN] });
-    let runtime = cfg.runtime(&board::MODEL, running);
+    // A restart's game slot runs again (decision 2026-10-29); core 0
+    // already runs it (`main`).
+    svc.restore_game(game);
+    let runtime = svc.runtime(&cfg, &env);
     let mut st = State {
         running,
         settings: runtime.settings,
@@ -571,6 +574,12 @@ pub async fn run(mut cfg: Config, running: Mode) {
     let start = Instant::now();
     st.svc.boot(&mut st.storage, &env).await;
     info!("channel: slot index in {} ms", start.elapsed().as_millis());
+    // The restart's game slot, against the presets in the flash: as
+    // `Apply`, a preset that is gone refuses it, so it stops.
+    if let Err(e) = st.svc.check_game_presets() {
+        warn!("config: game slot dropped after the restart: {}", Display2Format(&e.named(&board::BOARD)));
+        st.post(&cfg);
+    }
     st.lights(&cfg).await;
     if running.has_channel() {
         let mut b = [0u8; pad_proto::MAX_FRAME_LEN];
@@ -582,7 +591,7 @@ pub async fn run(mut cfg: Config, running: Mode) {
             });
         }
     }
-    link::set_actions(channel::Actions::of(&cfg.profile, &board::MODEL, running));
+    link::set_actions(channel::Actions::of(st.svc.profile(&cfg), &board::MODEL, running));
     channel::publish(&Shared, st.svc, &cfg, &env, false);
     publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
     let mut watch = Watch::of(st.svc, &cfg, false);

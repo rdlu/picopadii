@@ -10,10 +10,11 @@ MEMORY {
        RP2040. Not checked against the RP2350 bootrom yet. */
     CRASH : ORIGIN = 0x20080000, LENGTH = 256
     /* The restart hand-off (src/restart.rs, src/handoff.rs): the input
-       mode, the slot and the unsaved sections across the watchdog reset
-       of a mode change. Kept by the reset like the crash record. */
-    HANDOFF : ORIGIN = 0x20080100, LENGTH = 1280
-    SRAM4 : ORIGIN = 0x20080600, LENGTH = 4K - 256 - 1280
+       mode, the slot, the unsaved sections and the game slot across the
+       watchdog reset of a mode change. Kept by the reset like the crash
+       record. The length is handoff::REGION_LEN. */
+    HANDOFF : ORIGIN = 0x20080100, LENGTH = 1792
+    SRAM4 : ORIGIN = 0x20080800, LENGTH = 4K - 256 - 1792
     SRAM5 : ORIGIN = 0x20081000, LENGTH = 4K
 }
 

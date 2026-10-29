@@ -40,7 +40,7 @@ mod storage;
 mod usb;
 mod zen;
 
-use defmt::info;
+use defmt::{info, warn};
 use defmt_rtt as _;
 use embassy_executor::{Executor, Spawner};
 use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
@@ -89,8 +89,8 @@ async fn main(spawner: Spawner) {
     // with nothing else running yet. Empty or broken sections are the
     // factory default (the M1 compiled profile).
     let mut store = storage::open(p.FLASH).await;
-    // A restart from the system layer: its mode, profile and unsaved
-    // changes.
+    // A restart from the system layer or the channel: its mode, profile,
+    // unsaved changes and game slot.
     let handoff = restart::pending();
     let boot = config::boot(&mut store, &board::MODEL, handoff.map(|h| h.handoff.slot)).await;
     for issue in &boot.issues {
@@ -99,6 +99,12 @@ async fn main(spawner: Spawner) {
     let mut cfg = boot.config;
     if let Some(h) = &handoff {
         handoff::restore(&mut cfg, h, &board::MODEL);
+    }
+    // The game slot runs again (decision 2026-10-29); the config service
+    // checks its LED presets once the slot index is built.
+    let game = handoff.as_ref().and_then(|h| handoff::game(h, &board::MODEL));
+    if handoff.as_ref().is_some_and(|h| h.game.is_some()) && game.is_none() {
+        warn!("config: the restart's game slot does not resolve: dropped");
     }
     let handoff = handoff.map(|h| h.handoff);
     restart::clear();
@@ -135,7 +141,8 @@ async fn main(spawner: Spawner) {
     };
     mode::set_active(mode);
     info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
-    let runtime = cfg.runtime(&board::MODEL, mode);
+    // The game slot's runtime from the first pass, when it is set.
+    let runtime = config::Runtime::of(&cfg.global, game.as_ref().unwrap_or(&cfg.profile), &board::MODEL, mode);
 
     // Core 1: the lights, the screen and the config service, after the
     // mode is set (the screen reads it). The pins are typed here;
@@ -148,7 +155,7 @@ async fn main(spawner: Spawner) {
         executor.run(|spawner| {
             spawner.spawn(lights::run(ws, mode).expect("each task is spawned once"));
             spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).expect("each task is spawned once"));
-            spawner.spawn(config_service::run(cfg, mode).expect("each task is spawned once"));
+            spawner.spawn(config_service::run(cfg, mode, game).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
         });
     });

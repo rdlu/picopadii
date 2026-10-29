@@ -11,8 +11,30 @@
 //! of the RAM config that differs from the flash, as the CBOR a save
 //! would write. So nothing unsaved is lost, and the unsaved icon stays.
 //!
+//! **The game slot** (decision 2026-10-29, "The game slot for a game
+//! launcher"): the record also carries the game slot when it is set, as
+//! the CBOR of its full `ProfileRecord`. A set game slot is always the
+//! running profile (`Service::profile`): no state "set but not active"
+//! exists, so the length is all the next boot needs. That boot sets it
+//! again, and the input loop runs it from the first pass. The config
+//! service checks its LED presets again once the slot index is built
+//! (`Service::check_game_presets`).
+//!
+//! **The size rule.** Each part has its own room at its maximum length
+//! (global 512 B, meta 32 B, profile 600 B, game slot 600 B), so all of
+//! them always fit together: no part ever pushes out another one. The
+//! `.handoff` region is 1792 B (`memory-rp2040.x`, `memory-rp235x.x`);
+//! [`LEN`] is 1764 B, and a check below stops the build if it grows over
+//! [`REGION_LEN`].
+//!
+//! **No restart loop.** The boot after a restart takes the mode of the
+//! record, never a boot key, a profile's `mode` or the game slot's
+//! `mode`. A game slot's `mode` makes no pending mode and no restart
+//! (`config::pending_mode` and `Service::next_mode` read the active
+//! profile only), so nothing restarts the pad on its own after the boot.
+//!
 //! A power cut clears the RAM (the record then fails its CRC): the mode
-//! lasts until the next plug-in, as §7.4 asks. A mode picked in the
+//! and the game slot last until the next plug-in, as §7.4 asks. A mode picked in the
 //! system layer also becomes the global default mode in RAM, so the save
 //! key makes it the default.
 //!
@@ -21,14 +43,14 @@
 //! | Bytes | Field |
 //! |---|---|
 //! | 0–3 | magic `"PCHO"` |
-//! | 4 | version (1) |
+//! | 4 | version (2; version 1 had no game slot, and is refused) |
 //! | 5 | the mode (`Mode as u8`) |
 //! | 6 | the active slot |
 //! | 7 | flags: bit 0, the mode was picked (it becomes the default) |
 //! | 8–13 | the lengths of the carried global, meta and profile sections (0: not carried) |
-//! | 14–15 | 0 |
+//! | 14–15 | the length of the game slot (0: not set) |
 //! | 16–19 | CRC-32 of bytes 0–15 and the data |
-//! | 20– | the sections, one after the other |
+//! | 20– | the sections, one after the other, then the game slot |
 //!
 //! Pure: no hardware types. The host tests include this file.
 
@@ -36,15 +58,27 @@ use crate::config::{self, Config, Part};
 use crate::mode::Mode;
 use pad_boards::Model;
 use pad_config::crc::Crc32;
-use pad_config::{MAX_GLOBAL_LEN, MAX_META_LEN, MAX_PROFILE_LEN, encode_section};
+use pad_config::{
+    MAX_GLOBAL_LEN, MAX_META_LEN, MAX_PROFILE_LEN, Profile, ProfileRecord, Slot, decode_section, encode_section,
+};
 
 pub const MAGIC: u32 = u32::from_le_bytes(*b"PCHO");
-pub const VERSION: u8 = 1;
+/// 2 since the game slot (2026-10-29).
+pub const VERSION: u8 = 2;
 const HEADER: usize = 20;
-/// The largest of each section, one after the other.
-pub const DATA_LEN: usize = MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN;
+/// The game slot's room: a full `ProfileRecord`.
+pub const GAME_LEN: usize = MAX_PROFILE_LEN;
+/// The largest of each section and the largest game slot, one after the
+/// other.
+pub const DATA_LEN: usize = MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN + GAME_LEN;
 /// The whole record.
 pub const LEN: usize = HEADER + DATA_LEN;
+/// The `.handoff` region of the linker scripts (`memory-rp2040.x`,
+/// `memory-rp235x.x`): change them together.
+pub const REGION_LEN: usize = 1792;
+const _: () = assert!(LEN <= REGION_LEN, "the hand-off record does not fit its region");
+/// Where the game slot's length is.
+const GAME_AT: usize = 14;
 
 const PICKED: u8 = 1;
 
@@ -67,12 +101,15 @@ pub struct Read<'a> {
     pub handoff: Handoff,
     /// By [`Part`]: the bytes of a section that differed from the flash.
     pub parts: [Option<&'a [u8]>; 3],
+    /// The game slot's bytes, when it was set.
+    pub game: Option<&'a [u8]>,
 }
 
-/// Writes the record for a restart into `out`: the hand-off, and every
-/// section of `cfg` that differs from the flash. Only a section that does
-/// not encode (a bug) is left out.
-pub fn write(cfg: &Config, h: Handoff, out: &mut [u8; LEN]) {
+/// Writes the record for a restart into `out`: the hand-off, every
+/// section of `cfg` that differs from the flash, and the game slot
+/// `game` when it is set. Only a part that does not encode (a bug) is
+/// left out.
+pub fn write(cfg: &Config, game: Option<&Profile>, h: Handoff, out: &mut [u8; LEN]) {
     out.fill(0);
     out[0..4].copy_from_slice(&MAGIC.to_le_bytes());
     out[4] = VERSION;
@@ -92,6 +129,13 @@ pub fn write(cfg: &Config, h: Handoff, out: &mut [u8; LEN]) {
             out[8 + 2 * part as usize..10 + 2 * part as usize].copy_from_slice(&(n as u16).to_le_bytes());
             at += n;
         }
+    }
+    if let Some(g) = game
+        && let Ok(n) = encode_section(&g.to_record(), &mut out[at..at + GAME_LEN])
+    {
+        // At most GAME_LEN (600): fits a u16.
+        out[GAME_AT..GAME_AT + 2].copy_from_slice(&(n as u16).to_le_bytes());
+        at += n;
     }
     let crc = crc(out, at);
     out[16..20].copy_from_slice(&crc.to_le_bytes());
@@ -123,10 +167,11 @@ pub fn read(rec: &[u8; LEN]) -> Option<Read<'_>> {
     for (i, l) in lens.iter_mut().enumerate() {
         *l = u16::from_le_bytes([rec[8 + 2 * i], rec[9 + 2 * i]]) as usize;
     }
-    if lens.iter().zip(config::Part::ALL).any(|(l, p)| *l > max_len(p)) {
+    let game = u16::from_le_bytes([rec[GAME_AT], rec[GAME_AT + 1]]) as usize;
+    if lens.iter().zip(config::Part::ALL).any(|(l, p)| *l > max_len(p)) || game > GAME_LEN {
         return None;
     }
-    let end = HEADER + lens.iter().sum::<usize>();
+    let end = HEADER + lens.iter().sum::<usize>() + game;
     if u32::from_le_bytes([rec[16], rec[17], rec[18], rec[19]]) != crc(rec, end) {
         return None;
     }
@@ -138,8 +183,19 @@ pub fn read(rec: &[u8; LEN]) -> Option<Read<'_>> {
         }
         at += l;
     }
+    let game = (game > 0).then(|| &rec[at..at + game]);
     let handoff = Handoff { mode, slot: rec[6], picked: rec[7] & PICKED != 0 };
-    Some(Read { handoff, parts })
+    Some(Read { handoff, parts, game })
+}
+
+/// The carried game slot, decoded and resolved as `Apply` does it.
+/// `None` when none was set, or when it does not resolve (it was valid
+/// when written, so a bug): the pad then runs the active profile. The
+/// LED presets are checked later, against the slot index
+/// (`Service::check_game_presets`).
+pub fn game(r: &Read<'_>, model: &Model) -> Option<Profile> {
+    let rec = decode_section::<ProfileRecord>(r.game?).ok()?;
+    rec.resolve(Slot::Game, model).ok()
 }
 
 /// Lays the carried sections over a config loaded from the flash for

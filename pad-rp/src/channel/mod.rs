@@ -21,16 +21,18 @@
 //!   they leave the overlay and are the active profile's unsaved
 //!   changes from then on (round 11; before, the overlay kept them and
 //!   a save wrote them after the RAM's, over a later edit). A restart in
-//!   another mode carries the [`Config`]'s unsaved parts only
-//!   ([`crate::handoff`]): the overlay is lost then (an open question,
-//!   docs/m2-plan.md).
+//!   another mode carries the [`Config`]'s unsaved parts and the game
+//!   slot only ([`crate::handoff`]): the overlay is lost then (an open
+//!   question, docs/m2-plan.md).
 //! - The **index** of the 16 profile slots and the 16 LED preset slots:
 //!   which hold something, the names, cycle flags and hashes, for
 //!   `ListProfiles`, `ListLedPresets` and the profile cycle. Built at
 //!   boot from the store, kept up to date by every change here.
 //! - The **game slot**: a profile in RAM only that runs in place of the
-//!   active one ([`Service::runtime`]). A profile switch, `Revert` or a
-//!   restart clears it.
+//!   active one ([`Service::runtime`]). A profile switch, `Revert`, a
+//!   change from the pad's keys, BOOTSEL, a factory reset or a power cut
+//!   clears it. A restart (a mode change) keeps it: the hand-off carries
+//!   it ([`Service::restore_game`], decision 2026-10-29).
 //! - A **transaction** (`Begin`, `Put`, `Apply`): the `Put` bytes in a
 //!   staging buffer of [`STAGING_LEN`] bytes, with their running length
 //!   and CRC-32. `Apply` checks the length and the CRC, then decodes,
@@ -548,6 +550,33 @@ impl Service {
 
     pub fn game_active(&self) -> bool {
         self.game.is_some()
+    }
+
+    /// The game slot, for the restart hand-off.
+    pub fn game(&self) -> Option<&Profile> {
+        self.game.as_ref()
+    }
+
+    /// The boot after a restart: the game slot that the hand-off carried
+    /// runs again. Call [`Service::check_game_presets`] once the index
+    /// is built.
+    pub fn restore_game(&mut self, game: Option<Profile>) {
+        self.game = game;
+    }
+
+    /// After [`Service::boot`]: checks the game slot's LED presets
+    /// against the slot index, as `Apply` checks them. A preset that is
+    /// gone drops the game slot, because `Apply` refuses such a game
+    /// slot (`216`). This occurs when the preset was only in the overlay:
+    /// a restart loses the overlay. The error names the field, for the
+    /// log; `Ok` when the slot stays or none is set.
+    pub fn check_game_presets(&mut self) -> Result<(), pad_config::ConfigError> {
+        let Some(g) = &self.game else { return Ok(()) };
+        let r = g.check_presets(SectionId::GameSlot, |n| self.has_preset(n));
+        if r.is_err() {
+            self.game = None;
+        }
+        r
     }
 
     pub fn restart_pending(&self) -> bool {
