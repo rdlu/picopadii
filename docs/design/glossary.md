@@ -32,11 +32,17 @@ weight: 11
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
-| rumble as light | The lights show the host's rumble level: a profile's `rumble_leds` is off, dim (the LEDs go darker), a colour, a rumble blink, or a fast effect (configuration §7.1). |
-| rumble blink | The lights blink while the host rumbles: in the other half of each blink they go off, dim, to a colour or to a colour set's colours. The rumble strength sets the blink rate, the depth, or both. |
+| rumble as light | The lights show the host's rumble level: a profile's rumble effect is off, dim (the LEDs go darker), a colour, a rumble blink, a fast effect, or an effect with a look of its own (configuration §7.1). |
+| rumble blink | The lights blink while the host rumbles: in the other half of each blink they go off, dim, or to a colour. The rumble strength sets the blink rate, the depth, or both. |
 | blink depth | How far a rumble blink goes from the lights' colour toward its other state, 0 to 255: 255 is all the way. |
-| fast effect | A `rumble_leds` value: `Rainbow`, `Chase` or `Ripple` runs fast, over the lights' colours, while the rumble lasts. The rumble speed sets how fast. |
-| rumble speed | A profile's `rumble_speed`, 0–100 %: the rate band of the rumble blinks and the speed of the fast effect (configuration §7.1). |
+| fast effect | A rumble effect: the rainbow or the chase runs fast, over the lights' colours, while the rumble lasts (Earthquake has the fast ripple). The rumble speed sets how fast. |
+| rumble speed | A profile's `rumble_speed`, 0–100 %: how fast the rumble effects go (the rate band of the blinks, the speed of the fast effects and of the others) (configuration §7.1). |
+| rumble effect | A profile's field 16 part 0: what the lights do while the host rumbles (Off, Dim, Colour, the blinks, the fast effects, Earthquake, Lightning, Fire, Glacier melt). An open code (configuration §7.1). |
+| solid colour | One of the eleven fixed colours of a rumble effect (Teal, White, Red …), a code. An exact colour (`0xRRGGBB`) can take its place (configuration §7.1). |
+| own colour | The colour a rumble effect has when the profile names none: teal for Colour, white for Lightning; the blink has none (it goes dark). |
+| open code | A code of the wire that can get new values in a later firmware. A code is never used again for another thing. A pad keeps a stored code that it does not know, and refuses a write with one (configuration §7.1). |
+| choice list | The pad's list of the values of an open code, with each code, key, name and parameters: `ListChoices` (control channel §8.10). A host builds its menus from it. |
+| choice key | The stable kebab-case string of a choice (`glacier-melt`): a host's files keep it. It never changes once it is out; the name can. |
 | frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
 | off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
@@ -65,11 +71,11 @@ weight: 11
 | next mode | The mode that a channel `Restart { Pad }` would start now: the one-boot mode if one waits, else the mode at plug-in (`Status.next_mode`). |
 | vertical list | A menu page that shows one value or entry on each line, five lines at a time (four in the theme list), with a frame on the selected line: the list of entries, a list page, a value list. |
 | theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
-| value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble style, the theme). It shows every value of the row; A or Start picks one and keeps it at once (2026-10-29; screen §6.8.3). |
+| value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble effect and colour, the theme). It shows every value of the row; A or Start picks one and keeps it at once (2026-10-29; screen §6.8.3). |
 | group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save and the layers' entries are not groups. |
 | dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
-| rumble style | The profile's `rumble_leds`: what the lights do while the host rumbles (off, dim, a colour, a blink, a fast effect). The menu's Rumble page sets it (configuration §7.4). |
-| rumble preview | The lights show the Rumble page's style and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |
+| rumble style | Old: the profile's `rumble_leds` (field 12, read only since 2026-10-29), now the rumble effect and its colour. |
+| rumble preview | The lights show the Rumble page's effect, colour and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |
 | shared crate | A crate that gamepadii uses as a git dependency fixed to a commit: `pad-proto`, `pad-config`, `pad-boards`, `pad-core`, `pad-client`. It does not name this project and depends only on the other shared crates and crates.io. |
 | host client | `pad-client`: the code that a host tool uses to talk to the pad over EP0 (Hello, Submit and Collect, the section read and write) and to choose which device gets a request. It is blocking and does no printing (§8.11). |
 | probe policy | The rule that decides, before any request, which device gets the channel's `Hello`: from the identity, the vendor interface and the serial number mark (`pad_client::verdict`, §8.11). |

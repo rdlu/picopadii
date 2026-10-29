@@ -369,23 +369,25 @@ part G is gone):
   change when the mark comes. The page is drawn by `draw_level_page`
   (it was `draw_leds_page`), with a `Level` row.
 - *Rumble* (owner, 2026-10-29; pad-rp's `menu/rumble.rs`): the active
-  profile's rumble lights, three rows in the LEDs page's style: `Style ◀
-  Blink off ▶`, `Blink by ◀ Both ▶` and `Speed`, the number over ten
-  cells. Bottom line `Start keep · Back`; in a mode with no rumble (HID,
-  keyboard, Switch: only XInput has rumble) `Rumble: XInput only`, and
-  the page still edits the profile. The style list (A on the Style
-  row, a value list titled `Style`) has 26 lines: Off, Dim, Colour,
-  Blink off, Blink dim, Blink colour, `Blink <set>` for each colour set
-  (`Blink Lavender`: blink set), `Fast Rainbow`, `Fast Chase`, `Fast
-  Ripple`. The Blink by row is Both, Rate or Depth (what the rumble
-  strength changes); for a style that does not blink it shows `-` and
+  profile's rumble lights, three rows in the LEDs page's style:
+  `Effect ◀ Blink ▶`, `Colour ◀ None ▶` and `Speed`, the number over
+  ten cells (the effect and the colour split, owner, 2026-10-29: "the
+  same problem as the themes"). Bottom line `Start keep · Back`; in a
+  mode with no rumble (HID, keyboard, Switch: only XInput has rumble)
+  `Rumble: XInput only`, and the page still edits the profile. The
+  effect list (A on the Effect row, titled `Effect`) has 13 lines: Off,
+  Dim, Colour, Blink, Blink rate, Blink depth, Blink dim, Fast rainbow,
+  Fast chase, Earthquake, Lightning, Fire, Glacier melt (`Unknown` at
+  the end for a code this firmware does not know). The colour list
+  (titled `Colour`) has the own colour first (`None` for the blink,
+  `Default` for Colour and Lightning), `Custom` for an exact colour from
+  the PC, then Teal, White, Red, Orange, Yellow, Green, Cyan, Blue,
+  Indigo, Purple, Pink. For an effect that uses no colour (Fire,
+  Glacier melt, Dim, the fast effects) the Colour row shows `-` and
   Up/Down skip it. The speed goes 0–100 in steps of 10. The font fits
-  every style name, every Blink by value and `100` (N15); for `Blink
-  Clear Purple` most themes use the narrow font (Tiny8) on this page.
-  Colour and Blink colour keep the profile's RGB, or the default teal
-  when the profile has none; another colour is for padctl and
-  gamepadii. While the page (or its list) shows, the lights show the
-  chosen style and speed as under a rumble of 75 %.
+  every effect name, every colour text and `100` (N15). While the page
+  (or its list) shows, the lights show the chosen effect, colour and
+  speed as under a rumble of 75 %.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 
@@ -434,19 +436,19 @@ with A, then I press B to go back, it should keep the item I selected";
 [decisions](../decisions.md)). A or Start in a value list keeps the
 picked value at once, with one edit, as Start on the page does: the
 LEDs' effect and colours and the theme with one `edit_global`, the
-rumble style with one `edit_profile` on the active profile. The value
+rumble effect or colour with one `edit_profile` on the active profile. The value
 is unsaved until a save. A back key, L1/R1 or Home on the page after
 that does not drop it. A pick of the value that the setting has
 already makes no edit. Only the picked row is kept: the other rows'
 Left/Right changes stay a preview, Start keeps them and a back key
 drops them. So a pick never keeps a value that the user did not look
-at in the list. The rumble style takes the profile's blink (the Blink
-by row), not the page's. The preview shows the page, so it shows the
+at in the list. A rumble effect keeps the profile's colour, and a
+colour the profile's effect. The preview shows the page, so it shows the
 picked value; the theme list's pick changes the theme at once, and the
 screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
 
 - *A value list*: the LEDs' Effect and Colours rows, the Rumble page's
-  Style row (2026-10-29) and the Theme page's Theme row
+  Effect and Colour rows (2026-10-29) and the Theme page's Theme row
   (`MenuPage::pick_list`). The list is a list page
   (`draw_list_page`) with the row's name as the title (`Effect`,
   `Colours`, `Theme`, the page's icon): every value, the value from
@@ -478,9 +480,10 @@ screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
   stops there too when it moves more than one line). No repeat.
 
 Tests: `pad-rp/host-tests/tests/menu_rumble.rs` (the Rumble page: the
-rows, keep and drop, one profile edit, the style list, the preview, the
+rows, keep and drop, one profile edit, the effect and colour lists, an
+exact colour and an unknown code kept, the preview, the
 speed steps and repeat, a mode with no rumble; the dim warning),
-pad-screen's `menu/rumble_tests.rs` (the Rumble page, the style list,
+pad-screen's `menu/rumble_tests.rs` (the Rumble page, the two lists,
 the warning on the LEDs page and in the banner, every theme),
 `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
 the ends, the groups on both list kinds, the repeat in a list),
@@ -499,7 +502,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, the value lists of Effect, Colours, Theme (2026-10-28) and Style (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, the value lists of Effect, Colours, Theme (2026-10-28) and the rumble effects (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 

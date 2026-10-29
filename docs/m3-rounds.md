@@ -565,3 +565,55 @@ gamepadii session is not in a live test.
 | P8. Theme: a pick keeps | Theme; B1 on the Theme row, Down to another theme, B1 | the Theme page in that theme at once; the floppy shows |
 | P9. Theme: B keeps it | B2, then Home | the main screen in the picked theme |
 | P10. Drop it all | `cargo run -q -p padctl -- revert`, or plug out and in | the effect, the colours, the rumble style and the theme from before; unsaved none |
+
+## Rumble effects and colours (for the next round)
+
+Build: the rumble effect and its colour as two choices, four new
+effects, the pad's choice lists (owner, 2026-10-29; configuration
+[§7.1](design/configuration.md#71-schema) "As built (2026-10-29): the
+rumble effects and the colours" and
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), screen
+[§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks),
+control channel
+[§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26);
+[decisions](decisions.md), 2026-10-29). **A wire change**: profile
+field 16 `rumble`, field 12 read only, message 21 `ListChoices`,
+capability 14, Hello fields 18 and 19. Size (RP2040, release): `.text`
+289 296 B, `.rodata` 54 692 B, `.data` 2 768 B, `.bss` 91 996 B. The
+largest core 1 frames: the lights task 6 660 B, `screen::Main::draw`
+4 500 B, the config service 3 044 B (limit 16 384 B). The new effects
+do a few hashes and one blend for each key (integer math): about
+0.1 ms a frame on the RP2040 by count; Earthquake adds about that to
+the fast ripple (875 µs at its worst in round 20). T1 measures it.
+
+The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2. A is B1. Open the
+menu with Fn held 3 s. P1 (slot 0), XInput. Make sure that the
+gamepadii session is not in a live test. Flashes of about 3 to 30 a
+second can trouble photosensitive eyes: Lightning and the blinks
+flash.
+
+Before the flash: `mise run pad:get-profile 0` on the old firmware.
+Write down `rumble_leds` and `rumble_speed` (O1 needs them). For the
+effects with the real rumble: `fftest /dev/input/eventN` (the pad's
+event device in XInput), effect 4 (about 128 on one motor for 5 s).
+
+| Step | What to do | What to expect |
+|---|---|---|
+| O1. The old value | flash; `mise run pad:get-profile 0` | `rumble_effect`, `rumble_colour` and `rumble_blink_by` in place of `rumble_leds`, mapped: blink off is `blink` `own`; blink dim is `blink-dim`; a blink colour is `blink` with the colour (`teal` for `#40C0B0`); a blink to a colour set is `blink` with the nearest solid colour (Lavender: `purple`); fast Ripple is `earthquake`. `rumble_speed` as before. The menu's Rumble line shows the effect's name |
+| C1. The choice lists | `cargo run -q -p padctl -- choices rumble-effects`, then `choices rumble-colours`, then `choices 9` | 11 effects with codes 0–10, keys (`off` … `glacier-melt`) and names; what each uses (`blink`: colour, blink_by, speed; `fire`: speed); `lightning` with own colour white. 11 colours, `teal #40C0B0` first. Kind 9: `none (the pad does not have this kind)` |
+| C2. A code the pad does not know | `cargo run -q -p padctl -- set profile 0 rumble_effect=99 --no-save` | refused before a change: `207`, at `profile[0].rumble.effect`; `get profile 0` unchanged |
+| M1. The page | menu, Rumble | three rows: `Effect ◀ Blink ▶`, `Colour ◀ None ▶`, `Speed 50` (or the values of O1); the LEDs preview at once. The labels' font does not change in any later step |
+| M2. The effect list | on Effect, B1 | a list titled `Effect`, 13 lines: Off, Dim, Colour, Blink, Blink rate, Blink depth, Blink dim, Fast rainbow, Fast chase, Earthquake, Lightning, Fire, Glacier melt; the current one checked. Down moves and the LEDs follow. B2 closes it with no change |
+| M3. The Colour row | Effect `Blink`; Down to Colour; Right step by step | `None` (the blink goes dark), Teal, White, Red, Orange, Yellow, Green, Cyan, Blue, Indigo, Purple, Pink; the blink goes to each colour. On Effect `Fire`, `Glacier melt`, `Dim` or a fast effect, the row reads `-` and Down goes past it to Speed. On `Colour` and `Lightning` the first entry reads `Default` (teal, white) |
+| M4. Lightning | Effect `Lightning`, Colour `Default` | dark keys; short white flashes on a band of keys, at random places and times, never even; about 3 a second in the preview. Colour `Red`: red flashes |
+| M5. Fire | Effect `Fire` | the lowest keys (B1 B2 R2 L2 and the bottom of the plate) red and orange, the top keys darker; a flicker that moves, never a jump |
+| M6. Glacier melt | Effect `Glacier melt` | all keys pale ice blue; white drips run down from the top keys to the bottom, about one at a time, at random columns |
+| M7. Earthquake | Effect `Earthquake` | the fast ripple (white rings) and a shake: the rows go darker by turns, fast; never fully off |
+| M8. Keep | Effect `Lightning` (Left/Right), Colour `Red`, Speed `80`; Start | the list of entries; the unsaved floppy. `mise run pad:get-profile 0`: `rumble_effect lightning  set`, `rumble_colour red  set`, `rumble_speed 80  set` |
+| M9. A pick keeps one row | Rumble; Down to Colour; B1, Down to `Teal`, B1; then Up to Effect, Right once; B2 | after the B1 pick: the floppy, and `get profile 0` shows `rumble_colour teal` with the effect of M8. After B2: the effect of M8 stays (the Right was a preview) |
+| R1. Strength, Lightning | effect Lightning (M8); `fftest`, effect 4 | flashes while the effect lasts, more often than the preview at 75 % would give at speed 80 for a full rumble; none after it stops |
+| R2. Strength, Fire | `padctl set profile 0 rumble_effect=fire --no-save`; `fftest` effect 4, then effect 5 if it has a stronger one | a flame from the bottom; a stronger rumble burns higher and brighter (yellow at the base) |
+| R3. Strength, Glacier and Earthquake | as R2 with `glacier-melt`, then `earthquake` | Glacier: drips run faster with a stronger rumble. Earthquake: a deeper shake with a stronger rumble |
+| R4. Speed | `padctl set profile 0 rumble_effect=fire rumble_speed=0 --no-save`, preview in the menu; then `rumble_speed=100` | at 0 the flicker is slow; at 100 fast. The same for Glacier and Lightning |
+| T1. Frame time (optional) | flash `pad-rp-rp2040-m1-lights-time.uf2`; Rumble page open (the preview) on each new effect for 10 s | the profile bar's `LED <a>/<b>us`: `a` under 1 000 for Lightning, Fire and Glacier; Earthquake under 2 000 |
+| K1. Drop it | `cargo run -q -p padctl -- revert`, or plug out and in | the values of O1 again; unsaved none |

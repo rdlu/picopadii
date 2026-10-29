@@ -71,6 +71,50 @@ only) and clears it after the game.
   Apply are enough: the game loads at the same time.
 - **The game screen is built later.** gamepadii reviews its shape first.
 
+**The rumble lights: an effect and a colour, open codes, and the pad describes its choices** ([§7.1](design/configuration.md#71-schema), [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks), [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
+- The owner: "the rumble page has the same problem as the themes. We
+  should separate in two groups. One is the effect, and another is the
+  color set. The special console colors are not really needed here. A
+  set of solid colors are. Some special effects specific for rumble as
+  well (lightning, fire, earthquake, glacier melt or something
+  impactful)." And: "these effects can change in the future. so the
+  protocol and fields must contemplate it."
+- **A new field, 16 `rumble`**: a map of numbered parts (effect,
+  solid colour, exact colour, `BlinkBy`); a part that the firmware does
+  not know is skipped, so a new parameter needs no new field. Field 12
+  `rumble_leds` is read only: the pad maps it to field 16 at load and
+  writes field 16 only. The colour sets leave the rumble; eleven solid
+  colours come in, teal first.
+- **Open codes**: an effect or a colour is a code that is never used
+  again for another thing. A new effect is a firmware change only.
+- **The unknown-code rule**: the pad keeps a stored code that it does
+  not know and plays Blink in its place; `Apply` refuses a write with
+  such a code (`207`, the path names the part). The check is in
+  `Apply`, not at load, so a flash record never fails.
+- **The pad describes its choices**: `ListChoices { kind, first }`
+  (message 21, capability 14) lists each kind's codes, stable keys,
+  names and parameters. A host builds its menus from the pad, not from
+  a copy of the table. Kinds are open codes too (0 the rumble effects,
+  1 the rumble colours); a kind that the pad does not have is an empty
+  list, not an error. gamepadii asked for the stable kebab-case `key`
+  in each entry (its profile files use it); the rumble enums in
+  pad-config have `key` and `from_key`.
+- **Hello gives the firmware's limits** (coordinator, for gamepadii):
+  optional fields 18 `unsaved_sections` (16) and 19 `staged_sections`
+  (40).
+- Builder choices: four new effects with a look of their own,
+  Earthquake (the fast ripple and a shake across the rows, never a full
+  on and off), Lightning (dark keys, random short strikes, never two
+  slots in a row), Fire (a flicker from the lowest keys up) and Glacier
+  melt (ice blue keys, white drips down). Each is a pure function of the
+  seed, the time, the strength and the speed: integer math, no state.
+  The menu has no Blink by row: Blink, Blink rate and Blink depth are
+  three entries of the effect list. The Colour row's first entry is the
+  effect's own colour (`None` for the blink, `Default` for Colour and
+  Lightning). A reply of `ListChoices` has at most 8 entries (the
+  longest fits a frame). MINOR stays 0: every addition is optional.
+
 **pad-client: one host client for padctl and gamepadii** ([§8.11](design/control-channel.md#811-the-transport-in-m2-2026-10-26); owner OK, with gamepadii)
 
 - A new shared crate, `crates/pad-client`, has the EP0 flow of padctl's

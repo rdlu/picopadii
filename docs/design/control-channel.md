@@ -437,6 +437,7 @@ MS OS 2.0 compatible ID.
 | `0x7004` | IN | `since` seq | `Events` |
 | `0x7005` | IN | 0 | `InputState` |
 | `0x7014` | IN | first slot | `ListLedPresets` |
+| `0x7015` | IN | kind, first entry × 256 | `ListChoices` (2026-10-29) |
 | `0x7020` | OUT | 0 | Submit: one request frame |
 | `0x7021` | IN | seq | Collect: the reply, or a Pending frame |
 
@@ -576,6 +577,7 @@ ID of its request; `0` is `Error`.
 | 18 | `FactoryReset { confirm_token }` | `Done`, or error `305` with a token | submit |
 | 19 | `ClearLedPreset { slot }` | `Done { config_gen }`, or `216` while a field names the slot | submit |
 | 20 | `ListLedPresets { first }` | `LedPresetList { entries: [{ slot, name, hash }], next }` | direct |
+| 21 | `ListChoices { kind, first }` | `ChoiceList { kind, total, entries, next }` (2026-10-29) | direct |
 
 - **The Hello head.** `HelloHead { magic, major, minor, nonce }` decodes
   indexes 0–3 of a Hello reply of **any** major: every major keeps them
@@ -599,6 +601,25 @@ ID of its request; `0` is `Error`.
   slot count (`led_preset_count`, 16). Capability 13 covers the preset
   section, `ClearLedPreset` and `ListLedPresets`. Most bytes: 440 for 16
   entries with 16-byte names.
+- **The pad describes its choices** (owner, 2026-10-29: "these effects
+  can change in the future. so the protocol and fields must contemplate
+  it"). `ListChoices { kind, first }` (message 21, EP0 `wIndex 0x7015`,
+  `wValue` the kind and the first entry × 256) is a direct read: the
+  choices of a kind, at most 8 a reply, paged with `next`. Kind 0 is
+  the rumble effects, kind 1 the rumble colours (profile field 16);
+  `kind` is an open code. Each entry has the `code` the field takes, a
+  stable `key` (kebab-case, for a host's files), the `name` to show,
+  and, by kind, `params` (what the effect uses), `colour` (its own
+  colour) or `rgb`. A kind that the pad does not have gives `total` 0,
+  not an error. Capability 14 (`Choices`) covers it. The USB side
+  writes the reply with its small CBOR writer from pad-proto's
+  `choices` tables (no minicbor on core 0); a host test checks that it
+  is minicbor's bytes. PROTOCOL.md has the fields.
+- **Hello: the firmware's limits** (2026-10-29): optional fields 18
+  `unsaved_sections` (16, the most changed sections the RAM config
+  holds unsaved) and 19 `staged_sections` (40, the most sections in one
+  transaction), so a host does not hard-code them. An older pad leaves
+  them out.
 - **Hashes:** the host stores the pad's hash (a profile's, a preset's)
   and never computes it. A different hash means the content changed.
 - **Status for syncing** (owner decisions B, C and D, 2026-10-28). New

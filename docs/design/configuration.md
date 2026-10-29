@@ -39,7 +39,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
 | Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, the lights under rumble, below; unset: blink off), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, the rumble blink rates and the fast effect's speed; unset: 50) | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, old: the lights under rumble before 2026-10-29, read only, mapped to 16), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, how fast the rumble effects go; unset: 50), `rumble` (16, the rumble effect, its colour and `BlinkBy`, a record of numbered parts; unset: Blink, no colour, both) | 600 B |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, old: unused since round 18, read only), `speed` (4, old, read only), `pressed` (5, the colour under a pressed key; unset: a tint of the key's colour) | 320 B |
 
@@ -328,6 +328,63 @@ and the fast effects too slow (round 20 R2 and R3). The profile's field
   and `rumble_speed` of the active profile too.
 - `Fast` with `Pressed` or `Static` is refused (`out of range`).
 - Fixture: `profile-rumble-blink-s16.cbor`, `{12: [5, 0, 0x40C0B0]}`.
+
+**As built (2026-10-29): the rumble effects and the colours.** Not yet
+tried on the S16 ([M3 rounds](../m3-rounds.md#rumble-effects-and-colours-for-the-next-round)).
+The owner: "the rumble page has the same problem as the themes. We
+should separate in two groups. One is the effect, and another is the
+color set. The special console colors are not really needed here. A
+set of solid colors are." And: "these effects can change in the
+future. so the protocol and fields must contemplate it."
+pad-config's `FIELDS.md` has the codes and the parts; it is the
+authority.
+
+- **Field 16, `rumble`** (`RumbleRecord`, resolved to `Rumble`): a map
+  of numbered parts, each optional. `0` the effect (a `RumbleEffect`
+  code), `1` the colour (a `SolidColour` code), `2` an exact colour
+  (`0xRRGGBB`, wins over part 1), `3` `BlinkBy` (the blinks only). A
+  part that this firmware does not know is skipped, so a later part (a
+  parameter of a new effect) needs no new field. Not set: Blink, the
+  effect's own colour (none for the blink), `Both`.
+- **Open codes.** The effect and the colour are open codes: a new one
+  is a firmware change, and a code is never used again for another
+  thing. The pad keeps a code that it does not know (a profile written
+  by a newer firmware): the lights play Blink with the colour, and the
+  code stays in the record. A write with such a code is refused (`207`,
+  `profile[n].rumble.effect` or `.rumble.colour`): the pad checks each
+  code in `Apply` (`Profile::check_codes`), not at load, so a flash
+  record never fails.
+- **The effects** (`RumbleEffect`, the menu's order): Off 0, Dim 1,
+  Colour 2, Blink 3, Blink dim 4, Fast rainbow 5, Fast chase 6,
+  Earthquake 7, Lightning 8, Fire 9, Glacier melt 10. Each says what it
+  uses (`params`: the colour, `BlinkBy`, the rumble speed) and its own
+  colour (Colour: teal; Lightning: white; the others none). Fire and
+  Glacier melt have their own palettes and ignore the colour. The
+  strength (the host's level) and `rumble_speed` change each effect
+  (`pad_lights::rumble`): a stronger rumble blinks faster, shakes
+  deeper, strikes more often, burns higher and hotter, melts faster.
+- **The solid colours** (`SolidColour`): Teal 0 (`40C0B0`), White 1,
+  Red 2, Orange 3, Yellow 4, Green 5, Cyan 6, Blue 7, Indigo 8, Purple
+  9, Pink 10. The colour sets leave the rumble.
+- **Keys.** Each effect and colour has a stable kebab-case key
+  (`glacier-melt`, `teal`): gamepadii's profile files and padctl use
+  it. A key never changes; the name can.
+- **Field 12, read only.** A record with field 12 and no field 16 is
+  mapped when it loads: `Off`, `Dim`, `Colour(rgb)` stay; a blink off
+  is Blink, blink dim is Blink dim, blink colour is Blink with the
+  colour, a blink to a colour set is Blink with the nearest solid
+  colour; `Fast` Rainbow, Chase, Ripple is Fast rainbow, Fast chase,
+  Earthquake. A save writes field 16 only. Field 16 wins over field 12.
+- **The pad describes its choices**: `ListChoices` (control channel,
+  §8.10) lists the effects and the colours with their codes, keys,
+  names and parameters. A host builds its menus from it.
+- Fixture: `profile-rumble-split-s16.cbor` (the factory record with
+  `{15: 80, 16: {0: 8, 1: 2}}`, Lightning in red), written by hand.
+- padctl: `rumble_effect`, `rumble_colour`, `rumble_blink_by`, each one
+  part; `padctl choices rumble-effects`.
+- A profile with a rumble value other than the default gets a new hash
+  on this firmware: its full record has field 16 in place of field 12.
+  The factory profile's hash does not change.
 
 ### 7.2 Codec and storage
 
@@ -995,11 +1052,11 @@ the next round). Owner feedback from the round 9 hardware round.
   not back.
 - *Value lists, groups and pages* (owner, 2026-10-28): A on the LEDs'
   Effect or Colours row, or on the Theme page's Theme row, opens a
-  vertical list of the row's values (also the Rumble page's Style row,
+  vertical list of the row's values (also the Rumble page's Effect and Colour rows,
   2026-10-29); A or Start picks, a back key goes back with no change.
   A pick keeps the picked value at once (owner, 2026-10-29): one
   `edit_global` for a global setting, one `edit_profile` for the rumble
-  style, no edit for the value that the setting has. A back key on the
+  effect or colour, no edit for the value that the setting has. A back key on the
   page after that does not drop it. Only the picked row is kept: the
   page's other Left/Right changes stay a preview until Start. L1/R1 go to the previous/next entry's page. L2/R2
   move a page in a vertical list and stop at the ends. The key table is
@@ -1341,33 +1398,40 @@ choices ([decisions](../decisions.md)). No wire change.
   asked for the page and the banner.
 - *The Rumble page* (`pad-rp/src/menu/rumble.rs`): an entry *Rumble*
   after LEDs, so L1/R1 go from one to the other (the groups of
-  2026-10-28). It edits the **active profile** (`rumble_leds` and
-  `rumble_speed`, §7.1), not a global setting. Three rows:
+  2026-10-28). It edits the **active profile** (`rumble` and
+  `rumble_speed`, §7.1), not a global setting. Three rows (the effect
+  and the colour split later on 2026-10-29, as the themes' groups):
 
   | Row | Left/Right | A (B1) | Values |
   |---|---|---|---|
-  | Style | the next or previous style, around | the value list | 26 styles, below |
-  | Blink by | Both, Rate, Depth, around | confirms | `-` for a style that does not blink; Up/Down skip the row then |
+  | Effect | the next or previous effect, around | the value list | 13 effects, below |
+  | Colour | the next or previous colour, around | the value list | own (`None` or `Default`), the 11 solid colours; `-` for an effect that uses no colour, and Up/Down skip the row then |
   | Speed | ±10, stops at 0 and 100 (a value from the PC goes to the next step) | confirms | 0–100, over ten cells |
 
   Start keeps all three with one `edit_profile` (one "unsaved" change,
   the floppy; nothing changes when the values are the same). Back (and
-  B, L3, R3), L1/R1 and Home drop them. A pick in the Style row's value
-  list keeps the style at once with one `edit_profile` (2026-10-29),
-  with the profile's blink and speed: a back key after it keeps that
-  style and drops only the Left/Right changes. Left/Right repeat while held, as
-  on the other value rows.
-- *What the menu offers*: Off, Dim, Colour, Blink off, Blink dim, Blink
-  colour, a blink to each of the 17 colour sets (`Blink Lavender`:
-  `BlinkSet`), and the fast effects Rainbow, Chase and Ripple
-  (`Fast Ripple`). Each blink takes the Blink by row's value.
-- *What stays PC-only*: the RGB colour of `Colour` and `Blink colour`.
-  The page keeps the profile's colour; a profile with no colour gets
-  the default teal (`DEFAULT_RUMBLE_COLOUR`, `40C0B0`). A speed off the
-  steps of 10 shows as set until Left/Right moves it. padctl's `set
-  profile` and gamepadii set any colour and any speed.
+  B, L3, R3), L1/R1 and Home drop them. A pick in the Effect or Colour
+  row's value list keeps that part at once with one `edit_profile`
+  (2026-10-29), with the profile's other parts and speed: a back key
+  after it keeps the pick and drops only the Left/Right changes.
+  Left/Right repeat while held, as on the other value rows.
+- *What the menu offers*: Off, Dim, Colour, Blink, Blink rate, Blink
+  depth, Blink dim, Fast rainbow, Fast chase, Earthquake, Lightning,
+  Fire, Glacier melt. `BlinkBy` has no row of its own: Blink is both,
+  Blink rate and Blink depth are the others, so the list stays short.
+  Blink dim and the other effects keep the profile's `BlinkBy`. The
+  Colour row's first entry is the effect's own colour: `None` (the
+  blink goes dark) or `Default` (teal for Colour, white for
+  Lightning).
+- *What the menu keeps and does not set*: an exact colour from the PC
+  shows as `Custom` (second on the list) and stays until another
+  colour is picked. A code that this firmware does not know (a profile
+  from a newer firmware) shows as `Unknown` at the end of its list and
+  stays. A speed off the steps of 10 shows as set until Left/Right
+  moves it. padctl's `set profile` and gamepadii set any colour and any
+  speed.
 - *The preview*: while the page or its value list shows, the lights
-  show the chosen style and speed as under a rumble of 75 %
+  show the chosen effect, colour and speed as under a rumble of 75 %
   (`lights_input::RUMBLE_PREVIEW_LEVEL`, 191 of 255), so the blink and
   the speed can be seen with no game. A stronger host rumble shows as it
   is. The preview goes into the lights' config
@@ -1375,7 +1439,7 @@ choices ([decisions](../decisions.md)). No wire change.
   `Layer::preview_rumble`), as the LEDs page's preview does; core 0 and
   the snapshot's rumble do not change. It stops when the page closes.
   The page's preview covers all three rows (the speed changes the
-  blink too), not only the Style row.
+  blink too), not only the Effect row.
 - *A mode with no rumble*: only XInput has rumble (HID, keyboard and the
   Switch have no rumble out). The page still edits the profile, and
   its bottom line says `Rumble: XInput only` in place of `Start keep ·
