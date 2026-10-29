@@ -20,6 +20,20 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**gamepadii's files name keys by their default action** (owner, in gamepadii, its D11)
+
+A profile file names a key by the key of its default action in the
+model's factory profile (`south north`: the key that is South by default
+now sends North). On a duplicate default, the first key in `KEY_NAMES`
+order gets the plain name, the next gets `-2` (S16: `dpad-up-2`,
+`thumbl-2`). Keys with no button or direction default keep the board
+name (`turbo`). The pad and the wire still use key IDs.
+
+So the factory map (`pad-config` `factory::MAP`) and each model's keys
+are now part of gamepadii's file format: a change to a key's default
+action renames that key in every file. Change the factory map only with
+the owner's OK, and tell gamepadii.
+
 **The game slot through a mode restart: built** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) "As built (2026-10-29): the game slot through a restart"; builder)
 
 The restart hand-off (`pad-rp/src/handoff.rs`, version 2) carries the
