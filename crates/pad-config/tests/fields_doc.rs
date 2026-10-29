@@ -1,0 +1,312 @@
+//! `FIELDS.md` agrees with the code: each record's field indexes and
+//! names, the defaults in backticks that this test knows, and the codes
+//! and names of the enums. A new field or code fails here until the page
+//! has it.
+
+use minicbor::encode::write::Cursor;
+use minicbor::{Decode, Decoder, Encode};
+use pad_boards::haute42_cosmox::S16;
+use pad_config::*;
+use std::collections::BTreeMap;
+use std::fmt::Debug;
+
+fn page() -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FIELDS.md");
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// The rows of the first table after the heading `heading` (the whole
+/// line), without the header row; each cell trimmed.
+fn table(page: &str, heading: &str) -> Vec<Vec<String>> {
+    let mut lines = page.lines().skip_while(|l| *l != heading);
+    assert!(lines.next().is_some(), "FIELDS.md has no heading {heading:?}");
+    lines
+        .skip_while(|l| !l.starts_with('|'))
+        .take_while(|l| l.starts_with('|'))
+        .skip(2)
+        .map(|l| l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect())
+        .collect()
+}
+
+/// The text of the first backtick span of a cell.
+fn span(cell: &str) -> Option<&str> {
+    let start = cell.find('`')? + 1;
+    let len = cell[start..].find('`')?;
+    Some(&cell[start..start + len])
+}
+
+fn encode<T: Encode<()> + ?Sized>(v: &T) -> Vec<u8> {
+    let mut buf = [0u8; 2048];
+    let mut c = Cursor::new(&mut buf[..]);
+    minicbor::encode(v, &mut c).unwrap();
+    let n = c.position();
+    buf[..n].to_vec()
+}
+
+/// A short CBOR diagnostic text of one value: numbers, booleans, text
+/// and arrays (the shapes of the defaults on the page).
+fn diag(d: &mut Decoder<'_>) -> String {
+    use minicbor::data::Type;
+    match d.datatype().unwrap() {
+        Type::Bool => d.bool().unwrap().to_string(),
+        Type::String => format!("{:?}", d.str().unwrap()),
+        Type::Array => {
+            let n = d.array().unwrap().unwrap();
+            let items: Vec<String> = (0..n).map(|_| diag(d)).collect();
+            format!("[{}]", items.join(", "))
+        }
+        _ => d.u64().unwrap().to_string(),
+    }
+}
+
+fn diag_of<T: Encode<()>>(v: &T) -> String {
+    diag(&mut Decoder::new(&encode(v)))
+}
+
+/// The field indexes of a record with every field set, in the order
+/// they are encoded, with the field names in the order `Debug` gives
+/// them. Both are the order of the struct's declaration.
+fn fields<R: Encode<()> + Debug>(full: &R) -> Vec<(u64, String)> {
+    let bytes = encode(full);
+    let mut d = Decoder::new(&bytes);
+    let n = d.map().unwrap().unwrap();
+    let mut idx = Vec::new();
+    for _ in 0..n {
+        idx.push(d.u64().unwrap());
+        d.skip().unwrap();
+    }
+    let dbg = format!("{full:#?}");
+    let names: Vec<String> = dbg
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| l.split_once(':').map(|(n, _)| n.to_string()))
+        .collect();
+    assert_eq!(idx.len(), names.len(), "every field must be set in the full record: {dbg}");
+    idx.into_iter().zip(names).collect()
+}
+
+/// Checks one record table: the same indexes and names as the code, and
+/// each default that `defaults` has.
+fn check_record(heading: &str, fields: Vec<(u64, String)>, defaults: &[(u64, String)]) {
+    let page = page();
+    let rows = table(&page, heading);
+    let doc: Vec<(u64, String)> =
+        rows.iter().map(|r| (r[0].parse().unwrap(), r[1].trim_matches('`').to_string())).collect();
+    assert_eq!(doc, fields, "{heading}: the indexes and the names");
+    let cells: BTreeMap<u64, &str> = rows.iter().map(|r| (r[0].parse().unwrap(), r[4].as_str())).collect();
+    for (i, want) in defaults {
+        assert_eq!(span(cells[i]), Some(want.as_str()), "{heading}: the default of field {i}");
+    }
+}
+
+fn text<const N: usize>() -> Option<WireText<N>> {
+    WireText::new("x")
+}
+
+fn full_global() -> GlobalRecord {
+    GlobalRecord {
+        schema: Some(1),
+        default_profile: Some(0),
+        theme: text(),
+        inverted_bar: Some(true),
+        sidebar: Some(Sidebar::Icons),
+        led_brightness: Some(1),
+        fn_hold_ms: Some(1000),
+        keep_layer_open: Some(true),
+        quick: Some(KeyMap::new()),
+        default_mode: Some(InputMode::Hid),
+        boot_keys: Some(KeyMap::new()),
+        leds: Some(OldLedSetting::FromProfile),
+        led_fallback: Some(OldLedRef::Custom(0)),
+        turbo_rate: Some(10),
+        zen_tap: Some(true),
+        led_effect: Some(EffectSpeed::DEFAULT),
+        led_colours: Some(LedColours::Default),
+        effect_fallback: Some(EffectSpeed::DEFAULT),
+        colours_fallback: Some(LedColours::Default),
+    }
+}
+
+fn full_profile() -> ProfileRecord {
+    ProfileRecord {
+        schema: Some(1),
+        map: Some(KeyMap::new()),
+        socd: Some(SocdCode::Off),
+        dpad_mode: Some(DpadModeCode::Digital),
+        four_way: Some(true),
+        invert_x: Some(true),
+        invert_y: Some(true),
+        fn_tap: Some(KeyAction::Turbo),
+        shift: Some(KeyMap::new()),
+        mode: Some(InputMode::Hid),
+        leds: Some(OldLedRef::Custom(0)),
+        turbo: Some(KeySet::new()),
+        rumble_leds: Some(RumbleLeds::Off),
+        led_effect: Some(EffectSpeed::DEFAULT),
+        led_colours: Some(LedColours::Default),
+        rumble_speed: Some(50),
+    }
+}
+
+#[test]
+fn global() {
+    let g = GlobalRecord::default().resolve(&S16).unwrap();
+    let fallback = match g.effect_fallback {
+        EffectChoice::Effect(e) => e,
+        EffectChoice::OfPreset(_) => panic!("the factory fallback is an effect"),
+    };
+    let defaults = [
+        (0, diag_of(&SCHEMA_VERSION)),
+        (1, diag_of(&g.default_profile)),
+        (2, diag_of(&g.theme.as_str())),
+        (5, diag_of(&g.led_brightness)),
+        (6, diag_of(&g.fn_hold_ms)),
+        (7, diag_of(&g.keep_layer_open)),
+        (9, diag_of(&g.default_mode)),
+        (13, diag_of(&g.turbo_rate)),
+        (14, diag_of(&g.zen_tap)),
+        (17, diag_of(&fallback)),
+        (18, diag_of(&g.colours_fallback)),
+    ];
+    check_record("## Global", fields(&full_global()), &defaults);
+}
+
+#[test]
+fn profile() {
+    let p = ProfileRecord::default().resolve(Slot::Stored(0), &S16).unwrap();
+    let defaults = [
+        (0, diag_of(&SCHEMA_VERSION)),
+        (2, diag_of(&SocdCode::from(p.settings.socd))),
+        (3, diag_of(&DpadModeCode::from(p.settings.dpad_mode))),
+        (4, diag_of(&p.settings.four_way)),
+        (5, diag_of(&p.settings.invert_x)),
+        (6, diag_of(&p.settings.invert_y)),
+        (7, diag_of(&p.fn_tap)),
+        (12, diag_of(&p.rumble_leds)),
+        (15, diag_of(&p.rumble_speed)),
+    ];
+    check_record("## Profile", fields(&full_profile()), &defaults);
+}
+
+#[test]
+fn profile_meta() {
+    let m = ProfileMetaRecord::default().resolve(0).unwrap();
+    let full = ProfileMetaRecord { schema: Some(1), name: text(), enabled: Some(true) };
+    let defaults = [(0, diag_of(&SCHEMA_VERSION)), (2, diag_of(&m.enabled))];
+    check_record("## Profile meta", fields(&full), &defaults);
+}
+
+#[test]
+fn led_preset() {
+    let effect_only = LedPresetRecord { effect: Some(LedEffect::Ripple), ..Default::default() };
+    let speed_only = LedPresetRecord { speed: Some(7), ..Default::default() };
+    let old = |r: &LedPresetRecord| r.resolve(0, &S16).unwrap().old_effect.unwrap();
+    let full = LedPresetRecord {
+        schema: Some(1),
+        name: text(),
+        colours: Some(KeyMap::new()),
+        effect: Some(LedEffect::Static),
+        speed: Some(50),
+        pressed: Some(Rgb(0)),
+    };
+    let defaults =
+        [(0, diag_of(&SCHEMA_VERSION)), (3, diag_of(&old(&speed_only).effect)), (4, diag_of(&old(&effect_only).speed))];
+    check_record("## LED preset", fields(&full), &defaults);
+}
+
+#[test]
+fn model_id() {
+    let full = ModelRecord { schema: Some(1), model_id: text() };
+    check_record("## Model ID", fields(&full), &[(0, diag_of(&SCHEMA_VERSION))]);
+}
+
+/// The name of a value as `Debug` gives it, without its arguments.
+fn variant<T: Debug>(v: &T) -> String {
+    let s = format!("{v:?}");
+    s.split(['(', ' ']).next().unwrap().to_string()
+}
+
+/// The value of `bytes`, if it decodes as a `T`.
+fn decode<T: for<'b> Decode<'b, ()>>(bytes: &[u8]) -> Option<T> {
+    minicbor::decode(bytes).ok()
+}
+
+/// Checks an enum of plain codes: each row decodes to the variant of
+/// that name, a retired row does not decode, and the code after the
+/// last row does not decode (so the page lists every code).
+fn check_codes<T: for<'b> Decode<'b, ()> + Debug>(heading: &str) {
+    let page = page();
+    let rows = table(&page, heading);
+    let mut last = 0;
+    for r in &rows {
+        let code: u64 = r[0].parse().unwrap();
+        last = last.max(code);
+        let got = decode::<T>(&encode(&code)).map(|v| variant(&v));
+        let name = r[1].trim_matches('`');
+        if name.starts_with('(') {
+            assert_eq!(got, None, "{heading}: code {code} is retired");
+        } else {
+            assert_eq!(got.as_deref(), Some(name), "{heading}: code {code}");
+        }
+    }
+    assert!(decode::<T>(&encode(&(last + 1))).is_none(), "{heading}: code {} is not on the page", last + 1);
+}
+
+/// Checks an enum of `[code]` or `[code, args]` arrays: each row decodes
+/// (with small arguments) to the variant of that name, and the code
+/// after the last row does not decode with any of them.
+fn check_arrays<T: for<'b> Decode<'b, ()> + Debug>(heading: &str) {
+    // Each argument: 0 (a slot, a colour, the first code) or 16 (the
+    // first colour set).
+    let tries = |code: u64| {
+        let mut out: Vec<Vec<u64>> = vec![vec![code]];
+        for a in [0, 16] {
+            out.push(vec![code, a]);
+            for b in [0, 16] {
+                out.push(vec![code, a, b]);
+            }
+        }
+        out
+    };
+    let first = |code: u64| tries(code).into_iter().find_map(|v| decode::<T>(&encode(&v[..])));
+    let page = page();
+    let rows = table(&page, heading);
+    let mut last = 0;
+    for r in &rows {
+        let code: u64 = r[0].parse().unwrap();
+        last = last.max(code);
+        assert_eq!(first(code).map(|v| variant(&v)).as_deref(), Some(r[1].trim_matches('`')), "{heading}: {code}");
+    }
+    assert!(first(last + 1).is_none(), "{heading}: code {} is not on the page", last + 1);
+}
+
+#[test]
+fn enums() {
+    check_codes::<InputMode>("### InputMode");
+    check_codes::<SocdCode>("### SocdCode");
+    check_codes::<DpadModeCode>("### DpadModeCode");
+    check_codes::<Sidebar>("### Sidebar");
+    check_codes::<Button>("### Button");
+    check_codes::<Direction>("### Direction");
+    check_codes::<LedEffect>("### LedEffect");
+    check_codes::<ColourSet>("### ColourSet");
+    check_codes::<BlinkBy>("### BlinkBy");
+    check_arrays::<KeyAction>("### KeyAction");
+    check_arrays::<QuickFn>("### QuickFn");
+    check_arrays::<RumbleLeds>("### RumbleLeds");
+}
+
+/// Every colour set is on the page (a gap in the codes would hide one
+/// from `check_codes`).
+#[test]
+fn every_colour_set() {
+    let page = page();
+    let rows = table(&page, "### ColourSet");
+    for s in ColourSet::ALL {
+        assert!(rows.iter().any(|r| r[0] == s.code().to_string()), "{s:?} is not on the page");
+    }
+    for e in LedEffect::ALL {
+        assert!(table(&page, "### LedEffect").iter().any(|r| r[0] == e.code().to_string()), "{e:?}");
+    }
+}

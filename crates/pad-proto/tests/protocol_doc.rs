@@ -1,0 +1,330 @@
+//! `PROTOCOL.md` agrees with the code: the constants, the EP0 requests,
+//! the message table (IDs, names, fields, kinds), the reply fields, the
+//! status flags, the error codes, the capabilities, the events and the
+//! USB identities. A new message, field or code fails here until the
+//! page has it.
+
+mod common;
+
+use minicbor::encode::write::Cursor;
+use minicbor::{Decoder, Encode};
+use pad_proto::ep0::{Ep0Op, OP_COLLECT};
+use pad_proto::frame::HEADER_LEN;
+use pad_proto::usb::{IDENTITIES, PACKET_LEN, REQUEST_TYPE_IN};
+use pad_proto::*;
+use std::fmt::Debug;
+
+fn page() -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/PROTOCOL.md");
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// The rows of the first table after the heading `heading` (the whole
+/// line), without the header row; each cell trimmed.
+fn table(heading: &str) -> Vec<Vec<String>> {
+    let page = page();
+    let mut lines = page.lines().skip_while(|l| *l != heading);
+    assert!(lines.next().is_some(), "PROTOCOL.md has no heading {heading:?}");
+    lines
+        .skip_while(|l| !l.starts_with('|'))
+        .take_while(|l| l.starts_with('|'))
+        .skip(2)
+        .map(|l| l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect())
+        .collect()
+}
+
+fn plain(cell: &str) -> &str {
+    cell.trim_matches('`')
+}
+
+fn encode<T: Encode<()> + ?Sized>(v: &T) -> Vec<u8> {
+    let mut buf = [0u8; 2048];
+    let mut c = Cursor::new(&mut buf[..]);
+    minicbor::encode(v, &mut c).unwrap();
+    let n = c.position();
+    buf[..n].to_vec()
+}
+
+/// The name of a value as `Debug` gives it, without its fields.
+fn variant<T: Debug>(v: &T) -> String {
+    format!("{v:?}").split(['(', ' ']).next().unwrap().to_string()
+}
+
+/// The field indexes of a map type with every field set, with the
+/// field names from `Debug`; both in the order of the declaration.
+fn fields<R: Encode<()> + Debug>(full: &R) -> Vec<(String, String)> {
+    let bytes = encode(full);
+    let mut d = Decoder::new(&bytes);
+    let n = d.map().unwrap().unwrap();
+    let mut idx = Vec::new();
+    for _ in 0..n {
+        idx.push(d.u64().unwrap().to_string());
+        d.skip().unwrap();
+    }
+    let dbg = format!("{full:#?}");
+    let names: Vec<String> = dbg
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| l.split_once(':').map(|(n, _)| n.to_string()))
+        .collect();
+    assert_eq!(idx.len(), names.len(), "every field must be set: {dbg}");
+    idx.into_iter().zip(names).collect()
+}
+
+/// The first two cells of each row: the index and the name.
+fn index_names(heading: &str) -> Vec<(String, String)> {
+    table(heading).iter().map(|r| (r[0].clone(), plain(&r[1]).to_string())).collect()
+}
+
+/// The field names in a `Debug` text `Name { a: …, b: … }`, at the top
+/// level only.
+fn debug_fields(dbg: &str) -> Vec<String> {
+    let Some(start) = dbg.find('{') else {
+        return Vec::new();
+    };
+    let inner = &dbg[start + 1..dbg.rfind('}').unwrap()];
+    let (mut out, mut depth, mut at_name, mut name) = (Vec::new(), 0, true, String::new());
+    for c in inner.chars() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ':' if depth == 0 && at_name => {
+                out.push(name.trim().to_string());
+                at_name = false;
+            }
+            ',' if depth == 0 => {
+                at_name = true;
+                name.clear();
+            }
+            _ if at_name => name.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// One request of each message.
+fn requests() -> Vec<Request<'static>> {
+    vec![
+        Request::Hello(Hello::default()),
+        Request::Status(Status {}),
+        Request::ListProfiles(ListProfiles::default()),
+        Request::Events(Events::default()),
+        Request::InputState(InputState {}),
+        Request::GetSection(GetSection { section: SectionRef::Global, offset: 0 }),
+        Request::Begin(Begin::default()),
+        Request::Put(Put { section: SectionRef::Global, offset: 0, bytes: &[] }),
+        Request::Apply(Apply::default()),
+        Request::Save(Save::default()),
+        Request::Revert(Revert {}),
+        Request::ClearProfile(ClearProfile::default()),
+        Request::SetProfileMeta(SetProfileMeta::default()),
+        Request::SetProfile(SetProfile::default()),
+        Request::ClearGameSlot(ClearGameSlot {}),
+        Request::SetMode(SetMode::default()),
+        Request::Restart(Restart::default()),
+        Request::FactoryReset(FactoryReset::default()),
+        Request::ClearLedPreset(ClearLedPreset::default()),
+        Request::ListLedPresets(ListLedPresets::default()),
+    ]
+}
+
+#[test]
+fn messages() {
+    let rows = table("## Messages");
+    let reqs = requests();
+    assert_eq!(rows.len(), reqs.len(), "one row for each request");
+    for (row, req) in rows.iter().zip(&reqs) {
+        let id = req.id();
+        assert_eq!(row[0], id.to_string());
+        // `Name { a, b }`: the name, then the fields.
+        let cell = plain(&row[1]);
+        let (name, rest) = cell.split_once(' ').unwrap_or((cell, ""));
+        assert_eq!(name, variant(req), "the request with ID {id}");
+        let doc: Vec<String> = rest
+            .trim_matches(['{', '}', ' '])
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let dbg = format!("{req:?}");
+        assert_eq!(doc, debug_fields(&dbg[dbg.find('(').unwrap() + 1..]), "the fields of {name}");
+        let kind = if req.is_direct_read() { "direct" } else { "submit" };
+        assert_eq!(row[3], kind, "the kind of {name}");
+        assert_eq!(Reply::takes_done(id), plain(&row[2]) == "Done", "the reply of {name}");
+    }
+    // No other ID is a request.
+    for id in 0..=u8::MAX {
+        let known = reqs.iter().any(|r| r.id() == id);
+        // `[id, {}]`, the ID in its shortest form.
+        let msg: &[u8] = if id < 24 { &[0x82, id, 0xA0] } else { &[0x82, 0x18, id, 0xA0] };
+        let unknown = Request::decode(msg) == Err(error::Code::UnknownMessage);
+        assert_eq!(known, !unknown, "message ID {id}");
+    }
+}
+
+#[test]
+fn constants() {
+    let want = [
+        ("MAJOR", MAJOR.to_string()),
+        ("MINOR", MINOR.to_string()),
+        ("HELLO_MAGIC", format!("0x{HELLO_MAGIC:08X}")),
+        ("HEADER_LEN", HEADER_LEN.to_string()),
+        ("MAX_FRAME_LEN", MAX_FRAME_LEN.to_string()),
+        ("HOST_READ_LEN", HOST_READ_LEN.to_string()),
+        ("CHUNK_LEN", CHUNK_LEN.to_string()),
+        ("PACKET_LEN", PACKET_LEN.to_string()),
+        ("MAX_EVENTS", MAX_EVENTS.to_string()),
+        ("MAX_IGNORED", MAX_IGNORED.to_string()),
+        ("MAX_CAPS", MAX_CAPS.to_string()),
+    ];
+    let doc: Vec<(String, String)> =
+        table("## Constants").iter().map(|r| (plain(&r[0]).to_string(), plain(&r[1]).to_string())).collect();
+    let want: Vec<(String, String)> = want.into_iter().map(|(n, v)| (n.to_string(), v)).collect();
+    assert_eq!(doc, want);
+}
+
+#[test]
+fn ep0_requests() {
+    let ops = [
+        Ep0Op::Hello(Hello::default()),
+        Ep0Op::Status,
+        Ep0Op::ListProfiles(ListProfiles::default()),
+        Ep0Op::Events(Events::default()),
+        Ep0Op::InputState,
+        Ep0Op::ListLedPresets(ListLedPresets::default()),
+        Ep0Op::Submit,
+        Ep0Op::Collect { seq: 1 },
+    ];
+    let rows = table("## EP0 requests");
+    assert_eq!(rows.len(), ops.len());
+    for (row, op) in rows.iter().zip(ops) {
+        let s = op.setup(512);
+        assert_eq!(plain(&row[0]), format!("0x{:04X}", s.index), "{op:?}");
+        let dir = if s.request_type == REQUEST_TYPE_IN { "IN" } else { "OUT" };
+        assert_eq!(row[1], dir, "{op:?}");
+        let what = plain(row[3].split([':', ' ']).next().unwrap());
+        assert_eq!(what, variant(&op), "{op:?}");
+        assert_eq!(Ep0Op::parse(&s).map(|p| variant(&p)), Some(variant(&op)));
+    }
+    assert_eq!(OP_COLLECT, 0x21);
+}
+
+#[test]
+fn hello_reply() {
+    assert_eq!(index_names("## HelloReply"), fields(&common::hello_reply()));
+}
+
+#[test]
+fn status_reply() {
+    let full = StatusReply {
+        mode: Some(InputMode::Hid),
+        profile: 0,
+        flags: 0,
+        uptime_ms: 0,
+        config_gen: 0,
+        profiles_gen: 0,
+        last_result: 0,
+        event_seq: 0,
+        unsaved_profiles: Some(0),
+        unsaved_presets: Some(0),
+        next_mode: Some(InputMode::Hid),
+        default_mode: Some(InputMode::Hid),
+        presets_gen: Some(0),
+        channel_gen: Some(0),
+    };
+    assert_eq!(index_names("## StatusReply"), fields(&full));
+}
+
+#[test]
+fn status_flags() {
+    use status_flags::*;
+    let want = [
+        (UNSAVED, "UNSAVED"),
+        (SYSTEM_LAYER, "SYSTEM_LAYER"),
+        (NEWER_CONFIG, "NEWER_CONFIG"),
+        (GAME_SLOT, "GAME_SLOT"),
+        (RESTART_PENDING, "RESTART_PENDING"),
+        (TRANSACTION, "TRANSACTION"),
+        (UNSAVED_GLOBAL, "UNSAVED_GLOBAL"),
+        (UNSAVED_MODEL, "UNSAVED_MODEL"),
+        (ONE_BOOT, "ONE_BOOT"),
+    ];
+    let want: Vec<(String, String)> = want.iter().map(|(v, n)| (v.to_string(), n.to_string())).collect();
+    assert_eq!(index_names("## Status flags"), want);
+}
+
+#[test]
+fn done() {
+    let full = Done {
+        effect: Some(Effect::Live),
+        ignored: Some(List::new()),
+        config_gen: Some(0),
+        profiles_gen: Some(0),
+        hashes: Some(List::new()),
+        game_hash: Some(0),
+        staged: Some(0),
+        ignored_more: Some(true),
+    };
+    assert_eq!(index_names("## Done"), fields(&full));
+}
+
+#[test]
+fn error_codes() {
+    let want: Vec<(String, String)> = error::Code::ALL.iter().map(|c| ((*c as u16).to_string(), variant(c))).collect();
+    assert_eq!(index_names("## Error codes"), want);
+}
+
+#[test]
+fn capabilities() {
+    let want: Vec<(String, String)> = Cap::ALL.iter().map(|c| ((*c as u16).to_string(), variant(c))).collect();
+    assert_eq!(index_names("## Capabilities"), want);
+}
+
+#[test]
+fn events() {
+    let kinds = [
+        EventKind::Input(InputEdge { key: 0, down: true, action: None, queued_us: None }),
+        EventKind::ProfileChanged(0),
+        EventKind::ModeChanged(InputMode::Hid),
+        EventKind::SystemLayer(true),
+        EventKind::ConfigChanged(0),
+        EventKind::GameSlotSet,
+        EventKind::GameSlotCleared,
+        EventKind::RestartPending,
+    ];
+    let want: Vec<(String, String)> = kinds
+        .iter()
+        .map(|k| {
+            let bytes = encode(k);
+            let mut d = Decoder::new(&bytes);
+            d.array().unwrap();
+            (d.u64().unwrap().to_string(), variant(k))
+        })
+        .collect();
+    assert_eq!(index_names("## Events"), want);
+    // The code after the last is not a kind.
+    let next = kinds.len() as u64;
+    for args in [&[next][..], &[next, 0]] {
+        assert!(minicbor::decode::<EventKind>(&encode(args)).is_err(), "event kind {next}");
+    }
+}
+
+#[test]
+fn usb_identities() {
+    let doc: Vec<Vec<String>> =
+        table("## USB identities").iter().map(|r| r.iter().map(|c| plain(c).to_string()).collect()).collect();
+    let want: Vec<Vec<String>> = IDENTITIES
+        .iter()
+        .map(|(vid, pid, name, vendor)| {
+            let yes = if *vendor { "yes" } else { "no" };
+            vec![format!("{vid:04X}"), format!("{pid:04X}"), name.to_string(), yes.to_string()]
+        })
+        .collect();
+    assert_eq!(doc, want);
+    let page = page();
+    assert!(page.contains(&format!("`{}`", usb::SERIAL_MARK)));
+    assert!(page.contains(usb::INTERFACE_STRING));
+    assert!(page.contains(usb::DEVICE_INTERFACE_GUID));
+}

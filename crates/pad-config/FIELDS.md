@@ -1,0 +1,342 @@
+# The config fields: a reference
+
+This page is a summary for a host author. The authority is the code of
+this crate (`src/record.rs`, `src/codes.rs`, `src/leds.rs`), the CDDL
+in pad-proto (`pad-proto.cddl`) and the golden fixtures in
+`tests/fixtures/`. Where this page and the code disagree, the code is
+correct. The test `tests/fields_doc.rs` checks the indexes, the names,
+the checked defaults and the enum codes of this page against the code.
+
+## Rules
+
+- A section is one CBOR map, keyed by the field index.
+- Every field is optional. "Not set" is not zero: it gives the default.
+- Field 0 of each record is the schema version that wrote it
+  (`SCHEMA_VERSION`, now 1). It changes only if a field's meaning
+  changes.
+- An index or a code is never used again. A reader skips an unknown
+  field. An unknown code in a field reads as "not set". In a key map,
+  an entry with an unknown code is dropped, so the key keeps its
+  default.
+- A key map is `{ key ID: value }`, laid over the model's default map
+  key by key. A key ID is pad-boards' `KeyId`.
+- The pad sends full records (`GetSection`). A save writes only the
+  fields that differ from the default (a sparse record).
+- The Default column: the value of a field that is not set, on the
+  Haute42 S16. A value in backticks is the CBOR value.
+- Since: the date of the commit that added the field. "2.0" is the
+  first schema, 2026-10-26.
+
+## Sections
+
+| Section | `SectionRef` | Storage key | Record | Largest |
+|---|---|---|---|---|
+| Global | `[0]` | `0x02` | `GlobalRecord` | 512 B |
+| Profile meta, slot *n* | `[1, n]` | `0x20 + n` | `ProfileMetaRecord` | 32 B |
+| Profile, slot *n* | `[2, n]` | `0x10 + n` | `ProfileRecord` | 600 B |
+| Game slot | `[3]` | none (RAM only) | `ProfileRecord` | 600 B |
+| Model ID | `[5]` | `0x01` | `ModelRecord` | 40 B |
+| LED preset, slot *n* | `[6, n]` | `0x30 + n` | `LedPresetRecord` | 320 B |
+
+Slots *n* are 0–15. Section `[4]` is the model data, not a config
+record (see pad-proto).
+
+## Global
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2.0 |
+| 1 | `default_profile` | `u8` | 0–15 | `0` | 2.0 |
+| 2 | `theme` | text | ≤ 24 B | `"modern-b"`; an unknown ID shows the default theme | 2.0 |
+| 3 | `inverted_bar` | `bool` | | the theme's own | 2.0 |
+| 4 | `sidebar` | Sidebar | | the theme's own | 2.0 |
+| 5 | `led_brightness` | `u8` | 0–100 % | `67` | 2.0 |
+| 6 | `fn_hold_ms` | `u16` | 500–10000 | `3000` | 2.0 |
+| 7 | `keep_layer_open` | `bool` | | `false` | 2.0 |
+| 8 | `quick` | key map → QuickFn | ≤ 32 keys | the factory quick functions (below) | 2.0 |
+| 9 | `default_mode` | InputMode | not `learn` | `0` (xinput) | 2.0 |
+| 10 | `boot_keys` | key map → InputMode or `null` | ≤ 8 keys | the factory boot keys (below) | 2.0 |
+| 11 | `leds` | OldLedSetting | slot 0–15 | read only (below) | 2026-10-26 |
+| 12 | `led_fallback` | OldLedRef | slot 0–15 | read only (below) | 2026-10-26 |
+| 13 | `turbo_rate` | `u8` | 2–30 presses/s | `10` | 2026-10-27 |
+| 14 | `zen_tap` | `bool` | | `true` | 2026-10-27 |
+| 15 | `led_effect` | EffectSpeed | speed 0–100 | each profile's own | 2026-10-28 |
+| 16 | `led_colours` | LedColours | slot 0–15 | each profile's own | 2026-10-28 |
+| 17 | `effect_fallback` | EffectSpeed | speed 0–100 | `[0, 50]` | 2026-10-28 |
+| 18 | `colours_fallback` | LedColours | slot 0–15 | `[0]` | 2026-10-28 |
+
+- `zen_tap` true: a Fn tap whose action is `turbo` cycles the zen mode.
+- The LED choice of a profile: the global field 15 or 16 when it is
+  set, else the profile's own (13, 14), else the fallback (17, 18). A
+  custom slot with no preset is skipped. `Apply` refuses a field that
+  names an empty preset slot (pad-proto `216`).
+- A `Favorite` entry in `quick` is valid, and the firmware ignores it.
+- Factory quick functions: B1 `ColourPrev`, B2 `ColourNext`, R2
+  `BrightnessDown`, L2 `BrightnessUp`, UP2 `InputMode`, LEFT
+  `SocdCycle`, DOWN `DpadCycle`, RIGHT `LedsToggle`, UP
+  `LedEffectCycle`, R3 `ZenCycle`.
+- Factory boot keys: B1 switch, B2 xinput, B3 hid, R2 keyboard, R3
+  learn. One boot key held at plug-in picks its mode; none or several
+  give `default_mode`.
+
+## Profile
+
+The same record for a stored slot and for the game slot.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2.0 |
+| 1 | `map` | key map → KeyAction | ≤ 32 keys | the model's default map | 2.0 |
+| 2 | `socd` | SocdCode | | `1` (LastWins) | 2.0 |
+| 3 | `dpad_mode` | DpadModeCode | | `0` (Digital) | 2.0 |
+| 4 | `four_way` | `bool` | | `false` | 2.0 |
+| 5 | `invert_x` | `bool` | | `false` | 2.0 |
+| 6 | `invert_y` | `bool` | | `false` | 2.0 |
+| 7 | `fn_tap` | KeyAction | | `[3]` (Turbo: the zen cycle) | 2.0 |
+| 8 | `shift` | key map → KeyAction | ≤ 16 keys | no entries | 2.0 |
+| 9 | `mode` | InputMode | not `learn` | the global `default_mode` | 2026-10-26 |
+| 10 | `leds` | OldLedRef | slot 0–15 | read only (below) | 2026-10-26 |
+| 11 | `turbo` | `[key ID]`, sorted | ≤ 32 keys, ID < 64 | no keys | 2026-10-27 |
+| 12 | `rumble_leds` | RumbleLeds | | `[3, 0]` (BlinkOff, Both) | 2026-10-28 |
+| 13 | `led_effect` | EffectSpeed | speed 0–100 | the global fallback | 2026-10-28 |
+| 14 | `led_colours` | LedColours | slot 0–15 | the global fallback | 2026-10-28 |
+| 15 | `rumble_speed` | `u8` | 0–100 % | `50` | 2026-10-28 |
+
+- `mode` is read only at plug-in, when no boot key is held.
+- `shift`: Fn + a key with no entry, or with `[3]`, toggles that key's
+  turbo. Start, Select, Home, Capture and the Fn key never have turbo.
+- `rumble_leds` before 2026-10-28 (round 18): not set was `Dim`. Now
+  `Dim` is written as `[1]`.
+- `rumble_speed` scales the blink rate band (4–12 blinks/s at 0, 7–21
+  at 50, 10–30 at 100) and the fast effect's speed (100 + 1.5 × speed).
+- The profile hash is the CRC-32 of the full record with no field 0.
+
+## Profile meta
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2.0 |
+| 1 | `name` | text | ≤ 16 B of UTF-8 | no name (the factory slot 0: `Default`) | 2.0 |
+| 2 | `enabled` | `bool` | | `true` | 2.0 |
+
+A longer name is refused (`TooLong`), never cut. `enabled`: the slot is
+in the profile cycle.
+
+## LED preset
+
+Colours only since 2026-10-28. The effect is chosen in a profile or in
+the global section.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2026-10-26 |
+| 1 | `name` | text | ≤ 16 B of UTF-8 | no name | 2026-10-26 |
+| 2 | `colours` | key map → rgb | ≤ 32 keys, 24 bits | a key not named is dark | 2026-10-26 |
+| 3 | `effect` | LedEffect | | read only: `1` (Static) | 2026-10-26 |
+| 4 | `speed` | `u8` | 0–100 % | read only: `50` | 2026-10-26 |
+| 5 | `pressed` | rgb | 24 bits | a lighter tint of the key's colour | 2026-10-26 |
+
+## Model ID
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2.0 |
+| 1 | `model_id` | text | ≤ 24 B, a model of the board | the board's default model | 2.0 |
+
+## Retired and read-only values
+
+| What | Status |
+|---|---|
+| Global 11 `leds`, global 12 `led_fallback`, profile 10 `leds` | Read only since 2026-10-28 (the split of the effect and the colours). A new field at the same level wins. A write leaves them out, except `[1, slot]` (global 11: `[2, slot]`) while the effect is still that preset's old effect. |
+| LED preset 3 `effect`, 4 `speed` | Read only since 2026-10-28. Used only where an old `[1, slot]` names the preset. Kept on a write, so the preset's hash stays the same. |
+| ColourSet 31 (Black Six) | Retired 2026-10-28. Reads as "not set". Never used again. |
+| `Favorite` in `quick` | Valid, but the firmware ignores it since 2026-10-26 (round 9). |
+
+How an old value maps to the new fields:
+
+| Old value | Effect | Colours |
+|---|---|---|
+| `[0, 0–4]` (an effect) | that effect at 50 | `[0]` |
+| `[0, 16–30, 32–33]` (a colour set) | `[0, 50]` (Pressed) | that set |
+| `[1, slot]` (OldLedRef), `[2, slot]` (OldLedSetting) | the preset's fields 3 and 4 (`[1, 50]` when not set) | `[2, slot]` |
+| `[0]` (OldLedSetting only: from profile) | each profile's own | each profile's own |
+
+## Types
+
+The CBOR shape of each type. The CDDL has the same rules.
+
+| Type | CBOR |
+|---|---|
+| rgb | `uint`, `0xRRGGBB` |
+| EffectSpeed | `[LedEffect, speed]`, both required |
+| LedColours | `[0]` default, `[1, ColourSet]`, `[2, slot]` custom preset |
+| OldLedRef | `[0, LedEffect or ColourSet code]`, `[1, slot]` |
+| OldLedSetting | `[0]` from profile, `[1, LedEffect or ColourSet code]`, `[2, slot]` |
+| RumbleLeds | the table below; every part is required |
+
+### InputMode
+
+| Code | Name | Identity |
+|---|---|---|
+| 0 | `XInput` | `045E:028E` |
+| 1 | `Hid` | `1209:0001` |
+| 2 | `Keyboard` | `1209:0002` |
+| 3 | `Switch` | `0F0D:0092` |
+| 4 | `Learn` | `1209:0003`, for one boot only |
+
+### SocdCode
+
+| Code | Name |
+|---|---|
+| 0 | `Neutral` |
+| 1 | `LastWins` |
+| 2 | `UpPriority` |
+| 3 | `FirstWins` |
+| 4 | `Off` |
+
+### DpadModeCode
+
+| Code | Name |
+|---|---|
+| 0 | `Digital` |
+| 1 | `LeftStick` |
+| 2 | `RightStick` |
+
+### Sidebar
+
+| Code | Name |
+|---|---|
+| 0 | `Text` |
+| 1 | `Icons` |
+
+### Button
+
+The Linux gamepad names. The code is the bit in pad-proto's
+`InputStateReply.buttons`.
+
+| Code | Name |
+|---|---|
+| 0 | `South` |
+| 1 | `East` |
+| 2 | `West` |
+| 3 | `North` |
+| 4 | `Tl` |
+| 5 | `Tr` |
+| 6 | `Tl2` |
+| 7 | `Tr2` |
+| 8 | `Select` |
+| 9 | `Start` |
+| 10 | `Thumbl` |
+| 11 | `Thumbr` |
+| 12 | `Mode` |
+| 13 | `Misc1` |
+
+### Direction
+
+| Code | Name |
+|---|---|
+| 0 | `Up` |
+| 1 | `Down` |
+| 2 | `Left` |
+| 3 | `Right` |
+
+### KeyAction
+
+`[code]` or `[code, arg]`. Codes 4–10 are system actions for the shift
+layer. The firmware runs them; in the map or as the Fn tap they do
+nothing.
+
+| Code | Name | Argument |
+|---|---|---|
+| 0 | `None` | An explicit "unmapped". |
+| 1 | `Button` | Button |
+| 2 | `Dpad` | Direction |
+| 3 | `Turbo` | |
+| 4 | `SocdCycle` | |
+| 5 | `DpadCycle` | |
+| 6 | `BrightnessDown` | |
+| 7 | `BrightnessUp` | |
+| 8 | `LedEffectCycle` | |
+| 9 | `ProfilePrev` | |
+| 10 | `ProfileNext` | |
+
+### QuickFn
+
+`[code]` or `[code, arg]`.
+
+| Code | Name | Argument |
+|---|---|---|
+| 0 | `None` | |
+| 1 | `Favorite` | slot 0–15 |
+| 2 | `ColourPrev` | |
+| 3 | `ColourNext` | |
+| 4 | `BrightnessDown` | |
+| 5 | `BrightnessUp` | |
+| 6 | `InputMode` | |
+| 7 | `SocdCycle` | |
+| 8 | `DpadCycle` | |
+| 9 | `LedsToggle` | |
+| 10 | `LedEffectCycle` | |
+| 11 | `ThemeCycle` | |
+| 12 | `ZenCycle` | |
+
+### LedEffect
+
+Codes 0–15 are effects. The colour sets start at 16, so an old value
+holds either.
+
+| Code | Name |
+|---|---|
+| 0 | `Pressed` |
+| 1 | `Static` |
+| 2 | `Rainbow` |
+| 3 | `Chase` |
+| 4 | `Ripple` |
+
+### ColourSet
+
+| Code | Name | Since |
+|---|---|---|
+| 16 | `FourColours` | 2026-10-26 |
+| 17 | `Symbols` | 2026-10-26 |
+| 18 | `Lavender` | 2026-10-28 |
+| 19 | `Grape` | 2026-10-28 |
+| 20 | `ClearPurple` | 2026-10-28 |
+| 21 | `Glacier` | 2026-10-28 |
+| 22 | `ClearPink` | 2026-10-28 |
+| 23 | `DotMatrix` | 2026-10-28 |
+| 24 | `Brick` | 2026-10-28 |
+| 25 | `Primary` | 2026-10-28 |
+| 26 | `BigGreen` | 2026-10-28 |
+| 27 | `Indigo` | 2026-10-28 |
+| 28 | `Jewels` | 2026-10-28 |
+| 29 | `ArcadeFour` | 2026-10-28 |
+| 30 | `RedTrio` | 2026-10-28 |
+| 31 | (retired) | 2026-10-28, retired the same day |
+| 32 | `VioletSix` | 2026-10-28 |
+| 33 | `Pastels` | 2026-10-28 |
+
+### BlinkBy
+
+What the rumble strength changes in a blink.
+
+| Code | Name |
+|---|---|
+| 0 | `Both` |
+| 1 | `Rate` |
+| 2 | `Depth` |
+
+### RumbleLeds
+
+| Code | Name | CBOR |
+|---|---|---|
+| 0 | `Off` | `[0]` |
+| 1 | `Dim` | `[1]` |
+| 2 | `Colour` | `[2, rgb]` |
+| 3 | `BlinkOff` | `[3, BlinkBy]` |
+| 4 | `BlinkDim` | `[4, BlinkBy]` |
+| 5 | `BlinkColour` | `[5, BlinkBy, rgb]` |
+| 6 | `BlinkSet` | `[6, BlinkBy, ColourSet]` |
+| 7 | `Fast` | `[7, LedEffect]`: Rainbow, Chase or Ripple only |
+
+A host offers the colour `0x40C0B0` (a soft teal) first.

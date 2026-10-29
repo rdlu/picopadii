@@ -1,0 +1,400 @@
+# The control channel, version 2: a reference
+
+This page is a summary for a host author. The authority is the code of
+this crate, `pad-proto.cddl` and the golden fixtures in
+`tests/fixtures/`. Where this page and the code disagree, the code is
+correct. The test `tests/protocol_doc.rs` checks the tables of this page
+against the code. The config sections are in pad-config's `FIELDS.md`.
+
+## Constants
+
+| Name | Value | Meaning |
+|---|---|---|
+| `MAJOR` | `2` | The protocol's major version. The vendor interface's protocol byte is the same. |
+| `MINOR` | `0` | Goes up with each new message or field. A host uses the capabilities, not the minor. |
+| `HELLO_MAGIC` | `0x50414450` | `PADP` in ASCII, field 0 of the Hello reply. |
+| `HEADER_LEN` | `8` | The frame header. |
+| `MAX_FRAME_LEN` | `512` | The longest frame, header included, on both transports. |
+| `HOST_READ_LEN` | `576` | The length of a host's read on the interrupt IN endpoint. |
+| `CHUNK_LEN` | `448` | The most section bytes in one `Put` or one `SectionData`. |
+| `PACKET_LEN` | `64` | The interrupt endpoints' packet size (interval 1 ms). |
+| `MAX_EVENTS` | `16` | The most events in one `EventBatch`. |
+| `MAX_IGNORED` | `8` | The most paths in `Done.ignored`. |
+| `MAX_CAPS` | `64` | The most capabilities in the Hello reply. |
+
+## Transports
+
+| Transport | Where | Requests | Replies |
+|---|---|---|---|
+| EP0 | Every identity but learn | Vendor control requests (below) | The IN data stage. A slow request answers `Pending` until it is done. |
+| The vendor interface | The `hid` and `keyboard` identities only | One frame on the interrupt OUT endpoint (`0x07`) | One frame on the interrupt IN endpoint (`0x87`). Events are pushed there too, after a `Hello` on that interface. |
+
+On the interrupt endpoints a frame is a set of 64-byte packets. A short
+packet ends the frame. A frame whose length is a multiple of 64 ends
+with a zero-length packet. A host reads `HOST_READ_LEN` bytes at a time,
+so one read is one frame. A host ignores an empty read.
+
+## Framing
+
+A frame is an 8-byte header, then one CBOR message `[id, body]`. All
+header fields are little-endian. The frame has no CRC of its own: USB
+checks each packet.
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `token` | `u32` | The client's token from `Hello`. 0 in a direct read, its reply and an event push. |
+| 4 | `seq` | `u16` | The request's number. The reply has the same number. Never 0 in a submitted request. |
+| 6 | `flags` | `u16` | The flags below. |
+
+| Flag | Name | Meaning |
+|---|---|---|
+| `1` | `FLAG_REPLY` | The frame comes from the pad. |
+| `2` | `FLAG_PENDING` | The work is not done. The frame has no message. EP0 only. |
+| `4` | `FLAG_EVENT` | An `EventBatch` that the pad pushed. Token 0, seq 0. |
+
+The pad refuses a request with any other flag bit, or with the reply
+bit, with `106`. A reply's header has the token and the seq of its
+request (`Header::answers`). A host takes a reply only when both agree.
+
+The body is a CBOR map keyed by field index. A reply has the ID of its
+request, or 0 for an `Error`. Bytes after the message make `100`.
+
+## EP0 requests
+
+`bRequest` is `0x70`. `bmRequestType` is `0xC0` (IN) or `0x40` (OUT).
+`wLength` is 512 or more for an IN request. The pad stalls a request
+that is not the channel's.
+
+| `wIndex` | Direction | `wValue` | What |
+|---|---|---|---|
+| `0x7001` | IN | the host's nonce | `Hello` |
+| `0x7002` | IN | 0 | `Status` |
+| `0x7003` | IN | the first slot | `ListProfiles` |
+| `0x7004` | IN | `since` seq | `Events` |
+| `0x7005` | IN | 0 | `InputState` |
+| `0x7014` | IN | the first slot | `ListLedPresets` |
+| `0x7020` | OUT | 0 | Submit: one request frame |
+| `0x7021` | IN | seq | Collect: the reply frame, or a Pending frame |
+
+A direct read is answered at once from RAM. Its reply has token 0 and
+seq 0. A submitted request is done later. The host collects its reply
+with Collect until the frame is not Pending. While the EP0 inbox holds a
+request, a second Submit stalls, and `Status.last_result` is `300`.
+
+## Session and safe retries
+
+- **Hello.** Each `Hello` starts a new client and gives it a token. A
+  token is never 0, and the pad never gives the same token twice in one
+  USB session. Every token stays valid until a bus reset or a new
+  configuration. The nonce comes back in the reply, so the host knows
+  that the reply is its own.
+- **What needs what.** `Hello` and `Status` need nothing. The other
+  direct reads need a `Hello` first (else `101`), but no token. A
+  submitted request needs a valid token (else `101` or `102`) and a seq
+  other than 0 (else `109`).
+- **Seq.** A host starts its seq at a random value. It never uses 0, and
+  65535 wraps to 1 (`session::Seq`).
+- **The reply cache.** The pad keeps the last reply of each of 2 clients
+  (`session::CLIENTS`). The cache key is the token, the seq and the
+  CRC-32 of the whole request frame. The same key again is a retry: the
+  pad sends the cached reply and does not do the work again. So a host
+  that timed out sends the same bytes with the same seq again.
+- **One request at a time.** A new request while another is in work
+  gets `300 Busy`.
+- **Eviction.** A new client takes a free slot or the least recently
+  used slot with no request in work. The pad keeps a marker for the
+  last 4 evicted replies (`session::EVICTED`). A Collect or a retry of
+  an evicted request gets `306`: the result is unknown, so read
+  `Status` and the section. `103` means that the pad has no request
+  with that seq.
+- **Collect on EP0** has the seq only. When two clients use the same
+  seq, the pad sends the most recently used one's reply. A host that
+  gets another token's frame submits its request again (a retry) and
+  collects again.
+
+## Messages
+
+Kind `direct`: a direct read, on EP0 or on the vendor interface.
+Kind `submit`: on EP0 a Submit and a Collect; on the vendor interface
+one frame each way. The Confirm column names the field that takes the
+token of the error in brackets.
+
+| ID | Request | Reply | Kind | Confirm |
+|---|---|---|---|---|
+| 1 | `Hello { nonce }` | `HelloReply` | direct | |
+| 2 | `Status {}` | `StatusReply` | direct | |
+| 3 | `ListProfiles { first }` | `ProfileList { entries: [{ slot, name, enabled, hash }], next }` | direct | |
+| 4 | `Events { since }` | `EventBatch { events: [{ seq, time_us, kind }], next, more }` | direct | |
+| 5 | `InputState {}` | `InputStateReply { keys, buttons, dpad, event_seq }` | direct | |
+| 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc, config_gen }` | submit | |
+| 7 | `Begin { expect_config_gen }` | `Done` | submit | |
+| 8 | `Put { section, offset, bytes }` | `Done` | submit | |
+| 9 | `Apply { len, crc }` | `Done` | submit | |
+| 10 | `Save { force }` | `Done` | submit | `force` (302) |
+| 11 | `Revert {}` | `Done` | submit | |
+| 12 | `ClearProfile { slot }` | `Done` | submit | |
+| 13 | `SetProfileMeta { slot, name, enabled }` | `Done` | submit | |
+| 14 | `SetProfile { slot, persist, confirm }` | `Done` | submit | `confirm` (307) |
+| 15 | `ClearGameSlot {}` | `Done` | submit | |
+| 16 | `SetMode { mode, one_boot }` | `Done` | submit | |
+| 17 | `Restart { into }` | `Done` | submit | |
+| 18 | `FactoryReset { confirm_token }` | `Done` | submit | `confirm_token` (305) |
+| 19 | `ClearLedPreset { slot }` | `Done` | submit | |
+| 20 | `ListLedPresets { first }` | `LedPresetList { entries: [{ slot, name, hash }], next }` | direct | |
+
+Notes on the requests:
+
+- **The transaction.** `Begin` fails with `301` when `config_gen` is
+  not `expect_config_gen` (an optimistic lock). Each `Put` must start
+  where the staged bytes of its section end (else `210`). `Apply` checks
+  the length and the CRC-32 of all `Put` bytes in the order the pad took
+  them (`209`, `208`), decodes and validates each section, and makes
+  them live in RAM. A failed `Apply` changes nothing and ends the
+  transaction. Only `Save` writes the flash; it never writes the game
+  slot. `Revert` reloads the RAM config from the flash.
+- **`SetProfile`.** `persist` also sets the global `default_profile` in
+  RAM. A switch away from unsaved changes fails with `307`.
+- **`SetMode`.** Without `one_boot`, it sets the global `default_mode`
+  in RAM. Learn mode is refused (`200`) unless `one_boot` is true.
+- **`Restart { into }`.** `0` the pad, `1` the config identity (`500`
+  for now), `2` BOOTSEL. The pad restarts after the host collected the
+  reply, or after 100 ms. It takes no confirm token.
+- **`ClearProfile`** of the active slot fails with `200`.
+  **`ClearLedPreset`** fails with `216` while a field names the slot.
+- **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
+  A preset's hash is the CRC-32 of its section bytes. A host stores the
+  pad's hash and never computes one.
+
+**Sections** (`SectionRef`, `[code]` or `[code, slot]`, slot 0–15):
+`[0]` global, `[1, n]` slot meta, `[2, n]` slot content, `[3]` game
+slot (RAM only), `[4]` model data (read only), `[5]` model ID, `[6, n]`
+custom LED preset. An empty slot reads with `total` 0. A host joins the
+parts of a `GetSection` with `SectionReader`: the same `total`, `crc`
+and `config_gen` in each part, else start again from offset 0.
+
+## HelloReply
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `magic` | `u32` | `HELLO_MAGIC`. Indexes 0–3 are the same in every major version (`HelloHead`). |
+| 1 | `major` | `u16` | `MAJOR` |
+| 2 | `minor` | `u16` | `MINOR` |
+| 3 | `nonce` | `u16` | The host's nonce, echoed. |
+| 4 | `token` | `u32` | The client's token. |
+| 5 | `capabilities` | `[u16]` | Sorted, no duplicates, at most 64. |
+| 6 | `build_id` | text, ≤ 32 B | The git hash, `+` when the tree had changes. Opaque. |
+| 7 | `board_uid` | 8 bytes | The flash unique ID. |
+| 8 | `board` | text, ≤ 24 B | The board's ID. |
+| 9 | `board_name` | text, ≤ 32 B | The board's name. |
+| 10 | `model_id` | text, ≤ 24 B | The model's ID. |
+| 11 | `model_hash` | `u32` | The CRC-32 of the model data (section `[4]`). |
+| 12 | `key_count` | `u8` | The model's key count. |
+| 13 | `modes` | `[input-mode]` | The input modes of this build. |
+| 14 | `slot_count` | `u8` | Profile slots: 16. |
+| 15 | `name_len` | `u8` | The longest name in bytes: 16. |
+| 16 | `staging_len` | `u16` | The most bytes one transaction can stage. |
+| 17 | `led_preset_count` | `u8` | Custom LED preset slots: 16. |
+
+## StatusReply
+
+| Index | Field | Type | Meaning | Since |
+|---|---|---|---|---|
+| 0 | `mode` | input-mode | The input mode now. | 2.0 |
+| 1 | `profile` | `u8` | The active stored slot. | 2.0 |
+| 2 | `flags` | `u32` | The status flags below. | 2.0 |
+| 3 | `uptime_ms` | `u64` | | 2.0 |
+| 4 | `config_gen` | `u32` | Goes up at each change of the RAM config. | 2.0 |
+| 5 | `profiles_gen` | `u32` | Goes up when a profile's name, slot or content changes. | 2.0 |
+| 6 | `last_result` | `u16` | The code of the last submitted request's reply; 0: it worked. | 2.0 |
+| 7 | `event_seq` | `u16` | The seq of the next event. | 2.0 |
+| 8 | `unsaved_profiles` | `u16`, optional | Bit *n*: profile slot *n* has unsaved changes. | 2026-10-28 |
+| 9 | `unsaved_presets` | `u16`, optional | Bit *n*: LED preset slot *n* has unsaved changes. | 2026-10-28 |
+| 10 | `next_mode` | input-mode, optional | The mode of a `Restart { Pad }` now. | 2026-10-28 |
+| 11 | `default_mode` | input-mode, optional | The global `default_mode` in RAM. Never learn. | 2026-10-28 |
+| 12 | `presets_gen` | `u32`, optional | Goes up when a preset's slot, name or content changes. | 2026-10-28 |
+| 13 | `channel_gen` | `u32`, optional | `config_gen` after the last channel request that changed the config. | 2026-10-28 |
+
+A pad built before 2026-10-28 sends no field 8–13 and no flag 64–256.
+A host then reads `None` and uses `UNSAVED` alone. `config_gen` above
+`channel_gen` means that the pad itself changed the config since the
+last channel change.
+
+## Status flags
+
+A host ignores a bit that it does not know.
+
+| Value | Name | Meaning | Since |
+|---|---|---|---|
+| 1 | `UNSAVED` | The RAM config differs from the flash. | 2.0 |
+| 2 | `SYSTEM_LAYER` | The system layer is open. | 2.0 |
+| 4 | `NEWER_CONFIG` | A stored record comes from a newer firmware. | 2.0 |
+| 8 | `GAME_SLOT` | The game slot is the active profile. | 2.0 |
+| 16 | `RESTART_PENDING` | A change waits for a restart. | 2.0 |
+| 32 | `TRANSACTION` | A transaction is open. | 2.0 |
+| 64 | `UNSAVED_GLOBAL` | The global section differs from the flash. | 2026-10-28 |
+| 128 | `UNSAVED_MODEL` | The model ID section waits for a save. | 2026-10-28 |
+| 256 | `ONE_BOOT` | A `SetMode { one_boot: true }` waits; `next_mode` is that mode. | 2026-10-28 |
+
+## Done
+
+The reply to IDs 7–19. A field is set only when it means something.
+
+| Index | Field | Type | Set by |
+|---|---|---|---|
+| 0 | `effect` | effect | All but `Put`. |
+| 1 | `ignored` | `[field-path]` | `Apply`, when the write held fields this firmware does not know. |
+| 2 | `config_gen` | `u32` | All but `Put` and `Restart` and `FactoryReset`. |
+| 3 | `profiles_gen` | `u32` | As `config_gen`, but not `Begin`. |
+| 4 | `hashes` | `[{ slot, hash }]` | `Apply`: each stored profile that it wrote. |
+| 5 | `game_hash` | `u32` | `Apply`, when it wrote the game slot. |
+| 6 | `staged` | `u16` | `Put`: the bytes staged so far. |
+| 7 | `ignored_more` | `bool` | `Apply`: more unknown fields than `ignored` lists. |
+
+| Effect | Name | Meaning |
+|---|---|---|
+| 0 | `Live` | Running now. |
+| 1 | `NeedsRestart` | Runs after a restart (`SetMode`). |
+| 2 | `Reenumerates` | The pad leaves the bus and comes back (`Restart`, `FactoryReset`). |
+
+## Error codes
+
+`Error { 0: code, 1: text (≤ 48 B), 2: path (≤ 32 B), 3: confirm_token }`
+has the reply ID 0. A host that does not know a code uses its hundreds:
+1xx transport, 2xx validation, 3xx state, 4xx storage, 5xx capability.
+A code is never used again. 104 and 108 are not used.
+
+| Code | Name | When |
+|---|---|---|
+| 100 | `BadFrame` | Shorter than the header, not `[id, body]`, or bytes after it. |
+| 101 | `NoSession` | A request before a `Hello`. |
+| 102 | `BadToken` | The token is not one of this session. |
+| 103 | `UnknownSeq` | A Collect for a seq with no request. |
+| 105 | `UnknownMessage` | An unknown message ID. |
+| 106 | `UnknownFlags` | An unknown header flag. |
+| 107 | `BadMessage` | The body does not decode. |
+| 109 | `BadSeq` | Seq 0 in a submitted request. |
+| 200 | `Invalid` | Not valid; the text says why (for example learn mode at plug-in). |
+| 201 | `KeyNotOnModel` | A key that the model does not have. |
+| 202 | `KeySetTwice` | A key set twice in one map. |
+| 203 | `OutOfRange` | A value out of range; the text has the range. |
+| 204 | `TooLong` | A text over its limit. The pad never cuts a text. |
+| 205 | `TooMany` | Too many entries. |
+| 206 | `UnknownModel` | Not a model of this board. |
+| 207 | `UnknownCode` | An enum code that the request needs and the pad does not know. |
+| 208 | `BadCrc` | `Apply`: the CRC-32 is not the host's. |
+| 209 | `BadLength` | `Apply`: the length is not the host's, or a section is too long. |
+| 210 | `BadOffset` | A `Put` out of order, or a `GetSection` past the end. |
+| 211 | `BadSection` | A section that the request cannot use (a `Put` of the model data). |
+| 212 | `BadSlot` | A slot out of range, or a switch to an empty slot. |
+| 213 | `BadRecord` | Staged bytes that do not decode as the section's record. |
+| 214 | `StagingFull` | Over Hello's `staging_len`. |
+| 215 | `BootselLockout` | Kept for a write that would lock out BOOTSEL. |
+| 216 | `NoPreset` | A field names an empty LED preset slot. |
+| 300 | `Busy` | Another request is in work. |
+| 301 | `ConfigChanged` | `Begin`: `config_gen` changed. |
+| 302 | `NewerConfig` | `Save` over a newer firmware's record. Has a confirm token. |
+| 303 | `NeedsRestart` | Not possible until a restart. |
+| 304 | `NoTransaction` | `Put` or `Apply` with no `Begin`. |
+| 305 | `ConfirmNeeded` | `FactoryReset` without the right token. Has a new token. |
+| 306 | `ReplyEvicted` | The reply was evicted; the result is unknown. |
+| 307 | `UnsavedChanges` | `SetProfile` would drop unsaved changes. Has a confirm token. |
+| 400 | `StorageFull` | No room in the config storage. |
+| 401 | `WriteFailed` | A flash write or erase failed. |
+| 402 | `ReadFailed` | A stored record could not be read. |
+| 500 | `NotSupported` | A known message that this build, identity or transport does not do. |
+| 501 | `TooLarge` | A frame over 512 bytes, or a reply over the reply cache. |
+
+A path names the field: `global.fn_hold_ms`, `profile[3].map[18]` (a key
+ID), `led_preset[2].colours[5]`, or `profile[3].#9` for an unknown index.
+
+## Capabilities
+
+A host uses a message or a behaviour only when `Hello` lists its number.
+
+| Number | Name | Covers |
+|---|---|---|
+| 0 | `Ep0` | The channel on EP0. |
+| 1 | `VendorInterface` | The vendor interface. |
+| 2 | `EventPush` | Events pushed on the vendor interface. |
+| 3 | `Reads` | `Status`, `ListProfiles`, `Events`, `InputState`, `GetSection`. |
+| 4 | `Transactions` | `Begin`, `Put`, `Apply`, `Save`, `Revert`. |
+| 5 | `Slots` | `ClearProfile`, `SetProfileMeta`, `SetProfile`. |
+| 6 | `GameSlot` | The game slot section and `ClearGameSlot`. |
+| 7 | `SetMode` | `SetMode`. |
+| 8 | `Restart` | `Restart { into: Pad }`. |
+| 9 | `RestartBootsel` | `Restart { into: Bootsel }`. |
+| 10 | `RestartConfigIdentity` | `Restart { into: ConfigIdentity }`. |
+| 11 | `FactoryReset` | `FactoryReset`. |
+| 12 | `ModelData` | `GetSection` of section `[4]`. |
+| 13 | `LedPresets` | Section `[6, n]`, `ClearLedPreset`, `ListLedPresets`. |
+
+## Events
+
+An event is `{ 0: seq, 1: time_us, 2: kind }`. `seq` wraps at 65536.
+`time_us` is the pad's clock and wraps after about 71 minutes. A first
+seq after the `since` that the host asked for is a gap: read
+`InputState`. The pad pushes the same `EventBatch` on the vendor
+interface with `FLAG_EVENT`.
+
+| Code | Kind | Argument |
+|---|---|---|
+| 0 | `Input` | `{ 0: key ID, 1: down, 2: key action (optional), 3: queued_us (optional) }` |
+| 1 | `ProfileChanged` | The active stored slot. |
+| 2 | `ModeChanged` | The input mode for the next boot. |
+| 3 | `SystemLayer` | `true`: open. |
+| 4 | `ConfigChanged` | The new `config_gen`. |
+| 5 | `GameSlotSet` | None. |
+| 6 | `GameSlotCleared` | None. |
+| 7 | `RestartPending` | None. |
+
+`InputStateReply.buttons` bit *n* is pad-config's `Button` code *n*;
+`dpad` bit *n* is its `Direction` code *n*. Indexes 4–9 are kept for
+the sticks and the triggers, and 10 for a key list.
+
+## Evolution rules
+
+- A field index, a message ID, a code and a capability number are never
+  used again.
+- A peer skips a field that it does not know.
+- A field added after minor 0 is optional. A missing field decodes as
+  "not set".
+- An enum code that a peer does not know reads as "not set". An event
+  of an unknown kind keeps its seq.
+- A new message or behaviour gets a new capability. The minor goes up,
+  but a host decides by the capabilities.
+- A new major can change anything but the `HelloReply` indexes 0–3. A
+  host that does not know the major reads `HelloHead` at most.
+- **The ignored-fields report.** On a write, `Done.ignored` lists what
+  the firmware did not apply, the first 8: an unknown field index
+  (`profile[3].#9`), a key-map entry with an unknown code
+  (`profile[3].map[18]`), and a field with an unknown code
+  (`profile[3].socd`). `ignored_more` is `true` when there were more.
+  The host warns its user.
+- **Records from a newer firmware.** `Save` over a record from a newer
+  firmware fails with `302` and a confirm token, and `Status` sets
+  `NEWER_CONFIG`.
+
+## USB identities
+
+| VID | PID | Name | Vendor interface |
+|---|---|---|---|
+| `045E` | `028E` | `xinput` | no |
+| `1209` | `0001` | `hid` | yes |
+| `1209` | `0002` | `keyboard` | yes |
+| `0F0D` | `0092` | `switch` | no |
+| `1209` | `0003` | `learn` | no |
+| `1209` | `0004` | `config` | no |
+
+- **The vendor interface:** class `0xFF`, subclass `0x70`, protocol
+  `0x02` (the major), interface string `pad-proto control channel`. On
+  Windows, WinUSB binds it through the MS OS 2.0 descriptors (vendor
+  code `0x71`), with the device interface GUID
+  `{322E3D9D-9982-41F8-9303-AB4256016C2F}`. `0x72` is kept for WebUSB.
+- **The serial mark.** The `xinput` identity has the four interfaces of
+  a real Xbox 360 pad and no vendor interface. Its serial number string
+  is `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E` device
+  with that serial as a likely pad and send the EP0 `Hello`. Only
+  `Hello` proves it.
+- `045E:028E` and `0F0D:0092` are borrowed IDs of real products. The
+  `learn` identity has no channel. `config` is a later identity with
+  its own bulk interface.
