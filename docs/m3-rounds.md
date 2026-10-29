@@ -468,3 +468,14 @@ session is not in a live test.
 | V15. Groups on the list | on the list of entries, L1 and R1 | nothing |
 | V16. Pages on the lists | on the list of entries, R2, R2, L2; then Profiles, R2 | the list: five entries down, then to BOOTSEL (the end), then up five. Profiles: P6 framed, P6–P10 shown |
 | V17. Every theme | for each theme (Theme page, Start, Home), open the three value lists once | each list fits the screen; DOS and Commodore show it in their 8 px font or in Tiny8, the same font at every line |
+
+### Flash of 846204e (2026-10-28, end of the day)
+
+The default UF2 of main: Black Six retired, the clear shells, and the
+menu's value lists (B1), groups (L1/R1) and pages (L2/R2). The owner's
+unsaved global `led_effect rainbow` and `led_colours four-colours` were
+dropped (owner's choice). The saved global settings, the five profiles
+and the presets "Silk" and "Summit" read back the same. Unsaved none.
+
+To test next: "Rumble speed (for the next round)", "Sega and Neo Geo
+colour sets" (G1–G11) and "Menu lists" (V1–V17).
