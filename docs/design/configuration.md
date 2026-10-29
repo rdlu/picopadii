@@ -374,7 +374,8 @@ authority.
   9, Pink 10. The colour sets leave the rumble.
 - **Keys.** Each effect and colour has a stable kebab-case key
   (`glacier-melt`, `teal`): gamepadii's profile files and padctl use
-  it. A key never changes; the name can.
+  it. A key never changes; the name can. Since 2026-10-29 every
+  settings enum has keys (pad-config `Keyed`, `FIELDS.md`).
 - **Field 12, read only.** A record with field 12 and no field 16 is
   mapped when it loads: `Off`, `Dim`, `Colour(rgb)` stay; a blink off
   is Blink, blink dim is Blink dim, blink colour is Blink with the

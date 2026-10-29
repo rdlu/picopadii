@@ -5,6 +5,7 @@
 //!
 //! The pad-core types stay free of CBOR; these mirror them and convert.
 
+use crate::keyed::Keyed;
 use minicbor::{Decode, Encode};
 use pad_core::{Action, Buttons, Dpad, DpadMode, SocdMode};
 
@@ -82,6 +83,16 @@ impl Button {
         }
     }
 
+    /// The stable key ([`crate::keyed`]): the Linux name, as [`Self::name`].
+    pub const fn key(self) -> &'static str {
+        self.name()
+    }
+
+    /// The button of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+
     pub const fn buttons(self) -> Buttons {
         Buttons(1 << self as u32)
     }
@@ -108,6 +119,21 @@ pub enum Direction {
 
 impl Direction {
     pub const ALL: [Direction; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// The direction of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
 
     pub const fn dpad(self) -> Dpad {
         Dpad(1 << self as u8)
@@ -176,6 +202,65 @@ impl KeyAction {
         Self::ProfileNext,
     ];
 
+    /// Every action, in code order: `None`, the buttons, the directions,
+    /// `Turbo`, the system actions.
+    pub const ALL: [KeyAction; 27] = [
+        Self::None,
+        Self::Button(Button::South),
+        Self::Button(Button::East),
+        Self::Button(Button::West),
+        Self::Button(Button::North),
+        Self::Button(Button::Tl),
+        Self::Button(Button::Tr),
+        Self::Button(Button::Tl2),
+        Self::Button(Button::Tr2),
+        Self::Button(Button::Select),
+        Self::Button(Button::Start),
+        Self::Button(Button::Thumbl),
+        Self::Button(Button::Thumbr),
+        Self::Button(Button::Mode),
+        Self::Button(Button::Misc1),
+        Self::Dpad(Direction::Up),
+        Self::Dpad(Direction::Down),
+        Self::Dpad(Direction::Left),
+        Self::Dpad(Direction::Right),
+        Self::Turbo,
+        Self::SocdCycle,
+        Self::DpadCycle,
+        Self::BrightnessDown,
+        Self::BrightnessUp,
+        Self::LedEffectCycle,
+        Self::ProfilePrev,
+        Self::ProfileNext,
+    ];
+
+    /// The stable key ([`crate::keyed`]): a button's key (`south`),
+    /// `dpad-` and a direction's key (`dpad-up`), or the action's own
+    /// (`turbo`, `socd-cycle`).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Button(b) => b.key(),
+            Self::Dpad(Direction::Up) => "dpad-up",
+            Self::Dpad(Direction::Down) => "dpad-down",
+            Self::Dpad(Direction::Left) => "dpad-left",
+            Self::Dpad(Direction::Right) => "dpad-right",
+            Self::Turbo => "turbo",
+            Self::SocdCycle => "socd-cycle",
+            Self::DpadCycle => "dpad-cycle",
+            Self::BrightnessDown => "brightness-down",
+            Self::BrightnessUp => "brightness-up",
+            Self::LedEffectCycle => "led-effect-cycle",
+            Self::ProfilePrev => "profile-prev",
+            Self::ProfileNext => "profile-next",
+        }
+    }
+
+    /// The action of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+
     /// The action that `pad_core::map` runs. A system action runs nothing
     /// in the map: the firmware runs it on the config ([`Self::is_system`]).
     pub const fn action(self) -> Action {
@@ -236,6 +321,26 @@ pub enum SocdCode {
     Off,
 }
 
+impl SocdCode {
+    pub const ALL: [SocdCode; 5] = [Self::Neutral, Self::LastWins, Self::UpPriority, Self::FirstWins, Self::Off];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::LastWins => "last-wins",
+            Self::UpPriority => "up-priority",
+            Self::FirstWins => "first-wins",
+            Self::Off => "off",
+        }
+    }
+
+    /// The mode of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+}
+
 impl From<SocdCode> for SocdMode {
     fn from(c: SocdCode) -> Self {
         match c {
@@ -270,6 +375,24 @@ pub enum DpadModeCode {
     LeftStick,
     #[n(2)]
     RightStick,
+}
+
+impl DpadModeCode {
+    pub const ALL: [DpadModeCode; 3] = [Self::Digital, Self::LeftStick, Self::RightStick];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Digital => "digital",
+            Self::LeftStick => "left-stick",
+            Self::RightStick => "right-stick",
+        }
+    }
+
+    /// The mode of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
 }
 
 impl From<DpadModeCode> for DpadMode {
@@ -313,6 +436,27 @@ pub enum InputMode {
     Learn,
 }
 
+impl InputMode {
+    pub const ALL: [InputMode; 5] = [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn];
+
+    /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
+    /// `x-input`: padctl printed `xinput` before the keys.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::XInput => "xinput",
+            Self::Hid => "hid",
+            Self::Keyboard => "keyboard",
+            Self::Switch => "switch",
+            Self::Learn => "learn",
+        }
+    }
+
+    /// The mode of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+}
+
 /// How the screen's sidebar shows its lines (pad-screen's
 /// `SidebarStyle`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
@@ -322,6 +466,23 @@ pub enum Sidebar {
     Text,
     #[n(1)]
     Icons,
+}
+
+impl Sidebar {
+    pub const ALL: [Sidebar; 2] = [Self::Text, Self::Icons];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Icons => "icons",
+        }
+    }
+
+    /// The style of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
 }
 
 /// A quick function of the Fn key's layers (§7.4). CBOR: `[code]` or
@@ -360,6 +521,91 @@ pub enum QuickFn {
     /// The zen cycle (round 15): zen, off, normal, as a Fn tap does.
     #[n(12)]
     ZenCycle,
+}
+
+/// The keys of `Favorite(0)` to `Favorite(15)`.
+const FAVORITE_KEYS: [&str; crate::MAX_PROFILES] = [
+    "favorite-0",
+    "favorite-1",
+    "favorite-2",
+    "favorite-3",
+    "favorite-4",
+    "favorite-5",
+    "favorite-6",
+    "favorite-7",
+    "favorite-8",
+    "favorite-9",
+    "favorite-10",
+    "favorite-11",
+    "favorite-12",
+    "favorite-13",
+    "favorite-14",
+    "favorite-15",
+];
+
+impl QuickFn {
+    /// Every quick function with a key, in code order: a favorite for
+    /// each profile slot.
+    pub const ALL: [QuickFn; 28] = [
+        Self::None,
+        Self::Favorite(0),
+        Self::Favorite(1),
+        Self::Favorite(2),
+        Self::Favorite(3),
+        Self::Favorite(4),
+        Self::Favorite(5),
+        Self::Favorite(6),
+        Self::Favorite(7),
+        Self::Favorite(8),
+        Self::Favorite(9),
+        Self::Favorite(10),
+        Self::Favorite(11),
+        Self::Favorite(12),
+        Self::Favorite(13),
+        Self::Favorite(14),
+        Self::Favorite(15),
+        Self::ColourPrev,
+        Self::ColourNext,
+        Self::BrightnessDown,
+        Self::BrightnessUp,
+        Self::InputMode,
+        Self::SocdCycle,
+        Self::DpadCycle,
+        Self::LedsToggle,
+        Self::LedEffectCycle,
+        Self::ThemeCycle,
+        Self::ZenCycle,
+    ];
+
+    /// The stable key ([`crate::keyed`]): `favorite-3` for the slot
+    /// (0-based), else the function's own (`colour-prev`). A slot of 16
+    /// or more (validation refuses it) gives `favorite`, which
+    /// [`Self::from_key`] does not take.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Favorite(n) => {
+                let n = n as usize;
+                if n < FAVORITE_KEYS.len() { FAVORITE_KEYS[n] } else { "favorite" }
+            }
+            Self::ColourPrev => "colour-prev",
+            Self::ColourNext => "colour-next",
+            Self::BrightnessDown => "brightness-down",
+            Self::BrightnessUp => "brightness-up",
+            Self::InputMode => "input-mode",
+            Self::SocdCycle => "socd-cycle",
+            Self::DpadCycle => "dpad-cycle",
+            Self::LedsToggle => "leds-toggle",
+            Self::LedEffectCycle => "led-effect-cycle",
+            Self::ThemeCycle => "theme-cycle",
+            Self::ZenCycle => "zen-cycle",
+        }
+    }
+
+    /// The quick function of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
 }
 
 /// Decodes an optional enum field; an unknown code gives `None`.

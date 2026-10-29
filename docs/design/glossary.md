@@ -42,7 +42,7 @@ weight: 11
 | own colour | The colour a rumble effect has when the profile names none: teal for Colour, white for Lightning; the blink has none (it goes dark). |
 | open code | A code of the wire that can get new values in a later firmware. A code is never used again for another thing. A pad keeps a stored code that it does not know, and refuses a write with one (configuration §7.1). |
 | choice list | The pad's list of the values of an open code, with each code, key, name and parameters: `ListChoices` (control channel §8.10). A host builds its menus from it. |
-| choice key | The stable kebab-case string of a choice (`glacier-melt`): a host's files keep it. It never changes once it is out; the name can. |
+| choice key | The stable kebab-case string of a choice or of any value of a settings enum (`glacier-melt`, `last-wins`, `dpad-up`): a host's files and padctl use it. It never changes once it is out; the name can (pad-config `Keyed`). |
 | frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
 | off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |

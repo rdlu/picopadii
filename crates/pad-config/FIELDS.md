@@ -5,7 +5,8 @@ this crate (`src/record.rs`, `src/codes.rs`, `src/leds.rs`), the CDDL
 in pad-proto (`pad-proto.cddl`) and the golden fixtures in
 `tests/fixtures/`. Where this page and the code disagree, the code is
 correct. The test `tests/fields_doc.rs` checks the indexes, the names,
-the checked defaults and the enum codes of this page against the code.
+the checked defaults, the enum codes and the keys of this page against
+the code.
 
 ## Rules
 
@@ -226,71 +227,89 @@ The CBOR shape of each type. The CDDL has the same rules.
 | RumbleLeds | the table below; every part is required (read only) |
 | RumbleRecord | a map of parts (profile field 16) |
 
+**Keys.** Each value of an enum below has a stable key: a kebab-case
+string for a host's files and padctl (2026-10-29). The pad's choice
+lists send it too. The rules:
+
+- A key never changes once it is out. The name can change; the key
+  cannot. A new value gets a new key.
+- A retired value has no key, and its old key is never given to
+  another value.
+- The key is the name in kebab case (`LastWins` is `last-wins`).
+  Exception: `XInput` is `xinput`.
+- A value with an argument puts the argument in the key:
+  `[1, 0]` (Button South) is `south`, `[2, 0]` (Dpad Up) is `dpad-up`,
+  a `Favorite` of slot 3 is `favorite-3`.
+- Case counts: `Blink` is no key.
+- `pad-config` has `key()` and `from_key()` on each enum, and the
+  trait `Keyed` over all of them. `RumbleLeds` is read only and has no
+  keys.
+
 ### InputMode
 
-| Code | Name | Identity |
-|---|---|---|
-| 0 | `XInput` | `045E:028E` |
-| 1 | `Hid` | `1209:0001` |
-| 2 | `Keyboard` | `1209:0002` |
-| 3 | `Switch` | `0F0D:0092` |
-| 4 | `Learn` | `1209:0003`, for one boot only |
+| Code | Name | Identity | Key |
+|---|---|---|---|
+| 0 | `XInput` | `045E:028E` | `xinput` |
+| 1 | `Hid` | `1209:0001` | `hid` |
+| 2 | `Keyboard` | `1209:0002` | `keyboard` |
+| 3 | `Switch` | `0F0D:0092` | `switch` |
+| 4 | `Learn` | `1209:0003`, for one boot only | `learn` |
 
 ### SocdCode
 
-| Code | Name |
-|---|---|
-| 0 | `Neutral` |
-| 1 | `LastWins` |
-| 2 | `UpPriority` |
-| 3 | `FirstWins` |
-| 4 | `Off` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Neutral` | `neutral` |
+| 1 | `LastWins` | `last-wins` |
+| 2 | `UpPriority` | `up-priority` |
+| 3 | `FirstWins` | `first-wins` |
+| 4 | `Off` | `off` |
 
 ### DpadModeCode
 
-| Code | Name |
-|---|---|
-| 0 | `Digital` |
-| 1 | `LeftStick` |
-| 2 | `RightStick` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Digital` | `digital` |
+| 1 | `LeftStick` | `left-stick` |
+| 2 | `RightStick` | `right-stick` |
 
 ### Sidebar
 
-| Code | Name |
-|---|---|
-| 0 | `Text` |
-| 1 | `Icons` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Text` | `text` |
+| 1 | `Icons` | `icons` |
 
 ### Button
 
 The Linux gamepad names. The code is the bit in pad-proto's
 `InputStateReply.buttons`.
 
-| Code | Name |
-|---|---|
-| 0 | `South` |
-| 1 | `East` |
-| 2 | `West` |
-| 3 | `North` |
-| 4 | `Tl` |
-| 5 | `Tr` |
-| 6 | `Tl2` |
-| 7 | `Tr2` |
-| 8 | `Select` |
-| 9 | `Start` |
-| 10 | `Thumbl` |
-| 11 | `Thumbr` |
-| 12 | `Mode` |
-| 13 | `Misc1` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `South` | `south` |
+| 1 | `East` | `east` |
+| 2 | `West` | `west` |
+| 3 | `North` | `north` |
+| 4 | `Tl` | `tl` |
+| 5 | `Tr` | `tr` |
+| 6 | `Tl2` | `tl2` |
+| 7 | `Tr2` | `tr2` |
+| 8 | `Select` | `select` |
+| 9 | `Start` | `start` |
+| 10 | `Thumbl` | `thumbl` |
+| 11 | `Thumbr` | `thumbr` |
+| 12 | `Mode` | `mode` |
+| 13 | `Misc1` | `misc1` |
 
 ### Direction
 
-| Code | Name |
-|---|---|
-| 0 | `Up` |
-| 1 | `Down` |
-| 2 | `Left` |
-| 3 | `Right` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Up` | `up` |
+| 1 | `Down` | `down` |
+| 2 | `Left` | `left` |
+| 3 | `Right` | `right` |
 
 ### KeyAction
 
@@ -298,93 +317,92 @@ The Linux gamepad names. The code is the bit in pad-proto's
 layer. The firmware runs them; in the map or as the Fn tap they do
 nothing.
 
-| Code | Name | Argument |
-|---|---|---|
-| 0 | `None` | An explicit "unmapped". |
-| 1 | `Button` | Button |
-| 2 | `Dpad` | Direction |
-| 3 | `Turbo` | |
-| 4 | `SocdCycle` | |
-| 5 | `DpadCycle` | |
-| 6 | `BrightnessDown` | |
-| 7 | `BrightnessUp` | |
-| 8 | `LedEffectCycle` | |
-| 9 | `ProfilePrev` | |
-| 10 | `ProfileNext` | |
+| Code | Name | Argument | Key |
+|---|---|---|---|
+| 0 | `None` | An explicit "unmapped". | `none` |
+| 1 | `Button` | Button | the Button's key (`south`) |
+| 2 | `Dpad` | Direction | `dpad-` and the Direction's key (`dpad-up`) |
+| 3 | `Turbo` | | `turbo` |
+| 4 | `SocdCycle` | | `socd-cycle` |
+| 5 | `DpadCycle` | | `dpad-cycle` |
+| 6 | `BrightnessDown` | | `brightness-down` |
+| 7 | `BrightnessUp` | | `brightness-up` |
+| 8 | `LedEffectCycle` | | `led-effect-cycle` |
+| 9 | `ProfilePrev` | | `profile-prev` |
+| 10 | `ProfileNext` | | `profile-next` |
 
 ### QuickFn
 
 `[code]` or `[code, arg]`.
 
-| Code | Name | Argument |
-|---|---|---|
-| 0 | `None` | |
-| 1 | `Favorite` | slot 0–15 |
-| 2 | `ColourPrev` | |
-| 3 | `ColourNext` | |
-| 4 | `BrightnessDown` | |
-| 5 | `BrightnessUp` | |
-| 6 | `InputMode` | |
-| 7 | `SocdCycle` | |
-| 8 | `DpadCycle` | |
-| 9 | `LedsToggle` | |
-| 10 | `LedEffectCycle` | |
-| 11 | `ThemeCycle` | |
-| 12 | `ZenCycle` | |
+| Code | Name | Argument | Key |
+|---|---|---|---|
+| 0 | `None` | | `none` |
+| 1 | `Favorite` | slot 0–15 | `favorite-` and the slot (`favorite-0`) |
+| 2 | `ColourPrev` | | `colour-prev` |
+| 3 | `ColourNext` | | `colour-next` |
+| 4 | `BrightnessDown` | | `brightness-down` |
+| 5 | `BrightnessUp` | | `brightness-up` |
+| 6 | `InputMode` | | `input-mode` |
+| 7 | `SocdCycle` | | `socd-cycle` |
+| 8 | `DpadCycle` | | `dpad-cycle` |
+| 9 | `LedsToggle` | | `leds-toggle` |
+| 10 | `LedEffectCycle` | | `led-effect-cycle` |
+| 11 | `ThemeCycle` | | `theme-cycle` |
+| 12 | `ZenCycle` | | `zen-cycle` |
 
 ### LedEffect
 
 Codes 0–15 are effects. The colour sets start at 16, so an old value
 holds either.
 
-| Code | Name |
-|---|---|
-| 0 | `Pressed` |
-| 1 | `Static` |
-| 2 | `Rainbow` |
-| 3 | `Chase` |
-| 4 | `Ripple` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Pressed` | `pressed` |
+| 1 | `Static` | `static` |
+| 2 | `Rainbow` | `rainbow` |
+| 3 | `Chase` | `chase` |
+| 4 | `Ripple` | `ripple` |
 
 ### ColourSet
 
-| Code | Name | Since |
-|---|---|---|
-| 16 | `FourColours` | 2026-10-26 |
-| 17 | `Symbols` | 2026-10-26 |
-| 18 | `Lavender` | 2026-10-28 |
-| 19 | `Grape` | 2026-10-28 |
-| 20 | `ClearPurple` | 2026-10-28 |
-| 21 | `Glacier` | 2026-10-28 |
-| 22 | `ClearPink` | 2026-10-28 |
-| 23 | `DotMatrix` | 2026-10-28 |
-| 24 | `Brick` | 2026-10-28 |
-| 25 | `Primary` | 2026-10-28 |
-| 26 | `BigGreen` | 2026-10-28 |
-| 27 | `Indigo` | 2026-10-28 |
-| 28 | `Jewels` | 2026-10-28 |
-| 29 | `ArcadeFour` | 2026-10-28 |
-| 30 | `RedTrio` | 2026-10-28 |
-| 31 | (retired) | 2026-10-28, retired the same day |
-| 32 | `VioletSix` | 2026-10-28 |
-| 33 | `Pastels` | 2026-10-28 |
+| Code | Name | Since | Key |
+|---|---|---|---|
+| 16 | `FourColours` | 2026-10-26 | `four-colours` |
+| 17 | `Symbols` | 2026-10-26 | `symbols` |
+| 18 | `Lavender` | 2026-10-28 | `lavender` |
+| 19 | `Grape` | 2026-10-28 | `grape` |
+| 20 | `ClearPurple` | 2026-10-28 | `clear-purple` |
+| 21 | `Glacier` | 2026-10-28 | `glacier` |
+| 22 | `ClearPink` | 2026-10-28 | `clear-pink` |
+| 23 | `DotMatrix` | 2026-10-28 | `dot-matrix` |
+| 24 | `Brick` | 2026-10-28 | `brick` |
+| 25 | `Primary` | 2026-10-28 | `primary` |
+| 26 | `BigGreen` | 2026-10-28 | `big-green` |
+| 27 | `Indigo` | 2026-10-28 | `indigo` |
+| 28 | `Jewels` | 2026-10-28 | `jewels` |
+| 29 | `ArcadeFour` | 2026-10-28 | `arcade-four` |
+| 30 | `RedTrio` | 2026-10-28 | `red-trio` |
+| 31 | (retired) | 2026-10-28, retired the same day | none |
+| 32 | `VioletSix` | 2026-10-28 | `violet-six` |
+| 33 | `Pastels` | 2026-10-28 | `pastels` |
 
 ### BlinkBy
 
 What the rumble strength changes in a blink.
 
-| Code | Name |
-|---|---|
-| 0 | `Both` |
-| 1 | `Rate` |
-| 2 | `Depth` |
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Both` | `both` |
+| 1 | `Rate` | `rate` |
+| 2 | `Depth` | `depth` |
 
 ### RumbleEffect
 
 Field 16, part 0. An open code: a later firmware adds codes. The
 parameters: C the colour, B `blink_by`, S the profile's `rumble_speed`.
 The rumble strength (the host's level) drives every effect but Off.
-The key is stable (kebab-case, for a host's files and padctl): it never
-changes once it is out; the name can. `ListChoices` sends both.
+`ListChoices` sends the name and the key.
 
 | Code | Name | Parameters | Own colour | What it does | Key |
 |---|---|---|---|---|---|
@@ -402,7 +420,7 @@ changes once it is out; the name can. `ListChoices` sends both.
 
 ### SolidColour
 
-Field 16, part 1. An open code, with a stable key as above. The RGB at full scale (the brightness
+Field 16, part 1. An open code. The RGB at full scale (the brightness
 scales it).
 
 | Code | Name | RGB | Key |

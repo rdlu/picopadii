@@ -308,18 +308,59 @@ fn enums() {
     check_codes::<SolidColour>("### SolidColour");
 }
 
-/// The rumble enums' stable keys (2026-10-29) are on the page, in the
-/// last column.
-#[test]
-fn the_rumble_keys() {
+/// The text of the last backtick span of a cell.
+fn last_span(cell: &str) -> Option<&str> {
+    let end = cell.rfind('`')?;
+    let start = cell[..end].rfind('`')? + 1;
+    Some(&cell[start..end])
+}
+
+/// Checks the Key column (the last) of an enum's table (2026-10-29):
+/// the last backtick span of each row is the key of the row's first
+/// value (`[code]`, else `[code, 0]`), and a retired row has none. Each
+/// key of the enum is on the page, or comes from a row with an
+/// argument.
+fn check_keys<T: for<'b> Decode<'b, ()> + Keyed + Debug>(heading: &str) {
+    let first = |code: u64| {
+        decode::<T>(&encode(&code))
+            .or_else(|| decode::<T>(&encode(&[code])))
+            .or_else(|| decode::<T>(&encode(&[code, 0])))
+    };
     let page = page();
-    let key = |r: &Vec<String>| r.last().unwrap().trim_matches('`').to_string();
-    let rows = table(&page, "### RumbleEffect");
-    let keys: Vec<String> = rows.iter().map(key).collect();
-    assert_eq!(keys, RumbleEffect::ALL.map(|e| e.key().to_string()));
-    let rows = table(&page, "### SolidColour");
-    let keys: Vec<String> = rows.iter().map(key).collect();
-    assert_eq!(keys, SolidColour::ALL.map(|c| c.key().to_string()));
+    let rows = table(&page, heading);
+    let mut on_page = Vec::new();
+    for r in &rows {
+        let code: u64 = r[0].parse().unwrap();
+        let cell = r.last().unwrap();
+        match first(code) {
+            Some(v) => {
+                assert_eq!(last_span(cell), Some(v.key()), "{heading}: the key of code {code}");
+                on_page.push(v.key());
+            }
+            None => assert_eq!(cell, "none", "{heading}: code {code} is retired and has no key"),
+        }
+    }
+    for v in T::ALL {
+        let with_arg = format!("{v:?}").contains('(');
+        assert!(with_arg || on_page.contains(&v.key()), "{heading}: {v:?} has no row with its key");
+    }
+}
+
+#[test]
+fn keys() {
+    check_keys::<InputMode>("### InputMode");
+    check_keys::<SocdCode>("### SocdCode");
+    check_keys::<DpadModeCode>("### DpadModeCode");
+    check_keys::<Sidebar>("### Sidebar");
+    check_keys::<Button>("### Button");
+    check_keys::<Direction>("### Direction");
+    check_keys::<KeyAction>("### KeyAction");
+    check_keys::<QuickFn>("### QuickFn");
+    check_keys::<LedEffect>("### LedEffect");
+    check_keys::<ColourSet>("### ColourSet");
+    check_keys::<BlinkBy>("### BlinkBy");
+    check_keys::<RumbleEffect>("### RumbleEffect");
+    check_keys::<SolidColour>("### SolidColour");
 }
 
 /// Every colour set is on the page (a gap in the codes would hide one

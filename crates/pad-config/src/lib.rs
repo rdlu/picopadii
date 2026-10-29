@@ -33,6 +33,7 @@ pub mod codes;
 pub mod crc;
 pub mod error;
 pub mod factory;
+pub mod keyed;
 pub mod keymap;
 pub mod leds;
 pub mod record;
@@ -43,6 +44,7 @@ pub mod text;
 pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
+pub use keyed::Keyed;
 pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{
     BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, EffectChoice, EffectSpeed,

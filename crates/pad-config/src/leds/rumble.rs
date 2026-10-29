@@ -132,4 +132,18 @@ impl BlinkBy {
             Self::Depth => "Depth",
         }
     }
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::Rate => "rate",
+            Self::Depth => "depth",
+        }
+    }
+
+    /// The value of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as crate::Keyed>::from_key(key)
+    }
 }

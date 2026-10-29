@@ -57,6 +57,38 @@ keys it does not have. A new kind of key gets a new name at the end; an
 old name never gets a new meaning. A test checks each board. The COSMOX
 board already had these IDs, so nothing changed on the wire.
 
+**A stable key for every setting value** (pad-config `keyed`, `FIELDS.md`; owner and gamepadii)
+
+gamepadii writes profile files in KDL. One string for each value must
+work in the files, in padctl and on the pad. So each settings enum in
+pad-config has a choice key, as the rumble enums had: `SocdCode`,
+`DpadModeCode`, `InputMode`, `Sidebar`, `Button`, `Direction`,
+`KeyAction`, `QuickFn`, `LedEffect`, `ColourSet`, `BlinkBy`,
+`RumbleEffect`, `SolidColour`.
+
+- **A key never changes once it is out.** The name can change. A new
+  value gets a new key. A retired value has no key (ColourSet 31), and
+  its old key is never given to another value.
+- The key is the variant name in kebab case (`LastWins` is
+  `last-wins`), with one exception: `XInput` is `xinput`, which padctl
+  printed before. Each key is the string that padctl printed before.
+- A value with an argument puts it in the key: `KeyAction::Button(b)`
+  is `b`'s key (`south`), `KeyAction::Dpad(d)` is `dpad-up`,
+  `QuickFn::Favorite(3)` is `favorite-3` (the slot is 0-based). A
+  favorite slot of 16 or more (validation refuses it) has the key
+  `favorite`, which `from_key` does not take.
+- Builder choice: a trait `Keyed { const ALL; fn key; fn from_key }`
+  next to the inherent `const fn key` and `fn from_key` on each enum.
+  The inherent functions work in `const` code and need no import; the
+  trait lets one generic test check every enum (kebab-case, unique,
+  the round trip, a pinned list) and lets a host write one generic
+  parser.
+- Not in scope: the theme ID is already text (`modern-b`), and there
+  is no font enum in pad-config. `LedColours` (`custom:3`) and
+  `EffectSpeed` (`chase:80`) have a number in the value, so they are
+  not keyed enums; padctl's text forms stay. `RumbleLeds` is read only.
+- No wire change: the codes and the CBOR stay the same.
+
 **The game slot for a game launcher** (configuration §7; owner, with gamepadii; not built yet)
 
 A game launcher (ES-DE or another game GUI) runs gamepadii at each

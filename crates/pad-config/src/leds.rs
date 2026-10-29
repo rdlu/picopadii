@@ -106,6 +106,22 @@ impl LedEffect {
         }
     }
 
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Pressed => "pressed",
+            Self::Static => "static",
+            Self::Rainbow => "rainbow",
+            Self::Chase => "chase",
+            Self::Ripple => "ripple",
+        }
+    }
+
+    /// The effect of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as crate::Keyed>::from_key(key)
+    }
+
     /// The name in a menu and in gamepadii.
     pub const fn name(self) -> &'static str {
         match self {
@@ -243,6 +259,35 @@ impl ColourSet {
             Self::VioletSix => 32,
             Self::Pastels => 33,
         }
+    }
+
+    /// The stable key ([`crate::keyed`]). The retired code 31 has no
+    /// key.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::FourColours => "four-colours",
+            Self::Symbols => "symbols",
+            Self::Lavender => "lavender",
+            Self::Grape => "grape",
+            Self::ClearPurple => "clear-purple",
+            Self::Glacier => "glacier",
+            Self::ClearPink => "clear-pink",
+            Self::DotMatrix => "dot-matrix",
+            Self::Brick => "brick",
+            Self::Primary => "primary",
+            Self::BigGreen => "big-green",
+            Self::Indigo => "indigo",
+            Self::Jewels => "jewels",
+            Self::ArcadeFour => "arcade-four",
+            Self::RedTrio => "red-trio",
+            Self::VioletSix => "violet-six",
+            Self::Pastels => "pastels",
+        }
+    }
+
+    /// The set of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as crate::Keyed>::from_key(key)
     }
 
     /// The name in a menu and in gamepadii.

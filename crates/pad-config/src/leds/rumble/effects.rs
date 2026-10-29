@@ -135,8 +135,9 @@ impl RumbleEffect {
         }
     }
 
-    /// The stable key (kebab-case): the string of a host's profile file
-    /// and of padctl. A key never changes once it is out; the name can.
+    /// The stable key ([`crate::keyed`]): the string of a host's profile
+    /// file and of padctl. A key never changes once it is out; the name
+    /// can.
     pub const fn key(self) -> &'static str {
         match self {
             Self::Off => "off",
@@ -155,7 +156,7 @@ impl RumbleEffect {
 
     /// The effect of a [`RumbleEffect::key`].
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|e| e.key() == key)
+        <Self as crate::Keyed>::from_key(key)
     }
 
     /// The parameters it uses ([`params`]).
@@ -312,7 +313,7 @@ impl SolidColour {
         }
     }
 
-    /// The stable key (kebab-case), as [`RumbleEffect::key`].
+    /// The stable key ([`crate::keyed`]).
     pub const fn key(self) -> &'static str {
         match self {
             Self::Teal => "teal",
@@ -331,7 +332,7 @@ impl SolidColour {
 
     /// The colour of a [`SolidColour::key`].
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.key() == key)
+        <Self as crate::Keyed>::from_key(key)
     }
 
     /// The colour at full scale (the brightness scales it).
