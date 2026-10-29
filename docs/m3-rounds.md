@@ -646,3 +646,38 @@ the stronger motor. `tools/rumble.py` plays an exact strength.
 
 P1's saved rumble is blink, orange, by depth, speed 100: the owner
 saved it during M8's first try.
+
+## The game slot through a mode restart (for the next round)
+
+Build: the restart hand-off carries the game slot (builder,
+2026-10-29; configuration
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) "As built
+(2026-10-29): the game slot through a restart";
+[decisions](decisions.md), 2026-10-29). No wire change; the storage is
+not changed. The hand-off record is version 2: a restart from the old
+firmware into this one gives no hand-off (a flash goes through BOOTSEL,
+so this does not occur in a round). Size (RP2040, release, against
+main cc4c3e5): `.text` +872 B, `.rodata` +32 B, `.data` 0, `.bss`
++200 B, `.handoff` 1 764 B (+600 B; the region is 1 792 B now). The
+config service's task frame is 3 268 B (+224 B); limit 16 384 B.
+
+P1 (slot 0) is the active profile, XInput, nothing unsaved. Make sure
+that the gamepadii session is not in a live test. `padctl` is
+`cargo run -q -p padctl --`. Pick a stored slot for G1 whose SOCD
+differs from P1's (`padctl get profile N`), so the screen shows the
+change. Nothing in this section saves; the default mode that G3 picks
+is unsaved, and G6 drops it.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| G1. Put a game slot | `padctl game put profile N` (N: the slot picked above, 0-based) | `applied (… bytes, game hash …): the game slot runs`; the fields of slot N; `status: game-slot flag on`. The OLED shows the PC banner `applied`, and the SOCD of slot N in the profile bar. P1's name stays on the screen (the game slot has no name) |
+| G2. Status | `padctl status` | `flags` has `game-slot`; `unsaved` none (the game slot is never saved) |
+| G3. A restart in the menu | menu (Fn held 3 s), Input mode; Down to HID, B1 | the pad leaves the bus and comes back as `1209:0001` (HID). `padctl status`: mode HID, `game-slot` in `flags`, the global section unsaved (the picked default mode). `padctl game get`: the same fields as in G1. The OLED: the SOCD of slot N, as before the restart, and the unsaved floppy |
+| G4. A restart from the PC | `padctl mode xinput --one-boot`, then `padctl restart` | back as `045e:028e` (XInput); `padctl status`: `game-slot` still in `flags`; `padctl game get`: the same fields. The keys work as the game slot maps them (the same buttons in each mode) |
+| G5. Clear it | `padctl game clear` | `game slot cleared`; `status: game-slot flag off`; the OLED shows the banner `game slot off` and P1's SOCD again |
+| G6. A plug-out clears it | `padctl game put profile N` again; then plug the pad out and in (no key held) | after the plug-in: `padctl status` has no `game-slot`; `padctl game get`: `game slot: not set`. The mode is the saved default (XInput), and nothing is unsaved |
+
+Not in the round (the host tests cover them, `pad-rp/host-tests/tests/handoff.rs` and `game_restart.rs`): a game slot whose `mode`
+asks for another mode (no restart, no loop); a game slot that names an
+unsaved LED preset (the restart drops it); a version-1 record and a bad
+CRC (refused).

@@ -873,10 +873,11 @@ which wins where the two differ.
   `Bus::disable` does nothing, so the device cannot be built again in
   place. The pad restarts with the watchdog instead, and the host sees a
   re-plug. A record in RAM that the reset keeps (`.handoff`, 1280 bytes
-  right after the crash record in SRAM4, NOLOAD) hands the next boot the
+  right after the crash record in SRAM4, NOLOAD; 1792 bytes since
+  2026-10-29, below) hands the next boot the
   mode, the active slot, whether the mode was picked, and every section
   that differs from the flash, as the CBOR a save writes (CRC-32 over
-  it). That boot loads the slot, lays the carried sections over it (they
+  it). Since 2026-10-29 it also carries the game slot (below). That boot loads the slot, lays the carried sections over it (they
   stay unsaved), uses the mode, reads no boot key and no BOOTSEL keys,
   and holds back the keys held through the reset until their release. A
   power cut clears the record (the CRC fails), so the mode lasts until
@@ -889,6 +890,58 @@ which wins where the two differ.
 - *Cost*: core 0 pays two compares a pass while nothing happens (the
   engine, and the hand-off of an opening or a press to core 1: one
   atomic and the wake signal, only on those passes).
+
+**As built (2026-10-29): the game slot through a restart.** Not yet
+tried on the S16 (`docs/m3-rounds.md`). The decision: "The game slot
+for a game launcher" ([decisions](../decisions.md), 2026-10-29). A
+game launcher puts a game slot through gamepadii; when the game needs
+another input mode, the pad restarts, and the game slot stays.
+
+- *The record* (`pad-rp/src/handoff.rs`, version 2). Bytes 14–15 hold
+  the game slot's length (0: not set). The game slot's CBOR (its full
+  `ProfileRecord`) follows the carried global, meta and profile
+  sections. The CRC-32 covers it too. A record of version 1 (before the
+  game slot) is refused.
+- *The size rule.* Each part has its own room at its maximum: global
+  512 B, meta 32 B, profile 600 B, game slot 600 B, after a 20 B
+  header: 1764 B. So all parts always fit together, and no part pushes
+  out another one. The `.handoff` region is 1792 B now (it was 1280 B),
+  at the same address in `memory-rp2040.x` and `memory-rp235x.x`; the
+  rest of SRAM4 has no user. A check in `handoff.rs` stops the build
+  when the record grows over the region, and a host test compares the
+  region with the linker scripts.
+- *Active as before.* A set game slot is always the running profile
+  (the channel has no state "set but not active"). So the record holds
+  the bytes only. The next boot (`main.rs`) resolves them as `Apply`
+  does, and core 0 runs the game slot from the first input pass. The
+  config service gives it to the channel (`Service::restore_game`), so
+  `Status` shows the game-slot flag and `GetSection` reads it. The
+  OLED shows the running settings, as before the restart.
+- *The LED presets.* After the slot index is built, the config service
+  checks the game slot's presets against it
+  (`Service::check_game_presets`). A preset that is gone drops the game
+  slot, with a log line: `Apply` refuses a game slot that names a
+  missing preset (`216`), so the restart does not keep one. A preset
+  is gone when it was only in the overlay (written, not saved): a
+  restart loses the overlay. Until the check, the lights show the
+  fallback for a missing preset, as for any profile.
+- *No restart loop.* The boot after a restart takes the mode of the
+  record. It reads no boot key, and not the profile's or the game
+  slot's `mode`. The game slot's `mode` makes no pending mode (the
+  screen's and `Status`'s pending mode read the active profile only)
+  and no restart: its `Apply` does not restart, and `Restart { Pad }`
+  uses the one-boot mode, else the active profile's mode, else the
+  default mode. So nothing restarts the pad on its own after the
+  boot. A launcher that needs a mode sends `SetMode { one_boot }` and
+  `Restart`.
+- *What clears it.* A power cut or a plug-out (the record fails its
+  CRC), BOOTSEL and a factory reset (no hand-off), and as before a
+  profile switch, `Revert`, `ClearGameSlot` and a change from the pad's
+  keys. A mode picked in the system layer is not a change of the
+  config, so it keeps the game slot.
+- *Cost.* The config service's task frame is 3 268 B (+224 B: the game
+  slot passed to the task). `restart::restart` writes the record in
+  place, so its frame left the list of the largest (it was 2 444 B).
 
 **As built (M2 part G, 2026-10-26): the small menu.** Not yet tried on
 the S16. Superseded in round 8 (below): the picker line became

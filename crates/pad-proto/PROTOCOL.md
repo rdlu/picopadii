@@ -154,6 +154,11 @@ Notes on the requests:
   them live in RAM. A failed `Apply` changes nothing and ends the
   transaction. Only `Save` writes the flash; it never writes the game
   slot. `Revert` reloads the RAM config from the flash.
+- **The game slot's lifetime.** RAM only. A profile switch, `Revert`,
+  `ClearGameSlot`, a change on the pad, BOOTSEL or a plug-out clears
+  it. A restart into another mode keeps it, active as before, unless an
+  LED preset that it names is gone after the restart. Its `mode` field
+  starts no restart.
 - **`SetProfile`.** `persist` also sets the global `default_profile` in
   RAM. A switch away from unsaved changes fails with `307`.
 - **`SetMode`.** Without `one_boot`, it sets the global `default_mode`

@@ -20,6 +20,36 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-29
 
+**The game slot through a mode restart: built** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) "As built (2026-10-29): the game slot through a restart"; builder)
+
+The restart hand-off (`pad-rp/src/handoff.rs`, version 2) carries the
+game slot, as the entry "The game slot for a game launcher" below asks.
+Not yet tried on the S16 ([M3 rounds](m3-rounds.md)).
+
+- **The size rule.** Each part has its own room at its maximum length:
+  global 512 B, meta 32 B, profile 600 B, game slot 600 B. So all of
+  them always fit, and no part pushes out another one. The `.handoff`
+  region grew from 1280 B to 1792 B (the record is 1764 B). The rest
+  of SRAM4 has no user.
+- **Active as before.** A set game slot is always the running profile,
+  so the record carries its bytes only; the next boot runs it from the
+  first input pass.
+- **A preset that is gone** drops the game slot after the restart, as
+  `Apply` refuses a game slot that names a missing preset (`216`). The
+  check runs after the slot index. A preset can be gone when it was
+  only in the overlay: a restart loses the overlay.
+- **No restart loop.** The boot after a restart takes the mode of the
+  record. The game slot's `mode` makes no pending mode and no restart,
+  as before: its `Apply` does not restart, and `Restart { Pad }` uses
+  the one-boot mode, else the active profile's mode, else the default.
+  So nothing restarts the pad after the boot.
+- **A power cut or a plug-out** clears the RAM: the record fails its
+  CRC, and the game slot is gone. BOOTSEL and a factory reset write no
+  hand-off.
+- **A version-1 record** (before this change) is refused.
+- **padctl** has `game put profile N|FILE`, `game get` and `game
+  clear`, for the round. gamepadii is the real client.
+
 **The input tail with taps waits for play** ([M3 rounds](m3-rounds.md), round 18; owner)
 
 Round 18's long tail (injected presses up to 20 ms while the owner
@@ -89,7 +119,7 @@ pad-config has a choice key, as the rumble enums had: `SocdCode`,
   not keyed enums; padctl's text forms stay. `RumbleLeds` is read only.
 - No wire change: the codes and the CBOR stay the same.
 
-**The game slot for a game launcher** (configuration §7; owner, with gamepadii; not built yet)
+**The game slot for a game launcher** (configuration §7; owner, with gamepadii; the game slot through a restart is built, above; the game screen is not built yet)
 
 A game launcher (ES-DE or another game GUI) runs gamepadii at each
 game start. gamepadii puts a temporary profile in the game slot (RAM

@@ -885,13 +885,19 @@ bit for core 1, nothing more.
 - **`ClearProfile`** of the active slot refuses (`200`, "active profile:
   switch first"). **`SetProfile`** to an empty slot is `212`.
   `persist` also sets `default_profile` in RAM.
-- **The game slot** runs in RAM only. A profile switch, `Revert`, a
-  change from the pad's keys, or a restart clears it.
+- **The game slot** runs in RAM only, and `Save` never writes it. A
+  profile switch, `Revert`, `ClearGameSlot`, a change from the pad's
+  keys, BOOTSEL, a factory reset, or a power cut or plug-out clears it.
+  A restart in another mode (the menu, `Restart { Pad }`) keeps it,
+  active as before (2026-10-29, configuration §7.4 "As built
+  (2026-10-29): the game slot through a restart"). After that restart
+  it stops only if an LED preset that it names is gone. Its `mode`
+  field restarts nothing.
 - **`SetMode { one_boot }`**: without `one_boot` it sets the global
   default mode in RAM; with it, the next boot only. Either replies with
   the restart pending; **`Restart { into }`** to the pad restarts through
-  part E's hand-off (the RAM config's unsaved parts survive; the overlay
-  does not), to BOOTSEL as the menu does. `ConfigIdentity` is `500`
+  part E's hand-off (the RAM config's unsaved parts and the game slot
+  survive; the overlay does not), to BOOTSEL as the menu does. `ConfigIdentity` is `500`
   until M4. **`FactoryReset`** formats the storage and reboots with no
   hand-off. The restart waits until the reply has reached the host (the
   host collected it, or the IN endpoint sent it) or 100 ms, then for the
