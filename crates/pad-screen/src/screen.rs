@@ -749,7 +749,7 @@ pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a Ba
 
 /// Every title a layer's or the menu's bar shows (pad-rp's screen): the
 /// layers, the input mode picker, the menu and its pages.
-pub const TITLES: [&str; 13] = [
+pub const TITLES: [&str; 15] = [
     "Menu",
     "Quick settings",
     "User layer",
@@ -763,6 +763,9 @@ pub const TITLES: [&str; 13] = [
     "Default mode",
     "Save",
     "BOOTSEL",
+    // The LEDs page's value lists (owner, 2026-10-28).
+    "Effect",
+    "Colours",
 ];
 
 /// The font of every layer's and menu page's bar (round 14, owner: the
@@ -1269,7 +1272,7 @@ mod tests {
 
     /// Every title a bar shows, with its icon (pad-rp's screen): the
     /// layers, the menu and its pages, and the main screen's profile.
-    pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 14] = {
+    pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 16] = {
         use crate::icons::*;
         [
             ("Menu", Some(&MENU_BAR)),
@@ -1285,6 +1288,8 @@ mod tests {
             ("Default mode", Some(&PAD_BAR)),
             ("Save", Some(&UNSAVED_BAR)),
             ("BOOTSEL", Some(&CHIP_BAR)),
+            ("Effect", Some(&SUN_BAR)),
+            ("Colours", Some(&SUN_BAR)),
             ("P1 Tekken", None),
         ]
     };

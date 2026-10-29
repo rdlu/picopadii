@@ -388,6 +388,61 @@ pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
+/// The value lists (owner, 2026-10-28): what A (B1) opens on the LEDs'
+/// effect and colours rows and on the Theme page's theme row.
+#[derive(Clone, Copy, Debug)]
+pub enum ValueList {
+    /// Pressed checked, the cursor on Rainbow.
+    Effects,
+    /// Default checked, the cursor on Glacier (scrolled).
+    Colours,
+    /// The theme checked, the cursor on it (the page draws in it).
+    Themes,
+}
+
+/// A value list, as pad-rp's screen draws it.
+pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: Theme,
+    list: ValueList,
+) -> Result<(), D::Error> {
+    // pad-rp's `effect_choices` and `colour_choices` from "From profile".
+    let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
+    let colours = [
+        "From profile",
+        "Default",
+        "Four Colours",
+        "Symbols",
+        "Lavender",
+        "Grape",
+        "Clear Purple",
+        "Glacier",
+        "Clear Pink",
+        "Dot Matrix",
+        "Brick",
+        "Primary",
+        "Big Green",
+        "Indigo",
+        "Jewels",
+        "Arcade Four",
+        "Red Trio",
+        "Violet Six",
+        "Pastels",
+    ];
+    let themes: Vec<&str> = pad_screen::themes::THEMES.iter().map(|t| t.short).collect();
+    let here = pad_screen::themes::THEMES.iter().position(|t| t.id == theme.id).unwrap_or(0);
+    let (icon, text, names, before, cursor, top): (_, _, &[&str], _, _, _) = match list {
+        ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, &effects, 1, 3, 0),
+        ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, &colours, 1, 7, 3),
+        ValueList::Themes => (&DISPLAY_BAR, "Theme", &themes, here, here, here.saturating_sub(4)),
+    };
+    let rows: Vec<Row> =
+        names.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == before }).collect();
+    let fits = pad_screen::draw_list_page(target, &theme, title(icon, text), &rows, cursor, top, &[])?;
+    assert!(fits, "{}: the {list:?} list does not fit", theme.id);
+    Ok(())
+}
+
 /// The menu's Profiles page (round 9): every slot with its name, the
 /// empty ones tagged, P1 active, the cursor on P3.
 pub fn draw_menu_profiles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {

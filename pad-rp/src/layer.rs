@@ -49,7 +49,7 @@
 
 use crate::board::keys;
 use crate::config::{self, Config};
-use crate::menu::{Menu, MenuPage};
+use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::zen::Calm;
 use core::fmt::Write as _;
@@ -503,7 +503,7 @@ impl Layer {
             Open::Menu => Page::Menu,
             Open::Layer(w) => Page::Keys(w),
         });
-        self.menu.page = MenuPage::List;
+        self.menu.back_to_list();
         self.menu_from = None;
         self.from_menu = false;
         self.repeat = None;
@@ -539,7 +539,7 @@ impl Layer {
 
     fn close(&mut self) {
         self.page = None;
-        self.menu.page = MenuPage::List;
+        self.menu.back_to_list();
         self.repeat = None;
     }
 
@@ -595,14 +595,14 @@ impl Layer {
             EXIT => return Outcome { close: true, ..Outcome::default() },
             BACK if self.from_menu => {
                 self.page = Some(Page::Menu);
-                self.menu.page = MenuPage::List;
+                self.menu.back_to_list();
                 self.from_menu = false;
                 return Outcome::default();
             }
             BACK => return Outcome { close: true, ..Outcome::default() },
             OK => {
                 self.page = Some(Page::Menu);
-                self.menu.page = MenuPage::List;
+                self.menu.back_to_list();
                 self.menu_from = Some(which);
                 self.from_menu = false;
                 return Outcome::default();

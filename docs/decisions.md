@@ -20,7 +20,47 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-28
 
-**Control channel** ([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+**The OLED menu: value lists, groups and pages** ([§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks))
+
+- **The owner's request**, after the LED menu test: on a long list
+  (effects, colours, themes), A opens a vertical list; L1/R1 change the
+  group (LEDs to Theme and on); L2/R2 move a page in a vertical list,
+  as ES-DE does. A is B1.
+- **A value list.** On the LEDs' Effect and Colours rows and the Theme
+  page's Theme row, A (B1) opens a full-screen list of the row's
+  values. The value from before is checked and selected. Up/Down move
+  and wrap; the preview (the LEDs, the screen's theme) follows the
+  cursor. A or Start picks and goes back to the row. Each back key
+  (Back, B, L3, R3) goes back to the row with the value from before.
+  The page keeps its choices only at Start on the page, as before.
+  Left/Right on the row work as before.
+- Builder choices: only these three rows get a list. The other rows
+  have three values or fewer (Bar, Sidebar, Zen, Tap) or are numbers
+  with an order (the turbo rate, the menu hold, the brightness), so
+  Left/Right are enough. On those rows A confirms the page, as since
+  round 9. Profiles, Input mode, SOCD, D-pad and Default mode are
+  vertical lists already. The position shows as the list pages' scroll
+  mark, not as a number.
+- **Groups.** On an entry's page, L1 and R1 go to the page of the
+  previous and next entry, in the list's order, around the ends. Save
+  and the layers' entries (they open no page) are skipped. Builder
+  choices: a choice not kept is dropped, as with Back, because only
+  Start keeps a choice. In an open value list, L1 and R1 close it with
+  the value from before, then go. On the list of entries they do
+  nothing.
+- **Pages.** In each vertical list (the list of entries, the list
+  pages, a value list), L2 and R2 move five lines (the lines that
+  show) and move the window by five. They stop at the ends and do not
+  wrap. ES-DE does the same for its jump keys: its `IList::scroll`
+  stops at the ends when it moves more than one line. ES-DE uses the
+  shoulders for a page and the triggers for the first and last line;
+  the owner asked for L2/R2 as the page keys. They do not repeat.
+- **The keys do not conflict.** In the menu, L1, R1, L2 and R2 did
+  nothing before. They are not back keys (Back, B2, L3, R3, the second
+  L3) and not confirm keys. B2 is a back key since round 9, so it
+  closes a value list too; no new key is necessary for that. Turbo
+  (Fn + a key) and the quick functions work only outside the menu.
+ ([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
 
 - **A. Learn mode is for one boot only** (owner). The pad refuses
   `SetMode { learn, one_boot: false }`: learn mode as the default

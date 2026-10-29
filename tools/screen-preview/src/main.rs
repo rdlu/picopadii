@@ -309,6 +309,21 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     "LEDs: the brightness".into(),
                 ),
                 (
+                    "menu-list-effect",
+                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::Effects).unwrap()),
+                    "A on Effect: the list".into(),
+                ),
+                (
+                    "menu-list-colours",
+                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::Colours).unwrap()),
+                    "A on Colours: the list".into(),
+                ),
+                (
+                    "menu-list-theme",
+                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::Themes).unwrap()),
+                    "A on Theme: the list".into(),
+                ),
+                (
                     "menu-bootsel",
                     render(|m| screen::draw_menu_bootsel(m, theme).unwrap()),
                     "BOOTSEL, Start held 1 s".into(),

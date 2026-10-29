@@ -367,12 +367,54 @@ rows of a page (Turbo, Zen, LEDs, Theme), and not in the layers (their keys are 
 Core 0 sends presses only; the config service ticks the repeat each
 20 ms with the held keys from the snapshot, as for the BOOTSEL hold.
 
+*Value lists, groups and pages* (owner, 2026-10-28, in the style of
+ES-DE; [decisions](../decisions.md)). The keys in the menu:
+
+| Key | On the list of entries | On an entry's page | In a value list |
+|---|---|---|---|
+| Up/Down | move (wrap, repeat) | the row, or the line of a list page | move (wrap, repeat); the preview follows |
+| Left/Right | Right opens | the row's value (repeat) | nothing |
+| A (B1) | opens | a row with a value list: opens it; else confirms | picks, back to the row |
+| Start (S2) | opens | confirms | picks, back to the row |
+| Back, B (B2), L3, R3 | back to the layer, or out | back to the list, nothing kept | back to the row, the value from before |
+| L1 / R1 | nothing | the previous / next entry's page, around; nothing kept | as back, then as on the page |
+| L2 / R2 | a page up / down | a list page: a page up / down; else nothing | a page up / down |
+| Home (A1) | out | out, nothing kept | out, nothing kept |
+| Capture (A2) | nothing | nothing | nothing |
+
+Before this change, L1, R1, L2 and R2 did nothing in the menu, and A
+confirmed on every page. Only A on the three rows with a value list
+changed.
+
+- *A value list*: the LEDs' Effect and Colours rows and the Theme
+  page's Theme row (`MenuPage::pick_list`). The list is a list page
+  (`draw_list_page`) with the row's name as the title (`Effect`,
+  `Colours`, `Theme`, the page's icon): every value, the value from
+  before checked, the cursor framed, the scroll mark at the right. The
+  font is the first that fits every value of the list (with DOS and
+  Commodore, `Clear Purple` fits the 8 px font), so it does not change
+  as the cursor moves. The theme list draws in the theme under the
+  cursor, as the Theme page does. The list opens with the value at the
+  bottom of the window when it is past the first five lines.
+- *A group*: an entry of the list that opens a page. L1/R1 skip Save
+  and the layers' entries. The list's cursor follows, so Back goes back
+  to the list at the new entry.
+- *A page* (L2/R2): five lines, the lines that show. The cursor and the
+  window move by five and stop at the ends (ES-DE's `IList::scroll`
+  stops there too when it moves more than one line). No repeat.
+
+Tests: `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
+the ends, the groups on both list kinds, the repeat in a list) and
+pad-screen's `the_value_lists_fit_in_every_theme` (every list, every
+cursor, every theme, both bars: it fits, the font stays, the scroll
+mark shows).
+
 The bottom hints are in the theme's small font, else Tiny8. ◀ ▶ and the
 middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (both rows), BOOTSEL; each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows), BOOTSEL, the value lists of Effect, Colours and Theme (2026-10-28); each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 

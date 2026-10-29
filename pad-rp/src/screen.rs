@@ -478,6 +478,14 @@ impl Main {
         let title = |icon: &'static BarIcon, text: &'static str| Title::new(Some(icon), text, unsaved);
         // Only the Theme page draws in another look (N15).
         let preview = menu::preview_look(lv.menu.page).map(|l| theme_of(style_of(l)));
+        // An open value list (owner, 2026-10-28) covers its page.
+        if let Some(pick) = lv.menu.pick
+            && let Some((of, at, _)) = lv.menu.page.pick_list(themes::THEMES.len())
+        {
+            let shown = preview.unwrap_or(*theme);
+            let _ = Self::draw_value_list(fb, &shown, lv.menu.page, of, at, pick, unsaved);
+            return;
+        }
         let ok = match lv.menu.page {
             MenuPage::List => {
                 let led = menu::brightness_text(brightness);
@@ -639,6 +647,37 @@ impl Main {
         };
         // pad-screen's tests check that every page fits in every theme.
         let _ = ok;
+    }
+
+    /// A row's value list (owner, 2026-10-28): every value of the row,
+    /// the one from before checked, the cursor (`at`, the row's value)
+    /// framed, a scroll mark at the right. The theme list draws in the
+    /// theme under the cursor (`theme`, the page's preview).
+    fn draw_value_list(
+        fb: &mut FrameBuffer,
+        theme: &Theme,
+        page: MenuPage,
+        of: menu::ListOf,
+        at: u8,
+        pick: menu::Pick,
+        unsaved: bool,
+    ) -> Result<bool, core::convert::Infallible> {
+        let names = menu::led_list_names(page, of);
+        let (icon, title, texts): (&'static BarIcon, &'static str, heapless::Vec<&str, { menu::LED_LIST_MAX }>) =
+            match of {
+                menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, names.iter().map(heapless::string::StringInner::as_str).collect()),
+                menu::ListOf::Colours => {
+                    (&SUN_BAR, pad_screen::menu::COLOURS, names.iter().map(heapless::string::StringInner::as_str).collect())
+                }
+                menu::ListOf::Themes => (&DISPLAY_BAR, "Theme", themes::THEMES.iter().map(|t| t.short).collect()),
+            };
+        let rows: heapless::Vec<Row, { menu::LED_LIST_MAX }> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, text)| Row { text, font: None, tag: "", checked: i == usize::from(pick.before) })
+            .collect();
+        let title = Title::new(Some(icon), title, unsaved);
+        pad_screen::draw_list_page(fb, theme, title, &rows, usize::from(at), usize::from(pick.top), &[])
     }
 
     /// The which-key view (a field, not `&mut self`: the frame's view

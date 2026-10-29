@@ -433,3 +433,38 @@ presets read back the same. The global `led_effect ripple:50` from the
 T1 steps was not saved, so the flash dropped it (`from-profile`, as
 saved). Unsaved none. Not tested on the pad yet: the rumble speed
 steps and the steps G1–G8 of the new colour sets.
+
+## Menu lists (for the next round)
+
+Build: value lists, groups and pages in the OLED menu (owner,
+2026-10-28; screen [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks),
+the key table; [decisions](decisions.md), 2026-10-28). No wire
+change; the storage is not changed. Size (RP2040, release, against
+main 62a6357): `.text` +3 008 B, `.rodata` −628 B, `.bss` +0 B. The
+largest core 1 frame of the screen, `screen::Main::draw`, is 4 428 B
+(+32 B).
+
+The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2. A is B1. Open the
+menu with Fn held 3 s. Nothing here saves: Home at the end of each
+step leaves the settings as they were. Make sure that the gamepadii
+session is not in a live test.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| V1. The effect list | LEDs; on the Effect row press B1 | a full-screen list titled `Effect`: From profile, Pressed, Static, Rainbow, Chase, Ripple. The current value is checked and framed. A scroll mark at the right when the list is longer than five lines |
+| V2. The preview follows | Down to Rainbow, then to Chase | the LEDs show each effect as the frame moves; the check stays on the value from before |
+| V3. Pick | B1 on Chase | back to the LEDs page, the Effect row reads `Chase`; the LEDs run Chase. Not kept yet: Home now drops it |
+| V4. Back drops | B1 again, Down twice, then B2 | back to the row with `Chase` (the value from before the list); the LEDs return to Chase. Do the same with Back (S1) and L3: the same |
+| V5. Start in a list | B1, Down, Start | back to the row with the next effect (Start picks, as B1); the page stays open |
+| V6. The colours list | Down to the Colours row; B1 | the list titled `Colours`: From profile, Default, then each colour set. The font does not change as the frame moves |
+| V7. Page down | R2, R2, R2, R2 | the frame and the window move five lines at each press, the LEDs follow; at the last colour (Pastels) R2 does nothing more |
+| V8. Page up | L2 until the top | five lines up each press; at From profile L2 does nothing more. Up at the top wraps to Pastels |
+| V9. The theme list | Back, Home; menu again, Theme; B1 on the Theme row | the list titled `Theme`, every theme, the current one checked. Down: the whole screen draws in the theme under the frame |
+| V10. Theme pick and keep | Down to another theme; B1; Start | B1: back to the Theme page in that theme. Start: kept in RAM (the unsaved floppy); the main screen uses it after Home |
+| V11. Rows with no list | Theme page, Down to the Bar row; B1 | B1 confirms the page as before (back to the list of entries); no list opens. The same on LEDs' Brightness row and on Turbo |
+| V12. Groups | open LEDs; R1 several times | Zen, Theme, Default mode, BOOTSEL, Profiles, Input mode, SOCD, D-pad, Turbo, LEDs, around. Save is skipped. L1 goes back the same way |
+| V13. Groups drop | LEDs, Right on Effect (another effect), then R1 | the Zen page; the LEDs return to the setting from before (not kept). Back: the list of entries with Zen selected |
+| V14. Groups from a list | LEDs, B1, Down, then L1 | the list closes with no change, then the Turbo page shows |
+| V15. Groups on the list | on the list of entries, L1 and R1 | nothing |
+| V16. Pages on the lists | on the list of entries, R2, R2, L2; then Profiles, R2 | the list: five entries down, then to BOOTSEL (the end), then up five. Profiles: P6 framed, P6–P10 shown |
+| V17. Every theme | for each theme (Theme page, Start, Home), open the three value lists once | each list fits the screen; DOS and Commodore show it in their 8 px font or in Tiny8, the same font at every line |

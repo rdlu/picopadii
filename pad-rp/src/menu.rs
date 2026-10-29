@@ -8,6 +8,29 @@
 //! confirm key: some models, e.g. the S12 Pro, have no other Up). Only
 //! the menu's pages read them so: in a layer every key is its function.
 //!
+//! **Groups, pages and value lists** (owner, 2026-10-28, in the style of
+//! ES-DE):
+//!
+//! - *A value list* ([`Pick`]): on a row whose value comes from a long
+//!   list (the LEDs' effect and colours, the Theme page's theme,
+//!   [`MenuPage::pick_list`]), A (B1) opens a full-screen vertical list
+//!   of the values. The row's value is checked and selected. Up/Down
+//!   move (around the ends, with the auto-repeat), and the preview
+//!   follows the cursor. A or Start picks and goes back to the row; each
+//!   back key (Back, B, L3, R3) goes back with the value from before. The
+//!   page keeps its choice only at Start on the page, as before. On a
+//!   row with no list, A confirms the page, as before.
+//! - *Groups* ([`group_key`]): on an entry's page, L1 and R1 go to the
+//!   page of the previous and next entry in the list's order, around the
+//!   ends. Save and the layers' entries have no page and are skipped. A
+//!   choice not kept is dropped, as with Back. In an open value list,
+//!   L1 and R1 close it with the value from before, then go. On the list
+//!   itself they do nothing.
+//! - *Pages* ([`page_key`], [`page`]): in a vertical list (the list, a
+//!   list page, a value list), L2 and R2 move up and down by
+//!   [`VISIBLE`] lines. They stop at the ends and never wrap, as ES-DE's
+//!   jump keys do. They do not repeat.
+//!
 //! - **The list** (round 9, owner: the menu has everything the quick
 //!   settings layer has, for people who prefer menus): Profiles, Input
 //!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Theme, Default mode,
@@ -115,6 +138,31 @@ pub fn confirms(key: KeyId) -> bool {
 /// L3).
 pub fn goes_back(key: KeyId) -> bool {
     matches!(key, BACK | keys::B2 | keys::L3 | keys::R3 | keys::L3B)
+}
+
+/// A (B1) opens a value list on a row that has one (owner, 2026-10-28);
+/// on another row it confirms ([`confirms`]).
+pub const OPEN_LIST: KeyId = keys::B1;
+
+/// The group keys (owner, 2026-10-28): L1 goes to the previous entry's
+/// page, R1 to the next one. `Some(true)`: forward. No back key is a
+/// group or page key.
+pub fn group_key(key: KeyId) -> Option<bool> {
+    match key {
+        keys::L1 => Some(false),
+        keys::R1 => Some(true),
+        _ => None,
+    }
+}
+
+/// The page keys of a vertical list (owner, 2026-10-28): L2 a page up,
+/// R2 a page down. `Some(true)`: down.
+pub fn page_key(key: KeyId) -> Option<bool> {
+    match key {
+        keys::L2 => Some(false),
+        keys::R2 => Some(true),
+        _ => None,
+    }
 }
 
 /// How long Start is held to confirm BOOTSEL.
@@ -496,6 +544,73 @@ pub enum MenuPage {
     },
 }
 
+/// The values that a row's value list shows ([`MenuPage::pick_list`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListOf {
+    /// [`effect_choices`] of the LEDs page's `effect_from`.
+    Effects,
+    /// [`colour_choices`] of the LEDs page's `colours_from`.
+    Colours,
+    /// The build's themes (`Ctx::themes`).
+    Themes,
+}
+
+/// An open value list (owner, 2026-10-28): the cursor is the row's value
+/// on the page, so the preview follows it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pick {
+    /// The first line shown.
+    pub top: u8,
+    /// The row's value when the list opened: checked, and back to it at
+    /// a back key.
+    pub before: u8,
+}
+
+impl MenuPage {
+    /// The value list of the selected row, if it has one: what it lists,
+    /// the row's value (an index in the list) and the list's length.
+    /// `themes`: the number of the build's themes.
+    pub fn pick_list(self, themes: usize) -> Option<(ListOf, u8, usize)> {
+        match self {
+            MenuPage::Leds { row, effect_from, effect, colours_from, colours, .. } => match row {
+                LedRow::Effect => Some((ListOf::Effects, effect, effect_choices(effect_from).len())),
+                LedRow::Colours => Some((ListOf::Colours, colours, colour_choices(colours_from).len())),
+                LedRow::Brightness => None,
+            },
+            MenuPage::Theme { row, at, .. } => match row {
+                ThemeRow::Theme => Some((ListOf::Themes, at, themes)),
+                ThemeRow::Bar | ThemeRow::Sidebar => None,
+            },
+            MenuPage::List
+            | MenuPage::Profiles { .. }
+            | MenuPage::InputMode { .. }
+            | MenuPage::Socd { .. }
+            | MenuPage::Dpad { .. }
+            | MenuPage::Turbo { .. }
+            | MenuPage::Zen { .. }
+            | MenuPage::DefaultMode { .. }
+            | MenuPage::Bootsel { .. } => None,
+        }
+    }
+
+    /// The page with `v` as the selected row's value (the row of
+    /// [`MenuPage::pick_list`]); the same page for a row with no list.
+    const fn with_pick(self, v: u8) -> Self {
+        match self {
+            MenuPage::Leds { row: LedRow::Effect, effect_from, colours_from, colours, brightness, .. } => {
+                MenuPage::Leds { row: LedRow::Effect, effect_from, effect: v, colours_from, colours, brightness }
+            }
+            MenuPage::Leds { row: LedRow::Colours, effect_from, effect, colours_from, brightness, .. } => {
+                MenuPage::Leds { row: LedRow::Colours, effect_from, effect, colours_from, colours: v, brightness }
+            }
+            MenuPage::Theme { row: ThemeRow::Theme, bar, sidebar, .. } => {
+                MenuPage::Theme { row: ThemeRow::Theme, at: v, bar, sidebar }
+            }
+            page => page,
+        }
+    }
+}
+
 /// The menu's state, in the layer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Menu {
@@ -504,6 +619,9 @@ pub struct Menu {
     pub cursor: u8,
     pub top: u8,
     pub page: MenuPage,
+    /// The open value list of the page's selected row (owner,
+    /// 2026-10-28); `None`: the page itself shows.
+    pub pick: Option<Pick>,
 }
 
 impl Default for Menu {
@@ -514,7 +632,13 @@ impl Default for Menu {
 
 impl Menu {
     pub const fn new() -> Self {
-        Self { cursor: 0, top: 0, page: MenuPage::List }
+        Self { cursor: 0, top: 0, page: MenuPage::List, pick: None }
+    }
+
+    /// Back to the list (the cursor kept), with no value list open.
+    pub fn back_to_list(&mut self) {
+        self.page = MenuPage::List;
+        self.pick = None;
     }
 
     /// The selected entry on `model`'s list.
@@ -560,6 +684,72 @@ pub fn scroll(top: u8, at: u8, n: usize) -> u8 {
     } else {
         top.min(last)
     }
+}
+
+/// A page up or down (L2, R2) in a list of `n` lines: the cursor
+/// [`VISIBLE`] lines on and the window a page on, both stopped at the
+/// ends (ES-DE's jump keys stop there too: no wrap). Returns the cursor
+/// and the first line shown.
+pub fn page(at: u8, top: u8, n: usize, forward: bool) -> (u8, u8) {
+    let n8 = u8::try_from(n).unwrap_or(u8::MAX);
+    let (last, top_last) = (n8.saturating_sub(1), n8.saturating_sub(VISIBLE));
+    let (at, top) = if forward {
+        (at.saturating_add(VISIBLE).min(last), top.saturating_add(VISIBLE).min(top_last))
+    } else {
+        (at.saturating_sub(VISIBLE), top.saturating_sub(VISIBLE))
+    };
+    (at, scroll(top, at, n))
+}
+
+/// What an entry of the list opens.
+enum Opens {
+    /// The entry's page.
+    Page(MenuPage),
+    /// A layer's keys page.
+    Layer(Which),
+    /// Nothing: Save saves at once.
+    Save,
+}
+
+/// What `entry` opens on `cfg`: its page starts on the settings now.
+fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
+    Opens::Page(match entry {
+        Entry::Layer(w) => return Opens::Layer(w),
+        Entry::Save => return Opens::Save,
+        Entry::Profiles => {
+            let at = cfg.slot;
+            MenuPage::Profiles { at, top: scroll(0, at, MAX_PROFILES) }
+        }
+        Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
+        Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
+        Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
+        Entry::Turbo => {
+            MenuPage::Turbo { row: TurboRow::Rate, rate: cfg.global.turbo_rate, hold: cfg.global.fn_hold_ms }
+        }
+        Entry::Zen => MenuPage::Zen { row: ZenRow::Now, now: ctx.zen, tap: cfg.global.zen_tap },
+        Entry::Theme => MenuPage::Theme {
+            row: ThemeRow::Theme,
+            at: theme_at(cfg, ctx),
+            bar: cfg.global.inverted_bar,
+            sidebar: cfg.global.sidebar,
+        },
+        Entry::DefaultMode => {
+            let now = config::mode_of(cfg.global.default_mode);
+            MenuPage::DefaultMode { at: index_of(&MODES, &now) }
+        }
+        Entry::Leds => {
+            let (effect_from, colours_from) = (cfg.global.led_effect, cfg.global.led_colours);
+            MenuPage::Leds {
+                row: LedRow::Effect,
+                effect_from,
+                effect: index_of(&effect_choices(effect_from), &effect_from),
+                colours_from,
+                colours: index_of(&colour_choices(colours_from), &colours_from),
+                brightness: cfg.global.led_brightness,
+            }
+        }
+        Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
+    })
 }
 
 /// The index of the configured theme in the build's themes: the default
@@ -661,6 +851,21 @@ pub fn colours_name(s: Option<LedColours>) -> String<16> {
 
 const FROM_PROFILE: &str = "From profile";
 
+/// The most lines of an LED value list: the longer of the two lists.
+pub const LED_LIST_MAX: usize = if EFFECT_CHOICES > COLOUR_CHOICES { EFFECT_CHOICES } else { COLOUR_CHOICES };
+
+/// The names in the LEDs page's value list of `of` (owner, 2026-10-28):
+/// the effects or the colours that the page offers. Empty for the themes
+/// (the screen names them) and for another page.
+pub fn led_list_names(page: MenuPage, of: ListOf) -> Vec<String<16>, LED_LIST_MAX> {
+    let MenuPage::Leds { effect_from, colours_from, .. } = page else { return Vec::new() };
+    match of {
+        ListOf::Effects => effect_choices(effect_from).iter().map(|c| effect_name(*c)).collect(),
+        ListOf::Colours => colour_choices(colours_from).iter().map(|c| colours_name(*c)).collect(),
+        ListOf::Themes => Vec::new(),
+    }
+}
+
 /// A brightness in the LEDs entry and the list: `60%`, `off`.
 pub fn brightness_text(p: u8) -> String<4> {
     let mut t = String::new();
@@ -714,6 +919,11 @@ impl Layer {
     /// brightness, the theme, the bar, the sidebar).
     fn repeat_index(&self, d: Dir) -> Option<u8> {
         let vertical = matches!(d, Dir::Up | Dir::Down);
+        if self.menu.pick.is_some() {
+            // A value list: Up/Down step the row's value.
+            let (_, at, _) = self.menu.page.pick_list(usize::from(u8::MAX))?;
+            return vertical.then_some(at);
+        }
         match self.menu.page {
             MenuPage::List if vertical => Some(self.menu.cursor),
             MenuPage::Profiles { at, .. }
@@ -802,6 +1012,23 @@ impl Layer {
         let forward = matches!(d, Some(Dir::Down | Dir::Right));
         let (ok, back) = (confirms(key), goes_back(key));
         let list = entries(ctx.model);
+        if let Some(p) = self.menu.pick {
+            return self.on_pick(key, p, cfg, ctx);
+        }
+        if self.menu.page != MenuPage::List {
+            if let Some(forward) = group_key(key) {
+                self.go_to_group(forward, cfg, ctx);
+                return Outcome::default();
+            }
+            // A on a row with a value list opens it.
+            if key == OPEN_LIST
+                && let Some((_, at, n)) = self.menu.page.pick_list(ctx.themes.len())
+            {
+                self.menu.pick = Some(Pick { top: scroll(0, at, n), before: at });
+                return Outcome::default();
+            }
+        }
+        let paged = page_key(key);
         let m = &mut self.menu;
         match m.page {
             MenuPage::List => {
@@ -813,58 +1040,28 @@ impl Layer {
                 } else if vertical {
                     m.cursor = step(m.cursor, list.len(), forward);
                     m.top = scroll(m.top, m.cursor, list.len());
+                } else if let Some(forward) = paged {
+                    (m.cursor, m.top) = page(m.cursor, m.top, list.len(), forward);
                 } else if ok || d == Some(Dir::Right) {
-                    m.page = match m.entry(ctx.model) {
-                        Entry::Layer(w) => {
+                    match opens(m.entry(ctx.model), cfg, ctx) {
+                        Opens::Page(page) => m.page = page,
+                        Opens::Layer(w) => {
                             self.page = Some(Page::Keys(w));
                             self.from_menu = true;
-                            return Outcome::default();
-                        }
-                        Entry::Profiles => {
-                            let at = cfg.slot;
-                            MenuPage::Profiles { at, top: scroll(0, at, MAX_PROFILES) }
-                        }
-                        Entry::InputMode => MenuPage::InputMode { at: index_of(&MODES, &ctx.running) },
-                        Entry::Socd => MenuPage::Socd { at: index_of(&SOCD_MODES, &cfg.profile.settings.socd) },
-                        Entry::Dpad => MenuPage::Dpad { at: index_of(&DPAD_MODES, &cfg.profile.settings.dpad_mode) },
-                        Entry::Turbo => MenuPage::Turbo {
-                            row: TurboRow::Rate,
-                            rate: cfg.global.turbo_rate,
-                            hold: cfg.global.fn_hold_ms,
-                        },
-                        Entry::Zen => MenuPage::Zen { row: ZenRow::Now, now: ctx.zen, tap: cfg.global.zen_tap },
-                        Entry::Theme => MenuPage::Theme {
-                            row: ThemeRow::Theme,
-                            at: theme_at(cfg, ctx),
-                            bar: cfg.global.inverted_bar,
-                            sidebar: cfg.global.sidebar,
-                        },
-                        Entry::DefaultMode => {
-                            let now = config::mode_of(cfg.global.default_mode);
-                            MenuPage::DefaultMode { at: index_of(&MODES, &now) }
-                        }
-                        Entry::Leds => {
-                            let (effect_from, colours_from) = (cfg.global.led_effect, cfg.global.led_colours);
-                            MenuPage::Leds {
-                                row: LedRow::Effect,
-                                effect_from,
-                                effect: index_of(&effect_choices(effect_from), &effect_from),
-                                colours_from,
-                                colours: index_of(&colour_choices(colours_from), &colours_from),
-                                brightness: cfg.global.led_brightness,
-                            }
                         }
                         // At once; the menu stays (the banner says done).
-                        Entry::Save => return Outcome { save: true, ..Outcome::default() },
-                        Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
+                        Opens::Save => return Outcome { save: true, ..Outcome::default() },
                     }
                 }
             }
-            _ if back => m.page = MenuPage::List,
+            _ if back => m.back_to_list(),
             MenuPage::Profiles { at, top } => {
                 if vertical {
                     let at = step(at, MAX_PROFILES, forward);
                     m.page = MenuPage::Profiles { at, top: scroll(top, at, MAX_PROFILES) };
+                } else if let Some(forward) = paged {
+                    let (at, top) = page(at, top, MAX_PROFILES, forward);
+                    m.page = MenuPage::Profiles { at, top };
                 } else if ok {
                     return self.switch_to(at, true, cfg, ctx);
                 }
@@ -872,8 +1069,10 @@ impl Layer {
             MenuPage::InputMode { at } => {
                 if vertical {
                     m.page = MenuPage::InputMode { at: step(at, MODES.len(), forward) };
+                } else if let Some(forward) = paged {
+                    m.page = MenuPage::InputMode { at: page(at, 0, MODES.len(), forward).0 };
                 } else if ok {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     let mode = MODES[at as usize % MODES.len()];
                     if mode != ctx.running {
                         return Outcome { restart: Some(Restart { mode, picked: true }), ..Outcome::default() };
@@ -887,8 +1086,10 @@ impl Layer {
             MenuPage::Socd { at } => {
                 if vertical {
                     m.page = MenuPage::Socd { at: step(at, SOCD_MODES.len(), forward) };
+                } else if let Some(forward) = paged {
+                    m.page = MenuPage::Socd { at: page(at, 0, SOCD_MODES.len(), forward).0 };
                 } else if ok {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     let v = SOCD_MODES[at as usize % SOCD_MODES.len()];
                     if cfg.profile.settings.socd == v {
                         return Outcome::default();
@@ -900,8 +1101,10 @@ impl Layer {
             MenuPage::Dpad { at } => {
                 if vertical {
                     m.page = MenuPage::Dpad { at: step(at, DPAD_MODES.len(), forward) };
+                } else if let Some(forward) = paged {
+                    m.page = MenuPage::Dpad { at: page(at, 0, DPAD_MODES.len(), forward).0 };
                 } else if ok {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     let v = DPAD_MODES[at as usize % DPAD_MODES.len()];
                     if cfg.profile.settings.dpad_mode == v {
                         return Outcome::default();
@@ -929,7 +1132,7 @@ impl Layer {
                     };
                 }
                 None if ok => {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     if (cfg.global.turbo_rate, cfg.global.fn_hold_ms) == (rate, hold) {
                         return Outcome::default();
                     }
@@ -959,7 +1162,7 @@ impl Layer {
                     };
                 }
                 None if ok => {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     // A theme this build does not have (the configured one
                     // was unknown and the cursor never moved) stays.
                     let theme = match ctx.themes.get(at as usize) {
@@ -997,7 +1200,7 @@ impl Layer {
                     };
                 }
                 None if ok => {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     // The state now: core 0 sets it; the screen and the
                     // lights show it once the menu closes.
                     let zen = (now != ctx.zen).then_some(now);
@@ -1012,8 +1215,10 @@ impl Layer {
             MenuPage::DefaultMode { at } => {
                 if vertical {
                     m.page = MenuPage::DefaultMode { at: step(at, MODES.len(), forward) };
+                } else if let Some(forward) = paged {
+                    m.page = MenuPage::DefaultMode { at: page(at, 0, MODES.len(), forward).0 };
                 } else if ok {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     let mode = config::input_mode_of(MODES[at as usize % MODES.len()]);
                     if cfg.global.default_mode == mode {
                         return Outcome::default();
@@ -1037,7 +1242,7 @@ impl Layer {
                     m.page = MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness };
                 }
                 None if ok => {
-                    m.page = MenuPage::List;
+                    m.back_to_list();
                     let led_effect =
                         effect_choices(effect_from).get(usize::from(effect)).copied().unwrap_or(effect_from);
                     let led_colours =
@@ -1065,6 +1270,63 @@ impl Layer {
         Outcome::default()
     }
 
+    /// A key in an open value list (`p`): Up/Down move, L2/R2 go a page,
+    /// A or Start picks (back to the row), a back key goes back to the
+    /// row with the value from before, L1/R1 do that and then go to the
+    /// next group.
+    fn on_pick(&mut self, key: KeyId, p: Pick, cfg: &mut Config, ctx: &Ctx) -> Outcome {
+        let m = &mut self.menu;
+        let Some((_, at, n)) = m.page.pick_list(ctx.themes.len()) else {
+            m.pick = None;
+            return Outcome::default();
+        };
+        if goes_back(key) {
+            m.page = m.page.with_pick(p.before);
+            m.pick = None;
+        } else if confirms(key) {
+            m.pick = None;
+        } else if let Some(forward) = group_key(key) {
+            m.page = m.page.with_pick(p.before);
+            m.pick = None;
+            self.go_to_group(forward, cfg, ctx);
+        } else if let Some(forward) = page_key(key) {
+            let (at, top) = page(at, p.top, n, forward);
+            m.page = m.page.with_pick(at);
+            m.pick = Some(Pick { top, ..p });
+        } else {
+            match dir(key) {
+                Some(d @ (Dir::Up | Dir::Down)) => {
+                    let at = step(at, n, d == Dir::Down);
+                    m.page = m.page.with_pick(at);
+                    m.pick = Some(Pick { top: scroll(p.top, at, n), ..p });
+                }
+                Some(Dir::Left | Dir::Right) | None => {}
+            }
+        }
+        Outcome::default()
+    }
+
+    /// L1/R1 on an entry's page: the page of the previous or next entry
+    /// with a page, around the ends (Save and the layers have none). The
+    /// list's cursor follows, so Back goes back to that entry. A choice
+    /// not kept is dropped, as with Back.
+    fn go_to_group(&mut self, forward: bool, cfg: &Config, ctx: &Ctx) {
+        let list = entries(ctx.model);
+        let m = &mut self.menu;
+        m.pick = None;
+        let mut at = m.cursor;
+        for _ in 0..list.len() {
+            at = step(at, list.len(), forward);
+            let Some(entry) = list.get(usize::from(at)) else { return };
+            if let Opens::Page(page) = opens(*entry, cfg, ctx) {
+                m.cursor = at;
+                m.top = scroll(m.top, at, list.len());
+                m.page = page;
+                return;
+            }
+        }
+    }
+
     /// The menu is open on the BOOTSEL confirmation and Start went down:
     /// the config service calls [`Layer::menu_tick`] each 20 ms or so.
     pub fn holding(&self) -> bool {
@@ -1086,7 +1348,7 @@ impl Layer {
                 Hold::Idle
             }
             (Hold::Since(t), true) if now_ms.saturating_sub(t) >= BOOTSEL_HOLD_MS => {
-                self.menu.page = MenuPage::List;
+                self.menu.back_to_list();
                 self.page = None;
                 return Outcome { bootsel: true, ..Outcome::default() };
             }

@@ -986,6 +986,12 @@ the next round). Owner feedback from the round 9 hardware round.
   hold is Start only (the hold reads Start's pin). In a layer's keys
   page the keys keep their functions: B2 is P6 in the profiles layer,
   not back.
+- *Value lists, groups and pages* (owner, 2026-10-28): A on the LEDs'
+  Effect or Colours row, or on the Theme page's Theme row, opens a
+  vertical list of the row's values; A or Start picks, a back key goes
+  back with no change. L1/R1 go to the previous/next entry's page. L2/R2
+  move a page in a vertical list and stop at the ends. The key table is
+  in screen §6.8.3.
 - *N15 fix*: the LEDs page chose its font from the shown effect's name,
   so Left/Right changed the page's look ("From profile" is wider than
   "Pressed"). The font now fits every choice. Only the Theme page draws

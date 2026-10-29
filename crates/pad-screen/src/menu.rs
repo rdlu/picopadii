@@ -12,7 +12,9 @@
 //!   profiles, the input mode, SOCD and D-pad lists. The same bar and frame; a check before the
 //!   current choice, a tag at the right (`now`), an optional line of
 //!   text at the bottom ([`Part`]s: a hint or a note). Past [`VISIBLE`]
-//!   lines a list scrolls, with a scroll mark at the right.
+//!   lines a list scrolls, with a scroll mark at the right. A row's
+//!   value list (owner, 2026-10-28: the effects, the colours, the
+//!   themes) is a list page too, titled with the row's name.
 //! - **The LEDs page** ([`draw_leds_page`]): three framed rows, the
 //!   effect (`Effect ◀ Pressed ▶`), the colours (`Colours ◀ Lavender ▶`,
 //!   round 18) and the brightness (`Brightness 60%` over ten cells).
@@ -1186,6 +1188,34 @@ pub(crate) mod tests {
                     draw_list_page(&mut fb, &theme, t("Profiles", true), &rows, cursor, top, &[]).unwrap(),
                     "{who}"
                 );
+            }
+        }
+    }
+
+    /// The value lists (owner, 2026-10-28): the LEDs' effects and
+    /// colours and the themes, as pad-rp's screen draws them (a list page
+    /// with a check on the value from before), fit in every theme at
+    /// every cursor. The font comes from every line, so it is the same at
+    /// every cursor; a long list shows the scroll mark.
+    #[test]
+    fn the_value_lists_fit_in_every_theme() {
+        let themes: std::vec::Vec<&str> = THEMES.iter().map(|t| t.short).collect();
+        for (title, list) in [("Effect", &EFFECTS[..]), ("Colours", &COLOUR_NAMES[..]), ("Theme", &themes[..])] {
+            let rows: std::vec::Vec<Row> =
+                list.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == 1 }).collect();
+            for theme in each_theme() {
+                let font = rows_layout(&theme, &rows, &[]).font;
+                for cursor in 0..rows.len() {
+                    let top = cursor.saturating_sub(VISIBLE - 1);
+                    let mut fb = FrameBuffer::new();
+                    let who = std::format!("{} {title} {cursor}", theme.id);
+                    assert!(draw_list_page(&mut fb, &theme, t(title, true), &rows, cursor, top, &[]).unwrap(), "{who}");
+                    assert!(core::ptr::eq(rows_layout(&theme, &rows, &[]).font, font), "{who}");
+                    if rows.len() > VISIBLE {
+                        let right = WIDTH - 2;
+                        assert!(lit_rows(&fb, right, title_bar_h(&theme), HEIGHT - 1) > 3, "{who}: the scroll mark");
+                    }
+                }
             }
         }
     }

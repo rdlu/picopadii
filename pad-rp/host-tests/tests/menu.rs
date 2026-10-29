@@ -747,6 +747,9 @@ fn a_confirms_and_b_l3_r3_go_back() {
         assert_eq!(l.menu.entry(&MODEL), Entry::Leds, "the thumb Up moves up");
         presses(&mut l, &mut cfg, &[ok]);
         assert!(matches!(l.menu.page, MenuPage::Leds { .. }), "{ok:?}");
+        // The brightness row has no value list: A confirms there
+        // (2026-10-28: on the effect row it opens the list).
+        presses(&mut l, &mut cfg, &[keys::UP]);
         assert_eq!(press(&mut l, &mut cfg, ok), Outcome::default(), "nothing changed");
         assert_eq!(l.menu.page, MenuPage::List);
     }
