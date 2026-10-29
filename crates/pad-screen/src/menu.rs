@@ -15,9 +15,13 @@
 //!   lines a list scrolls, with a scroll mark at the right. A row's
 //!   value list (owner, 2026-10-28: the effects, the colours, the
 //!   themes) is a list page too, titled with the row's name.
-//! - **The LEDs page** ([`draw_leds_page`]): three framed rows, the
+//! - **The LEDs page** ([`draw_level_page`]): three framed rows, the
 //!   effect (`Effect ◀ Pressed ▶`), the colours (`Colours ◀ Lavender ▶`,
-//!   round 18) and the brightness (`Brightness 60%` over ten cells).
+//!   round 18) and the brightness (`Brightness 60%` over ten cells; the
+//!   dim warning before a level below 20 %, owner 2026-10-29).
+//! - **The Rumble page** (owner, 2026-10-29): the same function, the
+//!   style (`Style ◀ Blink off ▶`), the blink (`Blink by ◀ Both ▶`) and
+//!   the speed (`Speed 50` over ten cells).
 //! - **The Theme page** ([`draw_theme_page`], round 11): three framed
 //!   rows in the LEDs page's style, `Theme ◀ Modern B ▶`, `Bar ◀ Normal
 //!   ▶`, `Sidebar ◀ Icons ▶`, the whole page in the theme, bar and
@@ -44,6 +48,10 @@ use crate::screen::{Title, draw_title_bar, title_bar_h};
 use crate::system::{LABEL_INK, font_for, fonts};
 use crate::themes::{SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
+
+// The level pages (the LEDs page, the Rumble page) and the dim warning.
+mod level;
+pub use level::*;
 
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);
@@ -459,78 +467,6 @@ pub const EFFECT: &str = "Effect";
 pub const COLOURS: &str = "Colours";
 pub const BRIGHTNESS: &str = "Brightness";
 
-/// The LEDs page (round 18: the effect and the colours are two rows):
-/// the bar, then `values` as `label ◀ value ▶` rows (`Effect ◀ Pressed
-/// ▶`, `Colours ◀ Lavender ▶`), then `Brightness 60%` over ten cells,
-/// `cells` of them lit; the row at `selected` (the brightness is
-/// `values.len()`) framed; `footer` at the bottom. The font is the first
-/// in which every row fits with every one of its choices, and all the
-/// rows fit under the bar, so it stays the same while Left/Right change
-/// a value (round 9, N15). Returns false if it does not fit.
-#[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
-pub fn draw_leds_page<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    title: Title,
-    selected: usize,
-    values: &[ValueRow],
-    level: &str,
-    cells: u8,
-    footer: &[Part],
-) -> Result<bool, D::Error> {
-    target.clear(BinaryColor::Off)?;
-    let bar_h = title_bar_h(theme);
-    draw_title_bar(target, theme, title)?;
-    let right = WIDTH - ICON_X;
-    let bottom = HEIGHT - footer_height(theme, footer);
-    // The value rows' frames (content + 4 each) 1 px apart, then the
-    // brightness row's: its line, a gap and the cells.
-    let total = |c: i32| values.len() as i32 * (c + 5) + c + 2 + CELL_H + 4;
-    let wide = |f: &Font| {
-        values
-            .iter()
-            .all(|r| value_row_fits(f, r.label, r.value) && r.choices.iter().all(|v| value_row_fits(f, r.label, v)))
-            && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width("100%") <= right
-            && ICON_X + f.width(BRIGHTNESS) + VALUE_GAP + f.width(level) <= right
-    };
-    let tall = |f: &Font| {
-        let (up, down) = f.ink(LABEL_INK);
-        bar_h + total(up + down) <= bottom
-    };
-    let font = fonts(theme).find(|f| wide(f) && tall(f)).unwrap_or(theme.small);
-    let (up, down) = font.ink(LABEL_INK);
-    let c = up + down;
-    let first = bar_h + (bottom - bar_h - total(c)).max(0) / 2 + 2;
-    let pitch = c + 5;
-    for (i, row) in values.iter().enumerate() {
-        let y = first + i as i32 * pitch;
-        font.draw(target, row.label, Point::new(ICON_X, y + up), BinaryColor::On)?;
-        draw_value(target, font, font, None, row.value, right, y + up)?;
-        if i == selected {
-            draw_frame(target, y, c, WIDTH)?;
-        }
-    }
-    let last = first + values.len() as i32 * pitch;
-    font.draw(target, BRIGHTNESS, Point::new(ICON_X, last + up), BinaryColor::On)?;
-    font.draw(target, level, Point::new(right - font.width(level), last + up), BinaryColor::On)?;
-    let cells_x = (WIDTH - (CELLS * (CELL_W + 1) - 1)) / 2;
-    let cells_y = last + c + 2;
-    for i in 0..CELLS {
-        let r =
-            Rectangle::new(Point::new(cells_x + i * (CELL_W + 1), cells_y), Size::new(CELL_W as u32, CELL_H as u32));
-        let style = if i < i32::from(cells) {
-            PrimitiveStyle::with_fill(BinaryColor::On)
-        } else {
-            PrimitiveStyle::with_stroke(BinaryColor::On, 1)
-        };
-        r.into_styled(style).draw(target)?;
-    }
-    if selected == values.len() {
-        draw_frame(target, last, c + 2 + CELL_H, WIDTH)?;
-    }
-    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
-    Ok(wide(font) && tall(font) && footer_fits && selected <= values.len())
-}
 /// The Theme page's labels (round 11).
 pub const THEME: &str = "Theme";
 pub const BAR: &str = "Bar";
@@ -788,7 +724,7 @@ pub(crate) mod tests {
     use crate::themes::THEMES;
 
     /// A title with no icon.
-    fn t(text: &'static str, unsaved: bool) -> Title<'static> {
+    pub(crate) fn t(text: &'static str, unsaved: bool) -> Title<'static> {
         Title::new(None, text, unsaved)
     }
 
@@ -814,7 +750,7 @@ pub(crate) mod tests {
     }
 
     /// The bar and the themes with the user's bar setting either way.
-    fn each_theme() -> impl Iterator<Item = Theme> {
+    pub(crate) fn each_theme() -> impl Iterator<Item = Theme> {
         THEMES.iter().flat_map(|t| [false, true].map(|inverted_bar| Theme { inverted_bar, ..**t }))
     }
 
@@ -909,10 +845,10 @@ pub(crate) mod tests {
     }
 
     const NOTE: [Part<'static>; 1] = [Part::Text("applies at next plug-in")];
-    const KEEP: [Part<'static>; 3] = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    pub(crate) const KEEP: [Part<'static>; 3] = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
 
     /// The pixels of the bottom line: below the last line's frame.
-    fn assert_footer(fb: &FrameBuffer, h: i32, who: &str) {
+    pub(crate) fn assert_footer(fb: &FrameBuffer, h: i32, who: &str) {
         let lit = (HEIGHT - h..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| fb.get(x, y));
         assert!(lit.count() > 10, "{who}: the bottom line");
         assert!((HEIGHT - h..HEIGHT).all(|y| !fb.get(0, y) && !fb.get(WIDTH - 1, y)), "{who}: the margins");
@@ -1058,7 +994,7 @@ pub(crate) mod tests {
     /// kept as it is, the effects; the colours: the default ones and
     /// pad-config's colour set names).
     const EFFECTS: [&str; 7] = ["From profile", "Preset 16", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
-    const COLOUR_NAMES: [&str; 20] = [
+    pub(crate) const COLOUR_NAMES: [&str; 20] = [
         "From profile",
         "Preset 16",
         "Default",
@@ -1097,13 +1033,15 @@ pub(crate) mod tests {
                 ("Pressed", "Default"),
                 ("Ripple", "Arcade Four"),
             ] {
-                for (level, cells) in [("off", 0), ("60%", 6), ("100%", 10)] {
+                for (level, cells, warn) in
+                    [("off", 0, false), ("15%", 2, true), ("60%", 6, false), ("100%", 10, false)]
+                {
                     for selected in 0..3 {
                         let mut fb = FrameBuffer::new();
                         let who = std::format!("{} {effect} {colours} {level} {selected}", theme.id);
                         let rows = led_rows(effect, colours);
-                        let ok =
-                            draw_leds_page(&mut fb, &theme, t("LEDs", false), selected, &rows, level, cells, &KEEP);
+                        let level = Level::brightness(level, cells, warn);
+                        let ok = draw_level_page(&mut fb, &theme, t("LEDs", false), selected, &rows, &level, &KEEP);
                         assert!(ok.unwrap(), "{who}");
                         assert_footer(&fb, footer_height(&theme, &KEEP), &who);
                         // The frame's top row is lit across the screen.
@@ -1125,17 +1063,19 @@ pub(crate) mod tests {
             let mut first: Option<std::vec::Vec<bool>> = None;
             for effect in EFFECTS {
                 for colours in COLOUR_NAMES {
-                    for level in ["off", "60%", "100%"] {
+                    for (level, warn) in [("off", false), ("1%", true), ("19%", true), ("60%", false), ("100%", false)]
+                    {
                         let mut fb = FrameBuffer::new();
                         let rows = led_rows(effect, colours);
-                        draw_leds_page(&mut fb, &theme, t("LEDs", false), 0, &rows, level, 6, &KEEP).unwrap();
+                        let level = Level::brightness(level, 6, warn);
+                        draw_level_page(&mut fb, &theme, t("LEDs", false), 0, &rows, &level, &KEEP).unwrap();
                         // The left part of the rows: "Effect", "Colours" and
                         // "Brightness".
                         let px: std::vec::Vec<bool> =
                             (0..HEIGHT).flat_map(|y| (0..30).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect();
                         match &first {
                             None => first = Some(px),
-                            Some(f) => assert_eq!(f, &px, "{} {effect} {colours} {level}", theme.id),
+                            Some(f) => assert_eq!(f, &px, "{} {effect} {colours} {}", theme.id, level.text),
                         }
                     }
                 }
@@ -1160,6 +1100,7 @@ pub(crate) mod tests {
             Item { icon: &DPAD, label: "D-pad", value: "Right stick" },
             Item { icon: &crate::icons::BOLT, label: "Turbo", value: "30/s" },
             Item { icon: &SUN, label: "LEDs", value: "100%" },
+            Item { icon: &crate::icons::RUMBLE, label: "Rumble", value: "Blink colour" },
             Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
             Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
             Item { icon: &SAVE, label: "Save", value: "" },
@@ -1427,7 +1368,8 @@ pub(crate) mod tests {
                 }),
                 ("leds", &|fb| {
                     let t = icon(&crate::icons::SUN_BAR, "LEDs");
-                    draw_leds_page(fb, &theme, t, 0, &led_rows("Pressed", "Default"), "60%", 6, &KEEP).unwrap();
+                    let level = Level::brightness("60%", 6, false);
+                    draw_level_page(fb, &theme, t, 0, &led_rows("Pressed", "Default"), &level, &KEEP).unwrap();
                 }),
                 ("theme", &|fb| {
                     draw_theme_page(fb, &theme, icon(&crate::icons::DISPLAY_BAR, "Theme"), 0, 0, 0, &KEEP).unwrap();
@@ -1455,3 +1397,6 @@ pub(crate) mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod rumble_tests;

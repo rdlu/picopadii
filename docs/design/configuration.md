@@ -319,6 +319,8 @@ and the fast effects too slow (round 20 R2 and R3). The profile's field
   the end). The other fixtures are unchanged.
 - padctl: `padctl set profile 0 rumble_speed=80`, `rumble_speed=default`;
   `get profile` shows it.
+- The OLED menu's Rumble page (2026-10-29, §7.4) sets `rumble_leds`
+  and `rumble_speed` of the active profile too.
 - `Fast` with `Pressed` or `Static` is refused (`out of range`).
 - Fixture: `profile-rumble-blink-s16.cbor`, `{12: [5, 0, 0x40C0B0]}`.
 
@@ -1310,3 +1312,61 @@ round 16). Owner decisions of 2026-10-27.
   change). *In zen* the banner is over the zen screen. Core 1 sets the
   banner (`layer::Banner`) and draws it; core 0's zen byte is not
   touched, so no new cross-core flag.
+
+**As built (2026-10-29): the Rumble page and the dim warning.** Not yet
+tried on the S16 ([M3 rounds](../m3-rounds.md#rumble-page-and-the-dim-warning-for-the-next-round)).
+Owner requests of 2026-10-29, after build f08626d; the rest are builder
+choices ([decisions](../decisions.md)). No wire change.
+
+- *The dim warning*. A warning mark (a triangle with a "!", Cozette
+  U+F071) shows before a global `led_brightness` of 1 % to 19 %: on the
+  LEDs page's Brightness row and in the brightness banner (Bright+,
+  Bright−, the shift layer's actions). The limit is
+  `layer::DIM_WARNING_BELOW` (20), with the owner's reason: "the colors
+  start to use only the basic RGB, losing fidelity". The level is
+  still allowed: a low level is useful. No mark at 0 (off), and none in
+  zen or off (`layer::dim_warning`): zen's fixed 10 %
+  (`zen::ZEN_LED_LEVEL`) is on purpose. The steps that get it: 1, 7, 10
+  and 15. The menu list's LEDs line (`60%`) has no mark: the owner
+  asked for the page and the banner.
+- *The Rumble page* (`pad-rp/src/menu/rumble.rs`): an entry *Rumble*
+  after LEDs, so L1/R1 go from one to the other (the groups of
+  2026-10-28). It edits the **active profile** (`rumble_leds` and
+  `rumble_speed`, §7.1), not a global setting. Three rows:
+
+  | Row | Left/Right | A (B1) | Values |
+  |---|---|---|---|
+  | Style | the next or previous style, around | the value list | 26 styles, below |
+  | Blink by | Both, Rate, Depth, around | confirms | `-` for a style that does not blink; Up/Down skip the row then |
+  | Speed | ±10, stops at 0 and 100 (a value from the PC goes to the next step) | confirms | 0–100, over ten cells |
+
+  Start keeps all three with one `edit_profile` (one "unsaved" change,
+  the floppy; nothing changes when the values are the same). Back (and
+  B, L3, R3), L1/R1 and Home drop them. Left/Right repeat while held, as
+  on the other value rows.
+- *What the menu offers*: Off, Dim, Colour, Blink off, Blink dim, Blink
+  colour, a blink to each of the 17 colour sets (`Blink Lavender`:
+  `BlinkSet`), and the fast effects Rainbow, Chase and Ripple
+  (`Fast Ripple`). Each blink takes the Blink by row's value.
+- *What stays PC-only*: the RGB colour of `Colour` and `Blink colour`.
+  The page keeps the profile's colour; a profile with no colour gets
+  the default teal (`DEFAULT_RUMBLE_COLOUR`, `40C0B0`). A speed off the
+  steps of 10 shows as set until Left/Right moves it. padctl's `set
+  profile` and gamepadii set any colour and any speed.
+- *The preview*: while the page or its value list shows, the lights
+  show the chosen style and speed as under a rumble of 75 %
+  (`lights_input::RUMBLE_PREVIEW_LEVEL`, 191 of 255), so the blink and
+  the speed can be seen with no game. A stronger host rumble shows as it
+  is. The preview goes into the lights' config
+  (`LightsConfig::rumble_preview`, made by the config service from
+  `Layer::preview_rumble`), as the LEDs page's preview does; core 0 and
+  the snapshot's rumble do not change. It stops when the page closes.
+  The page's preview covers all three rows (the speed changes the
+  blink too), not only the Style row.
+- *A mode with no rumble*: only XInput has rumble (HID, keyboard and the
+  Switch have no rumble out). The page still edits the profile, and
+  its bottom line says `Rumble: XInput only` in place of `Start keep ·
+  Back`. The preview works in every mode.
+- *The icon*: drawn by hand (8 × 7, and 7 × 5 in the bar): a pad's body
+  with a zigzag on each side, the usual sign of a device that vibrates.
+  Cozette has no such glyph; the bolt is turbo's already.

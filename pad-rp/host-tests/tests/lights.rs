@@ -6,14 +6,16 @@
 
 use pad_boards::KeyId;
 use pad_config::{
-    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, factory_default,
-    factory_global,
+    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, RumbleLeds,
+    factory_default, factory_global,
 };
 use pad_core::{Buttons, Dpad, PinMap};
 use pad_identity::keyboard::{DEFAULT_KEYMAP, Keymap, key};
 use pad_lights::KeySet;
 use pad_rp_host_tests::board::{MODEL, gpio, keys};
-use pad_rp_host_tests::lights_input::{KeyActions, LedsPreview, led_choice, rumble_level};
+use pad_rp_host_tests::lights_input::{
+    KeyActions, LedsPreview, RUMBLE_PREVIEW_LEVEL, RumblePreview, led_choice, rumble_choice, rumble_level,
+};
 use pad_rp_host_tests::profile::PIN_MAP;
 
 /// The key index (the model file's order) of `id`.
@@ -125,5 +127,24 @@ fn the_keys_that_send_a_key() {
 
 #[test]
 fn the_rumble_level_is_the_stronger_motor() {
-    assert_eq!([(0, 0), (200, 10), (10, 255)].map(rumble_level), [0, 200, 255]);
+    assert_eq!([(0, 0), (200, 10), (10, 255)].map(|r| rumble_level(r, false)), [0, 200, 255]);
+}
+
+/// The Rumble page's preview (owner, 2026-10-29): the lights see a
+/// rumble of 75 % with no host rumble, and a stronger host rumble still
+/// shows as it is.
+#[test]
+fn the_rumble_preview_is_a_fixed_strength() {
+    assert_eq!(RUMBLE_PREVIEW_LEVEL, 191);
+    assert_eq!([(0, 0), (200, 10), (10, 255)].map(|r| rumble_level(r, true)), [191, 200, 255]);
+}
+
+/// The lights take the page's style and speed in place of the profile's
+/// while it previews, and the profile's otherwise.
+#[test]
+fn the_rumble_choice_takes_the_preview() {
+    let profile = factory_default(&MODEL);
+    assert_eq!(rumble_choice(&profile, None), (profile.rumble_leds, profile.rumble_speed, false));
+    let p = RumblePreview { leds: RumbleLeds::Fast(LedEffect::Ripple), speed: 100 };
+    assert_eq!(rumble_choice(&profile, Some(p)), (RumbleLeds::Fast(LedEffect::Ripple), 100, true));
 }

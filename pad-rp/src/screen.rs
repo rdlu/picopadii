@@ -69,11 +69,12 @@ use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, MOON, MOON_BAR, PAD, PAD_BAR,
-    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
+    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
+    WARN_BAR,
 };
 use pad_screen::{
-    FrameBuffer, History, Item, Led, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow, View,
-    WhichKey, key_mask, themes,
+    FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
+    View, WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -464,7 +465,10 @@ impl Main {
         }
         if let Some(m) = message {
             let (title, value) = m.text();
-            let _ = pad_screen::draw_banner(fb, &theme, title, &value);
+            // The dim warning before a brightness below 20 % (owner,
+            // 2026-10-29), not in zen.
+            let mark = m.warns(zen::shown()).then_some(&WARN_BAR);
+            let _ = pad_screen::draw_banner_marked(fb, &theme, title, &value, mark);
         }
         false
     }
@@ -495,7 +499,7 @@ impl Main {
                 let led = menu::brightness_text(brightness);
                 let rate = menu::rate_text(lv.turbo_rate);
                 let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 13> = heapless::Vec::new();
+                let mut items: heapless::Vec<Item, 14> = heapless::Vec::new();
                 for e in list {
                     let (icon, value): (&'static Icon, &str) = match e {
                         Entry::Layer(Which::Quick) => (&QUICK, ""),
@@ -508,6 +512,7 @@ impl Main {
                         Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
                         Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                         Entry::Leds => (&SUN, led.as_str()),
+                        Entry::Rumble => (&RUMBLE, lv.rumble_leds.name()),
                         Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                         Entry::Save => (&SAVE, ""),
                         Entry::Bootsel => (&CHIP, ""),
@@ -639,9 +644,36 @@ impl Main {
                         choices: &sets,
                     },
                 ];
-                let level = menu::brightness_text(brightness);
+                let text = menu::brightness_text(brightness);
                 let cells = (brightness.min(100) + 5) / 10;
-                pad_screen::draw_leds_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, cells, &keep)
+                // The dim warning (owner, 2026-10-29): the menu is open,
+                // so the zen state shows normal.
+                let level = Level::brightness(&text, cells, layer::dim_warning(brightness, zen::shown()));
+                pad_screen::draw_level_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, &keep)
+            }
+            MenuPage::Rumble { row, from, style, by, speed } => {
+                // Every style's name: the font fits them all (N15).
+                let names = menu::style_names(from);
+                let styles: heapless::Vec<&str, { menu::RUMBLE_STYLES }> =
+                    names.iter().map(heapless::string::StringInner::as_str).collect();
+                let rows = [
+                    ValueRow {
+                        label: pad_screen::menu::STYLE,
+                        value: styles.get(usize::from(style)).copied().unwrap_or(""),
+                        choices: &styles,
+                    },
+                    ValueRow {
+                        label: pad_screen::menu::BLINK_BY,
+                        value: menu::blink_by_text(menu::rumble_at(from, style, by), by),
+                        choices: &menu::BLINK_BY_TEXTS,
+                    },
+                ];
+                let text = menu::speed_text(speed);
+                let level = Level::speed(&text, (speed.min(100) + 5) / 10);
+                // Only XInput has rumble: the page still edits the profile.
+                let xinput_only = [Part::Text("Rumble: XInput only")];
+                let footer: &[Part] = if self.mode == Mode::XInput { &keep } else { &xinput_only };
+                pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, Instant::now().as_millis());
@@ -668,14 +700,20 @@ impl Main {
         unsaved: bool,
     ) -> Result<bool, core::convert::Infallible> {
         let names = menu::led_list_names(page, of);
+        let styles =
+            if let MenuPage::Rumble { from, .. } = page { menu::style_names(from) } else { heapless::Vec::new() };
         let checked = |i: usize| i == usize::from(pick.before);
         let plain = || {
             names.iter().enumerate().map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) })
         };
-        let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LED_LIST_MAX }>) = match of
-        {
+        let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LIST_MAX }>) = match of {
             menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
             menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
+            menu::ListOf::RumbleStyles => {
+                let rows = styles.iter().enumerate();
+                let rows = rows.map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) });
+                (&RUMBLE_BAR, pad_screen::menu::STYLE, rows.collect())
+            }
             // Each name in its theme's bar font: a font picker.
             menu::ListOf::Themes => {
                 let rows = themes::THEMES.iter().enumerate();

@@ -33,7 +33,8 @@
 //!
 //! - **The list** (round 9, owner: the menu has everything the quick
 //!   settings layer has, for people who prefer menus): Profiles, Input
-//!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Theme, Default mode,
+//!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Rumble (2026-10-29),
+//!   Zen, Theme, Default mode,
 //!   Save, BOOTSEL; on a
 //!   model with no Fn key (only the fallback combo, which opens the menu)
 //!   first the Quick settings and User layer, which open those layers
@@ -93,6 +94,11 @@
 //!     is not on its list (a preset, which gamepadii sets) is kept as the
 //!     first choice after "From profile", so Back and Start on it change
 //!     nothing.
+//!   - *Rumble* (owner, 2026-10-29; [`rumble`]): the active profile's
+//!     rumble style, its blink and the rumble speed, three rows in the
+//!     LEDs page's style. Start keeps them in the profile (one edit),
+//!     back drops them. The lights preview the style as if a rumble
+//!     were on ([`Layer::preview_rumble`]).
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
@@ -128,6 +134,12 @@ use pad_config::{
     MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, Sidebar,
 };
 use pad_core::{DpadMode, SocdMode};
+
+// A path, so that the host tests (which include this file by its path)
+// find it too.
+#[path = "menu/rumble.rs"]
+mod rumble;
+pub use rumble::*;
 
 /// A confirm key of the menu: Start, or A (B1).
 pub fn confirms(key: KeyId) -> bool {
@@ -198,6 +210,8 @@ pub enum Entry {
     Dpad,
     Turbo,
     Leds,
+    /// The active profile's rumble lights (owner, 2026-10-29).
+    Rumble,
     Zen,
     Theme,
     DefaultMode,
@@ -215,6 +229,7 @@ impl Entry {
             Entry::Dpad => "D-pad",
             Entry::Turbo => "Turbo",
             Entry::Leds => "LEDs",
+            Entry::Rumble => "Rumble",
             Entry::Zen => "Zen",
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
@@ -227,14 +242,15 @@ impl Entry {
 /// The order (round 9): what a player changes most first, then the
 /// look, then the rare ones. Turbo (round 13) with the other game
 /// settings, after the D-pad. Zen (round 15) with the look, after the
-/// LEDs.
-const SETTINGS: [Entry; 11] = [
+/// LEDs. Rumble (2026-10-29) after the LEDs: L1/R1 go between them.
+const SETTINGS: [Entry; 12] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
     Entry::Turbo,
     Entry::Leds,
+    Entry::Rumble,
     Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
@@ -243,7 +259,7 @@ const SETTINGS: [Entry; 11] = [
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 13] = [
+const WITH_LAYERS: [Entry; 14] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -252,6 +268,7 @@ const WITH_LAYERS: [Entry; 13] = [
     Entry::Dpad,
     Entry::Turbo,
     Entry::Leds,
+    Entry::Rumble,
     Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
@@ -544,6 +561,16 @@ pub enum MenuPage {
         colours: u8,
         brightness: u8,
     },
+    /// `from`: the profile's `rumble_leds` when the entry opened (the
+    /// list comes from it, [`rumble_styles`]); `style`: the index in it;
+    /// `by`: the blink's `BlinkBy`; `speed`: the rumble speed as chosen.
+    Rumble {
+        row: RumbleRow,
+        from: pad_config::RumbleLeds,
+        style: u8,
+        by: pad_config::BlinkBy,
+        speed: u8,
+    },
     Bootsel {
         hold: Hold,
     },
@@ -558,13 +585,15 @@ pub enum ListOf {
     Colours,
     /// The build's themes (`Ctx::themes`).
     Themes,
+    /// [`rumble_styles`] of the Rumble page's `from`.
+    RumbleStyles,
 }
 
 impl ListOf {
     /// The lines that show at once: the scroll window and an L2/R2 page.
     pub const fn visible(self) -> u8 {
         match self {
-            ListOf::Effects | ListOf::Colours => VISIBLE,
+            ListOf::Effects | ListOf::Colours | ListOf::RumbleStyles => VISIBLE,
             ListOf::Themes => THEME_LIST_VISIBLE,
         }
     }
@@ -596,6 +625,10 @@ impl MenuPage {
                 ThemeRow::Theme => Some((ListOf::Themes, at, themes)),
                 ThemeRow::Bar | ThemeRow::Sidebar => None,
             },
+            MenuPage::Rumble { row, style, .. } => match row {
+                RumbleRow::Style => Some((ListOf::RumbleStyles, style, RUMBLE_STYLES)),
+                RumbleRow::Blink | RumbleRow::Speed => None,
+            },
             MenuPage::List
             | MenuPage::Profiles { .. }
             | MenuPage::InputMode { .. }
@@ -620,6 +653,9 @@ impl MenuPage {
             }
             MenuPage::Theme { row: ThemeRow::Theme, bar, sidebar, .. } => {
                 MenuPage::Theme { row: ThemeRow::Theme, at: v, bar, sidebar }
+            }
+            MenuPage::Rumble { row: RumbleRow::Style, from, by, speed, .. } => {
+                MenuPage::Rumble { row: RumbleRow::Style, from, style: v, by, speed }
             }
             page => page,
         }
@@ -773,6 +809,7 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
                 brightness: cfg.global.led_brightness,
             }
         }
+        Entry::Rumble => rumble_page(&cfg.profile),
         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
     })
 }
@@ -878,6 +915,9 @@ const FROM_PROFILE: &str = "From profile";
 
 /// The most lines of an LED value list: the longer of the two lists.
 pub const LED_LIST_MAX: usize = if EFFECT_CHOICES > COLOUR_CHOICES { EFFECT_CHOICES } else { COLOUR_CHOICES };
+/// The most lines of a value list but the themes': the LEDs' lists and
+/// the rumble styles.
+pub const LIST_MAX: usize = if LED_LIST_MAX > RUMBLE_STYLES { LED_LIST_MAX } else { RUMBLE_STYLES };
 
 /// The names in the LEDs page's value list of `of` (owner, 2026-10-28):
 /// the effects or the colours that the page offers. Empty for the themes
@@ -887,7 +927,7 @@ pub fn led_list_names(page: MenuPage, of: ListOf) -> Vec<String<16>, LED_LIST_MA
     match of {
         ListOf::Effects => effect_choices(effect_from).iter().map(|c| effect_name(*c)).collect(),
         ListOf::Colours => colour_choices(colours_from).iter().map(|c| colours_name(*c)).collect(),
-        ListOf::Themes => Vec::new(),
+        ListOf::Themes | ListOf::RumbleStyles => Vec::new(),
     }
 }
 
@@ -977,6 +1017,11 @@ impl Layer {
                 LedRow::Effect => effect,
                 LedRow::Colours => colours,
                 LedRow::Brightness => brightness,
+            }),
+            MenuPage::Rumble { row, style, by, speed, .. } if !vertical => Some(match row {
+                RumbleRow::Style => style,
+                RumbleRow::Blink => index_of(&BLINK_BYS, &by),
+                RumbleRow::Speed => speed,
             }),
             _ => None,
         }
@@ -1286,6 +1331,7 @@ impl Layer {
                 }
                 None => {}
             },
+            page @ MenuPage::Rumble { .. } => return self.on_rumble(page, d, ok, cfg),
             MenuPage::Bootsel { .. } => {
                 if key == OK {
                     m.page = MenuPage::Bootsel { hold: Hold::Pressed };

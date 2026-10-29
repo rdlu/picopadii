@@ -29,7 +29,12 @@
 //! and draws every menu page with its icon and the unsaved floppy; round
 //! 15 the Turbo page with its Hold row selected (`<theme>-menu-turbo-hold`)
 //! and the Zen page with each row selected (`<theme>-menu-zen`,
-//! `<theme>-menu-zen-tap`); the quick settings show ZEN on R3. The shipping themes need no
+//! `<theme>-menu-zen-tap`); the quick settings show ZEN on R3. 2026-10-29
+//! (owner): the LEDs page at 15 % with the dim warning
+//! (`<theme>-menu-leds-dim`), the brightness banner with it
+//! (`<theme>-layer-banner-dim`), the Rumble page with each row selected
+//! (`<theme>-menu-rumble`, `-rumble-blink`, `-rumble-speed` in HID) and
+//! its style list (`<theme>-menu-list-rumble`). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
@@ -230,6 +235,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let history = screen::history();
         for (name, m) in [
             ("banner", render(|m| screen::draw_banner(m, &s, &history).unwrap())),
+            ("banner-dim", render(|m| screen::draw_banner_dim(m, &s, &history).unwrap())),
             ("prompt", render(|m| screen::draw_prompt(m, theme).unwrap())),
             (
                 "user",
@@ -242,6 +248,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
                 "banner" => format!("{}: after an adjust key", theme.id),
+                "banner-dim" => "Bright- to 15 %: the warning".into(),
                 "prompt" => "switch with unsaved changes".into(),
                 _ => "Fn + Select, the user layer".into(),
             };
@@ -297,16 +304,45 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 ),
                 ("menu-zen", render(|m| screen::draw_menu_zen(m, theme, 0).unwrap()), "Zen: the state now".into()),
                 ("menu-zen-tap", render(|m| screen::draw_menu_zen(m, theme, 1).unwrap()), "Zen: the tap".into()),
-                ("menu-leds", render(|m| screen::draw_menu_leds(m, theme, 0).unwrap()), "LEDs: the effect".into()),
+                (
+                    "menu-leds",
+                    render(|m| screen::draw_menu_leds(m, theme, 0, false).unwrap()),
+                    "LEDs: the effect".into(),
+                ),
                 (
                     "menu-leds-colours",
-                    render(|m| screen::draw_menu_leds(m, theme, 1).unwrap()),
+                    render(|m| screen::draw_menu_leds(m, theme, 1, false).unwrap()),
                     "LEDs: the colours".into(),
                 ),
                 (
                     "menu-leds-level",
-                    render(|m| screen::draw_menu_leds(m, theme, 2).unwrap()),
+                    render(|m| screen::draw_menu_leds(m, theme, 2, false).unwrap()),
                     "LEDs: the brightness".into(),
+                ),
+                (
+                    "menu-leds-dim",
+                    render(|m| screen::draw_menu_leds(m, theme, 2, true).unwrap()),
+                    "LEDs: 15 %, the warning".into(),
+                ),
+                (
+                    "menu-rumble",
+                    render(|m| screen::draw_menu_rumble(m, theme, 0, true).unwrap()),
+                    "Rumble: the style".into(),
+                ),
+                (
+                    "menu-rumble-blink",
+                    render(|m| screen::draw_menu_rumble(m, theme, 1, true).unwrap()),
+                    "Rumble: the blink".into(),
+                ),
+                (
+                    "menu-rumble-speed",
+                    render(|m| screen::draw_menu_rumble(m, theme, 2, false).unwrap()),
+                    "Rumble: the speed, in HID".into(),
+                ),
+                (
+                    "menu-list-rumble",
+                    render(|m| screen::draw_menu_value_list(m, theme, screen::ValueList::RumbleStyles).unwrap()),
+                    "A on Style: the list".into(),
                 ),
                 (
                     "menu-list-effect",

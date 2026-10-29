@@ -492,8 +492,48 @@ colour sets" (G1–G11) and "Menu lists" (V1–V18).
 |---|---|
 | Sega and Neo Geo colour sets, the clear shells (G1–G11) | pass: "the color sets are good now" |
 | Menu lists (V1–V18) | pass: "the menu lists are good" |
-| Rumble speed | not run: the menu has no place for it yet. The owner asked for a Rumble page (2026-10-29, to build) |
+| Rumble speed | not run: the menu has no place for it yet. The owner asked for a Rumble page (2026-10-29): built, see below |
 
 The owner also asked for a warning mark under 20 % brightness: from
 there the colours use only the basic RGB and lose fidelity. Zen keeps
 its low level without the mark.
+
+## Rumble page and the dim warning (for the next round)
+
+Build: the dim warning and the menu's Rumble page (owner, 2026-10-29,
+after f08626d; configuration
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key) "As built
+(2026-10-29)", screen
+[§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks);
+[decisions](decisions.md), 2026-10-29). No wire change; the storage is
+not changed. Size (RP2040, release, against main 77574ce): `.text`
++3 444 B, `.rodata` −20 B, `.data` +16 B, `.bss` +16 B. The largest
+core 1 frame of the screen, `screen::Main::draw`, is 4 916 B (+512 B:
+the Rumble page's 26 style names for its font); the config service's
+task frame is 2 988 B (−40 B). Limit 16 384 B.
+
+The S16 by row: top B3 B4 R1 L1, bottom B1 B2 R2 L2. A is B1. Open
+the menu with Fn held 3 s. P1 (slot 0), XInput, the factory
+`rumble_leds` (blink off) unless a step says other. Only K1 changes
+the RAM config; nothing saves. Make sure that the gamepadii session is
+not in a live test. Flashes of about 3 to 30 a second can trouble
+photosensitive eyes.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| D1. The warning on the page | menu, LEDs, Down to Brightness; Left step by step from 67 % to off, then Right to 30 % | a small triangle with a "!" before `15%`, `10%`, `7%` and `1%`; none at `off`, `20%`, `30%` and up. The labels and the font do not move when the mark comes and goes. Back |
+| D2. The warning in the banner | Fn + Start (quick settings); R2 (Bright−) until 15 %, then L2 (Bright+) to 20 % | the banner `LED brightness` with the triangle before `15%` (and before 10, 7, 1 on the way down); `20%` and `off` with no mark. Then put the brightness back with L2 or Home (not kept: nothing saves) |
+| D3. Not in zen | keep the brightness at 15 % (as D2, then Fn tap to zen) | the zen screen has no mark; the LEDs at the zen level. Tap again twice for normal |
+| D4. Every theme | for each theme: LEDs page at 15 % | the triangle fits before the percent in every theme; DOS and Commodore keep one font on the page |
+| R1. The entry | menu, the list; Down to Rumble | `Rumble` after `LEDs`, before `Zen`, with a vibrate icon (a body with a zigzag on each side); the value `Blink off` where the values fit |
+| R2. The group | LEDs page; R1, then L1 | R1: the Rumble page. L1: the LEDs page again. From Rumble, R1 goes to Zen |
+| R3. The page and the preview | open Rumble | three rows: `Style ◀ Blink off ▶`, `Blink by ◀ Both ▶`, `Speed 50` over ten cells (five lit); the bottom line `Start keep · Back`. The LEDs blink at once, off and on, about 17 a second (a 75 % rumble at speed 50), with no game |
+| R4. The styles | on Style, Right step by step through the list | the LEDs follow each style: Blink dim (full and a quarter), Blink colour (the lights and teal), Blink Four Colours … Blink Pastels (the lights and that set), Fast Rainbow, Fast Chase, Fast Ripple (an earthquake ripple), Off (no change), Dim (the lights dim), Colour (all teal). The font of the page does not change |
+| R5. Blink by | Style `Blink off`; Down to Blink by; Right (Rate), Right (Depth) | the row reads Rate, then Depth; the blink rate changes a little (a fixed preview strength). On Style `Off`, `Dim`, `Colour` or a fast effect, the row reads `-` and Down goes past it to Speed |
+| R6. The speed | Down to Speed; Right to 100, then Left to 0 | the number in steps of 10, the cells follow; at 100 the blink is about 25 a second, at 0 about 10. Right at 100 and Left at 0 do nothing more. A held Right repeats |
+| R7. The style list | Up to Style; B1 | a full-screen list titled `Style`, 26 lines, `Blink off` checked and framed; Down moves and the LEDs follow; R2 and L2 move five lines; B2 closes it with `Blink off` again |
+| R8. Back drops | change a row; Back | the list of entries; the LEDs return to the normal effect (no blink); no unsaved floppy |
+| K1. Keep | Rumble page: Style `Blink Lavender` (B1, pick, B1), Blink by `Rate`, Speed `80`; Start | the list of entries; the unsaved floppy shows; the LEDs stop blinking (no rumble now). `mise run pad:get-profile 0`: `rumble_leds` the blink set Lavender by rate, `rumble_speed 80  set` |
+| K2. The real rumble | XInput on Linux; `fftest /dev/input/eventN` (the pad's event device), effect 4 (about 128 on one motor for 5 s) | the LEDs blink between the lights and Lavender's colours, at about the rate of R6 at 80 for a weaker rumble; it stops with the effect |
+| K3. A mode with no rumble | restart in HID (B3 held at plug-in); menu, Rumble | the bottom line reads `Rumble: XInput only`; the rows work, the preview blinks, Start keeps (the floppy). Back to XInput after (plug in with B2 held, or nothing held) |
+| K4. Drop it | `cargo run -q -p padctl -- revert`, or plug out and in (nothing was saved) | `pad:get-profile 0`: `rumble_leds blink-off  default`, `rumble_speed 50  default`; unsaved none |

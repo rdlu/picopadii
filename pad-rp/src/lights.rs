@@ -24,6 +24,8 @@
 //!   (30/s: 16.7 ms) shows in at least two frames.
 //! - **Rumble** (part E; the blinks of round 18): the stronger motor, as
 //!   the active profile's `rumble_leds` asks (`pad_lights::Look::rumble`).
+//!   The menu's Rumble page previews its choice as if a rumble were on
+//!   (`LightsConfig::rumble_preview`, owner 2026-10-29).
 //!   While a blink or a fast effect runs, a frame comes each
 //!   [`TURBO_FRAME_MS`] too. The profile's `rumble_speed` (round 20)
 //!   sets the blink rates, at most 30/s: a half blink is 16.7 ms, two
@@ -80,6 +82,10 @@ pub struct LightsConfig {
     pub rumble_leds: RumbleLeds,
     /// The profile's rumble speed, percent (round 20).
     pub rumble_speed: u8,
+    /// The menu's Rumble page is open (owner, 2026-10-29): `rumble_leds`
+    /// and `rumble_speed` are its choices, and the lights show them as
+    /// if a rumble were on (`lights_input::RUMBLE_PREVIEW_LEVEL`).
+    pub rumble_preview: bool,
 }
 
 static CONFIG: Mutex<CriticalSectionRawMutex, RefCell<Option<LightsConfig>>> = Mutex::new(RefCell::new(None));
@@ -118,6 +124,8 @@ struct State {
     keys: KeyActions,
     /// The keys that send Caps Lock (keyboard mode).
     caps: KeySet,
+    /// The Rumble page's preview is on.
+    rumble_preview: bool,
 }
 
 static STATE: StaticCell<State> = StaticCell::new();
@@ -133,6 +141,7 @@ impl State {
         let look = Look { effect: c.effect, colours, rumble: c.rumble_leds, rumble_speed: c.rumble_speed };
         self.theme = Theme::new(&self.layout, look, &c.pin_map);
         self.keys = KeyActions::new(&board::MODEL, &c.pin_map);
+        self.rumble_preview = c.rumble_preview;
         self.caps = match mode {
             Mode::Keyboard => self.keys.sending(&DEFAULT_KEYMAP, key::CAPS_LOCK),
             Mode::XInput | Mode::Hid | Mode::Switch | Mode::Learn => KeySet::EMPTY,
@@ -151,7 +160,14 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
             rumble_speed: DEFAULT_RUMBLE_SPEED,
         };
         let theme = Theme::new(&layout, look, &PinMap::default());
-        State { layout, theme, motion: Motion::new(), keys: KeyActions::EMPTY, caps: KeySet::EMPTY }
+        State {
+            layout,
+            theme,
+            motion: Motion::new(),
+            keys: KeyActions::EMPTY,
+            caps: KeySet::EMPTY,
+            rumble_preview: false,
+        }
     });
     let mut out = [RGB8::default(); LED_COUNT];
     let mut next = Instant::now();
@@ -171,7 +187,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
             input.caps = st.caps;
         }
         input.off = st.keys.turbo_off(s.pins.0, s.turbo, (s.buttons, s.dpad), (s.out_buttons, s.out_dpad));
-        input.rumble = rumble_level(s.rumble);
+        input.rumble = rumble_level(s.rumble, st.rumble_preview);
         st.motion.update(&st.layout, &st.theme, &input);
         let frame: [Rgb8; LED_COUNT] = compose(&st.layout, &st.theme, &st.motion, &input);
         let us = start.elapsed().as_micros() as u32;

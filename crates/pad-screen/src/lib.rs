@@ -51,12 +51,12 @@ pub use font::Font;
 pub use history::{History, Presses, Timing};
 pub use keys::KeyState;
 pub use menu::{
-    Item, Part, Row, ValueRow, draw_hold_page, draw_leds_page, draw_list_page, draw_menu_list, draw_theme_page,
+    Item, Level, Part, Row, ValueRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list, draw_theme_page,
     draw_value_page, value_page_font,
 };
 pub use names::Names;
 pub use screen::{IconText, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};
-pub use system::{WhichKey, draw_banner, draw_text_page};
+pub use system::{WhichKey, draw_banner, draw_banner_marked, draw_text_page};
 pub use themes::{HeldMark, SidebarStyle, Theme};
 pub use zen::draw_zen;
 

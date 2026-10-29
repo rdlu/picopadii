@@ -18,6 +18,44 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-10-29
+
+**The dim warning and the Rumble page** ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key), [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks); owner, after build f08626d)
+
+- **The dim warning** (owner: "add some sort of warning symbol if the
+  led brightness is less than 20% (the colors start to use only the
+  basic RGB, losing fidelity), but it's still useful for zen mode").
+  A warning mark shows before a brightness of 1 % to 19 %, on the LEDs
+  page's Brightness row and in the brightness banner. Not at 0 (off),
+  not in zen or off (zen's 10 % is on purpose). The level stays
+  allowed. The limit is `layer::DIM_WARNING_BELOW` (20). Builder
+  choices: the mark is Cozette's warning triangle (U+F071, MIT), 7 × 7
+  and a 5 × 5 redraw; the menu list's LEDs line has no mark.
+- **A Rumble page** (owner: its own page, next to LEDs through L1/R1).
+  It edits the active profile's `rumble_leds` and `rumble_speed`, kept
+  at Start with one profile edit, dropped at Back; the lights preview
+  the choice as if a rumble were on. Builder choices, for the owner to
+  confirm in the next round:
+  - Three rows, not two: Style, Blink by (Both, Rate, Depth; `-` and
+    skipped for a style that does not blink), Speed (steps of 10, a bar
+    of ten cells). A third row keeps the style list short: with
+    Blink by in the list it had 66 lines.
+  - The style list: Off, Dim, Colour, Blink off, Blink dim, Blink
+    colour, `Blink <set>` for each colour set, `Fast Rainbow`, `Fast
+    Chase`, `Fast Ripple` (26 lines). A (B1) opens it, as on the LEDs
+    page.
+  - The RGB of Colour and Blink colour stays PC-only: the page keeps
+    the profile's colour, or the default teal.
+  - The preview strength is 75 % (191 of 255), on the whole page, not
+    only the Style row: the speed and the blink change it too. The
+    preview goes through the lights' config, as the LEDs page's; core 0
+    and the snapshot do not change.
+  - The icon is drawn by hand (Cozette has no vibrate glyph): a pad's
+    body with a zigzag on each side.
+  - In a mode with no rumble (all but XInput) the page still edits the
+    profile; its bottom line says `Rumble: XInput only`.
+  - No wire change.
+
 ## 2026-10-28
 
 **The OLED menu: value lists, groups and pages** ([§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks))

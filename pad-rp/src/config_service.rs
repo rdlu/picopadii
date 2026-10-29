@@ -199,6 +199,8 @@ pub struct LayerView {
     pub present: u16,
     pub names: [Name; pad_config::MAX_PROFILES],
     pub settings: pad_core::Settings,
+    /// The active profile's rumble style (the menu list's Rumble value).
+    pub rumble_leds: RumbleLeds,
 }
 
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
@@ -212,6 +214,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     present: 1,
     names: [Name::EMPTY; pad_config::MAX_PROFILES],
     settings: pad_core::Settings::new(),
+    rumble_leds: RumbleLeds::DEFAULT,
 }));
 
 /// The screen's read, each frame.
@@ -309,6 +312,8 @@ struct LightsKey {
     pin_map: PinMap,
     rumble_leds: RumbleLeds,
     rumble_speed: u8,
+    /// The menu's Rumble page previews (owner, 2026-10-29).
+    rumble_preview: bool,
 }
 
 /// The service's state besides the config.
@@ -344,8 +349,8 @@ impl State {
     }
 
     /// Hands the lights a new [`LightsConfig`] when the effect, the
-    /// colours, a preset they read, the pin map, `rumble_leds` or
-    /// `rumble_speed` changed
+    /// colours, a preset they read, the pin map, `rumble_leds`,
+    /// `rumble_speed` or the Rumble page's preview changed
     /// (M3 part C; round 18: the effect and the colours are two
     /// choices): after each wake, so every path that changes one (a
     /// switch, an `Apply`, a preset write, the menu and its preview, a
@@ -358,13 +363,9 @@ impl State {
         let choice = lights_input::led_choice(&cfg.global, preview, profile, |n| svc.preset_hash(n).is_some());
         let (colours_slot, effect_slot) = (choice.colours.preset(), choice.effect.preset());
         let presets = (colours_slot.and_then(|n| svc.preset_hash(n)), effect_slot.and_then(|n| svc.preset_hash(n)));
-        let key = LightsKey {
-            choice,
-            presets,
-            pin_map: self.pin_map,
-            rumble_leds: profile.rumble_leds,
-            rumble_speed: profile.rumble_speed,
-        };
+        let (rumble_leds, rumble_speed, rumble_preview) =
+            lights_input::rumble_choice(profile, self.layer.preview_rumble());
+        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble_leds, rumble_speed, rumble_preview };
         if self.lights == Some(key) {
             return;
         }
@@ -389,6 +390,7 @@ impl State {
             pin_map: key.pin_map,
             rumble_leds: key.rumble_leds,
             rumble_speed: key.rumble_speed,
+            rumble_preview: key.rumble_preview,
         });
         self.lights = Some(key);
     }
@@ -462,6 +464,7 @@ impl State {
             present: ctx.present,
             names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),
             settings: cfg.profile.settings,
+            rumble_leds: cfg.profile.rumble_leds,
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }

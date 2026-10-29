@@ -263,7 +263,15 @@ plug-in's), `P3 renamed`, `P3 cleared`, `preset cleared`, `game slot
 off`. The reads show nothing. The unsaved-changes prompt is a text page, centred, in the small
 font (Tiny8 when a line does not fit).
 
-![A banner, the unsaved-changes prompt, the user layer](screen-images/overview-system-pages.png)
+The brightness banner (Bright+, Bright−, the shift layer's brightness
+actions) has the dim warning before a value of 1 % to 19 % (owner,
+2026-10-29; the LEDs page below has the same mark): `LED brightness` /
+`⚠ 15%`. Not at `off`, not from 20 %, and not in zen or off (a shift
+action can show the banner over the zen screen; zen's 10 % is on
+purpose). The mark is the tallest `WARN_BAR` drawing that fits the
+value font's capitals (`draw_banner_marked`).
+
+![A banner, the dim warning in the brightness banner (2026-10-29), the unsaved-changes prompt, the user layer](screen-images/overview-system-pages.png)
 
 **The menu** (Fn held, Fn + Home, or Start in a layer; configuration
 §7.4, "As built (round 8)" and "(round 9)"). Pad-screen's `menu.rs`
@@ -276,8 +284,8 @@ part G is gone):
   layers' bars. Each entry's page (round 13) has its list icon
   left of its title, as the layers do: the list (Profiles), the gamepad
   (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
-  bolt (Turbo), the sun (LEDs), the moon (Zen, round 15), the display
-  (Theme), the chip (BOOTSEL).
+  bolt (Turbo), the sun (LEDs), the rumble sign (Rumble, 2026-10-29),
+  the moon (Zen, round 15), the display (Theme), the chip (BOOTSEL).
 - *The list*: one line per entry: the icon, the label, and the value at
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
@@ -288,12 +296,15 @@ part G is gone):
   keeps a blank row of gap between a frame and the next line only
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
-  Turbo (round 13), LEDs, Zen (round 15), Theme, Default mode, Save,
-  BOOTSEL; thirteen entries with the quick settings and user layer
-  first on a model with no Fn key)
+  Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
+  Default mode, Save, BOOTSEL; fourteen entries with the quick settings
+  and user layer first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
-  D-pad cross, the bolt (Cozette U+F0E7), the sun, a crescent moon
+  D-pad cross, the bolt (Cozette U+F0E7), the sun, the rumble sign
+  (drawn by hand, 8 × 7: a pad's body with a zigzag on each side, the
+  usual sign of a device that vibrates; value the style's kind, `Blink
+  off`), a crescent moon
   (after Cozette U+F186; Zen, value the state now), the display, a
   floppy disk (Save), the chip.
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
@@ -339,15 +350,46 @@ part G is gone):
 - *Default mode*: the four modes, the running one tagged `now`, the
   saved default checked, and one small bottom line "applies at next
   plug-in".
-- *LEDs*: two rows, `Effect ◀ Pressed ▶` and `Brightness`, a bar of
-  ten 11 × 5 cells and the percent; the selected row framed. Bottom line:
-  `Start keep · Back`. The font is the one that fits every effect name
-  the row offers, so Left/Right do not change it (round 9, N15: it
-  changed with the name; a test checks the labels' pixels).
+- *LEDs*: three rows (round 18), `Effect ◀ Pressed ▶`, `Colours ◀
+  Lavender ▶` and `Brightness`, a bar of ten 11 × 5 cells and the
+  percent; the selected row framed. Bottom line: `Start keep · Back`.
+  The font is the one that fits every effect name the row offers, so
+  Left/Right do not change it (round 9, N15: it changed with the name;
+  a test checks the labels' pixels).
+  *The dim warning* (owner, 2026-10-29): "add some sort of warning
+  symbol if the led brightness is less than 20% (the colors start to
+  use only the basic RGB, losing fidelity), but it's still useful for
+  zen mode". Before a level of 1 % to 19 % the Brightness row shows a
+  warning mark: a solid triangle with a "!" cut out (Cozette U+F071,
+  7 × 7, and a 5 × 5 redraw for the short capitals; `WARN_BAR`), 2 px
+  before the percent. Not at 0 (off), not from 20 %
+  (`layer::DIM_WARNING_BELOW`), not in zen or off (zen's 10 % is on
+  purpose; `layer::dim_warning`). The page's font fits the mark with
+  each of `1%` to `19%` (`menu::DIM_TEXTS`), so the font does not
+  change when the mark comes. The page is drawn by `draw_level_page`
+  (it was `draw_leds_page`), with a `Level` row.
+- *Rumble* (owner, 2026-10-29; pad-rp's `menu/rumble.rs`): the active
+  profile's rumble lights, three rows in the LEDs page's style: `Style ◀
+  Blink off ▶`, `Blink by ◀ Both ▶` and `Speed`, the number over ten
+  cells. Bottom line `Start keep · Back`; in a mode with no rumble (HID,
+  keyboard, Switch: only XInput has rumble) `Rumble: XInput only`, and
+  the page still edits the profile. The style list (A on the Style
+  row, a value list titled `Style`) has 26 lines: Off, Dim, Colour,
+  Blink off, Blink dim, Blink colour, `Blink <set>` for each colour set
+  (`Blink Lavender`: blink set), `Fast Rainbow`, `Fast Chase`, `Fast
+  Ripple`. The Blink by row is Both, Rate or Depth (what the rumble
+  strength changes); for a style that does not blink it shows `-` and
+  Up/Down skip it. The speed goes 0–100 in steps of 10. The font fits
+  every style name, every Blink by value and `100` (N15); for `Blink
+  Clear Purple` most themes use the narrow font (Tiny8) on this page.
+  Colour and Blink colour keep the profile's RGB, or the default teal
+  when the profile has none; another colour is for padctl and
+  gamepadii. While the page (or its list) shows, the lights show the
+  chosen style and speed as under a rumble of 75 %.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 
-The other pages keep their rows (Theme 3, LEDs 2, Turbo 2, Zen 2, the
+The other pages keep their rows (Theme 3, LEDs 3, Rumble 3, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the
 small bar leaves; nothing is stretched. In the 3 × 5 font a list page
 could show six lines, but every list scrolls by the same five (pad-rp's
@@ -356,14 +398,15 @@ could show six lines, but every list scrolls by the same five (pad-rp's
 *Auto-repeat* (round 14, owner: like a keyboard): in the menu a held
 Up/Down (the list, Profiles, Input mode, SOCD, D-pad, Default mode) or
 Left/Right on a value row (Turbo's rate and hold, Zen's two rows, the
-LEDs' effect and brightness, the Theme page's theme, bar and sidebar)
+LEDs' effect and brightness, the Rumble page's three rows, the Theme
+page's theme, bar and sidebar)
 steps at the
 press, again 400 ms later, then every 80 ms (12.5 a second:
 `menu::REPEAT_DELAY_MS`, `REPEAT_EVERY_MS`), until the release, another
 key, another page, or an end of the value: a repeat never wraps around
 (a new press still does where the row wraps), so a held Down stops at
 the last entry and a held Right at `30/s`. Not Up/Down between the
-rows of a page (Turbo, Zen, LEDs, Theme), and not in the layers (their keys are functions).
+rows of a page (Turbo, Zen, LEDs, Rumble, Theme), and not in the layers (their keys are functions).
 Core 0 sends presses only; the config service ticks the repeat each
 20 ms with the held keys from the snapshot, as for the BOOTSEL hold.
 
@@ -386,8 +429,9 @@ Before this change, L1, R1, L2 and R2 did nothing in the menu, and A
 confirmed on every page. Only A on the three rows with a value list
 changed.
 
-- *A value list*: the LEDs' Effect and Colours rows and the Theme
-  page's Theme row (`MenuPage::pick_list`). The list is a list page
+- *A value list*: the LEDs' Effect and Colours rows, the Rumble page's
+  Style row (2026-10-29) and the Theme page's Theme row
+  (`MenuPage::pick_list`). The list is a list page
   (`draw_list_page`) with the row's name as the title (`Effect`,
   `Colours`, `Theme`, the page's icon): every value, the value from
   before checked, the cursor framed, the scroll mark at the right. The
@@ -417,7 +461,12 @@ changed.
   list). The cursor and the window move by that many and stop at the ends (ES-DE's `IList::scroll`
   stops there too when it moves more than one line). No repeat.
 
-Tests: `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
+Tests: `pad-rp/host-tests/tests/menu_rumble.rs` (the Rumble page: the
+rows, keep and drop, one profile edit, the style list, the preview, the
+speed steps and repeat, a mode with no rumble; the dim warning),
+pad-screen's `menu/rumble_tests.rs` (the Rumble page, the style list,
+the warning on the LEDs page and in the banner, every theme),
+`pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
 the ends, the groups on both list kinds, the repeat in a list) and
 pad-screen's `the_value_lists_fit_in_every_theme` (every list, every
 cursor, every theme, both bars: it fits, the font stays, the scroll
@@ -431,7 +480,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows), BOOTSEL, the value lists of Effect, Colours and Theme (2026-10-28); each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, the value lists of Effect, Colours, Theme (2026-10-28) and Style (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 

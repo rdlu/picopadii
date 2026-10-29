@@ -10,12 +10,12 @@ use pad_boards::{Model, Platform};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, MOON, MOON_BAR, PAD, PAD_BAR,
-    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
+    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::{
-    HEIGHT, HeldMark, History, Item, Led, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title, ValueRow,
-    View, WIDTH, WhichKey,
+    HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title,
+    ValueRow, View, WIDTH, WhichKey,
 };
 
 /// The key of `model` with this board input name, as a mask bit.
@@ -298,6 +298,19 @@ pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
+/// The main screen with the brightness banner at 15 %: the dim warning
+/// before the value (owner, 2026-10-29).
+pub fn draw_banner_dim<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    screen: &MainScreen,
+    history: &History,
+) -> Result<(), D::Error> {
+    screen.draw(target, &view(screen, history))?;
+    let warn = Some(&pad_screen::icons::WARN_BAR);
+    pad_screen::draw_banner_marked(target, &screen.theme, "LED brightness", "15%", warn)?;
+    Ok(())
+}
+
 /// The prompt of a profile switch with unsaved changes.
 pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     pad_screen::draw_text_page(target, &theme, &["Unsaved changes", "A2: save", "P3 again: discard"])?;
@@ -330,6 +343,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
         Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
         Item { icon: &BOLT, label: "Turbo", value: "10/s" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
+        Item { icon: &pad_screen::icons::RUMBLE, label: "Rumble", value: "Blink off" },
         Item { icon: &MOON, label: "Zen", value: "Normal" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "XInput" },
@@ -370,11 +384,13 @@ pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     Ok(())
 }
 
-/// The LEDs entry: the effect, colours or brightness row selected.
+/// The LEDs entry: the effect, colours or brightness row selected; `dim`:
+/// the brightness at 15 %, with the dim warning (owner, 2026-10-29).
 pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
     target: &mut D,
     theme: Theme,
     selected: usize,
+    dim: bool,
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
@@ -383,8 +399,66 @@ pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
         pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Ripple", choices: &effects },
         pad_screen::ValueRow { label: pad_screen::menu::COLOURS, value: "Lavender", choices: &colours },
     ];
-    let fits = pad_screen::draw_leds_page(target, &theme, title(&SUN_BAR, "LEDs"), selected, &rows, "60%", 6, &keep)?;
+    let level = if dim { Level::brightness("15%", 2, true) } else { Level::brightness("60%", 6, false) };
+    let fits = pad_screen::draw_level_page(target, &theme, title(&SUN_BAR, "LEDs"), selected, &rows, &level, &keep)?;
     assert!(fits, "{}: the LEDs page does not fit", theme.id);
+    Ok(())
+}
+
+/// pad-rp's rumble style names (`menu::style_names`).
+fn rumble_styles() -> Vec<String> {
+    let mut v: Vec<String> =
+        ["Off", "Dim", "Colour", "Blink off", "Blink dim", "Blink colour"].iter().map(|s| (*s).into()).collect();
+    let sets = [
+        "Four Colours",
+        "Symbols",
+        "Lavender",
+        "Grape",
+        "Clear Purple",
+        "Glacier",
+        "Clear Pink",
+        "Dot Matrix",
+        "Brick",
+        "Primary",
+        "Big Green",
+        "Indigo",
+        "Jewels",
+        "Arcade Four",
+        "Red Trio",
+        "Violet Six",
+        "Pastels",
+    ];
+    v.extend(sets.iter().map(|s| format!("Blink {s}")));
+    v.extend(["Rainbow", "Chase", "Ripple"].iter().map(|e| format!("Fast {e}")));
+    v
+}
+
+/// The Rumble entry (owner, 2026-10-29): the style, the blink or the
+/// speed row selected; `xinput`: the bottom line of XInput (else the
+/// note of a mode with no rumble).
+pub fn draw_menu_rumble<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: Theme,
+    selected: usize,
+    xinput: bool,
+) -> Result<(), D::Error> {
+    let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
+    let note = [Part::Text("Rumble: XInput only")];
+    let names = rumble_styles();
+    let styles: Vec<&str> = names.iter().map(String::as_str).collect();
+    let rows = [
+        pad_screen::ValueRow { label: pad_screen::menu::STYLE, value: "Blink Lavender", choices: &styles },
+        pad_screen::ValueRow {
+            label: pad_screen::menu::BLINK_BY,
+            value: "Both",
+            choices: &["Both", "Rate", "Depth", "-"],
+        },
+    ];
+    let footer: &[Part] = if xinput { &keep } else { &note };
+    let level = Level::speed("50", 5);
+    let fits =
+        pad_screen::draw_level_page(target, &theme, title(&RUMBLE_BAR, "Rumble"), selected, &rows, &level, footer)?;
+    assert!(fits, "{}: the Rumble page does not fit", theme.id);
     Ok(())
 }
 
@@ -399,6 +473,9 @@ pub enum ValueList {
     /// The theme checked (the list draws in it), the cursor one line
     /// on; each name in its theme's bar font.
     Themes,
+    /// The rumble styles (owner, 2026-10-29): Blink off checked, the
+    /// cursor on Blink Lavender (scrolled).
+    RumbleStyles,
 }
 
 /// A value list, as pad-rp's screen draws it.
@@ -447,7 +524,16 @@ pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
     let plain = |names: &[&'static str], before: usize| -> Vec<Row<'static>> {
         names.iter().enumerate().map(|(i, text)| Row { text, font: None, tag: "", checked: i == before }).collect()
     };
+    let rumble = rumble_styles();
     let (icon, text, rows, cursor, top): (_, _, Vec<Row>, _, _) = match list {
+        ValueList::RumbleStyles => {
+            let rows = rumble
+                .iter()
+                .enumerate()
+                .map(|(i, text)| Row { text: text.as_str(), font: None, tag: "", checked: i == 3 })
+                .collect();
+            (&RUMBLE_BAR, pad_screen::menu::STYLE, rows, 8, 4)
+        }
         ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain(&effects, 1), 3, 0),
         ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain(&colours, 1), 7, 3),
         // Each name in its theme's bar font; the list around them in the

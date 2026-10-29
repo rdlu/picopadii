@@ -280,12 +280,28 @@ pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
     title: &str,
     value: &str,
 ) -> Result<bool, D::Error> {
+    draw_banner_marked(target, theme, title, value, None)
+}
+
+/// [`draw_banner`] with `mark` before the value (owner, 2026-10-29: the
+/// dim warning, [`crate::icons::WARN_BAR`], before a brightness below
+/// 20 %): the tallest of its drawings that fits the value font's
+/// capitals, 2 px before the text.
+pub fn draw_banner_marked<D: DrawTarget<Color = BinaryColor>>(
+    target: &mut D,
+    theme: &Theme,
+    title: &str,
+    value: &str,
+    mark: Option<&BarIcon>,
+) -> Result<bool, D::Error> {
     let max = WIDTH - 6;
-    let small = font_for(theme, &[title, value], max);
-    let big = if theme.bar.width(value) <= max { theme.bar } else { small };
+    let mark_w = |f: &Font| mark.map_or(0, |m| m.for_cap(f.ink("A").0).w + 2);
+    let small = font_for(theme, &[title, value], max - mark.map_or(0, |m| m.max_w() + 2));
+    let big = if mark_w(theme.bar) + theme.bar.width(value) <= max { theme.bar } else { small };
     let (tu, td) = small.ink(LABEL_INK);
     let (vu, vd) = big.ink(LABEL_INK);
-    let w = small.width(title).max(big.width(value)) + 6;
+    let value_w = mark_w(big) + big.width(value);
+    let w = small.width(title).max(value_w) + 6;
     let h = tu + td + vu + vd + 6;
     let r = Rectangle::new(Point::new((WIDTH - w) / 2, (HEIGHT - h) / 2), Size::new(w as u32, h as u32));
     r.into_styled(PrimitiveStyle::with_fill(BinaryColor::Off)).draw(target)?;
@@ -293,7 +309,14 @@ pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
     let top = r.top_left.y;
     let x = |f: &Font, t: &str| (WIDTH - f.width(t)) / 2;
     small.draw(target, title, Point::new(x(small, title), top + 2 + tu), BinaryColor::On)?;
-    big.draw(target, value, Point::new(x(big, value), top + 3 + tu + td + vu), BinaryColor::On)?;
+    let (vx, baseline) = ((WIDTH - value_w) / 2, top + 3 + tu + td + vu);
+    if let Some(m) = mark {
+        let cap = big.ink("A").0;
+        let m = m.for_cap(cap);
+        let bottom = baseline - 1 - (cap - m.h).max(0) / 2;
+        crate::icons::draw_mark(target, m, Point::new(vx, bottom), BinaryColor::On)?;
+    }
+    big.draw(target, value, Point::new(vx + mark_w(big), baseline), BinaryColor::On)?;
     Ok(w <= WIDTH && h <= HEIGHT)
 }
 

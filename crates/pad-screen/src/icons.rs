@@ -8,16 +8,17 @@
 //! gauge for the quick settings, a person for the user layer, a list for
 //! the profiles, ≡ in the menu's bar): 8 × 8 in the menu's list, and as
 //! a [`BarIcon`] left of the title in the bar of its which-key page or
-//! menu page (round 13).
+//! menu page (round 13); the Rumble page's icon and the dim warning
+//! (owner, 2026-10-29).
 //!
 //! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
 //! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E7 (the
-//! bolt), U+F0E4 (the gauge), U+F007 (the person), U+F03A (the list) and
-//! U+2630 (≡) of
+//! bolt), U+F0E4 (the gauge), U+F007 (the person), U+F03A (the list),
+//! U+F071 (the warning triangle) and U+2630 (≡) of
 //! Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>),
 //! copied by hand from tools/screen-preview/fonts/bdf/cozette.bdf (the
 //! hourglass cut from 10 rows to 8, the pending mark redrawn at 5 × 5
-//! from it, ≡ also at 5 × 5 for the short bars). Those are under
+//! from it, ≡ and the warning also at 5 × 5 for the short bars). Those are under
 //! Cozette's MIT licence; its text is in
 //! crates/pad-screen/fonts-licences/Cozette-LICENSE.txt.
 
@@ -259,8 +260,32 @@ pub const MOON_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// Rumble, 8 × 7, drawn by hand (owner, 2026-10-29: the menu's Rumble
+/// entry): a pad's body with a zigzag on each side, the usual sign of a
+/// device that vibrates.
+pub const RUMBLE: Icon =
+    icon(["..####..", "#.#..#.#", ".##..##.", "#.#..#.#", ".##..##.", "#.#..#.#", "..####..", "........"]);
+/// The Rumble page's bar: [`RUMBLE`]'s 8 × 7, and 7 × 5.
+pub const RUMBLE_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(8, &["..####..", "#.#..#.#", ".##..##.", "#.#..#.#", ".##..##.", "#.#..#.#", "..####.."]),
+        mark(7, &["..###..", "#.#.#.#", ".##.##.", "#.#.#.#", "..###.."]),
+    ],
+};
+
+/// The dim warning (owner, 2026-10-29): a solid triangle with a "!" cut
+/// out, 7 × 7 (Cozette U+F071, the same as its U+26A0), and a 5 × 5
+/// redraw. Before a brightness below 20 % on the LEDs page and in the
+/// brightness banner.
+pub const WARN_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(7, &["...#...", "..###..", "..#.#..", ".##.##.", ".#####.", "###.###", "#######"]),
+        mark(5, &["..#..", ".#.#.", "##.##", "#####", "##.##"]),
+    ],
+};
+
 /// Every bar icon, for the tests and the previews.
-pub const BAR_ICONS: [BarIcon; 13] = [
+pub const BAR_ICONS: [BarIcon; 15] = [
     MENU_BAR,
     QUICK_BAR,
     USER_BAR,
@@ -274,6 +299,8 @@ pub const BAR_ICONS: [BarIcon; 13] = [
     CHIP_BAR,
     BOLT_BAR,
     MOON_BAR,
+    RUMBLE_BAR,
+    WARN_BAR,
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
@@ -326,7 +353,7 @@ mod tests {
 
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
@@ -361,6 +388,17 @@ mod tests {
         assert_eq!(UNSAVED_BAR.for_cap(7).h, 7);
         assert_eq!(UNSAVED_BAR.for_cap(6).h, 5);
         assert_eq!(UNSAVED_BAR.for_cap(3).h, 5);
+        // The rumble icon (8 wide) and the warning are symmetric left to
+        // right.
+        for row in RUMBLE {
+            assert_eq!(row, row.reverse_bits(), "{row:08b}");
+        }
+        for m in WARN_BAR.marks {
+            for r in &m.rows[..m.h as usize] {
+                let bits = r >> (16 - m.w);
+                assert_eq!(bits, bits.reverse_bits() >> (16 - m.w), "{r:016b}");
+            }
+        }
         // The hourglass is symmetric both ways.
         for y in 0..5 {
             assert_eq!(PENDING.rows[y], PENDING.rows[4 - y]);

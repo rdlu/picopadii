@@ -7,13 +7,15 @@
 //!   once per LED choice. From it, each frame: the keys in their turbo
 //!   off half ([`KeyActions::turbo_off`], part D), and once per choice the
 //!   keys that give Caps Lock in keyboard mode ([`KeyActions::sending`]).
-//! - [`rumble_level`]: the rumble level of the snapshot (part E).
+//! - [`rumble_level`]: the rumble level of the snapshot (part E), or
+//!   the Rumble page's preview level ([`RumblePreview`], owner
+//!   2026-10-29).
 //!
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
 
 use pad_boards::Model;
-use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, resolve_leds};
+use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, RumbleLeds, resolve_leds};
 use pad_core::{Action, Buttons, Dpad, PinMap};
 use pad_identity::keyboard::Keymap;
 use pad_lights::{KeySet, MAX_KEYS};
@@ -119,7 +121,33 @@ impl KeyActions {
 }
 
 /// The rumble level for the lights: the stronger of the two motors
-/// (XInput's left and right), 0 to 255.
-pub fn rumble_level(rumble: (u8, u8)) -> u8 {
-    rumble.0.max(rumble.1)
+/// (XInput's left and right), 0 to 255; while the Rumble page previews
+/// (`preview`), at least [`RUMBLE_PREVIEW_LEVEL`].
+pub fn rumble_level(rumble: (u8, u8), preview: bool) -> u8 {
+    let level = rumble.0.max(rumble.1);
+    if preview { level.max(RUMBLE_PREVIEW_LEVEL) } else { level }
+}
+
+/// The rumble strength of the Rumble page's preview: 75 % (191 of 255),
+/// a strong rumble that still leaves room above it (the blink rate and
+/// depth follow the strength).
+pub const RUMBLE_PREVIEW_LEVEL: u8 = 191;
+
+/// The OLED menu's Rumble page is open (owner, 2026-10-29): the style
+/// and the speed as chosen there. The lights show them in place of the
+/// profile's, as if a rumble of [`RUMBLE_PREVIEW_LEVEL`] were on, until
+/// the page closes. No host rumble is faked on core 0.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct RumblePreview {
+    pub leds: RumbleLeds,
+    pub speed: u8,
+}
+
+/// The rumble style and speed the lights take, and whether they preview:
+/// the profile's, or the Rumble page's `preview`.
+pub fn rumble_choice(profile: &Profile, preview: Option<RumblePreview>) -> (RumbleLeds, u8, bool) {
+    match preview {
+        Some(p) => (p.leds, p.speed, true),
+        None => (profile.rumble_leds, profile.rumble_speed, false),
+    }
 }

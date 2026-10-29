@@ -291,6 +291,7 @@ fn l1_r1_change_the_group() {
     assert_eq!(
         seen,
         [
+            Entry::Rumble,
             Entry::Zen,
             Entry::Theme,
             Entry::DefaultMode,
@@ -301,7 +302,7 @@ fn l1_r1_change_the_group() {
             Entry::Dpad,
             Entry::Turbo,
             Entry::Leds,
-            Entry::Zen,
+            Entry::Rumble,
         ]
     );
     // L1: back; the page opens on the settings now.
@@ -322,7 +323,7 @@ fn l1_r1_change_the_group() {
 fn l1_r1_drop_a_choice_not_kept() {
     let (mut l, mut cfg) = page_of(Entry::Leds);
     presses(&mut l, &mut cfg, &[keys::RIGHT, keys::R1]);
-    assert_eq!(on(&l), Entry::Zen);
+    assert_eq!(on(&l), Entry::Rumble);
     assert_eq!((l.preview_leds(), cfg.unsaved()), (None, false));
     presses(&mut l, &mut cfg, &[keys::L1]);
     assert_eq!(l.menu.page, leds(LedRow::Effect, 0, 0));

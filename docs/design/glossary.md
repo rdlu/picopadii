@@ -65,8 +65,11 @@ weight: 11
 | next mode | The mode that a channel `Restart { Pad }` would start now: the one-boot mode if one waits, else the mode at plug-in (`Status.next_mode`). |
 | vertical list | A menu page that shows one value or entry on each line, five lines at a time (four in the theme list), with a frame on the selected line: the list of entries, a list page, a value list. |
 | theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
-| value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the theme). It shows every value of the row; A or Start picks one (screen §6.8.3). |
+| value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble style, the theme). It shows every value of the row; A or Start picks one (screen §6.8.3). |
 | group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save and the layers' entries are not groups. |
+| dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
+| rumble style | The profile's `rumble_leds`: what the lights do while the host rumbles (off, dim, a colour, a blink, a fast effect). The menu's Rumble page sets it (configuration §7.4). |
+| rumble preview | The lights show the Rumble page's style and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |
 | menu page (L2/R2) | The lines that a vertical list shows at once (five). L2 and R2 move the cursor and the window by this number and stop at the ends. |
 
 Words from the gamepadii glossary keep their meaning here: control

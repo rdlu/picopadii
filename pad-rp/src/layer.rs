@@ -71,6 +71,23 @@ pub const MAX_KEYS: usize = 32;
 /// white 2, 10 % white 3, 15 % white 5.
 pub const BRIGHTNESS_STEPS: [u8; 14] = [0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
+/// The OLED marks a brightness below this (percent) with a warning
+/// (owner, 2026-10-29): "the colors start to use only the basic RGB,
+/// losing fidelity" there, but a low level is still useful, so it is a
+/// mark, not a limit. 0 is off: no mark. The zen mode's own 10 %
+/// ([`crate::zen::ZEN_LED_LEVEL`]) is on purpose: no mark in zen.
+pub const DIM_WARNING_BELOW: u8 = 20;
+
+/// The dim warning shows for brightness `p` while the zen state `shown`
+/// shows: a level from 1 to [`DIM_WARNING_BELOW`] - 1, in the normal
+/// state only.
+pub const fn dim_warning(p: u8, shown: Calm) -> bool {
+    match shown {
+        Calm::Normal => p > 0 && p < DIM_WARNING_BELOW,
+        Calm::Zen | Calm::Off => false,
+    }
+}
+
 /// How long a message shows on the OLED, in ms.
 pub const MESSAGE_MS: u32 = 1500;
 
@@ -264,6 +281,28 @@ pub enum Message {
 }
 
 impl Message {
+    /// The banner has the dim warning before its value: a brightness
+    /// key's level below [`DIM_WARNING_BELOW`] ([`dim_warning`]).
+    pub const fn warns(self, shown: Calm) -> bool {
+        match self {
+            Message::Brightness(p) => dim_warning(p, shown),
+            Message::Socd(_)
+            | Message::Dpad(_)
+            | Message::Leds(_)
+            | Message::Colour(_)
+            | Message::Effect(_)
+            | Message::Theme(_)
+            | Message::DefaultMode(_)
+            | Message::Saved
+            | Message::NotSaved
+            | Message::Unsaved
+            | Message::Empty(_)
+            | Message::Turbo(..)
+            | Message::Zen(_)
+            | Message::Pc(_) => false,
+        }
+    }
+
     /// The two lines: a title and the value.
     pub fn text(self) -> (&'static str, String<20>) {
         let mut v = String::new();
