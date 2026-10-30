@@ -15,8 +15,9 @@
 //! **An edit** changes one field of the record read from the pad;
 //! `field=default` clears it. padctl sets `led_effect`, `led_colours`
 //! (M3 round 18), `rumble_speed` (round 20), and the rumble's effect,
-//! colour and blink by (field 16, 2026-10-29: each part an edit); it
-//! shows every field.
+//! colour and blink by (field 16, 2026-10-29: each part an edit), and
+//! the key colours (field 17, 2026-10-29: the text form of
+//! [`crate::key_colours`]); it shows every field.
 
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
 use crate::leds;
@@ -31,8 +32,8 @@ use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 6] =
-    ["led_effect", "led_colours", "rumble_effect", "rumble_colour", "rumble_blink_by", "rumble_speed"];
+pub const FIELDS: [&str; 7] =
+    ["led_effect", "led_colours", "rumble_effect", "rumble_colour", "rumble_blink_by", "rumble_speed", "key_colours"];
 
 /// A profile slot, 0-based.
 pub fn slot(v: &str) -> Result<u8, String> {
@@ -115,6 +116,12 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
             leds::show_blink_by(d.rumble.blink_by),
         ),
         line("rumble_speed", p.rumble_speed.to_string(), sparse.rumble_speed.is_some(), d.rumble_speed.to_string()),
+        line(
+            "key_colours",
+            p.key_colours.as_ref().map_or_else(|| "not set".to_string(), crate::key_colours::show),
+            sparse.key_colours.is_some(),
+            "not set".to_string(),
+        ),
     ])
 }
 
@@ -152,6 +159,9 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
             rec.rumble = (r != d).then(|| r.to_record());
         }
         "rumble_speed" => rec.rumble_speed = if clear { None } else { Some(rumble_speed(value).map_err(bad)?) },
+        "key_colours" => {
+            rec.key_colours = if clear { None } else { Some(crate::key_colours::parse(value).map_err(bad)?) };
+        }
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())

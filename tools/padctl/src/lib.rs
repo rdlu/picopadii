@@ -31,6 +31,7 @@
 pub mod find;
 pub mod game;
 pub mod global;
+pub mod key_colours;
 pub mod leds;
 pub mod preset;
 pub mod profile;

@@ -70,6 +70,10 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                                      the blink, teal for colour, white for lightning)
       rumble_blink_by=both|rate|depth|default  what the strength changes in a blink (default: both)
       rumble_speed=0-100|default  how fast the rumble effects go (default: 50)
+      key_colours=ENTRY;...|default  the profile's own key colours over led_colours. ENTRY:
+                                     NAME:REST[,PRESSED]; NAME default or a key (b1 l3b ...); a
+                                     part [#RRGGBB|off|-][/STEP], STEP -3..3 brightness steps:
+                                     default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off
   choices KIND                the choices the pad has, with their codes and keys: rumble-effects,
                               rumble-colours
   preset list                the custom LED presets: slot, name, hash

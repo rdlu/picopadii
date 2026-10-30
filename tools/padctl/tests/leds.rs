@@ -653,6 +653,29 @@ fn set_profile_rumble_sends_the_golden_record() {
     assert_eq!(sim.profile(0).rumble, None, "the default blink is not in the full record");
 }
 
+/// 2026-10-29: a profile's own key colours (field 17) in padctl's text
+/// form. The bytes sent are pad-config's golden
+/// `profile-key-colours-s16` (bytes by hand from the CDDL).
+#[test]
+fn set_profile_key_colours_sends_the_golden_record() {
+    let text = "default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off";
+    let (sim, r, _) = set_profile(Sim::new(), 0, &[&format!("key_colours={text}")]);
+    let out = r.unwrap();
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-key-colours-s16.cbor"))]);
+    let (board, model) = s16();
+    let lines = profile::lines(&out.after, 0, board, model).unwrap();
+    let l = lines.iter().find(|l| l.field == "key_colours").unwrap();
+    assert_eq!((l.value.as_str(), l.set.as_deref()), (text, Some("not set")));
+    // `default` clears the field.
+    let (sim, r, _) = set_profile(sim, 0, &["key_colours=default"]);
+    r.unwrap();
+    assert_eq!(sim.profile(0).key_colours, None);
+    // A step out of range sends nothing.
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["key_colours=b1:#FF2020/4"]);
+    assert!(r.unwrap_err().contains("-3 to 3"));
+    assert!(sim.requests.is_empty());
+}
+
 /// A record from an older firmware with the old field 12 (pad-config's
 /// golden `profile-rumble-blink-s16`, `{12: [5, 0, 0x40C0B0]}`): `get
 /// profile` shows it mapped (a blink in teal); an edit writes field 16.
@@ -812,7 +835,8 @@ fn get_profile_shows_every_field() {
             "rumble_effect",
             "rumble_colour",
             "rumble_blink_by",
-            "rumble_speed"
+            "rumble_speed",
+            "key_colours"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");

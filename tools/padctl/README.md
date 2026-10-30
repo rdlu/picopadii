@@ -146,7 +146,8 @@ default, as `get global` does. "Set" is a difference from the model's
 factory profile. An empty slot says so.
 
 `set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours`,
-`rumble_effect`, `rumble_colour`, `rumble_blink_by` and `rumble_speed`,
+`rumble_effect`, `rumble_colour`, `rumble_blink_by`, `rumble_speed` and
+`key_colours`,
 with the same steps as `set global` (one `Apply`, then `Save`, then the
 read back; `--no-save` and `--force` as there). An empty slot is
 refused before anything is written, unless `--new`: then the model's
@@ -165,6 +166,7 @@ screen's "profile 1" is slot 0. padctl prints both.
 | `rumble_colour` | the rumble's colour (below), or `default` (`own`) |
 | `rumble_blink_by` | `both`, `rate`, `depth`, or `default` (`both`) |
 | `rumble_speed` | 0–100: how fast the rumble effects go, or `default` (50) |
+| `key_colours` | the profile's own key colours (below), or `default` (not set) |
 
 **An effect** is its name or its code, with case, spaces, `-` and `_`
 ignored, and a speed (0–100 percent, 50 if not given) after a colon:
@@ -219,6 +221,29 @@ name (`ListChoices`).
 
 Flashes of 3 to 30 a second can trouble photosensitive eyes.
 
+**`key_colours`** (profile field 17, 2026-10-29) gives a colour and a
+brightness step for each key, at rest and pressed, over the colours of
+`led_colours`. A game profile carries its colours in it. The text form:
+
+```text
+key_colours=default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off
+```
+
+- Entries are split by `;`. An entry is `NAME:REST` or
+  `NAME:REST,PRESSED`.
+- `NAME` is `default` (every key that is not listed) or a key name of
+  the board (`left down right up b1 b2 r2 l2 b3 b4 r1 l1 s1 s2 l3 r3
+  a1 a2 l3b up2 turbo`).
+- A part is a colour, then an optional step after `/`. The colour is
+  `#RRGGBB`, `off` (the key is dark), or `-` (not set: it falls back).
+  The step is -3 to 3, in steps of the brightness ladder (0, 1, 7, 10,
+  15, 20, 30 … 100 %) from the global brightness.
+- A part that is not set comes from the key's entry, then the default
+  entry, then `led_colours` with no step. So in the example, B1 is red
+  and its press is white (the default entry) two steps darker.
+- `get profile` prints the field in the same form, `off` for
+  `#000000`.
+
 A profile that names an empty preset slot is refused by the pad (`216`,
 at `profile[N].led_colours`): write the preset first.
 
@@ -229,6 +254,7 @@ padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_effect=blin
 padctl set profile 1 rumble_effect=lightning rumble_colour=red
 padctl set profile 1 rumble_effect=fire rumble_speed=80
 padctl set profile 0 rumble_blink_by=rate rumble_speed=80 --no-save
+padctl set profile 0 "key_colours=default:#203040,#FFFFFF/-1;b1:#FF2020;b2:off" --no-save
 padctl set profile 1 led_effect=default led_colours=default rumble_effect=default rumble_colour=default
 padctl set profile 1 led_colours=four-colours --new   # slot 1 empty: the factory profile with four-colours
 padctl choices rumble-effects
