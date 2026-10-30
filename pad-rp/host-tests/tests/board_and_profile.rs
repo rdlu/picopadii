@@ -108,9 +108,11 @@ fn each_boot_key_gives_its_mode() {
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
     }
-    // Every mode has a key.
+    // Every mode has a key, but the Switch Pro: none until the owner picks
+    // one (provisional, `docs/m4-plan.md` part A, decision 1).
     for mode in Mode::ALL {
-        assert!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), "{mode:?}");
+        let has = BOOT_KEYS.iter().any(|(_, m)| *m == mode);
+        assert_eq!(has, mode != Mode::SwitchPro, "{mode:?}");
     }
 }
 
@@ -156,12 +158,13 @@ fn socd_default_is_last_wins() {
 
 #[test]
 fn socd_off_becomes_neutral_on_the_switch_only() {
+    // Both Switch identities: the HORI pad and the Switch Pro.
     for mode in Mode::ALL {
         let s = profile::settings_for(mode);
         assert_eq!(s.socd, profile::SETTINGS.socd, "the profile's mode is not off");
         assert_eq!(s.dpad_mode, profile::SETTINGS.dpad_mode);
         let off = SocdMode::Off.for_host(mode.host_needs_clean_socd());
-        let want = if mode == Mode::Switch { SocdMode::Neutral } else { SocdMode::Off };
+        let want = if matches!(mode, Mode::Switch | Mode::SwitchPro) { SocdMode::Neutral } else { SocdMode::Off };
         assert_eq!(off, want, "{mode:?}");
     }
 }

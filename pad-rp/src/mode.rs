@@ -10,7 +10,7 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 use pad_boards::Platform;
 use pad_core::{Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, xinput};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -26,10 +26,14 @@ pub enum Mode {
     /// The learn identity, `1209:0003`: button *n* is GPIO *n*, the
     /// debounced pins with no map (design §6.7). For the learn wizard.
     Learn,
+    /// The Nintendo Switch Pro Controller, `057E:2009` (M4 part A). A
+    /// stateful identity: the console's handshake on the OUT endpoint,
+    /// the replies before the state on IN (`crate::switch_pro`).
+    SwitchPro,
 }
 
-/// The longest input report of any mode.
-pub const MAX_REPORT: usize = 20;
+/// The longest input report of any mode: the Switch Pro's 64 bytes.
+pub const MAX_REPORT: usize = switch_pro::REPORT_LEN;
 
 /// The EP0 buffers that `main` gives embassy-usb. Every mode's longest
 /// EP0 reply must fit the control buffer: embassy-usb builds the string
@@ -46,7 +50,7 @@ pub const CONFIG_DESC_LEN: usize = 256;
 impl Mode {
     /// Every mode (the host tests).
     #[allow(dead_code, reason = "only the host tests use it")]
-    pub const ALL: [Mode; 5] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn];
+    pub const ALL: [Mode; 6] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn, Mode::SwitchPro];
 
     /// The name on the OLED (the sidebar's first line, design §6.8.1)
     /// and in the logs: at most 6 characters, so the sidebar keeps its
@@ -58,17 +62,20 @@ impl Mode {
             Mode::Keyboard => "Kbd",
             Mode::Switch => "Switch",
             Mode::Learn => "Learn",
+            // Provisional (owner decision 2 of `docs/m4-plan.md`).
+            Mode::SwitchPro => "SwPro",
         }
     }
 
     /// Whose action names the screen's history shows (design §6.8.1):
     /// the Xbox ones on the PC modes (the keyboard too, for now: not the
-    /// keys it types), the Switch ones for the HORI pad. `None` in learn
+    /// keys it types), the Switch ones for the HORI pad and the Switch
+    /// Pro. `None` in learn
     /// mode: no map, so no action; the history names the keys.
     pub const fn platform(self) -> Option<Platform> {
         match self {
             Mode::XInput | Mode::Hid | Mode::Keyboard => Some(Platform::Xbox),
-            Mode::Switch => Some(Platform::Switch),
+            Mode::Switch | Mode::SwitchPro => Some(Platform::Switch),
             Mode::Learn => None,
         }
     }
@@ -82,6 +89,7 @@ impl Mode {
             Mode::Keyboard => KEYBOARD_DESCRIPTORS,
             Mode::Switch => &hori::DESCRIPTORS,
             Mode::Learn => &learn::DESCRIPTORS,
+            Mode::SwitchPro => &switch_pro::DESCRIPTORS,
         }
     }
 
@@ -93,20 +101,31 @@ impl Mode {
             Mode::Keyboard => Some(keyboard::REPORT_DESCRIPTOR),
             Mode::Switch => Some(hori::REPORT_DESCRIPTOR),
             Mode::Learn => Some(learn::REPORT_DESCRIPTOR),
+            Mode::SwitchPro => Some(switch_pro::REPORT_DESCRIPTOR),
         }
     }
 
     /// The host may not take opposing directions, so SOCD "off" becomes
-    /// neutral ([`pad_core::SocdMode::for_host`]). The Switch: GP2040-CE
-    /// does the same for it (`resolveSOCDMode`), and Switch games are
-    /// not known to cope with left + right. The PC modes pass "off" on.
+    /// neutral ([`pad_core::SocdMode::for_host`]). The Switch (both
+    /// identities): GP2040-CE does the same for it (`resolveSOCDMode`),
+    /// and Switch games are not known to cope with left + right. The PC
+    /// modes pass "off" on.
     pub const fn host_needs_clean_socd(self) -> bool {
-        matches!(self, Mode::Switch)
+        matches!(self, Mode::Switch | Mode::SwitchPro)
+    }
+
+    /// The identity keeps a state across reports (the Switch Pro's
+    /// handshake): the input loop asks `crate::switch_pro` for each
+    /// report, not [`Self::encode`].
+    pub const fn is_stateful(self) -> bool {
+        matches!(self, Mode::SwitchPro)
     }
 
     /// Encodes a frame into `out` and returns the report length. `pins`
     /// is the debounced sample of the same pass: learn mode sends it, and
-    /// ignores the frame.
+    /// ignores the frame. The Switch Pro: a full report (`0x30`) with
+    /// timer 0, for GET_REPORT before the first report; the input loop
+    /// sends the identity's own reports ([`Self::is_stateful`]).
     pub fn encode(self, f: &Frame, pins: PinSample, out: &mut [u8; MAX_REPORT]) -> usize {
         fn put<const N: usize>(r: [u8; N], out: &mut [u8; MAX_REPORT]) -> usize {
             out[..N].copy_from_slice(&r);
@@ -118,6 +137,7 @@ impl Mode {
             Mode::Keyboard => put(keyboard::encode(f), out),
             Mode::Switch => put(hori::encode(f), out),
             Mode::Learn => put(learn::encode(pins), out),
+            Mode::SwitchPro => put(switch_pro_full(f), out),
         }
     }
 
@@ -130,6 +150,7 @@ impl Mode {
             2 => Some(Mode::Keyboard),
             3 => Some(Mode::Switch),
             4 => Some(Mode::Learn),
+            5 => Some(Mode::SwitchPro),
             _ => None,
         }
     }
@@ -146,9 +167,21 @@ impl Mode {
             2 => Mode::Keyboard,
             3 => Mode::Switch,
             4 => Mode::Learn,
+            5 => Mode::SwitchPro,
             _ => Mode::XInput,
         }
     }
+}
+
+/// A Switch Pro full report (`0x30`) without the identity's state: timer
+/// 0, the IMU zeros (`pad_identity::switch_pro`, module comment).
+fn switch_pro_full(f: &Frame) -> [u8; switch_pro::REPORT_LEN] {
+    let mut r = [0u8; switch_pro::REPORT_LEN];
+    r[0] = switch_pro::input::FULL;
+    r[2] = switch_pro::BATTERY_CONNECTION;
+    r[3..12].copy_from_slice(&switch_pro::encode_state(f));
+    r[12] = switch_pro::VIBRATOR_REPORT;
+    r
 }
 
 /// The XInput set of interfaces of this build: the capture's four

@@ -220,8 +220,16 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
                     Some(InputMode::Learn) => {
                         return Err(bad("learn is not a default mode (it has no control channel)".into()));
                     }
-                    Some(m @ (InputMode::XInput | InputMode::Hid | InputMode::Keyboard | InputMode::Switch)) => Some(m),
-                    None => return Err(bad(format!("{value:?}: xinput, hid, keyboard, switch or default"))),
+                    Some(
+                        m @ (InputMode::XInput
+                        | InputMode::Hid
+                        | InputMode::Keyboard
+                        | InputMode::Switch
+                        | InputMode::SwitchPro),
+                    ) => Some(m),
+                    None => {
+                        return Err(bad(format!("{value:?}: xinput, hid, keyboard, switch, switch-pro or default")));
+                    }
                 },
             }
         }

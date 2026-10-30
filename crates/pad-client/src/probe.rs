@@ -2,13 +2,14 @@
 //! what the host reads before any request.
 //!
 //! VID:PID never proves the pad: XInput (`045E:028E`) and the console
-//! identity (`0F0D:0092`) borrow real products' IDs, and the GP2040-CE
-//! fork uses some of them too. In HID and keyboard the pad has the vendor
-//! interface (class `FF`, subclass `70`, the string "pad-proto control
-//! channel"); in XInput it has the serial number mark (the serial starts
-//! with `PADP`, pad-proto's `SERIAL_MARK`), as XInput has no vendor
-//! interface (Windows refused it). A device with those IDs and neither
-//! gets no request at all. The other identities have no passive
+//! identities (`0F0D:0092`, `057E:2009`) borrow real products' IDs, and
+//! the GP2040-CE fork uses some of them too. In HID and keyboard the pad
+//! has the vendor interface (class `FF`, subclass `70`, the string
+//! "pad-proto control channel"); in XInput and Switch Pro it has the
+//! serial number mark (the serial starts with `PADP`, pad-proto's
+//! `SERIAL_MARK`), as these have no vendor interface (Windows refused it
+//! in XInput; a real Pro Controller has one interface). A device with
+//! those IDs and neither gets no request at all. The other identities have no passive
 //! signature; there the channel's `Hello` decides (a device that does not
 //! know it stalls it).
 //!
@@ -30,11 +31,14 @@ pub enum Identity {
     Learn,
     /// The config identity (§8.6).
     Config,
+    /// The Switch Pro Controller identity (M4).
+    SwitchPro,
 }
 
 impl Identity {
     /// Every identity.
-    pub const ALL: [Self; 6] = [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::Config];
+    pub const ALL: [Self; 7] =
+        [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::Config, Self::SwitchPro];
 
     /// The name in `usb::IDENTITIES` (the input mode's CDDL name).
     pub fn name(self) -> &'static str {
@@ -45,6 +49,7 @@ impl Identity {
             Self::Switch => "switch",
             Self::Learn => "learn",
             Self::Config => "config",
+            Self::SwitchPro => "switch-pro",
         }
     }
 
@@ -77,7 +82,8 @@ impl fmt::Display for Identity {
 pub enum LeaveAlone {
     /// The learn identity has no channel.
     Learn,
-    /// XInput with no vendor interface and no serial number mark.
+    /// XInput or Switch Pro with no vendor interface and no serial number
+    /// mark.
     NoSerialMark,
     /// An identity that has the vendor interface, and the device shows
     /// none.
@@ -104,7 +110,7 @@ impl fmt::Display for LeaveAlone {
             Self::NoSerialMark => write!(
                 f,
                 "no pad-proto vendor interface and no serial number mark ({SERIAL_MARK}): a real pad, the \
-                 GP2040-CE fork, or a build of this firmware before M2 part C; no request sent"
+                 GP2040-CE fork, or an old build of this firmware; no request sent"
             ),
             Self::NoVendorInterface => f.write_str(
                 "no pad-proto vendor interface: a real pad, the GP2040-CE fork, or a build of this firmware \
@@ -120,8 +126,8 @@ pub enum Verdict {
     /// The vendor interface is there (HID, keyboard, or an XInput build
     /// from before 2026-10-27): send `Hello` to confirm.
     Signature,
-    /// XInput: the serial number starts with the mark. Send `Hello` to
-    /// confirm.
+    /// XInput or Switch Pro: the serial number starts with the mark. Send
+    /// `Hello` to confirm.
     SerialMark,
     /// No vendor interface in this identity (the console identity, the
     /// config identity): `Hello` decides.
@@ -139,18 +145,24 @@ pub enum Verdict {
 ///
 /// The rules, in order: the learn identity, never; the vendor interface
 /// shown, [`Verdict::Signature`]; XInput with the serial mark,
-/// [`Verdict::SerialMark`]; XInput without it, leave it alone; an
+/// [`Verdict::SerialMark`] (XInput and Switch Pro); without it, leave
+/// it alone; an
 /// identity that has the vendor interface but shows none, leave it
 /// alone; anything else, [`Verdict::Probe`].
 pub fn verdict(identity: Identity, has_vendor_interface: bool, serial: Option<&str>) -> Verdict {
     match identity {
         Identity::Learn => return Verdict::LeaveAlone(LeaveAlone::Learn),
-        Identity::XInput | Identity::Hid | Identity::Keyboard | Identity::Switch | Identity::Config => {}
+        Identity::XInput
+        | Identity::Hid
+        | Identity::Keyboard
+        | Identity::Switch
+        | Identity::Config
+        | Identity::SwitchPro => {}
     }
     if has_vendor_interface {
         return Verdict::Signature;
     }
-    if identity == Identity::XInput {
+    if matches!(identity, Identity::XInput | Identity::SwitchPro) {
         return if serial.is_some_and(|s| s.starts_with(SERIAL_MARK)) {
             Verdict::SerialMark
         } else {

@@ -394,15 +394,17 @@ pub const HOLD_TEXTS: [&str; 20] = [
     "6.5 s", "7.0 s", "7.5 s", "8.0 s", "8.5 s", "9.0 s", "9.5 s", "10.0 s",
 ];
 
-/// The modes the default can be: the boot keys' modes, not learn mode
-/// (a tool mode).
-pub const MODES: [Mode; 4] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch];
+/// The modes the default can be: every mode but learn mode (a tool
+/// mode). Five: the list pages show them all ([`VISIBLE`]).
+pub const MODES: [Mode; 5] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro];
 
 /// The name of a mode in the default mode list (the which-key labels
-/// say `Kbd`; here there is room).
+/// say `Kbd`; here there is room). `Switch Pro`: provisional (owner
+/// decision 2 of `docs/m4-plan.md`).
 pub const fn mode_label(m: Mode) -> &'static str {
     match m {
         Mode::Keyboard => "Keyboard",
+        Mode::SwitchPro => "Switch Pro",
         m => m.name(),
     }
 }

@@ -190,7 +190,7 @@ mod tests {
         let keys = |v: Vec<&str>| v.join(" ");
         assert_eq!(keys(check::<SocdCode>()), "neutral last-wins up-priority first-wins off");
         assert_eq!(keys(check::<DpadModeCode>()), "digital left-stick right-stick");
-        assert_eq!(keys(check::<InputMode>()), "xinput hid keyboard switch learn");
+        assert_eq!(keys(check::<InputMode>()), "xinput hid keyboard switch learn switch-pro");
         assert_eq!(keys(check::<Sidebar>()), "text icons");
         assert_eq!(
             keys(check::<Button>()),

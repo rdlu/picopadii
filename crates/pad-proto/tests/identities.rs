@@ -1,6 +1,6 @@
 //! `usb::IDENTITIES` holds pad-identity's USB IDs.
 
-use pad_identity::{hid_gamepad, hori, keyboard, learn, xinput};
+use pad_identity::{hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
 use pad_proto::usb::IDENTITIES;
 
 #[test]
@@ -12,6 +12,7 @@ fn the_ids_are_pad_identitys() {
         ("keyboard", keyboard::DESCRIPTORS),
         ("switch", hori::DESCRIPTORS),
         ("learn", learn::DESCRIPTORS),
+        ("switch-pro", switch_pro::DESCRIPTORS),
     ] {
         assert_eq!(ids(name), (d.device.vendor_id, d.device.product_id), "{name}");
     }
@@ -46,18 +47,21 @@ fn the_vendor_interface_is_pad_identitys() {
         ("keyboard", keyboard::DESCRIPTORS),
         ("switch", hori::DESCRIPTORS),
         ("learn", learn::DESCRIPTORS),
+        ("switch-pro", switch_pro::DESCRIPTORS),
     ] {
         let has = IDENTITIES.iter().find(|i| i.2 == name).unwrap().3;
         assert_eq!(d.channel_interface().is_some(), has, "{name}");
     }
 }
 
-/// The `xinput` identity's serial number carries the passive mark; the
-/// other identities have no serial (and so no false mark).
+/// The `xinput` and `switch-pro` identities' serial number carries the
+/// passive mark; the other identities have no serial (and so no false
+/// mark).
 #[test]
-fn the_xinput_serial_is_the_mark() {
+fn the_xinput_and_switch_pro_serial_is_the_mark() {
     use pad_proto::usb::SERIAL_MARK;
     assert!(xinput::DESCRIPTORS.device.serial.starts_with(SERIAL_MARK));
+    assert!(switch_pro::DESCRIPTORS.device.serial.starts_with(SERIAL_MARK));
     assert_eq!(SERIAL_MARK.as_bytes(), pad_proto::HELLO_MAGIC.to_be_bytes());
     for d in [hid_gamepad::DESCRIPTORS, keyboard::DESCRIPTORS, hori::DESCRIPTORS, learn::DESCRIPTORS] {
         assert!(!d.device.serial.starts_with(SERIAL_MARK), "{:04x}", d.device.product_id);

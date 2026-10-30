@@ -150,7 +150,7 @@ impl State {
         self.rumble_preview = c.rumble_preview;
         self.caps = match mode {
             Mode::Keyboard => self.keys.sending(&DEFAULT_KEYMAP, key::CAPS_LOCK),
-            Mode::XInput | Mode::Hid | Mode::Switch | Mode::Learn => KeySet::EMPTY,
+            Mode::XInput | Mode::Hid | Mode::Switch | Mode::Learn | Mode::SwitchPro => KeySet::EMPTY,
         };
     }
 }

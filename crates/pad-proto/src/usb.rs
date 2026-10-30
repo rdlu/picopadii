@@ -1,10 +1,11 @@
 //! The USB side of the channel: the setup packet of EP0, the vendor
 //! interface of the HID gamepad and the keyboard, and the serial number
-//! mark of XInput (design §8.11). Plain numbers; no USB
+//! mark of XInput and the Switch Pro (design §8.11). Plain numbers; no USB
 //! stack types.
 //!
 //! **Why these values.** Each must differ from what a host or a driver
-//! already uses on our IDs (`1209:0001`–`0004`, `045E:028E`, `0F0D:0092`):
+//! already uses on our IDs (`1209:0001`–`0004`, `045E:028E`, `0F0D:0092`,
+//! `057E:2009`):
 //!
 //! - The fork's channel is `bRequest 0x47`, `wIndex 0x50nn`. Ours is
 //!   `0x70` and `0x70nn`, so neither firmware mistakes the other's probe;
@@ -80,10 +81,11 @@ pub const EP_OUT: u8 = 0x07;
 pub const DEVICE_INTERFACE_GUID: &str = "{322E3D9D-9982-41F8-9303-AB4256016C2F}";
 
 /// The serial number string (`iSerialNumber`) of the `xinput` identity
-/// (`045E:028E`): `PADP`, the [`Hello`](crate::msg::Hello) magic, where a
-/// real Xbox 360 pad has its own serial. A passive mark, read in sysfs
+/// (`045E:028E`) and the `switch-pro` identity (`057E:2009`): `PADP`, the
+/// [`Hello`](crate::msg::Hello) magic, where a real Xbox 360 pad or Pro
+/// Controller has its own serial. A passive mark, read in sysfs
 /// (`serial`) or from the device descriptor's string before any request:
-/// a host may treat a `045E:028E` device whose serial starts with it as
+/// a host may treat a device of those IDs whose serial starts with it as
 /// likely a pad of this protocol, and send the EP0 `Hello`; only `Hello`
 /// proves it. Fixed: it never changes with the version.
 pub const SERIAL_MARK: &str = "PADP";
@@ -98,16 +100,18 @@ pub const SERIAL_MARK: &str = "PADP";
 /// gamepad and the keyboard only (§8.11). The others answer on EP0 only:
 /// `xinput` (with the vendor interface as a fifth one, Windows gave the
 /// whole device to its Xbox 360 driver, which failed: Code 10,
-/// 2026-10-27), the console identity (`switch`) and the learn identity.
-/// `045E:028E` and `0F0D:0092` are borrowed IDs of real products: only
-/// `Hello` proves the pad (on `045E:028E`, [`SERIAL_MARK`] hints at it
-/// first). The config identity's own bulk interface is M4 and is not
-/// counted here.
-pub const IDENTITIES: [(u16, u16, &str, bool); 6] = [
+/// 2026-10-27), the console identities (`switch`, `switch-pro`: a real
+/// Pro Controller has one interface) and the learn identity.
+/// `045E:028E`, `0F0D:0092` and `057E:2009` are borrowed IDs of real
+/// products: only `Hello` proves the pad (on `045E:028E` and
+/// `057E:2009`, [`SERIAL_MARK`] hints at it first). The config
+/// identity's own bulk interface is M4 and is not counted here.
+pub const IDENTITIES: [(u16, u16, &str, bool); 7] = [
     (0x045E, 0x028E, "xinput", false),
     (0x1209, 0x0001, "hid", true),
     (0x1209, 0x0002, "keyboard", true),
     (0x0F0D, 0x0092, "switch", false),
     (0x1209, 0x0003, "learn", false),
     (0x1209, 0x0004, "config", false),
+    (0x057E, 0x2009, "switch-pro", false),
 ];

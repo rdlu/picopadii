@@ -265,7 +265,7 @@ fn l2_r2_page_the_lists() {
     // Input mode, D-pad, default mode.
     let (mut l, mut cfg) = page_of(Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::R2]);
-    assert_eq!(l.menu.page, MenuPage::InputMode { at: 3 });
+    assert_eq!(l.menu.page, MenuPage::InputMode { at: 4 });
     let (mut l, mut cfg) = page_of(Entry::Dpad);
     presses(&mut l, &mut cfg, &[keys::R2]);
     assert_eq!(l.menu.page, MenuPage::Dpad { at: 2 });

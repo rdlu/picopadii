@@ -17,6 +17,7 @@ fn every_identity_is_a_row_of_the_table() {
     // The spec's values (§8.6): XInput borrows the 360 pad's IDs.
     assert_eq!(Identity::from_ids(0x045E, 0x028E), Some(Identity::XInput));
     assert_eq!(Identity::from_ids(0x0F0D, 0x0092), Some(Identity::Switch));
+    assert_eq!(Identity::from_ids(0x057E, 0x2009), Some(Identity::SwitchPro));
     assert_eq!(Identity::from_ids(0x2E8A, 0x0003), None, "BOOTSEL is not an identity");
 }
 
@@ -37,22 +38,24 @@ fn the_vendor_interface_is_a_signature() {
 }
 
 #[test]
-fn xinput_with_the_serial_mark() {
-    assert_eq!(verdict(Identity::XInput, false, Some("PADP")), Verdict::SerialMark);
-    // The mark starts the serial; more can follow.
-    assert_eq!(verdict(Identity::XInput, false, Some("PADP-0001")), Verdict::SerialMark);
+fn xinput_and_switch_pro_with_the_serial_mark() {
+    for i in [Identity::XInput, Identity::SwitchPro] {
+        assert_eq!(verdict(i, false, Some("PADP")), Verdict::SerialMark, "{i}");
+        // The mark starts the serial; more can follow.
+        assert_eq!(verdict(i, false, Some("PADP-0001")), Verdict::SerialMark, "{i}");
+    }
 }
 
 #[test]
-fn xinput_without_the_mark_is_left_alone() {
-    // No serial (some clones), a real pad's, an empty one, a part of the
-    // mark, the mark in lower case.
-    for serial in [None, Some("035362E"), Some(""), Some("PAD"), Some("padp"), Some("XPADP")] {
-        assert_eq!(
-            verdict(Identity::XInput, false, serial),
-            Verdict::LeaveAlone(LeaveAlone::NoSerialMark),
-            "{serial:?}"
-        );
+fn xinput_and_switch_pro_without_the_mark_are_left_alone() {
+    // No serial (some clones), a real pad's (a 360 pad's, a Pro
+    // Controller's), an empty one, a part of the mark, the mark in lower
+    // case.
+    let serials = [None, Some("035362E"), Some("000000000001"), Some(""), Some("PAD"), Some("padp"), Some("XPADP")];
+    for i in [Identity::XInput, Identity::SwitchPro] {
+        for serial in serials {
+            assert_eq!(verdict(i, false, serial), Verdict::LeaveAlone(LeaveAlone::NoSerialMark), "{i} {serial:?}");
+        }
     }
 }
 

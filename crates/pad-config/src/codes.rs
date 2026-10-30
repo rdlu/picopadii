@@ -434,10 +434,14 @@ pub enum InputMode {
     /// The learn identity, `1209:0003`.
     #[n(4)]
     Learn,
+    /// The Nintendo Switch Pro Controller, `057E:2009` (M4).
+    #[n(5)]
+    SwitchPro,
 }
 
 impl InputMode {
-    pub const ALL: [InputMode; 5] = [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn];
+    pub const ALL: [InputMode; 6] =
+        [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::SwitchPro];
 
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.
@@ -448,6 +452,7 @@ impl InputMode {
             Self::Keyboard => "keyboard",
             Self::Switch => "switch",
             Self::Learn => "learn",
+            Self::SwitchPro => "switch-pro",
         }
     }
 

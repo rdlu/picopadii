@@ -23,6 +23,7 @@ KNOWN_IDS = {
     (0x1209, 0x0004): "picopadii config",
     (0x10C4, 0x82C0): "GP2040-CE HID",
     (0x0F0D, 0x0092): "Switch, HORI (GP2040-CE or picopadii)",
+    (0x057E, 0x2009): "Switch Pro Controller (picopadii, or a real one)",
     (0xCAFE, None): "GP2040-CE (other mode)",
 }
 

@@ -3,7 +3,7 @@
 //!
 //! At boot the config comes from the settings storage (`config::boot`;
 //! the factory default for a missing or broken section). The input mode
-//! (XInput, HID, keyboard, Switch, learn) is chosen at plug-in: a held
+//! (XInput, HID, keyboard, Switch, learn, Switch Pro) is chosen at plug-in: a held
 //! boot key, else the starting profile's mode, else the global default
 //! (`config::plug_in_mode`), and the USB device is built for that mode
 //! only. A profile switch at run time changes the pin map and the
@@ -37,6 +37,7 @@ mod restart;
 mod screen;
 mod snapshot;
 mod storage;
+mod switch_pro;
 mod usb;
 mod zen;
 
@@ -140,6 +141,7 @@ async fn main(spawner: Spawner) {
         ),
     };
     mode::set_active(mode);
+    switch_pro::init(storage::unique_id());
     info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
     // The game slot's runtime from the first pass, when it is set.
     let runtime = config::Runtime::of(&cfg.global, game.as_ref().unwrap_or(&cfg.profile), &board::MODEL, mode);
@@ -244,6 +246,12 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// a direction that SOCD cancels, the injected virtual button) still
 /// sends a report, so each timed edge has its own report.
 ///
+/// The Switch Pro is the exception ([`Mode::is_stateful`]): its reports
+/// come from the identity's state machine (`switch_pro.rs`). A waiting
+/// handshake reply goes first; while the host streams, a report also goes
+/// at each poll, as a real Pro Controller does, armed late so that it is
+/// fresh ([`switch_pro::REFRESH_US`]).
+///
 /// The active profile's pin map and settings change between two passes
 /// (`config_service::take_runtime`); the pipeline keeps its debounce and
 /// direction state across the switch.
@@ -289,6 +297,8 @@ async fn input_task(
     // counter, and the debounced pins.
     let mut sent: Option<(Frame, PinSample)> = None;
     let mut in_flight = false;
+    // When the host took the last report (µs): the Switch Pro's refresh.
+    let mut taken_at = 0u64;
     let mut reports: u32 = 0;
     let mut since = embassy_time::Instant::now();
     let mut bootsel_since = None;
@@ -403,15 +413,28 @@ async fn input_task(
         }
         if in_flight && usb::in_free() {
             in_flight = false;
+            taken_at = now;
             timing.taken(now);
             reports += 1;
         }
         let state = (Frame { counter: 0, ..frame }, sample);
-        if !in_flight && sent != Some(state) {
+        let changed = sent != Some(state);
+        // The Switch Pro: a waiting reply, or a report at each poll while
+        // the host streams (`switch_pro::REFRESH_US`).
+        let want = if mode.is_stateful() {
+            !in_flight && switch_pro::wants_report(changed, now.wrapping_sub(taken_at) >= switch_pro::REFRESH_US)
+        } else {
+            !in_flight && changed
+        };
+        if want {
             frame.counter = frame.counter.wrapping_add(1);
-            let len = mode.encode(&frame, sample, &mut report);
+            let len = if mode.is_stateful() {
+                if switch_pro::next_report(&frame, &mut report) { report.len() } else { 0 }
+            } else {
+                mode.encode(&frame, sample, &mut report)
+            };
             // The buffer is free, so the write arms the report and returns.
-            if ep_in.write(&report[..len]).await.is_ok() {
+            if len > 0 && ep_in.write(&report[..len]).await.is_ok() {
                 timing.armed(embassy_time::Instant::now().as_micros());
                 if cfg!(feature = "measure") {
                     measure_pin.toggle();
@@ -432,15 +455,22 @@ async fn input_task(
 }
 
 /// The identity's OUT endpoint. XInput: rumble and the player LED. The
-/// Switch: the 8-byte output report, read and dropped (nothing is known
-/// to need an answer; `pad_identity::hori`). The HID gamepad and the
-/// keyboard have no OUT endpoint (the keyboard LEDs come on EP0).
+/// Switch Pro: the handshake, the rumble and the player lights
+/// ([`switch_pro::output`]); its reply goes out before the next state
+/// report. The Switch (HORI): the 8-byte output report, read and dropped
+/// (nothing is known to need an answer; `pad_identity::hori`). The HID
+/// gamepad and the keyboard have no OUT endpoint (the keyboard LEDs come
+/// on EP0).
 #[embassy_executor::task]
 async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
     let mut buf = [0u8; 64];
     loop {
         ep_out.wait_enabled().await;
         let Ok(n) = ep_out.read(&mut buf).await else { continue };
+        if mode == Mode::SwitchPro {
+            switch_pro::output(&buf[..n]);
+            continue;
+        }
         if mode != Mode::XInput {
             continue;
         }

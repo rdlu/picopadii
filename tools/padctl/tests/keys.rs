@@ -89,6 +89,7 @@ fn sidebar_and_default_mode() {
         (InputMode::Hid, "hid"),
         (InputMode::Keyboard, "keyboard"),
         (InputMode::Switch, "switch"),
+        (InputMode::SwitchPro, "switch-pro"),
     ];
     for (m, want) in modes {
         let rec = GlobalRecord { default_mode: Some(m), ..Default::default() };

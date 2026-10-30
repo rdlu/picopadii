@@ -16,6 +16,7 @@ fn mode(m: InputMode) -> Mode {
         InputMode::Keyboard => Mode::Keyboard,
         InputMode::Switch => Mode::Switch,
         InputMode::Learn => Mode::Learn,
+        InputMode::SwitchPro => Mode::SwitchPro,
     }
 }
 

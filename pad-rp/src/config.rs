@@ -44,6 +44,7 @@ pub const fn input_mode_of(m: Mode) -> InputMode {
         Mode::Keyboard => InputMode::Keyboard,
         Mode::Switch => InputMode::Switch,
         Mode::Learn => InputMode::Learn,
+        Mode::SwitchPro => InputMode::SwitchPro,
     }
 }
 
@@ -55,6 +56,7 @@ pub const fn mode_of(m: InputMode) -> Mode {
         InputMode::Keyboard => Mode::Keyboard,
         InputMode::Switch => Mode::Switch,
         InputMode::Learn => Mode::Learn,
+        InputMode::SwitchPro => Mode::SwitchPro,
     }
 }
 

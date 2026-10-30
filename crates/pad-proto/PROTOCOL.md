@@ -409,6 +409,7 @@ the sticks and the triggers, and 10 for a key list.
 | `0F0D` | `0092` | `switch` | no |
 | `1209` | `0003` | `learn` | no |
 | `1209` | `0004` | `config` | no |
+| `057E` | `2009` | `switch-pro` | no |
 
 - **The vendor interface:** class `0xFF`, subclass `0x70`, protocol
   `0x02` (the major), interface string `pad-proto control channel`. On
@@ -416,10 +417,12 @@ the sticks and the triggers, and 10 for a key list.
   code `0x71`), with the device interface GUID
   `{322E3D9D-9982-41F8-9303-AB4256016C2F}`. `0x72` is kept for WebUSB.
 - **The serial mark.** The `xinput` identity has the four interfaces of
-  a real Xbox 360 pad and no vendor interface. Its serial number string
-  is `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E` device
-  with that serial as a likely pad and send the EP0 `Hello`. Only
-  `Hello` proves it.
-- `045E:028E` and `0F0D:0092` are borrowed IDs of real products. The
+  a real Xbox 360 pad and no vendor interface. The `switch-pro` identity
+  has the one interface of a real Pro Controller. Their serial number
+  string is `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E`
+  or `057E:2009` device with that serial as a likely pad and send the
+  EP0 `Hello`. Only `Hello` proves it.
+- `045E:028E`, `0F0D:0092` and `057E:2009` are borrowed IDs of real
+  products. The
   `learn` identity has no channel. `config` is a later identity with
   its own bulk interface.

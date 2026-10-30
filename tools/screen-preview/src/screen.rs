@@ -376,8 +376,13 @@ pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
 /// default (checked), the cursor on Keyboard.
 pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag, checked| Row { text, font: None, tag, checked };
-    let rows =
-        [row("XInput", "now", false), row("HID", "", true), row("Keyboard", "", false), row("Switch", "", false)];
+    let rows = [
+        row("XInput", "now", false),
+        row("HID", "", true),
+        row("Keyboard", "", false),
+        row("Switch", "", false),
+        row("Switch Pro", "", false),
+    ];
     let note = [Part::Text("applies at next plug-in")];
     let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 2, 0, &note)?;
     assert!(fits, "{}: the mode list does not fit", theme.id);
@@ -581,12 +586,12 @@ pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     Ok(())
 }
 
-/// The menu's Input mode page: XInput running, the cursor on Switch.
+/// The menu's Input mode page: XInput running, the cursor on Switch Pro.
 pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag| Row { text, font: None, tag, checked: false };
-    let rows = [row("XInput", "now"), row("HID", ""), row("Keyboard", ""), row("Switch", "")];
+    let rows = [row("XInput", "now"), row("HID", ""), row("Keyboard", ""), row("Switch", ""), row("Switch Pro", "")];
     let note = [Part::Text("restarts the pad")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 3, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 4, 0, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }

@@ -224,9 +224,18 @@ pub const REPORT_DESCRIPTOR: &[u8] = &[
 
 const HID_DESCRIPTOR: [u8; 7] = crate::hid::class_descriptor(REPORT_DESCRIPTOR.len());
 
-/// The capture's device: `bcdDevice` 2.10, remote wakeup, 500 mA, and its
-/// serial number string. Whether the serial stays the capture's or
-/// becomes the channel's mark is an owner decision (`docs/m4-plan.md`).
+/// The serial number string of the capture. The alternative to
+/// [`SERIAL`], if the console wants it (`docs/m4-plan.md`, part A).
+pub const CAPTURE_SERIAL: &str = "000000000001";
+
+/// The serial number string: the channel's passive mark (pad-proto
+/// `usb::SERIAL_MARK`), as in the Xbox identity, so that padctl and
+/// gamepadii find the pad before a request. Provisional (owner decision
+/// 3 of `docs/m4-plan.md`): [`CAPTURE_SERIAL`] is the alternative. Only
+/// the string differs; iSerialNumber stays 3.
+pub const SERIAL: &str = "PADP";
+
+/// The capture's device: `bcdDevice` 2.10, remote wakeup, 500 mA.
 const DEVICE: Device = Device {
     usb_version: 0x0200,
     class: 0x00,
@@ -238,7 +247,7 @@ const DEVICE: Device = Device {
     release: 0x0210,
     manufacturer: "Nintendo Co., Ltd.",
     product: "Pro Controller",
-    serial: "000000000001",
+    serial: SERIAL,
     max_power_ma: 500,
     self_powered: false,
     remote_wakeup: true,
@@ -347,6 +356,16 @@ impl PlayerLights {
     pub const fn shown(self) -> u8 {
         (self.0 | self.0 >> 4) & 0x0F
     }
+}
+
+/// The pad's Bluetooth address from a board's 8-byte unique ID (the
+/// flash's): its last six bytes, the first two folded in by XOR, as a
+/// locally administered unicast address (bit 1 of the first byte on, bit
+/// 0 off). Two pads then differ, and the address is no vendor's.
+/// Provisional (owner decision 6 of `docs/m4-plan.md`).
+pub const fn address_from_uid(uid: [u8; 8]) -> [u8; 6] {
+    let [u0, u1, u2, u3, u4, u5, u6, u7] = uid;
+    [((u2 ^ u0) | 0x02) & !0x01, u3 ^ u1, u4, u5, u6, u7]
 }
 
 /// The reply that waits for the IN endpoint.
@@ -706,6 +725,14 @@ mod tests {
         assert_eq!(stick((0x8000, 0)), [0x00, 0x08, 0xE0]);
         // Full left and down: X 0x200, Y 0x200.
         assert_eq!(stick((0, 0xFFFF)), [0x00, 0x02, 0x20]);
+    }
+
+    #[test]
+    fn address_is_local_unicast() {
+        let a = address_from_uid([0x10, 0x20, 0x31, 0x42, 0x53, 0x64, 0x75, 0x86]);
+        assert_eq!(a, [0x22, 0x62, 0x53, 0x64, 0x75, 0x86]);
+        assert_eq!(address_from_uid([0; 8]), [0x02, 0, 0, 0, 0, 0]);
+        assert_eq!(address_from_uid([0xFF; 8])[0], 0x02);
     }
 
     #[test]

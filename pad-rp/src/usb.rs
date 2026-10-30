@@ -155,7 +155,8 @@ const REPORT_OUTPUT: u8 = 2;
 ///   descriptor and of the HID descriptor (HID 1.11 §7.1), and the class
 ///   requests (§7.2). GET_REPORT gives the input report sent last;
 ///   SET_REPORT of an output report goes to the identity's feedback (the
-///   keyboard LEDs), others are taken and dropped; SET_IDLE and
+///   keyboard LEDs; the Switch Pro's report, as on its OUT endpoint),
+///   others are taken and dropped; SET_IDLE and
 ///   SET_PROTOCOL are kept for GET_IDLE and GET_PROTOCOL, and change
 ///   nothing: the pad sends on change (idle 0) and the keyboard's report
 ///   is the boot report in both protocols.
@@ -237,11 +238,17 @@ impl Requests {
 impl embassy_usb::Handler for Requests {
     fn reset(&mut self) {
         crate::link::FRONT.lock(|f| f.borrow_mut().reset());
+        if self.mode == Mode::SwitchPro {
+            crate::switch_pro::reset();
+        }
     }
 
     fn configured(&mut self, configured: bool) {
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
+            if self.mode == Mode::SwitchPro {
+                crate::switch_pro::reset();
+            }
         }
     }
 
@@ -326,6 +333,11 @@ impl embassy_usb::Handler for Requests {
                     && let Some(fb) = pad_identity::keyboard::feedback(data)
                 {
                     snapshot::publish(|s| s.host_leds = fb.led.unwrap_or(0));
+                }
+                // The data starts with the report ID (HID 1.11 §7.2.2), as
+                // on the OUT endpoint.
+                if self.mode == Mode::SwitchPro && high == REPORT_OUTPUT {
+                    crate::switch_pro::output(data);
                 }
                 OutResponse::Accepted
             }

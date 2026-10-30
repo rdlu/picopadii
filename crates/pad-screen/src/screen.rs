@@ -35,7 +35,7 @@ const SIDEBAR_LINES: usize = 4;
 /// The bar keeps room for the ink of these (descenders included).
 pub(crate) const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
 /// The sidebar is as wide as the widest of its possible lines.
-const MODES: [&str; 4] = ["XInput", "HID", "Kbd", "Switch"];
+const MODES: [&str; 5] = ["XInput", "HID", "Kbd", "Switch", "SwPro"];
 /// The SOCD line: `SOCD:L` (owner, 2026-10-25), or the letter alone.
 const SOCD_TEXT: [&str; 5] = ["SOCD:N", "SOCD:L", "SOCD:U", "SOCD:F", "SOCD:-"];
 const SOCD_LETTERS: [&str; 5] = ["N", "L", "U", "F", "-"];

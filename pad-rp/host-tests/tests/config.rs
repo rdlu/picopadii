@@ -275,10 +275,7 @@ fn a_profile_mode_that_is_not_the_running_one_is_pending() {
 }
 
 fn input_mode(m: Mode) -> InputMode {
-    [InputMode::XInput, InputMode::Hid, InputMode::Keyboard, InputMode::Switch, InputMode::Learn]
-        .into_iter()
-        .find(|i| config::mode_of(*i) == m)
-        .unwrap()
+    InputMode::ALL.into_iter().find(|i| config::mode_of(*i) == m).unwrap()
 }
 
 // --- a switch at run time ----------------------------------------------------------

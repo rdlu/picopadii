@@ -45,8 +45,8 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "usage: padctl [--sys DIR] <command>
   hello                       the pad's model, firmware build and mode
   status                      every Status field: the unsaved sections, the next restart's mode
-  mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput, hid, keyboard, switch
-                              or learn (one boot only); --one-boot: for the next boot only
+  mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput, hid, keyboard, switch,
+                              switch-pro or learn (one boot only); --one-boot: for the next boot only
   bootsel [--wait SECONDS]    restart into BOOTSEL and wait for 2e8a:0003
   restart                     restart the pad in its boot mode
   get global                  the global settings, and which are set
@@ -187,9 +187,10 @@ fn set_mode(sys: &Path, mode: &str, one_boot: bool) -> Result<(), String> {
         "hid" => InputMode::Hid,
         "keyboard" => InputMode::Keyboard,
         "switch" => InputMode::Switch,
+        "switch-pro" => InputMode::SwitchPro,
         // Sent as asked: the pad refuses learn mode as the default.
         "learn" => InputMode::Learn,
-        _ => return Err(format!("{mode:?}: xinput, hid, keyboard, switch or learn")),
+        _ => return Err(format!("{mode:?}: xinput, hid, keyboard, switch, switch-pro or learn")),
     };
     let (mut f, mut seq) = open_config(sys)?;
     let d = f

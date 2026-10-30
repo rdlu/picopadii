@@ -105,8 +105,13 @@ pub struct Snapshot {
     pub buttons_seen: Buttons,
     /// Sticky, the same way: every direction of [`Snapshot::dpad`].
     pub dpad_seen: Dpad,
-    /// Rumble from the host, left and right (XInput).
+    /// Rumble from the host, left and right (XInput, the Switch Pro).
     pub rumble: (u8, u8),
+    /// The player lights from the host (the Switch Pro, subcommand
+    /// `0x30`): bits 0–3 on, bits 4–7 flashing
+    /// (`pad_identity::switch_pro::PlayerLights`).
+    #[allow(dead_code, reason = "the OLED shows it later (M4 part A)")]
+    pub player_lights: u8,
     /// The keyboard LEDs from the host (keyboard mode): bit 0 Num Lock,
     /// 1 Caps Lock, 2 Scroll Lock.
     pub host_leds: u8,
@@ -148,6 +153,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     buttons_seen: Buttons::NONE,
     dpad_seen: Dpad::NONE,
     rumble: (0, 0),
+    player_lights: 0,
     host_leds: 0,
     turbo: 0,
     config: ConfigView {

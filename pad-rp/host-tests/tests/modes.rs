@@ -4,10 +4,10 @@
 //! each mode is the identity's.
 
 use pad_core::{Buttons, Dpad, Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, xinput};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, CONTROL_BUF_LEN, MAX_REPORT, Mode};
 
-/// Every set of descriptors a build can serve: the five modes, and the
+/// Every set of descriptors a build can serve: the six modes, and the
 /// two smaller XInput sets of the descriptor test features.
 fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     let mut sets: Vec<_> = Mode::ALL.iter().map(|m| (m.name(), m.descriptors())).collect();
@@ -20,7 +20,8 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
 
 /// The control channel (M2 part C): HID and keyboard have the vendor
 /// interface (none with `no-channel-interface`); XInput (Windows, Code 10
-/// with it, 2026-10-27), the Switch and learn mode have not; a channel
+/// with it, 2026-10-27), the Switch, the Switch Pro (one interface, as a
+/// real one) and learn mode have not; a channel
 /// frame, the MS OS 2.0 set and the BOS fit the firmware's buffers
 /// (`main.rs`: 64 bytes of BOS).
 #[test]
@@ -130,10 +131,42 @@ fn each_mode_encodes_with_its_identity() {
         check(Mode::Switch, &hori::encode(f));
         // Learn mode sends the pins, whatever the frame.
         check(Mode::Learn, &learn::encode(pins));
+        // The Switch Pro without its state: the identity's first full
+        // report after `80 04` (timer 0).
+        let mut pro = switch_pro::SwitchPro::new([0x02, 0, 0, 0, 0, 0]);
+        pro.output(&[0x80, 0x04]);
+        let mut first = [0u8; switch_pro::REPORT_LEN];
+        assert!(pro.next_report(f, &mut first));
+        assert_eq!(first[0], switch_pro::input::FULL);
+        check(Mode::SwitchPro, &first);
         assert_eq!(Mode::XInput.encode(f, pins, &mut out), xinput::REPORT_LEN);
     }
-    let lens = [xinput::REPORT_LEN, hid_gamepad::REPORT_LEN, keyboard::REPORT_LEN, hori::REPORT_LEN, learn::REPORT_LEN];
+    let lens = [
+        xinput::REPORT_LEN,
+        hid_gamepad::REPORT_LEN,
+        keyboard::REPORT_LEN,
+        hori::REPORT_LEN,
+        learn::REPORT_LEN,
+        switch_pro::REPORT_LEN,
+    ];
     assert_eq!(lens.into_iter().max(), Some(MAX_REPORT));
+}
+
+/// Only the Switch Pro keeps a state across reports.
+#[test]
+fn only_the_switch_pro_is_stateful() {
+    for mode in Mode::ALL {
+        assert_eq!(mode.is_stateful(), mode == Mode::SwitchPro, "{mode:?}");
+    }
+}
+
+/// The restart hand-off keeps a mode as its code: every mode comes back.
+#[test]
+fn every_mode_has_a_code() {
+    for mode in Mode::ALL {
+        assert_eq!(Mode::from_code(mode as u8), Some(mode));
+    }
+    assert_eq!(Mode::from_code(Mode::ALL.len() as u8), None);
 }
 
 /// The injected button of the `inject` builds (`measure::VIRTUAL`, the
@@ -191,16 +224,16 @@ fn the_active_mode_round_trips() {
 }
 
 /// The screen: the mode names are the sidebar's (design §6.8.1), and the
-/// history names the Switch actions on the Switch only, the Xbox ones on
-/// the PC modes, and the keys in learn mode (no platform).
+/// history names the Switch actions on the two Switch identities, the
+/// Xbox ones on the PC modes, and the keys in learn mode (no platform).
 #[test]
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch", "Learn"]);
+    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch", "Learn", "SwPro"]);
     for mode in Mode::ALL {
         let want = match mode {
-            Mode::Switch => Some(Platform::Switch),
+            Mode::Switch | Mode::SwitchPro => Some(Platform::Switch),
             Mode::Learn => None,
             _ => Some(Platform::Xbox),
         };
