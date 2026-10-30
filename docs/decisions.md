@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The Switch 2 Pro works on the Switch 2; C, GL and GR become profile actions** (owner)
+
+On build a8c0a46 the Switch 2 takes the pad in the Switch 2 Pro mode.
+The console offers a firmware update, because the pad reports the
+version of an old capture; the pad will report the current version.
+C, GL and GR become logical buttons that a profile can map (owner: "Map
+them in profiles"), with no factory key.
+
 **XInput++ works on Windows** (owner's round)
 
 On build a8c0a46 the owner tested XInput++ (`1209:0005`) on Windows:
