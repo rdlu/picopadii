@@ -90,3 +90,76 @@ cannot reach it. Its next mode at plug-in is XInput.
   must not see the channel; padctl must reach the pad on Linux.
 - **No vendor interface.** The console takes one interface, as a real
   Pro Controller has.
+
+## The XInput++ round (Windows; waits)
+
+Build: the commit that merges XInput++ (2026-10-30). M4 part C
+([as built](m4-plan.md#as-built-part-c-xinput-and-the-config-identity-2026-10-30)):
+XInput++ is the seventh input mode, `1209:0005`, code 6. A wire
+change: gamepadii needs the new commit. The storage is not changed.
+The config identity is in no mode yet: this round does not test it.
+
+### Size (release, `arm-none-eabi-size -A`)
+
+| Section | RP2040 before (main, 10a7ec7) | RP2040 now | RP2350 before | RP2350 now |
+|---|---|---|---|---|
+| `.text` | 307 452 | 307 592 (+140) | 308 796 | 308 924 (+128) |
+| `.rodata` | 61 704 | 61 480 (−224) | 61 840 | 61 608 (−232) |
+| `.data` | 3 080 | 3 080 | 2 936 | 2 936 |
+| `.bss` | 102 316 | 102 316 | 104 512 | 104 512 |
+
+The flash is about the same: the new descriptors and the MS OS 2.0 set
+are about 300 bytes, and the shorter `Xbox` name and the menu code
+take less. RAM does not change. The stack frames do not change
+(`tools/stack-frames.py`).
+
+### Before the round (host)
+
+- `mise run vpad-test` (needs `mise run host:vpad`): the new
+  `channel_xinput_plus` test. xpad binds interface 0, no driver takes
+  interface 1, the channel answers on EP0 and on the vendor interface,
+  a press reaches evdev. Not run yet.
+- **The udev rule.** `/etc/udev/rules.d/70-gamepadii.rules` belongs to
+  gamepadii (`mise run host:udev` there). It lists `1209:0001`–`0004`
+  (`000[1-4]`); it must list `1209:0005` too, or padctl and gamepadii
+  cannot open XInput++ on Linux. The gamepadii test that compares the
+  rule with `pad_proto::usb::IDENTITIES` fails until it does.
+
+### Steps
+
+1. Flash the build. Pick XInput++: `padctl mode xinput-plus`, or the
+   menu's Input mode (`XInput++`, the last line). It has no boot key
+   (provisional). The sidebar shows `XIn++`.
+2. Linux first: `lsusb -v -d 1209:0005` shows class 0, two interfaces
+   (`FF/5D/01` and `FF/70/02`), no serial. `dmesg`: xpad
+   binds interface 0. `evtest`: each button and the D-pad. `padctl
+   hello` reaches the pad (after the udev rule).
+3. Windows 10 or 11, on a PC that has not seen `1209:0005`. Device
+   Manager, View → Devices by connection: a USB Composite Device with
+   two children, no warning, no Code 10. Interface 0
+   (`USB\VID_1209&PID_0005&MI_00`) is an Xbox 360 Controller for
+   Windows (the driver xusb22). Interface 1 (`MI_01`) uses WinUSB.
+   Note each child's hardware IDs and compatible IDs (Details tab).
+4. `joy.cpl` (Game Controllers), or a game with XInput: every button,
+   the D-pad, the triggers. A game with rumble: the LEDs show it.
+5. gamepadii (or padctl on Windows) talks to the pad through WinUSB
+   while a game reads the pad: `Hello`, `Status`, a profile switch.
+6. Unplug and plug in again; sleep and wake.
+7. Back to the default mode (`padctl mode xinput`, or the menu).
+
+If step 3 fails: note the error code and the hardware IDs. Windows
+keeps what it read from the MS OS descriptors for each VID, PID and
+`bcdDevice` (the `UsbFlags` key, Microsoft Learn, "Microsoft OS
+Descriptors for USB Devices"). After a descriptor change, delete
+`HKLM\SYSTEM\CurrentControlSet\Control\UsbFlags\12090005*` or change
+`bcdDevice`.
+
+### What the round decides
+
+- **The binding.** Does xusb22 bind interface 0 through the `XUSB10`
+  compatible ID (or through the class codes)? These come from
+  community notes only ([plan](m4-plan.md#as-built-part-c-xinput-and-the-config-identity-2026-10-30)).
+- **Two interfaces.** Does xusb22 work with no security interface? If
+  not, the security interface goes after the gamepad.
+- **The channel.** WinUSB binds interface 1, and gamepadii reaches the
+  channel while a game runs: the exit test 3 of M4.

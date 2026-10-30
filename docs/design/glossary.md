@@ -94,6 +94,10 @@ weight: 11
 | player lights | The four lights of a Switch pad that show the player number. The host sets them with subcommand `0x30` (§5). |
 | stateful identity | An identity whose next report depends on what the host sent before, not only on the frame: the Switch Pro (its handshake). The input loop asks its state machine for each report. |
 | full report | The Switch Pro's input report `0x30`: the buttons, the sticks and the IMU (zeros here), sent while the host streams (§5). |
+| XInput++ | The input mode with the Xbox 360 gamepad interface and the channel's vendor interface under our own ID (`1209:0005`), for Windows. The plain XInput mode is called Xbox on the pad (§5, §8.11). |
+| composite device | A USB device with class 0 (or `EF/02/01`), more than one interface and one configuration. Windows loads its generic parent driver (usbccgp) and gives each interface its own child device. |
+| compatible ID | A string that Windows uses to find a driver when no INF matches the device's own ID. An MS OS 2.0 set can give one to a device or to one function (`WINUSB`, `XUSB10`). |
+| WebUSB platform capability | The BOS descriptor that tells a browser that a page can use the device through WebUSB: a vendor code and an optional landing page (the config identity). |
 | stream | Of the Switch Pro: the pad sends full reports without a request, after `80 04` or subcommand `03 30`, until `80 05` (§5). |
 
 Words from the gamepadii glossary keep their meaning here: control

@@ -199,6 +199,7 @@ public request, and is not the ID of a real product.
 | Keyboard | `1209:0002` |
 | Learn identity | `1209:0003` |
 | Config identity | `1209:0004` |
+| XInput++ (M4) | `1209:0005` |
 
 Each identity has its own PID, because Windows keeps the driver choice
 for each VID:PID. The console identities and XInput keep the IDs that
@@ -471,9 +472,11 @@ packet left over from a resync, or from a host that read 512).
 
 **USB IDs for a host** (`pad_proto::usb::IDENTITIES`): `(VID, PID, name,
 has the vendor interface)` for each identity: `045E:028E` xinput,
-`1209:0001` hid, `1209:0002` keyboard (these three have the vendor
+`1209:0001` hid, `1209:0002` keyboard (these two have the vendor
 interface), `0F0D:0092` switch, `1209:0003` learn, `1209:0004` config
-(M4; its bulk interface is not the vendor interface of §8.11). A test
+(M4; its bulk interface is not the vendor interface of §8.11),
+`057E:2009` switch-pro, `1209:0005` xinput-plus (M4, with the vendor
+interface). A test
 checks them against pad-identity's descriptors.
 
 **Session, clients and safe retries** (`pad_proto::session`). Each

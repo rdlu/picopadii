@@ -29,6 +29,32 @@ key colours round: a single brightness step in the middle of the ladder
 (60 % to 50 %) is hard to see on white; two or three steps are clear.
 No change is planned unless the owner asks.
 
+**XInput++ is an input mode of the firmware; the config identity has
+its descriptors** (builder;
+[M4 plan](m4-plan.md#as-built-part-c-xinput-and-the-config-identity-2026-10-30),
+[M4 rounds](m4-rounds.md))
+
+- XInput++ is `InputMode::XInputPlus`, code 6, key `xinput-plus`,
+  identity `1209:0005` (the next pid.codes test PID). A wire change:
+  gamepadii needs the new commit, and its udev rule must list
+  `1209:0005`.
+- XInput++ is a composite device (class 0) with two interfaces: the
+  360 capture's gamepad interface, and the channel's vendor interface.
+  Its MS OS 2.0 set gives interface 0 the compatible ID `XUSB10` and
+  interface 1 WinUSB. That xusb22 binds by `XUSB10` comes from
+  community notes only: the Windows round decides.
+- On Linux, xpad binds XInput++'s interface 0 too (its entry for vendor
+  `1209`). This corrects the note of 2026-10-27.
+- The OLED and the menu call the XInput mode Xbox; the wire key stays
+  `xinput`.
+- The config identity's descriptors are on the host: `1209:0004`, one
+  bulk interface `FF/71/02`, MS OS 2.0 at the device level, WebUSB
+  (vendor code `0x72`, no landing page). No mode uses it until the
+  owner decides when the pad uses it.
+- Provisional until the owner decides: no boot key; the names `XIn++`,
+  `XInput++` and `Xbox`; two interfaces only; the product strings; the
+  config identity's subclass, string and endpoints.
+
 **The Switch Pro is an input mode of the firmware** (builder;
 [M4 plan](m4-plan.md#as-built-part-a-the-pad-rp-wiring-2026-10-30),
 [M4 rounds](m4-rounds.md))

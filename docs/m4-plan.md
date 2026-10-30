@@ -12,6 +12,10 @@ its firmware wiring
 hardware round waits ([M4 rounds](m4-rounds.md)). Part F's board and model files
 are built as `unverified` data
 ([as built](#as-built-part-f-boards-and-pills-host-side-2026-10-30)).
+Part C's XInput++ is built in the firmware, and the config identity's
+descriptors on the host
+([as built](#as-built-part-c-xinput-and-the-config-identity-2026-10-30));
+the Windows round waits.
 
 ## Where we are (2026-10-30)
 
@@ -152,12 +156,16 @@ release.
 **Needs the owner.** A Windows round: Device Manager shows no error
 (no Code 10), a game sees an Xbox pad, gamepadii talks over WinUSB at
 the same time. Linux's xpad matches by vendor, so it does not bind
-XInput++: a Windows mode (decided 2026-10-27).
+XInput++: a Windows mode (decided 2026-10-27). *Correction
+(2026-10-30):* xpad also matches vendor `1209` with class `FF`,
+subclass `5D`, protocol `01` (its entry for the Ardwiino pads), so it
+binds XInput++'s interface 0 on Linux too.
 
 **Open owner decisions.** The boot key and the OLED name of XInput++.
 When the config identity is used (a boot mode only, or a menu entry).
 
-**Hardware round steps:** to fill.
+**Hardware round steps:** in the [M4 rounds](m4-rounds.md) page (the
+XInput++ round, Windows).
 
 ## Part D: full backup and restore
 
@@ -306,6 +314,93 @@ a mode change), and the default (off: proposal).
 
 **Hardware round steps:** to fill.
 
+## As built (part C, XInput++ and the config identity, 2026-10-30)
+
+XInput++ is the seventh input mode of the firmware. The config
+identity has its descriptors on the host only. The decisions log has
+the summary ([2026-10-30](decisions.md#2026-10-30)).
+
+- **The identity** (`pad_identity::xinput_plus`). `1209:0005`, the
+  next free pid.codes test PID (`1209:0001`–`0004` are taken; owner,
+  2026-10-30: test PIDs until a public release). A composite device:
+  `bDeviceClass` 0, `bcdUSB` 2.10, two interfaces, no serial.
+  Interface 0 is the gamepad interface of the 360 capture, byte for
+  byte (`FF/5D/01`, the `0x21` descriptor, IN 1 and OUT 2). Interface 1
+  is the channel's vendor interface, as in HID mode.
+- **The MS OS 2.0 set** has one configuration subset with two function
+  subsets: interface 0 with the compatible ID `XUSB10`, and interface 1
+  with `WINUSB` and the channel's device interface GUID
+  (`channel::ms_os_20_set_xusb`).
+- **Why Windows should take it.** A device with class 0, more than one
+  interface and one configuration gets the compatible ID
+  `USB\COMPOSITE`, and Windows loads usbccgp for it when no INF matches
+  the VID:PID. usbccgp makes a child device `USB\VID_1209&PID_0005&MI_nn`
+  for each interface (Microsoft Learn, "Enumeration of USB composite
+  devices" and "Standard USB Identifiers"). The MS OS 2.0 set gives a
+  function a compatible ID (Microsoft OS 2.0 Descriptors
+  Specification; Windows 8.1 and later). Only a Windows round can
+  confirm that xusb22 binds interface 0 with no Code 10.
+- **The mode.** `InputMode::XInputPlus`, code 6, key `xinput-plus`
+  (`pad-config`, the CDDL, FIELDS.md); `Mode::XInputPlus` in `pad-rp`.
+  The reports, the rumble, the player LED and the capabilities requests
+  are XInput's. `pad_proto::usb::IDENTITIES` has `1209:0005`
+  `xinput-plus` with the vendor interface; pad-client's
+  `Identity::XInputPlus` needs the vendor interface, as HID does.
+  padctl's `mode` and `set global default_mode` take `xinput-plus`.
+- **The Xbox name.** The OLED and the menu call the XInput mode `Xbox`
+  (decision 2026-10-27). The wire key stays `xinput`.
+- **The menu** lists six modes; the Input mode and Default mode pages
+  scroll.
+- **Linux.** xpad binds interface 0 (its `1209` entry), and the vendor
+  interface stays free. vpad has the `xinput-plus` identity, and
+  `tools/vpad/tests/channel_xinput_plus.rs` checks xpad on interface 0,
+  no driver on interface 1, the channel, and a press through xpad. Not
+  run yet: it needs `mise run vpad-test`.
+- **The config identity** (`pad_identity::config`, host side only).
+  `1209:0004`, one interface `FF/71/02` with the string `pad-proto
+  config channel`, bulk IN `0x81` and OUT `0x01` of 64 bytes. The MS OS
+  2.0 set is at the device level (WinUSB, the channel's GUID): a
+  function subset is for a composite device. The BOS has the WebUSB
+  platform capability after the MS OS 2.0 one (the WebUSB API spec,
+  vendor code `0x72`, no landing page). `Descriptors` has a `webusb`
+  flag, and `pad-rp`'s `usb::build` adds the capability. No mode uses
+  the identity: `Restart { into: ConfigIdentity }` still answers
+  `NotSupported`.
+
+**Provisional choices** (until the owner decides; each is one line to
+change):
+
+1. **No boot key** for XInput++ (`pad-rp/src/profile.rs`, `BOOT_KEYS`).
+   The mode comes from `padctl mode xinput-plus`, the menu, and
+   `default_mode`.
+2. **The names:** `XIn++` on the sidebar (`Mode::name`), `XInput++` in
+   the menu lists (`menu::mode_label`); `Xbox` for the XInput mode.
+3. **The PID** `1209:0005` (a test PID; a real PID before a public
+   release).
+4. **Two interfaces only:** no headset, module or security interface.
+   Under usbccgp each one would be a child device with no driver. If
+   xusb22 wants one of them, it goes after the gamepad, and the vendor
+   interface moves.
+5. **The product string** `picopadii XInput` (the pad shows `picopadii
+   (S16) XInput`), no serial, `bcdDevice` 1.00, the capture's 500 mA
+   and remote wakeup.
+6. **XInput++ is last in the menu lists** (the order of the codes).
+7. **The config identity is not used yet** (the open owner decision
+   above). Its subclass `0x71`, its string, its endpoints and its
+   product string `picopadii Config` are provisional too.
+
+**Values from community notes only** (no Microsoft spec gives them; a
+Windows round confirms them):
+
+- that xusb22's INF matches the compatible ID `USB\MS_COMP_XUSB10`
+  (the `USB\MS_COMP_` form itself is Microsoft's: the Extended Compat
+  ID OS Feature Descriptor Specification);
+- the ID `XUSB10` itself (the MS OS 1.0 compatible ID of a wired 360
+  pad);
+- that xusb22 also matches `USB\Class_FF&SubClass_5D&Prot_01`. If it
+  does, Windows binds interface 0 even without the compatible ID;
+- that xusb22 works on one function of a composite device.
+
 ## As built (part A, the pad-rp wiring, 2026-10-30)
 
 The firmware has the Switch Pro as its sixth input mode. The decisions
@@ -405,7 +500,8 @@ timers. The firmware does not use it yet.
    then a Linux check with `hid-nintendo`, then the Switch round.
    The owner's 8BitDo captures can come at any time; they replace the
    RE notes' values.
-2. Part C, then its Windows round. Part D in parallel (host only until
+2. Part C (XInput++ built; the config identity's descriptors on the
+   host), then its Windows round. Part D in parallel (host only until
    the restore round).
 3. Part B when the research shows the protocol (a Switch 2 round).
 4. Parts E, F and G as the owner wants them; they need no console.

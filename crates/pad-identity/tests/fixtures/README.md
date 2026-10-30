@@ -3,6 +3,22 @@
 The expected bytes of the identity tests. Each one comes from a capture
 or a spec, never from the code under test.
 
+## The channel's sets (`*-channel*.bin`, `config*.bin`, `../channel.rs`)
+
+The expected bytes of the identities with the channel: the HID
+gamepad, the keyboard, XInput++ (`xinput-plus-channel*.bin`) and the
+config identity (`config*.bin`). Each set is written by the firmware's
+code and checked in the same test against the specs, field by field:
+USB 2.0 §9.6 (the device, configuration, interface and endpoint
+descriptors), the Microsoft OS 2.0 Descriptors Specification (the set,
+its subsets, the compatible ID and registry property descriptors, the
+BOS platform capability), and the WebUSB API spec (the WebUSB platform
+capability). XInput++'s interface 0 is the bytes of the capture
+`xinput-s16-gp2040.bin`. Only the compatible ID `XUSB10` comes from
+community notes (`src/channel.rs`, `XUSB_COMPATIBLE_ID`). Rewrite them
+on a deliberate change with `PAD_IDENTITY_BLESS=1 cargo test -p
+pad-identity --test channel`.
+
 ## Switch Pro (`switch-pro-tmk.bin`, `../switch_pro.rs`)
 
 `switch-pro-tmk.bin` is 262 bytes: the device descriptor (18), the
