@@ -4,7 +4,7 @@
 //! hand in the comments from the rules (FIELDS.md, the CIE L* curve),
 //! not from the composer's output.
 
-use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Size, Status};
+use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Shape, Size, Status};
 use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyColours, KeyLed, KeyMap, LedEffect, LedPreset, Rgb, Rumble};
 use pad_core::PinMap;
 use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
@@ -12,7 +12,17 @@ use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, comp
 const NO_LABELS: Labels = Labels { xbox: None, ps: None, switch: None };
 
 const fn key(id: u8, x: u16, leds: &'static [u8]) -> Key {
-    Key { id: KeyId(id), gpio: id, face: Face::Top, x, y: 100, size: Size::Large, leds, labels: NO_LABELS }
+    Key {
+        id: KeyId(id),
+        gpio: id,
+        face: Face::Top,
+        x,
+        y: 100,
+        size: Size::Large,
+        shape: Shape::Round,
+        leds,
+        labels: NO_LABELS,
+    }
 }
 
 /// Four keys in a line; the LED chain runs right to left: LED 3 is under
