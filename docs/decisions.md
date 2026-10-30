@@ -27,6 +27,10 @@ documentation, one part focused on regular users, another for advanced
 uses, and another for developers and hackers". It is its own milestone,
 M5, after M4. The guides are three sections of the same Hugo site:
 Guide, Advanced and Developers; the design pages move under Developers.
+The guides describe the pad's own operation (the keys, the menu,
+padctl), whether gamepadii is present or not. gamepadii's documentation
+links to them (owner: "our docs should focus on operation regardless
+gamepadii's presence").
 Extras becomes M6, the WebUSB page M7, and the kiosk and lockdown modes
 M8. Older entries use the old numbers.
 
