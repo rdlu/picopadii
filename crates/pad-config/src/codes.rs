@@ -447,6 +447,13 @@ impl InputMode {
     pub const ALL: [InputMode; 7] =
         [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::SwitchPro, Self::XInputPlus];
 
+    /// The order in which a list shows the modes to the user: from the
+    /// best supported and recommended to the least (owner, 2026-10-30).
+    /// Learn mode is not in it: it is a tool mode. The codes do not
+    /// follow this order; [`Self::ALL`] is in the order of the codes.
+    pub const MENU_ORDER: [InputMode; 6] =
+        [Self::XInputPlus, Self::SwitchPro, Self::XInput, Self::Hid, Self::Keyboard, Self::Switch];
+
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.
     pub const fn key(self) -> &'static str {

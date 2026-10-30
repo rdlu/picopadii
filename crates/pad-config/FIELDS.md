@@ -310,6 +310,11 @@ lists send it too. The rules:
 | 5 | `SwitchPro` | `057E:2009` | `switch-pro` |
 | 6 | `XInputPlus` | `1209:0005` (a test PID, provisional) | `xinput-plus` |
 
+The table is in the order of the codes (`InputMode::ALL`). A list for
+the user shows the modes in `InputMode::MENU_ORDER` (owner,
+2026-10-30): `xinput-plus`, `switch-pro`, `xinput`, `hid`, `keyboard`,
+`switch`. Learn mode is not in it.
+
 ### SocdCode
 
 | Code | Name | Key |
