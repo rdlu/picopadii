@@ -84,12 +84,11 @@ host:
 
 **Open owner decisions.**
 
-1. **The boot key.** B1 is HORI, B2 XInput, B3 HID, R2 keyboard, R3
-   learn. The Switch Pro mode has no boot key until the owner picks
-   one; the mode picker and the profile's mode reach it. *(Proposal:
-   none; Switch players pick it once as the default.)*
-2. **The name on the OLED** (6 characters at most): `SwPro`? And does
-   `Switch` stay the HORI mode's name?
+1. *Decided (owner, 2026-10-30):* **the boot key** is B1. The HORI
+   mode moves to L2; it can go later if the Switch Pro keeps working
+   well.
+2. *Decided (owner, 2026-10-30):* **the name on the OLED** is `SwPro`,
+   and `Switch` stays the HORI mode's name.
 3. **The serial number string.** The capture's `000000000001`, or the
    channel's mark (`PADP…`) so that padctl and gamepadii find the pad
    before any request. The console may not care; to test.
@@ -161,8 +160,9 @@ XInput++: a Windows mode (decided 2026-10-27). *Correction
 subclass `5D`, protocol `01` (its entry for the Ardwiino pads), so it
 binds XInput++'s interface 0 on Linux too.
 
-**Open owner decisions.** The boot key and the OLED name of XInput++.
-When the config identity is used (a boot mode only, or a menu entry).
+**Open owner decisions.** When the config identity is used (a boot
+mode only, or a menu entry). *Decided (owner, 2026-10-30):* XInput++'s
+boot key is R1, and its OLED name is `XIn++`.
 
 **Hardware round steps:** in the [M4 rounds](m4-rounds.md) page (the
 XInput++ round, Windows).
@@ -367,25 +367,27 @@ the summary ([2026-10-30](decisions.md#2026-10-30)).
   the identity: `Restart { into: ConfigIdentity }` still answers
   `NotSupported`.
 
+**Decided** (owner, 2026-10-30):
+
+- **The boot key** of XInput++ is R1 (the factory boot keys in
+  `pad-config`; `pad-rp/src/profile.rs`, `BOOT_KEYS`).
+- **The names:** `XIn++` on the sidebar (`Mode::name`), `XInput++` in
+  the menu lists (`menu::mode_label`); `Xbox` for the XInput mode.
+
 **Provisional choices** (until the owner decides; each is one line to
 change):
 
-1. **No boot key** for XInput++ (`pad-rp/src/profile.rs`, `BOOT_KEYS`).
-   The mode comes from `padctl mode xinput-plus`, the menu, and
-   `default_mode`.
-2. **The names:** `XIn++` on the sidebar (`Mode::name`), `XInput++` in
-   the menu lists (`menu::mode_label`); `Xbox` for the XInput mode.
-3. **The PID** `1209:0005` (a test PID; a real PID before a public
+1. **The PID** `1209:0005` (a test PID; a real PID before a public
    release).
-4. **Two interfaces only:** no headset, module or security interface.
+2. **Two interfaces only:** no headset, module or security interface.
    Under usbccgp each one would be a child device with no driver. If
    xusb22 wants one of them, it goes after the gamepad, and the vendor
    interface moves.
-5. **The product string** `picopadii XInput` (the pad shows `picopadii
+3. **The product string** `picopadii XInput` (the pad shows `picopadii
    (S16) XInput`), no serial, `bcdDevice` 1.00, the capture's 500 mA
    and remote wakeup.
-6. **XInput++ is last in the menu lists** (the order of the codes).
-7. **The config identity is not used yet** (the open owner decision
+4. **XInput++ is last in the menu lists** (the order of the codes).
+5. **The config identity is not used yet** (the open owner decision
    above). Its subclass `0x71`, its string, its endpoints and its
    product string `picopadii Config` are provisional too.
 
@@ -434,28 +436,32 @@ log has the summary ([2026-10-30](decisions.md#2026-10-30)).
   checks it through hid-nintendo (the kernel does the handshake first).
   Not run yet: it needs `mise run vpad-test`.
 
+**Decided** (owner, 2026-10-30):
+
+- **The boot key** of the Switch Pro is B1 (the factory boot keys in
+  `pad-config`; `pad-rp/src/profile.rs`, `BOOT_KEYS`). The HORI mode
+  moved to L2.
+- **The names:** `SwPro` on the sidebar (`Mode::name`), `Switch Pro`
+  in the menu lists (`menu::mode_label`). Both fit the 8 px fonts of
+  DOS and Commodore (screen-preview). `Switch` stays the HORI mode's
+  name.
+
 **Provisional choices** (until the owner decides; each is one line to
 change):
 
-1. **No boot key.** The mode comes from `padctl mode switch-pro`, the
-   menu's Input mode and Default mode, and `default_mode`
-   (`pad-rp/src/profile.rs`, `BOOT_KEYS`; the factory boot keys in
-   `pad-config`).
-2. **The names:** `SwPro` on the sidebar (`Mode::name`), `Switch Pro`
-   in the menu lists (`menu::mode_label`). Both fit the 8 px fonts of
-   DOS and Commodore (screen-preview). `Switch` stays the HORI mode's
-   name.
-3. **The serial** is the mark `PADP` (`switch_pro::SERIAL`), so padctl
+1. **The serial** is the mark `PADP` (`switch_pro::SERIAL`), so padctl
    and gamepadii find the pad before a request. The alternative is the
    capture's `000000000001` (`switch_pro::CAPTURE_SERIAL`); then
    pad-client's `verdict` must probe the Switch Pro, as the HORI pad.
-4. **The report rate:** the capture's 8 ms `bInterval`; the pad sends
+2. **The report rate:** the capture's 8 ms `bInterval`; the pad sends
    a fresh report at each poll. The alternative is 1 ms (the
    descriptor's two endpoints; `REFRESH_US` becomes 0 by itself).
-5. **The Bluetooth address:** from the flash's unique ID, with the
+3. **The Bluetooth address:** from the flash's unique ID, with the
    locally administered bit (`switch_pro::address_from_uid`). The
    RP2350 has no unique-ID read: its address is `02:00:00:00:00:00`.
-6. **The HORI mode** stays as it is, with its boot key B1.
+4. **The HORI mode** stays as it is, with its boot key L2 since
+   2026-10-30 (B1 before). It can go later if the Switch Pro keeps
+   working well (owner, 2026-10-30).
 
 ## As built (part A, host side, 2026-10-30)
 
@@ -496,12 +502,12 @@ timers. The firmware does not use it yet.
 
 ## Order
 
-1. Part A: the host side (built), then the wiring with the wire change,
+5. Part A: the host side (built), then the wiring with the wire change,
    then a Linux check with `hid-nintendo`, then the Switch round.
    The owner's 8BitDo captures can come at any time; they replace the
    RE notes' values.
-2. Part C (XInput++ built; the config identity's descriptors on the
+6. Part C (XInput++ built; the config identity's descriptors on the
    host), then its Windows round. Part D in parallel (host only until
    the restore round).
-3. Part B when the research shows the protocol (a Switch 2 round).
-4. Parts E, F and G as the owner wants them; they need no console.
+7. Part B when the research shows the protocol (a Switch 2 round).
+8. Parts E, F and G as the owner wants them; they need no console.

@@ -76,8 +76,8 @@ record (see pad-proto).
   `BrightnessDown`, L2 `BrightnessUp`, UP2 `InputMode`, LEFT
   `SocdCycle`, DOWN `DpadCycle`, RIGHT `LedsToggle`, UP
   `LedEffectCycle`, R3 `ZenCycle`.
-- Factory boot keys: B1 switch, B2 xinput, B3 hid, R2 keyboard, R3
-  learn. One boot key held at plug-in picks its mode; none or several
+- Factory boot keys (2026-10-30): B1 switch-pro, B2 xinput, B3 hid,
+  L2 switch, R1 xinput-plus, R2 keyboard, R3 learn. B4 is free. One boot key held at plug-in picks its mode; none or several
   give `default_mode`.
 
 ## Profile

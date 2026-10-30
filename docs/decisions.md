@@ -20,6 +20,22 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**New factory boot keys: B1 Switch Pro, L2 HORI, R1 XInput++** (owner;
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
+[M4 plan](m4-plan.md))
+
+- The factory boot keys are B1 Switch Pro, B2 XInput, B3 HID, L2 HORI
+  (`switch`), R1 XInput++, R2 keyboard, R3 learn. B4 stays free.
+- The HORI mode can go later, if the Switch Pro keeps working well.
+- The names `SwPro`, `XIn++` and `Xbox` are no longer provisional.
+- A wire change: the factory global record (field 10) has seven
+  entries. The fixtures `factory-global-s16.cbor` and
+  `global-leds-split-s16.cbor` changed; gamepadii needs the new commit.
+- A global record saved with the boot keys in full (before the sparse
+  saves; the fixtures `global-s16-before-leds.cbor` and
+  `global-s16-before-split.cbor`) keeps B1 as the HORI mode. L2 and R1
+  come from the factory set there.
+
 **The Switch Pro identity works on the Switch 1 and the Switch 2** (owner's round)
 
 On build f784b73 the owner played Super Smash Bros. Ultimate on a

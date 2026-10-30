@@ -143,8 +143,8 @@ take less. RAM does not change. The stack frames do not change
 ### Steps
 
 1. Flash the build. Pick XInput++: `padctl mode xinput-plus`, or the
-   menu's Input mode (`XInput++`, the last line). It has no boot key
-   (provisional). The sidebar shows `XIn++`.
+   menu's Input mode (`XInput++`, the last line), or hold R1 at
+   plug-in (the boot key since 2026-10-30). The sidebar shows `XIn++`.
 2. Linux first: `lsusb -v -d 1209:0005` shows class 0, two interfaces
    (`FF/5D/01` and `FF/70/02`), no serial. `dmesg`: xpad
    binds interface 0. `evtest`: each button and the D-pad. `padctl

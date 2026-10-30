@@ -189,8 +189,12 @@ fn the_owners_saved_global_still_runs_pressed() {
     assert_eq!(GlobalRecord { schema: None, ..sparse }.resolve(&S16).unwrap(), g);
 
     // The factory record of before the split: "From profile", Pressed.
+    // It has the M1 boot keys in full, so its B1 stays the HORI mode
+    // over the factory Switch Pro (2026-10-30).
     let old = decode_section::<GlobalRecord>(&fixture("global-s16-before-split.cbor")).unwrap();
-    assert_eq!(old.resolve(&S16).unwrap(), factory_global(&S16));
+    let mut want = factory_global(&S16);
+    want.boot_keys.set(keys::B1, Some(InputMode::Switch)).unwrap();
+    assert_eq!(old.resolve(&S16).unwrap(), want);
 }
 
 #[test]

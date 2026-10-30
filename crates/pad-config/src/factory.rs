@@ -71,11 +71,14 @@ const QUICK: [(KeyId, QuickFn); 10] = [
     (keys::R3, QuickFn::ZenCycle),
 ];
 
-/// The boot keys (§7.4, built in M1).
-const BOOT_KEYS: [(KeyId, InputMode); 5] = [
-    (keys::B1, InputMode::Switch),
+/// The boot keys (§7.4; built in M1, the Switch Pro, HORI and XInput++
+/// keys from the owner, 2026-10-30).
+const BOOT_KEYS: [(KeyId, InputMode); 7] = [
+    (keys::B1, InputMode::SwitchPro),
     (keys::B2, InputMode::XInput),
     (keys::B3, InputMode::Hid),
+    (keys::L2, InputMode::Switch),
+    (keys::R1, InputMode::XInputPlus),
     (keys::R2, InputMode::Keyboard),
     (keys::R3, InputMode::Learn),
 ];

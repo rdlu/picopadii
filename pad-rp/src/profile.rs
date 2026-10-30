@@ -93,24 +93,30 @@ pub const SCAN_US: u64 = 50;
 /// The input mode when no boot key is held.
 pub const DEFAULT_MODE: Mode = Mode::XInput;
 
-/// The boot keys (proposal, configuration §7.4): hold one key at plug-in
-/// to start in its mode for this boot. The first three are where the
-/// GP2040-CE defaults put the same kinds of mode (B1 Switch, B2 XInput,
-/// B3 the HID mode it calls DInput, R2 keyboard), so a player coming
-/// from the fork keeps the habit. B4 and R1 stay free: the Haute42
-/// defaults use them for PS5 and Xbox One, which are parked. None is S1,
-/// S2, A1 or A2, the keys of the BOOTSEL and panic-test combos, and all
-/// are common keys of the board (every model has them).
+/// The boot keys (configuration §7.4; owner, 2026-10-30): hold one key
+/// at plug-in to start in its mode for this boot. B1 is the Switch Pro,
+/// L2 the HORI pad, R1 XInput++; B4 stays free. B2, B3 and R2 are where
+/// the GP2040-CE defaults put the same kinds of mode (B2 XInput, B3 the
+/// HID mode it calls DInput, R2 keyboard), so a player coming from the
+/// fork keeps the habit. None is S1, S2, A1 or A2, the keys of the BOOTSEL and
+/// panic-test combos, and all are common keys of the board (every model
+/// has them).
 ///
 /// R3 is learn mode. It is outside the eight keys that GP2040-CE reads
-/// at boot (B1–B4, L1, L2, R1, R2), so the platform modes keep all eight
-/// (L1 and L2 are free there too, and stay free for platform modes to
-/// come). It is a thumb key on the S16 and a top-row key on the S13,
-/// so it is not held by accident at plug-in, and it is a common key.
-pub const BOOT_KEYS: [(KeyId, Mode); 5] = [
-    (keys::B1, Mode::Switch),
+/// at boot (B1–B4, L1, L2, R1, R2), so the platform modes keep those
+/// keys (B4 and L1 stay free for platform modes to come). It is a thumb
+/// key on the S16 and a top-row key on the S13, so it is not held by
+/// accident at plug-in, and it is a common key.
+///
+/// The firmware reads the boot keys from the global settings
+/// (`config::boot_key`); this table and [`boot_mode`] are the factory
+/// set that the host tests compare with.
+pub const BOOT_KEYS: [(KeyId, Mode); 7] = [
+    (keys::B1, Mode::SwitchPro),
     (keys::B2, Mode::XInput),
     (keys::B3, Mode::Hid),
+    (keys::L2, Mode::Switch),
+    (keys::R1, Mode::XInputPlus),
     (keys::R2, Mode::Keyboard),
     (keys::R3, Mode::Learn),
 ];

@@ -97,10 +97,13 @@ fn nothing_held_gives_the_default() {
 
 #[test]
 fn each_boot_key_gives_its_mode() {
+    // The owner's set (2026-10-30).
     let want = [
-        (keys::B1, Mode::Switch),
+        (keys::B1, Mode::SwitchPro),
         (keys::B2, Mode::XInput),
         (keys::B3, Mode::Hid),
+        (keys::L2, Mode::Switch),
+        (keys::R1, Mode::XInputPlus),
         (keys::R2, Mode::Keyboard),
         (keys::R3, Mode::Learn),
     ];
@@ -108,12 +111,12 @@ fn each_boot_key_gives_its_mode() {
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
     }
-    // Every mode has a key, but the Switch Pro and XInput++: none until
-    // the owner picks one (provisional, `docs/m4-plan.md` parts A and C).
+    // Every mode has a key.
     for mode in Mode::ALL {
-        let has = BOOT_KEYS.iter().any(|(_, m)| *m == mode);
-        assert_eq!(has, !matches!(mode, Mode::SwitchPro | Mode::XInputPlus), "{mode:?}");
+        assert!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), "{mode:?}");
     }
+    // B4 stays free.
+    assert!(BOOT_KEYS.iter().all(|(k, _)| *k != keys::B4));
 }
 
 #[test]

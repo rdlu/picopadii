@@ -168,8 +168,8 @@ These cost a round or a bug before. Check them in each change.
 - Subagents never touch hardware. A hardware result comes from a
   hardware round, never from a subagent's report.
 - By hand: hold Back + Start at plug-in for BOOTSEL. A key held at
-  plug-in picks the mode for that boot: B1 Switch, B2 XInput, B3 HID,
-  R2 keyboard, R3 learn. The menu (Fn held 3 s) also has BOOTSEL.
+  plug-in picks the mode for that boot: B1 Switch Pro, B2 XInput, B3
+  HID, L2 HORI, R1 XInput++, R2 keyboard, R3 learn. The menu (Fn held 3 s) also has BOOTSEL.
 
 ## Git
 

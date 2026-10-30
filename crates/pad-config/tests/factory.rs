@@ -114,6 +114,21 @@ fn the_quick_functions_of_section_7_4() {
         assert_eq!(g.fn_hold_ms, 3000);
         assert_eq!(g.theme.as_str(), "modern-b");
         assert_eq!(g.default_mode, InputMode::XInput);
-        assert_eq!(g.boot_keys.len(), 5);
+        // The boot keys (owner, 2026-10-30).
+        let b = |k| g.boot_keys.get(k).copied().flatten();
+        assert_eq!(
+            [b(keys::B1), b(keys::B2), b(keys::B3), b(keys::L2), b(keys::R1), b(keys::R2), b(keys::R3)],
+            [
+                Some(InputMode::SwitchPro),
+                Some(InputMode::XInput),
+                Some(InputMode::Hid),
+                Some(InputMode::Switch),
+                Some(InputMode::XInputPlus),
+                Some(InputMode::Keyboard),
+                Some(InputMode::Learn),
+            ]
+        );
+        assert_eq!(b(keys::B4), None, "B4 stays free");
+        assert_eq!(g.boot_keys.len(), 7);
     }
 }

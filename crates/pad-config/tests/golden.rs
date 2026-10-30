@@ -4,7 +4,9 @@
 //! favourites, field 8 has 9 entries); again in round 15 (2026-10-27):
 //! the zen cycle (quick code 12) on R3, field 8 has 10 entries; again
 //! on 2026-10-28: the factory LED brightness (field 5) is 67, not 37
-//! (the brightness became a perceived level, the light stays the same).
+//! (the brightness became a perceived level, the light stays the same);
+//! again on 2026-10-30: the factory boot keys (field 10 has 7 entries:
+//! B1 switch-pro, L2 switch, R1 xinput-plus; owner's decision).
 //! A change in the encoding fails here; a deliberate one
 //! rewrites the fixtures with `PAD_CONFIG_BLESS=1 cargo test -p
 //! pad-config --test golden` and is reviewed as a wire change (gamepadii
@@ -134,7 +136,9 @@ fn profile_with_leds() {
 /// a setting; and its brightness of 37: the factory brightness is 67
 /// since 2026-10-28 (a perceived level). Its favourites (B3, B4, R1, L1 → slots 0–3) stay in the
 /// quick table: the factory table has none since round 9, and the
-/// firmware ignores them.
+/// firmware ignores them. It has the M1 boot keys in full, so its B1
+/// stays the HORI mode over the factory Switch Pro (2026-10-30); the
+/// keys it does not name (L2, R1) come from the factory set.
 #[test]
 fn the_global_section_before_the_led_fields() {
     use pad_boards::haute42_cosmox::keys;
@@ -147,6 +151,7 @@ fn the_global_section_before_the_led_fields() {
     for (slot, k) in [keys::B3, keys::B4, keys::R1, keys::L1].into_iter().enumerate() {
         want.quick.set(k, QuickFn::Favorite(slot as u8)).unwrap();
     }
+    want.boot_keys.set(keys::B1, Some(InputMode::Switch)).unwrap();
     assert_eq!(rec.resolve(&S16).unwrap(), want);
 }
 

@@ -409,9 +409,12 @@ fn the_input_mode_picker() {
     press(&mut l, &mut cfg, keys::UP2);
     assert_eq!(l.page, Some(Page::Picker));
     // The labels: each boot key's mode, the running one marked; no learn.
-    assert_eq!(label(&l, &cfg, Mode::XInput, keys::B1), ("Switch", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::B1), ("SwPro", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::B2), ("Xbox", true));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::B3), ("HID", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::B4), ("", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::L2), ("Switch", false));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::R1), ("XIn++", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R2), ("Kbd", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R3), ("", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::UP2), ("", false), "no pending mode: no apply now");
@@ -424,7 +427,7 @@ fn the_input_mode_picker() {
     }
     // Another mode: a restart in it, picked (it becomes the default).
     let out = press(&mut l, &mut cfg, keys::B1);
-    assert_eq!(out.restart, Some(Restart { mode: Mode::Switch, picked: true }));
+    assert_eq!(out.restart, Some(Restart { mode: Mode::SwitchPro, picked: true }));
     assert!(!l.is_open());
     assert!(!cfg.unsaved(), "the restart's hand-off sets the default");
     // The running mode: the default mode in RAM, no restart; a go key.

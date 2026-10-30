@@ -270,8 +270,8 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
 
 - **The boot key is R3** (hold it at plug-in). R3 is outside the eight
   keys that GP2040-CE reads at boot (B1–B4, L1, L2, R1, R2), so all
-  eight stay for platform modes (B4 and R1 are Haute42's PS5 and Xbox
-  One, parked; L1 and L2 are free for modes to come). It is a thumb key
+  eight stay for platform modes (since 2026-10-30 L2 is HORI and R1
+  XInput++; B4 and L1 are free for modes to come). It is a thumb key
   on the S16 and a top-row key on the S13, so it is not held by accident,
   and it is a common key of the board.
 - **The learn identity** (`pad_identity::learn`): `1209:0003`, "picopadii

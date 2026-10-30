@@ -825,7 +825,7 @@ pending mode at once.
 
 As built (M2 part D, 2026-10-26): the mode is field 9 of the profile
 record. The boot keys and the default mode come from the global section
-(the factory ones are M1's). Several boot keys held at once count as
+(the factory ones are M1's, changed on 2026-10-30). Several boot keys held at once count as
 none, so the profile's mode decides; after a crash reset no boot key is
 read. A profile with no mode never makes a pending mode (it runs in any
 mode), so a boot key choice on such a profile shows nothing. The
@@ -844,32 +844,40 @@ active profile is in RAM); unsaved global changes stay.
 
 **Boot keys** (decided 2026-10-25, built in M1, `pad-rp/src/profile.rs`;
 since M2 part D read from the global section, with these as the factory
-default). Hold one key while you plug in the pad; the pad starts in that
+default; the Switch Pro, HORI and XInput++ keys from the owner,
+2026-10-30). Hold one key while you plug in the pad; the pad starts in that
 mode for this boot. With no key held, the pad starts in the starting
 profile's mode, else the global default mode (XInput by default).
 
 | Key (Xbox / PS name) | Input mode | USB ID |
 |---|---|---|
-| B1 (A / Cross) | Switch (HORI) | `0F0D:0092` |
+| B1 (A / Cross) | Switch Pro (since 2026-10-30; HORI before) | `057E:2009` |
 | B2 (B / Circle) | XInput | `045E:028E` |
 | B3 (X / Square) | HID gamepad | `1209:0001` |
+| L2 (LT / L2) | Switch (HORI; since 2026-10-30) | `0F0D:0092` |
+| R1 (RB / R1) | XInput++ (since 2026-10-30) | `1209:0005` |
 | R2 (RT / R2) | keyboard | `1209:0002` |
 | R3 (decided 2026-10-25) | learn (button *n* is GPIO *n*, for the learn wizard, §6.7) | `1209:0003` |
 
-- B1, B2 and B3 are where the GP2040-CE defaults put the same kinds of
-  mode (B1 Switch, B2 XInput, B3 the HID mode that GP2040-CE calls
-  DInput), and R2 is its keyboard key. A player who comes from the fork
-  keeps the habit.
-- B4 and R1 stay free: the Haute42 defaults use them for PS5 and Xbox
-  One, which are parked (§5).
+- B1 is the Switch Pro, the Switch mode for most players. The HORI mode
+  moved to L2; it can go later if the Switch Pro keeps working well
+  (owner, 2026-10-30).
+- B2 and B3 are where the GP2040-CE defaults put the same kinds of mode
+  (B2 XInput, B3 the HID mode that GP2040-CE calls DInput), and R2 is
+  its keyboard key. A player who comes from the fork keeps the habit.
+- R1 is XInput++. B4 stays free (the Haute42 defaults use it for PS5,
+  which is parked, §5).
 - R3 is learn mode: it is outside the eight keys that GP2040-CE reads at
-  boot (B1–B4, L1, L2, R1, R2), so the platform modes keep all eight (L1
-  and L2 stay free for modes to come), and a thumb key (a top-row key on
-  the S13) is not held by accident at plug-in.
+  boot (B1–B4, L1, L2, R1, R2), so the platform modes keep those keys
+  (B4 and L1 stay free for modes to come), and a thumb key (a top-row
+  key on the S13) is not held by accident at plug-in.
 - No boot key is S1, S2, A1 or A2. S1 + S2 at plug-in is BOOTSEL (it is
   checked first), and S1 + S2 + A1 and S1 + S2 + A2 are the BOOTSEL and
-  panic-test combos. All five boot keys are common keys of the board, so
-  every model has them.
+  panic-test combos. All seven boot keys are common keys of the board,
+  so every model has them.
+- A global record saved with the boot keys in full (before the sparse
+  saves) keeps its own keys: there B1 stays the HORI mode, and L2 and
+  R1 come from the factory set.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.
 - After a crash reset the boot keys are not read (the keys may still be
@@ -924,8 +932,8 @@ which wins where the two differ.
   profile's setting. A theme key (none by default) cycles the themes.
   Each shows its new value on the OLED for 1.5 s; the change is RAM
   only (the unsaved icon) until A2.
-- *The picker*: each boot key's key shows its mode (B1 Switch, B2
-  XInput, B3 HID, R2 Kbd; not learn mode). The running mode is
+- *The picker*: each boot key's key shows its mode (B1 SwPro, B2 Xbox,
+  B3 HID, L2 Switch, R1 XIn++, R2 Kbd; not learn mode). The running mode is
   underlined; a press on it makes it the default mode in RAM. Another
   mode restarts the pad in it, and makes it the default mode in RAM (A2
   then saves it). With a pending mode, the input mode key reads "Now"
