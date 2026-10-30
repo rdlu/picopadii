@@ -74,6 +74,11 @@ pub struct Descriptors {
     /// ([`crate::config::webusb_platform_capability`]): the config
     /// identity only.
     pub webusb: bool,
+    /// Each interface comes after its own interface association
+    /// descriptor (IAD), a function of one interface with the
+    /// interface's class: the Switch 2 Pro identity. The device class is
+    /// then `EF/02/01` (the IAD ECN; embassy-usb asserts it).
+    pub iads: bool,
 }
 
 impl Descriptors {
@@ -130,6 +135,9 @@ impl Descriptors {
                 }
                 None => 0,
             };
+            if self.iads {
+                w.put(&[8, 0x0B, n as u8, 1, i.class, i.subclass, i.protocol, 0])?;
+            }
             w.put(&[9, 0x04, n as u8, 0, i.endpoints.len() as u8, i.class, i.subclass, i.protocol, string])?;
             for (kind, body) in i.class_descriptors {
                 w.put(&[body.len() as u8 + 2, *kind])?;

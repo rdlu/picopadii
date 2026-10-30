@@ -97,7 +97,7 @@ const LEARN: Interface = Interface {
 };
 
 pub const DESCRIPTORS: Descriptors =
-    Descriptors { device: DEVICE, interfaces: &[LEARN], ms_os_20: None, webusb: false };
+    Descriptors { device: DEVICE, interfaces: &[LEARN], ms_os_20: None, webusb: false, iads: false };
 
 /// Encodes the debounced pins as the 6-byte input report. Pins 48 and up
 /// (none exist) are dropped.

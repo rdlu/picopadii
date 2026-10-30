@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 pad-core.workspace = true
+aes.workspace = true
 
 [lints]
 workspace = true

@@ -87,4 +87,5 @@ pub const DESCRIPTORS: Descriptors = Descriptors {
     interfaces: &[crate::xinput::GAMEPAD, channel::INTERFACE],
     ms_os_20: Some(&MS_OS_20),
     webusb: false,
+    iads: false,
 };

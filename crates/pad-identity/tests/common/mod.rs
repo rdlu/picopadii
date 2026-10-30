@@ -41,6 +41,12 @@ pub fn parse(config: &[u8]) -> Parsed {
                 classes.push(d[5]);
                 endpoint_counts.push(d[4] as usize);
             }
+            // An interface association descriptor (the IAD ECN): before
+            // the interface it names.
+            0x0B => {
+                assert_eq!(len, 8);
+                assert_eq!(d[2] as usize, interfaces.len(), "bFirstInterface");
+            }
             0x05 => {
                 assert_eq!(len, 7);
                 interfaces.last_mut().expect("an endpoint before any interface").3.push(d[2]);

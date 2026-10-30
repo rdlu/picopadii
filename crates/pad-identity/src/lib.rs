@@ -18,6 +18,7 @@ pub mod hid_gamepad;
 pub mod hori;
 pub mod keyboard;
 pub mod learn;
+pub mod switch2_pro;
 pub mod switch_pro;
 pub mod xinput;
 pub mod xinput_plus;

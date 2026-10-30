@@ -269,7 +269,8 @@ const PAD: Interface = Interface {
     ],
 };
 
-pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[PAD], ms_os_20: None, webusb: false };
+pub const DESCRIPTORS: Descriptors =
+    Descriptors { device: DEVICE, interfaces: &[PAD], ms_os_20: None, webusb: false, iads: false };
 
 /// The Switch button bits of bytes 3, 4 and 5 as one little-endian value
 /// (`bluetooth_hid_notes.md`, "Standard input report - buttons"; the
@@ -680,7 +681,7 @@ pub fn encode_state(f: &Frame) -> [u8; 9] {
 /// One stick as two 12-bit values, X then Y, packed in 3 bytes
 /// (`bluetooth_hid_notes.md`, "Stick data": `x = b0 | (b1 & 0xF) << 8`,
 /// `y = b1 >> 4 | b2 << 4`).
-fn stick((x, y): (u16, u16)) -> [u8; 3] {
+pub(crate) fn stick((x, y): (u16, u16)) -> [u8; 3] {
     let x = axis12(x);
     // pad-core's Y grows downwards; the Switch's grows upwards (the
     // kernel negates it for evdev).

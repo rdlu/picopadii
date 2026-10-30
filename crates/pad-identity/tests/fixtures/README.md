@@ -19,6 +19,28 @@ community notes (`src/channel.rs`, `XUSB_COMPATIBLE_ID`). Rewrite them
 on a deliberate change with `PAD_IDENTITY_BLESS=1 cargo test -p
 pad-identity --test channel`.
 
+## Switch 2 Pro (`switch2-pro-ndeadly.bin`, `../switch2_pro.rs`)
+
+`switch2-pro-ndeadly.bin` is 195 bytes: the device descriptor (18) and
+the configuration descriptor (80) of a real Switch 2 Pro Controller,
+`057E:2069`, then its HID report descriptor (97). Design §5.2 has the
+links and the dates.
+
+- **The device and configuration descriptors:** S2, ndeadly's USB
+  capture of a console with a Pro Controller 2
+  (`switch2_controller_research`, `captures/usb/rumble-procon-gccon.pcapng.gz`,
+  Cynthion, Packetry 0.5.0): the console's GET_DESCRIPTOR replies of
+  device address 7, read with `tshark`.
+- **The report descriptor:** S1, `descriptors.md`, "Pro Controller 2",
+  typed from the notes' parsed listing. S2's HID descriptor gives the
+  same length (97).
+
+The command tests (`../switch2_pro.rs`) write S2's commands and the
+real controller's replies by hand, in the console's order. The pairing
+test uses S1's example (`commands.md`, the `15 04` and `15 02` rows;
+`bluetooth_interface.md`). The report tests use S1's `hid_reports.md`
+for the button bits and S2's reports for the bytes it shows.
+
 ## Switch Pro (`switch-pro-tmk.bin`, `../switch_pro.rs`)
 
 `switch-pro-tmk.bin` is 262 bytes: the device descriptor (18), the

@@ -114,4 +114,4 @@ pub const MS_OS_20: [u8; channel::DEVICE_SET_LEN] = channel::ms_os_20_set_device
 
 /// The config identity's device and interface.
 pub const DESCRIPTORS: Descriptors =
-    Descriptors { device: DEVICE, interfaces: &[INTERFACE], ms_os_20: Some(&MS_OS_20), webusb: true };
+    Descriptors { device: DEVICE, interfaces: &[INTERFACE], ms_os_20: Some(&MS_OS_20), webusb: true, iads: false };
