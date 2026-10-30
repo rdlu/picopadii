@@ -11,6 +11,11 @@ owns no PlayStation and no Xbox, so those identities are **parked**: no
 work and no milestone until there is a need (design room only, see
 below).
 
+**Update (owner, 2026-10-30):** the PlayStation and Xbox identities are
+no longer parked. They are M6, console authentication through relays,
+with the wire protocols in [§5.3](console-auth.md). The owner borrows
+or buys the consoles. The PS5's own identity and wireless stay parked.
+
 **The goal of an identity is to work on its host, not to copy another
 firmware.** The test of the XInput identity is Windows (xusb22), Linux
 (xpad) and Steam/SDL, not a byte-for-byte match with GP2040-CE. We use

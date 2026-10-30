@@ -20,6 +20,18 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M6 is console authentication through relays; Extras, WebUSB and kiosk move to M7, M8 and M9** (owner)
+
+The owner: "Let's change the milestone to use this using the relays".
+The PlayStation and Xbox identities leave the parked row. The basis is
+the owner's research page, now `docs/design/console-auth.md` (§5.3).
+Its values come from a reading of GP2040-CE: every value is a claim to
+check with a capture or a console. The order: the USB host port, then
+the PS4 relay, the Xbox 360 (relay and the local XSM3 responder), and
+the Xbox One relay. The owner has a licensed dongle or pad, and borrows
+or buys the consoles. The PS5's own identity and wireless stay parked.
+Older entries use the old milestone numbers.
+
 **M5 is the documentation; the later milestones move up by one** (owner)
 
 The owner: "what is missing on these milestones is the full
