@@ -738,3 +738,23 @@ same. The pad ends in XInput with nothing unsaved.
 
 The refusal of a key that is not on the model (201) cannot occur on
 the S16: all 21 key names are on it. The host tests cover it.
+
+## Results: the game slot and key colours with the owner (2026-10-30, build 81d2a81)
+
+The owner looked at the pad; padctl set each step in RAM only. Global
+brightness was set to 67 % in RAM for the steps (the saved level is 10 %).
+
+| Step | Result |
+|---|---|
+| K2. Rest | pass |
+| K3. Pressed | pass on the second try. With K1's steps (B3 one step down to 60 %, B1 two steps down to 50 %), the owner saw no difference. With the ends (-3 against +3) the difference is clear. One step in the middle of the ladder is hard to see on white |
+| K4. An unlisted key | pass |
+| K5. Over field 14 | pass: "yes, great" |
+| K6. The steps at the ends | pass at 90 % and at 7 % |
+| K7. Zen | pass |
+| K8. The game slot | pass: only B1 and B2 lit, also after the restart in HID |
+| G3. A restart in the menu | pass: back as `1209:0001`, the game slot and its key colours kept, the floppy shown. The unsaved edit of a slot that is not active (slot 1) is dropped, as designed (the overlay does not survive a restart, control channel §) |
+| K9. The global setting | pass |
+| G6. A plug-out clears it | pass: XInput, no game slot, nothing unsaved; every setting as before the round |
+
+M3's hardware steps are all done.

@@ -67,7 +67,9 @@ the flash, `get global` and `get profile 0..3` are the same.
 | 2. `lsusb` | pass: `057e:2009 Nintendo Co., Ltd Switch Pro Controller`, `bcdDevice 2.10` |
 | 2. `dmesg` | pass: the `nintendo` driver binds; "using factory cal" for the left stick, the right stick and the IMU; "assigned player 1 led pattern"; no error |
 | 2. The sticks at rest | pass: `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY` are 0 (range -32767..32767); `HAT0X`/`HAT0Y` 0 |
-| 2. Buttons, `fftest` on the LEDs | wait for the owner |
+| 1. The sidebar | pass (owner): `SwPro` |
+| 2. Buttons | pass: evdev shows all 14 buttons (A, B, X, Y, L, R, ZL, ZR, Minus, Plus, Home, Capture, both stick clicks) and the D-pad's four directions |
+| 2. Rumble on the LEDs | pass (owner): `tools/rumble.py` 100/100 for 3 s |
 | 2. `padctl hello` | **blocked by the host, not the pad**: no access to the USB device node. `70-gamepadii.rules` gives access to 045e:028e, 0f0d:0092 and 1209:0001..4 only. gamepadii owns that rule (`mise run host:udev`); it must add 057e:2009 |
 | 3 to 7 | wait for the owner (the consoles) |
 
