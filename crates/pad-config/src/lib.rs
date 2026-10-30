@@ -48,9 +48,9 @@ pub use keyed::Keyed;
 pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{
     BlinkBy, ColourSet, DEFAULT_LED_SPEED, DEFAULT_RUMBLE_COLOUR, DEFAULT_RUMBLE_SPEED, EffectChoice, EffectSpeed,
-    LedChoice, LedColours, LedEffect, LedPreset, MAX_LED_PRESETS, MAX_LED_SPEED, MAX_RUMBLE_SPEED, OldLedCode,
-    OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord, SolidColour,
-    resolve_leds,
+    KeyColours, KeyLed, LedChoice, LedColours, LedEffect, LedPreset, MAX_LED_PRESETS, MAX_LED_SPEED, MAX_RUMBLE_SPEED,
+    OldLedCode, OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord,
+    SolidColour, key_colours, resolve_leds,
 };
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
@@ -77,6 +77,12 @@ pub const ID_LEN: usize = 24;
 /// Haute42 model has (the S16 has 21).
 pub const MAX_MAP_KEYS: usize = 32;
 
+/// Keys with an entry of their own in a profile's key colours (field
+/// 17). The S16 has 21 keys; a model with more lights the others with
+/// the default entry. 24, not [`MAX_MAP_KEYS`]: the longest profile must
+/// fit [`MAX_PROFILE_LEN`] (decision 2026-10-29).
+pub const MAX_KEY_COLOURS: usize = 24;
+
 /// Keys in a profile's shift layer.
 pub const MAX_SHIFT_KEYS: usize = 16;
 
@@ -85,7 +91,9 @@ pub const MAX_BOOT_KEYS: usize = 8;
 
 /// The largest encoded section of each kind, with every field set and
 /// every list full (the `sizes` tests check them).
-pub const MAX_PROFILE_LEN: usize = 600;
+/// A profile is 1024 bytes since field 17 (2026-10-29; 600 before): the
+/// largest value of the settings storage.
+pub const MAX_PROFILE_LEN: usize = 1024;
 pub const MAX_GLOBAL_LEN: usize = 512;
 pub const MAX_META_LEN: usize = 32;
 pub const MAX_MODEL_LEN: usize = 40;

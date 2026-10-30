@@ -24,6 +24,7 @@
 //! colours with the same look. The brightness stays a global setting
 //! (`led_brightness`); rumble is the profile's [`Rumble`].
 
+pub mod keys;
 pub mod old;
 pub mod rumble;
 
@@ -39,6 +40,7 @@ use minicbor::encode::{self, Encoder, Write};
 use minicbor::{Decode, Encode};
 use pad_boards::Model;
 
+pub use keys::{KeyColours, KeyLed, key_colours};
 pub use old::{OldLedCode, OldLedRef, OldLedSetting};
 pub use rumble::old::RumbleLeds;
 pub use rumble::{

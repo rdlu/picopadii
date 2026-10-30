@@ -199,6 +199,33 @@ rumble-leds = [0] / [1] / [2, rgb] / [3, blink-by] / [4, blink-by] /
 ; A fast effect runs at the effect speed 100 + 150 * speed / 100 (100 at
 ; 0, 175 at 50, 250 at 100: faster than any normal effect).
 rumble-speed = uint .le 100
+;
+; A profile's own key colours (owner, 2026-10-29): the profile record's
+; field 17 is key-colours (not set: field 14's colours only). It paints
+; over field 14: for each key and each part, the key's entry, else the
+; default entry (0), else field 14's colours (or the global fallback
+; colours when 14 is not set) with no step. The pressed colour falls
+; back the same way, then to field 14's pressed look. The rgb 0x000000
+; is off: a dark key that no step and no effect lights. A step moves
+; along the brightness ladder (0 1 7 10 15 20 30 40 ... 100) from the
+; global brightness; it stops at 1 and at 100, and 0 stays off. Zen
+; ignores the steps. The global field 16 (colours for every profile)
+; hides field 17 as it hides 14. Errors: a step out of -3..3 or an rgb
+; over 24 bits is 203, a key not on the model 201, a key twice 202; the
+; path numbers the parts: profile[n].key_colours.1.3[4] (key 4's part
+; 3), profile[n].key_colours.0.0 (the default entry's part 0).
+key-colours = {
+  ? 0: key-led,               ; default: every key that is not listed
+  ? 1: { * uint => key-led }, ; key ID => entry, at most 24 keys
+  extra
+}
+key-led = {
+  ? 0: rgb,                   ; rest colour 0xRRGGBB (0x000000: off)
+  ? 1: -3..3,                 ; rest brightness, in ladder steps
+  ? 2: rgb,                   ; pressed colour (0x000000: off)
+  ? 3: -3..3,                 ; pressed brightness, in ladder steps
+  extra
+}
 
 ; An effect (0-15) and a colour set (16 and up): two code ranges that
 ; never meet, so an old value holds either (old-led-code).
@@ -216,12 +243,12 @@ old-led-ref = [0, old-led-code] / [1, slot]                 ; built-in, custom p
 old-led-setting = [0] / [1, old-led-code] / [2, slot]       ; from profile, built-in, custom
 rgb = uint .le 16777215                            ; 0xRRGGBB
 ; Key ID => colour, at most 32 keys.
-key-colours = { * uint => rgb }   ; the key IDs are u8 (a validator quirk keeps uint here)
+preset-colours = { * uint => rgb }   ; the key IDs are u8 (a validator quirk keeps uint here)
 ; The bytes of section [6, n]: colours only since M3's split.
 led-preset = {
   ? 0: u16,                   ; schema
   ? 1: name,
-  ? 2: key-colours,           ; a key not named is dark
+  ? 2: preset-colours,        ; a key not named is dark
   ? 3: led-effect,            ; old, unused: for an old [1, slot]; not set: static
   ? 4: uint .le 100,          ; old, unused: its speed, percent; not set: 50
   ? 5: rgb,                   ; the colour under a pressed key; not set: a lighter tint

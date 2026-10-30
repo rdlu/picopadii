@@ -125,6 +125,7 @@ fn known_fields_match_the_records() {
         led_colours: Some(LedColours::Default),
         rumble_speed: Some(80),
         rumble: Some(RumbleRecord::default()),
+        key_colours: Some(KeyColours::default()),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
@@ -303,4 +304,18 @@ fn an_unknown_rumble_leds_code_is_listed() {
     // {12: [2, 0x40C0B0]}
     let b = [0xA1, 0x0C, 0x82, 0x02, 0x1A, 0x00, 0x40, 0xC0, 0xB0];
     assert!(paths(SectionRef::GameSlot, &b).is_empty());
+}
+
+/// A key colour step out of range (field 17, 2026-10-29): `203
+/// OutOfRange`, and the longest path fits the wire's 32 bytes uncut.
+#[test]
+fn a_key_colour_step_out_of_range() {
+    let mut keys = KeyMap::new();
+    keys.set(pad_boards::KeyId(20), KeyLed::NONE.with_pressed_brightness(Some(-4))).unwrap();
+    let rec = ProfileRecord { key_colours: Some(KeyColours { default: None, keys: Some(keys) }), ..Default::default() };
+    let e = rec.resolve(Slot::Stored(15), &S16).unwrap_err();
+    let w = Error::from_config(&e);
+    assert_eq!(w.code(), Some(Code::OutOfRange));
+    assert_eq!(w.path, WireText::new("profile[15].key_colours.1.3[20]"));
+    assert_eq!(w.text, WireText::new("out of range (-3 to 3)"));
 }

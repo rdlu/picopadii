@@ -48,6 +48,13 @@ fn large_game() -> Profile {
         colour: RumbleColour::Exact(Rgb(0xFF_FFFF)),
         blink_by: BlinkBy::Depth,
     };
+    // Field 17: every key with all four parts, and the default entry.
+    let full = KeyLed::new(Some(Rgb(0xFF_FFFF)), Some(-3), Some(Rgb(0xFF_FFFF)), Some(3));
+    let mut keys = KeyMap::new();
+    for k in MODEL.keys.iter().take(MAX_KEY_COLOURS) {
+        let _ = keys.set(k.id, full);
+    }
+    p.key_colours = Some(KeyColours { default: Some(full), keys: Some(keys) });
     p
 }
 
@@ -73,6 +80,17 @@ fn the_game_slot_comes_back() {
     let r = handoff::read(&rec).unwrap();
     assert_eq!(r.parts, [None, None, None], "the game slot is not an unsaved section");
     assert!(r.game.is_some());
+    assert_eq!(handoff::game(&r, &MODEL), Some(game));
+}
+
+/// A game slot's own key colours (field 17) come back after a restart.
+#[test]
+fn the_game_slot_keeps_its_key_colours() {
+    let cfg = Config::factory(&MODEL);
+    let game = large_game();
+    assert!(game.key_colours.is_some());
+    let rec = with_game(&cfg, Some(&game), H);
+    let r = handoff::read(&rec).unwrap();
     assert_eq!(handoff::game(&r, &MODEL), Some(game));
 }
 
@@ -227,7 +245,7 @@ fn the_largest_sections_fit() {
 fn the_size_rule() {
     assert_eq!(handoff::DATA_LEN, MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN + MAX_PROFILE_LEN);
     assert_eq!(handoff::GAME_LEN, MAX_PROFILE_LEN);
-    assert_eq!(LEN, 20 + 512 + 32 + 600 + 600);
+    assert_eq!(LEN, 20 + 512 + 32 + 1024 + 1024);
     for (file, origin) in [("memory-rp2040.x", "0x20040100"), ("memory-rp235x.x", "0x20080100")] {
         let x = std::fs::read_to_string(format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let want = format!("HANDOFF : ORIGIN = {origin}, LENGTH = {}", handoff::REGION_LEN);

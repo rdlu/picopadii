@@ -34,8 +34,8 @@ the code.
 |---|---|---|---|---|
 | Global | `[0]` | `0x02` | `GlobalRecord` | 512 B |
 | Profile meta, slot *n* | `[1, n]` | `0x20 + n` | `ProfileMetaRecord` | 32 B |
-| Profile, slot *n* | `[2, n]` | `0x10 + n` | `ProfileRecord` | 600 B |
-| Game slot | `[3]` | none (RAM only) | `ProfileRecord` | 600 B |
+| Profile, slot *n* | `[2, n]` | `0x10 + n` | `ProfileRecord` | 1024 B |
+| Game slot | `[3]` | none (RAM only) | `ProfileRecord` | 1024 B |
 | Model ID | `[5]` | `0x01` | `ModelRecord` | 40 B |
 | LED preset, slot *n* | `[6, n]` | `0x30 + n` | `LedPresetRecord` | 320 B |
 
@@ -103,6 +103,7 @@ The same record for a stored slot and for the game slot.
 | 14 | `led_colours` | LedColours | slot 0–15 | the global fallback | 2026-10-28 |
 | 15 | `rumble_speed` | `u8` | 0–100 % | `50` | 2026-10-28 |
 | 16 | `rumble` | the parts below | known codes on a write | Blink, no colour, Both | 2026-10-29 |
+| 17 | `key_colours` | the parts below | ≤ 24 keys | field 14's colours only | 2026-10-29 |
 
 - `mode` is read only at plug-in, when no boot key is held.
 - `shift`: Fn + a key with no entry, or with `[3]`, toggles that key's
@@ -141,6 +142,58 @@ set", and never both 1 and 2.
 - **The parameters** of each effect are in the table RumbleEffect
   below, and in `ListChoices` (`params`). Fire and Glacier melt use
   their own palette and ignore the colour.
+
+## Profile field 17: key_colours
+
+A profile's own key colours (2026-10-29): a colour and a brightness
+step for each key, at rest and pressed. A game profile carries its
+colours here, so it does not need a stored LED preset.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `default` | an entry (below) | | every key that is not listed | 2026-10-29 |
+| 1 | `keys` | key map → an entry | ≤ 24 keys, keys of the model | no keys | 2026-10-29 |
+
+## A key colour entry
+
+Each part is optional.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `rest` | rgb | 24 bits; `0x000000` is off | the fallback (below) | 2026-10-29 |
+| 1 | `rest_brightness` | int | -3 to 3 steps | no step | 2026-10-29 |
+| 2 | `pressed` | rgb | 24 bits; `0x000000` is off | the fallback (below) | 2026-10-29 |
+| 3 | `pressed_brightness` | int | -3 to 3 steps | no step | 2026-10-29 |
+
+- **The fallback**, for each key and each part: the key's entry, then
+  the default entry, then the profile's colours (field 14, or the
+  global `colours_fallback` when field 14 is not set) with no step.
+  Field 17 paints over field 14; both can be set. The pressed colour
+  falls back the same way: then the pressed look of field 14's colours
+  (white for the default colours, a preset's `pressed`, a clear shell's
+  glow, else a lighter tint of the key's colour).
+- **Off.** The colour `0x000000` is off: the key is dark. A step does
+  not light it, and the effects keep it dark (the rainbow too). A
+  pressed part that is off keeps the key dark under a press.
+- **A brightness step** moves along the brightness ladder (0, 1, 7,
+  10, 15, 20, 30, 40 … 100 %) from the global `led_brightness`: +1 is
+  the next step up. A step stops at the lowest step above 0 and at
+  100. A global brightness of 0 stays off, and the zen mode ignores
+  the steps.
+- **The global setting** "colours for every profile" (global field 16)
+  hides field 17, as it hides field 14. The effect still comes from
+  field 13 (or the global setting).
+- **Errors** (on a write and on a load): a colour over 24 bits is `203
+  OutOfRange`; a step outside -3 to 3 is `203 OutOfRange`; a key that
+  the model does not have is `201 KeyNotOnModel`; a key twice is `202
+  KeySetTwice`. The path names the parts by their numbers, then the
+  key ID, because a wire path has at most 32 bytes:
+  `profile[n].key_colours.1.3[4]` is key 4's pressed brightness,
+  `profile[n].key_colours.0.0` the default entry's rest colour, and
+  `profile[n].key_colours.1[4]` key 4 itself. A step that does not fit
+  an `i8` does not decode: `213 BadRecord`.
+- **One encoding.** The pad drops an empty entry and an empty part, so
+  the profile hash is the same for the same colours.
 
 ## Profile meta
 

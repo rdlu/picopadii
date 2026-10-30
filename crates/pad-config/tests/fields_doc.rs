@@ -147,6 +147,7 @@ fn full_profile() -> ProfileRecord {
         led_colours: Some(LedColours::Default),
         rumble_speed: Some(50),
         rumble: Some(RumbleRecord::default()),
+        key_colours: Some(KeyColours::default()),
     }
 }
 
@@ -222,6 +223,19 @@ fn rumble_parts() {
     let d = Rumble::DEFAULT;
     let defaults = [(0, diag_of(&d.effect)), (3, diag_of(&d.blink_by))];
     check_record("## Profile field 16: rumble", fields(&full), &defaults);
+}
+
+/// The parts of the profile's field 17 and of each entry (owner,
+/// 2026-10-29).
+#[test]
+fn key_colour_parts() {
+    let led = KeyLed::new(Some(Rgb(0)), Some(0), Some(Rgb(0)), Some(0));
+    check_record(
+        "## Profile field 17: key_colours",
+        fields(&KeyColours { default: Some(led), keys: Some(KeyMap::new()) }),
+        &[],
+    );
+    check_record("## A key colour entry", fields(&led), &[]);
 }
 
 #[test]

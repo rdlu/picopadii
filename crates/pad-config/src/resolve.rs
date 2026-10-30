@@ -23,7 +23,9 @@ use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
 use crate::keymap::{KeyBits, KeyMap, KeySet};
 use crate::leds::old::old_ref_for;
-use crate::leds::{DEFAULT_RUMBLE_SPEED, EffectChoice, LedColours, MAX_RUMBLE_SPEED, OldLedRef, OldLedSetting, Rumble};
+use crate::leds::{
+    DEFAULT_RUMBLE_SPEED, EffectChoice, KeyColours, LedColours, MAX_RUMBLE_SPEED, OldLedRef, OldLedSetting, Rumble,
+};
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::WireText;
@@ -109,6 +111,9 @@ pub struct Profile {
     /// The rumble speed, percent, 0–100 (round 20): the blink rates and
     /// the fast effect's speed.
     pub rumble_speed: u8,
+    /// The profile's own key colours (field 17), over `led_colours`;
+    /// `None`: not set. See [`crate::leds::keys`].
+    pub key_colours: Option<KeyColours>,
 }
 
 /// The four special keys (round 12, owner 2026-10-26): Start, Select
@@ -517,6 +522,9 @@ impl ProfileRecord {
             }
             p.rumble_speed = v;
         }
+        if let Some(k) = &self.key_colours {
+            p.key_colours = k.resolve(s, model)?;
+        }
         Ok(p)
     }
 }
@@ -621,6 +629,9 @@ impl Profile {
             // Unset at the default (Blink, no colour, Both): the factory
             // record and its hash are as before the field.
             rumble: differs(self.rumble, Rumble::DEFAULT).map(Rumble::to_record),
+            // Unset stays unset: the factory record and its hash are as
+            // before the field.
+            key_colours: self.key_colours.clone(),
         }
     }
 
@@ -650,6 +661,8 @@ impl Profile {
             rumble_leds: None,
             rumble_speed: differs(self.rumble_speed, d.rumble_speed),
             rumble: differs(self.rumble, d.rumble).map(Rumble::to_record),
+            // The factory profile has none.
+            key_colours: self.key_colours.clone(),
         }
     }
 

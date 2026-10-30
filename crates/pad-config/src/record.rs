@@ -14,7 +14,9 @@
 
 use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::{KeyMap, KeySet};
-use crate::leds::{EffectSpeed, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord};
+use crate::leds::{
+    EffectSpeed, KeyColours, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord,
+};
 use crate::text::WireText;
 use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
 use minicbor::{Decode, Encode};
@@ -205,6 +207,11 @@ pub struct ProfileRecord {
     /// (`RumbleRecord`). Not set: Blink, no colour, Both.
     #[n(16)]
     pub rumble: Option<RumbleRecord>,
+    /// The profile's own key colours (owner, 2026-10-29): a colour and a
+    /// brightness step per key, at rest and pressed, over the colours of
+    /// field 14 (`leds::keys`). Not set: field 14's colours only.
+    #[n(17)]
+    pub key_colours: Option<KeyColours>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). Since
@@ -267,7 +274,7 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble);
+            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble, key_colours);
     }
 }
 

@@ -78,6 +78,9 @@ const _: () = assert!(REGION.start == pad_store::RP2040_REGION.start && REGION.e
 #[cfg_attr(not(feature = "storage-test"), allow(dead_code, reason = "only the storage test uses it"))]
 pub const TEST_KEY: Key = 0xFFFE;
 const _: () = assert!(TEST_KEY > u8::MAX as Key);
+/// Every section fits one value of the storage (a profile is 1024 bytes
+/// since field 17, 2026-10-29).
+const _: () = assert!(pad_config::MAX_SECTION_LEN <= MAX_VALUE);
 
 /// The flash program unit: one step programs at most this, inside one
 /// flash page.

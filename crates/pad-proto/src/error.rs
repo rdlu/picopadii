@@ -252,7 +252,7 @@ pub const fn config_code(kind: ErrorKind) -> Code {
     match kind {
         ErrorKind::KeyNotOnModel => Code::KeyNotOnModel,
         ErrorKind::KeySetTwice => Code::KeySetTwice,
-        ErrorKind::OutOfRange { .. } => Code::OutOfRange,
+        ErrorKind::OutOfRange { .. } | ErrorKind::OutOfRangeSigned { .. } => Code::OutOfRange,
         ErrorKind::TooLong { .. } => Code::TooLong,
         ErrorKind::TooMany { .. } => Code::TooMany,
         ErrorKind::UnknownModel => Code::UnknownModel,

@@ -49,8 +49,13 @@ fn max_profile() -> ProfileRecord {
             rgb: Some(Rgb(u32::MAX)),
             blink_by: Some(BlinkBy::Depth),
         }),
+        // Every key with all four parts, and the default entry: colours of
+        // 32 bits, steps of two bytes (validation refuses both).
+        key_colours: Some(KeyColours { default: Some(MAX_KEY_LED), keys: keys(MAX_KEY_LED) }),
     }
 }
+
+const MAX_KEY_LED: KeyLed = KeyLed::new(Some(Rgb(u32::MAX)), Some(i8::MIN), Some(Rgb(u32::MAX)), Some(i8::MIN));
 
 fn max_global() -> GlobalRecord {
     GlobalRecord {
@@ -101,8 +106,9 @@ fn every_section_fits_its_maximum() {
         println!("{name}: at most {n} bytes (limit {max})");
         assert!(n <= max, "{name}: {n} > {max}");
     }
-    // The task's limits.
-    const { assert!(MAX_PROFILE_LEN <= 600 && MAX_GLOBAL_LEN <= 512) };
+    // The limits: a profile is one value of the settings storage
+    // (the storage's largest value, 1024 bytes).
+    const { assert!(MAX_PROFILE_LEN <= 1024 && MAX_GLOBAL_LEN <= 512) };
     // A preset goes in one `Put` and one `SectionData` (pad-proto's
     // CHUNK_LEN, 448 bytes).
     const { assert!(MAX_LED_PRESET_LEN <= 448) };

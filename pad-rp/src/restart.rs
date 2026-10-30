@@ -71,7 +71,7 @@ pub fn reboot() -> ! {
 /// resets the chip into the firmware. The caller makes sure no flash
 /// work runs (`storage::busy`).
 pub fn restart(cfg: &Config, game: Option<&Profile>, h: Handoff) -> ! {
-    // In place: the record is 1764 B, too large for a copy on core 1's
+    // In place: the record is 2612 B, too large for a copy on core 1's
     // stack (`tools/stack-frames.py`).
     // SAFETY: nothing else writes the record at run time, no reference
     // from `pending` lives after the boot's `clear`, and nothing runs

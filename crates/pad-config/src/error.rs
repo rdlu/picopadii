@@ -13,6 +13,9 @@ pub enum ErrorKind {
     KeySetTwice,
     /// A number outside its range (inclusive).
     OutOfRange { min: u32, max: u32 },
+    /// A signed number outside its range (inclusive): a key colour's
+    /// brightness step. The same wire code as [`Self::OutOfRange`].
+    OutOfRangeSigned { min: i32, max: i32 },
     /// A text longer than its limit, in bytes.
     TooLong { max: u16 },
     /// A map with more keys than it can hold after the defaults.
@@ -37,6 +40,7 @@ impl fmt::Display for ErrorKind {
             Self::KeyNotOnModel => f.write_str("key not on this model"),
             Self::KeySetTwice => f.write_str("key set twice"),
             Self::OutOfRange { min, max } => write!(f, "out of range ({min}–{max})"),
+            Self::OutOfRangeSigned { min, max } => write!(f, "out of range ({min} to {max})"),
             Self::TooLong { max } => write!(f, "longer than {max} bytes"),
             Self::TooMany { max } => write!(f, "more than {max} keys"),
             Self::UnknownModel => f.write_str("not a model of this board"),

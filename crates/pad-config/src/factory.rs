@@ -104,6 +104,7 @@ pub fn factory_default(model: &Model) -> Profile {
         turbo: KeyBits::new(),
         rumble: Rumble::DEFAULT,
         rumble_speed: DEFAULT_RUMBLE_SPEED,
+        key_colours: None,
     }
 }
 
