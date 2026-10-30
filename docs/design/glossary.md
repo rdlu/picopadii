@@ -100,6 +100,11 @@ weight: 11
 | compatible ID | A string that Windows uses to find a driver when no INF matches the device's own ID. An MS OS 2.0 set can give one to a device or to one function (`WINUSB`, `XUSB10`). |
 | WebUSB platform capability | The BOS descriptor that tells a browser that a page can use the device through WebUSB: a vendor code and an optional landing page (the config identity). |
 | stream | Of the Switch Pro: the pad sends full reports without a request, after `80 04` or subcommand `03 30`, until `80 05` (§5). |
+| Switch 2 Pro | The input mode that shows the pad as a Nintendo Switch 2 Pro Controller (`057E:2069`): a HID interface for the reports and a bulk interface for the commands (§5.2). Sw2Pro on the OLED. |
+| command (Switch 2) | A request of the Switch 2 controllers' protocol: an 8-byte header (command, `0x91`, transport, subcommand, data length) and its data. On USB it goes on the bulk OUT endpoint, and the reply comes on bulk IN (§5.2). |
+| interface association descriptor (IAD) | A configuration descriptor item that groups interfaces into one function. The Switch 2 Pro identity has one in front of each interface, with device class `EF/02/01`. |
+| factory data | The controller's own flash block at `0x13000` on the Switch 2 controllers: the serial, the VID and PID, the colours, the calibration after it. The console reads it on EP0 and with commands (§5.2). |
+| pairing key (LTK) | The Bluetooth long-term key that a Switch 2 console and its controller share: the XOR of the console's key and the controller's fixed key. The controller proves it has the key with AES-128 of the console's challenge. It is not an authentication (§5.2). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

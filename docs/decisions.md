@@ -20,6 +20,20 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The Switch 2 Pro identity comes from public sources; no authentication blocks it** (owner, builder;
+[§5.2](design/switch2-pro-notes.md), [M4 plan](m4-plan.md#part-b-the-switch-2-pro-identity))
+
+- The owner has no Switch 2 Pro Controller to capture. The owner's
+  8BitDo pads show as a Switch 1 Pro Controller (`057E:2009`) in their
+  Switch mode, so they are not a source for the Switch 2 identity.
+- The sources are public only: ndeadly's research notes and their USB
+  capture of a console with a Pro Controller 2, SDL's driver, and
+  Switchbrew. GP2040-CE gives quirks only.
+- The console asks for no secret. The pairing answer is AES-128 under a
+  key that both sides compute from public data. So the identity is
+  worth building.
+- Every value is unverified until a round on a Switch 2.
+
 **The input modes in a list: the best supported first** (owner;
 [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
 
