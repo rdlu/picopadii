@@ -1,0 +1,290 @@
+---
+title: "M4 plan"
+weight: 4
+---
+
+The plan for M4, **Switch Pro, Switch 2 Pro, and the config identity**
+([roadmap](roadmap.md)). Draft, 2026-10-30. The owner chose the Switch
+Pro identity as the first part (2026-10-30). Part A's host side is
+built ([as built](#as-built-part-a-host-side-2026-10-30)); the firmware
+wiring and the hardware round wait.
+
+## Where we are (2026-10-30)
+
+- M3 is done on the S16. The owner plays on it with no return to the
+  C++ firmware (play test of 2026-10-29).
+- The identities of M1 work: Xbox (XInput), HID, keyboard, Switch
+  (HORI) and learn. The HORI identity works on the Switch 1 and the
+  Switch 2 (round 4).
+- The rumble as light (M3 part E) takes a rumble level of 0–255 from
+  the snapshot. Today only XInput sends rumble.
+- The channel answers on EP0 in every mode but learn. The HID and
+  keyboard identities also have the vendor interface; Xbox has none
+  (Windows fails a fifth interface).
+
+## Goal and exit test
+
+The S16 is a Pro Controller on the Switch 1 and on the Switch 2, with
+rumble shown as light. Windows gets the channel in an XInput mode.
+
+Exit test, on the S16 (from the roadmap):
+
+1. The Switch Pro identity works on the Switch 1: the console takes it
+   as a Pro Controller, every button and the D-pad work, the sticks
+   rest at the centre, rumble shows on the LEDs.
+2. The Switch 2 Pro identity works on the Switch 2: the C button and
+   GL/GR work, the console shows the Pro prompts.
+3. *(Proposal.)* XInput++ works on Windows: a game sees an Xbox pad,
+   and gamepadii reads and writes the config at the same time.
+
+## What M4 builds
+
+| # | Part | Where | Depends on |
+|---|---|---|---|
+| A | **The Switch Pro identity** (Switch 1). The handshake, the device info, the SPI calibration replies, the report modes, motion as zeros; HD rumble as light; the player lights. `057E:2009`, borrowed (owner, 2026-10-27). | `pad-identity::switch_pro`, `pad-rp`, `pad-config` (a mode code) | – |
+| B | **The Switch 2 Pro identity.** The C button, GL/GR, wake, the Pro prompts. | `pad-identity`, `pad-rp` | A (the report path) |
+| C | **XInput++ and the config identity.** XInput with the channel on Windows, under our own ID; the plain mode becomes Xbox. The config identity: bulk, WebUSB, MS OS 2.0, the shared framing of design §8.2. | `pad-identity`, `pad-proto`, `pad-client`, `pad-rp` | – |
+| D | **Full backup and restore.** | `pad-proto`, `pad-client`, padctl | – |
+| E | **The menu and screen extras.** The rest of the OLED menu, the splash, the display saver, the input history. The other LED effects and the LED profiles. | `pad-screen`, `pad-lights`, `pad-rp` | – |
+| F | **The other Haute42 boards and pill keys.** The other five boards with the ADC sticks; the other models of the six GP2040-CE Haute42 configs as `unverified` model files; pill-shaped keys in the model format and on the OLED (the Emotion-17). | `pad-boards`, `boards/`, `pad-screen` | – |
+| G | **The buzzer and the on-board LED.** | `pad-boards`, `pad-rp` | – |
+
+## Part A: the Switch Pro identity
+
+**Host-testable.** Everything in the identity: the descriptors against
+a capture, the handshake replies, the SPI image, the report encoder,
+the rumble decode, the player lights. Built: see
+[as built](#as-built-part-a-host-side-2026-10-30). Next on the host:
+
+- `pad-rp` wiring: a new mode, its report path (64-byte reports, the
+  reply before the state), the OUT endpoint into `SwitchPro::output`,
+  the rumble into the snapshot. `mise run firmware` checks the build.
+- A new `InputMode` code in `pad-config` and `pad-proto` (a wire
+  change; the wire-change checklist), `pad_proto::usb::IDENTITIES`,
+  pad-client's `verdict` for `057E:2009`, and the vpad tests.
+- A tool that plays the console's side of the handshake from a PC
+  (hidapi on Linux): it sends the requests that the Switch sends and
+  records the replies. The owner runs it with the 8BitDo pads; its
+  records become the fixtures that replace the RE notes' values.
+
+**Needs the owner.**
+
+- A Switch 1 (the exit test) and a Switch 2 (does the Switch 2 take a
+  Switch Pro identity too?).
+- Captures from the 8BitDo Pro, Pro 2, Pro 3 and Ultimate in Switch
+  mode: the descriptors (`lsusb -v`), and the replies to the handshake
+  (the tool above, or usbmon while Linux's `hid-nintendo` binds them).
+  The fixture README lists each value to check
+  (`crates/pad-identity/tests/fixtures/README.md`).
+
+**Open owner decisions.**
+
+1. **The boot key.** B1 is HORI, B2 XInput, B3 HID, R2 keyboard, R3
+   learn. The Switch Pro mode has no boot key until the owner picks
+   one; the mode picker and the profile's mode reach it. *(Proposal:
+   none; Switch players pick it once as the default.)*
+2. **The name on the OLED** (6 characters at most): `SwPro`? And does
+   `Switch` stay the HORI mode's name?
+3. **The serial number string.** The capture's `000000000001`, or the
+   channel's mark (`PADP…`) so that padctl and gamepadii find the pad
+   before any request. The console may not care; to test.
+4. **The report rate.** The capture's endpoints are 8 ms. A faster
+   `bInterval` (1 ms, as HORI) may lower the latency, if the console
+   polls faster. The design notes a 5 ms rate rule for the Pro
+   (design §5). To test: 8 ms first, then 1 ms.
+5. **The colours** that the console shows for the pad: a dark grey
+   body and white buttons now. The S16's own colours?
+6. **The Bluetooth address** that the pad reports: from the flash's
+   unique ID, with the locally administered bit (proposal). Two pads
+   then differ.
+7. **The HORI mode** stays (it needs no handshake, and the Switch 2
+   takes it).
+
+**Open questions for the round.**
+
+- A real Pro Controller has one interface. The channel stays on EP0,
+  as in the Xbox mode: no vendor interface. A console sends no vendor
+  request, so it should not see the channel. To check: the console
+  takes the pad, and padctl still reaches it on Linux.
+- When does a real pad start its full reports: after `80 04`, or only
+  after subcommand `03 30`? The identity starts after either.
+- The pairing subcommand (`01`): the console pairs a Pro Controller
+  over the cable for later wireless use. The pad has no radio; its
+  replies follow the RE notes. Does the console accept them, or show
+  an error?
+- Does the console need the MCU config reply (`21`) data? It is zeros.
+
+**Hardware round steps** (to fill when the wiring is built):
+
+1. Flash the build. Pick the Switch Pro mode (the picker or the
+   default mode).
+2. Linux first: `dmesg` shows `hid-nintendo` with "using factory cal",
+   no error. `evtest`: each button, the D-pad, the sticks at rest.
+   `fftest`: the LEDs show the rumble.
+3. Switch 1, docked: the pad shows as a Pro Controller. System
+   Settings → Controllers and Sensors → Test Input Devices: each
+   button, the D-pad. Calibrate Control Sticks: both sticks at the
+   centre. The left-stick D-pad mode: full deflection in each
+   direction.
+4. Rumble: Controllers → Find Controllers, then a game with rumble.
+   The LEDs show it.
+5. The player lights: the console's player number (later on the OLED).
+6. Unplug and plug in again; console sleep and wake; the dock and the
+   console's own USB-C port.
+7. Switch 2: the same steps 3 and 4.
+
+## Part B: the Switch 2 Pro identity
+
+**Host-testable.** The descriptors and the reports, from public
+reverse-engineering notes of the Switch 2 Pro Controller, if they are
+good enough (to research first: the USB IDs, the interfaces, the
+handshake). The C button, GL and GR need new logical buttons or a map
+to existing ones (`pad-core`).
+
+**Needs the owner.** A Switch 2. A capture of a Switch 2 Pro
+Controller, if the owner has one or can borrow one. The 8BitDo Pro 3
+may have a Switch 2 mode: to check.
+
+**Open owner decisions.** Which S16 keys give C, GL and GR by default.
+The boot key and the OLED name. Whether this part waits for a capture.
+
+**Hardware round steps:** to fill.
+
+## Part C: XInput++ and the config identity
+
+**Host-testable.** The descriptors: a composite device (class 0), the
+gamepad interface with the `XUSB10` compatible ID in its MS OS 2.0
+function subset, so that Windows loads xusb22 on interface 0 alone,
+and the channel's vendor interface with WinUSB. The config identity:
+a bulk vendor interface, the WebUSB BOS capability, MS OS 2.0, the
+framing of design §8.2. Fixtures from the specs (the MS OS 2.0
+descriptor spec, the WebUSB spec); the vpad tests on Linux.
+
+**USB IDs** (owner, 2026-10-30): pid.codes test IDs `1209:xxxx` for
+now. `1209:0001`–`0004` are taken (HID, keyboard, learn, config).
+*(Proposal: XInput++ is `1209:0005`.)* A real PID before a public
+release.
+
+**Needs the owner.** A Windows round: Device Manager shows no error
+(no Code 10), a game sees an Xbox pad, gamepadii talks over WinUSB at
+the same time. Linux's xpad matches by vendor, so it does not bind
+XInput++: a Windows mode (decided 2026-10-27).
+
+**Open owner decisions.** The boot key and the OLED name of XInput++.
+When the config identity is used (a boot mode only, or a menu entry).
+
+**Hardware round steps:** to fill.
+
+## Part D: full backup and restore
+
+**Host-testable.** One backup file with every section of the config
+(the global settings, the profiles, the presets), read over the
+channel, and a restore that writes them back and checks them. Tests on
+the host with pad-client against the virtual pad. padctl gets
+`backup`/`restore` commands; gamepadii uses the same pad-client calls.
+
+**Needs the owner.** The OK for each restore on the S16
+(`pad:restore` overwrites the config). A round: a backup, a factory
+reset, a restore, then the same config hash.
+
+**Open owner decisions.** The file format (a CBOR bundle with a
+version and a hash: proposal). Whether a backup of one model restores
+on another. Whether the restore is one transaction (all or nothing).
+
+**Hardware round steps:** to fill.
+
+## Part E: the menu and screen extras
+
+**Host-testable.** Each page in `pad-screen`, with the screen tests
+for every theme and `screen-preview` PNGs: the rest of the OLED menu,
+the splash, the display saver, the input history. In `pad-lights`, the
+other effects and the LED profiles, with golden frames.
+
+**Needs the owner.** A look at the PNGs before a round, then a round on
+the S16.
+
+**Open owner decisions.** The list of menu entries. The display saver:
+its time and what it shows. The splash: a fixed image, or one from
+gamepadii. Which other LED effects.
+
+**Hardware round steps:** to fill.
+
+## Part F: the other Haute42 boards and pill keys
+
+**Host-testable.** The board files and the model files: `build.rs`
+checks them. The data of the six GP2040-CE Haute42 configs is a
+reference only: each pin is checked against a second source where one
+exists, and each model is `unverified`. The pill keys: a key shape in
+the model format, and the OLED draws it (screen tests, PNGs). The ADC
+sticks in `pad-core` with host tests.
+
+**Needs the owner.** Only the S16 is on the desk; the other boards stay
+`unverified` until a user with one tests it. A photo or a size of the
+Emotion-17's keys, if the owner has one.
+
+**Open owner decisions.** Which boards first. Whether an `unverified`
+board goes in the release UF2 set.
+
+**Hardware round steps:** to fill (the S16 only: no change to it).
+
+## Part G: the buzzer and the on-board LED
+
+**Host-testable.** The board file declares the buzzer pin and the LED
+pin. The sounds are data (a tone list) with host tests. A service on
+core 1 plays them; nothing on core 0.
+
+**Needs the owner.** Does the S16 have a buzzer or a free on-board LED?
+A round to hear and see them.
+
+**Open owner decisions.** Which events beep (a profile switch, a save,
+a mode change), and the default (off: proposal).
+
+**Hardware round steps:** to fill.
+
+## As built (part A, host side, 2026-10-30)
+
+`crates/pad-identity/src/switch_pro.rs` (with `switch_pro/spi.rs` and
+`switch_pro/rumble.rs`). A pure state machine: bytes in, bytes out, no
+timers. The firmware does not use it yet.
+
+- **The descriptors** are the bytes of a real Pro Controller (tmk's
+  capture, `ProCon.desc`): `057E:2009`, `bcdDevice` 2.10, one HID
+  interface, interrupt IN 1 and OUT 1 at 8 ms, the 203-byte report
+  descriptor. A test compares them with the fixture
+  `switch-pro-tmk.bin`.
+- **`SwitchPro::output`** takes an output report: the `0x80` USB
+  commands (`01` status, `02` handshake, `03` baud, `04` no timeout,
+  `05` timeout), the subcommands of report `0x01` (`02` device info,
+  `03` report mode, `04` trigger times, `08` low power, `10` SPI read,
+  `11`/`12` SPI write and erase, `01` pairing, `21`/`22` MCU, `30`/`31`
+  player lights, `38` Home light, `40`/`41` IMU, `48` vibration, `50`
+  voltage, every other ID a plain ACK), and the rumble of reports
+  `0x01` and `0x10`. It returns a `Feedback`: the rumble levels and
+  the player lights.
+- **`SwitchPro::next_report`** gives the next 64-byte input report:
+  the waiting reply (`0x81` or `0x21` with the state), else a full
+  report `0x30` once the host asked for it (`80 04` or `03 30`). The
+  IMU is zeros.
+- **The SPI image** (`spi.rs`): the stick calibration declares the
+  centre at `0x800` and `0x600` to each end, so the console reads a
+  still stick at the centre and a D-pad stick mode at full deflection.
+  `0x600` is above the console's sanity minimums of the RE notes. The
+  user calibration has no magic, so the factory one is used. Every
+  other address reads `0xFF`.
+- **The rumble** (`rumble.rs`): the stronger band of each actuator, as
+  an amplitude from the RE notes' table, scaled to 0–255. Zero until
+  the host enables the vibration (subcommand `48`).
+- **Sources:** the capture for the descriptors; the RE notes (dekuNukem
+  et al.) and the kernel's `hid-nintendo.c` for the protocol. The
+  fixture README lists each value that only the RE notes give.
+
+## Order
+
+1. Part A: the host side (built), then the wiring with the wire change,
+   then a Linux check with `hid-nintendo`, then the Switch round.
+   The owner's 8BitDo captures can come at any time; they replace the
+   RE notes' values.
+2. Part C, then its Windows round. Part D in parallel (host only until
+   the restore round).
+3. Part B when the research shows the protocol (a Switch 2 round).
+4. Parts E, F and G as the owner wants them; they need no console.

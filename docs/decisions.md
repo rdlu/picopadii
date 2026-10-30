@@ -20,6 +20,22 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M4 starts with the Switch Pro identity** ([M4 plan](m4-plan.md); owner)
+
+- The Switch Pro identity is M4's first part (owner, 2026-10-30).
+- XInput++ and the config identity use pid.codes test IDs
+  (`1209:xxxx`) for now; a real PID comes before a public release
+  (owner, 2026-10-30).
+- The Switch Pro identity's descriptors are the bytes of a real Pro
+  Controller's capture. Its protocol follows the public RE notes and
+  the kernel's `hid-nintendo`; each value that only the RE notes give
+  is marked, to check against the owner's 8BitDo captures (builder).
+- The SPI calibration declares the stick centre at `0x800` with `0x600`
+  to each end: a still stick reads at the centre, a D-pad stick mode at
+  full deflection (builder; [M4 plan](m4-plan.md#part-a-the-switch-pro-identity)).
+- The Switch Pro mode has no boot key until the owner picks one
+  (builder; open in the [M4 plan](m4-plan.md#part-a-the-switch-pro-identity)).
+
 **The owner's play test: no late or lost input** (owner)
 
 The owner played on the S16 (build 6cef3da) on 2026-10-29: "so far so

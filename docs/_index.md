@@ -21,6 +21,7 @@ draft for review.**
 | [M1 rounds](m1-rounds.md) | The M1 firmware on the S16: the input modes and their boot keys, the hardware rounds step by step. |
 | [M2 rounds](m2-rounds.md) | The M2 hardware rounds on the S16 (round 8 on): the Fn layers, the menu, turbo, the zen mode. |
 | [M2 plan](m2-plan.md) | The plan for M2 (configurable): the parts, the order, the decisions for the owner. Draft. |
+| [M4 plan](m4-plan.md) | The plan for M4 (Switch Pro, Switch 2 Pro, the config identity): the parts, the order, the decisions for the owner. Draft. |
 | [How we work](process.md) | Roles, tests, and how the hardware is shared. |
 | [Fork assessment](fork-assessment.md) | The GP2040-CE fork while this firmware is not ready. |
 
