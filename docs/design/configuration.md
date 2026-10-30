@@ -39,8 +39,8 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
 | Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
-| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, old: the lights under rumble before 2026-10-29, read only, mapped to 16), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, how fast the rumble effects go; unset: 50), `rumble` (16, the rumble effect, its colour and `BlinkBy`, a record of numbered parts; unset: Blink, no colour, both) | 600 B |
-| Game slot | none (RAM only) | `ProfileRecord` | as a profile | 600 B |
+| Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, old: the lights under rumble before 2026-10-29, read only, mapped to 16), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, how fast the rumble effects go; unset: 50), `rumble` (16, the rumble effect, its colour and `BlinkBy`, a record of numbered parts; unset: Blink, no colour, both), `key_colours` (17, the profile's own key colours over 14; unset: none) | 1024 B (600 B before field 17) |
+| Game slot | none (RAM only) | `ProfileRecord` | as a profile | 1024 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, old: unused since round 18, read only), `speed` (4, old, read only), `pressed` (5, the colour under a pressed key; unset: a tint of the key's colour) | 320 B |
 
 - Slots *n* = 0–15. The name and the cycle flag are a section of their
@@ -392,6 +392,69 @@ authority.
 - A profile with a rumble value other than the default gets a new hash
   on this firmware: its full record has field 16 in place of field 12.
   The factory profile's hash does not change.
+
+**As built (2026-10-29): a profile's own key colours.** Not yet tried
+on the S16 ([M3 rounds](../m3-rounds.md#profile-key-colours-for-the-next-round)).
+The owner set the format: a game profile (the RAM-only game slot) must
+carry its own colours. A game slot cannot use a stored preset: a preset
+that is not saved is gone after a restart, and the game slot then drops
+(`216`). pad-config's `FIELDS.md` has the parts; it is the authority.
+
+- **Field 17, `key_colours`** (`KeyColours`): part `0` is the default
+  entry (every key that is not listed), part `1` a map from key ID to
+  an entry, at most 24 keys. An entry (`KeyLed`) has four optional
+  parts: `0` the rest colour, `1` the rest brightness step, `2` the
+  pressed colour, `3` the pressed brightness step. A colour is
+  `0xRRGGBB`; `0x000000` is off. A step is -3 to 3.
+- **Field 17 paints over field 14.** For each key and each part: the
+  key's entry, else the default entry, else the colours of field 14
+  (or the global fallback colours when field 14 is not set), with no
+  step. Both fields can be set. The pressed colour falls back the same
+  way, then to the pressed look of field 14's colours (white for the
+  default colours, a preset's pressed colour, a clear shell's glow, or
+  a tint of the key's new colour). The effect still comes from field 13.
+- **The global setting.** The global field 16 (colours for every
+  profile) hides field 17, as it hides field 14 (`pad_config::key_colours`).
+  With "From profile" (the default, and in the menu's preview), field
+  17 shows.
+- **Off.** A key off at rest stays dark in every animation (the
+  rainbow, the chase, the ripple ring); only its own press lights it,
+  in its pressed colour. A pressed part that is off keeps the key dark
+  under a press. A step never lights an off key (black stays black in
+  the brightness stage). Rumble is a stage over all of this, as for the
+  Caps Lock mark.
+- **The brightness steps** move along the brightness ladder
+  (`pad_lights::LADDER`: 0, 1, 7, 10, 15, 20, 30 … 100 %, the steps of
+  the brightness keys) from the global `led_brightness`. Up starts at
+  the highest ladder step at or below the level, down at the lowest at
+  or above it (67 + 1 is 70, 67 − 1 is 60). A step stops at 1 and at
+  100; a level of 0 stays off. The composer makes the seven levels
+  once a frame, so a key's level is one table read. The rest step
+  applies at rest and in the animations; the pressed step to a pressed
+  key in `Pressed`. Zen shows its fixed level and ignores the steps.
+- **The rainbow** runs over the keys' colours left to right (each
+  change of colour once), as for a custom preset.
+- **The size** (decision 2026-10-29): the longest profile record grew
+  from 376 B to 905 B, so `MAX_PROFILE_LEN` is 1024 B (600 B before),
+  the storage's largest value. A key entry list has at most 24 keys
+  (`MAX_KEY_COLOURS`), not 32: with 32 the longest record is 1073 B.
+  The hand-off region grew to 2816 B (§7.4).
+- **In RAM** an entry is 9 bytes (a colour in 3 bytes and a bit per
+  part), so a resolved `Profile` is 472 B (200 B before) and a
+  `ProfileRecord` 544 B (272 B before). Core 1 has several on its
+  stack.
+- **Errors** (`Apply` and a load): a step out of -3 to 3 or a colour
+  over 24 bits is `203 OutOfRange`; a key not on the model `201`, a key
+  twice `202`. A wire path has at most 32 bytes, so the path numbers
+  the parts: `profile[n].key_colours.1.3[4]` is key 4's pressed step,
+  `profile[n].key_colours.0.0` the default entry's rest colour. The
+  pad drops an empty entry or part, so the same colours give the same
+  hash.
+- Fixture: `profile-key-colours-s16.cbor` (the factory record with
+  field 17: a default entry with all four parts, B1 red with a pressed
+  step of -2, B2 off), written by hand.
+- padctl: `key_colours=default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off`
+  (`tools/padctl/README.md`).
 
 ### 7.2 Codec and storage
 
@@ -874,7 +937,7 @@ which wins where the two differ.
   place. The pad restarts with the watchdog instead, and the host sees a
   re-plug. A record in RAM that the reset keeps (`.handoff`, 1280 bytes
   right after the crash record in SRAM4, NOLOAD; 1792 bytes since
-  2026-10-29, below) hands the next boot the
+  2026-10-29, 2816 bytes since the profile's field 17, below) hands the next boot the
   mode, the active slot, whether the mode was picked, and every section
   that differs from the flash, as the CBOR a save writes (CRC-32 over
   it). Since 2026-10-29 it also carries the game slot (below). That boot loads the slot, lays the carried sections over it (they
@@ -903,9 +966,11 @@ another input mode, the pad restarts, and the game slot stays.
   sections. The CRC-32 covers it too. A record of version 1 (before the
   game slot) is refused.
 - *The size rule.* Each part has its own room at its maximum: global
-  512 B, meta 32 B, profile 600 B, game slot 600 B, after a 20 B
-  header: 1764 B. So all parts always fit together, and no part pushes
-  out another one. The `.handoff` region is 1792 B now (it was 1280 B),
+  512 B, meta 32 B, profile 1024 B, game slot 1024 B, after a 20 B
+  header: 2612 B (1764 B before the profile's field 17, when a profile
+  was at most 600 B). So all parts always fit together, and no part
+  pushes out another one. The `.handoff` region is 2816 B now (1792 B
+  before field 17, 1280 B before the game slot),
   at the same address in `memory-rp2040.x` and `memory-rp235x.x`; the
   rest of SRAM4 has no user. A check in `handoff.rs` stops the build
   when the record grows over the region, and a host test compares the

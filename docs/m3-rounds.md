@@ -681,3 +681,36 @@ Not in the round (the host tests cover them, `pad-rp/host-tests/tests/handoff.rs
 asks for another mode (no restart, no loop); a game slot that names an
 unsaved LED preset (the restart drops it); a version-1 record and a bad
 CRC (refused).
+
+## Profile key colours (for the next round)
+
+Build: a profile's own key colours, profile field 17 (builder,
+2026-10-29; configuration
+[§7.1](design/configuration.md#71-schema) "As built (2026-10-29): a
+profile's own key colours"; [decisions](decisions.md), 2026-10-29). A
+wire change: a profile is now at most 1024 B, and the hand-off region
+is 2816 B. A flash goes through BOOTSEL, so no old hand-off record
+meets the new firmware.
+
+P1 (slot 0) is the active profile, XInput, effect `Pressed`, the
+default colours, brightness 67 %, nothing unsaved. Make sure that the
+gamepadii session is not in a live test. `padctl` is
+`cargo run -q -p padctl --`. Nothing in this section saves
+(`--no-save`); K8 reverts.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| K1. Set the colours | `padctl set profile 0 "key_colours=default:#203040,#FFFFFF/-1;b1:#FF2020/1,-/-2;b2:off" --no-save` | `applied`; `get profile 0` shows `key_colours` with the same text, set. The unsaved floppy shows |
+| K2. Rest | look at the keys | every key a dim blue-grey (`#203040`); B1 red, a little brighter (70 %); B2 dark |
+| K3. Pressed | press and hold each of B3, B1, B2 | B3 white, a little darker (60 %: one step down from 67); B1 white, darker (50 %: its own two steps, the default entry's white); B2 white at 60 % (the default entry's pressed part: a press lights an off key) |
+| K4. An unlisted key | `padctl set profile 0 "key_colours=b1:#FF2020" --no-save` | B1 red; every other key the idle blue of the default colours, white under a press: field 14's colours, no step |
+| K5. Over field 14 | `padctl set profile 0 led_colours=jewels "key_colours=b1:off" --no-save` | the Jewels colours, B1 dark at rest; a press on B1 shows a tint of black (grey), the Jewels press look |
+| K6. The steps at the ends | `padctl set profile 0 "key_colours=default:#FFFFFF/3,#FFFFFF/-3" --no-save`, then brightness to 90 % (brightness keys), then to 7 % | at 90 %: keys at 100 %; a press at 60 %. At 7 %: keys at 20 %, a press at 1 % (the faintest glow, not off) |
+| K7. Zen | brightness back to 67 %; Fn tap (zen) | every key at the zen level (10 %): the +3 step does not apply; a press as bright as a key at rest. Fn tap twice more: off, then normal |
+| K8. The game slot | `padctl set profile 1 "key_colours=default:off;b1:#FF2020;b2:#2020FF" --no-save --new` if slot 1 is empty (else without `--new`); `padctl game put profile 1` | only B1 (red) and B2 (blue) are lit; `padctl game get` shows `key_colours`. A restart in HID (menu, Input mode) keeps it. `padctl game clear`: P1's colours again. Then `padctl revert` (or a plug-out) drops the unsaved edits |
+| K9. The global setting | menu, LEDs, Colours: `Default` (do not save), with the game slot cleared and K1's colours on P1 | the default colours on every key: the global "colours for every profile" hides field 17. `From profile`: K1's colours again |
+
+Not in the round (the host tests cover them): a step out of range and a
+key not on the model (refused, `203` and `201`, with the path
+`profile[n].key_colours.1.3[4]`); the encoding (golden
+`profile-key-colours-s16.cbor`); the largest record (905 B, 24 keys).

@@ -50,6 +50,8 @@ weight: 11
 | colours | Which colours the lights use: the default colours, a colour set, or a custom preset's colours. Any effect runs with any colours. |
 | default colours | The colours of the M1 lights: the idle blue `000041` on each key and white under a pressed key. |
 | colour set | A built-in set of colours (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell, a clear shell or a full set. Before round 18 it was an effect of its own. |
+| key colours | A profile's own colours (profile field 17): for each key, a colour and a brightness step at rest and when pressed, and a default entry for the other keys. They paint over the profile's colours. A game profile carries its colours in them. |
+| brightness step | One step along the brightness ladder (0, 1, 7, 10, 15, 20, 30 … 100 %) from the global brightness: the brightness keys move by it, and a key's colours can move its own level by -3 to 3 steps. |
 | custom preset | A user's colours in a preset slot: a colour per key and a pressed colour. Since round 18 it has no effect; an old preset keeps its old effect for old settings. |
 | old field | A config field from before a schema change that still decodes, with the same meaning, and that a save writes no more (the LED fields of before round 18). |
 | brightest colour | A key's colour scaled until its strongest channel is 255. `Chase` shows it on its head. |

@@ -44,6 +44,40 @@ stays a known item for M4, with no work planned unless a game shows it.
 
 ## 2026-10-29
 
+**A profile's own key colours: field 17** ([§7.1](design/configuration.md#71-schema) "As built (2026-10-29): a profile's own key colours"; owner, the format; builder, the size)
+
+A game profile (the RAM-only game slot) must carry its own colours. A
+preset that is not saved is lost on a restart, and the game slot then
+drops (`216`), so a game slot cannot point to a preset.
+
+- **The format (owner):**
+  ```
+  ? 17: key-colours,          ; profile field 17, over field 14
+  key-colours = { ? 0: key-led, ? 1: { * key-id => key-led } }
+  key-led = { ? 0: rgb, ? 1: -3..3, ? 2: rgb, ? 3: -3..3 }
+  ```
+  Part 0 is the default entry; parts of an entry: rest colour, rest
+  brightness step, pressed colour, pressed brightness step.
+- **Field 14 is the base** (owner): for each key and each part, the
+  key's entry, else the default entry, else field 14's colours with no
+  step. Field 17 paints over field 14; both can be set. The pressed
+  colour falls back the same way, then to field 14's pressed look.
+- **`0x000000` is off** (owner): a dark key. A step does not light it,
+  the effects keep it dark, and an off pressed part keeps a press dark.
+- **The steps** move along the brightness ladder from the global
+  brightness and stop at 1 and 100; 0 stays off. Zen ignores them.
+- **The size (builder).** With every part of 32 keys, the longest
+  profile record is 1073 B; the storage's largest value is 1024 B. So
+  the key list holds at most 24 keys (905 B; the S16 has 21), and
+  `MAX_PROFILE_LEN` is 1024 B (600 B before). A model with more keys
+  lights the others with the default entry. The cost: the hand-off
+  region 2816 B (1792 B before); the channel's overlay about 6.8 KB
+  more `.bss`; an entry in RAM is 9 bytes, so core 1's largest frames
+  grow by about 3 KB (`Service::run` 8764 B, limit 16 384 B).
+- **The error path** numbers the parts (`profile[n].key_colours.1.3[4]`):
+  a wire path has at most 32 bytes. A step out of range is `203
+  OutOfRange` (pad-config `ErrorKind::OutOfRangeSigned`).
+
 **gamepadii's files name keys by their default action** (owner, in gamepadii, its D11)
 
 A profile file names a key by the key of its default action in the
