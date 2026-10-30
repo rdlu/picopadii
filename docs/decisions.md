@@ -20,6 +20,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**XInput++ works on Windows** (owner's round)
+
+On build a8c0a46 the owner tested XInput++ (`1209:0005`) on Windows:
+"windows is working with xinput++". So the MS OS 2.0 descriptors bind
+xusb22 to interface 0 under our own ID. The test PID stays until a
+real pid.codes PID before a public release.
+
 **The Switch 2 Pro identity comes from public sources; no authentication blocks it** (owner, builder;
 [§5.2](design/switch2-pro-notes.md), [M4 plan](m4-plan.md#part-b-the-switch-2-pro-identity))
 

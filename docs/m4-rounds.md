@@ -167,7 +167,7 @@ The storage is not changed.
 - **C, GL and GR.** Whether the owner wants keys for them (a wire
   change).
 
-## The XInput++ round (Windows; waits)
+## The XInput++ round (Windows: pass)
 
 Build: the commit that merges XInput++ (2026-10-30). M4 part C
 ([as built](m4-plan.md#as-built-part-c-xinput-and-the-config-identity-2026-10-30)):
@@ -239,3 +239,13 @@ Descriptors for USB Devices"). After a descriptor change, delete
   not, the security interface goes after the gamepad.
 - **The channel.** WinUSB binds interface 1, and gamepadii reaches the
   channel while a game runs: the exit test 3 of M4.
+
+### Results (2026-10-30, build a8c0a46, the owner)
+
+| Step | Result |
+|---|---|
+| Windows | pass: "windows is working with xinput++". The pad started in XInput++ (the saved default mode). |
+| Device Manager details, rumble, gamepadii over WinUSB, sleep and wake | not reported yet |
+
+The virtual-pad test on Linux passes (xpad on interface 0, the channel
+on the vendor interface).
