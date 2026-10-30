@@ -464,15 +464,8 @@ impl InputMode {
     /// Learn mode is not in it: it is a tool mode. The codes do not
     /// follow this order; [`Self::ALL`] is in the order of the codes.
     /// The Switch 2 Pro goes right after the Switch Pro (owner).
-    pub const MENU_ORDER: [InputMode; 7] = [
-        Self::XInputPlus,
-        Self::SwitchPro,
-        Self::Switch2Pro,
-        Self::XInput,
-        Self::Hid,
-        Self::Keyboard,
-        Self::Switch,
-    ];
+    pub const MENU_ORDER: [InputMode; 7] =
+        [Self::XInputPlus, Self::SwitchPro, Self::Switch2Pro, Self::XInput, Self::Hid, Self::Keyboard, Self::Switch];
 
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.

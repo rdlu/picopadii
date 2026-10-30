@@ -4,10 +4,10 @@
 //! each mode is the identity's.
 
 use pad_core::{Buttons, Dpad, Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, switch2_pro, xinput};
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, CONTROL_BUF_LEN, MAX_REPORT, Mode};
 
-/// Every set of descriptors a build can serve: the six modes, and the
+/// Every set of descriptors a build can serve: the eight modes, and the
 /// two smaller XInput sets of the descriptor test features.
 fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
     let mut sets: Vec<_> = Mode::ALL.iter().map(|m| (m.name(), m.descriptors())).collect();
@@ -142,6 +142,14 @@ fn each_mode_encodes_with_its_identity() {
         assert!(pro.next_report(f, &mut first));
         assert_eq!(first[0], switch_pro::input::FULL);
         check(Mode::SwitchPro, &first);
+        // The Switch 2 Pro without its state: the identity's first report
+        // after `03 0D` (counter 0).
+        let mut pro2 = switch2_pro::Switch2Pro::new([0x02, 0, 0, 0, 0, 0]);
+        pro2.command(&[0x03, 0x91, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00], &mut [0; switch2_pro::REPLY_MAX]);
+        let mut first2 = [0u8; switch2_pro::REPORT_LEN];
+        assert!(pro2.next_report(f, &mut first2));
+        assert_eq!(first2[0], switch2_pro::INPUT_REPORT);
+        check(Mode::Switch2Pro, &first2);
         assert_eq!(Mode::XInput.encode(f, pins, &mut out), xinput::REPORT_LEN);
     }
     let lens = [
@@ -155,11 +163,11 @@ fn each_mode_encodes_with_its_identity() {
     assert_eq!(lens.into_iter().max(), Some(MAX_REPORT));
 }
 
-/// Only the Switch Pro keeps a state across reports.
+/// Only the Switch Pro and the Switch 2 Pro keep a state across reports.
 #[test]
-fn only_the_switch_pro_is_stateful() {
+fn only_the_switch_pro_modes_are_stateful() {
     for mode in Mode::ALL {
-        assert_eq!(mode.is_stateful(), mode == Mode::SwitchPro, "{mode:?}");
+        assert_eq!(mode.is_stateful(), matches!(mode, Mode::SwitchPro | Mode::Switch2Pro), "{mode:?}");
     }
 }
 
@@ -233,10 +241,10 @@ fn the_active_mode_round_trips() {
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++"]);
+    assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++", "Sw2Pro"]);
     for mode in Mode::ALL {
         let want = match mode {
-            Mode::Switch | Mode::SwitchPro => Some(Platform::Switch),
+            Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => Some(Platform::Switch),
             Mode::Learn => None,
             _ => Some(Platform::Xbox),
         };

@@ -3,7 +3,8 @@
 //!
 //! At boot the config comes from the settings storage (`config::boot`;
 //! the factory default for a missing or broken section). The input mode
-//! (XInput, HID, keyboard, Switch, learn, Switch Pro) is chosen at plug-in: a held
+//! (XInput, HID, keyboard, Switch, learn, Switch Pro, XInput++, Switch 2
+//! Pro) is chosen at plug-in: a held
 //! boot key, else the starting profile's mode, else the global default
 //! (`config::plug_in_mode`), and the USB device is built for that mode
 //! only. A profile switch at run time changes the pin map and the
@@ -37,6 +38,7 @@ mod restart;
 mod screen;
 mod snapshot;
 mod storage;
+mod switch2_pro;
 mod switch_pro;
 mod usb;
 mod zen;
@@ -142,6 +144,9 @@ async fn main(spawner: Spawner) {
     };
     mode::set_active(mode);
     switch_pro::init(storage::unique_id());
+    let [r0, r1, r2, r3] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
+    let [r4, r5, _, _] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
+    switch2_pro::init([r0, r1, r2, r3, r4, r5]);
     info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
     // The game slot's runtime from the first pass, when it is set.
     let runtime = config::Runtime::of(&cfg.global, game.as_ref().unwrap_or(&cfg.profile), &board::MODEL, mode);
@@ -198,7 +203,7 @@ async fn main(spawner: Spawner) {
         builder.handler(STATS_REQUEST.init(measure::StatsRequest));
     }
     measure::set_interfaces(descriptors.interfaces.len() as u8);
-    let usb::Endpoints { ep_in, ep_out, vendor } = usb::build(&mut builder, descriptors);
+    let usb::Endpoints { ep_in, ep_out, vendor, commands } = usb::build(&mut builder, descriptors);
     let usb = builder.build();
 
     spawner.spawn(usb_task(usb).expect("each task is spawned once"));
@@ -206,6 +211,10 @@ async fn main(spawner: Spawner) {
     if let Some((v_in, v_out)) = vendor {
         spawner.spawn(link::vendor_in(v_in).expect("each task is spawned once"));
         spawner.spawn(link::vendor_out(v_out).expect("each task is spawned once"));
+    }
+    // The Switch 2 Pro's command interface (bulk).
+    if let Some((c_in, c_out)) = commands {
+        spawner.spawn(switch2_pro::commands(c_in, c_out).expect("each task is spawned once"));
     }
     if let Some(ep_out) = ep_out {
         spawner.spawn(feedback_task(ep_out, mode).expect("each task is spawned once"));
@@ -246,11 +255,12 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// a direction that SOCD cancels, the injected virtual button) still
 /// sends a report, so each timed edge has its own report.
 ///
-/// The Switch Pro is the exception ([`Mode::is_stateful`]): its reports
-/// come from the identity's state machine (`switch_pro.rs`). A waiting
-/// handshake reply goes first; while the host streams, a report also goes
-/// at each poll, as a real Pro Controller does, armed late so that it is
-/// fresh ([`switch_pro::REFRESH_US`]).
+/// The Switch Pro and the Switch 2 Pro are the exception
+/// ([`Mode::is_stateful`]): their reports come from the identity's state
+/// machine (`switch_pro.rs`, `switch2_pro.rs`). A waiting handshake reply
+/// goes first (the Switch Pro); while the host streams, a report also
+/// goes at each poll, as a real controller does, armed late so that it is
+/// fresh ([`switch_pro::REFRESH_US`], [`switch2_pro::REFRESH_US`]).
 ///
 /// The active profile's pin map and settings change between two passes
 /// (`config_service::take_runtime`); the pipeline keeps its debounce and
@@ -421,17 +431,24 @@ async fn input_task(
         let changed = sent != Some(state);
         // The Switch Pro: a waiting reply, or a report at each poll while
         // the host streams (`switch_pro::REFRESH_US`).
-        let want = if mode.is_stateful() {
-            !in_flight && switch_pro::wants_report(changed, now.wrapping_sub(taken_at) >= switch_pro::REFRESH_US)
-        } else {
-            !in_flight && changed
-        };
+        let since_taken = now.wrapping_sub(taken_at);
+        let want = !in_flight
+            && match mode {
+                Mode::SwitchPro => switch_pro::wants_report(changed, since_taken >= switch_pro::REFRESH_US),
+                Mode::Switch2Pro => switch2_pro::wants_report(changed, since_taken >= switch2_pro::REFRESH_US),
+                Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => changed,
+            };
         if want {
             frame.counter = frame.counter.wrapping_add(1);
-            let len = if mode.is_stateful() {
-                if switch_pro::next_report(&frame, &mut report) { report.len() } else { 0 }
-            } else {
-                mode.encode(&frame, sample, &mut report)
+            let next = match mode {
+                Mode::SwitchPro => Some(switch_pro::next_report(&frame, &mut report)),
+                Mode::Switch2Pro => Some(switch2_pro::next_report(&frame, &mut report)),
+                Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => None,
+            };
+            let len = match next {
+                Some(true) => report.len(),
+                Some(false) => 0,
+                None => mode.encode(&frame, sample, &mut report),
             };
             // The buffer is free, so the write arms the report and returns.
             if len > 0 && ep_in.write(&report[..len]).await.is_ok() {
@@ -458,7 +475,8 @@ async fn input_task(
 /// player LED. The
 /// Switch Pro: the handshake, the rumble and the player lights
 /// ([`switch_pro::output`]); its reply goes out before the next state
-/// report. The Switch (HORI): the 8-byte output report, read and dropped
+/// report. The Switch 2 Pro: the rumble ([`switch2_pro::output`]; its
+/// commands come on the bulk interface). The Switch (HORI): the 8-byte output report, read and dropped
 /// (nothing is known to need an answer; `pad_identity::hori`). The HID
 /// gamepad and the keyboard have no OUT endpoint (the keyboard LEDs come
 /// on EP0).
@@ -470,6 +488,10 @@ async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
         let Ok(n) = ep_out.read(&mut buf).await else { continue };
         if mode == Mode::SwitchPro {
             switch_pro::output(&buf[..n]);
+            continue;
+        }
+        if mode == Mode::Switch2Pro {
+            switch2_pro::output(&buf[..n]);
             continue;
         }
         if !matches!(mode, Mode::XInput | Mode::XInputPlus) {

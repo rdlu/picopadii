@@ -20,8 +20,8 @@ use embassy_rp::usb::Driver;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::driver::{Direction, EndpointAddress};
-use embassy_usb::{Builder, Config, UsbVersion};
-use pad_identity::descriptors::{Descriptors, EndpointKind};
+use embassy_usb::{Builder, Config, FunctionBuilder, UsbVersion};
+use pad_identity::descriptors::{Descriptors, EndpointKind, Interface};
 use pad_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
 
 pub type UsbDriver = Driver<'static, USB>;
@@ -60,66 +60,100 @@ pub fn config(d: &Descriptors) -> Config<'static> {
     c.max_power = dev.max_power_ma;
     c.self_powered = dev.self_powered;
     c.supports_remote_wakeup = dev.remote_wakeup;
-    c.composite_with_iads = false;
+    // The Switch 2 Pro: an IAD before each interface (its device class
+    // is `EF/02/01`, as embassy-usb asserts).
+    c.composite_with_iads = d.iads;
     c
 }
 
 /// The endpoints that tasks use: the first interface's (the reports and
-/// the feedback), and the control channel's vendor interface's.
+/// the feedback), the control channel's vendor interface's, and the
+/// Switch 2 Pro's command interface's (bulk).
 pub struct Endpoints {
     pub ep_in: EpIn,
     pub ep_out: Option<EpOut>,
     pub vendor: Option<(EpIn, EpOut)>,
+    pub commands: Option<(EpIn, EpOut)>,
 }
 
 /// Adds the identity's interfaces, as its data gives them, and with an
 /// MS OS 2.0 set its BOS platform capability (the bytes of
-/// `Descriptors::write_bos`). The endpoints of the other interfaces are
-/// allocated for the descriptors and stay unused.
+/// `Descriptors::write_bos`). One function for all the interfaces, or
+/// one for each with `Descriptors::iads`. The endpoints of the other
+/// interfaces are allocated for the descriptors and stay unused.
 pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> Endpoints {
     let mut first = None;
     let mut vendor = None;
+    let mut commands = None;
     let channel = d.channel_interface();
-    let mut func = builder.function(d.device.class, d.device.subclass, d.device.protocol);
-    for (n, i) in d.interfaces.iter().enumerate() {
-        let mut iface = func.interface();
-        let string = i.string.map(|_| iface.string());
-        let mut alt = iface.alt_setting(i.class, i.subclass, i.protocol, string);
-        for (kind, body) in i.class_descriptors {
-            alt.descriptor(*kind, body);
-        }
-        if n == 0
-            && let Some(set) = d.ms_os_20
-        {
-            let cap = pad_identity::channel::bos_platform_capability(set.len());
-            alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
-        }
-        // The config identity's (no input mode uses it yet). After the
-        // MS OS 2.0 capability, as `Descriptors::write_bos` writes it.
-        if n == 0 && d.webusb {
-            let cap = pad_identity::config::webusb_platform_capability();
-            alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
-        }
-        let (mut ep_in, mut ep_out) = (None, None);
-        for e in i.endpoints {
-            debug_assert_eq!(e.kind, EndpointKind::Interrupt);
-            let index = (e.address & 0x0F) as usize;
-            if e.is_in() {
-                let addr = EndpointAddress::from_parts(index, Direction::In);
-                ep_in.get_or_insert(alt.endpoint_interrupt_in(Some(addr), e.max_packet_size, e.interval));
-            } else {
-                let addr = EndpointAddress::from_parts(index, Direction::Out);
-                ep_out.get_or_insert(alt.endpoint_interrupt_out(Some(addr), e.max_packet_size, e.interval));
-            }
-        }
+    let mut place = |n: usize, i: &Interface, (ep_in, ep_out): (Option<EpIn>, Option<EpOut>)| {
         if n == 0 {
             first = ep_in.map(|ep_in| (ep_in, ep_out));
         } else if Some(n) == channel {
             vendor = ep_in.zip(ep_out);
+        } else if i.endpoints.iter().any(|e| e.kind == EndpointKind::Bulk) {
+            commands = ep_in.zip(ep_out);
+        }
+    };
+    if d.iads {
+        for (n, i) in d.interfaces.iter().enumerate() {
+            let mut func = builder.function(i.class, i.subclass, i.protocol);
+            place(n, i, add_interface(&mut func, d, n, i));
+        }
+    } else {
+        let mut func = builder.function(d.device.class, d.device.subclass, d.device.protocol);
+        for (n, i) in d.interfaces.iter().enumerate() {
+            place(n, i, add_interface(&mut func, d, n, i));
         }
     }
     let (ep_in, ep_out) = first.expect("interface 0 has an IN endpoint");
-    Endpoints { ep_in, ep_out, vendor }
+    Endpoints { ep_in, ep_out, vendor, commands }
+}
+
+/// Adds interface `n` to `func`, with its endpoints in the data's order.
+fn add_interface(
+    func: &mut FunctionBuilder<'_, 'static, UsbDriver>,
+    d: &Descriptors,
+    n: usize,
+    i: &Interface,
+) -> (Option<EpIn>, Option<EpOut>) {
+    let mut iface = func.interface();
+    let string = i.string.map(|_| iface.string());
+    let mut alt = iface.alt_setting(i.class, i.subclass, i.protocol, string);
+    for (kind, body) in i.class_descriptors {
+        alt.descriptor(*kind, body);
+    }
+    if n == 0
+        && let Some(set) = d.ms_os_20
+    {
+        let cap = pad_identity::channel::bos_platform_capability(set.len());
+        alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
+    }
+    // The config identity's (no input mode uses it yet). After the
+    // MS OS 2.0 capability, as `Descriptors::write_bos` writes it.
+    if n == 0 && d.webusb {
+        let cap = pad_identity::config::webusb_platform_capability();
+        alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
+    }
+    let (mut ep_in, mut ep_out) = (None, None);
+    for e in i.endpoints {
+        let index = (e.address & 0x0F) as usize;
+        let (mps, interval) = (e.max_packet_size, e.interval);
+        if e.is_in() {
+            let addr = Some(EndpointAddress::from_parts(index, Direction::In));
+            ep_in.get_or_insert(match e.kind {
+                EndpointKind::Interrupt => alt.endpoint_interrupt_in(addr, mps, interval),
+                EndpointKind::Bulk => alt.endpoint_bulk_in(addr, mps),
+            });
+        } else {
+            let addr = Some(EndpointAddress::from_parts(index, Direction::Out));
+            ep_out.get_or_insert(match e.kind {
+                EndpointKind::Interrupt => alt.endpoint_interrupt_out(addr, mps, interval),
+                EndpointKind::Bulk => alt.endpoint_bulk_out(addr, mps),
+            });
+        }
+    }
+    (ep_in, ep_out)
 }
 
 /// The endpoint number of the reports: IN 1 (0x81) in every identity
@@ -155,6 +189,8 @@ const REPORT_OUTPUT: u8 = 2;
 /// The identity's answers on EP0, for the mode of this boot:
 ///
 /// - every mode: the interface strings (the XInput security string);
+/// - the Switch 2 Pro: its vendor requests to the device (`C0 02`,
+///   `C0 03`, `40 04`; `crate::switch2_pro`), before the channel's;
 /// - XInput and XInput++: the capabilities requests, xpad's probe
 ///   request among them (`pad_identity::xinput::capabilities`);
 /// - the HID modes, on interface 0: GET_DESCRIPTOR of the report
@@ -212,10 +248,25 @@ fn setup(req: &Request, dir_in: bool, length: u16) -> Option<pad_proto::ep0::Set
 }
 
 impl Requests {
+    /// A stateful identity starts again at a USB reset or a lost
+    /// configuration: the host does its handshake or init again.
+    fn reset_identity(&self) {
+        match self.mode {
+            Mode::SwitchPro => crate::switch_pro::reset(),
+            Mode::Switch2Pro => crate::switch2_pro::reset(),
+            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => {}
+        }
+    }
+
     /// The channel's and the MS OS 2.0 answers on EP0. Copies only: the
     /// replies come from what core 1 published (`front.rs`).
     fn vendor_in<'a>(&mut self, req: &Request, buf: &'a mut [u8]) -> Option<InResponse<'a>> {
         let s = setup(req, true, req.length)?;
+        if self.mode == Mode::Switch2Pro
+            && let Some(n) = crate::switch2_pro::control_in(s.request, buf)
+        {
+            return Some(InResponse::Accepted(&buf[..n.min(usize::from(s.length))]));
+        }
         let d = self.mode.descriptors();
         if s.request == pad_identity::channel::MS_OS_20_VENDOR_CODE
             && s.index == pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
@@ -244,17 +295,13 @@ impl Requests {
 impl embassy_usb::Handler for Requests {
     fn reset(&mut self) {
         crate::link::FRONT.lock(|f| f.borrow_mut().reset());
-        if self.mode == Mode::SwitchPro {
-            crate::switch_pro::reset();
-        }
+        self.reset_identity();
     }
 
     fn configured(&mut self, configured: bool) {
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
-            if self.mode == Mode::SwitchPro {
-                crate::switch_pro::reset();
-            }
+            self.reset_identity();
         }
     }
 
@@ -311,6 +358,12 @@ impl embassy_usb::Handler for Requests {
     }
 
     fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {
+        if self.mode == Mode::Switch2Pro
+            && setup(&req, false, req.length).is_some()
+            && crate::switch2_pro::control_out(req.request)
+        {
+            return Some(OutResponse::Accepted);
+        }
         if self.mode.has_channel()
             && let Some(s) = setup(&req, false, req.length)
         {
@@ -344,6 +397,9 @@ impl embassy_usb::Handler for Requests {
                 // on the OUT endpoint.
                 if self.mode == Mode::SwitchPro && high == REPORT_OUTPUT {
                     crate::switch_pro::output(data);
+                }
+                if self.mode == Mode::Switch2Pro && high == REPORT_OUTPUT {
+                    crate::switch2_pro::output(data);
                 }
                 OutResponse::Accepted
             }

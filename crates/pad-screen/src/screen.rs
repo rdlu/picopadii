@@ -36,7 +36,7 @@ const SIDEBAR_LINES: usize = 4;
 pub(crate) const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
 /// The sidebar is as wide as the widest of its possible lines. The
 /// modes are in the menu order (`InputMode::MENU_ORDER`).
-const MODES: [&str; 6] = ["XIn++", "SwPro", "Xbox", "HID", "Kbd", "Switch"];
+const MODES: [&str; 7] = ["XIn++", "SwPro", "Sw2Pro", "Xbox", "HID", "Kbd", "Switch"];
 /// The SOCD line: `SOCD:L` (owner, 2026-10-25), or the letter alone.
 const SOCD_TEXT: [&str; 5] = ["SOCD:N", "SOCD:L", "SOCD:U", "SOCD:F", "SOCD:-"];
 const SOCD_LETTERS: [&str; 5] = ["N", "L", "U", "F", "-"];

@@ -380,13 +380,14 @@ pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     let rows = [
         row("XInput++", "", false),
         row("Switch Pro", "", false),
+        row("Switch 2 Pro", "", false),
         row("Xbox", "now", false),
         row("HID", "", true),
         row("Keyboard", "", false),
         row("Switch", "", false),
     ];
     let note = [Part::Text("applies at next plug-in")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 4, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 5, 1, &note)?;
     assert!(fits, "{}: the mode list does not fit", theme.id);
     Ok(())
 }
@@ -590,19 +591,20 @@ pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
 
 /// The menu's Input mode page in the menu order (owner, 2026-10-30):
 /// Xbox running, the cursor on Switch, the HORI mode (the list scrolled
-/// by one line).
+/// by two lines; Switch 2 Pro, the longest name, shows).
 pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag| Row { text, font: None, tag, checked: false };
     let rows = [
         row("XInput++", ""),
         row("Switch Pro", ""),
+        row("Switch 2 Pro", ""),
         row("Xbox", "now"),
         row("HID", ""),
         row("Keyboard", ""),
         row("Switch", ""),
     ];
     let note = [Part::Text("restarts the pad")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 5, 1, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 6, 2, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }

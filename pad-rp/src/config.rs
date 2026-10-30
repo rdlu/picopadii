@@ -46,6 +46,7 @@ pub const fn input_mode_of(m: Mode) -> InputMode {
         Mode::Learn => InputMode::Learn,
         Mode::SwitchPro => InputMode::SwitchPro,
         Mode::XInputPlus => InputMode::XInputPlus,
+        Mode::Switch2Pro => InputMode::Switch2Pro,
     }
 }
 
@@ -59,6 +60,7 @@ pub const fn mode_of(m: InputMode) -> Mode {
         InputMode::Learn => Mode::Learn,
         InputMode::SwitchPro => Mode::SwitchPro,
         InputMode::XInputPlus => Mode::XInputPlus,
+        InputMode::Switch2Pro => Mode::Switch2Pro,
     }
 }
 

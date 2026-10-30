@@ -111,9 +111,9 @@ fn each_boot_key_gives_its_mode() {
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
     }
-    // Every mode has a key.
+    // Every mode has a key, but the Switch 2 Pro (none yet: M4 part B).
     for mode in Mode::ALL {
-        assert!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), "{mode:?}");
+        assert_eq!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), mode != Mode::Switch2Pro, "{mode:?}");
     }
     // B4 stays free.
     assert!(BOOT_KEYS.iter().all(|(k, _)| *k != keys::B4));
@@ -167,7 +167,11 @@ fn socd_off_becomes_neutral_on_the_switch_only() {
         assert_eq!(s.socd, profile::SETTINGS.socd, "the profile's mode is not off");
         assert_eq!(s.dpad_mode, profile::SETTINGS.dpad_mode);
         let off = SocdMode::Off.for_host(mode.host_needs_clean_socd());
-        let want = if matches!(mode, Mode::Switch | Mode::SwitchPro) { SocdMode::Neutral } else { SocdMode::Off };
+        let want = if matches!(mode, Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro) {
+            SocdMode::Neutral
+        } else {
+            SocdMode::Off
+        };
         assert_eq!(off, want, "{mode:?}");
     }
 }

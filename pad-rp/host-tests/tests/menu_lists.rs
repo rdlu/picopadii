@@ -265,13 +265,13 @@ fn l2_r2_page_the_lists() {
     // Input mode, D-pad, default mode.
     let (mut l, mut cfg) = page_of(Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::R2]);
-    assert_eq!(l.menu.page, MenuPage::InputMode { at: 5 });
+    assert_eq!(l.menu.page, MenuPage::InputMode { at: 6 });
     let (mut l, mut cfg) = page_of(Entry::Dpad);
     presses(&mut l, &mut cfg, &[keys::R2]);
     assert_eq!(l.menu.page, MenuPage::Dpad { at: 2 });
     let (mut l, mut cfg) = page_of(Entry::DefaultMode);
     presses(&mut l, &mut cfg, &[keys::R2, keys::L2]);
-    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 0 });
+    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 1 });
     // L2/R2 on a value page (no list open): nothing.
     let (mut l, mut cfg) = page_of(Entry::Leds);
     presses(&mut l, &mut cfg, &[keys::R2, keys::L2]);

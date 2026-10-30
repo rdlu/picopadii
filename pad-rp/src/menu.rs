@@ -396,7 +396,7 @@ pub const HOLD_TEXTS: [&str; 20] = [
 
 /// The modes of the Input mode and Default mode lists: every mode but
 /// learn mode (a tool mode), in [`InputMode::MENU_ORDER`] (the best
-/// supported first; owner, 2026-10-30). Six: the list pages scroll
+/// supported first; owner, 2026-10-30). Seven: the list pages scroll
 /// ([`VISIBLE`] lines).
 pub const MODES: [Mode; InputMode::MENU_ORDER.len()] = {
     let mut out = [Mode::XInput; InputMode::MENU_ORDER.len()];
@@ -410,12 +410,14 @@ pub const MODES: [Mode; InputMode::MENU_ORDER.len()] = {
 
 /// The name of a mode in the default mode list (the which-key labels
 /// say `Kbd`; here there is room). `Switch Pro`: provisional (owner
-/// decision 2 of `docs/m4-plan.md`); `XInput++` too (part C).
+/// decision 2 of `docs/m4-plan.md`); `XInput++` too (part C), and
+/// `Switch 2 Pro` (part B).
 pub const fn mode_label(m: Mode) -> &'static str {
     match m {
         Mode::Keyboard => "Keyboard",
         Mode::SwitchPro => "Switch Pro",
         Mode::XInputPlus => "XInput++",
+        Mode::Switch2Pro => "Switch 2 Pro",
         m => m.name(),
     }
 }

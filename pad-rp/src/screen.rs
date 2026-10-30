@@ -693,7 +693,7 @@ impl Main {
                 // the profile.
                 let no_rumble = [Part::Text("Mode has no rumble")];
                 let footer: &[Part] = match self.mode {
-                    Mode::XInput | Mode::XInputPlus | Mode::SwitchPro => &keep,
+                    Mode::XInput | Mode::XInputPlus | Mode::SwitchPro | Mode::Switch2Pro => &keep,
                     Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn => &no_rumble,
                 };
                 pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
