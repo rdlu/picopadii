@@ -81,6 +81,11 @@ weight: 11
 | probe policy | The rule that decides, before any request, which device gets the channel's `Hello`: from the identity, the vendor interface and the serial number mark (`pad_client::verdict`, §8.11). |
 | transport error | How a control transfer failed, in the host client's own terms: a stall, a timeout, a device that left the bus, or another failure of the host's USB layer (§8.11). |
 | menu page (L2/R2) | The lines that a vertical list shows at once (five). L2 and R2 move the cursor and the window by this number and stop at the ends. |
+| handshake | The requests that a host sends before it uses a pad, and the pad's replies. On the Switch Pro identity: the `0x80` USB commands, then the subcommands (§5). |
+| subcommand | A request of the Switch Pro protocol in output report `0x01`, with a one-byte ID. The pad answers in input report `0x21` (§5). |
+| SPI image | The bytes that the Switch Pro identity gives for reads of the controller's SPI flash: the calibration, the colours; `0xFF` elsewhere. Read only (§5). |
+| HD rumble | The Switch's rumble data: two frequency bands with an amplitude each, for each of the two actuators. The pad shows its strength as light (§5). |
+| player lights | The four lights of a Switch pad that show the player number. The host sets them with subcommand `0x30` (§5). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

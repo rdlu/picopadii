@@ -17,6 +17,7 @@ pub mod hid_gamepad;
 pub mod hori;
 pub mod keyboard;
 pub mod learn;
+pub mod switch_pro;
 pub mod xinput;
 
 pub use descriptors::{Descriptors, Device, Endpoint, EndpointKind, Interface};
