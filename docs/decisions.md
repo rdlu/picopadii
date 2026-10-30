@@ -20,6 +20,16 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M5 is the documentation; the later milestones move up by one** (owner)
+
+The owner: "what is missing on these milestones is the full
+documentation, one part focused on regular users, another for advanced
+uses, and another for developers and hackers". It is its own milestone,
+M5, after M4. The guides are three sections of the same Hugo site:
+Guide, Advanced and Developers; the design pages move under Developers.
+Extras becomes M6, the WebUSB page M7, and the kiosk and lockdown modes
+M8. Older entries use the old numbers.
+
 **The buzzer and the on-board LED are parked** (owner)
 
 No known Haute42 board has a buzzer or a visible on-board LED; in
