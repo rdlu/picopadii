@@ -269,7 +269,7 @@ const PAD: Interface = Interface {
     ],
 };
 
-pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[PAD], ms_os_20: None };
+pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[PAD], ms_os_20: None, webusb: false };
 
 /// The Switch button bits of bytes 3, 4 and 5 as one little-endian value
 /// (`bluetooth_hid_notes.md`, "Standard input report - buttons"; the

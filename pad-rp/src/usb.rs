@@ -94,6 +94,12 @@ pub fn build(builder: &mut Builder<'static, UsbDriver>, d: &Descriptors) -> Endp
             let cap = pad_identity::channel::bos_platform_capability(set.len());
             alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
         }
+        // The config identity's (no input mode uses it yet). After the
+        // MS OS 2.0 capability, as `Descriptors::write_bos` writes it.
+        if n == 0 && d.webusb {
+            let cap = pad_identity::config::webusb_platform_capability();
+            alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
+        }
         let (mut ep_in, mut ep_out) = (None, None);
         for e in i.endpoints {
             debug_assert_eq!(e.kind, EndpointKind::Interrupt);

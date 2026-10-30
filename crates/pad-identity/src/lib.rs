@@ -11,6 +11,7 @@
 #![warn(clippy::unwrap_used)]
 
 pub mod channel;
+pub mod config;
 pub mod descriptors;
 pub mod hid;
 pub mod hid_gamepad;

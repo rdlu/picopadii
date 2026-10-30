@@ -310,3 +310,70 @@ fn the_xinput_plus_set() {
     assert!(bos(&d).len() <= 64, "pad-rp's BOS buffer");
     assert!(cfg.len() <= 256, "pad-rp's configuration buffer");
 }
+
+/// The config identity (M4 part C, host side): one vendor interface with
+/// two bulk endpoints, `1209:0004`, the MS OS 2.0 set at the device level
+/// and the WebUSB platform capability. The expected bytes come from the
+/// specs: USB 2.0 §9.6 (the descriptors), the Microsoft OS 2.0
+/// Descriptors Specification (a device with one function: the features
+/// follow the set header), the WebUSB API spec ("WebUSB Platform
+/// Capability Descriptor").
+#[test]
+fn the_config_identity() {
+    let d = pad_identity::config::DESCRIPTORS;
+    check_fixture("config.bin", &sysfs(&d));
+    check_fixture("config-bos.bin", &bos(&d));
+    check_fixture("config-msos20.bin", d.ms_os_20.unwrap());
+
+    let dev = d.device_descriptor();
+    assert_eq!(dev[2..8], [0x10, 0x02, 0, 0, 0, 64], "bcdUSB 2.10, class at the interface");
+    assert_eq!(dev[8..12], [0x09, 0x12, 0x04, 0x00], "1209:0004 (design §8.6)");
+    assert_eq!(dev[16], 0, "no serial");
+
+    let cfg = config(&d);
+    let p = parse(&cfg);
+    check_strings(&d, &p);
+    assert_eq!(d.channel_interface(), None, "not the vendor interface of §8.11");
+    assert_eq!(cfg.len(), 9 + 9 + 7 + 7);
+    assert_eq!(cfg[9..18], [9, 0x04, 0, 0, 2, 0xFF, 0x71, 0x02, 4]);
+    assert_eq!(d.interface_string(4), Some("pad-proto config channel"));
+    // Bulk (2), 64 bytes, bInterval 0 (USB 2.0 §9.6.6: ignored for bulk
+    // at full speed).
+    assert_eq!(cfg[18..], [7, 0x05, 0x81, 0x02, 64, 0, 0, 7, 0x05, 0x01, 0x02, 64, 0, 0]);
+
+    // The MS OS 2.0 set: the header, then WINUSB and the GUID for the
+    // whole device (no configuration or function subset).
+    let set = d.ms_os_20.unwrap();
+    let u16_at = |at: usize| u16::from_le_bytes([set[at], set[at + 1]]) as usize;
+    assert_eq!((u16_at(0), u16_at(2)), (10, 0));
+    assert_eq!(u32::from_le_bytes(set[4..8].try_into().unwrap()), 0x0603_0000);
+    assert_eq!(u16_at(8), set.len());
+    assert_eq!((u16_at(10), u16_at(12)), (20, 3), "the compatible ID");
+    assert_eq!(set[14..22], *b"WINUSB\0\0");
+    assert!(set[22..30].iter().all(|b| *b == 0), "no sub-compatible ID");
+    assert_eq!((u16_at(30), u16_at(32), u16_at(34)), (set.len() - 30, 4, 7), "the registry property");
+    let name_len = u16_at(36);
+    assert_eq!(utf16(&set[38..38 + name_len]), "DeviceInterfaceGUIDs\0");
+    let data_at = 38 + name_len;
+    assert_eq!(u16_at(data_at) + data_at + 2, set.len());
+    assert_eq!(utf16(&set[data_at + 2..]), format!("{}\0\0", channel::DEVICE_INTERFACE_GUID));
+
+    // The BOS: the USB 2.0 extension, the MS OS 2.0 capability, then
+    // WebUSB.
+    let caps = parse_bos(&bos(&d));
+    assert_eq!(caps.len(), 3);
+    assert_eq!(caps[1].1[1..17], channel::MS_OS_20_PLATFORM_UUID);
+    assert_eq!(u16::from_le_bytes([caps[1].1[21], caps[1].1[22]]) as usize, set.len());
+    let (kind, web) = &caps[2];
+    assert_eq!(*kind, 0x05, "platform");
+    assert_eq!(web.len() + 3, 24, "bLength 24");
+    assert_eq!(web[0], 0, "bReserved");
+    // {3408B638-09A9-47A0-8BFD-A0768815B665} in its wire order.
+    let u = &web[1..17];
+    assert_eq!(u32::from_le_bytes(u[..4].try_into().unwrap()), 0x3408_B638);
+    assert_eq!(u16::from_le_bytes([u[4], u[5]]), 0x09A9);
+    assert_eq!(u16::from_le_bytes([u[6], u[7]]), 0x47A0);
+    assert_eq!(u[8..], [0x8B, 0xFD, 0xA0, 0x76, 0x88, 0x15, 0xB6, 0x65]);
+    assert_eq!(web[17..], [0x00, 0x01, 0x72, 0], "bcdVersion 1.00, vendor code 0x72, no landing page");
+    assert!(bos(&d).len() <= 64, "pad-rp's BOS buffer");
+}

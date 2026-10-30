@@ -128,6 +128,7 @@ pub const DESCRIPTORS: Descriptors = Descriptors {
     device: Device { usb_version: 0x0210, ..DEVICE },
     interfaces: &[KEYBOARD, crate::channel::INTERFACE],
     ms_os_20: Some(&MS_OS_20),
+    webusb: false,
 };
 
 /// The MS OS 2.0 set: WinUSB on interface 1.
@@ -135,7 +136,8 @@ pub const MS_OS_20: [u8; crate::channel::SET_LEN] = crate::channel::ms_os_20_set
 
 /// The keyboard alone: the build without the vendor interface (the
 /// fallback; the channel is then EP0 only).
-pub const DESCRIPTORS_NO_CHANNEL: Descriptors = Descriptors { device: DEVICE, interfaces: &[KEYBOARD], ms_os_20: None };
+pub const DESCRIPTORS_NO_CHANNEL: Descriptors =
+    Descriptors { device: DEVICE, interfaces: &[KEYBOARD], ms_os_20: None, webusb: false };
 
 /// Which key each pad input sends: a Keyboard/Keypad page usage
 /// (HID Usage Tables §10), a modifier (0xE0–0xE7), or 0 for none. Keys

@@ -431,5 +431,12 @@ the sticks and the triggers, and 10 for a key list.
   EP0 `Hello`. Only `Hello` proves it.
 - `045E:028E`, `0F0D:0092` and `057E:2009` are borrowed IDs of real
   products. The
-  `learn` identity has no channel. `config` is a later identity with
-  its own bulk interface.
+  `learn` identity has no channel.
+- **The config identity** (`config`, M4) is not in the firmware yet.
+  Its descriptors are in `pad_identity::config`: one interface, class
+  `0xFF`, subclass `0x71`, protocol `0x02`, string `pad-proto config
+  channel`, bulk IN `0x81` and bulk OUT `0x01` of 64 bytes. WinUSB
+  binds the device through the MS OS 2.0 descriptors (vendor code
+  `0x71`, the same device interface GUID). The BOS also has the WebUSB
+  platform capability (vendor code `0x72`, no landing page). The frames
+  are those of the vendor interface. All of these are provisional.

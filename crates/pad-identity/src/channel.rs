@@ -159,9 +159,8 @@ const fn put_headers(b: &mut [u8], set_len: usize, configuration_len: usize) -> 
     put16(b, at, configuration_len as u16)
 }
 
-/// The function subset of the vendor interface: the header (2), the
-/// `WINUSB` compatible ID (3), the `DeviceInterfaceGUIDs` registry
-/// property (4).
+/// The function subset of the vendor interface: the header (2), then
+/// [`put_winusb_features`].
 const fn put_winusb_function(b: &mut [u8], mut at: usize, first_interface: u8) -> usize {
     at = put16(b, at, 8);
     at = put16(b, at, 0x02);
@@ -169,6 +168,33 @@ const fn put_winusb_function(b: &mut [u8], mut at: usize, first_interface: u8) -
     b[at + 1] = 0;
     at += 2;
     at = put16(b, at, FUNCTION_LEN as u16);
+    put_winusb_features(b, at)
+}
+
+/// The length of a set with the WinUSB features at the device level
+/// ([`ms_os_20_set_device`]).
+pub const DEVICE_SET_LEN: usize = 10 + COMPATIBLE_LEN + REGISTRY_LEN;
+
+/// The MS OS 2.0 descriptor set of a device with one interface (the
+/// config identity, `crate::config`): the set header, then the `WINUSB`
+/// compatible ID and the `DeviceInterfaceGUIDs` registry property for
+/// the whole device. A function subset is for a composite device only
+/// (Microsoft OS 2.0 Descriptors Specification, the function subset
+/// header).
+pub const fn ms_os_20_set_device() -> [u8; DEVICE_SET_LEN] {
+    let mut b = [0u8; DEVICE_SET_LEN];
+    let mut at = put16(&mut b, 0, 10);
+    at = put16(&mut b, at, 0x00);
+    at = put32(&mut b, at, WINDOWS_VERSION);
+    at = put16(&mut b, at, DEVICE_SET_LEN as u16);
+    at = put_winusb_features(&mut b, at);
+    assert!(at == DEVICE_SET_LEN);
+    b
+}
+
+/// The `WINUSB` compatible ID (3) and the `DeviceInterfaceGUIDs` registry
+/// property (4).
+const fn put_winusb_features(b: &mut [u8], mut at: usize) -> usize {
     at = put_compatible_id(b, at, b"WINUSB");
     // Registry property (4): REG_MULTI_SZ (7) DeviceInterfaceGUIDs.
     at = put16(b, at, REGISTRY_LEN as u16);
@@ -194,14 +220,14 @@ const fn put_compatible_id(b: &mut [u8], mut at: usize, id: &[u8]) -> usize {
     at + 16
 }
 
-const fn put16(b: &mut [u8], at: usize, v: u16) -> usize {
+pub(crate) const fn put16(b: &mut [u8], at: usize, v: u16) -> usize {
     let [lo, hi] = v.to_le_bytes();
     b[at] = lo;
     b[at + 1] = hi;
     at + 2
 }
 
-const fn put32(b: &mut [u8], at: usize, v: u32) -> usize {
+pub(crate) const fn put32(b: &mut [u8], at: usize, v: u32) -> usize {
     let x = v.to_le_bytes();
     b[at] = x[0];
     b[at + 1] = x[1];

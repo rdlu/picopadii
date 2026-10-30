@@ -41,7 +41,8 @@ pub const WINDEX_TAG: u8 = 0x70;
 /// the BOS platform capability).
 pub const MS_OS_20_VENDOR_CODE: u8 = 0x71;
 
-/// Kept for the WebUSB platform capability of the config identity (M4).
+/// The WebUSB platform capability's vendor code, in the config identity
+/// (M4; `pad_identity::config`, host side only for now).
 pub const WEBUSB_VENDOR_CODE: u8 = 0x72;
 
 /// `bmRequestType` of an IN request: device to host, vendor, device.

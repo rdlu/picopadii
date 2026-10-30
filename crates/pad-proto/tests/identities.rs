@@ -17,8 +17,13 @@ fn the_ids_are_pad_identitys() {
     ] {
         assert_eq!(ids(name), (d.device.vendor_id, d.device.product_id), "{name}");
     }
-    // The config identity (M4) is not in pad-identity yet: §8.6's test PID.
+    // The config identity (M4, host side only): §8.6's test PID.
+    let c = pad_identity::config::DESCRIPTORS.device;
+    assert_eq!(ids("config"), (c.vendor_id, c.product_id));
     assert_eq!(ids("config"), (0x1209, 0x0004));
+    // Its bulk interface is not the vendor interface.
+    assert_eq!(pad_identity::config::DESCRIPTORS.channel_interface(), None);
+    assert_eq!(pad_identity::config::WEBUSB_VENDOR_CODE, pad_proto::usb::WEBUSB_VENDOR_CODE);
     // HID, the keyboard and XInput++ have the vendor interface; the
     // others EP0 only.
     let with: Vec<&str> = IDENTITIES.iter().filter(|i| i.3).map(|i| i.2).collect();

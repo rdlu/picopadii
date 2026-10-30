@@ -92,15 +92,16 @@ const SECURITY: Interface = Interface {
 /// The firmware's set: the four interfaces of the capture, byte for
 /// byte (the serial number's string aside).
 pub const DESCRIPTORS: Descriptors =
-    Descriptors { device: DEVICE, interfaces: &[GAMEPAD, HEADSET, MODULE, SECURITY], ms_os_20: None };
+    Descriptors { device: DEVICE, interfaces: &[GAMEPAD, HEADSET, MODULE, SECURITY], ms_os_20: None, webusb: false };
 
 /// The descriptor test of `docs/spike-m0.md`, set 1: only the gamepad.
-pub const DESCRIPTORS_IF0: Descriptors = Descriptors { device: DEVICE, interfaces: &[GAMEPAD], ms_os_20: None };
+pub const DESCRIPTORS_IF0: Descriptors =
+    Descriptors { device: DEVICE, interfaces: &[GAMEPAD], ms_os_20: None, webusb: false };
 
 /// The descriptor test, set 2: the gamepad and the security interface,
 /// which becomes interface 1.
 pub const DESCRIPTORS_IF01: Descriptors =
-    Descriptors { device: DEVICE, interfaces: &[GAMEPAD, SECURITY], ms_os_20: None };
+    Descriptors { device: DEVICE, interfaces: &[GAMEPAD, SECURITY], ms_os_20: None, webusb: false };
 
 const fn ep(address: u8, interval: u8) -> Endpoint {
     Endpoint { address, kind: Interrupt, max_packet_size: 32, interval }

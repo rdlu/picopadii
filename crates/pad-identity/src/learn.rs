@@ -96,7 +96,8 @@ const LEARN: Interface = Interface {
     endpoints: &[Endpoint { address: 0x81, kind: Interrupt, max_packet_size: 64, interval: 1 }],
 };
 
-pub const DESCRIPTORS: Descriptors = Descriptors { device: DEVICE, interfaces: &[LEARN], ms_os_20: None };
+pub const DESCRIPTORS: Descriptors =
+    Descriptors { device: DEVICE, interfaces: &[LEARN], ms_os_20: None, webusb: false };
 
 /// Encodes the debounced pins as the 6-byte input report. Pins 48 and up
 /// (none exist) are dropped.
