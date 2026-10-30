@@ -11,8 +11,10 @@
 //!   is 32 KB.
 //! - **The brightness**: the global setting (or the menu's preview), a
 //!   perceived level (`pad_lights` puts it through a CIE L* curve); the
-//!   zen mode shows a fixed 1 %, its off state none ([`crate::zen`]).
-//!   The factory 67 % gives the M1 colours.
+//!   zen mode shows a fixed 10 %, its off state none ([`crate::zen`]).
+//!   The factory 67 % gives the M1 colours. A profile's key colours
+//!   (field 17) move a key's level by its brightness step, but not in
+//!   zen.
 //! - **The Caps Lock mark** (keyboard mode, while the host has Caps Lock
 //!   on): only the keys that send Caps Lock in the keyboard keymap
 //!   (M3 proposal 6). The default keymap has no Caps Lock key, so no key
@@ -47,7 +49,7 @@ use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
-use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
+use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyColours, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
 use pad_core::PinMap;
 use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
 use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
@@ -76,6 +78,10 @@ pub struct LightsConfig {
     /// The preset of custom colours; `None` for others, or a preset that
     /// does not resolve (the lights then show the default colours).
     pub preset: Option<LedPreset>,
+    /// The running profile's own key colours (field 17), over the
+    /// colours; `None` when it has none, or when the global setting
+    /// names colours for every profile (`pad_config::key_colours`).
+    pub key_colours: Option<KeyColours>,
     /// The running profile's pin map: the colour sets, the turbo blink
     /// and the Caps Lock key read it.
     pub pin_map: PinMap,
@@ -139,7 +145,7 @@ impl State {
             (LedColours::Custom(_), Some(p)) => Colours::Custom(p),
         };
         let look = Look { effect: c.effect, colours, rumble: c.rumble, rumble_speed: c.rumble_speed };
-        self.theme = Theme::new(&self.layout, look, &c.pin_map);
+        self.theme = Theme::with_keys(&self.layout, look, &c.pin_map, c.key_colours.as_ref());
         self.keys = KeyActions::new(&board::MODEL, &c.pin_map);
         self.rumble_preview = c.rumble_preview;
         self.caps = match mode {
@@ -178,11 +184,17 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         }
         let start = Instant::now();
         let s = snapshot::read();
-        let level = zen::shown().led_level(s.config.led_brightness.min(MAX_LED_BRIGHTNESS));
+        let calm = zen::shown();
+        let level = calm.led_level(s.config.led_brightness.min(MAX_LED_BRIGHTNESS));
         // The animations wrap after 49 days (`u32` ms).
         let now_ms = start.as_millis() as u32;
         let pressed = st.layout.keys_from_pins(s.pins.0);
         let mut input = Input::new(now_ms, pressed, level);
+        // Zen keeps its fixed level: no key brightness steps (field 17).
+        input.key_steps = match calm {
+            zen::Calm::Normal => true,
+            zen::Calm::Zen | zen::Calm::Off => false,
+        };
         if s.host_leds & CAPS_LOCK != 0 {
             input.caps = st.caps;
         }

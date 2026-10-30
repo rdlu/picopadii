@@ -6,15 +6,15 @@
 
 use pad_boards::KeyId;
 use pad_config::{
-    ColourSet, EffectChoice, EffectSpeed, Global, LedChoice, LedColours, LedEffect, Profile, Rumble, RumbleEffect,
-    factory_default, factory_global,
+    ColourSet, EffectChoice, EffectSpeed, Global, KeyColours, KeyLed, LedChoice, LedColours, LedEffect, Profile, Rgb,
+    Rumble, RumbleEffect, factory_default, factory_global,
 };
 use pad_core::{Buttons, Dpad, PinMap};
 use pad_identity::keyboard::{DEFAULT_KEYMAP, Keymap, key};
 use pad_lights::KeySet;
 use pad_rp_host_tests::board::{MODEL, gpio, keys};
 use pad_rp_host_tests::lights_input::{
-    KeyActions, LedsPreview, RUMBLE_PREVIEW_LEVEL, RumblePreview, led_choice, rumble_choice, rumble_level,
+    KeyActions, LedsPreview, RUMBLE_PREVIEW_LEVEL, RumblePreview, key_colours, led_choice, rumble_choice, rumble_level,
 };
 use pad_rp_host_tests::profile::PIN_MAP;
 
@@ -43,6 +43,27 @@ fn fx(effect: LedEffect) -> EffectChoice {
 
 fn choice(effect: EffectChoice, colours: LedColours) -> LedChoice {
     LedChoice { effect, colours }
+}
+
+/// The profile's key colours (field 17, 2026-10-29) show with "from
+/// profile" and with field 14; the global colours for every profile (or
+/// their preview) hide them.
+#[test]
+fn the_key_colours_follow_the_global_setting() {
+    let (mut g, mut p) = config();
+    assert_eq!(key_colours(&g, None, &p), None);
+    let k = KeyColours { default: Some(KeyLed::NONE.with_rest(Some(Rgb(0x20_3040)))), keys: None };
+    p.key_colours = Some(k.clone());
+    p.led_colours = Some(LedColours::Set(ColourSet::Jewels));
+    assert_eq!(key_colours(&g, None, &p), Some(&k));
+    let from_profile = LedsPreview { effect: None, colours: None };
+    assert_eq!(key_colours(&g, Some(from_profile), &p), Some(&k));
+    let all = LedsPreview { effect: None, colours: Some(LedColours::Default) };
+    assert_eq!(key_colours(&g, Some(all), &p), None);
+    g.led_colours = Some(LedColours::Default);
+    assert_eq!(key_colours(&g, None, &p), None);
+    // The menu's "From profile" preview shows them again.
+    assert_eq!(key_colours(&g, Some(from_profile), &p), Some(&k));
 }
 
 /// Round 18: the effect and the colours resolve each on its own.

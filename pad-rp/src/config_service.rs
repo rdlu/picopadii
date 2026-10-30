@@ -74,7 +74,7 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{LedChoice, Profile, Rumble, Sidebar};
+use pad_config::{KeyColours, LedChoice, Profile, Rumble, Sidebar};
 use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
@@ -302,7 +302,7 @@ static CHANNEL: StaticCell<Channel> = StaticCell::new();
 
 /// What the lights' theme comes from (M3 part C): a change of one of
 /// these makes a new [`LightsConfig`].
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct LightsKey {
     choice: LedChoice,
     /// The hashes of the presets the choice reads (the colours' preset,
@@ -314,6 +314,8 @@ struct LightsKey {
     rumble_speed: u8,
     /// The menu's Rumble page previews (owner, 2026-10-29).
     rumble_preview: bool,
+    /// The profile's own key colours that show (field 17).
+    key_colours: Option<KeyColours>,
 }
 
 /// The service's state besides the config.
@@ -364,8 +366,10 @@ impl State {
         let (colours_slot, effect_slot) = (choice.colours.preset(), choice.effect.preset());
         let presets = (colours_slot.and_then(|n| svc.preset_hash(n)), effect_slot.and_then(|n| svc.preset_hash(n)));
         let (rumble, rumble_speed, rumble_preview) = lights_input::rumble_choice(profile, self.layer.preview_rumble());
-        let key = LightsKey { choice, presets, pin_map: self.pin_map, rumble, rumble_speed, rumble_preview };
-        if self.lights == Some(key) {
+        let key_colours = lights_input::key_colours(&cfg.global, preview, profile).cloned();
+        let key =
+            LightsKey { choice, presets, pin_map: self.pin_map, rumble, rumble_speed, rumble_preview, key_colours };
+        if self.lights.as_ref() == Some(&key) {
             return;
         }
         let preset = match colours_slot {
@@ -386,6 +390,7 @@ impl State {
             effect,
             colours: choice.colours,
             preset,
+            key_colours: key.key_colours.clone(),
             pin_map: key.pin_map,
             rumble: key.rumble,
             rumble_speed: key.rumble_speed,

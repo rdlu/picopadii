@@ -64,12 +64,10 @@ use pad_core::{DpadMode, SocdMode};
 pub const MAX_KEYS: usize = 32;
 
 /// The brightness steps, in percent (perceived), of the brightness keys
-/// and the menu's brightness row (owner, round 18: finer at the low
-/// end). Each step changes a full white key on the LEDs: with the CIE
-/// L* curve and 8-bit channels, 2 %, 3 % and 5 % show the same as 1 %
-/// (white 1), so they are not steps. 1 % is the faintest glow, 7 %
-/// white 2, 10 % white 3, 15 % white 5.
-pub const BRIGHTNESS_STEPS: [u8; 14] = [0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+/// and the menu's brightness row: the brightness ladder
+/// (`pad_lights::LADDER`, owner round 18: finer at the low end). A
+/// profile's key colours (field 17) step along the same ladder.
+pub const BRIGHTNESS_STEPS: [u8; 14] = pad_lights::LADDER;
 
 /// The OLED marks a brightness below this (percent) with a warning
 /// (owner, 2026-10-29): "the colors start to use only the basic RGB,

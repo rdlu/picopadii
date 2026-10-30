@@ -3,6 +3,8 @@
 //!
 //! - [`led_choice`]: the effect and the colours that run, with the
 //!   menu's preview ([`LedsPreview`]).
+//! - [`key_colours`]: the running profile's own key colours (field 17)
+//!   that show, with the preview.
 //! - [`KeyActions`]: each model key's action in the running pin map, made
 //!   once per LED choice. From it, each frame: the keys in their turbo
 //!   off half ([`KeyActions::turbo_off`], part D), and once per choice the
@@ -15,7 +17,7 @@
 //! include this file.
 
 use pad_boards::Model;
-use pad_config::{EffectChoice, Global, LedChoice, LedColours, Profile, Rumble, resolve_leds};
+use pad_config::{EffectChoice, Global, KeyColours, LedChoice, LedColours, Profile, Rumble, resolve_leds};
 use pad_core::{Action, Buttons, Dpad, PinMap};
 use pad_identity::keyboard::Keymap;
 use pad_lights::{KeySet, MAX_KEYS};
@@ -43,6 +45,17 @@ pub fn led_choice(
             resolve_leds(&g, profile, has_preset)
         }
         Some(_) | None => resolve_leds(global, profile, has_preset),
+    }
+}
+
+/// The running profile's own key colours that show (field 17), with the
+/// menu's `preview`: the global "colours for every profile" (or its
+/// preview) hides them (`pad_config::key_colours`).
+pub fn key_colours<'a>(global: &Global, preview: Option<LedsPreview>, profile: &'a Profile) -> Option<&'a KeyColours> {
+    match preview {
+        Some(p) if p.colours.is_some() => None,
+        Some(_) => profile.key_colours.as_ref(),
+        None => pad_config::key_colours(global, profile),
     }
 }
 
