@@ -175,7 +175,8 @@ The storage is not changed.
 | C, GL, GR | not reachable: no logical button for them (gap 1). Owner: add them as profile actions |
 | An update check | **the console offers a controller firmware update.** The owner dismissed it and played. The pad reports firmware `01 01 05` from capture S2, which the console takes as old. Fix: report the current version |
 | Rumble on the LEDs | pass: Hollow Knight: Silksong |
-| Calibration, player lights, re-plug, sleep and wake | not reported yet |
+| Sleep and wake | pass: the pad works after the console wakes, with no re-plug. The console shows "Synchronized" (in both Switch modes). To compare: an 8BitDo pad in Switch mode through the same sleep and wake |
+| Calibration, player lights, re-plug | not reported yet |
 
 ## The XInput++ round (Windows: pass)
 
