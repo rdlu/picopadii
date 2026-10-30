@@ -276,7 +276,9 @@ description = "Load dummy_hcd and raw_gadget and give access to /dev/raw-gadget 
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-pkexec sh -c "modprobe -a dummy_hcd raw_gadget && setfacl -m u:$USER:rw /dev/raw-gadget"
+# hid_nintendo and xpad too: after a reboot, udev loads a driver only
+# when its first device appears, and hid-generic takes that device first.
+pkexec sh -c "modprobe -a dummy_hcd raw_gadget hid_nintendo xpad && setfacl -m u:$USER:rw /dev/raw-gadget"
 ls -l /dev/raw-gadget
 '''
 
