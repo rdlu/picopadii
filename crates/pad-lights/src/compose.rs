@@ -1,7 +1,7 @@
 //! One frame: the animation, the pressed colour, the marks, rumble, the
 //! keys forced off, the brightness.
 
-use crate::brightness::scale;
+use crate::brightness::{scale, step_index, step_levels};
 use crate::colour::{Rgb8, blend, fade, mix, quarter};
 use crate::layout::{KeySet, Layout};
 use crate::motion::{Motion, active};
@@ -48,6 +48,9 @@ pub struct Input {
     /// stronger motor (part E). What it does is the theme's
     /// rumble effect ([`crate::Look::rumble`]).
     pub rumble: u8,
+    /// The keys' brightness steps (a profile's key colours, field 17)
+    /// apply. False in zen: every key at `brightness`.
+    pub key_steps: bool,
     /// The seed of the random rumble effects (Lightning's strikes, Fire's
     /// flicker, Glacier melt's drips): the same seed and time give the
     /// same frame.
@@ -55,9 +58,18 @@ pub struct Input {
 }
 
 impl Input {
-    /// No marks, no keys forced off, no rumble, seed 0.
+    /// No marks, no keys forced off, no rumble, the key steps on, seed 0.
     pub const fn new(now_ms: u32, pressed: KeySet, brightness: u8) -> Self {
-        Self { now_ms, pressed, caps: KeySet::EMPTY, off: KeySet::EMPTY, brightness, rumble: 0, seed: 0 }
+        Self {
+            now_ms,
+            pressed,
+            caps: KeySet::EMPTY,
+            off: KeySet::EMPTY,
+            brightness,
+            rumble: 0,
+            key_steps: true,
+            seed: 0,
+        }
     }
 }
 
@@ -93,10 +105,12 @@ fn rumble_frame(theme: &Theme, input: &Input) -> Option<RumbleFrame> {
 /// The work per frame (round 18 T1: Ripple took 2 ms on the RP2040): a
 /// division or two for the chase and the rainbow, one per live ring (at
 /// most [`crate::MAX_RINGS`]), then per key a few table reads and
-/// compares. The brightness stage comes last.
+/// compares. The brightness stage comes last: one table read for the
+/// key's brightness step, then the curve.
 pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, input: &Input) -> [Rgb8; N] {
     let mut out = [Rgb8::OFF; N];
-    let level = input.brightness;
+    // The level of each brightness step (field 17), once per frame.
+    let levels = step_levels(input.brightness, input.key_steps);
     let (animation, speed) = active(theme, input.rumble);
     // A fast effect under rumble shows no press.
     let presses = theme.presses && animation == theme.animation;
@@ -142,8 +156,14 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
             Animation::Ripple if lit.contains(k) => mix(theme.colours[k], theme.pressed[k], ring_light),
             Animation::Ripple => theme.colours[k],
         };
+        // A key off at rest (field 17) stays dark in every animation.
+        if theme.dark.contains(k) {
+            c = Rgb(0);
+        }
+        let mut step = theme.rest_steps[k];
         if presses && input.pressed.contains(k) {
             c = theme.pressed[k];
+            step = theme.pressed_steps[k];
         }
         if input.caps.contains(k) {
             c = CAPS_MARK;
@@ -155,7 +175,7 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
         if input.off.contains(k) {
             c = Rgb(0);
         }
-        let v = scale(c, level);
+        let v = scale(c, levels[step_index(step)]);
         for led in layout.leds[k] {
             if let Some(o) = out.get_mut(usize::from(*led)) {
                 *o = v;

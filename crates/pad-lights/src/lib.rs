@@ -22,7 +22,8 @@
 //! rumble (the profile's rumble effect: dim, a colour, a blink, or a look
 //! of its own: [`rumble`]), then
 //! the keys forced off (turbo blink, part D), then the brightness (a
-//! perceived level: a CIE L* curve gives the LED output; a lit key stays
+//! perceived level, moved by the key's brightness step from a profile's
+//! key colours: a CIE L* curve gives the LED output; a lit key stays
 //! lit).
 //!
 //! `no_std`, no allocation, integer math only (the RP2040 has no FPU),
@@ -58,6 +59,7 @@ pub mod rumble;
 pub mod sets;
 mod theme;
 
+pub use brightness::{LADDER, stepped};
 pub use colour::Rgb8;
 pub use compose::{CAPS_MARK, Input, compose};
 pub use layout::{KeySet, Layout, MAX_KEYS};

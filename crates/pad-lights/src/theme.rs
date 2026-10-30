@@ -17,15 +17,25 @@
 //! pressed colour, a clear shell's glow, else a lighter tint of `c`
 //! ([`tint`]).
 //!
+//! **A profile's key colours** (field 17, owner 2026-10-29) paint over
+//! the colours: a key's rest colour, its pressed colour, and a
+//! brightness step for each ([`Theme::with_keys`]). A part that the
+//! field does not give keeps the colours' own. The pressed colour that
+//! the field does not give follows the rules above, from the key's new
+//! colour. The rainbow then runs over the keys' colours, left to right,
+//! as for a custom preset. A key off at rest (`0x000000`) stays dark in
+//! every effect but its own press.
+//!
 //! With the default colours every effect looks as before the split:
 //! `Pressed` idle blue and white, `Static` idle blue, `Rainbow` the
 //! wheel, `Chase` a blue head over a quarter blue, `Ripple` a white ring
 //! over idle blue.
 
 use crate::colour::{bright, quarter, tint};
-use crate::layout::{Layout, MAX_KEYS};
+use crate::layout::{KeySet, Layout, MAX_KEYS};
 use crate::sets::colour_set;
-use pad_config::{BlinkBy, ColourSet, EffectSpeed, LedEffect, LedPreset, Rgb, Rumble, RumbleEffect};
+use pad_config::leds::keys::OFF;
+use pad_config::{BlinkBy, ColourSet, EffectSpeed, KeyColours, LedEffect, LedPreset, Rgb, Rumble, RumbleEffect};
 use pad_core::PinMap;
 
 /// The default colours, at full scale (the brightness scales them). The
@@ -114,12 +124,24 @@ pub struct Theme {
     pub(crate) blink_by: BlinkBy,
     /// The rumble speed, percent.
     pub(crate) rumble_speed: u8,
+    /// Each key's brightness step at rest (field 17; 0: none).
+    pub(crate) rest_steps: [i8; MAX_KEYS],
+    /// Each key's brightness step while pressed.
+    pub(crate) pressed_steps: [i8; MAX_KEYS],
+    /// The keys off at rest (field 17): dark in every animation.
+    pub(crate) dark: KeySet,
 }
 
 impl Theme {
     /// Prepares `look` for `layout`. `pins` is the active profile's pin
     /// map: a colour set colours each key by the button it gives.
     pub fn new(layout: &Layout, look: Look<'_>, pins: &PinMap) -> Self {
+        Self::with_keys(layout, look, pins, None)
+    }
+
+    /// As [`Theme::new`], with a profile's key colours (field 17) over
+    /// the look's colours.
+    pub fn with_keys(layout: &Layout, look: Look<'_>, pins: &PinMap, keys: Option<&KeyColours>) -> Self {
         let effect = look.effect.effect;
         let mut t = Self {
             animation: Animation::of(effect),
@@ -134,6 +156,9 @@ impl Theme {
             rumble_rgb: look.rumble.rgb(),
             blink_by: look.rumble.blink_by,
             rumble_speed: look.rumble_speed,
+            rest_steps: [0; MAX_KEYS],
+            pressed_steps: [0; MAX_KEYS],
+            dark: KeySet::EMPTY,
         };
         match look.colours {
             Colours::Default => {
@@ -158,6 +183,9 @@ impl Theme {
                 t.set_palette(&palette[..n]);
             }
             Colours::Custom(preset) => t.custom(layout, preset),
+        }
+        if let Some(k) = keys {
+            t.paint(layout, look.colours, k);
         }
         for i in 0..layout.count {
             t.heads[i] = bright(t.colours[i]);
@@ -201,11 +229,58 @@ impl Theme {
         self.set_palette(&palette[..n]);
     }
 
+    /// Paints a profile's key colours over the colours: for each key,
+    /// the parts that `keys` gives (its entry, else the default entry).
+    fn paint(&mut self, layout: &Layout, colours: Colours<'_>, keys: &KeyColours) {
+        for i in 0..layout.count {
+            let e = keys.of(layout.ids[i]);
+            if let Some(c) = e.rest() {
+                self.colours[i] = c;
+                if c == OFF {
+                    self.dark = self.dark.with(i);
+                }
+            }
+            self.pressed[i] = match (e.pressed(), e.rest()) {
+                (Some(c), _) => c,
+                // A new rest colour: the colours' pressed look of it.
+                (None, Some(c)) => pressed_of(colours, c),
+                (None, None) => self.pressed[i],
+            };
+            self.rest_steps[i] = e.rest_brightness().unwrap_or(0);
+            self.pressed_steps[i] = e.pressed_brightness().unwrap_or(0);
+        }
+        // The rainbow over the keys' colours, left to right, each change
+        // of colour once.
+        let mut order = [0; MAX_KEYS];
+        let n = layout.by_position(|i| !layout.leds[i].is_empty(), &mut order);
+        let mut palette = [Rgb(0); MAX_KEYS];
+        let mut len = 0;
+        for i in &order[..n] {
+            let c = self.colours[usize::from(*i)];
+            if len == 0 || palette[len - 1] != c {
+                palette[len] = c;
+                len += 1;
+            }
+        }
+        self.set_palette(&palette[..len]);
+    }
+
     /// The frames come fast (each 8 ms, as for a turbo key) while
     /// `rumble` (0–255) moves the lights: every rumble effect but Off,
     /// Dim and Colour.
     pub fn fast_frames(&self, rumble: u8) -> bool {
         rumble > 0 && self.rumble.moves()
+    }
+}
+
+/// The pressed look of `colours` for a key of colour `c`: white for the
+/// default colours, a clear shell's glow or a preset's pressed colour,
+/// else a lighter tint of `c`.
+fn pressed_of(colours: Colours<'_>, c: Rgb) -> Rgb {
+    match colours {
+        Colours::Default => builtin::WHITE,
+        Colours::Set(set) => colour_set(set).glow.unwrap_or_else(|| tint(c)),
+        Colours::Custom(preset) => preset.pressed.unwrap_or_else(|| tint(c)),
     }
 }
 

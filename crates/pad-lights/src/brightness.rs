@@ -12,7 +12,70 @@
 //! that the LED gets at 100 %. Only the brightness is perceived.
 
 use crate::colour::Rgb8;
+use pad_config::leds::keys::MAX_STEP;
 use pad_config::{MAX_LED_BRIGHTNESS, Rgb};
+
+/// The brightness ladder, in percent (perceived): the steps of the
+/// brightness keys and the menu's brightness row (owner, round 18: finer
+/// at the low end), and of a key colour's brightness step (field 17).
+/// Each step changes a full white key on the LEDs: with the CIE L* curve
+/// and 8-bit channels, 2 %, 3 % and 5 % show the same as 1 % (white 1),
+/// so they are not steps. 1 % is the faintest glow, 7 % white 2, 10 %
+/// white 3, 15 % white 5.
+pub const LADDER: [u8; 14] = [0, 1, 7, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+/// The level `step` ladder steps from `level` (field 17, owner
+/// 2026-10-29). Up from the highest ladder step at or below `level`,
+/// down from the lowest at or above it, so a level between two steps
+/// goes to the next step each way (67 + 1 is 70, 67 - 1 is 60). It
+/// stops at the lowest step above 0 and at 100. A level of 0 (off)
+/// stays 0, and a step of 0 keeps the level.
+pub const fn stepped(level: u8, step: i8) -> u8 {
+    if level == 0 || step == 0 {
+        return level;
+    }
+    let level = if level > MAX_LED_BRIGHTNESS { MAX_LED_BRIGHTNESS } else { level };
+    let top = LADDER.len() - 1;
+    let mut i = 1;
+    if step > 0 {
+        // The highest step at or below: LADDER[1] is 1, so one exists.
+        while i < top && LADDER[i + 1] <= level {
+            i += 1;
+        }
+        let up = step.unsigned_abs() as usize;
+        LADDER[if i + up > top { top } else { i + up }]
+    } else {
+        // The lowest step at or above: LADDER[top] is 100.
+        while LADDER[i] < level {
+            i += 1;
+        }
+        let down = step.unsigned_abs() as usize;
+        LADDER[if i > down { i - down } else { 1 }]
+    }
+}
+
+/// The levels of the steps -3 to 3 at `level`, by `step + 3`: once per
+/// frame, so a key's level is a table read. `steps` false (zen): every
+/// entry is `level`.
+pub(crate) fn step_levels(level: u8, steps: bool) -> [u8; STEPS] {
+    let mut out = [level; STEPS];
+    if steps {
+        for (i, o) in out.iter_mut().enumerate() {
+            // i is 0 to 6.
+            *o = stepped(level, i8::try_from(i).unwrap_or(0) - MAX_STEP);
+        }
+    }
+    out
+}
+
+/// The number of steps, -3 to 3.
+pub(crate) const STEPS: usize = 2 * MAX_STEP as usize + 1;
+
+/// The index of `step` in [`step_levels`]; a step out of range (that
+/// validation refuses) counts as its end.
+pub(crate) fn step_index(step: i8) -> usize {
+    usize::try_from(i16::from(step.clamp(-MAX_STEP, MAX_STEP)) + i16::from(MAX_STEP)).unwrap_or(0)
+}
 
 /// The full scale of [`CURVE`]: the output at 100 %.
 const FULL: u32 = 65_535;
@@ -79,6 +142,33 @@ mod tests {
         assert_eq!(scale(Rgb(0xFFFFFF), 0), Rgb8::OFF);
         assert_eq!(scale(Rgb(0x123456), 100), Rgb8::new(0x12, 0x34, 0x56));
         assert_eq!(scale(Rgb(0x123456), 200), Rgb8::new(0x12, 0x34, 0x56));
+    }
+
+    #[test]
+    fn steps_on_the_ladder() {
+        // On the ladder: one step each way.
+        assert_eq!(stepped(50, 1), 60);
+        assert_eq!(stepped(50, -1), 40);
+        assert_eq!(stepped(50, 3), 80);
+        assert_eq!(stepped(50, -3), 20);
+        // Between two steps: the next step each way.
+        assert_eq!(stepped(67, 1), 70);
+        assert_eq!(stepped(67, -1), 60);
+        assert_eq!(stepped(67, 0), 67);
+        // The ends: never below 1, never above 100.
+        assert_eq!(stepped(7, -3), 1);
+        assert_eq!(stepped(1, -1), 1);
+        assert_eq!(stepped(2, -1), 1);
+        assert_eq!(stepped(90, 3), 100);
+        assert_eq!(stepped(100, 1), 100);
+        assert_eq!(stepped(10, 3), 30);
+        // Off stays off.
+        assert_eq!(stepped(0, 3), 0);
+        assert_eq!(stepped(0, -3), 0);
+        // The frame table.
+        assert_eq!(step_levels(50, true), [20, 30, 40, 50, 60, 70, 80]);
+        assert_eq!(step_levels(10, false), [10; 7]);
+        assert_eq!((step_index(-3), step_index(0), step_index(3), step_index(9)), (0, 3, 6, 6));
     }
 
     #[test]
