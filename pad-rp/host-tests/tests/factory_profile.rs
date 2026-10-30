@@ -17,6 +17,7 @@ fn mode(m: InputMode) -> Mode {
         InputMode::Switch => Mode::Switch,
         InputMode::Learn => Mode::Learn,
         InputMode::SwitchPro => Mode::SwitchPro,
+        InputMode::XInputPlus => Mode::XInputPlus,
     }
 }
 

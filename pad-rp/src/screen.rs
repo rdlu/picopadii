@@ -559,7 +559,9 @@ impl Main {
                     checked: false,
                 });
                 let note = [Part::Text("restarts the pad")];
-                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Input mode"), &rows, usize::from(at), 0, &note)
+                // Six modes: the list scrolls (VISIBLE lines).
+                let top = usize::from(menu::scroll(0, at, rows.len()));
+                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Input mode"), &rows, usize::from(at), top, &note)
             }
             MenuPage::Socd { at } => {
                 let rows = menu::SOCD_MODES.map(|m| Row {
@@ -619,7 +621,16 @@ impl Main {
                     checked: m == lv.default_mode,
                 });
                 let note = [Part::Text("applies at next plug-in")];
-                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Default mode"), &rows, usize::from(at), 0, &note)
+                let top = usize::from(menu::scroll(0, at, rows.len()));
+                pad_screen::draw_list_page(
+                    fb,
+                    theme,
+                    title(&PAD_BAR, "Default mode"),
+                    &rows,
+                    usize::from(at),
+                    top,
+                    &note,
+                )
             }
             MenuPage::Leds { row, effect_from, effect, colours_from, colours, brightness } => {
                 // Every choice's name: the page's font fits them all, so it
@@ -678,9 +689,11 @@ impl Main {
                 ];
                 let text = menu::speed_text(speed);
                 let level = Level::speed(&text, (speed.min(100) + 5) / 10);
-                // Only XInput has rumble: the page still edits the profile.
+                // Only XInput (and XInput++) has rumble: the page still
+                // edits the profile.
                 let xinput_only = [Part::Text("Rumble: XInput only")];
-                let footer: &[Part] = if self.mode == Mode::XInput { &keep } else { &xinput_only };
+                let footer: &[Part] =
+                    if matches!(self.mode, Mode::XInput | Mode::XInputPlus) { &keep } else { &xinput_only };
                 pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
             }
             MenuPage::Bootsel { hold } => {

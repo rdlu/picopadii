@@ -308,6 +308,7 @@ lists send it too. The rules:
 | 3 | `Switch` | `0F0D:0092` | `switch` |
 | 4 | `Learn` | `1209:0003`, for one boot only | `learn` |
 | 5 | `SwitchPro` | `057E:2009` | `switch-pro` |
+| 6 | `XInputPlus` | `1209:0005` (a test PID, provisional) | `xinput-plus` |
 
 ### SocdCode
 

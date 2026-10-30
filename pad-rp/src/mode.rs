@@ -10,12 +10,13 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 use pad_boards::Platform;
 use pad_core::{Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, xinput, xinput_plus};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Mode {
-    /// The Xbox 360 pad: Windows (xusb22), Linux (xpad), Steam.
+    /// The Xbox 360 pad, `045E:028E`: Windows (xusb22), Linux (xpad),
+    /// Steam. The OLED and the menu call it Xbox (decision 2026-10-27).
     XInput,
     /// The HID gamepad ("DInput"), `1209:0001`.
     Hid,
@@ -30,6 +31,11 @@ pub enum Mode {
     /// stateful identity: the console's handshake on the OUT endpoint,
     /// the replies before the state on IN (`crate::switch_pro`).
     SwitchPro,
+    /// XInput++, `1209:0005` (M4 part C): the Xbox 360 gamepad interface
+    /// and the channel's vendor interface, a composite device for
+    /// Windows. The reports, the rumble and the capabilities are
+    /// XInput's.
+    XInputPlus,
 }
 
 /// The longest input report of any mode: the Switch Pro's 64 bytes.
@@ -50,20 +56,23 @@ pub const CONFIG_DESC_LEN: usize = 256;
 impl Mode {
     /// Every mode (the host tests).
     #[allow(dead_code, reason = "only the host tests use it")]
-    pub const ALL: [Mode; 6] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn, Mode::SwitchPro];
+    pub const ALL: [Mode; 7] =
+        [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::Learn, Mode::SwitchPro, Mode::XInputPlus];
 
     /// The name on the OLED (the sidebar's first line, design §6.8.1)
     /// and in the logs: at most 6 characters, so the sidebar keeps its
     /// width.
     pub const fn name(self) -> &'static str {
         match self {
-            Mode::XInput => "XInput",
+            // Xbox and XIn++: provisional (`docs/m4-plan.md`, part C).
+            Mode::XInput => "Xbox",
             Mode::Hid => "HID",
             Mode::Keyboard => "Kbd",
             Mode::Switch => "Switch",
             Mode::Learn => "Learn",
             // Provisional (owner decision 2 of `docs/m4-plan.md`).
             Mode::SwitchPro => "SwPro",
+            Mode::XInputPlus => "XIn++",
         }
     }
 
@@ -74,7 +83,7 @@ impl Mode {
     /// mode: no map, so no action; the history names the keys.
     pub const fn platform(self) -> Option<Platform> {
         match self {
-            Mode::XInput | Mode::Hid | Mode::Keyboard => Some(Platform::Xbox),
+            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::XInputPlus => Some(Platform::Xbox),
             Mode::Switch | Mode::SwitchPro => Some(Platform::Switch),
             Mode::Learn => None,
         }
@@ -90,13 +99,14 @@ impl Mode {
             Mode::Switch => &hori::DESCRIPTORS,
             Mode::Learn => &learn::DESCRIPTORS,
             Mode::SwitchPro => &switch_pro::DESCRIPTORS,
+            Mode::XInputPlus => &xinput_plus::DESCRIPTORS,
         }
     }
 
     /// The HID report descriptor, for the HID modes.
     pub const fn report_descriptor(self) -> Option<&'static [u8]> {
         match self {
-            Mode::XInput => None,
+            Mode::XInput | Mode::XInputPlus => None,
             Mode::Hid => Some(hid_gamepad::REPORT_DESCRIPTOR),
             Mode::Keyboard => Some(keyboard::REPORT_DESCRIPTOR),
             Mode::Switch => Some(hori::REPORT_DESCRIPTOR),
@@ -132,7 +142,7 @@ impl Mode {
             N
         }
         match self {
-            Mode::XInput => put(xinput::encode(f), out),
+            Mode::XInput | Mode::XInputPlus => put(xinput::encode(f), out),
             Mode::Hid => put(hid_gamepad::encode(f), out),
             Mode::Keyboard => put(keyboard::encode(f), out),
             Mode::Switch => put(hori::encode(f), out),
@@ -151,6 +161,7 @@ impl Mode {
             3 => Some(Mode::Switch),
             4 => Some(Mode::Learn),
             5 => Some(Mode::SwitchPro),
+            6 => Some(Mode::XInputPlus),
             _ => None,
         }
     }
@@ -168,6 +179,7 @@ impl Mode {
             3 => Mode::Switch,
             4 => Mode::Learn,
             5 => Mode::SwitchPro,
+            6 => Mode::XInputPlus,
             _ => Mode::XInput,
         }
     }

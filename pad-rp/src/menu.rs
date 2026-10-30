@@ -395,16 +395,19 @@ pub const HOLD_TEXTS: [&str; 20] = [
 ];
 
 /// The modes the default can be: every mode but learn mode (a tool
-/// mode). Five: the list pages show them all ([`VISIBLE`]).
-pub const MODES: [Mode; 5] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro];
+/// mode), in the order of their codes. Six: the list pages scroll
+/// ([`VISIBLE`] lines). XInput++ last: provisional (`docs/m4-plan.md`,
+/// part C).
+pub const MODES: [Mode; 6] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro, Mode::XInputPlus];
 
 /// The name of a mode in the default mode list (the which-key labels
 /// say `Kbd`; here there is room). `Switch Pro`: provisional (owner
-/// decision 2 of `docs/m4-plan.md`).
+/// decision 2 of `docs/m4-plan.md`); `XInput++` too (part C).
 pub const fn mode_label(m: Mode) -> &'static str {
     match m {
         Mode::Keyboard => "Keyboard",
         Mode::SwitchPro => "Switch Pro",
+        Mode::XInputPlus => "XInput++",
         m => m.name(),
     }
 }

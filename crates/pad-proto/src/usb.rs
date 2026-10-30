@@ -1,10 +1,10 @@
 //! The USB side of the channel: the setup packet of EP0, the vendor
-//! interface of the HID gamepad and the keyboard, and the serial number
+//! interface of the HID gamepad, the keyboard and XInput++, and the serial number
 //! mark of XInput and the Switch Pro (design §8.11). Plain numbers; no USB
 //! stack types.
 //!
 //! **Why these values.** Each must differ from what a host or a driver
-//! already uses on our IDs (`1209:0001`–`0004`, `045E:028E`, `0F0D:0092`,
+//! already uses on our IDs (`1209:0001`–`0005`, `045E:028E`, `0F0D:0092`,
 //! `057E:2009`):
 //!
 //! - The fork's channel is `bRequest 0x47`, `wIndex 0x50nn`. Ours is
@@ -24,7 +24,8 @@
 //!   `045E` and `0F0D`). No entry anywhere has subclass `0x70`, so no
 //!   driver binds the vendor interface. usbhid matches class `0x03` only.
 //!   On Windows, xusb22 matches `Class_FF&SubClass_5D&Prot_01` and the
-//!   `XUSB10` compatible ID; xboxgip matches subclass `0x47`. WinUSB binds
+//!   `XUSB10` compatible ID (community notes; XInput++ relies on it, to
+//!   check in a Windows round); xboxgip matches subclass `0x47`. WinUSB binds
 //!   our interface through its MS OS 2.0 compatible ID.
 //! - The protocol byte is the major version of the framing (§8.2), so a
 //!   host knows from sysfs alone whether it can speak to the interface.
@@ -97,7 +98,10 @@ pub const SERIAL_MARK: &str = "PADP";
 ///
 /// The vendor interface (class [`INTERFACE_CLASS`], subclass
 /// [`INTERFACE_SUBCLASS`], string [`INTERFACE_STRING`]) is in the HID
-/// gamepad and the keyboard only (§8.11). The others answer on EP0 only:
+/// gamepad, the keyboard and `xinput-plus` only (§8.11). `xinput-plus`
+/// (M4) is the Xbox 360 gamepad interface under our own ID, a composite
+/// device with the vendor interface as interface 1, for Windows. The
+/// others answer on EP0 only:
 /// `xinput` (with the vendor interface as a fifth one, Windows gave the
 /// whole device to its Xbox 360 driver, which failed: Code 10,
 /// 2026-10-27), the console identities (`switch`, `switch-pro`: a real
@@ -106,7 +110,7 @@ pub const SERIAL_MARK: &str = "PADP";
 /// products: only `Hello` proves the pad (on `045E:028E` and
 /// `057E:2009`, [`SERIAL_MARK`] hints at it first). The config
 /// identity's own bulk interface is M4 and is not counted here.
-pub const IDENTITIES: [(u16, u16, &str, bool); 7] = [
+pub const IDENTITIES: [(u16, u16, &str, bool); 8] = [
     (0x045E, 0x028E, "xinput", false),
     (0x1209, 0x0001, "hid", true),
     (0x1209, 0x0002, "keyboard", true),
@@ -114,4 +118,5 @@ pub const IDENTITIES: [(u16, u16, &str, bool); 7] = [
     (0x1209, 0x0003, "learn", false),
     (0x1209, 0x0004, "config", false),
     (0x057E, 0x2009, "switch-pro", false),
+    (0x1209, 0x0005, "xinput-plus", true),
 ];

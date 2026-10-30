@@ -109,7 +109,7 @@ pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
         profile: 1,
         profile_name: "Tekken",
         unsaved: true,
-        mode: "XInput",
+        mode: "Xbox",
         pending: false,
         socd: SocdMode::LastWins,
         dpad_mode: DpadMode::Digital,
@@ -133,7 +133,7 @@ pub fn turbo_view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
 
 /// The zen screen (round 12): a long name, the mode pending or not.
 pub fn zen_view<'a>(screen: &MainScreen, history: &'a History, name: &'a str, pending: bool) -> View<'a> {
-    View { profile_name: name, pending, mode: if pending { "Switch" } else { "XInput" }, ..view(screen, history) }
+    View { profile_name: name, pending, mode: if pending { "Switch" } else { "Xbox" }, ..view(screen, history) }
 }
 
 /// The four ways to mark a held entry, one history band each, with the
@@ -198,9 +198,9 @@ pub const KEYS_PAGE: [(&str, &str); 14] = [
     ("s2", "Menu"),
 ];
 
-/// The input mode picker in XInput, with a pending mode ("apply now").
+/// The input mode picker in Xbox mode, with a pending mode ("apply now").
 pub const PICKER_PAGE: [(&str, &str); 7] =
-    [("b1", "Switch"), ("b2", "XInput"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("a1", "Exit")];
+    [("b1", "Switch"), ("b2", "Xbox"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("a1", "Exit")];
 
 /// The profiles layer (round 9): P1–P16 on the 16 keys that are not the
 /// fixed four or Fn, in pad-rp's `PROFILE_KEYS` order; P1 active.
@@ -338,7 +338,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
     // Round 9: everything the quick settings layer has, too.
     items.extend([
         Item { icon: &PROFILES, label: "Profiles", value: "P1" },
-        Item { icon: &PAD, label: "Input mode", value: "XInput" },
+        Item { icon: &PAD, label: "Input mode", value: "Xbox" },
         Item { icon: &SOCD, label: "SOCD", value: "Last wins" },
         Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
         Item { icon: &BOLT, label: "Turbo", value: "10/s" },
@@ -346,7 +346,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
         Item { icon: &pad_screen::icons::RUMBLE, label: "Rumble", value: "Blink off" },
         Item { icon: &MOON, label: "Zen", value: "Normal" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
-        Item { icon: &PAD, label: "Default mode", value: "XInput" },
+        Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
     ]);
@@ -372,16 +372,17 @@ pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// The default mode list: XInput running (`now`), HID the saved
-/// default (checked), the cursor on Keyboard.
+/// The default mode list: Xbox running (`now`), HID the saved default
+/// (checked), the cursor on Keyboard.
 pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag, checked| Row { text, font: None, tag, checked };
     let rows = [
-        row("XInput", "now", false),
+        row("Xbox", "now", false),
         row("HID", "", true),
         row("Keyboard", "", false),
         row("Switch", "", false),
         row("Switch Pro", "", false),
+        row("XInput++", "", false),
     ];
     let note = [Part::Text("applies at next plug-in")];
     let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 2, 0, &note)?;
@@ -586,12 +587,20 @@ pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     Ok(())
 }
 
-/// The menu's Input mode page: XInput running, the cursor on Switch Pro.
+/// The menu's Input mode page: Xbox running, the cursor on XInput++ (the
+/// list scrolled by one line).
 pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag| Row { text, font: None, tag, checked: false };
-    let rows = [row("XInput", "now"), row("HID", ""), row("Keyboard", ""), row("Switch", ""), row("Switch Pro", "")];
+    let rows = [
+        row("Xbox", "now"),
+        row("HID", ""),
+        row("Keyboard", ""),
+        row("Switch", ""),
+        row("Switch Pro", ""),
+        row("XInput++", ""),
+    ];
     let note = [Part::Text("restarts the pad")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 4, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 5, 1, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }

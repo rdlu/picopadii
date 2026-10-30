@@ -1,6 +1,6 @@
 //! `usb::IDENTITIES` holds pad-identity's USB IDs.
 
-use pad_identity::{hid_gamepad, hori, keyboard, learn, switch_pro, xinput};
+use pad_identity::{hid_gamepad, hori, keyboard, learn, switch_pro, xinput, xinput_plus};
 use pad_proto::usb::IDENTITIES;
 
 #[test]
@@ -13,14 +13,20 @@ fn the_ids_are_pad_identitys() {
         ("switch", hori::DESCRIPTORS),
         ("learn", learn::DESCRIPTORS),
         ("switch-pro", switch_pro::DESCRIPTORS),
+        ("xinput-plus", xinput_plus::DESCRIPTORS),
     ] {
         assert_eq!(ids(name), (d.device.vendor_id, d.device.product_id), "{name}");
     }
     // The config identity (M4) is not in pad-identity yet: §8.6's test PID.
     assert_eq!(ids("config"), (0x1209, 0x0004));
-    // HID and the keyboard have the vendor interface; the others EP0 only.
+    // HID, the keyboard and XInput++ have the vendor interface; the
+    // others EP0 only.
     let with: Vec<&str> = IDENTITIES.iter().filter(|i| i.3).map(|i| i.2).collect();
-    assert_eq!(with, ["hid", "keyboard"]);
+    assert_eq!(with, ["hid", "keyboard", "xinput-plus"]);
+    // Each VID:PID once.
+    for (n, a) in IDENTITIES.iter().enumerate() {
+        assert!(IDENTITIES[n + 1..].iter().all(|b| (a.0, a.1) != (b.0, b.1)), "{}", a.2);
+    }
     // The names are the input modes' CDDL names (and `config`).
     for (_, _, name, _) in IDENTITIES {
         assert!(pad_proto::CDDL.contains(&format!("{name}: ")) || name == "config", "{name}");
@@ -48,6 +54,7 @@ fn the_vendor_interface_is_pad_identitys() {
         ("switch", hori::DESCRIPTORS),
         ("learn", learn::DESCRIPTORS),
         ("switch-pro", switch_pro::DESCRIPTORS),
+        ("xinput-plus", xinput_plus::DESCRIPTORS),
     ] {
         let has = IDENTITIES.iter().find(|i| i.2 == name).unwrap().3;
         assert_eq!(d.channel_interface().is_some(), has, "{name}");
@@ -63,7 +70,13 @@ fn the_xinput_and_switch_pro_serial_is_the_mark() {
     assert!(xinput::DESCRIPTORS.device.serial.starts_with(SERIAL_MARK));
     assert!(switch_pro::DESCRIPTORS.device.serial.starts_with(SERIAL_MARK));
     assert_eq!(SERIAL_MARK.as_bytes(), pad_proto::HELLO_MAGIC.to_be_bytes());
-    for d in [hid_gamepad::DESCRIPTORS, keyboard::DESCRIPTORS, hori::DESCRIPTORS, learn::DESCRIPTORS] {
+    for d in [
+        hid_gamepad::DESCRIPTORS,
+        keyboard::DESCRIPTORS,
+        hori::DESCRIPTORS,
+        learn::DESCRIPTORS,
+        xinput_plus::DESCRIPTORS,
+    ] {
         assert!(!d.device.serial.starts_with(SERIAL_MARK), "{:04x}", d.device.product_id);
     }
 }

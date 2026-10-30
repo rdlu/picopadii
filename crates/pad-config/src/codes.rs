@@ -419,7 +419,7 @@ impl From<DpadMode> for DpadModeCode {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
 #[cbor(index_only)]
 pub enum InputMode {
-    /// The Xbox 360 pad.
+    /// The Xbox 360 pad, `045E:028E` (the OLED and the menu say Xbox).
     #[n(0)]
     XInput,
     /// The HID gamepad, `1209:0001`.
@@ -437,11 +437,15 @@ pub enum InputMode {
     /// The Nintendo Switch Pro Controller, `057E:2009` (M4).
     #[n(5)]
     SwitchPro,
+    /// XInput++: the Xbox 360 gamepad interface and the channel's vendor
+    /// interface under our own ID, `1209:0005`, for Windows (M4).
+    #[n(6)]
+    XInputPlus,
 }
 
 impl InputMode {
-    pub const ALL: [InputMode; 6] =
-        [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::SwitchPro];
+    pub const ALL: [InputMode; 7] =
+        [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::SwitchPro, Self::XInputPlus];
 
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.
@@ -453,6 +457,7 @@ impl InputMode {
             Self::Switch => "switch",
             Self::Learn => "learn",
             Self::SwitchPro => "switch-pro",
+            Self::XInputPlus => "xinput-plus",
         }
     }
 

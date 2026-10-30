@@ -13,7 +13,7 @@
 mod common;
 
 use common::{check_strings, config, parse};
-use pad_identity::{Descriptors, channel, hid_gamepad, hori, keyboard, learn, xinput};
+use pad_identity::{Descriptors, channel, hid_gamepad, hori, keyboard, learn, xinput, xinput_plus};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> PathBuf {
@@ -256,4 +256,57 @@ fn everything_fits_the_control_buffer() {
         assert!(bos(&d).len() <= 64, "{name}: pad-rp's BOS buffer");
         assert!(config(&d).len() <= 256, "{name}: pad-rp's configuration buffer");
     }
+}
+
+/// XInput++ (M4 part C): a composite device (class 0) of our own ID with
+/// the capture's gamepad interface as interface 0, byte for byte, and the
+/// vendor interface as interface 1. The MS OS 2.0 set gives interface 0
+/// the `XUSB10` compatible ID (xusb22) and interface 1 WinUSB.
+#[test]
+fn the_xinput_plus_set() {
+    let d = xinput_plus::DESCRIPTORS;
+    check_fixture("xinput-plus-channel.bin", &sysfs(&d));
+    check_fixture("xinput-plus-channel-bos.bin", &bos(&d));
+    check_fixture("xinput-plus-channel-msos20.bin", d.ms_os_20.unwrap());
+
+    let dev = d.device_descriptor();
+    // bcdUSB 2.10, class 0/0/0, 1209:0005, no serial.
+    assert_eq!(dev[2..8], [0x10, 0x02, 0, 0, 0, 64]);
+    assert_eq!(dev[8..12], [0x09, 0x12, 0x05, 0x00]);
+    assert_eq!(dev[16], 0, "no serial: the vendor interface is the signature");
+
+    let cfg = config(&d);
+    let p = parse(&cfg);
+    check_strings(&d, &p);
+    assert_eq!(p.interfaces.len(), 2);
+    assert_eq!(d.channel_interface(), Some(1));
+    // The gamepad interface: 9 + 17 + 7 + 7 bytes after the configuration
+    // header, the same as in the capture.
+    let gamepad = 9 + 17 + 7 + 7;
+    let capture_config = &CAPTURE[18..];
+    assert_eq!(cfg[9..9 + gamepad], capture_config[9..9 + gamepad]);
+    // The vendor interface, as in HID mode.
+    let tail = &cfg[9 + gamepad..];
+    assert_eq!(tail[..9], [9, 0x04, 1, 0, 2, 0xFF, 0x70, 0x02, p.interfaces[1].2]);
+    assert_eq!(tail[9..], [7, 0x05, 0x87, 0x03, 64, 0, 1, 7, 0x05, 0x07, 0x03, 64, 0, 1]);
+    // The configuration: the power and the remote wakeup of the capture.
+    assert_eq!((cfg[4], cfg[7], cfg[8]), (2, capture_config[7], capture_config[8]));
+
+    let guids = vec![("DeviceInterfaceGUIDs".to_string(), vec![channel::DEVICE_INTERFACE_GUID.to_string()])];
+    assert_eq!(
+        parse_msos(d.ms_os_20.unwrap()),
+        MsOs {
+            windows: 0x0603_0000,
+            ccgp: false,
+            functions: vec![(0, "XUSB10".into(), vec![]), (1, "WINUSB".into(), guids)],
+        }
+    );
+    let caps = parse_bos(&bos(&d));
+    assert_eq!(caps.len(), 2);
+    let body = &caps[1].1;
+    assert_eq!(u16::from_le_bytes([body[21], body[22]]) as usize, d.ms_os_20.unwrap().len());
+    assert_eq!((body[23], body[24]), (0x71, 0));
+    assert!(d.ms_os_20.unwrap().len() <= 256);
+    assert!(bos(&d).len() <= 64, "pad-rp's BOS buffer");
+    assert!(cfg.len() <= 256, "pad-rp's configuration buffer");
 }

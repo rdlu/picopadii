@@ -410,7 +410,7 @@ fn the_input_mode_picker() {
     assert_eq!(l.page, Some(Page::Picker));
     // The labels: each boot key's mode, the running one marked; no learn.
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::B1), ("Switch", false));
-    assert_eq!(label(&l, &cfg, Mode::XInput, keys::B2), ("XInput", true));
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::B2), ("Xbox", true));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::B3), ("HID", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R2), ("Kbd", false));
     assert_eq!(label(&l, &cfg, Mode::XInput, keys::R3), ("", false));

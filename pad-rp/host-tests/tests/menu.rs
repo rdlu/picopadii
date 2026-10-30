@@ -524,8 +524,8 @@ fn the_turbo_page_values() {
     assert!(u64::from(*HOLD_RANGE_MS.start()) * 1000 > pad_core::fnkey::TAP_MAX_US);
 }
 
-/// The default mode list: XInput, HID, Keyboard, Switch, Switch Pro;
-/// Start sets the default (RAM), used at the next plug-in.
+/// The default mode list: Xbox, HID, Keyboard, Switch, Switch Pro,
+/// XInput++; Start sets the default (RAM), used at the next plug-in.
 #[test]
 fn the_default_mode_list() {
     let (mut l, mut cfg) = menu();
@@ -533,11 +533,11 @@ fn the_default_mode_list() {
     open_entry(&mut l, &mut cfg, &ctx(), Entry::DefaultMode);
     // The cursor starts on the saved default (the screen checks it).
     assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 0 });
-    assert_eq!(MODES, [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro]);
-    assert_eq!(MODES.map(mode_label), ["XInput", "HID", "Keyboard", "Switch", "Switch Pro"]);
+    assert_eq!(MODES, [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro, Mode::XInputPlus]);
+    assert_eq!(MODES.map(mode_label), ["Xbox", "HID", "Keyboard", "Switch", "Switch Pro", "XInput++"]);
     // Up/Down, around the ends; Left/Right nothing.
     presses(&mut l, &mut cfg, &[keys::UP]);
-    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 4 });
+    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 5 });
     presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, keys::LEFT, keys::RIGHT]);
     assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 1 });
     // Start: the default mode in RAM; no restart.

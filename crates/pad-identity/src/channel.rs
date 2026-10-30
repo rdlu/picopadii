@@ -23,8 +23,12 @@
 //!   took the whole device despite CCGP, and failed with Code 10. So the
 //!   XInput identity has the four interfaces of a real 360 pad only, and
 //!   the channel answers there on EP0, as in the console identity. The
-//!   CCGP feature is gone: the planned XInput++ mode (M4) is a composite
-//!   device (class 0) with its own IDs and does not need it.
+//!   CCGP feature is gone.
+//! - **XInput++** (`crate::xinput_plus`, M4) is a composite device (class
+//!   0) with its own IDs: the gamepad interface, then the vendor
+//!   interface. Its set has two function subsets: the `XUSB10`
+//!   compatible ID for the gamepad ([`ms_os_20_set_xusb`]), and the
+//!   vendor interface's.
 
 use crate::descriptors::{Endpoint, EndpointKind::Interrupt, Interface};
 
@@ -89,52 +93,105 @@ const CONFIGURATION_LEN: usize = 8 + FUNCTION_LEN;
 pub const SET_LEN: usize = 10 + CONFIGURATION_LEN;
 
 /// The MS OS 2.0 descriptor set (Microsoft OS 2.0 Descriptors
-/// Specification, July 2018): the set header; one configuration subset (configuration index 0) with
-/// one function subset for `first_interface` (the vendor interface): the
-/// `WINUSB` compatible ID and the `DeviceInterfaceGUIDs` registry
-/// property.
+/// Specification, July 2018): the set header; one configuration subset
+/// (configuration index 0) with one function subset for
+/// `first_interface` (the vendor interface): the `WINUSB` compatible ID
+/// and the `DeviceInterfaceGUIDs` registry property.
 pub const fn ms_os_20_set(first_interface: u8) -> [u8; SET_LEN] {
     let mut b = [0u8; SET_LEN];
+    let at = put_headers(&mut b, SET_LEN, CONFIGURATION_LEN);
+    let at = put_winusb_function(&mut b, at, first_interface);
+    assert!(at == SET_LEN);
+    b
+}
+
+/// The compatible ID of the Xbox 360 pad's function, `XUSB10`, for the
+/// gamepad interface of XInput++ (`crate::xinput_plus`).
+///
+/// **From community notes only, not from a Microsoft spec:** a wired Xbox
+/// 360 pad gives this compatible ID in its MS OS 1.0 descriptor, and the
+/// INF of xusb22 matches `USB\MS_COMP_XUSB10`. The `USB\MS_COMP_` form of
+/// a compatible ID is Microsoft's (the Extended Compat ID OS Feature
+/// Descriptor Specification). Only a Windows round confirms that xusb22
+/// binds the function by it.
+pub const XUSB_COMPATIBLE_ID: &[u8] = b"XUSB10";
+
+/// A function subset with a compatible ID and no registry property.
+const XUSB_FUNCTION_LEN: usize = 8 + COMPATIBLE_LEN;
+const XUSB_CONFIGURATION_LEN: usize = CONFIGURATION_LEN + XUSB_FUNCTION_LEN;
+
+/// The length of the XInput++ set ([`ms_os_20_set_xusb`]).
+pub const XUSB_SET_LEN: usize = 10 + XUSB_CONFIGURATION_LEN;
+
+/// The MS OS 2.0 descriptor set of XInput++: as [`ms_os_20_set`], with a
+/// function subset before it for `gamepad` (the Xbox 360 gamepad
+/// interface) that has the [`XUSB_COMPATIBLE_ID`] and no registry
+/// property. The function subsets are in interface order.
+pub const fn ms_os_20_set_xusb(gamepad: u8, channel: u8) -> [u8; XUSB_SET_LEN] {
+    assert!(gamepad < channel);
+    let mut b = [0u8; XUSB_SET_LEN];
+    let at = put_headers(&mut b, XUSB_SET_LEN, XUSB_CONFIGURATION_LEN);
+    // Function subset header (2), then the compatible ID (3).
+    let at = put16(&mut b, at, 8);
+    let at = put16(&mut b, at, 0x02);
+    b[at] = gamepad;
+    b[at + 1] = 0;
+    let at = put16(&mut b, at + 2, XUSB_FUNCTION_LEN as u16);
+    let at = put_compatible_id(&mut b, at, XUSB_COMPATIBLE_ID);
+    let at = put_winusb_function(&mut b, at, channel);
+    assert!(at == XUSB_SET_LEN);
+    b
+}
+
+/// The set header (`MS_OS_20_SET_HEADER_DESCRIPTOR`, 0) and the
+/// configuration subset header (1) of configuration 0.
+const fn put_headers(b: &mut [u8], set_len: usize, configuration_len: usize) -> usize {
     let mut at = 0;
-    // Set header: wLength 10, MS_OS_20_SET_HEADER_DESCRIPTOR (0).
-    at = put16(&mut b, at, 10);
-    at = put16(&mut b, at, 0x00);
-    at = put32(&mut b, at, WINDOWS_VERSION);
-    at = put16(&mut b, at, SET_LEN as u16);
-    // Configuration subset header (1): configuration 0.
-    at = put16(&mut b, at, 8);
-    at = put16(&mut b, at, 0x01);
+    at = put16(b, at, 10);
+    at = put16(b, at, 0x00);
+    at = put32(b, at, WINDOWS_VERSION);
+    at = put16(b, at, set_len as u16);
+    at = put16(b, at, 8);
+    at = put16(b, at, 0x01);
     b[at] = 0;
     b[at + 1] = 0;
     at += 2;
-    at = put16(&mut b, at, CONFIGURATION_LEN as u16);
-    // Function subset header (2).
-    at = put16(&mut b, at, 8);
-    at = put16(&mut b, at, 0x02);
+    put16(b, at, configuration_len as u16)
+}
+
+/// The function subset of the vendor interface: the header (2), the
+/// `WINUSB` compatible ID (3), the `DeviceInterfaceGUIDs` registry
+/// property (4).
+const fn put_winusb_function(b: &mut [u8], mut at: usize, first_interface: u8) -> usize {
+    at = put16(b, at, 8);
+    at = put16(b, at, 0x02);
     b[at] = first_interface;
     b[at + 1] = 0;
     at += 2;
-    at = put16(&mut b, at, FUNCTION_LEN as u16);
-    // Compatible ID (3): "WINUSB", no sub-compatible ID.
-    at = put16(&mut b, at, COMPATIBLE_LEN as u16);
-    at = put16(&mut b, at, 0x03);
-    let id = b"WINUSB";
+    at = put16(b, at, FUNCTION_LEN as u16);
+    at = put_compatible_id(b, at, b"WINUSB");
+    // Registry property (4): REG_MULTI_SZ (7) DeviceInterfaceGUIDs.
+    at = put16(b, at, REGISTRY_LEN as u16);
+    at = put16(b, at, 0x04);
+    at = put16(b, at, 0x07);
+    at = put16(b, at, NAME_LEN as u16);
+    at = put_utf16(b, at, NAME.as_bytes(), 1);
+    at = put16(b, at, DATA_LEN as u16);
+    put_utf16(b, at, DEVICE_INTERFACE_GUID.as_bytes(), 2)
+}
+
+/// A compatible ID descriptor (3): `id` padded with NULs to 8 bytes, no
+/// sub-compatible ID.
+const fn put_compatible_id(b: &mut [u8], mut at: usize, id: &[u8]) -> usize {
+    assert!(id.len() <= 8);
+    at = put16(b, at, COMPATIBLE_LEN as u16);
+    at = put16(b, at, 0x03);
     let mut i = 0;
     while i < 16 {
         b[at + i] = if i < id.len() { id[i] } else { 0 };
         i += 1;
     }
-    at += 16;
-    // Registry property (4): REG_MULTI_SZ (7) DeviceInterfaceGUIDs.
-    at = put16(&mut b, at, REGISTRY_LEN as u16);
-    at = put16(&mut b, at, 0x04);
-    at = put16(&mut b, at, 0x07);
-    at = put16(&mut b, at, NAME_LEN as u16);
-    at = put_utf16(&mut b, at, NAME.as_bytes(), 1);
-    at = put16(&mut b, at, DATA_LEN as u16);
-    at = put_utf16(&mut b, at, DEVICE_INTERFACE_GUID.as_bytes(), 2);
-    assert!(at == SET_LEN);
-    b
+    at + 16
 }
 
 const fn put16(b: &mut [u8], at: usize, v: u16) -> usize {

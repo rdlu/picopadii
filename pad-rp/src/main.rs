@@ -454,7 +454,8 @@ async fn input_task(
     }
 }
 
-/// The identity's OUT endpoint. XInput: rumble and the player LED. The
+/// The identity's OUT endpoint. XInput and XInput++: rumble and the
+/// player LED. The
 /// Switch Pro: the handshake, the rumble and the player lights
 /// ([`switch_pro::output`]); its reply goes out before the next state
 /// report. The Switch (HORI): the 8-byte output report, read and dropped
@@ -471,7 +472,7 @@ async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
             switch_pro::output(&buf[..n]);
             continue;
         }
-        if mode != Mode::XInput {
+        if !matches!(mode, Mode::XInput | Mode::XInputPlus) {
             continue;
         }
         if let Some(fb) = pad_identity::xinput::feedback(&buf[..n]) {

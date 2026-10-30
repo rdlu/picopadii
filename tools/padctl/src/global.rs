@@ -225,10 +225,13 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
                         | InputMode::Hid
                         | InputMode::Keyboard
                         | InputMode::Switch
-                        | InputMode::SwitchPro),
+                        | InputMode::SwitchPro
+                        | InputMode::XInputPlus),
                     ) => Some(m),
                     None => {
-                        return Err(bad(format!("{value:?}: xinput, hid, keyboard, switch, switch-pro or default")));
+                        return Err(bad(format!(
+                            "{value:?}: xinput, hid, keyboard, switch, switch-pro, xinput-plus or default"
+                        )));
                     }
                 },
             }

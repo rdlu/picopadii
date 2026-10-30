@@ -410,12 +410,19 @@ the sticks and the triggers, and 10 for a key list.
 | `1209` | `0003` | `learn` | no |
 | `1209` | `0004` | `config` | no |
 | `057E` | `2009` | `switch-pro` | no |
+| `1209` | `0005` | `xinput-plus` | yes |
 
 - **The vendor interface:** class `0xFF`, subclass `0x70`, protocol
   `0x02` (the major), interface string `pad-proto control channel`. On
   Windows, WinUSB binds it through the MS OS 2.0 descriptors (vendor
   code `0x71`), with the device interface GUID
   `{322E3D9D-9982-41F8-9303-AB4256016C2F}`. `0x72` is kept for WebUSB.
+- **XInput++** (`xinput-plus`) is a composite device (class 0) with
+  two interfaces: the gamepad interface of a wired Xbox 360 pad
+  (interface 0, class `0xFF`, subclass `0x5D`, protocol `0x01`) and the
+  vendor interface (interface 1). Its MS OS 2.0 set gives interface 0
+  the compatible ID `XUSB10` and interface 1 WinUSB. It has no serial.
+  The test PID `1209:0005` is provisional until a public release.
 - **The serial mark.** The `xinput` identity has the four interfaces of
   a real Xbox 360 pad and no vendor interface. The `switch-pro` identity
   has the one interface of a real Pro Controller. Their serial number

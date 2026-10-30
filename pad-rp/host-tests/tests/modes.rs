@@ -19,7 +19,8 @@ fn every_set() -> Vec<(&'static str, &'static Descriptors)> {
 }
 
 /// The control channel (M2 part C): HID and keyboard have the vendor
-/// interface (none with `no-channel-interface`); XInput (Windows, Code 10
+/// interface (none with `no-channel-interface`), XInput++ always (M4);
+/// XInput (Windows, Code 10
 /// with it, 2026-10-27), the Switch, the Switch Pro (one interface, as a
 /// real one) and learn mode have not; a channel
 /// frame, the MS OS 2.0 set and the BOS fit the firmware's buffers
@@ -29,7 +30,7 @@ fn the_channel_fits_and_is_where_it_should_be() {
     for mode in Mode::ALL {
         let d = mode.descriptors();
         let pc = matches!(mode, Mode::Hid | Mode::Keyboard);
-        let want = pc && !cfg!(feature = "no-channel-interface");
+        let want = (pc && !cfg!(feature = "no-channel-interface")) || mode == Mode::XInputPlus;
         assert_eq!(d.channel_interface().is_some(), want, "{mode:?}");
         assert_eq!(d.ms_os_20.is_some(), want, "{mode:?}");
         assert_eq!(mode.has_channel(), mode != Mode::Learn);
@@ -126,6 +127,8 @@ fn each_mode_encodes_with_its_identity() {
             assert_eq!(&out[..n], want, "{mode:?}");
         };
         check(Mode::XInput, &xinput::encode(f));
+        // XInput++ sends XInput's report.
+        check(Mode::XInputPlus, &xinput::encode(f));
         check(Mode::Hid, &hid_gamepad::encode(f));
         check(Mode::Keyboard, &keyboard::encode(f));
         check(Mode::Switch, &hori::encode(f));
@@ -203,7 +206,7 @@ fn report_descriptors_match_the_hid_descriptors() {
         let iface = &mode.descriptors().interfaces[0];
         let hid = iface.class_descriptors.iter().find(|(k, _)| *k == pad_identity::hid::DT_HID);
         match (mode.report_descriptor(), hid) {
-            (None, _) => assert_eq!(mode, Mode::XInput),
+            (None, _) => assert!(matches!(mode, Mode::XInput | Mode::XInputPlus), "{mode:?}"),
             (Some(rd), Some((_, body))) => {
                 assert_eq!(usize::from(u16::from_le_bytes([body[5], body[6]])), rd.len(), "{mode:?}");
             }
@@ -230,7 +233,7 @@ fn the_active_mode_round_trips() {
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["XInput", "HID", "Kbd", "Switch", "Learn", "SwPro"]);
+    assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++"]);
     for mode in Mode::ALL {
         let want = match mode {
             Mode::Switch | Mode::SwitchPro => Some(Platform::Switch),

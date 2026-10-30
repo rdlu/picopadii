@@ -10,7 +10,8 @@
 //!
 //! The key is the variant name in kebab case (`LastWins` is
 //! `last-wins`). Exceptions, from the strings that padctl printed before
-//! the keys: `InputMode::XInput` is `xinput`. A value with an argument
+//! the keys: `InputMode::XInput` is `xinput`, and so `XInputPlus` is
+//! `xinput-plus`. A value with an argument
 //! puts the argument in the key: `KeyAction::Dpad(Up)` is `dpad-up`,
 //! `KeyAction::Button(South)` is `south`, `QuickFn::Favorite(3)` is
 //! `favorite-3`.
@@ -122,7 +123,7 @@ mod tests {
     fn the_unit_enums() {
         check_names::<SocdCode>(&[]);
         check_names::<DpadModeCode>(&[]);
-        check_names::<InputMode>(&[("XInput", "xinput")]);
+        check_names::<InputMode>(&[("XInput", "xinput"), ("XInputPlus", "xinput-plus")]);
         check_names::<Sidebar>(&[]);
         check_names::<Button>(&[]);
         check_names::<Direction>(&[]);
@@ -190,7 +191,7 @@ mod tests {
         let keys = |v: Vec<&str>| v.join(" ");
         assert_eq!(keys(check::<SocdCode>()), "neutral last-wins up-priority first-wins off");
         assert_eq!(keys(check::<DpadModeCode>()), "digital left-stick right-stick");
-        assert_eq!(keys(check::<InputMode>()), "xinput hid keyboard switch learn switch-pro");
+        assert_eq!(keys(check::<InputMode>()), "xinput hid keyboard switch learn switch-pro xinput-plus");
         assert_eq!(keys(check::<Sidebar>()), "text icons");
         assert_eq!(
             keys(check::<Button>()),

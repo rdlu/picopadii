@@ -149,8 +149,8 @@ const REPORT_OUTPUT: u8 = 2;
 /// The identity's answers on EP0, for the mode of this boot:
 ///
 /// - every mode: the interface strings (the XInput security string);
-/// - XInput: the capabilities requests, xpad's probe request among them
-///   (`pad_identity::xinput::capabilities`);
+/// - XInput and XInput++: the capabilities requests, xpad's probe
+///   request among them (`pad_identity::xinput::capabilities`);
 /// - the HID modes, on interface 0: GET_DESCRIPTOR of the report
 ///   descriptor and of the HID descriptor (HID 1.11 §7.1), and the class
 ///   requests (§7.2). GET_REPORT gives the input report sent last;
@@ -260,7 +260,7 @@ impl embassy_usb::Handler for Requests {
         if setup(&req, true, req.length).is_some() {
             return self.vendor_in(&req, buf);
         }
-        if self.mode == Mode::XInput {
+        if matches!(self.mode, Mode::XInput | Mode::XInputPlus) {
             if req.request_type != RequestType::Vendor || req.recipient != Recipient::Interface {
                 return None;
             }

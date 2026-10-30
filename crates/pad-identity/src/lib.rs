@@ -19,6 +19,7 @@ pub mod keyboard;
 pub mod learn;
 pub mod switch_pro;
 pub mod xinput;
+pub mod xinput_plus;
 
 pub use descriptors::{Descriptors, Device, Endpoint, EndpointKind, Interface};
 

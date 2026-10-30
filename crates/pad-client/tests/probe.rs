@@ -18,6 +18,8 @@ fn every_identity_is_a_row_of_the_table() {
     assert_eq!(Identity::from_ids(0x045E, 0x028E), Some(Identity::XInput));
     assert_eq!(Identity::from_ids(0x0F0D, 0x0092), Some(Identity::Switch));
     assert_eq!(Identity::from_ids(0x057E, 0x2009), Some(Identity::SwitchPro));
+    // XInput++: the next pid.codes test PID (owner, 2026-10-30).
+    assert_eq!(Identity::from_ids(0x1209, 0x0005), Some(Identity::XInputPlus));
     assert_eq!(Identity::from_ids(0x2E8A, 0x0003), None, "BOOTSEL is not an identity");
 }
 
@@ -30,7 +32,7 @@ fn learn_never() {
 
 #[test]
 fn the_vendor_interface_is_a_signature() {
-    for i in [Identity::Hid, Identity::Keyboard, Identity::Switch, Identity::Config] {
+    for i in [Identity::Hid, Identity::Keyboard, Identity::Switch, Identity::Config, Identity::XInputPlus] {
         assert_eq!(verdict(i, true, None), Verdict::Signature, "{i}");
     }
     // An XInput build from before 2026-10-27 had the interface.
@@ -61,7 +63,7 @@ fn xinput_and_switch_pro_without_the_mark_are_left_alone() {
 
 #[test]
 fn an_identity_with_the_interface_that_shows_none_is_left_alone() {
-    for i in [Identity::Hid, Identity::Keyboard] {
+    for i in [Identity::Hid, Identity::Keyboard, Identity::XInputPlus] {
         assert_eq!(verdict(i, false, None), Verdict::LeaveAlone(LeaveAlone::NoVendorInterface), "{i}");
         // The mark on another identity's IDs proves nothing.
         assert_eq!(verdict(i, false, Some("PADP")), Verdict::LeaveAlone(LeaveAlone::NoVendorInterface), "{i}");

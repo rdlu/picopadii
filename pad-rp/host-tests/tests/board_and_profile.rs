@@ -108,11 +108,11 @@ fn each_boot_key_gives_its_mode() {
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
     }
-    // Every mode has a key, but the Switch Pro: none until the owner picks
-    // one (provisional, `docs/m4-plan.md` part A, decision 1).
+    // Every mode has a key, but the Switch Pro and XInput++: none until
+    // the owner picks one (provisional, `docs/m4-plan.md` parts A and C).
     for mode in Mode::ALL {
         let has = BOOT_KEYS.iter().any(|(_, m)| *m == mode);
-        assert_eq!(has, mode != Mode::SwitchPro, "{mode:?}");
+        assert_eq!(has, !matches!(mode, Mode::SwitchPro | Mode::XInputPlus), "{mode:?}");
     }
 }
 

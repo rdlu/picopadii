@@ -11,7 +11,7 @@ tools/hwtest/hwtest.py --label picopadii-m0 \
 Steps:
 
 1. **Find the pad** in `/sys/bus/usb/devices` by its USB ID (XInput
-   `045e:028e`, picopadii `1209:0001`..`0004`, GP2040-CE `10c4:82c0`,
+   `045e:028e`, picopadii `1209:0001`..`0005`, GP2040-CE `10c4:82c0`,
    `0f0d:0092`, the Switch Pro `057e:2009`, `cafe:*`). Use `--device 3-1`
    if more than one is found.
 2. **Descriptors** from sysfs, parsed; with `--fixture`, compared byte

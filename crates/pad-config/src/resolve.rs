@@ -227,7 +227,12 @@ fn range<T: Copy + Into<u32>>(v: T, min: T, max: T, section: SectionId, field: &
 fn not_learn(m: InputMode, section: SectionId, field: &'static str) -> Result<InputMode, ConfigError> {
     match m {
         InputMode::Learn => Err(ConfigError::new(section, field, ErrorKind::LearnAtPlugIn)),
-        InputMode::XInput | InputMode::Hid | InputMode::Keyboard | InputMode::Switch | InputMode::SwitchPro => Ok(m),
+        InputMode::XInput
+        | InputMode::Hid
+        | InputMode::Keyboard
+        | InputMode::Switch
+        | InputMode::SwitchPro
+        | InputMode::XInputPlus => Ok(m),
     }
 }
 

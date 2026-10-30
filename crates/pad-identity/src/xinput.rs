@@ -10,7 +10,7 @@
 //! Windows gave the whole device to xusb22 (it matches 045e:028e itself,
 //! the MS OS 2.0 CCGP feature notwithstanding) and xusb22 failed with
 //! Code 10 (2026-10-27). The channel's own interface on Windows needs a
-//! composite device with its own IDs (XInput++, M4).
+//! composite device with its own IDs: XInput++ ([`crate::xinput_plus`]).
 
 use crate::Feedback;
 use crate::descriptors::{Descriptors, Device, Endpoint, EndpointKind::Interrupt, Interface};
@@ -41,7 +41,7 @@ const DEVICE: Device = Device {
 };
 
 /// The gamepad: reports in, rumble and LED out.
-const GAMEPAD: Interface = Interface {
+pub(crate) const GAMEPAD: Interface = Interface {
     class: 0xFF,
     subclass: 0x5D,
     protocol: 0x01,
