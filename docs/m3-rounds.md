@@ -714,3 +714,27 @@ Not in the round (the host tests cover them): a step out of range and a
 key not on the model (refused, `203` and `201`, with the path
 `profile[n].key_colours.1.3[4]`); the encoding (golden
 `profile-key-colours-s16.cbor`); the largest record (905 B, 24 keys).
+
+## Results: the game slot and key colours by padctl (2026-10-30, build 8fbcde6)
+
+The owner was away and gave the OK to flash and test ("Dont worry about
+losing settings"). Only padctl checked these steps. The steps that need
+eyes on the LEDs, the OLED, the menu or a plug-out wait for the owner.
+Before and after the round, `get global` and `get profile 0..3` are the
+same. The pad ends in XInput with nothing unsaved.
+
+| Step | Result |
+|---|---|
+| Flash 8fbcde6 | pass: the settings are the same after the flash |
+| G1. Put a game slot | pass (profile 1): `status: game-slot flag on` |
+| G2. Status | pass: `flags 8 (game-slot)`, `unsaved none` |
+| G3. A restart in the menu | waits for the owner |
+| G4. A restart from the PC | pass, in HID (the pad was in XInput): back as `1209:0001`, `game-slot` in `flags`, the same game slot fields |
+| G5. Clear it | pass: `game slot cleared`, `flags 0` |
+| G6. A plug-out clears it | waits for the owner |
+| K1. Set the colours | pass for the read-back: `applied (145 bytes)`, the same text in `get profile 0`, `unsaved: profile slots 0`. The OLED floppy waits for the owner |
+| K1b. A step of 4 | pass: padctl refuses it before the pad (`a brightness step is -3 to 3`) |
+| K2 to K9 | wait for the owner (the LEDs) |
+
+The refusal of a key that is not on the model (201) cannot occur on
+the S16: all 21 key names are on it. The host tests cover it.
