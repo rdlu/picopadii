@@ -9,7 +9,7 @@ use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::{Frame, PinSample};
 use pad_identity::switch_pro::{self, SwitchPro};
-use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput};
+use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput, xinput_plus};
 use pad_proto::frame::{Assembled, Packets, Reassembler};
 use pad_rp_host_tests::mode::Mode;
 use std::io;
@@ -32,7 +32,7 @@ pub struct Identity {
     /// The report descriptor of interface 0, for a HID identity.
     pub hid_report: Option<&'static [u8]>,
     /// The firmware mode, for the control channel on EP0 (every mode but
-    /// learn) and on the vendor interface (HID and keyboard).
+    /// learn) and on the vendor interface (HID, keyboard, XInput++).
     pub mode: Option<Mode>,
     /// The Switch Pro: the reports come from its state machine, which the
     /// OUT endpoint feeds (the handshake), not from `encode` and
@@ -48,6 +48,19 @@ pub const XINPUT: Identity = Identity {
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
     mode: Some(Mode::XInput),
+    switch_pro: false,
+};
+
+/// XInput++, `1209:0005`: XInput's gamepad interface and reports, and the
+/// control channel's vendor interface as interface 1.
+pub const XINPUT_PLUS: Identity = Identity {
+    name: "xinput-plus",
+    descriptors: xinput_plus::DESCRIPTORS,
+    encode: |f, _| xinput::encode(f).to_vec(),
+    feedback: xinput::feedback,
+    vendor_in: Some(xinput::capabilities),
+    hid_report: None,
+    mode: Some(Mode::XInputPlus),
     switch_pro: false,
 };
 
@@ -114,7 +127,7 @@ pub const SWITCH_PRO: Identity = Identity {
 const VPAD_UID: [u8; 8] = *b"vpad-uid";
 
 /// Every identity, by the name on the command line.
-pub const IDENTITIES: [Identity; 6] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO];
+pub const IDENTITIES: [Identity; 7] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO, XINPUT_PLUS];
 
 pub struct Options {
     /// The UDC driver and device: `dummy_udc` and `dummy_udc.0`.

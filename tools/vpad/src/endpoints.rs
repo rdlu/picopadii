@@ -182,6 +182,16 @@ mod tests {
         assert_eq!(addrs, original);
     }
 
+    /// XInput++ (IN 1, OUT 2, the vendor interface's IN 7 and OUT 7): every
+    /// endpoint gets an address on dummy_hcd.
+    #[test]
+    fn xinput_plus_fits_dummy_hcd() {
+        let d = pad_identity::xinput_plus::DESCRIPTORS;
+        let wanted: Vec<Endpoint> = d.interfaces.iter().flat_map(|i| i.endpoints.iter().copied()).collect();
+        let addrs = plan(&dummy_hcd(), &wanted).unwrap();
+        assert_eq!(addrs.len(), 4);
+    }
+
     #[test]
     fn an_endpoint_without_a_free_slot_moves() {
         // Only fixed endpoints: 0x81 interrupt cannot use ep1in-bulk.

@@ -15,19 +15,23 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 Switch Pro Controller, 057e:2009) through hid-nintendo, which does the
 USB handshake of a real Pro Controller first. `switch-pro` has its
 state machine on both endpoints, as the firmware has
-(`pad_identity::switch_pro`).
+(`pad_identity::switch_pro`). `xinput-plus` (XInput++, 1209:0005) is
+the gamepad interface of `xinput` and the vendor interface; xpad binds
+its interface 0 (xpad matches vendor 1209 with class ff/5d/01).
 
-`hid` and `keyboard` have the control channel's vendor interface (M2
-part C), as the firmware builds them, and `vpad` runs the firmware's own
+`hid`, `keyboard` and `xinput-plus` have the control channel's vendor
+interface (M2 part C, M4), as the firmware builds them, and `vpad` runs the firmware's own
 channel code behind it (`src/channel/`, through `pad-rp-host-tests`),
 on a RAM store that starts empty each run. EP0 answers the channel's
-requests in every identity but `learn`, the BOS, and (`hid`, `keyboard`)
-the MS OS 2.0 set. `xinput` has the four interfaces of a wired 360 pad
+requests in every identity but `learn`, the BOS, and (`hid`, `keyboard`,
+`xinput-plus`) the MS OS 2.0 set. `xinput` has the four interfaces of a wired 360 pad
 only (Windows refused a fifth: Code 10, 2026-10-27): its channel is EP0
 only, and its serial number is the passive mark `PADP`
 (`pad_proto::usb::SERIAL_MARK`). The `channel_xinput` test checks that
 (four interfaces, xpad on interface 0, the serial, `Hello`, `Status` and
-`ListProfiles` on EP0); `channel_hid` checks the vendor interface.
+`ListProfiles` on EP0); `channel_hid` checks the vendor interface;
+`channel_xinput_plus` checks XInput++: xpad on interface 0 only, no
+driver on interface 1, the channel, then a press through xpad.
 
 ## Set up (each boot)
 
@@ -118,8 +122,8 @@ cargo test -p vpad --test xpad -- --nocapture
 ```
 
 Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
-`hori`, `switch_pro`, `learn`, and `channel_xinput`, `channel_hid` for the control
-channel): cargo runs test binaries one at a time, so only one virtual pad
+`hori`, `switch_pro`, `learn`, and `channel_xinput`, `channel_hid`,
+`channel_xinput_plus` for the control channel): cargo runs test binaries one at a time, so only one virtual pad
 is on the dummy UDC at once.
 
 The channel tests (M2 part C) start `vpad xinput` and `vpad hid` and
