@@ -58,7 +58,7 @@ Exit test, on the S16 (from the roadmap):
 | D | **Full backup and restore.** | `pad-proto`, `pad-client`, padctl | – |
 | E | **The menu and screen extras.** The rest of the OLED menu, the splash, the display saver, the input history. The other LED effects and the LED profiles. | `pad-screen`, `pad-lights`, `pad-rp` | – |
 | F | **The other Haute42 boards and pill keys.** The other five boards with the ADC sticks; the other models of the six GP2040-CE Haute42 configs as `unverified` model files; pill-shaped keys in the model format and on the OLED (the Emotion-17). | `pad-boards`, `boards/`, `pad-screen` | – |
-| G | **The buzzer and the on-board LED.** | `pad-boards`, `pad-rp` | – |
+| G | **The buzzer and the on-board LED.** Parked (owner, 2026-10-30): no known Haute42 board has them. | `pad-boards`, `pad-rp` | – |
 
 ## Part A: the Switch Pro identity
 
@@ -304,6 +304,11 @@ Levers and square keys in the format.
    sticks) to `GetSection(Model)`, a wire change for gamepadii.
 
 ## Part G: the buzzer and the on-board LED
+
+**Parked** (owner, 2026-10-30). No Haute42 board file has a buzzer pin
+or a visible on-board LED. In GP2040-CE the buzzer is an add-on that a
+user solders to a free GPIO. The part comes back if a supported board
+has one, or if the owner adds a piezo.
 
 **Host-testable.** The board file declares the buzzer pin and the LED
 pin. The sounds are data (a tone list) with host tests. A service on

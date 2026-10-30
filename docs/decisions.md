@@ -20,6 +20,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The buzzer and the on-board LED are parked** (owner)
+
+No known Haute42 board has a buzzer or a visible on-board LED; in
+GP2040-CE the buzzer is a user's add-on ("some kind of homebrew
+project"). M4 part G is parked until a supported board has one.
+
 **The Switch 2 Pro works on the Switch 2; C, GL and GR become profile actions** (owner)
 
 On build a8c0a46 the Switch 2 takes the pad in the Switch 2 Pro mode.
