@@ -32,7 +32,7 @@ weight: 11
 | config identity | The USB identity the pad uses in the configuration boot mode: a vendor interface with bulk endpoints, no network. It replaces web-config. |
 | WebUSB page | A static web page, not served by the pad, that reads and changes the config through the browser's WebUSB API and the control channel. Chromium browsers only. |
 | oracle | The source of the expected result in a test. The console is the final oracle. A capture from a GP2040-CE pad is the next best one. The C++ source itself is a reference for quirks, not an oracle. |
-| host port | The second USB-C port of the pad, driven by PIO, where a dongle or a controller for authentication is plugged in. |
+| host port | The USB-A port on the right side of the pad (S16), driven by PIO, where a dongle or a controller for authentication is plugged in. |
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | challenge | The data that a console sends to make the pad prove that it is a licensed controller: a nonce or an encrypted packet (§5.3). |
 | answer | The data that the pad sends back for a challenge (§5.3). |

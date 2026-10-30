@@ -165,6 +165,6 @@ first. The design keeps room at no cost:
   or the host port.
 
 The Haute42 defaults today are: boot with B4 held gives PS5, R1 held gives
-Xbox One, both with USB authentication through the second USB-C port. An
+Xbox One, both with USB authentication through the USB-A host port. An
 S16 user who moves to our firmware loses these two boot buttons. gamepadii
 should say so when it installs the firmware.
