@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M6's PlayStation test is the PS4 with a DualShock 4; the PS5 comes last** (owner)
+
+The owner has a DualShock 4, and a Mayflash for the PS5 is easier to
+get later. The PS4 comes first: the identity alone, then the DS4 as the
+relay signer (unproven), then the local signer with the DS4's keys if
+the relay fails. The PS5 is low priority, at the end of M6. The PS3
+needs no signer.
+
 **M6 is console authentication through relays; Extras, WebUSB and kiosk move to M7, M8 and M9** (owner)
 
 The owner: "Let's change the milestone to use this using the relays".
