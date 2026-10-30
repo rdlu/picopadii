@@ -7,7 +7,7 @@ The hardware rounds of M4 ([plan](m4-plan.md)), on the S16. The M3
 rounds are in the [M3 rounds](m3-rounds.md) page. The manager flashes
 from the PC (`mise run pad:flash`, through the channel).
 
-## The Switch Pro round (not run yet)
+## The Switch Pro round (Linux part run; the consoles wait)
 
 Build: the commit that merges the Switch Pro wiring (2026-10-30). M4
 part A ([as built](m4-plan.md#as-built-part-a-the-pad-rp-wiring-2026-10-30)):
@@ -55,6 +55,24 @@ from 20). The stack frames do not change (`tools/stack-frames.py`).
    console's own USB-C port.
 7. Switch 2: the same steps 3 and 4.
 8. Back to the default mode (`padctl mode xinput`, or the menu).
+
+### Results: the Linux part, without the owner (2026-10-30, build 81d2a81)
+
+The owner was away and gave the OK to flash and test. Before and after
+the flash, `get global` and `get profile 0..3` are the same.
+
+| Step | Result |
+|---|---|
+| 1. Flash, pick the mode | pass: `padctl mode switch-pro --one-boot`, then `padctl restart`. The sidebar waits for the owner |
+| 2. `lsusb` | pass: `057e:2009 Nintendo Co., Ltd Switch Pro Controller`, `bcdDevice 2.10` |
+| 2. `dmesg` | pass: the `nintendo` driver binds; "using factory cal" for the left stick, the right stick and the IMU; "assigned player 1 led pattern"; no error |
+| 2. The sticks at rest | pass: `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY` are 0 (range -32767..32767); `HAT0X`/`HAT0Y` 0 |
+| 2. Buttons, `fftest` on the LEDs | wait for the owner |
+| 2. `padctl hello` | **blocked by the host, not the pad**: no access to the USB device node. `70-gamepadii.rules` gives access to 045e:028e, 0f0d:0092 and 1209:0001..4 only. gamepadii owns that rule (`mise run host:udev`); it must add 057e:2009 |
+| 3 to 7 | wait for the owner (the consoles) |
+
+The pad stays in the Switch Pro mode until a plug-out, because padctl
+cannot reach it. Its next mode at plug-in is XInput.
 
 ### What the round decides
 
