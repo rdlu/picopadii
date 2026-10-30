@@ -20,6 +20,17 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The input modes in a list: the best supported first** (owner;
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
+
+- The order: XInput++, Switch Pro, Xbox (the plain XInput mode), HID,
+  Keyboard, HORI (`switch`). Learn mode stays out of the lists.
+- The source is `InputMode::MENU_ORDER` in `pad-config`, a shared
+  crate: gamepadii can use it. The menu's Input mode and Default mode
+  lists and padctl's help use it.
+- The wire codes, `InputMode::ALL` and the boot keys do not change.
+- A future Switch 2 Pro mode goes right after the Switch Pro.
+
 **New factory boot keys: B1 Switch Pro, L2 HORI, R1 XInput++** (owner;
 [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
 [M4 plan](m4-plan.md))

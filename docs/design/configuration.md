@@ -878,6 +878,24 @@ profile's mode, else the global default mode (XInput by default).
 - A global record saved with the boot keys in full (before the sparse
   saves) keeps its own keys: there B1 stays the HORI mode, and L2 and
   R1 come from the factory set.
+
+**The order of the modes in a list** (owner, 2026-10-30). A list that
+shows the input modes to the user puts them from the best supported and
+recommended to the least:
+
+1. XInput++ (`xinput-plus`)
+2. Switch Pro (`switch-pro`)
+3. Xbox, the plain XInput mode (`xinput`)
+4. HID (`hid`)
+5. Keyboard (`keyboard`)
+6. HORI (`switch`)
+
+Learn mode is not in the lists: it is a tool mode. The source is
+`InputMode::MENU_ORDER` in `pad-config`. The menu's Input mode and
+Default mode lists, padctl's help and its messages, and gamepadii use
+it. The codes on the wire do not change (`InputMode::ALL` is in the
+order of the codes). The boot keys do not change. A Switch 2 Pro mode,
+if one comes, goes right after the Switch Pro.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.
 - After a crash reset the boot keys are not read (the keys may still be

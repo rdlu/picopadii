@@ -73,6 +73,7 @@ weight: 11
 | brightness step | One value that the brightness keys and the menu's brightness row go to: 0, 1, 7, 10, 15, 20, 30, … 100 (configuration §7.4). |
 | unsaved section | A config section in RAM that differs from the flash: the globals, the model ID, a profile slot (name, cycle flag or content) or an LED preset slot. `Status` names each one (§8.10). |
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
+| menu order | The order in which a list shows the input modes to the user: the best supported and recommended first (`InputMode::MENU_ORDER`, §7.4). Learn mode is not in it. The codes do not follow it. |
 | one-boot mode | A mode that a `SetMode { one_boot: true }` sets for the next boot only. The boot after that uses the mode at plug-in again. |
 | next mode | The mode that a channel `Restart { Pad }` would start now: the one-boot mode if one waits, else the mode at plug-in (`Status.next_mode`). |
 | vertical list | A menu page that shows one value or entry on each line, five lines at a time (four in the theme list), with a frame on the selected line: the list of entries, a list page, a value list. |

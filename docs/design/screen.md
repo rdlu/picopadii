@@ -312,7 +312,9 @@ part G is gone):
   a time (round 14). SOCD's five modes now show without scrolling.
 - *Input mode*, *SOCD*, *D-pad* (round 9): list pages in the same
   style; the running mode tagged `now` and the note "restarts the pad";
-  the profile's SOCD and D-pad mode checked.
+  the profile's SOCD and D-pad mode checked. The modes are in the menu order
+  (owner, 2026-10-30; configuration §7.4): XInput++, Switch Pro, Xbox,
+  HID, Keyboard, Switch (HORI).
 - *Theme* (round 11, owner: in the style of the LEDs page; the
   scrolling theme list of round 8 is gone): three rows, `Theme ◀ Modern
   B ▶`, `Bar ◀ Normal ▶`, `Sidebar ◀ Icons ▶`, the selected one framed,
@@ -347,9 +349,9 @@ part G is gone):
   Commodore use Tiny8 for it), the bar's icon the moon (6 × 7 and 5 × 5).
   The state kept here shows once the menu closes. The same tests as
   Turbo.
-- *Default mode*: the four modes, the running one tagged `now`, the
-  saved default checked, and one small bottom line "applies at next
-  plug-in".
+- *Default mode*: the six modes in the menu order (as the Input mode
+  page; 2026-10-30), the running one tagged `now`, the saved default
+  checked, and one small bottom line "applies at next plug-in".
 - *LEDs*: three rows (round 18), `Effect ◀ Pressed ▶`, `Colours ◀
   Lavender ▶` and `Brightness`, a bar of ten 11 × 5 cells and the
   percent; the selected row framed. Bottom line: `Start keep · Back`.
