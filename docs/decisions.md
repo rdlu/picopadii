@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M3 is closed** (manager, on the owner's word "if you finish this milestone you can start the next")
+
+The full gates pass on d0fb929: `check`, `firmware`, `uf2` and
+`vpad-test` (vpad-test on 81d2a81, the Switch Pro test included). Every
+hardware step of the M3 rounds passes on the S16. One note from the
+key colours round: a single brightness step in the middle of the ladder
+(60 % to 50 %) is hard to see on white; two or three steps are clear.
+No change is planned unless the owner asks.
+
 **The Switch Pro is an input mode of the firmware** (builder;
 [M4 plan](m4-plan.md#as-built-part-a-the-pad-rp-wiring-2026-10-30),
 [M4 rounds](m4-rounds.md))
