@@ -106,6 +106,67 @@ The 8 ms poll rate showed no problem in play.
 - **No vendor interface.** The console takes one interface, as a real
   Pro Controller has.
 
+## The sleep and wake round (the "Synchronized" message)
+
+Build: the commit that merges "the Switch state stays across a bus
+reset" (2026-10-30;
+[as built](m4-plan.md#as-built-the-switch-state-across-a-sleep-2026-10-30)).
+A suspend, a resume, a bus reset and a lost configuration now keep the
+Switch state. Before, a bus reset and a lost configuration cleared it.
+No wire change. The storage is not changed.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:default`.
+- `mise run vpad-test` (needs `mise run host:vpad`): the `switch_pro`
+  test still passes through hid-nintendo. Not run yet.
+
+### Steps
+
+Do each step in the Switch Pro mode on the Switch 1, and in the Switch
+2 Pro mode on the Switch 2. Then do the same steps with the 8BitDo in
+Switch mode, on the same port.
+
+1. Flash the build.
+2. Plug the pad into the dock. Note what the console shows at this
+   plug-in: "Synchronized" or nothing. A plug-in is a new connection,
+   so a message here is not a fault.
+3. Play for a short time. Note the player number.
+4. Put the console to sleep. Wait 1 minute. Note if the pad's screen
+   and LEDs stay on. If they go dark, the dock cut the power, and the
+   wake is a new plug-in for the pad. A pad that comes back in another
+   input mode also lost its power (it starts in its default mode).
+5. Wake the console with its power button.
+   - **Sleep and wake: no "Synchronized" message, in both modes.**
+   - The pad works at once, with the same player number.
+6. Do steps 4 and 5 again in the console's own USB-C port, if the
+   console has one.
+7. Back to the default mode.
+
+The pad does not wake the console: embassy-rp has no remote wakeup.
+
+### Compare with the 8BitDo
+
+| Step | picopadii, Switch Pro | picopadii, Switch 2 Pro | 8BitDo, Switch mode |
+|---|---|---|---|
+| 2. Message at plug-in | | | |
+| 4. Power in the sleep | | | battery |
+| 5. Message after the wake | | | "Synchronized" not shown (round of 2026-10-30) |
+| 5. Same player number | | | |
+
+### What the round decides
+
+- **The message after the wake.** If it is gone, the old reset was the
+  cause. If it stays, the cause is somewhere else:
+  - **The pad lost its power** (step 4). Then the wake is a plug-in.
+    In the Switch 2 Pro mode the pad gets a new random address at
+    each boot, so the console must pair it again. A fixed address
+    from the flash's unique ID (as the Switch Pro) is the next fix.
+  - **The console does the handshake again** for each wired
+    controller, and it shows the message for ours only. Then a USB
+    capture of the wake, ours against the 8BitDo's, shows the step
+    that differs (the pairing replies are the first to check).
+
 ## The Switch 2 Pro round 2 (the firmware version; C, GL, GR)
 
 Build: the commit that merges "the Switch 2 Pro reports firmware 3.0.0"

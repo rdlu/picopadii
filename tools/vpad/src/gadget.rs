@@ -238,7 +238,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                 if let Some(c) = &chan {
                     c.reset();
                 }
-                pro.lock().unwrap().reset();
+                pro.lock().unwrap().bus_reset();
                 configuration = 0;
                 shared.configured.store(false, Ordering::SeqCst);
             }

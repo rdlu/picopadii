@@ -34,6 +34,20 @@ gamepadii's presence").
 Extras becomes M6, the WebUSB page M7, and the kiosk and lockdown modes
 M8. Older entries use the old numbers.
 
+**The Switch state stays across a sleep** (builder, after the owner's round;
+[§5](design/platforms.md#the-switch-identities-across-a-sleep-2026-10-30))
+
+A suspend, a resume, a bus reset and a lost configuration keep the
+Switch Pro and Switch 2 Pro state: the handshake or init, the report
+mode, the player lights, the pairing key. Only a power-on clears it.
+A bus reset drops only the Switch Pro's waiting reply. A new handshake
+or init works at any time. Why: after a console wake the console
+showed "Synchronized" in both modes, and the owner's 8BitDo did not.
+The pad cleared its state at each bus reset; a controller that stays
+powered does not. The channel's session still ends at a bus reset.
+To check: the sleep and wake round
+([M4 rounds](m4-rounds.md#the-sleep-and-wake-round-the-synchronized-message)).
+
 **The buzzer and the on-board LED are parked** (owner)
 
 No known Haute42 board has a buzzer or a visible on-board LED; in

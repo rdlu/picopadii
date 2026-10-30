@@ -314,8 +314,13 @@ pub const fn local_address(bytes: [u8; 6]) -> [u8; 6] {
     [(a | 0x02) & !0x01, b, c, d, e, f]
 }
 
-/// The Switch 2 Pro identity's state. One per USB connection;
-/// [`Self::reset`] at a USB reset.
+/// The Switch 2 Pro identity's state. One from power-on: a bus suspend,
+/// a resume, a bus reset and a lost configuration change none of it
+/// (design §5, "The Switch identities across a sleep"). The init, the report
+/// features, the player lights and the pairing key stay, and the pad
+/// streams as soon as the console polls again. A console that starts over
+/// sends its init again (`03 0D` first), and the state machine takes it at
+/// any time.
 #[derive(Clone, Debug)]
 pub struct Switch2Pro {
     /// The pad's Bluetooth address, in display order.
@@ -336,13 +341,6 @@ pub struct Switch2Pro {
 impl Switch2Pro {
     pub const fn new(address: [u8; 6]) -> Self {
         Self { address, counter: 0, streaming: false, features: 0, ltk: None, lights: 0 }
-    }
-
-    /// A USB reset or a lost configuration: back to the state before the
-    /// init. The address and the pairing key stay: the console keeps the
-    /// pairing across a reconnection.
-    pub fn reset(&mut self) {
-        *self = Self { ltk: self.ltk, ..Self::new(self.address) };
     }
 
     /// The pad sends input reports.

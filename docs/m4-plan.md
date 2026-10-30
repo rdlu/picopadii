@@ -353,7 +353,10 @@ unverified until a round on a Switch 2.
   EP0 requests `C0 02`, `C0 03` and `40 04` go to the identity before
   the channel. The rumble report on OUT 1 goes into the snapshot, so
   the LEDs show it. The player lights from command `09 07` go into the
-  snapshot. A USB reset or a lost configuration resets the state.
+  snapshot. Since 2026-10-30 a suspend, a resume, a bus reset and a
+  lost configuration keep the state: only a power-on clears it
+  ([§5](design/platforms.md#the-switch-identities-across-a-sleep-2026-10-30)).
+  Before, a bus reset and a lost configuration cleared it.
 - **The reports.** After `03 0D` the pad streams report `0x09` at each
   4 ms poll, armed 2 ms after the host took the last one (as the Switch
   Pro). Before `03 0D` it sends nothing.
@@ -510,8 +513,11 @@ log has the summary ([2026-10-30](decisions.md#2026-10-30)).
 - **The OUT endpoint** and a HID SET_REPORT of an output report go into
   `SwitchPro::output`. The rumble goes into the snapshot (`rumble`), as
   XInput's does, so the M3 rumble as light shows it. The player lights
-  go into the snapshot (`player_lights`) for the OLED later. A USB reset
-  or a lost configuration resets the state.
+  go into the snapshot (`player_lights`) for the OLED later. Since
+  2026-10-30 a bus reset and a lost configuration drop only a waiting
+  reply (`SwitchPro::bus_reset`); the handshake, the report mode and
+  the player lights stay until a power-on
+  ([§5](design/platforms.md#the-switch-identities-across-a-sleep-2026-10-30)).
 - **The channel** stays on EP0, with no vendor interface: one interface,
   as a real Pro Controller. The embassy-usb interface count does not
   change (one interface, the feature allows six).
@@ -584,6 +590,34 @@ timers. The firmware does not use it yet.
 - **Sources:** the capture for the descriptors; the RE notes (dekuNukem
   et al.) and the kernel's `hid-nintendo.c` for the protocol. The
   fixture README lists each value that only the RE notes give.
+
+## As built (the Switch state across a sleep, 2026-10-30)
+
+After a console sleep and wake, both Switch modes worked, but the
+console showed "Synchronized". The owner's 8BitDo did not show it
+([M4 rounds](m4-rounds.md#the-sleep-and-wake-round-the-synchronized-message)).
+
+- **Before.** `usb.rs` cleared the identity's state at each bus reset
+  (`Handler::reset`) and at each lost configuration
+  (`configured(false)`). After a bus reset the pad sent nothing until
+  the host did the handshake or the init again.
+- **Now.** A suspend, a resume, a bus reset and a lost configuration
+  keep the state: the handshake, the report mode, the player lights
+  and the Switch 2 Pro's pairing key. The pad streams as soon as the
+  host polls again. A bus reset drops only the Switch Pro's waiting
+  reply (`SwitchPro::bus_reset`). `Switch2Pro::reset` is removed. A new
+  handshake or init works at any time, also in the stream.
+- **The channel.** `Front::reset` at a bus reset stays as it was. The
+  consoles do not use the channel.
+- **vpad** calls `SwitchPro::bus_reset` at a bus reset, as the pad.
+- **Tests** (`pad-identity`): after a bus reset the next poll gives a
+  `0x30` report (Switch Pro) or a `0x09` report (Switch 2 Pro), with
+  the timer or counter in sequence; a waiting reply goes at a bus
+  reset; a new handshake or init in the stream gets its replies.
+- **Unknown.** Whether the old reset caused the message.
+  [§5](design/platforms.md#the-switch-identities-across-a-sleep-2026-10-30)
+  has what embassy-usb calls for each bus event, and what is known of
+  the real controllers.
 
 ## Order
 

@@ -45,11 +45,6 @@ pub fn init(random: [u8; 6]) {
     STATE.lock(|s| *s.borrow_mut() = Switch2Pro::new(switch2_pro::local_address(random)));
 }
 
-/// A USB reset or a lost configuration: the console does the init again.
-pub fn reset() {
-    STATE.lock(|s| s.borrow_mut().reset());
-}
-
 /// A rumble report from the OUT endpoint (the ID first).
 pub fn output(report: &[u8]) {
     let fb = STATE.lock(|s| s.borrow_mut().output(report));

@@ -383,8 +383,8 @@ pub const SUBCMD_DATA_LEN: usize = 35;
 const SUBCMD_DATA_AT: usize = 15;
 
 /// The Switch Pro identity's state: what the host asked for, and the
-/// reply that waits. One per USB connection; [`Self::reset`] at a USB
-/// reset.
+/// reply that waits. One from power-on; [`Self::bus_reset`] at a bus
+/// reset keeps it.
 #[derive(Clone, Debug)]
 pub struct SwitchPro {
     /// The Bluetooth address that the pad reports, in display order.
@@ -418,10 +418,15 @@ impl SwitchPro {
         }
     }
 
-    /// A USB reset or a new configuration: back to the state before the
-    /// handshake. The address stays.
-    pub fn reset(&mut self) {
-        *self = Self::new(self.mac);
+    /// A bus reset or a lost configuration: the reply that waits goes,
+    /// because the host's request went with the bus. The rest stays: the
+    /// handshake, the report mode, the player lights, the IMU and the
+    /// vibration. The pad streams again as soon as the host polls (design §5,
+    /// "The Switch identities across a sleep"). A host that starts over sends
+    /// `80 02` or `80 01` again, and the state machine takes it at any time.
+    /// Only a power-on ([`Self::new`]) clears the state.
+    pub fn bus_reset(&mut self) {
+        self.pending = None;
     }
 
     /// The player lights the host set last.

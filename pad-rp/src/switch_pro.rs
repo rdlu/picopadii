@@ -41,10 +41,11 @@ pub fn init(uid: [u8; 8]) {
     STATE.lock(|s| *s.borrow_mut() = SwitchPro::new(switch_pro::address_from_uid(uid)));
 }
 
-/// A USB reset or a lost configuration: the host does the handshake
-/// again.
-pub fn reset() {
-    STATE.lock(|s| s.borrow_mut().reset());
+/// A bus reset or a lost configuration: only the reply that waits goes.
+/// The handshake, the report mode and the player lights stay
+/// ([`SwitchPro::bus_reset`]).
+pub fn bus_reset() {
+    STATE.lock(|s| s.borrow_mut().bus_reset());
 }
 
 /// An output report from the host (the ID first). Its rumble and player

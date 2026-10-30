@@ -153,9 +153,50 @@ fn a_first_pairing() {
         hex("1501000200f8000001134c97f511b9b6dd4d86fd40f536e9ed")
     );
     assert_eq!(ask(&mut p, "159100030001000000"), hex("1501000300f8000001"));
-    p.reset();
-    assert!(p.ltk().is_some(), "the key stays across a USB reset");
-    assert!(!p.streaming());
+    assert!(p.ltk().is_some());
+}
+
+/// The console's init (S2's first commands), then a bus reset. The
+/// identity has no call for a bus event: the pad stays powered, so the
+/// state stays, and the next poll gets a report with no new init (design
+/// §5, "The Switch identities across a sleep"). Then a console that
+/// starts over sends the init again in the middle of the stream, and
+/// gets S2's replies.
+#[test]
+fn the_state_stays_and_a_new_init_works_in_the_stream() {
+    let mut p = Switch2Pro::new(ADDRESS);
+    let init = [
+        ("0391000d000800000100f3b9348c8178", "0301000d00f8000001000000"),
+        ("15910001000e00000002f3b9348c8178f2b9348c8178", "1501000100f800000104019e2bababa93c"),
+        ("09910007000800000100000000000000", "0901000700f80000"),
+        ("0c9100040004000027000000", "0c01000400f8000000000000"),
+    ];
+    for (req, reply) in init {
+        assert_eq!(ask(&mut p, req), hex(reply));
+    }
+    ask(&mut p, "15910004001100000035 03e9298287 7124bea80c66 4615834b");
+    let key = p.ltk();
+    assert!(key.is_some());
+    let mut r = [0u8; REPORT_LEN];
+    assert!(p.next_report(&Frame::default(), &mut r));
+    let counter = r[1];
+
+    // The bus reset: no call. The next poll.
+    let f = Frame { buttons: Buttons::EAST, ..Frame::default() };
+    assert!(p.next_report(&f, &mut r), "a report at the first poll");
+    assert_eq!((r[0], r[1]), (0x09, counter.wrapping_add(1)), "report 0x09, the counter goes on");
+    assert_eq!(r[3], 0x02, "A (S1, byte 3 bit 1)");
+    assert_eq!(r[12], 0x38, "the features stay (bit 5)");
+    assert_eq!(p.lights(), 0x01, "the player lights stay");
+    assert_eq!(p.ltk(), key, "the pairing key stays");
+
+    // A new init in the middle of the stream: S2's replies again.
+    for (req, reply) in init {
+        assert_eq!(ask(&mut p, req), hex(reply));
+    }
+    assert!(p.streaming());
+    assert!(p.next_report(&Frame::default(), &mut r));
+    assert_eq!(r[0], 0x09);
 }
 
 #[test]

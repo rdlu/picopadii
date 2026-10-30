@@ -174,6 +174,10 @@ actuator. Before the init, the console sends zeros and empty packets.
   function (commands `0D`). S6 reports that the console streamed a
   firmware image to its pad and then waited forever. Which firmware
   version the console takes as current is not known (below).
+- What the console does after a sleep: a suspend, a bus reset, or the
+  init again. The pad keeps its state across each bus event and takes a
+  new init at any time
+  ([§5](platforms.md#the-switch-identities-across-a-sleep-2026-10-30)).
 - The motion data format. The identity sends no motion data (length
   0).
 - What the serial number in the factory data must look like.

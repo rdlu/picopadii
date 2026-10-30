@@ -248,13 +248,22 @@ fn setup(req: &Request, dir_in: bool, length: u16) -> Option<pad_proto::ep0::Set
 }
 
 impl Requests {
-    /// A stateful identity starts again at a USB reset or a lost
-    /// configuration: the host does its handshake or init again.
-    fn reset_identity(&self) {
+    /// A bus reset or a lost configuration. A stateful identity keeps
+    /// its state, as a controller that stays powered does: the pad
+    /// streams again as soon as the host polls (design §5, "The Switch
+    /// identities across a sleep"). Only a reply that waits goes. A host
+    /// that starts over sends its handshake or init again, and the state
+    /// machine takes it.
+    fn bus_reset_identity(&self) {
         match self.mode {
-            Mode::SwitchPro => crate::switch_pro::reset(),
-            Mode::Switch2Pro => crate::switch2_pro::reset(),
-            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => {}
+            Mode::SwitchPro => crate::switch_pro::bus_reset(),
+            Mode::Switch2Pro
+            | Mode::XInput
+            | Mode::Hid
+            | Mode::Keyboard
+            | Mode::Switch
+            | Mode::Learn
+            | Mode::XInputPlus => {}
         }
     }
 
@@ -295,13 +304,13 @@ impl Requests {
 impl embassy_usb::Handler for Requests {
     fn reset(&mut self) {
         crate::link::FRONT.lock(|f| f.borrow_mut().reset());
-        self.reset_identity();
+        self.bus_reset_identity();
     }
 
     fn configured(&mut self, configured: bool) {
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
-            self.reset_identity();
+            self.bus_reset_identity();
         }
     }
 

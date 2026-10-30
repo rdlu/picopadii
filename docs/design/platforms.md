@@ -85,6 +85,56 @@ source of each byte. In short:
   no serial. On Linux it binds hid-generic (checked on the virtual pad).
   **The Switch 1 and the Switch 2 must confirm it** (M1 hardware round).
 
+### The Switch identities across a sleep (2026-10-30)
+
+The Switch Pro and the Switch 2 Pro are stateful identities: the
+handshake (or the init), the report mode, the player lights and, for
+the Switch 2 Pro, the pairing key are state on the pad. **Only a
+power-on clears that state.** A plug-in is a power-on, because the pad
+takes its power from the bus.
+
+A console sleep can suspend the bus, resume it, or reset it. What
+embassy-usb 0.6 calls for each bus event (`Handler`, `lib.rs`):
+
+| Bus event | embassy-usb calls | The Switch state |
+|---|---|---|
+| Suspend | `suspended(true)` | stays |
+| Resume | `suspended(false)` | stays |
+| Bus reset | `reset()`, then `set_alternate_setting(i, 0)` | stays; the Switch Pro's waiting reply goes |
+| SET_CONFIGURATION 1 (also a second time) | `configured(true)` | stays |
+| SET_CONFIGURATION 0 | `configured(false)` | stays; the Switch Pro's waiting reply goes |
+
+A bus reset disables the endpoints (embassy-rp). The input loop then
+sends nothing until the host configures the pad again. When the host
+polls again, the pad streams at once, with no new handshake.
+
+The pad does not decide that the host starts over. The host shows it:
+it sends the first handshake command again (the Switch Pro's `80 01`
+or `80 02`; the Switch 2 Pro's `03 0D`). The state machines take each
+command at any time, also in the middle of the stream. A waiting reply
+goes before the next report.
+
+The control channel's session (`Front::reset`) still ends at a bus
+reset and at a lost configuration (§8). The consoles do not use the
+channel.
+
+What is known of the real controllers:
+
+- **Switch Pro.** Linux's `hid-nintendo` calls `joycon_init` again at
+  each resume of a USB controller. The patch that added it (2023,
+  "reinitialize USB Pro Controller after resuming from suspend") says
+  that a real Pro Controller on USB "will lose its internal status"
+  while the computer suspends. So a host that suspends the bus must
+  expect a new handshake. The pad takes it.
+- **Switch 2 Pro.** Linux's resume does nothing for the Switch 2
+  controllers. There is no public capture of a sleep.
+
+Before 2026-10-30, the pad cleared the state at each bus reset and
+lost configuration. After the console woke, the pad worked, but the
+console showed "Synchronized" in both modes. The owner's 8BitDo in
+Switch mode did not show it. Whether the old reset caused the message
+is not known: the round decides ([M4 rounds](../m4-rounds.md)).
+
 ### 5.1 Wireless (parked)
 
 Parked 2026-10-25. Wireless is mainly a question of transports and

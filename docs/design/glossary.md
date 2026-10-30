@@ -93,7 +93,8 @@ weight: 11
 | SPI image | The bytes that the Switch Pro identity gives for reads of the controller's SPI flash: the calibration, the colours; `0xFF` elsewhere. Read only (§5). |
 | HD rumble | The Switch's rumble data: two frequency bands with an amplitude each, for each of the two actuators. The pad shows its strength as light (§5). |
 | player lights | The four lights of a Switch pad that show the player number. The host sets them with subcommand `0x30` (§5). |
-| stateful identity | An identity whose next report depends on what the host sent before, not only on the frame: the Switch Pro (its handshake). The input loop asks its state machine for each report. |
+| stateful identity | An identity whose next report depends on what the host sent before, not only on the frame: the Switch Pro (its handshake) and the Switch 2 Pro (its init). The input loop asks its state machine for each report. Only a power-on clears the state; a suspend, a resume and a bus reset keep it (§5). |
+| bus reset | The USB reset signal from the host. The device goes back to address 0 and is not configured. The host then enumerates it again, but the pad stays powered (§5). |
 | full report | The Switch Pro's input report `0x30`: the buttons, the sticks and the IMU (zeros here), sent while the host streams (§5). |
 | XInput++ | The input mode with the Xbox 360 gamepad interface and the channel's vendor interface under our own ID (`1209:0005`), for Windows. The plain XInput mode is called Xbox on the pad (§5, §8.11). |
 | composite device | A USB device with class 0 (or `EF/02/01`), more than one interface and one configuration. Windows loads its generic parent driver (usbccgp) and gives each interface its own child device. |

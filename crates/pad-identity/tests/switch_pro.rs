@@ -300,15 +300,73 @@ fn player_lights() {
     assert_eq!(next(&mut p, &Frame::default()).unwrap()[13..15], [0x80, 0x30]);
 }
 
-#[test]
-fn reset_forgets_the_handshake() {
+/// The kernel's USB init (`joycon_init`), then the console's subcommands
+/// for the report mode (`03 30`), the player lights and the vibration.
+fn streaming_pad() -> SwitchPro {
     let mut p = SwitchPro::new(MAC);
+    for cmd in [0x02, 0x03, 0x02] {
+        p.output(&[0x80, cmd]);
+        next(&mut p, &Frame::default());
+    }
     p.output(&[0x80, 0x04]);
-    p.output(&subcmd(0x30, &[0x01]));
-    p.reset();
-    assert!(!p.streaming() && !p.has_reply());
-    assert_eq!(p.lights().0, 0);
-    assert_eq!(next(&mut p, &Frame::default()), None);
+    ask(&mut p, 0x03, &[0x30]);
+    ask(&mut p, 0x30, &[0x01]);
+    ask(&mut p, 0x48, &[0x01]);
+    p
+}
+
+/// A console sleep can suspend, resume or reset the bus. The pad stays
+/// powered, so it keeps the handshake: the next poll gets a full report,
+/// with no new handshake (design §5, "The Switch identities across a
+/// sleep").
+#[test]
+fn a_bus_reset_keeps_the_stream() {
+    let mut p = streaming_pad();
+    let timer = next(&mut p, &Frame::default()).unwrap()[1];
+    p.bus_reset();
+    assert!(p.streaming());
+    assert_eq!(p.lights().0, 0x01, "the player lights stay");
+    assert!(p.vibration_enabled(), "the vibration stays");
+    let f = Frame { buttons: Buttons::EAST, ..Frame::default() };
+    let r = next(&mut p, &f).expect("a report at the first poll");
+    assert_eq!(r[0], 0x30, "a full report");
+    assert_eq!(r[1], timer.wrapping_add(1), "the timer goes on");
+    assert_eq!(r[3], 0x08, "A (`bluetooth_hid_notes.md`, byte 3 bit 3)");
+}
+
+/// The host's request went with the bus: its reply does not come after
+/// the reset.
+#[test]
+fn a_bus_reset_drops_the_waiting_reply() {
+    let mut p = streaming_pad();
+    p.output(&subcmd(0x02, &[]));
+    assert!(p.has_reply());
+    p.bus_reset();
+    assert!(!p.has_reply());
+    assert_eq!(next(&mut p, &Frame::default()).unwrap()[0], 0x30);
+}
+
+/// A host that starts over (the kernel's resume calls `joycon_init`
+/// again) sends the handshake in the middle of the stream. Each request
+/// gets its reply before the next full report.
+#[test]
+fn a_new_handshake_in_the_middle_of_the_stream() {
+    let mut p = streaming_pad();
+    p.bus_reset();
+    assert_eq!(next(&mut p, &Frame::default()).unwrap()[0], 0x30);
+    for cmd in [0x01, 0x02, 0x03, 0x02] {
+        p.output(&[0x80, cmd]);
+        let r = next(&mut p, &Frame::default()).unwrap();
+        assert_eq!(r[..2], [0x81, cmd], "the reply goes before the stream");
+    }
+    p.output(&[0x80, 0x04]);
+    assert!(!p.has_reply());
+    let r = ask(&mut p, 0x30, &[0x02]);
+    assert_eq!(r[13], 0x80);
+    assert_eq!(p.lights().0, 0x02, "the new player lights");
+    let r = ask(&mut p, 0x03, &[0x30]);
+    assert_eq!(r[13], 0x80);
+    assert_eq!(next(&mut p, &Frame::default()).unwrap()[0], 0x30);
 }
 
 #[test]
