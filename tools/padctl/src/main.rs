@@ -45,9 +45,9 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "usage: padctl [--sys DIR] <command>
   hello                       the pad's model, firmware build and mode
   status                      every Status field: the unsaved sections, the next restart's mode
-  mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput, hid, keyboard, switch,
-                              switch-pro, xinput-plus or learn (one boot only); --one-boot: for the
-                              next boot only
+  mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput-plus, switch-pro,
+                              xinput, hid, keyboard, switch or learn (one boot only); --one-boot:
+                              for the next boot only
   bootsel [--wait SECONDS]    restart into BOOTSEL and wait for 2e8a:0003
   restart                     restart the pad in its boot mode
   get global                  the global settings, and which are set
@@ -183,16 +183,9 @@ fn show_status(sys: &Path) -> Result<(), String> {
 }
 
 fn set_mode(sys: &Path, mode: &str, one_boot: bool) -> Result<(), String> {
-    let mode = match mode {
-        "xinput" => InputMode::XInput,
-        "hid" => InputMode::Hid,
-        "keyboard" => InputMode::Keyboard,
-        "switch" => InputMode::Switch,
-        "switch-pro" => InputMode::SwitchPro,
-        "xinput-plus" => InputMode::XInputPlus,
-        // Sent as asked: the pad refuses learn mode as the default.
-        "learn" => InputMode::Learn,
-        _ => return Err(format!("{mode:?}: xinput, hid, keyboard, switch, switch-pro, xinput-plus or learn")),
+    // Learn is sent as asked: the pad refuses learn mode as the default.
+    let Some(mode) = InputMode::from_key(mode) else {
+        return Err(format!("{mode:?}: {} or learn", global::mode_keys()));
     };
     let (mut f, mut seq) = open_config(sys)?;
     let d = f
@@ -500,5 +493,17 @@ fn main() -> ExitCode {
             eprintln!("padctl: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The help lists the modes in the menu order (owner, 2026-10-30).
+    #[test]
+    fn the_help_lists_the_modes_in_the_menu_order() {
+        let help = USAGE.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(help.contains(&format!("MODE is {} or learn", global::mode_keys())), "{help}");
     }
 }

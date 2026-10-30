@@ -76,6 +76,12 @@ pub fn mode_name(m: InputMode) -> &'static str {
     pad_client::mode_name(Some(m))
 }
 
+/// The keys of the modes in the menu order (`InputMode::MENU_ORDER`,
+/// owner, 2026-10-30), with commas: `xinput-plus, switch-pro, ...`.
+pub fn mode_keys() -> String {
+    InputMode::MENU_ORDER.map(InputMode::key).join(", ")
+}
+
 /// One line of `get global`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Line {
@@ -221,17 +227,15 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
                         return Err(bad("learn is not a default mode (it has no control channel)".into()));
                     }
                     Some(
-                        m @ (InputMode::XInput
+                        m @ (InputMode::XInputPlus
+                        | InputMode::SwitchPro
+                        | InputMode::XInput
                         | InputMode::Hid
                         | InputMode::Keyboard
-                        | InputMode::Switch
-                        | InputMode::SwitchPro
-                        | InputMode::XInputPlus),
+                        | InputMode::Switch),
                     ) => Some(m),
                     None => {
-                        return Err(bad(format!(
-                            "{value:?}: xinput, hid, keyboard, switch, switch-pro, xinput-plus or default"
-                        )));
+                        return Err(bad(format!("{value:?}: {} or default", mode_keys())));
                     }
                 },
             }
