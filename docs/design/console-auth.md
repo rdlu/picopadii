@@ -46,7 +46,7 @@ dongle on the host port). The pad must answer each poll at once with
 
 | Console | Transport | Local signer possible | Dongle |
 |---|---|---|---|
-| PS4 | HID feature reports 0xF0–0xF3 | yes, with the keys of a DS4 that the user owns | any PS4-licensed pad or adapter |
+| PS4 | HID feature reports 0xF0–0xF3 | yes, with the keys of a DS4 that the user owns | a PS4-licensed adapter or categorized stick; a DS4 is not proven (GP2040-CE lists it as not supported, §5.3.8) |
 | PS5 (PS4 identity) | as PS4 | no | a PS5-capable PS4-protocol dongle |
 | PS5 ("general" identity) | feature reports, and each input report | no | one specific adapter (§3) |
 | Xbox 360 | vendor control requests on EP0 | yes (XSM3, §4.4) | a wired 360 controller |
@@ -509,3 +509,31 @@ These are GP2040-CE habits. The protocols do not need them.
    descriptor, and one full auth exchange with its chunks and ACKs; on
    a console, and on a Windows PC to see if Windows authenticates).
 6. **The Xbox One USB identity** that the pad presents (§5.5a).
+
+## 8. The signer to buy (research, 2026-10-30)
+
+A research for the owner's buying decision. No value is tested.
+
+- **A DualSense cannot sign for the pad.** The PS5 authenticates a wired
+  DualSense (feature reports 0xF0, 0xF1, 0xF2, 0xF4, 0xF5), and each
+  input report has an 8-byte MAC that only the signer can make. A stock
+  DualSense signs only its own inputs. No public project relays it.
+  GP2040-CE lists the DualShock 4, the DualSense and the DualSense Edge
+  as not supported on its host port. Sources: the GP2040-CE console FAQ
+  (2026-02-25), GP2040-CE PR #1808 (2026-10-27), GIMX issue #672.
+- **A DualShock 4 on a PS5** works only in PS4 games (Sony, PlayStation
+  Blog, 2020-08-03). A PS4-protocol pad works in PS5 games only as a
+  licensed "categorized" device (arcade stick, wheel, flight stick), in
+  the games that allow them, and only with a categorized signer. A
+  DS4 signer is not categorized.
+- **The PS5 devices that work**, by protocol:
+  - *DualSense path* (§3): the Mayflash MagicBoots S5 and the Besavior
+    P5General. The dongle signs each input report. All PS5 games (the
+    P5General with no rumble). The S5 needs a DES unlock first; its
+    GP2040-CE support is an open PR.
+  - *Categorized PS4 path* (§2): a licensed PS4 arcade stick, wheel or
+    flight stick, or the Mayflash MagicBoots v1.1 (discontinued). PS4
+    games, and the PS5 games that allow specialty controllers (most
+    fighting games).
+- **Risks:** Sony changed the rules in firmware updates before
+  (2021, 2024); the dongles can stop working after an update.
