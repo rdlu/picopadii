@@ -8,6 +8,7 @@ use crate::endpoints::{endpoint_descriptors, patch_config, plan};
 use crate::ep0::{Ep0, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::{Frame, PinSample};
+use pad_identity::switch_pro::{self, SwitchPro};
 use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput};
 use pad_proto::frame::{Assembled, Packets, Reassembler};
 use pad_rp_host_tests::mode::Mode;
@@ -33,6 +34,10 @@ pub struct Identity {
     /// The firmware mode, for the control channel on EP0 (every mode but
     /// learn) and on the vendor interface (HID and keyboard).
     pub mode: Option<Mode>,
+    /// The Switch Pro: the reports come from its state machine, which the
+    /// OUT endpoint feeds (the handshake), not from `encode` and
+    /// `feedback`.
+    pub switch_pro: bool,
 }
 
 pub const XINPUT: Identity = Identity {
@@ -43,6 +48,7 @@ pub const XINPUT: Identity = Identity {
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
     mode: Some(Mode::XInput),
+    switch_pro: false,
 };
 
 pub const HID_GAMEPAD: Identity = Identity {
@@ -53,6 +59,7 @@ pub const HID_GAMEPAD: Identity = Identity {
     vendor_in: None,
     hid_report: Some(hid_gamepad::REPORT_DESCRIPTOR),
     mode: Some(Mode::Hid),
+    switch_pro: false,
 };
 
 pub const KEYBOARD: Identity = Identity {
@@ -63,6 +70,7 @@ pub const KEYBOARD: Identity = Identity {
     vendor_in: None,
     hid_report: Some(keyboard::REPORT_DESCRIPTOR),
     mode: Some(Mode::Keyboard),
+    switch_pro: false,
 };
 
 pub const HORI: Identity = Identity {
@@ -73,6 +81,7 @@ pub const HORI: Identity = Identity {
     vendor_in: None,
     hid_report: Some(hori::REPORT_DESCRIPTOR),
     mode: Some(Mode::Switch),
+    switch_pro: false,
 };
 
 pub const LEARN: Identity = Identity {
@@ -83,10 +92,29 @@ pub const LEARN: Identity = Identity {
     vendor_in: None,
     hid_report: Some(learn::REPORT_DESCRIPTOR),
     mode: None,
+    switch_pro: false,
 };
 
+/// The Switch Pro Controller, `057e:2009`. Its reports and its OUT
+/// endpoint go through one [`SwitchPro`], as in the firmware
+/// (`pad-rp/src/switch_pro.rs`).
+pub const SWITCH_PRO: Identity = Identity {
+    name: "switch-pro",
+    descriptors: switch_pro::DESCRIPTORS,
+    // Not used: the state machine writes the reports.
+    encode: |_, _| Vec::new(),
+    feedback: |_| None,
+    vendor_in: None,
+    hid_report: Some(switch_pro::REPORT_DESCRIPTOR),
+    mode: Some(Mode::SwitchPro),
+    switch_pro: true,
+};
+
+/// The board ID of the virtual Switch Pro, for its Bluetooth address.
+const VPAD_UID: [u8; 8] = *b"vpad-uid";
+
 /// Every identity, by the name on the command line.
-pub const IDENTITIES: [Identity; 5] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN];
+pub const IDENTITIES: [Identity; 6] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO];
 
 pub struct Options {
     /// The UDC driver and device: `dummy_udc` and `dummy_udc.0`.
@@ -126,6 +154,8 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
     let mut configuration = 0u8;
     let mut started = false;
     let chan = id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some()));
+    // The Switch Pro's state, shared by its IN and OUT threads.
+    let pro = Arc::new(Mutex::new(SwitchPro::new(switch_pro::address_from_uid(VPAD_UID))));
 
     loop {
         let e = g.fetch_event()?;
@@ -168,7 +198,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                     Reply::Configure(value) => {
                         if value != 0 && !started {
                             let config = ep0.as_ref().unwrap().config();
-                            let handles = start_endpoints(&g, id, config, &shared, opts.verbose)?;
+                            let handles = start_endpoints(&g, id, config, &shared, &pro, opts.verbose)?;
                             if let Some(c) = &chan {
                                 start_channel(&g, id, config, &handles, c)?;
                             }
@@ -195,6 +225,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                 if let Some(c) = &chan {
                     c.reset();
                 }
+                pro.lock().unwrap().reset();
                 configuration = 0;
                 shared.configured.store(false, Ordering::SeqCst);
             }
@@ -343,6 +374,7 @@ fn start_endpoints(
     id: Identity,
     config: &[u8],
     shared: &Shared,
+    pro: &Arc<Mutex<SwitchPro>>,
     verbose: bool,
 ) -> io::Result<Vec<u32>> {
     let descriptors = endpoint_descriptors(config);
@@ -355,6 +387,15 @@ fn start_endpoints(
     let report_in = (0..first).find(|&i| descriptors[i][2] & 0x80 != 0);
     let feedback_out = (0..first).find(|&i| descriptors[i][2] & 0x80 == 0);
 
+    if id.switch_pro {
+        if let Some(i) = report_in {
+            start_switch_pro_in(g.clone(), handles[i], shared.frame.clone(), pro.clone());
+        }
+        if let Some(i) = feedback_out {
+            start_switch_pro_out(g.clone(), handles[i], pro.clone());
+        }
+        return Ok(handles);
+    }
     if let Some(i) = report_in {
         let (g, h, frame, pins, encode) = (g.clone(), handles[i], shared.frame.clone(), shared.pins.clone(), id.encode);
         thread::spawn(move || {
@@ -402,4 +443,63 @@ fn start_endpoints(
         });
     }
     Ok(handles)
+}
+
+/// The Switch Pro's report writer: the waiting reply, else a full report
+/// while the host streams, at each poll (the write waits for the host).
+/// With nothing to send, it looks again 1 ms later.
+fn start_switch_pro_in(g: Arc<RawGadget>, h: u32, frame: Arc<Mutex<Frame>>, pro: Arc<Mutex<SwitchPro>>) {
+    thread::spawn(move || {
+        let mut failing = false;
+        loop {
+            let f = *frame.lock().unwrap();
+            let mut out = [0u8; switch_pro::REPORT_LEN];
+            if !pro.lock().unwrap().next_report(&f, &mut out) {
+                thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            match g.ep_write(h, &out) {
+                Ok(_) => {
+                    if failing {
+                        eprintln!("vpad: reports flow");
+                    }
+                    failing = false;
+                }
+                Err(e) => {
+                    if !failing {
+                        eprintln!("vpad: report write: {e}");
+                    }
+                    failing = true;
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+    });
+}
+
+/// The Switch Pro's OUT endpoint: each report into the state machine;
+/// the player lights and a rumble are logged.
+fn start_switch_pro_out(g: Arc<RawGadget>, h: u32, pro: Arc<Mutex<SwitchPro>>) {
+    thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        loop {
+            match g.ep_read(h, &mut buf) {
+                Ok(n) => {
+                    let fb = pro.lock().unwrap().output(&buf[..n]);
+                    if let Some(l) = fb.led {
+                        eprintln!("vpad: out: player lights {l:#04x}");
+                    }
+                    if let Some((l, r)) = fb.rumble
+                        && (l, r) != (0, 0)
+                    {
+                        eprintln!("vpad: out: rumble {l} {r}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("vpad: feedback read: {e}");
+                    thread::sleep(Duration::from_millis(500));
+                }
+            }
+        }
+    });
 }

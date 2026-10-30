@@ -13,8 +13,9 @@ usage: vpad IDENTITY [options]
 
 Presents an identity on dummy_hcd through /dev/raw-gadget. IDENTITY is
 xinput (045e:028e), hid (the HID gamepad, 1209:0001), keyboard
-(1209:0002, the default keymap), hori (the Switch pad, 0f0d:0092) or
-learn (button n is GPIO n, 1209:0003).
+(1209:0002, the default keymap), hori (the Switch pad, 0f0d:0092),
+switch-pro (the Switch Pro Controller, 057e:2009) or learn (button n
+is GPIO n, 1209:0003).
 
 options:
   --script STEPS     hold each state for its time, then release all.

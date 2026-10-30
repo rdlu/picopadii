@@ -11,7 +11,11 @@ the result through evdev with no board. This is layer 2 of the tests in
 The identities: `xinput` (045e:028e, through xpad), `hid` (the HID
 gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 (the Switch pad, 0f0d:0092) and `learn` (button *n* is GPIO *n*,
-1209:0003); the last four through hid-generic.
+1209:0003), these four through hid-generic; and `switch-pro` (the
+Switch Pro Controller, 057e:2009) through hid-nintendo, which does the
+USB handshake of a real Pro Controller first. `switch-pro` has its
+state machine on both endpoints, as the firmware has
+(`pad_identity::switch_pro`).
 
 `hid` and `keyboard` have the control channel's vendor interface (M2
 part C), as the firmware builds them, and `vpad` runs the firmware's own
@@ -109,12 +113,12 @@ for it.
 ## Test
 
 ```sh
-mise run vpad-test        # all five, or one:
+mise run vpad-test        # all of them, or one:
 cargo test -p vpad --test xpad -- --nocapture
 ```
 
 Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
-`hori`, `learn`, and `channel_xinput`, `channel_hid` for the control
+`hori`, `switch_pro`, `learn`, and `channel_xinput`, `channel_hid` for the control
 channel): cargo runs test binaries one at a time, so only one virtual pad
 is on the dummy UDC at once.
 
