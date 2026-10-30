@@ -123,14 +123,28 @@ fn the_base_passes() {
     assert_eq!(c.models.len(), 1);
 }
 
+/// Every board directory and its listed models pass the checks.
 #[test]
 fn the_real_files_pass() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/boards/haute42-cosmox");
-    let board = std::fs::read_to_string(format!("{root}/board.toml")).unwrap();
-    let s16 = std::fs::read_to_string(format!("{root}/models/s16.toml")).unwrap();
-    let s13 = std::fs::read_to_string(format!("{root}/models/s13.toml")).unwrap();
-    let c = spec::check("board.toml", &board, &[("s16", "s16.toml", &s16), ("s13", "s13.toml", &s13)]).unwrap();
-    assert_eq!(c.models.len(), 2);
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/boards"));
+    let mut boards = 0;
+    for dir in std::fs::read_dir(root).unwrap() {
+        let dir = dir.unwrap().path();
+        let board = std::fs::read_to_string(dir.join("board.toml")).unwrap();
+        let stems = spec::parse_board("board.toml", &board).unwrap().models;
+        let models: Vec<(String, String, String)> = stems
+            .iter()
+            .map(|s| {
+                let path = dir.join("models").join(format!("{s}.toml"));
+                (s.clone(), path.display().to_string(), std::fs::read_to_string(&path).unwrap())
+            })
+            .collect();
+        let refs: Vec<_> = models.iter().map(|(s, p, src)| (s.as_str(), p.as_str(), src.as_str())).collect();
+        let c = spec::check("board.toml", &board, &refs).unwrap_or_else(|e| panic!("{}: {e:?}", dir.display()));
+        assert_eq!(c.models.len(), stems.len());
+        boards += 1;
+    }
+    assert_eq!(boards, 6);
 }
 
 #[test]
@@ -251,6 +265,127 @@ fn the_fn_key_is_a_key_of_the_model() {
 fn labels_are_printable() {
     model_fails("xbox = \"A\"", "xbox = \"\"", "the xbox label `` must be printable ASCII");
     model_fails("xbox = \"A\"", "xbox = \"✕\"", "must be printable ASCII");
+}
+
+/// Key `a` of the base model as a pill.
+fn pill(length: &str, angle: &str) -> String {
+    MODEL.replacen(
+        "size = \"large\"",
+        &format!("size = \"large\"\nshape = {{ pill = {{ length = {length}, angle = {angle} }} }}"),
+        1,
+    )
+}
+
+#[test]
+fn keys_are_round_by_default() {
+    let c = check(BOARD, MODEL).unwrap();
+    assert!(c.models[0].1.key.iter().all(|k| k.shape == spec::Shape::Round));
+    // `round` by name is the same.
+    let c = check(BOARD, &MODEL.replacen("size = \"large\"", "size = \"large\"\nshape = \"round\"", 1)).unwrap();
+    assert_eq!(c.models[0].1.key[0].shape, spec::Shape::Round);
+}
+
+#[test]
+fn pill_keys_parse() {
+    let c = check(BOARD, &pill("30.0", "0")).unwrap();
+    assert_eq!(c.models[0].1.key[0].shape, spec::Shape::Pill { length: 30.0, angle: 0 });
+    assert_eq!(c.models[0].1.key[1].shape, spec::Shape::Round);
+    let c = check(BOARD, &pill("39.0", "120")).unwrap();
+    assert_eq!(c.models[0].1.key[0].shape, spec::Shape::Pill { length: 39.0, angle: 120 });
+}
+
+#[test]
+fn pill_checks() {
+    let errors = check(BOARD, &pill("24.0", "0")).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("key `a`: the pill length 24 must be more than its diameter (24)")));
+    let errors = check(BOARD, &pill("30.0", "180")).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("key `a`: the pill angle 180 must be 0 to 179 degrees")), "{errors:?}");
+    let errors = check(BOARD, &pill("30.05", "0")).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("key `a`: length = 30.05: use mm")), "{errors:?}");
+    // The shape names and fields are checked.
+    let errors =
+        check(BOARD, &MODEL.replacen("size = \"large\"", "size = \"large\"\nshape = \"oval\"", 1)).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("unknown variant `oval`")), "{errors:?}");
+    let errors = check(BOARD, &pill("30.0", "0").replace("angle = 0", "angle = 0, turn = 1")).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("unexpected keys in table: turn")), "{errors:?}");
+}
+
+#[test]
+fn pills_inside_the_plate() {
+    // Key `a` is at (20, 20) on a 100 x 50 plate. A 40 mm pill along x
+    // reaches x = 0; along y it reaches y = 0 too, and at 90 degrees it
+    // is 40 mm high, from y = 0 to 40.
+    check(BOARD, &pill("40.0", "0")).unwrap();
+    check(BOARD, &pill("40.0", "90")).unwrap();
+    let errors = check(BOARD, &pill("40.2", "0")).unwrap_err();
+    assert!(
+        errors.iter().any(|e| e.contains("key `a` at (20, 20) with a pill 24 x 40.2 at 0 degrees is not inside")),
+        "{errors:?}"
+    );
+    let errors = check(BOARD, &pill("40.2", "90")).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("at 90 degrees is not inside")), "{errors:?}");
+    // At 45 degrees the half extent is 8 * cos 45 + 12 = 17.7 on each
+    // axis: inside.
+    check(BOARD, &pill("40.0", "45")).unwrap();
+}
+
+/// The base board with analog sticks on the RP2040's ADC pins (the LEDs
+/// move to GPIO 22, off GPIO 28).
+fn with_sticks(sticks: &str) -> String {
+    BOARD
+        .replacen("[reserved]", &format!("{sticks}\n[reserved]"), 1)
+        .replacen("reserved = \"unverified\"", "reserved = \"unverified\"\nsticks = \"unverified\"", 1)
+        .replacen("pin = 28", "pin = 22", 1)
+}
+
+const STICKS: &str = r#"
+[[stick]]
+side = "left"
+x = { gpio = 26, invert = true }
+y = { gpio = 27 }
+
+[[stick]]
+side = "right"
+x = { gpio = 28 }
+y = { gpio = 29, invert = true }
+"#;
+
+#[test]
+fn sticks_parse() {
+    // The base board has none.
+    let c = check(BOARD, MODEL).unwrap();
+    assert!(c.board.stick.is_empty() && c.board.status.sticks.is_none());
+    let c = check(&with_sticks(STICKS), MODEL).unwrap();
+    let s = &c.board.stick;
+    assert_eq!(
+        (s[0].side, s[0].x.gpio, s[0].x.invert, s[0].y.gpio, s[0].y.invert),
+        (spec::Side::Left, 26, true, 27, false)
+    );
+    assert_eq!((s[1].side, s[1].x.gpio, s[1].y.invert), (spec::Side::Right, 28, true));
+    assert_eq!(spec::adc_channel("rp2040", 26), Some(0));
+    assert_eq!(spec::adc_channel("rp2040", 29), Some(3));
+    assert_eq!(spec::adc_channel("rp2350b", 40), Some(0));
+    assert_eq!(spec::adc_channel("rp2350b", 29), None);
+}
+
+#[test]
+fn stick_checks() {
+    let b = |from: &str, to: &str| with_sticks(&STICKS.replacen(from, to, 1));
+    let fails = |board: String, expected: &str| {
+        let errors = check(&board, MODEL).unwrap_err();
+        assert!(errors.iter().any(|e| e.contains(expected)), "expected `{expected}`, got:\n{}", errors.join("\n"));
+    };
+    fails(b("gpio = 26", "gpio = 25"), "stick `left` x: GPIO 25 is not an ADC pin of the rp2040");
+    fails(b("gpio = 29", "gpio = 26"), "GPIO 26 is used twice: stick `left` x, stick `right` y");
+    fails(b("side = \"right\"", "side = \"left\""), "two sticks are on the left side");
+    fails(b("side = \"right\"", "side = \"up\""), "unknown variant `up`");
+    fails(b("x = { gpio = 28 }", "x = { gpio = 28, flip = true }"), "unknown field `flip`");
+    fails(with_sticks(STICKS).replace("gpio = 4", "gpio = 27"), "GPIO 27 is used twice: input `c`, stick `left` y");
+    fails(with_sticks(STICKS).replace("sticks = \"unverified\"\n", ""), "status.sticks is missing");
+    fails(
+        BOARD.replacen("reserved = \"unverified\"", "reserved = \"unverified\"\nsticks = \"verified\"", 1),
+        "status.sticks is set, but the board has no stick",
+    );
 }
 
 #[test]

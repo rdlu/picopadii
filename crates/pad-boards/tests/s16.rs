@@ -148,7 +148,12 @@ fn statuses() {
 
 #[test]
 fn lookups() {
-    assert_eq!(BOARDS.len(), 1);
+    // The COSMOX and the five other Haute42 boards (M4 part F), in
+    // directory order.
+    assert_eq!(BOARDS.len(), 6);
+    assert_eq!(BOARDS[0], &BOARD);
+    assert_eq!(BOARD.sticks, &[]);
+    assert_eq!(BOARD.status.sticks, None);
     assert_eq!(BOARD.default_model, &S16);
     assert_eq!(BOARD.model("haute42-s13"), Some(&S13));
     assert_eq!(BOARD.input_by_name("up2").unwrap().gpio, 27);

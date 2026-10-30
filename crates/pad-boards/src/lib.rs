@@ -56,9 +56,14 @@ impl Status {
 /// name and its ID across boards. A board leaves out the keys it does not
 /// have. A new kind of key gets a new name at the end of this list; an
 /// old name never gets a new meaning, and no name is removed.
+///
+/// A name is the key's GP2040-CE default action, with a letter or a
+/// digit for the second or third key of that action: `l3b` and `r3b`
+/// are the second L3 and R3, `up2` and `up3` the second and third Up
+/// (the C-AT has three Up keys; 2026-10-30).
 pub const KEY_NAMES: &[&str] = &[
     "left", "down", "right", "up", "b1", "b2", "r2", "l2", "b3", "b4", "r1", "l1", "s1", "s2", "l3", "r3", "a1", "a2",
-    "l3b", "up2", "turbo",
+    "l3b", "up2", "turbo", "r3b", "up3",
 ];
 
 /// A key ID: the index of the key's name in [`KEY_NAMES`], the same on
@@ -117,6 +122,35 @@ pub struct BoardStatus {
     pub screen: Status,
     pub bootsel: Status,
     pub reserved: Status,
+    /// `None` when the board has no analog stick.
+    pub sticks: Option<Status>,
+}
+
+/// The stick that an analog stick gives to the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StickSide {
+    Left,
+    Right,
+}
+
+/// One axis of an analog stick: an ADC pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StickAxis {
+    pub gpio: u8,
+    /// The ADC channel of the GPIO (GPIO 26 is channel 0 on the RP2040).
+    pub channel: u8,
+    /// True when the ADC value goes down as the stick moves right (x)
+    /// or down (y).
+    pub invert: bool,
+}
+
+/// An analog stick on ADC pins (design §6.7). The firmware does not
+/// read the sticks yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stick {
+    pub side: StickSide,
+    pub x: StickAxis,
+    pub y: StickAxis,
 }
 
 /// A PCB: the electrical facts.
@@ -129,6 +163,8 @@ pub struct Board {
     pub status: BoardStatus,
     /// In key ID order.
     pub inputs: &'static [Input],
+    /// The analog sticks, in file order. Empty on most boards.
+    pub sticks: &'static [Stick],
     /// GPIOs that no input may take.
     pub reserved: &'static [u8],
     pub leds: Leds,
@@ -213,6 +249,22 @@ pub enum Size {
     Jumbo,
 }
 
+/// The outline of a key on its face. The size stays the diameter; for a
+/// pill it is the width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Round,
+    /// Two half circles joined by straight sides (a capsule).
+    Pill {
+        /// From end to end along the long axis, in tenths of a mm. More
+        /// than the diameter.
+        length: u16,
+        /// The long axis, in degrees from the x axis (0 to 179),
+        /// clockwise as seen from above (y goes down).
+        angle: u16,
+    },
+}
+
 /// The face of the case a key is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Face {
@@ -258,6 +310,7 @@ pub struct Key {
     pub x: u16,
     pub y: u16,
     pub size: Size,
+    pub shape: Shape,
     /// The LED indexes under the key.
     pub leds: &'static [u8],
     pub labels: Labels,

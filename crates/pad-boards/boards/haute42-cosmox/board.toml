@@ -18,8 +18,12 @@ name = "Haute42 COSMOX"
 chip = "rp2040"
 flash_mb = 2
 
-# The model files in models/, by file name, and the default.
-models = ["s16", "s13"]
+# The model files in models/, by file name, and the default. One file
+# for each OLED layout of GP2040-CE's `Haute42COSMOX` config: the S16
+# (also the G16), the S13 (also the G13), the T16 (also the M16 and the
+# M16+), the T13 (also the M13 and the M13+), the R16 and the E16. Only
+# the S16 is checked on a pad.
+models =["s16", "s13", "t16", "t13", "r16", "e16"]
 default_model = "s16"
 
 # The keys that every model of this board has. Checked against each

@@ -1,0 +1,196 @@
+# The Haute42 COSMOX X Series Analog: 13 large keys, 5 small keys and
+# two analog sticks at the thumbs.
+#
+# UNVERIFIED: nobody has checked this file on an X Series Analog.
+#
+# Source: GP2040-CE `configs/Haute42COSMOXXAnalog/BoardConfig.h`
+# (commit 0e33f08, read 2026-10-30), the OLED layout "Haute42|COSMOX X
+# Series Analog" (DEFAULT_BOARD_LAYOUT_A and _B). As in the M Ultra
+# config, the names of the alternative layouts do not agree with their
+# comments and keys; this file uses the default layout only.
+#
+# Positions: APPROXIMATE. That layout at 3 mm per pixel:
+# x = (px - 20) * 3, y = (py - 5) * 3. The plate size is a guess around
+# the keys.
+#
+# The sticks: the format has no model place for a stick yet. L3 and R3
+# (GPIO 18 and 19, probably the clicks of the sticks) are jumbo keys at
+# the places where the layout draws the sticks (5 px).
+#
+# LEDs: GP2040-CE's LEDS_* defines give 0 to 11 to the direction and
+# action keys. Its 12 to 15 (A1, L3, R3, A2) are not used here: on the
+# COSMOX the same defines disagree with the chain that the S16 shows.
+#
+# Labels: from the GP2040-CE default action of each pin, not read from
+# a plate.
+
+id = "haute42-x-analog"
+name = "Haute42 COSMOX X Series Analog"
+
+# The Fn key (configuration §7.4): the Turbo key, as on the S16.
+fn_key = "turbo"
+
+[status]
+keys = "unverified"
+leds = "unverified"
+positions = "unverified"
+labels = "unverified"
+
+[plate]
+width = 240.0
+height = 156.0
+
+[sizes]
+large = 24.0
+small = 12.0
+jumbo = 30.0
+
+# The direction keys.
+[[key]]
+name = "left"
+x = 21.0
+y = 66.0
+size = "large"
+leds = [0]
+
+[[key]]
+name = "down"
+x = 51.0
+y = 66.0
+size = "large"
+leds = [1]
+
+[[key]]
+name = "right"
+x = 75.0
+y = 81.0
+size = "large"
+leds = [2]
+
+# The Up keys, and the L3 and R3 keys.
+[[key]]
+name = "up"
+x = 66.0
+y = 42.0
+size = "large"
+leds = [3]
+
+[[key]]
+name = "l3"
+x = 60.0
+y = 135.0
+size = "jumbo"
+
+[[key]]
+name = "r3"
+x = 132.0
+y = 135.0
+size = "jumbo"
+
+[[key]]
+name = "l3b"
+x = 147.0
+y = 36.0
+size = "large"
+
+# The action keys, top row.
+[[key]]
+name = "b3"
+x = 132.0
+y = 66.0
+size = "large"
+leds = [4]
+labels = { xbox = "X", ps = "Square", switch = "Y" }
+
+[[key]]
+name = "b4"
+x = 162.0
+y = 60.0
+size = "large"
+leds = [5]
+labels = { xbox = "Y", ps = "Triangle", switch = "X" }
+
+[[key]]
+name = "r1"
+x = 192.0
+y = 60.0
+size = "large"
+leds = [6]
+labels = { xbox = "RB", ps = "R1", switch = "R" }
+
+[[key]]
+name = "l1"
+x = 222.0
+y = 63.0
+size = "large"
+leds = [7]
+labels = { xbox = "LB", ps = "L1", switch = "L" }
+
+# The action keys, bottom row.
+[[key]]
+name = "b1"
+x = 132.0
+y = 96.0
+size = "large"
+leds = [8]
+labels = { xbox = "A", ps = "Cross", switch = "B" }
+
+[[key]]
+name = "b2"
+x = 162.0
+y = 90.0
+size = "large"
+leds = [9]
+labels = { xbox = "B", ps = "Circle", switch = "A" }
+
+[[key]]
+name = "r2"
+x = 192.0
+y = 90.0
+size = "large"
+leds = [10]
+labels = { xbox = "RT", ps = "R2", switch = "ZR" }
+
+[[key]]
+name = "l2"
+x = 222.0
+y = 93.0
+size = "large"
+leds = [11]
+labels = { xbox = "LT", ps = "L2", switch = "ZL" }
+
+# The small keys, no LEDs.
+[[key]]
+name = "turbo"
+x = 15.0
+y = 30.0
+size = "small"
+
+[[key]]
+name = "a2"
+x = 36.0
+y = 30.0
+size = "small"
+labels = { switch = "Capture" }
+
+[[key]]
+name = "a1"
+x = 186.0
+y = 30.0
+size = "small"
+labels = { xbox = "Guide", ps = "PS", switch = "Home" }
+
+[[key]]
+name = "s1"
+x = 207.0
+y = 30.0
+size = "small"
+labels = { xbox = "Back", ps = "Select", switch = "Minus" }
+
+[[key]]
+name = "s2"
+x = 228.0
+y = 30.0
+size = "small"
+labels = { xbox = "Start", ps = "Start", switch = "Plus" }
+

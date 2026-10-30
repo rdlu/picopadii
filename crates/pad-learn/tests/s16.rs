@@ -167,13 +167,22 @@ fn the_s16_keys_come_out_as_in_s16_toml() {
     assert_eq!(model.sizes.jumbo, Some(30.0));
     // The Fn key comes from the base, the learned pad has it.
     assert_eq!(model.fn_key.as_deref(), Some("turbo"));
-    // The whole build.rs check, as if the file replaced s16.toml.
-    let s13 = std::fs::read_to_string(cosmox("models/s13.toml")).unwrap();
-    let checked = spec::check(
-        "board.toml",
-        &board_src,
-        &[("s16", "models/s16.toml", &report.toml), ("s13", "models/s13.toml", &s13)],
-    );
+    // The whole build.rs check, as if the file replaced s16.toml (the
+    // board's other models as they are).
+    let others: Vec<(String, String, String)> = spec::parse_board("board.toml", &board_src)
+        .unwrap()
+        .models
+        .into_iter()
+        .filter(|stem| stem != "s16")
+        .map(|stem| {
+            let path = format!("models/{stem}.toml");
+            let src = std::fs::read_to_string(cosmox(&path)).unwrap();
+            (stem, path, src)
+        })
+        .collect();
+    let mut models = vec![("s16", "models/s16.toml", report.toml.as_str())];
+    models.extend(others.iter().map(|(s, p, src)| (s.as_str(), p.as_str(), src.as_str())));
+    let checked = spec::check("board.toml", &board_src, &models);
     assert!(checked.is_ok(), "{:?}", checked.err());
 }
 

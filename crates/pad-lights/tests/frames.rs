@@ -5,7 +5,7 @@
 //! curve gives each value as it is.
 
 use pad_boards::haute42_cosmox::{S16, keys};
-use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Size, Status};
+use pad_boards::{Face, Key, KeyId, Labels, Model, ModelStatus, Shape, Size, Status};
 use pad_config::{
     BlinkBy, ColourSet, DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyMap, LedEffect, LedPreset, Rgb, Rumble, RumbleColour,
     RumbleEffect, SolidColour, factory_default,
@@ -19,7 +19,17 @@ use pad_lights::{
 const NO_LABELS: Labels = Labels { xbox: None, ps: None, switch: None };
 
 const fn key(id: u8, x: u16, leds: &'static [u8]) -> Key {
-    Key { id: KeyId(id), gpio: id, face: Face::Top, x, y: 100, size: Size::Large, leds, labels: NO_LABELS }
+    Key {
+        id: KeyId(id),
+        gpio: id,
+        face: Face::Top,
+        x,
+        y: 100,
+        size: Size::Large,
+        shape: Shape::Round,
+        leds,
+        labels: NO_LABELS,
+    }
 }
 
 /// Four keys in a line, 10 mm apart, on a 30 mm plate. The LED chain

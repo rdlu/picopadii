@@ -31,6 +31,9 @@ pub struct BoardFile {
     pub flash_mb: u32,
     pub status: BoardStatus,
     pub input: Vec<InputFile>,
+    /// The analog sticks (ADC), if the board has them.
+    #[serde(default)]
+    pub stick: Vec<StickFile>,
     #[serde(default)]
     pub reserved: Reserved,
     pub leds: Leds,
@@ -49,6 +52,9 @@ pub struct BoardStatus {
     pub screen: Status,
     pub bootsel: Status,
     pub reserved: Status,
+    /// Only for a board with analog sticks.
+    #[serde(default)]
+    pub sticks: Option<Status>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -57,6 +63,44 @@ pub struct InputFile {
     pub id: u8,
     pub name: String,
     pub gpio: u8,
+}
+
+/// The side of an analog stick: the stick it gives to the host.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    /// The name in the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Side::Left => "left",
+            Side::Right => "right",
+        }
+    }
+}
+
+/// One axis of an analog stick: an ADC pin.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AxisFile {
+    pub gpio: u8,
+    /// True when the ADC value goes down as the stick moves right (x)
+    /// or down (y).
+    #[serde(default)]
+    pub invert: bool,
+}
+
+/// An analog stick: two ADC pins (design §6.7).
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct StickFile {
+    pub side: Side,
+    pub x: AxisFile,
+    pub y: AxisFile,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -167,6 +211,24 @@ pub enum Face {
     Side,
 }
 
+/// The outline of a key. The size stays the diameter (for a pill, its
+/// width).
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub enum Shape {
+    #[default]
+    Round,
+    /// Two half circles joined by straight sides (a capsule).
+    Pill {
+        /// From end to end along the long axis, in mm: more than the
+        /// diameter.
+        length: f64,
+        /// The long axis, in degrees from the x axis (0 to 179). The
+        /// angle goes clockwise as seen from above (y goes down).
+        angle: u16,
+    },
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct KeyFile {
@@ -176,6 +238,8 @@ pub struct KeyFile {
     pub x: f64,
     pub y: f64,
     pub size: Size,
+    #[serde(default)]
+    pub shape: Shape,
     #[serde(default)]
     pub leds: Vec<u8>,
     #[serde(default)]
@@ -206,6 +270,18 @@ pub fn gpio_count(chip: &str) -> Option<u8> {
         "rp2350b" => Some(48),
         _ => None,
     }
+}
+
+/// The ADC channel of a GPIO, or `None` if the GPIO is no ADC pin of the
+/// chip: GPIO 26 to 29 on the RP2040 and the RP2350A, GPIO 40 to 47 on
+/// the RP2350B.
+pub fn adc_channel(chip: &str, gpio: u8) -> Option<u8> {
+    let (first, last) = match chip {
+        "rp2040" | "rp2350a" => (26, 29),
+        "rp2350b" => (40, 47),
+        _ => return None,
+    };
+    (first..=last).contains(&gpio).then(|| gpio - first)
 }
 
 pub fn parse_board(path: &str, src: &str) -> Result<BoardFile, Vec<String>> {
@@ -287,6 +363,24 @@ pub fn check_board(path: &str, b: &BoardFile) -> Vec<String> {
     }
     for pin in &b.reserved.pins {
         uses.entry(*pin).or_default().push("reserved".into());
+    }
+    let mut sides = BTreeSet::new();
+    for stick in &b.stick {
+        let side = stick.side.name();
+        if !sides.insert(stick.side) {
+            err(format!("two sticks are on the {side} side"));
+        }
+        for (axis, a) in [("x", stick.x), ("y", stick.y)] {
+            uses.entry(a.gpio).or_default().push(format!("stick `{side}` {axis}"));
+            if adc_channel(&b.chip, a.gpio).is_none() {
+                err(format!("stick `{side}` {axis}: GPIO {} is not an ADC pin of the {}", a.gpio, b.chip));
+            }
+        }
+    }
+    match (b.stick.is_empty(), b.status.sticks) {
+        (true, Some(_)) => err("status.sticks is set, but the board has no stick".into()),
+        (false, None) => err("the board has sticks, but status.sticks is missing".into()),
+        (true, None) | (false, Some(_)) => {}
     }
     uses.entry(b.leds.pin).or_default().push("leds.pin".into());
     uses.entry(b.screen.sda).or_default().push("screen.sda".into());
@@ -448,14 +542,30 @@ pub fn check_model(path: &str, b: &BoardFile, m: &ModelFile) -> Vec<String> {
                 m.sizes.large
             }),
         } / 2.0;
-        if k.x - r < 0.0 || k.x + r > m.plate.width || k.y - r < 0.0 || k.y + r > m.plate.height {
+        // The half extents of the key along x and y.
+        let (hx, hy) = match k.shape {
+            Shape::Round => (r, r),
+            Shape::Pill { length, angle } => {
+                mm(&format!("key `{name}`: length"), length, &mut err);
+                if length <= 2.0 * r {
+                    err(format!("key `{name}`: the pill length {length} must be more than its diameter ({})", 2.0 * r));
+                }
+                if angle >= 180 {
+                    err(format!("key `{name}`: the pill angle {angle} must be 0 to 179 degrees"));
+                }
+                let half = (length / 2.0 - r).max(0.0);
+                let a = f64::from(angle).to_radians();
+                (half * a.cos().abs() + r, half * a.sin().abs() + r)
+            }
+        };
+        if k.x - hx < 0.0 || k.x + hx > m.plate.width || k.y - hy < 0.0 || k.y + hy > m.plate.height {
+            let what = match k.shape {
+                Shape::Round => format!("diameter {}", 2.0 * r),
+                Shape::Pill { length, angle } => format!("a pill {} x {length} at {angle} degrees", 2.0 * r),
+            };
             err(format!(
-                "key `{name}` at ({}, {}) with diameter {} is not inside the plate ({} x {} mm)",
-                k.x,
-                k.y,
-                2.0 * r,
-                m.plate.width,
-                m.plate.height
+                "key `{name}` at ({}, {}) with {what} is not inside the plate ({} x {} mm)",
+                k.x, k.y, m.plate.width, m.plate.height
             ));
         }
         for (platform, label) in [("xbox", &k.labels.xbox), ("ps", &k.labels.ps), ("switch", &k.labels.switch)] {

@@ -1,7 +1,7 @@
 //! Writes the Rust consts for checked boards (see `src/lib.rs` for the
 //! types).
 
-use crate::spec::{Checked, ColorOrder, Face, Size, Status, tenths};
+use crate::spec::{AxisFile, Checked, ColorOrder, Face, Shape, Side, Size, Status, adc_channel, tenths};
 use std::fmt::Write;
 
 fn status(s: Status) -> &'static str {
@@ -69,9 +69,13 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
     writeln!(out, "    pub const BOARD: Board = Board {{").unwrap();
     writeln!(out, "        id: {:?},\n        name: {:?},\n        chip: {:?},", b.id, b.name, b.chip).unwrap();
     writeln!(out, "        flash_bytes: {},", b.flash_mb * 1024 * 1024).unwrap();
+    let sticks = match b.status.sticks {
+        Some(s) => format!("Some({})", status(s)),
+        None => "None".into(),
+    };
     writeln!(
         out,
-        "        status: BoardStatus {{ inputs: {}, leds: {}, screen: {}, bootsel: {}, reserved: {} }},",
+        "        status: BoardStatus {{ inputs: {}, leds: {}, screen: {}, bootsel: {}, reserved: {}, sticks: {sticks} }},",
         status(b.status.inputs),
         status(b.status.leds),
         status(b.status.screen),
@@ -82,6 +86,20 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
     out.push_str("        inputs: &[\n");
     for i in &inputs {
         writeln!(out, "            Input {{ id: KeyId({}), name: {:?}, gpio: {} }},", i.id, i.name, i.gpio).unwrap();
+    }
+    out.push_str("        ],\n");
+    let axis = |a: AxisFile| {
+        // The build checked that the pin is an ADC pin.
+        let channel = adc_channel(&b.chip, a.gpio).unwrap();
+        format!("StickAxis {{ gpio: {}, channel: {channel}, invert: {} }}", a.gpio, a.invert)
+    };
+    out.push_str("        sticks: &[\n");
+    for s in &b.stick {
+        let side = match s.side {
+            Side::Left => "StickSide::Left",
+            Side::Right => "StickSide::Right",
+        };
+        writeln!(out, "            Stick {{ side: {side}, x: {}, y: {} }},", axis(s.x), axis(s.y)).unwrap();
     }
     out.push_str("        ],\n");
     writeln!(out, "        reserved: &{:?},", b.reserved.pins).unwrap();
@@ -147,10 +165,14 @@ fn board(out: &mut String, dir: &str, c: &Checked) {
                 Size::Small => "Size::Small",
                 Size::Jumbo => "Size::Jumbo",
             };
+            let shape = match k.shape {
+                Shape::Round => "Shape::Round".to_string(),
+                Shape::Pill { length, angle } => format!("Shape::Pill {{ length: {}, angle: {angle} }}", t(length)),
+            };
             writeln!(
                 out,
-                "            Key {{ id: KeyId({}), gpio: {}, face: {face}, x: {}, y: {}, size: {size}, leds: &{:?}, \
-                 labels: Labels {{ xbox: {}, ps: {}, switch: {} }} }},",
+                "            Key {{ id: KeyId({}), gpio: {}, face: {face}, x: {}, y: {}, size: {size}, shape: {shape}, \
+                 leds: &{:?}, labels: Labels {{ xbox: {}, ps: {}, switch: {} }} }},",
                 input.id,
                 input.gpio,
                 t(k.x),

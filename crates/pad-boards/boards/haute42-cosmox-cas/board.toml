@@ -1,0 +1,176 @@
+# The Haute42 COSMOX C-AS PCB: a pad with a lever (a digital arcade
+# stick) at the left, and two slots for analog stick modules
+# (design §6.7, the board).
+#
+# UNVERIFIED: nobody has checked this file on a C-AS. Every section is
+# `unverified`.
+#
+# Source: GP2040-CE `configs/Haute42COSMOXCAS/BoardConfig.h` (commit
+# 0e33f08, read 2026-10-30): the pin of each default action, the LED
+# pin and counts, the I2C pins, the analog pins. Only the facts are
+# taken; each one waits for a check on a real pad.
+#
+# The lever: GPIO 2 to 5 are its four switches (Up, Down, Right, Left).
+# The analog modules: GPIO 26 and 27 (left stick), 28 and 29 (right
+# stick). GP2040-CE draws a module in place of the L3 or the R3 key.
+# The firmware reads no ADC yet (M4 plan, part F).
+#
+# TOML: the plain keys come first; after a [table] header, a key belongs
+# to that table.
+
+id = "haute42-cosmox-cas"
+name = "Haute42 COSMOX C-AS"
+chip = "rp2040"
+flash_mb = 2   # assumed, as the COSMOX: GP2040-CE does not give it
+
+models = ["c-as"]
+default_model = "c-as"
+
+# One model, so every key is a common key.
+common_keys = [
+  "left", "down", "right", "up",
+  "b1", "b2", "b3", "b4", "r1", "r2", "l1", "l2",
+  "s1", "s2", "a1", "l3", "r3", "l3b", "turbo",
+]
+
+[status]
+inputs = "unverified"
+leds = "unverified"
+screen = "unverified"
+bootsel = "unverified"
+reserved = "unverified"
+sticks = "unverified"
+
+# The key inputs. `id` is the key ID: the place of `name` in pad-boards'
+# `KEY_NAMES`. `name` follows the GP2040-CE default action of the pin.
+# This board has no A2 key (GPIO 21 is not used).
+[[input]]
+id = 0
+name = "left"
+gpio = 5
+
+[[input]]
+id = 1
+name = "down"
+gpio = 3
+
+[[input]]
+id = 2
+name = "right"
+gpio = 4
+
+[[input]]
+id = 3
+name = "up"
+gpio = 2
+
+[[input]]
+id = 4
+name = "b1"
+gpio = 6
+
+[[input]]
+id = 5
+name = "b2"
+gpio = 7
+
+[[input]]
+id = 6
+name = "r2"
+gpio = 8
+
+[[input]]
+id = 7
+name = "l2"
+gpio = 9
+
+[[input]]
+id = 8
+name = "b3"
+gpio = 10
+
+[[input]]
+id = 9
+name = "b4"
+gpio = 11
+
+[[input]]
+id = 10
+name = "r1"
+gpio = 12
+
+[[input]]
+id = 11
+name = "l1"
+gpio = 13
+
+[[input]]
+id = 12
+name = "s1"
+gpio = 16
+
+[[input]]
+id = 13
+name = "s2"
+gpio = 17
+
+[[input]]
+id = 14
+name = "l3"     # the left thumb key, or the left module's slot
+gpio = 18
+
+[[input]]
+id = 15
+name = "r3"     # the right thumb key, or the right module's slot
+gpio = 19
+
+[[input]]
+id = 16
+name = "a1"
+gpio = 20
+
+[[input]]
+id = 18
+name = "l3b"    # the second L3, above the right hand
+gpio = 15
+
+[[input]]
+id = 20
+name = "turbo"
+gpio = 14
+
+# The analog sticks (GP2040-CE: ANALOG_ADC_1 and _2). `invert` from its
+# INVERT_XY on both sticks.
+[[stick]]
+side = "left"
+x = { gpio = 26, invert = true }
+y = { gpio = 27, invert = true }
+
+[[stick]]
+side = "right"
+x = { gpio = 28, invert = true }
+y = { gpio = 29, invert = true }
+
+# GPIOs that no input may take. 23 and 24: the USB host port (D+ is 23
+# in the GP2040-CE config, D- next to it).
+[reserved]
+pins = [23, 24]
+
+# 52 LEDs: 15 under the keys (0 to 14), then 37 in the case (15 to 51,
+# GP2040-CE's CASE_RGB_INDEX and CASE_RGB_COUNT).
+[leds]
+pin = 22
+count = 52
+order = "grb"
+
+[screen]
+i2c = 0
+sda = 0
+scl = 1
+addresses = [0x3C, 0x3D]
+
+# The COSMOX combos. They must be common keys.
+[bootsel]
+at_boot = ["s1", "s2"]
+hotkey = ["s1", "s2", "a1"]
+hold_ms = 2000
