@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The Switch Pro is an input mode of the firmware** (builder;
+[M4 plan](m4-plan.md#as-built-part-a-the-pad-rp-wiring-2026-10-30),
+[M4 rounds](m4-rounds.md))
+
+- `InputMode::SwitchPro` is code 5, key `switch-pro`, identity
+  `057E:2009`. A wire change: gamepadii needs the new commit.
+- The pad sends the waiting handshake reply before the state. While
+  the host streams, it sends a report at each poll, armed late so that
+  it is fresh.
+- The channel stays on EP0, with no vendor interface, as in XInput.
+  The serial is the mark `PADP`, and pad-client probes a `057E:2009`
+  device only with that mark.
+- The rumble goes into the M3 rumble as light; the player lights go
+  into the snapshot for the OLED later.
+- Provisional until the owner decides: no boot key; `SwPro` and
+  `Switch Pro` as names; the serial mark; the 8 ms poll; the address
+  from the flash's unique ID. HORI stays.
+
 **The other Haute42 boards, pill keys and analog sticks** (builder;
 [M4 plan](m4-plan.md#as-built-part-f-boards-and-pills-host-side-2026-10-30),
 [§6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards))

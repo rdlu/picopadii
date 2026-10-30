@@ -6,8 +6,10 @@ weight: 4
 The plan for M4, **Switch Pro, Switch 2 Pro, and the config identity**
 ([roadmap](roadmap.md)). Draft, 2026-10-30. The owner chose the Switch
 Pro identity as the first part (2026-10-30). Part A's host side is
-built ([as built](#as-built-part-a-host-side-2026-10-30)); the firmware
-wiring and the hardware round wait. Part F's board and model files
+built ([as built](#as-built-part-a-host-side-2026-10-30)), and so is
+its firmware wiring
+([as built](#as-built-part-a-the-pad-rp-wiring-2026-10-30)); the
+hardware round waits ([M4 rounds](m4-rounds.md)). Part F's board and model files
 are built as `unverified` data
 ([as built](#as-built-part-f-boards-and-pills-host-side-2026-10-30)).
 
@@ -56,14 +58,11 @@ Exit test, on the S16 (from the roadmap):
 **Host-testable.** Everything in the identity: the descriptors against
 a capture, the handshake replies, the SPI image, the report encoder,
 the rumble decode, the player lights. Built: see
-[as built](#as-built-part-a-host-side-2026-10-30). Next on the host:
+[as built](#as-built-part-a-host-side-2026-10-30). The `pad-rp` wiring
+and the wire change are built too: see
+[as built](#as-built-part-a-the-pad-rp-wiring-2026-10-30). Next on the
+host:
 
-- `pad-rp` wiring: a new mode, its report path (64-byte reports, the
-  reply before the state), the OUT endpoint into `SwitchPro::output`,
-  the rumble into the snapshot. `mise run firmware` checks the build.
-- A new `InputMode` code in `pad-config` and `pad-proto` (a wire
-  change; the wire-change checklist), `pad_proto::usb::IDENTITIES`,
-  pad-client's `verdict` for `057E:2009`, and the vpad tests.
 - A tool that plays the console's side of the handshake from a PC
   (hidapi on Linux): it sends the requests that the Switch sends and
   records the replies. The owner runs it with the 8BitDo pads; its
@@ -116,24 +115,7 @@ the rumble decode, the player lights. Built: see
   an error?
 - Does the console need the MCU config reply (`21`) data? It is zeros.
 
-**Hardware round steps** (to fill when the wiring is built):
-
-1. Flash the build. Pick the Switch Pro mode (the picker or the
-   default mode).
-2. Linux first: `dmesg` shows `hid-nintendo` with "using factory cal",
-   no error. `evtest`: each button, the D-pad, the sticks at rest.
-   `fftest`: the LEDs show the rumble.
-3. Switch 1, docked: the pad shows as a Pro Controller. System
-   Settings → Controllers and Sensors → Test Input Devices: each
-   button, the D-pad. Calibrate Control Sticks: both sticks at the
-   centre. The left-stick D-pad mode: full deflection in each
-   direction.
-4. Rumble: Controllers → Find Controllers, then a game with rumble.
-   The LEDs show it.
-5. The player lights: the console's player number (later on the OLED).
-6. Unplug and plug in again; console sleep and wake; the dock and the
-   console's own USB-C port.
-7. Switch 2: the same steps 3 and 4.
+**Hardware round steps:** in the [M4 rounds](m4-rounds.md) page.
 
 ## Part B: the Switch 2 Pro identity
 
@@ -323,6 +305,62 @@ A round to hear and see them.
 a mode change), and the default (off: proposal).
 
 **Hardware round steps:** to fill.
+
+## As built (part A, the pad-rp wiring, 2026-10-30)
+
+The firmware has the Switch Pro as its sixth input mode. The decisions
+log has the summary ([2026-10-30](decisions.md#2026-10-30)).
+
+- **The mode.** `InputMode::SwitchPro`, code 5, key `switch-pro`
+  (`pad-config`, the CDDL, FIELDS.md); `Mode::SwitchPro` in `pad-rp`.
+  `pad_proto::usb::IDENTITIES` has `057E:2009` `switch-pro`, with no
+  vendor interface. pad-client's `Identity::SwitchPro` needs the serial
+  mark, as XInput does (`verdict`). padctl's `mode` and
+  `set global default_mode` take `switch-pro`.
+- **The reports** (`pad-rp/src/switch_pro.rs`, `main.rs`). `MAX_REPORT`
+  is 64. One `SwitchPro` on core 0, behind a critical-section lock: each
+  call is one step of the state machine, with no wait. The input loop
+  sends a waiting reply first. While the host streams, it also sends a
+  report on a change, and at each poll: it arms a report
+  `REFRESH_US` (6 ms) after the host took the last one, so the report
+  is at most about 2 ms old at the 8 ms poll. Before the handshake it
+  sends nothing (a NAK).
+- **The OUT endpoint** and a HID SET_REPORT of an output report go into
+  `SwitchPro::output`. The rumble goes into the snapshot (`rumble`), as
+  XInput's does, so the M3 rumble as light shows it. The player lights
+  go into the snapshot (`player_lights`) for the OLED later. A USB reset
+  or a lost configuration resets the state.
+- **The channel** stays on EP0, with no vendor interface: one interface,
+  as a real Pro Controller. The embassy-usb interface count does not
+  change (one interface, the feature allows six).
+- **The menu** lists five modes: XInput, HID, Keyboard, Switch, Switch
+  Pro (Input mode and Default mode). The sidebar shows `SwPro`.
+- **vpad** has the `switch-pro` identity, and `tools/vpad/tests/switch_pro.rs`
+  checks it through hid-nintendo (the kernel does the handshake first).
+  Not run yet: it needs `mise run vpad-test`.
+
+**Provisional choices** (until the owner decides; each is one line to
+change):
+
+1. **No boot key.** The mode comes from `padctl mode switch-pro`, the
+   menu's Input mode and Default mode, and `default_mode`
+   (`pad-rp/src/profile.rs`, `BOOT_KEYS`; the factory boot keys in
+   `pad-config`).
+2. **The names:** `SwPro` on the sidebar (`Mode::name`), `Switch Pro`
+   in the menu lists (`menu::mode_label`). Both fit the 8 px fonts of
+   DOS and Commodore (screen-preview). `Switch` stays the HORI mode's
+   name.
+3. **The serial** is the mark `PADP` (`switch_pro::SERIAL`), so padctl
+   and gamepadii find the pad before a request. The alternative is the
+   capture's `000000000001` (`switch_pro::CAPTURE_SERIAL`); then
+   pad-client's `verdict` must probe the Switch Pro, as the HORI pad.
+4. **The report rate:** the capture's 8 ms `bInterval`; the pad sends
+   a fresh report at each poll. The alternative is 1 ms (the
+   descriptor's two endpoints; `REFRESH_US` becomes 0 by itself).
+5. **The Bluetooth address:** from the flash's unique ID, with the
+   locally administered bit (`switch_pro::address_from_uid`). The
+   RP2350 has no unique-ID read: its address is `02:00:00:00:00:00`.
+6. **The HORI mode** stays as it is, with its boot key B1.
 
 ## As built (part A, host side, 2026-10-30)
 
