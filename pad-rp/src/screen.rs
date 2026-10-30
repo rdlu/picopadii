@@ -689,11 +689,13 @@ impl Main {
                 ];
                 let text = menu::speed_text(speed);
                 let level = Level::speed(&text, (speed.min(100) + 5) / 10);
-                // Only XInput (and XInput++) has rumble: the page still
-                // edits the profile.
-                let xinput_only = [Part::Text("Rumble: XInput only")];
-                let footer: &[Part] =
-                    if matches!(self.mode, Mode::XInput | Mode::XInputPlus) { &keep } else { &xinput_only };
+                // A mode with no host rumble says so: the page still edits
+                // the profile.
+                let no_rumble = [Part::Text("Mode has no rumble")];
+                let footer: &[Part] = match self.mode {
+                    Mode::XInput | Mode::XInputPlus | Mode::SwitchPro => &keep,
+                    Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn => &no_rumble,
+                };
                 pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
             }
             MenuPage::Bootsel { hold } => {

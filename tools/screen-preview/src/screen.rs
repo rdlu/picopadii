@@ -444,7 +444,7 @@ pub fn draw_menu_rumble<D: DrawTarget<Color = BinaryColor>>(
     xinput: bool,
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
-    let note = [Part::Text("Rumble: XInput only")];
+    let note = [Part::Text("Mode has no rumble")];
     let rows = [
         pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Lightning", choices: &RUMBLE_EFFECTS },
         pad_screen::ValueRow { label: pad_screen::menu::COLOUR, value: "Red", choices: &RUMBLE_COLOURS },

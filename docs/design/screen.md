@@ -373,8 +373,8 @@ part G is gone):
   `Effect ◀ Blink ▶`, `Colour ◀ None ▶` and `Speed`, the number over
   ten cells (the effect and the colour split, owner, 2026-10-29: "the
   same problem as the themes"). Bottom line `Start keep · Back`; in a
-  mode with no rumble (HID, keyboard, Switch: only XInput has rumble)
-  `Rumble: XInput only`, and the page still edits the profile. The
+  mode with no rumble (HID, keyboard, HORI Switch, learn; XInput, XInput++
+  and the Switch Pro have rumble) `Mode has no rumble`, and the page still edits the profile. The
   effect list (A on the Effect row, titled `Effect`) has 13 lines: Off,
   Dim, Colour, Blink, Blink rate, Blink depth, Blink dim, Fast rainbow,
   Fast chase, Earthquake, Lightning, Fire, Glacier melt (`Unknown` at

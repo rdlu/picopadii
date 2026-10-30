@@ -1573,9 +1573,10 @@ choices ([decisions](../decisions.md)). No wire change.
   the snapshot's rumble do not change. It stops when the page closes.
   The page's preview covers all three rows (the speed changes the
   blink too), not only the Effect row.
-- *A mode with no rumble*: only XInput has rumble (HID, keyboard and the
-  Switch have no rumble out). The page still edits the profile, and
-  its bottom line says `Rumble: XInput only` in place of `Start keep ·
+- *A mode with no rumble*: XInput, XInput++ and the Switch Pro have
+  rumble (HID, keyboard, the HORI Switch and learn have no rumble out).
+  The page still edits the profile, and its bottom line says
+  `Mode has no rumble` in place of `Start keep ·
   Back`. The preview works in every mode.
 - *The icon*: drawn by hand (8 × 7, and 7 × 5 in the bar): a pad's body
   with a zigzag on each side, the usual sign of a device that vibrates.

@@ -31,8 +31,8 @@
 //! [`crate::lights_input::RUMBLE_PREVIEW_LEVEL`] were on
 //! ([`Layer::preview_rumble`]).
 //!
-//! Only XInput has rumble; in another mode the page still edits the
-//! profile, and its bottom line says "XInput only".
+//! XInput, XInput++ and the Switch Pro have rumble; in another mode the page still edits the
+//! profile, and its bottom line says "Mode has no rumble".
 
 use super::{Menu, MenuPage, index_of, step};
 use crate::config::Config;

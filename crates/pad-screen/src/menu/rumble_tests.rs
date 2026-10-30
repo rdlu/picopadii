@@ -37,7 +37,7 @@ const COLOURS: [&str; 16] = [
     "Purple", "Pink", "Unknown", "-",
 ];
 
-const XINPUT_ONLY: [Part<'static>; 1] = [Part::Text("Rumble: XInput only")];
+const NO_RUMBLE: [Part<'static>; 1] = [Part::Text("Mode has no rumble")];
 
 fn rumble_rows<'a>(effect: &'a str, colour: &'a str) -> [ValueRow<'a>; 2] {
     [
@@ -49,7 +49,7 @@ fn rumble_rows<'a>(effect: &'a str, colour: &'a str) -> [ValueRow<'a>; 2] {
 #[test]
 fn the_rumble_page_fits_in_every_theme() {
     for theme in each_theme() {
-        for footer in [&KEEP[..], &XINPUT_ONLY[..]] {
+        for footer in [&KEEP[..], &NO_RUMBLE[..]] {
             for effect in EFFECTS {
                 for colour in COLOURS {
                     for (speed, cells) in [("0", 0), ("100", 10)] {
