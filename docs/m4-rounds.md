@@ -174,7 +174,8 @@ The storage is not changed.
 | The Switch 2 takes the pad | pass: "it works!" |
 | C, GL, GR | not reachable: no logical button for them (gap 1). Owner: add them as profile actions |
 | An update check | **the console offers a controller firmware update.** The owner dismissed it and played. The pad reports firmware `01 01 05` from capture S2, which the console takes as old. Fix: report the current version |
-| Calibration, player lights, rumble, re-plug, sleep and wake | not reported yet |
+| Rumble on the LEDs | pass: Hollow Knight: Silksong |
+| Calibration, player lights, re-plug, sleep and wake | not reported yet |
 
 ## The XInput++ round (Windows: pass)
 
