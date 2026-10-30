@@ -885,17 +885,18 @@ recommended to the least:
 
 1. XInput++ (`xinput-plus`)
 2. Switch Pro (`switch-pro`)
-3. Xbox, the plain XInput mode (`xinput`)
-4. HID (`hid`)
-5. Keyboard (`keyboard`)
-6. HORI (`switch`)
+3. Switch 2 Pro (`switch2-pro`; unverified, M4 part B)
+4. Xbox, the plain XInput mode (`xinput`)
+5. HID (`hid`)
+6. Keyboard (`keyboard`)
+7. HORI (`switch`)
 
 Learn mode is not in the lists: it is a tool mode. The source is
 `InputMode::MENU_ORDER` in `pad-config`. The menu's Input mode and
 Default mode lists, padctl's help and its messages, and gamepadii use
 it. The codes on the wire do not change (`InputMode::ALL` is in the
-order of the codes). The boot keys do not change. A Switch 2 Pro mode,
-if one comes, goes right after the Switch Pro.
+order of the codes). The boot keys do not change. The Switch 2 Pro
+mode goes right after the Switch Pro (owner); it has no boot key.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.
 - After a crash reset the boot keys are not read (the keys may still be

@@ -411,6 +411,7 @@ the sticks and the triggers, and 10 for a key list.
 | `1209` | `0004` | `config` | no |
 | `057E` | `2009` | `switch-pro` | no |
 | `1209` | `0005` | `xinput-plus` | yes |
+| `057E` | `2069` | `switch2-pro` | no |
 
 - **The vendor interface:** class `0xFF`, subclass `0x70`, protocol
   `0x02` (the major), interface string `pad-proto control channel`. On
@@ -425,12 +426,15 @@ the sticks and the triggers, and 10 for a key list.
   The test PID `1209:0005` is provisional until a public release.
 - **The serial mark.** The `xinput` identity has the four interfaces of
   a real Xbox 360 pad and no vendor interface. The `switch-pro` identity
-  has the one interface of a real Pro Controller. Their serial number
-  string is `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E`
-  or `057E:2009` device with that serial as a likely pad and send the
-  EP0 `Hello`. Only `Hello` proves it.
-- `045E:028E`, `0F0D:0092` and `057E:2009` are borrowed IDs of real
-  products. The
+  has the one interface of a real Pro Controller. The `switch2-pro`
+  identity (M4, unverified) has the two interfaces of a real Pro
+  Controller 2: HID and a bulk command interface (class `0xFF`, subclass
+  `0x00`: not the vendor interface). Their serial number string is
+  `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E`,
+  `057E:2009` or `057E:2069` device with that serial as a likely pad
+  and send the EP0 `Hello`. Only `Hello` proves it.
+- `045E:028E`, `0F0D:0092`, `057E:2009` and `057E:2069` are borrowed IDs
+  of real products. The
   `learn` identity has no channel.
 - **The config identity** (`config`, M4) is not in the firmware yet.
   Its descriptors are in `pad_identity::config`: one interface, class

@@ -11,6 +11,8 @@ fn the_menu_order_is_the_owner_order() {
         [
             InputMode::XInputPlus,
             InputMode::SwitchPro,
+            // Right after the Switch Pro (the same decision).
+            InputMode::Switch2Pro,
             InputMode::XInput,
             InputMode::Hid,
             InputMode::Keyboard,
@@ -37,5 +39,5 @@ fn the_codes_do_not_change() {
         e.encode(m).unwrap();
         buf[0]
     };
-    assert_eq!(InputMode::MENU_ORDER.map(code), [6, 5, 0, 1, 2, 3]);
+    assert_eq!(InputMode::MENU_ORDER.map(code), [6, 5, 7, 0, 1, 2, 3]);
 }

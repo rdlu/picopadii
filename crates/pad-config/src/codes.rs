@@ -441,18 +441,38 @@ pub enum InputMode {
     /// interface under our own ID, `1209:0005`, for Windows (M4).
     #[n(6)]
     XInputPlus,
+    /// The Nintendo Switch 2 Pro Controller, `057E:2069` (M4;
+    /// unverified, design §5.2).
+    #[n(7)]
+    Switch2Pro,
 }
 
 impl InputMode {
-    pub const ALL: [InputMode; 7] =
-        [Self::XInput, Self::Hid, Self::Keyboard, Self::Switch, Self::Learn, Self::SwitchPro, Self::XInputPlus];
+    pub const ALL: [InputMode; 8] = [
+        Self::XInput,
+        Self::Hid,
+        Self::Keyboard,
+        Self::Switch,
+        Self::Learn,
+        Self::SwitchPro,
+        Self::XInputPlus,
+        Self::Switch2Pro,
+    ];
 
     /// The order in which a list shows the modes to the user: from the
     /// best supported and recommended to the least (owner, 2026-10-30).
     /// Learn mode is not in it: it is a tool mode. The codes do not
     /// follow this order; [`Self::ALL`] is in the order of the codes.
-    pub const MENU_ORDER: [InputMode; 6] =
-        [Self::XInputPlus, Self::SwitchPro, Self::XInput, Self::Hid, Self::Keyboard, Self::Switch];
+    /// The Switch 2 Pro goes right after the Switch Pro (owner).
+    pub const MENU_ORDER: [InputMode; 7] = [
+        Self::XInputPlus,
+        Self::SwitchPro,
+        Self::Switch2Pro,
+        Self::XInput,
+        Self::Hid,
+        Self::Keyboard,
+        Self::Switch,
+    ];
 
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.
@@ -465,6 +485,7 @@ impl InputMode {
             Self::Learn => "learn",
             Self::SwitchPro => "switch-pro",
             Self::XInputPlus => "xinput-plus",
+            Self::Switch2Pro => "switch2-pro",
         }
     }
 

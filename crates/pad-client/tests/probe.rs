@@ -20,6 +20,8 @@ fn every_identity_is_a_row_of_the_table() {
     assert_eq!(Identity::from_ids(0x057E, 0x2009), Some(Identity::SwitchPro));
     // XInput++: the next pid.codes test PID (owner, 2026-10-30).
     assert_eq!(Identity::from_ids(0x1209, 0x0005), Some(Identity::XInputPlus));
+    // The Switch 2 Pro Controller's IDs (design §5.2).
+    assert_eq!(Identity::from_ids(0x057E, 0x2069), Some(Identity::Switch2Pro));
     assert_eq!(Identity::from_ids(0x2E8A, 0x0003), None, "BOOTSEL is not an identity");
 }
 
@@ -41,7 +43,7 @@ fn the_vendor_interface_is_a_signature() {
 
 #[test]
 fn xinput_and_switch_pro_with_the_serial_mark() {
-    for i in [Identity::XInput, Identity::SwitchPro] {
+    for i in [Identity::XInput, Identity::SwitchPro, Identity::Switch2Pro] {
         assert_eq!(verdict(i, false, Some("PADP")), Verdict::SerialMark, "{i}");
         // The mark starts the serial; more can follow.
         assert_eq!(verdict(i, false, Some("PADP-0001")), Verdict::SerialMark, "{i}");
@@ -53,8 +55,10 @@ fn xinput_and_switch_pro_without_the_mark_are_left_alone() {
     // No serial (some clones), a real pad's (a 360 pad's, a Pro
     // Controller's), an empty one, a part of the mark, the mark in lower
     // case.
-    let serials = [None, Some("035362E"), Some("000000000001"), Some(""), Some("PAD"), Some("padp"), Some("XPADP")];
-    for i in [Identity::XInput, Identity::SwitchPro] {
+    // A Pro Controller 2's serial is `00` (design §5.2).
+    let serials =
+        [None, Some("035362E"), Some("000000000001"), Some("00"), Some(""), Some("PAD"), Some("padp"), Some("XPADP")];
+    for i in [Identity::XInput, Identity::SwitchPro, Identity::Switch2Pro] {
         for serial in serials {
             assert_eq!(verdict(i, false, serial), Verdict::LeaveAlone(LeaveAlone::NoSerialMark), "{i} {serial:?}");
         }

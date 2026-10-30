@@ -91,6 +91,7 @@ fn sidebar_and_default_mode() {
         (InputMode::Switch, "switch"),
         (InputMode::SwitchPro, "switch-pro"),
         (InputMode::XInputPlus, "xinput-plus"),
+        (InputMode::Switch2Pro, "switch2-pro"),
     ];
     for (m, want) in modes {
         let rec = GlobalRecord { default_mode: Some(m), ..Default::default() };

@@ -229,6 +229,7 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
                     Some(
                         m @ (InputMode::XInputPlus
                         | InputMode::SwitchPro
+                        | InputMode::Switch2Pro
                         | InputMode::XInput
                         | InputMode::Hid
                         | InputMode::Keyboard

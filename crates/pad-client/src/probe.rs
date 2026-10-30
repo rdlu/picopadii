@@ -2,13 +2,14 @@
 //! what the host reads before any request.
 //!
 //! VID:PID never proves the pad: XInput (`045E:028E`) and the console
-//! identities (`0F0D:0092`, `057E:2009`) borrow real products' IDs, and
+//! identities (`0F0D:0092`, `057E:2009`, `057E:2069`) borrow real products' IDs, and
 //! the GP2040-CE fork uses some of them too. In HID, keyboard and
 //! XInput++ the pad has the vendor interface (class `FF`, subclass `70`, the string
-//! "pad-proto control channel"); in XInput and Switch Pro it has the
-//! serial number mark (the serial starts with `PADP`, pad-proto's
+//! "pad-proto control channel"); in XInput, Switch Pro and Switch 2 Pro it
+//! has the serial number mark (the serial starts with `PADP`, pad-proto's
 //! `SERIAL_MARK`), as these have no vendor interface (Windows refused it
-//! in XInput; a real Pro Controller has one interface). A device with
+//! in XInput; a real Pro Controller has one interface, a Pro Controller 2
+//! has its own two). A device with
 //! those IDs and neither gets no request at all. The other identities have no passive
 //! signature; there the channel's `Hello` decides (a device that does not
 //! know it stalls it).
@@ -36,11 +37,13 @@ pub enum Identity {
     /// XInput++: the Xbox 360 gamepad interface and the vendor interface
     /// under our own ID, for Windows (M4).
     XInputPlus,
+    /// The Switch 2 Pro Controller identity (M4, unverified).
+    Switch2Pro,
 }
 
 impl Identity {
     /// Every identity.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::XInput,
         Self::Hid,
         Self::Keyboard,
@@ -49,6 +52,7 @@ impl Identity {
         Self::Config,
         Self::SwitchPro,
         Self::XInputPlus,
+        Self::Switch2Pro,
     ];
 
     /// The name in `usb::IDENTITIES` (the input mode's CDDL name).
@@ -62,6 +66,7 @@ impl Identity {
             Self::Config => "config",
             Self::SwitchPro => "switch-pro",
             Self::XInputPlus => "xinput-plus",
+            Self::Switch2Pro => "switch2-pro",
         }
     }
 
@@ -138,7 +143,7 @@ pub enum Verdict {
     /// The vendor interface is there (HID, keyboard, XInput++, or an XInput build
     /// from before 2026-10-27): send `Hello` to confirm.
     Signature,
-    /// XInput or Switch Pro: the serial number starts with the mark. Send
+    /// XInput, Switch Pro or Switch 2 Pro: the serial number starts with the mark. Send
     /// `Hello` to confirm.
     SerialMark,
     /// No vendor interface in this identity (the console identity, the
@@ -157,7 +162,7 @@ pub enum Verdict {
 ///
 /// The rules, in order: the learn identity, never; the vendor interface
 /// shown, [`Verdict::Signature`]; XInput with the serial mark,
-/// [`Verdict::SerialMark`] (XInput and Switch Pro); without it, leave
+/// [`Verdict::SerialMark`] (XInput, Switch Pro and Switch 2 Pro); without it, leave
 /// it alone; an
 /// identity that has the vendor interface but shows none, leave it
 /// alone; anything else, [`Verdict::Probe`].
@@ -170,12 +175,13 @@ pub fn verdict(identity: Identity, has_vendor_interface: bool, serial: Option<&s
         | Identity::Switch
         | Identity::Config
         | Identity::SwitchPro
-        | Identity::XInputPlus => {}
+        | Identity::XInputPlus
+        | Identity::Switch2Pro => {}
     }
     if has_vendor_interface {
         return Verdict::Signature;
     }
-    if matches!(identity, Identity::XInput | Identity::SwitchPro) {
+    if matches!(identity, Identity::XInput | Identity::SwitchPro | Identity::Switch2Pro) {
         return if serial.is_some_and(|s| s.starts_with(SERIAL_MARK)) {
             Verdict::SerialMark
         } else {

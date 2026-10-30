@@ -83,7 +83,8 @@ pub const EP_OUT: u8 = 0x07;
 pub const DEVICE_INTERFACE_GUID: &str = "{322E3D9D-9982-41F8-9303-AB4256016C2F}";
 
 /// The serial number string (`iSerialNumber`) of the `xinput` identity
-/// (`045E:028E`) and the `switch-pro` identity (`057E:2009`): `PADP`, the
+/// (`045E:028E`) and the `switch-pro` and `switch2-pro` identities
+/// (`057E:2009`, `057E:2069`): `PADP`, the
 /// [`Hello`](crate::msg::Hello) magic, where a real Xbox 360 pad or Pro
 /// Controller has its own serial. A passive mark, read in sysfs
 /// (`serial`) or from the device descriptor's string before any request:
@@ -106,12 +107,14 @@ pub const SERIAL_MARK: &str = "PADP";
 /// `xinput` (with the vendor interface as a fifth one, Windows gave the
 /// whole device to its Xbox 360 driver, which failed: Code 10,
 /// 2026-10-27), the console identities (`switch`, `switch-pro`: a real
-/// Pro Controller has one interface) and the learn identity.
-/// `045E:028E`, `0F0D:0092` and `057E:2009` are borrowed IDs of real
-/// products: only `Hello` proves the pad (on `045E:028E` and
-/// `057E:2009`, [`SERIAL_MARK`] hints at it first). The config
+/// Pro Controller has one interface; `switch2-pro`, M4, unverified: a
+/// real Pro Controller 2 has a HID and a bulk command interface, and no
+/// room for ours) and the learn identity.
+/// `045E:028E`, `0F0D:0092`, `057E:2009` and `057E:2069` are borrowed IDs
+/// of real products: only `Hello` proves the pad (on `045E:028E`,
+/// `057E:2009` and `057E:2069`, [`SERIAL_MARK`] hints at it first). The config
 /// identity's own bulk interface is M4 and is not counted here.
-pub const IDENTITIES: [(u16, u16, &str, bool); 8] = [
+pub const IDENTITIES: [(u16, u16, &str, bool); 9] = [
     (0x045E, 0x028E, "xinput", false),
     (0x1209, 0x0001, "hid", true),
     (0x1209, 0x0002, "keyboard", true),
@@ -120,4 +123,5 @@ pub const IDENTITIES: [(u16, u16, &str, bool); 8] = [
     (0x1209, 0x0004, "config", false),
     (0x057E, 0x2009, "switch-pro", false),
     (0x1209, 0x0005, "xinput-plus", true),
+    (0x057E, 0x2069, "switch2-pro", false),
 ];

@@ -232,7 +232,8 @@ fn not_learn(m: InputMode, section: SectionId, field: &'static str) -> Result<In
         | InputMode::Keyboard
         | InputMode::Switch
         | InputMode::SwitchPro
-        | InputMode::XInputPlus => Ok(m),
+        | InputMode::XInputPlus
+        | InputMode::Switch2Pro => Ok(m),
     }
 }
 

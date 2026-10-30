@@ -57,7 +57,7 @@ pad-config, not read from the pad.
 | `fn_hold_ms` | 500–10000 (default 3000) |
 | `turbo_rate` | 2–30 presses per second (default 10) |
 | `led_brightness` | 0–100 percent of the perceived brightness (default 67) |
-| `default_mode` | `xinput-plus`, `switch-pro`, `xinput`, `hid`, `keyboard`, `switch` (not `learn`: it has no channel). Takes effect at the next plug-in |
+| `default_mode` | `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch` (not `learn`: it has no channel). Takes effect at the next plug-in |
 | `default_profile` | slot 0–15 (0-based) |
 | `theme` | a theme ID (`modern-b`); an ID this build does not have means the default theme |
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
