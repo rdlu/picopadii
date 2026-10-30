@@ -20,6 +20,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**M6's order: the PS3, the Xbox 360, the PS4, the Xbox One, the PS5** (owner)
+
+The PS3 comes first: it needs no signer and no host port. The owner
+gets an Xbox 360 console with wired pads, and buys a DualShock 4 for
+the PS4.
+
 **M6's PlayStation test is the PS4 with a DualShock 4; the PS5 comes last** (owner)
 
 The owner has a DualShock 4, and a Mayflash for the PS5 is easier to
