@@ -372,20 +372,21 @@ pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// The default mode list: Xbox running (`now`), HID the saved default
-/// (checked), the cursor on Keyboard.
+/// The default mode list in the menu order (owner, 2026-10-30): Xbox
+/// running (`now`), HID the saved default (checked), the cursor on
+/// Keyboard.
 pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag, checked| Row { text, font: None, tag, checked };
     let rows = [
+        row("XInput++", "", false),
+        row("Switch Pro", "", false),
         row("Xbox", "now", false),
         row("HID", "", true),
         row("Keyboard", "", false),
         row("Switch", "", false),
-        row("Switch Pro", "", false),
-        row("XInput++", "", false),
     ];
     let note = [Part::Text("applies at next plug-in")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 2, 0, &note)?;
+    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 4, 0, &note)?;
     assert!(fits, "{}: the mode list does not fit", theme.id);
     Ok(())
 }
@@ -587,17 +588,18 @@ pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
     Ok(())
 }
 
-/// The menu's Input mode page: Xbox running, the cursor on XInput++ (the
-/// list scrolled by one line).
+/// The menu's Input mode page in the menu order (owner, 2026-10-30):
+/// Xbox running, the cursor on Switch, the HORI mode (the list scrolled
+/// by one line).
 pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag| Row { text, font: None, tag, checked: false };
     let rows = [
+        row("XInput++", ""),
+        row("Switch Pro", ""),
         row("Xbox", "now"),
         row("HID", ""),
         row("Keyboard", ""),
         row("Switch", ""),
-        row("Switch Pro", ""),
-        row("XInput++", ""),
     ];
     let note = [Part::Text("restarts the pad")];
     let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 5, 1, &note)?;

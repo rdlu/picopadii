@@ -134,8 +134,8 @@ use core::fmt::Write as _;
 use heapless::{String, Vec};
 use pad_boards::{KeyId, Model};
 use pad_config::{
-    ColourSet, DEFAULT_LED_SPEED, DEFAULT_THEME, EffectChoice, EffectSpeed, LedColours, LedEffect, MAX_FN_HOLD_MS,
-    MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, Sidebar,
+    ColourSet, DEFAULT_LED_SPEED, DEFAULT_THEME, EffectChoice, EffectSpeed, InputMode, LedColours, LedEffect,
+    MAX_FN_HOLD_MS, MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, Sidebar,
 };
 use pad_core::{DpadMode, SocdMode};
 
@@ -394,11 +394,19 @@ pub const HOLD_TEXTS: [&str; 20] = [
     "6.5 s", "7.0 s", "7.5 s", "8.0 s", "8.5 s", "9.0 s", "9.5 s", "10.0 s",
 ];
 
-/// The modes the default can be: every mode but learn mode (a tool
-/// mode), in the order of their codes. Six: the list pages scroll
-/// ([`VISIBLE`] lines). XInput++ last: provisional (`docs/m4-plan.md`,
-/// part C).
-pub const MODES: [Mode; 6] = [Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch, Mode::SwitchPro, Mode::XInputPlus];
+/// The modes of the Input mode and Default mode lists: every mode but
+/// learn mode (a tool mode), in [`InputMode::MENU_ORDER`] (the best
+/// supported first; owner, 2026-10-30). Six: the list pages scroll
+/// ([`VISIBLE`] lines).
+pub const MODES: [Mode; InputMode::MENU_ORDER.len()] = {
+    let mut out = [Mode::XInput; InputMode::MENU_ORDER.len()];
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = config::mode_of(InputMode::MENU_ORDER[i]);
+        i += 1;
+    }
+    out
+};
 
 /// The name of a mode in the default mode list (the which-key labels
 /// say `Kbd`; here there is room). `Switch Pro`: provisional (owner
