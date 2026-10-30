@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The Switch Pro identity works on the Switch 1 and the Switch 2** (owner's round)
+
+On build f784b73 the owner played Super Smash Bros. Ultimate on a
+Switch 1 and Hollow Knight: Silksong on a Switch 2 in the Switch Pro
+mode, with rumble shown on the LEDs. The provisional serial `PADP`
+stays: the consoles take it, and padctl and gamepadii find the pad with
+no probe. The 8 ms report interval stays until a test shows late input.
+
 **M3 is closed** (manager, on the owner's word "if you finish this milestone you can start the next")
 
 The full gates pass on d0fb929: `check`, `firmware`, `uf2` and

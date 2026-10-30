@@ -76,6 +76,21 @@ the flash, `get global` and `get profile 0..3` are the same.
 The pad stays in the Switch Pro mode until a plug-out, because padctl
 cannot reach it. Its next mode at plug-in is XInput.
 
+### Results: the consoles (2026-10-30, build f784b73, the owner)
+
+The owner picked the Switch Pro mode in the menu on each console.
+
+| Step | Result |
+|---|---|
+| 3. Switch 1 | pass: the console takes the pad as a Pro Controller; Super Smash Bros. Ultimate plays with it |
+| 4. Rumble, Switch 1 | pass: the LEDs show the rumble |
+| 7. Switch 2 | pass: Hollow Knight: Silksong plays with it, rumble included |
+| Stick calibration, player number, replug, sleep and wake | not reported yet |
+
+So the console takes the `PADP` serial, the stream start after `80 04`,
+the pairing and MCU replies, the channel on EP0 and the single interface.
+The 8 ms poll rate showed no problem in play.
+
 ### What the round decides
 
 - **The serial mark.** Does the console take a Pro Controller with the
