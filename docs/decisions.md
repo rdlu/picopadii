@@ -20,6 +20,28 @@ decision. Each line links to the section that has the details.
 
 ## 2026-10-30
 
+**The other Haute42 boards, pill keys and analog sticks** (builder;
+[M4 plan](m4-plan.md#as-built-part-f-boards-and-pills-host-side-2026-10-30),
+[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards))
+
+- One board for each GP2040-CE Haute42 config, one model for each of
+  its OLED layouts. The COSMOX gets the T16, T13, R16 and E16; the new
+  boards are the C-AS, C-AT, M Lite, M Ultra (with the C16, C16-S, M
+  Ultra Gen 2 and X-Move) and X Series Analog. All `unverified`, each
+  with its source in the file.
+- `KEY_NAMES` gets `r3b` (21) and `up3` (22) at its end, for the
+  C-AT's second R3 and third Up. A name is the key's GP2040-CE default
+  action, with a suffix for the second or third key of that action.
+- A key has a shape: round (the default, so no old file changes) or a
+  pill with a length in mm and an angle in degrees, clockwise from the
+  x axis. The size stays the width.
+- A board can have analog sticks: a `[[stick]]` with a side and the
+  ADC pin and inversion of each axis, and `status.sticks`. A stick is
+  not a key. The firmware reads no ADC yet.
+- Where the M Ultra and X Analog configs' layout names disagree with
+  their comments, the files follow the comments: they agree with the
+  keys and the LED data.
+
 **M4 starts with the Switch Pro identity** ([M4 plan](m4-plan.md); owner)
 
 - The Switch Pro identity is M4's first part (owner, 2026-10-30).

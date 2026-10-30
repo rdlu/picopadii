@@ -7,7 +7,9 @@ The plan for M4, **Switch Pro, Switch 2 Pro, and the config identity**
 ([roadmap](roadmap.md)). Draft, 2026-10-30. The owner chose the Switch
 Pro identity as the first part (2026-10-30). Part A's host side is
 built ([as built](#as-built-part-a-host-side-2026-10-30)); the firmware
-wiring and the hardware round wait.
+wiring and the hardware round wait. Part F's board and model files
+are built as `unverified` data
+([as built](#as-built-part-f-boards-and-pills-host-side-2026-10-30)).
 
 ## Where we are (2026-10-30)
 
@@ -226,6 +228,87 @@ Emotion-17's keys, if the owner has one.
 board goes in the release UF2 set.
 
 **Hardware round steps:** to fill (the S16 only: no change to it).
+
+### As built (part F, boards and pills, host side, 2026-10-30)
+
+The board files, the model files, the pill shape and the analog stick
+format are in `pad-boards`; the firmware does not change (it builds
+the COSMOX and the S16 only). The details are in design
+[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards).
+
+**Sources.** GP2040-CE's six Haute42 configs at commit `0e33f08`
+(read 2026-10-30): `configs/Haute42COSMOX`, `Haute42COSMOXCAS`,
+`Haute42COSMOXCAT`, `Haute42COSMOXMLite`, `Haute42COSMOXMUltra` and
+`Haute42COSMOXXAnalog`, the `BoardConfig.h` of each (the pin of each
+default action, the LED pin, counts and data, the I2C pins, the analog
+pins, the OLED layouts). Only the facts are taken. The GP2040-CE pill
+drawing (`GPGFX_TinySSD1306::drawPill`) gave the meaning of a pill's
+box and angle. No second source: every file is `unverified`.
+
+**The grouping.** One board for each config, and one model for each
+OLED layout of a config:
+
+- Each config is one UF2 in GP2040-CE, with its own pins, LED chain or
+  analog pins, so each is a board here.
+- The COSMOX config's layouts are the cases of one PCB: the S16 (also
+  G16), the S13 (also G13), the T16 (also M16 and M16+), the T13 (also
+  M13 and M13+), the R16 and the E16 (a mirror image). The S16 and the
+  S13 were there; the other four are new.
+- The M Lite and the M Ultra have the COSMOX pins, with more LEDs in
+  the case. They can be the COSMOX PCB; to check on a pad. Until then
+  they are their own boards, because the LED chain is a board fact.
+- The M Ultra config draws six layouts. Its layout names do not agree
+  with its comments; the comments agree with the keys of each layout
+  and with the LED data, so the files follow the comments: M Ultra,
+  C16, C16-S, M Ultra Gen 2 and X-Move. The X-Move "+ WASD" and
+  "+ Joystick" plates are left out (square keys, a lever).
+- The X Series Analog config has the same name shift. Only its default
+  layout (round keys, two analog sticks) is a model. Its "Standard"
+  layouts put keys on GPIO 26 and 27, which its pin list gives to the
+  analog sticks.
+
+**What was built.**
+
+- Ten new model files and five new board files: `haute42-cosmox`
+  gets T16, T13, R16, E16; the new boards are `haute42-cosmox-cas`,
+  `-cat`, `-m-lite`, `-m-ultra`, `-x-analog`.
+- `KEY_NAMES` gets `r3b` (21) and `up3` (22), for the C-AT's second R3
+  and third Up.
+- The key shape (`round` by default, or a pill with a length and an
+  angle). The C16-S has four pills; every other key is round.
+- The analog stick format on the board (`[[stick]]`, an ADC pin and an
+  inversion for each axis). The C-AS and the X Series Analog have two
+  sticks each. The firmware reads no ADC yet; the ADC sticks in
+  `pad-core` are the next step of this part.
+- Tests: every board passes the build checks and `tests/key_names.rs`;
+  each model's keys are on its board; the pill and stick parse and
+  checks; the model IDs are unique across boards.
+
+**Not built.** The OLED drawing of pills (a pill bitmap per size and
+angle in `pad-screen`, with `screen-preview` PNGs): not small, so a
+later step. The shape and the sticks in the model data on the wire
+(design §8.10): a wire change for later. The ADC read in the firmware.
+Levers and square keys in the format.
+
+**Open owner decisions (part F).**
+
+1. **Which boards first**, and which of them a user can test (a
+   friend's pad, a forum user). Only the S16 is checked.
+2. **The Emotion-17.** GP2040-CE has no config for it. Its file needs
+   the owner's data (a photo with sizes, or a learn round). The first
+   pills come from the C16-S.
+3. **The M Lite and the M Ultra:** the COSMOX PCB with a longer LED
+   chain, or their own PCBs? If the same, they become models of the
+   COSMOX board, and the LED count moves to the model.
+4. **The C16-S's small keys:** the layout draws none. The file puts
+   them in a top row (a guess). Where are they?
+5. **The stick on a model:** a place and a size for each stick in the
+   model file, for the OLED and gamepadii (proposal: a `[[stick]]` in
+   the model with a side and a position).
+6. **Levers and square keys** (the C-AS, the X-Move WASD plates): a
+   `lever` and a `square` shape, or keys as now?
+7. **The model data on the wire:** add the shape (and later the
+   sticks) to `GetSection(Model)`, a wire change for gamepadii.
 
 ## Part G: the buzzer and the on-board LED
 

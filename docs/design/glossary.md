@@ -21,6 +21,10 @@ weight: 11
 | model | One case that uses a board: which keys exist, where they are, the LED chain. Chosen by the user and kept in the config, because the firmware cannot detect it. |
 | key | One physical switch on a model. It has a key ID that is stable within a board, a GPIO, a face, a position in mm and a label. |
 | face | The side of the case where a key is: top, front or side. |
+| key shape | The outline of a key on its face: round (the default) or pill. The key size stays the diameter, or the width of a pill (§6.7). |
+| pill | A key shape: two half circles joined by straight sides (a capsule). It has a length and an angle of its long axis (§6.7). |
+| analog stick | A stick on two ADC pins of the board, one for each axis, which gives a position, not a press. It is not a key (§6.7). |
+| lever | A digital arcade stick: four switches (up, down, left, right) under one handle. The format has no lever yet; its switches are keys (§6.7). |
 | learn identity | A HID identity where button *n* is GPIO *n*. The learn wizard uses it to find which GPIO each key is on. |
 | learn wizard | The TUI in this repository that makes a model file from a real pad. |
 | record | One stored config section in the flash map: a key, the CBOR bytes, a CRC. |

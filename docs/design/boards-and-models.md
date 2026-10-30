@@ -102,13 +102,10 @@ of a mm (`u16`), so the firmware needs no floats.
   diameters in `[sizes]` (`large = 24.0`, `small = 12.0`, `jumbo =
   30.0`). `jumbo` is for the big thumb Up key of the S16 and the S13;
   `[sizes]` needs it only when a key uses it.
-- Not there yet: ADC pins, the boot defaults, the splash, the config
-  region, the default pin map per model, analog modules, key shapes.
-  Open: some newer Haute42 pads have "peanut" keys (two merged circles,
-  a capsule), often for L3 and R3. That would be a per-key `shape`
-  (round by default; a capsule with a length and an angle) next to the
-  size, which stays the diameter class; pad-screen would get a capsule
-  bitmap per size.
+- Key shapes and analog sticks: since 2026-10-30, below.
+- Not there yet: the boot defaults, the splash, the config region, the
+  default pin map per model, the place of an analog stick on a model,
+  levers, square keys, the case LED range.
 - The checks, each a build error with the file and the key: a GPIO used
   twice (inputs, reserved, the LED pin, the I2C pins) or not on the
   chip; I2C pins in the wrong bank; key IDs or names used twice; a model
@@ -117,7 +114,92 @@ of a mm (`u16`), so the firmware needs no floats.
   diameter); a jumbo key with no `jumbo` in `[sizes]`, or a `jumbo` not
   above `large`; mm values with more than one decimal; a BOOTSEL key that is not a common key; a model
   without a common key; labels that are empty or not printable ASCII; a
-  listed model with no file.
+  listed model with no file. Since 2026-10-30 also: a pill not longer
+  than its diameter, a pill angle of 180 or more, a pill not inside the
+  plate (at its turned extent); a stick pin that is not an ADC pin of
+  the chip, or that another use has; two sticks on one side; sticks
+  without `status.sticks`, or the status without sticks.
+
+**Key shapes** (2026-10-30). A key has a `shape`, next to its size.
+Round is the default, so a file without `shape` does not change. The
+size stays the diameter class; for a pill it is the width.
+
+```toml
+[[key]]
+name = "l3"
+x = 28.5
+y = 66.0
+size = "large"
+shape = { pill = { length = 39.0, angle = 120 } }
+```
+
+- `length`: from end to end along the long axis, in mm, more than the
+  diameter. Stored in tenths of a mm, as the positions.
+- `angle`: the long axis, in whole degrees from the x axis, 0 to 179.
+  The angle goes clockwise as seen from above, because y goes down.
+  So 0 is a pill along x, 90 one along y. GP2040-CE turns its pills in
+  the same direction on its screen.
+- The plate check uses the turned pill's extent: half the length less
+  the radius, times |cos| (x) or |sin| (y) of the angle, plus the
+  radius.
+- In Rust: `pad_boards::Shape::{Round, Pill { length, angle }}`, in
+  `Key::shape`.
+- The OLED draws a pill as a round key of its size for now. A pill
+  bitmap per size and angle is a later step in `pad-screen`. The model
+  data on the wire (design §8.10) does not carry the shape yet:
+  gamepadii reads it from `pad-boards`.
+- The first pills are the C16-S's four (GP2040-CE data). The Haute42
+  Emotion-17 is not in GP2040-CE; its file needs the owner's data.
+
+**Analog sticks** (2026-10-30). A board can have analog sticks on ADC
+pins. A stick is not a key: it has no key ID and is not in a model's
+keys. The board file has one `[[stick]]` for each stick:
+
+```toml
+[status]
+sticks = "unverified"   # only on a board with sticks
+
+[[stick]]
+side = "left"                       # the host stick it gives: left or right
+x = { gpio = 26, invert = true }    # the ADC pin of each axis
+y = { gpio = 27, invert = true }
+```
+
+- `invert`: true when the ADC value goes down as the stick moves right
+  (x) or down (y). Default false.
+- The ADC channel comes from the GPIO: GPIO 26 to 29 are channels 0 to
+  3 on the RP2040 and the RP2350A; GPIO 40 to 47 are channels 0 to 7
+  on the RP2350B. The build refuses any other pin.
+- In Rust: `Board::sticks`, a list of `Stick { side, x, y }` with
+  `StickAxis { gpio, channel, invert }`, and `BoardStatus::sticks`
+  (`None` on a board with no stick).
+- The firmware reads no ADC yet. The dead zones, the calibration and
+  the D-pad modes of a stick are profile settings for later
+  (`pad-core`), not board facts.
+- The model has no place for a stick yet. On the two boards with
+  sticks, the L3 and R3 keys sit where the stick is; they are probably
+  its click.
+
+**The other Haute42 boards** (2026-10-30, M4 part F). One board for
+each Haute42 config of GP2040-CE; each layout of a config is a model.
+Every new board and model is `unverified` in every section, and each
+file names its source (GP2040-CE commit `0e33f08`). The grouping and
+its reasons are in the [M4 plan](../m4-plan.md#part-f-the-other-haute42-boards-and-pill-keys).
+
+| Board | Models | Sticks | LEDs |
+|---|---|---|---|
+| `haute42-cosmox` | S16, S13, T16, T13, R16, E16 | – | 16 |
+| `haute42-cosmox-cas` (C-AS) | C-AS | left, right | 15 + 37 case |
+| `haute42-cosmox-cat` (C-AT) | C-AT | – | 18 + 32 case |
+| `haute42-cosmox-m-lite` | M Lite | – | 16 + 20 case |
+| `haute42-cosmox-m-ultra` | M Ultra, M Ultra Gen 2, C16, C16-S, X-Move | – | 16 + 30 case |
+| `haute42-cosmox-x-analog` | X Series Analog | left, right | 16 |
+
+The C-AT has three Up keys and two R3 keys, so `KEY_NAMES` got two
+names at its end: `r3b` (21) and `up3` (22). The model positions are
+the GP2040-CE OLED layouts at 3 mm per pixel, so approximate. A lever
+(the C-AS) is four small keys around its centre until the format has
+levers; square keys are round.
 
 The S16 files: the pins, the LED order and the screen bus are
 `verified` (M0 round). The S16 positions are not measured: they are the
