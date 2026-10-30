@@ -15,7 +15,10 @@ are built as `unverified` data
 Part C's XInput++ is built in the firmware, and the config identity's
 descriptors on the host
 ([as built](#as-built-part-c-xinput-and-the-config-identity-2026-10-30));
-the Windows round waits.
+the Windows round waits. Part B's Switch 2 Pro is built from public
+notes, unverified
+([as built](#as-built-part-b-the-switch-2-pro-identity-2026-10-30));
+its round waits for a Switch 2.
 
 ## Where we are (2026-10-30)
 
@@ -122,20 +125,20 @@ host:
 
 ## Part B: the Switch 2 Pro identity
 
-**Host-testable.** The descriptors and the reports, from public
-reverse-engineering notes of the Switch 2 Pro Controller, if they are
-good enough (to research first: the USB IDs, the interfaces, the
-handshake). The C button, GL and GR need new logical buttons or a map
-to existing ones (`pad-core`).
+**Built from public notes, unverified** ([as built](#as-built-part-b-the-switch-2-pro-identity-2026-10-30)).
+The owner has no Switch 2 Pro Controller to capture, and the 8BitDo
+pads show as a Switch 1 Pro Controller (owner, 2026-10-30). So every
+value comes from public research ([§5.2](design/switch2-pro-notes.md)).
+No authentication blocks the identity.
 
-**Needs the owner.** A Switch 2. A capture of a Switch 2 Pro
-Controller, if the owner has one or can borrow one. The 8BitDo Pro 3
-may have a Switch 2 mode: to check.
+**Needs the owner.** A Switch 2 for the round
+([M4 rounds](m4-rounds.md#the-switch-2-pro-round-waits-for-a-switch-2)).
+The Joy-Con 2 over BLE can check the command set, not USB
+([§5.2](design/switch2-pro-notes.md#the-joy-con-2-as-a-check-owners-question-2026-10-30)).
 
-**Open owner decisions.** Which S16 keys give C, GL and GR by default.
-The boot key and the OLED name. Whether this part waits for a capture.
-
-**Hardware round steps:** to fill.
+**Open owner decisions.** Which S16 keys give C, GL and GR (a new
+logical button in `pad-core` and a new button code in `pad-config`: a
+wire change). The boot key (none now). The final names.
 
 ## Part C: XInput++ and the config identity
 
@@ -313,6 +316,73 @@ A round to hear and see them.
 a mode change), and the default (off: proposal).
 
 **Hardware round steps:** to fill.
+
+## As built (part B, the Switch 2 Pro identity, 2026-10-30)
+
+The firmware has the Switch 2 Pro as its eighth input mode. Every value
+is from public sources ([§5.2](design/switch2-pro-notes.md)) and is
+unverified until a round on a Switch 2.
+
+- **The mode.** `InputMode::Switch2Pro`, code 7, key `switch2-pro`
+  (`pad-config`, the CDDL, FIELDS.md). In `InputMode::MENU_ORDER` it
+  is right after the Switch Pro (owner, 2026-10-30).
+  `pad_proto::usb::IDENTITIES` has `057E:2069` `switch2-pro`, with no
+  vendor interface. pad-client's `Identity::Switch2Pro` needs the serial
+  mark `PADP`, as XInput and the Switch Pro do. padctl's `mode` and
+  `set global default_mode` take `switch2-pro`. hwtest knows the ID.
+- **The identity** (`pad_identity::switch2_pro`), a pure state machine
+  with host tests. The device descriptor and the 80-byte configuration
+  are S2's, but for the strings that embassy-usb cannot write
+  (`iConfiguration` and `iInterface` are 0; the console reads no
+  strings in S2). Interface 0 is HID (EP `0x81` IN, `0x01` OUT, 4 ms);
+  interface 1 is vendor class with bulk `0x02` OUT and `0x82` IN. Each
+  interface has an IAD (device class `EF/02/01`). The commands, the
+  EP0 vendor requests, the flash image, the pairing (AES-128, the
+  `aes` crate), report `0x09` and the rumble decode follow §5.2. The
+  tests replay the console's sequence of S2 with S2's replies.
+- **The firmware glue.** `usb.rs` makes one function for each interface
+  when `Descriptors::iads` is set, and bulk endpoints when the data
+  says so. A task in `pad-rp/src/switch2_pro.rs` reads each command on
+  bulk OUT 2 and writes its reply on bulk IN 2 in 64-byte packets. The
+  EP0 requests `C0 02`, `C0 03` and `40 04` go to the identity before
+  the channel. The rumble report on OUT 1 goes into the snapshot, so
+  the LEDs show it. The player lights from command `09 07` go into the
+  snapshot. A USB reset or a lost configuration resets the state.
+- **The reports.** After `03 0D` the pad streams report `0x09` at each
+  4 ms poll, armed 2 ms after the host took the last one (as the Switch
+  Pro). Before `03 0D` it sends nothing.
+- **The names:** `Sw2Pro` on the sidebar, `Switch 2 Pro` in the menu
+  lists (provisional). Both fit every theme, the 8 px fonts of DOS and
+  Commodore included (screen-preview draws both lists with them). No
+  boot key.
+- **Size** (release, `llvm-size -A`, against main 9f0f920): RP2040
+  `.text` +8 084, `.rodata` +76, `.data` +32, `.bss` +280; RP2350
+  `.text` +8 220, `.rodata` +76, `.data` +32, `.bss` +288. Most of the
+  text is the AES tables and the command table. The stack frames do not
+  change (`tools/stack-frames.py`).
+
+**Gaps** (each is documented, none blocks the round):
+
+1. **C, GL and GR** stay released. `pad-core`'s `Buttons` has no logical
+   button for them, and the action set has no free key code. A map needs
+   an owner decision and a wire change (a new button code).
+2. **Motion** is off: report byte 15 (the motion data length) is 0.
+   The feature commands (`0C`) answer "done", but the pad sends no
+   motion data. A game that needs motion sees a still pad.
+3. **The firmware update** (`0D`) and every flash command but the reads
+   (`02 01`, `02 04`) answer "not done", so the console cannot write
+   the pad (GP2040-CE notes the update as a risk).
+4. **The pairing.** The pad has a new random Bluetooth address at each
+   boot, so the console must pair it again (`15 04`). The key stays in
+   RAM across USB resets, not in the flash. If the console sends `15 02`
+   with no key, the reply is "not done". S2 has no `15 04` (that
+   controller was paired before): the round shows what a new address
+   does.
+5. **No vpad test.** Linux 7.3 (the owner's kernel) has no driver for
+   `057E:2069`. Linux 7.4 adds one (S5); a vpad test can come then.
+6. **The gamepadii udev rule** (`70-gamepadii.rules`) must list
+   `057e:2069`, or padctl and gamepadii cannot open the pad in this
+   mode on Linux.
 
 ## As built (part C, XInput++ and the config identity, 2026-10-30)
 

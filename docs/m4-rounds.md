@@ -106,6 +106,67 @@ The 8 ms poll rate showed no problem in play.
 - **No vendor interface.** The console takes one interface, as a real
   Pro Controller has.
 
+## The Switch 2 Pro round (waits for a Switch 2)
+
+Build: the commit that merges the Switch 2 Pro (2026-10-30). M4 part B
+([as built](m4-plan.md#as-built-part-b-the-switch-2-pro-identity-2026-10-30)):
+the Switch 2 Pro is the eighth input mode, `057E:2069`, code 7. Every
+value is from public notes ([§5.2](design/switch2-pro-notes.md)); this
+round is the first test. A wire change: gamepadii needs the new commit.
+The storage is not changed.
+
+### Before the round (host)
+
+- No vpad test: Linux 7.3 has no driver for `057E:2069`.
+- **The udev rule.** gamepadii's `70-gamepadii.rules` must list
+  `057e:2069`, or padctl cannot open the pad in this mode on Linux.
+  Until then, use the menu to change the mode.
+
+### Steps
+
+1. Flash the build. Pick the mode: `padctl mode switch2-pro`, or the
+   menu's Input mode (`Switch 2 Pro`, after `Switch Pro`). It has no
+   boot key. The sidebar shows `Sw2Pro`.
+2. Linux first: `lsusb -v -d 057e:2069` shows class `EF/02/01`,
+   `bcdDevice` 1.01, the serial `PADP`, two interfaces with an IAD each:
+   HID (`0x81`, `0x01`, interrupt, 4 ms) and vendor `FF/00/00` (bulk
+   `0x02`, `0x82`). No driver binds on 7.3 but usbhid on interface 0;
+   nothing streams (the pad waits for `03 0D`). `padctl hello` reaches
+   the pad on EP0 (after the udev rule).
+3. Switch 2, docked, the pad in the dock's USB port. Record a USB
+   capture if one is possible (Cynthion or a USB analyser), from
+   plug-in.
+   - The console shows the pad as a Pro Controller, with no error.
+   - If the console shows nothing: note it, and read the crash record
+     if the pad went to BOOTSEL.
+4. System Settings → Controllers → Test Input Devices: each button,
+   the D-pad, both sticks at the centre and at full deflection. C, GL
+   and GR do nothing (the pad has no keys for them).
+5. Calibrate the sticks: both at the centre.
+6. The player lights: the console's player number. The pad keeps it in
+   the snapshot.
+7. Rumble: a game with rumble. The LEDs show it.
+8. Unplug and plug in again: the console pairs the pad again (a new
+   address at each boot). Console sleep and wake. Restart the pad
+   (`padctl restart` or the menu) with the console on.
+9. The console's own USB-C port (handheld or table mode): steps 3 and
+   4 again.
+10. A system update check: the console must not start to update the
+    pad's firmware (the pad answers "not done").
+11. Back to the default mode (`padctl mode xinput`, or the menu).
+
+### What the round decides
+
+- **The identity.** Does the console take the pad with S2's
+  descriptors, our flash image and our replies? If not, a capture of
+  the failed sequence shows the step.
+- **The pairing.** Does the console pair a new address at each plug-in
+  (`15 04`, then `15 02`)? If it asks `15 02` first, the pad must keep
+  the key in the flash, or keep one address.
+- **The report.** Buttons, sticks and rumble as §5.2 says.
+- **C, GL and GR.** Whether the owner wants keys for them (a wire
+  change).
+
 ## The XInput++ round (Windows; waits)
 
 Build: the commit that merges XInput++ (2026-10-30). M4 part C

@@ -33,6 +33,15 @@ decision. Each line links to the section that has the details.
   key that both sides compute from public data. So the identity is
   worth building.
 - Every value is unverified until a round on a Switch 2.
+- The mode (builder, provisional until the owner decides): code 7, key
+  `switch2-pro`, `057E:2069`, right after the Switch Pro in the menu
+  order. `Sw2Pro` on the sidebar and `Switch 2 Pro` in the menu. No
+  boot key. A new random Bluetooth address at each boot, so the pad
+  keeps no pairing key in the flash.
+- C, GL and GR have no key: the pad has no action for them. A map
+  needs an owner decision and a wire change.
+- gamepadii needs the new commit, and its udev rule must list
+  `057e:2069`.
 
 **The input modes in a list: the best supported first** (owner;
 [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
