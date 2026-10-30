@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(keys(check::<Sidebar>()), "text icons");
         assert_eq!(
             keys(check::<Button>()),
-            "south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1"
+            "south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 c gripl gripr"
         );
         assert_eq!(keys(check::<Direction>()), "up down left right");
         assert_eq!(keys(check::<LedEffect>()), "pressed static rainbow chase ripple");
@@ -207,8 +207,8 @@ mod tests {
         assert_eq!(keys(check::<BlinkBy>()), "both rate depth");
         assert_eq!(
             keys(check::<KeyAction>()),
-            "none south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 dpad-up dpad-down \
-             dpad-left dpad-right turbo socd-cycle dpad-cycle brightness-down brightness-up led-effect-cycle \
+            "none south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 c gripl gripr dpad-up \
+             dpad-down dpad-left dpad-right turbo socd-cycle dpad-cycle brightness-down brightness-up led-effect-cycle \
              profile-prev profile-next"
         );
         assert_eq!(

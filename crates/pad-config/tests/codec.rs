@@ -64,7 +64,7 @@ fn key_actions_and_buttons_have_stable_codes() {
         names,
         [
             "south", "east", "west", "north", "tl", "tr", "tl2", "tr2", "select", "start", "thumbl", "thumbr", "mode",
-            "misc1"
+            "misc1", "c", "gripl", "gripr"
         ]
     );
 }

@@ -87,10 +87,11 @@ field-path = tstr .size (0..32)
 
 input-mode = &(xinput: 0, hid: 1, keyboard: 2, switch: 3, learn: 4, switch-pro: 5, xinput-plus: 6, switch2-pro: 7)
 ; The logical buttons, by their Linux names; the code is the bit in
-; input-state-reply's `buttons`.
+; input-state-reply's `buttons`. 14-16 are the Switch 2 Pro Controller's
+; C, GL and GR: only the Switch 2 Pro mode sends them.
 button = &(south: 0, east: 1, west: 2, north: 3, tl: 4, tr: 5, tl2: 6,
            tr2: 7, select: 8, start: 9, thumbl: 10, thumbr: 11, mode: 12,
-           misc1: 13)
+           misc1: 13, c: 14, gripl: 15, gripr: 16)
 direction = &(up: 0, down: 1, left: 2, right: 3)
 ; What a key does (pad-config's KeyAction): none, a button, a direction,
 ; turbo, then the system actions of the shift layer (M2 part C; the pad

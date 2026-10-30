@@ -67,9 +67,10 @@ fn report_descriptor_is_the_notes() {
 fn ep0_vendor_requests() {
     let p = Switch2Pro::new(ADDRESS);
     let mut buf = [0u8; 64];
-    // `C0 02`, 16 bytes: S2's reply.
+    // `C0 02`, 16 bytes: S2's reply (`010105…`), with firmware 3.0.0
+    // (design §5.2, the version choice).
     assert_eq!(p.control_in(0x02, &mut buf), Some(16));
-    assert_eq!(buf[..16], hex("0101050000000c0000009e2bababa93c"));
+    assert_eq!(buf[..16], hex("0300000000000c0000009e2bababa93c"));
     // `C0 03`, 64 bytes: S2's layout, with our serial.
     assert_eq!(p.control_in(0x03, &mut buf), Some(64));
     assert_eq!(buf[..2], [0x01, 0x00]);
@@ -126,7 +127,9 @@ fn the_console_sequence() {
     assert_eq!(conf[..16], hex("0c01000600f800000000000002000000"));
     assert_eq!(ask(&mut p, "0c9100040004000027000000"), hex("0c01000400f8000000000000"));
     assert_eq!(ask(&mut p, "0391000a0004000009000000"), hex("0301000a00f80000"));
-    assert_eq!(ask(&mut p, "1091000100000000"), hex("1001000100f80000010105020c000000ffffffff"));
+    // S2's reply was `010105020c…` (1.1.5); the pad reports 3.0.0 (design
+    // §5.2, the version choice).
+    assert_eq!(ask(&mut p, "1091000100000000"), hex("1001000100f80000030000020c000000ffffffff"));
     assert_eq!(ask(&mut p, "0191000c00000000"), hex("0101000c00f8000061125010"));
     assert_eq!(ask(&mut p, "1891000100000000"), hex("1800000100f80000"), "not done, as S2's controller");
 }
@@ -216,6 +219,11 @@ fn buttons() {
     check(Buttons::THUMBL, Dpad::NONE, [0, 0x80, 0]);
     check(Buttons::MODE, Dpad::NONE, [0, 0, 0x01]);
     check(Buttons::MISC1, Dpad::NONE, [0, 0, 0x02]);
+    // Byte 5: GR bit 2 (S2 shows a press), GL bit 3, C bit 4 (S1
+    // `hid_reports.md`; S7 `NS2_BTN_PRO_GL`, `NS2_BTN_PRO_C`).
+    check(Buttons::GRIPR, Dpad::NONE, [0, 0, 0x04]);
+    check(Buttons::GRIPL, Dpad::NONE, [0, 0, 0x08]);
+    check(Buttons::C, Dpad::NONE, [0, 0, 0x10]);
     check(Buttons::NONE, Dpad::LEFT | Dpad::RIGHT, [0, 0, 0]);
 }
 

@@ -344,7 +344,10 @@ the user shows the modes in `InputMode::MENU_ORDER` (owner,
 ### Button
 
 The Linux gamepad names. The code is the bit in pad-proto's
-`InputStateReply.buttons`.
+`InputStateReply.buttons`. Codes 14 to 16 are the Switch 2 Pro
+Controller's C, GL and GR (Linux `BTN_C`, `BTN_GRIPL`, `BTN_GRIPR`).
+Only the Switch 2 Pro mode sends them; in every other mode a key with
+one of them sends nothing.
 
 | Code | Name | Key |
 |---|---|---|
@@ -362,6 +365,9 @@ The Linux gamepad names. The code is the bit in pad-proto's
 | 11 | `Thumbr` | `thumbr` |
 | 12 | `Mode` | `mode` |
 | 13 | `Misc1` | `misc1` |
+| 14 | `C` | `c` |
+| 15 | `Gripl` | `gripl` |
+| 16 | `Gripr` | `gripr` |
 
 ### Direction
 

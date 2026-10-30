@@ -856,7 +856,7 @@ pub struct InputStateReply {
     #[n(0)]
     pub keys: u64,
     /// Logical buttons: bit `n` is pad-config's `Button` code `n`
-    /// (`south` = 0 … `misc1` = 13). The table is fixed; no names on the
+    /// (`south` = 0 … `misc1` = 13, `c` 14, `gripl` 15, `gripr` 16). The table is fixed; no names on the
     /// wire.
     #[n(1)]
     pub buttons: u64,

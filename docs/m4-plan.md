@@ -136,9 +136,10 @@ No authentication blocks the identity.
 The Joy-Con 2 over BLE can check the command set, not USB
 ([§5.2](design/switch2-pro-notes.md#the-joy-con-2-as-a-check-owners-question-2026-10-30)).
 
-**Open owner decisions.** Which S16 keys give C, GL and GR (a new
-logical button in `pad-core` and a new button code in `pad-config`: a
-wire change). The boot key (none now). The final names.
+**Open owner decisions.** ~~Which S16 keys give C, GL and GR~~ (owner,
+2026-10-30: no factory key; a profile map gives them, as logical
+buttons `c`, `gripl`, `gripr`). The boot key (none now). The final
+names.
 
 ## Part C: XInput++ and the config identity
 
@@ -371,12 +372,21 @@ unverified until a round on a Switch 2.
 1. **C, GL and GR** stay released. `pad-core`'s `Buttons` has no logical
    button for them, and the action set has no free key code. A map needs
    an owner decision and a wire change (a new button code).
+   **Closed (2026-10-30, after the first Switch 2 round):** logical
+   buttons 14 `c`, 15 `gripl`, 16 `gripr` (the Linux names `BTN_C`,
+   `BTN_GRIPL`, `BTN_GRIPR`). A profile map gives them; no factory key
+   has them (owner: "Map them in profiles"). Only the Switch 2 Pro mode
+   sends them.
 2. **Motion** is off: report byte 15 (the motion data length) is 0.
    The feature commands (`0C`) answer "done", but the pad sends no
    motion data. A game that needs motion sees a still pad.
 3. **The firmware update** (`0D`) and every flash command but the reads
    (`02 01`, `02 04`) answer "not done", so the console cannot write
    the pad (GP2040-CE notes the update as a risk).
+   The first round showed an update offer: the pad reported S2's
+   firmware 1.1.5. The pad now reports 3.0.0, above the highest public
+   version (2.1.4); [§5.2](design/switch2-pro-notes.md#the-firmware-version-2026-10-30-after-the-first-switch-2-round)
+   has the choice and its risk.
 4. **The pairing.** The pad has a new random Bluetooth address at each
    boot, so the console must pair it again (`15 04`). The key stays in
    RAM across USB resets, not in the flash. If the console sends `15 02`

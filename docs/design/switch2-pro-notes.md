@@ -23,6 +23,8 @@ Switch 2 takes the pad** (the round steps are in the
 | S4 | [Switchbrew, "Switch 2: Pro Controller"](https://switchbrew.org/wiki/Switch_2:_Pro_Controller) (last edit 2025-08-07) | The command header and the `03 0D` init command | Medium (old, incomplete) |
 | S5 | Phoronix, ["Linux 7.4 introduces new driver for the Nintendo Switch 2 controllers"](https://phoronix.com/news/Linux-7.4-HID) (2026-10-23) | A kernel driver is merged for Linux 7.4 (Valve, Vicki Pfau). Input only; the input on the HID interface, the rest on the "configuration" interface | Medium (a news report) |
 | S6 | GP2040-CE, `src/drivers/switch2pro/` and its pull requests [#1745](https://github.com/OpenStickCommunity/GP2040-CE/pull/1745), [#1764](https://github.com/OpenStickCommunity/GP2040-CE/pull/1764), [#1787](https://github.com/OpenStickCommunity/GP2040-CE/pull/1787) (2026-10-11 to 2026-10-21) | Quirks only (rule: GP2040-CE is a reference for quirks, never for values): an RP2040 passes as a Pro Controller 2 on the console; the console pushes a firmware update when it thinks the controller is old | Low as data; useful as a sign of what can go wrong |
+| S7 | Linux, [`drivers/hid/hid-nintendo.c`](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-nintendo.c) (the Switch 2 part, Valve; the driver of S5; read 2026-10-30) | The layout of the `10 01` reply (`struct switch2_version_info`: major, minor, patch, type, then a DSP version); the Pro Controller's byte-5 bits (`NS2_BTN_PRO_HOME` 0, `_CAPTURE` 1, `_GR` 2, `_GL` 3, `_C` 4) and their Linux codes (`BTN_GRIPR`, `BTN_GRIPL`, `BTN_C`) | High (it drives real controllers) |
+| S8 | Public emulators of the Pro Controller 2 (2026-04 to 2026-10): zhantss, `ESP32-BLE5-NSController-Emulator`, `main/src/controller/hid_controller_pro2.c` (commit 95034f4, 2026-04-25, comment "2.1.4 \| Pro2 \| 12.0.0 \| DSP 2.3.0"); GP2040-CE `Switch2ProDriver.cpp` (the same `02 01 04` bytes); GP2040-CE PR [#1766](https://github.com/OpenStickCommunity/GP2040-CE/pull/1766) (closed); LeonChrome, `XinHeLianSheng-Pro2-Bridge` (test fixtures of real `10 01` replies, 1.1.5 and 2.0.0) | The highest firmware version in a public source: **2.1.4** (`02 01 04`). PR #1766 reports that a console with the latest system took 2.1.4 as old, and that `20 00 00` (20.0.0) gave "All controllers are up to date" | Low as data (quirks only); the only public sign of how the console compares versions |
 
 No code comes from these sources. The identity takes the facts, and its
 tests take their expected bytes from S1 and S2.
@@ -54,7 +56,7 @@ vendor requests to the device:
 | Setup | Reply in S2 |
 |---|---|
 | `C0 03 0000 0000 0040` | 64 bytes: the factory data at flash `0x13000` (a version `01 00`, the serial, the VID and PID, `01 06 01`, four colours, then `FF`) |
-| `C0 02 0000 0000 0010` | 16 bytes: `01 01 05 00 00 00 0C 00 00 00`, then the pad's Bluetooth address in reverse order |
+| `C0 02 0000 0000 0010` | 16 bytes: `01 01 05 00 00 00 0C 00 00 00`, then the pad's Bluetooth address in reverse order. Bytes 0–2 are the firmware version, as in `10 01` (the pad reports its own; see "The firmware version" below) |
 | `40 04 0276 0000 0000` | no data |
 
 **The command format (S1, S2, S3).** A command goes on bulk OUT `0x02`;
@@ -92,7 +94,7 @@ between two commands. Each reply in the table is S2's:
 | `0C 06` (four times) | 40 bytes, mostly zeros | Configure the features |
 | `0C 04`: `27` | `00 00 00 00` | Enable the features |
 | `03 0A`: `09` | none | Select the input report `0x09` |
-| `10 01` | `01 01 05 02 0C 00 00 00 FF FF FF FF` | The firmware information |
+| `10 01` | `01 01 05 02 0C 00 00 00 FF FF FF FF` | The firmware information: firmware 1.1.5, type `02` (Pro Controller), Bluetooth patch 12.0.0, no DSP version (S1, S7) |
 | `01 0C` | `61 12 50 10` | NFC, unknown |
 | `18 01` | none, reply byte 1 `0x00` | unknown; the controller does not do it |
 
@@ -139,8 +141,10 @@ with the ID, every 4 ms:
 | 16–55 | the motion data (an unknown packed format) |
 
 S2 shows Home (`0x01`) and GR (`0x04`) in byte 5, and every bit of
-bytes 3 and 4. It shows no press of C or GL: their bits come from S1
-only.
+bytes 3 and 4. It shows no press of C or GL: their bits come from S1,
+and S7 has the same bits (GL `0x08`, C `0x10`). The pad sends them when
+a profile map gives a key the logical button `c`, `gripl` or `gripr`
+(owner, 2026-10-30; no factory key has them).
 
 **The stick calibration (S3; S2's bytes agree).** 9 bytes at `+0x28` of
 the blocks `0x13080` (left) and `0x130C0` (right): three pairs of
@@ -169,7 +173,7 @@ actuator. Before the init, the console sends zeros and empty packets.
 - The firmware update. The console has an "Update controllers"
   function (commands `0D`). S6 reports that the console streamed a
   firmware image to its pad and then waited forever. Which firmware
-  version the console takes as current is not known.
+  version the console takes as current is not known (below).
 - The motion data format. The identity sends no motion data (length
   0).
 - What the serial number in the factory data must look like.
@@ -177,6 +181,62 @@ actuator. Before the init, the console sends zeros and empty packets.
   identity serves S1's bytes for other hosts.
 - The string `iConfiguration` and the interface strings: embassy-usb
   writes no configuration string. The console reads no string (S2).
+
+### The firmware version (2026-10-30, after the first Switch 2 round)
+
+On build a8c0a46 the console offered a controller firmware update to
+the pad ([M4 rounds](../m4-rounds.md)). The pad reported S2's version,
+1.1.5.
+
+**The encoding (S1 `commands.md`, "Command 0x10 - Firmware Info"; S7
+`struct switch2_version_info`).** The `10 01` reply data:
+
+| Byte | Field |
+|---|---|
+| 0–2 | the firmware version: major, minor, patch, one byte each (`01 01 05` is 1.1.5) |
+| 3 | the type: `00` Joy-Con L, `01` Joy-Con R, `02` Pro Controller, `03` GameCube |
+| 4–6 | the Bluetooth patch version (`0C 00 00` is 12.0.0) |
+| 7 | pad |
+| 8–11 | the DSP version; `FF FF FF FF` when the firmware has none (S1: "only present on Pro Controller with updated firmware") |
+
+Bytes 0–2 of the `C0 02` reply are the same version. The rest of
+`C0 02` has no public description. The factory data at `0x13000` holds
+no firmware version: S1 names its `01 00` "unknown", and the update
+does not change the factory block. `bcdDevice` (1.01 in S2) is not the
+firmware version.
+
+**The versions in public sources.** Nintendo publishes no version
+numbers for controller firmware: its Switch 2 system update history
+names a controller update (21.0.0, 2025-11-11: the audio mode of the
+Pro Controller 2) but no number. The controllers' own replies show
+1.0.14 (S1's example), 1.1.5 (S2), 2.0.0 (a Pro Controller 2 in a
+public test fixture) and 2.1.4 (S8, 2026-04-25). S8's PR #1766 says
+that a console with the latest system took 2.1.4 as old, so a newer
+version exists. No public source gives its number.
+
+**The choice: 3.0.0** (`03 00 00`, in `10 01` and in `C0 02`;
+`switch2_pro::FIRMWARE_VERSION`). The current version is not known, so
+the pad reports a high but plausible value: one major version above
+the highest public one. A 2.x version can be lower than the current
+one. PR #1766 reports that 20.0.0 stopped the offer, so the console
+takes a higher version as current (a quirk, not a test of ours). The
+other bytes stay S2's: type `02`, Bluetooth 12.0.0, no DSP version.
+`bcdDevice` stays 1.01, with the two interfaces of S2.
+
+**The risk.**
+- The console can compare for equality, not "higher or the same". Then
+  only the real current version stops the offer.
+- The console can take the missing DSP version as old, and offer a DSP
+  update.
+- A version of 2.0.0 or more can tell the console that the controller
+  has newer functions (S1: the headset audio is "only from controller
+  firmware 2.0.0+"). The pad has no audio interface.
+- A later real version above 3.0.0 brings the offer back.
+
+The pad still refuses an update (`0D`: "not done"), so an offer does
+no harm: the owner dismisses it. The round decides
+([M4 rounds](../m4-rounds.md)). If the offer stays, the next steps are:
+the DSP bytes of a 2.x reply (`00 02 03 00`, S8), then `bcdDevice` 3.00.
 
 ### Can we fake it? Yes: no authentication
 

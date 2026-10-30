@@ -150,8 +150,10 @@ Rules:
   capability.
 - Logical buttons on the wire have neutral names, the Linux gamepad
   names (`south`, `east`, `west`, `north`, `tl`, `tr`, `tl2`, `tr2`,
-  `select`, `start`, `thumbl`, `thumbr`, `mode`, and `misc1` for the
-  capture key), not B1/B2. The bit positions in the frame stay as today.
+  `select`, `start`, `thumbl`, `thumbr`, `mode`, `misc1` for the
+  capture key, and `c`, `gripl`, `gripr` for the Switch 2 Pro
+  Controller's C, GL and GR), not B1/B2. The bit positions in the
+  frame stay as today.
 - Every list and string has a fixed maximum length (`heapless`), so each
   buffer has a size known at build time and the firmware needs no
   allocator.
@@ -695,8 +697,8 @@ ID of its request; `0` is `Error`.
   decodes as "not set" and keeps its seq. The pad pushes the same
   `EventBatch` on the vendor interface with flag 4.
 - `InputStateReply`: `buttons` bit *n* is pad-config's `Button` code
-  *n* (0 `south` … 13 `misc1`); `dpad` bit *n* is `Direction` *n*
-  (0 up, 1 down, 2 left, 3 right).
+  *n* (0 `south` … 13 `misc1`, 14 `c`, 15 `gripl`, 16 `gripr`); `dpad`
+  bit *n* is `Direction` *n* (0 up, 1 down, 2 left, 3 right).
 - `Done.ignored`: what a write holds that this firmware does not know,
   the first 8 (`pad_proto::ignored`): an unknown field index
   (`profile[3].#9`); a key-map entry whose value is an unknown code,

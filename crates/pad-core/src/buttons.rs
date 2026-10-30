@@ -1,8 +1,11 @@
 //! The logical buttons.
 //!
-//! The bit positions are the same as in GP2040-CE (design §4.1), so
-//! hotkey masks and captures stay comparable. The names are the neutral
-//! Linux gamepad names that go on the wire (design §8.4).
+//! Bits 0 to 13 are the same as in GP2040-CE (design §4.1), so hotkey
+//! masks and captures stay comparable. Bits 14 to 16 are the Switch 2
+//! Pro Controller's extra buttons (C, GL, GR; design §5.2). Only the
+//! Switch 2 Pro identity sends them; every other identity ignores them.
+//! The names are the neutral Linux gamepad names that go on the wire
+//! (design §8.4).
 
 /// The logical buttons, one bit each. The D-pad is separate ([`Dpad`]).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -38,6 +41,14 @@ impl Buttons {
     pub const MODE: Self = Self(1 << 12);
     /// A2: Capture.
     pub const MISC1: Self = Self(1 << 13);
+    /// C: the chat button of the Switch 2 Pro Controller (Linux `BTN_C`).
+    pub const C: Self = Self(1 << 14);
+    /// GL: the left grip button of the Switch 2 Pro Controller (Linux
+    /// `BTN_GRIPL`).
+    pub const GRIPL: Self = Self(1 << 15);
+    /// GR: the right grip button of the Switch 2 Pro Controller (Linux
+    /// `BTN_GRIPR`).
+    pub const GRIPR: Self = Self(1 << 16);
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0

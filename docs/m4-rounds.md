@@ -106,6 +106,56 @@ The 8 ms poll rate showed no problem in play.
 - **No vendor interface.** The console takes one interface, as a real
   Pro Controller has.
 
+## The Switch 2 Pro round 2 (the firmware version; C, GL, GR)
+
+Build: the commit that merges "the Switch 2 Pro reports firmware 3.0.0"
+and "C, GL and GR as profile actions" (2026-10-30). Two fixes after the
+first Switch 2 round (results below):
+
+- The pad reports firmware 3.0.0 (`03 00 00`) in `10 01` and in
+  `C0 02`, not S2's 1.1.5
+  ([§5.2](design/switch2-pro-notes.md#the-firmware-version-2026-10-30-after-the-first-switch-2-round)).
+  The pad still refuses an update (`0D`).
+- Logical buttons 14 `c`, 15 `gripl`, 16 `gripr`. A profile map gives
+  them; no factory key has them. A wire change: gamepadii needs the new
+  commit to show and set them. Only the Switch 2 Pro mode sends them.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:default`.
+- Host tests: the `10 01` and `C0 02` replies carry `03 00 00`; a key
+  that a profile maps to `gripl` sets report byte 5 bit 3 (`0x08`) in
+  the Switch 2 Pro mode and changes no report in the other modes
+  (`pad-rp/host-tests`, `a_mapped_grip_button_reaches_only_the_switch_2_pro`).
+
+### Steps
+
+1. Flash the build. With gamepadii (on the new commit), map three keys
+   of a test profile to C, GL and GR. Save. (padctl shows a map, but it
+   cannot set one.) This writes the pad's config storage: it needs the
+   owner's OK.
+2. Switch 2, docked, the pad in the Switch 2 Pro mode. **The console
+   must not offer a controller firmware update** when the pad connects.
+3. System Settings → Controllers → "Update Controllers": the console
+   must say that the controllers are up to date. If it offers an
+   update, dismiss it, and note the text. The pad refuses the update
+   (`0D`), so the pad stays as it is.
+4. System Settings → Controllers → Test Input Devices: the three mapped
+   keys show C, GL and GR. Every other button as in the first round.
+5. C on the Home screen: the console opens GameChat (or its first-use
+   screen).
+6. The same profile in XInput (Windows or Linux) and in HID: the three
+   keys send nothing.
+7. The steps that the first round did not report: calibration, player
+   lights, re-plug.
+8. Back to the default mode and profile.
+
+### What the round decides
+
+- **The version.** If the offer stays: next, the DSP bytes of a 2.x
+  reply (`00 02 03 00`); then `bcdDevice` 3.00 (§5.2, "The risk").
+- **C, GL, GR.** The bits as S1 and S7 say.
+
 ## The Switch 2 Pro round (waits for a Switch 2)
 
 Build: the commit that merges the Switch 2 Pro (2026-10-30). M4 part B
@@ -140,8 +190,7 @@ The storage is not changed.
    - If the console shows nothing: note it, and read the crash record
      if the pad went to BOOTSEL.
 4. System Settings → Controllers → Test Input Devices: each button,
-   the D-pad, both sticks at the centre and at full deflection. C, GL
-   and GR do nothing (the pad has no keys for them).
+   the D-pad, both sticks at the centre and at full deflection.
 5. Calibrate the sticks: both at the centre.
 6. The player lights: the console's player number. The pad keeps it in
    the snapshot.
@@ -152,7 +201,8 @@ The storage is not changed.
 9. The console's own USB-C port (handheld or table mode): steps 3 and
    4 again.
 10. A system update check: the console must not start to update the
-    pad's firmware (the pad answers "not done").
+    pad's firmware (the pad answers "not done"). The console must not
+    offer an update (round 2: the pad reports firmware 3.0.0).
 11. Back to the default mode (`padctl mode xinput`, or the menu).
 
 ### What the round decides

@@ -43,10 +43,21 @@ pub enum Button {
     /// The capture key.
     #[n(13)]
     Misc1 = 13,
+    /// C, the Switch 2 Pro Controller's chat button (Linux `BTN_C`).
+    #[n(14)]
+    C = 14,
+    /// GL, the Switch 2 Pro Controller's left grip button (Linux
+    /// `BTN_GRIPL`).
+    #[n(15)]
+    Gripl = 15,
+    /// GR, the Switch 2 Pro Controller's right grip button (Linux
+    /// `BTN_GRIPR`).
+    #[n(16)]
+    Gripr = 16,
 }
 
 impl Button {
-    pub const ALL: [Button; 14] = [
+    pub const ALL: [Button; 17] = [
         Self::South,
         Self::East,
         Self::West,
@@ -61,9 +72,12 @@ impl Button {
         Self::Thumbr,
         Self::Mode,
         Self::Misc1,
+        Self::C,
+        Self::Gripl,
+        Self::Gripr,
     ];
 
-    /// The Linux name (`south`, …, `misc1`).
+    /// The Linux name (`south`, …, `misc1`, `c`, `gripl`, `gripr`).
     pub const fn name(self) -> &'static str {
         match self {
             Self::South => "south",
@@ -80,6 +94,9 @@ impl Button {
             Self::Thumbr => "thumbr",
             Self::Mode => "mode",
             Self::Misc1 => "misc1",
+            Self::C => "c",
+            Self::Gripl => "gripl",
+            Self::Gripr => "gripr",
         }
     }
 
@@ -204,7 +221,7 @@ impl KeyAction {
 
     /// Every action, in code order: `None`, the buttons, the directions,
     /// `Turbo`, the system actions.
-    pub const ALL: [KeyAction; 27] = [
+    pub const ALL: [KeyAction; 30] = [
         Self::None,
         Self::Button(Button::South),
         Self::Button(Button::East),
@@ -220,6 +237,9 @@ impl KeyAction {
         Self::Button(Button::Thumbr),
         Self::Button(Button::Mode),
         Self::Button(Button::Misc1),
+        Self::Button(Button::C),
+        Self::Button(Button::Gripl),
+        Self::Button(Button::Gripr),
         Self::Dpad(Direction::Up),
         Self::Dpad(Direction::Down),
         Self::Dpad(Direction::Left),

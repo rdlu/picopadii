@@ -251,3 +251,45 @@ fn the_screen_names_and_labels_of_each_mode() {
         assert_eq!(mode.platform(), want, "{mode:?}");
     }
 }
+
+/// C, GL and GR (M4, after the first Switch 2 round): a profile map puts
+/// GL on a key. The Switch 2 Pro report sets its bit (report byte 5, bit
+/// 3: ndeadly's `hid_reports.md`, Linux's `NS2_BTN_PRO_GL`); every other
+/// game mode sends the report of no key at all.
+#[test]
+fn a_mapped_grip_button_reaches_only_the_switch_2_pro() {
+    use pad_config::{Button, KeyAction, factory_default};
+    use pad_core::Pipeline;
+    use pad_rp_host_tests::board::{self, MODEL, keys};
+    use pad_rp_host_tests::profile;
+
+    let mut p = factory_default(&MODEL);
+    p.map.set(keys::A2, KeyAction::Button(Button::Gripl)).unwrap();
+    let (pins, settings) = p.to_runtime(&MODEL);
+    let mut pipeline = Pipeline::new(settings, profile::DEBOUNCE_US);
+    let mut f = Frame::default();
+    pipeline.run(PinSample(board::BOARD.mask(&[keys::A2])), 0, &pins, &mut f);
+    assert_eq!(f.buttons, Buttons::GRIPL);
+
+    let none = Frame::default();
+    for mode in Mode::ALL {
+        let (mut held, mut idle) = ([0u8; MAX_REPORT], [0u8; MAX_REPORT]);
+        let n = mode.encode(&f, PinSample(0), &mut held);
+        mode.encode(&none, PinSample(0), &mut idle);
+        match mode {
+            Mode::Switch2Pro => {
+                assert_eq!(held[5], switch2_pro::button::GL.to_le_bytes()[2]);
+                assert_eq!(held[5], 0x08);
+                idle[5] = held[5];
+                assert_eq!(held[..n], idle[..n]);
+            }
+            Mode::XInput
+            | Mode::XInputPlus
+            | Mode::Hid
+            | Mode::Keyboard
+            | Mode::Switch
+            | Mode::SwitchPro
+            | Mode::Learn => assert_eq!(held[..n], idle[..n], "{mode:?}"),
+        }
+    }
+}

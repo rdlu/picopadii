@@ -105,6 +105,8 @@ weight: 11
 | interface association descriptor (IAD) | A configuration descriptor item that groups interfaces into one function. The Switch 2 Pro identity has one in front of each interface, with device class `EF/02/01`. |
 | factory data | The controller's own flash block at `0x13000` on the Switch 2 controllers: the serial, the VID and PID, the colours, the calibration after it. The console reads it on EP0 and with commands (§5.2). |
 | pairing key (LTK) | The Bluetooth long-term key that a Switch 2 console and its controller share: the XOR of the console's key and the controller's fixed key. The controller proves it has the key with AES-128 of the console's challenge. It is not an authentication (§5.2). |
+| C, GL, GR | The three extra buttons of the Switch 2 Pro Controller: C (the chat button, under Home) and GL and GR (the grip buttons at the back). Logical buttons 14, 15 and 16, with the Linux names `c`, `gripl` and `gripr`. Only the Switch 2 Pro mode sends them; a profile map gives them to a key (§5.2). |
+| firmware information | The reply to the Switch 2 command `10 01`: the controller's firmware version (major, minor, patch), its type, and a DSP version. The console offers a controller update when it takes the version as old (§5.2). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

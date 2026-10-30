@@ -50,8 +50,8 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   rename does not change it.
 - Keys are key IDs (§6.7). An action is `[code]` or `[code, arg]`:
   0 none, 1 button (the Linux names of §8.4, code = bit in `Buttons`:
-  0 `south` … 13 `misc1`), 2 D-pad (0 up, 1 down, 2 left, 3 right),
-  3 turbo. Limits: 32 keys in a map, 16 in the shift layer, 8 boot
+  0 `south` … 13 `misc1`, 14 `c`, 15 `gripl`, 16 `gripr`), 2 D-pad
+  (0 up, 1 down, 2 left, 3 right), 3 turbo. Limits: 32 keys in a map, 16 in the shift layer, 8 boot
   keys. The largest sections measure 270 B (profile) and 281 B
   (global); the factory ones are 100 B and 90 B.
 - **Records and resolved types.** The records (all `Option`) are what

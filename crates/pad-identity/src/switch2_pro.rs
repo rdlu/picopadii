@@ -26,14 +26,19 @@
 //!   reports. The tests take their expected bytes from it.
 //! - **S3**: SDL's `SDL_hidapi_switch2.c`: the stick calibration format,
 //!   the rumble encoding, the stick Y sign.
+//! - **S7**: Linux 7.4's `hid-nintendo.c` (the Switch 2 part): the
+//!   firmware information layout of `10 01`, and the C, GL and GR bits
+//!   of report `0x09` (`NS2_BTN_PRO_C`, `_GL`, `_GR`).
+//! - **S8**: public emulators of the Pro Controller 2 (design §5.2): the
+//!   highest firmware version in a public source, 2.1.4.
 //!
 //! No code comes from another project.
 //!
 //! # The gaps
 //!
-//! The pad has no C, GL or GR key action yet (pad-core's buttons): their
-//! bits ([`button::C`], [`button::GL`], [`button::GR`]) stay 0. The pad
-//! sends no motion data. It refuses a firmware update (command `0D`).
+//! The pad sends no motion data. It refuses a firmware update (command
+//! `0D`). C, GL and GR have no factory key: a profile map gives them
+//! (pad-core's [`Buttons::C`], [`Buttons::GRIPL`], [`Buttons::GRIPR`]).
 
 mod flash;
 mod pairing;
@@ -214,7 +219,8 @@ const HEADER: usize = 8;
 
 /// The button bits of report bytes 3, 4 and 5 as one little-endian value
 /// (S1, `hid_reports.md`, "Input Report 0x09"; S2 shows every bit of
-/// bytes 3 and 4, and Home and GR of byte 5).
+/// bytes 3 and 4, and Home and GR of byte 5; S7 has the same bits for
+/// byte 5: Home 0, Capture 1, GR 2, GL 3, C 4).
 pub mod button {
     pub const B: u32 = 1 << 0;
     pub const A: u32 = 1 << 1;
@@ -234,16 +240,16 @@ pub mod button {
     pub const LSTICK: u32 = 1 << 15;
     pub const HOME: u32 = 1 << 16;
     pub const CAPTURE: u32 = 1 << 17;
-    /// S1 only (no press in S2's capture).
+    /// S1 and S7 (S2 shows GR only).
     pub const GR: u32 = 1 << 18;
     pub const GL: u32 = 1 << 19;
     pub const C: u32 = 1 << 20;
 }
 
 /// Logical button to Switch bit, by position as in the Switch Pro: South
-/// is B, East is A, West is Y, North is X. No logical button gives C, GL
-/// or GR yet (module comment).
-const BUTTONS: [(Buttons, u32); 14] = [
+/// is B, East is A, West is Y, North is X. Only this identity sends C, GL
+/// and GR.
+const BUTTONS: [(Buttons, u32); 17] = [
     (Buttons::SOUTH, button::B),
     (Buttons::EAST, button::A),
     (Buttons::WEST, button::Y),
@@ -258,6 +264,9 @@ const BUTTONS: [(Buttons, u32); 14] = [
     (Buttons::THUMBR, button::RSTICK),
     (Buttons::MODE, button::HOME),
     (Buttons::MISC1, button::CAPTURE),
+    (Buttons::C, button::C),
+    (Buttons::GRIPL, button::GL),
+    (Buttons::GRIPR, button::GR),
 ];
 
 /// Report byte 2: external power, charging, battery level 8 (S2's value,
@@ -267,12 +276,30 @@ pub const POWER: u8 = 0x23;
 /// Feature bit 5 changes report byte 12 from `0x30` to `0x38` (S1).
 const FEATURE_BIT_5: u8 = 0x20;
 
-/// The reply of `C0 02` before the address (S2). Unknown meaning.
-const DEVICE_INFO_HEAD: [u8; 10] = [0x01, 0x01, 0x05, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00];
-/// The reply data of `10 01`, the firmware information (S2). The console
-/// may push a firmware update when it takes this version as old (design
-/// §5.2); the pad refuses the update.
-pub const FIRMWARE_INFO: [u8; 12] = [0x01, 0x01, 0x05, 0x02, 0x0C, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF];
+/// The firmware version that the pad reports: major, minor, patch, one
+/// byte each (S1 `commands.md`, "Firmware Info"; S7
+/// `struct switch2_version_info`). 3.0.0 is one major version above the
+/// highest public value, 2.1.4 (2026-04). The real current version is not
+/// public. S2's controller had 1.1.5, and with it the console offered an
+/// update (M4 Switch 2 round, 2026-10-30). Design §5.2 has the choice
+/// and its risk.
+pub const FIRMWARE_VERSION: [u8; 3] = [0x03, 0x00, 0x00];
+/// The reply of `C0 02` before the address: S2's bytes with our firmware
+/// version in bytes 0–2 (S2: `01 01 05`). The other bytes have an unknown
+/// meaning.
+const DEVICE_INFO_HEAD: [u8; 10] = {
+    let [major, minor, patch] = FIRMWARE_VERSION;
+    [major, minor, patch, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00]
+};
+/// The reply data of `10 01`, the firmware information (S1, S7): the
+/// firmware version, the type (`02` Pro Controller), the Bluetooth patch
+/// version (`0C 00 00`, 12.0.0), one pad byte, and the DSP version (`FF`:
+/// none). S2's bytes but the version. The pad refuses an update
+/// (command `0D`).
+pub const FIRMWARE_INFO: [u8; 12] = {
+    let [major, minor, patch] = FIRMWARE_VERSION;
+    [major, minor, patch, 0x02, 0x0C, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]
+};
 /// The reply data of `11 03` (S2). Unknown meaning.
 const UNKNOWN_11_03: [u8; 29] = [
     0x01, 0xC0, 0x03, 0x00, 0x00, 0xE7, 0xD0, 0x1C, 0x3B, 0x79, 0x22, 0xA0, 0x3A, 0x0A, 0xE8, 0x9C, 0x42, 0x58, 0xA0,

@@ -26,6 +26,30 @@ No known Haute42 board has a buzzer or a visible on-board LED; in
 GP2040-CE the buzzer is a user's add-on ("some kind of homebrew
 project"). M4 part G is parked until a supported board has one.
 
+**The Switch 2 Pro reports firmware 3.0.0** (builder, after the owner's round;
+[§5.2](design/switch2-pro-notes.md#the-firmware-version-2026-10-30-after-the-first-switch-2-round))
+
+The pad reports firmware 3.0.0 (`03 00 00`) in the `10 01` reply and
+in the `C0 02` reply. The bytes are major, minor, patch (ndeadly's
+`commands.md`; Linux's `struct switch2_version_info`). Nintendo
+publishes no controller version numbers. The highest public version is
+2.1.4 (an emulator, 2026-04-25), and a GP2040-CE PR reports that a
+current console takes 2.1.4 as old. So the pad reports one major
+version above it. Risk: the console may want the exact current
+version, or a DSP version. The pad still refuses an update (`0D`). The
+round decides
+([M4 rounds](m4-rounds.md#the-switch-2-pro-round-2-the-firmware-version-c-gl-gr)).
+
+**C, GL and GR are logical buttons 14, 15 and 16** (owner: "Map them in profiles";
+[§8.4](design/control-channel.md), `crates/pad-config/FIELDS.md`)
+
+`pad-core` `Buttons::C`, `GRIPL`, `GRIPR` (bits 14–16); `pad-config`
+`Button` codes 14 `c`, 15 `gripl`, 16 `gripr`. The keys are the Linux
+names (`BTN_C`, `BTN_GRIPL`, `BTN_GRIPR`), as the wire rule of §8.4
+says, not `gl` and `gr`. No factory key has them. Only the Switch 2 Pro
+mode sends them (report byte 5, bits 4, 3, 2); every other mode sends
+nothing for them. A wire change: gamepadii needs the new commit.
+
 **The Switch 2 Pro works on the Switch 2; C, GL and GR become profile actions** (owner)
 
 On build a8c0a46 the Switch 2 takes the pad in the Switch 2 Pro mode.
