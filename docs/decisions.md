@@ -18,6 +18,14 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-10-30
+
+**The owner's play test: no late or lost input** (owner)
+
+The owner played on the S16 (build 6cef3da) on 2026-10-29: "so far so
+great". No late or lost input was seen. The input tail from round 18
+stays a known item for M4, with no work planned unless a game shows it.
+
 ## 2026-10-29
 
 **gamepadii's files name keys by their default action** (owner, in gamepadii, its D11)
