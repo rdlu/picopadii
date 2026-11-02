@@ -434,6 +434,14 @@ source = &(measured: 0, verified: 1, unverified: 2)
 face = &(top: 0, front: 1, side: 2)
 size = &(large: 0, small: 1, jumbo: 2)
 labels = { ? 0: tstr, ? 1: tstr, ? 2: tstr, extra }    ; xbox, ps, switch
+shape-kind = &(round: 0, pill: 1)
+; not written for a round key; a host draws an unknown kind round
+shape = {
+  ? 0: shape-kind,
+  ? 1: u16,                   ; pill: length end to end, tenths of a mm
+  ? 2: u16,                   ; pill: long axis, degrees 0-179, clockwise from x
+  extra
+}
 key-data = {
   0: u8,                      ; key ID
   1: tstr,                    ; name
@@ -443,6 +451,7 @@ key-data = {
   ? 5: size,
   6: bstr,                    ; LED indexes
   7: labels,
+  ? 8: shape,                 ; not set: round
   extra
 }
 model-data = {
@@ -455,5 +464,6 @@ model-data = {
   6: u16,                     ; small
   ? 7: u16,                   ; jumbo
   8: [0*48 key-data],
+  ? 9: u8,                    ; the Fn key's ID; not set: no Fn key
   extra
 }

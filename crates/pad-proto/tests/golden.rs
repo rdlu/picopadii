@@ -135,6 +135,35 @@ fn model_view_and_model_data_agree() {
     }
 }
 
+/// The shape and the Fn key by hand, from the CDDL (2026-11-02): the
+/// S16's Fn key is Turbo (input 20, board.toml); the C16-S's L3 is a
+/// pill of 39.0 mm at 120°; a round key has no field 8.
+#[test]
+fn shape_and_fn_key_by_hand() {
+    let s16 = model_data_bytes();
+    assert_eq!(s16[0], 0xAA, "a map of 10");
+    assert_eq!(&s16[s16.len() - 2..], [0x09, 0x14], "9: 20 at the end");
+    let m: ModelData = minicbor::decode(&s16).unwrap();
+    assert_eq!(m.fn_key, Some(20));
+    assert!(m.keys.iter().all(|k| k.shape.is_none()), "the S16's keys are round");
+
+    use pad_boards::haute42_cosmox_m_ultra::{BOARD as ULTRA, C16_S, keys};
+    let mut buf = [0u8; 4096];
+    let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
+    minicbor::encode(ModelView::new(&ULTRA, &C16_S), &mut cur).unwrap();
+    let n = cur.position();
+    let m: ModelData = minicbor::decode(&buf[..n]).unwrap();
+    let l3 = m.keys.iter().find(|k| k.id == keys::L3.0).unwrap();
+    // 8: {0: 1, 1: 390, 2: 120}
+    let want = [0x08, 0xA3, 0x00, 0x01, 0x01, 0x19, 0x01, 0x86, 0x02, 0x18, 0x78];
+    assert!(buf[..n].windows(want.len()).any(|w| w == want), "the pill's bytes");
+    assert_eq!(l3.shape, Some(ShapeData { kind: Some(ShapeCode::Pill), length: Some(390), angle: Some(120) }));
+    // A newer pad's kind decodes as "not set": the host draws it round.
+    let newer = [0xA3, 0x00, 0x07, 0x01, 0x19, 0x01, 0x86, 0x02, 0x18, 0x78];
+    let s: ShapeData = minicbor::decode(&newer).unwrap();
+    assert_eq!(s.kind, None);
+}
+
 /// The preset fixture is pad-config's: the same record, the same bytes.
 #[test]
 fn the_led_preset_is_pad_configs() {

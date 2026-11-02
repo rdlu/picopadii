@@ -684,11 +684,12 @@ ID of its request; `0` is `Error`.
 - `Put` offsets are contiguous for each section. `Apply`'s CRC-32 covers
   every `Put`'s bytes in the order the pad took them.
 - **Model data** (`ModelData`, section 4): the model's ID, name, source
-  status, plate size, the key diameters, and for each key its ID,
-  board name, face, position, size, LED indexes and printed labels. The
-  firmware encodes it straight from pad-boards with `ModelView`, with no
-  list in RAM. The S16's is 730 bytes (two parts). `model_hash` in
-  `Hello` is its CRC-32.
+  status, plate size, the key diameters, the Fn key (field 9, not set:
+  none), and for each key its ID, board name, face, position, size, LED
+  indexes, printed labels and key shape (field 8, not set: round; a pill
+  has its length and angle). The firmware encodes it straight from
+  pad-boards with `ModelView`, with no list in RAM. The S16's is 732
+  bytes (two parts). `model_hash` in `Hello` is its CRC-32.
 - Events (`EventKind`, `[code]` or `[code, arg]`): 0 input edge
   `{ key, down, action (the logical result, a pad-config key action),
   queued_us }`, 1 profile changed (slot), 2 mode changed, 3 system layer

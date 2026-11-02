@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
+**The model data has the key shape and the Fn key** (gamepadii request C2a)
+
+`KeyData` field 8 is the shape: not written for a round key, else
+`{0: kind, 1: length, 2: angle}` (pill: kind 1, tenths of a mm,
+degrees). `ModelData` field 9 is the Fn key's ID: not written when the
+model has none. A host draws an unknown kind round. The S16's model
+data grows from 730 to 732 bytes, and its model hash changes.
+([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
 **After a stalled Submit, a code that a stall cannot have means "ask again"** (gamepadii report)
 
 `Status.last_result` is one value for all hosts. With 8 hosts at once,

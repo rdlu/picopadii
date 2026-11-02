@@ -8,7 +8,7 @@
 use crate::list::List;
 use minicbor::encode::{self, Encoder, Write};
 use minicbor::{Decode, Encode};
-use pad_boards::{Board, Face, Model, Size, Status};
+use pad_boards::{Board, Face, Model, Shape, Size, Status};
 use pad_config::codes::lenient;
 use pad_config::crc::Crc32;
 
@@ -83,6 +83,45 @@ impl From<Size> for SizeCode {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum ShapeCode {
+    #[n(0)]
+    Round,
+    #[n(1)]
+    Pill,
+}
+
+/// The outline of a key that is not round (pad-boards' `Shape`). The
+/// key's size stays its diameter; for a pill it is the width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ShapeData {
+    /// Not set: a kind from a newer pad. Draw the key round.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub kind: Option<ShapeCode>,
+    /// A pill: from end to end along the long axis, in tenths of a mm.
+    #[n(1)]
+    pub length: Option<u16>,
+    /// A pill: the long axis, in degrees from the x axis (0 to 179),
+    /// clockwise as seen from above (y goes down).
+    #[n(2)]
+    pub angle: Option<u16>,
+}
+
+impl ShapeData {
+    /// `None` for a round key: the field is not written.
+    pub const fn of(s: Shape) -> Option<Self> {
+        match s {
+            Shape::Round => None,
+            Shape::Pill { length, angle } => {
+                Some(Self { kind: Some(ShapeCode::Pill), length: Some(length), angle: Some(angle) })
+            }
+        }
+    }
+}
+
 /// The labels printed on a key, per platform; not set: no print.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
@@ -122,6 +161,9 @@ pub struct KeyData<'a> {
     pub leds: &'a [u8],
     #[b(7)]
     pub labels: LabelsData<'a>,
+    /// Not set: round.
+    #[n(8)]
+    pub shape: Option<ShapeData>,
 }
 
 /// The model data.
@@ -151,6 +193,10 @@ pub struct ModelData<'a> {
     /// In the model file's order.
     #[b(8)]
     pub keys: List<KeyData<'a>, MAX_MODEL_KEYS>,
+    /// The Fn key's ID (configuration §7.4). Not set: the model has no
+    /// Fn key, and the menu opens with the fallback combo.
+    #[n(9)]
+    pub fn_key: Option<u8>,
 }
 
 /// A model of a board, encoded as [`ModelData`] with no list in RAM.
@@ -175,6 +221,7 @@ impl<'a> ModelView<'a> {
             size: Some(k.size.into()),
             leds: k.leds,
             labels: LabelsData { xbox: k.labels.xbox, ps: k.labels.ps, switch: k.labels.switch },
+            shape: ShapeData::of(k.shape),
         }
     }
 
@@ -195,6 +242,7 @@ impl<'a> ModelView<'a> {
             small: m.small,
             jumbo: m.jumbo,
             keys,
+            fn_key: m.fn_key.map(|k| k.0),
         }
     }
 }
@@ -204,7 +252,7 @@ impl<C> Encode<C> for ModelView<'_> {
     /// the fields that are set, in index order.
     fn encode<W: Write>(&self, e: &mut Encoder<W>, ctx: &mut C) -> Result<(), encode::Error<W::Error>> {
         let m = self.model;
-        e.map(if m.jumbo.is_some() { 9 } else { 8 })?;
+        e.map(8 + u64::from(m.jumbo.is_some()) + u64::from(m.fn_key.is_some()))?;
         e.u8(0)?.str(m.id)?;
         e.u8(1)?.str(m.name)?;
         e.u8(2)?;
@@ -220,6 +268,9 @@ impl<C> Encode<C> for ModelView<'_> {
         e.u8(8)?.array(n as u64)?;
         for k in &m.keys[..n] {
             self.key(k).encode(e, ctx)?;
+        }
+        if let Some(k) = m.fn_key {
+            e.u8(9)?.u8(k.0)?;
         }
         Ok(())
     }

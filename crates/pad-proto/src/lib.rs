@@ -49,7 +49,7 @@ pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, de
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};
 pub use list::{CapSet, List};
-pub use model::{ModelData, ModelView, model_hash};
+pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;
 pub use reader::{ReadError, SectionReader};
 pub use session::Seq;
