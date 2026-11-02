@@ -40,7 +40,7 @@ Before the fix, the same 40 runs gave "error 0" (about 2 in 8) and
 
 ## Round 2: the pad's name
 
-Build: the merge of this change, the default UF2. Not flashed yet.
+Build: `443394b` (2026-11-02), the default UF2 (with round 4).
 
 The changes ([decisions](decisions.md), 2026-11-02): the pad has a name
 on the pad, the global field 19 `name` (text, at most 24 bytes). With
@@ -77,7 +77,7 @@ The owner's steps:
 
 ## Round 3: held keys over a profile change; queued_us
 
-Build: (the manager fills it in), the default UF2.
+Build: `443394b` (2026-11-02), the default UF2 (with round 4).
 
 The changes ([decisions](decisions.md), 2026-11-02):
 
@@ -115,3 +115,24 @@ The owner's steps:
 | A7 | SOCD neutral in P2. In P1, hold Left. Switch to P2 from the PC. Press Right too. | Left stays on until Right comes on; then neither (P2's SOCD on the old Left and the new Right). Release Right: Left again. | |
 | B1 | With gamepadii's live view (or `Events` reads), press and release some keys. | Each input event has `queued_us`. Small values, about 1000 µs or less in normal use. | |
 | B2 | Hold B1, switch to P2 from gamepadii, read `InputState`, then release B1. | `InputState.buttons` has P1's B1 button. The up event of B1 names P1's action. | |
+
+## Round 4: an abandoned EP0 transfer (pass)
+
+Build: `443394b` (2026-11-02), the default UF2, with the patched
+embassy-rp (design §10.1). It also has rounds 2 and 3. The settings are
+the same after the flash (`pad:get` before and after).
+
+The cause: on the S16 (build `c6c35bf6e962`), EP0 stopped after the
+gamepadii GUI closed during its `Events` reads. Input still worked, but
+every EP0 request timed out, also `GET_STATUS`. A re-plug cleared it.
+
+The test: a host script sends `Hello` (a 134 B reply, three packets)
+with a 1 ms timeout, so the kernel cancels it in its data stage, then
+`Status` with a 1 s timeout. It stops at the first `Status` that fails.
+
+| Step | Build | Result |
+|---|---|---|
+| R1 | `c6c35bf6e962` | fail, as expected: EP0 stops at the first try (one cut `Hello`); `GET_STATUS` fails too, until a re-plug |
+| R2 | `443394b3afd1` | pass: 300 tries, 294 `Hello` cut, every `Status` answered |
+| R3 | `443394b3afd1`, after R2 | pass: `padctl hello`, `status` and `get global` decode as before |
+

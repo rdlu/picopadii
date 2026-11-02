@@ -24,6 +24,15 @@ endpoint); core 1 runs a second executor for the services. The RISC-V
 Open issue to watch: a lost timer alarm on the RP2350A with embassy-rp
 0.10.0 (embassy issue 6528).
 
+**embassy-rp is patched** (2026-11-02): `pad-rp/vendor/embassy-rp` is
+0.10.0 with one fix in `src/usb.rs`, marked "picopadii patch". In 0.10.0
+the EP0 control pipe waits for ever in a data or status stage when the
+host gives up the transfer (a cancelled URB, or a process that ends).
+Then EP0 stops, also for standard requests, until a re-plug; the other
+endpoints still work. With the patch, a new SETUP ends the waiting stage
+and drops the armed EP0 buffers. `pad-rp/Cargo.toml` uses it through
+`[patch.crates-io]`. Remove the patch when a release has the fix.
+
 ### 10.2 USB device
 
 `embassy-usb` 0.6 (2026-03) can express everything the identities need:

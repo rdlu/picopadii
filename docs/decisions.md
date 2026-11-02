@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
+**embassy-rp is patched for an abandoned EP0 transfer** (owner)
+
+One EP0 IN transfer that the host gave up stopped EP0 until a re-plug
+(seen with the gamepadii GUI, reproduced on the S16 with one cut
+`Hello`). The owner chose a vendored embassy-rp with the fix over a
+work-around in our code, and an upstream report after the OK.
+([§10.1](design/rust-stack.md#101-runtime-and-hal))
+
 **The pad has a name, stored on the pad** (owner)
 
 The owner: "one feature ... is the name of the pad. can it be stored on
