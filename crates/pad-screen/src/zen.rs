@@ -15,7 +15,7 @@ use embedded_graphics::prelude::*;
 
 use crate::buffer::{Canvas, StrBuf};
 use crate::icons::{self, ICON_W};
-use crate::screen::View;
+use crate::screen::{BAR_INK, View};
 use crate::system::font_for;
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
@@ -37,8 +37,8 @@ pub fn draw_zen<D: Canvas>(target: &mut D, theme: &Theme, view: &View) -> Result
     let max = WIDTH - 2;
     let big = if theme.bar.width(name) <= max { theme.bar } else { font_for(theme, &[name], max) };
     let small = theme.small;
-    let (nu, nd) = big.bar_ink();
-    let (mu, md) = small.bar_ink();
+    let (nu, nd) = big.ink(BAR_INK);
+    let (mu, md) = small.ink(BAR_INK);
     let line_h = ICON_H.max(mu + md);
     let total = nu + nd + LINE_GAP + line_h;
     let top = (HEIGHT - total) / 2;

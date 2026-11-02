@@ -20,18 +20,6 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
-**The OLED draws the main screen in short steps** (builder)
-
-On the pad, the draw of round 6 held core 1 for parts of about 2 ms,
-and `queued_us` p95 was 2.5 ms (M6 round 6). An interrupt executor
-cannot run the events task, because core 0 sends the wake. Thus
-`MainScreen::draw_step` draws the main screen in steps of at most
-about 3000 instructions (0.4 ms), and the firmware yields after each
-step. The pixels are the same (golden frames). The icons, the text
-measures and the history update are also faster. `blit_columns` runs
-from RAM. The cost is about 2.4 KB of flash and 680 bytes of RAM.
-([§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02))
-
 **The OLED draw is faster, and it yields to core 1's other tasks** (builder)
 
 The main screen's draw held core 1 for 13 ms in each 20 ms frame, and

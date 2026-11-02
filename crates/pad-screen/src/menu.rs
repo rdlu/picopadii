@@ -46,7 +46,7 @@ use crate::buffer::Canvas;
 use crate::font::Font;
 use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, PAD_SMALL, mark};
 use crate::screen::{Title, draw_title_bar, title_bar_h};
-use crate::system::{font_for, fonts};
+use crate::system::{LABEL_INK, font_for, fonts};
 use crate::themes::{SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
 
@@ -166,7 +166,7 @@ fn footer_height_in(font: &Font, parts: &[Part]) -> i32 {
     if parts.is_empty() {
         return 0;
     }
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     up + down + 2
 }
 
@@ -176,7 +176,7 @@ fn draw_footer<D: Canvas>(target: &mut D, font: &Font, parts: &[Part]) -> Result
     if parts.is_empty() {
         return Ok(true);
     }
-    let (_, down) = font.label_ink();
+    let (_, down) = font.ink(LABEL_INK);
     let w = line_width(font, parts);
     draw_parts(target, font, parts, (WIDTH - w) / 2, HEIGHT - 1 - down)?;
     Ok(MARGIN + w <= WIDTH - MARGIN)
@@ -277,7 +277,7 @@ pub fn list_layout(theme: &Theme, items: &[Item]) -> ListLayout {
     let right = right_edge(items.len(), VISIBLE);
     let label_fits = |f: &Font| items.iter().all(|i| TEXT_X + f.width(i.label) <= right);
     let font = fonts(theme).find(|f| label_fits(f)).unwrap_or(theme.small);
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     let content = (up + down).max(ICON_W);
     let bar_h = title_bar_h(theme);
     let r = rows(bar_h, HEIGHT, items.len().min(VISIBLE), content);
@@ -305,7 +305,7 @@ pub fn draw_menu_list<D: Canvas>(
     draw_title_bar(target, theme, title)?;
     let l = list_layout(theme, items);
     let (top, shown) = window(items.len(), VISIBLE, cursor, top);
-    let (up, down) = l.font.label_ink();
+    let (up, down) = l.font.ink(LABEL_INK);
     let right = right_edge(items.len(), VISIBLE);
     for (k, (i, item)) in items.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
         let y = l.first + k as i32 * l.pitch;
@@ -364,7 +364,7 @@ pub struct RowsLayout {
 fn row_ink(font: &Font, r: &Row) -> (i32, i32) {
     match r.font {
         Some(own) => own.ink(r.text),
-        None => font.label_ink(),
+        None => font.ink(LABEL_INK),
     }
 }
 
@@ -495,7 +495,7 @@ pub fn theme_layout(theme: &Theme, footer: &[Part]) -> ThemeLayout {
         let wide = row(THEME, value_width(font, name_font, None, theme.short))
             && BAR_VALUES.iter().all(|v| row(BAR, value_width(font, font, None, v)))
             && SIDEBAR_VALUES.iter().all(|v| row(SIDEBAR, value_width(font, font, Some(&PAD_SMALL), v)));
-        let (mut up, mut down) = font.label_ink();
+        let (mut up, mut down) = font.ink(LABEL_INK);
         let (nu, nd) = name_font.ink(theme.short);
         (up, down) = (up.max(nu).max(PAD_SMALL.h), down.max(nd));
         let foot = footer_font(theme, footer);
@@ -625,7 +625,7 @@ pub fn draw_value_page<D: Canvas>(
     let wide = list
         .iter()
         .all(|r| value_row_fits(font, r.label, r.value) && r.choices.iter().all(|v| value_row_fits(font, r.label, v)));
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     let bottom = HEIGHT - footer_height(theme, footer);
     let r = rows(bar_h, bottom, list.len(), up + down);
     for (i, row) in list.iter().enumerate() {

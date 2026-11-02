@@ -39,7 +39,7 @@ pub mod tiny8_x2;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::font::{BAR_INK, Font, FontColumns, LABEL_INK, ascii_ink, column_bits, column_count, column_starts};
+use crate::font::{Font, FontColumns, column_bits, column_count, column_starts};
 
 /// The column table of a font, made at compile time from its bitmap.
 macro_rules! columns {
@@ -48,15 +48,7 @@ macro_rules! columns {
         const COLS: usize = column_count(&$font);
         static START: [u16; STARTS] = column_starts::<STARTS>(&$font);
         static BITS: [u16; COLS] = column_bits::<COLS>(&$font);
-        (
-            &$font,
-            FontColumns {
-                start: &START,
-                cols: &BITS,
-                bar_ink: ascii_ink(&$font, BAR_INK),
-                label_ink: ascii_ink(&$font, LABEL_INK),
-            },
-        )
+        (&$font, FontColumns { start: &START, cols: &BITS })
     }};
 }
 
@@ -220,17 +212,6 @@ mod tests {
                 let want = bdf_pixels(&bdf, c).unwrap_or_else(|| question.clone());
                 assert_eq!(packed_pixels(font, c), want, "{file}: {c:?}");
             }
-        }
-    }
-
-    /// The compile-time ink of the two sample texts is the ink that
-    /// `Font::ink` measures.
-    #[test]
-    fn the_sample_inks_are_measured() {
-        assert!(!super::TABLES.is_empty());
-        for (font, _) in super::TABLES {
-            assert_eq!(font.bar_ink(), font.ink(crate::font::BAR_INK), "{}", font.name);
-            assert_eq!(font.label_ink(), font.ink(crate::font::LABEL_INK), "{}", font.name);
         }
     }
 }

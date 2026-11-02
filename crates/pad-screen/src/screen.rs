@@ -5,8 +5,6 @@
 //! history names); [`MainScreen::draw`] redraws the whole screen from a
 //! [`View`]. Nothing allocates.
 
-use core::ops::Range;
-
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
@@ -30,11 +28,10 @@ const ENTRY_GAP: i32 = 3;
 const PAUSE_GAP: i32 = 7;
 /// The sidebar is at least this wide (design: about 40 px).
 const SIDEBAR_MIN: i32 = 40;
-/// The characters of the first half of the profile bar's title
-/// ([`MainScreen::draw_step`]).
-const TITLE_HEAD: usize = 10;
 /// The sidebar lines: mode, SOCD, D-pad, LED.
-pub(crate) const SIDEBAR_LINES: usize = 4;
+const SIDEBAR_LINES: usize = 4;
+/// The bar keeps room for the ink of these (descenders included).
+pub(crate) const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
 /// The sidebar is as wide as the widest of its possible lines. The
 /// modes are in the menu order (`InputMode::MENU_ORDER`).
 const MODES: [&str; 7] = ["XIn++", "SwPro", "Sw2Pro", "Xbox", "HID", "Kbd", "Switch"];
@@ -588,71 +585,43 @@ impl MainScreen {
 
     /// The bar, the key map and the sidebar: everything but the history.
     /// [`draw`](Self::draw) is this, then [`draw_history`](Self::draw_history)
-    /// to the bottom. The firmware draws the same parts in short steps
-    /// ([`draw_step`](Self::draw_step), design §6.8.6).
+    /// to the bottom; the firmware lets its other tasks run between the
+    /// two (design §6.8.6).
     pub fn draw_body<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+        let l = &self.layout;
         target.clear(BinaryColor::Off)?;
-        draw_bar_back(target, &self.theme, self.layout.bar_h)?;
-        let pen = self.draw_title_head(target, view)?;
-        self.draw_title_tail(target, view, pen)?;
-        self.draw_keys(target, view, 0..MAX_KEYS)?;
-        self.draw_sidebar(target, view, 0..SIDEBAR_LINES)
-    }
 
-    /// The profile bar's title, `P1 Tekken`, and where its second half
-    /// starts: after [`TITLE_HEAD`] characters. A long name is about 4000
-    /// instructions on the Cortex-M0, so the steps draw it in two halves.
-    fn profile_title(&self, view: &View) -> (StrBuf<48>, usize) {
+        // Top: the profile.
         let mut profile = StrBuf::<48>::new();
         profile.push('P');
         push_number(&mut profile, view.profile);
         profile.push(' ');
         profile.push_str(view.profile_name);
-        let text = profile.as_str();
-        let split = text.char_indices().nth(TITLE_HEAD).map_or(text.len(), |(i, _)| i);
-        (profile, split)
-    }
+        draw_bar_lead(
+            target,
+            &self.theme,
+            (l.bar_h, l.bar_baseline),
+            Title::new(None, profile.as_str(), view.unsaved),
+        )?;
 
-    /// The first half of the profile bar's title, as [`draw_bar_title`]
-    /// draws a title with no icon before it. Returns the pen after it.
-    fn draw_title_head<D: Canvas>(&self, target: &mut D, view: &View) -> Result<i32, D::Error> {
-        let (profile, split) = self.profile_title(view);
-        let pen = Point::new(2, self.layout.bar_baseline);
-        self.theme.bar.draw(target, &profile.as_str()[..split], pen, bar_color(&self.theme))
-    }
-
-    /// The second half of the title from `pen` (the first half's end),
-    /// then the unsaved icon.
-    fn draw_title_tail<D: Canvas>(&self, target: &mut D, view: &View, pen: i32) -> Result<(), D::Error> {
-        let (profile, split) = self.profile_title(view);
-        let (baseline, color) = (self.layout.bar_baseline, bar_color(&self.theme));
-        let end = self.theme.bar.draw(target, &profile.as_str()[split..], Point::new(pen, baseline), color)?;
-        if view.unsaved {
-            draw_unsaved(target, &self.theme, baseline, end, color)?;
-        }
-        Ok(())
-    }
-
-    /// The drawn keys with a model index in `at`.
-    fn draw_keys<D: Canvas>(&self, target: &mut D, view: &View, at: Range<usize>) -> Result<(), D::Error> {
-        let l = &self.layout;
+        // Middle left: the keys.
         let set = l.shapes.set();
-        let keys = self.keys().skip(at.start).take(at.len());
-        for (i, k) in keys.filter(|&(i, _)| l.drawn >> i & 1 == 1) {
+        for (i, k) in self.keys().filter(|&(i, _)| l.drawn >> i & 1 == 1) {
             let state = KeyState { pressed: view.pressed >> i & 1 == 1, turbo: view.turbo >> i & 1 == 1 };
             set.shape(k.size).draw(target, l.centres[i], state)?;
         }
-        Ok(())
+
+        // Middle right: the sidebar.
+        self.draw_sidebar(target, view)
     }
 
-    /// The sidebar's lines with an index in `at`.
-    fn draw_sidebar<D: Canvas>(&self, target: &mut D, view: &View, at: Range<usize>) -> Result<(), D::Error> {
+    fn draw_sidebar<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         let l = &self.layout;
         let small = self.theme.small;
         let led = led_line(view.led);
         let Some(icon_text) = l.icon_text else {
             let lines = [view.mode, socd_line(view.socd), dpad_line(view.dpad_mode), led.as_str()];
-            for (i, line) in lines.iter().take(l.sidebar_lines).enumerate().skip(at.start).take(at.len()) {
+            for (i, line) in lines.iter().take(l.sidebar_lines).enumerate() {
                 let y = l.bar_h + 1 + small.ascent as i32 + i as i32 * l.sidebar_pitch;
                 let end = small.draw(target, line, Point::new(l.sidebar_x, y), BinaryColor::On)?;
                 if i == 0 && view.pending {
@@ -674,7 +643,7 @@ impl MainScreen {
         let lines = l.sidebar_lines as i32;
         let top = l.bar_h + (mid_h - ((lines - 1) * l.sidebar_pitch + ICON_ROWS)) / 2;
         let text_x = l.sidebar_x + ICON_W + ICON_GAP;
-        for (i, (icon, text)) in rows.iter().take(l.sidebar_lines).enumerate().skip(at.start).take(at.len()) {
+        for (i, (icon, text)) in rows.iter().take(l.sidebar_lines).enumerate() {
             let y = top + i as i32 * l.sidebar_pitch;
             icons::draw_icon(target, icon, Point::new(l.sidebar_x, y))?;
             let pen = Point::new(text_x, y + 1 + small.ascent as i32);
@@ -709,139 +678,98 @@ impl MainScreen {
         mark: HeldMark,
         bottom: i32,
     ) -> Result<(), D::Error> {
-        let band = self.band_at(mark, bottom);
-        hline(target, 0, WIDTH - 1, band.top, BinaryColor::On)?;
-        let entries = history.entries();
-        let mut measures = [Measure::EMPTY; CAPACITY];
-        self.measure_entries(entries, &mut measures, 0..entries.len());
-        let first = fit(entries, &measures);
-        let mut x = 2;
-        for i in first..entries.len() {
-            x = self.draw_entry(target, &band, &entries[i], &measures[i], i > first, x)?;
-        }
-        Ok(())
-    }
-
-    /// The history band with `mark` that ends at row `bottom`.
-    fn band_at(&self, mark: HeldMark, bottom: i32) -> Band {
-        let (top, baseline) = band(self.layout.hist_ink, mark, bottom);
-        Band { top, baseline, mark, bottom }
-    }
-
-    /// Measures the entries with an index in `at`, once: their widths
-    /// and ink.
-    fn measure_entries(&self, entries: &[Entry], measures: &mut [Measure; CAPACITY], at: Range<usize>) {
-        let times = times(self.theme.small);
-        for (p, e) in measures.iter_mut().zip(entries).skip(at.start).take(at.len()) {
-            *p = self.measure(e, times);
-        }
-    }
-
-    /// Draws entry `entries[i]` (its measure `m`) at pen `x`, after a
-    /// pause gap when it is not the first one drawn (`after`) and comes
-    /// after a pause. Returns the next entry's pen.
-    fn draw_entry<D: Canvas>(
-        &self,
-        target: &mut D,
-        band: &Band,
-        e: &Entry,
-        m: &Measure,
-        after: bool,
-        mut x: i32,
-    ) -> Result<i32, D::Error> {
         let font = self.theme.small;
         let on = PrimitiveStyle::with_fill(BinaryColor::On);
         let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+        let (up, down) = self.layout.hist_ink;
+        let (top, baseline) = band(self.layout.hist_ink, mark, bottom);
+        let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
+        hline(target, 0, WIDTH - 1, top, BinaryColor::On)?;
+
+        // Each entry's width and ink, once.
+        let entries = history.entries();
         let times = times(font);
         let cap = font.cap_height();
-        let (up, down) = self.layout.hist_ink;
-        let Band { top, baseline, mark, bottom } = *band;
-        let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
-        if after && e.after_pause {
-            x += PAUSE_GAP - ENTRY_GAP;
+        let mut measures = [Measure::EMPTY; CAPACITY];
+        for (p, e) in measures.iter_mut().zip(entries) {
+            *p = self.measure(e, times);
         }
-        let (w, count) = (m.width, self.entry_count(e));
-        let (l, r) = m.ink.map_or((x, x), |(a, b)| (x + a, x + b - 1));
-        // A turbo entry's ink ends with its count.
-        let tail = x + w - count.as_ref().map_or(0, |c| font.width(c.as_str()));
-        let r = match count.as_ref().and_then(|c| font.ink_x(c.as_str())) {
-            Some((_, b)) => tail + b - 1,
-            None => r,
-        };
-        let around =
-            |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
-        let color = match (e.held, mark) {
-            (false, _) => BinaryColor::On,
-            (true, HeldMark::Tight) => {
-                let t = top + 2;
-                Rectangle::new(Point::new(x - 1, t), Size::new((w + 1) as u32, (bottom - t) as u32))
-                    .into_styled(on)
-                    .draw(target)?;
-                BinaryColor::Off
-            }
-            (true, HeldMark::Padded) => {
-                around(1).into_styled(on).draw(target)?;
-                BinaryColor::Off
-            }
-            (true, HeldMark::Framed) => {
-                around(2).into_styled(rule).draw(target)?;
-                BinaryColor::On
-            }
-            (true, HeldMark::Underlined) => {
-                let y = ink_bottom + 2;
-                hline(target, l, r, y, BinaryColor::On)?;
-                BinaryColor::On
-            }
-        };
-        let mut end = Ok(x);
-        self.with_entry_text(e, m.cut, |p| {
-            if let Ok(pen) = end {
-                end = font.draw(target, p, Point::new(pen, baseline), color);
-            }
-        });
-        let end = end?;
-        if let Some(c) = count {
-            // × in the theme's fonts' place (they have no ×): drawn,
-            // centred on the capitals, 1 px each side.
-            let bottom = baseline - 1 - (cap - times.h).max(0) / 2;
-            icons::draw_mark(target, times, Point::new(end + 1, bottom), color)?;
-            font.draw(target, c.as_str(), Point::new(end + times.w + 2, baseline), color)?;
-        }
-        Ok(x + w + ENTRY_GAP)
-    }
-}
 
-/// Where the history band goes: its top (the rule), its baseline, the
-/// held mark and the bottom row (exclusive).
-#[derive(Clone, Copy)]
-struct Band {
-    top: i32,
-    baseline: i32,
-    mark: HeldMark,
-    bottom: i32,
-}
-
-/// The first of the newest entries that fit on the line, from x = 2,
-/// from their widths.
-fn fit(entries: &[Entry], measures: &[Measure; CAPACITY]) -> usize {
-    let mut used = 0;
-    let mut first = entries.len();
-    for (i, w) in measures[..entries.len()].iter().map(|m| m.width).enumerate().rev() {
-        let gap = if first == entries.len() {
-            0
-        } else if entries[i + 1].after_pause {
-            PAUSE_GAP
-        } else {
-            ENTRY_GAP
-        };
-        // 2 px each side: the margin, and room for the held mark.
-        if 2 + used + gap + w + 2 > WIDTH && first < entries.len() {
-            break;
+        // The newest entries that fit, from x = 2.
+        let mut used = 0;
+        let mut first = entries.len();
+        for (i, w) in measures[..entries.len()].iter().map(|m| m.width).enumerate().rev() {
+            let gap = if first == entries.len() {
+                0
+            } else if entries[i + 1].after_pause {
+                PAUSE_GAP
+            } else {
+                ENTRY_GAP
+            };
+            // 2 px each side: the margin, and room for the held mark.
+            if 2 + used + gap + w + 2 > WIDTH && first < entries.len() {
+                break;
+            }
+            used += gap + w;
+            first = i;
         }
-        used += gap + w;
-        first = i;
+
+        let mut x = 2;
+        for (n, (e, m)) in entries[first..].iter().zip(&measures[first..]).enumerate() {
+            if n > 0 && e.after_pause {
+                x += PAUSE_GAP - ENTRY_GAP;
+            }
+            let (w, count) = (m.width, self.entry_count(e));
+            let (l, r) = m.ink.map_or((x, x), |(a, b)| (x + a, x + b - 1));
+            // A turbo entry's ink ends with its count.
+            let tail = x + w - count.as_ref().map_or(0, |c| font.width(c.as_str()));
+            let r = match count.as_ref().and_then(|c| font.ink_x(c.as_str())) {
+                Some((_, b)) => tail + b - 1,
+                None => r,
+            };
+            let around =
+                |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
+            let color = match (e.held, mark) {
+                (false, _) => BinaryColor::On,
+                (true, HeldMark::Tight) => {
+                    let t = top + 2;
+                    Rectangle::new(Point::new(x - 1, t), Size::new((w + 1) as u32, (bottom - t) as u32))
+                        .into_styled(on)
+                        .draw(target)?;
+                    BinaryColor::Off
+                }
+                (true, HeldMark::Padded) => {
+                    around(1).into_styled(on).draw(target)?;
+                    BinaryColor::Off
+                }
+                (true, HeldMark::Framed) => {
+                    around(2).into_styled(rule).draw(target)?;
+                    BinaryColor::On
+                }
+                (true, HeldMark::Underlined) => {
+                    let y = ink_bottom + 2;
+                    hline(target, l, r, y, BinaryColor::On)?;
+                    BinaryColor::On
+                }
+            };
+            let mut end = Ok(x);
+            self.with_entry_text(e, m.cut, |p| {
+                if let Ok(pen) = end {
+                    end = font.draw(target, p, Point::new(pen, baseline), color);
+                }
+            });
+            let end = end?;
+            if let Some(c) = count {
+                // × in the theme's fonts' place (they have no ×): drawn,
+                // centred on the capitals, 1 px each side.
+                let bottom = baseline - 1 - (cap - times.h).max(0) / 2;
+                icons::draw_mark(target, times, Point::new(end + 1, bottom), color)?;
+                font.draw(target, c.as_str(), Point::new(end + times.w + 2, baseline), color)?;
+            }
+            x += w + ENTRY_GAP;
+        }
+        Ok(())
     }
-    first
 }
 
 /// The bar of `font`: its height (the rule, or the gap under an inverted
@@ -849,7 +777,7 @@ fn fit(entries: &[Entry], measures: &[Measure; CAPACITY]) -> usize {
 /// one row under the baseline, or under the descenders: letters keep a
 /// blank row above the rule, the tips of descenders may touch it.
 pub(crate) fn bar_metrics(font: &crate::font::Font) -> (i32, i32) {
-    let (up, down) = font.bar_ink();
+    let (up, down) = font.ink(BAR_INK);
     let baseline = 1 + up;
     (baseline + down.max(1) + 1, baseline)
 }
@@ -946,31 +874,16 @@ pub(crate) fn draw_bar_lead<D: Canvas>(
     (bar_h, baseline): (i32, i32),
     title: Title,
 ) -> Result<(), D::Error> {
-    draw_bar_back(target, theme, bar_h)?;
-    draw_bar_title(target, theme, baseline, title)
-}
-
-/// The first part of [`draw_bar_lead`]: the inverted bar's fill, or the
-/// rule under a normal bar.
-pub(crate) fn draw_bar_back<D: Canvas>(target: &mut D, theme: &Theme, bar_h: i32) -> Result<(), D::Error> {
-    if theme.inverted_bar {
+    let Title { icon: lead, text, unsaved } = title;
+    let color = if theme.inverted_bar {
         Rectangle::new(Point::zero(), Size::new(WIDTH as u32, (bar_h - 1) as u32))
             .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
-            .draw(target)
+            .draw(target)?;
+        BinaryColor::Off
     } else {
-        hline(target, 0, WIDTH - 1, bar_h - 1, BinaryColor::On)
-    }
-}
-
-/// The second part of [`draw_bar_lead`]: the title on the bar.
-pub(crate) fn draw_bar_title<D: Canvas>(
-    target: &mut D,
-    theme: &Theme,
-    baseline: i32,
-    title: Title,
-) -> Result<(), D::Error> {
-    let Title { icon: lead, text, unsaved } = title;
-    let color = bar_color(theme);
+        hline(target, 0, WIDTH - 1, bar_h - 1, BinaryColor::On)?;
+        BinaryColor::On
+    };
     let mut x = 2;
     if let Some(icon) = lead {
         let (m, bottom) = bar_icon(theme.bar, baseline, icon);
@@ -979,33 +892,17 @@ pub(crate) fn draw_bar_title<D: Canvas>(
     }
     let end = theme.bar.draw(target, text, Point::new(x, baseline), color)?;
     if unsaved {
-        draw_unsaved(target, theme, baseline, end, color)?;
+        let (m, bottom) = bar_icon(theme.bar, baseline, &UNSAVED_BAR);
+        icons::draw_mark(target, m, Point::new(end + MARK_GAP, bottom), color)?;
     }
     Ok(())
-}
-
-/// The colour of a bar's title: off on an inverted bar.
-fn bar_color(theme: &Theme) -> BinaryColor {
-    if theme.inverted_bar { BinaryColor::Off } else { BinaryColor::On }
-}
-
-/// The unsaved icon after a bar's title that ends at `end`.
-fn draw_unsaved<D: Canvas>(
-    target: &mut D,
-    theme: &Theme,
-    baseline: i32,
-    end: i32,
-    color: BinaryColor,
-) -> Result<(), D::Error> {
-    let (m, bottom) = bar_icon(theme.bar, baseline, &UNSAVED_BAR);
-    icons::draw_mark(target, m, Point::new(end + MARK_GAP, bottom), color)
 }
 
 /// A turbo entry counts up to this, then starts again from 0.
 const MAX_COUNT: u16 = 99;
 
 /// What [`MainScreen::draw_history`] needs of an entry before it draws.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 struct Measure {
     /// The pen advance: the text, then the × and the count.
     width: i32,
@@ -1060,8 +957,5 @@ fn band(ink: (i32, i32), mark: HeldMark, bottom: i32) -> (i32, i32) {
     (baseline - up - above - 2, baseline)
 }
 
-mod steps;
 #[cfg(test)]
 mod tests;
-
-pub use steps::Steps;

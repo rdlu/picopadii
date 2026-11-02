@@ -261,7 +261,11 @@ uses it too. pad-screen has about 20 KB of code and 29 KB of tables.
 Next: shorter parts (round 7).
 
 
-## Round 7: the OLED draw in short steps (to run)
+## Round 7: the OLED draw in short steps (failed: the pad hangs)
+
+Result (2026-11-02): R1 failed. The change is reverted on `main`. Its
+commit `29eb98c` stays on the branch `draw-steps-hang` for the next
+session. See "Round 7: the hang, and the next steps" below.
 
 Builds: this change's `inject-key` UF2 and default UF2 (`mise run
 uf2`: `pad-rp-rp2040-m1-inject-key.uf2`, `pad-rp-rp2040-m1.uf2`).
@@ -312,8 +316,8 @@ The manager's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us`, down and up: p95 below 1000 µs, max below 1500 µs (round 6: p95 2530 / 2430 µs). | |
-| R2 | Flash the default UF2. Check `pad:get` before and after. | The pad answers; the settings are the same. | |
+| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us`, down and up: p95 below 1000 µs, max below 1500 µs (round 6: p95 2530 / 2430 µs). | Fail: the pad did not answer `Hello` after the flash (see below). |
+| R2 | Flash the default UF2. Check `pad:get` before and after. | The pad answers; the settings are the same. | Not run. |
 
 The owner's steps (default UF2):
 
@@ -321,3 +325,73 @@ The owner's steps (default UF2):
 |---|---|---|---|
 | O1 | Look at the main screen in each theme (menu, Theme). Press some keys, and hold a key with turbo, so that the history fills. | Each theme looks as before: the bar, the keys, the sidebar, the history line with its arrows, × and count. | |
 | O2 | Mash many keys for some seconds. | No flicker, and no torn frame (a frame with a part of the old screen). | |
+
+### Round 7: the hang, and the next steps
+
+What the pad did with the `inject-key` build of `29eb98c` (S16, in
+XInput++, `1209:0005`):
+
+- The flash wrote the UF2. Then the pad did not answer `Hello` in
+  30 s. Each control-channel read after that timed out on EP0.
+- Core 0 ran: the PC got Xbox input reports (event18, about 60
+  events in 2 s), with B1 pressed by the build.
+- The pad did not go to BOOTSEL. A panic or a HardFault writes the
+  crash record and goes to BOOTSEL (`pad-rp/src/crash.rs`), so this
+  is a hang: core 1 loops or waits forever, or core 1 never starts.
+- `picotool reboot -f -u` found no device: XInput++ has no reset
+  interface. The pad stays in the hang until a person holds Back +
+  Start at plug-in.
+- The OLED and the LEDs were not seen (no one at the pad).
+
+State at the end of the session: the S16 still runs the hung build.
+The settings were saved in flash before it (`pad:get` before the
+round matched round 6). The gamepadii session was told that the pad is
+not free.
+
+To recover: hold Back + Start at plug-in (BOOTSEL). Then flash the
+default UF2 of `main` (`mise run uf2:default`, then `mise run --yes
+pad:flash`). Compare `pad:get` with the values before round 7. Tell
+gamepadii "free".
+
+Possible causes, the most likely first (none is checked yet):
+
+1. **`blit_columns` in RAM** (`.data.ram_func` in
+   `crates/pad-screen/src/buffer.rs`). It is the only new thing that
+   the host tests and QEMU cannot check: a function in `.data`, called
+   from flash through a long-branch thunk. Check that the RP2040
+   linker script puts `.data.ram_func` in the RAM copy of `.data`
+   (`arm-none-eabi-objdump -h`, and the symbol's address in
+   `nm`), and that the call goes to a RAM address. Test: build
+   `draw-steps-hang` without the `link_section` line.
+2. **Core 1 starves the config service.** The OLED task yields about
+   20 to 30 times in each frame, and also after each page of the flush
+   that has no change. Check that a `yield_now` loop cannot keep the
+   OLED task always ready (for example, a frame that takes longer than
+   `FRAME_MS`, so that `Timer::at` is always in the past). Test: a build
+   with the yields of the flush removed.
+3. **Core 1's stack.** The OLED task's future grew by 256 bytes, and
+   the draw calls changed. The stack-frame check looks at single
+   frames, not at the depth. Test: paint the stack of core 1 and read
+   the high mark (or make the stack larger for one build).
+4. **A loop in `draw_step`** that never returns `false` for a state
+   the host tests do not make (for example, a history state at boot,
+   or a `Steps` kept from an earlier frame). The host test draws each
+   golden view both ways, but always from `Steps::new()`.
+
+How to test without hands on each hang:
+
+- Test a build first in a mode with a reset interface, so that
+  `picotool reboot -f -u` works after a hang. Pick the mode for one boot
+  with `padctl mode MODE --one-boot` on the good build, before the
+  flash.
+- Or add a watchdog for core 1 in the test build: core 0 checks a
+  counter that core 1 moves each frame, and goes to BOOTSEL when it
+  stops for 2 s. With the crash record, this also gives the place.
+- Split the change: flash the steps without the RAM function first,
+  then the RAM function alone on top of `b3034d7`.
+
+The goal stays: `queued_us` p95 under 1000 µs (round 6: 2530 µs with
+`b3034d7`). If the steps cannot be made safe, the other ways are: run the
+hot draw code from RAM only, or draw the main screen only when its view
+changed.
+

@@ -639,86 +639,16 @@ each glyph and each key shape with the per-pixel drawing.
 | Host, release (x86-64) | 7.68 µs | 1.19 µs |
 | Cortex-M0 instructions (QEMU) | 186 700 | 30 800 |
 | Of it, the history line | – | 13 900 |
-| On the pad (M6 rounds 5 and 6) | 11.8 ms | 4.1 ms |
+| On the pad (M6 round 5) | 11.8 ms | to measure (round 6) |
 
-On the pad (M6 round 6, build `b3034d7`), the new draw took 2.2 ms
-(median; 2.5 ms max) for the bar, the keys and the sidebar, and 1.9 ms
-(2.1 ms max) for the history line and the `USB` text. That is about
-125 ns for each instruction, not the 63 ns of the old draw: the XIP
-cache misses. The body made about 21 000 flash accesses, 7.5 % of them
-misses. The cache is 16 KB, and core 0 uses it too; pad-screen has
-about 20 KB of code and 29 KB of tables. A part of 2 ms held the input
-events for too long: `queued_us` p95 was 2.5 ms (round 6).
+Before, the pad took about 63 ns for each instruction (about 8
+cycles: XIP cache misses and the shared flash). At that rate the new
+draw takes about 2 ms; with a smaller part of misses it takes less.
+Thus the firmware lets core 1's other tasks run in the draw
+(`yield_now`): after the history update, and between the body
+(`MainScreen::draw_body`: the bar, the keys, the sidebar) and the
+history line. Each part is about 15 000 instructions, at most about
+1 ms on the pad. The `probe` build's draw time includes the time of
+the other tasks in these yields.
 
-**The draw in steps (2026-11-02).** Core 1 runs the OLED, the LEDs,
-the config service and the input events on one cooperative executor.
-An interrupt executor cannot run the events task: core 0 sends the
-wake, and the NVIC is per core. Thus the draw yields often, and no
-part of it is longer than about 0.4 ms (about 3000 instructions).
-`MainScreen::draw_step` draws one **draw step** and keeps what the
-next step needs in `Steps` (the history's measures, the first entry
-that fits, the pen). The firmware yields after each step. The steps,
-in Cortex-M0 instructions (QEMU, the S16, the 8 themes, a full
-history; min to max):
-
-| Step | Instructions |
-|---|---|
-| The clear, and the bar's fill or rule | 2050 |
-| The title's first 10 characters | 2160 to 2560 |
-| The rest of the title, and the unsaved icon | 1350 to 1400 |
-| The keys, 8 at a time (3 steps) | 1320 to 2250 |
-| Each sidebar line (4 steps) | 1270 to 2480 |
-| The history's measures, 3 entries at a time | 710 to 2250 |
-| The history's rule, and the first entry that fits | 1240 to 1310 |
-| Each history entry | 640 to 2780 |
-
-The other parts of a frame in `Main::draw` (pad-rp):
-
-| Part | Instructions |
-|---|---|
-| The snapshot, the layer view and the history update | about 1600 |
-| The view (two key masks) | about 1800 |
-| The `USB` text | 670 to 810 |
-| The banner, after a yield | 7100 to 8000 |
-| The zen screen | 5200 to 5500 |
-| The flush: the compare of a page that did not change, then a yield | about 1000 |
-
-The steps draw the same pixels as `MainScreen::draw` (a test draws
-each main screen of the golden test both ways), and the golden frames
-did not change. The whole main screen is now about 29 100
-instructions (mean of the themes, the yields not included).
-
-These changes made the steps short:
-
-- `FrameBuffer::blit` (the icons and the marks) turns the rows into
-  columns, 8 × 8 bits at a time (a 32-bit transpose), and writes the
-  page bytes as `blit_columns` does. Before, each pixel of a row took
-  about 10 instructions: about 700 for an icon.
-- A `Glyph` copy was a `memcpy` call on the Cortex-M0. The width and
-  the ink of a text read the glyphs by reference.
-- The ink of the two sample texts (`BAR_INK`, `LABEL_INK`) of each
-  shipped font is made at compile time, with its column table
-  (`Font::bar_ink`, `Font::label_ink`). The zen screen, the banner and
-  the pages took it each frame: about 2000 instructions each time.
-- The history update copies an entry only when it moves (848
-  instructions, from 1932).
-- `blit_columns` is a **RAM function** (`.data.ram_func`, as
-  embassy-rp's flash functions): it is the hottest code of the draw,
-  and its 424 bytes need no flash cache. A call goes through a long
-  branch of 3 instructions. The effect on the pad is not measured.
-- `blit_columns` has a one-pass path for three pages (the tall bar
-  fonts).
-
-Known long parts:
-
-- An entry of many buttons at once (all 16) is one step of about
-  11 500 instructions, and its measure about 5200. Such an entry is
-  rare.
-- Each page of a layer or of the menu is one part. The which-key page
-  is about 19 400 instructions (27 000 to 50 000 when its labels
-  change). The menu list is 32 900 to 38 900, a list page about 36 000,
-  the Theme page 30 000 to 34 500, a text page 9400 to 10 800. While a
-  layer is open, the host gets a neutral report (configuration §7.4).
-
-The tables cost about 17 KB of flash in the RP2040 build. The `probe`
-build's draw time includes the time of the other tasks in the yields.
+The tables cost about 17 KB of flash in the RP2040 build.

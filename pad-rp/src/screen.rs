@@ -73,8 +73,8 @@ use pad_screen::icons::{
     WARN_BAR,
 };
 use pad_screen::{
-    FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, Steps, StrBuf, Theme, Title,
-    ValueRow, View, WhichKey, key_mask, themes,
+    FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
+    View, WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -287,13 +287,7 @@ impl Display {
         for page in 0..PAGES {
             let (new, old) = (&frame.pages()[page], &self.shown.pages()[page]);
             let (first, last) = if self.known[page] {
-                // A page's compare is about 1000 instructions: the other
-                // tasks run after each page that has not changed, as the
-                // transfer of a changed page lets them (design §6.8.6).
-                let Some(first) = (0..WIDTH).find(|&x| new[x] != old[x]) else {
-                    embassy_futures::yield_now().await;
-                    continue;
-                };
+                let Some(first) = (0..WIDTH).find(|&x| new[x] != old[x]) else { continue };
                 let last = (first..WIDTH).rfind(|&x| new[x] != old[x]).unwrap_or(first);
                 (first, last)
             } else {
@@ -366,11 +360,9 @@ impl Main {
     /// Returns true for a dark frame (zen off, nothing over it): nothing
     /// is drawn, and the panel goes off ([`Panel`]).
     ///
-    /// Core 1's other tasks (the input events, the config service) run
-    /// between the parts of the draw: the snapshot and the history; the
-    /// view; each step of the main screen ([`MainScreen::draw_step`]);
-    /// the banner. A part of the main screen is at most about 3000
-    /// instructions (design §6.8.6).
+    /// The main screen takes about 2 ms of core 1. Core 1's other tasks
+    /// (the input events, the config service) run between its parts: no
+    /// part is longer than about 1 ms (design §6.8.6).
     async fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
         let s = snapshot::take();
         let lv = config_service::layer_view();
@@ -389,8 +381,7 @@ impl Main {
             Some(_) => self.history.update_counted(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0), &s.presses),
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
-        // The pad measured 0.53 ms (median) up to here with the view
-        // (M6 round 6): the view is the next part.
+        // The pad measured 0.7 ms up to here (round 6 of M6).
         embassy_futures::yield_now().await;
 
         // The active profile, from core 1's config service.
@@ -450,7 +441,6 @@ impl Main {
             turbo: key_mask(model, s.turbo),
             history: &self.history,
         };
-        embassy_futures::yield_now().await;
         match lv.page {
             // The zen mode (round 12): only the name and the mode, or
             // nothing; a layer shows as usual.
@@ -462,15 +452,10 @@ impl Main {
                 let _ = fb.clear(BinaryColor::Off);
             }
             None => {
-                // In short steps, with the other tasks between them.
-                let mut steps = Steps::new();
-                loop {
-                    let Ok(more) = self.screen.draw_step(fb, &view, &mut steps);
-                    embassy_futures::yield_now().await;
-                    if !more {
-                        break;
-                    }
-                }
+                // In two parts, with the other tasks between them.
+                let _ = self.screen.draw_body(fb, &view);
+                embassy_futures::yield_now().await;
+                let _ = self.screen.draw_history(fb, view.history, theme.held, pad_screen::HEIGHT);
 
                 // The USB state, at the right end of the profile bar: the
                 // main screen has no slot for it, and the rounds check it.
@@ -488,8 +473,6 @@ impl Main {
             }
         }
         if let Some(m) = message {
-            // The banner is its own part: about 7500 instructions.
-            embassy_futures::yield_now().await;
             let (title, value) = m.text();
             // The dim warning before a brightness below 20 % (owner,
             // 2026-10-29), not in zen.

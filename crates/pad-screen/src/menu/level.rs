@@ -15,7 +15,7 @@ use crate::buffer::Canvas;
 use crate::font::Font;
 use crate::icons;
 use crate::screen::{Title, draw_title_bar, title_bar_h};
-use crate::system::fonts;
+use crate::system::{LABEL_INK, fonts};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
 
@@ -104,11 +104,11 @@ pub fn draw_level_page<D: Canvas>(
             && level_fits(f, level.text, level.warn)
     };
     let tall = |f: &Font| {
-        let (up, down) = f.label_ink();
+        let (up, down) = f.ink(LABEL_INK);
         bar_h + total(up + down) <= bottom
     };
     let font = fonts(theme).find(|f| wide(f) && tall(f)).unwrap_or(theme.small);
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     let c = up + down;
     let first = bar_h + (bottom - bar_h - total(c)).max(0) / 2 + 2;
     let pitch = c + 5;

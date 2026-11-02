@@ -240,9 +240,7 @@ impl History {
 
         // 3. Turbo: the held entries count their inputs' new pulses.
         if let Some(p) = presses {
-            // By reference: a copy of the counts is a `memcpy` call on
-            // the Cortex-M0 (design §6.8.6).
-            if let Some(last) = &self.presses {
+            if let Some(last) = self.presses {
                 for e in &mut self.entries[..self.len] {
                     let mut gained = 0u8;
                     let mut bits = e.inputs_held;
@@ -291,11 +289,7 @@ impl History {
         let mut kept = 0;
         for i in 0..self.len {
             if keep(&self.entries[i]) {
-                // An entry in its place is not copied: a copy is a
-                // `memcpy` call on the Cortex-M0.
-                if kept != i {
-                    self.entries[kept] = self.entries[i];
-                }
+                self.entries[kept] = self.entries[i];
                 kept += 1;
             }
         }

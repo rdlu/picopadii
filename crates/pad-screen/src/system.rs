@@ -47,6 +47,8 @@ use crate::{HEIGHT, WIDTH};
 
 /// The gap between two label boxes.
 const GAP: i32 = 1;
+/// The ink every label may have (capitals, digits, signs, descenders).
+pub(crate) const LABEL_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
 
 /// The narrow font of the fallback: Tiny8's 3 × 5 (the PICO-8 font).
 pub fn narrow_font() -> Option<&'static Font> {
@@ -146,7 +148,7 @@ impl WhichKey {
     /// that no label uses (the user layer: "to be defined"), in the
     /// labels' font. Returns false if it does not fit.
     pub fn draw_note<D: Canvas>(&self, target: &mut D, text: &str) -> Result<bool, D::Error> {
-        let (up, down) = self.font.label_ink();
+        let (up, down) = self.font.ink(LABEL_INK);
         let used = |y: i32| {
             self.placed
                 .iter()
@@ -190,7 +192,7 @@ fn sort_by(boxes: &mut [Box4], key: fn(&Box4) -> (i32, i32)) {
 /// Places the labels with `font` from row `top` down; `None` if a band
 /// does not fit.
 pub fn place(model: &Model, font: &Font, labels: &[&str; MAX_KEYS], top: i32) -> Option<[Option<Placed>; MAX_KEYS]> {
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     let h = up + down + 3;
     let keys =
         || model.keys.iter().enumerate().take(MAX_KEYS).filter(|(i, k)| k.face == Face::Top && !labels[*i].is_empty());
@@ -288,8 +290,8 @@ pub fn draw_banner_marked<D: Canvas>(
     let mark_w = |f: &Font| mark.map_or(0, |m| m.for_cap(f.ink("A").0).w + 2);
     let small = font_for(theme, &[title, value], max - mark.map_or(0, |m| m.max_w() + 2));
     let big = if mark_w(theme.bar) + theme.bar.width(value) <= max { theme.bar } else { small };
-    let (tu, td) = small.label_ink();
-    let (vu, vd) = big.label_ink();
+    let (tu, td) = small.ink(LABEL_INK);
+    let (vu, vd) = big.ink(LABEL_INK);
     let value_w = mark_w(big) + big.width(value);
     let w = small.width(title).max(value_w) + 6;
     let h = tu + td + vu + vd + 6;
@@ -315,7 +317,7 @@ pub fn draw_banner_marked<D: Canvas>(
 pub fn draw_text_page<D: Canvas>(target: &mut D, theme: &Theme, lines: &[&str]) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let font = font_for(theme, lines, WIDTH - 2);
-    let (up, down) = font.label_ink();
+    let (up, down) = font.ink(LABEL_INK);
     let pitch = up + down + 3;
     let total = pitch * lines.len() as i32 - 3;
     let mut y = (HEIGHT - total) / 2 + up;
