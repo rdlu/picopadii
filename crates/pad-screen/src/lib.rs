@@ -36,6 +36,8 @@ pub mod bdf;
 pub mod buffer;
 pub mod font;
 pub mod fonts;
+#[cfg(test)]
+mod golden;
 pub mod history;
 pub mod icons;
 pub mod keys;
