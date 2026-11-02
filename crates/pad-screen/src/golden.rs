@@ -204,6 +204,38 @@ fn view<'a>(h: &'a History, n: usize) -> View<'a> {
     }
 }
 
+/// Each main screen of the golden cases with each view and each
+/// history (the widest and every key's too): its name, the screen and
+/// the view. For the tests that compare two ways to draw the same frame.
+pub(crate) fn main_cases(mut each: impl FnMut(&str, &MainScreen, &View)) {
+    let histories = [
+        ("empty", History::default()),
+        ("sample", sample()),
+        ("turbo", turbo()),
+        ("long", long()),
+        ("widest", widest()),
+        ("keys", keys()),
+        ("every", every_key()),
+    ];
+    let mut name = String::new();
+    for t in THEMES {
+        for model in [&S16, &S13] {
+            for names in NAMES {
+                for (inv, sidebar) in STYLES {
+                    let s = MainScreen::new(&BOARD, model, Theme { inverted_bar: inv, sidebar, ..**t }, names);
+                    for (hn, h) in &histories {
+                        for v in 0..4 {
+                            name.clear();
+                            let _ = write!(name, "main {} {} {names:?} {inv} {sidebar:?} / {hn} v{v}", t.id, model.id);
+                            each(&name, &s, &view(h, v));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Every case: its name and its frame.
 pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
     let histories = [("empty", History::default()), ("sample", sample()), ("turbo", turbo()), ("long", long())];

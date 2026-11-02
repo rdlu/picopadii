@@ -58,7 +58,7 @@ pub use menu::{
     draw_value_page, value_page_font,
 };
 pub use names::Names;
-pub use screen::{IconText, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};
+pub use screen::{IconText, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Steps, Title, View, key_mask};
 pub use system::{WhichKey, draw_banner, draw_banner_marked, draw_text_page};
 pub use themes::{HeldMark, SidebarStyle, Theme};
 pub use zen::draw_zen;

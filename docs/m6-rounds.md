@@ -198,7 +198,7 @@ theme), then Q1 again. Cutting the draw into parts with a yield between
 them is a second guard.
 
 
-## Round 6: a faster OLED draw (to run)
+## Round 6: a faster OLED draw (faster; `queued_us` still late)
 
 Builds: this change's `inject-key` UF2 and default UF2 (`mise run
 uf2`: `pad-rp-rp2040-m1-inject-key.uf2`, `pad-rp-rp2040-m1.uf2`).
@@ -230,14 +230,94 @@ The manager's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us` of the down edges: p95 below 1000 µs (6382 µs in round 5, Q1). | |
+| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us` of the down edges: p95 below 1000 µs (6382 µs in round 5, Q1). | Fail. 146 down and 146 up edges. p95 2530 µs down, 2430 µs up; max 3467 µs and 3234 µs. Over 1 ms: 23 down and 22 up. |
+| R2 | Flash the default UF2. Check `pad:get` before and after. | The pad answers; the settings are the same. | Pass. |
+
+The owner's steps (default UF2):
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| O1 | Look at the main screen in each theme (menu, Theme). Press some keys, and hold a key with turbo. | Each theme looks as before: the bar, the keys, the sidebar, the history line with its arrows, × and count. | Not done yet. |
+| O2 | On the Theme page, change the bar (normal, inverted) and the sidebar style. | As before in each style. | Not done one by one (see O3). |
+| O3 | Open the menu, a value list and the which-key page (Fn held). Make a banner (a brightness change). | As before. | The menu: pass. The other pages: a spot check, no fault seen (owner, 2026-11-02). |
+| O4 | Turn zen on, then off. | As before. | Not done one by one (see O3). |
+
+The results (2026-11-02, build `b3034d7`). The draw is faster, but
+its parts are too long for the input events. The parts of the main
+screen's draw on the pad (the largest value between two edges):
+
+| Part | Median | Max |
+|---|---|---|
+| From the frame's start to the first yield (the snapshot, the layer view, the history update) | 0.53 ms | 0.78 ms |
+| `MainScreen::draw_body` (the bar, the keys, the sidebar) | 2.2 ms | 2.5 ms |
+| `draw_history` and the `USB` text | 1.9 ms | 2.1 ms |
+
+The pad took about 125 ns for each instruction of the new draw: two
+times the 63 ns of the old draw, not the same. The XIP cache explains
+it. `draw_body` made about 21 000 flash accesses, and 7.5 % of them
+were misses (2.9 % in the old draw). The cache is 16 KB, and core 0
+uses it too. pad-screen has about 20 KB of code and 29 KB of tables.
+
+Next: shorter parts (round 7).
+
+
+## Round 7: the OLED draw in short steps (to run)
+
+Builds: this change's `inject-key` UF2 and default UF2 (`mise run
+uf2`: `pad-rp-rp2040-m1-inject-key.uf2`, `pad-rp-rp2040-m1.uf2`).
+
+The changes ([decisions](decisions.md), 2026-11-02;
+[§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02)):
+
+- `MainScreen::draw_step` draws the main screen in 12 to about 22 draw
+  steps. The firmware yields after each step. Each step is at most
+  about 2800 Cortex-M0 instructions in QEMU (3400 with a name of 16
+  characters): about 0.35 ms at the 125 ns of round 6.
+- The firmware also yields after the snapshot and the history update,
+  after the view, before the banner, and after each page compare of
+  the flush that finds no change.
+- The pixels are the same: the golden frames did not change, and a
+  test draws each main screen both ways.
+- Faster code under the steps: the icons (a transpose to columns),
+  the text measures (no `Glyph` copies, the sample inks at compile
+  time), the history update. `blit_columns` runs from RAM.
+
+The steps (QEMU, the S16, the 8 themes, a full history; min to max):
+
+| Step | Instructions |
+|---|---|
+| The clear, and the bar's fill or rule | 2050 |
+| The title's first 10 characters | 2160 to 2560 |
+| The rest of the title, and the unsaved icon | 1350 to 1400 |
+| The keys, 8 at a time (3 steps) | 1320 to 2250 |
+| Each sidebar line (4 steps) | 1270 to 2480 |
+| The history's measures, 3 entries at a time | 710 to 2250 |
+| The history's rule | 1240 to 1310 |
+| Each history entry | 640 to 2780 |
+| The `USB` text (after the last step) | 670 to 810 |
+| The banner (after a yield) | 7100 to 8000 |
+| The zen screen (after a yield) | 5200 to 5500 |
+
+Known long parts: an entry of all 16 buttons at once (about 11 500
+instructions), and the pages of an open layer or the menu (19 000 to
+39 000; the host gets a neutral report then).
+
+Sizes (RP2040 default build, against `b3034d7`): flash +2364 bytes
+(`.text` +1860, `.rodata` +80, `.data` +424). RAM +680 bytes: `.data`
++424 (`blit_columns`), `.bss` +256 (the OLED task's future keeps
+`Steps` over the yields). The largest stack frame of the draw is 3684
+bytes (3732 before); the stack-frame check passes.
+
+The manager's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us`, down and up: p95 below 1000 µs, max below 1500 µs (round 6: p95 2530 / 2430 µs). | |
 | R2 | Flash the default UF2. Check `pad:get` before and after. | The pad answers; the settings are the same. | |
 
 The owner's steps (default UF2):
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| O1 | Look at the main screen in each theme (menu, Theme). Press some keys, and hold a key with turbo. | Each theme looks as before: the bar, the keys, the sidebar, the history line with its arrows, × and count. | |
-| O2 | On the Theme page, change the bar (normal, inverted) and the sidebar style. | As before in each style. | |
-| O3 | Open the menu, a value list and the which-key page (Fn held). Make a banner (a brightness change). | As before. | |
-| O4 | Turn zen on, then off. | As before. | |
+| O1 | Look at the main screen in each theme (menu, Theme). Press some keys, and hold a key with turbo, so that the history fills. | Each theme looks as before: the bar, the keys, the sidebar, the history line with its arrows, × and count. | |
+| O2 | Mash many keys for some seconds. | No flicker, and no torn frame (a frame with a part of the old screen). | |

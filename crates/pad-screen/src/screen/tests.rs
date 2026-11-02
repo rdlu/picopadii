@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::buffer::FrameBuffer;
+use crate::font::BAR_INK;
 use crate::themes::THEMES;
 use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S13, S16};
@@ -59,7 +60,7 @@ fn every_theme_fits_without_overlap() {
         for (mode, led) in [("XInput", Led::Level(88)), ("Switch", Led::Off), ("Kbd", Led::Level(100))] {
             let v = View { mode, led, socd: SocdMode::UpPriority, pending: true, ..view(&h) };
             let mut fb = FrameBuffer::new();
-            s.draw_sidebar(&mut fb, &v).unwrap();
+            s.draw_sidebar(&mut fb, &v, 0..SIDEBAR_LINES).unwrap();
             for y in 0..HEIGHT {
                 for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
                     let inside = x >= l.sidebar_x && y >= l.bar_h && y < l.hist_top && x < WIDTH;
@@ -541,7 +542,7 @@ fn the_pending_mode_mark() {
         let l = &s.layout;
         let draw = |pending| {
             let mut fb = FrameBuffer::new();
-            s.draw_sidebar(&mut fb, &View { pending, mode: "Switch", ..view(&h) }).unwrap();
+            s.draw_sidebar(&mut fb, &View { pending, mode: "Switch", ..view(&h) }, 0..SIDEBAR_LINES).unwrap();
             fb
         };
         let (with, without) = (draw(true), draw(false));

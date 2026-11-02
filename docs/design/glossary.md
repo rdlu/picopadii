@@ -91,6 +91,8 @@ weight: 11
 | blit | To draw a small bitmap on a canvas in one call: its set bits get one colour, the others stay as they are (screen §6.8.6). |
 | column table | The columns of each glyph of a shipped font, made at compile time, bit 0 on the glyph's top row. The frame buffer draws a glyph from it (screen §6.8.6). |
 | golden frames | The hashes of the frames that the pad-screen tests draw, made by the code before a change. A change of the drawing must give the same frames (screen §6.8.6). |
+| draw step | One part of the main screen's draw that the firmware draws with no yield in it: the clear, half the title, a group of keys, a sidebar line, some history measures, the history rule, or one history entry. Core 1's other tasks run between two steps (screen §6.8.6). |
+| RAM function | A function that the firmware copies to RAM at startup and runs from there, not from the flash: its code needs no flash cache (screen §6.8.6). |
 | dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
 | rumble style | Old: the profile's `rumble_leds` (field 12, read only since 2026-10-29), now the rumble effect and its colour. |
 | rumble preview | The lights show the Rumble page's effect, colour and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |

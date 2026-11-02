@@ -146,33 +146,30 @@ impl DrawTarget for FrameBuffer {
 }
 
 impl Canvas for FrameBuffer {
-    /// Row by row: the row's bit in its page, then the byte of each set
-    /// bit's column.
+    /// Turned into columns, 16 rows at a time ([`transpose8`] on each 8 × 8
+    /// block), then drawn as [`blit_columns`](Canvas::blit_columns) does.
+    /// A row's pixels one by one took about 10 instructions each on the
+    /// Cortex-M0: an icon took about 700 (design §6.8.6).
     fn blit(&mut self, left: i32, top: i32, rows: &[u16], color: BinaryColor) -> Result<(), Infallible> {
-        let on = color.is_on();
-        for (&row, y) in rows.iter().zip(top..) {
-            if row == 0 || !(0..HEIGHT).contains(&y) {
-                continue;
-            }
-            // `y` is on the screen: not negative.
-            let page = &mut self.0[y as usize / 8];
-            let bit = 1u8 << (y & 7);
-            let mut bits = row;
-            let mut x = left;
-            while bits != 0 {
-                // A negative `x` turns into a large index: dropped too.
-                if bits & 0x8000 != 0
-                    && let Some(b) = page.get_mut(x as usize)
-                {
-                    if on {
-                        *b |= bit;
-                    } else {
-                        *b &= !bit;
+        for (block, y) in rows.chunks(16).zip((top..).step_by(16)) {
+            let all = block.iter().fold(0, |a, &r| a | r);
+            // The right half only when a row has a bit in it.
+            let halves = if all & 0x00FF == 0 { 1 } else { 2 };
+            let mut cols = [0u16; 16];
+            for (k, eight) in block.chunks(8).enumerate() {
+                for half in 0..halves {
+                    let mut bytes = [0u8; 8];
+                    for (b, &r) in bytes.iter_mut().zip(eight) {
+                        // The left half is the high byte.
+                        *b = (r >> (8 - 8 * half)) as u8;
+                    }
+                    for (c, t) in cols[8 * half..8 * half + 8].iter_mut().zip(transpose8(bytes)) {
+                        *c |= u16::from(t) << (8 * k);
                     }
                 }
-                bits <<= 1;
-                x += 1;
             }
+            // A block is at most 16 rows: the cast keeps the value.
+            self.blit_columns(left, y, block.len() as i32, &cols[..8 * halves], color)?;
         }
         Ok(())
     }
@@ -180,6 +177,12 @@ impl Canvas for FrameBuffer {
     /// A page at a time: each column's bits shifted to the row in the
     /// page, one byte per column. A bitmap in one page or two (all text
     /// and keys up to 9 rows high) is one pass over its columns.
+    ///
+    /// On the pad it runs from RAM (as embassy-rp's `ram_func`): it is
+    /// the hottest code of the draw, and the flash's cache is small and
+    /// shared with core 0 (design §6.8.6).
+    #[cfg_attr(all(target_arch = "arm", target_os = "none"), inline(never))]
+    #[cfg_attr(all(target_arch = "arm", target_os = "none"), unsafe(link_section = ".data.ram_func"))]
     fn blit_columns(
         &mut self,
         left: i32,
@@ -231,8 +234,29 @@ impl Canvas for FrameBuffer {
                     *b &= !((w >> 8) as u8);
                 }
             }
+        } else if on_screen(page) && on_screen(page + 2) {
+            // Three pages (the tall bar fonts): one pass, as for two.
+            let (upper, rest) = self.0.split_at_mut(page as usize + 1);
+            let (middle, lower) = rest.split_at_mut(1);
+            let a = upper[page as usize][x..x + n].iter_mut();
+            let triples = a.zip(&mut middle[0][x..x + n]).zip(&mut lower[0][x..x + n]).zip(cols);
+            if on {
+                for (((a, b), d), &c) in triples {
+                    let w = u32::from(c) << shift;
+                    *a |= w as u8;
+                    *b |= (w >> 8) as u8;
+                    *d |= (w >> 16) as u8;
+                }
+            } else {
+                for (((a, b), d), &c) in triples {
+                    let w = u32::from(c) << shift;
+                    *a &= !(w as u8);
+                    *b &= !((w >> 8) as u8);
+                    *d &= !((w >> 16) as u8);
+                }
+            }
         } else {
-            // Three pages, or some off the screen: one page at a time.
+            // Some pages off the screen: one page at a time.
             for k in 0..3 {
                 let down = 8 * k as u32;
                 if !on_screen(page + k) || span <= 8 * k {
@@ -251,6 +275,29 @@ impl Canvas for FrameBuffer {
         }
         Ok(())
     }
+}
+
+/// Turns an 8 × 8 bitmap from rows to columns: `rows[y]` has column 0
+/// in bit 7; the result's byte `x` is column `x`, with row 0 in bit 0.
+/// The 32-bit transpose of Hacker's Delight (7-3), in about 40
+/// instructions on the Cortex-M0.
+fn transpose8(rows: [u8; 8]) -> [u8; 8] {
+    // The rows bottom up, so that row 0 ends in bit 0 of each column.
+    let word = |a: usize| u32::from_be_bytes([rows[7 - a], rows[6 - a], rows[5 - a], rows[4 - a]]);
+    let (mut x, mut y) = (word(0), word(4));
+    let mut t = (x ^ (x >> 7)) & 0x00AA_00AA;
+    x ^= t ^ (t << 7);
+    t = (y ^ (y >> 7)) & 0x00AA_00AA;
+    y ^= t ^ (t << 7);
+    t = (x ^ (x >> 14)) & 0x0000_CCCC;
+    x ^= t ^ (t << 14);
+    t = (y ^ (y >> 14)) & 0x0000_CCCC;
+    y ^= t ^ (t << 14);
+    let hi = (x & 0xF0F0_F0F0) | ((y >> 4) & 0x0F0F_0F0F);
+    let lo = ((x << 4) & 0xF0F0_F0F0) | (y & 0x0F0F_0F0F);
+    let [a, b, c, d] = hi.to_be_bytes();
+    let [e, f, g, h] = lo.to_be_bytes();
+    [a, b, c, d, e, f, g, h]
 }
 
 /// A short UTF-8 string on the stack. Writes past the end are cut at a
@@ -362,6 +409,20 @@ mod tests {
                     fast.blit_columns(left, top, height, &c[..n], color).unwrap();
                     slow.blit_columns(left, top, height, &c[..n], color).unwrap();
                     assert!(fast == slow.0, "columns {n} at ({left}, {top}) {color:?}");
+                }
+            }
+        }
+    }
+
+    /// The transpose puts row `y`, column `x` in bit `y` of byte `x`.
+    #[test]
+    fn transpose8_turns_rows_into_columns() {
+        for seed in 0u32..200 {
+            let rows: [u8; 8] = core::array::from_fn(|i| (seed.wrapping_mul(2_654_435_761) >> (i * 3)) as u8);
+            let cols = transpose8(rows);
+            for (y, row) in rows.iter().enumerate() {
+                for (x, col) in cols.iter().enumerate() {
+                    assert_eq!(row >> (7 - x) & 1, col >> y & 1, "{rows:?} ({x}, {y})");
                 }
             }
         }

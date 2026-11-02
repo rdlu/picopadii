@@ -20,6 +20,13 @@ pub const LAST: char = '~';
 /// The number of ASCII glyphs in a font.
 pub const ASCII: usize = LAST as usize - FIRST as usize + 1;
 
+/// The ink a bar may have (capitals, digits, descenders): the bars keep
+/// room for it ([`Font::bar_ink`]).
+pub const BAR_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*";
+/// The ink every label may have (capitals, digits, signs, descenders)
+/// ([`Font::label_ink`]).
+pub const LABEL_INK: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
+
 /// The eight arrows the history line uses, in table order.
 pub const ARROWS: [char; 8] = ['←', '↑', '→', '↓', '↖', '↗', '↘', '↙'];
 
@@ -103,11 +110,16 @@ impl GlyphRef {
 /// one `u16` per column, bit 0 the top row. Made at compile time from
 /// the font's bitmap ([`crate::fonts::columns`]), so that a glyph goes
 /// into the frame buffer a column at a time, not a pixel at a time.
+/// With them, the ink of the two sample texts that the pages measure
+/// each frame ([`Font::bar_ink`], [`Font::label_ink`]).
 #[derive(Debug)]
 pub struct FontColumns {
     /// Where glyph `i` starts in `cols`; one more entry for the end.
     pub start: &'static [u16],
     pub cols: &'static [u16],
+    /// [`Font::ink`] of [`BAR_INK`] and of [`LABEL_INK`].
+    pub bar_ink: (i8, i8),
+    pub label_ink: (i8, i8),
 }
 
 impl FontColumns {
@@ -135,6 +147,28 @@ const fn column(bitmap: &[u8], g: &Glyph, x: usize) -> u16 {
         y += 1;
     }
     out
+}
+
+/// [`Font::ink`] of an ASCII `text`, at compile time.
+pub const fn ascii_ink(f: &Font, text: &str) -> (i8, i8) {
+    let (mut up, mut down) = (0i8, 0i8);
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        assert!(bytes[i] >= FIRST as u8 && bytes[i] <= LAST as u8, "ASCII only");
+        let g = &f.glyphs[(bytes[i] - FIRST as u8) as usize];
+        if g.height() > 0 {
+            let top = g.y_off + g.height() as i8;
+            if top > up {
+                up = top;
+            }
+            if -g.y_off > down {
+                down = -g.y_off;
+            }
+        }
+        i += 1;
+    }
+    (up, down)
 }
 
 /// The number of columns of all of `f`'s glyphs.
@@ -212,6 +246,17 @@ impl Font {
         }
     }
 
+    /// Calls `f` with the metrics of the glyph for `c`, by reference: a
+    /// [`Glyph`] copy is a `memcpy` call on the Cortex-M0 (design
+    /// §6.8.6), and the width and ink take one for each character.
+    #[inline]
+    fn with_metrics<R>(&self, c: char, f: impl FnOnce(&Glyph) -> R) -> R {
+        match self.at(c) {
+            At::Table(i) => f(&self.glyphs[i]),
+            At::Builtin(i) => f(&self.builtin_arrow(i).glyph),
+        }
+    }
+
     #[inline]
     fn glyph_at(&self, at: At) -> GlyphRef {
         match at {
@@ -239,20 +284,39 @@ impl Font {
 
     /// The pen advance of `text`.
     pub fn width(&self, text: &str) -> i32 {
-        text.chars().map(|c| self.glyph(c).glyph.advance as i32).sum()
+        text.chars().map(|c| self.with_metrics(c, |g| g.advance as i32)).sum()
     }
 
     /// The ink extent of `text`: (pixels above the baseline, pixels below).
     pub fn ink(&self, text: &str) -> (i32, i32) {
         let (mut up, mut down) = (0, 0);
         for c in text.chars() {
-            let g = self.glyph(c).glyph;
-            if g.height() > 0 {
-                up = up.max(g.y_off as i32 + g.height() as i32);
-                down = down.max(-(g.y_off as i32));
-            }
+            self.with_metrics(c, |g| {
+                if g.height() > 0 {
+                    up = up.max(g.y_off as i32 + g.height() as i32);
+                    down = down.max(-(g.y_off as i32));
+                }
+            });
         }
         (up, down)
+    }
+
+    /// [`ink`](Self::ink) of [`BAR_INK`]: from the table of a shipped
+    /// font. The pages take it each frame, and the 63 characters cost
+    /// about 2000 instructions on the Cortex-M0 (design §6.8.6).
+    pub fn bar_ink(&self) -> (i32, i32) {
+        match crate::fonts::columns(self) {
+            Some(t) => (i32::from(t.bar_ink.0), i32::from(t.bar_ink.1)),
+            None => self.ink(BAR_INK),
+        }
+    }
+
+    /// [`ink`](Self::ink) of [`LABEL_INK`], as [`bar_ink`](Self::bar_ink).
+    pub fn label_ink(&self) -> (i32, i32) {
+        match crate::fonts::columns(self) {
+            Some(t) => (i32::from(t.label_ink.0), i32::from(t.label_ink.1)),
+            None => self.ink(LABEL_INK),
+        }
     }
 
     /// The capitals' height: the rows of `H` above the baseline (a flat
@@ -272,12 +336,13 @@ impl Font {
         let mut x = 0;
         let mut span: Option<(i32, i32)> = None;
         for c in text.chars() {
-            let g = self.glyph(c).glyph;
-            if g.width() > 0 {
-                let (a, b) = (x + g.x_off as i32, x + g.x_off as i32 + g.width() as i32);
-                span = Some(span.map_or((a, b), |(l, r)| (l.min(a), r.max(b))));
-            }
-            x += g.advance as i32;
+            self.with_metrics(c, |g| {
+                if g.width() > 0 {
+                    let (a, b) = (x + g.x_off as i32, x + g.x_off as i32 + g.width() as i32);
+                    span = Some(span.map_or((a, b), |(l, r)| (l.min(a), r.max(b))));
+                }
+                x += g.advance as i32;
+            });
         }
         (span, x)
     }
@@ -292,14 +357,22 @@ impl Font {
         let mut x = pen.x;
         for c in text.chars() {
             let at = self.at(c);
-            let r = self.glyph_at(at);
-            let g = r.glyph;
+            // The metrics by reference: no copy ([`Self::with_metrics`]).
+            let builtin;
+            let g = match at {
+                At::Table(i) => &self.glyphs[i],
+                At::Builtin(i) => {
+                    builtin = self.builtin_arrow(i).glyph;
+                    &builtin
+                }
+            };
             let h = g.height() as usize;
             let (left, top) = (x + g.x_off as i32, pen.y - g.y_off as i32 - h as i32);
             match (at, table) {
                 (At::Table(i), Some(t)) => target.blit_columns(left, top, h as i32, t.glyph(i), color)?,
                 (At::Builtin(i), _) => target.blit_columns(left, top, h as i32, &BUILTIN_COLUMNS[i], color)?,
                 (At::Table(_), None) => {
+                    let r = self.glyph_at(at);
                     let mut rows = [0u16; 15];
                     for (y, row) in rows[..h].iter_mut().enumerate() {
                         *row = r.row(y as u32);
