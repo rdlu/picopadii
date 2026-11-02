@@ -34,8 +34,8 @@ use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
     Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, Hello,
-    HelloHead, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart, RestartTarget,
-    Revert, Save, SectionRef, SetMode,
+    HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart,
+    RestartTarget, Revert, Save, SectionRef, SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -533,6 +533,20 @@ impl<T: Ep0> Client<T> {
             Ok(Incoming::Reply(_, Reply::Events(b))) => Ok(b),
             Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
             other => Err(unexpected("Events", &other)),
+        }
+    }
+
+    /// `InputState` (direct read): the held keys and the report's buttons
+    /// and D-pad now, to resync after a gap in the events.
+    pub fn input_state(&mut self, info: &PadInfo) -> Result<InputStateReply, ClientError> {
+        if !info.has(Cap::Reads) {
+            return Err(ClientError::NoCap(Cap::Reads));
+        }
+        let f = self.dev.control_in(setup_in(Ep0Op::InputState))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::InputState(s))) => Ok(s),
+            Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
+            other => Err(unexpected("InputState", &other)),
         }
     }
 

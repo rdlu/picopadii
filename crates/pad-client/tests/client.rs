@@ -109,6 +109,11 @@ impl Ep0 for Pad {
                     _ => "21-choice-list-unknown-kind.rep.cbor",
                 }),
             )),
+            Ep0Op::Events(e) => {
+                assert_eq!(e.since, 0);
+                Ok(frame(Header::reply(0, 0), &fixture("04-events.rep.cbor")))
+            }
+            Ep0Op::InputState => Ok(frame(Header::reply(0, 0), &fixture("05-input-state.rep.cbor"))),
             Ep0Op::Collect { seq } => {
                 let last = self.submitted.last().expect("a Collect after a Submit");
                 let h = Header::from_bytes(last[..HEADER_LEN].try_into().unwrap());
@@ -510,4 +515,22 @@ fn list_choices_reads_the_golden_replies() {
     assert_eq!((none.total, none.entries.len()), (0, 0));
     let old = PadInfo { caps: vec![], ..i };
     assert!(matches!(c.list_choices(&old, 0, 0), Err(ClientError::NoCap(Cap::Choices))));
+}
+
+/// `Events` and `InputState` decode the golden replies.
+#[test]
+fn events_and_input_state_read_the_fixtures() {
+    let mut c = Client::new(Pad::default());
+    let b = c.events(&info(), 0).unwrap();
+    assert!(!b.events.is_empty());
+    let s = c.input_state(&info()).unwrap();
+    // pad-proto's decode of the golden frame, not the client's.
+    let f = frame(Header::reply(0, 0), &fixture("05-input-state.rep.cbor"));
+    let Ok(pad_proto::Incoming::Reply(_, pad_proto::Reply::InputState(want))) = pad_proto::decode_reply_frame(&f)
+    else {
+        panic!("the fixture is an InputState reply")
+    };
+    assert_eq!(s, want);
+    let ops: Vec<_> = c.dev.setups.iter().map(|s| Ep0Op::parse(s).unwrap()).collect();
+    assert_eq!(ops, [Ep0Op::Events(pad_proto::msg::Events { since: 0 }), Ep0Op::InputState]);
 }
