@@ -28,6 +28,7 @@
 //! command line and the text. All the encoding is pad-proto's, the
 //! validation pad-config's.
 
+pub mod events;
 pub mod find;
 pub mod game;
 pub mod global;

@@ -12,6 +12,24 @@
 //! by `pad_core::latency` and documented in `docs/spike-m0.md` ("Measure
 //! stats request").
 
+/// `inject-key` (a test build): the S16's B1 (GPIO 6, `board.toml`) is
+/// down for 40 ms in each 137 ms. Core 0 adds it to the pins it reads, so
+/// the press goes through the debounce, the events and the LEDs as a real
+/// one. 137 ms drifts against the 1 ms scan and the LED and OLED frames.
+/// Without the feature: no pins.
+#[inline]
+pub fn injected_pins(now_us: u64) -> u64 {
+    #[cfg(feature = "inject-key")]
+    {
+        if now_us % 137_000 < 40_000 { 1 << 6 } else { 0 }
+    }
+    #[cfg(not(feature = "inject-key"))]
+    {
+        let _ = now_us;
+        0
+    }
+}
+
 #[cfg(feature = "measure")]
 pub use imp::*;
 #[cfg(not(feature = "measure"))]

@@ -155,3 +155,45 @@ with a 1 ms timeout, so the kernel cancels it in its data stage, then
 | R2 | `443394b3afd1` | pass: 300 tries, 294 `Hello` cut, every `Status` answered |
 | R3 | `443394b3afd1`, after R2 | pass: `padctl hello`, `status` and `get global` decode as before |
 
+## Round 5: why queued_us is late (measured, no fix yet)
+
+Builds: `inject-key` test builds of `b1a1f7c` (2026-11-02), with local
+experiments that are not in git. In `inject-key`, B1 goes down for
+40 ms in each 137 ms by itself (`measure::injected_pins`). `padctl
+events --seconds 20` reads the events and sums up `queued_us`. No one
+touched the pad. Each row is about 145 down and 145 up edges.
+
+| Step | Build | `queued_us`, down: median / p95 / max | over 1 ms (down + up) |
+|---|---|---|---|
+| Q1 | as `main` | 238 / 6382 / 8921 µs | 101 of 291 |
+| Q2 | no LED task | 281 / 8539 / 9995 µs | 126 of 292 |
+| Q3 | no OLED task | 97 / 124 / 229 µs | 0 of 292 |
+| Q4 | OLED: draws, sends no frame | 242 / 7458 / 9798 µs | 106 of 292 |
+| Q5 | OLED: sends a full frame, does not draw | 204 / 456 / 1679 µs | 5 of 291 |
+
+So the OLED task's draw holds core 1, and the events task waits behind
+it (core 1's tasks share one cooperative executor).
+
+Q6 timed the parts of the main screen's draw on the pad (the largest
+value between two edges, about 73 samples each):
+
+| Part | Median | Max |
+|---|---|---|
+| The whole draw | 13.0 ms | 13.3 ms |
+| The history update | 0.68 ms | 1.03 ms |
+| `MainScreen::draw` (bar, keys, sidebar, history line) | 11.8 ms | 12.1 ms |
+| The `USB` text | 0.35 ms | 0.46 ms |
+
+A frame is 20 ms, so the main screen keeps core 1 busy for about 65 %
+of the time. On the host, the same draw sets about 1400 pixels: about
+8 µs (1000 cycles) for each pixel on the pad.
+
+Q7 read the XIP cache counters around each draw: about 265 000
+accesses and 7400 misses (2.9 %) in 11.3 ms, for both cores. The misses
+explain about a third of the time. The rest is the draw code: the
+per-pixel iterator chains of the fonts and the key shapes.
+
+Next: a faster draw with the same pixels (golden frame buffers for each
+theme), then Q1 again. Cutting the draw into parts with a yield between
+them is a second guard.
+

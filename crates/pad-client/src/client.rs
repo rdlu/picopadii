@@ -33,9 +33,9 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
-    Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, Hello, HelloHead, LedPresetList,
-    ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart, RestartTarget, Revert, Save, SectionRef,
-    SetMode,
+    Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, Hello,
+    HelloHead, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart, RestartTarget,
+    Revert, Save, SectionRef, SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -519,6 +519,20 @@ impl<T: Ep0> Client<T> {
             Ok(Incoming::Reply(_, Reply::ListProfiles(l))) => Ok(l),
             Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
             other => Err(unexpected("ListProfiles", &other)),
+        }
+    }
+
+    /// `Events { since }` (direct read): the events from `since` on, at
+    /// most one batch. `more` says that more wait.
+    pub fn events(&mut self, info: &PadInfo, since: u16) -> Result<EventBatch, ClientError> {
+        if !info.has(Cap::Reads) {
+            return Err(ClientError::NoCap(Cap::Reads));
+        }
+        let f = self.dev.control_in(setup_in(Ep0Op::Events(Events { since })))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::Events(b))) => Ok(b),
+            Ok(Incoming::Reply(_, Reply::Error(e))) => Err(ClientError::Refused(Box::new(e))),
+            other => Err(unexpected("Events", &other)),
         }
     }
 

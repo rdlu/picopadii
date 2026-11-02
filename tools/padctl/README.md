@@ -41,6 +41,19 @@ global.default_mode: learn mode is for one boot only`); `learn
 --one-boot` is taken. `set global default_mode=learn` is refused by
 padctl before it sends anything.
 
+## The input events
+
+`padctl events [--seconds N]` reads the pad's events every 10 ms for N
+seconds (10 by default) and prints each one. Then it sums up
+`queued_us` (design §8.10) for the down edges and the up edges apart:
+the count, the median, the 95th percentile, the maximum, and how many
+are over 1000 µs. It only reads. A pad built before 2026-11-02 sends no
+`queued_us`.
+
+With the `inject-key` test build (`tools/build-uf2.sh`), B1 goes down
+and up by itself, so this needs no hands. Do not use that build as a
+controller: it sends the presses to the host too.
+
 ## The global settings
 
 `get global` reads the Global section (`GetSection(Global)`, in parts)

@@ -342,7 +342,7 @@ async fn input_task(
         }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
-        let sample = pipeline.debounce(read_pins(), now);
+        let sample = pipeline.debounce(PinSample(read_pins().0 | measure::injected_pins(now)), now);
         let close = keys.is_open() && config_service::layer_close();
         let pass = keys.update(sample, now, close);
         pipeline.map_keys(&pass, now, &pin_map, &shift_map, &mut frame);

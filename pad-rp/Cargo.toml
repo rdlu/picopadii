@@ -55,6 +55,9 @@ measure = []
 # Injected presses: a virtual MISC1 press every ~20 ms at a random moment,
 # timed until the host takes it.
 inject = ["measure"]
+# A test build: B1 goes down and up by itself (measure::injected_pins),
+# to time the input events' queued_us with no hands (2026-11-02).
+inject-key = []
 # The settings storage test (docs/m2-plan.md part B): S2 + A2 held for 1 s
 # saves a counter record (key 0xFFFE, never a schema key) through the
 # save hand-off. The profile bar shows the

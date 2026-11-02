@@ -37,7 +37,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{game, preset, profile, status};
+use padctl::{events, game, preset, profile, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -45,6 +45,8 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "usage: padctl [--sys DIR] <command>
   hello                       the pad's model, firmware build and mode
   status                      every Status field: the unsaved sections, the next restart's mode
+  events [--seconds N]        read the events for N seconds (default 10), then sum up queued_us
+                              for the down and the up edges (only reads)
   mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput-plus, switch-pro,
                               switch2-pro, xinput, hid, keyboard, switch or learn (one boot only);
                               --one-boot: for the next boot only
@@ -432,12 +434,38 @@ fn revert(sys: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `events`: reads the events each 10 ms for `secs`, prints them, and
+/// sums up `queued_us`.
+fn events(sys: &Path, secs: f64) -> Result<(), String> {
+    let mut f = find_pad(sys)?;
+    let mut since = f.client.status().map_err(|e| format!("Status: {e}"))?.event_seq;
+    let (mut down, mut up) = (events::Queued::default(), events::Queued::default());
+    let end = std::time::Instant::now() + Duration::from_secs_f64(secs);
+    while std::time::Instant::now() < end {
+        let b = f.client.events(&f.info, since).map_err(|e| format!("Events: {e}"))?;
+        for e in b.events.iter() {
+            println!("{}", events::line(e.seq, e.time_us, e.kind.as_ref()));
+            if let Some(pad_proto::msg::EventKind::Input(i)) = &e.kind {
+                if i.down { down.add(i) } else { up.add(i) }
+            }
+        }
+        since = b.next;
+        if !b.more {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    println!("queued_us, down edges: {}", down.summary());
+    println!("queued_us, up edges:   {}", up.summary());
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let mut sys = PathBuf::from(find::SYS_USB);
     let mut wait = Duration::from_secs(5);
     let mut opts = global::SetOptions { save: true, force: false };
     let mut create = false;
     let mut one_boot = false;
+    let mut seconds = 10.0;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -447,6 +475,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 let s: f64 = it.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?;
                 wait = Duration::from_secs_f64(s.max(0.0));
             }
+            "--seconds" => seconds = it.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?,
             "--force" => opts.force = true,
             "--no-save" => opts.save = false,
             "--new" => create = true,
@@ -463,6 +492,7 @@ fn run(args: &[String]) -> Result<(), String> {
     match words.as_slice() {
         ["hello"] => hello(&sys),
         ["status"] => show_status(&sys),
+        ["events"] => events(&sys, seconds),
         ["mode", mode] => set_mode(&sys, mode, one_boot),
         ["bootsel"] => restart(&sys, RestartTarget::Bootsel, wait),
         ["restart"] => restart(&sys, RestartTarget::Pad, wait),
