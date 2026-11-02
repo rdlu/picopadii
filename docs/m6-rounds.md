@@ -38,7 +38,7 @@ The gamepadii session's checks (pinned at `c6c35bf`):
 Before the fix, the same 40 runs gave "error 0" (about 2 in 8) and
 4 × `103`.
 
-## Round 2: the pad's name
+## Round 2: the pad's name (pass)
 
 Build: `443394b` (2026-11-02), the default UF2 (with round 4).
 
@@ -61,19 +61,22 @@ gamepadii session is not in a live test on the pad.
 
 The owner's steps:
 
-| Step | What to do | What to expect |
-|---|---|---|
-| N1 | `mise run pad:hello` (or `padctl hello`) | `name: Haute42 S16 9AB9` |
-| N2 | `padctl get global` | `name  not set (model + short serial)  default` |
-| N3 | `padctl set global "name=Pad do Rodrigo"` (it saves) | The OLED shows the PC-change banner. `padctl get global`: `name "Pad do Rodrigo" set` |
-| N4 | `padctl hello`, with no re-plug | `name: Pad do Rodrigo` |
-| N5 | Unplug the pad and plug it in again with no key held | The splash shows `Pad do Rodrigo` for a second, then the main screen |
-| N6 | Plug in with B3 held (HID), then `lsusb -v -d 1209:0001 \| grep iProduct` | `iProduct 2 Pad do Rodrigo` |
-| N7 | Plug in with R1 held (XInput++), then `lsusb -v -d 1209:0005 \| grep iProduct` | `iProduct 2 Pad do Rodrigo` |
-| N8 | Plug in with B2 held (XInput), then `lsusb -v -d 045e:028e \| grep iProduct` | `iProduct 2 Controller`: a borrowed identity keeps its string |
-| N9 | `padctl set global name=` | `padctl hello`: `name: Haute42 S16 9AB9`; `get global`: `name ... default` |
-| N10 | Plug in again with no key held | The splash shows `Haute42 S16 9AB9` |
-| N11 | `padctl set global "name=O pad arcade do Rodrigo!!"` (25 bytes) | padctl refuses it: `name: longer than 24 bytes`; nothing is sent |
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| N1 | `mise run pad:hello` (or `padctl hello`) | `name: Haute42 S16 9AB9` | pass |
+| N2 | `padctl get global` | `name  not set (model + short serial)  default` | pass |
+| N3 | `padctl set global "name=Pad do Rodrigo"` (it saves) | The OLED shows the PC-change banner. `padctl get global`: `name "Pad do Rodrigo" set` | pass: the banner shows |
+| N4 | `padctl hello`, with no re-plug | `name: Pad do Rodrigo` | pass |
+| N5 | Unplug the pad and plug it in again with no key held | The splash shows `Pad do Rodrigo` for a second, then the main screen | pass |
+| N6 | Plug in with B3 held (HID), then `lsusb -v -d 1209:0001 \| grep iProduct` | `iProduct 2 Pad do Rodrigo` | pass: `iProduct 2 Pad do Rodrigo` |
+| N7 | Plug in with R1 held (XInput++), then `lsusb -v -d 1209:0005 \| grep iProduct` | `iProduct 2 Pad do Rodrigo` | pass: `iProduct 2 Pad do Rodrigo` |
+| N8 | Plug in with B2 held (XInput), then `lsusb -v -d 045e:028e \| grep iProduct` | `iProduct 2 Controller`: a borrowed identity keeps its string | pass: `iProduct 2 Controller` |
+| N9 | `padctl set global name=` | `padctl hello`: `name: Haute42 S16 9AB9`; `get global`: `name ... default` | pass |
+| N10 | Plug in again with no key held | The splash shows `Haute42 S16 9AB9` | pass; XInput++ at plug-in |
+| N11 | `padctl set global "name=O pad arcade do Rodrigo!!"` (25 bytes) | padctl refuses it: `name: longer than 24 bytes`; nothing is sent | pass |
+
+The settings are the same after the round (`pad:get`). The name is
+not set again at the end.
 
 ## Round 3: held keys over a profile change; queued_us
 
