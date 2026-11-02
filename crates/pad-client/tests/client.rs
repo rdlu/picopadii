@@ -316,6 +316,23 @@ fn a_stalled_submit_reads_why_and_retries_while_busy() {
 }
 
 #[test]
+fn another_hosts_result_after_a_stall_is_busy() {
+    // Another host's request ended between the stall and the Status read:
+    // 0 (its success) and 200 (its refusal) are not this Submit's.
+    let pad = Pad {
+        submit: [Err(TransportError::Stall), Err(TransportError::Stall), Ok(())].into(),
+        status: [Ok(status_frame(0)), Ok(status_frame(Code::Invalid as u16))].into(),
+        collect: [Step::Reply("17-restart.rep.cbor")].into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let r = c.restart(&info(), RestartTarget::Pad, &mut Seq::new(1));
+    assert!(matches!(r, Ok(Restarted::Done(_))), "{r:?}");
+    assert_eq!(c.dev.pauses, 2);
+    assert_eq!(c.dev.submitted.len(), 1);
+}
+
+#[test]
 fn a_submit_that_fails_otherwise_is_a_transport_error() {
     // Only a stall makes the client read Status.
     let pad = Pad { submit: [Err(TransportError::Disconnected)].into(), ..Pad::default() };

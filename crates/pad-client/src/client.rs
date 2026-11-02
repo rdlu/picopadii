@@ -520,27 +520,36 @@ impl<T: Ep0> Client<T> {
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.
+    ///
+    /// `Status.last_result` is one value for all hosts. Between the stall
+    /// and the `Status` read, another host's request can end and write its
+    /// result there (often 0). A code that a Submit stall cannot have is
+    /// that case: the pad did not take the frame, so submit it again.
     fn submit(&mut self, frame: &[u8]) -> Result<(), ClientError> {
         for _ in 0..TRIES {
             match self.dev.control_out(setup_submit(frame), frame) {
                 Ok(()) => return Ok(()),
                 Err(TransportError::Stall) => {
                     let code = self.status()?.last_result;
-                    if code == Code::Busy as u16 {
+                    // Busy, or another host's result: again.
+                    let Some(c) = Code::from_u16(code).filter(|&c| is_final_refusal(c)) else {
                         self.dev.pause();
                         continue;
-                    }
-                    let mut err = pad_proto::Error { code, text: None, path: None, confirm_token: None };
-                    if let Some(c) = Code::from_u16(code) {
-                        err = pad_proto::Error::with_text(c);
-                    }
-                    return Err(ClientError::Refused(Box::new(err)));
+                    };
+                    return Err(ClientError::Refused(Box::new(pad_proto::Error::with_text(c))));
                 }
                 Err(e) => return Err(e.into()),
             }
         }
         Err(ProtocolError::StayedBusy.into())
     }
+}
+
+/// The codes other than `300 Busy` that a stalled Submit puts in
+/// `Status.last_result` (the pad's `control_out`, design §8.11):
+/// a refused header or a bad length.
+fn is_final_refusal(c: Code) -> bool {
+    matches!(c, Code::NoSession | Code::BadToken | Code::BadSeq | Code::TooLarge | Code::BadFrame)
 }
 
 /// A reply of another kind than `to` expects.

@@ -18,6 +18,17 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-02
+
+**After a stalled Submit, a code that a stall cannot have means "ask again"** (gamepadii report)
+
+`Status.last_result` is one value for all hosts. With 8 hosts at once,
+another host's request ended between a stall and the `Status` read, so
+a host saw `0` and reported "error 0". pad-client now takes only `100`,
+`101`, `102`, `109` and `501` as a refusal (and `300` as busy), and submits again on any
+other code. The pad does not change.
+([§8.11](design/control-channel.md#811-the-transport-in-m2-2026-10-26))
+
 ## 2026-10-30
 
 **M6's order: the PS3, the Xbox 360, the PS4, the Xbox One, the PS5** (owner)

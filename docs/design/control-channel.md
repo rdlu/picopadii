@@ -1078,7 +1078,10 @@ not spelled out in one place:
 4. Submit (OUT, `wIndex 0x7020`, `wLength` the frame length) of
    `[token, seq, 0]` + `[17, {0: into}]`, seq from `Seq::new(random)`.
    A stall means refused: `Status.last_result` says why; `300` means
-   ask again.
+   ask again. `last_result` is one value for all hosts: another host's
+   request can end between the stall and the `Status` read. A code that
+   a stalled Submit cannot have (a code other than `100`, `101`, `102`,
+   `109`, `300` and `501`, for example `0`) is that case: ask again.
 5. Collect (IN, `wIndex 0x7021`, `wValue` the seq, `wLength` 512) until
    the frame is not Pending and `Header::answers` the request; another
    client's frame means submit the same bytes again. With `wLength`
