@@ -20,6 +20,17 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
+**The OLED draw is faster, and it yields to core 1's other tasks** (builder)
+
+The main screen's draw held core 1 for 13 ms in each 20 ms frame, and
+the input events waited behind it (M6 round 5). pad-screen now writes
+the frame buffer's page bytes from tables made at compile time, with
+the same pixels (golden frames): about 6 times fewer instructions. The
+draw lets the other tasks run after the history update and before the
+history line, so that no part holds core 1 for more than about 1 ms.
+The cost is about 17 KB of flash.
+([§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02))
+
 **embassy-rp is patched for an abandoned EP0 transfer** (owner)
 
 One EP0 IN transfer that the host gave up stopped EP0 until a re-plug

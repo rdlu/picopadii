@@ -359,7 +359,11 @@ impl Main {
     /// main screen, or the open layer's page; a message over either.
     /// Returns true for a dark frame (zen off, nothing over it): nothing
     /// is drawn, and the panel goes off ([`Panel`]).
-    fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
+    ///
+    /// The main screen takes about 2 ms of core 1. Core 1's other tasks
+    /// (the input events, the config service) run between its parts: no
+    /// part is longer than about 1 ms (design §6.8.6).
+    async fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
         let s = snapshot::take();
         let lv = config_service::layer_view();
         let style = s.config.style;
@@ -377,6 +381,8 @@ impl Main {
             Some(_) => self.history.update_counted(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0), &s.presses),
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
+        // The pad measured 0.7 ms up to here (round 6 of M6).
+        embassy_futures::yield_now().await;
 
         // The active profile, from core 1's config service.
         let settings = s.config.settings;
@@ -446,7 +452,10 @@ impl Main {
                 let _ = fb.clear(BinaryColor::Off);
             }
             None => {
-                let _ = self.screen.draw(fb, &view);
+                // In two parts, with the other tasks between them.
+                let _ = self.screen.draw_body(fb, &view);
+                embassy_futures::yield_now().await;
+                let _ = self.screen.draw_history(fb, view.history, theme.held, pad_screen::HEIGHT);
 
                 // The USB state, at the right end of the profile bar: the
                 // main screen has no slot for it, and the rounds check it.
@@ -900,7 +909,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
                 draw_splash(&mut fb, &found, &main.screen.theme, name);
                 false
             } else {
-                main.draw(&mut fb)
+                main.draw(&mut fb).await
             };
             let drawn = Instant::now();
             // Dark: no frames, the panel off; back: the frame, then on.

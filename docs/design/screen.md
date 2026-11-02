@@ -595,3 +595,60 @@ of the widest glyph. A character outside ASCII draws as `?`.
 M0: smoke test (the I2C pins, SSD1306 or SH1106, the pressed keys). M1:
 this main screen, simple. M2: the layers' screens and the small menu. M3: the polished
 main screen. M4: the full menu, splash, saver ([roadmap](../roadmap.md)).
+
+### 6.8.6 How the frame buffer is drawn (2026-11-02)
+
+The frame buffer has the panel's layout: 8 pages of 128 bytes, each
+byte one column of 8 rows. pad-screen draws on a **canvas** (the trait
+`Canvas`): an embedded-graphics draw target with two blits.
+
+- `blit` draws rows of up to 16 bits: the icons, the marks.
+- `blit_columns` draws columns of up to 16 bits: the glyphs and the
+  key shapes. The frame buffer shifts each column into its page and
+  writes one byte for each page, or two bytes when the bitmap crosses a
+  page edge.
+- `fill_solid` writes a whole page byte for each column: the bar, the
+  rules (`hline`), the frames, the clear.
+
+The bits come from tables made at compile time:
+
+- A **column table** for each shipped font: the columns of each glyph,
+  bit 0 on the glyph's top row (`fonts::columns`). A font that is not
+  shipped (a BDF font of the preview) uses the rows of its glyphs.
+- The columns of each key shape and state (`Shape::drawn`).
+
+The default `blit` and `blit_columns` draw pixel by pixel through
+`draw_iter`. The preview's image uses them, so the preview checks the
+same bits through the slow path. The history line measures each entry
+once (width, cut, ink) and draws its text in pieces, with no copy and
+no `core::fmt`.
+
+**Tests.** A golden test (`golden.rs`) draws 9272 frames: each theme,
+the S16 and the S13, each name set, the four bar and sidebar styles,
+the histories (empty, short, turbo, long, all buttons, all 32 keys)
+and the other pages (zen, banner, text page, which-key). It compares a
+hash of each group of frames with `golden-frames.txt`. The per-pixel
+code before this change made that file. Other tests compare each blit,
+each glyph and each key shape with the per-pixel drawing.
+
+**Cost.** The main screen (its draw and the `USB` text), mean of the
+8 themes:
+
+| Measure | Before | After |
+|---|---|---|
+| Host, release (x86-64) | 7.68 µs | 1.19 µs |
+| Cortex-M0 instructions (QEMU) | 186 700 | 30 800 |
+| Of it, the history line | – | 13 900 |
+| On the pad (M6 round 5) | 11.8 ms | to measure (round 6) |
+
+Before, the pad took about 63 ns for each instruction (about 8
+cycles: XIP cache misses and the shared flash). At that rate the new
+draw takes about 2 ms; with a smaller part of misses it takes less.
+Thus the firmware lets core 1's other tasks run in the draw
+(`yield_now`): after the history update, and between the body
+(`MainScreen::draw_body`: the bar, the keys, the sidebar) and the
+history line. Each part is about 15 000 instructions, at most about
+1 ms on the pad. The `probe` build's draw time includes the time of
+the other tasks in these yields.
+
+The tables cost about 17 KB of flash in the RP2040 build.

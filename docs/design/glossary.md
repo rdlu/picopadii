@@ -87,6 +87,10 @@ weight: 11
 | theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
 | value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble effect and colour, the theme). It shows every value of the row; A or Start picks one and keeps it at once (2026-10-29; screen §6.8.3). |
 | group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save and the layers' entries are not groups. |
+| canvas | A target that pad-screen draws on (the trait `Canvas`): an embedded-graphics draw target that also takes bitmaps of rows or columns. The frame buffer writes them a page byte at a time (screen §6.8.6). |
+| blit | To draw a small bitmap on a canvas in one call: its set bits get one colour, the others stay as they are (screen §6.8.6). |
+| column table | The columns of each glyph of a shipped font, made at compile time, bit 0 on the glyph's top row. The frame buffer draws a glyph from it (screen §6.8.6). |
+| golden frames | The hashes of the frames that the pad-screen tests draw, made by the code before a change. A change of the drawing must give the same frames (screen §6.8.6). |
 | dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
 | rumble style | Old: the profile's `rumble_leds` (field 12, read only since 2026-10-29), now the rumble effect and its colour. |
 | rumble preview | The lights show the Rumble page's effect, colour and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |

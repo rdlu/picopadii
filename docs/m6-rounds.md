@@ -197,3 +197,47 @@ Next: a faster draw with the same pixels (golden frame buffers for each
 theme), then Q1 again. Cutting the draw into parts with a yield between
 them is a second guard.
 
+
+## Round 6: a faster OLED draw (to run)
+
+Builds: this change's `inject-key` UF2 and default UF2 (`mise run
+uf2`: `pad-rp-rp2040-m1-inject-key.uf2`, `pad-rp-rp2040-m1.uf2`).
+
+The changes ([decisions](decisions.md), 2026-11-02;
+[§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02)):
+
+- pad-screen writes the frame buffer's page bytes: the glyphs and the
+  key shapes from tables made at compile time, the fills a byte at a
+  time. The pixels are the same: 9272 golden frames, made by the code
+  before the change, and all 1260 screen-preview images.
+- The main screen takes about 6 times fewer instructions: 30 800 for
+  each frame against 186 700 (Cortex-M0 in QEMU, mean of the themes).
+  On the host: 1.19 µs against 7.68 µs.
+- The draw yields to core 1's other tasks after the history update and
+  before the history line. Each part is about 15 000 instructions.
+
+Sizes (RP2040 default build, against `main` before the change): flash
++16 984 bytes (the column tables of 14 fonts, the key shapes' columns,
+the new code), RAM +516 bytes (`.bss`: the OLED task's future keeps
+its locals over the yields). The largest stack frame of the draw is
+3732 bytes (4500 before); the stack-frame check passes.
+
+The pad took about 63 ns for each instruction of the old draw (round
+5). At that rate the new draw takes about 2 ms, in parts of about
+1 ms. That is not measured on the pad yet.
+
+The manager's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| R1 | Flash the `inject-key` UF2. Touch no key. Run `padctl events --seconds 20`. | About 145 down and 145 up edges. `queued_us` of the down edges: p95 below 1000 µs (6382 µs in round 5, Q1). | |
+| R2 | Flash the default UF2. Check `pad:get` before and after. | The pad answers; the settings are the same. | |
+
+The owner's steps (default UF2):
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| O1 | Look at the main screen in each theme (menu, Theme). Press some keys, and hold a key with turbo. | Each theme looks as before: the bar, the keys, the sidebar, the history line with its arrows, × and count. | |
+| O2 | On the Theme page, change the bar (normal, inverted) and the sidebar style. | As before in each style. | |
+| O3 | Open the menu, a value list and the which-key page (Fn held). Make a banner (a brightness change). | As before. | |
+| O4 | Turn zen on, then off. | As before. | |
