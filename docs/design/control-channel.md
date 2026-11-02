@@ -532,6 +532,9 @@ key again gets the cached reply (`Replay`) or, while the work runs,
   error). `306` means "the result is unknown: read `Status`
   (`config_gen`) and the section, do not resend blindly". `103` stays
   "no request with this seq" (never sent, or a marker that has gone).
+  A host sends a `Collect` only after the pad took its Submit, so
+  pad-client reports a `103` on a `Collect` as `306` (2026-11-02):
+  with more than 6 clients at once, the marker can go.
 
 Why this is safe:
 

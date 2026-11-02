@@ -20,6 +20,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
+**pad-client reports a `103` on a `Collect` as `306`** (gamepadii request)
+
+A host collects only after the pad took its Submit. A `103` then means
+that the eviction marker went (more than 6 clients at once), and the
+request can have run. The pad does not change.
+([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
 **The model data has the key shape and the Fn key** (gamepadii request C2a)
 
 `KeyData` field 8 is the shape: not written for a round key, else

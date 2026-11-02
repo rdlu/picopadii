@@ -393,13 +393,20 @@ fn a_reply_with_another_seq_is_not_ours() {
 }
 
 #[test]
-fn an_unknown_seq_with_token_zero_is_a_refusal() {
-    // `103` with token 0: the pad has no reply for this seq at all.
+fn an_unknown_seq_after_a_taken_submit_is_evicted() {
+    // `103` with token 0 on a Collect: the pad took the Submit, then lost
+    // the eviction mark (more clients than `session::EVICTED`). The
+    // result is unknown, as with `306`.
     let mut b = [0u8; MAX_FRAME_LEN];
     let n = Reply::Error(pad_proto::Error::with_text(Code::UnknownSeq)).to_frame(Header::reply(0, 40), &mut b).unwrap();
     let r = parse_collected(&b[..n], &Header::request(TOKEN, 40), id::SET_MODE);
     let Err(ClientError::Refused(e)) = r else { panic!("{r:?}") };
-    assert_eq!(e.code(), Some(Code::UnknownSeq));
+    assert_eq!(e.code(), Some(Code::ReplyEvicted));
+    // Another error with token 0 stays as it is.
+    let n = Reply::Error(pad_proto::Error::with_text(Code::NoSession)).to_frame(Header::reply(0, 40), &mut b).unwrap();
+    let r = parse_collected(&b[..n], &Header::request(TOKEN, 40), id::SET_MODE);
+    let Err(ClientError::Refused(e)) = r else { panic!("{r:?}") };
+    assert_eq!(e.code(), Some(Code::NoSession));
     // Another token's error is another client's frame.
     let n = Reply::Error(pad_proto::Error::with_text(Code::UnknownSeq)).to_frame(Header::reply(7, 40), &mut b).unwrap();
     assert_eq!(parse_collected(&b[..n], &Header::request(TOKEN, 40), id::SET_MODE).unwrap(), Collected::NotOurs);

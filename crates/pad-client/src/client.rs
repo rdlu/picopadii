@@ -192,11 +192,19 @@ fn classify<'a>(frame: &'a [u8], req: &Header) -> Result<Frame<'a>, ClientError>
         Incoming::Reply(h, r) => (h, r),
     };
     if !h.answers(req) {
-        // `103` with token 0: the pad has no reply for this seq at all.
+        // Token 0: the pad has no reply and no eviction mark for this seq.
+        // A Collect comes only after the pad took the Submit, so `103`
+        // here means that more clients than the marks (`session::EVICTED`)
+        // pushed this one out. The request can have run: `306`.
         if let Reply::Error(e) = &reply
             && h.token == 0
         {
-            return Err(ClientError::Refused(Box::new(e.clone())));
+            let e = if e.code() == Some(Code::UnknownSeq) {
+                pad_proto::Error::with_text(Code::ReplyEvicted)
+            } else {
+                e.clone()
+            };
+            return Err(ClientError::Refused(Box::new(e)));
         }
         return Ok(Frame::NotOurs);
     }
