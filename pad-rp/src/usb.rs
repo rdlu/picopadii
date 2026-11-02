@@ -28,23 +28,40 @@ pub type UsbDriver = Driver<'static, USB>;
 pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
 pub type EpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
 
-/// Our identities' product string with the model after the firmware's
-/// name (owner, 2026-10-27): `picopadii (S16)`, `picopadii (S16)
-/// Keyboard`. Borrowed identities keep theirs. Once per boot.
-fn product(p: &'static str) -> &'static str {
+/// The product string of `mode` (owner, 2026-11-02; design §8.6): the
+/// pad's effective name (`name`, read at boot) in our own gamepad
+/// identities, HID and XInput++; the name and ` Keyboard` in the
+/// keyboard identity, so the host's list of keyboards says what it is.
+/// The learn identity keeps the model after the firmware's name
+/// (2026-10-27: `picopadii (S16) Learn`): it is a tool's identity, not
+/// the user's pad. The borrowed identities keep their own strings. A
+/// rename shows here at the next plug-in. Once per boot.
+fn product(mode: Mode, p: &'static str, name: &'static str) -> &'static str {
     use core::fmt::Write;
-    static PRODUCT: static_cell::StaticCell<heapless::String<48>> = static_cell::StaticCell::new();
-    let Some(rest) = p.strip_prefix("picopadii") else { return p };
-    let model = crate::board::MODEL.name.rsplit(' ').next().unwrap_or("");
+    static PRODUCT: static_cell::StaticCell<heapless::String<64>> = static_cell::StaticCell::new();
     let s = PRODUCT.init(heapless::String::new());
-    if write!(s, "picopadii ({model}){rest}").is_err() {
+    let written = match mode {
+        Mode::Hid | Mode::XInputPlus => return name,
+        // At most 40 + 9 bytes: in the buffer, and far below the 126
+        // UTF-16 units of a string descriptor.
+        Mode::Keyboard => write!(s, "{name} Keyboard"),
+        Mode::Learn => {
+            let Some(rest) = p.strip_prefix("picopadii") else { return p };
+            let model = crate::board::MODEL.name.rsplit(' ').next().unwrap_or("");
+            write!(s, "picopadii ({model}){rest}")
+        }
+        Mode::XInput | Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => return p,
+    };
+    if written.is_err() {
         return p;
     }
     s.as_str()
 }
 
-/// The embassy-usb config for an identity's device descriptor.
-pub fn config(d: &Descriptors) -> Config<'static> {
+/// The embassy-usb config for the device descriptor of `mode`'s
+/// identity. `name`: the pad's effective name (the product string).
+pub fn config(mode: Mode, name: &'static str) -> Config<'static> {
+    let d = mode.descriptors();
     let dev = &d.device;
     let mut c = Config::new(dev.vendor_id, dev.product_id);
     c.bcd_usb = if dev.usb_version == 0x0210 { UsbVersion::TwoOne } else { UsbVersion::Two };
@@ -54,7 +71,7 @@ pub fn config(d: &Descriptors) -> Config<'static> {
     c.device_release = dev.release;
     c.max_packet_size_0 = dev.max_packet_size_0;
     c.manufacturer = Some(dev.manufacturer);
-    c.product = Some(product(dev.product));
+    c.product = Some(product(mode, dev.product, name));
     // An empty serial is none: iSerialNumber 0 (descriptors.rs).
     c.serial_number = (!dev.serial.is_empty()).then_some(dev.serial);
     c.max_power = dev.max_power_ma;

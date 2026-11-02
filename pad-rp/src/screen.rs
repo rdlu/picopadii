@@ -315,15 +315,15 @@ impl Display {
     }
 }
 
-/// The boot splash: the name, and the display found.
-fn draw_splash(fb: &mut FrameBuffer, found: &Found, theme: &Theme) {
-    let _ = fb.clear(BinaryColor::Off);
-    let centred = |font: &pad_screen::Font, text: &str| (pad_screen::WIDTH - font.width(text)) / 2;
-    let name = "picopadii";
-    let _ = theme.bar.draw(fb, name, Point::new(centred(theme.bar, name), 26), BinaryColor::On);
+/// The boot splash: the pad's effective name of this boot (2026-11-02;
+/// the config is read before core 1 starts), and the display found.
+/// The name's font comes from the longest name the model can show
+/// (`pad_screen::splash`), so it is the same for every name.
+fn draw_splash(fb: &mut FrameBuffer, found: &Found, theme: &Theme, name: &str) {
     let mut line = StrBuf::<24>::new();
     let _ = write!(line, "{} 0x{:02X}", found.controller.name(), found.address);
-    let _ = theme.small.draw(fb, line.as_str(), Point::new(centred(theme.small, line.as_str()), 44), BinaryColor::On);
+    let longest = pad_config::pad_name::longest_effective_name(&board::MODEL);
+    let _ = pad_screen::splash::draw_splash(fb, theme, name, longest, line.as_str());
 }
 
 /// The which-key layout of the last labels, kept until they or the
@@ -853,12 +853,13 @@ impl FrameTimes {
     }
 }
 
-/// Finds the display, shows the splash, then draws a frame each
+/// Finds the display, shows the splash (`name`: the pad's effective
+/// name of this boot), then draws a frame each
 /// [`FRAME_MS`] and sends what changed. The lights share this core: a
 /// frame's drawing takes well under a millisecond, and the transfers
 /// wait on interrupts.
 #[embassy_executor::task]
-pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<'static, PIN_0>) {
+pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<'static, PIN_0>, name: &'static str) {
     // Made here, on core 1: embassy-rp enables the I2C0 interrupt in the
     // NVIC of the core that makes the driver, so the FIFO refills of a
     // frame interrupt core 1 and never the scan loop of core 0.
@@ -896,7 +897,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
             }
             let start = Instant::now();
             let dark = if start < splash_until {
-                draw_splash(&mut fb, &found, &main.screen.theme);
+                draw_splash(&mut fb, &found, &main.screen.theme, name);
                 false
             } else {
                 main.draw(&mut fb)

@@ -103,6 +103,12 @@ async fn main(spawner: Spawner) {
     if let Some(h) = &handoff {
         handoff::restore(&mut cfg, h, &board::MODEL);
     }
+    // The pad's effective name of this boot (2026-11-02): the splash and
+    // the USB product string. Core 1's Hello follows a rename at once;
+    // these two at the next plug-in.
+    static PAD_NAME: StaticCell<heapless::String<{ pad_config::EFFECTIVE_NAME_LEN }>> = StaticCell::new();
+    let pad_name: &'static str =
+        PAD_NAME.init(pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())).as_str();
     // The game slot runs again (decision 2026-10-29); the config service
     // checks its LED presets once the slot index is built.
     let game = handoff.as_ref().and_then(|h| handoff::game(h, &board::MODEL));
@@ -161,7 +167,7 @@ async fn main(spawner: Spawner) {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
             spawner.spawn(lights::run(ws, mode).expect("each task is spawned once"));
-            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0).expect("each task is spawned once"));
+            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name).expect("each task is spawned once"));
             spawner.spawn(config_service::run(cfg, mode, game).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
         });
@@ -185,7 +191,7 @@ async fn main(spawner: Spawner) {
     let driver = embassy_rp::usb::Driver::new(p.USB, Irqs);
     let mut builder = Builder::new(
         driver,
-        usb::config(descriptors),
+        usb::config(mode, pad_name),
         CONFIG_DESC.init([0; mode::CONFIG_DESC_LEN]),
         BOS_DESC.init([0; 64]),
         MSOS_DESC.init([]),

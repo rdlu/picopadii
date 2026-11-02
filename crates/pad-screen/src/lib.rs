@@ -42,6 +42,7 @@ pub mod keys;
 pub mod menu;
 pub mod names;
 pub mod screen;
+pub mod splash;
 pub mod system;
 pub mod themes;
 pub mod zen;
