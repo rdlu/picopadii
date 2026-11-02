@@ -20,6 +20,31 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-02
 
+**The pad has a name, stored on the pad** (owner)
+
+The owner: "one feature ... is the name of the pad. can it be stored on
+the gamepad itself. on the cli/gui then the user can rename". The name
+is the global field 19 `name`: text, at most 24 bytes of UTF-8, not set
+by default (a save leaves it out). padctl (`set global name=...`) and
+gamepadii rename the pad. The owner's decisions:
+
+- The pad shows the name in `Hello` (field 20), on the boot splash, and
+  as the USB product string in our own identities only (HID, XInput++,
+  keyboard with ` Keyboard` after it). The borrowed identities (XInput,
+  the Switch Pro, the Switch 2 Pro, HORI) and the learn identity keep
+  their strings.
+- A pad with no name shows the model's name and a short serial
+  (`Haute42 S16 9AB9`).
+
+The short serial is the CRC-16/CCITT-FALSE of the 8 bytes of the flash
+unique ID, not its last 4 hex digits: the S16's ID is ASCII text
+(`433030383835362e`, `C008856.`), whose last byte can be the same on
+every chip. `Hello` has a new name at once (core 1 encodes the reply
+again); the splash and the product string have it at the next plug-in.
+([§7.1](design/configuration.md#71-schema),
+[§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26),
+[§8.6](design/control-channel.md#86-usb-ids))
+
 **pad-client reports a `103` on a `Collect` as `306`** (gamepadii request)
 
 A host collects only after the pad took its Submit. A `103` then means

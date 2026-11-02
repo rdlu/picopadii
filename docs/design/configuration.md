@@ -37,7 +37,7 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Section | Storage key | Record | Fields (index) | Largest |
 |---|---|---|---|---|
 | Model | `0x01` | `ModelRecord` | `model_id` (1), a model ID of the board, e.g. `haute42-s16`; unset: the board's default model | 40 B |
-| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours) | 512 B |
+| Global | `0x02` | `GlobalRecord` | `default_profile` (1), `theme` (2, the theme's settings ID), `inverted_bar` (3), `sidebar` (4; both unset: the theme's own), `led_brightness` (5, % of the perceived brightness, default 67; 37 before 2026-10-28, with the same light), `fn_hold_ms` (6, 500–10 000, default 3000; 5000 before 2026-10-26, and a saved record keeps its value), `keep_layer_open` (7), `quick` (8, key → quick function; a `Favorite` entry is valid and ignored by the firmware since round 9), `default_mode` (9), `boot_keys` (10, key → mode), `leds` (11, old: the LED setting before round 18, read only), `led_fallback` (12, old, read only), `turbo_rate` (13, 2–30 presses per second, default 10), `zen_tap` (14, default on), `led_effect` (15, the effect and its speed for every profile; unset: each profile's own), `led_colours` (16, the colours for every profile; unset: each profile's own), `effect_fallback` (17, the effect of a profile that names none, default `Pressed` at 50), `colours_fallback` (18, the colours of a profile that names none, default the default colours), `name` (19, the pad's name, at most 24 bytes of UTF-8; unset or empty: the default name) | 512 B |
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
 | Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, old: the lights under rumble before 2026-10-29, read only, mapped to 16), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, how fast the rumble effects go; unset: 50), `rumble` (16, the rumble effect, its colour and `BlinkBy`, a record of numbered parts; unset: Blink, no colour, both), `key_colours` (17, the profile's own key colours over 14; unset: none) | 1024 B (600 B before field 17) |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 1024 B |
@@ -91,7 +91,26 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   pipeline. The factory profile (`factory_default(&model)`) is the M1
   compiled profile; a host test proves that for the S16.
 - In RAM: `Global` 176 B, `Profile` 192 B (M3 part E), `ProfileMeta` 32 B,
-  `LedPreset` 304 B (the pipeline's `PinMap` is 384 B).
+  `LedPreset` 304 B (the pipeline's `PinMap` is 384 B). Since
+  2026-11-02, `Global` has the name too (a `String<24>`, 28 B more).
+- **The pad's name** (owner, 2026-11-02; global field 19). The user
+  names the pad from padctl (`set global name=...`) or gamepadii. A
+  name is at most 24 bytes of UTF-8; a longer one is refused (`204`),
+  never cut. An empty name is "not set": a save leaves the field out.
+  The **effective name** is the set name, or else the **default
+  name**: the model's name, a space and the **short serial**
+  (`Haute42 S16 9AB9`). The short serial is four uppercase hex digits:
+  the CRC-16/CCITT-FALSE of the 8 bytes of the flash unique ID
+  (`Hello.board_uid`). Not the last bytes of the ID: the S16's ID is
+  ASCII text (`C008856.`), so its last byte can be the same on every
+  chip. A CRC-16 finds every burst of 16 bits or less, so two IDs that
+  differ in one byte, or in two bytes side by side, always give two
+  short serials. The RP2350 reads no unique ID: its short serial is
+  always `313E`. One function, `pad_config::effective_name`, makes it
+  for the firmware, padctl and gamepadii. The pad shows it in `Hello`
+  (§8.10, field 20) at once after a rename, and on the boot splash
+  (§6.8.1) and as the USB product string of its own identities (§8.6)
+  from the next plug-in.
 
 **The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
 Since round 18 the effect and the colours are two choices (below,

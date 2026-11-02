@@ -112,6 +112,9 @@ weight: 11
 | pairing key (LTK) | The Bluetooth long-term key that a Switch 2 console and its controller share: the XOR of the console's key and the controller's fixed key. The controller proves it has the key with AES-128 of the console's challenge. It is not an authentication (§5.2). |
 | C, GL, GR | The three extra buttons of the Switch 2 Pro Controller: C (the chat button, under Home) and GL and GR (the grip buttons at the back). Logical buttons 14, 15 and 16, with the Linux names `c`, `gripl` and `gripr`. Only the Switch 2 Pro mode sends them; a profile map gives them to a key (§5.2). |
 | firmware information | The reply to the Switch 2 command `10 01`: the controller's firmware version (major, minor, patch), its type, and a DSP version. The console offers a controller update when it takes the version as old (§5.2). |
+| short serial | Four uppercase hex digits that tell two pads of one model apart: the CRC-16/CCITT-FALSE of the 8 bytes of the flash unique ID (`9AB9` on the S16). Not the ID's last bytes (§7.1). |
+| default name | The name of a pad with no name set: the model's name, a space and the short serial (`Haute42 S16 9AB9`). |
+| effective name | The name that a pad shows: its set name (the global field 19), else its default name. In `Hello`, on the boot splash and as the USB product string of our own identities (§7.1). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

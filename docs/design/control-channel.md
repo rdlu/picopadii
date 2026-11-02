@@ -226,6 +226,21 @@ unregistered `CAFE` vendor. Detection does not depend on the IDs
 (§8.11). gamepadii's udev rule then
 matches only our pads.
 
+**The product strings** (owner, 2026-11-02). In our own gamepad
+identities, HID and XInput++, the product string is the pad's
+effective name (§7.1): `Pad do Rodrigo`, or `Haute42 S16 9AB9`. The
+keyboard identity has the name and ` Keyboard`, so the host's list of
+keyboards says what the device is (at most 49 bytes, far below the 126
+UTF-16 units of a string descriptor). The learn identity keeps
+`picopadii (S16) Learn` (2026-10-27): it is the learn tool's identity,
+not the user's pad. The config identity (not used by the firmware yet)
+keeps `picopadii Config` in pad-identity. The borrowed identities
+(XInput, the Switch Pro, the Switch 2 Pro, HORI) keep the strings of
+the product they copy. The firmware reads the name at boot, before the
+USB starts, so a rename shows in the product string after the next
+plug-in. The host probe (`pad_client::probe`) never reads the product
+string: a user's name cannot break the detection.
+
 For comparison, GP2040-CE has no ID of its own: each mode borrows a real
 product's ID (Silicon Labs `10C4:82C0` for HID, HORI `0F0D:0092` for
 Switch, Sony and Razer IDs for PlayStation), and the keyboard and
@@ -628,6 +643,16 @@ ID of its request; `0` is `Error`.
   holds unsaved) and 19 `staged_sections` (40, the most sections in one
   transaction), so a host does not hard-code them. An older pad leaves
   them out.
+- **Hello: the pad's name** (owner, 2026-11-02): optional field 20
+  `name`, the pad's effective name (§7.1, at most 40 bytes): the global
+  `name`, or the default name (`Haute42 S16 9AB9`). gamepadii lists the
+  pads by it; pad-client's `PadInfo::name` carries it. Core 1 encodes
+  the Hello reply again when the global name changes
+  (`channel::HelloName`, after each served request and each loop of
+  the config service), so a rename (`Apply`, `Revert`, a factory reset)
+  shows in the next `Hello` with no restart. An older pad leaves the
+  field out; a host then makes the default name itself
+  (`pad_config::pad_name::default_name`).
 - **Hashes:** the host stores the pad's hash (a profile's, a preset's)
   and never computes it. A different hash means the content changed.
 - **Status for syncing** (owner decisions B, C and D, 2026-10-28). New

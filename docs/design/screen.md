@@ -568,6 +568,22 @@ state too, and the Zen page's Tap row can turn the tap's cycle off.
 
 ![Turbo on B1, B2, Left and Up (B1 and Left held), the history with B, A×12 and ↓+RB×50 held (150 wraps), with each bar and the icon sidebar; the zen screen with a short name, a long one with the mode pending, no name](screen-images/overview-turbo-zen.png)
 
+### The boot splash (2026-11-02)
+
+For a second at boot the screen shows the pad's effective name (§7.1)
+centred, and under it the display found (`SSD1306 0x3C`). The config
+is read before core 1 starts, so the splash has the saved name; a
+rename shows at the next plug-in. The name's font comes from the
+longest name that the model can show (24 bytes on the S16, a set name;
+up to 35 bytes for a default name of a model with a long name), never
+from the name itself (`pad_screen::splash`): the theme's bar font,
+else its small font, else Tiny8, the first in which half that length
+of the font's widest glyph fits 128 px. A name that does not fit one
+line breaks in two, at a space where both halves fit, else where the
+first line is full. On the S16 every theme draws the name in its bar
+font, but Mac (its small font). A test checks every theme with names
+of the widest glyph. A character outside ASCII draws as `?`.
+
 ### 6.8.4 Open
 
 - Burn-in: dim or off after a time with no input (the zen mode is the
