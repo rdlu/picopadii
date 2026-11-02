@@ -343,15 +343,14 @@ XInput++, `1209:0005`):
   Start at plug-in.
 - The OLED and the LEDs were not seen (no one at the pad).
 
-State at the end of the session: the S16 still runs the hung build.
-The settings were saved in flash before it (`pad:get` before the
-round matched round 6). The gamepadii session was told that the pad is
-not free.
+Recovery (2026-11-02): the owner held Back + Start at plug-in. The
+default build of `main` (`39432a0d15e8`, the code of `b3034d7`) was
+flashed. `pad:get` is the same as before round 7. The gamepadii session
+was told "free".
 
-To recover: hold Back + Start at plug-in (BOOTSEL). Then flash the
-default UF2 of `main` (`mise run uf2:default`, then `mise run --yes
-pad:flash`). Compare `pad:get` with the values before round 7. Tell
-gamepadii "free".
+To recover from such a hang again: hold Back + Start at plug-in
+(BOOTSEL). Then run `mise run uf2:default` and `mise run --yes
+pad:flash`.
 
 Possible causes, the most likely first (none is checked yet):
 
