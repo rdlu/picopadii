@@ -18,6 +18,10 @@
 //! never Right). A key released ends its output at once (its pin is not
 //! in the game sample any more), and a press again starts pressed.
 //!
+//! A latched key (design §6.4) keeps the turbo it went down with until
+//! it is released: [`Turbo::latch`] holds its pin out of [`Turbo::set`],
+//! and [`Turbo::unlatch`] gives it the set's turbo again.
+//!
 //! Cost: with no turbo key held, two compares; with some held, a step
 //! per held turbo pin.
 
@@ -36,8 +40,13 @@ const PINS: usize = 48;
 /// held pin's phase. One per pad, in the pipeline.
 #[derive(Clone, Debug)]
 pub struct Turbo {
-    /// The pins with turbo on.
+    /// The pins with turbo on now: the set's pins, but a latched pin
+    /// keeps its own.
     pins: u64,
+    /// The pins of the last [`Turbo::set`].
+    wanted: u64,
+    /// The latched pins: [`Turbo::set`] does not change their turbo.
+    latched: u64,
     /// The on half and the off half of a period, in µs.
     on_us: u32,
     off_us: u32,
@@ -60,10 +69,10 @@ impl Turbo {
     /// No turbo pins, the default rate.
     pub const fn new() -> Self {
         let (on_us, off_us) = halves(DEFAULT_RATE);
-        Self { pins: 0, on_us, off_us, held: 0, off: 0, next: [0; PINS] }
+        Self { pins: 0, wanted: 0, latched: 0, on_us, off_us, held: 0, off: 0, next: [0; PINS] }
     }
 
-    /// The pins with turbo on.
+    /// The pins with turbo on now (a latched pin keeps its own).
     pub const fn pins(&self) -> u64 {
         self.pins
     }
@@ -71,12 +80,31 @@ impl Turbo {
     /// Sets the turbo pins and the rate (presses per second, clamped to
     /// [`MIN_RATE`]–[`MAX_RATE`]). A pin that keeps turbo keeps its
     /// phase; a pin that loses it is plain from this pass on; a pin that
-    /// gains it while held starts pressed.
+    /// gains it while held starts pressed. A latched pin keeps its turbo
+    /// until [`Turbo::unlatch`].
     pub fn set(&mut self, pins: u64, rate: u8) {
         (self.on_us, self.off_us) = halves(rate);
-        self.pins = pins;
-        self.held &= pins;
-        self.off &= pins;
+        self.wanted = pins;
+        self.apply();
+    }
+
+    /// The held keys of a map change: `pins` keep the turbo they have
+    /// until [`Turbo::unlatch`] (design §6.4).
+    pub fn latch(&mut self, pins: u64) {
+        self.latched |= pins;
+    }
+
+    /// `pins` are released: from their next press they take the turbo of
+    /// the last [`Turbo::set`].
+    pub fn unlatch(&mut self, pins: u64) {
+        self.latched &= !pins;
+        self.apply();
+    }
+
+    fn apply(&mut self) {
+        self.pins = (self.wanted & !self.latched) | (self.pins & self.latched);
+        self.held &= self.pins;
+        self.off &= self.pins;
     }
 
     /// One pass: `held` is the game pins held now (others are ignored),
@@ -229,6 +257,29 @@ mod tests {
         // B gains turbo again while held: pressed first.
         t.set(A | B, 10);
         assert_eq!(t.update(PinSample(A | B), 62 * MS), A);
+    }
+
+    #[test]
+    fn a_latched_pin_keeps_its_turbo_until_unlatched() {
+        let mut t = Turbo::new();
+        t.set(A, 10);
+        t.update(PinSample(A | B), 0);
+        t.latch(A | B);
+        // The set gives B turbo and takes A's: both stay as they were.
+        t.set(B, 10);
+        assert_eq!(t.pins(), A);
+        assert_eq!(t.update(PinSample(A | B), 60 * MS), A);
+        // A released: plain from its next press; B keeps no turbo until
+        // it is released.
+        t.unlatch(A);
+        assert_eq!(t.pins(), 0);
+        assert_eq!(t.update(PinSample(B), 61 * MS), 0);
+        t.unlatch(B);
+        assert_eq!(t.pins(), B);
+        // B pressed again: turbo, pressed first.
+        t.update(PinSample(0), 62 * MS);
+        assert_eq!(t.update(PinSample(B), 63 * MS), 0);
+        assert_eq!(t.update(PinSample(B), 120 * MS), B);
     }
 
     /// Random pass times for 10 s at every rate: the presses (off → on

@@ -13,17 +13,31 @@
 //! The later stages of §6.4 (analog inputs, button modifiers, hotkeys)
 //! come with their features.
 //!
+//! **Latched keys** (design §6.4, owner 2026-11-02): when the maps
+//! change between two passes (a profile switch, an edit of the active
+//! profile), [`Pipeline::latch`] keeps the action of each key held at
+//! that moment: its button or its direction, from the map or the shift
+//! layer that it went down with, and its turbo. A latched key gives that
+//! action until it leaves the mapped pins (a release, or a layer that
+//! opens); its next press takes the new maps. The direction stages
+//! (4-way, SOCD, the D-pad mode) are the new profile's at once and work
+//! on the old and the new directions together; invert is the exception,
+//! as it changes what a direction is: a latched direction keeps the
+//! invert it went down with.
+//!
 //! Cost of one pass: the debounce and `map` are bit operations on the
 //! whole sample plus one step per pressed or releasing pin; the
 //! direction stages work on one byte (4-way walks at most four entries).
-//! No stage loops over the 48 pins.
+//! No stage loops over the 48 pins. With no latched key, the latch costs
+//! one compare and two stores a pass; with some, a step per latched pin.
 
 use crate::directions::{DpadMode, FourWay, invert};
 use crate::fnkey::KeyPass;
+use crate::map::PINS;
 use crate::map::{Action, map_layered};
 use crate::socd::{Socd, SocdMode};
 use crate::turbo::Turbo;
-use crate::{Buttons, Debouncer, Dpad, Frame, PinMap, PinSample, map};
+use crate::{Buttons, Debouncer, Dpad, Frame, PinMap, PinSample};
 
 /// The settings of the direction stages. Plain data; a hotkey or the
 /// config changes them between passes.
@@ -65,6 +79,13 @@ pub struct Pipeline {
     socd: Socd,
     /// What turbo took from the last pass's output (its off half).
     dropped: (Buttons, Dpad),
+    /// The pins of the last pass that took the pin map and the shift
+    /// layer: the keys that [`latch`](Self::latch) latches.
+    mapped: (u64, u64),
+    /// The latched pins, and the action each one keeps (a direction
+    /// already inverted as it went down; design §6.4).
+    latched: u64,
+    latched_actions: [Action; PINS],
 }
 
 impl Pipeline {
@@ -78,7 +99,85 @@ impl Pipeline {
             four_way: FourWay::new(),
             socd: Socd::new(),
             dropped: (Buttons::NONE, Dpad::NONE),
+            mapped: (0, 0),
+            latched: 0,
+            latched_actions: [Action::None; PINS],
         }
+    }
+
+    /// The maps change after this pass: `pins` and `shift` are the maps
+    /// of the last pass, and `settings` still its settings. Each key that
+    /// the last pass mapped keeps the action it has now (a key latched
+    /// before keeps its first one) and its turbo, until it leaves the
+    /// mapped pins. Call it before the new maps and
+    /// [`Turbo::set`](crate::Turbo::set). A rare call: one step per
+    /// held key.
+    pub fn latch(&mut self, pins: &PinMap, shift: &PinMap) {
+        let (game, shifted) = self.mapped;
+        let new = (game | shifted) & !self.latched;
+        let s = self.settings;
+        let mut bits = new;
+        while bits != 0 {
+            let pin = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let table = if shifted >> pin & 1 == 1 { shift } else { pins };
+            let action = match table.0.get(pin).copied().unwrap_or_default() {
+                Action::Dpad(d) => Action::Dpad(invert(d, s.invert_x, s.invert_y)),
+                a @ (Action::None | Action::Button(_)) => a,
+            };
+            if let Some(slot) = self.latched_actions.get_mut(pin) {
+                *slot = action;
+            }
+        }
+        self.latched |= new;
+        self.turbo.latch(game & new);
+    }
+
+    /// The latched pins (design §6.4).
+    pub const fn latched(&self) -> u64 {
+        self.latched
+    }
+
+    /// Each pass, before the map: the latched pins that left `game` and
+    /// `shifted` are free, and the two masks are kept for
+    /// [`latch`](Self::latch).
+    fn track(&mut self, game: u64, shifted: u64) {
+        self.mapped = (game, shifted);
+        if self.latched == 0 {
+            return;
+        }
+        let gone = self.latched & !(game | shifted);
+        if gone != 0 {
+            self.latched &= !gone;
+            self.turbo.unlatch(gone);
+        }
+    }
+
+    /// [`map_layered`], with the latched pins' kept actions in place of
+    /// the maps'.
+    fn map_pass(&self, game: u64, shifted: u64, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
+        let l = self.latched;
+        map_layered(PinSample(game & !l), PinSample(shifted & !l), pins, shift, frame);
+        let mut bits = (game | shifted) & l;
+        if bits == 0 {
+            return;
+        }
+        let mut dpad = Dpad::NONE;
+        while bits != 0 {
+            let pin = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            match self.latched_actions.get(pin) {
+                Some(Action::Button(b)) => frame.buttons |= *b,
+                Some(Action::Dpad(d)) => dpad |= *d,
+                Some(Action::None) | None => {}
+            }
+        }
+        // The kept direction is the one after its own invert: undo the
+        // invert that the direction stages apply now.
+        let s = self.settings;
+        let d = invert(dpad, s.invert_x, s.invert_y);
+        frame.dpad |= d;
+        frame.raw_dpad |= d;
     }
 
     /// One full pass: debounces `raw` (read at `now_us`), maps it with
@@ -89,7 +188,8 @@ impl Pipeline {
     /// stick the D-pad mode writes. The counter is not touched.
     pub fn run(&mut self, raw: PinSample, now_us: u64, pins: &PinMap, frame: &mut Frame) -> PinSample {
         let sample = self.debouncer.update(raw, now_us);
-        map(sample, pins, frame);
+        self.track(sample.0, 0);
+        self.map_pass(sample.0, 0, pins, pins, frame);
         self.directions(frame);
         sample
     }
@@ -107,8 +207,11 @@ impl Pipeline {
     /// pins only). A neutral pass (a layer is open) gives no buttons, no
     /// D-pad and centred sticks; the direction stages still run, so their
     /// press orders see the keys go.
+    ///
+    /// A latched key ([`latch`](Self::latch)) gives its kept action.
     pub fn map_keys(&mut self, pass: &KeyPass, now_us: u64, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
-        map_layered(pass.game, pass.shifted, pins, shift, frame);
+        self.track(pass.game.0, pass.shifted.0);
+        self.map_pass(pass.game.0, pass.shifted.0, pins, shift, frame);
         let (mut tap_buttons, mut tap_dpad) = (Buttons::NONE, Dpad::NONE);
         match pass.tap {
             Action::None => {}
@@ -124,7 +227,7 @@ impl Pipeline {
         if off != 0 {
             // What the other held keys give: that stays.
             let mut keep = Frame::default();
-            map_layered(PinSample(pass.game.0 & !off), pass.shifted, pins, shift, &mut keep);
+            self.map_pass(pass.game.0 & !off, pass.shifted.0, pins, shift, &mut keep);
             let buttons = keep.buttons | tap_buttons;
             self.dropped.0 = Buttons(frame.buttons.0 & !buttons.0);
             frame.buttons = buttons;
@@ -179,7 +282,7 @@ impl Default for Pipeline {
 mod tests {
     use super::*;
     use crate::frame::{STICK_CENTER, STICK_MAX, STICK_MIN};
-    use crate::map::Action;
+    use crate::map::{Action, map};
     use crate::test_util::Lcg;
     use crate::{Buttons, Dpad};
 
@@ -446,6 +549,197 @@ mod tests {
             if p.settings.four_way {
                 assert!(d.0.count_ones() <= 1, "step {step}");
             }
+        }
+    }
+
+    // --- latched keys (design §6.4) ---
+
+    /// The second profile: A is the left shoulder, Up is Down, Left is
+    /// Right.
+    const OTHER: PinMap = PINS
+        .with(A, Action::Button(Buttons::TL2))
+        .with(UP, Action::Dpad(Dpad::DOWN))
+        .with(LEFT, Action::Dpad(Dpad::RIGHT));
+
+    fn keys(p: &mut Pipeline, game: &[usize], shifted: &[usize], t: u64, map: &PinMap, shift: &PinMap) -> Frame {
+        let mut f = Frame::default();
+        let pass = KeyPass { game: pins(game), shifted: pins(shifted), ..KeyPass::default() };
+        p.map_keys(&pass, t, map, shift, &mut f);
+        f
+    }
+
+    #[test]
+    fn a_held_key_keeps_its_action_until_released() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        assert_eq!(keys(&mut p, &[A], &[], 0, &PINS, &PINS).buttons, Buttons::SOUTH);
+        p.latch(&PINS, &PINS);
+        assert_eq!(p.latched(), 1 << A);
+        // The new map: A still gives south while it is held.
+        assert_eq!(keys(&mut p, &[A], &[], 1, &OTHER, &OTHER).buttons, Buttons::SOUTH);
+        // A key pressed after the switch takes the new map.
+        let f = keys(&mut p, &[A, UP], &[], 2, &OTHER, &OTHER);
+        assert_eq!((f.buttons, f.dpad), (Buttons::SOUTH, Dpad::DOWN));
+        // Released: nothing; pressed again: the new action.
+        assert_eq!(keys(&mut p, &[UP], &[], 3, &OTHER, &OTHER).buttons, Buttons::NONE);
+        assert_eq!(p.latched(), 0);
+        assert_eq!(keys(&mut p, &[A, UP], &[], 4, &OTHER, &OTHER).buttons, Buttons::TL2);
+    }
+
+    #[test]
+    fn a_key_latched_twice_keeps_its_first_action() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        keys(&mut p, &[A], &[], 0, &PINS, &PINS);
+        p.latch(&PINS, &PINS);
+        keys(&mut p, &[A], &[], 1, &OTHER, &OTHER);
+        p.latch(&OTHER, &OTHER);
+        let third = PINS.with(A, Action::Button(Buttons::EAST));
+        assert_eq!(keys(&mut p, &[A], &[], 2, &third, &third).buttons, Buttons::SOUTH);
+    }
+
+    #[test]
+    fn a_shifted_key_keeps_its_shift_action() {
+        let shift = PINS.with(A, Action::Button(Buttons::NORTH));
+        let mut p = Pipeline::new(Settings::new(), 0);
+        assert_eq!(keys(&mut p, &[], &[A], 0, &PINS, &shift).buttons, Buttons::NORTH);
+        p.latch(&PINS, &shift);
+        assert_eq!(keys(&mut p, &[], &[A], 1, &OTHER, &OTHER).buttons, Buttons::NORTH);
+        // A shift key with a system action gives nothing (the shift map
+        // has no action there), and keeps nothing.
+        let mut p = Pipeline::new(Settings::new(), 0);
+        let system = PINS.with(A, Action::None);
+        keys(&mut p, &[], &[A], 0, &PINS, &system);
+        p.latch(&PINS, &system);
+        assert_eq!(keys(&mut p, &[], &[A], 1, &OTHER, &OTHER).buttons, Buttons::NONE);
+    }
+
+    #[test]
+    fn a_layer_ends_the_latch() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        keys(&mut p, &[A], &[], 0, &PINS, &PINS);
+        p.latch(&PINS, &PINS);
+        // The layer opens: a neutral pass maps no pins.
+        let pass = KeyPass { neutral: true, ..KeyPass::default() };
+        p.map_keys(&pass, 1, &OTHER, &OTHER, &mut Frame::default());
+        assert_eq!(p.latched(), 0);
+    }
+
+    #[test]
+    fn a_latched_direction_keeps_its_direction_and_its_invert() {
+        // Left held with invert X (the host sees Right); the new profile
+        // maps it to Right and has no invert: still Right until release.
+        let s = Settings { invert_x: true, ..Settings::new() };
+        let mut p = Pipeline::new(s, 0);
+        assert_eq!(keys(&mut p, &[LEFT], &[], 0, &PINS, &PINS).dpad, Dpad::RIGHT);
+        p.latch(&PINS, &PINS);
+        p.settings = Settings::new();
+        assert_eq!(keys(&mut p, &[LEFT], &[], 1, &OTHER, &OTHER).dpad, Dpad::RIGHT);
+        // And the other way: no invert, then invert on.
+        let mut p = Pipeline::new(Settings::new(), 0);
+        assert_eq!(keys(&mut p, &[LEFT], &[], 0, &PINS, &PINS).dpad, Dpad::LEFT);
+        p.latch(&PINS, &PINS);
+        p.settings = s;
+        assert_eq!(keys(&mut p, &[LEFT], &[], 1, &PINS, &PINS).dpad, Dpad::LEFT);
+        // A new press takes the new invert.
+        assert_eq!(keys(&mut p, &[LEFT, UP], &[], 2, &PINS, &PINS).dpad, Dpad::LEFT | Dpad::UP);
+        assert_eq!(keys(&mut p, &[UP], &[], 3, &PINS, &PINS).dpad, Dpad::UP);
+        assert_eq!(keys(&mut p, &[UP, LEFT], &[], 4, &PINS, &PINS).dpad, Dpad::RIGHT | Dpad::UP);
+    }
+
+    #[test]
+    fn socd_works_on_a_latched_and_a_new_direction() {
+        // Last wins. Left held (latched); the new profile maps Up to Down
+        // and has Right; Right pressed after the switch wins, and Left
+        // comes back at its release order.
+        let s = Settings { socd: SocdMode::LastWins, ..Settings::new() };
+        let mut p = Pipeline::new(s, 0);
+        assert_eq!(keys(&mut p, &[LEFT], &[], 0, &PINS, &PINS).dpad, Dpad::LEFT);
+        p.latch(&PINS, &PINS);
+        let other = OTHER.with(LEFT, Action::Dpad(Dpad::RIGHT));
+        assert_eq!(keys(&mut p, &[LEFT, RIGHT], &[], 1, &other, &other).dpad, Dpad::RIGHT);
+        assert_eq!(keys(&mut p, &[LEFT], &[], 2, &other, &other).dpad, Dpad::LEFT);
+        // Neutral: the latched Left and a new Right cancel.
+        let s = Settings { socd: SocdMode::Neutral, ..Settings::new() };
+        let mut p = Pipeline::new(s, 0);
+        keys(&mut p, &[LEFT], &[], 0, &PINS, &PINS);
+        p.latch(&PINS, &PINS);
+        assert_eq!(keys(&mut p, &[LEFT, RIGHT], &[], 1, &other, &other).dpad, Dpad::NONE);
+        // The new D-pad mode applies at once to the latched direction.
+        let mut p = Pipeline::new(Settings::new(), 0);
+        keys(&mut p, &[LEFT], &[], 0, &PINS, &PINS);
+        p.latch(&PINS, &PINS);
+        p.settings.dpad_mode = DpadMode::LeftStick;
+        let f = keys(&mut p, &[LEFT], &[], 1, &other, &other);
+        assert_eq!((f.dpad, f.left), (Dpad::NONE, (STICK_MIN, STICK_CENTER)));
+    }
+
+    #[test]
+    fn a_latched_key_keeps_its_turbo() {
+        // A has turbo; the new profile has none: A still pulses until
+        // released. B has none; the new profile gives it turbo: B stays
+        // held until released.
+        const B: usize = 6;
+        let map = PINS.with(B, Action::Button(Buttons::EAST));
+        let mut p = Pipeline::new(Settings::new(), 0);
+        p.turbo.set(1 << A, 10);
+        keys(&mut p, &[A, B], &[], 0, &map, &map);
+        p.latch(&map, &map);
+        p.turbo.set(1 << B, 10);
+        assert_eq!(keys(&mut p, &[A, B], &[], 60 * MS, &map, &map).buttons, Buttons::EAST);
+        assert_eq!(keys(&mut p, &[A, B], &[], 110 * MS, &map, &map).buttons, Buttons::EAST | Buttons::SOUTH);
+        // Both released and pressed again: B pulses, A is plain.
+        keys(&mut p, &[], &[], 111 * MS, &map, &map);
+        keys(&mut p, &[A, B], &[], 112 * MS, &map, &map);
+        assert_eq!(keys(&mut p, &[A, B], &[], 170 * MS, &map, &map).buttons, Buttons::SOUTH);
+    }
+
+    #[test]
+    fn run_latches_too() {
+        let mut p = Pipeline::new(Settings::new(), 0);
+        let mut f = Frame::default();
+        p.run(pins(&[A]), 0, &PINS, &mut f);
+        p.latch(&PINS, &PINS);
+        p.run(pins(&[A]), 1, &OTHER, &mut f);
+        assert_eq!(f.buttons, Buttons::SOUTH);
+        p.run(pins(&[]), 2, &OTHER, &mut f);
+        p.run(pins(&[A]), 3, &OTHER, &mut f);
+        assert_eq!(f.buttons, Buttons::TL2);
+    }
+
+    /// Random keys and random map changes: a frame is always what the
+    /// maps give when each held key takes the map of the pass it went
+    /// down in.
+    #[test]
+    fn random_switches_keep_each_key_on_its_first_map() {
+        let maps = [PINS, OTHER, PINS.with(A, Action::Button(Buttons::EAST)).with(DOWN, Action::Dpad(Dpad::LEFT))];
+        let mut rng = Lcg(23);
+        let mut p = Pipeline::new(Settings::new(), 0);
+        let mut active = 0;
+        let mut held = 0u64;
+        // The map each held pin went down with.
+        let mut down_in = [0usize; 8];
+        for step in 0..20_000u64 {
+            if rng.next().is_multiple_of(30) {
+                p.latch(&maps[active], &maps[active]);
+                active = rng.next() as usize % maps.len();
+            }
+            let pin = rng.range(UP as u64, A as u64 + 1) as usize;
+            held ^= 1 << pin;
+            if held & 1 << pin != 0 {
+                down_in[pin] = active;
+            }
+            let mut f = Frame::default();
+            let pass = KeyPass { game: PinSample(held), ..KeyPass::default() };
+            p.map_keys(&pass, step, &maps[active], &maps[active], &mut f);
+            let mut want = Frame::default();
+            for pin in UP..=A {
+                if held & 1 << pin != 0 {
+                    let mut one = Frame::default();
+                    map(PinSample(1 << pin), &maps[down_in[pin]], &mut one);
+                    want.buttons |= one.buttons;
+                    want.raw_dpad |= one.raw_dpad;
+                }
+            }
+            assert_eq!((f.buttons, f.raw_dpad), (want.buttons, want.raw_dpad), "step {step}");
         }
     }
 }

@@ -22,9 +22,12 @@ pub enum Action {
     Dpad(Dpad),
 }
 
+/// The GPIOs that a [`PinMap`] covers: the 48 of the RP2350B.
+pub const PINS: usize = 48;
+
 /// The action of each GPIO: one profile.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PinMap(pub [Action; 48]);
+pub struct PinMap(pub [Action; PINS]);
 
 impl Default for PinMap {
     fn default() -> Self {
