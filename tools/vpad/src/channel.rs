@@ -12,7 +12,7 @@
 
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
 use pad_rp_host_tests::board::{BOARD, MODEL};
-use pad_rp_host_tests::channel::{self, After, Env, FrontLock, HelloInfo, OUT_LEN, Service, Storage};
+use pad_rp_host_tests::channel::{self, After, Env, FrontLock, HelloInfo, HelloName, OUT_LEN, Service, Storage};
 use pad_rp_host_tests::config;
 use pad_rp_host_tests::front::{Front, Now};
 use pad_rp_host_tests::mode::Mode;
@@ -115,13 +115,11 @@ fn worker(lock: Lock, env: Env, start: Instant, wake: Receiver<()>, ready: Sende
     let mut cfg = block_on(config::boot(&mut flash.0, &MODEL, None)).config;
     let mut svc = Service::new(random());
     block_on(svc.boot(&mut flash, &env));
-    let mut b = [0u8; MAX_FRAME_LEN];
     let info = HelloInfo { build_id: "vpad", board_uid: *b"vpad\0\0\0\x01" };
-    let n = channel::hello_message(&env, &info, &mut b).expect("the Hello reply fits");
-    lock.with(|f| {
-        f.publish_hello(&b[..n]);
-        f.set_keys(MODEL.keys.iter().map(|k| (k.gpio, k.id.0)));
-    });
+    // Published again after a rename (2026-11-02), as on the pad.
+    let mut hello = HelloName::new();
+    assert!(hello.publish(&lock, &env, &info, &cfg), "the Hello reply fits");
+    lock.with(|f| f.set_keys(MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
     channel::publish(&lock, &mut svc, &cfg, &env, false);
     let _ = ready.send(());
     let mut out = [0u8; OUT_LEN];
@@ -139,6 +137,7 @@ fn worker(lock: Lock, env: Env, start: Instant, wake: Receiver<()>, ready: Sende
                 After::Bootsel => eprintln!("vpad: channel: BOOTSEL asked (not done)"),
                 After::Reboot => eprintln!("vpad: channel: reboot asked (not done)"),
             }
+            hello.publish(&lock, &env, &info, &cfg);
         }
         channel::publish(&lock, &mut svc, &cfg, &env, false);
     }

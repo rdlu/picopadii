@@ -31,7 +31,8 @@ use crate::section::{SectionId, Slot};
 use crate::text::WireText;
 use crate::{
     DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP, ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS,
-    MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, SCHEMA_VERSION,
+    MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, PAD_NAME_LEN,
+    SCHEMA_VERSION,
 };
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
@@ -74,6 +75,9 @@ pub struct Global {
     /// A Fn tap alone cycles the zen mode (with the profile's tap
     /// `turbo`); off: the tap does nothing.
     pub zen_tap: bool,
+    /// The pad's name; empty: not set (the default name,
+    /// [`crate::pad_name::effective_name`]).
+    pub name: String<PAD_NAME_LEN>,
 }
 
 /// A slot's name and cycle flag, resolved.
@@ -328,6 +332,9 @@ impl GlobalRecord {
         if let Some(z) = self.zen_tap {
             g.zen_tap = z;
         }
+        if let Some(t) = &self.name {
+            g.name = text(t, s, "name")?;
+        }
         Ok(g)
     }
 }
@@ -352,10 +359,18 @@ impl Global {
             turbo_rate: differs(self.turbo_rate, DEFAULT_TURBO_RATE),
             // The same (round 15).
             zen_tap: differs(self.zen_tap, DEFAULT_ZEN_TAP),
+            // Unset when not set (2026-11-02): the factory record stays
+            // the same bytes.
+            name: self.name_field(),
             // Unset at the default; the old fields only for a preset's old
             // effect (`leds::old`).
             ..self.led_fields(&factory_led_defaults())
         }
+    }
+
+    /// Field 19: set only when the pad has a name (empty is not set).
+    fn name_field(&self) -> Option<WireText<PAD_NAME_LEN>> {
+        (!self.name.is_empty()).then(|| WireText::Ok(self.name.clone()))
     }
 
     /// The LED fields of a record (full or sparse: the same, as the
@@ -400,6 +415,7 @@ impl Global {
             boot_keys: map_diff(&self.boot_keys, &d.boot_keys),
             turbo_rate: differs(self.turbo_rate, d.turbo_rate),
             zen_tap: differs(self.zen_tap, d.zen_tap),
+            name: self.name_field(),
             ..self.led_fields(&(d.effect_fallback, d.colours_fallback))
         }
     }

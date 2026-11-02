@@ -95,6 +95,10 @@ pub struct PadInfo {
     pub unsaved_sections: Option<u8>,
     /// The most sections in one transaction; `None`: an older pad.
     pub staged_sections: Option<u8>,
+    /// The pad's effective name (2026-11-02): its set name, or the model's
+    /// name and the short serial (pad-config's `pad_name`). `None`: an
+    /// older pad (`pad_name::default_name` gives the same default).
+    pub name: Option<String>,
 }
 
 impl PadInfo {
@@ -152,6 +156,7 @@ pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
         led_preset_count: h.led_preset_count,
         unsaved_sections: h.unsaved_sections,
         staged_sections: h.staged_sections,
+        name: h.name.map(Into::into),
     })
 }
 

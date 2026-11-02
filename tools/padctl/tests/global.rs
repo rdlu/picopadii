@@ -45,6 +45,7 @@ fn info() -> PadInfo {
         led_preset_count: 16,
         unsaved_sections: Some(16),
         staged_sections: Some(40),
+        name: Some("Haute42 S16 313E".into()),
     }
 }
 
@@ -407,6 +408,30 @@ fn zen_tap_off_and_back() {
     r.unwrap();
     assert_eq!(c.dev.flash().zen_tap, None);
     assert!(global::set(&mut GlobalRecord::default(), "zen_tap=maybe").is_err());
+}
+
+/// 2026-11-02: the pad's name (Global field 19): set, shown by `get
+/// global`, then cleared with `name=` (nothing of it in the flash).
+#[test]
+fn name_set_and_cleared() {
+    let (c, r, _) = set(Sim::new(owners_flash()), &["name=  Pad do Rodrigo "], SAVE);
+    let out = r.unwrap();
+    let want = pad_proto::pad_config::WireText::new("Pad do Rodrigo");
+    assert_eq!((out.before.name, out.after.name.clone()), (None, want.clone()));
+    assert_eq!(c.dev.flash().name, want);
+    let (board, model) = s16();
+    let lines = global::lines(&out.after, board, model).unwrap();
+    let line = lines.iter().find(|l| l.field == "name").unwrap();
+    assert_eq!(line.value, "\"Pad do Rodrigo\"");
+    assert!(line.set.is_some());
+    let (c, r, _) = set(c.dev, &["name="], SAVE);
+    r.unwrap();
+    assert_eq!(c.dev.flash().name, None);
+    let (_, r, _) = set(c.dev, &["name=default"], SAVE);
+    assert_eq!(r.unwrap().after.name, None);
+    // 25 bytes: refused by padctl before anything is sent.
+    let e = global::set(&mut GlobalRecord::default(), "name=O pad arcade do Rodrigo!!").unwrap_err();
+    assert!(e.contains("longer than 24 bytes"), "{e}");
 }
 
 #[test]

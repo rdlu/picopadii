@@ -68,7 +68,7 @@ mod serve;
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use events::{Actions, RawEdge, Watch, encode_event, push_event};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
-pub use hello::{HelloInfo, capabilities, hello_message};
+pub use hello::{HelloInfo, HelloName, capabilities, hello_message};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use serve::{FrontLock, Served, publish, serve};
 

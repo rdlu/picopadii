@@ -99,7 +99,7 @@ fn known_fields_match_the_records() {
             .collect()
     }
     // Every optional field set: a field the factory leaves unset (the
-    // turbo ones, zen_tap) is missed otherwise.
+    // turbo ones, zen_tap, name) is missed otherwise.
     let global = GlobalRecord {
         sidebar: Some(Sidebar::Icons),
         inverted_bar: Some(true),
@@ -111,6 +111,7 @@ fn known_fields_match_the_records() {
         led_colours: Some(LedColours::Default),
         effect_fallback: Some(EffectSpeed::STATIC),
         colours_fallback: Some(LedColours::Custom(1)),
+        name: pad_proto::pad_config::WireText::new("Pad"),
         ..factory_global(&S16).to_record()
     };
     assert_eq!(keys_of(&global), known_fields(SectionRef::Global));

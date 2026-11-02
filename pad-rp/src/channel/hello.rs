@@ -9,6 +9,39 @@ pub struct HelloInfo<'a> {
     pub board_uid: [u8; 8],
 }
 
+/// The `Hello` reply in the front, kept up to date with the pad's name
+/// (2026-11-02): [`HelloName::publish`] encodes it again when the global
+/// `name` is not the one of the published reply. So a rename (`Apply`,
+/// `Revert`, a factory reset) shows in the next `Hello`, with no
+/// restart. The other fields do not change in a boot.
+#[derive(Default)]
+pub struct HelloName {
+    /// The set name of the published reply; `None`: nothing published.
+    published: Option<heapless::String<{ pad_config::PAD_NAME_LEN }>>,
+}
+
+impl HelloName {
+    pub const fn new() -> Self {
+        Self { published: None }
+    }
+
+    /// Publishes the `Hello` reply if the pad's name changed since the
+    /// last one (or at the first call). True when it published.
+    pub fn publish<L: FrontLock>(&mut self, front: &L, env: &Env, info: &HelloInfo<'_>, cfg: &Config) -> bool {
+        if self.published.as_ref() == Some(&cfg.global.name) {
+            return false;
+        }
+        let name = pad_config::effective_name(&cfg.global.name, env.model, &info.board_uid);
+        let mut b = [0u8; MAX_FRAME_LEN];
+        let Some(n) = hello_message(env, info, &name, &mut b) else { return false };
+        if !front.with(|f| f.publish_hello(&b[..n])) {
+            return false;
+        }
+        self.published = Some(cfg.global.name.clone());
+        true
+    }
+}
+
 /// The capabilities of this build in `env`'s identity.
 pub fn capabilities(env: &Env) -> CapSet {
     let mut c = CapSet::new();
@@ -36,7 +69,8 @@ pub fn capabilities(env: &Env) -> CapSet {
 
 /// The `Hello` reply message (`[1, {…}]`) with nonce `0xFFFF` and token
 /// `0xFFFF_FFFF`, for [`crate::front::Front::publish_hello`].
-pub fn hello_message(env: &Env, info: &HelloInfo<'_>, out: &mut [u8]) -> Option<usize> {
+/// `name` is the pad's effective name (`pad_config::effective_name`).
+pub fn hello_message(env: &Env, info: &HelloInfo<'_>, name: &str, out: &mut [u8]) -> Option<usize> {
     let mut modes = List::new();
     for m in Mode::ALL {
         let _ = modes.push(config::input_mode_of(m));
@@ -62,6 +96,7 @@ pub fn hello_message(env: &Env, info: &HelloInfo<'_>, out: &mut [u8]) -> Option<
         led_preset_count: MAX_LED_PRESETS as u8,
         unsaved_sections: Some(super::OVERLAY as u8),
         staged_sections: Some(super::STAGED_SECTIONS as u8),
+        name: Some(name),
     };
     Reply::Hello(r).encode(out).ok()
 }

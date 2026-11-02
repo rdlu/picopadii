@@ -21,14 +21,14 @@ use pad_boards::{BOARDS, Board, Model};
 use pad_client::{Client, ClientError, Ep0, PadInfo};
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, SectionId, Sidebar, WireText, decode_section,
-    encode_section, factory_global,
+    Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, PAD_NAME_LEN, SectionId, Sidebar, WireText,
+    decode_section, encode_section, factory_global,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Group};
 
 /// The fields `set global` changes, in record order.
-pub const FIELDS: [&str; 14] = [
+pub const FIELDS: [&str; 15] = [
     "default_profile",
     "theme",
     "inverted_bar",
@@ -43,6 +43,7 @@ pub const FIELDS: [&str; 14] = [
     "led_colours",
     "effect_fallback",
     "colours_fallback",
+    "name",
 ];
 
 /// The board and model of a pad, from `Hello`'s board and model IDs.
@@ -150,7 +151,14 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
             sparse.colours_fallback.is_some(),
             leds::show_colours(d.colours_fallback),
         ),
+        line("name", show_name(&g.name), sparse.name.is_some(), show_name(&d.name)),
     ])
+}
+
+/// The pad's name: not set is the default name (model + short serial,
+/// which `hello` shows).
+fn show_name(n: &str) -> String {
+    if n.is_empty() { "not set (model + short serial)".to_string() } else { format!("{n:?}") }
 }
 
 /// A global effect setting: not set is "from profile".
@@ -274,6 +282,15 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
             } else {
                 Some(leds::colours(value).map_err(bad)?)
             };
+        }
+        // 2026-11-02: `name=` (empty) clears it too. The value is
+        // trimmed, so a name never starts or ends with a space.
+        "name" => {
+            rec.name = if clear || value.is_empty() {
+                None
+            } else {
+                Some(WireText::new(value).ok_or_else(|| bad(format!("longer than {PAD_NAME_LEN} bytes")))?)
+            }
         }
         _ => return Err(format!("{field:?}: not a field padctl sets ({})", FIELDS.join(", "))),
     }

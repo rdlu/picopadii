@@ -55,7 +55,9 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       [--no-save] [--force]   --no-save: RAM only; --force: save over a newer firmware's record
       fields: default_profile theme inverted_bar sidebar led_brightness fn_hold_ms
               keep_layer_open default_mode turbo_rate zen_tap led_effect led_colours
-              effect_fallback colours_fallback; VALUE `default` clears one
+              effect_fallback colours_fallback name; VALUE `default` clears one
+      name=TEXT                                 the pad's name, at most 24 bytes; `name=` or
+                                                `name=default`: the default (model + short serial)
       led_effect=EFFECT[:SPEED]|from-profile    EFFECT: pressed static rainbow chase ripple (or 0-4);
                                                 SPEED: 0-100, 50 if not given
       led_colours=COLOURS|from-profile          COLOURS: default-colours, a colour set (lavender,
@@ -156,6 +158,7 @@ fn hello(sys: &Path) -> Result<(), String> {
     let i = &f.info;
     let status = f.client.status().map_err(|e| format!("Status: {e}"))?;
     println!("device:   {} at {}", f.candidate.id(), f.candidate.node().display());
+    println!("name:     {}", i.name.as_deref().unwrap_or("not sent (a firmware before 2026-11-02)"));
     println!("model:    {} ({}, board {})", i.model_id, i.board_name, i.board);
     println!("firmware: build {}, channel {}.{}", i.build_id, i.major, i.minor);
     println!("mode:     {}", mode_name(status.mode));

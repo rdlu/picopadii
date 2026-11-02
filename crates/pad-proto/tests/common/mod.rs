@@ -247,6 +247,9 @@ pub fn hello_reply() -> HelloReply<'static> {
         led_preset_count: MAX_LED_PRESETS as u8,
         unsaved_sections: Some(16),
         staged_sections: Some(40),
+        // The default name of this uid: CRC-16/CCITT-FALSE 0x2C6A
+        // (pad-config's tests/pad_name.rs).
+        name: Some("Haute42 S16 2C6A"),
     }
 }
 

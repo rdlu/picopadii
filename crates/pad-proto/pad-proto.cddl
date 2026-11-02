@@ -143,6 +143,12 @@ turbo-rate = 2..30
 ; code 12 is the zen cycle ([12]; the factory quick table has it on R3).
 zen-tap = bool
 ;
+; The pad's name (2026-11-02): the global record's field 19 is pad-name
+; (not set, or empty: the default name, the model's name, a space and
+; the short serial, four hex digits of the CRC-16/CCITT-FALSE of
+; Hello's board_uid). A longer name is refused (204), never cut.
+pad-name = tstr .size (0..24)
+;
 ; Rumble as light (2026-10-29: the effect and the colour as two
 ; choices): the profile record's field 16 is rumble-record, a map of
 ; numbered parts, each optional; a reader skips a part it does not know.
@@ -320,6 +326,7 @@ hello-reply-body = {
   17: u8,                     ; led_preset_count: custom LED preset slots (16)
   ? 18: u8,                   ; unsaved_sections: the most changed sections held unsaved
   ? 19: u8,                   ; staged_sections: the most sections in one transaction
+  ? 20: tstr .size (0..40),   ; name: the pad's effective name (2026-11-02)
   extra
 }
 

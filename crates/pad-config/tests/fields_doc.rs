@@ -125,6 +125,7 @@ fn full_global() -> GlobalRecord {
         led_colours: Some(LedColours::Default),
         effect_fallback: Some(EffectSpeed::DEFAULT),
         colours_fallback: Some(LedColours::Default),
+        name: text(),
     }
 }
 

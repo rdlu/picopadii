@@ -18,7 +18,7 @@ use crate::leds::{
     EffectSpeed, KeyColours, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord,
 };
 use crate::text::WireText;
-use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN};
+use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN, PAD_NAME_LEN};
 use minicbor::{Decode, Encode};
 
 /// Sets each field of `$to` that is set in `$from`.
@@ -118,6 +118,11 @@ pub struct GlobalRecord {
     #[n(18)]
     #[cbor(decode_with = "crate::codes::lenient")]
     pub colours_fallback: Option<LedColours>,
+    /// The pad's name (owner, 2026-11-02): at most 24 bytes of UTF-8.
+    /// Not set (or empty): the default name, the model's name and a short
+    /// serial ([`crate::pad_name::effective_name`]).
+    #[n(19)]
+    pub name: Option<WireText<PAD_NAME_LEN>>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -259,7 +264,7 @@ impl GlobalRecord {
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
             fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate,
-            zen_tap, led_effect, led_colours, effect_fallback, colours_fallback);
+            zen_tap, led_effect, led_colours, effect_fallback, colours_fallback, name);
     }
 }
 

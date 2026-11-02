@@ -68,6 +68,27 @@ fn a_missing_optional_field_is_none() {
     assert_eq!((s.next_mode, s.default_mode), (None, None));
 }
 
+/// A Hello reply from a pad built before 2026-11-02: the golden reply
+/// without its last entry (field 20, the name). It decodes, with no
+/// name.
+#[test]
+fn a_hello_without_the_name() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/01-hello.rep.cbor");
+    let new = std::fs::read(path).unwrap();
+    // [1, {… 20: "Haute42 S16 2C6A"}]: 0x82 0x01, a map of 21 entries (0xB5),
+    // and the name last: 0x14, 0x70 (text of 16 bytes), the text.
+    let name = b"Haute42 S16 2C6A";
+    assert_eq!(&new[..3], &[0x82, 0x01, 0xB5]);
+    assert_eq!(&new[new.len() - 18..new.len() - 16], &[0x14, 0x70]);
+    assert_eq!(&new[new.len() - 16..], name);
+    let mut old = new[..new.len() - 18].to_vec();
+    old[2] = 0xB4;
+    let Reply::Hello(h) = Reply::decode(&old).unwrap() else { panic!("not a Hello reply") };
+    assert_eq!(h.name, None);
+    let Reply::Hello(h) = Reply::decode(&new).unwrap() else { panic!("not a Hello reply") };
+    assert_eq!(h.name, Some("Haute42 S16 2C6A"));
+}
+
 #[test]
 fn a_missing_required_field_is_a_bad_message() {
     // [14, {0: 1}]: SetProfile with no persist.

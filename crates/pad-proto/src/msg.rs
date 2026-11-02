@@ -406,6 +406,12 @@ pub struct HelloReply<'a> {
     /// older pad (40 there).
     #[n(19)]
     pub staged_sections: Option<u8>,
+    /// The pad's effective name (2026-11-02): the global `name`, or the
+    /// default name (`Haute42 S16 9AB9`, pad-config's `pad_name`). At
+    /// most [`EFFECTIVE_NAME_LEN`](pad_config::EFFECTIVE_NAME_LEN)
+    /// bytes. Not set: an older pad.
+    #[b(20)]
+    pub name: Option<&'a str>,
 }
 
 /// The first four fields of `HelloReply`, which every major version keeps

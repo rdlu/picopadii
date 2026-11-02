@@ -36,6 +36,7 @@ pub mod factory;
 pub mod keyed;
 pub mod keymap;
 pub mod leds;
+pub mod pad_name;
 pub mod record;
 pub mod resolve;
 pub mod section;
@@ -52,6 +53,7 @@ pub use leds::{
     OldLedCode, OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord,
     SolidColour, key_colours, resolve_leds,
 };
+pub use pad_name::{EFFECTIVE_NAME_LEN, effective_name};
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
@@ -68,6 +70,10 @@ pub const MAX_PROFILES: usize = 16;
 /// A profile name: at most 16 bytes of UTF-8 (§8.10). A longer name is
 /// refused by validation, never truncated.
 pub const NAME_LEN: usize = 16;
+
+/// The pad's name (global field 19, owner 2026-11-02): at most 24 bytes
+/// of UTF-8. A longer name is refused by validation, never truncated.
+pub const PAD_NAME_LEN: usize = 24;
 
 /// A theme ID (`modern-b`) or a model ID (`haute42-s16`): at most 24
 /// bytes (`haute42-emotion-17` is 18).

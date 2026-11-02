@@ -67,6 +67,12 @@ pad-config, not read from the pad.
 | `led_colours` | `from-profile` (each profile's own colours; also `default`), or colours: the same colours for every profile |
 | `effect_fallback` | an effect with its speed: the effect of a profile that names none (default `pressed:50`) |
 | `colours_fallback` | colours: the colours of a profile that names none (default `default-colours`) |
+| `name` | the pad's name: text, at most 24 bytes of UTF-8 (quote it in the shell: `"name=Pad do Rodrigo"`). `name=` or `name=default` clears it: the pad then shows its default name, the model's name and the short serial (`Haute42 S16 9AB9`) |
+
+The pad shows its name in `Hello` (`padctl hello` prints it), on the
+boot splash and as the USB product string of its own modes (HID,
+XInput++, keyboard). `Hello` has the new name at once; the splash and
+the product string have it after the next plug-in.
 
 Round 18 made the effect and the colours two settings. A pad that saved
 the old `leds` or `led_fallback` keeps its look: the firmware reads the

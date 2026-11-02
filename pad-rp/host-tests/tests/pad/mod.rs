@@ -66,7 +66,13 @@ pub struct Pad<'a> {
     pub runtime_posts: u32,
     /// The banners the requests asked for (2026-10-27), in order.
     pub pcs: Vec<Pc>,
+    /// The Hello reply's pad name, as core 1 keeps it (2026-11-02).
+    pub hello_name: channel::HelloName,
 }
+
+/// The Hello facts of the test pad.
+pub const HELLO_INFO: channel::HelloInfo<'static> =
+    channel::HelloInfo { build_id: "test+", board_uid: [1, 2, 3, 4, 5, 6, 7, 8] };
 
 pub fn put_section<R: Record>(store: &mut Store<&mut MockFlash>, id: SectionId, rec: &R) {
     let mut buf = [0u8; MAX_SECTION_LEN];
@@ -82,15 +88,11 @@ impl<'a> Pad<'a> {
         let mut svc = Service::new(0xC0FFEE);
         block_on(svc.boot(&mut flash, &ENV));
         let front = Lock(RefCell::new(Front::new()));
-        let hello = {
-            let mut b = [0u8; MAX_FRAME_LEN];
-            let info = channel::HelloInfo { build_id: "test+", board_uid: [1, 2, 3, 4, 5, 6, 7, 8] };
-            let n = channel::hello_message(&ENV, &info, &mut b).unwrap();
-            b[..n].to_vec()
-        };
-        assert!(front.with(|f| f.publish_hello(&hello)));
+        let mut hello_name = channel::HelloName::new();
+        assert!(hello_name.publish(&front, &ENV, &HELLO_INFO, &cfg));
         front.with(|f| f.set_keys(MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
-        let mut pad = Self { front, svc, cfg, flash, after: After::Nothing, runtime_posts: 0, pcs: Vec::new() };
+        let mut pad =
+            Self { front, svc, cfg, flash, after: After::Nothing, runtime_posts: 0, pcs: Vec::new(), hello_name };
         pad.publish();
         pad
     }
@@ -130,6 +132,7 @@ impl<'a> Pad<'a> {
             }
             self.after = s.handled.after;
             self.pcs.extend(s.handled.pc);
+            self.hello_name.publish(&self.front, &ENV, &HELLO_INFO, &self.cfg);
         }
         self.publish();
     }

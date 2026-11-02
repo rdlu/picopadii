@@ -71,6 +71,7 @@ fn the_largest_messages_fit_a_frame() {
                 led_preset_count: u8::MAX,
                 unsaved_sections: Some(u8::MAX),
                 staged_sections: Some(u8::MAX),
+                name: Some(s(pad_config::EFFECTIVE_NAME_LEN)),
             })),
         ),
         (

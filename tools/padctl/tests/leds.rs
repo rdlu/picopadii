@@ -55,6 +55,7 @@ fn info() -> PadInfo {
         led_preset_count: 16,
         unsaved_sections: Some(16),
         staged_sections: Some(40),
+        name: Some("Haute42 S16 313E".into()),
     }
 }
 

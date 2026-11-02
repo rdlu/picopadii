@@ -333,9 +333,21 @@ struct State {
     out: &'static mut [u8; channel::OUT_LEN],
     env: Env,
     storage: CoreZero,
+    /// The Hello reply's pad name (2026-11-02): published again after a
+    /// rename.
+    hello: channel::HelloName,
+    hello_info: channel::HelloInfo<'static>,
 }
 
 impl State {
+    /// Publishes the Hello reply again if the pad's name changed (only
+    /// in a mode with the channel).
+    fn publish_hello(&mut self, cfg: &Config) {
+        if self.running.has_channel() {
+            self.hello.publish(&Shared, &self.env, &self.hello_info, cfg);
+        }
+    }
+
     fn show(&mut self, m: Message) {
         self.banner.show(m, Instant::now().as_millis());
     }
@@ -508,6 +520,7 @@ impl State {
             if s.handled.after != After::Nothing {
                 after = s.handled.after;
             }
+            self.publish_hello(cfg);
             channel::publish(&Shared, self.svc, cfg, &self.env, self.layer.is_open());
         }
         if after == After::Nothing {
@@ -570,6 +583,8 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         out,
         env,
         storage: CoreZero,
+        hello: channel::HelloName::new(),
+        hello_info: channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() },
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.
@@ -586,15 +601,10 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         st.post(&cfg);
     }
     st.lights(&cfg).await;
+    // The Hello reply (again after a rename: `State::publish_hello`).
+    st.publish_hello(&cfg);
     if running.has_channel() {
-        let mut b = [0u8; pad_proto::MAX_FRAME_LEN];
-        let info = channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() };
-        if let Some(n) = channel::hello_message(&env, &info, &mut b) {
-            Shared.with(|f| {
-                f.publish_hello(&b[..n]);
-                f.set_keys(board::MODEL.keys.iter().map(|k| (k.gpio, k.id.0)));
-            });
-        }
+        Shared.with(|f| f.set_keys(board::MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
     }
     link::set_actions(channel::Actions::of(st.svc.profile(&cfg), &board::MODEL, running));
     channel::publish(&Shared, st.svc, &cfg, &env, false);
@@ -684,6 +694,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
+        st.publish_hello(&cfg);
         channel::publish(&Shared, st.svc, &cfg, &env, st.layer.is_open());
         let now = Watch::of(st.svc, &cfg, st.layer.is_open());
         let time_us = Instant::now().as_micros() as u32;

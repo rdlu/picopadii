@@ -188,6 +188,7 @@ fn hello_reads_the_fixture() {
     );
     assert_eq!((info.unsaved_sections, info.staged_sections), (Some(16), Some(40)));
     assert_eq!((info.unsaved_sections, info.staged_sections), (h.unsaved_sections, h.staged_sections));
+    assert_eq!(info.name.as_deref(), Some("Haute42 S16 2C6A"));
     let r = parse_hello(&hello_frame(), 0x9999);
     assert!(
         matches!(r, Err(ClientError::Protocol(ProtocolError::Nonce { sent: 0x9999, echoed: NONCE }))),

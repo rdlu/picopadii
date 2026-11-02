@@ -147,5 +147,6 @@ pub fn factory_global(model: &Model) -> Global {
         colours_fallback: LedColours::Default,
         turbo_rate: DEFAULT_TURBO_RATE,
         zen_tap: DEFAULT_ZEN_TAP,
+        name: String::new(),
     }
 }

@@ -65,8 +65,17 @@ record (see pad-proto).
 | 16 | `led_colours` | LedColours | slot 0–15 | each profile's own | 2026-10-28 |
 | 17 | `effect_fallback` | EffectSpeed | speed 0–100 | `[0, 50]` | 2026-10-28 |
 | 18 | `colours_fallback` | LedColours | slot 0–15 | `[0]` | 2026-10-28 |
+| 19 | `name` | text | ≤ 24 B | not set: the default name | 2026-11-02 |
 
 - `zen_tap` true: a Fn tap whose action is `turbo` cycles the zen mode.
+- `name`: the pad's name, at most 24 bytes of UTF-8 (a longer one is
+  refused, never cut). Not set, or empty: the default name, the model's
+  name, a space and the short serial (`Haute42 S16 9AB9`). The short
+  serial is four uppercase hex digits: the CRC-16/CCITT-FALSE of the 8
+  bytes of `Hello.board_uid` (pad-config's `pad_name`). The pad shows
+  the effective name in `Hello` (field 20), on the boot splash and as
+  the USB product string of its own identities. A write without the
+  field clears the name (a global write replaces the section).
 - The LED choice of a profile: the global field 15 or 16 when it is
   set, else the profile's own (13, 14), else the fallback (17, 18). A
   custom slot with no preset is skipped. `Apply` refuses a field that

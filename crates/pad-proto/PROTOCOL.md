@@ -218,6 +218,7 @@ and `config_gen` in each part, else start again from offset 0.
 | 17 | `led_preset_count` | `u8` | Custom LED preset slots: 16. |
 | 18 | `unsaved_sections` | `u8`, optional | The most changed sections that the RAM config holds unsaved: 16. Not set: an older pad. |
 | 19 | `staged_sections` | `u8`, optional | The most sections in one transaction: 40. Not set: an older pad. |
+| 20 | `name` | text, ≤ 40 B, optional | The pad's effective name: the global `name` (field 19), or the default name, the model's name, a space and the short serial (`Haute42 S16 9AB9`). A rename shows here after its `Apply`, with no restart. Not set: an older pad. |
 
 ## StatusReply
 
