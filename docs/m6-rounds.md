@@ -78,7 +78,7 @@ The owner's steps:
 The settings are the same after the round (`pad:get`). The name is
 not set again at the end.
 
-## Round 3: held keys over a profile change; queued_us
+## Round 3: held keys over a profile change; queued_us (pass; queued_us partial)
 
 Build: `443394b` (2026-11-02), the default UF2 (with round 4).
 
@@ -109,15 +109,31 @@ The owner's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| A1 | P1 active. Hold B1. Switch to P2 from the PC (`padctl` or gamepadii `SetProfile`). Keep B1 held for 2 s. | The tester shows P1's button for B1 down the whole time. P2's button does not come on. The OLED shows P2. | |
-| A2 | Release B1. | P1's button goes up. Nothing else comes on. | |
-| A3 | Press and release B1 again. | P2's button goes down and up. | |
-| A4 | Hold B1. Open the menu (Fn + Home), pick P1, close the menu. Keep B1 held. | The button goes up when the menu opens (as before). After the close, B1 gives nothing while it is held. | |
-| A5 | Release B1, then press it. | P1's button. | |
-| A6 | In P1, give B1 turbo (Fn + B1). Hold B1. Switch to P2 from the PC. | B1 keeps pulsing P1's button until it is released. The next press uses P2's B1 (its own turbo). | |
-| A7 | SOCD neutral in P2. In P1, hold Left. Switch to P2 from the PC. Press Right too. | Left stays on until Right comes on; then neither (P2's SOCD on the old Left and the new Right). Release Right: Left again. | |
-| B1 | With gamepadii's live view (or `Events` reads), press and release some keys. | Each input event has `queued_us`. Small values, about 1000 µs or less in normal use. | |
-| B2 | Hold B1, switch to P2 from gamepadii, read `InputState`, then release B1. | `InputState.buttons` has P1's B1 button. The up event of B1 names P1's action. | |
+| A1 | P1 active. Hold B1. Switch to P2 from the PC (`padctl` or gamepadii `SetProfile`). Keep B1 held for 2 s. | The tester shows P1's button for B1 down the whole time. P2's button does not come on. The OLED shows P2. |pass: `south` held from 09:25:34 through the switch (12:26:10 UTC) to the release; no LT; `InputState` keys [4], buttons [south] |
+| A2 | Release B1. | P1's button goes up. Nothing else comes on. |pass: `south` up; the up event names `south` (seq 7) |
+| A3 | Press and release B1 again. | P2's button goes down and up. |pass: LT down and up; events `tl2` (seq 8, 9) |
+| A4 | Hold B1. Open the menu (Fn + Home), pick P1, close the menu. Keep B1 held. | The button goes up when the menu opens (as before). After the close, B1 gives nothing while it is held. |pass: LT up when the menu opened; after the close, keys [4, 8], buttons []; the up event has no action (seq 41). The pad also saw B1 open for 0.9 s before the menu (seq 29, 30): a finger, not the firmware |
+| A5 | Release B1, then press it. | P1's button. |pass: `south` (seq 42) |
+| A6 | In P1, give B1 turbo (Fn + B1). Hold B1. Switch to P2 from the PC. | B1 keeps pulsing P1's button until it is released. The next press uses P2's B1 (its own turbo). |pass: `south` pulsed at 10/s through the switch (09:30:19) to the release (09:30:28); the next press is LT with no pulse. The switch needed a confirm (`307`: the turbo edit was unsaved); the confirm dropped it |
+| A7 | SOCD neutral in P2. In P1, hold Left. Switch to P2 from the PC. Press Right too. | Left stays on until Right comes on; then neither (P2's SOCD on the old Left and the new Right). Release Right: Left again. |pass, with P2's SOCD last-wins (not neutral): Left held over the switch (`InputState` dpad [left]); Right added: Right; Right released: Left; Left released: none |
+| B1 | With gamepadii's live view (or `Events` reads), press and release some keys. | Each input event has `queued_us`. Small values, about 1000 µs or less in normal use. |partial: every input event has `queued_us`; down edges 280–360 µs, many up edges 2–5.6 ms, up to 42 ms while the menu is open |
+| B2 | Hold B1, switch to P2 from gamepadii, read `InputState`, then release B1. | `InputState.buttons` has P1's B1 button. The up event of B1 names P1's action. |pass (as A1, A2): `InputState.buttons` [south] after the switch; the up event names `south` |
+
+The PC side came from `xpad` (Linux): the button and D-pad changes, read
+from the event device. The pad side came from gamepadii's `input watch`
+(the events and `InputState`) and `pad switch` (`SetProfile`,
+persist=false). At the end the pad is on P1 again, and the settings are
+the same (`pad:get`).
+
+Open after this round:
+
+- `queued_us` is often above 1 ms on up edges and while a layer is
+  open. Core 1 takes the edges late then; the report from core 0 is not
+  late. To find: what core 1 does at those times (the LED ripple, the
+  menu drawing).
+- An event's time can be earlier than the time of the event before it:
+  `SystemLayer` gets its time on core 1, a key edge on core 0 (seq 32
+  and 33, and four more).
 
 ## Round 4: an abandoned EP0 transfer (pass)
 
