@@ -11,6 +11,8 @@ publish = false
 # Its own workspace: the root workspace excludes it, and this keeps cargo
 # from looking further up (a worktree inside another checkout).
 [workspace]
+# The patched embassy-rp (the [patch] below) is not ours to lint.
+exclude = ["vendor"]
 
 # The same lints as the root workspace ([workspace.lints] there).
 [workspace.lints.rust]
@@ -118,3 +120,10 @@ incremental = false
 
 [profile.dev]
 opt-level = "s"
+
+# embassy-rp 0.10.0 with one fix in the USB control pipe (vendor/embassy-rp,
+# `src/usb.rs`, "picopadii patch"): a new SETUP ends a data or status stage
+# that waits. Without it, one abandoned EP0 transfer stops EP0 until a
+# re-plug (2026-11-02). Remove it when an embassy-rp release has the fix.
+[patch.crates-io]
+embassy-rp = { path = "vendor/embassy-rp" }
