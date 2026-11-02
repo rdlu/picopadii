@@ -143,6 +143,16 @@ fn keys() -> History {
     h
 }
 
+/// Learn mode: every key at once, a text longer than the history keeps
+/// (cut, drawn whole).
+fn every_key() -> History {
+    let mut h = History::default();
+    h.update_keys(0, Dpad::NONE, 1);
+    h.update_keys(100, Dpad::NONE, 0);
+    h.update_keys(200, Dpad::NONE, u32::MAX);
+    h
+}
+
 fn view<'a>(h: &'a History, n: usize) -> View<'a> {
     let base = View {
         profile: 1,
@@ -199,6 +209,7 @@ pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
     let histories = [("empty", History::default()), ("sample", sample()), ("turbo", turbo()), ("long", long())];
     let widest = widest();
     let keys = keys();
+    let every = every_key();
     let mut name = String::new();
     for t in THEMES {
         for model in [&S16, &S13] {
@@ -214,7 +225,8 @@ pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
                         }
                     }
                     for mark in HeldMark::ALL {
-                        for (hn, h) in [("long", &histories[3].1), ("turbo", &histories[2].1), ("widest", &widest)] {
+                        let last = if names == Names::Keys { ("every", &every) } else { ("widest", &widest) };
+                        for (hn, h) in [("long", &histories[3].1), ("turbo", &histories[2].1), last] {
                             name.clear();
                             let _ = write!(
                                 name,
@@ -349,7 +361,13 @@ fn bench_main_screen() {
         }
         let draw = start.elapsed().as_nanos() as f64 / f64::from(N) / 1000.0;
         total += draw;
-        std::println!("{:10} draw {draw:7.2} us", t.id);
+        let start = Instant::now();
+        for _ in 0..N {
+            s.draw_history(&mut fb, core::hint::black_box(&h), t.held, HEIGHT).expect("infallible");
+            core::hint::black_box(&fb);
+        }
+        let history = start.elapsed().as_nanos() as f64 / f64::from(N) / 1000.0;
+        std::println!("{:10} draw {draw:7.2} us, of it the history line {history:7.2} us", t.id);
     }
     std::println!("mean       draw {:7.2} us", total / THEMES.len() as f64);
     let mut h = long();

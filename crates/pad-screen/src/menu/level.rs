@@ -11,6 +11,7 @@ use super::{
     BRIGHTNESS, CELL_H, CELL_W, CELLS, ICON_X, Part, VALUE_GAP, ValueRow, cap, draw_footer, draw_frame, draw_on_caps,
     draw_value, footer_font, footer_height, value_row_fits,
 };
+use crate::buffer::Canvas;
 use crate::font::Font;
 use crate::icons;
 use crate::screen::{Title, draw_title_bar, title_bar_h};
@@ -74,7 +75,7 @@ fn level_width(font: &Font, text: &str, warn: bool) -> i32 {
 /// in which every row fits with every one of its choices, and all the
 /// rows fit under the bar, so it stays the same while Left/Right change
 /// a value (round 9, N15). Returns false if it does not fit.
-pub fn draw_level_page<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_level_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,

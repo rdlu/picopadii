@@ -14,7 +14,7 @@ use pad_screen::icons::{
 };
 use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
 use pad_screen::{
-    HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title,
+    Canvas, HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title,
     ValueRow, View, WIDTH, WhichKey,
 };
 
@@ -67,7 +67,7 @@ pub fn turbo_history() -> History {
 /// The history names of each platform, one band each, with the name on
 /// the right: A, ↓+LB, Start, a pause, then Guide held; learn mode has
 /// no map, so it names the keys B1, L1, S2, A1 (and no D-pad).
-pub fn draw_names<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_names<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let label = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
     let bands = [
         ("Xbox", Names::Platform(Platform::Xbox)),
@@ -138,11 +138,7 @@ pub fn zen_view<'a>(screen: &MainScreen, history: &'a History, name: &'a str, pe
 
 /// The four ways to mark a held entry, one history band each, with the
 /// name of each on the right.
-pub fn draw_held_styles<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    screen: &MainScreen,
-    history: &History,
-) -> Result<(), D::Error> {
+pub fn draw_held_styles<D: Canvas>(target: &mut D, screen: &MainScreen, history: &History) -> Result<(), D::Error> {
     let label = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
     for (i, held) in HeldMark::ALL.into_iter().enumerate() {
         let bottom = (i as i32 + 1) * HEIGHT / 4;
@@ -157,7 +153,7 @@ pub fn draw_held_styles<D: DrawTarget<Color = BinaryColor>>(
 
 /// A demo of the four key states, for each shape size: normal, pressed,
 /// turbo, turbo and pressed. Columns are states, rows are sizes.
-pub fn draw_key_states<D: DrawTarget<Color = BinaryColor>>(target: &mut D) -> Result<(), D::Error> {
+pub fn draw_key_states<D: Canvas>(target: &mut D) -> Result<(), D::Error> {
     let label = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
     let states = [
         ("key", KeyState { pressed: false, turbo: false }),
@@ -261,7 +257,7 @@ fn labels(
 
 /// A which-key page under its title bar (and the note "to be defined"
 /// when given); returns the names of the bar's and the labels' fonts.
-pub fn draw_which_key<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_which_key<D: Canvas>(
     target: &mut D,
     model: &'static Model,
     theme: Theme,
@@ -288,11 +284,7 @@ pub fn draw_which_key<D: DrawTarget<Color = BinaryColor>>(
 
 /// The main screen with a message banner over it (an adjust key: the
 /// layer stays open under it in the firmware).
-pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    screen: &MainScreen,
-    history: &History,
-) -> Result<(), D::Error> {
+pub fn draw_banner<D: Canvas>(target: &mut D, screen: &MainScreen, history: &History) -> Result<(), D::Error> {
     screen.draw(target, &view(screen, history))?;
     pad_screen::draw_banner(target, &screen.theme, "SOCD", "last wins")?;
     Ok(())
@@ -300,11 +292,7 @@ pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
 
 /// The main screen with the brightness banner at 15 %: the dim warning
 /// before the value (owner, 2026-10-29).
-pub fn draw_banner_dim<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    screen: &MainScreen,
-    history: &History,
-) -> Result<(), D::Error> {
+pub fn draw_banner_dim<D: Canvas>(target: &mut D, screen: &MainScreen, history: &History) -> Result<(), D::Error> {
     screen.draw(target, &view(screen, history))?;
     let warn = Some(&pad_screen::icons::WARN_BAR);
     pad_screen::draw_banner_marked(target, &screen.theme, "LED brightness", "15%", warn)?;
@@ -312,7 +300,7 @@ pub fn draw_banner_dim<D: DrawTarget<Color = BinaryColor>>(
 }
 
 /// The prompt of a profile switch with unsaved changes.
-pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_prompt<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     pad_screen::draw_text_page(target, &theme, &["Unsaved changes", "A2: save", "P3 again: discard"])?;
     Ok(())
 }
@@ -320,7 +308,7 @@ pub fn draw_prompt<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Th
 /// The menu's list (M2 part G), the entry at `cursor` selected; the
 /// values as pad-rp's screen shows them. `layers`: the list of a model
 /// with no Fn key (the layers first; it scrolls from `top`).
-pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_menu<D: Canvas>(
     target: &mut D,
     theme: Theme,
     cursor: usize,
@@ -358,7 +346,7 @@ pub fn draw_menu<D: DrawTarget<Color = BinaryColor>>(
 /// The Theme page (round 11): the page in `theme` (the chosen theme with
 /// the chosen bar and sidebar style), the row `selected` framed, the
 /// Bar and Sidebar values by index (`pad_screen::menu::BAR_VALUES`).
-pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_menu_theme<D: Canvas>(
     target: &mut D,
     theme: Theme,
     selected: usize,
@@ -375,7 +363,7 @@ pub fn draw_menu_theme<D: DrawTarget<Color = BinaryColor>>(
 /// The default mode list in the menu order (owner, 2026-10-30): Xbox
 /// running (`now`), HID the saved default (checked), the cursor on
 /// Keyboard.
-pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_mode<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag, checked| Row { text, font: None, tag, checked };
     let rows = [
         row("XInput++", "", false),
@@ -394,12 +382,7 @@ pub fn draw_menu_mode<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
 
 /// The LEDs entry: the effect, colours or brightness row selected; `dim`:
 /// the brightness at 15 %, with the dim warning (owner, 2026-10-29).
-pub fn draw_menu_leds<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: Theme,
-    selected: usize,
-    dim: bool,
-) -> Result<(), D::Error> {
+pub fn draw_menu_leds<D: Canvas>(target: &mut D, theme: Theme, selected: usize, dim: bool) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
     let colours = ["From profile", "Default", "Four Colours", "Clear Purple", "Lavender"];
@@ -439,7 +422,7 @@ const RUMBLE_COLOURS: [&str; 16] = [
 /// The Rumble entry (owner, 2026-10-29): the effect, the colour or the
 /// speed row selected; `xinput`: the bottom line of XInput (else the
 /// note of a mode with no rumble). Lightning in red.
-pub fn draw_menu_rumble<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_menu_rumble<D: Canvas>(
     target: &mut D,
     theme: Theme,
     selected: usize,
@@ -476,11 +459,7 @@ pub enum ValueList {
 }
 
 /// A value list, as pad-rp's screen draws it.
-pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: Theme,
-    list: ValueList,
-) -> Result<(), D::Error> {
+pub fn draw_menu_value_list<D: Canvas>(target: &mut D, theme: Theme, list: ValueList) -> Result<(), D::Error> {
     // pad-rp's `effect_choices` and `colour_choices` from "From profile".
     let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
     let colours = [
@@ -551,7 +530,7 @@ pub fn draw_menu_value_list<D: DrawTarget<Color = BinaryColor>>(
 
 /// The menu's Profiles page (round 9): every slot with its name, the
 /// empty ones tagged, P1 active, the cursor on P3.
-pub fn draw_menu_profiles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_profiles<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let names = ["Default", "Tekken", "SF6"];
     let texts: Vec<String> = (0..16)
         .map(|i| match names.get(i) {
@@ -570,7 +549,7 @@ pub fn draw_menu_profiles<D: DrawTarget<Color = BinaryColor>>(target: &mut D, th
 }
 
 /// The menu's SOCD page: last wins checked, the cursor on up priority.
-pub fn draw_menu_socd<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_socd<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let names = ["Neutral", "Last wins", "Up priority", "First wins", "Off"];
     let rows: Vec<Row> =
         names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 1 }).collect();
@@ -580,7 +559,7 @@ pub fn draw_menu_socd<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
 }
 
 /// The menu's D-pad page: D-pad checked, the cursor on Left stick.
-pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_dpad<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let names = ["D-pad", "Left stick", "Right stick"];
     let rows: Vec<Row> =
         names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 0 }).collect();
@@ -592,7 +571,7 @@ pub fn draw_menu_dpad<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme:
 /// The menu's Input mode page in the menu order (owner, 2026-10-30):
 /// Xbox running, the cursor on Switch, the HORI mode (the list scrolled
 /// by two lines; Switch 2 Pro, the longest name, shows).
-pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_input<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let row = |text, tag| Row { text, font: None, tag, checked: false };
     let rows = [
         row("XInput++", ""),
@@ -610,7 +589,7 @@ pub fn draw_menu_input<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme
 }
 
 /// The BOOTSEL confirmation, Start held for half the time.
-pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+pub fn draw_menu_bootsel<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let back = [Part::Text("Back to leave")];
     let fits =
         pad_screen::draw_hold_page(target, &theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", Some(50), &back)?;
@@ -622,11 +601,7 @@ pub fn draw_menu_bootsel<D: DrawTarget<Color = BinaryColor>>(target: &mut D, the
 /// rate at 10/s, the hold at 3.0 s, `selected` framed (0 the rate, 1
 /// the hold). The choices as pad-rp's `menu::RATE_TEXTS` and
 /// `menu::HOLD_TEXTS`.
-pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: Theme,
-    selected: usize,
-) -> Result<(), D::Error> {
+pub fn draw_menu_turbo<D: Canvas>(target: &mut D, theme: Theme, selected: usize) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let rates: Vec<String> = (2..=30).map(|r| format!("{r}/s")).collect();
     let holds: Vec<String> = (1..=20).map(|n| format!("{}.{} s", n / 2, n % 2 * 5)).collect();
@@ -643,11 +618,7 @@ pub fn draw_menu_turbo<D: DrawTarget<Color = BinaryColor>>(
 
 /// The menu's Zen page (round 15): the state now Zen, the tap on,
 /// `selected` framed (0 the state, 1 the tap).
-pub fn draw_menu_zen<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: Theme,
-    selected: usize,
-) -> Result<(), D::Error> {
+pub fn draw_menu_zen<D: Canvas>(target: &mut D, theme: Theme, selected: usize) -> Result<(), D::Error> {
     use pad_screen::menu::{NOW, TAP, TAP_VALUES, ZEN_VALUES};
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let rows = [

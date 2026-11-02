@@ -13,7 +13,7 @@ use core::fmt::Write;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
-use crate::buffer::StrBuf;
+use crate::buffer::{Canvas, StrBuf};
 use crate::icons::{self, ICON_W};
 use crate::screen::{BAR_INK, View};
 use crate::system::font_for;
@@ -29,11 +29,7 @@ const ICON_H: i32 = 8;
 
 /// Draws the zen screen of `view` (its profile, name, mode and pending
 /// flag; the rest is not shown). Returns false if something does not fit.
-pub fn draw_zen<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    view: &View,
-) -> Result<bool, D::Error> {
+pub fn draw_zen<D: Canvas>(target: &mut D, theme: &Theme, view: &View) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let mut slot = StrBuf::<8>::new();
     let _ = write!(slot, "P{}", view.profile);

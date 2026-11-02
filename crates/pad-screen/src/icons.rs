@@ -25,6 +25,8 @@
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
+use crate::buffer::Canvas;
+
 /// 8×8, one row per byte, the most significant bit on the left.
 pub type Icon = [u8; 8];
 
@@ -304,29 +306,19 @@ pub const BAR_ICONS: [BarIcon; 15] = [
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
-pub fn draw_mark<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    m: &Mark,
-    at: Point,
-    color: BinaryColor,
-) -> Result<(), D::Error> {
-    let top = at.y - m.h + 1;
-    let pixels = (0..m.h).flat_map(move |y| {
-        (0..m.w)
-            .filter(move |x| m.rows[y as usize] >> (15 - x) & 1 == 1)
-            .map(move |x| Pixel(Point::new(at.x + x, top + y), color))
-    });
-    target.draw_iter(pixels)
+pub fn draw_mark<D: Canvas>(target: &mut D, m: &Mark, at: Point, color: BinaryColor) -> Result<(), D::Error> {
+    let h = m.h.clamp(0, m.rows.len() as i32);
+    // The columns of the width only: the top `w` bits.
+    let keep = (0xFFFF_0000_u32 >> m.w.clamp(0, 16)) as u16;
+    let mut rows = m.rows;
+    rows.iter_mut().for_each(|r| *r &= keep);
+    target.blit(at.x, at.y - m.h + 1, &rows[..h as usize], color)
 }
 
 /// Draws `icon` with its top left at `at`.
-pub fn draw_icon<D: DrawTarget<Color = BinaryColor>>(target: &mut D, icon: &Icon, at: Point) -> Result<(), D::Error> {
-    let pixels = icon.iter().enumerate().flat_map(move |(y, row)| {
-        (0..8)
-            .filter(move |x| row >> (7 - x) & 1 == 1)
-            .map(move |x| Pixel(at + Point::new(x, y as i32), BinaryColor::On))
-    });
-    target.draw_iter(pixels)
+pub fn draw_icon<D: Canvas>(target: &mut D, icon: &Icon, at: Point) -> Result<(), D::Error> {
+    let rows = icon.map(|r| u16::from(r) << 8);
+    target.blit(at.x, at.y, &rows, BinaryColor::On)
 }
 /// How many of the five bars a brightness lights: 0 when off, at least
 /// one when on.
@@ -339,12 +331,15 @@ pub fn lit_bars(percent: Option<u8>) -> i32 {
 
 /// Five bars rising to the right, `lit` of them full, the others a dot
 /// on the bottom row; the bottom row is `at.y + 6`.
-pub fn draw_bars<D: DrawTarget<Color = BinaryColor>>(target: &mut D, lit: i32, at: Point) -> Result<(), D::Error> {
-    let pixels = (0..5).flat_map(move |i| {
+pub fn draw_bars<D: Canvas>(target: &mut D, lit: i32, at: Point) -> Result<(), D::Error> {
+    let mut rows = [0u16; 7];
+    for i in 0..5 {
         let h = if i < lit { i + 2 } else { 1 };
-        (0..h).map(move |y| Pixel(at + Point::new(i * 2, 6 - y), BinaryColor::On))
-    });
-    target.draw_iter(pixels)
+        for row in &mut rows[(7 - h) as usize..] {
+            *row |= 0x8000 >> (i * 2);
+        }
+    }
+    target.blit(at.x, at.y, &rows, BinaryColor::On)
 }
 
 #[cfg(test)]

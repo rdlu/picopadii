@@ -37,6 +37,72 @@ pub mod tiny8;
 #[cfg(feature = "tiny8")]
 pub mod tiny8_x2;
 
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::font::{Font, FontColumns, column_bits, column_count, column_starts};
+
+/// The column table of a font, made at compile time from its bitmap.
+macro_rules! columns {
+    ($font:path) => {{
+        const STARTS: usize = $font.glyphs.len() + 1;
+        const COLS: usize = column_count(&$font);
+        static START: [u16; STARTS] = column_starts::<STARTS>(&$font);
+        static BITS: [u16; COLS] = column_bits::<COLS>(&$font);
+        (&$font, FontColumns { start: &START, cols: &BITS })
+    }};
+}
+
+/// Each shipped font and its columns (design §6.8.6).
+static TABLES: &[(&Font, FontColumns)] = &[
+    #[cfg(feature = "arcade")]
+    columns!(arcade::FONT),
+    #[cfg(feature = "commodore")]
+    columns!(bescii_mono::FONT),
+    #[cfg(feature = "mac")]
+    columns!(chikarego2::FONT),
+    #[cfg(feature = "modern-b")]
+    columns!(cozette::FONT),
+    #[cfg(feature = "modern-a")]
+    columns!(departure_mono_11::FONT),
+    #[cfg(feature = "dos")]
+    columns!(ibm_bios_8x8::FONT),
+    #[cfg(feature = "dos")]
+    columns!(ibm_vga_8x14::FONT),
+    #[cfg(feature = "unix")]
+    columns!(misc_fixed_5x8::FONT),
+    #[cfg(feature = "unix")]
+    columns!(misc_fixed_6x13b::FONT),
+    #[cfg(feature = "mac")]
+    columns!(pixel_operator_8::FONT),
+    #[cfg(feature = "modern-b")]
+    columns!(spleen_5x8::FONT),
+    #[cfg(feature = "modern-a")]
+    columns!(tiny5::FONT),
+    #[cfg(any(feature = "tiny8", feature = "arcade"))]
+    columns!(tiny8::FONT),
+    #[cfg(feature = "tiny8")]
+    columns!(tiny8_x2::FONT),
+];
+
+/// The columns of `font` if it is a shipped font (the same static);
+/// `None` for another font (a BDF font of the preview).
+pub fn columns(font: &Font) -> Option<&'static FontColumns> {
+    // The last font found first: a frame draws most text in one font.
+    // Only a hint, checked here; both cores may change it.
+    let hint = LAST.load(Ordering::Relaxed);
+    if let Some((f, c)) = TABLES.get(hint)
+        && core::ptr::eq(*f, font)
+    {
+        return Some(c);
+    }
+    let i = TABLES.iter().position(|(f, _)| core::ptr::eq(*f, font))?;
+    LAST.store(i, Ordering::Relaxed);
+    TABLES.get(i).map(|(_, c)| c)
+}
+
+/// The index in [`TABLES`] of the font that [`columns`] found last.
+static LAST: AtomicUsize = AtomicUsize::new(0);
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -103,6 +169,29 @@ mod tests {
             }
         }
         Some((g.advance, set))
+    }
+
+    /// Each glyph from its column table is the glyph drawn pixel by
+    /// pixel, at each row of a page and over the edges.
+    #[test]
+    fn column_tables_equal_the_glyphs() {
+        use crate::buffer::{FrameBuffer, PerPixel};
+        use embedded_graphics::pixelcolor::BinaryColor;
+        use embedded_graphics::prelude::Point;
+        for (font, file) in shipped() {
+            assert!(super::columns(font).is_some(), "{file}: no column table");
+            let arrows: &[char] = if font.has_arrows() { &ARROWS } else { &[] };
+            for c in (FIRST..=LAST).chain(arrows.iter().copied()).chain(['é', '←']) {
+                let mut s = [0u8; 4];
+                let text = c.encode_utf8(&mut s);
+                for (x, y) in [(-3, 0), (0, 3), (10, 8), (20, 13), (40, 20), (124, 40), (60, 66), (90, 71)] {
+                    let (mut fast, mut slow) = (FrameBuffer::new(), PerPixel::default());
+                    let a = font.draw(&mut fast, text, Point::new(x, y), BinaryColor::On).unwrap();
+                    let b = font.draw(&mut slow, text, Point::new(x, y), BinaryColor::On).unwrap();
+                    assert!(a == b && fast == slow.0, "{file}: {c:?} at ({x}, {y})");
+                }
+            }
+        }
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub mod system;
 pub mod themes;
 pub mod zen;
 
-pub use buffer::{FrameBuffer, StrBuf};
+pub use buffer::{Canvas, FrameBuffer, StrBuf};
 pub use font::Font;
 pub use history::{History, Presses, Timing};
 pub use keys::KeyState;

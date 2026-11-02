@@ -5,17 +5,15 @@
 //! history names); [`MainScreen::draw`] redraws the whole screen from a
 //! [`View`]. Nothing allocates.
 
-use core::fmt::Write;
-
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use pad_boards::{Board, Face, Model};
 use pad_core::{Dpad, DpadMode, SocdMode};
 
-use crate::buffer::StrBuf;
+use crate::buffer::{Canvas, StrBuf, hline};
 use crate::font::ARROWS;
-use crate::history::{Entry, History};
+use crate::history::{CAPACITY, Entry, History};
 use crate::icons::{self, BARS_W, BarIcon, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED_BAR};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
 use crate::names::Names;
@@ -135,7 +133,9 @@ pub fn led_line(led: Led) -> StrBuf<8> {
         Led::Off => s.push_str("LED off"),
         Led::Level(p) if p >= 100 => s.push_str("LED max"),
         Led::Level(p) => {
-            let _ = write!(s, "LED {p}%");
+            s.push_str("LED ");
+            push_number(&mut s, p);
+            s.push('%');
         }
     }
     s
@@ -283,7 +283,7 @@ impl MainScreen {
 
     /// The history name of model key `i` (learn mode, [`Names::Keys`]):
     /// the board's input name in capitals (`B1`, `L3B`).
-    pub fn key_name(&self, i: usize) -> StrBuf<12> {
+    pub fn key_name(&self, i: usize) -> StrBuf<NAME_MAX> {
         let mut s = StrBuf::new();
         let Some(key) = self.model.keys.get(i) else { return s };
         match self.board.input(key.id) {
@@ -296,7 +296,7 @@ impl MainScreen {
     /// The name of input bit `bit` of a history entry: the action of a
     /// [`pad_core::Buttons`] bit, or in learn mode model key `bit`. Empty
     /// for a bit with no name (a virtual button of the `measure` build).
-    pub fn input_name(&self, bit: usize) -> StrBuf<12> {
+    pub fn input_name(&self, bit: usize) -> StrBuf<NAME_MAX> {
         match self.names.table() {
             Some(t) => {
                 let mut s = StrBuf::new();
@@ -308,7 +308,7 @@ impl MainScreen {
     }
 
     /// Every name the history may show, for the band's height.
-    fn input_names(&self) -> impl Iterator<Item = StrBuf<12>> + '_ {
+    fn input_names(&self) -> impl Iterator<Item = StrBuf<NAME_MAX>> + '_ {
         let n = match self.names.table() {
             Some(t) => t.len(),
             None => self.model.keys.len().min(MAX_KEYS),
@@ -318,25 +318,81 @@ impl MainScreen {
 
     /// The text of a history entry: the arrow, then the input names,
     /// joined with `+`.
-    pub fn entry_text(&self, e: &Entry) -> StrBuf<64> {
+    pub fn entry_text(&self, e: &Entry) -> StrBuf<TEXT_MAX> {
         let mut s = StrBuf::new();
+        self.entry_pieces(e, |p| s.push_str(p));
+        s
+    }
+
+    /// Calls `f` with each piece of an entry's text, in order: the
+    /// arrow, the input names and the `+` between them. Together they are
+    /// [`entry_text`](Self::entry_text) when it is not cut. No string is
+    /// put together: the history line measures and draws the pieces.
+    fn entry_pieces(&self, e: &Entry, mut f: impl FnMut(&str)) {
         let mut first = true;
         if let Some(a) = arrow(e.dpad) {
-            s.push(a);
+            f(a.encode_utf8(&mut [0; 4]));
             first = false;
         }
-        for bit in (0..32).filter(|&b| e.inputs >> b & 1 == 1) {
-            let name = self.input_name(bit);
-            if name.as_str().is_empty() {
-                continue;
+        let table = self.names.table();
+        let mut bits = e.inputs;
+        let mut bit = 0;
+        while bits != 0 {
+            if bits & 1 == 1 {
+                // A table's name as it is, when `input_name` would not cut it.
+                let named = table.map(|t| t.get(bit).copied().unwrap_or(""));
+                let key;
+                let name = match named {
+                    Some(n) if n.len() <= NAME_MAX => n,
+                    _ => {
+                        key = self.input_name(bit);
+                        key.as_str()
+                    }
+                };
+                if !name.is_empty() {
+                    if !first {
+                        f("+");
+                    }
+                    f(name);
+                    first = false;
+                }
             }
-            if !first {
-                s.push('+');
-            }
-            s.push_str(name.as_str());
-            first = false;
+            bits >>= 1;
+            bit += 1;
         }
-        s
+    }
+
+    /// Calls `f` with the entry's text: in pieces, or whole when
+    /// [`entry_text`](Self::entry_text) cuts it (`cut`, from
+    /// [`measure`](Self::measure)).
+    fn with_entry_text(&self, e: &Entry, cut: bool, mut f: impl FnMut(&str)) {
+        if cut {
+            f(self.entry_text(e).as_str());
+        } else {
+            self.entry_pieces(e, f);
+        }
+    }
+
+    /// An entry's width, whether its text is cut, and the ink of its
+    /// text from the pen ([`Font::ink_x`]), in one pass over its pieces.
+    fn measure(&self, e: &Entry, times: &Mark) -> Measure {
+        let font = self.theme.small;
+        let (mut len, mut pen, mut ink) = (0, 0, None::<(i32, i32)>);
+        self.entry_pieces(e, |p| {
+            len += p.len();
+            let (span, advance) = font.ink_x_width(p);
+            if let Some((a, b)) = span {
+                let (a, b) = (pen + a, pen + b);
+                ink = Some(ink.map_or((a, b), |(l, r)| (l.min(a), r.max(b))));
+            }
+            pen += advance;
+        });
+        let cut = len > TEXT_MAX;
+        if cut {
+            (ink, pen) = font.ink_x_width(self.entry_text(e).as_str());
+        }
+        let count = self.entry_count(e).map_or(0, |c| times.w + 2 + font.width(c.as_str()));
+        Measure { width: pen + count, cut, ink }
     }
 
     /// The count of a turbo entry (round 13): `12`; after 99 it starts
@@ -347,16 +403,14 @@ impl MainScreen {
             return None;
         }
         let mut s = StrBuf::new();
-        let _ = write!(s, "{}", e.count % (MAX_COUNT + 1));
+        push_number(&mut s, e.count % (MAX_COUNT + 1));
         Some(s)
     }
 
     /// The pen advance of an entry: its text, then for a turbo entry the
     /// × and the count.
     pub fn entry_width(&self, e: &Entry) -> i32 {
-        let font = self.theme.small;
-        let count = self.entry_count(e).map_or(0, |c| times(font).w + 2 + font.width(c.as_str()));
-        font.width(self.entry_text(e).as_str()) + count
+        self.measure(e, times(self.theme.small)).width
     }
 
     fn compute_layout(&self) -> Layout {
@@ -524,19 +578,25 @@ impl MainScreen {
     }
 
     /// Redraws the whole screen.
-    pub fn draw<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+    pub fn draw<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         self.draw_body(target, view)?;
         self.draw_history(target, view.history, self.theme.held, HEIGHT)
     }
 
     /// The bar, the key map and the sidebar: everything but the history.
-    fn draw_body<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+    /// [`draw`](Self::draw) is this, then [`draw_history`](Self::draw_history)
+    /// to the bottom; the firmware lets its other tasks run between the
+    /// two (design §6.8.6).
+    pub fn draw_body<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         let l = &self.layout;
         target.clear(BinaryColor::Off)?;
 
         // Top: the profile.
         let mut profile = StrBuf::<48>::new();
-        let _ = write!(profile, "P{} {}", view.profile, view.profile_name);
+        profile.push('P');
+        push_number(&mut profile, view.profile);
+        profile.push(' ');
+        profile.push_str(view.profile_name);
         draw_bar_lead(
             target,
             &self.theme,
@@ -555,7 +615,7 @@ impl MainScreen {
         self.draw_sidebar(target, view)
     }
 
-    fn draw_sidebar<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+    fn draw_sidebar<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
         let l = &self.layout;
         let small = self.theme.small;
         let led = led_line(view.led);
@@ -611,7 +671,7 @@ impl MainScreen {
     /// out. A newest entry wider than the screen (a combo of many
     /// buttons) is drawn alone, cut at the right edge. The main screen draws it at the bottom with the theme's mark;
     /// the preview draws the four marks.
-    pub fn draw_history<D: DrawTarget<Color = BinaryColor>>(
+    pub fn draw_history<D: Canvas>(
         &self,
         target: &mut D,
         history: &History,
@@ -624,14 +684,21 @@ impl MainScreen {
         let (up, down) = self.layout.hist_ink;
         let (top, baseline) = band(self.layout.hist_ink, mark, bottom);
         let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
-        Line::new(Point::new(0, top), Point::new(WIDTH - 1, top)).into_styled(rule).draw(target)?;
+        hline(target, 0, WIDTH - 1, top, BinaryColor::On)?;
+
+        // Each entry's width and ink, once.
+        let entries = history.entries();
+        let times = times(font);
+        let cap = font.cap_height();
+        let mut measures = [Measure::EMPTY; CAPACITY];
+        for (p, e) in measures.iter_mut().zip(entries) {
+            *p = self.measure(e, times);
+        }
 
         // The newest entries that fit, from x = 2.
-        let entries = history.entries();
         let mut used = 0;
         let mut first = entries.len();
-        for (i, e) in entries.iter().enumerate().rev() {
-            let w = self.entry_width(e);
+        for (i, w) in measures[..entries.len()].iter().map(|m| m.width).enumerate().rev() {
             let gap = if first == entries.len() {
                 0
             } else if entries[i + 1].after_pause {
@@ -648,15 +715,12 @@ impl MainScreen {
         }
 
         let mut x = 2;
-        for (n, e) in entries[first..].iter().enumerate() {
+        for (n, (e, m)) in entries[first..].iter().zip(&measures[first..]).enumerate() {
             if n > 0 && e.after_pause {
                 x += PAUSE_GAP - ENTRY_GAP;
             }
-            let text = self.entry_text(e);
-            let text = text.as_str();
-            let count = self.entry_count(e);
-            let w = self.entry_width(e);
-            let (l, r) = font.ink_x(text).map_or((x, x), |(a, b)| (x + a, x + b - 1));
+            let (w, count) = (m.width, self.entry_count(e));
+            let (l, r) = m.ink.map_or((x, x), |(a, b)| (x + a, x + b - 1));
             // A turbo entry's ink ends with its count.
             let tail = x + w - count.as_ref().map_or(0, |c| font.width(c.as_str()));
             let r = match count.as_ref().and_then(|c| font.ink_x(c.as_str())) {
@@ -684,18 +748,23 @@ impl MainScreen {
                 }
                 (true, HeldMark::Underlined) => {
                     let y = ink_bottom + 2;
-                    Line::new(Point::new(l, y), Point::new(r, y)).into_styled(rule).draw(target)?;
+                    hline(target, l, r, y, BinaryColor::On)?;
                     BinaryColor::On
                 }
             };
-            let end = font.draw(target, text, Point::new(x, baseline), color)?;
+            let mut end = Ok(x);
+            self.with_entry_text(e, m.cut, |p| {
+                if let Ok(pen) = end {
+                    end = font.draw(target, p, Point::new(pen, baseline), color);
+                }
+            });
+            let end = end?;
             if let Some(c) = count {
                 // × in the theme's fonts' place (they have no ×): drawn,
                 // centred on the capitals, 1 px each side.
-                let m = times(font);
-                let bottom = baseline - 1 - (font.cap_height() - m.h).max(0) / 2;
-                icons::draw_mark(target, m, Point::new(end + 1, bottom), color)?;
-                font.draw(target, c.as_str(), Point::new(end + m.w + 2, baseline), color)?;
+                let bottom = baseline - 1 - (cap - times.h).max(0) / 2;
+                icons::draw_mark(target, times, Point::new(end + 1, bottom), color)?;
+                font.draw(target, c.as_str(), Point::new(end + times.w + 2, baseline), color)?;
             }
             x += w + ENTRY_GAP;
         }
@@ -790,11 +859,7 @@ pub fn title_bar_h(theme: &Theme) -> i32 {
 
 /// Draws a layer's or menu page's bar: [`draw_bar_lead`] in
 /// [`title_font`].
-pub(crate) fn draw_title_bar<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    title: Title,
-) -> Result<(), D::Error> {
+pub(crate) fn draw_title_bar<D: Canvas>(target: &mut D, theme: &Theme, title: Title) -> Result<(), D::Error> {
     let font = title_font(theme);
     draw_bar_lead(target, &Theme { bar: font, ..*theme }, bar_metrics(font), title)
 }
@@ -803,7 +868,7 @@ pub(crate) fn draw_title_bar<D: DrawTarget<Color = BinaryColor>>(
 /// normal or inverted as the theme says, with the title: its icon, its
 /// text and the unsaved icon, the icons centred on the capitals
 /// ([`bar_icon`]). The one place that draws a bar.
-pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
+pub(crate) fn draw_bar_lead<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     (bar_h, baseline): (i32, i32),
@@ -816,9 +881,7 @@ pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
             .draw(target)?;
         BinaryColor::Off
     } else {
-        Line::new(Point::new(0, bar_h - 1), Point::new(WIDTH - 1, bar_h - 1))
-            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-            .draw(target)?;
+        hline(target, 0, WIDTH - 1, bar_h - 1, BinaryColor::On)?;
         BinaryColor::On
     };
     let mut x = 2;
@@ -837,6 +900,44 @@ pub(crate) fn draw_bar_lead<D: DrawTarget<Color = BinaryColor>>(
 
 /// A turbo entry counts up to this, then starts again from 0.
 const MAX_COUNT: u16 = 99;
+
+/// What [`MainScreen::draw_history`] needs of an entry before it draws.
+#[derive(Clone, Copy)]
+struct Measure {
+    /// The pen advance: the text, then the × and the count.
+    width: i32,
+    /// [`MainScreen::entry_text`] cuts the text: drawn whole, not in pieces.
+    cut: bool,
+    /// The text's ink from the pen ([`Font::ink_x`]).
+    ink: Option<(i32, i32)>,
+}
+
+impl Measure {
+    const EMPTY: Measure = Measure { width: 0, cut: false, ink: None };
+}
+
+/// The bytes of an entry's text ([`MainScreen::entry_text`]) and of an
+/// input's name ([`MainScreen::input_name`]); longer ones are cut.
+const TEXT_MAX: usize = 64;
+const NAME_MAX: usize = 12;
+
+/// Writes `n` in decimal, as `{}` does, without `core::fmt` (it is slow
+/// on the pad).
+pub(crate) fn push_number<const N: usize>(s: &mut StrBuf<N>, n: impl Into<u32>) {
+    let mut n: u32 = n.into();
+    let mut digits = [0u8; 10];
+    let mut i = digits.len();
+    loop {
+        i -= 1;
+        // A digit: 0 to 9.
+        digits[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    digits[i..].iter().for_each(|&d| s.push(char::from(d)));
+}
 
 /// × for the turbo count: 5 × 5 where the capitals are at least 7 tall,
 /// else 3 × 3.
@@ -857,573 +958,4 @@ fn band(ink: (i32, i32), mark: HeldMark, bottom: i32) -> (i32, i32) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::buffer::FrameBuffer;
-    use crate::themes::THEMES;
-    use pad_boards::Platform;
-    use pad_boards::haute42_cosmox::{BOARD, S13, S16};
-    use pad_core::Buttons;
-    use std::string::String;
-    use std::vec::Vec;
-
-    const NAMES: [Names; 5] = [
-        Names::Neutral,
-        Names::Platform(Platform::Xbox),
-        Names::Platform(Platform::Ps),
-        Names::Platform(Platform::Switch),
-        Names::Keys,
-    ];
-
-    fn screens() -> impl Iterator<Item = MainScreen> {
-        THEMES.iter().flat_map(|t| {
-            [&S16, &S13].into_iter().flat_map(move |m| {
-                NAMES.into_iter().flat_map(move |p| {
-                    [(false, SidebarStyle::Text), (true, SidebarStyle::Text), (false, SidebarStyle::Icons)]
-                        .into_iter()
-                        .map(move |(inv, sidebar)| {
-                            MainScreen::new(&BOARD, m, Theme { inverted_bar: inv, sidebar, ..**t }, p)
-                        })
-                })
-            })
-        })
-    }
-
-    #[test]
-    fn every_theme_fits_without_overlap() {
-        assert!(!THEMES.is_empty());
-        for s in screens() {
-            let l = &s.layout;
-            let who = (s.theme.id, s.model.id, s.names);
-            // Bar, middle, history: in order.
-            let (up, down) = s.theme.bar.ink(BAR_INK);
-            assert!(l.bar_baseline - up >= 1 && l.bar_baseline + down.max(1) < l.bar_h, "{who:?}: bar ink");
-            assert!(l.bar_h < l.hist_top, "{who:?}");
-            assert_eq!(l.hist_baseline + l.hist_ink.1 + s.theme.held.margins().1, HEIGHT, "{who:?}");
-            // The keys: in the map, clear of the sidebar, and not touching.
-            // Known gap: the S13's six small keys (15 mm apart) need about
-            // 43 rows for 5 px shapes with a gap; no theme leaves that, so
-            // its keys touch (open: smaller small-key shapes).
-            assert!(l.keys_fit || s.model.id == "haute42-s13", "{who:?}: {l:?}");
-            let set = l.shapes.set();
-            for (i, k) in s.model.keys.iter().enumerate() {
-                let half = set.shape(k.size).size() / 2;
-                let c = l.centres[i];
-                assert!(c.x - half >= 0 && c.x + half < l.sidebar_x - 1, "{who:?}: key {i} {c:?}");
-                assert!(c.y - half >= l.bar_h && c.y + half < l.hist_top, "{who:?}: key {i} {c:?} {l:?}");
-            }
-            // The sidebar: at least 3 lines, and every pixel of its widest
-            // lines between the bar and the history, right of the keys.
-            assert!(l.sidebar_lines >= 3, "{who:?}: {l:?}");
-            let h = History::default();
-            for (mode, led) in [("XInput", Led::Level(88)), ("Switch", Led::Off), ("Kbd", Led::Level(100))] {
-                let v = View { mode, led, socd: SocdMode::UpPriority, pending: true, ..view(&h) };
-                let mut fb = FrameBuffer::new();
-                s.draw_sidebar(&mut fb, &v).unwrap();
-                for y in 0..HEIGHT {
-                    for x in (0..WIDTH).filter(|&x| fb.get(x, y)) {
-                        let inside = x >= l.sidebar_x && y >= l.bar_h && y < l.hist_top && x < WIDTH;
-                        assert!(inside, "{who:?} {:?}: sidebar pixel at {x},{y}", s.theme.sidebar);
-                    }
-                }
-            }
-            // Nothing is cut at the right edge.
-            let text_x = l.sidebar_x + if l.icon_text.is_some() { ICON_W + ICON_GAP } else { 0 };
-            for line in sidebar_samples(l.icon_text).chain(["LED 88%"]) {
-                let short = l.icon_text.is_some_and(|t| t != IconText::Full) && line.starts_with("LED");
-                assert!(short || text_x + s.theme.small.width(line) <= WIDTH, "{who:?}: {line} cut");
-            }
-        }
-    }
-
-    /// The S16's thumb Up key is jumbo: in every shipping theme and
-    /// sidebar it gets the shape above the large one, and the keys keep
-    /// their gap.
-    #[test]
-    fn the_s16_jumbo_key_is_bigger_in_every_theme() {
-        use pad_boards::Size as KeySize;
-        use pad_boards::haute42_cosmox::keys;
-        let up = S16.keys.iter().position(|k| k.id == keys::UP).unwrap();
-        assert_eq!(S16.keys[up].size, KeySize::Jumbo);
-        for s in screens().filter(|s| s.model.id == "haute42-s16") {
-            let l = &s.layout;
-            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.names);
-            assert!(l.keys_fit, "{who:?}");
-            assert_ne!(l.shapes, ShapeKind::CompactNoJumbo, "{who:?}");
-            let set = l.shapes.set();
-            assert_eq!(set.shape(KeySize::Jumbo).size(), set.shape(KeySize::Large).size() + 2, "{who:?}");
-            // Drawn: pressed, the jumbo key fills its whole shape.
-            let mut fb = FrameBuffer::new();
-            let h = History::default();
-            s.draw(&mut fb, &View { pressed: 1 << up, turbo: 0, ..view(&h) }).unwrap();
-            let c = l.centres[up];
-            let r = set.shape(KeySize::Jumbo).size() / 2;
-            assert!(fb.get(c.x, c.y - r) && fb.get(c.x, c.y + r), "{who:?}");
-            assert!(fb.get(c.x - r, c.y) && fb.get(c.x + r, c.y), "{who:?}");
-        }
-    }
-
-    /// The S16's Turbo key (GPIO 14): drawn in every shipping theme and
-    /// sidebar, in the small-key row above Left, the keys still keeping
-    /// their gap. It sits on the corner of the map's span (Left's x, the
-    /// row's y), so it does not change the scale.
-    #[test]
-    fn the_s16_turbo_key_fits_in_every_theme() {
-        use pad_boards::haute42_cosmox::keys;
-        let at = |id| S16.keys.iter().position(|k| k.id == id).unwrap();
-        let (turbo, left, a2) = (at(keys::TURBO), at(keys::LEFT), at(keys::A2));
-        for s in screens().filter(|s| s.model.id == "haute42-s16") {
-            let l = &s.layout;
-            let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.names);
-            assert!(l.keys_fit, "{who:?}");
-            let (t, lf, a) = (l.centres[turbo], l.centres[left], l.centres[a2]);
-            assert_eq!(t.y, a.y, "{who:?}: in the small-key row");
-            assert_eq!(t.x, lf.x, "{who:?}: above Left");
-            assert!(t.y < lf.y, "{who:?}");
-            // Drawn pressed: its centre is lit.
-            let mut fb = FrameBuffer::new();
-            let h = History::default();
-            s.draw(&mut fb, &View { pressed: 1 << turbo, turbo: 0, ..view(&h) }).unwrap();
-            assert!(fb.get(t.x, t.y), "{who:?}");
-        }
-    }
-
-    /// Turbo marks (round 12): in every theme, sidebar and model, a key
-    /// with turbo on shows the inner ring, pressed or not, and the ring
-    /// stays inside the key's own shape (nothing else changes).
-    #[test]
-    fn turbo_marks_show_in_every_theme() {
-        let h = History::default();
-        for s in screens() {
-            let l = &s.layout;
-            let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
-            let set = l.shapes.set();
-            let all = (1u32 << s.model.keys.len()) - 1;
-            for pressed in [0, all] {
-                let draw = |turbo| {
-                    let mut fb = FrameBuffer::new();
-                    s.draw(&mut fb, &View { pressed, turbo, ..view(&h) }).unwrap();
-                    fb
-                };
-                let (plain, marked) = (draw(0), draw(all));
-                for (i, k) in s.model.keys.iter().enumerate() {
-                    let shape = set.shape(k.size);
-                    let (c, half) = (l.centres[i], shape.size() / 2);
-                    let mut differs = 0;
-                    for y in c.y - half..=c.y + half {
-                        for x in c.x - half..=c.x + half {
-                            differs += i32::from(plain.get(x, y) != marked.get(x, y));
-                        }
-                    }
-                    assert!(differs > 0, "{who:?}: key {i} pressed {pressed}: no mark");
-                }
-                // Outside the keys' boxes the two frames are the same.
-                for y in 0..HEIGHT {
-                    for x in 0..WIDTH {
-                        if plain.get(x, y) == marked.get(x, y) {
-                            continue;
-                        }
-                        let in_a_key = s.model.keys.iter().enumerate().any(|(i, k)| {
-                            let (c, half) = (l.centres[i], set.shape(k.size).size() / 2);
-                            (x - c.x).abs() <= half && (y - c.y).abs() <= half
-                        });
-                        assert!(in_a_key, "{who:?}: mark pixel at {x},{y} outside the keys");
-                    }
-                }
-            }
-        }
-    }
-
-    /// A model with no jumbo key never gets the no-jumbo fallback, and
-    /// one whose jumbo key does not fit falls back to it.
-    #[test]
-    fn jumbo_fallback() {
-        for s in screens().filter(|s| s.model.id == "haute42-s13") {
-            // The S13 keys touch anyway (see above): the last resort.
-            assert_eq!(s.layout.shapes, ShapeKind::CompactNoJumbo, "{}", s.theme.id);
-        }
-        for s in screens() {
-            let has_jumbo = s.model.keys.iter().any(|k| k.size == pad_boards::Size::Jumbo);
-            assert!(has_jumbo || s.layout.shapes != ShapeKind::CompactNoJumbo);
-        }
-    }
-
-    /// The history the preview shows: ↓ ↘ → A, a pause, ↓+LB held.
-    fn sample_history() -> History {
-        let (a, lb, none) = (Buttons::SOUTH, Buttons::TL, Buttons::NONE);
-        let mut h = History::default();
-        let dr = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
-        for (t, d, b) in [
-            (0, Dpad::DOWN, none),
-            (100, dr, none),
-            (200, Dpad::RIGHT, none),
-            (250, Dpad::NONE, none),
-            (300, Dpad::NONE, a),
-            (350, Dpad::NONE, none),
-            (1500, Dpad::DOWN, lb),
-        ] {
-            h.update(t, d, b);
-        }
-        h
-    }
-
-    fn view(h: &History) -> View<'_> {
-        View {
-            profile: 1,
-            profile_name: "Tekken",
-            unsaved: true,
-            mode: "XInput",
-            pending: true,
-            socd: SocdMode::LastWins,
-            dpad_mode: DpadMode::Digital,
-            led: Led::Level(60),
-            pressed: 0b101,
-            turbo: 0b110,
-            history: h,
-        }
-    }
-
-    fn texts(names: Names, h: &History) -> Vec<String> {
-        let s = MainScreen::new(&BOARD, &S16, *THEMES[0], names);
-        h.entries().iter().map(|e| String::from(s.entry_text(e).as_str())).collect()
-    }
-
-    #[test]
-    fn history_text_names_the_actions_for_the_platform() {
-        let h = sample_history();
-        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["↓", "↘", "→", "A", "↓+LB"]);
-        assert_eq!(texts(Names::Platform(Platform::Switch), &h), ["↓", "↘", "→", "B", "↓+L"]);
-        assert_eq!(texts(Names::Platform(Platform::Ps), &h), ["↓", "↘", "→", "X", "↓+L1"]);
-        assert_eq!(texts(Names::Neutral, &h), ["↓", "↘", "→", "B1", "↓+L1"]);
-        assert!(h.entries()[4].held && h.entries()[4].after_pause);
-    }
-
-    /// The S16's two L3 keys send the same action: the history names the
-    /// action, so both show as `LS`; learn mode names the keys apart.
-    #[test]
-    fn history_text_names_the_action_not_the_key() {
-        let mut h = History::default();
-        h.update(0, Dpad::NONE, Buttons::THUMBL);
-        h.update(100, Dpad::NONE, Buttons::NONE);
-        h.update(200, Dpad::NONE, Buttons::SELECT | Buttons::START);
-        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["LS", "Back+Start"]);
-        assert_eq!(texts(Names::Platform(Platform::Switch), &h), ["LS", "(-)+(+)"]);
-        // A bit with no name (the `measure` build's virtual button) shows nothing.
-        let mut h = History::default();
-        h.update(0, Dpad::NONE, Buttons(1 << 31 | Buttons::MODE.0));
-        assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["Guide"]);
-
-        let key = |name: &str| {
-            let id = BOARD.input_by_name(name).unwrap().id;
-            1 << S16.keys.iter().position(|k| k.id == id).unwrap()
-        };
-        let mut h = History::default();
-        h.update_keys(0, Dpad::NONE, key("l3"));
-        h.update_keys(100, Dpad::NONE, 0);
-        h.update_keys(200, Dpad::NONE, key("l3b"));
-        assert_eq!(texts(Names::Keys, &h), ["L3", "L3B"]);
-    }
-
-    /// Every button at once, the longest entry of each platform: the
-    /// newest entry still shows, cut at the right edge, and its ink stays
-    /// in the band.
-    #[test]
-    fn the_longest_entry_shows_cut() {
-        for names in NAMES.into_iter().filter(|&n| n != Names::Keys) {
-            for t in THEMES {
-                let s = MainScreen::new(&BOARD, &S16, **t, names);
-                let mut h = History::default();
-                h.update(0, Dpad::NONE, Buttons::SOUTH);
-                h.update(100, Dpad(Dpad::DOWN.0 | Dpad::LEFT.0), Buttons((1 << crate::names::NAMED) - 1));
-                let mut fb = FrameBuffer::new();
-                s.draw_history(&mut fb, &h, t.held, HEIGHT).unwrap();
-                let (top, _) = s.history_band(t.held, HEIGHT);
-                let lit = (0..WIDTH).filter(|&x| (top + 1..HEIGHT).any(|y| fb.get(x, y))).count();
-                assert!(lit > WIDTH as usize / 2, "{} {names:?}: {lit}", t.id);
-                // Nothing above the band's rule.
-                assert!((0..top).all(|y| (0..WIDTH).all(|x| !fb.get(x, y))), "{} {names:?}", t.id);
-            }
-        }
-    }
-
-    #[test]
-    fn draws_every_theme() {
-        let h = sample_history();
-        for s in screens() {
-            let mut fb = FrameBuffer::new();
-            s.draw(&mut fb, &view(&h)).unwrap();
-            let l = &s.layout;
-            // The history rule is a full row, the row under it dark.
-            assert!((0..WIDTH).all(|x| fb.get(x, l.hist_top)), "{}", s.theme.id);
-            assert!((0..WIDTH).all(|x| !fb.get(x, l.hist_top + 1)), "{}", s.theme.id);
-            // A pressed key is filled at its centre, a normal one is not.
-            assert!(fb.get(l.centres[0].x, l.centres[0].y));
-            assert!(!fb.get(l.centres[3].x, l.centres[3].y));
-        }
-    }
-
-    /// A history with turbo counts: B (plain), A held as turbo with 12
-    /// pulses, then ↓+RB with 150 (shown `50`), still held.
-    pub(crate) fn turbo_history() -> History {
-        use crate::history::Presses;
-        let mut h = History::default();
-        let mut p = Presses::NONE;
-        h.update_counted(0, Dpad::NONE, Buttons::NONE, &p);
-        h.update_counted(20, Dpad::NONE, Buttons::EAST, &p);
-        h.update_counted(100, Dpad::NONE, Buttons::NONE, &p);
-        h.update_counted(200, Dpad::NONE, Buttons::SOUTH, &p);
-        p.buttons[0] = 11;
-        h.update_counted(1300, Dpad::NONE, Buttons::SOUTH, &p);
-        h.update_counted(1320, Dpad::NONE, Buttons::NONE, &p);
-        let rb = Buttons::TR;
-        h.update_counted(1400, Dpad::DOWN, rb, &p);
-        p.buttons[rb.0.trailing_zeros() as usize] = 149;
-        h.update_counted(1500, Dpad::DOWN, rb, &p);
-        h
-    }
-
-    /// Round 13 (owner): a held turbo key is one entry with its count,
-    /// `A×12`, `↓+RB×50` (150 wraps); a plain press has none. In every theme and
-    /// held mark: the ink stays in the band, the newest entry ends on
-    /// the screen, and the × is drawn (the fonts have none).
-    #[test]
-    fn turbo_counts_fit_in_every_theme() {
-        let h = turbo_history();
-        for t in THEMES {
-            let s = MainScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Xbox));
-            let e = h.entries();
-            let counts: Vec<Option<String>> =
-                e.iter().map(|e| s.entry_count(e).map(|c| String::from(c.as_str()))).collect();
-            assert_eq!(counts, [None, Some("12".into()), Some("50".into())], "{}", t.id);
-            assert_eq!(texts(Names::Platform(Platform::Xbox), &h), ["B", "A", "↓+RB"]);
-            let font = s.theme.small;
-            for (i, text) in ["B", "A", "↓+RB"].into_iter().enumerate() {
-                let extra = s.entry_width(&e[i]) - font.width(text);
-                assert_eq!(extra > 0, i > 0, "{} {text}", t.id);
-            }
-            for mark in HeldMark::ALL {
-                let mut fb = FrameBuffer::new();
-                s.draw_history(&mut fb, &h, mark, HEIGHT).unwrap();
-                let (top, _) = s.history_band(mark, HEIGHT);
-                assert!((0..top).all(|y| (0..WIDTH).all(|x| !fb.get(x, y))), "{} {mark:?}", t.id);
-                // All three fit, the newest ends before the edge.
-                let used = 2 + e.iter().map(|e| s.entry_width(e)).sum::<i32>() + 2 * ENTRY_GAP;
-                assert!(used + 2 <= WIDTH, "{} {mark:?}: {used}", t.id);
-                // The × of A×12: ink in its columns, between the A and the 1.
-                let x = 2 + s.entry_width(&e[0]) + ENTRY_GAP + font.width("A");
-                let m = times(font);
-                // A is released: drawn lit in every mark.
-                let lit = (x + 1..x + 1 + m.w).filter(|&c| (top + 1..HEIGHT).any(|y| fb.get(c, y))).count();
-                assert!(lit as i32 >= m.w - 1, "{} {mark:?}: the × ({lit})", t.id);
-            }
-        }
-    }
-
-    #[test]
-    fn a_long_history_keeps_the_newest_on_the_screen() {
-        for t in THEMES {
-            let s = MainScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Ps));
-            let tri = Buttons::NORTH;
-            let mut h = History::default();
-            for i in 0..12 {
-                h.update(i * 100, Dpad::NONE, tri);
-                h.update(i * 100 + 50, Dpad::NONE, Buttons::NONE);
-            }
-            h.update(1300, Dpad::NONE, tri);
-            let mut fb = FrameBuffer::new();
-            s.draw_history(&mut fb, &h, HeldMark::Framed, HEIGHT).unwrap();
-            // The newest (held) entry's frame ends on the screen.
-            let right = (0..WIDTH).rev().find(|&x| fb.get(x, HEIGHT - 1)).unwrap();
-            assert!(right < WIDTH - 1, "{}: {right}", t.id);
-        }
-    }
-
-    /// The unsaved icon sits in the profile bar, after the name, in the
-    /// bar's colour; nothing of it without unsaved changes.
-    #[test]
-    fn the_unsaved_icon_is_in_the_bar() {
-        let h = History::default();
-        for s in screens() {
-            let l = &s.layout;
-            let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
-            let name = "Tekken";
-            let end = 2 + s.theme.bar.width(&std::format!("P1 {name}"));
-            let x0 = end + MARK_GAP;
-            let draw = |unsaved| {
-                let mut fb = FrameBuffer::new();
-                s.draw(&mut fb, &View { unsaved, profile_name: name, ..view(&h) }).unwrap();
-                fb
-            };
-            let (with, without) = (draw(true), draw(false));
-            let lit = !s.theme.inverted_bar;
-            let mut changed = 0;
-            for y in 0..HEIGHT {
-                for x in 0..WIDTH {
-                    if with.get(x, y) != without.get(x, y) {
-                        changed += 1;
-                        let w = UNSAVED_BAR.for_cap(s.theme.bar.cap_height()).w;
-                        assert!(x >= x0 && x < x0 + w && y < l.bar_h - 1, "{who:?}: {x},{y}");
-                        assert_eq!(with.get(x, y), lit, "{who:?}");
-                    }
-                }
-            }
-            assert!(changed >= 20, "{who:?}: {changed}");
-        }
-    }
-
-    /// Every title a bar shows, with its icon (pad-rp's screen): the
-    /// layers, the menu and its pages, and the main screen's profile.
-    pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 16] = {
-        use crate::icons::*;
-        [
-            ("Menu", Some(&MENU_BAR)),
-            ("Quick settings", Some(&QUICK_BAR)),
-            ("User layer", Some(&USER_BAR)),
-            ("Profiles", Some(&PROFILES_BAR)),
-            ("LEDs", Some(&SUN_BAR)),
-            ("Theme", Some(&DISPLAY_BAR)),
-            ("Input mode", Some(&PAD_BAR)),
-            ("SOCD", Some(&SOCD_BAR)),
-            ("D-pad", Some(&DPAD_BAR)),
-            ("Turbo", Some(&BOLT_BAR)),
-            ("Default mode", Some(&PAD_BAR)),
-            ("Save", Some(&UNSAVED_BAR)),
-            ("BOOTSEL", Some(&CHIP_BAR)),
-            ("Effect", Some(&SUN_BAR)),
-            ("Colours", Some(&SUN_BAR)),
-            ("P1 Tekken", None),
-        ]
-    };
-
-    /// The test's titles are [`TITLES`] (all of which the title font
-    /// fits) and the main screen's profile.
-    #[test]
-    fn the_test_titles_are_the_bar_titles() {
-        let layer: Vec<&str> = BAR_TITLES.iter().filter(|(_, i)| i.is_some()).map(|(t, _)| *t).collect();
-        assert_eq!(layer, TITLES);
-    }
-
-    /// Round 14 (owner: the User layer's and the menu's titles were big,
-    /// the other layers' small): in every theme, with either bar and
-    /// sidebar style, on the S16 and the S13, the main screen's profile
-    /// bar is in the theme's bar font, and the one title font of the
-    /// layers and the menu is the theme's small font or Tiny8, its bar
-    /// lower than the profile bar. (menu.rs and system.rs check that each
-    /// page draws its bar at [`title_bar_h`].)
-    #[test]
-    fn layer_and_menu_bars_are_small_and_the_main_bar_big() {
-        for s in screens() {
-            let t = &s.theme;
-            let f = title_font(t);
-            let narrow = crate::system::narrow_font().is_some_and(|n| core::ptr::eq(f, n));
-            assert!(core::ptr::eq(f, t.small) || narrow, "{}: {}", t.id, f.name);
-            assert!(title_bar_h(t) < bar_metrics(t.bar).0, "{}: the title bar is not lower", t.id);
-            assert_eq!((s.layout.bar_h, s.layout.bar_baseline), bar_metrics(t.bar), "{} {}", t.id, s.model.id);
-            // The rule (or the inverted bar's last lit row) where the
-            // profile bar ends.
-            let mut fb = FrameBuffer::new();
-            let h = History::default();
-            s.draw(&mut fb, &view(&h)).unwrap();
-            let rule = s.layout.bar_h - if t.inverted_bar { 2 } else { 1 };
-            assert!((0..WIDTH).all(|x| fb.get(x, rule)), "{} {}: the bar's last row", t.id, s.model.id);
-        }
-    }
-
-    /// The rows (top, bottom) of the ink of a bar in columns `x0..x1`;
-    /// `None` for none.
-    fn ink_rows(fb: &FrameBuffer, inverted: bool, bar_h: i32, x0: i32, x1: i32) -> Option<(i32, i32)> {
-        let ink = |x: i32, y: i32| fb.get(x, y) != (inverted && y < bar_h - 1);
-        let rows: Vec<i32> = (0..bar_h - 1).filter(|&y| (x0..x1).any(|x| ink(x, y))).collect();
-        Some((*rows.first()?, *rows.last()?))
-    }
-
-    /// Round 13 (owner: the icons sat low; in Tiny8 the gauge touched the
-    /// rule): in every theme, with the bar either way, in the font each
-    /// bar uses (round 14: the main screen's profile in the theme's bar
-    /// font, every layer and menu title in [`title_font`]), for every
-    /// title: the lead icon and the unsaved floppy are centred on the
-    /// title's capitals (cap height to baseline, descenders aside; in
-    /// Tiny8 all of its ink) within ±1 px, inside the bar, and clear of
-    /// its rule (a blank row between, as the letters keep).
-    #[test]
-    fn every_bar_icon_is_centred_on_the_capitals() {
-        let mut checked = 0;
-        for t in THEMES {
-            {
-                for (text, icon) in BAR_TITLES {
-                    let font = if icon.is_none() { t.bar } else { title_font(t) };
-                    assert!(bar_width(font, icon.map(BarIcon::max_w), text) <= WIDTH, "{} {text}: cut", t.id);
-                    for inverted in [false, true] {
-                        let theme = Theme { bar: font, inverted_bar: inverted, ..**t };
-                        let (bar_h, baseline) = bar_metrics(font);
-                        let mut fb = FrameBuffer::new();
-                        draw_bar_lead(&mut fb, &theme, (bar_h, baseline), Title::new(icon, text, true)).unwrap();
-                        let who = (t.id, font.name, text, inverted);
-                        // The title's capitals and digits: their ink above
-                        // the baseline.
-                        let caps: String =
-                            text.chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
-                        let cap = font.ink(&caps).0;
-                        let (ctop, cbot) = (baseline - cap, baseline - 1);
-                        let mut x = 2;
-                        let mut spans = Vec::new();
-                        if let Some(i) = icon {
-                            let m = i.for_cap(font.cap_height());
-                            spans.push((x, x + m.w));
-                            x += m.w + MARK_GAP + 1;
-                        }
-                        let end = x + font.width(text);
-                        let floppy = UNSAVED_BAR.for_cap(font.cap_height());
-                        spans.push((end + MARK_GAP, end + MARK_GAP + floppy.w));
-                        // The title's own ink: the capitals' rows.
-                        let (ttop, _) = ink_rows(&fb, inverted, bar_h, x, end).unwrap();
-                        assert!(ttop <= ctop, "{who:?}: the title's top {ttop}, capitals {ctop}");
-                        for (x0, x1) in spans {
-                            let (itop, ibot) = ink_rows(&fb, inverted, bar_h, x0, x1).expect("the icon's ink");
-                            let off = (itop + ibot) - (ctop + cbot);
-                            assert!(off.abs() <= 2, "{who:?}: icon rows {itop}..={ibot}, capitals {ctop}..={cbot}");
-                            assert!(itop >= 1, "{who:?}: the icon at the top edge");
-                            assert!(ibot <= bar_h - 3, "{who:?}: the icon touches the rule at {}", bar_h - 1);
-                        }
-                        checked += 1;
-                    }
-                }
-            }
-        }
-        assert_eq!(checked, THEMES.len() * BAR_TITLES.len() * 2);
-    }
-
-    /// The pending mark: after the mode in the text sidebar, the inverted
-    /// gamepad in the icon sidebar; inside the sidebar either way.
-    #[test]
-    fn the_pending_mode_mark() {
-        let h = History::default();
-        for s in screens() {
-            let l = &s.layout;
-            let draw = |pending| {
-                let mut fb = FrameBuffer::new();
-                s.draw_sidebar(&mut fb, &View { pending, mode: "Switch", ..view(&h) }).unwrap();
-                fb
-            };
-            let (with, without) = (draw(true), draw(false));
-            let diff: std::vec::Vec<_> = (0..HEIGHT)
-                .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
-                .filter(|&(x, y)| with.get(x, y) != without.get(x, y))
-                .collect();
-            assert!(!diff.is_empty(), "{}", s.theme.id);
-            for (x, y) in diff {
-                assert!(x >= l.sidebar_x && x < WIDTH && y >= l.bar_h && y < l.hist_top, "{} {x},{y}", s.theme.id);
-            }
-        }
-    }
-
-    #[test]
-    fn helpers() {
-        assert_eq!(led_line(Led::Level(60)).as_str(), "LED 60%");
-        assert_eq!(led_line(Led::Level(100)).as_str(), "LED max");
-        assert_eq!(led_line(Led::Off).as_str(), "LED off");
-        assert_eq!(arrow(Dpad(Dpad::UP.0 | Dpad::DOWN.0 | Dpad::LEFT.0)), Some('←'));
-        assert_eq!(arrow(Dpad::NONE), None);
-        assert_eq!(key_mask(&S16, 1 << S16.keys[2].gpio | 1 << 40), 0b100);
-    }
-}
+mod tests;

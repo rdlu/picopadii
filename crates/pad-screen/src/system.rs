@@ -35,9 +35,10 @@
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use pad_boards::{Face, Model};
 
+use crate::buffer::{Canvas, hline};
 use crate::font::Font;
 use crate::icons::BarIcon;
 use crate::screen::{MAX_KEYS, Title, bar_metrics, bar_width, draw_bar_lead, title_font};
@@ -109,7 +110,7 @@ impl WhichKey {
     /// unsaved icon) and the labels; the `marked` keys (a mask by model
     /// key index) underlined, the `dim` ones a short dash.
     #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
-    pub fn draw<D: DrawTarget<Color = BinaryColor>>(
+    pub fn draw<D: Canvas>(
         &self,
         target: &mut D,
         theme: &Theme,
@@ -129,17 +130,13 @@ impl WhichKey {
                 let r = p.rect;
                 let y = r.top_left.y + r.size.height as i32 - 1;
                 let (l, rt) = (r.top_left.x + 1, r.top_left.x + r.size.width as i32 - 2);
-                Line::new(Point::new(l, y), Point::new(rt, y))
-                    .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-                    .draw(target)?;
+                hline(target, l, rt, y, BinaryColor::On)?;
             }
             if dim >> i & 1 == 1 {
                 // A short dash in the label's box: the slot is there, empty.
                 let r = p.rect;
                 let (cx, cy) = (r.top_left.x + r.size.width as i32 / 2, r.top_left.y + r.size.height as i32 / 2);
-                Line::new(Point::new(cx - 1, cy), Point::new(cx + 1, cy))
-                    .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-                    .draw(target)?;
+                hline(target, cx - 1, cx + 1, cy, BinaryColor::On)?;
             } else {
                 self.font.draw(target, labels[i], p.pen, BinaryColor::On)?;
             }
@@ -150,7 +147,7 @@ impl WhichKey {
     /// A line of text centred in the tallest run of rows under the bar
     /// that no label uses (the user layer: "to be defined"), in the
     /// labels' font. Returns false if it does not fit.
-    pub fn draw_note<D: DrawTarget<Color = BinaryColor>>(&self, target: &mut D, text: &str) -> Result<bool, D::Error> {
+    pub fn draw_note<D: Canvas>(&self, target: &mut D, text: &str) -> Result<bool, D::Error> {
         let (up, down) = self.font.ink(LABEL_INK);
         let used = |y: i32| {
             self.placed
@@ -274,12 +271,7 @@ pub(crate) fn font_for(theme: &Theme, lines: &[&str], width: i32) -> &'static Fo
 /// A message over what is on the screen: a framed box in the middle with
 /// a title (small font) and a value (the bar font when it fits, else the
 /// small font). Returns false if the text does not fit (cut).
-pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    title: &str,
-    value: &str,
-) -> Result<bool, D::Error> {
+pub fn draw_banner<D: Canvas>(target: &mut D, theme: &Theme, title: &str, value: &str) -> Result<bool, D::Error> {
     draw_banner_marked(target, theme, title, value, None)
 }
 
@@ -287,7 +279,7 @@ pub fn draw_banner<D: DrawTarget<Color = BinaryColor>>(
 /// dim warning, [`crate::icons::WARN_BAR`], before a brightness below
 /// 20 %): the tallest of its drawings that fits the value font's
 /// capitals, 2 px before the text.
-pub fn draw_banner_marked<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_banner_marked<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: &str,
@@ -322,11 +314,7 @@ pub fn draw_banner_marked<D: DrawTarget<Color = BinaryColor>>(
 
 /// A page of text: the screen cleared, the lines centred. Returns false
 /// if they do not fit.
-pub fn draw_text_page<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    theme: &Theme,
-    lines: &[&str],
-) -> Result<bool, D::Error> {
+pub fn draw_text_page<D: Canvas>(target: &mut D, theme: &Theme, lines: &[&str]) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     let font = font_for(theme, lines, WIDTH - 2);
     let (up, down) = font.ink(LABEL_INK);

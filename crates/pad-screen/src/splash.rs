@@ -16,6 +16,7 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
 use crate::WIDTH;
+use crate::buffer::Canvas;
 use crate::font::{FIRST, Font, LAST};
 use crate::system::narrow_font;
 use crate::themes::Theme;
@@ -69,7 +70,7 @@ pub fn name_lines<'a>(font: &Font, name: &'a str) -> (&'a str, Option<&'a str>) 
 
 /// Draws the splash: `name` (at most `longest` bytes) centred, `detail`
 /// under it in the theme's small font.
-pub fn draw_splash<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_splash<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     name: &str,

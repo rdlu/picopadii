@@ -12,6 +12,8 @@
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
+use crate::buffer::Canvas;
+
 /// The first and last character of the ASCII range every font has.
 pub const FIRST: char = ' ';
 pub const LAST: char = '~';
@@ -81,6 +83,108 @@ impl GlyphRef {
         let i = self.glyph.bits as u32 + y * self.glyph.width() as u32 + x;
         self.bitmap[(i / 8) as usize] >> (7 - i % 8) & 1 == 1
     }
+
+    /// Row `y` of the box as [`Canvas::blit`] takes it: bit 15 the left
+    /// column. One read of three bytes, not one per pixel.
+    pub fn row(&self, y: u32) -> u16 {
+        let w = self.glyph.width() as u32;
+        let i = self.glyph.bits as u32 + y * w;
+        let at = (i / 8) as usize;
+        // A row is at most 15 bits from bit 7 of a byte: three bytes
+        // hold it. Bytes past the end only fill the bits it masks off.
+        let byte = |k: usize| u32::from(self.bitmap.get(at + k).copied().unwrap_or(0));
+        let bits = (byte(0) << 24 | byte(1) << 16 | byte(2) << 8) << (i % 8);
+        // The top 16 bits, the row's `w` (at most 15) kept.
+        (bits >> 16) as u16 & !(0xFFFF_u16 >> w)
+    }
+}
+
+/// A font's glyphs by columns, as [`Canvas::blit_columns`] takes them:
+/// one `u16` per column, bit 0 the top row. Made at compile time from
+/// the font's bitmap ([`crate::fonts::columns`]), so that a glyph goes
+/// into the frame buffer a column at a time, not a pixel at a time.
+#[derive(Debug)]
+pub struct FontColumns {
+    /// Where glyph `i` starts in `cols`; one more entry for the end.
+    pub start: &'static [u16],
+    pub cols: &'static [u16],
+}
+
+impl FontColumns {
+    /// The columns of glyph `i` of the font's table.
+    pub fn glyph(&self, i: usize) -> &'static [u16] {
+        let (a, b) = (self.start[i] as usize, self.start[i + 1] as usize);
+        &self.cols[a..b]
+    }
+}
+
+/// Whether bit `i` of `bitmap` is set (the most significant bit first).
+const fn bit(bitmap: &[u8], i: usize) -> bool {
+    bitmap[i / 8] >> (7 - i % 8) & 1 == 1
+}
+
+/// Column `x` of `g`, bit 0 the top row.
+const fn column(bitmap: &[u8], g: &Glyph, x: usize) -> u16 {
+    let w = g.width() as usize;
+    let mut out = 0u16;
+    let mut y = 0;
+    while y < g.height() as usize {
+        if bit(bitmap, g.bits as usize + y * w + x) {
+            out |= 1 << y;
+        }
+        y += 1;
+    }
+    out
+}
+
+/// The number of columns of all of `f`'s glyphs.
+pub const fn column_count(f: &Font) -> usize {
+    let mut n = 0;
+    let mut i = 0;
+    while i < f.glyphs.len() {
+        n += f.glyphs[i].width() as usize;
+        i += 1;
+    }
+    n
+}
+
+/// [`FontColumns::start`] of `f`: `N` is its glyph count plus one.
+pub const fn column_starts<const N: usize>(f: &Font) -> [u16; N] {
+    assert!(N == f.glyphs.len() + 1, "one start per glyph and the end");
+    let mut out = [0u16; N];
+    let mut i = 0;
+    while i < f.glyphs.len() {
+        out[i + 1] = out[i] + f.glyphs[i].width() as u16;
+        i += 1;
+    }
+    out
+}
+
+/// [`FontColumns::cols`] of `f`: `N` is [`column_count`].
+pub const fn column_bits<const N: usize>(f: &Font) -> [u16; N] {
+    assert!(N == column_count(f), "the column count");
+    let mut out = [0u16; N];
+    let (mut i, mut at) = (0, 0);
+    while i < f.glyphs.len() {
+        let g = &f.glyphs[i];
+        let mut x = 0;
+        while x < g.width() as usize {
+            out[at] = column(f.bitmap, g, x);
+            at += 1;
+            x += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Where a character's glyph is.
+#[derive(Clone, Copy)]
+enum At {
+    /// Glyph `i` of the font's table.
+    Table(usize),
+    /// Built-in arrow `i`.
+    Builtin(usize),
 }
 
 impl Font {
@@ -94,21 +198,37 @@ impl Font {
         GlyphRef { glyph: self.glyphs[i], bitmap: self.bitmap }
     }
 
+    /// Where the glyph for `c` is: an ASCII glyph, an arrow (the font's
+    /// or the built-in one), or `'?'`.
+    #[inline]
+    fn at(&self, c: char) -> At {
+        if (FIRST..=LAST).contains(&c) {
+            return At::Table(c as usize - FIRST as usize);
+        }
+        match ARROWS.iter().position(|&a| a == c) {
+            Some(i) if self.has_arrows() => At::Table(ASCII + i),
+            Some(i) => At::Builtin(i),
+            None => At::Table('?' as usize - FIRST as usize),
+        }
+    }
+
+    #[inline]
+    fn glyph_at(&self, at: At) -> GlyphRef {
+        match at {
+            At::Table(i) => GlyphRef { glyph: self.glyphs[i], bitmap: self.bitmap },
+            At::Builtin(i) => self.builtin_arrow(i),
+        }
+    }
+
     /// The glyph for `c`: an ASCII glyph, an arrow (the font's or the
     /// built-in one), or `'?'`.
     pub fn glyph(&self, c: char) -> GlyphRef {
-        if (FIRST..=LAST).contains(&c) {
-            return self.ascii(c);
-        }
-        match ARROWS.iter().position(|&a| a == c) {
-            Some(i) if self.has_arrows() => GlyphRef { glyph: self.glyphs[ASCII + i], bitmap: self.bitmap },
-            Some(i) => self.builtin_arrow(i),
-            None => self.ascii('?'),
-        }
+        self.glyph_at(self.at(c))
     }
 
     /// Built-in arrow `i`, centred in a cell as wide as `A` (at least 6),
     /// halfway up the capitals.
+    #[inline]
     fn builtin_arrow(&self, i: usize) -> GlyphRef {
         let a = self.ascii('A').glyph;
         let cap = a.y_off as i32 + a.height() as i32;
@@ -144,6 +264,11 @@ impl Font {
     /// The horizontal ink extent of `text` from the pen start: the first
     /// lit column and one past the last. `None` for blank text.
     pub fn ink_x(&self, text: &str) -> Option<(i32, i32)> {
+        self.ink_x_width(text).0
+    }
+
+    /// [`ink_x`](Self::ink_x) and [`width`](Self::width) in one pass.
+    pub fn ink_x_width(&self, text: &str) -> (Option<(i32, i32)>, i32) {
         let mut x = 0;
         let mut span: Option<(i32, i32)> = None;
         for c in text.chars() {
@@ -154,30 +279,34 @@ impl Font {
             }
             x += g.advance as i32;
         }
-        span
+        (span, x)
     }
 
     /// Draws `text` with the pen starting at `pen` (x, baseline y).
     /// Returns the pen x after the text.
-    pub fn draw<D: DrawTarget<Color = BinaryColor>>(
-        &self,
-        target: &mut D,
-        text: &str,
-        pen: Point,
-        color: BinaryColor,
-    ) -> Result<i32, D::Error> {
+    ///
+    /// A shipped font draws from its columns ([`FontColumns`]); a font
+    /// without them (a BDF font of the preview) from its rows.
+    pub fn draw<D: Canvas>(&self, target: &mut D, text: &str, pen: Point, color: BinaryColor) -> Result<i32, D::Error> {
+        let table = crate::fonts::columns(self);
         let mut x = pen.x;
         for c in text.chars() {
-            let r = self.glyph(c);
+            let at = self.at(c);
+            let r = self.glyph_at(at);
             let g = r.glyph;
-            let top = pen.y - g.y_off as i32 - g.height() as i32;
-            let left = x + g.x_off as i32;
-            let pixels = (0..g.height() as u32).flat_map(move |gy| {
-                (0..g.width() as u32)
-                    .filter(move |&gx| r.pixel(gx, gy))
-                    .map(move |gx| Pixel(Point::new(left + gx as i32, top + gy as i32), color))
-            });
-            target.draw_iter(pixels)?;
+            let h = g.height() as usize;
+            let (left, top) = (x + g.x_off as i32, pen.y - g.y_off as i32 - h as i32);
+            match (at, table) {
+                (At::Table(i), Some(t)) => target.blit_columns(left, top, h as i32, t.glyph(i), color)?,
+                (At::Builtin(i), _) => target.blit_columns(left, top, h as i32, &BUILTIN_COLUMNS[i], color)?,
+                (At::Table(_), None) => {
+                    let mut rows = [0u16; 15];
+                    for (y, row) in rows[..h].iter_mut().enumerate() {
+                        *row = r.row(y as u32);
+                    }
+                    target.blit(left, top, &rows[..h], color)?;
+                }
+            }
             x += g.advance as i32;
         }
         Ok(x)
@@ -247,6 +376,22 @@ const BUILTIN_ARROWS: [u8; 25] = {
                 x += 1;
             }
             y += 1;
+        }
+        a += 1;
+    }
+    out
+};
+
+/// The built-in arrows by columns ([`FontColumns`]).
+const BUILTIN_COLUMNS: [[u16; 5]; 8] = {
+    let mut out = [[0u16; 5]; 8];
+    let mut a = 0;
+    while a < 8 {
+        let glyph = g(6, 5, 5, 0, 0, (a * 25) as u16);
+        let mut x = 0;
+        while x < 5 {
+            out[a][x] = column(&BUILTIN_ARROWS, &glyph, x);
+            x += 1;
         }
         a += 1;
     }

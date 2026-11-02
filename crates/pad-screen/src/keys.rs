@@ -7,6 +7,8 @@
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
+
+use crate::buffer::Canvas;
 use pad_boards::Size;
 
 /// A key's look. Turbo is drawn as an inner ring.
@@ -27,6 +29,14 @@ pub struct Shape {
     outline: [u16; MAX],
     fill: [u16; MAX],
     ring: [u16; MAX],
+    /// The columns of each state as [`Canvas::blit_columns`] takes them
+    /// (bit 0 the top row), by [`state_index`]: made at compile time.
+    drawn: [[u16; MAX]; 4],
+}
+
+/// The index of `state` in [`Shape`]'s drawn rows.
+const fn state_index(state: KeyState) -> usize {
+    (state.pressed as usize) << 1 | state.turbo as usize
 }
 
 /// Rows of `#` and `.` to bits.
@@ -61,7 +71,27 @@ const fn shape(outline: &[&str], ring: &[&str]) -> Shape {
         }
         y += 1;
     }
-    Shape { size: outline.len() as u8, outline: o, fill, ring: bits(ring) }
+    let ring = bits(ring);
+    // The same rule as `Shape::lit`, a row at a time, then turned into
+    // columns: bit y of column x is pixel (x, y).
+    let mut drawn = [[0u16; MAX]; 4];
+    let mut s = 0;
+    while s < 4 {
+        let (pressed, turbo) = (s & 2 != 0, s & 1 != 0);
+        let mut y = 0;
+        while y < MAX {
+            let r = if turbo { ring[y] } else { 0 };
+            let row = if pressed { fill[y] & !r } else { o[y] | r };
+            let mut x = 0;
+            while x < MAX {
+                drawn[s][x] |= (row >> x & 1) << y;
+                x += 1;
+            }
+            y += 1;
+        }
+        s += 1;
+    }
+    Shape { size: outline.len() as u8, outline: o, fill, ring, drawn }
 }
 
 pub const SHAPE_5: Shape =
@@ -157,13 +187,13 @@ impl Shape {
         })
     }
 
-    pub fn draw<D: DrawTarget<Color = BinaryColor>>(
-        &self,
-        target: &mut D,
-        centre: Point,
-        state: KeyState,
-    ) -> Result<(), D::Error> {
-        target.draw_iter(self.pixels(centre, state))
+    /// Draws the key in `state`, centred on `centre`: the same pixels as
+    /// [`Shape::pixels`], a column at a time.
+    pub fn draw<D: Canvas>(&self, target: &mut D, centre: Point, state: KeyState) -> Result<(), D::Error> {
+        let n = self.size as usize;
+        let half = (n / 2) as i32;
+        let cols = &self.drawn[state_index(state)][..n];
+        target.blit_columns(centre.x - half, centre.y - half, n as i32, cols, BinaryColor::On)
     }
 }
 
@@ -273,5 +303,23 @@ mod tests {
         // The ring of a pressed turbo key is dark, its centre lit.
         assert!(!s.lit(3, 2, KeyState { pressed: true, turbo: true }));
         assert!(s.lit(3, 3, KeyState { pressed: true, turbo: true }));
+    }
+
+    /// The precomputed columns draw the pixels of [`Shape::pixels`].
+    #[test]
+    fn drawn_columns_equal_the_pixels() {
+        use crate::buffer::FrameBuffer;
+        use embedded_graphics::prelude::Point;
+        for s in [&SHAPE_5, &SHAPE_7, &SHAPE_9, &SHAPE_11] {
+            for state in [(false, false), (true, false), (false, true), (true, true)] {
+                let state = KeyState { pressed: state.0, turbo: state.1 };
+                for centre in [Point::new(2, 2), Point::new(20, 11), Point::new(64, 36), Point::new(126, 62)] {
+                    let (mut fast, mut slow) = (FrameBuffer::new(), FrameBuffer::new());
+                    s.draw(&mut fast, centre, state).unwrap();
+                    slow.draw_iter(s.pixels(centre, state)).unwrap();
+                    assert!(fast == slow, "{} at {centre:?} {state:?}", s.size());
+                }
+            }
+        }
     }
 }

@@ -42,6 +42,7 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
+use crate::buffer::Canvas;
 use crate::font::Font;
 use crate::icons::{self, ICON_GAP, ICON_W, Icon, Mark, PAD_SMALL, mark};
 use crate::screen::{Title, draw_title_bar, title_bar_h};
@@ -119,13 +120,7 @@ fn cap(font: &Font) -> i32 {
 }
 
 /// Draws `parts` from `x` on `baseline`; returns the pen x after them.
-fn draw_parts<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    font: &Font,
-    parts: &[Part],
-    x: i32,
-    baseline: i32,
-) -> Result<i32, D::Error> {
+fn draw_parts<D: Canvas>(target: &mut D, font: &Font, parts: &[Part], x: i32, baseline: i32) -> Result<i32, D::Error> {
     let cap = cap(font);
     let mut x = x;
     for p in parts {
@@ -144,13 +139,7 @@ fn draw_parts<D: DrawTarget<Color = BinaryColor>>(
 }
 
 /// Draws `m` at `x`, centred on the capitals of `font` on `baseline`.
-fn draw_on_caps<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    m: &Mark,
-    font: &Font,
-    x: i32,
-    baseline: i32,
-) -> Result<(), D::Error> {
+fn draw_on_caps<D: Canvas>(target: &mut D, m: &Mark, font: &Font, x: i32, baseline: i32) -> Result<(), D::Error> {
     let bottom = baseline - 1 - (cap(font) - m.h).max(0) / 2;
     icons::draw_mark(target, m, Point::new(x, bottom), BinaryColor::On)
 }
@@ -183,11 +172,7 @@ fn footer_height_in(font: &Font, parts: &[Part]) -> i32 {
 
 /// Draws the bottom line in `font`, centred. Returns false if it does
 /// not fit.
-fn draw_footer<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    font: &Font,
-    parts: &[Part],
-) -> Result<bool, D::Error> {
+fn draw_footer<D: Canvas>(target: &mut D, font: &Font, parts: &[Part]) -> Result<bool, D::Error> {
     if parts.is_empty() {
         return Ok(true);
     }
@@ -221,12 +206,7 @@ fn rows(top: i32, bottom: i32, n: usize, content: i32) -> Rows {
 }
 
 /// The frame of a selected line whose content starts at `top`.
-fn draw_frame<D: DrawTarget<Color = BinaryColor>>(
-    target: &mut D,
-    top: i32,
-    content: i32,
-    w: i32,
-) -> Result<(), D::Error> {
+fn draw_frame<D: Canvas>(target: &mut D, top: i32, content: i32, w: i32) -> Result<(), D::Error> {
     Rectangle::new(Point::new(0, top - 2), Size::new(w as u32, (content + 4) as u32))
         .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
         .draw(target)
@@ -234,7 +214,7 @@ fn draw_frame<D: DrawTarget<Color = BinaryColor>>(
 
 /// The scroll mark: a dotted track at the right of the lines shown and
 /// a 2 px thumb, as long and as far down as the window is in the list.
-fn draw_scroll<D: DrawTarget<Color = BinaryColor>>(
+fn draw_scroll<D: Canvas>(
     target: &mut D,
     r: &Rows,
     content: i32,
@@ -310,7 +290,7 @@ pub fn list_layout(theme: &Theme, items: &[Item]) -> ListLayout {
 /// The menu list: the bar with `title` (and the unsaved icon), the
 /// entries from `top` ([`VISIBLE`] of them; a scroll mark past that),
 /// the one at `cursor` framed. Returns false if it does not fit.
-pub fn draw_menu_list<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_menu_list<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: &str,
@@ -424,7 +404,7 @@ pub fn rows_layout(theme: &Theme, list: &[Row], footer: &[Part]) -> RowsLayout {
 /// `cursor` framed, and `footer` at the bottom. Returns false if it does
 /// not fit.
 #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
-pub fn draw_list_page<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_list_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
@@ -538,7 +518,7 @@ pub fn theme_layout(theme: &Theme, footer: &[Part]) -> ThemeLayout {
 
 /// Draws `◀ [mark ]text ▶` ending at `right` on `baseline`.
 #[allow(clippy::too_many_arguments, reason = "the fonts, the mark, the text and the position of one value")]
-fn draw_value<D: DrawTarget<Color = BinaryColor>>(
+fn draw_value<D: Canvas>(
     target: &mut D,
     font: &Font,
     text_font: &Font,
@@ -569,7 +549,7 @@ fn draw_value<D: DrawTarget<Color = BinaryColor>>(
 /// sidebar value has the icon sidebar's gamepad before it. `footer` at
 /// the bottom where it fits. Returns false if the page does not fit.
 #[allow(clippy::too_many_arguments, reason = "each argument is one part of the page")]
-pub fn draw_theme_page<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_theme_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
@@ -629,7 +609,7 @@ fn value_row_fits(f: &Font, label: &str, value: &str) -> bool {
 /// style, `label ◀ value ▶` (`Rate ◀ 10/s ▶`), the one at `selected`
 /// framed, and `footer` at the bottom. The font is
 /// [`value_page_font`]. Returns false if it does not fit.
-pub fn draw_value_page<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_value_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
@@ -682,7 +662,7 @@ pub const TAP_VALUES: [&str; 2] = ["On", "Off"];
 /// (else the small font), a bar under it, filled to `progress` percent
 /// (`None`: empty), and `footer` at the bottom. Returns false if it does
 /// not fit.
-pub fn draw_hold_page<D: DrawTarget<Color = BinaryColor>>(
+pub fn draw_hold_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
