@@ -74,3 +74,44 @@ The owner's steps:
 | N9 | `padctl set global name=` | `padctl hello`: `name: Haute42 S16 9AB9`; `get global`: `name ... default` |
 | N10 | Plug in again with no key held | The splash shows `Haute42 S16 9AB9` |
 | N11 | `padctl set global "name=O pad arcade do Rodrigo!!"` (25 bytes) | padctl refuses it: `name: longer than 24 bytes`; nothing is sent |
+
+## Round 3: held keys over a profile change; queued_us
+
+Build: (the manager fills it in), the default UF2.
+
+The changes ([decisions](decisions.md), 2026-11-02):
+
+- A key held when the profile changes is a latched key: it keeps its
+  old action (button or direction, turbo, invert) until it is released.
+  Its next press takes the new profile. SOCD, 4-way and the D-pad mode
+  are the new profile's at once ([§6.4](design/architecture.md#64-the-pipeline-pad-core)).
+  An open layer (the menu, the profiles layer) already releases the
+  held keys, so a switch from a layer latches nothing.
+- `InputState` gives the latched key's old button. The up edge of an
+  input event names its down edge's action.
+- Every input event has `queued_us`: the µs from the core 0 pass that
+  saw the edge to core 1's encode of the event.
+
+Sizes (RP2040, against `main` before the change): flash +1184 bytes
+(`.text` +1120, `.rodata` +64), RAM +488 bytes (`.bss`: the
+pipeline's 48-entry latch table and its masks, the events task's
+down actions). The 1 ms pass: with no latched key, one compare and
+two stores more.
+
+Before the round: two stored profiles where B1 differs (P1 and P2
+below; for example P2 with B1 on `tl2`). Run the steps in XInput with a
+gamepad tester on the PC.
+
+The owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| A1 | P1 active. Hold B1. Switch to P2 from the PC (`padctl` or gamepadii `SetProfile`). Keep B1 held for 2 s. | The tester shows P1's button for B1 down the whole time. P2's button does not come on. The OLED shows P2. | |
+| A2 | Release B1. | P1's button goes up. Nothing else comes on. | |
+| A3 | Press and release B1 again. | P2's button goes down and up. | |
+| A4 | Hold B1. Open the menu (Fn + Home), pick P1, close the menu. Keep B1 held. | The button goes up when the menu opens (as before). After the close, B1 gives nothing while it is held. | |
+| A5 | Release B1, then press it. | P1's button. | |
+| A6 | In P1, give B1 turbo (Fn + B1). Hold B1. Switch to P2 from the PC. | B1 keeps pulsing P1's button until it is released. The next press uses P2's B1 (its own turbo). | |
+| A7 | SOCD neutral in P2. In P1, hold Left. Switch to P2 from the PC. Press Right too. | Left stays on until Right comes on; then neither (P2's SOCD on the old Left and the new Right). Release Right: Left again. | |
+| B1 | With gamepadii's live view (or `Events` reads), press and release some keys. | Each input event has `queued_us`. Small values, about 1000 µs or less in normal use. | |
+| B2 | Hold B1, switch to P2 from gamepadii, read `InputState`, then release B1. | `InputState.buttons` has P1's B1 button. The up event of B1 names P1's action. | |

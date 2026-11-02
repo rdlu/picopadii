@@ -146,8 +146,11 @@ impl Runtime {
     /// state (the debounce times, the SOCD and 4-way press orders, the
     /// phases of the keys that keep turbo) stays, so a key held across a
     /// switch is not seen to bounce; the Fn key's state and an open Fn
-    /// layer stay too.
+    /// layer stay too. Each key held now keeps its action and its turbo
+    /// until it is released (a latched key, design §6.4, owner
+    /// 2026-11-02).
     pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap, shift_map: &mut PinMap, keys: &mut SystemKeys) {
+        pipeline.latch(pin_map, shift_map);
         *pin_map = self.pin_map;
         *shift_map = self.shift_map;
         pipeline.settings = self.settings;

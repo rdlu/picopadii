@@ -894,19 +894,26 @@ fn input_edges_name_the_key_and_its_action() {
     let gpio = |k| MODEL.key(k).unwrap().gpio as u32;
     let (b1, left) = (gpio(keys::B1), gpio(keys::LEFT));
     // B1 down in the map, LEFT down in the shift layer.
+    let mut down = channel::DownActions::NONE;
     let e = RawEdge { time_us: 5, before: 0, after: 1 << b1 | 1 << left, game: 1 << b1, shifted: 1 << left };
-    let edges: Vec<_> = a.edges(&e).collect();
+    let edges: Vec<_> = a.edges(&e, &mut down, 5).collect();
     let b1_edge = edges.iter().find(|x| x.key == keys::B1.0).unwrap();
     assert_eq!((b1_edge.down, b1_edge.action), (true, cfg.profile.map.get(keys::B1).copied()));
     let left_edge = edges.iter().find(|x| x.key == keys::LEFT.0).unwrap();
     assert_eq!(left_edge.action, None, "a system action is not a key's action");
-    // B1 shifted: Start.
-    let e = RawEdge { time_us: 6, before: 1 << b1, after: 0, game: 0, shifted: 1 << b1 };
-    let edges: Vec<_> = a.edges(&e).collect();
+    // Up: the down edge's action.
+    let e = RawEdge { time_us: 6, before: 1 << b1, after: 0, game: 1 << b1, shifted: 0 };
+    let edges: Vec<_> = a.edges(&e, &mut down, 6).collect();
+    assert_eq!((edges[0].down, edges[0].action), (false, cfg.profile.map.get(keys::B1).copied()));
+    // B1 shifted: Start, down and up.
+    let e = RawEdge { time_us: 7, before: 0, after: 1 << b1, game: 0, shifted: 1 << b1 };
+    assert_eq!(a.edges(&e, &mut down, 7).next().unwrap().action, Some(KeyAction::Button(Button::Start)));
+    let e = RawEdge { time_us: 8, before: 1 << b1, after: 0, game: 0, shifted: 1 << b1 };
+    let edges: Vec<_> = a.edges(&e, &mut down, 8).collect();
     assert_eq!((edges[0].down, edges[0].action), (false, Some(KeyAction::Button(Button::Start))));
     // Neither: the Fn key, the layer.
-    let e = RawEdge { time_us: 7, before: 0, after: 1 << b1, game: 0, shifted: 0 };
-    assert_eq!(a.edges(&e).next().unwrap().action, None);
+    let e = RawEdge { time_us: 9, before: 0, after: 1 << b1, game: 0, shifted: 0 };
+    assert_eq!(a.edges(&e, &mut down, 9).next().unwrap().action, None);
     // The runtime knows which shift keys are system actions.
     assert_eq!(cfg.runtime(&MODEL, Mode::XInput).shift_system, 1 << left);
     assert_eq!(cfg.runtime(&MODEL, Mode::Learn).shift_system, 0);

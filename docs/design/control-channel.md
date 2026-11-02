@@ -178,8 +178,9 @@ spec and the fixtures covers that need with less firmware code.
 ### 8.5 Events
 
 On EP0 the pad cannot push. It keeps one ring of events, each with a
-`seq` and a time in µs: an input edge (with the time the report was
-queued), profile changed, setting changed, restart pending. An input
+`seq` and a time in µs: an input edge (with the time it waited in the
+pad, `queued_us`, §8.10), profile changed, setting changed, restart
+pending. An input
 edge gives both sides: the key ID and the logical result.
 `Events { since }` returns a batch; a gap in `seq` shows lost events,
 and the host then reads `InputState` to resync.
@@ -939,6 +940,18 @@ bit for core 1, nothing more.
 - **Events:** a ring of 64 encoded events (32 bytes each). Input edges
   carry the key ID, up or down, the logical action (the profile's map,
   or the shift layer's or the game slot's), and the time of the pass.
+  An up edge names the action of its down edge (owner, 2026-11-02): a
+  key latched over a profile change (§6.4) names the action that the
+  report releases, not the new profile's. An up edge of a key that the
+  last pass did not map (a layer opened while it was held) names none.
+  **`queued_us`** (owner, 2026-11-02) is how long the edge waited in the
+  pad: from the time of the core 0 pass that saw the edge (the clock is
+  read at the start of the pass, before the pins; it is the event's
+  `time_us`) to the time core 1 takes the edge from the queue, just
+  before it encodes its events. Both clocks are the same 1 MHz timer.
+  It does not include the scan (up to 1 ms before the pass) nor the
+  USB poll after it. 65535 means 65.535 ms or more. Core 0 adds no work
+  for it: the pass time is already in the edge.
   Profile, mode, system layer, `config_gen`, game slot and restart
   pending events come from a diff after each wake of the config service.
   `Events { since }` on EP0 reads the ring; the vendor interface gets

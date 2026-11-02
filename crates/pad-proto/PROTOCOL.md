@@ -373,7 +373,17 @@ interface with `FLAG_EVENT`.
 | 6 | `GameSlotCleared` | None. |
 | 7 | `RestartPending` | None. |
 
+In an `Input` event, `action` is the logical result. An up edge has
+the action of its down edge: a key held over a profile change keeps its
+old action until it is released (a latched key), and its up edge names
+that action. `queued_us` is how long the edge waited in the pad, in µs:
+from the input pass that saw it (`time_us`) to the encode of the event.
+65535 means that or more. Not set: the pad does not measure it.
+
 `InputStateReply.buttons` bit *n* is pad-config's `Button` code *n*;
+`buttons` and `dpad` are the report's: a latched key gives its old
+action there too.
+
 `dpad` bit *n* is its `Direction` code *n*. Indexes 4–9 are kept for
 the sticks and the triggers, and 10 for a key list.
 

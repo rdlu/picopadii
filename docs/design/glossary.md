@@ -11,6 +11,9 @@ weight: 11
 | frame | The logical state of the pad after the pipeline, for one pass: buttons, D-pad, sticks, triggers, aux. |
 | pin sample | The debounced state of every GPIO as one 64-bit mask. |
 | pin map | One profile: the action of each GPIO. |
+| latched key | A key that is held when the maps change (a profile switch, an edit of the active profile). It keeps its old action, turbo and invert until it is released (§6.4). |
+| latch | To keep the held keys' actions over a change of the maps (§6.4). |
+| queued_us | The time, in µs, that an input edge waited in the pad: from the input pass that saw it to the encode of its event (§8.10). |
 | stage | One step of the input pipeline. It changes a frame and nothing else. |
 | intent | A small value a stage emits when the pad must do something outside the frame, for example load profile 3 or restart. |
 | feedback | Data the host sends to the pad: rumble, player number, light bar colour. |

@@ -1192,6 +1192,11 @@ the next round). Owner feedback from the round 9 hardware round.
   underlined, an empty one (no stored profile) a short dash. A slot with a
   profile switches (the unsaved-changes prompt as before; its key again
   discards); an empty one shows "P5: empty" and the layer stays.
+  A key held when the profile changes keeps its old action until it is
+  released (a latched key, owner 2026-11-02, design §6.4). In a layer
+  this does not show: the open layer already took the held keys away.
+  It shows on a switch from gamepadii (`SetProfile`) or a profile
+  hotkey (Fn + key, profile next or previous).
 - *The menu has everything the quick settings layer has* (owner):
   Profiles, Input mode, SOCD, D-pad, LEDs, Theme, Default mode, Save,
   BOOTSEL, in that order (what a player changes most first); on a model

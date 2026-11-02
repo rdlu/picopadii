@@ -287,7 +287,7 @@ fn pass(p: &mut Pipeline, rt: &Runtime, keys: &[KeyId], t: u64) -> Frame {
 }
 
 #[test]
-fn a_switch_between_passes_keeps_the_debounce_state_and_changes_the_frame() {
+fn a_switch_between_passes_keeps_the_debounce_state_and_the_held_keys() {
     let factory = Config::factory(&MODEL).runtime(&MODEL, Mode::XInput);
     let fight =
         Runtime::of(&factory_global(&MODEL), &fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
@@ -304,17 +304,20 @@ fn a_switch_between_passes_keeps_the_debounce_state_and_changes_the_frame() {
     assert_eq!(pin_map, fight.pin_map);
     assert_eq!(pipeline.settings, fight.settings);
 
-    // B1 still held: now B (east), with no release in between.
+    // B1 still held: still A, the action it went down with (a latched
+    // key, owner 2026-11-02).
     let f = pass(&mut pipeline, &fight, &[keys::B1], 1_000);
-    assert_eq!(f.buttons, Buttons::EAST);
+    assert_eq!(f.buttons, Buttons::SOUTH);
     // B1 let go 1 ms after the switch: the debounce window that started
     // before the switch holds it (a new pipeline would drop it at once).
     let f = pass(&mut pipeline, &fight, &[], 2_000);
-    assert_eq!(f.buttons, Buttons::EAST, "the release waits for the window");
+    assert_eq!(f.buttons, Buttons::SOUTH, "the release waits for the window");
     let mut fresh = Pipeline::new(fight.settings, profile::DEBOUNCE_US);
     assert_eq!(pass(&mut fresh, &fight, &[], 2_000).buttons, Buttons::NONE);
     let after = 2_000 + u64::from(profile::DEBOUNCE_US) + 1;
     assert_eq!(pass(&mut pipeline, &fight, &[], after).buttons, Buttons::NONE);
+    // Pressed again: now B (east).
+    assert_eq!(pass(&mut pipeline, &fight, &[keys::B1], after + 1_000).buttons, Buttons::EAST);
 }
 
 #[test]

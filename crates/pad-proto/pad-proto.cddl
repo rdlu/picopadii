@@ -369,7 +369,7 @@ input-edge = {
   0: u8,                      ; key ID
   1: bool,                    ; down
   ? 2: key-action,            ; the logical result
-  ? 3: u16,                   ; queued_us
+  ? 3: u16,                   ; queued_us: from the input pass to the encode, µs
   extra
 }
 event-kind = [0, input-edge] / [1, slot] / [2, input-mode] / [3, bool] /

@@ -845,7 +845,9 @@ pub struct InputEdge {
     #[n(2)]
     #[cbor(decode_with = "lenient")]
     pub action: Option<KeyAction>,
-    /// From the edge to the queued report that carries it, in µs.
+    /// How long the edge waited in the pad, in µs: from the input pass
+    /// that saw it (the event's `time_us`) to the encode of the event.
+    /// 65535: that or more.
     #[n(3)]
     pub queued_us: Option<u16>,
 }

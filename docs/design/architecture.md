@@ -120,6 +120,48 @@ stages, direct calls are simpler and let the compiler inline them. The
 direction stages work on one byte, so no stage loops over the 48 pins.
 `map` copies the directions to `Frame::raw_dpad` before the cleaning.
 
+**Latched keys** (owner, 2026-11-02). The maps change between two
+passes: a profile switch (`SetProfile`, the profiles layer, a profile
+hotkey), or an edit of the active profile. A key that is held at that
+moment is a *latched key*: it keeps its old action until it is
+released. Its next press takes the new maps. The rules
+(`Pipeline::latch`, called by `config::Runtime::apply` before the new
+maps go in):
+
+- A latched key keeps the action of the map that it went down with:
+  the pin map, or the shift layer if it went down with the Fn key held.
+  A key latched over two switches keeps its first action.
+- A key whose old action is a system action (the shift layer's profile
+  next, SOCD cycle, …) or nothing keeps nothing: it gives no button
+  until it is released. A key whose new action is a system action runs
+  it only at its next press (core 1 runs a system action on a down
+  edge only).
+- A latched key keeps its turbo: on or off, as it went down
+  (`Turbo::latch`). A turbo key keeps its phase.
+- A latched direction keeps the invert it went down with: Left under
+  "invert X" stays Right on the wire until it is released.
+- The other direction stages (4-way, SOCD, the D-pad mode) are the new
+  profile's at once. They work on all the held directions together, so
+  a latched Left and a new Right are one SOCD pair under the new mode.
+  The press orders of 4-way and SOCD stay across the switch.
+- The latch ends when the key leaves the mapped pins: at its release,
+  or when a layer opens (the report goes neutral, and a key held at the
+  close waits for its release, as before). So a switch from the menu or
+  the profiles layer latches nothing: the layer already took the held
+  keys away.
+- The Fn key never reaches the maps, so it is never latched. The Fn
+  tap's pulse is not a key: it takes the new profile's tap action.
+- A profile with another input mode does not restart the pad (the mode
+  changes at the next plug-in, §7.1), so the same rules apply. After a
+  restart, the keys held at boot wait for their release.
+
+The cost: with no latched key, one compare and two stores in a pass;
+with latched keys, one step for each of them. `latch` itself is one
+step for each held key. The latched actions are a 48-entry table in
+the pipeline (384 bytes). `InputState` and the input events agree with
+the report: `InputState.buttons` is the pass's buttons, and the up edge
+of a key names the action of its down edge (§8.10).
+
 ### 6.5 The cores and the tasks (pad-rp)
 
 **Core 0, the input core.** One loop, in this order each pass:
@@ -131,7 +173,8 @@ direction stages work on one byte, so no stage loops over the 48 pins.
 4. Hand the bytes to the USB device stack (IN endpoint, 1 ms).
 5. Drain the identity's output reports → `Feedback`.
 6. Publish the `Snapshot` (one writer, a sequence-locked double buffer).
-7. Act on intents: profile change (rebuild the `PinMap`, re-init pins),
+7. Act on intents: profile change (rebuild the `PinMap`, re-init pins;
+   the held keys stay latched, §6.4),
    setting changes (make a new config value), restart requests (set a
    flag), save requests (push to the save queue).
 8. Service the control channel's EP0 requests (they only read the

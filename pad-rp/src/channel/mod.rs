@@ -66,7 +66,7 @@ mod serve;
 // The same paths as before the split. The firmware does not name all
 // of them; the host tests and vpad do.
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
-pub use events::{Actions, RawEdge, Watch, encode_event, push_event};
+pub use events::{Actions, DownActions, RawEdge, Watch, encode_event, push_event};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use hello::{HelloInfo, HelloName, capabilities, hello_message};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]

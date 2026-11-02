@@ -17,7 +17,9 @@
 //!   changed, queues one [`RawEdge`] (a copy of five words) and wakes
 //!   [`events`] on core 1, which names each key and its action and
 //!   encodes the events into the ring. A pass with no change costs one
-//!   compare.
+//!   compare. An up edge reports its down edge's action (a latched key,
+//!   design §6.4), and each input event has the time it waited
+//!   (`queued_us`, design §8.10).
 
 use crate::channel::{self, Actions, FrontLock, RawEdge, Storage};
 use crate::front::Front;
@@ -76,11 +78,17 @@ pub fn set_actions(a: Actions) {
 /// Core 1: turns the queued edges into input events.
 #[embassy_executor::task]
 pub async fn events() {
+    // The action of each key's down edge, for its up edge.
+    let mut down = channel::DownActions::NONE;
     loop {
         EDGES_WAKE.wait().await;
         while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
             let actions = ACTIONS.lock(Cell::get);
-            for edge in actions.edges(&e) {
+            // `queued_us` ends here: the edge is taken, its events are
+            // encoded next (design §8.10). The low 32 bits, as `time_us`.
+            #[allow(clippy::cast_possible_truncation, reason = "a 32-bit µs clock, as RawEdge::time_us")]
+            let now = embassy_time::Instant::now().as_micros() as u32;
+            for edge in actions.edges(&e, &mut down, now) {
                 channel::push_event(&Shared, e.time_us, EventKind::Input(edge));
             }
         }

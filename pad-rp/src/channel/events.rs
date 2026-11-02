@@ -12,6 +12,8 @@ pub fn encode_event(e: &Event, out: &mut [u8; crate::front::EVENT_BYTES]) -> Opt
 /// went down or up, with the pass (down) or the pass before (up).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct RawEdge {
+    /// The time of the pass that saw the edge (core 0's clock, read at
+    /// the start of the pass, before the pins).
     pub time_us: u32,
     /// The debounced pins before and after.
     pub before: u32,
@@ -73,29 +75,58 @@ impl Actions {
         a
     }
 
-    /// The input edges of `e`, in GPIO order.
-    pub fn edges(&self, e: &RawEdge) -> impl Iterator<Item = InputEdge> + '_ {
+    /// The input edges of `e`, in GPIO order, named at `now_us` (core 1's
+    /// clock as it takes the edge to encode it).
+    ///
+    /// A down edge takes its action from these actions and leaves it in
+    /// `down`. An up edge reports the action that its down edge reported,
+    /// so a key that was latched over a map change (design §6.4) reports
+    /// the action that the report releases, not the new profile's; an up
+    /// edge of a key that the pass before did not map (a layer opened, a
+    /// key held back) reports none. `queued_us` is `now_us` minus the
+    /// pass's time, at most `u16::MAX` (design §8.10).
+    pub fn edges<'a>(
+        &'a self,
+        e: &RawEdge,
+        down: &'a mut DownActions,
+        now_us: u32,
+    ) -> impl Iterator<Item = InputEdge> + 'a {
         let changed = e.before ^ e.after;
         let e = *e;
+        let queued_us = Some(u16::try_from(now_us.wrapping_sub(e.time_us)).unwrap_or(u16::MAX));
         (0..32u32).filter(move |g| changed & (1 << g) != 0 && self.key[*g as usize] != 255).map(move |g| {
             let bit = 1 << g;
-            let action = if e.shifted & bit != 0 {
-                // A turbo toggle ran on the config, not as a key.
-                self.shift[g as usize].filter(|a| *a != pad_config::KeyAction::Turbo)
-            } else if e.game & bit != 0 {
-                self.normal[g as usize]
-            } else {
-                None
-            };
-            InputEdge {
-                key: self.key[g as usize],
-                down: e.after & bit != 0,
+            let i = g as usize;
+            let is_down = e.after & bit != 0;
+            let action = if is_down {
+                let action = if e.shifted & bit != 0 {
+                    // A turbo toggle ran on the config, not as a key.
+                    self.shift[i].filter(|a| *a != pad_config::KeyAction::Turbo)
+                } else if e.game & bit != 0 {
+                    self.normal[i]
+                } else {
+                    None
+                };
                 // A system action ran on the config, not as a key.
-                action: action.filter(|a| !a.is_system() && *a != pad_config::KeyAction::None),
-                queued_us: None,
-            }
+                let action = action.filter(|a| !a.is_system() && *a != pad_config::KeyAction::None);
+                down.0[i] = action;
+                action
+            } else {
+                let kept = down.0[i].take();
+                if (e.game | e.shifted) & bit != 0 { kept } else { None }
+            };
+            InputEdge { key: self.key[i], down: is_down, action, queued_us }
         })
     }
+}
+
+/// The action that each GPIO's down edge reported, for its up edge
+/// ([`Actions::edges`]). Core 1's events task keeps one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DownActions(pub [Option<pad_config::KeyAction>; 32]);
+
+impl DownActions {
+    pub const NONE: Self = Self([None; 32]);
 }
 
 /// Adds one event to the ring (core 1): its seq from the ring, encoded

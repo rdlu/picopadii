@@ -45,6 +45,27 @@ again); the splash and the product string have it at the next plug-in.
 [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26),
 [§8.6](design/control-channel.md#86-usb-ids))
 
+
+**A held key keeps its action until it is released** (owner)
+
+The question: "A key is held while the profile changes (for example,
+from the menu or gamepadii). Should it keep its old action until you
+release it?" The answer: yes. A key held when the maps change is a
+latched key: it keeps its button or direction, its turbo and its invert
+until it is released; its next press takes the new profile. SOCD,
+4-way and the D-pad mode are the new profile's at once. An open layer
+already releases the held keys, so a switch from a layer latches
+nothing. `InputState` and the input events agree with the report: the
+up edge names its down edge's action.
+([§6.4](design/architecture.md#64-the-pipeline-pad-core))
+
+**`queued_us` is the time an input edge waits in the pad** (owner)
+
+From the core 0 pass that saw the edge (the event's `time_us`) to core
+1's encode of the event, in µs; 65535 means that or more. Core 0 adds
+no work. Every input event now has it.
+([§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
 **pad-client reports a `103` on a `Collect` as `306`** (gamepadii request)
 
 A host collects only after the pad took its Submit. A `103` then means
