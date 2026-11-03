@@ -28,7 +28,13 @@ run = [
   # to a commit: no firmware name or local paths in them, and no other
   # workspace crates as dependencies.
   "bash tools/check-shared-crates.sh",
+  # docs/credits.md and the About page's libraries match the build.
+  "python3 -I tools/credits.py --check",
 ]
+
+[tasks.credits]
+description = "Write the generated tables of docs/credits.md (the fonts, the About page's libraries, every crate of the firmware)"
+run = "python3 -I tools/credits.py"
 
 [tasks."screen-preview:fonts"]
 description = "Download the screen-preview fonts and convert them to BDF (tools/screen-preview/fonts/, gitignored)"
@@ -45,7 +51,7 @@ run = "cargo run -p screen-fonts"
 [tasks."screen-preview:docs"]
 description = "Render the OLED mockups and copy the ones the screen design page shows into docs/design/screen-images/"
 depends = ["screen-preview"]
-run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-turbo-zen,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
+run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-turbo-zen,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks.firmware]
 description = "Clippy and build the firmware for the RP2040 and the RP2350; check the RP2040 stack frames"

@@ -25,6 +25,7 @@ draft for review.**
 | [M4 rounds](m4-rounds.md) | The M4 hardware rounds on the S16: the Switch Pro identity first. |
 | [How we work](process.md) | Roles, tests, and how the hardware is shared. |
 | [Fork assessment](fork-assessment.md) | The GP2040-CE fork while this firmware is not ready. |
+| [Credits](credits.md) | The fonts, the libraries and every crate in the firmware, with their licences; the thanks to GP2040-CE. |
 
 Section numbers (for example §6.7) are the same on every page. The
 [design](design/_index.md) page lists which page has which numbers.

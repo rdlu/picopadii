@@ -20,6 +20,27 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **The About page** (owner). In the owner's words: "a new info page on
+  the main menu will be useful. it's like the About on several apps,
+  with version and other minimal information about the firmware and the
+  device". The page is the menu's last entry, after BOOTSEL, on both
+  lists. It is read-only, with four groups: the firmware (name, version,
+  build ID), the device (name, model, chip, UID), now (mode, USB state,
+  channel version, uptime) and the font credits. Then (owner): "for the
+  credits we can include on both the documentation and the about page
+  the other important pieces of code we use, like embassy". So a Code
+  group names the main libraries (`pad-rp/src/about.rs`, checked against
+  `Cargo.lock` and `cargo metadata`), and the new
+  [credits](credits.md) page lists the fonts, those libraries and every
+  crate of the firmware, made by `tools/credits.py`. Then (owner): "also
+  special thanks to gp2040-ce that was the inspiration". So the page
+  ends with `Thanks: GP2040-CE, the inspiration`, and the credits page
+  has a special thanks section. It is thanks, not a licence entry: no
+  GP2040-CE code is in the build. Builder's choices: one scrolling list
+  of rows, not sub-pages; the font from the values that change only
+  (DOS and Commodore use Tiny8); Up/Down a row, L2/R2 five rows. See
+  [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks).
+
 - **vpad presses the pad's own keys** (owner, for gamepadii C9). A
   state names a key of the S16 as `key-` and its name (`key-b1`,
   `key-s2`, `key-fn` for the Fn key). The prefix keeps the old USB names

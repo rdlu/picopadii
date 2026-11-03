@@ -292,7 +292,9 @@ part G is gone):
   left of its title, as the layers do: the list (Profiles), the gamepad
   (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
   bolt (Turbo), the sun (LEDs), the rumble sign (Rumble, 2026-10-29),
-  the moon (Zen, round 15), the display (Theme), the chip (BOOTSEL).
+  the moon (Zen, round 15), the display (Theme), the chip (BOOTSEL),
+  the information sign (About, 2026-11-03: a solid circle with an "i"
+  cut out, 7 × 7 and 5 × 5; `INFO`, `INFO_BAR`).
 - *The list*: one line per entry: the icon, the label, and the value at
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
@@ -304,8 +306,8 @@ part G is gone):
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
   Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
-  Default mode, Save, BOOTSEL; fourteen entries with the quick settings
-  and user layer first on a model with no Fn key)
+  Default mode, Save, BOOTSEL, About (2026-11-03); fifteen entries with
+  the quick settings and user layer first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
   D-pad cross, the bolt (Cozette U+F0E7), the sun, the rumble sign
@@ -399,6 +401,61 @@ part G is gone):
   speed as under a rumble of 75 %.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
+- *About* (owner, 2026-11-03: "a new info page on the main menu will be
+  useful. it's like the About on several apps, with version and other
+  minimal information about the firmware and the device"; pad-screen's
+  `menu/about.rs`, pad-rp's `about.rs`): the last entry, after BOOTSEL,
+  on both lists. A read-only page of short rows that scrolls, in groups,
+  each under a heading with a rule after it:
+  - *Firmware*: `picopadii` and the version (`CARGO_PKG_VERSION`), the
+    build ID (`PAD_BUILD_ID`, `+` for a tree with changes).
+  - *Device*: the name (the effective name: Hello's `name`, the
+    splash's), the model, the chip (RP2040 or RP2350, from the build's
+    feature), `UID` (the board's unique ID, 16 lower-case hex digits, as
+    `padctl hello` prints `uid`).
+  - *Now*: the mode, `Host` `USB` or `no USB` (as the main screen), the
+    channel's version (`2.0`, pad-proto's `MAJOR.MINOR`), the uptime
+    (`h:mm:ss`, to `9999:59:59`). The page is drawn each frame, so the
+    uptime moves.
+  - *Fonts*: each font of the build (`fonts::shipped`), its credit, then
+    its licence (an SPDX ID), indented. CC-BY and CC-BY-SA ask for
+    credit; the pad gives it here.
+  - *Code*: the main libraries (pad-rp's `about::CODE`, 14 crates: the
+    embassy crates, with embassy-rp a `patched copy`, embedded-graphics,
+    heapless, minicbor, cortex-m, cortex-m-rt, defmt, portable-atomic,
+    smart-leds): the name and version, then the licence. A host test
+    checks each against `pad-rp/Cargo.lock`, and `tools/credits.py
+    --check` each licence against `cargo metadata`.
+  - *Thanks*: `GP2040-CE, the inspiration` (owner, 2026-11-03).
+
+  A row is `label … value`, the value at the right, where both fit;
+  else the value wraps on the rows under its label, indented. Free text
+  wraps at a space, else after `-`, `/` or `,`, else at the last
+  character that fits: no text is cut. One list of rows, not sub-pages:
+  the groups differ much in length (Now has 4 rows, Fonts many more),
+  and one list keeps the keys of the other list pages. A page with no
+  cursor: the frame would only cover a row of text.
+
+  The font (N15): the theme's small font, else Tiny8, the first in which
+  every heading and each value that changes while the page shows fits on
+  its row at its widest: every mode name, `no USB`, the longest uptime.
+  The build ID, the name, the UID and the credits do not change while
+  the page shows; they wrap where they do not fit, so they never decide
+  the font. DOS and Commodore use Tiny8 (`Mode` with `Switch 2 Pro` and
+  `Uptime` with `9999:59:59` do not fit their 8 px fonts); the other
+  themes keep their small font. The rows are the font's ink apart, with
+  one blank row (two in Tiny8): 4 to 7 rows show. The text ends before
+  the scroll mark, which always shows.
+
+  Keys: Up/Down a row (with the auto-repeat), L2/R2 five rows; both stop
+  at the ends. Back goes back to the list on About, Home exits; L1/R1 go
+  to the next page as on the other pages. Start, A, Left, Right and
+  Capture do nothing. No key changes a setting or writes the flash. Only
+  the screen knows the font, so only it can count the rows: each time
+  it draws the page it stores the last first row
+  (`config_service::ABOUT_LAST`, a byte), and the menu stops there
+  (`Ctx::about_last`). The idle close (10 s with no key) closes the page
+  as it closes the others.
 
 The other pages keep their rows (Theme 3, LEDs 3, Rumble 3, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the
@@ -488,6 +545,17 @@ screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
   list). The cursor and the window move by that many and stop at the ends (ES-DE's `IList::scroll`
   stops there too when it moves more than one line). No repeat.
 
+Tests of the About page: pad-screen's `menu/about_tests.rs` (every
+theme, both bars: every row fits, no ink at the right edge in every
+window, the font and the row count the same for every mode, USB state
+and uptime, the font the same for every name and build ID, DOS and
+Commodore in Tiny8, every word of every credit on a row in order, the
+last window ends at the last row, at most 255 windows) and
+`pad-rp/host-tests/tests/menu_about.rs` (About the last entry on both
+models, the scroll and its ends, no config change and no unsaved mark,
+a window past the end comes back, the repeat stops at the end, the
+uptime and UID texts, the libraries against `Cargo.lock`).
+
 Tests: `pad-rp/host-tests/tests/menu_rumble.rs` (the Rumble page: the
 rows, keep and drop, one profile edit, the effect and colour lists, an
 exact colour and an unknown code kept, the preview, the
@@ -518,6 +586,8 @@ and inverted.
 ![A model with no Fn key: the list with the layers, scrolled, the other bar](screen-images/overview-menu-s13.png)
 
 ![The Theme page in each theme: its own look, the other bar, the other sidebar style, both](screen-images/overview-menu-theme.png)
+
+![The About page in each theme (2026-11-03): the top, Now, Fonts, Code, the end with the thanks](screen-images/overview-menu-about.png)
 
 **Status marks** (owner, 2026-10-26). *Unsaved*: a floppy disk after
 the profile name in the bar (in the bar's colour, so it inverts with

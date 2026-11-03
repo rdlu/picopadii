@@ -125,6 +125,8 @@ weight: 11
 | stall watch | The `core1-watch` test feature: core 0 checks core 1's heartbeat and the channel's inboxes, and panics when core 1 stops, so a hang ends in the crash record (§6.5.1). |
 | heartbeat | A counter that a core 1 task moves each 100 ms. When it stops, core 1's executor is stuck (§6.5.1). |
 | place marker | One `AtomicU32` for each core 1 task: the part of the task that runs now and the task's pass count. The stall watch puts the markers in the crash message (§6.5.1). |
+| About page | The menu's last entry (owner, 2026-11-03): a read-only page with the firmware, the device, the state now (the mode, the USB state, the uptime) and the credits (§6.8.3). |
+| uptime | The time since the pad started, `h:mm:ss` on the About page; `Status.uptime_ms` on the control channel. |
 | SPDX ID | A short standard name of a licence, from the SPDX licence list (for example `MIT`, `OFL-1.1`). A `LicenseRef-` ID is a local name for a licence that is not on the list (§6.8.2). |
 
 Words from the gamepadii glossary keep their meaning here: control

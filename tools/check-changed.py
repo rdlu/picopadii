@@ -17,7 +17,9 @@ change can break:
 - the no_std crates in that set, built for the RP2040;
 - the firmware (`pad-rp`) when a file in it, or in a crate it uses,
   changed: clippy and the build for the RP2040, and the stack frames.
-  The RP2350 build and the feature builds wait for the full gates;
+  The RP2350 build and the feature builds wait for the full gates.
+  With the firmware, `tools/credits.py --check` (docs/credits.md and the
+  About page's libraries match the build);
 - the hwtest unit tests when `tools/hwtest` changed;
 - the shared-crate check, always (it is fast).
 
@@ -137,6 +139,8 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
         steps.append(("firmware build", ["cargo", "build", "--release"], FIRMWARE))
         elf = "target/thumbv6m-none-eabi/release/pad-rp"
         steps.append(("stack frames", ["python3", "-I", "../tools/stack-frames.py", elf, "--main", "src/main.rs"], FIRMWARE))
+        # docs/credits.md and the About page's libraries match the build.
+        steps.append(("credits", ["python3", "-I", "tools/credits.py", "--check"], ROOT))
     if hwtest:
         steps.append(("hwtest", ["python3", "-I", "-m", "unittest", "-q"], ROOT / "tools/hwtest"))
     steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))

@@ -553,3 +553,49 @@ Also in this round (owner, 2026-11-03, the default build of `82f92f8`):
 (uptime 2497 s after it). The menu feels OK. `tools/crash.py` did not
 find the pad in XInput++ (`1209:0005`); it does now (`48cd635`).
 
+
+## Round 9: the About page (to run)
+
+Build: the default UF2 of `main` with this change (`mise run
+uf2:default`). The change: the menu has an About page at the end, after
+BOOTSEL ([§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks),
+[decisions](decisions.md), 2026-11-03), and the docs have a
+[credits](credits.md) page.
+
+Sizes (RP2040, against `main` at `ff88db4`): `.text` +5004 bytes,
+`.rodata` +468, so flash +5520 bytes; `.data` +48, `.bss` +56, so RAM
++104 bytes. The stack-frame check passes: the largest frame is 11 516
+bytes (the boot task on core 0), and `Main::draw` stays at 3 732 bytes,
+the same as before.
+
+Preview: `mise run screen-preview`, then
+`target/screen-preview/overview-menu-about.png` (each theme: the top,
+Now, Fonts, Code, the end) and `<theme>-menu-about*-x4.png`.
+
+The manager's step before the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M1 | Run `mise run pad:get` and `mise run pad:hello`. Keep both outputs. Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. | |
+
+The owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| A1 | Hold Fn for 3 s. The menu opens. Press Up once. | The cursor goes around to the last entry, About, with the information sign. The entry before it is BOOTSEL. | |
+| A2 | Press Start (or A). | The About page opens: the title "About", the group "Firmware" with `picopadii 2026.44.0` and the build ID. No "unsaved" mark in the bar. | |
+| A3 | Press Down to scroll. Compare the values with the M1 `padctl hello` output. | Build = `firmware: build …`. Name = `name:`. Model = the model's name. Chip = `RP2040`. UID = `uid:` (16 hex digits). Mode = `mode:`. Host = `USB`. Channel = `2.0` (`channel 2.0`). | |
+| A4 | Stay on the "Now" group for 10 s or less. Look at Uptime. | The uptime goes up by one each second. It is near `padctl hello`'s `uptime`. | |
+| A5 | Hold Down, then press R2 and L2 some times. | The rows scroll with the auto-repeat and stop at the last row; R2 and L2 move five rows and stop at the ends. | |
+| A6 | Scroll to "Fonts", "Code" and "Thanks". | Each font has its credit and its licence; no text is cut at the right edge. Code names embassy-executor 0.10.0, embassy-rp 0.10.0 `patched copy`, and the other libraries. The last row: `GP2040-CE, the inspiration`. | |
+| A7 | Press Start, A, Left, Right and Capture. | Nothing changes. | |
+| A8 | Press Back. Then press Home. | Back: the menu list, on About, with no "unsaved" mark. Home: the main screen, with no "unsaved" mark. | |
+| A9 | Change the theme to DOS (menu, Theme), then open About again. Then set the theme back. | In DOS the page uses the small Tiny8 font; every row fits. | |
+
+A9 changes the theme in RAM only (no save); set it back before M2.
+
+The manager's step after the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M2 | Run `mise run pad:get` and `mise run pad:status`. Compare with M1. | The settings are the same. `pad:status`: no unsaved section. | |
