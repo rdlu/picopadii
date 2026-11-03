@@ -604,7 +604,7 @@ The manager's step after the owner's steps:
 |---|---|---|---|
 | M2 | Run `mise run pad:get` and `mise run pad:status`. Compare with M1. | The settings are the same. `pad:status`: no unsaved section. | |
 
-## Round 10: the binary info of a UF2 file (to run)
+## Round 10: the binary info of a UF2 file (pass; B3 not run)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: each image has the RP binary info, so
@@ -647,21 +647,21 @@ The manager's steps before the owner's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| M1 | Run `mise run uf2:default`. | The task ends with `binary info OK (<build>, board=haute42-cosmox model=haute42-s16 chip=rp2040)`. | |
-| M2 | Run `picotool info -a pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`. | The fields of the example above; `version` is the build ID of `main`, with no `+`. | |
-| M3 | Run `mise run pad:get` and `mise run pad:hello`. Keep both outputs. Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello`. Its `firmware: build …` is the same text as M2's `version`. | |
+| M1 | Run `mise run uf2:default`. | The task ends with `binary info OK (<build>, board=haute42-cosmox model=haute42-s16 chip=rp2040)`. | pass |
+| M2 | Run `picotool info -a pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`. | The fields of the example above; `version` is the build ID of `main`, with no `+`. | pass: `05ae9dc0f0d4` |
+| M3 | Run `mise run pad:get` and `mise run pad:hello`. Keep both outputs. Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello`. Its `firmware: build …` is the same text as M2's `version`. | pass: build `05ae9dc0f0d4` |
 
 The owner's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| B1 | Plug in the pad with no key held. Press each key. | The main screen shows the mode and the profile. Each key gives its event; the LEDs light. | |
-| B2 | Open the menu (Fn held 3 s), then About. | The build ID is the same as M2's `version`. | |
-| B3 | Plug in again with B2 held (XInput), then with B1 held (Switch Pro). | Each mode starts, and the keys work. | |
+| B1 | Plug in the pad with no key held. Press each key. | The main screen shows the mode and the profile. Each key gives its event; the LEDs light. | pass (the owner: "keys ok") |
+| B2 | Open the menu (Fn held 3 s), then About. | The build ID is the same as M2's `version`. | pass: `05ae9dc0f0d4` |
+| B3 | Plug in again with B2 held (XInput), then with B1 held (Switch Pro). | Each mode starts, and the keys work. | not run |
 
 The manager's steps after the owner's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | |
-| M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | |
+| M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | pass |
+| M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | pass: the same fields; XInput++ again |
