@@ -2,7 +2,9 @@
 //!
 //! [`Pipeline`] runs the stages of design §6.4 that exist so far: the
 //! eager debounce, `map`, invert and 4-way, SOCD and the D-pad mode. The
-//! analog inputs, the button modifiers and the hotkeys come later.
+//! button modifiers and the hotkeys come later. [`analog`] turns the ADC
+//! values of an analog stick into a stick of the frame, and puts it next
+//! to the D-pad mode's stick.
 //! [`fnkey`] is the Fn key's tap-hold engine and the gate of its layers
 //! (configuration §7.4), between the debounce and `map`; [`turbo`] the
 //! turbo keys' phases, after SOCD.
@@ -16,6 +18,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod analog;
 pub mod buttons;
 pub mod crash;
 pub mod debounce;
@@ -30,6 +33,7 @@ pub mod socd;
 mod test_util;
 pub mod turbo;
 
+pub use analog::AnalogStick;
 pub use buttons::{Buttons, Dpad};
 pub use debounce::Debouncer;
 pub use directions::{DpadMode, FourWay};

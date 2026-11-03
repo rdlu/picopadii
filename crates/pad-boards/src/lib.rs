@@ -144,8 +144,8 @@ pub struct StickAxis {
     pub invert: bool,
 }
 
-/// An analog stick on ADC pins (design §6.7). The firmware does not
-/// read the sticks yet.
+/// An analog stick on ADC pins (design §6.7). `pad_core::analog` turns
+/// its ADC values into a stick of the frame (design §6.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stick {
     pub side: StickSide,
