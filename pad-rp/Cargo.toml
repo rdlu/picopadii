@@ -27,7 +27,7 @@ allow_attributes_without_reason = "warn"
 workspace = true
 
 [features]
-default = ["rp2040"]
+default = ["rp2040", "core1-watch"]
 rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-generic-03h"]
 rp235x = ["embassy-rp/rp235xa"]
 # A debug probe: panic-probe halts and defmt shows the panic, and the
@@ -62,8 +62,8 @@ inject-key = []
 # and a check task on core 0 (each 250 ms, not on the input pass). No
 # heartbeat for 2 s, or a channel request that waits 3 s with no step
 # of core 1, panics with core 1's place markers: the crash record, then
-# BOOTSEL after 3 crashes. A test feature until the owner decides
-# (decisions, 2026-11-03).
+# BOOTSEL after 3 crashes. In the default build (owner, 2026-11-03);
+# a build with --no-default-features names it.
 core1-watch = []
 # With core1-watch: S1 + A2 held for 2 s stops core 1 in a busy loop;
 # A1 + A2 held for 2 s stops the config service. The watch must fire.

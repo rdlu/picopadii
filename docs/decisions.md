@@ -17,9 +17,15 @@ decision. Each line links to the section that has the details.
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
-| Stall watch by default (builder, 2026-11-03) | Turn `core1-watch` on in the default build after round 8 shows no false fire. It costs nothing on the input pass, about 1.5 KB of flash and 180 bytes of RAM (RP2040). Against: a fire resets the pad during play, where a hung core 1 still sends input. For: the pad recovers by itself, and the crash record names the place. | [§6.5.1](design/architecture.md#651-the-core-1-stall-watch-2026-11-03) |
 
 ## 2026-11-03
+
+- **The stall watch is in the default build** (owner, after M6 round
+  8). `core1-watch` is a default feature of `pad-rp`; the RP2350 build
+  names it. Round 8 showed no false fire (60 s of injected presses) and
+  a correct fire in both cases (R0, R0b). During play, a hang of core 1
+  is now a reset of about 2 to 3 s, with a crash record. The branch
+  `draw-steps-hang` stays parked (owner).
 
 **`queued_us` is a live-view metric; the limit is one OLED frame** (owner)
 

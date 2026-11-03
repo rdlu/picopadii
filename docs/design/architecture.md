@@ -268,8 +268,9 @@ layout, the theme, the motion and each key's action are in one static
 A hang of core 1 does not stop core 0: the pad still sends input, but
 the channel, the OLED and the LEDs stop, and in XInput++ the PC cannot
 reset the pad (M6 round 7). The stall watch turns such a hang into a
-crash record and a reset. It is the `core1-watch` feature: a test
-feature for now ([decisions](../decisions.md), 2026-11-03).
+crash record and a reset. It is the `core1-watch` feature, in the
+default build since round 8 showed that it fires and does not fire
+falsely ([decisions](../decisions.md), 2026-11-03).
 `pad-rp/src/stall.rs` has the pure part (host tests), `watch.rs` the
 tasks.
 

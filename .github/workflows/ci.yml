@@ -30,7 +30,7 @@ jobs:
           - chip: rp2040
             args: ""
           - chip: rp235x
-            args: --no-default-features --features rp235x --target thumbv8m.main-none-eabihf
+            args: --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf
     defaults:
       run:
         working-directory: pad-rp
