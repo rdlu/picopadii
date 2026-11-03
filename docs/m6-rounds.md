@@ -404,7 +404,7 @@ long-branch thunk (`__Thumbv6MABSLongThunk`). The placement looks
 correct. Cause 1 is not likely, but not excluded. The cause is still
 unknown.
 
-## Round 8: find the round 7 hang
+## Round 8: find the round 7 hang (2026-11-03: the hang did not come back)
 
 The tool: the core 1 stall watch
 ([§6.5.1](design/architecture.md#651-the-core-1-stall-watch-2026-11-03),
@@ -514,15 +514,38 @@ The manager's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| R0 | Flash the `stall-test` UF2 of `main`. Hold S1 + A2 for 2 s. Read the record (above). | The pad resets about 2 to 2.5 s after the 2 s hold (it comes back in the default mode). The record: `c1 stall beat`, `b` not 0. | |
-| R0b | On the same build, hold A1 + A2 for 2 s. Then run `padctl get`. | `padctl get` times out. The pad resets about 3 s after the request. The record: `c1 stall chan`, `c=03…` (the config service stopped right after its wake). | |
-| R1 | Flash the `inject-key` UF2 of `main` (with the watch). Touch no key. Run `padctl events --seconds 60`. Then `python3 tools/crash.py`. | The watch does not fire: no reset in 60 s, no crash record. `queued_us`: max below 20 ms (one OLED frame; round 6: max 3.5 ms). | |
-| R2 | Put the watch onto `draw-steps-hang` (above). Flash its `inject-key` UF2. Wait 20 s. | The pad goes to BOOTSEL by itself within about 10 s (three fires), or answers again after a reset. | |
-| R3 | Read the record in BOOTSEL (above). Record the message here. | `c1 stall beat` or `c1 stall chan`, and the markers. The marker that is not at `WAIT` names the place: for example `o=11050012` is draw step 5 of frame 0x12. `s` tells whether the stack overflowed. | |
-| R4 | Flash the default UF2 of `main`. Check `pad:get` before and after. | The pad answers; the settings are the same. | |
+| R0 | Flash the `stall-test` UF2 of `main`. Hold S1 + A2 for 2 s. Read the record (above). | The pad resets about 2 to 2.5 s after the 2 s hold (it comes back in the default mode). The record: `c1 stall beat`, `b` not 0. | Not run: it needs a person to hold keys. |
+| R0b | On the same build, hold A1 + A2 for 2 s. Then run `padctl get`. | `padctl get` times out. The pad resets about 3 s after the request. The record: `c1 stall chan`, `c=03…` (the config service stopped right after its wake). | Not run: it needs a person to hold keys. |
+| R1 | Flash the `inject-key` UF2 of `main` (with the watch). Touch no key. Run `padctl events --seconds 60`. Then `python3 tools/crash.py`. | The watch does not fire: no reset in 60 s, no crash record. `queued_us`: max below 20 ms (one OLED frame; round 6: max 3.5 ms). | Pass (`82f92f86e50c`): no reset (uptime 60.9 s), BOOTSEL not entered. `queued_us` down: median 241, p95 2441, max 2868 µs (437 edges); up: median 198, p95 2610, max 2998 µs (438 edges). |
+| R2 | Put the watch onto `draw-steps-hang` (above). Flash its `inject-key` UF2. Wait 20 s. | The pad goes to BOOTSEL by itself within about 10 s (three fires), or answers again after a reset. | No hang (`3fde3d99ae67`: `29eb98c` with the watch and the markers, `OLED.at(oled::STEP, n)` for each step). It answered `Hello` after the flash and ran 128 s with no reset. `queued_us` down: median 294, p95 901, max 1680 µs; up: median 215, p95 809, max 1612 µs (438 edges each). Then 6 restarts (`padctl restart`) and 3 more flashes: each boot answered `Hello`. |
+| R3 | Read the record in BOOTSEL (above). Record the message here. | `c1 stall beat` or `c1 stall chan`, and the markers. The marker that is not at `WAIT` names the place: for example `o=11050012` is draw step 5 of frame 0x12. `s` tells whether the stack overflowed. | Not run: no fire, no record. |
+| R4 | Flash the default UF2 of `main`. Check `pad:get` before and after. | The pad answers; the settings are the same. | Pass: `82f92f86e50c`, `pad:get` the same as at the start of the round. |
 
 If R2 shows no fire and the pad still hangs: the hang holds core 0
 too (the critical section's spinlock), or core 0's USB task only.
 Then R3 is: hold Back + Start at plug-in, and record that the watch did
 not see it.
+
+### Round 8: what it means
+
+- The watch does not fire on a good build (R1): 60 s of injected
+  presses, no reset.
+- The round 7 hang did not come back on `29eb98c` with the watch:
+  1 boot after a flash in round 7 hung, and 10 boots of the watch
+  build did not (1 + 3 flashes, 6 restarts). The watch build differs
+  from round 7's build by the place markers, the stack paint, and the
+  watch tasks. So the hang is rare, or it depends on the code layout
+  or on timing at boot. Its cause is still unknown.
+- The watch is not proven to fire on the pad (R0 and R0b need hands).
+- With the steps, `queued_us` p95 was under 1 ms (901 / 809 µs). The
+  1 ms goal is dropped (owner, 2026-11-03), so `draw-steps-hang` stays
+  parked: its gain is small, and it once hung.
+
+Open, for the owner:
+
+- R0 and R0b, when the owner is at the pad: they show that the watch
+  fires and that the record names the place.
+- Whether the watch goes into the default build (`docs/decisions.md`,
+  2026-11-03, the open proposal). With it, a rare core 1 hang becomes a
+  record and a reset, not a pad that needs Back + Start.
 
