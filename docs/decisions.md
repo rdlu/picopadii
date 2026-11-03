@@ -20,6 +20,20 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **Home or Guide wakes a suspended host** (owner: "lets do it now?";
+  the key choice is the builder's, and the owner can change it;
+  [§5](design/platforms.md#remote-wakeup-2026-11-03)). In XInput,
+  XInput++ and the Switch Pro (the identities that declare remote
+  wakeup), a press of the key that sends Home or Guide sends the resume
+  signal, when the host enabled remote wakeup. No other key wakes the
+  host: a bumped pad must not wake a PC. One wake for each suspend; Home
+  held into the suspend is not a press. The press then reaches the host
+  as usual, so the console can show its Home menu. The Switch 2 Pro
+  does not declare remote wakeup (S2's capture), so it does not wake
+  the Switch 2. embassy-rp gets a second patch: `Bus::remote_wakeup`
+  sets SIE_CTRL.RESUME ([§10.1](design/rust-stack.md#101-runtime-and-hal)).
+  To check: the sleep and wake round
+  ([M4 rounds](m4-rounds.md#the-sleep-and-wake-round-the-synchronized-message)).
 - **The analog stick choices stay as built** (owner: "yes for both").
   The boot centre, the dead zone of 160 counts and full deflection at
   1840, the hysteresis of 4 counts, the D-pad mode's stick taking a held

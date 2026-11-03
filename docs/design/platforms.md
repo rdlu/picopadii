@@ -140,6 +140,61 @@ console showed "Synchronized" in both modes. The owner's 8BitDo in
 Switch mode did not show it. Whether the old reset caused the message
 is not known: the round decides ([M4 rounds](../m4-rounds.md)).
 
+### Remote wakeup (2026-11-03)
+
+A press of Home (the Switch Pro) or Guide (XInput, XInput++) wakes a
+host that suspended the bus, as a real Pro Controller wakes the Switch
+with Home. Three conditions:
+
+- **The identity declares it.** The device descriptor sets the remote
+  wakeup bit (`bmAttributes` `0xA0`): XInput, XInput++ and the Switch
+  Pro, as their captures do. The Switch 2 Pro's capture (S2) does not
+  (`0xC0`), and the HID, keyboard, HORI and learn identities do not.
+  A change of these bits is an identity change.
+- **The host enabled it** with SET_FEATURE DEVICE_REMOTE_WAKEUP before
+  the suspend. embassy-usb keeps this; a bus reset clears it.
+- **Home went down while the bus is suspended.** Home held into the
+  suspend is not a press. One wake for each suspend. No other key wakes
+  the host: a bumped pad must not wake a PC (decision 2026-11-03).
+
+How it runs (`pad-rp/src/wake.rs`, `main.rs`):
+
+1. embassy-usb's handler calls (`suspended`, `remote_wakeup_enabled`,
+   `reset`) keep the bus state in one byte. The USB task is its only
+   writer.
+2. The input loop reads it at each pass and decides with `Wake::pass`
+   (host tests: `pad-rp/host-tests/tests/wake.rs`). It signals the USB
+   task and does not wait.
+3. The USB task runs embassy-usb's `run_until_suspend` and
+   `wait_resume` itself. While the bus is suspended, it waits for the
+   host's resume or the signal. On the signal it waits until 5 ms after
+   the suspend (USB 2.0 §7.1.7.7), then calls `remote_wakeup`.
+4. The patched embassy-rp sets SIE_CTRL.RESUME (§10.1). The controller
+   drives the resume signal and clears the bit.
+
+The press itself goes the usual way: the input loop arms its report as
+for any change, and the host takes it at its first poll after the wake.
+So the console can show its Home menu, as with a real Pro Controller.
+The pad does not hold or replay the press. A host that resets the bus
+at the wake gets the state of that time: a short tap is then lost.
+
+**Linux.** The kernel lets a USB device wake the PC only when its
+`power/wakeup` file says `enabled`; for most devices the default is
+`disabled`. The file exists only for a device that declares remote
+wakeup. To test (as root):
+
+```sh
+# Find the pad: its idVendor and idProduct (045e 028e for XInput).
+grep -l 028e /sys/bus/usb/devices/*/idProduct
+echo enabled > /sys/bus/usb/devices/<pad>/power/wakeup
+systemctl suspend
+```
+
+The kernel enables remote wakeup on the pad before the suspend. The
+USB controller and its PCI port must also be allowed to wake the PC
+(`/proc/acpi/wakeup`, the firmware setup). A udev rule can write
+`power/wakeup` at each plug-in.
+
 ### 5.1 Wireless (parked)
 
 Parked 2026-10-25. Wireless is mainly a question of transports and

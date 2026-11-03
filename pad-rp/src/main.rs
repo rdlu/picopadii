@@ -46,6 +46,7 @@ mod storage;
 mod switch2_pro;
 mod switch_pro;
 mod usb;
+mod wake;
 #[cfg(feature = "core1-watch")]
 mod watch;
 mod zen;
@@ -262,9 +263,35 @@ fn read_pins() -> PinSample {
     PinSample(!u64::from(bank) & board::INPUT_MASK)
 }
 
+/// Runs the USB device, as embassy-usb's `run`, and sends the resume
+/// signal while the bus is suspended when the input task asks
+/// (`wake.rs`, design §5). A resume from the host ends the wait too.
 #[embassy_executor::task]
 async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
-    usb.run().await
+    use embassy_futures::select::{Either, select};
+    loop {
+        usb.run_until_suspend().await;
+        let suspended_at = embassy_time::Instant::now();
+        // A press from before this suspend asks for nothing.
+        usb::WAKE.reset();
+        loop {
+            if let Either::First(()) = select(usb.wait_resume(), usb::WAKE.wait()).await {
+                break;
+            }
+            // USB 2.0 §7.1.7.7 (`wake::IDLE_MS`).
+            let ready = suspended_at + embassy_time::Duration::from_millis(wake::IDLE_MS);
+            if let Either::First(()) = select(usb.wait_resume(), embassy_time::Timer::at(ready)).await {
+                break;
+            }
+            match usb.remote_wakeup().await {
+                Ok(()) => {
+                    info!("usb: remote wakeup sent");
+                    break;
+                }
+                Err(_) => warn!("usb: remote wakeup refused"),
+            }
+        }
+    }
 }
 
 /// Reads the keys each [`profile::SCAN_US`], runs the pipeline (debounce,
@@ -329,6 +356,7 @@ async fn input_task(
     let mut keys = SystemKeys::new(runtime.fn_setup);
     keys.hold_back(held_back);
     let mut flash_steps = storage::steps();
+    let mut wake = wake::Wake::new(mode.descriptors().device.remote_wakeup);
     let mut report = [0u8; MAX_REPORT];
     let len = mode.encode(&frame, PinSample(0), &mut report);
     usb::set_last_report(&report, len);
@@ -450,6 +478,11 @@ async fn input_task(
         let (held, out) = ((frame.buttons | tb, frame.dpad | td), (frame.buttons, frame.dpad));
         snapshot::publish(|s| s.input(sample, held, out));
         frame.buttons |= timing.sampled(sample);
+        // Home (Guide) wakes a suspended host (`wake.rs`).
+        if wake.pass(wake::bus(), frame.buttons.contains(pad_core::Buttons::MODE)) {
+            info!("usb: Home asks for a remote wakeup");
+            usb::WAKE.signal(());
+        }
 
         if !usb::in_enabled() {
             // Not configured, or a bus reset: send the state again later.

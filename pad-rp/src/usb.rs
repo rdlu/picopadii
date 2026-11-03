@@ -18,6 +18,7 @@ use core::cell::Cell;
 use embassy_rp::peripherals::USB;
 use embassy_rp::usb::Driver;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::driver::{Direction, EndpointAddress};
 use embassy_usb::{Builder, Config, FunctionBuilder, UsbVersion};
@@ -25,6 +26,9 @@ use pad_identity::descriptors::{Descriptors, EndpointKind, Interface};
 use pad_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
 
 pub type UsbDriver = Driver<'static, USB>;
+
+/// The input task asks the USB task for a remote wakeup (`wake.rs`).
+pub static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub type EpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
 pub type EpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
 
@@ -322,6 +326,15 @@ impl embassy_usb::Handler for Requests {
     fn reset(&mut self) {
         crate::link::FRONT.lock(|f| f.borrow_mut().reset());
         self.bus_reset_identity();
+        crate::wake::bus_reset();
+    }
+
+    fn suspended(&mut self, suspended: bool) {
+        crate::wake::set_suspended(suspended);
+    }
+
+    fn remote_wakeup_enabled(&mut self, enabled: bool) {
+        crate::wake::set_enabled(enabled);
     }
 
     fn configured(&mut self, configured: bool) {

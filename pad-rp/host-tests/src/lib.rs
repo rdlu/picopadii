@@ -31,5 +31,7 @@ pub mod profile;
 pub mod stall;
 #[path = "../../src/sticks.rs"]
 pub mod sticks;
+#[path = "../../src/wake.rs"]
+pub mod wake;
 #[path = "../../src/zen.rs"]
 pub mod zen;

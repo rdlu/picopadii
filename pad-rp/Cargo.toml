@@ -136,9 +136,12 @@ incremental = false
 [profile.dev]
 opt-level = "s"
 
-# embassy-rp 0.10.0 with one fix in the USB control pipe (vendor/embassy-rp,
-# `src/usb.rs`, "picopadii patch"): a new SETUP ends a data or status stage
-# that waits. Without it, one abandoned EP0 transfer stops EP0 until a
-# re-plug (2026-11-02). Remove it when an embassy-rp release has the fix.
+# embassy-rp 0.10.0 with two changes in the USB driver (vendor/embassy-rp,
+# `src/usb.rs`, "picopadii patch"); send both upstream:
+# 1. A new SETUP ends a data or status stage that waits. Without it, one
+#    abandoned EP0 transfer stops EP0 until a re-plug (2026-11-02).
+# 2. `Bus::remote_wakeup` sets SIE_CTRL.RESUME. In 0.10.0 it returns
+#    `Unsupported`, so the pad cannot wake a host (2026-11-03).
+# Remove the patch when an embassy-rp release has both.
 [patch.crates-io]
 embassy-rp = { path = "vendor/embassy-rp" }

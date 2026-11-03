@@ -505,8 +505,17 @@ impl<'d, T: Instance> driver::Bus for Bus<'d, T> {
 
     async fn disable(&mut self) {}
 
+    /// picopadii patch: remote wakeup. SIE_CTRL.RESUME ("Device: Remote
+    /// wakeup. Device can initiate its own resume after suspend", RP2040
+    /// and RP2350 datasheets, USB registers) makes the controller drive
+    /// the resume signal; the bit clears itself. The set alias changes no
+    /// other bit. The controller gives no resume event for a resume that
+    /// the device starts: embassy-usb marks the bus resumed when this
+    /// returns. embassy-usb calls this only while the bus is suspended and
+    /// the host enabled remote wakeup.
     async fn remote_wakeup(&mut self) -> Result<(), Unsupported> {
-        Err(Unsupported)
+        T::regs().sie_ctrl().write_set(|w| w.set_resume(true));
+        Ok(())
     }
 }
 
