@@ -16,10 +16,22 @@ decision. Each line links to the section that has the details.
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
-| Analog sticks (builder, 2026-11-03) | The tuning, the boot centre and how a stick shares the D-pad mode: built as below (2026-11-03), waiting for the owner. | [§6.4](design/architecture.md#64-the-pipeline-pad-core) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-03
+
+- **The analog stick choices stay as built** (owner: "yes for both").
+  The boot centre, the dead zone of 160 counts and full deflection at
+  1840, the hysteresis of 4 counts, the D-pad mode's stick taking a held
+  direction per axis, and one ADC burst between two passes. They stay
+  constants until a profile field is needed (a later wire change).
+- **The D-pad mode centres the stick it does not use** (owner: "yes for
+  both", a fix). Before, a mode change from padctl or gamepadii while
+  a direction was held left the old mode's stick deflected until the
+  mode came back. Now `DpadMode::apply` writes both sticks each pass:
+  its own stick, and the centre on the other; the digital mode centres
+  both. The analog sticks write theirs after it. A change from the
+  pad's menu was safe before too (the layer's neutral pass).
 
 - **The OLED draws pill keys** (M4 part F, builder). pad-screen makes
   a pill's bitmap when the layout is made, not from tables made at
@@ -42,7 +54,7 @@ decision. Each line links to the section that has the details.
   Firmware (S16, RP2040): flash +5.6 KB, RAM +424 bytes.
   ([§6.8.1](design/screen.md#681-the-main-screen))
 
-- **The analog sticks** (M4 part F, builder; **waiting for the
+- **The analog sticks** (M4 part F, builder; the owner kept the choices: see the entry above; **was waiting for the
   owner**). `pad_core::analog` and the ADC read on core 0
   (`pad-rp/src/adc.rs`). The builder's choices:
   1. A centre found at boot (the mean of 16 values), not a fixed

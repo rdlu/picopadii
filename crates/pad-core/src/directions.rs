@@ -105,18 +105,28 @@ impl DpadMode {
 
     /// Puts the cleaned directions `d` into `frame`: the D-pad, or one
     /// stick. In a stick mode the whole stick is written each pass (centre
-    /// when no direction is held), so it overrides that stick; the other
-    /// stick and the triggers are not touched. A diagonal is the full
-    /// corner, as on GP2040-CE (so its length is √2 of a cardinal).
+    /// when no direction is held), so it overrides that stick. A stick
+    /// that the mode does not use is centred each pass, so a mode change
+    /// while a direction is held leaves no stick deflected (2026-11-03);
+    /// the analog sticks (`analog::combine`) write theirs after this. The
+    /// triggers are not touched. A diagonal is the full corner, as on
+    /// GP2040-CE (so its length is √2 of a cardinal).
     pub fn apply(self, d: Dpad, frame: &mut Frame) {
+        const CENTRE: (u16, u16) = (STICK_CENTER, STICK_CENTER);
         match self {
-            Self::Digital => frame.dpad = d,
+            Self::Digital => {
+                frame.dpad = d;
+                frame.left = CENTRE;
+                frame.right = CENTRE;
+            }
             Self::LeftStick => {
                 frame.dpad = Dpad::NONE;
                 frame.left = stick(d);
+                frame.right = CENTRE;
             }
             Self::RightStick => {
                 frame.dpad = Dpad::NONE;
+                frame.left = CENTRE;
                 frame.right = stick(d);
             }
         }
@@ -241,7 +251,7 @@ mod tests {
         DpadMode::LeftStick.apply(Dpad(U | R), &mut f);
         assert_eq!(f.dpad, Dpad::NONE);
         assert_eq!(f.left, (STICK_MAX, STICK_MIN));
-        assert_eq!(f.right, (1, 2));
+        assert_eq!(f.right, (STICK_CENTER, STICK_CENTER), "the stick the mode does not use is centred");
         assert_eq!(f.left_trigger, 9);
 
         // Released: the stick goes back to the centre.
@@ -259,5 +269,23 @@ mod tests {
         assert_eq!(DpadMode::Digital.next(), DpadMode::LeftStick);
         assert_eq!(DpadMode::LeftStick.next(), DpadMode::RightStick);
         assert_eq!(DpadMode::RightStick.next(), DpadMode::Digital);
+    }
+
+    /// A D-pad mode change while Left is held: the stick of the old mode
+    /// goes back to the centre (2026-11-03: it stayed at the left before).
+    #[test]
+    fn a_mode_change_centres_the_old_stick() {
+        let mut frame = Frame::default();
+        DpadMode::LeftStick.apply(Dpad(L), &mut frame);
+        assert_eq!(frame.left, (STICK_MIN, STICK_CENTER));
+        DpadMode::Digital.apply(Dpad(L), &mut frame);
+        assert_eq!(
+            (frame.dpad, frame.left, frame.right),
+            (Dpad(L), (STICK_CENTER, STICK_CENTER), (STICK_CENTER, STICK_CENTER))
+        );
+        DpadMode::RightStick.apply(Dpad(L), &mut frame);
+        assert_eq!((frame.left, frame.right), ((STICK_CENTER, STICK_CENTER), (STICK_MIN, STICK_CENTER)));
+        DpadMode::LeftStick.apply(Dpad(L), &mut frame);
+        assert_eq!((frame.left, frame.right), ((STICK_MIN, STICK_CENTER), (STICK_CENTER, STICK_CENTER)));
     }
 }

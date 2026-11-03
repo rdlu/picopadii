@@ -187,8 +187,11 @@ the C-AS and the X Series Analog stay `unverified`.
   both analog sticks go out as they are. In the left or right stick
   mode, the D-pad's stick takes the digital directions per axis: an
   axis with a held direction is at full deflection, an axis with none
-  takes the analog stick. The other stick is analog. A neutral pass
-  (the system layer is open) keeps its centred sticks. A side with no
+  takes the analog stick. The other stick is analog. Before this step,
+  `DpadMode::apply` centres the stick it does not use (and both in the
+  digital mode), so a mode change never leaves a stick deflected
+  (2026-11-03). A neutral pass (the system layer is open) keeps its
+  centred sticks. A side with no
   analog stick keeps what the pipeline wrote.
 - **The tuning** (`analog::Tuning`) is a constant now. A profile field
   for it (the dead zone, the full deflection), and the stick data in

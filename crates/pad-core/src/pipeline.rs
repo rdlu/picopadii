@@ -184,8 +184,8 @@ impl Pipeline {
     /// `pins` into `frame`, and runs the direction stages. Returns the
     /// debounced sample (for the pin-level hotkeys and the snapshot).
     ///
-    /// The sticks and triggers in `frame` stay as they are, except the
-    /// stick the D-pad mode writes. The counter is not touched.
+    /// The triggers in `frame` stay as they are; the D-pad mode writes
+    /// both sticks (the one it uses, and the centre on the other). The counter is not touched.
     pub fn run(&mut self, raw: PinSample, now_us: u64, pins: &PinMap, frame: &mut Frame) -> PinSample {
         let sample = self.debouncer.update(raw, now_us);
         self.track(sample.0, 0);
