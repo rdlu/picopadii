@@ -142,3 +142,7 @@ identity, or configuration mode).
 | combo trainer | A planned mode (roadmap M10) where the pad shows the steps of a combo from a game, lights their keys, and judges the timing of each step. |
 | combo | In the combo trainer: a series of inputs from a game, each with a timing window, a name and the game. gamepadii supplies it as data. |
 | overlay (combo trainer) | The combo trainer during play: the pad stays a normal controller, and the OLED judges the combo. Opposite: practice, a page of the menu with no game. |
+| config backup | A file with every config section that the channel reads and writes (the global section, the profile slots, the LED presets), with the model and the config hash. Not a flash backup, which copies the whole flash in BOOTSEL (§8.12). |
+| config hash | The CRC-32 of a config backup's sections, encoded in the canonical order. A restore reads the config back and compares it with the file's (§8.12). |
+| batch (restore) | One transaction and its clears, then one `Save`, in a config restore. One batch: all or nothing (§8.12). |
+| overlay (config) | The firmware's RAM copy of the changed sections of the slots that are not active, and of the LED presets, until a `Save` (at most 16) (§8.12). |

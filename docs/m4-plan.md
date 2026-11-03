@@ -187,7 +187,17 @@ reset, a restore, then the same config hash.
 version and a hash: proposal). Whether a backup of one model restores
 on another. Whether the restore is one transaction (all or nothing).
 
-**Hardware round steps:** to fill.
+**Hardware round steps:** [the config backup round](m4-rounds.md#the-config-backup-round-backup-factory-reset-restore).
+
+### As built: part D (2026-11-03)
+
+pad-client reads the config (`Client::backup`) into a CBOR file and
+writes one back (`Client::restore`): one transaction, a read-back of
+the whole config hash, then one `Save`, or `Revert` on a failure.
+padctl has `backup FILE` and `restore FILE` (`--other-model`,
+`--batches`, `--force`). The three open decisions have builder's
+defaults ([decisions](decisions.md), open proposals). No protocol
+change. Design: [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03).
 
 ## Part E: the menu and screen extras
 

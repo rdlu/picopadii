@@ -1213,13 +1213,107 @@ sysfs, usbfs, its command line and its text.
   interrupt endpoint (§8.5) get a second trait next to `Ep0`, with the
   same `TransportError`. The crate doc has its draft; it is not built.
 
+### 8.12 Config backup and restore (M4 part D, 2026-11-03)
+
+A **config backup** is a file with every config section that the
+channel reads and writes. It is not a flash backup: `mise run
+pad:backup` copies the whole flash with picotool in BOOTSEL, and
+`pad:restore` writes it back with no check. A config backup goes over
+the channel while the pad runs, and the restore goes through the pad's
+own checks. The logic is in pad-client (`backup.rs`, `restore.rs`), so
+padctl (`padctl backup FILE`, `padctl restore FILE`) and gamepadii use
+the same calls. No protocol change: the existing requests are enough.
+
+**What the file holds.** The sections as `GetSection` gives them (the
+full records, not the sparse ones in the flash):
+
+| Section | In the backup |
+|---|---|
+| `[0]` global | yes |
+| `[1, n]` a slot's name and cycle flag | each slot that `ListProfiles` lists (slot 0 always) |
+| `[2, n]` a slot's content | the same slots |
+| `[6, n]` a custom LED preset | each slot that `ListLedPresets` lists |
+| `[3]` the game slot | no: RAM only, a plug-out clears it |
+| `[4]` the model data | no: read only, part of the firmware build |
+| `[5]` the model ID | no: fixed by the build (a write of another model is `303`). The file records the model ID in its header |
+
+Not in the file either: the runtime state (the active slot, the mode
+of this boot, a one-boot mode, the unsaved marks, the events), the
+crash record, and the firmware. The active slot at the next boot comes
+from the global `default_profile`, which is in the file.
+
+**The file** (format 1; the spec is `crates/pad-client/config-backup.cddl`,
+the golden fixture `crates/pad-client/tests/fixtures/config-backup-v1.cbor`):
+a CBOR map with `0` the magic `"PADP config"`, `1` the format, `2` the
+board, `3` the model ID, `4` the model data's CRC-32, `5` the firmware
+build (information only), `6` the config hash, and `7` the sections
+(`{0: section-ref, 1: bstr}`, by code, then by slot). **The config
+hash** is the CRC-32 of the preferred CBOR encoding of field 7. A
+reader encodes the sections again to check it, so a damaged file is
+refused before anything goes to the pad.
+
+**The restore** (`Client::restore`):
+
+1. The model: the board and the model ID must be the pad's. Another
+   model is refused unless the host allows it (`--other-model`); then
+   the pad's checks still refuse a section that does not fit the model
+   (`201` and the others). A different model data hash is a warning
+   only.
+2. The pad must have no unsaved changes (else "save or revert first").
+   So "unsaved" means "differs from the flash copy" during the whole
+   restore.
+3. If the active slot is not in the backup, the restore switches to
+   slot 0 (`SetProfile`, not persisted) so that it can clear the slot.
+4. A plan puts the work in **batches**. A batch is one transaction
+   (`Begin`, `Put`s, one `Apply`) within `staged_sections` (40) and
+   `staging_len` (4096 bytes), then the clears (`ClearProfile`,
+   `ClearLedPreset`) of the slots that the backup does not have. All
+   the sections of a batch must fit the RAM that holds unsaved sections
+   of other slots (`unsaved_sections`, 16; the global section and the
+   active slot do not use it). The order: the presets, the global
+   section, the slots, then the clears. The global section goes in the
+   one `Apply` of its batch, as every other write (CLAUDE.md: one
+   `edit_global` per change).
+5. Each batch: its transaction, its clears, a read-back, then `Save`.
+   Before the last `Save`, the read-back is of the whole config: its
+   config hash must be the file's. A failure before a `Save` sends
+   `Revert`.
+
+**All or nothing.** The channel has a transaction, but RAM holds at
+most 16 unsaved sections of other slots before a `Save` (the
+firmware's overlay). A usual config (the global section, a few profiles
+and presets) is **one batch**: one `Apply`, the check, one `Save`. A
+failure at any step leaves the flash as it was. A larger config (more
+than about 8 profile slots, or many presets) needs more batches, with a
+`Save` after each. That is not all or nothing, so the restore refuses
+it unless the host allows batches (`--batches`). A failure then says
+how many batches the flash holds. A firmware change could make every
+restore one batch (a larger overlay, about 0.5 KB of RAM for each
+section; or a staged write to the flash that a last request commits);
+that waits for the owner.
+
+**A restore that stops.** If the host goes away during a batch, the
+pad has not saved it: RAM can hold the new sections (as unsaved
+changes), the flash holds the old config. A `Revert`, a restart or a
+plug-out brings the old config back.
+
+**Tests.** pad-client: the file against the golden fixture (written by
+hand from the CDDL) and the CDDL, a damaged file, another format, the
+sections a backup cannot hold, the plan. vpad (`tests/config_backup.rs`,
+in the process, no kernel modules): the firmware's channel code with
+pad-client: a backup, a factory reset, a restore, the same hash (and
+again after `Revert`, from the flash); the clears; another model;
+unsaved changes; a restore in two batches; a restore cut off at a
+`Put`, at the `Apply` and at the `Save`. After a factory reset vpad
+now boots its config again from the empty store.
+
 ### 8.8 The plan by milestone
 
 | Milestone | Transport |
 |---|---|
 | M1 | none; the learn identity is read through hidraw |
 | M2 | the vendor interface in the PC identities and EP0 (direct reads, console identities) with the M2 message set (§8.10, §8.11); a `picopadii` backend in gamepadii next to the `gp2040` backend |
-| M4 | the config identity (firmware update, full backup and restore) |
+| M4 | the config backup and restore over the channel (§8.12); the config identity (firmware update) moved to M8 |
 
 ### 8.9 The platforms gamepadii runs on
 

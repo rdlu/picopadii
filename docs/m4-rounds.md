@@ -7,6 +7,52 @@ The hardware rounds of M4 ([plan](m4-plan.md)), on the S16. The M3
 rounds are in the [M3 rounds](m3-rounds.md) page. The manager flashes
 from the PC (`mise run pad:flash`, through the channel).
 
+## The config backup round (backup, factory reset, restore)
+
+Build: the commit that merges the config backup (M4 part D,
+2026-11-03; design
+[§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03)).
+Host only: pad-client and padctl. The firmware does not change, so the
+round needs no flash. No protocol change.
+
+**The owner's OK.** Steps D4 and D6 write the flash: each one needs the
+owner's OK (D4 erases the config; D6 is a restore). Before D1, make sure
+that the gamepadii session is not in a live test on the pad.
+
+### Before the round (host)
+
+- `mise run check:changed` (pad-client, padctl, vpad).
+- `cargo test -p vpad --test config_backup`: backup, factory reset,
+  restore, the same hash, on the firmware's channel code. No kernel
+  modules.
+- A flash backup too, for a way back: `mise run pad:backup` (BOOTSEL,
+  read-only).
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| D1 | `mise run pad:hello`. Note the build, the model and the unsaved sections. | `unsaved: none`. If not, `padctl save` or `padctl revert` first (the owner decides). |
+| D2 | `mise run pad:config-backup` (read-only). | A new `s16-config-*.cbor` in `~/.local/share/picopadii/backups/`. The summary lists the global section, the profile slots and the LED presets of the pad; note the config hash. |
+| D3 | `mise run pad:get`, `mise run pad:get-profile N` for each slot, `mise run pad:presets` (read-only). Keep the text. | The settings before the reset. |
+| D4 | **Owner's OK.** `cargo run -q -p padctl -- factory-reset --yes`. | "the pad took FactoryReset"; the pad restarts with the factory config: profile 1 only, the factory settings, no presets. |
+| D5 | `mise run pad:hello`, `mise run pad:get`. | The factory values; `unsaved: none`. |
+| D6 | **Owner's OK.** `mise run pad:config-restore <the file of D2>`. | "batch 1 of 1: live in RAM, checked", "saved to flash", then "restored and saved in 1 transaction: the config hash reads back as" the hash of D2. |
+| D7 | `mise run pad:get`, `get-profile`, `presets` again (read-only). | The same text as in D3. |
+| D8 | Unplug the pad and plug it in again. `mise run pad:hello`. Then `cargo run -q -p padctl -- backup /tmp/s16-after.cbor`. | The pad starts with the restored config (the default profile and mode of D3); the new backup has the config hash of D2. |
+| D9 | The pad's own keys: the profile cycle and an LED preset on the keys. | As before D4. |
+
+### What the round decides
+
+- **The file format, another model, all or nothing**: the three
+  builder's choices in [decisions](decisions.md) (open proposals). The
+  owner confirms or changes them.
+- **One batch for the owner's config.** If D6 says it needs batches,
+  the config is larger than 16 unsaved sections: the owner decides
+  between `--batches` and a firmware change (a larger overlay).
+- **The time.** A backup and a restore over EP0 take a few seconds.
+  Note the time of D2 and D6.
+
 ## The Switch Pro round (Linux part run; the consoles wait)
 
 Build: the commit that merges the Switch Pro wiring (2026-10-30). M4
