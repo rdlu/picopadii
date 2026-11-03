@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 embedded-graphics.workspace = true
 pad-boards.workspace = true
+pad-config.workspace = true
 pad-core.workspace = true
 pad-screen = { workspace = true, features = ["bdf", "mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"] }
 png = "=0.18.1"

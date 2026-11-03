@@ -391,3 +391,16 @@ fn every_colour_set() {
         assert!(table(&page, "### LedEffect").iter().any(|r| r[0] == e.code().to_string()), "{e:?}");
     }
 }
+
+/// The InputMode table's Text, Short and Host columns are the mode's
+/// `name`, `short_name` and `host().name()`.
+#[test]
+fn mode_texts() {
+    let page = page();
+    let rows = table(&page, "### InputMode");
+    assert_eq!(rows.len(), InputMode::ALL.len());
+    for (r, m) in rows.iter().zip(InputMode::ALL) {
+        let got = [r[3].as_str(), r[4].as_str(), r[5].as_str()];
+        assert_eq!(got, [m.name(), m.short_name(), m.host().name()], "{m:?}");
+    }
+}

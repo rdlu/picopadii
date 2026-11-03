@@ -234,6 +234,11 @@ colours. A custom preset is colours only.
   (`check_presets`, `216`, at `led_effect` or `led_colours`).
 - **The speed lives with the effect** (`[effect, speed]`), in the
   profile and in the global setting.
+- **Only a moving effect uses its speed** (2026-11-03):
+  `LedEffect::uses_speed` is true for `Rainbow`, `Chase` and `Ripple`,
+  false for `Pressed` and `Static`. A host can hide the speed for a
+  still effect. A pad-lights test (`effect_speed`) draws each effect at
+  two speeds: the frames differ only where `uses_speed` is true.
 - **The old fields still decode, with the same look.** The profile's
   10 and the global 11 and 12 (`OldLedRef`, `OldLedSetting`) map to an
   effect and colours (`leds::old`):
@@ -916,6 +921,33 @@ Default mode lists, padctl's help and its messages, and gamepadii use
 it. The codes on the wire do not change (`InputMode::ALL` is in the
 order of the codes). The boot keys do not change. The Switch 2 Pro
 mode goes right after the Switch Pro (owner); it has no boot key.
+
+**The texts and the host of each mode** (2026-11-03). One table in
+`pad-config`, beside the codes, for the OLED, the menu, padctl and
+gamepadii. It is not on the wire.
+
+| Mode | `name` (the lists) | `short_name` (the sidebar) | `host` | `button_names` |
+|---|---|---|---|---|
+| `xinput` | Xbox | Xbox | PC | Xbox |
+| `hid` | HID | HID | PC | Xbox |
+| `keyboard` | Keyboard | Kbd | PC | Xbox |
+| `switch` | Switch | Switch | Switch | Switch |
+| `learn` | Learn | Learn | PC | none (the keys) |
+| `switch-pro` | Switch Pro | SwPro | Switch | Switch |
+| `xinput-plus` | XInput++ | XIn++ | PC | Xbox |
+| `switch2-pro` | Switch 2 Pro | Sw2Pro | Switch 2 | Switch |
+
+- The texts are the ones the OLED showed before the table: the firmware
+  takes `Mode::name` and the menu's `mode_label` from it, so the fonts
+  of the mode pages do not change.
+- `short_name` has at most 6 characters (`InputMode::SHORT_NAME_LEN`),
+  so the sidebar keeps its width. When `name` fits, it is the same.
+- `host` is the host the mode is made for (`Host`: PC, Switch,
+  Switch 2). Another host can take it too: the HORI pad and the Switch
+  Pro work on a Switch 2.
+- The table is in `pad-config`, not `pad-proto` or `pad-screen`: the
+  codes are there (`pad-proto` takes `InputMode` from it), and the
+  firmware's logs and a host tool need the texts with no display code.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.
 - After a crash reset the boot keys are not read (the keys may still be

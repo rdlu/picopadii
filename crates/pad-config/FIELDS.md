@@ -309,21 +309,29 @@ lists send it too. The rules:
 
 ### InputMode
 
-| Code | Name | Identity | Key |
-|---|---|---|---|
-| 0 | `XInput` | `045E:028E` | `xinput` |
-| 1 | `Hid` | `1209:0001` | `hid` |
-| 2 | `Keyboard` | `1209:0002` | `keyboard` |
-| 3 | `Switch` | `0F0D:0092` | `switch` |
-| 4 | `Learn` | `1209:0003`, for one boot only | `learn` |
-| 5 | `SwitchPro` | `057E:2009` | `switch-pro` |
-| 6 | `XInputPlus` | `1209:0005` (a test PID, provisional) | `xinput-plus` |
-| 7 | `Switch2Pro` | `057E:2069` (unverified) | `switch2-pro` |
+| Code | Name | Identity | Text | Short | Host | Key |
+|---|---|---|---|---|---|---|
+| 0 | `XInput` | `045E:028E` | Xbox | Xbox | PC | `xinput` |
+| 1 | `Hid` | `1209:0001` | HID | HID | PC | `hid` |
+| 2 | `Keyboard` | `1209:0002` | Keyboard | Kbd | PC | `keyboard` |
+| 3 | `Switch` | `0F0D:0092` | Switch | Switch | Switch | `switch` |
+| 4 | `Learn` | `1209:0003`, for one boot only | Learn | Learn | PC | `learn` |
+| 5 | `SwitchPro` | `057E:2009` | Switch Pro | SwPro | Switch | `switch-pro` |
+| 6 | `XInputPlus` | `1209:0005` (a test PID, provisional) | XInput++ | XIn++ | PC | `xinput-plus` |
+| 7 | `Switch2Pro` | `057E:2069` (unverified) | Switch 2 Pro | Sw2Pro | Switch 2 | `switch2-pro` |
 
 The table is in the order of the codes (`InputMode::ALL`). A list for
 the user shows the modes in `InputMode::MENU_ORDER` (owner,
 2026-10-30): `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`,
 `hid`, `keyboard`, `switch`. Learn mode is not in it.
+
+The texts are not on the wire (2026-11-03): one table for the OLED, the
+menu, padctl and a host tool. Text is `InputMode::name` (the mode lists,
+at most 12 characters). Short is `InputMode::short_name` (the sidebar
+and the boot key picker, at most 6). Host is `InputMode::host`, the
+host the mode is made for (`Host::name`). `InputMode::button_names`
+gives whose button names the input history uses: the Xbox names on the
+PC modes, the Switch names on the Switch modes, none in learn mode.
 
 ### SocdCode
 

@@ -74,36 +74,20 @@ impl Mode {
         Mode::Switch2Pro,
     ];
 
-    /// The name on the OLED (the sidebar's first line, design §6.8.1)
-    /// and in the logs: at most 6 characters, so the sidebar keeps its
-    /// width.
+    /// The short name: the OLED's sidebar (its first line, design
+    /// §6.8.1) and the logs. From the shared table
+    /// (`InputMode::short_name`): at most 6 characters, so the sidebar
+    /// keeps its width.
     pub const fn name(self) -> &'static str {
-        match self {
-            // Xbox and XIn++: provisional (`docs/m4-plan.md`, part C).
-            Mode::XInput => "Xbox",
-            Mode::Hid => "HID",
-            Mode::Keyboard => "Kbd",
-            Mode::Switch => "Switch",
-            Mode::Learn => "Learn",
-            // Provisional (owner decision 2 of `docs/m4-plan.md`).
-            Mode::SwitchPro => "SwPro",
-            Mode::XInputPlus => "XIn++",
-            // Provisional (`docs/m4-plan.md`, part B).
-            Mode::Switch2Pro => "Sw2Pro",
-        }
+        crate::config::input_mode_of(self).short_name()
     }
 
-    /// Whose action names the screen's history shows (design §6.8.1):
-    /// the Xbox ones on the PC modes (the keyboard too, for now: not the
-    /// keys it types), the Switch ones for the HORI pad and the Switch
-    /// Pro. `None` in learn
-    /// mode: no map, so no action; the history names the keys.
+    /// Whose action names the screen's history shows (design §6.8.1),
+    /// from the shared table (`InputMode::button_names`): the Xbox ones
+    /// on the PC modes, the Switch ones on the Switch modes, `None` in
+    /// learn mode (no map; the history names the keys).
     pub const fn platform(self) -> Option<Platform> {
-        match self {
-            Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::XInputPlus => Some(Platform::Xbox),
-            Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => Some(Platform::Switch),
-            Mode::Learn => None,
-        }
+        crate::config::input_mode_of(self).button_names()
     }
 
     /// The identity's device and interfaces. XInput: the set of this

@@ -20,6 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **One table for the mode texts, and `LedEffect::uses_speed`** (owner
+  OK, for gamepadii). `InputMode` in pad-config has `name` (the lists:
+  Xbox, HID, Keyboard, Switch, Learn, Switch Pro, XInput++, Switch 2
+  Pro), `short_name` (the sidebar: Kbd, SwPro, XIn++, Sw2Pro, else the
+  name), `host` (a new `Host`: PC, Switch, Switch 2) and `button_names`
+  (the history's names). The firmware, the menu and screen-preview take
+  them from it; the OLED texts do not change. In pad-config, beside the
+  codes: the logs and a host tool need the texts with no display code.
+  `LedEffect::uses_speed` is true for Rainbow, Chase and Ripple; a
+  pad-lights test checks it against the composer's frames.
+  ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
+  [§7.1](design/configuration.md#71-schema))
+
 - **The Emotion-17 model file moves to M7** (owner: "yes lets move to
   m7"). GP2040-CE has no config for it, and the owner has no data yet
   (a photo with sizes, or a learn round on a real pad). M4 closes

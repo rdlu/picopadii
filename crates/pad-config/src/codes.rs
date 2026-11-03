@@ -7,6 +7,7 @@
 
 use crate::keyed::Keyed;
 use minicbor::{Decode, Encode};
+use pad_boards::Platform;
 use pad_core::{Action, Buttons, Dpad, DpadMode, SocdMode};
 
 /// A logical button, by its neutral Linux gamepad name (§8.4). The code
@@ -505,6 +506,93 @@ impl InputMode {
     /// The mode of a [`Self::key`].
     pub fn from_key(key: &str) -> Option<Self> {
         <Self as Keyed>::from_key(key)
+    }
+
+    /// The name for a person: the OLED's mode lists (Input mode,
+    /// Default mode, About), the menu, and a host tool. Plain XInput is
+    /// `Xbox` (decision 2026-10-27); the HORI mode is `Switch`.
+    /// `XInput++`, `Switch Pro` and `Switch 2 Pro` are provisional
+    /// (M4 parts B and C). The longest is 12 characters.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::XInput => "Xbox",
+            Self::Hid => "HID",
+            Self::Keyboard => "Keyboard",
+            Self::Switch => "Switch",
+            Self::Learn => "Learn",
+            Self::SwitchPro => "Switch Pro",
+            Self::XInputPlus => "XInput++",
+            Self::Switch2Pro => "Switch 2 Pro",
+        }
+    }
+
+    /// The short name: the OLED's sidebar (its first line, design
+    /// §6.8.1), the boot key picker, and the logs. At most
+    /// [`Self::SHORT_NAME_LEN`] characters, so the sidebar keeps its
+    /// width. The same as [`Self::name`] when that fits.
+    pub const fn short_name(self) -> &'static str {
+        match self {
+            Self::XInput => "Xbox",
+            Self::Hid => "HID",
+            Self::Keyboard => "Kbd",
+            Self::Switch => "Switch",
+            Self::Learn => "Learn",
+            Self::SwitchPro => "SwPro",
+            Self::XInputPlus => "XIn++",
+            Self::Switch2Pro => "Sw2Pro",
+        }
+    }
+
+    /// The longest [`Self::short_name`], in characters.
+    pub const SHORT_NAME_LEN: usize = 6;
+
+    /// The host that the mode is made for. Another host can take it too
+    /// (the HORI pad and the Switch Pro work on a Switch 2). Learn mode
+    /// is for the learn tool on a PC.
+    pub const fn host(self) -> Host {
+        match self {
+            Self::XInput | Self::Hid | Self::Keyboard | Self::Learn | Self::XInputPlus => Host::Pc,
+            Self::Switch | Self::SwitchPro => Host::Switch,
+            Self::Switch2Pro => Host::Switch2,
+        }
+    }
+
+    /// Whose button names the mode uses: the OLED's input history (design
+    /// §6.8.1) shows the actions with them. The PC modes use the Xbox
+    /// names (the keyboard too: not the keys it types), the Switch modes
+    /// the Switch names. `None` for learn mode: it has no map, so the
+    /// history names the keys.
+    pub const fn button_names(self) -> Option<Platform> {
+        match self {
+            Self::XInput | Self::Hid | Self::Keyboard | Self::XInputPlus => Some(Platform::Xbox),
+            Self::Switch | Self::SwitchPro | Self::Switch2Pro => Some(Platform::Switch),
+            Self::Learn => None,
+        }
+    }
+}
+
+/// The host that an input mode is made for ([`InputMode::host`]). Not on
+/// the wire: a host tool groups or labels the modes with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Host {
+    /// A computer: Windows, Linux, macOS, Steam.
+    Pc,
+    /// The Nintendo Switch (the first one).
+    Switch,
+    /// The Nintendo Switch 2.
+    Switch2,
+}
+
+impl Host {
+    pub const ALL: [Host; 3] = [Self::Pc, Self::Switch, Self::Switch2];
+
+    /// The name for a person.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Pc => "PC",
+            Self::Switch => "Switch",
+            Self::Switch2 => "Switch 2",
+        }
     }
 }
 

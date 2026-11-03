@@ -42,7 +42,7 @@ pub mod resolve;
 pub mod section;
 pub mod text;
 
-pub use codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+pub use codes::{Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
 pub use keyed::Keyed;

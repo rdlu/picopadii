@@ -108,6 +108,17 @@ impl LedEffect {
         }
     }
 
+    /// The effect's speed ([`EffectSpeed::speed`]) changes what the
+    /// lights do. `Pressed` and `Static` are still: a menu or gamepadii
+    /// can hide the speed for them. A test in the light engine checks
+    /// each effect's frames against this.
+    pub const fn uses_speed(self) -> bool {
+        match self {
+            Self::Rainbow | Self::Chase | Self::Ripple => true,
+            Self::Pressed | Self::Static => false,
+        }
+    }
+
     /// The stable key ([`crate::keyed`]).
     pub const fn key(self) -> &'static str {
         match self {

@@ -1445,6 +1445,7 @@ dependencies = [
  "embedded-graphics",
  "heapless",
  "pad-boards",
+ "pad-config",
  "pad-core",
  "pad-screen",
  "png",

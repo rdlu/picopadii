@@ -419,18 +419,11 @@ pub const MODES: [Mode; InputMode::MENU_ORDER.len()] = {
     out
 };
 
-/// The name of a mode in the default mode list (the which-key labels
-/// say `Kbd`; here there is room). `Switch Pro`: provisional (owner
-/// decision 2 of `docs/m4-plan.md`); `XInput++` too (part C), and
-/// `Switch 2 Pro` (part B).
+/// The name of a mode in the mode lists (the which-key labels and the
+/// sidebar say the short name, [`Mode::name`]; here there is room). From
+/// the shared table: `InputMode::name`.
 pub const fn mode_label(m: Mode) -> &'static str {
-    match m {
-        Mode::Keyboard => "Keyboard",
-        Mode::SwitchPro => "Switch Pro",
-        Mode::XInputPlus => "XInput++",
-        Mode::Switch2Pro => "Switch 2 Pro",
-        m => m.name(),
-    }
+    config::input_mode_of(m).name()
 }
 
 /// The hold of Start on the BOOTSEL confirmation.
