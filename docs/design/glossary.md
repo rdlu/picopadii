@@ -134,3 +134,6 @@ stock, HELLO, STALL, RAM only, OLED, LED.
 Words not to use: driver (say identity for USB, or HAL driver for a
 peripheral), add-on (say stage or service), web-config (say config
 identity, or configuration mode).
+| combo trainer | A planned mode (roadmap M10) where the pad shows the steps of a combo from a game, lights their keys, and judges the timing of each step. |
+| combo | In the combo trainer: a series of inputs from a game, each with a timing window, a name and the game. gamepadii supplies it as data. |
+| overlay (combo trainer) | The combo trainer during play: the pad stays a normal controller, and the OLED judges the combo. Opposite: practice, a page of the menu with no game. |
