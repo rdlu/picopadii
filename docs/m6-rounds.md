@@ -514,8 +514,8 @@ The manager's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| R0 | Flash the `stall-test` UF2 of `main`. Hold S1 + A2 for 2 s. Read the record (above). | The pad resets about 2 to 2.5 s after the 2 s hold (it comes back in the default mode). The record: `c1 stall beat`, `b` not 0. | Not run: it needs a person to hold keys. |
-| R0b | On the same build, hold A1 + A2 for 2 s. Then run `padctl get`. | `padctl get` times out. The pad resets about 3 s after the request. The record: `c1 stall chan`, `c=03…` (the config service stopped right after its wake). | Not run: it needs a person to hold keys. |
+| R0 | Flash the `stall-test` UF2 of `main`. Hold S1 + A2 for 2 s. Read the record (above). | The pad resets about 2 to 2.5 s after the 2 s hold (it comes back in the default mode). The record: `c1 stall beat`, `b` not 0. | Pass (owner, 2026-11-03, `stall-test` of `82f92f8`): the pad reset. Record: `c1 stall beat b=566 o=0f000b0a l=040008d9 c=02000000 e=01000006 s=18196`. Every marker is at `WAIT`: the test loop runs in the heartbeat task, which has no marker. |
+| R0b | On the same build, hold A1 + A2 for 2 s. Then run `padctl get`. | `padctl get` times out. The pad resets about 3 s after the request. The record: `c1 stall chan`, `c=03…` (the config service stopped right after its wake). | Pass: `padctl get` got no reply, and the pad reset about 3 s later. Record: `c1 stall chan b=772 o=0f000f14 l=04000c14 c=03000001 e=01000015 s=18196`. |
 | R1 | Flash the `inject-key` UF2 of `main` (with the watch). Touch no key. Run `padctl events --seconds 60`. Then `python3 tools/crash.py`. | The watch does not fire: no reset in 60 s, no crash record. `queued_us`: max below 20 ms (one OLED frame; round 6: max 3.5 ms). | Pass (`82f92f86e50c`): no reset (uptime 60.9 s), BOOTSEL not entered. `queued_us` down: median 241, p95 2441, max 2868 µs (437 edges); up: median 198, p95 2610, max 2998 µs (438 edges). |
 | R2 | Put the watch onto `draw-steps-hang` (above). Flash its `inject-key` UF2. Wait 20 s. | The pad goes to BOOTSEL by itself within about 10 s (three fires), or answers again after a reset. | No hang (`3fde3d99ae67`: `29eb98c` with the watch and the markers, `OLED.at(oled::STEP, n)` for each step). It answered `Hello` after the flash and ran 128 s with no reset. `queued_us` down: median 294, p95 901, max 1680 µs; up: median 215, p95 809, max 1612 µs (438 edges each). Then 6 restarts (`padctl restart`) and 3 more flashes: each boot answered `Hello`. |
 | R3 | Read the record in BOOTSEL (above). Record the message here. | `c1 stall beat` or `c1 stall chan`, and the markers. The marker that is not at `WAIT` names the place: for example `o=11050012` is draw step 5 of frame 0x12. `s` tells whether the stack overflowed. | Not run: no fire, no record. |
@@ -536,16 +536,20 @@ not see it.
   from round 7's build by the place markers, the stack paint, and the
   watch tasks. So the hang is rare, or it depends on the code layout
   or on timing at boot. Its cause is still unknown.
-- The watch is not proven to fire on the pad (R0 and R0b need hands).
+- The watch fires on the pad (R0 and R0b, the owner held the keys): a
+  heartbeat stall and a channel stall, each with the right record.
 - With the steps, `queued_us` p95 was under 1 ms (901 / 809 µs). The
   1 ms goal is dropped (owner, 2026-11-03), so `draw-steps-hang` stays
   parked: its gain is small, and it once hung.
 
 Open, for the owner:
 
-- R0 and R0b, when the owner is at the pad: they show that the watch
-  fires and that the record names the place.
 - Whether the watch goes into the default build (`docs/decisions.md`,
   2026-11-03, the open proposal). With it, a rare core 1 hang becomes a
   record and a reset, not a pad that needs Back + Start.
+
+Also in this round (owner, 2026-11-03, the default build of `82f92f8`):
+8 keys mashed at the same time for some time: no fault, and no reset
+(uptime 2497 s after it). The menu feels OK. `tools/crash.py` did not
+find the pad in XInput++ (`1209:0005`); it does now (`48cd635`).
 
