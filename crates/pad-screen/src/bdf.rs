@@ -251,6 +251,10 @@ impl BdfFont {
             descent: p.descent,
             glyphs: p.glyphs.leak(),
             bitmap: p.bitmap.leak(),
+            licence: "",
+            credit: "",
+            source: "",
+            licence_file: "",
         })))
     }
 }

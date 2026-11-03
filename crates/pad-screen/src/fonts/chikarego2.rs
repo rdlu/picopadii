@@ -6,7 +6,8 @@
 //! Font: ChiKareGo2 by Giles Booth.
 //! Source: https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780 (BitFontMaker2
 //! gallery, id 3780).
-//! Licence: Creative Commons Attribution (the gallery page; no version given); the text is in
+//! Licence: Creative Commons Attribution (the gallery page; no version given) (SPDX ID:
+//! LicenseRef-CC-BY-ChiKareGo2); the text is in
 //! crates/pad-screen/fonts-licences/ChiKareGo2-NOTICE.txt.
 //!
 //! This file is under that licence, not under the MIT licence of the rest of the firmware. Credit:
@@ -19,7 +20,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "ChiKareGo2", ascent: 10, descent: 3, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "ChiKareGo2",
+    ascent: 10,
+    descent: 3,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "LicenseRef-CC-BY-ChiKareGo2",
+    credit: "ChiKareGo2 by Giles Booth",
+    source: "https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780",
+    licence_file: "ChiKareGo2-NOTICE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

@@ -5,7 +5,8 @@
 //!
 //! Font: misc-fixed 5x8 by the X.Org misc-fixed authors (font-misc-misc 1.1.3).
 //! Source: https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz.
-//! Licence: public domain ("Public domain font. Share and enjoy."); the text is in
+//! Licence: public domain ("Public domain font. Share and enjoy.") (SPDX ID:
+//! LicenseRef-misc-fixed-public-domain); the text is in
 //! crates/pad-screen/fonts-licences/misc-fixed-COPYING.txt.
 //!
 //! Public domain: no conditions.
@@ -16,7 +17,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "misc-fixed 5x8", ascent: 7, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "misc-fixed 5x8",
+    ascent: 7,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "LicenseRef-misc-fixed-public-domain",
+    credit: "misc-fixed 5x8 by the X.Org misc-fixed authors (font-misc-misc 1.1.3)",
+    source: "https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz",
+    licence_file: "misc-fixed-COPYING.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

@@ -5,7 +5,8 @@
 //!
 //! Font: Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>).
 //! Source: https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf.
-//! Licence: MIT; the text is in crates/pad-screen/fonts-licences/Cozette-LICENSE.txt.
+//! Licence: MIT (SPDX ID: MIT); the text is in
+//! crates/pad-screen/fonts-licences/Cozette-LICENSE.txt.
 //!
 //! This file is under that licence (Cozette's copyright notice and permission notice must stay with
 //! it), not under the MIT licence of the rest of the firmware.
@@ -16,7 +17,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Cozette 1.30.0", ascent: 10, descent: 3, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Cozette 1.30.0",
+    ascent: 10,
+    descent: 3,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "MIT",
+    credit: "Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>)",
+    source: "https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf",
+    licence_file: "Cozette-LICENSE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

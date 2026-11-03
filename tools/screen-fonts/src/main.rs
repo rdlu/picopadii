@@ -26,12 +26,20 @@ struct Spec {
     author: &'static str,
     /// Which theme uses it, and how.
     used: &'static str,
+    /// The download URL only (`Font::source`).
     source: &'static str,
+    /// More about the source, in brackets after the URL in the header only.
+    source_note: Option<&'static str>,
     /// The original format, for the "changes" line.
     format: &'static str,
+    /// The licence in words, for the header.
     licence: &'static str,
-    /// The licence text: copied from `tools/screen-preview/fonts/<from>`,
-    /// or `None` for a notice kept by hand in `fonts-licences/`.
+    /// The SPDX licence ID (`Font::licence`). A `LicenseRef-` ID when no
+    /// SPDX ID fits; each such ID is also in pad-screen's `license` field.
+    spdx: &'static str,
+    /// The licence text in `fonts-licences/` (`Font::licence_file`):
+    /// copied from `tools/screen-preview/fonts/<licence_from>`, or kept
+    /// by hand when `licence_from` is `None`.
     licence_file: &'static str,
     licence_from: Option<&'static str>,
     /// What the licence asks of this file (one paragraph).
@@ -58,9 +66,13 @@ const SPECS: [Spec; 14] = [
         name: "ChiKareGo2",
         author: "Giles Booth",
         used: "the profile bar of the `mac` theme",
-        source: "https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780 (BitFontMaker2 gallery, id 3780)",
+        source: "https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780",
+        source_note: Some("BitFontMaker2 gallery, id 3780"),
         format: "the TTF (rendered at 16 px by tools/screen-preview/ttf2bdf.py)",
         licence: "Creative Commons Attribution (the gallery page; no version given)",
+        // No SPDX ID fits: the gallery page names "Creative Commons Attribution" with no version
+        // (fonts-licences/ChiKareGo2-NOTICE.txt). The ID is the one in pad-screen's Cargo.toml.
+        spdx: "LicenseRef-CC-BY-ChiKareGo2",
         licence_file: "ChiKareGo2-NOTICE.txt",
         licence_from: None,
         terms: "This file is under that licence, not under the MIT licence of the rest of the firmware. \
@@ -75,9 +87,11 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         name: "Pixel Operator 8",
         author: "Jayvee Enaguas (HarvettFox96)",
         used: "the sidebar and history of the `mac` theme",
-        source: "https://dl.dafont.com/dl/?f=pixel_operator (the 2018 release)",
+        source: "https://dl.dafont.com/dl/?f=pixel_operator",
+        source_note: Some("the 2018 release"),
         format: "the TTF (rendered at 8 px by tools/screen-preview/ttf2bdf.py)",
         licence: "CC0 1.0 Universal",
+        spdx: "CC0-1.0",
         licence_file: "PixelOperator-LICENSE.txt",
         licence_from: Some("src/pixel-operator/LICENSE.txt"),
         terms: PERMISSIVE,
@@ -92,8 +106,10 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR)",
         used: "the profile bar of the `dos` theme",
         source: "https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip",
+        source_note: None,
         format: "the .otb bitmap font (its 16 ppem strike, by tools/screen-preview/ttf2bdf.py)",
         licence: "Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)",
+        spdx: "CC-BY-SA-4.0",
         licence_file: "OldschoolPCFontPack-LICENSE.txt",
         licence_from: Some("src/oldschool/LICENSE.TXT"),
         terms: SHARE_ALIKE,
@@ -108,8 +124,10 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR)",
         used: "the sidebar and history of the `dos` theme",
         source: "https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip",
+        source_note: None,
         format: "the .otb bitmap font (its 8 ppem strike, by tools/screen-preview/ttf2bdf.py)",
         licence: "Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)",
+        spdx: "CC-BY-SA-4.0",
         licence_file: "OldschoolPCFontPack-LICENSE.txt",
         licence_from: Some("src/oldschool/LICENSE.TXT"),
         terms: SHARE_ALIKE,
@@ -124,8 +142,12 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "the X.Org misc-fixed authors (font-misc-misc 1.1.3)",
         used: "the profile bar of the `unix` theme",
         source: "https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz",
+        source_note: None,
         format: "the BDF",
         licence: "public domain (\"Public domain font.  Share and enjoy.\")",
+        // No SPDX ID fits: the notice is one line ("Public domain font.  Share and enjoy."), with no
+        // licence text (fonts-licences/misc-fixed-COPYING.txt).
+        spdx: "LicenseRef-misc-fixed-public-domain",
         licence_file: "misc-fixed-COPYING.txt",
         licence_from: Some("src/misc-fixed/COPYING"),
         terms: "Public domain: no conditions.",
@@ -140,8 +162,11 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "the X.Org misc-fixed authors (font-misc-misc 1.1.3)",
         used: "the sidebar and history of the `unix` theme",
         source: "https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz",
+        source_note: None,
         format: "the BDF",
         licence: "public domain (\"Public domain font.  Share and enjoy.\")",
+        // No SPDX ID fits: see misc-fixed 6x13B.
+        spdx: "LicenseRef-misc-fixed-public-domain",
         licence_file: "misc-fixed-COPYING.txt",
         licence_from: Some("src/misc-fixed/COPYING"),
         terms: "Public domain: no conditions.",
@@ -156,8 +181,10 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com)",
         used: "the profile bar of the `modern-a` theme",
         source: "https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip",
+        source_note: None,
         format: "the OTF (rendered at 11 px by tools/screen-preview/ttf2bdf.py)",
         licence: "SIL Open Font License 1.1 (no Reserved Font Name)",
+        spdx: "OFL-1.1",
         licence_file: "DepartureMono-OFL.txt",
         licence_from: Some("src/departure-mono/LICENSE"),
         terms: OFL,
@@ -172,8 +199,10 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "The Tiny5 Project Authors (Copyright 2022-2024, https://github.com/Gissio/font_tiny5)",
         used: "the sidebar and history of the `modern-a` theme (without its arrows: the theme uses the built-in ones)",
         source: "https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/tiny5",
+        source_note: None,
         format: "the TTF (rendered at 8 px by tools/screen-preview/ttf2bdf.py)",
         licence: "SIL Open Font License 1.1 (no Reserved Font Name)",
+        spdx: "OFL-1.1",
         licence_file: "Tiny5-OFL.txt",
         licence_from: Some("download/tiny5/OFL.txt"),
         terms: OFL,
@@ -188,8 +217,10 @@ Credit: ChiKareGo2 by Giles Booth. Open: which CC BY version (confirm with the a
         author: "Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>)",
         used: "the profile bar of the `modern-b` theme",
         source: "https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf",
+        source_note: None,
         format: "the BDF",
         licence: "MIT",
+        spdx: "MIT",
         licence_file: "Cozette-LICENSE.txt",
         licence_from: Some("download/cozette/LICENSE"),
         terms: "This file is under that licence (Cozette's copyright notice and permission notice must stay \
@@ -205,8 +236,10 @@ with it), not under the MIT licence of the rest of the firmware.",
         author: "Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus)",
         used: "the sidebar and history of the `modern-b` theme",
         source: "https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz",
+        source_note: None,
         format: "the BDF",
         licence: "BSD 2-Clause",
+        spdx: "BSD-2-Clause",
         licence_file: "Spleen-LICENSE.txt",
         licence_from: Some("src/spleen/LICENSE"),
         terms: "This file is under that licence, not under the MIT licence of the rest of the firmware. A \
@@ -223,8 +256,10 @@ documentation (THIRD-PARTY-NOTICES.md).",
         author: "Damian Vila (Copyright (c) 2025 by Damian Vila)",
         used: "both fonts of the `commodore` theme",
         source: "https://codeberg.org/Dmian/font-bescii/src/commit/fc8604e7147891d60c2b57ce70e2e4647905a382",
+        source_note: None,
         format: "the TTF (rendered at 8 px by tools/screen-preview/ttf2bdf.py)",
         licence: "CC0 1.0 Universal",
+        spdx: "CC0-1.0",
         licence_file: "BESCII-LICENCE.txt",
         licence_from: Some("download/bescii/LICENCE"),
         terms: "This file is under that licence, not under the MIT licence of the rest of the firmware. A C64 \
@@ -239,11 +274,13 @@ lookalike that keeps about half of the ROM glyphs (see tools/screen-preview/FONT
         name: "Tiny8 x2 (the PICO-8 font, each pixel drawn 2x2)",
         author: "Lexaloffle Games (Joseph White, \"zep\"), the PICO-8 font",
         used: "the profile bar of the `tiny8` theme",
-        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png (the font sheet of the PICO-8 FAQ)",
+        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png",
+        source_note: Some("the font sheet of the PICO-8 FAQ"),
         format: "the PICO-8 font sheet (read by tools/screen-preview/p8sheet2bdf.py, each font pixel drawn as \
 2x2; the uppercase codes use the lowercase glyphs, the normal PICO-8 capitals, as on PICO-8)",
         licence: "CC0 1.0 Universal (the PICO-8 FAQ: \"The palette and font are both available under a CC-0 \
 license. -- zep\")",
+        spdx: "CC0-1.0",
         licence_file: "PICO-8-NOTICE.txt",
         licence_from: None,
         terms: PERMISSIVE,
@@ -257,11 +294,13 @@ license. -- zep\")",
         name: "Tiny8 (the PICO-8 font)",
         author: "Lexaloffle Games (Joseph White, \"zep\"), the PICO-8 font",
         used: "the sidebar and history of the `tiny8` and `arcade` themes",
-        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png (the font sheet of the PICO-8 FAQ)",
+        source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png",
+        source_note: Some("the font sheet of the PICO-8 FAQ"),
         format: "the PICO-8 font sheet (read by tools/screen-preview/p8sheet2bdf.py; the uppercase codes use the \
 lowercase glyphs, the normal PICO-8 capitals, as on PICO-8)",
         licence: "CC0 1.0 Universal (the PICO-8 FAQ: \"The palette and font are both available under a CC-0 \
 license. -- zep\")",
+        spdx: "CC0-1.0",
         licence_file: "PICO-8-NOTICE.txt",
         licence_from: None,
         terms: PERMISSIVE,
@@ -276,8 +315,10 @@ license. -- zep\")",
         author: "CodeMan38 (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net)",
         used: "the profile bar of the `arcade` theme",
         source: "https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p",
+        source_note: None,
         format: "the TTF (rendered at 8 px by tools/screen-preview/ttf2bdf.py)",
         licence: "SIL Open Font License 1.1, with the Reserved Font Name \"Press Start 2P\"",
+        spdx: "OFL-1.1-RFN",
         licence_file: "Arcade-OFL.txt",
         licence_from: Some("download/press-start-2p/OFL.txt"),
         terms: "This file is a Modified Version of the font and stays under the SIL Open Font License 1.1, not \
@@ -330,11 +371,19 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
         Some(from) => format!("{} ({from})", spec.name),
         None => spec.name.to_string(),
     };
-    doc(&mut s, &format!("Font: {font_name} by {}.", spec.author));
-    doc(&mut s, &format!("Source: {}.", spec.source));
+    // The "Font:" line is `Font::credit` and a period; `fonts::tests` checks that the lines agree with the fields.
+    let credit = format!("{font_name} by {}", spec.author);
+    doc(&mut s, &format!("Font: {credit}."));
+    match spec.source_note {
+        Some(note) => doc(&mut s, &format!("Source: {} ({note}).", spec.source)),
+        None => doc(&mut s, &format!("Source: {}.", spec.source)),
+    }
     doc(
         &mut s,
-        &format!("Licence: {}; the text is in crates/pad-screen/fonts-licences/{}.", spec.licence, spec.licence_file),
+        &format!(
+            "Licence: {} (SPDX ID: {}); the text is in crates/pad-screen/fonts-licences/{}.",
+            spec.licence, spec.spdx, spec.licence_file
+        ),
     );
     s.push_str("//!\n");
     doc(&mut s, spec.terms);
@@ -367,10 +416,13 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
     );
     s.push('\n');
     s.push_str("use crate::font::{Font, Glyph, g};\n\n");
+    // One field on each line, as rustfmt writes a long struct literal.
     let _ = writeln!(
         s,
-        "pub static FONT: Font = Font {{ name: {:?}, ascent: {}, descent: {}, glyphs: &GLYPHS, bitmap: &BITMAP }};\n",
-        spec.name, p.ascent, p.descent
+        "pub static FONT: Font = Font {{\n    name: {:?},\n    ascent: {},\n    descent: {},\n    \
+         glyphs: &GLYPHS,\n    bitmap: &BITMAP,\n    licence: {:?},\n    credit: {:?},\n    source: {:?},\n    \
+         licence_file: {:?},\n}};\n",
+        spec.name, p.ascent, p.descent, spec.spdx, credit, spec.source, spec.licence_file
     );
     s.push_str("/// advance, width, height, x offset, y offset (bottom above the baseline), bit offset\n");
     s.push_str("#[rustfmt::skip]\n");

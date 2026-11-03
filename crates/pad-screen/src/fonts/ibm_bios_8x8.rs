@@ -6,8 +6,8 @@
 //! Font: BmPlus IBM BIOS 8x8 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020
 //! VileR).
 //! Source: https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip.
-//! Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0); the text is
-//! in crates/pad-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt.
+//! Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0) (SPDX ID:
+//! CC-BY-SA-4.0); the text is in crates/pad-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt.
 //!
 //! This file is an adaptation of the font and stays under CC BY-SA 4.0 (attribution, share-alike),
 //! not under the MIT licence of the rest of the firmware: keep it in its own file, keep this
@@ -20,7 +20,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "BmPlus IBM BIOS 8x8", ascent: 7, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "BmPlus IBM BIOS 8x8",
+    ascent: 7,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "CC-BY-SA-4.0",
+    credit: "BmPlus IBM BIOS 8x8 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR)",
+    source: "https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip",
+    licence_file: "OldschoolPCFontPack-LICENSE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

@@ -5,7 +5,7 @@
 //!
 //! Font: Pixel Operator 8 by Jayvee Enaguas (HarvettFox96).
 //! Source: https://dl.dafont.com/dl/?f=pixel_operator (the 2018 release).
-//! Licence: CC0 1.0 Universal; the text is in
+//! Licence: CC0 1.0 Universal (SPDX ID: CC0-1.0); the text is in
 //! crates/pad-screen/fonts-licences/PixelOperator-LICENSE.txt.
 //!
 //! This file is under that licence, not under the MIT licence of the rest of the firmware.
@@ -17,7 +17,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Pixel Operator 8", ascent: 7, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Pixel Operator 8",
+    ascent: 7,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "CC0-1.0",
+    credit: "Pixel Operator 8 by Jayvee Enaguas (HarvettFox96)",
+    source: "https://dl.dafont.com/dl/?f=pixel_operator",
+    licence_file: "PixelOperator-LICENSE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

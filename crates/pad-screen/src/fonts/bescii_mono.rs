@@ -6,7 +6,8 @@
 //! Font: BESCII Mono by Damian Vila (Copyright (c) 2025 by Damian Vila).
 //! Source:
 //! https://codeberg.org/Dmian/font-bescii/src/commit/fc8604e7147891d60c2b57ce70e2e4647905a382.
-//! Licence: CC0 1.0 Universal; the text is in crates/pad-screen/fonts-licences/BESCII-LICENCE.txt.
+//! Licence: CC0 1.0 Universal (SPDX ID: CC0-1.0); the text is in
+//! crates/pad-screen/fonts-licences/BESCII-LICENCE.txt.
 //!
 //! This file is under that licence, not under the MIT licence of the rest of the firmware. A C64
 //! lookalike that keeps about half of the ROM glyphs (see tools/screen-preview/FONTS.md, the ROM
@@ -19,7 +20,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "BESCII Mono", ascent: 7, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "BESCII Mono",
+    ascent: 7,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "CC0-1.0",
+    credit: "BESCII Mono by Damian Vila (Copyright (c) 2025 by Damian Vila)",
+    source: "https://codeberg.org/Dmian/font-bescii/src/commit/fc8604e7147891d60c2b57ce70e2e4647905a382",
+    licence_file: "BESCII-LICENCE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

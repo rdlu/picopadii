@@ -132,6 +132,7 @@ static LAST: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::format;
     use std::path::Path;
     use std::vec::Vec;
 
@@ -139,35 +140,46 @@ mod tests {
     use crate::font::{ARROWS, FIRST, Font, LAST};
 
     type Pixels = (i32, BTreeSet<(i32, i32)>);
+    /// A shipped font, the BDF it was made from, and its module in `src/fonts/`.
+    type Shipped = (&'static Font, &'static str, &'static str);
 
-    /// Each shipped font and the BDF it was made from.
-    fn shipped() -> Vec<(&'static Font, &'static str)> {
+    /// Each shipped font, the BDF it was made from, and its module.
+    fn shipped() -> Vec<Shipped> {
         #[allow(unused_mut, reason = "empty when every theme feature is off")]
-        let mut v: Vec<(&'static Font, &'static str)> = Vec::new();
+        let mut v: Vec<Shipped> = Vec::new();
         #[cfg(feature = "mac")]
         v.extend([
-            (&super::chikarego2::FONT, "chikarego2.bdf"),
-            (&super::pixel_operator_8::FONT, "pixel-operator-8.bdf"),
+            (&super::chikarego2::FONT, "chikarego2.bdf", "chikarego2"),
+            (&super::pixel_operator_8::FONT, "pixel-operator-8.bdf", "pixel_operator_8"),
         ]);
         #[cfg(feature = "dos")]
-        v.extend([(&super::ibm_vga_8x14::FONT, "ibm-vga-8x14.bdf"), (&super::ibm_bios_8x8::FONT, "ibm-bios-8x8.bdf")]);
+        v.extend([
+            (&super::ibm_vga_8x14::FONT, "ibm-vga-8x14.bdf", "ibm_vga_8x14"),
+            (&super::ibm_bios_8x8::FONT, "ibm-bios-8x8.bdf", "ibm_bios_8x8"),
+        ]);
         #[cfg(feature = "unix")]
         v.extend([
-            (&super::misc_fixed_6x13b::FONT, "misc-fixed-6x13B.bdf"),
-            (&super::misc_fixed_5x8::FONT, "misc-fixed-5x8.bdf"),
+            (&super::misc_fixed_6x13b::FONT, "misc-fixed-6x13B.bdf", "misc_fixed_6x13b"),
+            (&super::misc_fixed_5x8::FONT, "misc-fixed-5x8.bdf", "misc_fixed_5x8"),
         ]);
         #[cfg(feature = "modern-a")]
-        v.extend([(&super::departure_mono_11::FONT, "departure-mono-11.bdf"), (&super::tiny5::FONT, "tiny5.bdf")]);
+        v.extend([
+            (&super::departure_mono_11::FONT, "departure-mono-11.bdf", "departure_mono_11"),
+            (&super::tiny5::FONT, "tiny5.bdf", "tiny5"),
+        ]);
         #[cfg(feature = "modern-b")]
-        v.extend([(&super::cozette::FONT, "cozette.bdf"), (&super::spleen_5x8::FONT, "spleen-5x8.bdf")]);
+        v.extend([
+            (&super::cozette::FONT, "cozette.bdf", "cozette"),
+            (&super::spleen_5x8::FONT, "spleen-5x8.bdf", "spleen_5x8"),
+        ]);
         #[cfg(feature = "commodore")]
-        v.push((&super::bescii_mono::FONT, "bescii-mono.bdf"));
+        v.push((&super::bescii_mono::FONT, "bescii-mono.bdf", "bescii_mono"));
         #[cfg(feature = "tiny8")]
-        v.extend([(&super::tiny8_x2::FONT, "pico8-x2.bdf")]);
+        v.extend([(&super::tiny8_x2::FONT, "pico8-x2.bdf", "tiny8_x2")]);
         #[cfg(any(feature = "tiny8", feature = "arcade"))]
-        v.extend([(&super::tiny8::FONT, "pico8.bdf")]);
+        v.extend([(&super::tiny8::FONT, "pico8.bdf", "tiny8")]);
         #[cfg(feature = "arcade")]
-        v.extend([(&super::arcade::FONT, "arcade.bdf")]);
+        v.extend([(&super::arcade::FONT, "arcade.bdf", "arcade")]);
         v
     }
 
@@ -204,7 +216,7 @@ mod tests {
         use crate::buffer::{FrameBuffer, PerPixel};
         use embedded_graphics::pixelcolor::BinaryColor;
         use embedded_graphics::prelude::Point;
-        for (font, file) in shipped() {
+        for (font, file, _) in shipped() {
             assert!(super::columns(font).is_some(), "{file}: no column table");
             let arrows: &[char] = if font.has_arrows() { &ARROWS } else { &[] };
             for c in (FIRST..=LAST).chain(arrows.iter().copied()).chain(['é', '←']) {
@@ -227,7 +239,7 @@ mod tests {
             std::eprintln!("skip: no BDF fonts in {}; run `mise run screen-preview:fonts`", dir.display());
             return;
         }
-        for (font, file) in shipped() {
+        for (font, file, _) in shipped() {
             let text = std::fs::read_to_string(dir.join(file)).unwrap();
             let bdf = BdfFont::parse(file, &text).unwrap();
             assert_eq!((font.ascent as i32, font.descent as i32), (bdf.ascent, bdf.descent), "{file}");
@@ -238,6 +250,48 @@ mod tests {
                 let want = bdf_pixels(&bdf, c).unwrap_or_else(|| question.clone());
                 assert_eq!(packed_pixels(font, c), want, "{file}: {c:?}");
             }
+        }
+    }
+
+    /// Each shipped font has its licence data (design §6.8), for the
+    /// credits of the configuration tool.
+    #[test]
+    fn shipped_fonts_have_licence_data() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts-licences");
+        let crate_licence: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
+        for (font, file, _) in shipped() {
+            assert!(!font.licence.is_empty() && !font.licence.contains(' '), "{file}: licence {:?}", font.licence);
+            assert!(crate_licence.contains(&font.licence), "{file}: {} is not in the crate's licence", font.licence);
+            assert!(font.credit.starts_with(font.name), "{file}: credit {:?}", font.credit);
+            assert!(!font.credit.ends_with('.'), "{file}: credit {:?}", font.credit);
+            let url = font.source.strip_prefix("https://").unwrap_or("");
+            assert!(!url.is_empty() && !url.contains(char::is_whitespace), "{file}: source {:?}", font.source);
+            let name = font.licence_file;
+            assert!(!name.is_empty() && !name.contains('/'), "{file}: licence file {name:?}");
+            assert!(dir.join(name).is_file(), "{file}: no fonts-licences/{name}");
+        }
+    }
+
+    /// The header lines of each font file agree with its licence data.
+    #[test]
+    fn font_headers_agree_with_licence_data() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fonts");
+        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (font, _, module) in shipped() {
+            let text = std::fs::read_to_string(dir.join(module).with_extension("rs")).unwrap();
+            // The generator wraps the header at spaces: join its words again.
+            let header: Vec<&str> =
+                text.lines().map_while(|l| l.strip_prefix("//!")).flat_map(str::split_whitespace).collect();
+            let header = header.join(" ");
+            let source = format!("Font: {}. Source: {}", words(font.credit), font.source);
+            let at = header.find(&source).unwrap_or_else(|| panic!("{module}: no {source:?} in the header"));
+            let after = &header[at + source.len()..];
+            assert!(after.starts_with(". ") || after.starts_with(" ("), "{module}: the source URL goes on: {after:?}");
+            let licence = format!(
+                "(SPDX ID: {}); the text is in crates/pad-screen/fonts-licences/{}.",
+                font.licence, font.licence_file
+            );
+            assert!(header.contains(&licence), "{module}: no {licence:?} in the header");
         }
     }
 }

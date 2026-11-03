@@ -7,8 +7,8 @@
 //! (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net).
 //! Source:
 //! https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p.
-//! Licence: SIL Open Font License 1.1, with the Reserved Font Name "Press Start 2P"; the text is in
-//! crates/pad-screen/fonts-licences/Arcade-OFL.txt.
+//! Licence: SIL Open Font License 1.1, with the Reserved Font Name "Press Start 2P" (SPDX ID:
+//! OFL-1.1-RFN); the text is in crates/pad-screen/fonts-licences/Arcade-OFL.txt.
 //!
 //! This file is a Modified Version of the font and stays under the SIL Open Font License 1.1, not
 //! under the MIT licence of the rest of the firmware: it may be bundled and embedded with any
@@ -23,7 +23,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Arcade", ascent: 8, descent: 0, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Arcade",
+    ascent: 8,
+    descent: 0,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "OFL-1.1-RFN",
+    credit: "Arcade (derived from Press Start 2P, OFL, Reserved Font Name: Press Start 2P) by CodeMan38 (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net)",
+    source: "https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p",
+    licence_file: "Arcade-OFL.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

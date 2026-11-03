@@ -20,6 +20,16 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **Each shipped font has typed licence data** (builder, gamepadii
+  C18). `pad_screen::Font` has `licence`, `credit`, `source` and
+  `licence_file`, so gamepadii does not copy them from comments. The
+  licence is an SPDX ID. Where no SPDX ID fits, it is a `LicenseRef-`
+  ID: `LicenseRef-CC-BY-ChiKareGo2` (CC Attribution, no version given)
+  and `LicenseRef-misc-fixed-public-domain` (a one-line public-domain
+  notice). Arcade is `OFL-1.1-RFN` (it has a Reserved Font Name);
+  Departure Mono and Tiny5 are `OFL-1.1`. Every ID is also in
+  pad-screen's `license` field. See
+  [§6.8.2](design/screen.md#682-themes).
 - **The stall watch is in the default build** (owner, after M6 round
   8). `core1-watch` is a default feature of `pad-rp`; the RP2350 build
   names it. Round 8 showed no false fire (60 s of injected presses) and

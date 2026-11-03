@@ -68,6 +68,19 @@ pub struct Font {
     /// [`ASCII`] glyphs, then the eight [`ARROWS`] if the font has its own.
     pub glyphs: &'static [Glyph],
     pub bitmap: &'static [u8],
+    /// The licence of the font, as an SPDX licence ID (for example
+    /// `"OFL-1.1"`). A `LicenseRef-` ID shows that no SPDX ID fits.
+    /// Empty for a font that a host tool loads at run time.
+    pub licence: &'static str,
+    /// The credit: the font and its authors. This is the text of the
+    /// "Font:" line in the header of the font file, without the period
+    /// at the end.
+    pub credit: &'static str,
+    /// The URL of the font that the table was made from. Only the URL:
+    /// the header of the font file can add a note after it.
+    pub source: &'static str,
+    /// The file name of the licence text in `crates/pad-screen/fonts-licences/`.
+    pub licence_file: &'static str,
 }
 
 /// A glyph ready to draw: its metrics and the bitmap it points into.
@@ -410,7 +423,17 @@ mod tests {
             t['A' as usize - 32] = g(4, 3, 3, 0, 0, 0);
             t
         };
-        Font { name: "tiny", ascent: 3, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP }
+        Font {
+            name: "tiny",
+            ascent: 3,
+            descent: 1,
+            glyphs: &GLYPHS,
+            bitmap: &BITMAP,
+            licence: "",
+            credit: "",
+            source: "",
+            licence_file: "",
+        }
     }
 
     fn rows(r: GlyphRef) -> [u8; 5] {

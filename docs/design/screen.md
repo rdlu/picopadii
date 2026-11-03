@@ -159,6 +159,13 @@ Preview only (no licence that allows them in the firmware):
 
 Fonts list and licence quotes: `tools/screen-preview/FONTS.md`.
 
+**Licence data in the font** (2026-11-03, gamepadii C18): each shipped
+`pad_screen::Font` has `licence` (an SPDX ID, or a `LicenseRef-` ID when
+none fits), `credit` (the header's "Font:" line without its period),
+`source` (the URL only) and `licence_file` (a file in
+`crates/pad-screen/fonts-licences/`). `tools/screen-fonts` writes them
+with the header lines, and a host test checks that the two agree.
+
 **All the shipping themes are in the firmware** (M2 part E): the theme,
 the inverted bar and the sidebar style are global settings, and the
 screen builds its layout again when they change. The six themes beyond

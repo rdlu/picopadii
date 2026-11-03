@@ -5,7 +5,8 @@
 //!
 //! Font: Spleen 5x8 2.2.0 by Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus).
 //! Source: https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz.
-//! Licence: BSD 2-Clause; the text is in crates/pad-screen/fonts-licences/Spleen-LICENSE.txt.
+//! Licence: BSD 2-Clause (SPDX ID: BSD-2-Clause); the text is in
+//! crates/pad-screen/fonts-licences/Spleen-LICENSE.txt.
 //!
 //! This file is under that licence, not under the MIT licence of the rest of the firmware. A binary
 //! that contains it must reproduce the copyright notice, the conditions and the disclaimer in its
@@ -17,7 +18,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Spleen 5x8 2.2.0", ascent: 7, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Spleen 5x8 2.2.0",
+    ascent: 7,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "BSD-2-Clause",
+    credit: "Spleen 5x8 2.2.0 by Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus)",
+    source: "https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz",
+    licence_file: "Spleen-LICENSE.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

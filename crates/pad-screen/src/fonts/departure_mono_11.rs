@@ -6,7 +6,7 @@
 //! Font: Departure Mono 1.500 by Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com).
 //! Source:
 //! https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip.
-//! Licence: SIL Open Font License 1.1 (no Reserved Font Name); the text is in
+//! Licence: SIL Open Font License 1.1 (no Reserved Font Name) (SPDX ID: OFL-1.1); the text is in
 //! crates/pad-screen/fonts-licences/DepartureMono-OFL.txt.
 //!
 //! This file is a derivative of the font and stays under the SIL Open Font License 1.1, not under
@@ -20,7 +20,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Departure Mono 1.500", ascent: 9, descent: 2, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Departure Mono 1.500",
+    ascent: 9,
+    descent: 2,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "OFL-1.1",
+    credit: "Departure Mono 1.500 by Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com)",
+    source: "https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip",
+    licence_file: "DepartureMono-OFL.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

@@ -7,7 +7,8 @@
 //! "zep"), the PICO-8 font.
 //! Source: https://www.lexaloffle.com/gfx/pico-8_font_022.png (the font sheet of the PICO-8 FAQ).
 //! Licence: CC0 1.0 Universal (the PICO-8 FAQ: "The palette and font are both available under a
-//! CC-0 license. -- zep"); the text is in crates/pad-screen/fonts-licences/PICO-8-NOTICE.txt.
+//! CC-0 license. -- zep") (SPDX ID: CC0-1.0); the text is in
+//! crates/pad-screen/fonts-licences/PICO-8-NOTICE.txt.
 //!
 //! This file is under that licence, not under the MIT licence of the rest of the firmware.
 //!
@@ -26,6 +27,10 @@ pub static FONT: Font = Font {
     descent: 2,
     glyphs: &GLYPHS,
     bitmap: &BITMAP,
+    licence: "CC0-1.0",
+    credit: "Tiny8 x2 (the PICO-8 font, each pixel drawn 2x2) by Lexaloffle Games (Joseph White, \"zep\"), the PICO-8 font",
+    source: "https://www.lexaloffle.com/gfx/pico-8_font_022.png",
+    licence_file: "PICO-8-NOTICE.txt",
 };
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset

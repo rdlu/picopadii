@@ -7,7 +7,7 @@
 //! Font: Tiny5 by The Tiny5 Project Authors (Copyright 2022-2024,
 //! https://github.com/Gissio/font_tiny5).
 //! Source: https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/tiny5.
-//! Licence: SIL Open Font License 1.1 (no Reserved Font Name); the text is in
+//! Licence: SIL Open Font License 1.1 (no Reserved Font Name) (SPDX ID: OFL-1.1); the text is in
 //! crates/pad-screen/fonts-licences/Tiny5-OFL.txt.
 //!
 //! This file is a derivative of the font and stays under the SIL Open Font License 1.1, not under
@@ -21,7 +21,17 @@
 
 use crate::font::{Font, Glyph, g};
 
-pub static FONT: Font = Font { name: "Tiny5", ascent: 6, descent: 1, glyphs: &GLYPHS, bitmap: &BITMAP };
+pub static FONT: Font = Font {
+    name: "Tiny5",
+    ascent: 6,
+    descent: 1,
+    glyphs: &GLYPHS,
+    bitmap: &BITMAP,
+    licence: "OFL-1.1",
+    credit: "Tiny5 by The Tiny5 Project Authors (Copyright 2022-2024, https://github.com/Gissio/font_tiny5)",
+    source: "https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/tiny5",
+    licence_file: "Tiny5-OFL.txt",
+};
 
 /// advance, width, height, x offset, y offset (bottom above the baseline), bit offset
 #[rustfmt::skip]

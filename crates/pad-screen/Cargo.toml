@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 # The code is MIT. Each font file in src/fonts/ is under its font's own
 # licence (its header, fonts-licences/, and THIRD-PARTY-NOTICES.md).
-license = "MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2"
+license = "MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND OFL-1.1-RFN AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2 AND LicenseRef-misc-fixed-public-domain"
 repository.workspace = true
 publish = false
 
