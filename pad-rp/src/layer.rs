@@ -556,6 +556,25 @@ impl Layer {
         self.last_ms = now_ms;
     }
 
+    /// A key that core 0 saw go down while the layer is open, at
+    /// `now_ms`, as the config service takes it: the idle close counts
+    /// from it, and a press that is the BOOTSEL hotkey on its way
+    /// ([`in_hotkey`]; `held` reads the keys held now) does nothing.
+    pub fn key_down(
+        &mut self,
+        key: KeyId,
+        now_ms: u64,
+        held: impl Fn(KeyId) -> bool,
+        cfg: &mut Config,
+        ctx: &Ctx,
+    ) -> Outcome {
+        self.touch(now_ms);
+        if in_hotkey(key, held) {
+            return Outcome::default();
+        }
+        self.press(key, cfg, ctx)
+    }
+
     /// When the layer closes by itself if no key comes: `None` while
     /// closed or while Start is held on the BOOTSEL entry.
     pub fn deadline(&self) -> Option<u64> {
@@ -938,6 +957,27 @@ pub fn colour_step(cfg: &mut Config, forward: bool) -> Outcome {
     let next = crate::menu::step_colours(cfg.global.led_colours, forward);
     cfg.edit_global(|g| g.led_colours = next);
     Outcome { changed: true, message: Some(Message::Colour(next)), ..Outcome::default() }
+}
+
+/// A press of `key` in the shift layer that core 0 handed to the config
+/// service: the key's shift entry is a system action ([`shift_action`]),
+/// or Fn + the key toggles its turbo (round 12, [`toggle_turbo`]).
+/// `None`: the key has neither. `cycle` gives the slot that profile next
+/// (`true`) or prev goes to.
+pub fn shift_press(
+    key: KeyId,
+    cfg: &mut Config,
+    model: &Model,
+    cycle: impl FnOnce(&Config, bool) -> Option<u8>,
+) -> Option<Outcome> {
+    match cfg.profile.shift.get(key) {
+        Some(&action) if action.is_system() => {
+            let slot = cycle(cfg, action == pad_config::KeyAction::ProfileNext);
+            Some(shift_action(action, cfg, slot))
+        }
+        _ if cfg.profile.fn_toggles_turbo(model, key) => Some(toggle_turbo(cfg, model, key)),
+        _ => None,
+    }
 }
 
 /// A system action of the shift layer (Fn + key, M2 part C): the key's

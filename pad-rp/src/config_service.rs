@@ -26,7 +26,7 @@
 //! save, a profile switch, a restart in another mode ([`crate::restart`]),
 //! the close (core 0 reads [`layer_close`] while the layer is open). It
 //! drops a press that is the BOOTSEL hotkey on its way
-//! ([`layer::in_hotkey`]), and closes the layer [`layer::IDLE_CLOSE_MS`]
+//! ([`Layer::key_down`]), and closes the layer [`layer::IDLE_CLOSE_MS`]
 //! after the last key. The screen reads the layer's page, labels and
 //! message from [`layer_view`].
 //!
@@ -52,7 +52,7 @@
 //!
 //! **The shift layer's system actions** (part C): core 0 hands a press
 //! of a shift key whose action is a system action to [`shift_pass`];
-//! the service runs it on the RAM config ([`layer::shift_action`]).
+//! the service runs it on the RAM config ([`layer::shift_press`]).
 //! A press of Fn + a key with no shift entry (or `turbo`) comes the same
 //! way and toggles the key's turbo (round 12, [`layer::toggle_turbo`]).
 
@@ -661,11 +661,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
                 let gpio = presses.trailing_zeros();
                 presses &= presses - 1;
                 let Some(key) = key_at(gpio) else { continue };
-                st.layer.touch(Instant::now().as_millis());
-                if layer::in_hotkey(key, is_held) {
-                    continue;
-                }
-                let out = st.layer.press(key, &mut cfg, &ctx);
+                let out = st.layer.key_down(key, Instant::now().as_millis(), is_held, &mut cfg, &ctx);
                 st.carry_out(&mut cfg, out).await;
             }
         }
@@ -693,16 +689,9 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
             let gpio = shifted.trailing_zeros();
             shifted &= shifted - 1;
             let Some(key) = key_at(gpio) else { continue };
-            let out = match cfg.profile.shift.get(key) {
-                Some(&action) if action.is_system() => {
-                    let up = action == pad_config::KeyAction::ProfileNext;
-                    let cycle = st.svc.cycle(&cfg, up);
-                    layer::shift_action(action, &mut cfg, cycle)
-                }
-                _ if cfg.profile.fn_toggles_turbo(&board::MODEL, key) => {
-                    layer::toggle_turbo(&mut cfg, &board::MODEL, key)
-                }
-                _ => continue,
+            let svc = &*st.svc;
+            let Some(out) = layer::shift_press(key, &mut cfg, &board::MODEL, |c, up| svc.cycle(c, up)) else {
+                continue;
             };
             st.carry_out(&mut cfg, out).await;
         }

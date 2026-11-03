@@ -831,8 +831,18 @@ fn fn_with_the_bootsel_hotkey() {
         assert_eq!(pass.presses, p(&[k]));
         let is_held = |x: KeyId| s.is_pressed(usize::from(MODEL.key(x).unwrap().gpio));
         assert!(in_hotkey(k, is_held), "{k:?} dropped");
+        // The service's take of the press: dropped, but the idle close
+        // counts from it.
+        let mut cfg = Config::factory(&MODEL);
+        let at = 2 + n as u64;
+        assert_eq!(layer.key_down(k, at, is_held, &mut cfg, &ctx(Mode::XInput)), Outcome::default());
+        assert_eq!(layer.deadline(), Some(at + IDLE_CLOSE_MS));
     }
     assert_eq!(layer.page, Some(Page::Keys(Which::User)));
+    // Start alone (no other hotkey key held) acts: the menu.
+    let mut cfg = Config::factory(&MODEL);
+    assert_eq!(layer.key_down(OK, 9, |_| false, &mut cfg, &ctx(Mode::XInput)), Outcome::default());
+    assert_eq!(layer.page, Some(Page::Menu));
 }
 
 /// The Fn key never reaches the host, but the screen's key map shows it

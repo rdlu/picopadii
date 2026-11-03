@@ -142,6 +142,32 @@ fn an_explicit_shift_entry_wins() {
     assert_eq!(lp.messages, [Message::Turbo(keys::B2, true)]);
 }
 
+/// The config service's take of a shift press (`layer::shift_press`): a
+/// system action runs on the config, a key with no entry toggles its
+/// turbo, a key with neither does nothing; profile next goes up the
+/// cycle.
+#[test]
+fn a_shift_press_on_the_config() {
+    let mut cfg = Config::factory(&MODEL);
+    cfg.profile.shift.set(keys::LEFT, KeyAction::SocdCycle).unwrap();
+    cfg.profile.shift.set(keys::R1, KeyAction::ProfileNext).unwrap();
+    let no_cycle = |_: &Config, _: bool| None;
+    let socd = cfg.profile.settings.socd;
+    let out = layer::shift_press(keys::LEFT, &mut cfg, &MODEL, no_cycle).unwrap();
+    assert_eq!(out.message, Some(Message::Socd(socd.next())));
+    assert!(out.changed);
+    assert_eq!(cfg.profile.settings.socd, socd.next());
+    let out = layer::shift_press(keys::B1, &mut cfg, &MODEL, no_cycle).unwrap();
+    assert_eq!(out.message, Some(Message::Turbo(keys::B1, true)));
+    assert_eq!(layer::shift_press(keys::S2, &mut cfg, &MODEL, no_cycle), None);
+    let mut asked = None;
+    let out = layer::shift_press(keys::R1, &mut cfg, &MODEL, |_, up| {
+        asked = Some(up);
+        None
+    });
+    assert_eq!((out, asked), (Some(layer::Outcome::default()), Some(true)));
+}
+
 /// Start, Select, Home, Capture and the Fn key: never turbo, and Fn + one
 /// of them opens its layer.
 #[test]
