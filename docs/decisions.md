@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **No MIT notice for GP2040-CE** (owner: "no notice then"). The
+  firmware has no GP2040-CE code. What comes from it are facts: the
+  board pin maps and key positions, the flash address of its config,
+  and USB descriptor bytes that a console needs as they are. The
+  credits page's special thanks names GP2040-CE as their source. If code
+  or a whole file ever comes from GP2040-CE (CLAUDE.md forbids it), its
+  MIT notice must come with it.
+
 - **The About page** (owner). In the owner's words: "a new info page on
   the main menu will be useful. it's like the About on several apps,
   with version and other minimal information about the firmware and the
