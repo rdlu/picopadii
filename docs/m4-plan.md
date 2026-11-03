@@ -11,7 +11,9 @@ its firmware wiring
 ([as built](#as-built-part-a-the-pad-rp-wiring-2026-10-30)); the
 hardware round waits ([M4 rounds](m4-rounds.md)). Part F's board and model files
 are built as `unverified` data
-([as built](#as-built-part-f-boards-and-pills-host-side-2026-10-30)).
+([as built](#as-built-part-f-boards-and-pills-host-side-2026-10-30)),
+and the OLED draws pill keys
+([as built](#as-built-part-f-pills-on-the-oled-2026-11-03)).
 Part C's XInput++ is built in the firmware, and the config identity's
 descriptors on the host
 ([as built](#as-built-part-c-xinput-and-the-config-identity-2026-10-30));
@@ -290,9 +292,38 @@ OLED layout of a config:
 
 **Not built.** The OLED drawing of pills (a pill bitmap per size and
 angle in `pad-screen`, with `screen-preview` PNGs): not small, so a
-later step. The shape and the sticks in the model data on the wire
+later step (built 2026-11-03, below). The shape and the sticks in the model data on the wire
 (design §8.10): a wire change for later. The ADC read in the firmware.
 Levers and square keys in the format.
+
+### As built (part F, pills on the OLED, 2026-11-03)
+
+pad-screen draws a pill key wherever it drew a round key: the same
+four states, in every theme, at the key's place, length and angle
+([§6.8.1](design/screen.md#681-the-main-screen),
+[decisions](decisions.md), 2026-11-03).
+
+- **Run time, not tables.** The bitmap of each pill is made with the
+  layout (`keys::pill`): any angle and length, no flash for a model
+  with no pill. The draw cost is about that of a round key.
+- **The S16 does not change.** Its golden frames are the same; the
+  golden test adds the C16-S (320 groups).
+- **Sizes** (RP2040 default build, against `aa2ab26`): flash +5.6 KB
+  (`.text` +4632, `.rodata` +996), RAM +424 bytes (`.bss`: the layout
+  keeps the pill bitmaps). `MainScreen::new`'s stack frame is 3700
+  bytes (under 3300 before); the stack-frame check passes.
+- **Tests.** The pill bitmaps at each width, length and angle
+  (symmetric, the ring's gap, the round case equal to the round shapes,
+  the columns equal to the pixels); the C16-S in every theme (pills at
+  the model's angle, in the key map, no overlap); every model of every
+  board draws with its pills.
+- **Preview.** `overview-c16-s.png` and `pill-states`; `screen-preview
+  --model <id>` draws any model.
+- **Known.** The C16-S's keys touch in 7 of 8 themes, round keys
+  included, and its round Up and L1 overlap by a pixel in the shortest
+  maps: its positions are unverified. Its pills lose 2 px in some
+  themes. Correct data (owner decision 4 below, a learn round) can fix
+  it.
 
 **Open owner decisions (part F).**
 

@@ -15,6 +15,7 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S13, S16};
+use pad_boards::haute42_cosmox_m_ultra::{BOARD as M_ULTRA, C16_S};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 
 use crate::buffer::FrameBuffer;
@@ -212,10 +213,11 @@ pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
     let every = every_key();
     let mut name = String::new();
     for t in THEMES {
-        for model in [&S16, &S13] {
+        // The C16-S: four pill keys (2026-11-03).
+        for (board, model) in [(&BOARD, &S16), (&BOARD, &S13), (&M_ULTRA, &C16_S)] {
             for names in NAMES {
                 for (inv, sidebar) in STYLES {
-                    let s = MainScreen::new(&BOARD, model, Theme { inverted_bar: inv, sidebar, ..**t }, names);
+                    let s = MainScreen::new(board, model, Theme { inverted_bar: inv, sidebar, ..**t }, names);
                     for (hn, h) in &histories {
                         let h = if names == Names::Keys && *hn == "sample" { &keys } else { h };
                         for v in 0..4 {

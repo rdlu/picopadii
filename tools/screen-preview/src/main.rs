@@ -31,7 +31,10 @@
 //! and draws every menu page with its icon and the unsaved floppy; round
 //! 15 the Turbo page with its Hold row selected (`<theme>-menu-turbo-hold`)
 //! and the Zen page with each row selected (`<theme>-menu-zen`,
-//! `<theme>-menu-zen-tap`); the quick settings show ZEN on R3. 2026-10-29
+//! `<theme>-menu-zen-tap`); the quick settings show ZEN on R3. M4 part F
+//! (2026-11-03): `overview-c16-s.png`, the C16-S (four pill keys) in
+//! each theme, with `pill-states`; `--model <id>` draws only that
+//! overview for any model of any board (`--model list` names them). 2026-10-29
 //! (owner): the LEDs page at 15 % with the dim warning
 //! (`<theme>-menu-leds-dim`), the brightness banner with it
 //! (`<theme>-layer-banner-dim`), the Rumble page with each row selected
@@ -54,8 +57,8 @@ use std::process::ExitCode;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X13_BOLD};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S13, S16};
+use pad_boards::{Board, Model, Platform};
 use pad_screen::bdf::BdfFont;
 use pad_screen::themes::{self, Theme};
 use pad_screen::{Font, HEIGHT, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
@@ -98,12 +101,57 @@ fn load(dir: &Path, file: &str) -> Result<&'static Font, String> {
 }
 
 /// What the log says about the key shapes when they are not all at their size.
-fn keys_note(l: &Layout) -> &'static str {
-    match (l.keys_fit, l.shapes) {
+fn keys_note(l: &Layout) -> String {
+    let note = match (l.keys_fit, l.shapes) {
         (false, _) => " (TOUCHING: the key area is too short)",
         (true, ShapeKind::CompactNoJumbo) => " (jumbo keys drawn large: no room)",
         _ => "",
+    };
+    match l.pills.trim() {
+        0 => note.to_string(),
+        n => format!("{note} (pills {} px shorter: no room)", 2 * n),
     }
+}
+
+/// The model with this ID, with or without the `haute42-` start.
+fn find_model(id: &str) -> Option<(&'static Board, &'static Model)> {
+    pad_boards::BOARDS
+        .iter()
+        .flat_map(|b| b.models.iter().map(move |m| (*b, *m)))
+        .find(|(_, m)| m.id == id || m.id.strip_prefix("haute42-") == Some(id))
+}
+
+/// One model's main screen in each theme (`overview-<model>.png`): no
+/// key pressed, the four key states, and the icon sidebar; with the
+/// pill states for a model with pills.
+fn model_overview(out: &Path, board: &'static Board, model: &'static Model) -> Result<PathBuf, String> {
+    let short = model.id.strip_prefix("haute42-").unwrap_or(model.id);
+    let history = screen::history();
+    let mut tiles = Vec::new();
+    for theme in themes::THEMES {
+        let theme = **theme;
+        let icons = Theme { sidebar: SidebarStyle::Icons, ..theme };
+        for (name, t, v) in [("keys", theme, 0), ("states", theme, 1), ("icons", icons, 1)] {
+            let s = MainScreen::new(board, model, t, XBOX);
+            let m = render(|m| s.draw(m, &screen::model_view(&s, &history, v)).unwrap());
+            let big = save_pair(out, &format!("{}-{short}-{name}", theme.id), &m)?;
+            println!("{}-{short}-{name}: keys {:?}{}", theme.id, s.layout.shapes, keys_note(&s.layout));
+            let label = match name {
+                "keys" => format!("{}: {}", theme.id, model.name),
+                "states" => "pressed, turbo, both".into(),
+                _ => "icon sidebar".into(),
+            };
+            tiles.push((label, big));
+        }
+    }
+    if model.keys.iter().any(|k| matches!(k.shape, pad_boards::Shape::Pill { .. })) {
+        let states = render(|m| screen::draw_pill_states(m).unwrap());
+        let big = save_pair(out, "pill-states", &states)?;
+        tiles.push(("Pill states; width/angle".into(), big));
+    }
+    let path = out.join(format!("overview-{short}.png"));
+    overview(&tiles, &path)?;
+    Ok(path)
 }
 
 fn render(f: impl FnOnce(&mut Mono)) -> Mono {
@@ -175,6 +223,22 @@ fn run() -> Result<Vec<PathBuf>, String> {
     let fonts_dir = here.join("fonts/bdf");
     let out = here.ancestors().nth(2).unwrap_or(here).join("target/screen-preview");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+
+    // `--model <id>`: that model's overview only.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [flag, id] if flag == "--model" => {
+            let ids = || pad_boards::BOARDS.iter().flat_map(|b| b.models.iter().map(|m| m.id));
+            if id == "list" {
+                ids().for_each(|id| println!("{id}"));
+                return Ok(Vec::new());
+            }
+            let (board, model) = find_model(id).ok_or_else(|| format!("no model {id} (`--model list`)"))?;
+            return Ok(vec![model_overview(&out, board, model)?]);
+        }
+        _ => return Err("usage: screen-preview [--model <id> | --model list]".into()),
+    }
 
     let mut ships = Vec::new();
     for theme in themes::THEMES {
@@ -502,7 +566,9 @@ fn run() -> Result<Vec<PathBuf>, String> {
         theme_tiles(&out, theme, &mut preview)?;
     }
 
-    let mut written = Vec::new();
+    // M4 part F: the first model with pill keys.
+    let (board, c16_s) = find_model("c16-s").ok_or("no C16-S model")?;
+    let mut written = vec![model_overview(&out, board, c16_s)?];
     for (tiles, name) in [
         (ships, "overview.png"),
         (icons, "overview-icons.png"),

@@ -15,7 +15,7 @@ use crate::buffer::{Canvas, StrBuf, hline};
 use crate::font::ARROWS;
 use crate::history::{CAPACITY, Entry, History};
 use crate::icons::{self, BARS_W, BarIcon, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED_BAR};
-use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, ROOMY, ShapeSet};
+use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, Pill, Pills, ROOMY, Shape, ShapeSet};
 use crate::names::Names;
 use crate::themes::{HeldMark, SidebarStyle, Theme};
 use crate::{HEIGHT, WIDTH};
@@ -225,6 +225,67 @@ pub struct Layout {
     pub drawn: u32,
     /// Key centres in screen pixels, by model key index.
     pub centres: [Point; MAX_KEYS],
+    /// The pill bitmaps of the drawn pill keys, for [`Layout::shapes`].
+    pub pills: Pills,
+}
+
+/// How one key is drawn: a round shape, or a pill.
+#[derive(Debug, Clone, Copy)]
+pub enum KeyLook<'a> {
+    Round(&'static Shape),
+    Pill(&'a Pill),
+}
+
+impl KeyLook<'_> {
+    /// The look of model key `i`, with the shapes of `set` and the pill
+    /// bitmaps of `pills`.
+    fn of<'a>(set: &ShapeSet, pills: &'a Pills, i: usize, key: &pad_boards::Key) -> KeyLook<'a> {
+        match pills.of(i) {
+            Some(p) => KeyLook::Pill(p),
+            None => KeyLook::Round(set.shape(key.size)),
+        }
+    }
+
+    /// Whether the key is a pill longer than it is wide.
+    pub fn is_long_pill(&self) -> bool {
+        match self {
+            KeyLook::Round(_) => false,
+            KeyLook::Pill(p) => p.size().1 > p.size().0,
+        }
+    }
+
+    /// Half the side of the key's square box, centred on the key.
+    pub fn half(&self) -> i32 {
+        match self {
+            KeyLook::Round(s) => s.size() / 2,
+            KeyLook::Pill(p) => p.half(),
+        }
+    }
+
+    /// How far the key's pixels reach from its centre, in x and in y.
+    pub fn reach(&self) -> (i32, i32) {
+        match self {
+            KeyLook::Round(s) => (s.size() / 2, s.size() / 2),
+            KeyLook::Pill(p) => p.reach(),
+        }
+    }
+
+    /// Whether the pixel (dx, dy) from the centre is inside the key
+    /// (outline included).
+    pub fn inside(&self, dx: i32, dy: i32) -> bool {
+        match self {
+            KeyLook::Round(s) => s.inside(dx + s.size() / 2, dy + s.size() / 2),
+            KeyLook::Pill(p) => p.inside(dx, dy),
+        }
+    }
+
+    /// Draws the key in `state`, centred on `centre`.
+    pub fn draw<D: Canvas>(&self, target: &mut D, centre: Point, state: KeyState) -> Result<(), D::Error> {
+        match self {
+            KeyLook::Round(s) => s.draw(target, centre, state),
+            KeyLook::Pill(p) => p.draw(target, centre, state),
+        }
+    }
 }
 
 /// The main screen of one model in one theme.
@@ -271,10 +332,17 @@ impl MainScreen {
                 keys_fit: false,
                 drawn: 0,
                 centres: [Point::zero(); MAX_KEYS],
+                pills: Pills::NONE,
             },
         };
         s.layout = s.compute_layout();
         s
+    }
+
+    /// How model key `i` is drawn in this layout.
+    pub fn key_look(&self, i: usize) -> Option<KeyLook<'_>> {
+        let key = self.model.keys.get(i)?;
+        Some(KeyLook::of(self.layout.shapes.set(), &self.layout.pills, i, key))
     }
 
     fn keys(&self) -> impl Iterator<Item = (usize, &'static pad_boards::Key)> {
@@ -461,8 +529,8 @@ impl MainScreen {
             let sidebar_x = WIDTH - side_w + 1;
             let map =
                 Rectangle::new(Point::new(0, bar_h), Size::new((sidebar_x - 2).max(0) as u32, mid_h.max(0) as u32));
-            let (shapes, centres, keys_fit) = self.place_keys(map, drawn);
-            let choice = (icons, sidebar_x, map, shapes, centres, keys_fit);
+            let (shapes, centres, trim, keys_fit) = self.place_keys(map, drawn);
+            let choice = (icons, sidebar_x, map, shapes, centres, keys_fit, trim);
             if keys_fit && shapes == ShapeKind::CompactNoJumbo {
                 fits_without_jumbo = fits_without_jumbo.or(Some(choice));
             } else if keys_fit || n == choices.len() - 1 {
@@ -476,7 +544,10 @@ impl MainScreen {
             Some(f) if f.5 => Some(f),
             f => fits_without_jumbo.or(f),
         };
-        let (icon_text, sidebar_x, map, shapes, centres, keys_fit) = found.expect("one choice at least");
+        let (icon_text, sidebar_x, map, shapes, centres, keys_fit, trim) = found.expect("one choice at least");
+        // Made again from the choice: the choices keep only the trim, so
+        // that the layout's stack frame stays small (core 1).
+        let pills = Pills::new(self.model, shapes.set(), drawn, trim);
         let sidebar_pitch = if icon_text.is_some() { text_pitch.max(ICON_PITCH) } else { text_pitch };
         // Text lines from the row under the bar; icon rows (8 px) centred.
         let sidebar_lines = match icon_text {
@@ -499,6 +570,7 @@ impl MainScreen {
             keys_fit,
             drawn,
             centres,
+            pills,
         }
     }
 
@@ -510,18 +582,24 @@ impl MainScreen {
     ///
     /// The scale leaves room for the small and large shapes only, so a
     /// jumbo key costs the rest of the map nothing: a jumbo key that would
-    /// stick out of the area moves in (1 px), the others stay put.
-    fn place_keys(&self, area: Rectangle, drawn: u32) -> (ShapeKind, [Point; MAX_KEYS], bool) {
+    /// stick out of the area moves in (1 px), the others stay put. A pill
+    /// that would stick out moves in the same way, by as much as it needs.
+    ///
+    /// Pills at their full length come first. When no shapes keep the
+    /// gap, the pills get 2 px shorter, and the shapes are tried again,
+    /// down to round. When nothing keeps the gap, the last shapes stay,
+    /// with the longest pills that overlap no other key. Gives the pills'
+    /// trim ([`Pills::new`]).
+    fn place_keys(&self, area: Rectangle, drawn: u32) -> (ShapeKind, [Point; MAX_KEYS], u8, bool) {
         let keys = || self.keys().filter(move |&(i, _)| drawn >> i & 1 == 1).map(|(i, k)| (i, k.x as i32, k.y as i32));
         let (min_x, max_x) = (keys().map(|k| k.1).min().unwrap_or(0), keys().map(|k| k.1).max().unwrap_or(0));
         let (min_y, max_y) = (keys().map(|k| k.2).min().unwrap_or(0), keys().map(|k| k.2).max().unwrap_or(0));
         let (span_x, span_y) = ((max_x - min_x).max(1), (max_y - min_y).max(1));
         let has_jumbo = keys().any(|(i, _, _)| self.model.keys[i].size == pad_boards::Size::Jumbo);
-        let mut centres = [Point::zero(); MAX_KEYS];
-        let mut last = ShapeKind::Compact;
-        for kind in ShapeKind::ALL.into_iter().filter(|&k| has_jumbo || k != ShapeKind::CompactNoJumbo) {
-            last = kind;
-            let set = kind.set();
+        let kinds = || ShapeKind::ALL.into_iter().filter(move |&k| has_jumbo || k != ShapeKind::CompactNoJumbo);
+        let last_kind = kinds().next_back().unwrap_or(ShapeKind::Compact);
+        let place = |set: &ShapeSet, pills: &Pills| {
+            let mut centres = [Point::zero(); MAX_KEYS];
             let (w, h) = (area.size.width as i32, area.size.height as i32);
             let avail_w = (w - set.max()).max(0);
             let avail_h = (h - set.max()).max(0);
@@ -535,40 +613,80 @@ impl MainScreen {
             let oy = area.top_left.y + (h - scale(span_y, num, den)) / 2;
             let (right, bottom) = (area.top_left.x + w - 1, area.top_left.y + h - 1);
             for (i, x, y) in keys() {
-                let r = set.shape(self.model.keys[i].size).size() / 2;
+                let (rx, ry) = KeyLook::of(set, pills, i, &self.model.keys[i]).reach();
                 let (cx, cy) = (ox + scale(x - min_x, num, den), oy + scale(y - min_y, num, den));
                 // `max` then `min`: an area too small for the shape keeps it
                 // on the top left edge rather than panicking in `clamp`.
-                let cx = cx.max(area.top_left.x + r).min(right - r);
-                let cy = cy.max(area.top_left.y + r).min(bottom - r);
+                let cx = cx.max(area.top_left.x + rx).min(right - rx);
+                let cy = cy.max(area.top_left.y + ry).min(bottom - ry);
                 centres[i] = Point::new(cx, cy);
             }
-            if self.keys_keep_a_gap(set, &centres, drawn) {
-                return (kind, centres, true);
+            centres
+        };
+        let mut fallback: Option<(ShapeKind, [Point; MAX_KEYS], u8)> = None;
+        let mut trim: u8 = 0;
+        loop {
+            let mut longer = false;
+            for kind in kinds() {
+                let set = kind.set();
+                let pills = Pills::new(self.model, set, drawn, trim);
+                longer |= pills.any_longer();
+                let centres = place(set, &pills);
+                if self.keys_apart(set, &pills, &centres, drawn, 1, false) {
+                    return (kind, centres, trim, true);
+                }
+                // The last resort: the longest pills that overlap no key.
+                // Round keys (and pills as short as round) may overlap,
+                // as before pills; so the round end always qualifies.
+                if kind == last_kind && fallback.is_none() && self.keys_apart(set, &pills, &centres, drawn, 0, true) {
+                    fallback = Some((kind, centres, trim));
+                }
             }
+            if !longer {
+                break;
+            }
+            trim += 1;
         }
-        (last, centres, false)
+        // The round end always sets it; `place` again only to be safe.
+        let (kind, centres, trim) = fallback.unwrap_or_else(|| {
+            let round = Pills::new(self.model, last_kind.set(), drawn, u8::MAX);
+            (last_kind, place(last_kind.set(), &round), u8::MAX)
+        });
+        (kind, centres, trim, false)
     }
 
-    /// Whether every two drawn keys have at least one dark pixel between
-    /// them, diagonals included, on the shapes' real pixels.
-    fn keys_keep_a_gap(&self, set: &ShapeSet, centres: &[Point; MAX_KEYS], drawn: u32) -> bool {
+    /// Whether every two drawn keys are apart, on the shapes' real
+    /// pixels: with `gap` 1, at least one dark pixel between them,
+    /// diagonals included; with `gap` 0, no shared pixel. With
+    /// `long_pills`, only the pairs with a pill longer than round.
+    fn keys_apart(
+        &self,
+        set: &ShapeSet,
+        pills: &Pills,
+        centres: &[Point; MAX_KEYS],
+        drawn: u32,
+        gap: i32,
+        long_pills: bool,
+    ) -> bool {
         let keys = || self.keys().filter(move |&(i, _)| drawn >> i & 1 == 1);
         for (i, a) in keys() {
             for (j, b) in keys().filter(|&(j, _)| j > i) {
-                let (sa, sb) = (set.shape(a.size), set.shape(b.size));
-                let (ha, hb) = (sa.size() / 2, sb.size() / 2);
-                let d = centres[j] - centres[i];
-                if d.x.abs() > ha + hb + 1 || d.y.abs() > ha + hb + 1 {
+                let (la, lb) = (KeyLook::of(set, pills, i, a), KeyLook::of(set, pills, j, b));
+                if long_pills && !la.is_long_pill() && !lb.is_long_pill() {
                     continue;
                 }
-                for (y, x) in (0..sa.size()).flat_map(|y| (0..sa.size()).map(move |x| (y, x))) {
-                    if !sa.inside(x, y) {
+                let (ha, hb) = (la.half(), lb.half());
+                let d = centres[j] - centres[i];
+                if d.x.abs() > ha + hb + gap || d.y.abs() > ha + hb + gap {
+                    continue;
+                }
+                for (y, x) in (-ha..=ha).flat_map(|y| (-ha..=ha).map(move |x| (y, x))) {
+                    if !la.inside(x, y) {
                         continue;
                     }
-                    // This pixel and its neighbours, in b's box.
-                    let (bx, by) = (x - ha - d.x + hb, y - ha - d.y + hb);
-                    if (-1..=1).any(|dy| (-1..=1).any(|dx| sb.inside(bx + dx, by + dy))) {
+                    // This pixel and its neighbours, from b's centre.
+                    let (bx, by) = (x - d.x, y - d.y);
+                    if (-gap..=gap).any(|dy| (-gap..=gap).any(|dx| lb.inside(bx + dx, by + dy))) {
                         return false;
                     }
                 }
@@ -608,7 +726,7 @@ impl MainScreen {
         let set = l.shapes.set();
         for (i, k) in self.keys().filter(|&(i, _)| l.drawn >> i & 1 == 1) {
             let state = KeyState { pressed: view.pressed >> i & 1 == 1, turbo: view.turbo >> i & 1 == 1 };
-            set.shape(k.size).draw(target, l.centres[i], state)?;
+            KeyLook::of(set, &l.pills, i, k).draw(target, l.centres[i], state)?;
         }
 
         // Middle right: the sidebar.

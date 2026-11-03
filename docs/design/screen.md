@@ -53,6 +53,42 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
   ring.
 
   ![The four key states at 11, 9, 7 and 5 px](screen-images/key-states-x4.png)
+
+  **Pill keys (M4 part F, 2026-11-03).** A key with the pill shape
+  (§6.7) is drawn as a pill, in the same four states, at its place,
+  its length and its angle from the model:
+
+  - The width is the round shape of the key's size (7 or 9 px for a
+    large key). The length is that width times the model's length over
+    the key's diameter, to the nearest odd number: the C16-S's 39 mm
+    pills on 24 mm keys are 15 px long at 9 px, 11 px at 7 px. The
+    longest pill is 23 px.
+  - The pixel rule is the one of the round shapes: a pixel is inside
+    when its centre is near enough the long axis. So a pill as long as
+    it is wide is the round shape, and its turbo ring is the pill two
+    pixels narrower, less every pixel next to the outline (the gap).
+  - pad-screen makes the bitmap when the layout is made
+    (`keys::pill`), not from tables made at compile time: a model can
+    give any angle and length. Keys with the same width, length and
+    angle share one bitmap; a layout keeps at most 4 different pills
+    (a key over the limit is drawn round).
+  - The layout treats a pill as a key that reaches further: one at the
+    edge of the map moves in, and the gap test uses its real pixels.
+    When no shapes keep the gap, the pills get 2 px shorter and the
+    layout tries again, down to round. With no gap at all, the longest
+    pills that overlap no key stay (`Pills::trim`; the preview log says
+    "pills N px shorter").
+
+  The C16-S is the only model with pills today. Its keys touch in 7 of
+  the 8 themes, its round keys too: its positions are unverified (a
+  layout drawn at 3 mm per pixel), and its small keys are a guess. In
+  the shortest maps its round Up and L1 overlap by a pixel. In some
+  themes its pills are 2 px shorter.
+
+  ![The C16-S in each theme, and the pill states](screen-images/overview-c16-s.png)
+
+  `cargo run -p screen-preview -- --model <id>` draws this overview for
+  any model (`--model list` names them).
 - **Sidebar (middle, right):** short status lines, about 6 or 7
   characters each. Proposal, in this order: the input mode (`XInput`,
   `HID`, `Kbd`, `Switch`), SOCD (`SOCD:N` neutral, `SOCD:L` last wins, the default,
@@ -693,7 +729,10 @@ The bits come from tables made at compile time:
 - A **column table** for each shipped font: the columns of each glyph,
   bit 0 on the glyph's top row (`fonts::columns`). A font that is not
   shipped (a BDF font of the preview) uses the rows of its glyphs.
-- The columns of each key shape and state (`Shape::drawn`).
+- The columns of each key shape and state (`Shape::drawn`). A pill's
+  columns come from its bitmap (one run of rows for each column, made
+  with the layout): the outline and the ring are bit operations on
+  three columns. A pill taller than 16 rows takes two blits.
 
 The default `blit` and `blit_columns` draw pixel by pixel through
 `draw_iter`. The preview's image uses them, so the preview checks the
@@ -701,10 +740,11 @@ same bits through the slow path. The history line measures each entry
 once (width, cut, ink) and draws its text in pieces, with no copy and
 no `core::fmt`.
 
-**Tests.** A golden test (`golden.rs`) draws 9272 frames: each theme,
-the S16 and the S13, each name set, the four bar and sidebar styles,
-the histories (empty, short, turbo, long, all buttons, all 32 keys)
-and the other pages (zen, banner, text page, which-key). It compares a
+**Tests.** A golden test (`golden.rs`) draws 13 752 frames: each
+theme, the S16, the S13 and the C16-S (pills, 2026-11-03), each name
+set, the four bar and sidebar styles, the histories (empty, short,
+turbo, long, all buttons, all 32 keys) and the other pages (zen,
+banner, text page, which-key). It compares a
 hash of each group of frames with `golden-frames.txt`. The per-pixel
 code before this change made that file. Other tests compare each blit,
 each glyph and each key shape with the per-pixel drawing.

@@ -3,13 +3,17 @@
 //! Key shapes are hand-made bitmaps with odd sizes, so each one is
 //! symmetric around its centre pixel (embedded-graphics' `Circle` with an
 //! even diameter is not). Each size leaves room for an outline, a one
-//! pixel gap and an inner ring, for the turbo states.
+//! pixel gap and an inner ring, for the turbo states. Pill keys are in
+//! [`pill`]: drawn when the layout is made, at the model's angle.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
 use crate::buffer::Canvas;
 use pad_boards::Size;
+
+pub mod pill;
+pub use pill::{MAX_PILLS, PILL_MAX, Pill, Pills};
 
 /// A key's look. Turbo is drawn as an inner ring.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

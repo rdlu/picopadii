@@ -5,6 +5,7 @@ use crate::buffer::FrameBuffer;
 use crate::themes::THEMES;
 use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S13, S16};
+use pad_boards::haute42_cosmox_m_ultra::{BOARD as M_ULTRA, C16_S};
 use pad_core::Buttons;
 use std::string::String;
 use std::vec::Vec;
@@ -17,16 +18,22 @@ const NAMES: [Names; 5] = [
     Names::Keys,
 ];
 
+/// The S16 and the S13 (round keys), and the C16-S (four pills).
 fn screens() -> impl Iterator<Item = MainScreen> {
     THEMES.iter().flat_map(|t| {
-        [&S16, &S13].into_iter().flat_map(move |m| {
+        [(&BOARD, &S16), (&BOARD, &S13), (&M_ULTRA, &C16_S)].into_iter().flat_map(move |(b, m)| {
             NAMES.into_iter().flat_map(move |p| {
-                [(false, SidebarStyle::Text), (true, SidebarStyle::Text), (false, SidebarStyle::Icons)].into_iter().map(
-                    move |(inv, sidebar)| MainScreen::new(&BOARD, m, Theme { inverted_bar: inv, sidebar, ..**t }, p),
-                )
+                [(false, SidebarStyle::Text), (true, SidebarStyle::Text), (false, SidebarStyle::Icons)]
+                    .into_iter()
+                    .map(move |(inv, sidebar)| MainScreen::new(b, m, Theme { inverted_bar: inv, sidebar, ..**t }, p))
             })
         })
     })
+}
+
+/// The look of each key of `s`.
+fn look(s: &MainScreen, i: usize) -> KeyLook<'_> {
+    s.key_look(i).unwrap()
 }
 
 #[test]
@@ -43,14 +50,28 @@ fn every_theme_fits_without_overlap() {
         // The keys: in the map, clear of the sidebar, and not touching.
         // Known gap: the S13's six small keys (15 mm apart) need about
         // 43 rows for 5 px shapes with a gap; no theme leaves that, so
-        // its keys touch (open: smaller small-key shapes).
-        assert!(l.keys_fit || s.model.id == "haute42-s13", "{who:?}: {l:?}");
-        let set = l.shapes.set();
-        for (i, k) in s.model.keys.iter().enumerate() {
-            let half = set.shape(k.size).size() / 2;
+        // its keys touch (open: smaller small-key shapes). The C16-S's
+        // keys are as close (its small keys 21 mm apart, its pills
+        // 24 mm wide: unverified data): they touch in all but one theme.
+        // Touch, never overlap: no pixel is inside two keys, but for the
+        // C16-S's round keys (below).
+        assert!(l.keys_fit || s.model.id == S13.id || s.model.id == C16_S.id, "{who:?}: {l:?}");
+        for i in 0..s.model.keys.len() {
+            for j in i + 1..s.model.keys.len() {
+                let (a, b, d) = (look(&s, i), look(&s, j), l.centres[j] - l.centres[i]);
+                let h = a.half();
+                let shared = (-h..=h).any(|y| (-h..=h).any(|x| a.inside(x, y) && b.inside(x - d.x, y - d.y)));
+                // Known: the C16-S's round Up and L1 overlap in the
+                // shortest maps (its guessed small-key row takes rows).
+                let round = !a.is_long_pill() && !b.is_long_pill();
+                assert!(!shared || round && s.model.id == C16_S.id, "{who:?}: keys {i} and {j} overlap");
+            }
+        }
+        for i in 0..s.model.keys.len() {
+            let (rx, ry) = look(&s, i).reach();
             let c = l.centres[i];
-            assert!(c.x - half >= 0 && c.x + half < l.sidebar_x - 1, "{who:?}: key {i} {c:?}");
-            assert!(c.y - half >= l.bar_h && c.y + half < l.hist_top, "{who:?}: key {i} {c:?} {l:?}");
+            assert!(c.x - rx >= 0 && c.x + rx < l.sidebar_x - 1, "{who:?}: key {i} {c:?}");
+            assert!(c.y - ry >= l.bar_h && c.y + ry < l.hist_top, "{who:?}: key {i} {c:?} {l:?}");
         }
         // The sidebar: at least 3 lines, and every pixel of its widest
         // lines between the bar and the history, right of the keys.
@@ -137,7 +158,6 @@ fn turbo_marks_show_in_every_theme() {
     for s in screens() {
         let l = &s.layout;
         let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
-        let set = l.shapes.set();
         let all = (1u32 << s.model.keys.len()) - 1;
         for pressed in [0, all] {
             let draw = |turbo| {
@@ -146,9 +166,8 @@ fn turbo_marks_show_in_every_theme() {
                 fb
             };
             let (plain, marked) = (draw(0), draw(all));
-            for (i, k) in s.model.keys.iter().enumerate() {
-                let shape = set.shape(k.size);
-                let (c, half) = (l.centres[i], shape.size() / 2);
+            for i in 0..s.model.keys.len() {
+                let (c, half) = (l.centres[i], look(&s, i).half());
                 let mut differs = 0;
                 for y in c.y - half..=c.y + half {
                     for x in c.x - half..=c.x + half {
@@ -163,12 +182,88 @@ fn turbo_marks_show_in_every_theme() {
                     if plain.get(x, y) == marked.get(x, y) {
                         continue;
                     }
-                    let in_a_key = s.model.keys.iter().enumerate().any(|(i, k)| {
-                        let (c, half) = (l.centres[i], set.shape(k.size).size() / 2);
+                    let in_a_key = (0..s.model.keys.len()).any(|i| {
+                        let (c, half) = (l.centres[i], look(&s, i).half());
                         (x - c.x).abs() <= half && (y - c.y).abs() <= half
                     });
                     assert!(in_a_key, "{who:?}: mark pixel at {x},{y} outside the keys");
                 }
+            }
+        }
+    }
+}
+
+/// The C16-S's four pills: in every theme, drawn as pills (longer along
+/// the model's angle than across it). `every_theme_fits_without_overlap`
+/// checks that they are in the key map and overlap no other key.
+#[test]
+fn the_c16_s_pills_in_every_theme() {
+    let pills: Vec<usize> =
+        (0..C16_S.keys.len()).filter(|&i| matches!(C16_S.keys[i].shape, pad_boards::Shape::Pill { .. })).collect();
+    assert_eq!(pills.len(), 4);
+    let h = History::default();
+    let mut trims = Vec::new();
+    for s in screens().filter(|s| s.model.id == C16_S.id) {
+        let l = &s.layout;
+        let who = (s.theme.id, s.theme.inverted_bar, s.theme.sidebar, s.names);
+        assert_eq!(l.pills.count(), 2, "{who:?}: two angles, one length");
+        let large = l.shapes.set().large.size();
+        for (i, k) in C16_S.keys.iter().enumerate() {
+            let KeyLook::Pill(p) = look(&s, i) else {
+                assert!(!pills.contains(&i), "{who:?}: key {i} is round");
+                continue;
+            };
+            let pad_boards::Shape::Pill { angle, .. } = k.shape else { panic!("{who:?}: key {i} is no pill") };
+            let (width, length, a) = p.size();
+            assert_eq!((width, a), (large, angle), "{who:?}: key {i}");
+            // 39 mm on 24 mm keys: about 1.6 times the width, less the
+            // layout's trim (the last resort when keys touch).
+            let full = crate::keys::pill::pill_length(width, 390, 240);
+            assert_eq!(length, (full - 2 * i32::from(l.pills.trim())).max(width), "{who:?}: key {i}");
+            trims.push((s.theme.id, s.names, l.pills.trim(), l.keys_fit));
+            // Pressed less normal: the pill's inside. Along the model's
+            // axis it reaches near the ends; across it, the width only.
+            let draw = |pressed| {
+                let mut fb = FrameBuffer::new();
+                s.draw(&mut fb, &View { pressed, turbo: 0, ..view(&h) }).unwrap();
+                fb
+            };
+            let (normal, pressed) = (draw(0), draw(1 << i));
+            let c = l.centres[i];
+            let (cos, sin) = (f64::from(angle).to_radians().cos(), f64::from(angle).to_radians().sin());
+            let (mut along, mut across) = (0f64, 0f64);
+            for y in 0..HEIGHT {
+                for x in (0..WIDTH).filter(|&x| pressed.get(x, y) && !normal.get(x, y)) {
+                    let (dx, dy) = (f64::from(x - c.x), f64::from(y - c.y));
+                    along = along.max((dx * cos + dy * sin).abs());
+                    across = across.max((dy * cos - dx * sin).abs());
+                }
+            }
+            let (length, width) = (f64::from(length), f64::from(width));
+            assert!(along >= length / 2.0 - 2.5, "{who:?}: key {i} along {along}");
+            assert!(across <= width / 2.0 - 0.5, "{who:?}: key {i} across {across}");
+        }
+    }
+    // Today: full length, or 2 px shorter where a pill would overlap.
+    assert!(trims.iter().all(|t| t.2 <= 1), "{trims:?}");
+    assert!(trims.iter().any(|t| t.2 == 0), "{trims:?}");
+}
+
+/// Every model of every board: each pill key gets a pill bitmap (no
+/// more different pills than `MAX_PILLS`), and the screen draws.
+#[test]
+fn every_model_draws_its_pills() {
+    let h = sample_history();
+    for board in pad_boards::BOARDS {
+        for model in board.models {
+            for t in THEMES {
+                let s = MainScreen::new(board, model, **t, Names::Platform(Platform::Xbox));
+                for (i, k) in model.keys.iter().enumerate().filter(|(_, k)| k.face == pad_boards::Face::Top) {
+                    let pill = matches!(k.shape, pad_boards::Shape::Pill { .. });
+                    assert_eq!(pill, matches!(look(&s, i), KeyLook::Pill(_)), "{} {} key {i}", t.id, model.id);
+                }
+                let mut fb = FrameBuffer::new();
+                s.draw(&mut fb, &view(&h)).unwrap();
             }
         }
     }

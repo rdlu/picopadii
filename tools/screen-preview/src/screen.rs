@@ -13,7 +13,7 @@ use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, MOON, MOON_BAR, PAD, PAD_BAR,
     PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
-use pad_screen::keys::{KeyState, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11};
+use pad_screen::keys::{KeyState, Pill, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11, pill::pill_length};
 use pad_screen::{
     Canvas, HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title,
     ValueRow, View, WIDTH, WhichKey,
@@ -106,6 +106,11 @@ pub fn draw_names<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Erro
 
 /// The screen of the mockup: P1 Tekken, unsaved; Down, LB and RT pressed.
 pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
+    View { pressed: key(screen, "down") | key(screen, "l1") | key(screen, "r2"), ..view_base(history) }
+}
+
+/// [`view`] with no key pressed.
+fn view_base(history: &History) -> View<'_> {
     View {
         profile: 1,
         profile_name: "Tekken",
@@ -115,7 +120,7 @@ pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
         socd: SocdMode::LastWins,
         dpad_mode: DpadMode::Digital,
         led: Led::Level(60),
-        pressed: key(screen, "down") | key(screen, "l1") | key(screen, "r2"),
+        pressed: 0,
         turbo: 0,
         history,
     }
@@ -173,6 +178,36 @@ pub fn draw_key_states<D: Canvas>(target: &mut D) -> Result<(), D::Error> {
         }
     }
     Ok(())
+}
+
+/// The four key states of pills (M4 part F), as [`draw_key_states`]:
+/// the C16-S's pills (39 mm on 24 mm keys) at 9 px and 120 degrees, at
+/// 9 px and 60 degrees, and at 7 px and 0 degrees.
+pub fn draw_pill_states<D: Canvas>(target: &mut D) -> Result<(), D::Error> {
+    let label = MonoTextStyle::new(&FONT_4X6, BinaryColor::On);
+    let names = ["key", "press", "turbo", "t+prs"];
+    let states = [(false, false), (true, false), (false, true), (true, true)];
+    for (col, name) in names.iter().enumerate() {
+        Text::with_baseline(name, Point::new(24 + col as i32 * 26, 0), label, Baseline::Top).draw(target)?;
+    }
+    for (name, width, angle, y) in [("9/120", 9, 120, 16), ("9/60", 9, 60, 34), ("7/0", 7, 0, 53)] {
+        Text::with_baseline(name, Point::new(0, y), label, Baseline::Middle).draw(target)?;
+        let pill = Pill::new(width, pill_length(width, 390, 240), angle).expect("a pill width");
+        for (col, &(pressed, turbo)) in states.iter().enumerate() {
+            pill.draw(target, Point::new(34 + col as i32 * 26, y), KeyState { pressed, turbo })?;
+        }
+    }
+    Ok(())
+}
+
+/// Any model's main screen (`--model`): `v` 0 with no key pressed, 1
+/// with every other key pressed and every third with turbo (all four
+/// states show).
+pub fn model_view<'a>(screen: &MainScreen, history: &'a History, v: usize) -> View<'a> {
+    let n = screen.model.keys.len().min(MAX_KEYS);
+    let every = |step: usize| (0..n).step_by(step).fold(0u32, |m, i| m | 1 << i);
+    let (pressed, turbo) = if v == 0 { (0, 0) } else { (every(2), every(3)) };
+    View { pressed, turbo, ..view_base(history) }
 }
 
 /// The quick settings layer's keys page (the labels of pad-rp's

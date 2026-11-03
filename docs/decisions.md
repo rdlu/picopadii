@@ -21,6 +21,27 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **The OLED draws pill keys** (M4 part F, builder). pad-screen makes
+  a pill's bitmap when the layout is made, not from tables made at
+  compile time. A model can give any angle (0 to 179) and any length,
+  so tables for each size and angle cost too much flash; tables for the
+  C16-S's two angles only fix one model's data in the code. The bitmap
+  keeps one run of rows for each column. The draw makes the outline and
+  the ring from it, a column at a time, through `blit_columns`, as for
+  round keys. Draw cost: about the same as a round key; the S16 has no
+  pill, so its draw does not change. The pixel rule is the round
+  shapes' rule: a pill as long as it is wide is the round shape, pixel
+  for pixel (a test). The width is the round shape of the key's size;
+  the length is that width times the model's length over the diameter,
+  to the nearest odd pixel count. At most 4 different pills in one
+  layout (a key over the limit is drawn round). When no shapes keep
+  the gap, the pills get 2 px shorter and the layout tries again, down
+  to round; with no gap at all, the longest pills that overlap no key
+  stay. The C16-S's keys touch in 7 of 8 themes, round keys included
+  (its unverified positions); its pills lose 2 px in some of them.
+  Firmware (S16, RP2040): flash +5.6 KB, RAM +424 bytes.
+  ([§6.8.1](design/screen.md#681-the-main-screen))
+
 - **The analog sticks** (M4 part F, builder; **waiting for the
   owner**). `pad_core::analog` and the ADC read on core 0
   (`pad-rp/src/adc.rs`). The builder's choices:

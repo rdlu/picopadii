@@ -26,6 +26,7 @@ weight: 11
 | face | The side of the case where a key is: top, front or side. |
 | key shape | The outline of a key on its face: round (the default) or pill. The key size stays the diameter, or the width of a pill (§6.7). |
 | pill | A key shape: two half circles joined by straight sides (a capsule). It has a length and an angle of its long axis (§6.7). |
+| pill trim | On the OLED: how much shorter than the model's length a pill is drawn, in steps of 2 px. The layout's last resort when keys touch (§6.8.1). |
 | analog stick | A stick on two ADC pins of the board, one for each axis, which gives a position, not a press. It is not a key (§6.7). |
 | dead zone | The area around an analog stick's centre where the stick sends the centre. Here a circle of a radius in ADC counts (§6.4). |
 | burst | One round-robin pass of the ADC over the stick channels, one value for each, read from its FIFO in channel order (§6.4). |
