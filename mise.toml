@@ -65,6 +65,9 @@ run = [
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "cargo clippy --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf -- -D warnings",
   "cargo build --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf",
+  # The binary info of both images (design §10.11; picotool reads the files only).
+  "python3 -I ../tools/check-binary-info.py target/thumbv6m-none-eabi/release/pad-rp --elf --any-version --chip rp2040",
+  "python3 -I ../tools/check-binary-info.py target/thumbv8m.main-none-eabihf/release/pad-rp --elf --any-version --chip rp2350",
 ]
 
 [tasks.uf2]
@@ -78,6 +81,8 @@ run = [
   "cargo build --release",
   "mkdir -p target/uf2",
   "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1.uf2",
+  # The binary info: the version is this tree's build ID (design §10.11).
+  "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1.uf2 --chip rp2040",
 ]
 
 [tasks.learn]

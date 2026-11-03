@@ -127,6 +127,9 @@ weight: 11
 | place marker | One `AtomicU32` for each core 1 task: the part of the task that runs now and the task's pass count. The stall watch puts the markers in the crash message (§6.5.1). |
 | About page | The menu's last entry (owner, 2026-11-03): a read-only page with the firmware, the device, the state now (the mode, the USB state, the uptime) and the credits (§6.8.3). |
 | uptime | The time since the pad started, `h:mm:ss` on the About page; `Status.uptime_ms` on the control channel. |
+| build ID | The git hash of a build (12 hex digits), with `+` when the tree had changes, or `unknown` without git. `Hello.build_id` and the binary info's version (§10.11). |
+| binary info | The Raspberry Pi metadata in an image, which `picotool info` reads from the pad or from a UF2 file: the name, the version, the date, the target entry (§10.11). |
+| target entry | The binary info entry that names the image's board, model and chip, as `board=… model=… chip=…` (§10.11). gamepadii reads it before a flash. |
 | SPDX ID | A short standard name of a licence, from the SPDX licence list (for example `MIT`, `OFL-1.1`). A `LicenseRef-` ID is a local name for a licence that is not on the list (§6.8.2). |
 
 Words from the gamepadii glossary keep their meaning here: control

@@ -19,6 +19,8 @@ xinput-if0 = []
 xinput-if01 = []
 no-channel-interface = []
 core1-watch = []
+# build_info.rs: the chip of the target entry.
+rp235x = []
 
 [dependencies]
 pad-core.workspace = true

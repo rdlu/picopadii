@@ -20,6 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **Each image has the RP binary info** (owner OK, 2026-11-03, for
+  gamepadii's firmware store, C12). `picotool info -a <file>.uf2` shows
+  the name `picopadii`, the version (the build ID, the same const as
+  `Hello.build_id`), the date of the commit, the URL, a description,
+  `pico_board`, and the target entry `board=<board> model=<model>
+  chip=<chip>` as the one program feature. The target entry is a
+  contract with gamepadii: a new token goes at the end, and a reader
+  ignores keys that it does not know. The build date is the commit's
+  date, not the build's time: two builds of one commit stay the same
+  file. `tools/check-binary-info.py` checks each UF2 that `mise run uf2`
+  makes. Flash +372 bytes on the RP2040, RAM +0.
+  ([§10.11](design/rust-stack.md#1011-the-binary-info-of-a-uf2-file))
+
 - **M1 is closed; M4's scope changes** (owner, after the M4/M5 check of
   2026-11-03). M1: its exit test is met (M1 round 4 B on the Switch 1
   and 2; the owner's play test of 2026-10-29); the S13 stays

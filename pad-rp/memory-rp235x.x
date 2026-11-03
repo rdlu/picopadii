@@ -29,6 +29,19 @@ SECTIONS {
 
 _stext = ADDR(.start_block) + SIZEOF(.start_block);
 
+/* The RP binary info (src/build_info.rs, design §10.11): the header is
+   in .start_block above, after the image definition; the entries follow
+   the code. */
+SECTIONS {
+    .bi_entries : ALIGN(4)
+    {
+        __bi_entries_start = .;
+        KEEP(*(.bi_entries));
+        . = ALIGN(4);
+        __bi_entries_end = .;
+    } > FLASH
+} INSERT AFTER .text;
+
 SECTIONS {
     .end_block : ALIGN(4)
     {
@@ -63,3 +76,6 @@ PROVIDE(end_to_start = __start_block_addr - __end_block_addr);
 ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(STORAGE), "FLASH must end where the storage starts");
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
 ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
+
+/* The end of the image: the binary info's binary end. */
+__flash_binary_end = __end_block_addr + SIZEOF(.end_block);

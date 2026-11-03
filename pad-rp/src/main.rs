@@ -21,6 +21,7 @@
 
 mod about;
 mod board;
+mod build_info;
 mod channel;
 mod config;
 mod config_service;

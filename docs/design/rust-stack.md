@@ -158,7 +158,8 @@ for CRC-style and Switch 2 Pro needs later.
   gamepadii uses the same version; the two projects raise it together.
 - `probe-rs` 0.32 (RP2040 and RP2350), `defmt` 1.2 with RTT, `panic-probe`.
 - UF2: `elf2uf2-rs` 2.2 as the cargo runner, `picotool` 2.3.1 for
-  loading and for the binary info; `rp-binary-info` embeds the metadata.
+  loading and for the binary info; `rp-binary-info` embeds the metadata
+  (§10.11).
 - `flip-link` for stack overflow protection on the RP2040; MSPLIM on the
   RP2350.
 - Host tests: `cargo test` on the library crates, with property tests
@@ -190,3 +191,67 @@ would be the only exception.
 5. The framing of the control channel (§8.2), one implementation for EP0
    and for the config identity.
 6. Possibly an SH1106 driver; possibly fixes in `rp-pio-usb-host`.
+
+### 10.11 The binary info of a UF2 file
+
+Each image has the RP binary info (owner, 2026-11-03), so
+`picotool info -a <file>.uf2` names the program without a pad.
+gamepadii's firmware store reads it before a flash. It compares the
+version with the pad's `Hello.build_id`, and refuses a file for another
+board or chip. `pad-rp/src/build_info.rs` makes the entries;
+`rp-binary-info` (the `binary-info` feature of embassy-rp) gives the
+header and the entry types.
+
+The entries (tag `RP` for all), as `picotool info -a` shows them:
+
+| picotool label | ID | Value | Example |
+|---|---|---|---|
+| `name` | `ID_RP_PROGRAM_NAME` | always `picopadii` | `picopadii` |
+| `version` | `ID_RP_PROGRAM_VERSION_STRING` | the build ID: the same const as `Hello.build_id` | `440046f32434`, `440046f32434+` |
+| `build date` | `ID_RP_PROGRAM_BUILD_DATE_STRING` | the date of the build's commit, `YYYY-MM-DD`; `unknown` without git | `2026-11-03` |
+| `web site` | `ID_RP_PROGRAM_URL` | the repository | `https://github.com/rdlu/picopadii` |
+| `description` | `ID_RP_PROGRAM_DESCRIPTION` | for people only; tools do not parse it | `The picopadii firmware for the Haute42 COSMOX, model Haute42 S16` |
+| `features` | `ID_RP_PROGRAM_FEATURE` | the target entry (below) | `board=haute42-cosmox model=haute42-s16 chip=rp2040` |
+| `pico_board` | `ID_RP_PICO_BOARD` | the board ID, the same as `board=` | `haute42-cosmox` |
+| `binary end` | `ID_RP_BINARY_END` | the end of the image in flash | `0x100660b8` |
+
+**The target entry** is the contract with gamepadii:
+
+- The image has one `ID_RP_PROGRAM_FEATURE` entry, and it is the
+  target entry.
+- The text is `board=<board> model=<model> chip=<chip>`: three
+  `key=value` tokens, in this order, one space between them. A later
+  version can add a token at the end. A reader ignores a key that it
+  does not know.
+- `board` is `Board.id` and `model` is `Model.id` of `pad-boards`: the
+  same text as `Hello.board` and `Hello.model_id`. `chip` is `rp2040`
+  or `rp2350`, the chip of the image (not the board file's chip: the
+  RP2350 test build uses the COSMOX board).
+- Each value has only `a`–`z`, `0`–`9` and `-`.
+- A regex for the text: `^board=([a-z0-9-]+) model=([a-z0-9-]+) chip=(rp2040|rp2350)( .*)?$`.
+
+picotool breaks a long value onto more lines at a space. A reader of
+picotool's text joins those lines with one space. A reader of the UF2
+bytes reads the entry's string directly.
+
+**Why the commit date.** A build date of the build's time makes two
+builds of one commit different files. The commit date keeps them the
+same, so a compare of two UF2 files stays useful. The build ID already
+names the source. A tree with changes (`+`) has the date of its commit.
+
+**The placement.** On the RP2040, picotool looks for the binary info
+header in the first 256 bytes after boot2. The header (`.boot_info`)
+comes right after the vector table, at `0x100001C0`, and
+`memory-rp2040.x` asserts that it ends below `0x10000200`. On the
+RP2350, the header is in `.start_block` after the image definition (at
+`0x10000114`); the bootrom still finds the image definition, and
+picotool shows both. On both chips the entries (`.bi_entries`) follow
+the code, and the image still ends below the settings storage.
+
+**The checks.** A host test (`pad-rp/host-tests/tests/build_info.rs`)
+checks each entry's text and the target entry's form.
+`tools/check-binary-info.py` reads a file with `picotool info -a`. It
+checks the name, the version against the tree's build ID, the date, the
+target entry and the chip. `mise run uf2`, `mise run uf2:default` and
+`mise run firmware` run it (`firmware` checks only the form of the
+version: a docs change after the build makes the tree dirty).

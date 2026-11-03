@@ -603,3 +603,65 @@ The manager's step after the owner's steps:
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
 | M2 | Run `mise run pad:get` and `mise run pad:status`. Compare with M1. | The settings are the same. `pad:status`: no unsaved section. | |
+
+## Round 10: the binary info of a UF2 file (to run)
+
+Build: the default UF2 of `main` with this change (`mise run
+uf2:default`). The change: each image has the RP binary info, so
+`picotool info -a` names the program, the build ID and the target
+board, model and chip ([§10.11](design/rust-stack.md#1011-the-binary-info-of-a-uf2-file),
+[decisions](decisions.md), 2026-11-03). On the RP2040 the code now
+starts 24 bytes later (`0x100001D8`): the binary info header comes
+after the vector table. The round checks that the pad still boots and
+runs.
+
+Sizes (release builds, against `main` at `440046f`): RP2040 flash
+417 596 → 417 968 bytes (+372: the header 20, 4 bytes to align the
+code, the entries 32, the texts); RP2350 flash 419 052 → 419 428 bytes (+376). RAM is the same
+on both (`.data` and `.bss` do not change). The stack-frame check
+passes.
+
+`picotool info -a` of the RP2040 UF2 (build `440046f32434+`, a tree
+with changes):
+
+```text
+Program Information
+ name:          picopadii
+ version:       440046f32434+
+ web site:      https://github.com/rdlu/picopadii
+ description:   The picopadii firmware for the Haute42 COSMOX, model Haute42 S16
+ features:      board=haute42-cosmox model=haute42-s16 chip=rp2040
+ binary start:  0x10000000
+ binary end:    0x100660b8
+
+Build Information
+ pico_board:    haute42-cosmox
+ build date:    2026-11-03
+```
+
+The RP2350 UF2 shows the same, with `chip=rp2350`, `target chip:
+RP2350`, `image type: ARM Secure`, and the image definition block at
+`0x10000114`.
+
+The manager's steps before the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M1 | Run `mise run uf2:default`. | The task ends with `binary info OK (<build>, board=haute42-cosmox model=haute42-s16 chip=rp2040)`. | |
+| M2 | Run `picotool info -a pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`. | The fields of the example above; `version` is the build ID of `main`, with no `+`. | |
+| M3 | Run `mise run pad:get` and `mise run pad:hello`. Keep both outputs. Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello`. Its `firmware: build …` is the same text as M2's `version`. | |
+
+The owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| B1 | Plug in the pad with no key held. Press each key. | The main screen shows the mode and the profile. Each key gives its event; the LEDs light. | |
+| B2 | Open the menu (Fn held 3 s), then About. | The build ID is the same as M2's `version`. | |
+| B3 | Plug in again with B2 held (XInput), then with B1 held (Switch Pro). | Each mode starts, and the keys work. | |
+
+The manager's steps after the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | |
+| M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | |

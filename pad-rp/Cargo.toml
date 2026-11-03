@@ -95,7 +95,9 @@ pad-screen = { path = "../crates/pad-screen" }
 # The LED composer (lights.rs, M3).
 pad-lights = { path = "../crates/pad-lights" }
 
-embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl"] }
+# binary-info: the RP binary info that `picotool info` reads from a UF2
+# file (src/build_info.rs, design §10.11).
+embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl", "binary-info"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }
 embassy-time = "0.5"
 embassy-sync = "0.8"

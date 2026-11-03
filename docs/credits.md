@@ -175,6 +175,7 @@ this repository (MIT).
 | rand_core | 0.6.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | rand_core | 0.9.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | rgb | 0.8.53 | `MIT` | RP2040, RP2350 | crates.io |
+| rp-binary-info | 0.1.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | rp-pac | 7.0.0 | `BSD-3-Clause` | RP2040, RP2350 | crates.io |
 | rp2040-boot2 | 0.3.0 | `BSD-3-Clause` | RP2040, RP2350 | crates.io |
 | sequential-storage | 8.0.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |

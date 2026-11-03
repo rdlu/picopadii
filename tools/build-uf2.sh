@@ -56,6 +56,8 @@ for ((i = 0; i < ${#variants[@]}; i += 2)); do
   (cd "$firmware" && cargo build --release ${features:+--features "$features"})
   cp "$elf" "$out/$name.elf"
   picotool uf2 convert "$out/$name.elf" -t elf "$out/$name.uf2"
+  # The binary info: the version is this tree's build ID (design §10.11).
+  python3 -I "$root/tools/check-binary-info.py" "$out/$name.uf2" --chip rp2040
 done
 
 echo

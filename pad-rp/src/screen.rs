@@ -59,7 +59,7 @@ use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
 use crate::zen::{self, Calm, Panel};
-use crate::{about, board, mode, snapshot, storage, usb};
+use crate::{about, board, build_info, mode, snapshot, storage, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -770,7 +770,7 @@ impl Main {
         let page = pad_screen::About {
             firmware: "picopadii",
             version: env!("CARGO_PKG_VERSION"),
-            build: env!("PAD_BUILD_ID"),
+            build: build_info::BUILD_ID,
             name: lv.pad_name.as_str(),
             model: board::MODEL.name,
             chip: CHIP_NAME,

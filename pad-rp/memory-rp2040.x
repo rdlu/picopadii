@@ -22,6 +22,30 @@ MEMORY {
     SRAM5 : ORIGIN = 0x20041000, LENGTH = 4K
 }
 
+/* The RP binary info (src/build_info.rs, design §10.11). picotool looks
+   for the header in the first 256 bytes after boot2: right after the
+   vector table (48 words), the header ends at 0x100001D4. The entries
+   follow the code. */
+SECTIONS {
+    .boot_info : ALIGN(4)
+    {
+        KEEP(*(.boot_info));
+    } > FLASH
+} INSERT AFTER .vector_table;
+
+/* Aligned as cortex-m-rt aligns its default _stext. */
+_stext = ALIGN(ADDR(.boot_info) + SIZEOF(.boot_info), ALIGNOF(.text));
+
+SECTIONS {
+    .bi_entries : ALIGN(4)
+    {
+        __bi_entries_start = .;
+        KEEP(*(.bi_entries));
+        . = ALIGN(4);
+        __bi_entries_end = .;
+    } > FLASH
+} INSERT AFTER .text;
+
 SECTIONS {
     /* NOLOAD: not in the image, and not cleared at startup. After .got,
        so it does not move the stack end of cortex-m-rt. */
@@ -46,3 +70,7 @@ ASSERT(__crash_record == 0x20040000, "the crash record moved: update docs/spike-
    section, the .data copy, ends below it. */
 ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(STORAGE), "FLASH must end where the storage starts");
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
+
+/* The end of the image: the binary info's binary end. */
+__flash_binary_end = LOADADDR(.data) + SIZEOF(.data);
+ASSERT(ADDR(.boot_info) + SIZEOF(.boot_info) <= ORIGIN(FLASH) + 0x100, "picotool finds the binary info header only in the first 256 bytes after boot2");

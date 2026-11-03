@@ -21,6 +21,10 @@ fn main() {
     // The channel's `Hello.build_id`: the git hash, `+` when the tree
     // has changes (`059fcae+`); `unknown` without git.
     println!("cargo:rustc-env=PAD_BUILD_ID={}", build_id());
+    // The binary info's build date (src/build_info.rs): the commit's
+    // date, so two builds of one commit give the same bytes.
+    let date = git(&["log", "-1", "--format=%cs"]).unwrap_or_else(|| "unknown".into());
+    println!("cargo:rustc-env=PAD_COMMIT_DATE={date}");
     if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
         println!("cargo:rerun-if-changed={head}");
     }
@@ -28,6 +32,11 @@ fn main() {
         println!("cargo:rerun-if-changed={index}");
     }
 
+    // A code change makes the tree dirty: run again, so the `+` of the
+    // build ID is not stale (tools/check-binary-info.py compares it).
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=../crates");
+    println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=memory-rp2040.x");
     println!("cargo:rerun-if-changed=memory-rp235x.x");
     println!("cargo:rerun-if-changed=build.rs");

@@ -67,7 +67,7 @@ use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle, Text};
 use crate::stall::{CONFIG, config as at};
-use crate::{board, lights_input, restart, storage, zen};
+use crate::{board, build_info, lights_input, restart, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
@@ -607,7 +607,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         env,
         storage: CoreZero,
         hello: channel::HelloName::new(),
-        hello_info: channel::HelloInfo { build_id: env!("PAD_BUILD_ID"), board_uid: storage::unique_id() },
+        hello_info: channel::HelloInfo { build_id: build_info::BUILD_ID, board_uid: storage::unique_id() },
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.
