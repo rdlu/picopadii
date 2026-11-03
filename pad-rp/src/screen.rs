@@ -36,7 +36,9 @@
 //! page in the list's style (owner, round 8): the Theme page's three
 //! rows, drawn in the chosen theme with the chosen bar and sidebar
 //! (round 11); the default mode list; the LEDs page (the lights show its
-//! brightness); the BOOTSEL hold.
+//! brightness); the BOOTSEL hold; the About page (owner, 2026-11-03:
+//! [`crate::about`] and the values read here, each frame, so the uptime
+//! moves).
 //!
 //! Zen off (round 13) turns the panel off with its display-off command
 //! and sends no frames; the next lit frame goes out first, then
@@ -57,7 +59,7 @@ use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
 use crate::zen::{self, Calm, Panel};
-use crate::{board, mode, snapshot, usb};
+use crate::{about, board, mode, snapshot, storage, usb};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -69,9 +71,9 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
-    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, Icon, MOON, MOON_BAR, PAD, PAD_BAR,
-    PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
-    WARN_BAR,
+    BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
+    MOON_BAR, PAD, PAD_BAR, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN,
+    SUN_BAR, USER, USER_BAR, WARN_BAR,
 };
 use pad_screen::{
     FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
@@ -99,6 +101,21 @@ const TIMEOUT: Duration = Duration::from_millis(20);
 const MAX_ERRORS: u32 = 20;
 
 const WIDTH: usize = pad_screen::WIDTH as usize;
+
+/// The chip of this build, for the About page.
+const CHIP_NAME: &str = if cfg!(feature = "rp235x") { "RP2350" } else { "RP2040" };
+
+/// Every mode name the About page can show (the menu's modes and learn
+/// mode): its font fits them all, so it does not change with the mode.
+const ABOUT_MODES: [&str; menu::MODES.len() + 1] = {
+    let mut out = [menu::mode_label(Mode::Learn); menu::MODES.len() + 1];
+    let mut i = 0;
+    while i < menu::MODES.len() {
+        out[i] = menu::mode_label(menu::MODES[i]);
+        i += 1;
+    }
+    out
+};
 const PAGES: usize = pad_screen::HEIGHT as usize / 8;
 
 /// The theme of a style: the theme, with the settings' bar and sidebar
@@ -524,7 +541,7 @@ impl Main {
                 let led = menu::brightness_text(brightness);
                 let rate = menu::rate_text(lv.turbo_rate);
                 let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 14> = heapless::Vec::new();
+                let mut items: heapless::Vec<Item, 15> = heapless::Vec::new();
                 for e in list {
                     let (icon, value): (&'static Icon, &str) = match e {
                         Entry::Layer(Which::Quick) => (&QUICK, ""),
@@ -541,6 +558,7 @@ impl Main {
                         Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                         Entry::Save => (&SAVE, ""),
                         Entry::Bootsel => (&CHIP, ""),
+                        Entry::About => (&INFO, ""),
                     };
                     let _ = items.push(Item { icon, label: e.label(), value });
                 }
@@ -728,9 +746,47 @@ impl Main {
                 let back = [Part::Text("Back to leave")];
                 pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
             }
+            MenuPage::About { top } => Self::draw_about(fb, theme, title(&INFO_BAR, "About"), lv, self.mode, top),
         };
         // pad-screen's tests check that every page fits in every theme.
         let _ = ok;
+    }
+
+    /// The About page (owner, 2026-11-03), from row `top`. It tells the
+    /// config service how far the rows go ([`config_service::ABOUT_LAST`]):
+    /// only the screen knows the font, so only it can count the rows.
+    fn draw_about(
+        fb: &mut FrameBuffer,
+        theme: &Theme,
+        title: Title,
+        lv: &LayerView,
+        running: Mode,
+        top: u8,
+    ) -> Result<bool, core::convert::Infallible> {
+        let uptime = about::uptime_text(Instant::now().as_millis());
+        let uid = about::uid_text(&storage::unique_id());
+        let mut channel = StrBuf::<12>::new();
+        let _ = write!(channel, "{}.{}", pad_proto::MAJOR, pad_proto::MINOR);
+        let page = pad_screen::About {
+            firmware: "picopadii",
+            version: env!("CARGO_PKG_VERSION"),
+            build: env!("PAD_BUILD_ID"),
+            name: lv.pad_name.as_str(),
+            model: board::MODEL.name,
+            chip: CHIP_NAME,
+            uid: &uid,
+            mode: menu::mode_label(running),
+            modes: &ABOUT_MODES,
+            usb: usb::in_enabled(),
+            channel: channel.as_str(),
+            uptime: &uptime,
+            code: &about::CODE,
+            thanks: &about::THANKS,
+        };
+        let shown = pad_screen::draw_about_page(fb, theme, title, &page, usize::from(top))?;
+        let last = u8::try_from(shown.last_top).unwrap_or(u8::MAX);
+        config_service::ABOUT_LAST.store(last, Ordering::Relaxed);
+        Ok(shown.fits)
     }
 
     /// A row's value list (owner, 2026-10-28): every value of the row,

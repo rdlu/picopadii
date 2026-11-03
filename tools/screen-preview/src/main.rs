@@ -21,6 +21,8 @@
 //! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
+//! `overview-menu-about.png` (2026-11-03: the About page of each theme
+//! at the top, Now, Fonts, Code and the end),
 //! `overview-turbo-zen.png` (round 12: the main screen with turbo marks
 //! and, since round 13, the turbo counts in the history, with each bar
 //! and the icon sidebar, and the zen screen). Round 13 also adds the
@@ -39,6 +41,10 @@
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
 //! without them.
 
+// The firmware's About data: its libraries and thanks.
+#[path = "../../../pad-rp/src/about.rs"]
+#[allow(dead_code, reason = "the preview shows the lists, not the uptime or the UID")]
+mod about;
 mod image;
 mod screen;
 
@@ -275,6 +281,23 @@ fn run() -> Result<Vec<PathBuf>, String> {
     // theme's own bar and with the other one; the list of a model with
     // no Fn key.
     let (mut menu, mut menu_pages, mut menu_s13, mut menu_theme) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // The About page (owner, 2026-11-03) of each theme: the top, each
+    // group, the end.
+    let mut menu_about = Vec::new();
+    for theme in themes::THEMES.iter() {
+        let theme = **theme;
+        for (name, group, label) in [
+            ("about", 0, format!("{}: About, the top", theme.id)),
+            ("about-now", 2, "About: Now".to_string()),
+            ("about-fonts", 3, "About: Fonts".to_string()),
+            ("about-code", 4, "About: Code".to_string()),
+            ("about-end", 5, "About: the end, Thanks".to_string()),
+        ] {
+            let m = render(|m| screen::draw_menu_about(m, theme, group).unwrap());
+            let big = save_pair(&out, &format!("{}-menu-{name}", theme.id), &m)?;
+            menu_about.push((label, big));
+        }
+    }
     for theme in themes::THEMES.iter() {
         for (tiles, inverted_bar) in [(&mut menu, theme.inverted_bar), (&mut menu_pages, !theme.inverted_bar)] {
             let theme = Theme { inverted_bar, ..**theme };
@@ -364,6 +387,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     render(|m| screen::draw_menu_bootsel(m, theme).unwrap()),
                     "BOOTSEL, Start held 1 s".into(),
                 ),
+                ("menu-about", render(|m| screen::draw_menu_about(m, theme, 0).unwrap()), "About: the top".into()),
             ] {
                 let big = save_pair(&out, &format!("{}-{name}{suffix}", theme.id), &m)?;
                 tiles.push((label, big));
@@ -490,6 +514,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu_pages, "overview-menu-pages.png"),
         (menu_s13, "overview-menu-s13.png"),
         (menu_theme, "overview-menu-theme.png"),
+        (menu_about, "overview-menu-about.png"),
         (turbo_zen, "overview-turbo-zen.png"),
     ] {
         if tiles.is_empty() {

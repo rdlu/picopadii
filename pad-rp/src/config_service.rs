@@ -65,7 +65,7 @@ use crate::lights::{self, LightsConfig};
 use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
-use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
+use crate::snapshot::{self, ConfigView, Name, ScreenStyle, Text};
 use crate::stall::{CONFIG, config as at};
 use crate::{board, lights_input, restart, storage, zen};
 use core::cell::{Cell, RefCell};
@@ -213,7 +213,13 @@ pub struct LayerView {
     pub settings: pad_core::Settings,
     /// The active profile's rumble (the menu list's Rumble value: the effect).
     pub rumble: Rumble,
+    /// The pad's effective name now (the About page; Hello's `name`).
+    pub pad_name: Text<{ pad_config::EFFECTIVE_NAME_LEN }>,
 }
+
+/// The About page's last first row (`Ctx::about_last`): the screen
+/// counts the rows each time it draws the page; `u8::MAX` before that.
+pub static ABOUT_LAST: AtomicU8 = AtomicU8::new(u8::MAX);
 
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {
     page: None,
@@ -227,6 +233,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     names: [Name::EMPTY; pad_config::MAX_PROFILES],
     settings: pad_core::Settings::new(),
     rumble: Rumble::DEFAULT,
+    pad_name: Text::EMPTY,
 }));
 
 /// The screen's read, each frame.
@@ -493,6 +500,7 @@ impl State {
             names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),
             settings: cfg.profile.settings,
             rumble: cfg.profile.rumble,
+            pad_name: Text::new(&pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())),
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
@@ -573,7 +581,8 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
     CONFIG.at(at::BOOT, 0);
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
-    let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1, zen: zen::wanted() };
+    let mut ctx =
+        Ctx { model: &board::MODEL, running, themes: &themes, present: 1, zen: zen::wanted(), about_last: u8::MAX };
     let env = Env {
         board: &board::BOARD,
         model: &board::MODEL,
@@ -647,6 +656,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         }
         ctx.present = st.svc.present_mask(&cfg);
         ctx.zen = zen::wanted();
+        ctx.about_last = ABOUT_LAST.load(Ordering::Relaxed);
         if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
             st.layer.open(to, Instant::now().as_millis());
         }

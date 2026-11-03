@@ -53,6 +53,7 @@ pub use buffer::{Canvas, FrameBuffer, StrBuf};
 pub use font::Font;
 pub use history::{History, Presses, Timing};
 pub use keys::KeyState;
+pub use menu::about::{About, AboutShown, Credit, draw_about_page};
 pub use menu::{
     Item, Level, Part, Row, ValueRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list, draw_theme_page,
     draw_value_page, value_page_font,

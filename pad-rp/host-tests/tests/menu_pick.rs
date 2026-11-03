@@ -17,7 +17,14 @@ use pad_rp_host_tests::zen::Calm;
 const THEMES: [&str; 8] = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"];
 
 fn ctx() -> Ctx<'static> {
-    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1001, zen: Calm::Normal }
+    Ctx {
+        model: &MODEL,
+        running: Mode::XInput,
+        themes: &THEMES,
+        present: 0b1001,
+        zen: Calm::Normal,
+        about_last: u8::MAX,
+    }
 }
 
 fn presses(l: &mut Layer, cfg: &mut Config, ks: &[KeyId]) {

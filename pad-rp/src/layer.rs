@@ -472,6 +472,10 @@ pub struct Ctx<'a> {
     /// The zen state as asked ([`crate::zen::wanted`]): the Zen page opens
     /// on it, the ZEN key cycles from it.
     pub zen: Calm,
+    /// The About page's last first row: the screen counts the rows (they
+    /// depend on the theme's font), and the page scrolls no further.
+    /// `u8::MAX` before the page was drawn.
+    pub about_last: u8,
 }
 
 impl Ctx<'_> {

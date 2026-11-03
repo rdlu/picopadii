@@ -337,6 +337,7 @@ pub fn draw_menu<D: Canvas>(
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+        Item { icon: &pad_screen::icons::INFO, label: "About", value: "" },
     ]);
     let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
     assert!(fits, "{}: the menu list does not fit", theme.id);
@@ -585,6 +586,50 @@ pub fn draw_menu_input<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D:
     let note = [Part::Text("restarts the pad")];
     let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 6, 2, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
+    Ok(())
+}
+
+/// The modes of the About page's font (the firmware's `ABOUT_MODES`).
+const ABOUT_MODES: [&str; 8] = ["XInput++", "Switch Pro", "Switch 2 Pro", "Xbox", "HID", "Keyboard", "Switch", "Learn"];
+
+/// The About page (owner, 2026-11-03) with the firmware's libraries and
+/// thanks, and the values of a pad: a default name, Xbox, 1 h 2 min up.
+pub fn about_page() -> pad_screen::About<'static> {
+    pad_screen::About {
+        firmware: "picopadii",
+        version: "2026.44.0",
+        build: "ff88db4a1b2c+",
+        name: "Haute42 COSMOX S16 9AB9",
+        model: "Haute42 COSMOX S16",
+        chip: "RP2040",
+        uid: "e6614103e7452d2f",
+        mode: "Xbox",
+        modes: &ABOUT_MODES,
+        usb: true,
+        channel: "2.0",
+        uptime: "1:02:03",
+        code: &crate::about::CODE,
+        thanks: &crate::about::THANKS,
+    }
+}
+
+/// The About page from the row of heading `group` (0 the top, 2 Now, 3
+/// Fonts, 4 Code, 5 Thanks: the last window).
+pub fn draw_menu_about<D: Canvas>(target: &mut D, theme: Theme, group: usize) -> Result<(), D::Error> {
+    use pad_screen::menu::about::{about_layout, for_each_row};
+    let page = about_page();
+    let font = about_layout(&theme, &page).font;
+    let mut headings = Vec::new();
+    let mut n = 0;
+    for_each_row(font, &page, |r| {
+        if r.heading {
+            headings.push(n);
+        }
+        n += 1;
+    });
+    let top = headings.get(group).copied().unwrap_or(0);
+    let shown = pad_screen::draw_about_page(target, &theme, title(&pad_screen::icons::INFO_BAR, "About"), &page, top)?;
+    assert!(shown.fits, "{}: the About page does not fit", theme.id);
     Ok(())
 }
 

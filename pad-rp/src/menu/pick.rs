@@ -94,7 +94,8 @@ impl MenuPage {
             | MenuPage::Turbo { .. }
             | MenuPage::Zen { .. }
             | MenuPage::DefaultMode { .. }
-            | MenuPage::Bootsel { .. } => None,
+            | MenuPage::Bootsel { .. }
+            | MenuPage::About { .. } => None,
         }
     }
 
@@ -225,7 +226,8 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
         | MenuPage::Turbo { .. }
         | MenuPage::Zen { .. }
         | MenuPage::DefaultMode { .. }
-        | MenuPage::Bootsel { .. } => return false,
+        | MenuPage::Bootsel { .. }
+        | MenuPage::About { .. } => return false,
     }
     true
 }

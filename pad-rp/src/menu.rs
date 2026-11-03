@@ -38,7 +38,7 @@
 //!   settings layer has, for people who prefer menus): Profiles, Input
 //!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Rumble (2026-10-29),
 //!   Zen, Theme, Default mode,
-//!   Save, BOOTSEL; on a
+//!   Save, BOOTSEL, About (owner, 2026-11-03: at the end); on a
 //!   model with no Fn key (only the fallback combo, which opens the menu)
 //!   first the Quick settings and User layer, which open those layers
 //!   ([`entries`]). Up/Down move (around the ends; the list scrolls past
@@ -106,6 +106,11 @@
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
+//!   - *About* (owner, 2026-11-03): the firmware, the device, the state
+//!     now and the credits, read-only (`pad_screen::menu::about`). Up/Down
+//!     scroll a row (with the auto-repeat), L2/R2 [`VISIBLE`] rows; both
+//!     stop at the ends ([`Ctx::about_last`]). Back goes back to the list.
+//!     No key changes a setting.
 //!
 //! **Auto-repeat** (round 14, owner: like a keyboard): a held Up/Down in
 //! the list and the list pages, and a held Left/Right on a value row
@@ -224,6 +229,8 @@ pub enum Entry {
     DefaultMode,
     Save,
     Bootsel,
+    /// The About page (owner, 2026-11-03): read-only.
+    About,
 }
 
 impl Entry {
@@ -242,6 +249,7 @@ impl Entry {
             Entry::DefaultMode => "Default mode",
             Entry::Save => "Save",
             Entry::Bootsel => "BOOTSEL",
+            Entry::About => "About",
         }
     }
 }
@@ -250,7 +258,8 @@ impl Entry {
 /// look, then the rare ones. Turbo (round 13) with the other game
 /// settings, after the D-pad. Zen (round 15) with the look, after the
 /// LEDs. Rumble (2026-10-29) after the LEDs: L1/R1 go between them.
-const SETTINGS: [Entry; 12] = [
+/// About (owner, 2026-11-03) at the end, after BOOTSEL.
+const SETTINGS: [Entry; 13] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
@@ -263,10 +272,11 @@ const SETTINGS: [Entry; 12] = [
     Entry::DefaultMode,
     Entry::Save,
     Entry::Bootsel,
+    Entry::About,
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 14] = [
+const WITH_LAYERS: [Entry; 15] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -281,6 +291,7 @@ const WITH_LAYERS: [Entry; 14] = [
     Entry::DefaultMode,
     Entry::Save,
     Entry::Bootsel,
+    Entry::About,
 ];
 
 /// The zen states of the Zen page's Now row, in the tap's order.
@@ -597,6 +608,10 @@ pub enum MenuPage {
     Bootsel {
         hold: Hold,
     },
+    /// `top`: the first row shown, at most [`Ctx::about_last`].
+    About {
+        top: u8,
+    },
 }
 
 /// The menu's state, in the layer.
@@ -748,6 +763,7 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
         }
         Entry::Rumble => rumble_page(&cfg.profile),
         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
+        Entry::About => MenuPage::About { top: 0 },
     })
 }
 
@@ -937,6 +953,7 @@ impl Layer {
             | MenuPage::Socd { at }
             | MenuPage::Dpad { at }
             | MenuPage::DefaultMode { at }
+            | MenuPage::About { top: at }
                 if vertical =>
             {
                 Some(at)
@@ -1277,6 +1294,19 @@ impl Layer {
                 if key == OK {
                     m.page = MenuPage::Bootsel { hold: Hold::Pressed };
                 }
+            }
+            // Read-only: the rows scroll and stop at the ends. A `top`
+            // past the end (the page was not drawn yet) comes back first.
+            MenuPage::About { top } => {
+                let (top, last) = (top.min(ctx.about_last), ctx.about_last);
+                let top = if vertical {
+                    if forward { top.saturating_add(1).min(last) } else { top.saturating_sub(1) }
+                } else if let Some(forward) = paged {
+                    if forward { top.saturating_add(VISIBLE).min(last) } else { top.saturating_sub(VISIBLE) }
+                } else {
+                    top
+                };
+                m.page = MenuPage::About { top };
             }
         }
         Outcome::default()

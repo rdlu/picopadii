@@ -286,8 +286,20 @@ pub const WARN_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// Information, 7 × 7, drawn by hand (owner, 2026-11-03: the menu's
+/// About entry): a solid circle with an "i" cut out.
+pub const INFO: Icon =
+    icon(["..###...", ".##.##..", "#######.", "##..###.", "###.###.", ".#...#..", "..###...", "........"]);
+/// The About page's bar: [`INFO`]'s 7 × 7, and a 5 × 5 redraw.
+pub const INFO_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(7, &["..###..", ".##.##.", "#######", "##..###", "###.###", ".#...#.", "..###.."]),
+        mark(5, &[".###.", "##.##", "#####", "##.##", ".#.#."]),
+    ],
+};
+
 /// Every bar icon, for the tests and the previews.
-pub const BAR_ICONS: [BarIcon; 15] = [
+pub const BAR_ICONS: [BarIcon; 16] = [
     MENU_BAR,
     QUICK_BAR,
     USER_BAR,
@@ -303,6 +315,7 @@ pub const BAR_ICONS: [BarIcon; 15] = [
     MOON_BAR,
     RUMBLE_BAR,
     WARN_BAR,
+    INFO_BAR,
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).

@@ -126,6 +126,12 @@ pub fn columns(font: &Font) -> Option<&'static FontColumns> {
     TABLES.get(i).map(|(_, c)| c)
 }
 
+/// Every font in this build (each one once): the fonts of the theme
+/// features that are on. An About page credits them.
+pub fn shipped() -> impl Iterator<Item = &'static Font> {
+    TABLES.iter().map(|(f, _)| *f)
+}
+
 /// The index in [`TABLES`] of the font that [`columns`] found last.
 static LAST: AtomicUsize = AtomicUsize::new(0);
 

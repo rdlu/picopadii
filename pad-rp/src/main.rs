@@ -19,6 +19,7 @@
 #![warn(clippy::unwrap_used)]
 #![no_main]
 
+mod about;
 mod board;
 mod channel;
 mod config;

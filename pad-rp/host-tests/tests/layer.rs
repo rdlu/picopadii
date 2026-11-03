@@ -21,7 +21,7 @@ const PROFILES: Page = Page::Keys(Which::Profiles);
 
 fn ctx(running: Mode) -> Ctx<'static> {
     // Slots 0–2 hold a profile.
-    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b111, zen: Calm::Normal }
+    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b111, zen: Calm::Normal, about_last: u8::MAX }
 }
 
 /// The quick settings layer open (Fn + Start), on the factory config.
@@ -511,6 +511,8 @@ fn the_idle_close() {
     // Start held on BOOTSEL: no idle close; its release counts as a key.
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
+    // Up twice: past About, the last entry (2026-11-03).
+    press(&mut l, &mut cfg, keys::UP);
     press(&mut l, &mut cfg, keys::UP);
     press(&mut l, &mut cfg, OK);
     press(&mut l, &mut cfg, OK);

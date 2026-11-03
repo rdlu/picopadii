@@ -15,21 +15,31 @@ use pad_core::{Buttons, Dpad, PinSample, Settings};
 use pad_screen::Presses;
 
 /// A profile name, `Copy` for the snapshot: at most 16 bytes of UTF-8.
+pub type Name = Text<{ pad_config::NAME_LEN }>;
+
+/// A short text, `Copy` for the snapshot and the layer's view: at most
+/// `N` bytes of UTF-8.
 #[derive(Clone, Copy)]
-pub struct Name {
+pub struct Text<const N: usize> {
     len: u8,
-    bytes: [u8; pad_config::NAME_LEN],
+    bytes: [u8; N],
 }
 
-impl Name {
-    pub const EMPTY: Self = Self { len: 0, bytes: [0; pad_config::NAME_LEN] };
+impl<const N: usize> Text<N> {
+    pub const EMPTY: Self = Self { len: 0, bytes: [0; N] };
 
     pub fn new(s: &str) -> Self {
         let mut n = Self::EMPTY;
-        // A resolved name is at most NAME_LEN bytes (`resolve` refuses
-        // longer ones), so nothing is cut.
-        let len = s.len().min(pad_config::NAME_LEN);
+        // A resolved profile name is at most NAME_LEN bytes (`resolve`
+        // refuses longer ones), and an effective pad name at most
+        // EFFECTIVE_NAME_LEN, so nothing is cut. Else the cut is on a
+        // character's boundary.
+        let mut len = s.len().min(N);
+        while !s.is_char_boundary(len) {
+            len -= 1;
+        }
         n.bytes[..len].copy_from_slice(&s.as_bytes()[..len]);
+        // N is at most 255 (the names are 16 and 40 bytes).
         n.len = len as u8;
         n
     }

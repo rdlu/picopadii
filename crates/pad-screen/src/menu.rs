@@ -53,6 +53,8 @@ use crate::{HEIGHT, WIDTH};
 // The level pages (the LEDs page, the Rumble page) and the dim warning.
 mod level;
 pub use level::*;
+// The About page (owner, 2026-11-03).
+pub mod about;
 
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);

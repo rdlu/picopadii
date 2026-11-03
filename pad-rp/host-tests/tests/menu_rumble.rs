@@ -17,7 +17,7 @@ use pad_rp_host_tests::zen::Calm;
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 
 fn ctx_in(running: Mode) -> Ctx<'static> {
-    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b1, zen: Calm::Normal }
+    Ctx { model: &MODEL, running, themes: &THEMES, present: 0b1, zen: Calm::Normal, about_last: u8::MAX }
 }
 
 fn ctx() -> Ctx<'static> {

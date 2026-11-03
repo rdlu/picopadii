@@ -1441,6 +1441,7 @@ name = "screen-preview"
 version = "2026.44.0"
 dependencies = [
  "embedded-graphics",
+ "heapless",
  "pad-boards",
  "pad-core",
  "pad-screen",

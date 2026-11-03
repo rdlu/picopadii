@@ -14,6 +14,8 @@ pad-boards.workspace = true
 pad-core.workspace = true
 pad-screen = { workspace = true, features = ["bdf", "mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"] }
 png = "=0.18.1"
+# The firmware's About data (pad-rp/src/about.rs, included by path).
+heapless.workspace = true
 
 [lints]
 workspace = true

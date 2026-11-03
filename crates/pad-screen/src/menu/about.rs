@@ -1,0 +1,402 @@
+//! The About page of the menu (owner, 2026-11-03; design §6.8.3): the
+//! firmware, the device, the state now, and the credits, as one list of
+//! short rows that scrolls. The page is read-only.
+//!
+//! The groups, each under a heading with a rule after it:
+//!
+//! - **Firmware**: the firmware's name and version, the build ID.
+//! - **Device**: the pad's name, the model, the chip, the board's unique
+//!   ID (`UID`).
+//! - **Now**: the input mode, the USB state, the control channel's
+//!   version, the uptime.
+//! - **Fonts**: each font of this build ([`crate::fonts::shipped`]): its
+//!   credit, then its licence (an SPDX ID).
+//! - **Code**: the main libraries that the firmware gives
+//!   ([`About::code`]): the name and version, the licence, a note.
+//! - **Thanks**: lines that the firmware gives ([`About::thanks`]).
+//!
+//! A row is `label … value` (the value at the right) where both fit on
+//! one row. Else the label has its own row and the value wraps on the
+//! rows under it, indented. Free text (a credit, a licence) wraps at a
+//! space, else after `-`, `/` or `,`, else at the last character that
+//! fits. No text is cut.
+//!
+//! **The font** (N15) is the theme's small font, else Tiny8. It is the
+//! first in which every heading fits, and every value that changes while
+//! the page shows fits on its label's row at its widest: the mode (each
+//! of [`About::modes`]), the USB state and the uptime up to
+//! [`UPTIME_MAX`]. The other values (the build ID, the name, the UID)
+//! and the credits do not change while the page shows: they wrap where
+//! they do not fit, so they never change the font. The 8 px small fonts
+//! of DOS and Commodore do not fit `Mode` with `Switch 2 Pro` (nor
+//! `Uptime` with the longest uptime), so those themes use Tiny8 on this
+//! page.
+
+use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::prelude::*;
+
+use super::{ICON_X, Rows, SCROLL_W, VALUE_GAP, draw_scroll};
+use crate::buffer::{Canvas, hline};
+use crate::font::Font;
+use crate::screen::{Title, draw_title_bar, title_bar_h};
+use crate::system::{LABEL_INK, fonts};
+use crate::themes::Theme;
+use crate::{HEIGHT, WIDTH};
+
+/// The headings.
+pub const FIRMWARE: &str = "Firmware";
+pub const DEVICE: &str = "Device";
+pub const NOW: &str = "Now";
+pub const FONTS: &str = "Fonts";
+pub const CODE: &str = "Code";
+pub const THANKS: &str = "Thanks";
+
+/// The labels.
+pub const BUILD: &str = "Build";
+pub const NAME: &str = "Name";
+pub const MODEL: &str = "Model";
+pub const CHIP: &str = "Chip";
+/// The board's unique ID, 16 hex digits, as `padctl hello` prints `uid`.
+pub const UID: &str = "UID";
+pub const MODE: &str = "Mode";
+/// The USB state's label: `Host  USB` or `Host  no USB`.
+pub const HOST: &str = "Host";
+pub const CHANNEL: &str = "Channel";
+pub const UPTIME: &str = "Uptime";
+
+/// The USB state, as the main screen shows it.
+pub const USB_VALUES: [&str; 2] = ["USB", "no USB"];
+
+/// The longest uptime that the page's font fits (`h:mm:ss`, 416 days).
+/// A longer uptime shows as this.
+pub const UPTIME_MAX: &str = "9999:59:59";
+
+/// The pattern of the uptime that the font must fit: `9` is the widest
+/// digit.
+const UPTIME_FIT: &str = "9999:99:99";
+
+/// The indent of a value under its label, and of a licence or a note.
+const INDENT: i32 = ICON_X + 6;
+/// The text's right edge: before the scroll mark (the page always
+/// scrolls).
+const RIGHT: i32 = WIDTH - ICON_X - SCROLL_W;
+/// The rule after a heading starts this far after the text.
+const RULE_GAP: i32 = 3;
+/// The shortest rule after a heading.
+const RULE_MIN: i32 = 4;
+
+/// A library that the firmware credits: `embassy-rp 0.10.0`, its licence
+/// as an SPDX expression, and a note (`patched`, or "").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Credit<'a> {
+    pub name: &'a str,
+    pub version: &'a str,
+    pub licence: &'a str,
+    pub note: &'a str,
+}
+
+/// What the About page shows. The firmware gathers the values; the page
+/// adds the font credits of this build.
+#[derive(Clone, Copy, Debug)]
+pub struct About<'a> {
+    /// The firmware's name and version (`2026.44.0`).
+    pub firmware: &'a str,
+    pub version: &'a str,
+    /// The build ID: 12 hex digits, `+` when the tree had changes.
+    pub build: &'a str,
+    /// The pad's effective name (at most 40 bytes).
+    pub name: &'a str,
+    pub model: &'a str,
+    /// `RP2040` or `RP2350`.
+    pub chip: &'a str,
+    /// The board's unique ID, 16 lower-case hex digits.
+    pub uid: &'a str,
+    /// The input mode now, and every mode name the page can show.
+    pub mode: &'a str,
+    pub modes: &'a [&'a str],
+    /// The host has the pad (the main screen's `USB`).
+    pub usb: bool,
+    /// The control channel's version (`2.0`).
+    pub channel: &'a str,
+    /// The uptime, `h:mm:ss` ([`UPTIME_MAX`] at most).
+    pub uptime: &'a str,
+    /// The main libraries of the firmware.
+    pub code: &'a [Credit<'a>],
+    /// The thanks, one line each.
+    pub thanks: &'a [&'a str],
+}
+
+/// How the font must fit a pair's value on the label's row.
+#[derive(Clone, Copy, Debug)]
+enum Fit<'a> {
+    /// No need: the value wraps under the label when it does not fit.
+    Wrap,
+    /// Each of these.
+    Texts(&'a [&'a str]),
+    /// A pattern (`9`: any digit).
+    Pattern(&'a str),
+}
+
+/// One line of the page, before the wrap.
+#[derive(Clone, Copy, Debug)]
+enum Line<'a> {
+    Heading(&'a str),
+    Pair(&'a str, &'a str, Fit<'a>),
+    /// Text from the left edge.
+    Text(&'a str),
+    /// Text at the indent.
+    Indented(&'a str),
+}
+
+/// Calls `f` with each line of the page, in order.
+fn for_each_line<'a>(about: &About<'a>, mut f: impl FnMut(Line<'a>)) {
+    use Line::{Heading, Indented, Pair, Text};
+    f(Heading(FIRMWARE));
+    f(Pair(about.firmware, about.version, Fit::Wrap));
+    f(Pair(BUILD, about.build, Fit::Wrap));
+    f(Heading(DEVICE));
+    f(Pair(NAME, about.name, Fit::Wrap));
+    f(Pair(MODEL, about.model, Fit::Wrap));
+    f(Pair(CHIP, about.chip, Fit::Wrap));
+    f(Pair(UID, about.uid, Fit::Wrap));
+    f(Heading(NOW));
+    f(Pair(MODE, about.mode, Fit::Texts(about.modes)));
+    f(Pair(HOST, USB_VALUES[usize::from(!about.usb)], Fit::Texts(&USB_VALUES)));
+    f(Pair(CHANNEL, about.channel, Fit::Wrap));
+    f(Pair(UPTIME, about.uptime, Fit::Pattern(UPTIME_FIT)));
+    f(Heading(FONTS));
+    for font in crate::fonts::shipped() {
+        f(Text(font.credit));
+        f(Indented(font.licence));
+    }
+    f(Heading(CODE));
+    for c in about.code {
+        f(Pair(c.name, c.version, Fit::Wrap));
+        f(Indented(c.licence));
+        if !c.note.is_empty() {
+            f(Indented(c.note));
+        }
+    }
+    if !about.thanks.is_empty() {
+        f(Heading(THANKS));
+        for t in about.thanks {
+            f(Text(t));
+        }
+    }
+}
+
+/// The width of a [`Fit::Pattern`].
+fn pattern_width(font: &Font, pattern: &str) -> i32 {
+    let advance = |c: char| i32::from(font.glyph(c).glyph.advance);
+    let digit = ('0'..='9').map(advance).max().unwrap_or(0);
+    pattern.chars().map(|c| if c == '9' { digit } else { advance(c) }).sum()
+}
+
+/// Whether `label` and a value `w` wide fit on one row.
+fn pair_fits(font: &Font, label: &str, w: i32) -> bool {
+    ICON_X + font.width(label) + VALUE_GAP + w <= RIGHT
+}
+
+/// Whether a line fits `font` without a wrap where it must.
+fn line_fits(font: &Font, line: Line) -> bool {
+    match line {
+        Line::Heading(h) => ICON_X + font.width(h) + RULE_GAP + RULE_MIN <= RIGHT,
+        Line::Pair(label, value, fit) => match fit {
+            Fit::Wrap => true,
+            Fit::Texts(all) => {
+                pair_fits(font, label, font.width(value)) && all.iter().all(|v| pair_fits(font, label, font.width(v)))
+            }
+            Fit::Pattern(p) => pair_fits(font, label, pattern_width(font, p).max(font.width(value))),
+        },
+        Line::Text(_) | Line::Indented(_) => true,
+    }
+}
+
+/// Where the rows of the About page go.
+#[derive(Clone, Copy, Debug)]
+pub struct AboutLayout {
+    pub font: &'static Font,
+    /// The first row's content top, and the row pitch.
+    pub first: i32,
+    pub pitch: i32,
+    /// The ink of every row above and below the baseline.
+    pub up: i32,
+    pub down: i32,
+    /// The rows that show at once.
+    pub visible: usize,
+    /// Every line that must fit on one row does.
+    pub fits: bool,
+}
+
+/// The layout of the About page in `theme`: the first font of the theme
+/// (its small one, then Tiny8) in which every heading and every value
+/// that changes fits on its row (see the module's text). It does not
+/// depend on the values shown, only on [`About::modes`].
+pub fn about_layout(theme: &Theme, about: &About) -> AboutLayout {
+    let fits = |font: &Font| {
+        let mut ok = true;
+        for_each_line(about, |l| ok &= line_fits(font, l));
+        ok
+    };
+    let mut font = theme.small;
+    let mut ok = false;
+    for f in fonts(theme) {
+        font = f;
+        ok = fits(f);
+        if ok {
+            break;
+        }
+    }
+    let (up, down) = font.ink(LABEL_INK);
+    let content = up + down;
+    // Two blank rows between short rows (Tiny8), else one.
+    let pitch = content + if content < 7 { 2 } else { 1 };
+    let first = title_bar_h(theme) + 2;
+    let visible = usize::try_from((HEIGHT - first + pitch - content) / pitch).unwrap_or(0);
+    AboutLayout { font, first, pitch, up, down, visible, fits: ok && visible > 0 }
+}
+
+/// The part of `text` that fits in `width` in `font`, and the rest:
+/// the break at the last space, else after the last `-`, `/` or `,`,
+/// else at the last character that fits (at least one character).
+fn split<'a>(font: &Font, text: &'a str, width: i32) -> (&'a str, &'a str) {
+    let text = text.trim_start_matches(' ');
+    let mut w = 0;
+    let mut cut: Option<usize> = None;
+    for (i, c) in text.char_indices() {
+        let cw = i32::from(font.glyph(c).glyph.advance);
+        if w + cw > width {
+            let at = match cut {
+                Some(at) => at,
+                None if i == 0 => c.len_utf8(),
+                None => i,
+            };
+            let (a, b) = text.split_at(at);
+            return (a.trim_end_matches(' '), b.trim_start_matches(' '));
+        }
+        w += cw;
+        match c {
+            ' ' => cut = Some(i),
+            '-' | '/' | ',' => cut = Some(i + c.len_utf8()),
+            _ => {}
+        }
+    }
+    (text, "")
+}
+
+/// Calls `f` with each row of `text` wrapped to `width`.
+fn wrap<'a>(font: &Font, text: &'a str, width: i32, f: &mut impl FnMut(AboutRow<'a>), x: i32) {
+    let mut rest = text;
+    while !rest.trim_start_matches(' ').is_empty() {
+        let (row, next) = split(font, rest, width);
+        f(AboutRow { x, text: row, value: "", heading: false });
+        rest = next;
+    }
+}
+
+/// One row on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AboutRow<'a> {
+    /// The text's pen x.
+    pub x: i32,
+    pub text: &'a str,
+    /// At the right edge; "" for none.
+    pub value: &'a str,
+    /// A heading: a rule after the text.
+    pub heading: bool,
+}
+
+/// Calls `f` with each row of the page in `font`, in order.
+pub fn for_each_row<'a>(font: &Font, about: &About<'a>, mut f: impl FnMut(AboutRow<'a>)) {
+    for_each_line(about, |line| match line {
+        Line::Heading(h) => f(AboutRow { x: ICON_X, text: h, value: "", heading: true }),
+        Line::Pair(label, value, _) => {
+            if pair_fits(font, label, font.width(value)) {
+                f(AboutRow { x: ICON_X, text: label, value, heading: false });
+            } else {
+                // A long label (a library's name in an 8 px font) wraps too.
+                wrap(font, label, RIGHT - ICON_X, &mut f, ICON_X);
+                wrap(font, value, RIGHT - INDENT, &mut f, INDENT);
+            }
+        }
+        Line::Text(t) => wrap(font, t, RIGHT - ICON_X, &mut f, ICON_X),
+        Line::Indented(t) => wrap(font, t, RIGHT - INDENT, &mut f, INDENT),
+    });
+}
+
+/// What [`draw_about_page`] drew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AboutShown {
+    /// Every row fits (see [`AboutLayout::fits`]).
+    pub fits: bool,
+    /// All the rows of the page, and the first row shown.
+    pub rows: usize,
+    pub top: usize,
+    /// The last first row: the window shows the last row from there.
+    pub last_top: usize,
+}
+
+/// The About page: the bar with `title`, the rows from `top` (no further
+/// than the last full window), the scroll mark at the right. One pass
+/// over the rows: the ones outside the window are only measured.
+pub fn draw_about_page<D: Canvas>(
+    target: &mut D,
+    theme: &Theme,
+    title: Title,
+    about: &About,
+    top: usize,
+) -> Result<AboutShown, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    draw_title_bar(target, theme, title)?;
+    let l = about_layout(theme, about);
+    // The window before the row count is known: clamped after the pass,
+    // and drawn again only when `top` was past the end.
+    let rows = draw_window(target, &l, about, top)?;
+    let last_top = rows.saturating_sub(l.visible);
+    let shown = top.min(last_top);
+    if shown != top {
+        target.clear(BinaryColor::Off)?;
+        draw_title_bar(target, theme, title)?;
+        draw_window(target, &l, about, shown)?;
+    }
+    let r = Rows { first: l.first, pitch: l.pitch, fits: l.fits };
+    if rows > l.visible {
+        draw_scroll(target, &r, l.up + l.down, (rows, l.visible), shown)?;
+    }
+    Ok(AboutShown { fits: l.fits, rows, top: shown, last_top })
+}
+
+/// Draws the rows from `from` that the window shows; returns the count of
+/// all the rows.
+fn draw_window<D: Canvas>(target: &mut D, l: &AboutLayout, about: &About, from: usize) -> Result<usize, D::Error> {
+    let mut rows = 0;
+    let mut drawn: Result<(), D::Error> = Ok(());
+    for_each_row(l.font, about, |r| {
+        let k = rows;
+        rows += 1;
+        if k < from || k >= from + l.visible || drawn.is_err() {
+            return;
+        }
+        // `visible` is a few rows: the cast cannot overflow.
+        let y = l.first + (k - from) as i32 * l.pitch;
+        drawn = draw_row(target, l.font, &r, y + l.up);
+    });
+    drawn.map(|()| rows)
+}
+
+/// One row on `baseline`.
+fn draw_row<D: Canvas>(target: &mut D, font: &Font, r: &AboutRow, baseline: i32) -> Result<(), D::Error> {
+    let end = font.draw(target, r.text, Point::new(r.x, baseline), BinaryColor::On)?;
+    if r.heading {
+        let y = baseline - (font.cap_height() + 1) / 2;
+        hline(target, end + RULE_GAP, RIGHT - 1, y, BinaryColor::On)?;
+    }
+    if !r.value.is_empty() {
+        font.draw(target, r.value, Point::new(RIGHT - font.width(r.value), baseline), BinaryColor::On)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "about_tests.rs"]
+mod tests;
