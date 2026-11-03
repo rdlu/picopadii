@@ -1,0 +1,279 @@
+//! The config backup and restore (M4 part D) with pad-client against
+//! the firmware's own channel code, in the process: vpad's `Channel`
+//! (the config service on a RAM store) behind an `Ep0`, with no kernel
+//! modules. A backup, a factory reset, a restore, the same config hash;
+//! then another model, unsaved changes, a restore in batches, and a
+//! restore cut off halfway (the flash keeps the old config).
+
+use pad_client::{Backup, Client, Ep0, FlashState, RestoreError, RestoreOptions, TransportError};
+use pad_proto::Request;
+use pad_proto::envelope::id;
+use pad_proto::ep0::Setup;
+use pad_proto::msg::{SectionRef, SetProfile, status_flags};
+use pad_proto::pad_config::{
+    GlobalRecord, LedColours, LedPresetRecord, ProfileMetaRecord, Rgb, WireText, decode_section, encode_section,
+};
+use pad_proto::session::Seq;
+use pad_rp_host_tests::mode::Mode;
+use vpad::channel::Channel;
+use vpad::gadget::Shared;
+
+/// The EP0 of the virtual pad. `cut_at`: the transport dies at the
+/// Submit of this message ID, and every transfer after it fails.
+struct Dev {
+    ch: Channel,
+    cut_at: Option<u8>,
+    dead: bool,
+}
+
+impl Dev {
+    fn new(ch: &Channel) -> Self {
+        Self { ch: ch.clone(), cut_at: None, dead: false }
+    }
+}
+
+impl Ep0 for Dev {
+    fn control_in(&mut self, setup: Setup) -> Result<Vec<u8>, TransportError> {
+        if self.dead {
+            return Err(TransportError::Disconnected);
+        }
+        self.ch.control_in(&setup).ok_or(TransportError::Stall)
+    }
+
+    fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), TransportError> {
+        // A frame: the 8-byte header, then `[id, body]` (0x82, id < 24).
+        if self.dead || (self.cut_at.is_some() && data.get(9).copied() == self.cut_at) {
+            self.dead = true;
+            return Err(TransportError::Disconnected);
+        }
+        match self.ch.control_out(&setup, data) {
+            Some(true) => Ok(()),
+            Some(false) | None => Err(TransportError::Stall),
+        }
+    }
+
+    fn pause(&mut self) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+struct Session {
+    c: Client<Dev>,
+    info: pad_client::PadInfo,
+    seq: Seq,
+}
+
+fn session(ch: &Channel) -> Session {
+    let mut c = Client::new(Dev::new(ch));
+    let info = c.hello(0x4242).expect("Hello");
+    Session { c, info, seq: Seq::new(1000) }
+}
+
+fn boot() -> Channel {
+    Channel::start(Mode::Hid, true, *b"vpadbkup", Shared::default())
+}
+
+fn enc<R: pad_proto::pad_config::Record>(r: &R) -> Vec<u8> {
+    let mut b = [0u8; 1024];
+    let n = encode_section(r, &mut b).unwrap();
+    b[..n].to_vec()
+}
+
+impl Session {
+    fn read(&mut self, s: SectionRef) -> Vec<u8> {
+        self.c.get_section(&self.info, &mut self.seq, s).unwrap().bytes
+    }
+
+    fn hash(&mut self) -> u32 {
+        pad_client::config_hash(&self.c.read_config(&self.info, &mut self.seq).unwrap())
+    }
+
+    fn unsaved(&mut self) -> bool {
+        self.c.status().unwrap().flags & status_flags::UNSAVED != 0
+    }
+
+    /// Writes `sections` in one transaction and saves.
+    fn write_save(&mut self, sections: &[(SectionRef, Vec<u8>)]) {
+        let gen_now = self.c.status().unwrap().config_gen;
+        let s: Vec<(SectionRef, &[u8])> = sections.iter().map(|(r, b)| (*r, b.as_slice())).collect();
+        self.c.write(&self.info, &mut self.seq, gen_now, &s).unwrap();
+        self.c.save(&self.info, &mut self.seq, None).unwrap();
+    }
+
+    /// Profile slot `n`: slot 0's content, and the name `name`.
+    fn profile(&mut self, n: u8, name: &str) -> [(SectionRef, Vec<u8>); 2] {
+        let content = self.read(SectionRef::Profile(0));
+        let meta = ProfileMetaRecord { name: WireText::new(name), enabled: Some(true), ..Default::default() };
+        [(SectionRef::ProfileMeta(n), enc(&meta)), (SectionRef::Profile(n), content)]
+    }
+
+    /// The owner's kind of config: the globals changed (with a custom
+    /// LED preset as the colours), one preset, profiles in slots 2 and 5;
+    /// slot 2 active.
+    fn configure(&mut self) {
+        let mut g: GlobalRecord = decode_section(&self.read(SectionRef::Global)).unwrap();
+        g.fn_hold_ms = Some(4000);
+        g.led_colours = Some(LedColours::Custom(3));
+        let preset =
+            LedPresetRecord { name: WireText::new("blue"), pressed: Some(Rgb(0x00_20_40)), ..Default::default() };
+        let mut w = vec![(SectionRef::LedPreset(3), enc(&preset)), (SectionRef::Global, enc(&g))];
+        w.extend(self.profile(2, "Tekken"));
+        w.extend(self.profile(5, "Celeste"));
+        self.write_save(&w);
+        let req = Request::SetProfile(SetProfile { slot: 2, persist: false, confirm: None });
+        self.c.call(self.info.token, &mut self.seq, &req).unwrap();
+        assert!(!self.unsaved());
+    }
+
+    /// `FactoryReset` (pad-client asks for the confirm token first);
+    /// the virtual pad boots again from the empty store, and the host
+    /// says `Hello` again.
+    fn factory_reset(mut self, ch: &Channel) -> Session {
+        let r = self.c.factory_reset(&self.info, &mut self.seq).unwrap();
+        assert!(matches!(r, pad_client::Restarted::Done(Some(pad_proto::Effect::Reenumerates))), "{r:?}");
+        session(ch)
+    }
+}
+
+fn no_progress() -> impl FnMut(pad_client::Progress) {
+    |_| {}
+}
+
+#[test]
+fn backup_factory_reset_restore_gives_the_same_hash() {
+    let ch = boot();
+    let mut s = session(&ch);
+    let factory = s.hash();
+    s.configure();
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    assert_eq!(b.model_id, s.info.model_id);
+    assert_ne!(b.config_hash, factory);
+    let refs: Vec<SectionRef> = b.sections.iter().map(|x| x.section).collect();
+    use SectionRef::*;
+    assert_eq!(
+        refs,
+        [Global, ProfileMeta(0), ProfileMeta(2), ProfileMeta(5), Profile(0), Profile(2), Profile(5), LedPreset(3)]
+    );
+    // The file, both ways.
+    let file = b.to_bytes();
+    let b = Backup::from_bytes(&file).unwrap();
+
+    let mut s = s.factory_reset(&ch);
+    assert_eq!(s.hash(), factory, "the factory reset");
+
+    let mut steps = Vec::new();
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut |p| steps.push(p)).unwrap();
+    assert_eq!(r.batches, 1, "all or nothing");
+    assert_eq!(r.config_hash, b.config_hash);
+    assert_eq!(r.switched_from, None);
+    assert!(r.cleared_profiles.is_empty() && r.cleared_presets.is_empty());
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    assert!(!s.unsaved(), "saved");
+    assert_eq!(s.hash(), b.config_hash);
+    // From the flash: RAM again from it.
+    s.c.revert(&s.info, &mut s.seq).unwrap();
+    assert_eq!(s.hash(), b.config_hash, "the flash holds the restored config");
+}
+
+#[test]
+fn a_restore_clears_the_slots_and_presets_that_the_backup_lacks() {
+    let ch = boot();
+    let mut s = session(&ch);
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap(); // the factory config
+    s.configure(); // slot 2 active, slots 2 and 5, preset 3
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert_eq!(r.switched_from, Some(2), "the active slot is not in the backup");
+    assert_eq!(r.cleared_profiles, [2, 5]);
+    assert_eq!(r.cleared_presets, [3]);
+    assert_eq!(s.c.status().unwrap().profile, 0);
+    s.c.revert(&s.info, &mut s.seq).unwrap();
+    assert_eq!(s.hash(), b.config_hash);
+}
+
+#[test]
+fn another_model_is_refused_unless_allowed() {
+    let ch = boot();
+    let mut s = session(&ch);
+    s.configure();
+    let mut b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    let mut s = s.factory_reset(&ch);
+    let before = s.hash();
+    b.model_id = "haute42-s13".into();
+    let e = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
+    assert!(matches!(e, RestoreError::OtherModel { .. }), "{e}");
+    assert_eq!(e.flash(), FlashState::Old);
+    assert_eq!(s.hash(), before, "nothing was written");
+    // Allowed: the sections are valid for this model, so the pad takes them.
+    let opts = RestoreOptions { other_model: true, ..Default::default() };
+    let r = s.c.restore(&s.info, &mut s.seq, &b, opts, &mut no_progress()).unwrap();
+    assert!(r.other_model);
+    assert_eq!(s.hash(), b.config_hash);
+}
+
+#[test]
+fn unsaved_changes_are_never_overwritten() {
+    let ch = boot();
+    let mut s = session(&ch);
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    let gen_now = s.c.status().unwrap().config_gen;
+    let w = s.profile(4, "unsaved");
+    let w: Vec<(SectionRef, &[u8])> = w.iter().map(|(r, b)| (*r, b.as_slice())).collect();
+    s.c.write(&s.info, &mut s.seq, gen_now, &w).unwrap();
+    let e = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
+    assert!(matches!(e, RestoreError::Unsaved), "{e}");
+    assert!(s.unsaved(), "the change is still there");
+}
+
+#[test]
+fn a_large_config_restores_in_batches_only_when_allowed() {
+    let ch = boot();
+    let mut s = session(&ch);
+    // Slots 1..=10: 20 unsaved sections, more than the pad holds before
+    // a save (16). Written in two saves.
+    for group in [1..=5u8, 6..=10] {
+        let w: Vec<_> = group.flat_map(|n| s.profile(n, &format!("P{n}"))).collect();
+        s.write_save(&w);
+    }
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    let mut s = s.factory_reset(&ch);
+    let factory = s.hash();
+    let e = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
+    assert!(matches!(e, RestoreError::NeedsBatches(2)), "{e}");
+    assert_eq!(s.hash(), factory, "nothing was written");
+    let opts = RestoreOptions { batches: true, ..Default::default() };
+    let r = s.c.restore(&s.info, &mut s.seq, &b, opts, &mut no_progress()).unwrap();
+    assert_eq!(r.batches, 2);
+    s.c.revert(&s.info, &mut s.seq).unwrap();
+    assert_eq!(s.hash(), b.config_hash);
+}
+
+/// The transport dies at a `Put`, at the `Apply` and at the `Save`: each
+/// time the flash keeps the old config, and a `Revert` (or a restart)
+/// brings it back.
+#[test]
+fn a_restore_cut_off_halfway_leaves_the_old_config_in_the_flash() {
+    let ch = boot();
+    let mut s = session(&ch);
+    s.configure();
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    let s = s.factory_reset(&ch);
+    drop(s);
+    for at in [id::PUT, id::APPLY, id::SAVE] {
+        let mut s = session(&ch);
+        let old = s.hash();
+        s.c.dev.cut_at = Some(at);
+        let e = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
+        match (&e, at) {
+            (RestoreError::Failed { flash: FlashState::Old, reverted: false, .. }, id::PUT | id::APPLY) => {}
+            // The Save did not reach the pad, but the restore cannot know.
+            (RestoreError::Failed { flash: FlashState::Unknown, .. }, id::SAVE) => {}
+            _ => panic!("cut at {at}: {e}"),
+        }
+        // A new host session: RAM can hold the write (cut at the Save),
+        // the flash does not.
+        let mut s = session(&ch);
+        assert_eq!(s.unsaved(), at == id::SAVE, "cut at {at}");
+        s.c.revert(&s.info, &mut s.seq).unwrap();
+        assert_eq!(s.hash(), old, "cut at {at}: the flash keeps the old config");
+    }
+}

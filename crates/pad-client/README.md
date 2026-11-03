@@ -11,6 +11,18 @@ Every host tool uses it, so the EP0 flow is written one time.
 - `verdict`: the probe policy. A pure function of the identity, the
   vendor interface and the serial number. The host reads these inputs
   its own way.
+- `Backup` (`backup.rs`): the config backup file. A CBOR map with the
+  board, the model, the firmware build, the config hash and the config
+  sections as `GetSection` gives them. The spec is `config-backup.cddl`;
+  the golden fixture is `tests/fixtures/config-backup-v1.cbor`.
+  `Backup::from_bytes` checks the magic, the format and the hash.
+- `Client::backup`, `Client::restore` (`restore.rs`): read the config
+  into a `Backup`; write one back in one transaction (batches only when
+  `RestoreOptions::batches` allows them), read it back, compare the
+  config hash, then `Save`, or `Revert` on a failure. `RestoreError`
+  says what the flash holds (`FlashState`). `restore::plan` is the pure
+  batch plan. `Client::factory_reset` sends `FactoryReset` with the
+  pad's confirm token.
 - `ClientError`, `TransportError`: typed errors. Each kind is an enum
   variant, with a stable name from `kind()`, so a host can report it as
   data.
@@ -34,5 +46,7 @@ Every host tool uses it, so the EP0 flow is written one time.
 ## Tests
 
 `cargo test -p pad-client`: a scripted `Ep0` against pad-proto's golden
-fixtures (`../pad-proto/tests/fixtures`), and the probe policy rule by
-rule.
+fixtures (`../pad-proto/tests/fixtures`), the probe policy rule by
+rule, and the config backup file against its golden fixture and the
+CDDL. The restore runs against the firmware's channel code in a host
+tool's tests (the virtual pad).

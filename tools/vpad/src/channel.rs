@@ -8,8 +8,9 @@
 //! vendor interface's OUT endpoint, and sends what [`Channel::next_in`]
 //! gives on the IN endpoint. The settings start as a new pad's (an empty
 //! store) and go when `vpad` exits. A request that restarts the pad
-//! (`SetMode`, `Restart`, `FactoryReset`) is answered and logged; the
-//! virtual pad does not restart.
+//! (`SetMode`, `Restart`) is answered and logged; the virtual pad does
+//! not restart. A `FactoryReset` boots the config again from the empty
+//! store, with no re-enumeration.
 
 use crate::gadget::Shared;
 use crate::pad::Pad;

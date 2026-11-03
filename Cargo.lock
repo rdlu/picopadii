@@ -1090,6 +1090,8 @@ dependencies = [
 name = "pad-client"
 version = "2026.44.0"
 dependencies = [
+ "cddl",
+ "minicbor",
  "pad-proto",
 ]
 
@@ -1814,6 +1816,7 @@ dependencies = [
  "embedded-storage-async",
  "libc",
  "pad-boards",
+ "pad-client",
  "pad-config",
  "pad-core",
  "pad-identity",

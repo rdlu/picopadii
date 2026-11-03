@@ -1,0 +1,38 @@
+; The config backup file, format 1 (design §8.12). CDDL, RFC 8610.
+; The Rust code in src/backup.rs is the source of truth; the tests check
+; the golden fixture tests/fixtures/config-backup-v1.cbor against this
+; file. `section-ref`, `u16`, `u32` and `extra` are the rules of
+; pad-proto's CDDL: validate against both files, joined.
+;
+; A config backup holds the config sections that the channel reads and
+; writes, as GetSection gives them. It is not a flash backup.
+;
+; The config hash (field 6) is the CRC-32 (pad-config's) of the
+; preferred CBOR encoding (RFC 8949 §4.1) of field 7, with the sections
+; in the canonical order: by the section code, then by the slot. A
+; reader encodes the sections again to check it.
+;
+; A reader skips a field index that it does not know (`extra`). A new
+; field gets a new index; a change that an older reader cannot skip
+; gets a new format number.
+
+config-backup = {
+  0: "PADP config",        ; what the file is
+  1: 1,                    ; the format
+  2: tstr,                 ; the board's ID (Hello's board)
+  3: tstr,                 ; the model's ID (Hello's model_id)
+  4: u32,                  ; the model data's CRC-32 (Hello's model_hash): information
+  5: tstr,                 ; the firmware build (Hello's build_id): information
+  6: u32,                  ; the config hash
+  7: [* backup-section],   ; the sections, in the canonical order
+  extra
+}
+
+; Only [0] global, [1, n] a slot's name and flag, [2, n] a slot's
+; content and [6, n] a custom LED preset. Not the game slot (RAM only),
+; the model data (read only) or the model ID (fixed by the build).
+backup-section = {
+  0: section-ref,
+  1: bstr,                 ; pad-config's record, as GetSection gives it
+  extra
+}

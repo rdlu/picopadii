@@ -25,7 +25,8 @@
 //!   the pad.
 //! - No OLED and no LEDs: a banner is a log line, the screen's and the
 //!   lights' inputs are not made. A restart, BOOTSEL and the BOOTSEL hotkey
-//!   are logged, not done.
+//!   are logged, not done. A factory reset boots the config again from
+//!   the empty store, with no re-enumeration ([`Pad::reboot`]).
 
 use crate::channel::{Lock, RamFlash, RamStore, random};
 use pad_config::MAX_PROFILES;
@@ -348,11 +349,26 @@ impl Pad {
                 After::Nothing => {}
                 After::Restart(m) => eprintln!("vpad: channel: restart in {} asked (not done)", m.name()),
                 After::Bootsel => eprintln!("vpad: channel: BOOTSEL asked (not done)"),
-                After::Reboot => eprintln!("vpad: channel: reboot asked (not done)"),
+                After::Reboot => self.reboot(),
             }
             self.hello.publish(&self.lock, &self.env, &self.info, &self.cfg);
             channel::publish(&self.lock, &mut self.svc, &self.cfg, &self.env, self.layer.is_open());
         }
+    }
+
+    /// The factory reset's reboot, on the store it formatted: core 1's
+    /// config, the slot index and the layer again, as at a power-on. The
+    /// virtual pad stays on the bus, so the host's session and the reply
+    /// cache stay (the pad's re-enumeration drops them); a host sends
+    /// `Hello` again as after a real reset.
+    fn reboot(&mut self) {
+        eprintln!("vpad: channel: factory reset: the config boots again from the empty store (no re-enumeration)");
+        self.cfg = block_on(config::boot(&mut self.flash.0, &MODEL, None)).config;
+        *self.svc = Service::new(random());
+        block_on(self.svc.boot(&mut self.flash, &self.env));
+        self.layer = Layer::new();
+        self.watch = Watch::of(&self.svc, &self.cfg, false);
+        self.post();
     }
 
     /// A new runtime for core 0, and the actions the events name

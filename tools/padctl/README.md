@@ -21,6 +21,9 @@ mise run pad:preset-put 0 name=Test colours=all:#202020   # padctl preset put 0 
 mise run pad:preset-clear 0                # padctl preset clear 0
 cargo run -q -p padctl -- save [--force]   # save the RAM config to the flash
 cargo run -q -p padctl -- revert           # drop every unsaved change
+mise run pad:config-backup                 # padctl backup FILE: the config backup (only reads)
+mise run pad:config-restore FILE           # padctl restore FILE: write, check, save (the owner's OK)
+cargo run -q -p padctl -- factory-reset --yes   # erase the config storage (the owner's OK)
 ```
 
 ## Status and the mode
@@ -280,6 +283,40 @@ padctl choices rumble-effects
 ```
 
 
+## The config backup and restore
+
+A **config backup** is a file with every config section that the
+channel gives: the global settings, each profile slot (its name and
+cycle flag, its content), and each custom LED preset. It is **not** the
+flash backup of `mise run pad:backup` (picotool, the whole 2 MB flash,
+in BOOTSEL). pad-client does the work (`Client::backup`,
+`Client::restore`; design §8.12); padctl keeps the file and the text.
+
+| Command | What it does |
+|---|---|
+| `backup FILE` | reads the config as the pad runs it (RAM: unsaved changes too, with a note) into a new FILE. padctl never overwrites a file. Only reads |
+| `restore FILE` | checks FILE (the format, the config hash), then writes it in one transaction, reads the whole config back, compares the config hash, and saves. A failure before the save sends `Revert`: the flash keeps the old config |
+| `restore FILE --other-model` | allows a backup of another board or model; the pad's checks still refuse a section that does not fit |
+| `restore FILE --batches` | allows a config too large for one transaction (more than about 8 profile slots, or many presets): in parts, with a save after each. Not all or nothing |
+| `restore FILE --force` | saves over a record from a newer firmware (a `302`) |
+| `factory-reset --yes` | `FactoryReset` with the pad's confirm token: the config storage is erased, and the pad restarts with the factory config |
+
+Not in the file: the game slot (RAM only), the model data and the
+model ID (part of the firmware build; the file records the model ID),
+and the runtime state (the active slot, the mode, the unsaved marks).
+The restore refuses a pad with unsaved changes: `padctl save` or
+`padctl revert` first. It clears the profile slots and the presets that
+the backup does not have. If the active slot is one of them, it
+switches to slot 0 first.
+
+```sh
+padctl backup ~/s16-config.cbor
+padctl factory-reset --yes
+padctl restore ~/s16-config.cbor
+```
+
+The file is CBOR; its spec is pad-client's `config-backup.cddl`.
+
 ## The custom LED presets
 
 A preset is a section of its own per slot (0–15): a name, a colour per
@@ -324,6 +361,10 @@ padctl preset put 0 pressed=#FFFFFF
 padctl preset get 0
 padctl preset clear 0
 ```
+
+The config backup and restore are tested in pad-client (the file, the
+plan) and in vpad (`tests/config_backup.rs`: the firmware's channel
+code, a backup, a factory reset, a restore, the same hash).
 
 The host tests (`cargo test -p padctl`, part of `mise run check`) run
 the client on a scripted EP0 against pad-proto's golden fixtures, and

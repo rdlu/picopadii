@@ -1,0 +1,350 @@
+//! The config backup file (M4 part D, design §8.12): every config
+//! section that the channel gives, in one CBOR file, with what the
+//! restore checks. The spec is `config-backup.cddl` (next to this
+//! crate's `Cargo.toml`); the golden fixture is
+//! `tests/fixtures/config-backup-v1.cbor`.
+//!
+//! A config backup is not a flash backup: it holds the config sections
+//! only, as the channel reads and writes them, and a restore goes
+//! through the pad's own checks.
+//!
+//! **The config hash** is the CRC-32 of the preferred CBOR encoding
+//! (RFC 8949 §4.1: definite lengths, shortest integers) of the sections
+//! array, in the canonical order ([`canonical_order`]). The file keeps
+//! it; [`config_hash`] computes it again from the sections, so a host
+//! that encodes the file another way gets the same hash.
+
+use pad_proto::crc32;
+use pad_proto::msg::SectionRef;
+use std::fmt;
+
+/// The first field of the file: what it is.
+pub const MAGIC: &str = "PADP config";
+/// The format version that this crate writes and reads.
+pub const FORMAT: u16 = 1;
+/// The CDDL spec of the file. Its `section-ref` rule is pad-proto's
+/// ([`pad_proto::CDDL`]): validate against both, joined.
+pub const CDDL: &str = include_str!("../config-backup.cddl");
+
+/// One config section: its reference and its bytes, as `GetSection`
+/// gives them (a pad-config record).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Section {
+    pub section: SectionRef,
+    pub bytes: Vec<u8>,
+}
+
+/// A config backup: the pad's config sections and what the restore
+/// checks against the target pad.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Backup {
+    /// The board's ID (Hello's `board`).
+    pub board: String,
+    /// The model's ID (Hello's `model_id`). The restore refuses another
+    /// model unless the host asks for it.
+    pub model_id: String,
+    /// The CRC-32 of the model data (Hello's `model_hash`). Information:
+    /// another firmware can change the model data of the same model.
+    pub model_hash: u32,
+    /// The firmware build that wrote the sections (Hello's `build_id`).
+    /// Information only.
+    pub build_id: String,
+    /// [`config_hash`] of `sections`.
+    pub config_hash: u32,
+    /// The sections, in the canonical order.
+    pub sections: Vec<Section>,
+}
+
+/// Why a file is not a config backup that this crate can use.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum FileError {
+    /// The bytes are not the CBOR of the spec: the byte offset and what
+    /// the decoder said (debug text, not stable).
+    Decode { at: usize, what: String },
+    /// The first field is not [`MAGIC`].
+    Magic,
+    /// Another format version: the file's.
+    Format(u64),
+    /// A field that the format needs is not there: its index.
+    Missing(u8),
+    /// A section that a backup cannot hold (the game slot, the model
+    /// data, the model ID), or one that is there two times.
+    BadSection(SectionRef),
+    /// The sections do not give the file's config hash: the file is
+    /// damaged.
+    Hash { file: u32, sections: u32 },
+}
+
+impl FileError {
+    /// A stable name for each kind.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Decode { .. } => "decode",
+            Self::Magic => "magic",
+            Self::Format(_) => "format",
+            Self::Missing(_) => "missing",
+            Self::BadSection(_) => "bad_section",
+            Self::Hash { .. } => "hash",
+        }
+    }
+}
+
+impl fmt::Display for FileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Decode { at, what } => write!(f, "not a config backup: CBOR at byte {at}: {what}"),
+            Self::Magic => write!(f, "not a config backup: the first field is not {MAGIC:?}"),
+            Self::Format(v) => write!(f, "config backup format {v}; this tool reads format {FORMAT}"),
+            Self::Missing(i) => write!(f, "the config backup has no field {i}"),
+            Self::BadSection(s) => {
+                write!(f, "the config backup holds {s:?}, which a backup cannot hold or holds twice")
+            }
+            Self::Hash { file, sections } => {
+                write!(f, "the config backup is damaged: its hash is {file:#010x}, its sections give {sections:#010x}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FileError {}
+
+/// The field indexes of the file's map.
+mod field {
+    pub const MAGIC: u8 = 0;
+    pub const FORMAT: u8 = 1;
+    pub const BOARD: u8 = 2;
+    pub const MODEL_ID: u8 = 3;
+    pub const MODEL_HASH: u8 = 4;
+    pub const BUILD_ID: u8 = 5;
+    pub const CONFIG_HASH: u8 = 6;
+    pub const SECTIONS: u8 = 7;
+}
+
+/// A section's place in the canonical order: by code, then by slot.
+/// `None`: a section that a backup does not hold.
+pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
+    match s {
+        SectionRef::Global => Some((0, 0)),
+        SectionRef::ProfileMeta(n) => Some((1, n)),
+        SectionRef::Profile(n) => Some((2, n)),
+        SectionRef::LedPreset(n) => Some((6, n)),
+        // RAM only, read only, and fixed by the build (design §8.12).
+        SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => None,
+    }
+}
+
+/// A section that a backup holds.
+pub fn in_backup(s: SectionRef) -> bool {
+    canonical_order(s).is_some()
+}
+
+type Enc = minicbor::Encoder<Vec<u8>>;
+
+/// A write to a `Vec` cannot fail (`Infallible`), and the values here
+/// (integers, text, bytes, pad-proto's derived `SectionRef`) make no
+/// other encode error.
+fn done<T>(r: Result<T, minicbor::encode::Error<core::convert::Infallible>>) -> T {
+    r.expect("a write to a Vec cannot fail, and these values make no other encode error")
+}
+
+fn encode_sections(e: &mut Enc, sections: &[Section]) {
+    done(e.array(sections.len() as u64));
+    for s in sections {
+        done(e.map(2));
+        done(e.u8(0));
+        done(e.encode(s.section));
+        done(e.u8(1));
+        done(e.bytes(&s.bytes));
+    }
+}
+
+/// The config hash of `sections`: the CRC-32 of their array's preferred
+/// CBOR encoding, in the order given.
+pub fn config_hash(sections: &[Section]) -> u32 {
+    let mut e = Enc::new(Vec::new());
+    encode_sections(&mut e, sections);
+    crc32(e.writer())
+}
+
+/// Sorts `sections` into the canonical order. Sections that a backup
+/// does not hold go last.
+pub fn sort_canonical(sections: &mut [Section]) {
+    sections.sort_by_key(|s| canonical_order(s.section).unwrap_or((u8::MAX, u8::MAX)));
+}
+
+impl Backup {
+    /// A backup of `sections` (sorted here) with their config hash.
+    pub fn new(board: &str, model_id: &str, model_hash: u32, build_id: &str, mut sections: Vec<Section>) -> Self {
+        sort_canonical(&mut sections);
+        Self {
+            board: board.into(),
+            model_id: model_id.into(),
+            model_hash,
+            build_id: build_id.into(),
+            config_hash: config_hash(&sections),
+            sections,
+        }
+    }
+
+    /// The file's bytes (preferred CBOR, fields in index order).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut e = Enc::new(Vec::new());
+        done(e.map(8));
+        done(e.u8(field::MAGIC));
+        done(e.str(MAGIC));
+        done(e.u8(field::FORMAT));
+        done(e.u16(FORMAT));
+        done(e.u8(field::BOARD));
+        done(e.str(&self.board));
+        done(e.u8(field::MODEL_ID));
+        done(e.str(&self.model_id));
+        done(e.u8(field::MODEL_HASH));
+        done(e.u32(self.model_hash));
+        done(e.u8(field::BUILD_ID));
+        done(e.str(&self.build_id));
+        done(e.u8(field::CONFIG_HASH));
+        done(e.u32(self.config_hash));
+        done(e.u8(field::SECTIONS));
+        encode_sections(&mut e, &self.sections);
+        e.into_writer()
+    }
+
+    /// Reads a file and checks it: the magic, the format, every field
+    /// it needs, the sections (each one a backup can hold, once, in any
+    /// order: sorted here), and the config hash. A field index that this
+    /// format does not know is skipped (a later minor change).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, FileError> {
+        let mut d = minicbor::Decoder::new(bytes);
+        let bad = |d: &minicbor::Decoder<'_>, e: minicbor::decode::Error| FileError::Decode {
+            at: d.position(),
+            what: e.to_string(),
+        };
+        let n = d
+            .map()
+            .map_err(|e| bad(&d, e))?
+            .ok_or(FileError::Decode { at: 0, what: "an indefinite-length map".into() })?;
+        let (mut magic, mut format, mut board, mut model_id) = (None, None, None, None);
+        let (mut model_hash, mut build_id, mut hash, mut sections) = (None, None, None, None);
+        for _ in 0..n {
+            let key = d.u64().map_err(|e| bad(&d, e))?;
+            match key {
+                0 => magic = Some(d.str().map_err(|e| bad(&d, e))? == MAGIC),
+                1 => format = Some(d.u64().map_err(|e| bad(&d, e))?),
+                2 => board = Some(d.str().map_err(|e| bad(&d, e))?.to_string()),
+                3 => model_id = Some(d.str().map_err(|e| bad(&d, e))?.to_string()),
+                4 => model_hash = Some(d.u32().map_err(|e| bad(&d, e))?),
+                5 => build_id = Some(d.str().map_err(|e| bad(&d, e))?.to_string()),
+                6 => hash = Some(d.u32().map_err(|e| bad(&d, e))?),
+                7 => sections = Some(decode_sections(&mut d)?),
+                _ => d.skip().map_err(|e| bad(&d, e))?,
+            }
+        }
+        if d.position() != bytes.len() {
+            return Err(FileError::Decode { at: d.position(), what: "bytes after the map".into() });
+        }
+        match magic {
+            Some(true) => {}
+            Some(false) => return Err(FileError::Magic),
+            None => return Err(FileError::Missing(field::MAGIC)),
+        }
+        let format = format.ok_or(FileError::Missing(field::FORMAT))?;
+        if format != u64::from(FORMAT) {
+            return Err(FileError::Format(format));
+        }
+        let mut sections = sections.ok_or(FileError::Missing(field::SECTIONS))?;
+        sort_canonical(&mut sections);
+        for w in sections.windows(2) {
+            if w[0].section == w[1].section {
+                return Err(FileError::BadSection(w[0].section));
+            }
+        }
+        let file = hash.ok_or(FileError::Missing(field::CONFIG_HASH))?;
+        let got = config_hash(&sections);
+        if got != file {
+            return Err(FileError::Hash { file, sections: got });
+        }
+        Ok(Self {
+            board: board.ok_or(FileError::Missing(field::BOARD))?,
+            model_id: model_id.ok_or(FileError::Missing(field::MODEL_ID))?,
+            model_hash: model_hash.ok_or(FileError::Missing(field::MODEL_HASH))?,
+            build_id: build_id.ok_or(FileError::Missing(field::BUILD_ID))?,
+            config_hash: file,
+            sections,
+        })
+    }
+
+    /// The section `s`, if the backup holds it.
+    pub fn section(&self, s: SectionRef) -> Option<&[u8]> {
+        self.sections.iter().find(|x| x.section == s).map(|x| x.bytes.as_slice())
+    }
+}
+
+fn decode_sections(d: &mut minicbor::Decoder<'_>) -> Result<Vec<Section>, FileError> {
+    let bad = |d: &minicbor::Decoder<'_>, e: minicbor::decode::Error| FileError::Decode {
+        at: d.position(),
+        what: e.to_string(),
+    };
+    let n = d
+        .array()
+        .map_err(|e| bad(d, e))?
+        .ok_or(FileError::Decode { at: d.position(), what: "an indefinite-length array".into() })?;
+    let mut out = Vec::new();
+    for _ in 0..n {
+        let m = d
+            .map()
+            .map_err(|e| bad(d, e))?
+            .ok_or(FileError::Decode { at: d.position(), what: "an indefinite-length map".into() })?;
+        let (mut section, mut bytes) = (None, None);
+        for _ in 0..m {
+            match d.u64().map_err(|e| bad(d, e))? {
+                0 => section = Some(d.decode::<SectionRef>().map_err(|e| bad(d, e))?),
+                1 => bytes = Some(d.bytes().map_err(|e| bad(d, e))?.to_vec()),
+                _ => d.skip().map_err(|e| bad(d, e))?,
+            }
+        }
+        let section = section.ok_or(FileError::Missing(0))?;
+        if !in_backup(section) {
+            return Err(FileError::BadSection(section));
+        }
+        out.push(Section { section, bytes: bytes.ok_or(FileError::Missing(1))? });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_canonical_order_is_by_code_then_slot() {
+        let mut s: Vec<Section> = [
+            SectionRef::LedPreset(0),
+            SectionRef::Profile(1),
+            SectionRef::ProfileMeta(3),
+            SectionRef::Global,
+            SectionRef::ProfileMeta(1),
+        ]
+        .into_iter()
+        .map(|section| Section { section, bytes: vec![0xA0] })
+        .collect();
+        sort_canonical(&mut s);
+        let order: Vec<_> = s.iter().map(|s| s.section).collect();
+        assert_eq!(
+            order,
+            [
+                SectionRef::Global,
+                SectionRef::ProfileMeta(1),
+                SectionRef::ProfileMeta(3),
+                SectionRef::Profile(1),
+                SectionRef::LedPreset(0)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_backup_never_holds_the_runtime_sections() {
+        for s in [SectionRef::GameSlot, SectionRef::Model, SectionRef::ModelId] {
+            assert!(!in_backup(s), "{s:?}");
+        }
+    }
+}

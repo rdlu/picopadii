@@ -33,9 +33,9 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::{
-    Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, Hello,
-    HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put, Restart,
-    RestartTarget, Revert, Save, SectionRef, SetMode,
+    Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, FactoryReset,
+    Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
+    Restart, RestartTarget, Revert, Save, SectionRef, SetMode,
 };
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -307,23 +307,55 @@ impl<T: Ep0> Client<T> {
             return Err(ClientError::NoCap(cap));
         }
         let s = seq.next();
-        let header = Header::request(info.token, s);
         let frame = restart_frame(info.token, s, into);
-        self.submit(&frame)?;
+        self.leave_bus(info.token, s, &frame, id::RESTART)
+    }
+
+    /// `FactoryReset`: the first request gets `305` and a confirm token,
+    /// the second (with it) erases the config storage, and the pad
+    /// restarts with the factory config. A Collect that fails after the
+    /// second Submit may only mean the pad was faster.
+    pub fn factory_reset(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Restarted, ClientError> {
+        if !info.has(Cap::FactoryReset) {
+            return Err(ClientError::NoCap(Cap::FactoryReset));
+        }
+        let ask = Request::FactoryReset(FactoryReset { confirm_token: None });
+        let token = match self.call(info.token, seq, &ask) {
+            Err(ClientError::Refused(e)) if e.code() == Some(Code::ConfirmNeeded) => e.confirm_token,
+            Err(e) => return Err(e),
+            Ok(f) => return Err(unexpected("FactoryReset without a token", &decode_reply_frame(&f))),
+        };
+        let Some(token) = token else {
+            return Err(ProtocolError::Unexpected { to: "FactoryReset".into(), got: "305 with no token".into() }.into());
+        };
+        let s = seq.next();
+        let mut b = [0u8; MAX_FRAME_LEN];
+        let n = Request::FactoryReset(FactoryReset { confirm_token: Some(token) })
+            .to_frame(Header::request(info.token, s), &mut b)
+            .map_err(|_| ProtocolError::Encode { id: id::FACTORY_RESET })?;
+        self.leave_bus(info.token, s, &b[..n], id::FACTORY_RESET)
+    }
+
+    /// Submits `frame` (message `msg`, seq `s`) of a request after which
+    /// the pad leaves the bus, and collects its reply. A failed Collect
+    /// is [`Restarted::Unconfirmed`].
+    fn leave_bus(&mut self, token: u32, s: u16, frame: &[u8], msg: u8) -> Result<Restarted, ClientError> {
+        let header = Header::request(token, s);
+        self.submit(frame)?;
         for _ in 0..TRIES {
             let got = match self.dev.control_in(setup_in(Ep0Op::Collect { seq: s })) {
                 Ok(f) => f,
                 Err(e) => return Ok(Restarted::Unconfirmed(e)),
             };
-            match parse_collected(&got, &header, id::RESTART)? {
+            match parse_collected(&got, &header, msg)? {
                 Collected::Pending => self.dev.pause(),
                 Collected::NotOurs => {
-                    self.submit(&frame)?;
+                    self.submit(frame)?;
                 }
                 Collected::Done(effect) => return Ok(Restarted::Done(effect)),
             }
         }
-        Err(ProtocolError::NoReply { id: id::RESTART, seq: s }.into())
+        Err(ProtocolError::NoReply { id: msg, seq: s }.into())
     }
 
     /// Submits `req` with `token` and the next seq, and collects the

@@ -32,6 +32,11 @@ only, and its serial number is the passive mark `PADP`
 `ListProfiles` on EP0); `channel_hid` checks the vendor interface;
 `channel_xinput_plus` checks XInput++: xpad on interface 0 only, no
 driver on interface 1, the channel, then a press through xpad.
+`config_backup` needs no kernel module: it runs pad-client's config
+backup and restore against the same channel code in the process
+(`Channel` behind an `Ep0`): a backup, a factory reset, a restore, the
+same config hash; another model, unsaved changes, two batches, and a
+restore cut off halfway.
 
 ## Set up (each boot)
 
@@ -244,8 +249,10 @@ example Steam) can also hide the events.
 - `vpad` sends a report each time the host polls, not only on change.
 - The channel: a refused `Submit` on EP0 is logged, not stalled
   (`raw_gadget` acks the status stage with the data). A request that
-  restarts the pad (`SetMode`, `Restart`, `FactoryReset`) is answered and
-  logged; the virtual pad does not restart.
+  restarts the pad (`SetMode`, `Restart`) is answered and logged; the
+  virtual pad does not restart. After a `FactoryReset` the config boots
+  again from the empty store, but the device stays on the bus: the
+  session stays (the pad's re-enumeration drops it).
 - The pad's keys: one thread does the work of both cores, a pass each
   millisecond (the pad scans each 50 µs). The input events of a pass go
   into the ring in that pass, so their `queued_us` is 0. The USB buttons

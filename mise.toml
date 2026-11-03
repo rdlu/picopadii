@@ -258,6 +258,35 @@ done
 echo "the pad did not answer Hello within 30 s (learn mode, or another firmware?)"
 '''
 
+# The config backup over the channel (padctl backup/restore, design
+# §8.12): the config sections only, while the pad runs. Not pad:backup
+# and pad:restore above, which copy the whole flash in BOOTSEL.
+[tasks."pad:config-backup"]
+description = "Save the config of the pad running this firmware (global, profiles, LED presets) to a new file in the backups folder (padctl backup; read-only). Not the flash backup of pad:backup"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "{{vars.backups}}"
+cargo run -q -p padctl -- backup "{{vars.backups}}/s16-config-$(date +%Y%m%d-%H%M%S).cbor"
+'''
+
+[tasks."pad:config-restore"]
+description = "Write a config backup back to the pad running this firmware, check its config hash, save (padctl restore). Writes the flash: the owner's OK each time"
+usage = '''
+flag "--other-model" help="allow a backup of another board or model"
+flag "--batches" help="allow a config too large for one transaction (not all or nothing)"
+arg "<file>" help="a .cbor from mise run pad:config-backup"
+'''
+confirm = "Write the config in {{usage.file}} to the pad and save it?"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+opts=()
+[ "${usage_other_model:-false}" = true ] && opts+=(--other-model)
+[ "${usage_batches:-false}" = true ] && opts+=(--batches)
+cargo run -q -p padctl -- restore "${usage_file}" "${opts[@]}"
+'''
+
 [tasks."pad:crash"]
 description = "Print the crash record of the pad: running (reads and clears it) or in BOOTSEL (read-only)"
 run = "python3 -I tools/crash.py"

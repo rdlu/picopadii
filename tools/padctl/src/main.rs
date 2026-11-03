@@ -22,7 +22,13 @@
 //! padctl game clear          ClearGameSlot: the active profile runs again
 //! padctl save [--force]     save the RAM config to the flash
 //! padctl revert             drop the unsaved changes (the flash's config again)
+//! padctl backup FILE        config backup: every config section into a new FILE
+//! padctl restore FILE       config restore: write FILE back, check its hash, save
+//! padctl factory-reset --yes  erase the config storage; the pad restarts with the factory config
 //! ```
+//!
+//! `backup` and `restore` are the config backup over the channel, not the
+//! flash backup of `mise run pad:backup` (picotool, in BOOTSEL).
 //!
 //! It finds the pad by our identities' VID:PID, leaves alone any device
 //! without the passive signature (the vendor interface in HID and
@@ -30,14 +36,14 @@
 //! `PADP`, and claims no interface: the kernel
 //! driver of interface 0 stays bound (src/usbfs.rs).
 
-use pad_client::{Client, ClientError, PadInfo, Restarted, Verdict, mode_name, random_u16};
+use pad_client::{Client, ClientError, PadInfo, Progress, Restarted, RestoreOptions, Verdict, mode_name, random_u16};
 use pad_proto::InputMode;
 use pad_proto::msg::{Cap, RestartTarget, status_flags};
 use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{events, game, preset, profile, status};
+use padctl::{config_backup, events, game, preset, profile, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -94,7 +100,17 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   game get                    the game slot's fields, or \"not set\"
   game clear                  clear the game slot: the active profile runs again
   save [--force]              save the RAM config to the flash
-  revert                      drop every unsaved change (RAM from the flash again)";
+  revert                      drop every unsaved change (RAM from the flash again)
+  backup FILE                 config backup: the global settings, every profile slot and LED
+                              preset, as the pad runs them, into a new FILE (CBOR; only reads).
+                              Not the flash backup of `mise run pad:backup`
+  restore FILE                config restore: write FILE back in one transaction, read it back,
+      [--other-model]         check its config hash, then save. Refuses unsaved changes on the pad.
+      [--batches] [--force]   --other-model: a backup of another model; --batches: a config too
+                              large for one transaction, in parts (not all or nothing);
+                              --force: save over a newer firmware's record
+  factory-reset --yes         erase the pad's config storage (FactoryReset with its confirm token);
+                              the pad restarts with the factory config. Take a config backup first";
 
 struct Found {
     candidate: Candidate,
@@ -459,12 +475,91 @@ fn events(sys: &Path, secs: f64) -> Result<(), String> {
     Ok(())
 }
 
+/// `backup FILE`: the config as the pad runs it, into a new file.
+fn backup(sys: &Path, file: &str) -> Result<(), String> {
+    let path = Path::new(file);
+    if path.exists() {
+        return Err(format!("{file}: the file is there; padctl never overwrites a file: give a new name"));
+    }
+    let (mut f, mut seq) = open_config(sys)?;
+    let s = f.client.status().map_err(|e| format!("Status: {e}"))?;
+    if s.flags & status_flags::UNSAVED != 0 {
+        println!("the pad has unsaved changes: the backup holds them (the RAM config, not the flash's)");
+    }
+    let b = f.client.backup(&f.info, &mut seq).map_err(|e| format!("the read: {}", global::explain(&e)))?;
+    config_backup::write_file(path, &b)?;
+    println!("config backup written to {file}:");
+    print!("{}", config_backup::summary(&b));
+    Ok(())
+}
+
+/// `factory-reset --yes`: `FactoryReset`, then the pad restarts.
+fn factory_reset(sys: &Path, yes: bool) -> Result<(), String> {
+    if !yes {
+        return Err(
+            "factory-reset erases every setting, profile and preset: add --yes (take a config backup first)".into()
+        );
+    }
+    let (mut f, mut seq) = open_config(sys)?;
+    match f.client.factory_reset(&f.info, &mut seq).map_err(|e| format!("FactoryReset: {}", global::explain(&e)))? {
+        Restarted::Done(effect) => {
+            println!("the pad took FactoryReset ({effect:?}): the config storage is erased; it restarts")
+        }
+        Restarted::Unconfirmed(e) => {
+            println!("FactoryReset submitted; the reply did not arrive ({e}): the pad can have restarted")
+        }
+    }
+    Ok(())
+}
+
+/// `restore FILE`: the file's config on the pad, checked, then saved.
+fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
+    let b = config_backup::read_file(Path::new(file))?;
+    println!("config backup {file}:");
+    print!("{}", config_backup::summary(&b));
+    let (mut f, mut seq) = open_config(sys)?;
+    let mut log = |p: Progress| match p {
+        Progress::Switched { from } => println!("slot {from} is active and not in the backup: switched to slot 0"),
+        Progress::Applied { batch, of } => println!("batch {batch} of {of}: live in RAM, checked"),
+        Progress::Saved { batch, of } => println!("batch {batch} of {of}: saved to flash"),
+    };
+    let r = f
+        .client
+        .restore(&f.info, &mut seq, &b, opts, &mut log)
+        .map_err(|e| format!("restore: {e}\n  {}", config_backup::advice(&e)))?;
+    if r.other_model {
+        println!("the backup is of {}/{}; the pad took every section", b.board, b.model_id);
+    }
+    if r.model_data_differs {
+        println!("the pad's model data differs from the backup's (another firmware): the sections still fit");
+    }
+    let names = |v: &[u8]| v.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
+    if !r.cleared_profiles.is_empty() {
+        println!("cleared profile slots not in the backup: {}", names(&r.cleared_profiles));
+    }
+    if !r.cleared_presets.is_empty() {
+        println!("cleared LED presets not in the backup: {}", names(&r.cleared_presets));
+    }
+    if r.forced {
+        println!("saved over a newer firmware's record (--force)");
+    }
+    println!(
+        "restored and saved in {} {}: the config hash reads back as {:#010x}, the file's",
+        r.batches,
+        if r.batches == 1 { "transaction" } else { "batches" },
+        r.config_hash
+    );
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let mut sys = PathBuf::from(find::SYS_USB);
     let mut wait = Duration::from_secs(5);
     let mut opts = global::SetOptions { save: true, force: false };
     let mut create = false;
     let mut one_boot = false;
+    let mut restore_opts = RestoreOptions::default();
+    let mut yes = false;
     let mut seconds = 10.0;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
@@ -476,7 +571,13 @@ fn run(args: &[String]) -> Result<(), String> {
                 wait = Duration::from_secs_f64(s.max(0.0));
             }
             "--seconds" => seconds = it.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?,
-            "--force" => opts.force = true,
+            "--force" => {
+                opts.force = true;
+                restore_opts.force = true;
+            }
+            "--other-model" => restore_opts.other_model = true,
+            "--batches" => restore_opts.batches = true,
+            "--yes" => yes = true,
             "--no-save" => opts.save = false,
             "--new" => create = true,
             "--one-boot" => one_boot = true,
@@ -510,6 +611,9 @@ fn run(args: &[String]) -> Result<(), String> {
         ["game", "clear"] => game_cmd(&sys, None, true),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
+        ["backup", file] => backup(&sys, file),
+        ["restore", file] => restore(&sys, file, restore_opts),
+        ["factory-reset"] => factory_reset(&sys, yes),
         _ => Err(USAGE.into()),
     }
 }

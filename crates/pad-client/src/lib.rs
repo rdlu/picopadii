@@ -6,11 +6,16 @@
 //! - [`transport`]: the [`Ep0`] trait (blocking control transfers) and
 //!   its error, [`TransportError`].
 //! - [`client`]: [`Client`]: `Hello`, `Status`, Submit and Collect with
-//!   the header match, the restart, the section read and write, `Save`,
-//!   `Revert`, `SetMode` and the LED presets.
+//!   the header match, the restart, the factory reset, the section read
+//!   and write, `Save`, `Revert`, `SetMode` and the LED presets.
 //! - [`error`]: [`ClientError`], with a stable kind for each failure.
 //! - [`probe`]: [`verdict`], the probe policy (the passive signature of
 //!   §8.11) as a pure function of what the host reads before a request.
+//! - [`backup`]: the config backup file ([`Backup`]): every config
+//!   section in one CBOR file, with the model and the config hash
+//!   (design §8.12). Its spec is `config-backup.cddl`.
+//! - [`restore`]: [`Client::backup`] and [`Client::restore`]: read the
+//!   config into a [`Backup`], write one back and check it.
 //!
 //! **The rules of this crate.** std, but small: no CLI parsing, no
 //! printing, no C library. All the calls are blocking and need no async
@@ -37,10 +42,14 @@
 
 #![warn(clippy::unwrap_used)]
 
+pub mod backup;
 pub mod client;
 pub mod error;
 pub mod probe;
+pub mod restore;
 pub mod transport;
+
+pub use backup::{Backup, FileError, Section, config_hash};
 
 pub use client::{
     COLLECT_TRIES, Client, Collected, PadInfo, Restarted, SectionBytes, TRIES, done_of, mode_name, parse_collected,
@@ -48,4 +57,5 @@ pub use client::{
 };
 pub use error::{ClientError, NotOurs, ProtocolError};
 pub use probe::{Identity, LeaveAlone, Verdict, verdict};
+pub use restore::{FlashState, Progress, RestoreError, RestoreOptions, Restored};
 pub use transport::{Ep0, TransportError};

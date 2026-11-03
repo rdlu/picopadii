@@ -1,0 +1,132 @@
+//! `backup FILE` and `restore FILE`: the config backup (M4 part D,
+//! design §8.12) as a file. The read, the write and the checks are
+//! pad-client's ([`pad_client::Client::backup`],
+//! [`pad_client::Client::restore`]); padctl keeps the file and the text.
+//!
+//! A config backup is not a flash backup (`mise run pad:backup`, a
+//! picotool copy of the whole flash in BOOTSEL): it holds the config
+//! sections only.
+
+use pad_client::backup::Section;
+use pad_client::{Backup, FlashState, RestoreError};
+use pad_proto::msg::SectionRef;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+
+/// A section as text: `global`, `profile 2 name`, `profile 2`, `preset 3`.
+pub fn section_name(s: SectionRef) -> String {
+    match s {
+        SectionRef::Global => "global".into(),
+        SectionRef::ProfileMeta(n) => format!("profile {n} name"),
+        SectionRef::Profile(n) => format!("profile {n}"),
+        SectionRef::LedPreset(n) => format!("preset {n}"),
+        SectionRef::GameSlot => "game slot".into(),
+        SectionRef::Model => "model data".into(),
+        SectionRef::ModelId => "model ID".into(),
+    }
+}
+
+/// What a backup holds, for a person.
+pub fn summary(b: &Backup) -> String {
+    let profiles: Vec<String> = slots(&b.sections, |s| match s {
+        SectionRef::Profile(n) => Some(n),
+        _ => None,
+    });
+    let presets: Vec<String> = slots(&b.sections, |s| match s {
+        SectionRef::LedPreset(n) => Some(n),
+        _ => None,
+    });
+    let bytes: usize = b.sections.iter().map(|s| s.bytes.len()).sum();
+    let none = |v: Vec<String>| if v.is_empty() { "none".into() } else { v.join(" ") };
+    format!(
+        "model:       {} (board {}, model data {:#010x})\n\
+         firmware:    build {}\n\
+         config hash: {:#010x}\n\
+         sections:    {} ({bytes} bytes): global; profile slots {}; LED presets {}\n",
+        b.model_id,
+        b.board,
+        b.model_hash,
+        b.build_id,
+        b.config_hash,
+        b.sections.len(),
+        none(profiles),
+        none(presets),
+    )
+}
+
+fn slots(sections: &[Section], f: impl Fn(SectionRef) -> Option<u8>) -> Vec<String> {
+    sections.iter().filter_map(|s| f(s.section)).map(|n| n.to_string()).collect()
+}
+
+/// Writes `b` to a new file: an existing file is never overwritten.
+pub fn write_file(path: &Path, b: &Backup) -> Result<(), String> {
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("{}: {e} (padctl never overwrites a file: give a new name)", path.display()))?;
+    f.write_all(&b.to_bytes()).and_then(|()| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Reads and checks a config backup file.
+pub fn read_file(path: &Path) -> Result<Backup, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Backup::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The next step after a failed restore.
+pub fn advice(e: &RestoreError) -> &'static str {
+    match e {
+        RestoreError::OtherModel { .. } => "to try anyway: --other-model (the pad checks every section)",
+        RestoreError::Unsaved => "`padctl save` keeps them, `padctl revert` drops them; then restore again",
+        RestoreError::NeedsBatches(_) => {
+            "--batches restores it in parts, with a save after each: a failure then leaves a mix in the flash"
+        }
+        RestoreError::Plan(_) => "the backup does not fit this pad",
+        RestoreError::Failed { .. } | RestoreError::Verify { .. } => match e.flash() {
+            FlashState::Old => "nothing was saved: the pad keeps its config",
+            FlashState::Partial { .. } | FlashState::Unknown => {
+                "restore again; a `padctl revert` or a restart drops what was not saved"
+            }
+            FlashState::New => "the flash holds the restored sections, but they read back otherwise",
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_summary_lists_the_slots() {
+        let s = |section| Section { section, bytes: vec![0xA0] };
+        let b = Backup::new(
+            "haute42-cosmox",
+            "haute42-s16",
+            1,
+            "abc",
+            vec![
+                s(SectionRef::Global),
+                s(SectionRef::Profile(2)),
+                s(SectionRef::ProfileMeta(2)),
+                s(SectionRef::LedPreset(3)),
+            ],
+        );
+        let t = summary(&b);
+        assert!(t.contains("profile slots 2; LED presets 3"), "{t}");
+        assert!(t.contains("4 (4 bytes)"), "{t}");
+    }
+
+    #[test]
+    fn a_file_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("padctl-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.cbor");
+        let b = Backup::new("b", "m", 0, "x", vec![]);
+        write_file(&p, &b).unwrap();
+        assert!(write_file(&p, &b).unwrap_err().contains("never overwrites"));
+        assert_eq!(read_file(&p).unwrap(), b);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

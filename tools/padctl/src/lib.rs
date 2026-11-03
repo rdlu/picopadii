@@ -17,6 +17,8 @@
 //! - [`game`]: the game slot: `put`, `get`, `clear` (for a hardware
 //!   round; gamepadii is the real client).
 //! - [`leds`]: the LED values as text, both ways.
+//! - [`config_backup`]: `backup` and `restore`, the config backup as a
+//!   file (pad-client reads, writes and checks it).
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
 //! - [`find`]: the candidates in sysfs by VID:PID, and the inputs of the
 //!   probe policy (the vendor interface; in XInput the serial number
@@ -28,6 +30,7 @@
 //! command line and the text. All the encoding is pad-proto's, the
 //! validation pad-config's.
 
+pub mod config_backup;
 pub mod events;
 pub mod find;
 pub mod game;

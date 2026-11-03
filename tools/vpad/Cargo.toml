@@ -29,6 +29,8 @@ pad-screen = { path = "../../crates/pad-screen" }
 # The learn test reads the learn identity through the wizard's reader.
 [dev-dependencies]
 pad-learn.workspace = true
+# The config backup and restore against the firmware's channel code.
+pad-client.workspace = true
 
 [lints]
 workspace = true
