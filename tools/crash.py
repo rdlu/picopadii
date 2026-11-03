@@ -2,7 +2,8 @@
 """Read and print the crash record of the pad (docs/spike-m0.md, "Crash record").
 
 The pad running, in any input mode (XInput 045e:028e, HID 1209:0001,
-keyboard 1209:0002, Switch 0f0d:0092, learn 1209:0003): the crash record request, which
+keyboard 1209:0002, Switch 0f0d:0092, learn 1209:0003, XInput++ 1209:0005, Switch Pro
+057e:2009): the crash record request, which
 also clears the record. The pad in BOOTSEL (2e8a:0003): `picotool save -r` of the
 record's RAM, which leaves it in place.
 
@@ -31,7 +32,15 @@ VERSION = 1
 KINDS = {1: "panic", 2: "HardFault"}
 
 # The USB IDs of the input modes (pad-rp/src/mode.rs).
-RUNNING_IDS = [("045e", "028e"), ("1209", "0001"), ("1209", "0002"), ("0f0d", "0092"), ("1209", "0003")]
+RUNNING_IDS = [
+    ("045e", "028e"),
+    ("1209", "0001"),
+    ("1209", "0002"),
+    ("0f0d", "0092"),
+    ("1209", "0003"),
+    ("1209", "0005"),
+    ("057e", "2009"),
+]
 
 # bmRequestType, bRequest, wValue, wIndex, wLength
 CRASH_REQUEST = (0xC0, 0x4D, 0, 0x43, RECORD_LEN)
