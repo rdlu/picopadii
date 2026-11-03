@@ -19,12 +19,16 @@ pad-proto = { path = "../../crates/pad-proto" }
 pad-store = { path = "../../crates/pad-store" }
 embedded-storage-async = "0.4.1"
 embassy-futures = "0.1.2"
+# The pad's keys and the Fn key's layers (src/pad.rs): the model's keys,
+# the config's limits, the theme IDs of the firmware's build (its
+# default features).
+pad-boards.workspace = true
+pad-config.workspace = true
+pad-screen = { path = "../../crates/pad-screen" }
 
 # The learn test reads the learn identity through the wizard's reader.
 [dev-dependencies]
 pad-learn.workspace = true
-# The channel tests write a profile.
-pad-config.workspace = true
 
 [lints]
 workspace = true

@@ -1110,6 +1110,12 @@ the next hardware round. *Later (2026-10-27):* Windows refused it (above);
 XInput is four interfaces with the channel on EP0 and the serial mark,
 and `channel_xinput` now checks that (four interfaces, xpad on
 interface 0, the serial, `Hello`, `Status` and `ListProfiles` on EP0).
+*Later (2026-11-03):* vpad also runs the firmware's input pass and
+config service on the pad's own keys (`key-fn+key-s2`, `tools/vpad/src/pad.rs`): the Fn key's
+layers, the quick functions and the shift layer change its RAM config,
+and it pushes the same events as the pad (the key edges, then
+`SystemLayer`, `ConfigChanged` and the others). A host can test its
+reaction to a change made on the pad with no hardware.
 
 **A host's restart, step by step (padctl, 2026-10-27).** What the
 first host on EP0 (`tools/padctl`) does, from the code above; it was

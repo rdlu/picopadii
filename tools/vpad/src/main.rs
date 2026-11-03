@@ -20,7 +20,9 @@ switch-pro (the Switch Pro Controller, 057e:2009), xinput-plus
 options:
   --script STEPS     hold each state for its time, then release all.
                      STEPS is `state@time,...`, for example
-                     `south@100ms,none@50ms,dpad-up+east@200ms`.
+                     `south@100ms,none@50ms,dpad-up+east@200ms`, or
+                     with the pad's own keys (the firmware's layers run)
+                     `key-fn+key-s2@100ms,none@100ms,key-left@100ms`.
                      The script starts when the host configures the pad.
   --delay TIME       wait this long after configuration before the
                      script (default 1s)
@@ -33,7 +35,9 @@ options:
   -v                 log every control request
 
 Without --script, stdin holds one state per line (`south+dpad-up`,
-`gpio5+gpio27`, `none`), until `quit` or end of input.";
+`key-fn+key-b1`, `gpio5+gpio27`, `none`), until `quit` or end of input.
+A name is a USB button (`south`, `l3`), a pad key (`key-b1`, `key-l3`,
+`key-fn`) or a pin (`gpio6`).";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -110,7 +114,10 @@ fn play(shared: &Shared, steps: &[Step], delay: Duration, once: bool) {
     }
     thread::sleep(delay);
     for step in steps {
-        eprintln!("vpad: hold {:?} {:?} for {:?}", step.held.buttons, step.held.dpad, step.hold);
+        eprintln!(
+            "vpad: hold {:?} {:?} pins {:#x} for {:?}",
+            step.held.buttons, step.held.dpad, step.held.pins, step.hold
+        );
         hold(shared, step.held);
         thread::sleep(step.hold);
     }

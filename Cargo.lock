@@ -1812,12 +1812,14 @@ dependencies = [
  "embassy-futures",
  "embedded-storage-async",
  "libc",
+ "pad-boards",
  "pad-config",
  "pad-core",
  "pad-identity",
  "pad-learn",
  "pad-proto",
  "pad-rp-host-tests",
+ "pad-screen",
  "pad-store",
 ]
 

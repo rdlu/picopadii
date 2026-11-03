@@ -1,7 +1,8 @@
 //! The control channel on the virtual pad (M2 part C): the firmware's own
 //! channel code (`pad-rp/src/front.rs` and `channel.rs`, through
-//! `pad-rp-host-tests`), with a thread in place of core 1 and a RAM flash
-//! in place of the settings storage.
+//! `pad-rp-host-tests`), with a thread in place of the two cores
+//! ([`crate::pad`]: the input pass, the Fn key's layers, the config
+//! service) and a RAM flash in place of the settings storage.
 //!
 //! The gadget hands it the vendor requests on EP0 and the frames of the
 //! vendor interface's OUT endpoint, and sends what [`Channel::next_in`]
@@ -10,10 +11,11 @@
 //! (`SetMode`, `Restart`, `FactoryReset`) is answered and logged; the
 //! virtual pad does not restart.
 
+use crate::gadget::Shared;
+use crate::pad::Pad;
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
-use pad_rp_host_tests::board::{BOARD, MODEL};
-use pad_rp_host_tests::channel::{self, After, Env, FrontLock, HelloInfo, HelloName, OUT_LEN, Service, Storage};
-use pad_rp_host_tests::config;
+use pad_core::Frame;
+use pad_rp_host_tests::channel::{FrontLock, Storage};
 use pad_rp_host_tests::front::{Front, Now};
 use pad_rp_host_tests::mode::Mode;
 use pad_store::{REGION_LEN, RP2040_REGION, SECTOR, Store};
@@ -31,9 +33,14 @@ pub struct Channel {
     front: Arc<Mutex<Front>>,
     wake: Sender<()>,
     start: Instant,
+    /// What the last pass saw, for `InputState`: the debounced pins, and
+    /// the frame that the host gets.
+    seen: Arc<Mutex<(u32, Frame)>>,
 }
 
-struct Lock(Arc<Mutex<Front>>);
+/// The firmware's [`FrontLock`] on a mutex.
+#[derive(Clone)]
+pub struct Lock(pub Arc<Mutex<Front>>);
 
 impl FrontLock for Lock {
     fn with<R>(&self, f: impl FnOnce(&mut Front) -> R) -> R {
@@ -42,22 +49,24 @@ impl FrontLock for Lock {
 }
 
 impl Channel {
-    /// Boots the channel for `mode` (a new pad's settings) and starts its
-    /// worker thread. `board_uid` goes into `Hello`.
-    pub fn start(mode: Mode, vendor: bool, board_uid: [u8; 8]) -> Self {
+    /// Boots the pad for `mode` (a new pad's settings) and starts its
+    /// worker thread, which reads the held pins and the USB buttons from
+    /// `shared` and writes the frame from the pins there. `board_uid` goes
+    /// into `Hello`.
+    pub fn start(mode: Mode, vendor: bool, board_uid: [u8; 8], shared: Shared) -> Self {
         let front = Arc::new(Mutex::new(Front::new()));
         let (wake, rx) = mpsc::channel();
         let start = Instant::now();
-        let env = Env { board: &BOARD, model: &MODEL, running: mode, vendor };
-        let lock = Lock(front.clone());
-        let (ready_tx, ready_rx) = mpsc::channel();
-        thread::spawn(move || worker(lock, env, start, rx, ready_tx, board_uid));
-        ready_rx.recv().expect("the channel's worker started");
-        Self { front, wake, start }
+        let seen = Arc::new(Mutex::new((0, Frame::default())));
+        let pad = Pad::boot(Lock(front.clone()), mode, vendor, board_uid);
+        let out = seen.clone();
+        thread::spawn(move || worker(pad, start, rx, shared, out));
+        Self { front, wake, start, seen }
     }
 
     fn now(&self) -> Now {
-        Now { uptime_ms: self.start.elapsed().as_millis() as u64, pins: 0, buttons: 0, dpad: 0 }
+        let (pins, f) = *self.seen.lock().unwrap();
+        Now { uptime_ms: self.start.elapsed().as_millis() as u64, pins, buttons: f.buttons.0, dpad: f.dpad.0 }
     }
 
     /// A vendor IN request to the device: the reply, or `None` when it is
@@ -101,53 +110,31 @@ impl Channel {
     }
 }
 
-fn random() -> u32 {
+pub(crate) fn random() -> u32 {
     let t = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
     let x = t.as_nanos() as u64 ^ u64::from(std::process::id()).rotate_left(32);
     (x ^ (x >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15) as u32 | 1
 }
 
-/// Core 1's part: serves the requests that wait, then publishes what the
-/// direct reads answer from.
-fn worker(lock: Lock, env: Env, start: Instant, wake: Receiver<()>, ready: Sender<()>, board_uid: [u8; 8]) {
-    let (store, _) = block_on(Store::open(RamFlash::new(), RP2040_REGION)).expect("open the RAM store");
-    let mut flash = RamStore(store);
-    let mut cfg = block_on(config::boot(&mut flash.0, &MODEL, None)).config;
-    let mut svc = Service::new(random());
-    block_on(svc.boot(&mut flash, &env));
-    let info = HelloInfo { build_id: "vpad", board_uid };
-    // Published again after a rename (2026-11-02), as on the pad.
-    let mut hello = HelloName::new();
-    assert!(hello.publish(&lock, &env, &info, &cfg), "the Hello reply fits");
-    lock.with(|f| f.set_keys(MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
-    channel::publish(&lock, &mut svc, &cfg, &env, false);
-    let _ = ready.send(());
-    let mut out = [0u8; OUT_LEN];
+/// Both cores: a pass each millisecond ([`Pad::step`]), and core 1's
+/// work at once when a request comes.
+fn worker(mut pad: Pad, start: Instant, wake: Receiver<()>, shared: Shared, seen: Arc<Mutex<(u32, Frame)>>) {
     loop {
-        if let Err(mpsc::RecvTimeoutError::Disconnected) = wake.recv_timeout(Duration::from_millis(100)) {
-            return;
+        match wake.recv_timeout(Duration::from_millis(1)) {
+            Ok(()) => pad.wake(),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        let now = Now { uptime_ms: start.elapsed().as_millis() as u64, pins: 0, buttons: 0, dpad: 0 };
-        while let Some(s) =
-            block_on(channel::serve(&lock, &mut svc, &mut cfg, &env, &mut flash, &now, random, &mut out))
-        {
-            match s.handled.after {
-                After::Nothing => {}
-                After::Restart(m) => eprintln!("vpad: channel: restart in {} asked (not done)", m.name()),
-                After::Bootsel => eprintln!("vpad: channel: BOOTSEL asked (not done)"),
-                After::Reboot => eprintln!("vpad: channel: reboot asked (not done)"),
-            }
-            hello.publish(&lock, &env, &info, &cfg);
-        }
-        channel::publish(&lock, &mut svc, &cfg, &env, false);
+        let pins = *shared.pins.lock().unwrap();
+        let direct = *shared.frame.lock().unwrap();
+        let keys = pad.step(start.elapsed().as_micros() as u64, pins, direct);
+        *shared.keys.lock().unwrap() = keys;
+        *seen.lock().unwrap() = (pad.pins().0 as u32, crate::gadget::merge(direct, keys));
     }
 }
 
-fn block_on<T>(f: impl Future<Output = T>) -> T {
-    embassy_futures::block_on(f)
-}
-
-struct RamStore(Store<RamFlash>);
+/// The settings storage on a [`RamFlash`].
+pub(crate) struct RamStore(pub(crate) Store<RamFlash>);
 
 impl Storage for RamStore {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
@@ -165,10 +152,10 @@ impl Storage for RamStore {
 }
 
 /// The settings region of an RP2040's flash, in RAM: erased, NOR writes.
-struct RamFlash(Vec<u8>);
+pub(crate) struct RamFlash(Vec<u8>);
 
 impl RamFlash {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(vec![0xFF; REGION_LEN as usize])
     }
 

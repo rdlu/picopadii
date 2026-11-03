@@ -99,15 +99,60 @@ cargo run -p vpad -- hid --script 'dpad-up+south@2s' --once
 The keyboard identity types into the desktop like a real keyboard:
 `vpad keyboard` with `start` sends Enter to the focused window.
 
-A state is a `+` list of names: `south east west north tl tr tl2 tr2
-select start thumbl thumbr mode misc1 dpad-up dpad-down dpad-left
-dpad-right`, or the aliases `a b x y lb rb lt rt back l3 r3 guide`
-(Xbox X is West, Xbox Y is North), and `gpio0` to `gpio47` for the
-`learn` identity, which sends pins, not buttons. `none` releases all. On stdin, each
-line holds its state until the next line; `quit` or end of input stops
-the pad. A script step `state@time` holds the state for the time
-(`100ms`, `2s`). The script starts after the host configures the pad
-and `--delay` (1 s by default), and releases all at the end.
+A state is a `+` list of names. `none` releases all. Three kinds of
+names:
+
+- **USB buttons**: `south east west north tl tr tl2 tr2 select start
+  thumbl thumbr mode misc1 dpad-up dpad-down dpad-left dpad-right`, or
+  the aliases `a b x y lb rb lt rt back l3 r3 guide` (Xbox X is West,
+  Xbox Y is North). They go into the report as they are.
+- **The pad's own keys**: `key-` and the S16's key name: `key-left
+  key-down key-right key-up key-up2 key-b1 key-b2 key-b3 key-b4 key-l1
+  key-r1 key-l2 key-r2 key-s1 key-s2 key-a1 key-a2 key-l3 key-r3
+  key-l3b key-turbo`, and `key-fn` for the Fn key (the S16's `turbo`).
+  vpad holds the key's pin and runs the firmware's input pass on it, as
+  the pad does: the debounce, the Fn key and its layers, the pin map,
+  SOCD, turbo. `l3` is the USB button; `key-l3` is the pad's L3 key,
+  which the pin map makes a button.
+- **Pins**: `gpio0` to `gpio47`. The `learn` identity sends the pins,
+  not buttons. On the other identities a pin is the key on that GPIO
+  (`gpio6` is `key-b1`).
+
+On stdin, each line holds its state until the next line; `quit` or end
+of input stops the pad. A script step `state@time` holds the state for
+the time (`100ms`, `2s`). The script starts after the host configures
+the pad and `--delay` (1 s by default), and releases all at the end.
+
+### The Fn key's layers and the quick functions
+
+The pad's keys run the firmware's own layer code (`src/pad.rs`): the
+Fn key's layers, the menu, the quick functions and the shift layer
+change vpad's RAM config, and the channel pushes the same events as the
+pad. The input events of the keys come first, then the config events
+(`SystemLayer`, `ConfigChanged`, `ProfileChanged`, ...). With a new pad's
+settings, Left in the quick settings layer cycles SOCD:
+
+```sh
+# Fn + Start opens the quick settings; Left cycles SOCD; Home closes.
+cargo run -p vpad -- xinput-plus --script \
+  'key-fn+key-s2@100ms,none@100ms,key-left@100ms,none@100ms,key-a1@100ms,none@1s'
+```
+
+A host on the channel gets `SystemLayer(true)`, `ConfigChanged(gen)`
+(the new `config_gen`), then `SystemLayer(false)`, with the key edges
+before each. The change is in RAM only, as on the pad: `Status` shows
+it unsaved, and A2 (`key-a2`) in the layer saves it. Other examples:
+
+- `key-fn@50ms,key-fn+key-b1@100ms,none@100ms`: Fn + B1 toggles B1's
+  turbo (the shift layer), `ConfigChanged` with no `SystemLayer`.
+- `key-fn@3500ms,none@100ms`: Fn held for the hold time
+  (`fn_hold_ms`, 3 s by default) opens the menu.
+- `key-fn@100ms,none@100ms`: a Fn tap cycles the zen state (no OLED
+  here, so nothing shows).
+
+The times are the firmware's: hold a key for at least the debounce
+window (a few ms) and release it between two presses. A press in a
+layer counts only after the key that opened it was released.
 
 Two vpads at the same time are two pads only with different board IDs.
 Load `dummy_hcd` with `num=2`, then give each vpad its own UDC and
@@ -190,8 +235,16 @@ example Steam) can also hide the events.
 - The channel: a refused `Submit` on EP0 is logged, not stalled
   (`raw_gadget` acks the status stage with the data). A request that
   restarts the pad (`SetMode`, `Restart`, `FactoryReset`) is answered and
-  logged; the virtual pad does not restart. No input events (`vpad` has
-  no keys, only buttons); `InputState` reads no keys.
+  logged; the virtual pad does not restart.
+- The pad's keys: one thread does the work of both cores, a pass each
+  millisecond (the pad scans each 50 µs). The input events of a pass go
+  into the ring in that pass, so their `queued_us` is 0. The USB buttons
+  by name are not keys: they make no input events and pass no layer.
+  `InputState` shows the keys held and the buttons that the host gets.
+- No OLED and no LEDs: a banner (`SOCD / last wins`) is a log line. A
+  restart in another mode (the mode picker, the menu), BOOTSEL and the
+  BOOTSEL hotkey (S1 + S2 + A1 held 2 s) are logged, not done. Keys held
+  at the start are not held back as after a restart on the pad.
 - For the HID identities, EP0 answers the HID and report descriptors and
   acks SET_IDLE, SET_PROTOCOL and SET_REPORT (the keyboard LEDs, logged);
   GET_REPORT stalls.

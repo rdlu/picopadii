@@ -1,8 +1,23 @@
 //! The input source: what the virtual pad holds, and when.
 //!
 //! A state is a `+` list of names: `south+dpad-up`. `none` (or an empty
-//! state) releases all. `gpioN` (N from 0 to 47) holds a pin, for the
-//! learn identity, which sends the pins and no frame. A script is a `,` list of steps `state@time`:
+//! state) releases all. The names:
+//!
+//! - The USB buttons (`south`, `dpad-up`, the aliases `a`, `lb`, `l3`):
+//!   they go to the report as they are, past the firmware's input pass.
+//! - The pad's own keys: `key-` and the model's key name (`key-b1`,
+//!   `key-s2`, `key-l3`, `key-turbo`; the S16's model file in pad-boards),
+//!   and `key-fn` for the model's Fn key (the S16's `turbo`). The key's pin
+//!   is held. The firmware's input pass takes the pins (the debounce, the
+//!   Fn key and its layers, the pin map, SOCD), and core 1's part runs the
+//!   layers' keys on the config, as on the pad ([`crate::pad`]). The
+//!   prefix keeps them apart from the USB names: `l3` is the USB button,
+//!   `key-l3` the pad's L3 key.
+//! - `gpioN` (N from 0 to 47) holds a pin by number: for the learn
+//!   identity, which sends the pins and no frame; on the other identities
+//!   it is the key on that GPIO, as `key-…` is.
+//!
+//! A script is a `,` list of steps `state@time`:
 //! hold the state for that time, then go to the next step. After the last
 //! step all is released. `south@100ms,none@50ms,dpad-up@200ms` presses
 //! south for 100 ms, releases for 50 ms, then holds up for 200 ms.
@@ -11,6 +26,7 @@
 //! next line. `quit` (or end of input) stops the pad.
 
 use pad_core::{Buttons, Dpad, Frame, PinSample};
+use pad_rp_host_tests::board::{BOARD, MODEL};
 use std::time::Duration;
 
 /// What the pad holds: buttons and D-pad directions, all digital, and
@@ -34,6 +50,19 @@ impl Held {
 
 /// The pins `gpioN` can name: the learn identity's 48.
 const PINS: u32 = pad_identity::learn::PINS as u32;
+
+/// The prefix of the pad's own keys: `key-b1`.
+pub const KEY_PREFIX: &str = "key-";
+
+/// The pin of the pad's key `name` (the model's key name, or `fn` for the
+/// model's Fn key), lower case.
+fn key_pin(name: &str) -> Option<u64> {
+    let key = match name {
+        "fn" => MODEL.key(MODEL.fn_key?),
+        _ => MODEL.key(BOARD.input_by_name(name)?.id),
+    }?;
+    Some(1 << key.gpio)
+}
 
 /// One step of a script.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,6 +119,9 @@ pub fn parse_held(s: &str) -> Result<Held, String> {
             held.buttons |= *b;
         } else if let Some((_, d)) = DIRECTIONS.iter().find(|(n, _)| *n == lower) {
             held.dpad |= *d;
+        } else if let Some(key) = lower.strip_prefix(KEY_PREFIX) {
+            held.pins |=
+                key_pin(key).ok_or_else(|| format!("no pad key `{name}` (the S16's keys: {})", key_names()))?;
         } else if let Some(pin) = lower.strip_prefix("gpio").and_then(|n| n.parse::<u32>().ok()).filter(|n| *n < PINS) {
             held.pins |= 1 << pin;
         } else {
@@ -97,6 +129,13 @@ pub fn parse_held(s: &str) -> Result<Held, String> {
         }
     }
     Ok(held)
+}
+
+/// The names of the pad's keys, for a message: `key-fn`, then the model's.
+pub fn key_names() -> String {
+    let mut v = vec![format!("{KEY_PREFIX}fn")];
+    v.extend(MODEL.keys.iter().filter_map(|k| BOARD.input(k.id)).map(|i| format!("{KEY_PREFIX}{}", i.name)));
+    v.join(" ")
 }
 
 /// Parses a time: `100ms`, `2s` or a bare number of milliseconds.
@@ -163,6 +202,34 @@ mod tests {
         assert_eq!((h.pins, h.buttons), (1 | 1 << 47, Buttons::SOUTH));
         assert!(parse_held("gpio48").is_err());
         assert!(parse_held("gpio").is_err());
+    }
+
+    /// The pad's keys by the model's names, `key-fn` for the Fn key; the
+    /// USB names keep their meaning (`l3` is the thumb button).
+    #[test]
+    fn pad_keys() {
+        let gpio = |name: &str| 1u64 << BOARD.input_by_name(name).unwrap().gpio;
+        let h = parse_held("key-fn+key-s2").unwrap();
+        assert_eq!(h.pins, gpio("turbo") | gpio("s2"));
+        assert_eq!((h.buttons, h.dpad), (Buttons::NONE, Dpad::NONE));
+        assert_eq!(parse_held("KEY-Turbo").unwrap().pins, gpio("turbo"));
+        // The S16's B1 is GPIO 6 (board.toml): the same pin as `gpio6`.
+        assert_eq!(parse_held("key-b1").unwrap().pins, 1 << 6);
+        assert_eq!(parse_held("key-b1").unwrap(), parse_held("gpio6").unwrap());
+        let h = parse_held("l3+key-l3+key-left+dpad-left").unwrap();
+        assert_eq!(h.buttons, Buttons::THUMBL);
+        assert_eq!(h.dpad, Dpad::LEFT);
+        assert_eq!(h.pins, gpio("l3") | gpio("left"));
+        // Every key of the model has its name.
+        for k in MODEL.keys {
+            let name = BOARD.input(k.id).unwrap().name;
+            assert_eq!(parse_held(&format!("key-{name}")).unwrap().pins, 1 << k.gpio, "{name}");
+        }
+        let e = parse_held("key-b9").unwrap_err();
+        assert!(e.contains("key-b9") && e.contains("key-fn") && e.contains("key-l3b"), "{e}");
+        assert!(parse_held("key-").is_err());
+        let s = parse_script("key-fn+key-s2@100ms,none@50ms,key-left@100ms").unwrap();
+        assert_eq!(s[2], Step { held: parse_held("key-left").unwrap(), hold: Duration::from_millis(100) });
     }
 
     #[test]

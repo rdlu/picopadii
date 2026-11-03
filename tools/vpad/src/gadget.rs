@@ -153,11 +153,32 @@ impl Default for Options {
 /// What the input source and the gadget share.
 #[derive(Clone, Default)]
 pub struct Shared {
+    /// The USB buttons held by name (`south`, `dpad-up`): they go to the
+    /// report as they are.
     pub frame: Arc<Mutex<Frame>>,
-    /// The held pins, for the learn identity.
+    /// The held pins: the pad's own keys (`key-b1`, `gpio6`). The learn
+    /// identity sends them; the other identities give them to the
+    /// firmware's input pass ([`crate::pad`]).
     pub pins: Arc<Mutex<PinSample>>,
+    /// The input pass's frame from the held pins (the pin map, SOCD, the
+    /// Fn key's layers).
+    pub keys: Arc<Mutex<Frame>>,
     /// Set when the host has configured the device.
     pub configured: Arc<AtomicBool>,
+}
+
+impl Shared {
+    /// The frame that the report sends: the input pass's, with the USB
+    /// buttons held by name added.
+    pub fn report_frame(&self) -> Frame {
+        merge(*self.frame.lock().unwrap(), *self.keys.lock().unwrap())
+    }
+}
+
+/// `keys` (the input pass's frame) with the buttons and directions of
+/// `direct` added.
+pub fn merge(direct: Frame, keys: Frame) -> Frame {
+    Frame { buttons: keys.buttons | direct.buttons, dpad: keys.dpad | direct.dpad, ..keys }
 }
 
 /// Runs the gadget until an error. Blocks.
@@ -174,7 +195,8 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
     let mut configuration = 0u8;
     let mut started = false;
     let hello_uid = opts.board_uid.unwrap_or(HELLO_UID);
-    let chan = id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some(), hello_uid));
+    let chan =
+        id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some(), hello_uid, shared.clone()));
     // The Switch Pro's state, shared by its IN and OUT threads.
     let pro = Arc::new(Mutex::new(SwitchPro::new(switch_pro::address_from_uid(opts.board_uid.unwrap_or(VPAD_UID)))));
 
@@ -410,7 +432,7 @@ fn start_endpoints(
 
     if id.switch_pro {
         if let Some(i) = report_in {
-            start_switch_pro_in(g.clone(), handles[i], shared.frame.clone(), pro.clone());
+            start_switch_pro_in(g.clone(), handles[i], shared.clone(), pro.clone());
         }
         if let Some(i) = feedback_out {
             start_switch_pro_out(g.clone(), handles[i], pro.clone());
@@ -418,13 +440,13 @@ fn start_endpoints(
         return Ok(handles);
     }
     if let Some(i) = report_in {
-        let (g, h, frame, pins, encode) = (g.clone(), handles[i], shared.frame.clone(), shared.pins.clone(), id.encode);
+        let (g, h, shared, encode) = (g.clone(), handles[i], shared.clone(), id.encode);
         thread::spawn(move || {
             let mut failing = false;
             let mut sent = 0u64;
             loop {
-                let pins = *pins.lock().unwrap();
-                let report = encode(&frame.lock().unwrap(), pins);
+                let pins = *shared.pins.lock().unwrap();
+                let report = encode(&shared.report_frame(), pins);
                 match g.ep_write(h, &report) {
                     Ok(_) => {
                         if failing || (verbose && sent == 0) {
@@ -469,11 +491,11 @@ fn start_endpoints(
 /// The Switch Pro's report writer: the waiting reply, else a full report
 /// while the host streams, at each poll (the write waits for the host).
 /// With nothing to send, it looks again 1 ms later.
-fn start_switch_pro_in(g: Arc<RawGadget>, h: u32, frame: Arc<Mutex<Frame>>, pro: Arc<Mutex<SwitchPro>>) {
+fn start_switch_pro_in(g: Arc<RawGadget>, h: u32, shared: Shared, pro: Arc<Mutex<SwitchPro>>) {
     thread::spawn(move || {
         let mut failing = false;
         loop {
-            let f = *frame.lock().unwrap();
+            let f = shared.report_frame();
             let mut out = [0u8; switch_pro::REPORT_LEN];
             if !pro.lock().unwrap().next_report(&f, &mut out) {
                 thread::sleep(Duration::from_millis(1));

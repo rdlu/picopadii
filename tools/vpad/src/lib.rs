@@ -10,11 +10,13 @@
 //! ([`endpoints`]) and the input script ([`script`]). [`raw`] is the thin
 //! ioctl layer; [`gadget`] joins them. [`channel`] is the control
 //! channel (EP0, and the vendor interface of HID and keyboard), the
-//! firmware's own code.
+//! firmware's own code; [`pad`] runs the firmware's input pass and config
+//! service on the held keys (the Fn key's layers, the quick functions).
 
 pub mod channel;
 pub mod endpoints;
 pub mod ep0;
 pub mod gadget;
+pub mod pad;
 pub mod raw;
 pub mod script;

@@ -20,6 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **vpad presses the pad's own keys** (owner, for gamepadii C9). A
+  state names a key of the S16 as `key-` and its name (`key-b1`,
+  `key-s2`, `key-fn` for the Fn key). The prefix keeps the old USB names
+  (`l3`, `start`) as they are. vpad runs the firmware's input pass and
+  config service on the held pins (`tools/vpad/src/pad.rs`): the Fn
+  key's layers, the quick functions and the shift layer change its RAM
+  config, and the events are the pad's, the key edges first. The pieces
+  of `config_service.rs` that vpad needs moved into `layer.rs`
+  (`Layer::key_down`, `layer::shift_press`); the firmware calls them
+  too. vpad also pushes the config events after a channel request now
+  (it pushed none before). No OLED, no LEDs, no restart.
+  (`tools/vpad/README.md`)
+
 - **Event times never go back in seq order** (manager, from M6 round
   3). The config service takes the queued key edges before it pushes
   its events, so an edge comes before the event it caused. An edge that
