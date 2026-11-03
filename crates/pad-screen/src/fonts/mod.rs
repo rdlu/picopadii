@@ -39,9 +39,35 @@ pub mod tiny8_x2;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg_attr(
+    not(any(
+        feature = "arcade",
+        feature = "commodore",
+        feature = "dos",
+        feature = "mac",
+        feature = "modern-a",
+        feature = "modern-b",
+        feature = "tiny8",
+        feature = "unix"
+    )),
+    allow(unused_imports, reason = "no theme: no font tables")
+)]
 use crate::font::{Font, FontColumns, column_bits, column_count, column_starts};
 
 /// The column table of a font, made at compile time from its bitmap.
+#[cfg_attr(
+    not(any(
+        feature = "arcade",
+        feature = "commodore",
+        feature = "dos",
+        feature = "mac",
+        feature = "modern-a",
+        feature = "modern-b",
+        feature = "tiny8",
+        feature = "unix"
+    )),
+    allow(unused_macros, reason = "no theme: no font tables")
+)]
 macro_rules! columns {
     ($font:path) => {{
         const STARTS: usize = $font.glyphs.len() + 1;
