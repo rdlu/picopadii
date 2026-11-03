@@ -27,6 +27,9 @@ options:
   --once             exit when the script ends
   --udc-driver NAME  default dummy_udc
   --udc-device NAME  default dummy_udc.0
+  --board-uid HEX16  the board ID in Hello and the Switch Pro's address,
+                     as 16 hex digits (as `padctl hello` shows it), so
+                     that two vpads are two pads
   -v                 log every control request
 
 Without --script, stdin holds one state per line (`south+dpad-up`,
@@ -67,6 +70,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--once" => once = true,
             "--udc-driver" => opts.driver = value()?,
             "--udc-device" => opts.device = value()?,
+            "--board-uid" => opts.board_uid = Some(parse_uid(&value()?)?),
             "-v" => opts.verbose = true,
             other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
         }
@@ -79,6 +83,20 @@ fn run(args: Vec<String>) -> Result<(), String> {
         None => thread::spawn(move || read_stdin(&input)),
     };
     gadget::run(id, &opts, shared).map_err(|e| e.to_string())
+}
+
+/// 16 hex digits into the 8 bytes of a board ID, first byte first.
+fn parse_uid(s: &str) -> Result<[u8; 8], String> {
+    let bad = || format!("--board-uid needs 16 hex digits, not `{s}`");
+    // Not `is_ascii`: `from_str_radix` takes a leading `+`.
+    if s.len() != 16 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    let mut uid = [0u8; 8];
+    for (i, b) in uid.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| bad())?;
+    }
+    Ok(uid)
 }
 
 fn hold(shared: &Shared, held: Held) {
@@ -116,4 +134,20 @@ fn read_stdin(shared: &Shared) {
         }
     }
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_uid;
+
+    #[test]
+    fn board_uid_is_16_hex_digits_first_byte_first() {
+        assert_eq!(parse_uid("0011aabbccddeeff"), Ok([0x00, 0x11, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]));
+        assert_eq!(parse_uid("7670616400000002"), Ok(*b"vpad\0\0\0\x02"));
+        for bad in
+            ["", "0011aabbccddeef", "0011aabbccddeeff00", "0011aabbccddeegg", "+011aabbccddeeff", "ééaabbccddeeff"]
+        {
+            assert!(parse_uid(bad).is_err(), "{bad}");
+        }
+    }
 }

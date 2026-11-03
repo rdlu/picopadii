@@ -123,8 +123,12 @@ pub const SWITCH_PRO: Identity = Identity {
     switch_pro: true,
 };
 
-/// The board ID of the virtual Switch Pro, for its Bluetooth address.
+/// The board ID of the virtual Switch Pro, for its Bluetooth address,
+/// without `--board-uid`.
 const VPAD_UID: [u8; 8] = *b"vpad-uid";
+
+/// The board ID in `Hello`, without `--board-uid`.
+const HELLO_UID: [u8; 8] = *b"vpad\0\0\0\x01";
 
 /// Every identity, by the name on the command line.
 pub const IDENTITIES: [Identity; 7] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO, XINPUT_PLUS];
@@ -135,11 +139,14 @@ pub struct Options {
     pub device: String,
     /// Log every setup packet.
     pub verbose: bool,
+    /// `--board-uid`: the board ID in `Hello` and the Switch Pro's
+    /// address. `None` keeps the defaults, so two vpads need it to differ.
+    pub board_uid: Option<[u8; 8]>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { driver: "dummy_udc".into(), device: "dummy_udc.0".into(), verbose: false }
+        Self { driver: "dummy_udc".into(), device: "dummy_udc.0".into(), verbose: false, board_uid: None }
     }
 }
 
@@ -166,9 +173,10 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
     let mut ep0: Option<Ep0> = None;
     let mut configuration = 0u8;
     let mut started = false;
-    let chan = id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some()));
+    let hello_uid = opts.board_uid.unwrap_or(HELLO_UID);
+    let chan = id.mode.map(|m| Channel::start(m, id.descriptors.channel_interface().is_some(), hello_uid));
     // The Switch Pro's state, shared by its IN and OUT threads.
-    let pro = Arc::new(Mutex::new(SwitchPro::new(switch_pro::address_from_uid(VPAD_UID))));
+    let pro = Arc::new(Mutex::new(SwitchPro::new(switch_pro::address_from_uid(opts.board_uid.unwrap_or(VPAD_UID)))));
 
     loop {
         let e = g.fetch_event()?;

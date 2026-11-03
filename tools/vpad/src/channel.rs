@@ -43,15 +43,15 @@ impl FrontLock for Lock {
 
 impl Channel {
     /// Boots the channel for `mode` (a new pad's settings) and starts its
-    /// worker thread.
-    pub fn start(mode: Mode, vendor: bool) -> Self {
+    /// worker thread. `board_uid` goes into `Hello`.
+    pub fn start(mode: Mode, vendor: bool, board_uid: [u8; 8]) -> Self {
         let front = Arc::new(Mutex::new(Front::new()));
         let (wake, rx) = mpsc::channel();
         let start = Instant::now();
         let env = Env { board: &BOARD, model: &MODEL, running: mode, vendor };
         let lock = Lock(front.clone());
         let (ready_tx, ready_rx) = mpsc::channel();
-        thread::spawn(move || worker(lock, env, start, rx, ready_tx));
+        thread::spawn(move || worker(lock, env, start, rx, ready_tx, board_uid));
         ready_rx.recv().expect("the channel's worker started");
         Self { front, wake, start }
     }
@@ -109,13 +109,13 @@ fn random() -> u32 {
 
 /// Core 1's part: serves the requests that wait, then publishes what the
 /// direct reads answer from.
-fn worker(lock: Lock, env: Env, start: Instant, wake: Receiver<()>, ready: Sender<()>) {
+fn worker(lock: Lock, env: Env, start: Instant, wake: Receiver<()>, ready: Sender<()>, board_uid: [u8; 8]) {
     let (store, _) = block_on(Store::open(RamFlash::new(), RP2040_REGION)).expect("open the RAM store");
     let mut flash = RamStore(store);
     let mut cfg = block_on(config::boot(&mut flash.0, &MODEL, None)).config;
     let mut svc = Service::new(random());
     block_on(svc.boot(&mut flash, &env));
-    let info = HelloInfo { build_id: "vpad", board_uid: *b"vpad\0\0\0\x01" };
+    let info = HelloInfo { build_id: "vpad", board_uid };
     // Published again after a rename (2026-11-02), as on the pad.
     let mut hello = HelloName::new();
     assert!(hello.publish(&lock, &env, &info, &cfg), "the Hello reply fits");

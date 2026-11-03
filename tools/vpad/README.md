@@ -109,6 +109,19 @@ the pad. A script step `state@time` holds the state for the time
 (`100ms`, `2s`). The script starts after the host configures the pad
 and `--delay` (1 s by default), and releases all at the end.
 
+Two vpads at the same time are two pads only with different board IDs.
+Load `dummy_hcd` with `num=2`, then give each vpad its own UDC and
+`--board-uid` (16 hex digits, as `padctl hello` shows the `uid`):
+
+```sh
+cargo run -p vpad -- xinput-plus --udc-device dummy_udc.0 --board-uid 7670616400000001
+cargo run -p vpad -- xinput-plus --udc-device dummy_udc.1 --board-uid 7670616400000002
+```
+
+The option sets the board ID in `Hello` and the Switch Pro's Bluetooth
+address. Without it, `Hello` has `7670616400000001` (`vpad` and 1) and
+the address comes from `vpad-uid`, as before.
+
 Look at the result with `evtest` (the device is "Microsoft X-Box 360
 pad" on the dummy bus). `vpad` logs the output reports from the host:
 xpad sends the player LED when it binds, and rumble when a game asks
