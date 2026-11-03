@@ -123,6 +123,16 @@ of input stops the pad. A script step `state@time` holds the state for
 the time (`100ms`, `2s`). The script starts after the host configures
 the pad and `--delay` (1 s by default), and releases all at the end.
 
+A test script can drive stdin from a bash `coproc`. Bash closes a
+coproc's descriptors in subshells, so a pipe that writes key lines to
+vpad must use a copy of the descriptor (from the gamepadii tests):
+
+```sh
+coproc VP { cargo run -q -p vpad -- xinput-plus; }
+exec {FD}>&"${VP[1]}"          # a copy that subshells keep
+printf '%s\n' key-fn+key-s2 none | while read -r l; do echo "$l" >&"$FD"; sleep 0.1; done
+```
+
 ### The Fn key's layers and the quick functions
 
 The pad's keys run the firmware's own layer code (`src/pad.rs`): the
