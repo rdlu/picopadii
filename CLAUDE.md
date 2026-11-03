@@ -163,9 +163,12 @@ These cost a round or a bug before. Check them in each change.
 - Before a flash or a write, make sure that the gamepadii session is not
   in a live test on the pad.
 - Read-only tasks need no OK: `pad:hello`, `pad:get`, `pad:info`,
-  `pad:backup`. `pad:crash` reads the crash record and clears it.
-- `pad:set` (a save writes the pad's config storage) and `pad:restore`
-  (it overwrites the whole flash) need the owner's OK each time.
+  `pad:backup`, `pad:config-backup`. `pad:crash` reads the crash record
+  and clears it.
+- `pad:set` (a save writes the pad's config storage), `pad:restore`
+  (it overwrites the whole flash) and `pad:config-restore` (it writes
+  the whole config) need the owner's OK each time. So does `padctl
+  factory-reset`.
 - Subagents never touch hardware. A hardware result comes from a
   hardware round, never from a subagent's report.
 - By hand: hold Back + Start at plug-in for BOOTSEL. A key held at
