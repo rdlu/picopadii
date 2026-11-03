@@ -36,9 +36,10 @@ Read before a change:
 - `site/`: the Hugo site of `docs/`.
 
 **Shared crates.** gamepadii uses `pad-proto`, `pad-config`,
-`pad-boards`, `pad-core` and `pad-client` as a git dependency fixed to a
-commit. In these five: do not name this project or `pad-rp`, write no
-local paths, and depend only on each other and crates.io. `tools/check-shared-crates.sh` checks this.
+`pad-boards`, `pad-core`, `pad-client`, `pad-screen` and `pad-lights` as
+a git dependency fixed to a commit. In these seven: do not name this
+project or `pad-rp`, write no local paths, and depend only on each other
+and crates.io. `tools/check-shared-crates.sh` checks this.
 A test string in these crates that stands for a path must keep its
 length (`pad-core/src/crash.rs`).
 

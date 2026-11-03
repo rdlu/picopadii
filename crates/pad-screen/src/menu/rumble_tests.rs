@@ -9,7 +9,7 @@ use crate::system::{draw_banner, draw_banner_marked};
 use crate::themes::THEMES;
 use std::vec::Vec;
 
-/// Every name of pad-rp's Effect row and list (`menu::effect_names`):
+/// Every name of the firmware's Effect row and list (`menu::effect_names`):
 /// pad-config's effects, the blink by rate and by depth, an unknown
 /// code.
 const EFFECTS: [&str; 14] = [
@@ -29,7 +29,7 @@ const EFFECTS: [&str; 14] = [
     "Unknown",
 ];
 
-/// Every text of pad-rp's Colour row and list (`menu::colour_names`,
+/// Every text of the firmware's Colour row and list (`menu::colour_names`,
 /// `menu::COLOUR_TEXTS`): the own colour, none, an exact colour, the
 /// solid colours, an unknown code, `-` (not used).
 const COLOURS: [&str; 16] = [
@@ -150,7 +150,7 @@ fn the_dim_banner_fits_in_every_theme() {
 }
 
 /// The Effect and Colour value lists fit in every theme at every cursor
-/// (the window as pad-rp scrolls it).
+/// (the window as the firmware scrolls it).
 #[test]
 fn the_rumble_lists_fit_in_every_theme() {
     for (title, names) in [("Effect", &EFFECTS[..]), ("Colour", &COLOURS[..COLOURS.len() - 1])] {

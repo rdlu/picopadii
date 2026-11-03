@@ -19,7 +19,7 @@ use crate::system::{LABEL_INK, fonts};
 use crate::themes::Theme;
 use crate::{HEIGHT, WIDTH};
 
-/// Every brightness text that has the dim warning before it (pad-rp's
+/// Every brightness text that has the dim warning before it (the firmware's
 /// `layer::dim_warning`: 1 % to 19 %; a level from the PC can be any of
 /// them): the LEDs page's font fits each one with the mark.
 pub const DIM_TEXTS: [&str; 19] = [

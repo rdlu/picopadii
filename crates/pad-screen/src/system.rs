@@ -359,10 +359,10 @@ mod tests {
         names.iter().filter_map(|n| index(model, n)).fold(0, |m, i| m | 1 << i)
     }
 
-    /// The pages of the layers (pad-rp's `layer.rs` labels): the quick
+    /// The pages of the layers (the firmware's `layer.rs` labels): the quick
     /// settings with the factory quick functions, the profiles layer
     /// (P1–P16 on the 16 keys that are not the fixed four or Fn, in
-    /// pad-rp's `PROFILE_KEYS` order), the picker with "apply now".
+    /// the firmware's `PROFILE_KEYS` order), the picker with "apply now".
     const QUICK: [(&str, &str); 13] = [
         ("b1", "Col-"),
         ("b2", "Col+"),

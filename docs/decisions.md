@@ -20,6 +20,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **pad-screen and pad-lights are shared crates** (owner). gamepadii
+  uses them at a fixed commit, as it uses pad-proto, pad-config,
+  pad-boards, pad-core and pad-client. `tools/check-shared-crates.sh`
+  checks all seven. pad-screen's comments now say "the firmware", not
+  the firmware crate's name. Departure Mono and Tiny5 keep `OFL-1.1`
+  (owner).
+
 - **Each shipped font has typed licence data** (builder, gamepadii
   C18). `pad_screen::Font` has `licence`, `credit`, `source` and
   `licence_file`, so gamepadii does not copy them from comments. The

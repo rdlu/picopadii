@@ -1,13 +1,15 @@
 ---
 name: wire-change
-description: Checklist for a change that gamepadii can see - a config field, a code, an identity, or a fixture in a shared crate. Use when a change touches pad-proto, pad-config, pad-boards or pad-core's wire data, pad-client's API, or a USB identity.
+description: Checklist for a change that gamepadii can see - a config field, a code, an identity, or a fixture in a shared crate. Use when a change touches pad-proto, pad-config, pad-boards or pad-core's wire data, pad-client's API, pad-screen's or pad-lights' public API, or a USB identity.
 ---
 
 # A wire change
 
-gamepadii uses pad-proto, pad-config, pad-boards, pad-core and
-pad-client as a git dependency fixed to a commit. Everything it reads
-must agree.
+gamepadii uses pad-proto, pad-config, pad-boards, pad-core, pad-client,
+pad-screen and pad-lights as a git dependency fixed to a commit.
+Everything it reads must agree. A change to a public type of pad-screen
+or pad-lights (a new field in a struct literal) breaks its build: tell
+it what changed.
 
 **A new config field:**
 - the schema and its default in `pad-config` (sparse: not written at

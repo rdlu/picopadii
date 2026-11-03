@@ -62,13 +62,13 @@ pub const CHECK: Mark = mark(5, &["....#", "...#.", "#.#..", ".#..."]);
 
 /// The lines of a list that show at once; a longer list scrolls. Five
 /// since round 14 (the title bar in the small font left room for one
-/// more in every theme; pad-rp's menu scrolls by the same number).
+/// more in every theme; the firmware's menu scrolls by the same number).
 pub const VISIBLE: usize = 5;
 
 /// The lines that show at once in a list whose lines have their own
 /// fonts: the theme list, each theme's name in its bar font (owner,
 /// 2026-10-28: a font picker). The tallest bar font (Tiny8 x2, 10 px)
-/// leaves room for four. pad-rp's theme list scrolls by the same number.
+/// leaves room for four. The firmware's theme list scrolls by the same number.
 pub const PREVIEW_VISIBLE: usize = 4;
 
 /// A piece of a line of text with drawings.
@@ -237,7 +237,7 @@ fn draw_scroll<D: Canvas>(
 }
 
 /// The window of `visible` lines from `top` that shows `cursor`, as
-/// pad-rp's menu keeps it: `top` itself when the cursor is in it.
+/// the firmware's menu keeps it: `top` itself when the cursor is in it.
 fn window(len: usize, visible: usize, cursor: usize, top: usize) -> (usize, bool) {
     let top = top.min(len.saturating_sub(visible));
     (top, cursor >= top && cursor < top + visible)
@@ -451,7 +451,7 @@ pub const BRIGHTNESS: &str = "Brightness";
 pub const THEME: &str = "Theme";
 pub const BAR: &str = "Bar";
 pub const SIDEBAR: &str = "Sidebar";
-/// The Bar row's values, in the order pad-rp's menu cycles them:
+/// The Bar row's values, in the order the firmware's menu cycles them:
 /// "Auto" is the setting not set (the theme's own choice).
 pub const BAR_VALUES: [&str; 3] = ["Auto", "Normal", "Inverted"];
 /// The Sidebar row's values, the same way.
@@ -708,7 +708,7 @@ pub(crate) mod tests {
         Title::new(None, text, unsaved)
     }
 
-    /// The menu's pages with their longest texts (pad-rp's `menu.rs`).
+    /// The menu's pages with their longest texts (the firmware's `menu.rs`).
     pub(crate) fn items(values: [&'static str; 4]) -> [Item<'static>; 4] {
         [
             Item { icon: &DISPLAY, label: "Theme", value: values[0] },
@@ -808,7 +808,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The theme list as pad-rp's screen draws it (owner, 2026-10-28):
+    /// The theme list as the firmware's screen draws it (owner, 2026-10-28):
     /// each theme's name in its bar font, the theme from before checked.
     fn own_font_rows(current: usize) -> std::vec::Vec<Row<'static>> {
         THEMES
@@ -875,7 +875,7 @@ pub(crate) mod tests {
     }
 
     /// Every theme with the bar either way and either sidebar style: the
-    /// Theme page as pad-rp's screen draws it.
+    /// Theme page as the firmware's screen draws it.
     pub(crate) fn theme_variants() -> impl Iterator<Item = Theme> {
         each_theme().flat_map(|t| [SidebarStyle::Text, SidebarStyle::Icons].map(|sidebar| Theme { sidebar, ..t }))
     }
@@ -970,7 +970,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The LEDs page's choices (pad-rp's menu: "From profile", a preset
+    /// The LEDs page's choices (the firmware's menu: "From profile", a preset
     /// kept as it is, the effects; the colours: the default ones and
     /// pad-config's colour set names).
     const EFFECTS: [&str; 7] = ["From profile", "Preset 16", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
@@ -1063,7 +1063,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The round 9 list (pad-rp's `menu::entries`): everything the quick
+    /// The round 9 list (the firmware's `menu::entries`): everything the quick
     /// settings layer has too, ten entries (Turbo since round 13), and twelve with the layers
     /// of a model with no Fn key; it scrolls, and fits at every cursor.
     pub(crate) fn full_items(layers: bool) -> std::vec::Vec<Item<'static>> {
@@ -1097,7 +1097,7 @@ pub(crate) mod tests {
                 let n = items.len();
                 let (mut top, mut tops) = (0usize, 0);
                 for cursor in 0..n {
-                    // The window as pad-rp moves it.
+                    // The window as the firmware moves it.
                     if cursor >= top + VISIBLE {
                         top = cursor + 1 - VISIBLE;
                         tops += 1;
@@ -1150,7 +1150,7 @@ pub(crate) mod tests {
     }
 
     /// The value lists (owner, 2026-10-28): the LEDs' effects and
-    /// colours and the themes, as pad-rp's screen draws them (a list page
+    /// colours and the themes, as the firmware's screen draws them (a list page
     /// with a check on the value from before), fit in every theme at
     /// every cursor. The font comes from every line, so it is the same at
     /// every cursor; a long list shows the scroll mark. The theme list
@@ -1181,7 +1181,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The Turbo page's values: every rate, every menu hold (pad-rp's
+    /// The Turbo page's values: every rate, every menu hold (the firmware's
     /// `TURBO_RATES`, `HOLD_STEPS_MS`).
     fn turbo_choices() -> (std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
         let rates = (2..=30).map(|r| std::format!("{r}/s")).collect();

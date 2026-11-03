@@ -338,7 +338,7 @@ fn golden_frames() {
 }
 
 /// The draw time on the host, per theme: the main screen with a long
-/// history (as `Main::draw` in pad-rp: `MainScreen::draw` and the `USB`
+/// history (as `Main::draw` in the firmware: `MainScreen::draw` and the `USB`
 /// text), and one history update. Run it in a release build:
 /// `cargo test --release -p pad-screen bench -- --ignored --nocapture`.
 #[test]

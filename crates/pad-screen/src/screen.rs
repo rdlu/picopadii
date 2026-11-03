@@ -817,7 +817,7 @@ pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a Ba
     (m, top + m.h - 1)
 }
 
-/// Every title a layer's or the menu's bar shows (pad-rp's screen): the
+/// Every title a layer's or the menu's bar shows (the firmware's screen): the
 /// layers, the input mode picker, the menu and its pages.
 pub const TITLES: [&str; 15] = [
     "Menu",

@@ -411,7 +411,7 @@ fn the_unsaved_icon_is_in_the_bar() {
     }
 }
 
-/// Every title a bar shows, with its icon (pad-rp's screen): the
+/// Every title a bar shows, with its icon (the firmware's screen): the
 /// layers, the menu and its pages, and the main screen's profile.
 pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 16] = {
     use crate::icons::*;
