@@ -197,6 +197,12 @@ pub struct Seen {
     pub waiting: bool,
     /// Core 1's steps on the inboxes (`Front::progress`).
     pub moves: u32,
+    /// Flash steps so far (`storage::steps`). A request in work that
+    /// saves or formats makes no step on the inboxes until its reply, but
+    /// each flash step shows that it moves: a Save of many sections, or a
+    /// format (16 erases, up to 400 ms each), can take more than
+    /// [`CHANNEL_LIMIT_MS`].
+    pub flash_steps: u32,
 }
 
 /// The stall decision, from the checks' counters and times.
@@ -206,6 +212,7 @@ pub struct Judge {
     beats: u32,
     beat_ms: u64,
     moves: u32,
+    flash_steps: u32,
     waiting_since: Option<u64>,
 }
 
@@ -213,7 +220,7 @@ impl Judge {
     /// Starts at `now_ms`, before core 1's first heartbeat: a core 1 that
     /// never starts is a stall too.
     pub const fn new(now_ms: u64) -> Self {
-        Self { last_ms: now_ms, beats: 0, beat_ms: now_ms, moves: 0, waiting_since: None }
+        Self { last_ms: now_ms, beats: 0, beat_ms: now_ms, moves: 0, flash_steps: 0, waiting_since: None }
     }
 
     /// One check at `now_ms`: a stall, or `None`.
@@ -224,8 +231,9 @@ impl Judge {
             self.beats = seen.beats;
             self.beat_ms = now_ms;
         }
-        if gap || seen.moves != self.moves {
+        if gap || seen.moves != self.moves || seen.flash_steps != self.flash_steps {
             self.moves = seen.moves;
+            self.flash_steps = seen.flash_steps;
             self.waiting_since = None;
         }
         if !seen.waiting {

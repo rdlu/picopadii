@@ -109,8 +109,12 @@ pub async fn check() {
     loop {
         Timer::after_millis(stall::CHECK_MS).await;
         let progress = FRONT.lock(|f| f.borrow().progress());
-        let seen =
-            Seen { beats: stall::BEATS.load(Ordering::Relaxed), waiting: progress.waiting, moves: progress.moves };
+        let seen = Seen {
+            beats: stall::BEATS.load(Ordering::Relaxed),
+            waiting: progress.waiting,
+            moves: progress.moves,
+            flash_steps: crate::storage::steps(),
+        };
         let Some(what) = judge.check(Instant::now().as_millis(), seen) else { continue };
         let report = Report {
             stall: what,

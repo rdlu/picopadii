@@ -64,7 +64,7 @@ fn a_gap_in_the_checks_starts_the_times_again() {
 #[test]
 fn a_request_that_waits_with_no_step_fires() {
     let mut j = Judge::new(0);
-    let seen = Seen { beats: 0, waiting: true, moves: 5 };
+    let seen = Seen { beats: 0, waiting: true, moves: 5, flash_steps: 0 };
     assert_eq!(run(&mut j, CHECK_MS, 20_000, seen, true), Some((CHECK_MS + CHANNEL_LIMIT_MS, Stall::Channel)));
 }
 
@@ -73,7 +73,7 @@ fn requests_that_core_1_serves_never_fire() {
     // A busy host: a request waits at each check, but core 1 takes and
     // finishes them.
     let mut j = Judge::new(0);
-    let mut seen = Seen { beats: 0, waiting: true, moves: 0 };
+    let mut seen = Seen { beats: 0, waiting: true, moves: 0, flash_steps: 0 };
     for i in 1..2000u64 {
         seen.beats += 1;
         seen.moves = seen.moves.wrapping_add(2);
@@ -84,12 +84,12 @@ fn requests_that_core_1_serves_never_fire() {
 #[test]
 fn a_request_that_ends_before_the_limit_does_not_fire() {
     let mut j = Judge::new(0);
-    let wait = Seen { beats: 0, waiting: true, moves: 1 };
+    let wait = Seen { beats: 0, waiting: true, moves: 1, flash_steps: 0 };
     assert_eq!(run(&mut j, CHECK_MS, CHANNEL_LIMIT_MS, wait, true), None);
-    let done = Seen { beats: 100, waiting: false, moves: 1 };
+    let done = Seen { beats: 100, waiting: false, moves: 1, flash_steps: 0 };
     assert_eq!(j.check(CHANNEL_LIMIT_MS + CHECK_MS, done), None);
     // The next request starts its own time.
-    let next = Seen { beats: 100, waiting: true, moves: 1 };
+    let next = Seen { beats: 100, waiting: true, moves: 1, flash_steps: 0 };
     let t = CHANNEL_LIMIT_MS + 2 * CHECK_MS;
     assert_eq!(run(&mut j, t, t + CHANNEL_LIMIT_MS - CHECK_MS, next, true), None);
 }
@@ -187,4 +187,26 @@ fn the_stall_test_keys_are_outside_the_bootsel_combos() {
     // Neither test's keys hold the other's.
     assert_ne!(core & !channel, 0);
     assert_ne!(channel & !core, 0);
+}
+
+/// A Save or a format in work on EP0: the request waits, and core 1
+/// makes no step on the inboxes until the reply. Its flash steps show
+/// that it moves, so a long one does not fire; when they stop, it does.
+#[test]
+fn flash_steps_keep_a_long_save_from_firing() {
+    let mut judge = Judge::new(0);
+    let mut seen = Seen { beats: 0, waiting: true, moves: 1, flash_steps: 0 };
+    for t in (CHECK_MS..=10_000).step_by(CHECK_MS as usize) {
+        seen.beats = seen.beats.wrapping_add(2);
+        seen.flash_steps = seen.flash_steps.wrapping_add(3);
+        assert_eq!(judge.check(t, seen), None, "{t} ms");
+    }
+    let mut fired = None;
+    for t in (10_000 + CHECK_MS..=20_000).step_by(CHECK_MS as usize) {
+        seen.beats = seen.beats.wrapping_add(2);
+        fired = fired.or(judge.check(t, seen).map(|s| (s, t)));
+    }
+    let (what, at) = fired.expect("a request with no step of any kind fires");
+    assert_eq!(what, Stall::Channel);
+    assert!((10_000 + CHANNEL_LIMIT_MS..=10_000 + CHANNEL_LIMIT_MS + 2 * CHECK_MS).contains(&at), "{at}");
 }

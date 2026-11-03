@@ -280,7 +280,10 @@ tasks.
 - **The channel watch.** The `Front` counts core 1's steps on the
   inboxes (a take, a finish, a release). A request that waits while the
   count stays the same waits for a core 1 that runs but does not serve
-  the channel.
+  the channel. A flash step (`storage::steps`) counts as a step too
+  (2026-11-03): on EP0, a Save or a format stays in work until its
+  reply. A Save of 16 sections takes about 1 s, but at the flash's
+  maximum erase time (400 ms) a format takes 6.4 s.
 - **The check.** A core 0 task, each 250 ms, not on the input pass.
   It reads the counter (one load) and the `Front`'s two words (a short
   lock). A stall is no heartbeat for 2 s, or a request that waits 3 s
