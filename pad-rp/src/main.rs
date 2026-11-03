@@ -37,10 +37,13 @@ mod profile;
 mod restart;
 mod screen;
 mod snapshot;
+mod stall;
 mod storage;
 mod switch2_pro;
 mod switch_pro;
 mod usb;
+#[cfg(feature = "core1-watch")]
+mod watch;
 mod zen;
 
 use defmt::{info, warn};
@@ -163,13 +166,19 @@ async fn main(spawner: Spawner) {
     let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
     let program = PioWs2812Program::new(&mut common);
     let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
-    spawn_core1(p.CORE1, CORE1_STACK.init(Stack::new()), move || {
+    let core1_stack = CORE1_STACK.init(Stack::new());
+    // The stall watch counts the stack that core 1 never used.
+    #[cfg(feature = "core1-watch")]
+    watch::paint(&mut core1_stack.mem);
+    spawn_core1(p.CORE1, core1_stack, move || {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
             spawner.spawn(lights::run(ws, mode).expect("each task is spawned once"));
             spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name).expect("each task is spawned once"));
             spawner.spawn(config_service::run(cfg, mode, game).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
+            #[cfg(feature = "core1-watch")]
+            spawner.spawn(watch::beat().expect("each task is spawned once"));
         });
     });
 
@@ -234,6 +243,10 @@ async fn main(spawner: Spawner) {
     spawner.spawn(storage::run(store).expect("each task is spawned once"));
     #[cfg(feature = "inject")]
     spawner.spawn(measure::inject_task().expect("each task is spawned once"));
+    // The core 1 stall watch (design §6.5.1): its own task, not the input
+    // pass.
+    #[cfg(feature = "core1-watch")]
+    spawner.spawn(watch::check().expect("each task is spawned once"));
 }
 
 /// The pressed keys, from GPIO bank 0 in one read: the keys pull the pins

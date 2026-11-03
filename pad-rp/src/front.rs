@@ -266,6 +266,19 @@ pub struct Front {
     /// seq, and whether it has.
     awaiting: Option<(u32, u16)>,
     delivered: bool,
+    /// Core 1's steps on the inboxes (a take, a finish, a release),
+    /// wrapping: the core 1 stall watch (design §6.5.1).
+    moves: u32,
+}
+
+/// What the core 1 stall watch reads of the inboxes ([`Front::progress`]).
+#[cfg_attr(not(feature = "core1-watch"), allow(dead_code, reason = "only the core 1 stall watch reads it"))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Progress {
+    /// A request waits in an inbox, or EP0's request is in work.
+    pub waiting: bool,
+    /// Core 1's steps on the inboxes so far, wrapping.
+    pub moves: u32,
 }
 
 impl Default for Front {
@@ -308,6 +321,7 @@ impl Front {
             keys_by_gpio: [0; 32],
             awaiting: None,
             delivered: false,
+            moves: 0,
         }
     }
 
@@ -404,6 +418,7 @@ impl Front {
         let mut w = Work { transport, len: inbox.len, frame: [0; MAX_FRAME_LEN] };
         w.frame[..inbox.len].copy_from_slice(inbox.bytes());
         inbox.slot = if transport == Transport::Ep0 { Slot::InWork } else { Slot::Empty };
+        self.moves = self.moves.wrapping_add(1);
         Some(w)
     }
 
@@ -424,6 +439,7 @@ impl Front {
         if transport == Transport::Ep0 {
             self.ep0.slot = Slot::Empty;
         }
+        self.moves = self.moves.wrapping_add(1);
         self.session.cache.finish(reply).is_ok()
     }
 
@@ -433,6 +449,16 @@ impl Front {
         if self.ep0.slot == Slot::InWork {
             self.ep0.slot = Slot::Empty;
         }
+        self.moves = self.moves.wrapping_add(1);
+    }
+
+    /// For the core 1 stall watch (design §6.5.1): whether a request
+    /// waits for core 1, and core 1's steps on the inboxes so far. A
+    /// request that waits while the steps stay the same waits for a core
+    /// 1 that does not serve the channel.
+    #[cfg_attr(not(feature = "core1-watch"), allow(dead_code, reason = "only the core 1 stall watch reads it"))]
+    pub fn progress(&self) -> Progress {
+        Progress { waiting: self.ep0.slot != Slot::Empty || self.vendor.slot != Slot::Empty, moves: self.moves }
     }
 
     /// The cached reply admitted or finished last, into `out`.

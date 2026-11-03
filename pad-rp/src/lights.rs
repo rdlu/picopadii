@@ -42,7 +42,7 @@
 use crate::board::{self, LED_COUNT};
 use crate::lights_input::{KeyActions, rumble_level};
 use crate::mode::Mode;
-use crate::{snapshot, zen};
+use crate::{snapshot, stall, zen};
 use core::cell::RefCell;
 use core::sync::atomic::Ordering;
 use embassy_rp::peripherals::PIO1;
@@ -185,9 +185,11 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
     let mut next = Instant::now();
     let mut window = (Instant::now(), 0u32);
     loop {
+        stall::LIGHTS.next(stall::lights::APPLY);
         if let Some(c) = take_config() {
             st.apply(&c, mode);
         }
+        stall::LIGHTS.at(stall::lights::COMPOSE, 0);
         let start = Instant::now();
         let s = snapshot::read();
         let calm = zen::shown();
@@ -213,6 +215,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         for (o, c) in out.iter_mut().zip(frame) {
             *o = RGB8::new(c.r, c.g, c.b);
         }
+        stall::LIGHTS.at(stall::lights::WRITE, 0);
         ws.write(&out).await;
         let fast = s.pins.0 & s.turbo != 0 || st.theme.fast_frames(input.rumble);
         let every = if fast { TURBO_FRAME_MS } else { FRAME_MS };
@@ -221,6 +224,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         if next < now {
             next = now;
         }
+        stall::LIGHTS.at(stall::lights::WAIT, 0);
         Timer::at(next).await;
     }
 }

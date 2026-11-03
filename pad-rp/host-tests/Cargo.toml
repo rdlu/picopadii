@@ -18,6 +18,7 @@ storage-test = []
 xinput-if0 = []
 xinput-if01 = []
 no-channel-interface = []
+core1-watch = []
 
 [dependencies]
 pad-core.workspace = true

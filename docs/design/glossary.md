@@ -122,6 +122,9 @@ weight: 11
 | short serial | Four uppercase hex digits that tell two pads of one model apart: the CRC-16/CCITT-FALSE of the 8 bytes of the flash unique ID (`9AB9` on the S16). Not the ID's last bytes (§7.1). |
 | default name | The name of a pad with no name set: the model's name, a space and the short serial (`Haute42 S16 9AB9`). |
 | effective name | The name that a pad shows: its set name (the global field 19), else its default name. In `Hello`, on the boot splash and as the USB product string of our own identities (§7.1). |
+| stall watch | The `core1-watch` test feature: core 0 checks core 1's heartbeat and the channel's inboxes, and panics when core 1 stops, so a hang ends in the crash record (§6.5.1). |
+| heartbeat | A counter that a core 1 task moves each 100 ms. When it stops, core 1's executor is stuck (§6.5.1). |
+| place marker | One `AtomicU32` for each core 1 task: the part of the task that runs now and the task's pass count. The stall watch puts the markers in the crash message (§6.5.1). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

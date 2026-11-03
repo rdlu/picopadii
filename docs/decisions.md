@@ -17,6 +17,32 @@ decision. Each line links to the section that has the details.
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
+| Stall watch by default (builder, 2026-11-03) | Turn `core1-watch` on in the default build after round 8 shows no false fire. It costs nothing on the input pass, about 1.5 KB of flash and 180 bytes of RAM (RP2040). Against: a fire resets the pad during play, where a hung core 1 still sends input. For: the pad recovers by itself, and the crash record names the place. | [§6.5.1](design/architecture.md#651-the-core-1-stall-watch-2026-11-03) |
+
+## 2026-11-03
+
+**`queued_us` is a live-view metric; the limit is one OLED frame** (owner)
+
+`queued_us` is for gamepadii's live view. The pad does not need it to
+work. The 1 ms goal of rounds 6 and 7 is dropped. The new limit: an
+input event waits at most one OLED frame (`FRAME_MS`, 20 ms). `b3034d7`
+meets it (max 3.5 ms, round 6). Not to stall is what is important: the
+stall watch stays, and round 8 finds the cause of the round 7 hang so
+that a hang of core 1 cannot occur again. The branch `draw-steps-hang`
+is parked. ([M6 round 8](m6-rounds.md))
+
+**A core 1 stall watch, a test feature for now** (builder)
+
+Core 0 checks core 1's heartbeat and the channel's inboxes each 250
+ms, in its own task, and panics with core 1's place markers when core
+1 stops. A hang then ends in the crash record and BOOTSEL, not in a pad
+that needs a person's hands (M6 round 7). The place markers are in
+every build: a store each, a few per frame. The watch is the
+`core1-watch` feature, in the `inject-key`, `watch` and `stall-test`
+UF2 files. It stays out of the default build until round 8 shows that
+it does not fire on a good build; the owner decides then (open
+proposals).
+([§6.5.1](design/architecture.md#651-the-core-1-stall-watch-2026-11-03))
 
 ## 2026-11-02
 

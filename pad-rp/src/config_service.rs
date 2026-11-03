@@ -66,6 +66,7 @@ use crate::link::{self, CoreZero, Shared};
 use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle};
+use crate::stall::{CONFIG, config as at};
 use crate::{board, lights_input, restart, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
@@ -120,6 +121,17 @@ pub fn request_save(force: bool) {
 
 /// Wakes the service: the USB side queued a channel request.
 pub fn wake() {
+    WAKE.signal(());
+}
+
+/// `stall-test`: the service stops at its next wake, and the core 1
+/// stall watch fires at the next channel request (design §6.5.1).
+#[cfg(feature = "stall-test")]
+static STOP_FOR_TEST: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "stall-test")]
+pub fn stop_for_test() {
+    STOP_FOR_TEST.store(true, Ordering::Relaxed);
     WAKE.signal(());
 }
 
@@ -526,6 +538,7 @@ impl State {
         if after == After::Nothing {
             return;
         }
+        CONFIG.at(at::AFTER, 0);
         // The reply reaches the host first (it collects it, or the IN
         // endpoint sends it), or 100 ms pass.
         let start = Instant::now();
@@ -557,6 +570,7 @@ async fn idle() {
 /// plug-in.
 #[embassy_executor::task]
 pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
+    CONFIG.at(at::BOOT, 0);
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
     let mut ctx = Ctx { model: &board::MODEL, running, themes: &themes, present: 1, zen: zen::wanted() };
@@ -619,11 +633,17 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
             (false, Some(t)) => Some(t.saturating_sub(now_ms).max(1)),
             (false, None) => None,
         };
+        CONFIG.at(at::WAIT, 0);
         match wait {
             Some(ms) => {
                 let _ = with_timeout(Duration::from_millis(ms), WAKE.wait()).await;
             }
             None => WAKE.wait().await,
+        }
+        CONFIG.next(at::LAYER);
+        #[cfg(feature = "stall-test")]
+        if STOP_FOR_TEST.load(Ordering::Relaxed) {
+            core::future::pending::<()>().await;
         }
         ctx.present = st.svc.present_mask(&cfg);
         ctx.zen = zen::wanted();
@@ -650,6 +670,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
             }
         }
         if st.layer.repeating() {
+            CONFIG.at(at::REPEAT, 0);
             // The held key from the snapshot, as the BOOTSEL hold reads
             // Start: core 0 sends presses only.
             let held = snapshot::read().pins;
@@ -658,12 +679,15 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
             st.carry_out(&mut cfg, out).await;
         }
         if st.layer.holding() {
+            CONFIG.at(at::HOLD, 0);
             let start = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::OK)));
             let out = st.layer.menu_tick(Instant::now().as_millis(), start);
             st.carry_out(&mut cfg, out).await;
         }
+        CONFIG.at(at::IDLE, 0);
         let out = st.layer.idle(Instant::now().as_millis());
         st.carry_out(&mut cfg, out).await;
+        CONFIG.at(at::SHIFT, 0);
         let mut shifted = SHIFT_PRESSES.swap(0, Ordering::Acquire);
         while shifted != 0 {
             let gpio = shifted.trailing_zeros();
@@ -684,13 +708,18 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         }
         let slot = SWITCH_TO.swap(NO_SLOT, Ordering::Relaxed);
         if slot != NO_SLOT {
+            CONFIG.at(at::SWITCH, 0);
             st.switch(&mut cfg, slot).await;
         }
         if let r @ 1.. = SAVE_REQUEST.swap(0, Ordering::Relaxed) {
+            CONFIG.at(at::SAVE, 0);
             st.save(&mut cfg, r == SAVE_FORCED).await;
         }
+        CONFIG.at(at::SERVE, 0);
         st.serve(&mut cfg).await;
+        CONFIG.at(at::LIGHTS, 0);
         st.lights(&cfg).await;
+        CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());

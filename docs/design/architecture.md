@@ -263,6 +263,53 @@ layout, the theme, the motion and each key's action are in one static
   kept in µs: the most in the last second and since boot. The
   `lights-time` build shows both on the OLED's profile bar.
 
+#### 6.5.1 The core 1 stall watch (2026-11-03)
+
+A hang of core 1 does not stop core 0: the pad still sends input, but
+the channel, the OLED and the LEDs stop, and in XInput++ the PC cannot
+reset the pad (M6 round 7). The stall watch turns such a hang into a
+crash record and a reset. It is the `core1-watch` feature: a test
+feature for now ([decisions](../decisions.md), 2026-11-03).
+`pad-rp/src/stall.rs` has the pure part (host tests), `watch.rs` the
+tasks.
+
+- **The heartbeat.** A core 1 task moves a counter each 100 ms. It
+  stops when a task holds core 1's executor (a loop with no yield, a
+  lockup) or when core 1 never started.
+- **The channel watch.** The `Front` counts core 1's steps on the
+  inboxes (a take, a finish, a release). A request that waits while the
+  count stays the same waits for a core 1 that runs but does not serve
+  the channel.
+- **The check.** A core 0 task, each 250 ms, not on the input pass.
+  It reads the counter (one load) and the `Front`'s two words (a short
+  lock). A stall is no heartbeat for 2 s, or a request that waits 3 s
+  with no step. Two checks more than 1 s apart (a flash step stopped
+  both cores) start the times again.
+- **The place markers**, in every build. Each core 1 task (the OLED,
+  the lights, the config service, the input events) writes the part
+  that it runs now into its own `AtomicU32`: a load and a store, no
+  read-modify-write (the M0+ has none). The value is the part (bits
+  31..24), a sub-part (bits 23..16: the page of a flush, a draw step)
+  and the task's pass count (bits 15..0). Each task writes a `WAIT`
+  part before its normal sleep, so the task that holds core 1 is the
+  one that is not at `WAIT`. The parts are in `stall.rs`.
+- **The fire.** The check panics with `c1 stall beat` or `c1 stall
+  chan`, the heartbeat count, the four markers in hex and the bytes of
+  core 1's stack never used (the stack is painted before core 1
+  starts; 32 or less on the RP2040 is an overflow into the guard). For
+  example `c1 stall beat b=812 o=0d03002a l=04000a10 c=02000005
+  e=01000020 s=20480`. The panic handler (`crash.rs`) needs nothing
+  from core 1: it writes the record and resets the chip with the
+  watchdog, and goes to BOOTSEL after 3 crashes with no read.
+- **The limits.** The watch cannot see a core 1 that holds the
+  critical section's spinlock: then core 0 waits for it too, in the
+  check and in the input pass. A flash step pauses core 1 through the
+  FIFO interrupt; a core 1 with its interrupts off would hold core 0
+  there. Neither was the round 7 hang: core 0 sent input.
+- **The test.** The `stall-test` feature: S1 + A2 held for 2 s stops
+  core 1 in a busy loop (a beat stall); A1 + A2 held for 2 s stops the
+  config service, and the next channel request makes a channel stall.
+
 ### 6.6 Identities (pad-identity)
 
 One trait, one struct per platform:

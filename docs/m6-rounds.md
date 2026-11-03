@@ -267,6 +267,12 @@ Result (2026-11-02): R1 failed. The change is reverted on `main`. Its
 commit `29eb98c` stays on the branch `draw-steps-hang` for the next
 session. See "Round 7: the hang, and the next steps" below.
 
+Owner, 2026-11-03: the 1 ms goal of `queued_us` is dropped. The new
+limit is one OLED frame (20 ms), and `b3034d7` meets it. The branch
+`draw-steps-hang` is parked. Round 8 finds the cause of its hang, so
+that a hang of core 1 cannot occur again
+([decisions](decisions.md), 2026-11-03).
+
 Builds: this change's `inject-key` UF2 and default UF2 (`mise run
 uf2`: `pad-rp-rp2040-m1-inject-key.uf2`, `pad-rp-rp2040-m1.uf2`).
 
@@ -389,8 +395,134 @@ How to test without hands on each hang:
 - Split the change: flash the steps without the RAM function first,
   then the RAM function alone on top of `b3034d7`.
 
-The goal stays: `queued_us` p95 under 1000 µs (round 6: 2530 µs with
-`b3034d7`). If the steps cannot be made safe, the other ways are: run the
-hot draw code from RAM only, or draw the main screen only when its view
-changed.
+The goal of `queued_us` p95 under 1000 µs is dropped (owner,
+2026-11-03): see above.
+
+The manager's check (2026-11-03): in the hung build, `blit_columns` is
+in RAM (`0x200000dc`, in `.data`), and the call goes through a
+long-branch thunk (`__Thumbv6MABSLongThunk`). The placement looks
+correct. Cause 1 is not likely, but not excluded. The cause is still
+unknown.
+
+## Round 8: find the round 7 hang
+
+The tool: the core 1 stall watch
+([§6.5.1](design/architecture.md#651-the-core-1-stall-watch-2026-11-03),
+[decisions](decisions.md), 2026-11-03). With it, a hang of core 1 ends
+in a crash record that names core 1's place, then in BOOTSEL, with no
+hands at the pad.
+
+Builds (`mise run uf2`):
+
+- `pad-rp-rp2040-m1-inject-key.uf2`: B1 by itself, and the watch.
+- `pad-rp-rp2040-m1-watch.uf2`: the default, and the watch.
+- `pad-rp-rp2040-m1-stall-test.uf2`: the watch and its triggers.
+- `pad-rp-rp2040-m1.uf2`: the default (no watch; the place markers
+  only).
+
+Sizes (RP2040, against `main` at `f5f5bf9`): the place markers, in
+every build: `.text` +868 bytes, `.bss` +24 bytes. The watch on top
+(`core1-watch` against the default): flash +1488 bytes (`.text` +1328,
+`.rodata` +160), `.bss` +176 bytes (the two tasks). The stack-frame
+check passes in both builds: the largest frame is 11 516 bytes (the
+boot task on core 0), the same in both.
+
+What the watch does when it fires:
+
+1. No heartbeat for 2 s, or a channel request that waits 3 s with no
+   step of core 1: core 0 panics. The check runs each 250 ms.
+2. The first and the second crash reset into the firmware (the default
+   mode: the boot keys are skipped after a crash). A hang that comes
+   again fires again.
+3. The third crash with no read of the record goes to BOOTSEL. With a
+   hang at boot, that is about 8 to 10 s after the flash.
+
+How to read the record (in BOOTSEL):
+
+```sh
+picotool save -r 0x20040000 0x20040600 /tmp/rec.bin
+python3 tools/crash.py --file /tmp/rec.bin
+```
+
+Or, with the pad running again: `python3 tools/crash.py` (this reads
+and clears the record).
+
+The message: `src/watch.rs:LINE: c1 stall WHAT b=BEATS o=OLED
+l=LIGHTS c=CONFIG e=EVENTS s=STACK`.
+
+- `WHAT`: `beat` (no heartbeat: a task holds core 1, or core 1 locked
+  up or never started) or `chan` (core 1 runs, but the config service
+  does not serve the channel).
+- `b`: the heartbeats since boot (one each 100 ms). 0: core 1's
+  executor never ran the heartbeat.
+- `o`, `l`, `c`, `e`: the place markers in hex, `PPSSNNNN`: `PP` the
+  part, `SS` the sub-part, `NNNN` the task's pass count (frames for
+  the OLED and the lights, wakes for the others). `00000000`: the task
+  never started.
+- `s`: the bytes of core 1's stack (32 768) never used. 32 or less: the
+  stack overflowed into its guard (a core 1 lockup, cause 3).
+
+The parts (`pad-rp/src/stall.rs`). A `WAIT` part is the task's normal
+sleep: the task that holds core 1 is the one that is not at `WAIT`.
+
+| Marker | Part | Meaning |
+|---|---|---|
+| `o` (OLED) | `01` | The frame's start (the panel's init) |
+| | `02` | The boot splash |
+| | `03` | `Main::draw`: the snapshot and the history update |
+| | `04` | After the first yield: the view |
+| | `05` | `draw_body` |
+| | `06` | `draw_history` |
+| | `07` | The `USB` text |
+| | `08` | The zen screen (`SS` 1: the blank screen) |
+| | `09` | The menu |
+| | `0a` | The profile prompt |
+| | `0b` | The which-key page or the picker |
+| | `0c` | The banner |
+| | `0d` | The flush; `SS` is the page (0 to 7) |
+| | `0e` | The panel's on or off command |
+| | `0f` | WAIT: the wait for the next frame |
+| | `10` | The task ended (no display; `SS` 1: failed frames) |
+| | `11` | A draw step; `SS` is the step (only with the steps) |
+| `l` (lights) | `01` | A new lights config |
+| | `02` | The input and `compose` |
+| | `03` | The WS2812 write |
+| | `04` | WAIT: the wait for the next frame |
+| `c` (config service) | `01` | The boot |
+| | `02` | WAIT: the wait for a wake |
+| | `03` | The layer's keys |
+| | `04` | A menu key's repeat |
+| | `05` | The BOOTSEL hold |
+| | `06` | The layer's idle close |
+| | `07` | The shift layer's actions |
+| | `08` | A profile switch |
+| | `09` | A save |
+| | `0a` | The channel's requests |
+| | `0b` | After a request: its delivery, then a restart |
+| | `0c` | The lights config |
+| | `0d` | The publish |
+| `e` (input events) | `01` | WAIT: the wait for an edge |
+| | `02` | The edges into events |
+
+To put the watch onto `draw-steps-hang` (R2): rebase or cherry-pick
+this change onto the branch. Then mark each draw step in the OLED
+task's loop over the steps: `OLED.at(oled::STEP, n)` before step `n`
+(the step index, cut to a byte), and `OLED.at(oled::FLUSH, page)`
+stays in the flush. Remove the `#[allow(dead_code)]` of `STEP`.
+
+The manager's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| R0 | Flash the `stall-test` UF2 of `main`. Hold S1 + A2 for 2 s. Read the record (above). | The pad resets about 2 to 2.5 s after the 2 s hold (it comes back in the default mode). The record: `c1 stall beat`, `b` not 0. | |
+| R0b | On the same build, hold A1 + A2 for 2 s. Then run `padctl get`. | `padctl get` times out. The pad resets about 3 s after the request. The record: `c1 stall chan`, `c=03…` (the config service stopped right after its wake). | |
+| R1 | Flash the `inject-key` UF2 of `main` (with the watch). Touch no key. Run `padctl events --seconds 60`. Then `python3 tools/crash.py`. | The watch does not fire: no reset in 60 s, no crash record. `queued_us`: max below 20 ms (one OLED frame; round 6: max 3.5 ms). | |
+| R2 | Put the watch onto `draw-steps-hang` (above). Flash its `inject-key` UF2. Wait 20 s. | The pad goes to BOOTSEL by itself within about 10 s (three fires), or answers again after a reset. | |
+| R3 | Read the record in BOOTSEL (above). Record the message here. | `c1 stall beat` or `c1 stall chan`, and the markers. The marker that is not at `WAIT` names the place: for example `o=11050012` is draw step 5 of frame 0x12. `s` tells whether the stack overflowed. | |
+| R4 | Flash the default UF2 of `main`. Check `pad:get` before and after. | The pad answers; the settings are the same. | |
+
+If R2 shows no fire and the pad still hangs: the hang holds core 0
+too (the critical section's spinlock), or core 0's USB task only.
+Then R3 is: hold Back + Start at plug-in, and record that the watch did
+not see it.
 

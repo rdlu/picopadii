@@ -58,6 +58,16 @@ inject = ["measure"]
 # A test build: B1 goes down and up by itself (measure::injected_pins),
 # to time the input events' queued_us with no hands (2026-11-02).
 inject-key = []
+# The core 1 stall watch (design §6.5.1): a heartbeat task on core 1
+# and a check task on core 0 (each 250 ms, not on the input pass). No
+# heartbeat for 2 s, or a channel request that waits 3 s with no step
+# of core 1, panics with core 1's place markers: the crash record, then
+# BOOTSEL after 3 crashes. A test feature until the owner decides
+# (decisions, 2026-11-03).
+core1-watch = []
+# With core1-watch: S1 + A2 held for 2 s stops core 1 in a busy loop;
+# A1 + A2 held for 2 s stops the config service. The watch must fire.
+stall-test = ["core1-watch"]
 # The settings storage test (docs/m2-plan.md part B): S2 + A2 held for 1 s
 # saves a counter record (key 0xFFFE, never a schema key) through the
 # save hand-off. The profile bar shows the

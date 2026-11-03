@@ -55,6 +55,7 @@ use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
+use crate::stall::{OLED, oled};
 use crate::zen::{self, Calm, Panel};
 use crate::{board, mode, snapshot, usb};
 use core::fmt::Write as _;
@@ -285,6 +286,8 @@ impl Display {
     /// (the page and column commands, then the data).
     async fn flush(&mut self, frame: &FrameBuffer) -> Result<(), Error> {
         for page in 0..PAGES {
+            // PAGES is 8: the page fits the marker's byte.
+            OLED.at(oled::FLUSH, page as u8);
             let (new, old) = (&frame.pages()[page], &self.shown.pages()[page]);
             let (first, last) = if self.known[page] {
                 let Some(first) = (0..WIDTH).find(|&x| new[x] != old[x]) else { continue };
@@ -364,6 +367,7 @@ impl Main {
     /// (the input events, the config service) run between its parts: no
     /// part is longer than about 1 ms (design §6.8.6).
     async fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
+        OLED.at(oled::SNAPSHOT, 0);
         let s = snapshot::take();
         let lv = config_service::layer_view();
         let style = s.config.style;
@@ -383,6 +387,7 @@ impl Main {
         }
         // The pad measured 0.7 ms up to here (round 6 of M6).
         embassy_futures::yield_now().await;
+        OLED.at(oled::VIEW, 0);
 
         // The active profile, from core 1's config service.
         let settings = s.config.settings;
@@ -445,34 +450,45 @@ impl Main {
             // The zen mode (round 12): only the name and the mode, or
             // nothing; a layer shows as usual.
             None if zen::shown() == Calm::Zen => {
+                OLED.at(oled::ZEN, 0);
                 let _ = pad_screen::draw_zen(fb, &theme, &view);
             }
             // Off with a banner over it: the banner on a blank screen.
             None if zen::shown() == Calm::Off => {
+                OLED.at(oled::ZEN, 1);
                 let _ = fb.clear(BinaryColor::Off);
             }
             None => {
                 // In two parts, with the other tasks between them.
+                OLED.at(oled::BODY, 0);
                 let _ = self.screen.draw_body(fb, &view);
                 embassy_futures::yield_now().await;
+                OLED.at(oled::HISTORY, 0);
                 let _ = self.screen.draw_history(fb, view.history, theme.held, pad_screen::HEIGHT);
 
                 // The USB state, at the right end of the profile bar: the
                 // main screen has no slot for it, and the rounds check it.
+                OLED.at(oled::USB, 0);
                 let usb = if usb::in_enabled() { "USB" } else { "no USB" };
                 let x = pad_screen::WIDTH - 1 - theme.small.width(usb);
                 let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
             }
-            Some(Page::Menu) => self.draw_menu(fb, &lv, unsaved, s.config.led_brightness),
+            Some(Page::Menu) => {
+                OLED.at(oled::MENU, 0);
+                self.draw_menu(fb, &lv, unsaved, s.config.led_brightness)
+            }
             Some(Page::Prompt { slot, from_menu }) => {
+                OLED.at(oled::PROMPT, 0);
                 let lines = layer::prompt_lines(slot, from_menu);
                 let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
             }
             Some(Page::Keys(_)) | Some(Page::Picker) => {
+                OLED.at(oled::KEYS, 0);
                 Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme, unsaved)
             }
         }
         if let Some(m) = message {
+            OLED.at(oled::BANNER, 0);
             let (title, value) = m.text();
             // The dim warning before a brightness below 20 % (owner,
             // 2026-10-29), not in zen.
@@ -879,6 +895,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     // The display's own power-up.
     Timer::after_millis(100).await;
     let Some(found) = detect(&mut bus).await else {
+        OLED.at(oled::STOPPED, 0);
         DETECTED.store(1, Ordering::Relaxed);
         info!("screen: no display at {=[u8]:#04x}", board::SCREEN_ADDRESSES);
         return;
@@ -899,6 +916,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     let mut times = FrameTimes::default();
     let mut ticker = Ticker::every(Duration::from_millis(FRAME_MS));
     loop {
+        OLED.next(oled::FRAME);
         let result = async {
             if init {
                 write(&mut display.bus, found.address, found.controller.init()).await?;
@@ -906,6 +924,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
             }
             let start = Instant::now();
             let dark = if start < splash_until {
+                OLED.at(oled::SPLASH, 0);
                 draw_splash(&mut fb, &found, &main.screen.theme, name);
                 false
             } else {
@@ -918,6 +937,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
                 display.flush(&fb).await?;
             }
             if let Some(c) = command {
+                OLED.at(oled::PANEL, 0);
                 write(&mut display.bus, found.address, &[ONE_CMD, c]).await?;
                 panel.sent(c);
             }
@@ -935,11 +955,13 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
                 if errors >= MAX_ERRORS {
                     DETECTED.store(found.packed() | 2 << 24, Ordering::Relaxed);
                     warn!("screen: stopped after {} failed frames", errors);
+                    OLED.at(oled::STOPPED, 1);
                     return;
                 }
             }
         }
         frame = frame.wrapping_add(1);
+        OLED.at(oled::WAIT, 0);
         ticker.next().await;
     }
 }

@@ -25,5 +25,7 @@ pub mod menu;
 pub mod mode;
 #[path = "../../src/profile.rs"]
 pub mod profile;
+#[path = "../../src/stall.rs"]
+pub mod stall;
 #[path = "../../src/zen.rs"]
 pub mod zen;

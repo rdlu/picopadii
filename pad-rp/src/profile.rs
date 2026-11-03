@@ -147,3 +147,12 @@ pub const PANIC_TEST_HOLD_MS: u64 = 2000;
 /// combo (S1 + S2 + A1) has no A2.
 pub const STORAGE_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S2, keys::A2]);
 pub const STORAGE_TEST_HOLD_MS: u64 = 1000;
+
+/// `stall-test` builds (with `core1-watch`): held for
+/// [`STALL_TEST_HOLD_MS`], core 1 stops in a busy loop, and the core 1
+/// stall watch fires (design §6.5.1). S1 + A2: not in a BOOTSEL combo.
+pub const STALL_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::A2]);
+/// `stall-test` builds: held for [`STALL_TEST_HOLD_MS`], the config
+/// service stops; the watch fires at the next channel request. A1 + A2.
+pub const STALL_TEST_CHANNEL_KEYS: u64 = board::BOARD.mask(&[keys::A1, keys::A2]);
+pub const STALL_TEST_HOLD_MS: u64 = 2000;

@@ -81,7 +81,9 @@ pub async fn events() {
     // The action of each key's down edge, for its up edge.
     let mut down = channel::DownActions::NONE;
     loop {
+        crate::stall::EVENTS.at(crate::stall::events::WAIT, 0);
         EDGES_WAKE.wait().await;
+        crate::stall::EVENTS.next(crate::stall::events::ENCODE);
         while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
             let actions = ACTIONS.lock(Cell::get);
             // `queued_us` ends here: the edge is taken, its events are

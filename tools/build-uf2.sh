@@ -11,7 +11,11 @@
 #   pad-rp-rp2040-m1-no-channel.uf2  the capture's interfaces only: the channel on EP0 only
 #   pad-rp-rp2040-m1-measure.uf2   + self-timing and the measure stats request
 #   pad-rp-rp2040-m1-inject.uf2    + injected presses (implies measure)
-#   pad-rp-rp2040-m1-inject-key.uf2  B1 goes down and up by itself (queued_us with no hands)
+#   pad-rp-rp2040-m1-inject-key.uf2  B1 goes down and up by itself (queued_us with no hands),
+#                                  with the core 1 stall watch (design §6.5.1)
+#   pad-rp-rp2040-m1-watch.uf2     the default with the core 1 stall watch
+#   pad-rp-rp2040-m1-stall-test.uf2  the watch, and its triggers: S1 + A2 held 2 s stops core 1,
+#                                  A1 + A2 held 2 s stops the config service
 #   pad-rp-rp2040-m1-if0.uf2       XInput interface 0 only
 #   pad-rp-rp2040-m1-if01.uf2      XInput interface 0 and the security interface
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
@@ -35,7 +39,9 @@ variants=(
   ""         ""
   "-measure" "measure"
   "-inject"  "inject"
-  "-inject-key" "inject-key"
+  "-inject-key" "inject-key,core1-watch"
+  "-watch"   "core1-watch"
+  "-stall-test" "stall-test"
   "-if0"     "xinput-if0"
   "-if01"    "xinput-if01"
   "-panic-test" "panic-test"
