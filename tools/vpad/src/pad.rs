@@ -265,6 +265,9 @@ impl Pad {
             themes: &THEMES,
             present: self.svc.present_mask(&self.cfg),
             zen: zen::wanted(),
+            // No screen counts the About page's rows: no limit, as the
+            // firmware before its first draw.
+            about_last: u8::MAX,
         };
         if let Some(to) = self.opened.take() {
             self.layer.open(to, now_ms);
