@@ -7,7 +7,7 @@ The hardware rounds of M4 ([plan](m4-plan.md)), on the S16. The M3
 rounds are in the [M3 rounds](m3-rounds.md) page. The manager flashes
 from the PC (`mise run pad:flash`, through the channel).
 
-## The config backup round (backup, factory reset, restore)
+## The config backup round (backup, factory reset, restore) (pass)
 
 Build: the commit that merges the config backup (M4 part D,
 2026-11-03; design
@@ -41,6 +41,27 @@ that the gamepadii session is not in a live test on the pad.
 | D7 | `mise run pad:get`, `get-profile`, `presets` again (read-only). | The same text as in D3. |
 | D8 | Unplug the pad and plug it in again. `mise run pad:hello`. Then `cargo run -q -p padctl -- backup /tmp/s16-after.cbor`. | The pad starts with the restored config (the default profile and mode of D3); the new backup has the config hash of D2. |
 | D9 | The pad's own keys: the profile cycle and an LED preset on the keys. | As before D4. |
+
+### Results (2026-11-03, build 05ae9dc0f0d4, the manager and the owner)
+
+The owner OKed the round, D4 and D6 included. Before D1: a flash backup
+(`s16-full-20261103-1749.bin`, sha256 `988973f9…`), and
+`cargo test -p vpad --test config_backup` (6 pass).
+
+| Step | Result |
+|---|---|
+| D1 | pass: build `05ae9dc0f0d4`, slot 0, `unsaved: none` |
+| D2 | pass: `s16-config-20261103-174937.cbor`, config hash `0x9b28ecda`, 15 sections (1118 bytes): global, profile slots 0 to 5, LED presets 0 and 1; 0.6 s |
+| D3 | pass: the global settings, 6 profiles and 2 presets kept as text |
+| D4 | pass: "the pad took FactoryReset"; the pad came back as XInput (`045e:028e`) |
+| D5 | pass: the factory values (brightness 67, mode xinput, 10 quick keys), no presets, `unsaved: none` |
+| D6 | pass: "batch 1 of 1: live in RAM, checked", "saved to flash", the hash reads back as `0x9b28ecda`; 1.3 s. `mise run pad:config-restore` needs `--yes` from a shell with no terminal |
+| D7 | pass: every value is the same as in D3; only `config_gen` (3) and the USB line differ |
+| D8 | pass: after the replug, XInput++, slot 0, `unsaved: none`; a new backup has the hash `0x9b28ecda`; the global settings equal the baseline of 2026-11-03 |
+| D9 | pass: the owner: "profiles and LEDs look right" |
+
+The owner kept the three builder's choices ([decisions](decisions.md),
+2026-11-03). The owner's config needs one batch.
 
 ### What the round decides
 

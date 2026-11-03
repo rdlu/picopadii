@@ -16,19 +16,26 @@ decision. Each line links to the section that has the details.
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
-| Config backup format (builder, 2026-11-03; waits for the owner) | A CBOR file: a magic, format 1, the board, the model ID, the model data's hash, the firmware build (information only), the config hash, and the sections as `GetSection` gives them. CDDL and a golden fixture in pad-client. To change: `crates/pad-client/src/backup.rs` and `config-backup.cddl`. | [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03) |
-| Config restore on another model (builder, 2026-11-03; waits for the owner) | Refused when the board or the model ID differs. `--other-model` (`RestoreOptions::other_model`) allows it; the pad's checks still refuse a section that does not fit. Another model data hash is a warning only. To change: `restore::same_model`. | [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03) |
-| Config restore, all or nothing (builder, 2026-11-03; waits for the owner) | One transaction, a read-back of the whole config (the hash), then one `Save`; a failure before the `Save` sends `Revert`, so the flash keeps the old config. A config larger than the pad's 16 unsaved sections needs batches with a `Save` after each: refused unless `--batches`. A firmware change (a larger overlay, or a staged flash write with one commit) would make every restore one batch. | [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-03
+
+- **The config backup's three choices stay as built** (owner: "keep the
+  defaults"). The file: a CBOR map with a magic, format 1, the board,
+  the model ID, the model data's hash, the build (information only), the
+  config hash and the sections. Another board or model: refused unless
+  `--other-model`. All or nothing: one transaction, a read-back of the
+  config hash, then one `Save`; `Revert` on a failure before it. A
+  config over 16 unsaved sections needs `--batches`. The S16 round
+  passed (M4 rounds, "The config backup round").
+  ([§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03))
 
 - **Config backup and restore over the channel** (M4 part D, builder).
   `padctl backup FILE` and `padctl restore FILE`; the logic is in
   pad-client (`Client::backup`, `Client::restore`), for gamepadii too.
   No protocol change. The file format, the rule for another model, and
-  the batches are builder's choices that wait for the owner (the open
-  proposals above). The names say "config backup", so it is not the
+  the batches were builder's choices; the owner kept them (the entry
+  above). The names say "config backup", so it is not the
   flash backup of `mise run pad:backup`. vpad boots its config again
   after a factory reset, so a host test can do backup, factory reset,
   restore. ([§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03))
