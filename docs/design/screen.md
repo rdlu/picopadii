@@ -454,8 +454,9 @@ part G is gone):
   the screen knows the font, so only it can count the rows: each time
   it draws the page it stores the last first row
   (`config_service::ABOUT_LAST`, a byte), and the menu stops there
-  (`Ctx::about_last`). The idle close (10 s with no key) closes the page
-  as it closes the others.
+  (`Ctx::about_last`). The idle close (10 s with no key) does not close
+  About (owner, 2026-11-03: "keep About open until Back"): the credits
+  take longer to read. Back to the list, the idle close counts again.
 
 The other pages keep their rows (Theme 3, LEDs 3, Rumble 3, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the

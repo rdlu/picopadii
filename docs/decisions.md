@@ -20,6 +20,10 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **About stays open until Back** (owner: "keep About open until
+  Back"). The 10 s idle close skips the About page (`Layer::deadline`),
+  so the credits can be read. The other pages close as before.
+
 - **No MIT notice for GP2040-CE** (owner: "no notice then"). The
   firmware has no GP2040-CE code. What comes from it are facts: the
   board pin maps and key positions, the flash address of its config,

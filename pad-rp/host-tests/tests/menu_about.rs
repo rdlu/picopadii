@@ -160,3 +160,19 @@ fn the_libraries_match_cargo_lock() {
     // as code in the build.
     assert_eq!(about::THANKS, ["GP2040-CE, the inspiration"]);
 }
+
+/// About stays open until Back (owner, 2026-11-03): no idle close on it.
+/// Back to the list: the idle close counts again.
+#[test]
+fn about_stays_open_until_back() {
+    let mut cfg = Config::factory(&MODEL);
+    let c = ctx(12);
+    let mut l = about_page(&mut cfg, &c);
+    assert_eq!(l.deadline(), None);
+    assert_eq!(l.idle(10 * IDLE_CLOSE_MS), Outcome::default());
+    assert!(l.is_open());
+    l.key_down(BACK, 10 * IDLE_CLOSE_MS, |_| false, &mut cfg, &c);
+    assert_eq!(l.menu.entry(&MODEL), Entry::About);
+    assert_eq!(l.deadline(), Some(11 * IDLE_CLOSE_MS));
+    assert!(l.idle(11 * IDLE_CLOSE_MS).close);
+}

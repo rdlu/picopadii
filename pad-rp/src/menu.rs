@@ -1333,6 +1333,12 @@ impl Layer {
         }
     }
 
+    /// The menu is open on the About page: it stays open until Back
+    /// (owner, 2026-11-03), so the idle close does not apply.
+    pub fn on_about(&self) -> bool {
+        self.page == Some(Page::Menu) && matches!(self.menu.page, MenuPage::About { .. })
+    }
+
     /// The menu is open on the BOOTSEL confirmation and Start went down:
     /// the config service calls [`Layer::menu_tick`] each 20 ms or so.
     pub fn holding(&self) -> bool {

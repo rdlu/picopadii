@@ -580,9 +580,10 @@ impl Layer {
     }
 
     /// When the layer closes by itself if no key comes: `None` while
-    /// closed or while Start is held on the BOOTSEL entry.
+    /// closed, while Start is held on the BOOTSEL entry, or on the About
+    /// page (it stays open until Back).
     pub fn deadline(&self) -> Option<u64> {
-        (self.is_open() && !self.holding()).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
+        (self.is_open() && !self.holding() && !self.on_about()).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
     }
 
     /// Closes the layer [`IDLE_CLOSE_MS`] after the last key, as Home
