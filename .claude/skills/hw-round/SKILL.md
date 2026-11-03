@@ -23,7 +23,7 @@ The owner OKs the round first. The OK covers the flashes of this round.
 4. **After the flash.** `mise run pad:get` again and compare with step 1.
    The settings must be the same. A difference is a bug: say so.
 5. **The steps.** Give the owner the round's steps from the rounds page
-   (`docs/m2-rounds.md`, or the current milestone's page): numbered,
+   (`docs/maintenance-rounds.md`, or the current milestone's page): numbered,
    short, with what to expect. For a step that needs the PC (a
    `pad:set`), say "tell me when ready" and run it at the owner's word.
 6. **Writes to the pad** (`pad:set`, `padctl revert`) only inside the

@@ -26,7 +26,7 @@ Frame:
   affected; clippy runs with -D warnings: closures that only call a
   method fail). The full gates run only at a milestone.
 - Docs in the same change: the design page, a decisions.md entry for an
-  owner decision, and a round in docs/m2-rounds.md (or the current
+  owner decision, and a round in docs/maintenance-rounds.md (or the current
   milestone's rounds page) with sizes and the owner's test steps as a
   table: step id, what to do, what to expect.
 - A wire change (config field, code, fixture in a shared crate): follow

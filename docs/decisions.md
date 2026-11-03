@@ -20,6 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **M1 is closed; M4's scope changes** (owner, after the M4/M5 check of
+  2026-11-03). M1: its exit test is met (M1 round 4 B on the Switch 1
+  and 2; the owner's play test of 2026-10-29); the S13 stays
+  `unverified` data with no Pico test. M4: its exit test is met
+  (2026-10-30). It stays open for backup and restore, and for the other
+  boards (the ADC stick read, pill keys on the OLED, the Emotion-17
+  model file), plus three hardware rounds (the Switch 2 Pro round 2,
+  sleep and wake, gamepadii over WinUSB in a game). The new LED effects
+  and the display saver move to M7; the config identity moves to M8,
+  with WebUSB. M5 has not started. The page "M6 rounds" is now
+  "Rounds between milestones" (`maintenance-rounds.md`): its rounds are
+  fixes and small features, not M6's console authentication.
+
 - **About stays open until Back** (owner: "keep About open until
   Back"). The 10 s idle close skips the About page (`Layer::deadline`),
   so the credits can be read. The other pages close as before.
@@ -104,7 +117,7 @@ input event waits at most one OLED frame (`FRAME_MS`, 20 ms). `b3034d7`
 meets it (max 3.5 ms, round 6). Not to stall is what is important: the
 stall watch stays, and round 8 finds the cause of the round 7 hang so
 that a hang of core 1 cannot occur again. The branch `draw-steps-hang`
-is parked. ([M6 round 8](m6-rounds.md))
+is parked. ([M6 round 8](maintenance-rounds.md))
 
 **A core 1 stall watch, a test feature for now** (builder)
 

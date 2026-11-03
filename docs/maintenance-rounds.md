@@ -1,11 +1,15 @@
 ---
-title: "M6 rounds"
+title: "Rounds between milestones"
 weight: 7
 ---
 
-The hardware rounds of M6 ([roadmap](roadmap.md)), on the S16. The M4
-rounds are in the [M4 rounds](m4-rounds.md) page. The manager flashes
-from the PC (`mise run pad:flash`, through the channel).
+The hardware rounds on the S16 that belong to no milestone's exit test:
+fixes, small features and measurements ([roadmap](roadmap.md)). Until
+2026-11-03 this page was "M6 rounds", so older text says "M6 round N"
+for round N of this page (owner, 2026-11-03). The console
+authentication rounds of M6 get their own page when that work starts.
+The M4 rounds are in the [M4 rounds](m4-rounds.md) page. The manager
+flashes from the PC (`mise run pad:flash`, through the channel).
 
 ## Round 1: the model data's shape and Fn key; many hosts at once (pass)
 
