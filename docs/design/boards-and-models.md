@@ -173,9 +173,11 @@ y = { gpio = 27, invert = true }
 - In Rust: `Board::sticks`, a list of `Stick { side, x, y }` with
   `StickAxis { gpio, channel, invert }`, and `BoardStatus::sticks`
   (`None` on a board with no stick).
-- The firmware reads no ADC yet. The dead zones, the calibration and
-  the D-pad modes of a stick are profile settings for later
-  (`pad-core`), not board facts.
+- The firmware reads the sticks since 2026-11-03 (§6.4, "The analog
+  sticks"); no board with sticks is built or tested on hardware yet.
+  The dead zone, the calibration and how a stick shares the D-pad
+  mode are `pad-core` settings, not board facts; their profile fields
+  come later.
 - The model has no place for a stick yet. On the two boards with
   sticks, the L3 and R3 keys sit where the stick is; they are probably
   its click.

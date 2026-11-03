@@ -314,6 +314,46 @@ Levers and square keys in the format.
 7. **The model data on the wire:** add the shape (and later the
    sticks) to `GetSection(Model)`, a wire change for gamepadii.
 
+### As built (part F, the analog sticks, 2026-11-03)
+
+The ADC sticks of the C-AS and the X Series Analog, in `pad-core` and
+`pad-rp`. The details are in design
+[§6.4](design/architecture.md#64-the-pipeline-pad-core), "The analog
+sticks". **No board with sticks is built or tested on hardware**: the
+firmware builds the COSMOX only, and the stick boards stay
+`unverified`.
+
+- `pad_core::analog`: from the raw 12-bit ADC values to the frame's
+  stick (the hysteresis, the boot centre, the board's inversion, a
+  radial dead zone, the scale), and `combine`, which puts the sticks
+  next to the D-pad mode's stick per axis.
+- `pad-rp/src/sticks.rs` (pure): the burst plan of a board (the ADC
+  channels, the place of each axis) and the sticks' state.
+  `pad-rp/src/adc.rs`: the ADC on core 0, one round-robin burst into
+  the FIFO between two passes, no wait in the pass. Only on a board
+  with sticks (`board::HAS_STICKS`, a const).
+- The S16: no ADC code in its image. RP2040 text 417964 bytes before
+  and after; RP2350 419420 → 419428 (register order in the input
+  task); no change to the RAM.
+- Tests: `pad-core` (the centre, the dead zone, the inversion, the
+  extremes, noise at the centre, at full deflection and inside the
+  hysteresis, the boot centre, a stick held at boot, the D-pad mode);
+  `pad-identity/tests/analog_sticks.rs` (from the ADC to the bytes of
+  XInput, the HID gamepad and the Switch Pro, against their specs);
+  `pad-rp/host-tests/tests/sticks.rs` (the burst plan of the two
+  stick boards, and their sticks).
+
+**Not built.** A firmware build for a stick board: its LED pin (22) is
+the S16's measure pin, and `main` takes typed pins of the COSMOX.
+Profile fields for the tuning, and the sticks in the model data on the
+wire (§8.10): later wire changes. A stored calibration. The sticks on
+the OLED and in `InputState` (its fields 4–9 are kept for them).
+
+**Open owner decisions (the sticks).** The five builder's choices in
+[decisions](decisions.md) (2026-11-03, "The analog sticks"): the boot
+centre, the dead zone and the full deflection, the hysteresis, the
+D-pad mode rule, and the ADC read.
+
 ## Part G: the buzzer and the on-board LED
 
 **Parked** (owner, 2026-10-30). No Haute42 board file has a buzzer pin

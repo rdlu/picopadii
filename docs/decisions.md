@@ -16,9 +16,31 @@ decision. Each line links to the section that has the details.
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
+| Analog sticks (builder, 2026-11-03) | The tuning, the boot centre and how a stick shares the D-pad mode: built as below (2026-11-03), waiting for the owner. | [§6.4](design/architecture.md#64-the-pipeline-pad-core) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-03
+
+- **The analog sticks** (M4 part F, builder; **waiting for the
+  owner**). `pad_core::analog` and the ADC read on core 0
+  (`pad-rp/src/adc.rs`). The builder's choices:
+  1. A centre found at boot (the mean of 16 values), not a fixed
+     centre; a mean more than 128 counts from 2048 (a stick held at
+     boot) gives 2048.
+  2. A radial dead zone of 160 counts and full deflection at 1840
+     counts, with a linear scale between. A full diagonal is on the
+     circle, not in the corner.
+  3. A hysteresis of 4 counts per axis, so ADC noise does not send a
+     report each pass.
+  4. With the D-pad mode: in a stick mode, each axis of the D-pad's
+     stick with a held direction is digital; an axis with none is the
+     analog stick. In the digital mode both sticks are analog.
+  5. The ADC on core 0 with no wait: one round-robin burst into the
+     FIFO between two passes, read at the start of the next pass.
+  The tuning is a constant until a profile field (a wire change). No
+  board with sticks is built or tested on hardware; the boards stay
+  `unverified`.
+  ([§6.4](design/architecture.md#64-the-pipeline-pad-core))
 
 - **One table for the mode texts, and `LedEffect::uses_speed`** (owner
   OK, for gamepadii). `InputMode` in pad-config has `name` (the lists:

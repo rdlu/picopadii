@@ -20,6 +20,7 @@
 #![no_main]
 
 mod about;
+mod adc;
 mod board;
 mod build_info;
 mod channel;
@@ -40,6 +41,7 @@ mod restart;
 mod screen;
 mod snapshot;
 mod stall;
+mod sticks;
 mod storage;
 mod switch2_pro;
 mod switch_pro;
@@ -53,7 +55,7 @@ use defmt_rtt as _;
 use embassy_executor::{Executor, Spawner};
 use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
 use embassy_rp::multicore::{Stack, spawn_core1};
-use embassy_rp::peripherals::{DMA_CH0, PIO1, USB};
+use embassy_rp::peripherals::{ADC, DMA_CH0, PIO1, USB};
 use embassy_rp::pio::Pio;
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::{bind_interrupts, dma, pio};
@@ -239,7 +241,9 @@ async fn main(spawner: Spawner) {
     // The keys held through a restart wait for release, as at a close of
     // the layer.
     let held_back = if handoff.is_some() { held } else { PinSample(0) };
-    spawner.spawn(input_task(pins, mode, runtime, held_back, ep_in, measure_pin).expect("each task is spawned once"));
+    spawner.spawn(
+        input_task(pins, mode, runtime, held_back, ep_in, measure_pin, p.ADC).expect("each task is spawned once"),
+    );
     // Core 0: the flash reads and saves run when the input task waits for
     // its next tick, at the end of a pass (design §9.4).
     spawner.spawn(storage::run(store).expect("each task is spawned once"));
@@ -302,8 +306,14 @@ async fn input_task(
     held_back: PinSample,
     mut ep_in: usb::EpIn,
     mut measure_pin: Output<'static>,
+    // The analog sticks' ADC: used only on a board with sticks.
+    adc_block: embassy_rp::Peri<'static, ADC>,
 ) {
     let mut frame = Frame::default();
+    // The analog sticks (`adc.rs`): none on the COSMOX, so this is empty.
+    let mut adc_block = Some(adc_block);
+    let mut stick_passes: [adc::StickPass; adc::PASSES] =
+        core::array::from_fn(|_| adc::StickPass::new(adc_block.take().expect("one stick pass: PASSES is at most 1")));
     let mut pipeline = Pipeline::new(runtime.settings, profile::DEBOUNCE_US);
     // Learn mode: no map, the report is the debounced pins.
     let mut pin_map = runtime.pin_map;
@@ -357,10 +367,16 @@ async fn input_task(
         }
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
+        for s in &mut stick_passes {
+            s.read();
+        }
         let sample = pipeline.debounce(PinSample(read_pins().0 | measure::injected_pins(now)), now);
         let close = keys.is_open() && config_service::layer_close();
         let pass = keys.update(sample, now, close);
         pipeline.map_keys(&pass, now, &pin_map, &shift_map, &mut frame);
+        for s in &mut stick_passes {
+            s.apply(&mut frame, pipeline.settings.dpad_mode, pass.neutral);
+        }
         config_service::layer_pass(&pass);
         if pass.tapped && zen_tap {
             zen::tap();

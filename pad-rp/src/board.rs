@@ -42,6 +42,12 @@ pub const LED_PINS: [u8; LED_COUNT] = {
     pins
 };
 
+/// The analog sticks of the board (design §6.7). None on the COSMOX:
+/// the input loop's stick code is behind [`HAS_STICKS`], a const, so it
+/// costs nothing there.
+pub const STICKS: &[pad_boards::Stick] = BOARD.sticks;
+pub const HAS_STICKS: bool = !STICKS.is_empty();
+
 /// Held at plug-in: restart into BOOTSEL (S1 + S2 on the COSMOX).
 pub const BOOTSEL_AT_BOOT: u64 = BOARD.bootsel_at_boot_mask();
 
@@ -76,6 +82,14 @@ const _: () = {
     assert!(matches!(BOARD.leds.order, pad_boards::ColorOrder::Grb), "LED colour order");
     let typed = 1u64 << SCREEN_I2C.1 | 1 << SCREEN_I2C.2 | 1 << LED_PIN | 1 << MEASURE_PIN;
     assert!(INPUT_MASK & typed == 0, "an input on a typed pin");
+    // The ADC takes the stick pins by number (`adc.rs`): none may be a
+    // typed pin or an input.
+    let mut i = 0;
+    while i < STICKS.len() {
+        let pins = 1u64 << STICKS[i].x.gpio | 1 << STICKS[i].y.gpio;
+        assert!(pins & (typed | INPUT_MASK) == 0, "a stick on a typed pin or an input");
+        i += 1;
+    }
     // The input loop reads GPIO bank 0 in one word.
     assert!(INPUT_MASK >> 32 == 0, "an input above GPIO 31");
 };

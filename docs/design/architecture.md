@@ -162,6 +162,55 @@ the pipeline (384 bytes). `InputState` and the input events agree with
 the report: `InputState.buttons` is the pass's buttons, and the up edge
 of a key names the action of its down edge (§8.10).
 
+**The analog sticks** (M4 part F, 2026-11-03; builder's choices that
+wait for the owner). Step 2 is `pad_core::analog`. It runs after the
+D-pad mode, not before it, because it must know which axes the D-pad
+mode took. No board with sticks is built or tested on hardware yet:
+the C-AS and the X Series Analog stay `unverified`.
+
+- **From the ADC to the frame**, per stick, each pass: a hysteresis of
+  4 counts on each raw axis (ADC noise does not send a report each
+  pass); the centre; the board file's inversion; a radial dead zone
+  of 160 counts (7.8 % of the half range); a linear scale from there
+  to full deflection at 1840 counts (90 %). The direction stays, so a
+  full diagonal is on the circle, as on a real pad's stick. Full left
+  or up is exactly `0`, full right or down exactly `0xFFFF`, so each
+  identity sends its own ends (XInput ±32767 and −32768, HID 0 and
+  255, the Switch Pro's 0x200 and 0xE00). Integer steps only: a square
+  root and three divisions per stick.
+- **The centre** is found at boot: the mean of the first 16 values of
+  each axis (16 ms). A mean more than 128 counts from the middle
+  (2048) means a stick held at boot; the middle is used. The stick
+  sends the centre while it finds it. `AnalogStick::with_centre` takes
+  a fixed centre, for a stored calibration later.
+- **With the D-pad mode** (`analog::combine`): in the digital mode,
+  both analog sticks go out as they are. In the left or right stick
+  mode, the D-pad's stick takes the digital directions per axis: an
+  axis with a held direction is at full deflection, an axis with none
+  takes the analog stick. The other stick is analog. A neutral pass
+  (the system layer is open) keeps its centred sticks. A side with no
+  analog stick keeps what the pipeline wrote.
+- **The tuning** (`analog::Tuning`) is a constant now. A profile field
+  for it (the dead zone, the full deflection), and the stick data in
+  the model on the wire (§8.10), are later wire changes.
+- **On core 0** (`pad-rp/src/adc.rs`): no wait in the input pass. At
+  the end of a pass, the ADC starts a round-robin burst over the
+  stick channels into its FIFO (`START_MANY`); the FIFO keeps the
+  first values and drops the rest. At the start of the next pass, the
+  loop stops the ADC and reads the burst. A missing burst keeps the
+  last positions; a conversion that still runs delays the next burst
+  by one pass. At most four channels (the RP2040's FIFO). The ADC
+  takes the stick pins by GPIO number, so the board data decides them.
+- **The COSMOX** has no stick: `board::HAS_STICKS` is a const, the
+  stick part of the loop is an array of zero passes, and the compiler
+  drops it. The S16 image has no ADC code: the RP2040 text is the
+  same size, the RP2350 text 8 bytes more (register order in the
+  input task). The pure parts are host-tested
+  (`pad-core`, `pad-identity/tests/analog_sticks.rs`,
+  `pad-rp/host-tests/tests/sticks.rs` with the two stick boards);
+  `adc.rs` is checked by the firmware's clippy and build on both
+  chips.
+
 ### 6.5 The cores and the tasks (pad-rp)
 
 **Core 0, the input core.** One loop, in this order each pass:
