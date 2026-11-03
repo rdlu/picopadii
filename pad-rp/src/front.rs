@@ -254,6 +254,8 @@ pub struct Front {
     profiles: [Entry; 16],
     presets: [Entry; 16],
     ring: Ring,
+    /// The `time_us` of the last event pushed, for [`Self::event_stamp`].
+    last_time: Option<u32>,
     /// The next event seq to push on the vendor IN endpoint.
     pushed: u16,
     /// A `Hello` came on the vendor interface since the bus reset: events
@@ -316,6 +318,7 @@ impl Front {
             profiles: [Entry::EMPTY; 16],
             presets: [Entry::EMPTY; 16],
             ring: Ring::new(),
+            last_time: None,
             pushed: 0,
             vendor_open: false,
             keys_by_gpio: [0; 32],
@@ -397,10 +400,27 @@ impl Front {
         self.ring.next
     }
 
-    /// Adds an encoded event (core 1 encoded it with this seq,
-    /// [`Self::event_seq`]).
-    pub fn push_event(&mut self, seq: u16, bytes: &[u8]) {
+    /// The seq and the `time_us` of the next event with `time_us`.
+    /// `time_us` never goes back in seq order (design §8.10): an event
+    /// whose time is before the last pushed event's time gets that time.
+    /// That is a key edge that waited in core 1's queue while the config
+    /// service pushed an event; the config service takes the queued edges
+    /// first, so it is rare. The clock wraps after about 71 minutes:
+    /// "before" is less than half the wrap back.
+    pub fn event_stamp(&self, time_us: u32) -> (u16, u32) {
+        let time = match self.last_time {
+            #[allow(clippy::cast_possible_wrap, reason = "a wrapping difference: negative is before")]
+            Some(last) if (time_us.wrapping_sub(last) as i32) < 0 => last,
+            Some(_) | None => time_us,
+        };
+        (self.event_seq(), time)
+    }
+
+    /// Adds an encoded event (core 1 encoded it with the seq and the time
+    /// of [`Self::event_stamp`]).
+    pub fn push_event(&mut self, seq: u16, time_us: u32, bytes: &[u8]) {
         self.ring.push(seq, bytes);
+        self.last_time = Some(time_us);
     }
 
     // --- the inboxes, the cache and the outbox (core 1) -----------------

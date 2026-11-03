@@ -133,10 +133,10 @@ impl DownActions {
 /// outside the lock (core 1 is the only writer, and nothing awaits in
 /// between).
 pub fn push_event<L: FrontLock>(front: &L, time_us: u32, kind: EventKind) {
-    let seq = front.with(|f| f.event_seq());
+    let (seq, time_us) = front.with(|f| f.event_stamp(time_us));
     let mut b = [0u8; crate::front::EVENT_BYTES];
     if let Some(n) = encode_event(&Event { seq, time_us, kind: Some(kind) }, &mut b) {
-        front.with(|f| f.push_event(seq, &b[..n]));
+        front.with(|f| f.push_event(seq, time_us, &b[..n]));
     }
 }
 

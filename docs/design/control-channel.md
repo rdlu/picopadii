@@ -952,6 +952,13 @@ bit for core 1, nothing more.
   It does not include the scan (up to 1 ms before the pass) nor the
   USB poll after it. 65535 means 65.535 ms or more. Core 0 adds no work
   for it: the pass time is already in the edge.
+  **The order of the events** (2026-11-03, M6 round 3): an input
+  event's time is its core 0 pass, but a config event's time is when
+  core 1 pushes it. Before, the Fn press could come after the
+  `SystemLayer` it caused, with an earlier time. Now the config service
+  takes the queued edges before it pushes its events, and `time_us`
+  never goes back in `seq` order: an edge that comes in the short gap
+  after that gets the time of the event before it (`Front::event_stamp`).
   Profile, mode, system layer, `config_gen`, game slot and restart
   pending events come from a diff after each wake of the config service.
   `Events { since }` on EP0 reads the ring; the vendor interface gets

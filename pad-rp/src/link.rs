@@ -75,25 +75,38 @@ pub fn set_actions(a: Actions) {
     ACTIONS.lock(|c| c.set(a));
 }
 
+/// The action of each key's down edge, for its up edge. Only core 1
+/// uses it (in [`take_edges`]).
+static DOWN: Mutex<CriticalSectionRawMutex, RefCell<channel::DownActions>> =
+    Mutex::new(RefCell::new(channel::DownActions::NONE));
+
+/// Core 1: turns the queued edges into input events now. The events task
+/// calls it on each wake; the config service calls it before it pushes its
+/// own events, so that a key edge comes before the event it caused (the
+/// Fn press before `SystemLayer`).
+pub fn take_edges() {
+    while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
+        let actions = ACTIONS.lock(Cell::get);
+        // `queued_us` ends here: the edge is taken, its events are
+        // encoded next (design §8.10). The low 32 bits, as `time_us`.
+        #[allow(clippy::cast_possible_truncation, reason = "a 32-bit µs clock, as RawEdge::time_us")]
+        let now = embassy_time::Instant::now().as_micros() as u32;
+        let mut down = DOWN.lock(|d| *d.borrow());
+        for edge in actions.edges(&e, &mut down, now) {
+            channel::push_event(&Shared, e.time_us, EventKind::Input(edge));
+        }
+        DOWN.lock(|d| *d.borrow_mut() = down);
+    }
+}
+
 /// Core 1: turns the queued edges into input events.
 #[embassy_executor::task]
 pub async fn events() {
-    // The action of each key's down edge, for its up edge.
-    let mut down = channel::DownActions::NONE;
     loop {
         crate::stall::EVENTS.at(crate::stall::events::WAIT, 0);
         EDGES_WAKE.wait().await;
         crate::stall::EVENTS.next(crate::stall::events::ENCODE);
-        while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
-            let actions = ACTIONS.lock(Cell::get);
-            // `queued_us` ends here: the edge is taken, its events are
-            // encoded next (design §8.10). The low 32 bits, as `time_us`.
-            #[allow(clippy::cast_possible_truncation, reason = "a 32-bit µs clock, as RawEdge::time_us")]
-            let now = embassy_time::Instant::now().as_micros() as u32;
-            for edge in actions.edges(&e, &mut down, now) {
-                channel::push_event(&Shared, e.time_us, EventKind::Input(edge));
-            }
-        }
+        take_edges();
         IN_WAKE.signal(());
     }
 }

@@ -20,6 +20,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **Event times never go back in seq order** (manager, from M6 round
+  3). The config service takes the queued key edges before it pushes
+  its events, so an edge comes before the event it caused. An edge that
+  is still older than the event before it gets that event's `time_us`;
+  its `queued_us` stays exact. No wire change: only the values.
+
 - **pad-screen and pad-lights are shared crates** (owner). gamepadii
   uses them at a fixed commit, as it uses pad-proto, pad-config,
   pad-boards, pad-core and pad-client. `tools/check-shared-crates.sh`

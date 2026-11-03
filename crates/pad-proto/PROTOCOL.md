@@ -357,7 +357,10 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 ## Events
 
 An event is `{ 0: seq, 1: time_us, 2: kind }`. `seq` wraps at 65536.
-`time_us` is the pad's clock and wraps after about 71 minutes. A first
+`time_us` is the pad's clock and wraps after about 71 minutes. It never
+goes back in `seq` order (2026-11-03): an input event that is older than
+the event before it gets that event's time. An input event's
+`queued_us` stays exact. A first
 seq after the `since` that the host asked for is a gap: read
 `InputState`. The pad pushes the same `EventBatch` on the vendor
 interface with `FLAG_EVENT`.

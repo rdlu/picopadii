@@ -726,6 +726,11 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         st.publish_hello(&cfg);
         channel::publish(&Shared, st.svc, &cfg, &env, st.layer.is_open());
         let now = Watch::of(st.svc, &cfg, st.layer.is_open());
+        // The queued key edges first: the Fn press comes before the
+        // `SystemLayer` it opened, and this time is after theirs.
+        if now != watch {
+            link::take_edges();
+        }
         let time_us = Instant::now().as_micros() as u32;
         for kind in watch.events(&now) {
             channel::push_event(&Shared, time_us, kind);

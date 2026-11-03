@@ -1123,3 +1123,31 @@ fn the_pc_banners_fit_in_every_theme() {
         }
     }
 }
+
+/// `time_us` never goes back in seq order (design §8.10): a key edge
+/// that waited in core 1's queue while the config service pushed an event
+/// gets that event's time. The clock wraps: a time just after the wrap
+/// is after one just before it.
+#[test]
+fn event_times_never_go_back_in_seq_order() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    pad.hello();
+    let since = pad.front.with(|f| f.event_seq());
+    let base = u32::MAX - 2_000;
+    for (t, kind) in [
+        (base, EventKind::ConfigChanged(1)),
+        // An edge from before the event above: held at `base`.
+        (base - 100, EventKind::ConfigChanged(2)),
+        (base + 500, EventKind::ConfigChanged(3)),
+        // After the wrap: later, not earlier.
+        (20, EventKind::ConfigChanged(4)),
+        // Before the wrap again: held at 20.
+        (u32::MAX - 10, EventKind::ConfigChanged(5)),
+    ] {
+        channel::push_event(&pad.front, t, kind);
+    }
+    let Reply::Events(b) = reply(&pad.ep0_in(Ep0Op::Events(Events { since })).unwrap()) else { panic!() };
+    let times: Vec<u32> = b.events.iter().map(|e| e.time_us).collect();
+    assert_eq!(times, [base, base, base + 500, 20, 20]);
+}
