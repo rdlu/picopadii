@@ -20,6 +20,11 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-03
 
+- **The Emotion-17 model file moves to M7** (owner: "yes lets move to
+  m7"). GP2040-CE has no config for it, and the owner has no data yet
+  (a photo with sizes, or a learn round on a real pad). M4 closes
+  without it. The pill keys it needs come with the C16-S in M4.
+
 - **The config backup's three choices stay as built** (owner: "keep the
   defaults"). The file: a CBOR map with a magic, format 1, the board,
   the model ID, the model data's hash, the build (information only), the
