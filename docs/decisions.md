@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **A Collect is Pending while the EP0 request is not done** (the flaky
+  vpad backup test). Core 1 takes the request, computes its CRC-32 out
+  of the lock, then admits it. A Collect between the two found no seq in
+  the cache and answered `103` with token 0, which pad-client reads as
+  `306`. With one client, half of the test runs failed. Now `Collect`
+  answers Pending from the take until the finish. The real pad had the
+  same window (some microseconds); hosts need no change.
+
 - **The key file parser is in pad-client** (gamepadii's request, for the
   owner's load assistant there). `pad_client::secret` has `parse`, `crc`,
   `field_names` and `KeyFileError` (bad line, unknown field, field again,

@@ -244,6 +244,30 @@ fn a_third_client_evicts_the_oldest_reply() {
     assert_eq!(pad.status().config_gen, generation);
 }
 
+/// Core 1 takes a request from the EP0 inbox, then computes its CRC-32
+/// out of the lock, then admits it: two lock sessions. A Collect between
+/// them is Pending, not `103` with token 0 (which a host reads as `306`:
+/// the vpad backup test failed in half of its runs).
+#[test]
+fn a_collect_between_the_take_and_the_admit_is_pending() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut b = [0u8; MAX_FRAME_LEN];
+    let n = Request::ClearGameSlot(ClearGameSlot {}).to_frame(Header::request(t, 9), &mut b).unwrap();
+    assert!(pad.submit(&b[..n]));
+    assert!(pad.front.with(Front::take_work).is_some());
+    let h = header(&pad.collect(9));
+    assert!(h.is_pending() && h.token == t && h.seq == 9, "{h:?}");
+    // The same frame again (a retry) while core 1 has it: taken.
+    assert!(pad.submit(&b[..n]));
+    // Core 1 admits and finishes it (as serve does); then the reply.
+    let (h, crc) = pad_rp_host_tests::front::frame_key(&b[..n]).unwrap();
+    pad.front.with(|f| f.admit(h, crc));
+    let h = header(&pad.collect(9));
+    assert!(h.is_pending() && h.token == t, "{h:?}");
+}
+
 // --- transactions -------------------------------------------------------------
 
 #[test]

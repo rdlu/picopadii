@@ -620,9 +620,14 @@ impl Front {
     }
 
     fn collect(&mut self, seq: u16, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
-        // Submitted, not admitted by core 1 yet: Pending, whatever the
-        // cache holds for that seq (an older reply, an eviction mark).
-        if self.ep0.slot == Slot::Queued
+        // Submitted and not done yet: Pending, whatever the cache holds
+        // for that seq (an older reply, an eviction mark). This includes
+        // a request that core 1 took but did not admit yet: it computes
+        // the CRC-32 out of the lock, between `take_work` and `admit`,
+        // and the cache does not know the seq then (`103`, token 0, which
+        // a host reads as `306`). The inbox frees in the same lock session
+        // that puts the reply in the cache.
+        if self.ep0.slot != Slot::Empty
             && let Some(h) = self.ep0.header()
             && h.seq == seq
         {

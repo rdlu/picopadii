@@ -888,7 +888,9 @@ bit for core 1, nothing more.
   is full, so the host's next write waits (NAK).
 - **The reply cache** is pad-proto's (2 clients, `306` for an evicted
   reply). `Collect` for the seq in the EP0 inbox answers `Pending`
-  before it looks in the cache. The vendor interface's direct reads and
+  before it looks in the cache, from the `Submit` until core 1 puts the
+  reply in the cache (also while core 1 has taken the request and not
+  admitted it yet). The vendor interface's direct reads and
   its `Hello` are answered at once and not cached.
 - **The vendor outbox holds one frame.** The IN task sends it, then the
   event batches (after a `Hello` on that interface). If a host does not
