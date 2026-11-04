@@ -425,6 +425,26 @@ first Switch 2 round (results below):
   reply (`00 02 03 00`); then `bcdDevice` 3.00 (§5.2, "The risk").
 - **C, GL, GR.** The bits as S1 and S7 say.
 
+### Results (2026-11-04, build d9dac03, the owner)
+
+The test profile: slot 7 "S2P Test" (gamepadii f84b58e, with the
+owner's OK), the factory profile with R3 → `c`, L1 → `gripl`,
+R1 → `gripr`.
+
+| Step | Result |
+|---|---|
+| 2 | Pass: no update offer when the pad connects. |
+| 3 | **Partly open.** The first "Update Controllers": up to date. A later one, after the tests: an update offer. "Yes" failed with a generic text ("failed, try again?"), as the pad refuses it (`0D`). The pad works after it. |
+| 4 | Pass: C, GL and GR show in Test Input Devices; every other button as in the first round. |
+| 5 | Pass: C on the Home screen opens GameChat. |
+| 6 | Pass in XInput++ (Linux, xpad): R3, L1 and R1 send nothing; the other keys as before. HID not tested. |
+| 7 | Not reported. |
+
+Open: the update offer comes back on a later check. Next, as planned:
+the DSP bytes of a 2.x reply, then `bcdDevice` 3.00
+([§5.2](design/switch2-pro-notes.md)). Low priority: a failed update
+leaves the pad as it is.
+
 ## The Switch 2 Pro round (waits for a Switch 2)
 
 Build: the commit that merges the Switch 2 Pro (2026-10-30). M4 part B
