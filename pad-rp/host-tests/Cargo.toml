@@ -10,9 +10,13 @@ publish = false
 # A member of the root workspace, not of pad-rp's own.
 workspace = "../.."
 
-# The firmware features that the included modules test with cfg. None is
-# on here: the default XInput set, no panic-test.
+# The firmware features that the included modules test with cfg. Only
+# `xsm3` is on here: the channel's secret requests (they need no xsm3
+# crate), so that the tests and vpad run them. `--no-default-features`
+# tests the default build's channel (`500` for them).
 [features]
+default = ["xsm3"]
+xsm3 = []
 panic-test = []
 storage-test = []
 xinput-if0 = []

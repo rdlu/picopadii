@@ -25,6 +25,9 @@
 //! padctl backup FILE        config backup: every config section into a new FILE
 //! padctl restore FILE       config restore: write FILE back, check its hash, save
 //! padctl factory-reset --yes  erase the config storage; the pad restarts with the factory config
+//! padctl xsm3 load FILE     put the XSM3 key material of FILE on the pad (write only)
+//! padctl xsm3 status [FILE] whether the pad has it (its CRC-32; FILE's to compare), the signer's counts
+//! padctl xsm3 erase         remove the XSM3 key material from the pad
 //! ```
 //!
 //! `backup` and `restore` are the config backup over the channel, not the
@@ -39,11 +42,12 @@
 use pad_client::{Client, ClientError, PadInfo, Progress, Restarted, RestoreOptions, Verdict, mode_name, random_u16};
 use pad_proto::InputMode;
 use pad_proto::msg::{Cap, RestartTarget, status_flags};
+use pad_proto::secret::SecretKind;
 use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, preset, profile, status};
+use padctl::{config_backup, events, game, preset, profile, secret, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -110,7 +114,15 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               large for one transaction, in parts (not all or nothing);
                               --force: save over a newer firmware's record
   factory-reset --yes         erase the pad's config storage (FactoryReset with its confirm token);
-                              the pad restarts with the factory config. Take a config backup first";
+                              the pad restarts with the factory config. Take a config backup first.
+                              It erases the XSM3 key material too
+  xsm3 load FILE              put the XSM3 key material of FILE (the key file: k_1d k_1e k_root_23
+                              k_root_24 sbox table, in hex) on the pad's flash. Write only: the pad
+                              never sends it back. The signer takes it at the next plug-in (XInput).
+                              Never share FILE, a full flash backup or a UF2 with the keys in it
+  xsm3 status [FILE]          whether the pad has the key material (its CRC-32; with FILE: the same
+                              as FILE's?), and the signer's answers and refusals since the boot
+  xsm3 erase                  remove the XSM3 key material from the pad's flash";
 
 struct Found {
     candidate: Candidate,
@@ -552,6 +564,66 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
     Ok(())
 }
 
+/// The pad, when its firmware has a signer (the `Secrets` capability).
+fn open_secrets(sys: &Path) -> Result<(Found, Seq), String> {
+    let (f, seq) = open_config(sys)?;
+    if !f.info.has(Cap::Secrets) {
+        return Err("this firmware has no XSM3 signer (no Secrets capability): flash the xsm3 build".into());
+    }
+    Ok((f, seq))
+}
+
+fn read_key_file(file: &str) -> Result<(Vec<u8>, u32), String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let bytes = secret::parse(SecretKind::Xsm3, &text).map_err(|e| format!("{file}: {e}"))?;
+    let crc = secret::crc(&bytes);
+    Ok((bytes, crc))
+}
+
+/// `xsm3 load FILE`: the key file's bytes to the pad, then its status.
+fn xsm3_load(sys: &Path, file: &str) -> Result<(), String> {
+    // A broken file never reaches the bus.
+    let (bytes, crc) = read_key_file(file)?;
+    let (mut f, mut seq) = open_secrets(sys)?;
+    f.client
+        .put_secret(&f.info, &mut seq, SecretKind::Xsm3, &bytes)
+        .map_err(|e| format!("PutSecret: {}", global::explain(&e)))?;
+    println!(
+        "the XSM3 key material of {file} is in the pad's flash (CRC-32 {crc:08x}); the responder uses it from the next plug-in in XInput"
+    );
+    let r = f
+        .client
+        .secret_status(&f.info, &mut seq, SecretKind::Xsm3)
+        .map_err(|e| format!("SecretStatus: {}", global::explain(&e)))?;
+    print!("{}", secret::show(SecretKind::Xsm3, &r, Some(crc)));
+    if r.crc != Some(crc) {
+        return Err("the pad's CRC-32 is not the file's".into());
+    }
+    Ok(())
+}
+
+/// `xsm3 status [FILE]`.
+fn xsm3_status(sys: &Path, file: Option<&str>) -> Result<(), String> {
+    let file_crc = file.map(read_key_file).transpose()?.map(|(_, crc)| crc);
+    let (mut f, mut seq) = open_secrets(sys)?;
+    let r = f
+        .client
+        .secret_status(&f.info, &mut seq, SecretKind::Xsm3)
+        .map_err(|e| format!("SecretStatus: {}", global::explain(&e)))?;
+    print!("{}", secret::show(SecretKind::Xsm3, &r, file_crc));
+    Ok(())
+}
+
+/// `xsm3 erase`.
+fn xsm3_erase(sys: &Path) -> Result<(), String> {
+    let (mut f, mut seq) = open_secrets(sys)?;
+    f.client
+        .erase_secret(&f.info, &mut seq, SecretKind::Xsm3)
+        .map_err(|e| format!("EraseSecret: {}", global::explain(&e)))?;
+    println!("the XSM3 key material is erased from the pad's flash; the signer stops at the next plug-in");
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let mut sys = PathBuf::from(find::SYS_USB);
     let mut wait = Duration::from_secs(5);
@@ -614,6 +686,10 @@ fn run(args: &[String]) -> Result<(), String> {
         ["backup", file] => backup(&sys, file),
         ["restore", file] => restore(&sys, file, restore_opts),
         ["factory-reset"] => factory_reset(&sys, yes),
+        ["xsm3", "load", file] => xsm3_load(&sys, file),
+        ["xsm3", "status"] => xsm3_status(&sys, None),
+        ["xsm3", "status", file] => xsm3_status(&sys, Some(file)),
+        ["xsm3", "erase"] => xsm3_erase(&sys),
         _ => Err(USAGE.into()),
     }
 }

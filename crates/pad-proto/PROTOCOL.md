@@ -143,6 +143,9 @@ token of the error in brackets.
 | 19 | `ClearLedPreset { slot }` | `Done` | submit | |
 | 20 | `ListLedPresets { first }` | `LedPresetList { entries: [{ slot, name, hash }], next }` | direct | |
 | 21 | `ListChoices { kind, first }` | `ChoiceList { kind, total, entries: [{ code, name, params, rgb, colour, key }], next }` | direct | |
+| 22 | `PutSecret { kind, bytes }` | `Done` | submit | |
+| 23 | `EraseSecret { kind }` | `Done` | submit | |
+| 24 | `SecretStatus { kind }` | `SecretStatusReply` | submit | |
 
 Notes on the requests:
 
@@ -183,6 +186,19 @@ Notes on the requests:
   entries in a reply; `next` is the first entry not sent. A kind that the pad does not have gives `total` 0 and
   no entries, not an error. Later kinds (the LED effects, the colour
   sets) take new codes.
+- **The secrets** (2026-11-04, capability `Secrets`): the data that
+  a local signer needs to answer a console (console authentication
+  §4.4). The user loads it from a file of their own; no firmware image
+  has it. `PutSecret` writes it to the flash at once (no `Save`). It is
+  not in the config: no section, no `GetSection`, no config backup, no
+  `config_gen` and no unsaved mark. A firmware flash keeps it; a
+  `FactoryReset` erases it. **Write only:** no request sends the bytes
+  back. `SecretStatus` gives the CRC-32 of the stored bytes, so a host
+  can compare it with its file. The signer takes a new or erased secret
+  at the next boot. `PutSecret` of a kind that the pad does not know
+  fails with `207`, of a wrong length with `209`. `EraseSecret` of a
+  secret that the pad does not have is not an error. A build without a
+  signer does not list the capability and answers `500`.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
   A preset's hash is the CRC-32 of its section bytes. A host stores the
   pad's hash and never computes one.
@@ -260,9 +276,56 @@ A host ignores a bit that it does not know.
 | 128 | `UNSAVED_MODEL` | The model ID section waits for a save. | 2026-10-28 |
 | 256 | `ONE_BOOT` | A `SetMode { one_boot: true }` waits; `next_mode` is that mode. | 2026-10-28 |
 
+## SecretStatusReply
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `kind` | secret-kind | The kind asked for. |
+| 1 | `stored` | `bool` | The flash has the secret. |
+| 2 | `crc` | `u32`, optional | The CRC-32 of the stored bytes. Not set: not stored. |
+| 3 | `in_use` | `bool` | The signer runs with the secret in this boot. `false` with `stored`: an input mode that does not use it, or a secret put after the boot. |
+| 4 | `answered` | `u32` | The console's challenges that the signer answered since the boot. |
+| 5 | `refused` | `u32` | The challenges that the signer refused since the boot. |
+| 6 | `last_refusal` | `u8`, optional | The reason of the last refusal (the kind's codes below). Not set: none. |
+| 7 | `longest_us` | `u32`, optional | The signer's longest step since the boot, in µs: its compute only, not the USB transfers. Not set: no step yet. |
+
+## Secret kinds
+
+An open code. A code is never used again.
+
+| Code | Name | Length | What |
+|---|---|---|---|
+| 0 | `xsm3` | 448 | XSM3, the check of a wired Xbox 360 controller. The signer runs in the `xinput` identity only. |
+
+### The XSM3 secret
+
+The bytes are six parts, in this order. The names are the field names
+of the key file that `padctl xsm3 load` reads.
+
+| Bytes | Part |
+|---|---|
+| 0–15 | `k_1d` |
+| 16–31 | `k_1e` |
+| 32–47 | `k_root_23` |
+| 48–63 | `k_root_24` |
+| 64–319 | `sbox` |
+| 320–447 | `table` |
+
+### XSM3 refusals
+
+| Code | Reason |
+|---|---|
+| 1 | `checksum` |
+| 2 | `length` |
+| 3 | `mac` |
+| 4 | `no-init` |
+
+`mac` on the init step is also what wrong key material gives: the
+signer cannot tell a bad challenge from a wrong secret.
+
 ## Done
 
-The reply to IDs 7–19. A field is set only when it means something.
+The reply to IDs 7–19, 22 and 23. A field is set only when it means something.
 
 | Index | Field | Type | Set by |
 |---|---|---|---|
@@ -353,6 +416,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 12 | `ModelData` | `GetSection` of section `[4]`. |
 | 13 | `LedPresets` | Section `[6, n]`, `ClearLedPreset`, `ListLedPresets`. |
 | 14 | `Choices` | `ListChoices`. |
+| 15 | `Secrets` | `PutSecret`, `EraseSecret`, `SecretStatus`. |
 
 ## Events
 

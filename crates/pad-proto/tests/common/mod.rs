@@ -68,6 +68,9 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::ClearLedPreset(_) => "clear-led-preset",
         Request::ListLedPresets(_) => "list-led-presets",
         Request::ListChoices(_) => "list-choices",
+        Request::PutSecret(_) => "put-secret",
+        Request::EraseSecret(_) => "erase-secret",
+        Request::SecretStatus(_) => "secret-status",
     }
 }
 
@@ -82,6 +85,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::GetSection(_) => "section-data",
         Reply::ListLedPresets(_) => "led-preset-list",
         Reply::ListChoices(_) => "choice-list",
+        Reply::SecretStatus(_) => "secret-status-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -110,6 +114,11 @@ pub const TYPES: &[(&str, &str)] = &[
     ("ClearLedPreset", "clear-led-preset-body"),
     ("ListLedPresets", "list-led-presets-body"),
     ("ListChoices", "list-choices-body"),
+    ("PutSecret", "put-secret-body"),
+    ("EraseSecret", "erase-secret-body"),
+    ("SecretStatus", "secret-status-body"),
+    ("SecretStatusReply", "secret-status-reply-body"),
+    ("SecretKind", "secret-kind"),
     ("Error", "error-body"),
     ("HelloReply", "hello-reply-body"),
     ("HelloHead", "hello-head-body"),
@@ -184,6 +193,12 @@ pub fn factory_profile_bytes() -> Vec<u8> {
 
 /// The custom LED preset of pad-config's `led-preset-s16.cbor` fixture
 /// (the golden test checks they are the same bytes).
+/// A made-up secret of `kind`'s length: bytes 0, 1, 2, … (mod 256).
+/// Never a real key: the tests and fixtures hold no key material.
+pub fn made_up_secret(kind: SecretKind) -> Vec<u8> {
+    (0..kind.byte_len()).map(|i| i as u8).collect()
+}
+
 pub fn led_preset_bytes() -> Vec<u8> {
     let mut colours = KeyMap::new();
     for (k, c) in [
@@ -225,7 +240,8 @@ pub fn hello_reply() -> HelloReply<'static> {
         token: 0xA1B2_C3D4,
         capabilities: Cap::ALL
             .iter()
-            .filter(|c| **c != Cap::RestartConfigIdentity)
+            // Not in the default build: no config identity, no signer.
+            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets))
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
         build_id: "059fcae+",
         board_uid: [0xE6, 0x61, 0x38, 0x52, 0x83, 0x2F, 0x1A, 0x2B],
@@ -611,6 +627,43 @@ pub fn samples() -> Vec<Sample> {
                 },
                 next: 402,
                 more: false,
+            }),
+        ),
+    ]);
+    // The secrets (2026-11-04). Made-up bytes: 0, 1, 2, … 255, 0, 1, …,
+    // never a real key.
+    let secret: &'static [u8] = made_up_secret(SecretKind::Xsm3).leak();
+    let live = Done { effect: Some(Effect::Live), ..Done::default() };
+    v.extend([
+        req("put-secret", Request::PutSecret(PutSecret { kind: Some(SecretKind::Xsm3), bytes: secret })),
+        rep("put-secret", Reply::Done { to: envelope::id::PUT_SECRET, done: live.clone() }),
+        req("erase-secret", Request::EraseSecret(EraseSecret { kind: Some(SecretKind::Xsm3) })),
+        rep("erase-secret", Reply::Done { to: envelope::id::ERASE_SECRET, done: live }),
+        req("secret-status", Request::SecretStatus(SecretStatus { kind: Some(SecretKind::Xsm3) })),
+        rep(
+            "secret-status",
+            Reply::SecretStatus(SecretStatusReply {
+                kind: Some(SecretKind::Xsm3),
+                stored: true,
+                crc: Some(crc::crc32(secret)),
+                in_use: true,
+                answered: 12,
+                refused: 1,
+                last_refusal: Some(3),
+                longest_us: Some(6_200),
+            }),
+        ),
+        rep(
+            "secret-status-none",
+            Reply::SecretStatus(SecretStatusReply {
+                kind: Some(SecretKind::Xsm3),
+                stored: false,
+                crc: None,
+                in_use: false,
+                answered: 0,
+                refused: 0,
+                last_refusal: None,
+                longest_us: None,
             }),
         ),
     ]);

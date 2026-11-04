@@ -20,6 +20,10 @@
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
 #   pad-rp-rp2040-m1-storage-test.uf2  the settings storage: S2 + A2 held for 1 s saves a counter (docs/m2-plan.md)
 #   pad-rp-rp2040-m1-lights-time.uf2  the profile bar shows the lights' frame time in µs (docs/m3-plan.md part C)
+#   pad-rp-rp2040-m1-xsm3.uf2      + the XSM3 responder (docs/m6-rounds.md). Only when the xsm3
+#                                  checkout is there: ../xsm3 next to this repository, or
+#                                  XSM3_CRATE. Do not share this file: it is a build of the
+#                                  xsm3 crate, which is not published. The keys are not in it.
 #
 # Needs picotool. Usage: tools/build-uf2.sh
 
@@ -48,12 +52,25 @@ variants=(
   "-no-channel" "no-channel-interface"
 )
 
+# The XSM3 responder needs the xsm3 crate in place of pad-rp's stub
+# (pad-rp/xsm3-stub).
+xsm3=${XSM3_CRATE:-$root/../xsm3}
+if [[ -f "$xsm3/Cargo.toml" ]]; then
+  variants+=("-xsm3" "xsm3")
+else
+  echo "== no xsm3 checkout at $xsm3: no xsm3 UF2" >&2
+fi
+
 for ((i = 0; i < ${#variants[@]}; i += 2)); do
   suffix=${variants[i]}
   features=${variants[i + 1]}
   name="pad-rp-rp2040-m1$suffix"
   echo "== $name${features:+ (features: $features)}"
-  (cd "$firmware" && cargo build --release ${features:+--features "$features"})
+  extra=()
+  if [[ $features == xsm3 ]]; then
+    extra=(--config "patch.crates-io.xsm3.path=\"$xsm3\"")
+  fi
+  (cd "$firmware" && cargo build --release ${features:+--features "$features"} "${extra[@]}")
   cp "$elf" "$out/$name.elf"
   picotool uf2 convert "$out/$name.elf" -t elf "$out/$name.uf2"
   # The binary info: the version is this tree's build ID (design §10.11).

@@ -178,6 +178,26 @@ fn the_largest_messages_fit_a_frame() {
         ),
         ("Put", len_req(Request::Put(Put { section: SectionRef::ProfileMeta(255), offset: u16::MAX, bytes: &bytes }))),
         (
+            "PutSecret",
+            len_req(Request::PutSecret(PutSecret {
+                kind: Some(SecretKind::Xsm3),
+                bytes: &[0xFF; pad_proto::secret::XSM3_LEN],
+            })),
+        ),
+        (
+            "SecretStatus reply",
+            len_rep(Reply::SecretStatus(SecretStatusReply {
+                kind: Some(SecretKind::Xsm3),
+                stored: true,
+                crc: Some(u32::MAX),
+                in_use: true,
+                answered: u32::MAX,
+                refused: u32::MAX,
+                last_refusal: Some(u8::MAX),
+                longest_us: Some(u32::MAX),
+            })),
+        ),
+        (
             "SetProfileMeta",
             len_req(Request::SetProfileMeta(SetProfileMeta { slot: 255, name: Some(text()), enabled: Some(true) })),
         ),

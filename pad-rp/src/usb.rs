@@ -252,6 +252,17 @@ impl Requests {
     }
 }
 
+/// A request of the Xbox 360's controller check: a vendor request to
+/// the security interface of the XInput identity (console
+/// authentication §4.1). XInput++ is not a 360 identity.
+#[cfg(feature = "xsm3")]
+fn is_xsm3(mode: Mode, req: &Request) -> bool {
+    mode == Mode::XInput
+        && req.request_type == RequestType::Vendor
+        && req.recipient == Recipient::Interface
+        && req.index == crate::xsm3::exchange::WINDEX
+}
+
 /// A HID request to interface 0 of a HID identity.
 fn is_hid(mode: Mode, req: &Request) -> bool {
     mode.report_descriptor().is_some() && req.recipient == Recipient::Interface && req.index == 0
@@ -325,6 +336,8 @@ impl Requests {
 impl embassy_usb::Handler for Requests {
     fn reset(&mut self) {
         crate::link::FRONT.lock(|f| f.borrow_mut().reset());
+        #[cfg(feature = "xsm3")]
+        crate::xsm3::bus_reset();
         self.bus_reset_identity();
         crate::wake::bus_reset();
     }
@@ -355,6 +368,14 @@ impl embassy_usb::Handler for Requests {
         if matches!(self.mode, Mode::XInput | Mode::XInputPlus) {
             if req.request_type != RequestType::Vendor || req.recipient != Recipient::Interface {
                 return None;
+            }
+            #[cfg(feature = "xsm3")]
+            if is_xsm3(self.mode, &req) {
+                let buf = buf.get_mut(..usize::from(req.length))?;
+                return Some(match crate::xsm3::control_in(req.request, buf) {
+                    Some(n) => InResponse::Accepted(&buf[..n]),
+                    None => InResponse::Rejected,
+                });
             }
             let reply = pad_identity::xinput::capabilities(req.request, req.value, req.index)?;
             let out = buf.get_mut(..reply.len())?;
@@ -397,6 +418,11 @@ impl embassy_usb::Handler for Requests {
     }
 
     fn control_out(&mut self, req: Request, data: &[u8]) -> Option<OutResponse> {
+        #[cfg(feature = "xsm3")]
+        if is_xsm3(self.mode, &req) {
+            let taken = crate::xsm3::control_out(req.request, data);
+            return Some(if taken { OutResponse::Accepted } else { OutResponse::Rejected });
+        }
         if self.mode == Mode::Switch2Pro
             && setup(&req, false, req.length).is_some()
             && crate::switch2_pro::control_out(req.request)

@@ -49,6 +49,8 @@ mod usb;
 mod wake;
 #[cfg(feature = "core1-watch")]
 mod watch;
+#[cfg(feature = "xsm3")]
+mod xsm3;
 mod zen;
 
 use defmt::{info, warn};
@@ -162,6 +164,10 @@ async fn main(spawner: Spawner) {
     let [r4, r5, _, _] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
     switch2_pro::init([r0, r1, r2, r3, r4, r5]);
     info!("profile {}, input mode: {}", cfg.slot + 1, mode.name());
+    // The XSM3 responder (M6): the key material from the store, in
+    // XInput only; core 1 runs the signer.
+    #[cfg(feature = "xsm3")]
+    let signer = xsm3::boot(&mut store, mode, storage::unique_id()).await;
     // The game slot's runtime from the first pass, when it is set.
     let runtime = config::Runtime::of(&cfg.global, game.as_ref().unwrap_or(&cfg.profile), &board::MODEL, mode);
 
@@ -184,6 +190,10 @@ async fn main(spawner: Spawner) {
             spawner.spawn(link::events().expect("each task is spawned once"));
             #[cfg(feature = "core1-watch")]
             spawner.spawn(watch::beat().expect("each task is spawned once"));
+            #[cfg(feature = "xsm3")]
+            if let Some(signer) = signer {
+                spawner.spawn(xsm3::run(signer).expect("each task is spawned once"));
+            }
         });
     });
 

@@ -23,7 +23,10 @@ cargo run -q -p padctl -- save [--force]   # save the RAM config to the flash
 cargo run -q -p padctl -- revert           # drop every unsaved change
 mise run pad:config-backup                 # padctl backup FILE: the config backup (only reads)
 mise run pad:config-restore FILE           # padctl restore FILE: write, check, save (the owner's OK)
-cargo run -q -p padctl -- factory-reset --yes   # erase the config storage (the owner's OK)
+cargo run -q -p padctl -- factory-reset --yes   # erase the config storage and the XSM3 keys (the owner's OK)
+mise run pad:xsm3-status [FILE]            # padctl xsm3 status: the XSM3 key material's state (only reads)
+mise run pad:xsm3-load FILE                # padctl xsm3 load FILE: the XSM3 key material (the owner's OK)
+mise run pad:xsm3-erase                    # padctl xsm3 erase (the owner's OK)
 ```
 
 ## Status and the mode
@@ -299,7 +302,7 @@ in BOOTSEL). pad-client does the work (`Client::backup`,
 | `restore FILE --other-model` | allows a backup of another board or model; the pad's checks still refuse a section that does not fit |
 | `restore FILE --batches` | allows a config too large for one transaction (more than about 8 profile slots, or many presets): in parts, with a save after each. Not all or nothing |
 | `restore FILE --force` | saves over a record from a newer firmware (a `302`) |
-| `factory-reset --yes` | `FactoryReset` with the pad's confirm token: the config storage is erased, and the pad restarts with the factory config |
+| `factory-reset --yes` | `FactoryReset` with the pad's confirm token: the config storage is erased, and the pad restarts with the factory config. The XSM3 key material is erased too |
 
 Not in the file: the game slot (RAM only), the model data and the
 model ID (part of the firmware build; the file records the model ID),
@@ -316,6 +319,49 @@ padctl restore ~/s16-config.cbor
 ```
 
 The file is CBOR; its spec is pad-client's `config-backup.cddl`.
+
+## The XSM3 key material
+
+The xsm3 build of the firmware (`mise run uf2:xsm3`) answers the Xbox
+360's controller check in XInput (console authentication §4.4.1). It
+needs the key material: four key vault keys, an S-box and a table,
+448 bytes. This repository does not have them. The user gives them in
+a **key file**: one line for each part, the part's name, then its
+bytes in hex. A line that starts with
+`#` is a comment. The parts are `k_1d`, `k_1e`, `k_root_23`,
+`k_root_24` (16 bytes each), `sbox` (256) and `table` (128), in any
+order, each one time.
+
+| Command | What it does |
+|---|---|
+| `xsm3 load FILE` | checks FILE (each part, its length), writes it to the pad's flash (`PutSecret`), and reads back its CRC-32. The responder uses it from the next plug-in in XInput |
+| `xsm3 status` | stored or not, the CRC-32, whether the responder runs, the answers, the refusals, the last refusal, the longest step (`SecretStatus`). Only reads |
+| `xsm3 status FILE` | the same, and whether the pad has FILE's key material (the CRC-32) |
+| `xsm3 erase` | erases it from the pad's flash (`EraseSecret`). The responder stops at the next plug-in |
+
+padctl never prints a byte of the key material, and the pad never sends
+it back: a status has the CRC-32 only. An error in the file names the
+line or the part, never a value.
+
+**Warnings.**
+
+- **Never share the key file**, and never put it in a repository, an
+  issue or a log.
+- **Never share a flash backup** (`mise run pad:backup`) of a pad with
+  the key material: the backup has the whole flash, the key material
+  too. A config backup (`padctl backup`) does not have it.
+- **Do not share the xsm3 UF2**: it is a build of the xsm3 crate, which
+  is not published. It does not have the keys.
+- **A factory reset erases the key material.** Load it again after one.
+  A firmware flash keeps it.
+- A wrong key file loads without an error: the pad cannot check the
+  keys. The console's check then fails, and `xsm3 status` shows a `mac`
+  refusal. Compare with `xsm3 status FILE`.
+
+The host tests: `tests/secret.rs` parses made-up key files (errors,
+no value in a message, the CRC-32, the status text). pad-client's
+`secrets_use_the_golden_messages` sends the three requests against
+pad-proto's fixtures 22 to 24.
 
 ## The custom LED presets
 

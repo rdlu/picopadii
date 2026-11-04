@@ -715,6 +715,9 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
             st.save(&mut cfg, r == SAVE_FORCED).await;
         }
         CONFIG.at(at::SERVE, 0);
+        // The signer's counts for `SecretStatus` (M6).
+        #[cfg(feature = "xsm3")]
+        st.svc.set_signer(crate::xsm3::stats());
         st.serve(&mut cfg).await;
         CONFIG.at(at::LIGHTS, 0);
         st.lights(&cfg).await;

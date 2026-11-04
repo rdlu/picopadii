@@ -128,6 +128,9 @@ fn requests() -> Vec<Request<'static>> {
         Request::ClearLedPreset(ClearLedPreset::default()),
         Request::ListLedPresets(ListLedPresets::default()),
         Request::ListChoices(ListChoices::default()),
+        Request::PutSecret(PutSecret { kind: Some(SecretKind::Xsm3), bytes: &[] }),
+        Request::EraseSecret(EraseSecret::default()),
+        Request::SecretStatus(SecretStatus::default()),
     ]
 }
 
@@ -270,6 +273,67 @@ fn done() {
         ignored_more: Some(true),
     };
     assert_eq!(index_names("## Done"), fields(&full));
+}
+
+#[test]
+fn secret_status_reply() {
+    let full = SecretStatusReply {
+        kind: Some(SecretKind::Xsm3),
+        stored: true,
+        crc: Some(0),
+        in_use: true,
+        answered: 0,
+        refused: 0,
+        last_refusal: Some(1),
+        longest_us: Some(0),
+    };
+    assert_eq!(index_names("## SecretStatusReply"), fields(&full));
+}
+
+/// The secret kinds: their codes, names and lengths; the XSM3 parts and
+/// refusal codes.
+#[test]
+fn secret_kinds() {
+    let want: Vec<Vec<String>> = SecretKind::ALL
+        .iter()
+        .map(|k| vec![k.code().to_string(), format!("{k:?}").to_lowercase(), k.byte_len().to_string()])
+        .collect();
+    let doc: Vec<Vec<String>> =
+        table("## Secret kinds").iter().map(|r| r[..3].iter().map(|c| plain(c).to_string()).collect()).collect();
+    assert_eq!(doc, want);
+    let parts: Vec<(String, String)> = pad_proto::secret::XSM3_PARTS
+        .iter()
+        .scan(0, |at, (name, len)| {
+            let start = *at;
+            *at += len;
+            Some((format!("{start}–{}", *at - 1), name.to_string()))
+        })
+        .collect();
+    assert_eq!(index_names("### The XSM3 secret"), parts);
+    let refusals: Vec<(String, String)> = pad_proto::secret::XSM3_REFUSALS
+        .iter()
+        .enumerate()
+        .map(|(i, n)| ((i + 1).to_string(), n.to_string()))
+        .collect();
+    assert_eq!(index_names("### XSM3 refusals"), refusals);
+    for (i, n) in pad_proto::secret::XSM3_REFUSALS.iter().enumerate() {
+        assert_eq!(SecretKind::Xsm3.refusal_name(i as u8 + 1), Some(*n));
+    }
+    assert_eq!(SecretKind::Xsm3.refusal_name(0), None);
+    assert_eq!(SecretKind::Xsm3.refusal_name(5), None);
+    // The code after the last is not a kind.
+    let next = SecretKind::ALL.len() as u64;
+    assert!(minicbor::decode::<SecretKind>(&encode(&next)).is_err(), "secret kind {next}");
+}
+
+/// The bytes of a `PutSecret` never show in its `Debug` text (a log, an
+/// error message).
+#[test]
+fn put_secret_debug_hides_the_bytes() {
+    let bytes = [0xA5u8; 8];
+    let text = format!("{:?}", Request::PutSecret(PutSecret { kind: Some(SecretKind::Xsm3), bytes: &bytes }));
+    assert!(text.contains("[8 bytes]"), "{text}");
+    assert!(!text.contains("165") && !text.to_lowercase().contains("a5"), "{text}");
 }
 
 #[test]

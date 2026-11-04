@@ -45,6 +45,9 @@ weight: 11
 | challenge | The data that a console sends to make the pad prove that it is a licensed controller: a nonce or an encrypted packet (§5.3). |
 | answer | The data that the pad sends back for a challenge (§5.3). |
 | signer | The part that makes an answer: a local signer (keys or an algorithm in the pad) or a dongle (§5.3). |
+| secret | Bytes that the user loads into the pad's flash for a local signer, for example the XSM3 key material. Not config: the channel writes it and never reads it back (control channel §8.10). |
+| key material | The bytes a local signer needs. For XSM3: four key vault keys, an S-box and a table, 448 bytes, from the user, never in this repository (console authentication §4.4). |
+| responder | The local signer of the Xbox 360: the pad answers the console's XSM3 requests itself with the key material (console authentication §4.4). |
 | relay | The pad as a go-between for the console and a dongle on the host port: it passes the challenge and the answer (§5.3). |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |

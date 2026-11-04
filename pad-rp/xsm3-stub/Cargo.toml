@@ -1,0 +1,21 @@
+# A stand-in for the `xsm3` crate (the XSM3 responder, a separate local
+# project with no remote). pad-rp's optional `xsm3` dependency resolves
+# to this crate, so that a clone without ../xsm3 (CI, another machine)
+# still builds: the default build never compiles it.
+#
+# The `xsm3` build replaces it with the real crate on the command line
+# (`tools/build-uf2.sh`, `mise run uf2:xsm3`):
+#   cargo build --features xsm3 --config 'patch.crates-io.xsm3.path="<the xsm3 checkout>"'
+# A `--config` patch wins over the manifest's. The version and the
+# dependencies are the real crate's, so Cargo.lock does not change.
+[package]
+name = "xsm3"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[dependencies]
+des = { version = "0.9.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }

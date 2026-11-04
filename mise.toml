@@ -20,6 +20,9 @@ run = [
   "cd pad-rp && cargo fmt --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
   "cargo test --workspace",
+  # The host tests have the xsm3 feature on (the channel's secrets);
+  # the default firmware's channel answers 500 for them.
+  "cargo test -q -p pad-rp-host-tests --no-default-features --test secret",
   # pad-config, pad-proto and pad-lights are not all in the firmware yet:
   # build them for the RP2040 here, so they stay no_std and no alloc.
   "cargo build -q -p pad-config -p pad-proto -p pad-lights --target thumbv6m-none-eabi",
@@ -74,6 +77,50 @@ run = [
 description = "Build the UF2 files of the hardware round into pad-rp/target/uf2/"
 run = "bash tools/build-uf2.sh"
 
+# --- the XSM3 responder (M6): needs the xsm3 checkout --------------------
+# The xsm3 crate (a local project with no remote) replaces pad-rp's stub
+# (pad-rp/xsm3-stub) with a --config patch. It is at ../xsm3 next to this
+# repository, or at XSM3_CRATE. CI and the other gates do not build it.
+
+[tasks."firmware:xsm3"]
+description = "Clippy and build the RP2040 firmware with the XSM3 responder; check its stack frames (needs the xsm3 checkout)"
+dir = "pad-rp"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+xsm3=${XSM3_CRATE:-$PWD/../../xsm3}
+patch="patch.crates-io.xsm3.path=\"$xsm3\""
+cargo clippy --release --features xsm3 --config "$patch" -- -D warnings
+cargo build --release --features xsm3 --config "$patch"
+python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs
+'''
+
+[tasks."uf2:xsm3"]
+description = "Build only the XSM3 RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1-xsm3.uf2; needs the xsm3 checkout). Never share it"
+dir = "pad-rp"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+xsm3=${XSM3_CRATE:-$PWD/../../xsm3}
+cargo build --release --features xsm3 --config "patch.crates-io.xsm3.path=\"$xsm3\""
+mkdir -p target/uf2
+picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1-xsm3.uf2
+python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1-xsm3.uf2 --chip rp2040
+'''
+
+[tasks."test:xsm3"]
+description = "A whole XSM3 exchange on the host: the firmware's EP0 state machine and the xsm3 crate, with made-up keys (pad-rp/xsm3-check; needs the xsm3 checkout)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+xsm3=${XSM3_CRATE:-$PWD/../xsm3}
+patch="patch.crates-io.xsm3.path=\"$xsm3\""
+args=(--manifest-path pad-rp/xsm3-check/Cargo.toml --target-dir target/xsm3-check --config "$patch")
+cargo fmt --manifest-path pad-rp/xsm3-check/Cargo.toml --check
+cargo clippy "${args[@]}" --all-targets -- -D warnings
+cargo test "${args[@]}"
+'''
+
 [tasks."uf2:default"]
 description = "Build only the default RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1.uf2), for a flash between milestones"
 dir = "pad-rp"
@@ -120,6 +167,20 @@ description = "Write a full flash backup back to the pad (BOOTSEL mode). Overwri
 usage = 'arg "<file>" help="a .bin from mise run pad:backup"'
 confirm = "Overwrite the whole flash of the pad with {{usage.file}}?"
 run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
+
+[tasks."pad:xsm3-status"]
+description = "Show the pad's XSM3 key material: stored, its CRC-32, the responder's counts; with a key file, whether it is that file (padctl xsm3 status; read-only)"
+usage = 'arg "[file]" help="a key file to compare (its CRC-32 only)"'
+run = "cargo run -q -p padctl -- xsm3 status ${usage_file:-}"
+
+[tasks."pad:xsm3-load"]
+description = "Write a key file to the pad's XSM3 key material (padctl xsm3 load). Writes the flash: the owner's OK each time"
+usage = 'arg "<file>" help="the key file (field hex lines); never share it"'
+run = "cargo run -q -p padctl -- xsm3 load \"$usage_file\""
+
+[tasks."pad:xsm3-erase"]
+description = "Erase the pad's XSM3 key material (padctl xsm3 erase). Writes the flash: the owner's OK each time"
+run = "cargo run -q -p padctl -- xsm3 erase"
 
 [tasks."pad:hello"]
 description = "Show the model, firmware build and mode of the pad running this firmware (the channel's Hello and Status on EP0; read-only)"

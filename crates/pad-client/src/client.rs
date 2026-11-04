@@ -37,6 +37,7 @@ use pad_proto::msg::{
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
     Restart, RestartTarget, Revert, Save, SectionRef, SetMode,
 };
+use pad_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply};
 use pad_proto::session::Seq;
 use pad_proto::{
     Code, Effect, Incoming, InputMode, ReadError, Reply, Request, SectionReader, crc32, decode_reply_frame,
@@ -590,6 +591,52 @@ impl<T: Ep0> Client<T> {
         }
         let f = self.call(info.token, seq, &Request::ClearProfile(ClearProfile { slot }))?;
         done_of(&f, id::CLEAR_PROFILE)
+    }
+
+    /// `PutSecret { kind, bytes }` (2026-11-04): writes a secret to the
+    /// pad's flash at once (no `Save`). The pad refuses a wrong length
+    /// (`209`) and a kind it does not know (`207`). Write only: no call
+    /// reads the bytes back. The signer takes it at the next boot.
+    pub fn put_secret(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        kind: SecretKind,
+        bytes: &[u8],
+    ) -> Result<Done, ClientError> {
+        if !info.has(Cap::Secrets) {
+            return Err(ClientError::NoCap(Cap::Secrets));
+        }
+        let f = self.call(info.token, seq, &Request::PutSecret(PutSecret { kind: Some(kind), bytes }))?;
+        done_of(&f, id::PUT_SECRET)
+    }
+
+    /// `EraseSecret { kind }`: removes a secret from the pad's flash. No
+    /// secret there is not an error.
+    pub fn erase_secret(&mut self, info: &PadInfo, seq: &mut Seq, kind: SecretKind) -> Result<Done, ClientError> {
+        if !info.has(Cap::Secrets) {
+            return Err(ClientError::NoCap(Cap::Secrets));
+        }
+        let f = self.call(info.token, seq, &Request::EraseSecret(EraseSecret { kind: Some(kind) }))?;
+        done_of(&f, id::ERASE_SECRET)
+    }
+
+    /// `SecretStatus { kind }`: whether the pad has the secret, its
+    /// CRC-32, and the signer's counts since the boot. Never the bytes.
+    pub fn secret_status(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        kind: SecretKind,
+    ) -> Result<SecretStatusReply, ClientError> {
+        if !info.has(Cap::Secrets) {
+            return Err(ClientError::NoCap(Cap::Secrets));
+        }
+        let f = self.call(info.token, seq, &Request::SecretStatus(SecretStatus { kind: Some(kind) }))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::SecretStatus(r))) => Ok(r),
+            other => Err(unexpected("SecretStatus", &other)),
+        }
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.

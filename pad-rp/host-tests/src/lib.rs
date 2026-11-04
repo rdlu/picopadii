@@ -33,5 +33,9 @@ pub mod stall;
 pub mod sticks;
 #[path = "../../src/wake.rs"]
 pub mod wake;
+/// The XSM3 exchange on EP0 (the `xsm3` feature's; it needs no xsm3
+/// crate, so the tests include it in every build).
+#[path = "../../src/xsm3/exchange.rs"]
+pub mod xsm3_exchange;
 #[path = "../../src/zen.rs"]
 pub mod zen;

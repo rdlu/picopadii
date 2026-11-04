@@ -18,6 +18,55 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-04
+
+- **The XSM3 responder in the firmware, the first M6 step** (owner,
+  2026-11-04: the key material lives in a file on the pad that the
+  user writes with padctl; the firmware gets the xsm3 crate as an
+  optional dependency behind a feature;
+  [console authentication §4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04)).
+  The default build and CI do not change. The console test is the
+  owner's ([M6 rounds](m6-rounds.md)). The builder's choices, which
+  the owner can change:
+  - **A stub and a patch** (`pad-rp/xsm3-stub`). Cargo cannot resolve
+    an optional path dependency that is missing, even when the feature
+    is off. pad-rp depends on `xsm3 0.1.0`, which a `[patch.crates-io]`
+    points at the stub; the xsm3 build replaces it with
+    `--config 'patch.crates-io.xsm3.path="…"'` (`mise run uf2:xsm3`,
+    `firmware:xsm3`, `test:xsm3`). The stub has the crate's version and
+    dependencies, so Cargo.lock is the same for both builds. The stub
+    stops a build with the feature and without the crate, with a
+    message. The default build includes xsm3 only when the crate has a
+    remote (the owner's choice).
+  - **The word "secret"** for bytes that a local signer needs
+    ([glossary](design/glossary.md)): "key" is a physical key and a
+    store key here.
+  - **A wire change** (pad-proto): `PutSecret` (22), `EraseSecret`
+    (23), `SecretStatus` (24), capability `Secrets` (15), the open code
+    `SecretKind` (0 XSM3). Write only: no request reads the bytes
+    back; the status gives "stored", the CRC-32, and the responder's
+    counts. A pad without the feature answers `500`
+    (`NotSupported`) and does not list the capability. The capability
+    is in every mode of the xsm3 build: the user loads the keys in any
+    mode.
+  - **The storage**: one value of the settings storage, key `0x0100`
+    (out of the config's keys). A flash keeps it; a factory reset
+    erases it (it formats the store). Not in a section, the config
+    backup, `config_gen` or the unsaved mark.
+  - **Core 0 loads the key material at boot**, before core 1 starts,
+    from the store it has open for the config, in XInput only. A load
+    or an erase takes effect at the next plug-in. The key material
+    stays in a static for the boot (the session borrows it).
+  - **EP0**: plain XInput only (XInput++ is not a 360 identity).
+    `wValue` is not checked. 0x86 gives 2 (ready) when no challenge
+    waits. A refused step keeps the state busy, stalls 0x83 and counts
+    the refusal (the xsm3 crate's proposal). With no keys, every
+    request stalls, as before.
+  - **The serial**: the 64 bits of the flash's unique ID in base 26,
+    12 letters `A` to `Z`. The USB serial string stays `PADP`.
+  - **The status** has `longest_us`, the longest step's compute: the
+    round checks the crate's estimate (5 to 7 ms for an init) with it.
+
 ## 2026-11-03
 
 - **Home or Guide wakes a suspended host** (owner: "lets do it now?";

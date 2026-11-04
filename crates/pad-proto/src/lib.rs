@@ -15,6 +15,7 @@
 //! - [`ignored`]: the fields of a write that this firmware does not know.
 //! - [`choices`]: the choice lists that `ListChoices` answers.
 //! - [`reader`]: a host joins the parts of a section.
+//! - [`secret`]: the secrets that a local signer needs (write only).
 //!
 //! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
 //! code enums that messages carry, so a host needs one dependency.
@@ -42,6 +43,7 @@ pub mod list;
 pub mod model;
 pub mod msg;
 pub mod reader;
+pub mod secret;
 pub mod session;
 pub mod usb;
 
@@ -52,6 +54,7 @@ pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;
 pub use reader::{ReadError, SectionReader};
+pub use secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply};
 pub use session::Seq;
 
 pub use pad_config;

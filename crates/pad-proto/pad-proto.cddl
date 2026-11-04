@@ -28,11 +28,12 @@ request = hello / status / list-profiles / events / input-state /
           get-section / begin / put / apply / save / revert /
           clear-profile / set-profile-meta / set-profile /
           clear-game-slot / set-mode / restart / factory-reset /
-          clear-led-preset / list-led-presets / list-choices
+          clear-led-preset / list-led-presets / list-choices /
+          put-secret / erase-secret / secret-status
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
-        done
+        secret-status-reply / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -59,6 +60,11 @@ clear-led-preset = [19, clear-led-preset-body]
 list-led-presets = [20, list-led-presets-body]
 ; A direct read (on EP0 wIndex 0x7015, wValue kind | first << 8).
 list-choices = [21, list-choices-body]
+; The secrets (2026-11-04): submit, then collect. Write only: no reply
+; has the bytes of a secret.
+put-secret = [22, put-secret-body]
+erase-secret = [23, erase-secret-body]
+secret-status = [24, secret-status-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -69,8 +75,10 @@ input-state-reply = [5, input-state-reply-body]
 section-data = [6, section-data-body]
 led-preset-list = [20, led-preset-list-body]
 choice-list = [21, choice-list-body]
-; The reply to each request from 7 (begin) to 19 (clear-led-preset).
-done = [7..19, done-body]
+secret-status-reply = [24, secret-status-reply-body]
+; The reply to each request from 7 (begin) to 19 (clear-led-preset), and
+; to 22 (put-secret) and 23 (erase-secret).
+done = [7..19 / 22..23, done-body]
 
 ; --- common types ---------------------------------------------------------
 
@@ -289,6 +297,25 @@ clear-led-preset-body = { 0: slot, extra }        ; refused (216) while a field 
 list-led-presets-body = { 0: u8, extra }          ; first slot
 ; kind: an open code (0 rumble effects, 1 rumble colours); first entry.
 list-choices-body = { 0: u8, 1: u8, extra }
+
+; The secrets (2026-11-04). A kind is an open code.
+secret-kind = &(xsm3: 0)
+; The secret's bytes: xsm3 448 (k_1d, k_1e, k_root_23, k_root_24: 16
+; each; the S-box: 256; the table: 128).
+put-secret-body = { 0: secret-kind, 1: bstr, extra }
+erase-secret-body = { 0: secret-kind, extra }
+secret-status-body = { 0: secret-kind, extra }
+secret-status-reply-body = {
+  0: secret-kind,
+  1: bool,                    ; stored: the flash has it
+  ? 2: u32,                   ; crc: the CRC-32 of the stored bytes
+  3: bool,                    ; in_use: the signer runs with it in this boot
+  4: u32,                     ; answered: challenges answered since the boot
+  5: u32,                     ; refused: challenges refused since the boot
+  ? 6: u8,                    ; last_refusal: xsm3 1 checksum, 2 length, 3 mac, 4 no-init
+  ? 7: u32,                   ; longest_us: the signer's longest step since the boot
+  extra
+}
 
 ; --- reply bodies ---------------------------------------------------------
 

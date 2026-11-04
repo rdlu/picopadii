@@ -534,3 +534,40 @@ fn events_and_input_state_read_the_fixtures() {
     let ops: Vec<_> = c.dev.setups.iter().map(|s| Ep0Op::parse(s).unwrap()).collect();
     assert_eq!(ops, [Ep0Op::Events(pad_proto::msg::Events { since: 0 }), Ep0Op::InputState]);
 }
+
+/// The secrets (2026-11-04): `PutSecret`, `EraseSecret` and
+/// `SecretStatus` send the golden requests and read the golden replies;
+/// no request without the capability. The fixture's bytes are made up.
+#[test]
+fn secrets_use_the_golden_messages() {
+    use pad_proto::secret::SecretKind;
+    let put = fixture("22-put-secret.req.cbor");
+    let Ok(Request::PutSecret(p)) = Request::decode(&put) else { panic!("not a PutSecret") };
+    let i = PadInfo { caps: [info().caps, vec![Cap::Secrets as u16]].concat(), ..info() };
+    let pad = Pad {
+        collect: [
+            Step::Pending,
+            Step::Reply("22-put-secret.rep.cbor"),
+            Step::Reply("24-secret-status.rep.cbor"),
+            Step::Reply("23-erase-secret.rep.cbor"),
+        ]
+        .into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(40);
+    let d = c.put_secret(&i, &mut seq, SecretKind::Xsm3, p.bytes).unwrap();
+    assert_eq!(d.effect, Some(Effect::Live));
+    let s = c.secret_status(&i, &mut seq, SecretKind::Xsm3).unwrap();
+    assert!(s.stored && s.in_use);
+    assert_eq!(s.crc, Some(pad_proto::crc32(p.bytes)));
+    c.erase_secret(&i, &mut seq, SecretKind::Xsm3).unwrap();
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 40), &put));
+    assert_eq!(c.dev.submitted[1], frame(Header::request(TOKEN, 41), &fixture("24-secret-status.req.cbor")));
+    assert_eq!(c.dev.submitted[2], frame(Header::request(TOKEN, 42), &fixture("23-erase-secret.req.cbor")));
+    let old = info();
+    assert!(!old.has(Cap::Secrets));
+    assert!(matches!(c.put_secret(&old, &mut seq, SecretKind::Xsm3, p.bytes), Err(ClientError::NoCap(Cap::Secrets))));
+    assert!(matches!(c.erase_secret(&old, &mut seq, SecretKind::Xsm3), Err(ClientError::NoCap(Cap::Secrets))));
+    assert!(matches!(c.secret_status(&old, &mut seq, SecretKind::Xsm3), Err(ClientError::NoCap(Cap::Secrets))));
+}

@@ -64,6 +64,12 @@ pub fn capabilities(env: &Env) -> CapSet {
     if env.vendor {
         c = c.with_cap(Cap::VendorInterface).with_cap(Cap::EventPush);
     }
+    // The secrets (2026-11-04): in every mode, so the user can load the
+    // key material in any mode; the signer runs in XInput only.
+    #[cfg(feature = "xsm3")]
+    {
+        c = c.with_cap(Cap::Secrets);
+    }
     c
 }
 

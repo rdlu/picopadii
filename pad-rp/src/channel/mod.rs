@@ -61,6 +61,8 @@
 #![allow(clippy::result_large_err, reason = "made once per request, never in a loop")]
 mod events;
 mod hello;
+#[cfg(feature = "xsm3")]
+pub mod secret;
 mod serve;
 
 // The same paths as before the split. The firmware does not name all
@@ -173,7 +175,10 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::Begin(_)
         | Request::Put(_)
         | Request::Restart(_)
-        | Request::FactoryReset(_) => None,
+        | Request::FactoryReset(_)
+        | Request::PutSecret(_)
+        | Request::EraseSecret(_)
+        | Request::SecretStatus(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -276,6 +281,9 @@ pub struct Service {
     /// `config_gen` after the last request that changed the config.
     channel_gen: u32,
     restart_pending: bool,
+    /// The signer's counts for `SecretStatus` (2026-11-04).
+    #[cfg(feature = "xsm3")]
+    signer: secret::SignerStats,
 }
 
 type Fetched = Result<Option<usize>, pad_store::Error>;
@@ -367,7 +375,22 @@ impl Service {
             presets_crc: None,
             channel_gen: 0,
             restart_pending: false,
+            #[cfg(feature = "xsm3")]
+            signer: secret::SignerStats {
+                in_use: false,
+                answered: 0,
+                refused: 0,
+                last_refusal: None,
+                longest_us: None,
+            },
         }
+    }
+
+    /// The signer's counts that `SecretStatus` answers with: the
+    /// firmware copies them before each serve.
+    #[cfg(feature = "xsm3")]
+    pub fn set_signer(&mut self, stats: secret::SignerStats) {
+        self.signer = stats;
     }
 
     fn token(&mut self) -> u32 {
@@ -739,6 +762,10 @@ impl Service {
             Ok(Reply2::Done(to, done)) => {
                 h.len = Reply::Done { to, done }.to_frame(header, out).unwrap_or(0);
             }
+            #[cfg(feature = "xsm3")]
+            Ok(Reply2::Secret(s)) => {
+                h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
+            }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -874,6 +901,17 @@ impl Service {
                 self.presets[c.slot as usize] = PresetInfo::default();
                 cfg.touch();
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
+            }
+            // The secrets (2026-11-04): the storage only, not the config.
+            #[cfg(feature = "xsm3")]
+            Request::PutSecret(p) => secret::put(storage, p.kind, p.bytes).await.map(|()| Reply2::Done(id, live())),
+            #[cfg(feature = "xsm3")]
+            Request::EraseSecret(e) => secret::erase(storage, e.kind).await.map(|()| Reply2::Done(id, live())),
+            #[cfg(feature = "xsm3")]
+            Request::SecretStatus(s) => secret::status(storage, s.kind, self.signer).await.map(Reply2::Secret),
+            #[cfg(not(feature = "xsm3"))]
+            Request::PutSecret(_) | Request::EraseSecret(_) | Request::SecretStatus(_) => {
+                Err(Error::with_text(Code::NotSupported))
             }
         }
     }
@@ -1416,6 +1454,9 @@ enum Reply2 {
     /// A `SectionData`: the section, the offset, the total, the CRC, and
     /// where the part is in `out` and its length.
     Section(SectionRef, u16, u16, u32, usize, usize),
+    /// A `SecretStatusReply` (2026-11-04).
+    #[cfg(feature = "xsm3")]
+    Secret(pad_proto::SecretStatusReply),
 }
 
 /// Pass 1 of `Apply` for one staged section.

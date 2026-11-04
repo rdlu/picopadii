@@ -297,6 +297,65 @@ The identification packet: GP2040-CE uses the one of an official wired
 controller. It replaces the serial with 12 letters made from the chip's
 unique ID, and it sets VID `045E` and PID `028E`.
 
+#### 4.4.1 As built (M6, 2026-11-04)
+
+The algorithm is in the `xsm3` crate (`~/Projects/xsm3`, a local
+project with no remote). The firmware uses it only in a build with the
+`xsm3` feature (`mise run uf2:xsm3`). The default build and CI do not
+change: Cargo resolves the optional dependency to a stub
+(`pad-rp/xsm3-stub`), and the xsm3 build replaces the stub with a
+`--config` patch.
+
+- **The key material** is a [secret](glossary.md): the user loads it
+  with `padctl xsm3 load FILE` (the channel's `PutSecret`). It is 448
+  bytes in this order: `k_1d`, `k_1e`, `k_root_23`, `k_root_24` (16
+  each), the S-box (256), the table (128) (`pad-proto/PROTOCOL.md`,
+  "The XSM3 secret"). It is one value of the settings storage, key
+  `0x0100`. A firmware flash keeps it. It is not config: no section,
+  no config backup, no `config_gen`, no unsaved mark. A factory reset
+  erases it. The channel never sends it back: `SecretStatus` gives
+  "stored" and its CRC-32 only.
+- **At boot, on core 0**, before core 1 starts: in XInput only (not
+  XInput++, not another mode), the pad reads the key material into a
+  static `KeyMaterial`. A load or an erase takes effect at the next
+  plug-in. With no key material, the pad logs it once, and every
+  request below stalls, as before.
+- **The identification packet** is the crate's, with VID `045E`, PID
+  `028E` and a serial of 12 letters `A` to `Z`: the 64 bits of the
+  flash's unique ID in base 26. The USB serial string stays `PADP`.
+- **Core 0, EP0** (`pad-rp/src/xsm3/exchange.rs`): the vendor requests
+  to the interface with wIndex `0x0103`, in XInput only. Core 0 only
+  copies:
+  - 0x81: the identification packet.
+  - 0x82 (34 bytes), 0x87 (22 bytes): copy the challenge, set the
+    state to busy, and wake core 1. Another length stalls.
+  - 0x86: the state, 1 busy or 2 ready. With no challenge, 2.
+  - 0x83: the last answer (46 or 22 bytes). It stalls while the state
+    is busy or before the first answer.
+  - 0x84: no data.
+  - `wValue` is not checked. The data length is the answer's, cut to
+    `wLength`.
+- **Core 1** (`pad-rp/src/xsm3/mod.rs`): a task that owns the
+  `Session`. For an init it takes 16 random bytes from the ROSC. It
+  computes the step, then publishes the answer and sets the state to
+  ready. An init takes about 5 to 7 ms and a verify 2 to 3 ms on the
+  RP2040 (the crate's estimate). The step does not yield, so the
+  lights and the screen wait for it once; core 0's input pass does not.
+- **A refused step** (a bad checksum, a bad length, a bad MAC, a verify
+  before an init): the pad logs it with defmt, keeps the state busy,
+  stalls 0x83, and counts it. `padctl xsm3 status` shows the counts
+  and the last refusal. Wrong key material shows as a `mac` refusal
+  of the init: the crate cannot see wrong keys in another way.
+- **A bus reset** ends the connection: the next challenge gets a new
+  session, and an answer of the old connection is dropped. A new
+  challenge before the answer replaces the old one in the same way.
+- **The cost** (2026-11-04, RP2040): the xsm3 build has 20,032 bytes
+  more flash and 2,576 bytes more RAM than the default build. The
+  channel's `Service::run` frame grows by 528 bytes to 9,324 (the limit
+  is 16,384).
+
+The console round is the owner's ([M6 rounds](../m6-rounds.md)).
+
 ### 4.5 The relay to a 360 controller
 
 The pad sends the same requests to the controller on the host port
@@ -492,7 +551,10 @@ These are GP2040-CE habits. The protocols do not need them.
 1. **XSM3 key material.** The local responder needs Microsoft key vault
    keys and tables. The crate takes them as a value from the caller, so
    the question does not block the code. The owner decides before the
-   publication where the keys come from.
+   publication where the keys come from. **Decided for the firmware
+   (owner, 2026-11-04):** the user loads them into the pad's flash with
+   padctl; no repository has them (§4.4.1). The publication of the
+   crate is still open.
 2. **The order of the work.** All three relays (PS4/PS5, Xbox 360, Xbox
    One) need the same USB host port on PIO, owned by one embassy task.
    That port is the main risk. The PS4 relay is the simplest first test

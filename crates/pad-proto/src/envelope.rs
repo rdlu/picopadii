@@ -6,6 +6,7 @@
 use crate::error::{Code, Error};
 use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
 use crate::msg::*;
+use crate::secret::{EraseSecret, PutSecret, SecretStatus, SecretStatusReply};
 use minicbor::decode::Decoder;
 use minicbor::encode::write::{Cursor, EndOfSlice};
 use minicbor::{Decode, Encode, Encoder};
@@ -34,6 +35,9 @@ pub mod id {
     pub const CLEAR_LED_PRESET: u8 = 19;
     pub const LIST_LED_PRESETS: u8 = 20;
     pub const LIST_CHOICES: u8 = 21;
+    pub const PUT_SECRET: u8 = 22;
+    pub const ERASE_SECRET: u8 = 23;
+    pub const SECRET_STATUS: u8 = 24;
 }
 
 /// A request, host to pad.
@@ -60,6 +64,9 @@ pub enum Request<'a> {
     ClearLedPreset(ClearLedPreset),
     ListLedPresets(ListLedPresets),
     ListChoices(ListChoices),
+    PutSecret(PutSecret<'a>),
+    EraseSecret(EraseSecret),
+    SecretStatus(SecretStatus),
 }
 
 /// A reply, pad to host.
@@ -74,6 +81,7 @@ pub enum Reply<'a> {
     GetSection(SectionData<'a>),
     ListLedPresets(LedPresetList),
     ListChoices(ChoiceList),
+    SecretStatus(SecretStatusReply),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -150,6 +158,9 @@ impl<'a> Request<'a> {
             Self::ClearLedPreset(_) => id::CLEAR_LED_PRESET,
             Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
             Self::ListChoices(_) => id::LIST_CHOICES,
+            Self::PutSecret(_) => id::PUT_SECRET,
+            Self::EraseSecret(_) => id::ERASE_SECRET,
+            Self::SecretStatus(_) => id::SECRET_STATUS,
         }
     }
 
@@ -192,6 +203,9 @@ impl<'a> Request<'a> {
             Self::ClearLedPreset(b) => write(self.id(), b, buf),
             Self::ListLedPresets(b) => write(self.id(), b, buf),
             Self::ListChoices(b) => write(self.id(), b, buf),
+            Self::PutSecret(b) => write(self.id(), b, buf),
+            Self::EraseSecret(b) => write(self.id(), b, buf),
+            Self::SecretStatus(b) => write(self.id(), b, buf),
         }
     }
 
@@ -222,6 +236,9 @@ impl<'a> Request<'a> {
             id::CLEAR_LED_PRESET => Self::ClearLedPreset(body(d)?),
             id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
             id::LIST_CHOICES => Self::ListChoices(body(d)?),
+            id::PUT_SECRET => Self::PutSecret(body(d)?),
+            id::ERASE_SECRET => Self::EraseSecret(body(d)?),
+            id::SECRET_STATUS => Self::SecretStatus(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -256,13 +273,14 @@ impl<'a> Reply<'a> {
             Self::GetSection(_) => id::GET_SECTION,
             Self::ListLedPresets(_) => id::LIST_LED_PRESETS,
             Self::ListChoices(_) => id::LIST_CHOICES,
+            Self::SecretStatus(_) => id::SECRET_STATUS,
             Self::Done { to, .. } => *to,
         }
     }
 
     /// The requests whose reply is a [`Done`].
     pub const fn takes_done(id: u8) -> bool {
-        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET)
+        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET)
     }
 
     pub fn encode(&self, buf: &mut [u8]) -> Result<usize, EncodeError> {
@@ -276,6 +294,7 @@ impl<'a> Reply<'a> {
             Self::GetSection(b) => write(self.id(), b, buf),
             Self::ListLedPresets(b) => write(self.id(), b, buf),
             Self::ListChoices(b) => write(self.id(), b, buf),
+            Self::SecretStatus(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -295,6 +314,7 @@ impl<'a> Reply<'a> {
             id::GET_SECTION => Self::GetSection(body(d)?),
             id::LIST_LED_PRESETS => Self::ListLedPresets(body(d)?),
             id::LIST_CHOICES => Self::ListChoices(body(d)?),
+            id::SECRET_STATUS => Self::SecretStatus(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

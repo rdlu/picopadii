@@ -12,7 +12,7 @@ publish = false
 # from looking further up (a worktree inside another checkout).
 [workspace]
 # The patched embassy-rp (the [patch] below) is not ours to lint.
-exclude = ["vendor"]
+exclude = ["vendor", "xsm3-stub", "xsm3-check"]
 
 # The same lints as the root workspace ([workspace.lints] there).
 [workspace.lints.rust]
@@ -84,6 +84,13 @@ xinput-if01 = []
 # The fallback of the control channel (M2 part C): no vendor interface in
 # HID and keyboard (XInput never has one); the channel answers on EP0 only.
 no-channel-interface = []
+# The XSM3 responder (M6, 2026-11-04; console authentication §4.4): the
+# Xbox 360 controller check in XInput, with the key material that the
+# user loads (`padctl xsm3 load`), and the channel's secret requests.
+# It needs the xsm3 crate, a local project with no remote: the build
+# names its path (`mise run uf2:xsm3`, xsm3-stub/Cargo.toml). Not in the
+# default build.
+xsm3 = ["dep:xsm3"]
 
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
@@ -125,6 +132,9 @@ smart-leds = "0.4"
 # The OLED (screen.rs): pad-screen draws with it; the SSD1306 and SH1106
 # driver is ours (docs/design/rust-stack.md).
 embedded-graphics = "=0.8.2"
+# The XSM3 responder (the `xsm3` feature). A stand-in until the build
+# names the real crate: the [patch] below.
+xsm3 = { version = "0.1.0", optional = true }
 
 [profile.release]
 debug = 2
@@ -145,3 +155,7 @@ opt-level = "s"
 # Remove the patch when an embassy-rp release has both.
 [patch.crates-io]
 embassy-rp = { path = "vendor/embassy-rp" }
+# The xsm3 crate has no remote and is not on crates.io: the stand-in, so
+# that every clone resolves. `--config 'patch.crates-io.xsm3.path=...'`
+# names the real crate (xsm3-stub/Cargo.toml).
+xsm3 = { path = "xsm3-stub" }

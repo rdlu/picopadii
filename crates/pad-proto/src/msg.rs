@@ -499,10 +499,13 @@ pub enum Cap {
     LedPresets = 13,
     /// `ListChoices`: the pad lists its choices (owner, 2026-10-29).
     Choices = 14,
+    /// `PutSecret`, `EraseSecret`, `SecretStatus` (2026-11-04): a build
+    /// with a local signer.
+    Secrets = 15,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 15] = [
+    pub const ALL: [Cap; 16] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -518,6 +521,7 @@ impl Cap {
         Self::ModelData,
         Self::LedPresets,
         Self::Choices,
+        Self::Secrets,
     ];
 }
 

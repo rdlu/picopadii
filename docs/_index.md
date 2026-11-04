@@ -24,6 +24,7 @@ and M6 (console authentication) are next.**
 | [M2 plan](m2-plan.md) | The plan for M2 (configurable): the parts, the order, the decisions for the owner. Draft. |
 | [M4 plan](m4-plan.md) | The plan for M4 (Switch Pro, Switch 2 Pro, the config identity): the parts, the order, the decisions for the owner. Draft. |
 | [M4 rounds](m4-rounds.md) | The M4 hardware rounds on the S16: the Switch Pro identity first. |
+| [M6 rounds](m6-rounds.md) | The M6 hardware rounds: the XSM3 responder on the Xbox 360 first (the owner's console round). |
 | [Rounds between milestones](maintenance-rounds.md) | The hardware rounds that belong to no milestone: fixes, small features, measurements (was "M6 rounds"). |
 | [How we work](process.md) | Roles, tests, and how the hardware is shared. |
 | [Fork assessment](fork-assessment.md) | The GP2040-CE fork while this firmware is not ready. |

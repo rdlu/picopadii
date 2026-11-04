@@ -34,7 +34,9 @@
 //! the missed passes back to back.
 //!
 //! Key `0xFFFE` ([`TEST_KEY`]) is the `storage-test` build's counter,
-//! never a schema key: the schema's keys are `u8` (`config::key`).
+//! never a schema key: the schema's keys are `u8` (`config::key`). The
+//! secrets are from `0x0100` (`channel::secret::store_key`, the `xsm3`
+//! build), out of the schema's keys too.
 
 use core::cell::RefCell;
 use core::ops::Range;

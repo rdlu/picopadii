@@ -1,0 +1,29 @@
+# The XSM3 responder's modules with the real xsm3 crate, on the host: a
+# whole exchange (identification, init, verify) through the firmware's
+# EP0 state machine, with made-up key material. It needs the xsm3
+# checkout, so it is its own workspace, out of CI and the gates:
+#   mise run test:xsm3
+# (cargo test --config 'patch.crates-io.xsm3.path="<the xsm3 checkout>"').
+# Without the checkout, the xsm3 dependency is pad-rp's stub and the
+# build stops with its message.
+[package]
+name = "xsm3-check"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+pad-proto = { path = "../../crates/pad-proto" }
+xsm3 = "0.1.0"
+
+# The console side of the test: the same ciphers as the xsm3 crate.
+[dev-dependencies]
+des = { version = "0.9.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+
+[patch.crates-io]
+xsm3 = { path = "../xsm3-stub" }
