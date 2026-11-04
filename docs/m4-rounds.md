@@ -321,6 +321,18 @@ powered (the dock), or the counts start again at 0.
   in the first seconds of a sleep wakes it (for a sleep by mistake).
   See [decisions](decisions.md), 2026-11-04.
 
+### Result W15: the remote wakeup on the Linux PC (2026-11-04, build d9dac03)
+
+- Switch Pro mode (B1; bmAttributes `a0`), the generic HID driver, its
+  input device held open (so Linux allows the remote wakeup), and the
+  port's runtime suspend (delay 0). The PC stays awake.
+- A Home press in the suspend: the OLED shows "Wake sent". The PC
+  resumes the port (its `runtime_active_time` grew by 39 ms), then
+  suspends it again (delay 0). Pass: the signal and the host's resume.
+- Without a program that holds the device open, Linux suspends with no
+  wakeup, and the pad shows "Wake off" (as before). The Switch 2 Pro
+  mode declares no remote wakeup (`c0`), so it shows "Wake off" too.
+
 ### Results W9 to W12 (2026-11-04, build ba987ec, the owner)
 
 - **The wake signs**: only "Wake off" showed, once. "Wake sent" never
