@@ -253,6 +253,18 @@ host has taken one report with it. The About page also counts the
 sleeps, the wake signals and the host's wakeup enable, for the next
 round.
 
+### The 8BitDo on the Switch 2 (the owner, 2026-11-04)
+
+- **"Synchronized"**: the 8BitDo Pro 3 (Switch mode, wired, the Switch
+  2 dock) shows it at the first pairing only, not after a sleep. The
+  pad in the Switch 2 Pro mode shows it at each wake. So the message is
+  a fault of the pad, not the console's way with a wired controller.
+  The wake counters (bus resets, configurations, the Switch 2 Pro
+  inits) show what the console does at a wake.
+- **The wake**: the 8BitDo must be shaken; it blinks to show that it
+  sends the wake, but the Switch 2 does not wake. The pad's wake is
+  already better than that, and one press is the target.
+
 ### Compare with the 8BitDo
 
 | Step | picopadii, Switch Pro | picopadii, Switch 2 Pro | 8BitDo, Switch mode |
