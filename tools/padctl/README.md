@@ -358,8 +358,10 @@ line or the part, never a value.
   keys. The console's check then fails, and `xsm3 status` shows a `mac`
   refusal. Compare with `xsm3 status FILE`.
 
-The host tests: `tests/secret.rs` parses made-up key files (errors,
-no value in a message, the CRC-32, the status text). pad-client's
+The host tests: pad-client's `tests/key_file.rs` parses made-up key
+files (the parser is `pad_client::secret`: errors, no value in a
+message, the CRC-32); padctl's `tests/secret.rs` checks the status
+text. pad-client's
 `secrets_use_the_golden_messages` sends the three requests against
 pad-proto's fixtures 22 to 24.
 
