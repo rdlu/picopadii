@@ -296,6 +296,26 @@ powered (the dock), or the counts start again at 0.
 | W11 | Switch 2: do W9 and W10 in the Switch Pro mode (B1), then in the Switch 2 Pro mode. | Switch Pro: as W9, or "Wake / off" if the Switch 2 does not enable remote wakeup (`Wakeup Off`). Switch 2 Pro: "Wake / off" (no remote wakeup declared); note if the console wakes, and after how many presses. Note `Init`: does the console start its init at each wake? | |
 | W12 | "Synchronized" on the Switch 2 at a wake: still open. Compare with a real Pro Controller and the 8BitDo (wired) on the same port: which shows it at a wake? | The counts of W11 (`Reset`, `Config`, `Init`) say if the console starts over with our pad. | |
 
+### Results W9 to W12 (2026-11-04, build ba987ec, the owner)
+
+- **The wake signs**: only "Wake off" showed, once. "Wake sent" never
+  showed. So both Switches suspend the bus without the remote wakeup
+  enable: the pad never sends a resume signal there. The console wakes
+  by itself, reads the report, and finds Home in it (sticky Home).
+- **Switch 1, Switch Pro mode**: better than before. At a Home press
+  the OLED shows "picopadii" and goes off again. A second press: off
+  after some seconds. After a short wait, two Home presses wake the
+  console.
+- **Switch 2, Switch 2 Pro mode**: wakes the same way, much faster: the
+  first Home press wakes the pad, then one more press wakes the
+  console. "Synchronized" still shows at each wake.
+- **Open**: is "picopadii" the boot splash (did the console cut the
+  pad's power)? The About page's uptime and counters answer it, with
+  why the first press does not wake the console. The owner takes a
+  photo of the About "Now" rows after a wake, on each console.
+- **A weak choice**: the wake sign shows once per suspend. It must show
+  at each Home press in a suspend, so the owner sees each press taken.
+
 ### Compare with the 8BitDo
 
 | Step | picopadii, Switch Pro | picopadii, Switch 2 Pro | 8BitDo, Switch mode |
