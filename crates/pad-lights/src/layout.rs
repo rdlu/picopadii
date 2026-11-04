@@ -126,6 +126,12 @@ impl Layout {
         self.count == 0
     }
 
+    /// The keys that have at least one LED. A key with none (the S16's
+    /// small keys, Home among them) cannot show a sign of its own.
+    pub fn lit(&self) -> KeySet {
+        (0..self.count).filter(|&k| !self.leds[k].is_empty()).fold(KeySet::EMPTY, KeySet::with)
+    }
+
     /// The key index of `id`.
     pub fn index(&self, id: KeyId) -> Option<usize> {
         self.ids[..self.count].iter().position(|k| *k == id)

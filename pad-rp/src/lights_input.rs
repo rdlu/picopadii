@@ -156,28 +156,25 @@ impl KeyActions {
 }
 
 /// The wake sign on the LEDs (`suspend.rs`; 2026-11-04): what the
-/// composer takes. `home`: the keys that send Home ([`KeyActions::with_button`]);
+/// composer takes. `home`: the keys that send Home and have an LED
+/// ([`KeyActions::with_button`], `Layout::lit`);
 /// `all`: every key; `quiet`: the LEDs are dim or dark now (zen, zen
 /// off, or a bus suspend); `setting`: the brightness setting; `level`:
 /// the brightness that shows now.
 ///
 /// Returns the keys white in this frame, the keys forced off, and the
 /// brightness. With no sign: nothing changes. With a sign: the Home keys
-/// blink white over the effect; with no key that sends Home, every key
-/// blinks once. When `quiet`, the other keys are dark and the sign shows
+/// blink white over the effect; with no lit key that sends Home (the
+/// S16's Home key has no LED, owner 2026-11-04), every key blinks, the
+/// same 3 times. When `quiet`, the other keys are dark and the sign shows
 /// at the setting, so it shows in zen and zen off too. A setting of 0
 /// (the owner's LEDs off) shows nothing.
 pub fn wake_sign(home: KeySet, all: KeySet, shown: Shown, quiet: bool, setting: u8, level: u8) -> (KeySet, KeySet, u8) {
     if shown.sign.is_none() {
         return (KeySet::EMPTY, KeySet::EMPTY, level);
     }
-    let white = if home == KeySet::EMPTY {
-        if shown.first_blink { all } else { KeySet::EMPTY }
-    } else if shown.blink {
-        home
-    } else {
-        KeySet::EMPTY
-    };
+    let keys = if home == KeySet::EMPTY { all } else { home };
+    let white = if shown.blink { keys } else { KeySet::EMPTY };
     if quiet { (white, KeySet(all.0 & !white.0), setting) } else { (white, KeySet::EMPTY, level) }
 }
 

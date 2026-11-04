@@ -291,7 +291,7 @@ powered (the dock), or the counts start again at 0.
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| W9 | Switch 1, Switch Pro mode (B1), in the dock. Put the console to sleep. Look at the pad for 5 s. Then press Home once, a short tap. | About 1.5 s after the sleep the LEDs and the OLED go dark. At the tap: the Home key blinks white 3 times, the OLED shows "Wake / sent", and the console wakes at this one press. | |
+| W9 | Switch 1, Switch Pro mode (B1), in the dock. Put the console to sleep. Look at the pad for 5 s. Then press Home once, a short tap. | About 1.5 s after the sleep the LEDs and the OLED go dark. At the tap: every key blinks white 3 times (the S16's Home key has no LED), the OLED shows "Wake / sent", and the console wakes at this one press. | |
 | W10 | After W9, open the About page. Note every row of the Now group. Do W9 two more times and note them again. | `Sleep` goes up by 1 for each sleep; the second number plus `Signal`'s first number is the first number of `Sleep`. `Wakeup` shows `On`. `Signal` refused stays 0. Note `Reset`, `Config`: do they go up at each wake? | |
 | W11 | Switch 2: do W9 and W10 in the Switch Pro mode (B1), then in the Switch 2 Pro mode. | Switch Pro: as W9, or "Wake / off" if the Switch 2 does not enable remote wakeup (`Wakeup Off`). Switch 2 Pro: "Wake / off" (no remote wakeup declared); note if the console wakes, and after how many presses. Note `Init`: does the console start its init at each wake? | |
 | W12 | "Synchronized" on the Switch 2 at a wake: still open. Compare with a real Pro Controller and the 8BitDo (wired) on the same port: which shows it at a wake? | The counts of W11 (`Reset`, `Config`, `Init`) say if the console starts over with our pad. | |

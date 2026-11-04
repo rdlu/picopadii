@@ -240,9 +240,10 @@ too:
 
 - The OLED shows the banner "Wake / sent", "Wake / refused" or
   "Wake / off".
-- The keys that send Home blink white 3 times in 600 ms. With no key
-  that sends Home (Home from the shift layer only), every key blinks
-  once. Over the effect while the pad is awake and in normal; in zen,
+- The keys that send Home and have an LED blink white 3 times in
+  600 ms. With no such key, every key blinks, the same 3 times: the
+  S16's Home key (A1) has no LED (owner, 2026-11-04: "it does not have
+  led!"), and Home can come from the shift layer only. Over the effect while the pad is awake and in normal; in zen,
   zen off or a suspend the other keys are dark and the blink shows at
   the brightness setting. A brightness setting of 0 (the owner's LEDs
   off) shows no blink.

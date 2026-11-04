@@ -20,6 +20,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **The wake sign blinks every key on the S16** (owner: "how the home
+  key blinks? it does not have led!"). The S16's Home key (A1) has no
+  LED. The sign blinks the Home keys that have an LED; with none, every
+  key blinks white 3 times (it was once). `Layout::lit` in pad-lights
+  gives the keys with an LED.
+
 - **The XSM3 state (0x86) is 1 until an answer is there** (manager, on
   the xsm3 session's reading of GP2040-CE, known to work on a 360). It
   answered 2 with no challenge before. Now 2 means "the answer to the

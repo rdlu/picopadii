@@ -219,8 +219,14 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         let setting = s.config.led_brightness.min(MAX_LED_BRIGHTNESS);
         let level = calm.led_level(setting);
         let quiet = bus.suspended || calm != zen::Calm::Normal;
-        let (sign, sign_off, level) =
-            wake_sign(st.keys.with_button(Buttons::MODE), st.keys.all(), shown, quiet, setting, level);
+        let (sign, sign_off, level) = wake_sign(
+            KeySet(st.keys.with_button(Buttons::MODE).0 & st.layout.lit().0),
+            st.keys.all(),
+            shown,
+            quiet,
+            setting,
+            level,
+        );
         // The animations wrap after 49 days (`u32` ms).
         let now_ms = start.as_millis() as u32;
         let pressed = st.layout.keys_from_pins(s.pins.0);

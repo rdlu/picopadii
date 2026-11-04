@@ -104,7 +104,7 @@ fn shown(sign: Option<Sign>, blink: bool, first_blink: bool) -> Shown {
 
 /// The LEDs: the Home keys blink white over the effect; when quiet (zen,
 /// zen off, a suspend) the others are dark and the sign shows at the
-/// setting; no Home key: every key blinks once.
+/// setting; no lit Home key (the S16): every key blinks, 3 times.
 #[test]
 fn the_sign_on_the_leds() {
     let home = KeySet::EMPTY.with(3);
@@ -119,10 +119,11 @@ fn the_sign_on_the_leds() {
     // Quiet (zen off: level 0): the others dark, the sign at the setting.
     assert_eq!(wake_sign(home, all, on, true, 67, 0), (home, KeySet(0xFFFF & !0b1000), 67));
     assert_eq!(wake_sign(home, all, gap, true, 67, 0), (KeySet::EMPTY, all, 67));
-    // No Home key: every key, the first blink only.
+    // No lit Home key: every key, at each blink.
     assert_eq!(wake_sign(KeySet::EMPTY, all, on, false, 67, 67).0, all);
     let second = shown(Some(Sign::Sent), true, false);
-    assert_eq!(wake_sign(KeySet::EMPTY, all, second, false, 67, 67).0, KeySet::EMPTY);
+    assert_eq!(wake_sign(KeySet::EMPTY, all, second, false, 67, 67).0, all);
+    assert_eq!(wake_sign(KeySet::EMPTY, all, gap, false, 67, 67).0, KeySet::EMPTY);
 }
 
 /// The keys that send Home: by the pin map's action.
