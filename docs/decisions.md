@@ -20,6 +20,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **The channel-under-load test of M4 runs on Linux** (owner: "we dont
+  have a gamepadii windows version ... for now at least. it will take
+  time"). The Linux run counts for M4. The Windows part (gamepadii over
+  WinUSB while a game runs) waits for a Windows build of gamepadii.
+- **The default mode stays XInput++** (owner). It changed from the
+  Switch 2 Pro before gamepadii's first write; the cause is open.
 - **No wake from the Switch 2's deep sleep** (owner: "lets not pursue
   the deep sleep wake"). In its first seconds of sleep the console
   turns the USB port off and on twice, with any device (a status-LED

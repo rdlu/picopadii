@@ -597,5 +597,24 @@ Descriptors for USB Devices"). After a descriptor change, delete
 | Windows | pass: "windows is working with xinput++". The pad started in XInput++ (the saved default mode). |
 | Device Manager details, rumble, gamepadii over WinUSB, sleep and wake | not reported yet |
 
+### Result: the channel while the pad is in use, on Linux (2026-11-04, build d9dac03)
+
+The owner: no gamepadii build for Windows yet, so step 5 runs on Linux
+now and on Windows later. XInput++ (xpad on interface 0, the channel
+on interface 1). For 30 s, gamepadii (main 334144a) made 26 RAM-only
+changes over the channel, each in a new USB session: the global LED
+effect at each step, and a switch between slots 1 and 2 at every third
+step. The owner tapped B1 about six times a second; a reader logged
+the evdev button events with their times.
+
+| Check | Result |
+|---|---|
+| Taps | Pass: 198 down and 198 up, no burst of late events (the shortest gap between taps 110 ms), holds 47 to 143 ms. |
+| Gaps | Four gaps of 2.6 to 5 s, about 6.6 s apart: the time in slot 2, which maps B1 to the left trigger (an axis, not logged). Not a stall. |
+| The pad | Pass: no disconnect; at the end slot 1, the effect as before, nothing unsaved. |
+
+The first run (13 steps) had no taps, so it shows nothing.
+The Windows part (WinUSB with a game) waits for gamepadii on Windows.
+
 The virtual-pad test on Linux passes (xpad on interface 0, the channel
 on the vendor interface).
