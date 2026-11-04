@@ -20,6 +20,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **The key file parser is in pad-client** (gamepadii's request, for the
+  owner's load assistant there). `pad_client::secret` has `parse`, `crc`,
+  `field_names` and `KeyFileError` (bad line, unknown field, field again,
+  not hex, bad length, missing fields: no byte of the file in any of
+  them). padctl re-exports it; the format does not change. One parser
+  for both tools.
+
 - **The wake sign blinks every key on the S16** (owner: "how the home
   key blinks? it does not have led!"). The S16's Home key (A1) has no
   LED. The sign blinks the Home keys that have an LED; with none, every
