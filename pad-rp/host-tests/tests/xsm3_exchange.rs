@@ -60,8 +60,8 @@ fn identification_state_keep_alive() {
     let mut e = started();
     assert!(e.running());
     assert_eq!(get(&e, request::IDENTIFICATION), Some(ID.to_vec()));
-    // Ready: no step waits.
-    assert_eq!(state(&e), READY);
+    // No answer yet: 1, as GP2040-CE at connect.
+    assert_eq!(state(&e), BUSY);
     assert_eq!(get(&e, request::KEEP_ALIVE), Some(vec![]));
     // No answer yet: 0x83 stalls; an unknown request too.
     assert_eq!(get(&e, request::ANSWER), None);
@@ -128,7 +128,7 @@ fn a_challenge_of_a_wrong_length_stalls() {
     for n in [0, VERIFY_LEN - 1, VERIFY_LEN + 1, INIT_LEN] {
         assert_eq!(e.control_out(request::VERIFY, &vec![0; n]), Out::Refused, "verify of {n}");
     }
-    assert_eq!(state(&e), READY);
+    assert_eq!(state(&e), BUSY);
     assert_eq!(e.take(), None);
 }
 
@@ -183,7 +183,7 @@ fn a_bus_reset_starts_a_new_connection() {
     e.control_out(request::VERIFY, &[1; VERIFY_LEN]);
     e.reset();
     assert_eq!(e.take(), None);
-    assert_eq!(state(&e), READY);
+    assert_eq!(state(&e), BUSY, "no answer after a bus reset");
     e.finish(before.ticket, Ok(Answer::Init([1; INIT_ANSWER_LEN])), 1);
     assert_eq!(get(&e, request::ANSWER), None, "a step of the old connection publishes nothing");
     assert_eq!(get(&e, request::IDENTIFICATION), Some(ID.to_vec()));

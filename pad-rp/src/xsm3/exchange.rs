@@ -56,9 +56,13 @@ pub const INIT_ANSWER_LEN: usize = 46;
 pub const VERIFY_LEN: usize = 22;
 pub const VERIFY_ANSWER_LEN: usize = 22;
 
-/// The state (0x86): a step runs, or no answer yet.
+/// The state (0x86): no answer is there (a step runs, a step was
+/// refused, or no challenge came yet).
 pub const BUSY: u16 = 1;
-/// The state (0x86): the answer is there, or no step waits.
+/// The state (0x86): the answer to the last challenge is there. It stays
+/// until the next challenge or a bus reset. GP2040-CE, known to work on a
+/// 360, answers 1 at connect and 2 only with an answer ready (xsm3
+/// session, 2026-11-04, `XInputDriver.cpp`); the pad does the same.
 pub const READY: u16 = 2;
 
 /// A challenge for core 1.
@@ -165,7 +169,7 @@ impl Exchange {
         let id = self.identification.as_ref()?;
         let data: &[u8] = match request {
             request::IDENTIFICATION => id,
-            request::STATE => &(if self.busy { BUSY } else { READY }).to_le_bytes(),
+            request::STATE => &(if self.answer.is_some() { READY } else { BUSY }).to_le_bytes(),
             request::ANSWER => self.answer.as_ref()?.bytes(),
             request::KEEP_ALIVE => &[],
             _ => return None,

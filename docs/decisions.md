@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **The XSM3 state (0x86) is 1 until an answer is there** (manager, on
+  the xsm3 session's reading of GP2040-CE, known to work on a 360). It
+  answered 2 with no challenge before. Now 2 means "the answer to the
+  last challenge is ready", until the next challenge or a bus reset.
+  Two other differences stay: a second 0x82 on one connection starts a
+  new init (GP2040-CE ignores it; the crate takes it), and a wrong
+  `wLength` already stalls (fixed-size arrays). If the console round
+  fails after a second init, look there first.
+
 - **The XSM3 responder in the firmware, the first M6 step** (owner,
   2026-11-04: the key material lives in a file on the pad that the
   user writes with padctl; the firmware gets the xsm3 crate as an
@@ -58,8 +67,8 @@ decision. Each line links to the section that has the details.
     or an erase takes effect at the next plug-in. The key material
     stays in a static for the boot (the session borrows it).
   - **EP0**: plain XInput only (XInput++ is not a 360 identity).
-    `wValue` is not checked. 0x86 gives 2 (ready) when no challenge
-    waits. A refused step keeps the state busy, stalls 0x83 and counts
+    `wValue` is not checked. 0x86 gave 2 (ready) when no challenge
+    waited; now 1 until an answer is there (the entry above). A refused step keeps the state busy, stalls 0x83 and counts
     the refusal (the xsm3 crate's proposal). With no keys, every
     request stalls, as before.
   - **The serial**: the 64 bits of the flash's unique ID in base 26,

@@ -329,7 +329,8 @@ change: Cargo resolves the optional dependency to a stub
   - 0x81: the identification packet.
   - 0x82 (34 bytes), 0x87 (22 bytes): copy the challenge, set the
     state to busy, and wake core 1. Another length stalls.
-  - 0x86: the state, 1 busy or 2 ready. With no challenge, 2.
+  - 0x86: the state, 2 when the answer to the last challenge is there,
+    else 1 (at connect too), as GP2040-CE (2026-11-04).
   - 0x83: the last answer (46 or 22 bytes). It stalls while the state
     is busy or before the first answer.
   - 0x84: no data.
