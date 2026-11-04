@@ -129,6 +129,11 @@ async fn main(spawner: Spawner) {
     let handoff = handoff.map(|h| h.handoff);
     restart::clear();
 
+    // The last crash, for the crash page (design §6.8.7): read here,
+    // before the USB starts and a host can read and clear it.
+    static CRASH_SHOWN: StaticCell<pad_core::crash::Record> = StaticCell::new();
+    let crash_shown = crash::peek().map(|r| &*CRASH_SHOWN.init(r));
+
     // Core 0: the inputs, from the board data. The keys pull the pins
     // low. The loop reads them all at once from the GPIO bank
     // (`read_pins`); the `Input`s keep the pins configured.
@@ -186,7 +191,9 @@ async fn main(spawner: Spawner) {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {
             spawner.spawn(lights::run(ws, mode).expect("each task is spawned once"));
-            spawner.spawn(screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name).expect("each task is spawned once"));
+            spawner.spawn(
+                screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name, crash_shown).expect("each task is spawned once"),
+            );
             spawner.spawn(config_service::run(cfg, mode, game).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
             #[cfg(feature = "core1-watch")]

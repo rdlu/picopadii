@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Read and print the crash record of the pad (docs/spike-m0.md, "Crash record").
 
-The pad running, in any input mode (XInput 045e:028e, HID 1209:0001,
-keyboard 1209:0002, Switch 0f0d:0092, learn 1209:0003, XInput++ 1209:0005, Switch Pro
-057e:2009): the crash record request, which
-also clears the record. The pad in BOOTSEL (2e8a:0003): `picotool save -r` of the
-record's RAM, which leaves it in place.
+The pad running, in any USB identity of this firmware (`IDENTITIES` in
+crates/pad-proto/src/usb.rs, read at each run, so a new identity cannot be
+missed): the crash record request, which also clears the record. The pad in
+BOOTSEL (2e8a:0003): `picotool save -r` of the record's RAM, which leaves it
+in place.
 
 Usage: crash.py [--file record.bin]   (--file decodes a saved record)
+       crash.py --ids                 (prints the identities; a gate runs it)
 """
 
 import argparse
@@ -16,6 +17,7 @@ import errno
 import fcntl
 import getpass
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -31,16 +33,25 @@ MAGIC = b"PCRA"
 VERSION = 1
 KINDS = {1: "panic", 2: "HardFault"}
 
-# The USB IDs of the input modes (pad-rp/src/mode.rs).
-RUNNING_IDS = [
-    ("045e", "028e"),
-    ("1209", "0001"),
-    ("1209", "0002"),
-    ("0f0d", "0092"),
-    ("1209", "0003"),
-    ("1209", "0005"),
-    ("057e", "2009"),
-]
+# The USB identities of the firmware: pad_proto::usb::IDENTITIES.
+USB_RS = Path(__file__).resolve().parent.parent / "crates/pad-proto/src/usb.rs"
+
+
+def running_ids(source=None):
+    """The (vid, pid) of each identity in `IDENTITIES`, in lowercase hex.
+
+    Fails when the parse does not find as many entries as the array's
+    length says, so a change of the Rust list's form cannot drop one.
+    """
+    text = USB_RS.read_text() if source is None else source
+    m = re.search(r"pub const IDENTITIES: \[\(u16, u16, &str, bool\); (\d+)\] = \[(.*?)\];", text, re.S)
+    if not m:
+        sys.exit(f"{USB_RS}: no IDENTITIES array")
+    ids = [(v.lower(), p.lower()) for v, p in re.findall(r"\(0x([0-9A-Fa-f]{4}), 0x([0-9A-Fa-f]{4}), \"", m.group(2))]
+    if len(ids) != int(m.group(1)):
+        sys.exit(f"{USB_RS}: IDENTITIES has {m.group(1)} entries, {len(ids)} read")
+    return ids
+
 
 # bmRequestType, bRequest, wValue, wIndex, wLength
 CRASH_REQUEST = (0xC0, 0x4D, 0, 0x43, RECORD_LEN)
@@ -127,18 +138,23 @@ def read_bootsel():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--file", help="decode a saved record instead of asking the pad")
+    ap.add_argument("--ids", action="store_true", help="print the USB identities that the tool looks for")
     args = ap.parse_args()
+    ids = running_ids()
+    if args.ids:
+        print(" ".join(f"{v}:{p}" for v, p in ids))
+        return
     if args.file:
         record = Path(args.file).read_bytes()
-    elif dev := next(filter(None, (find(vid, pid) for vid, pid in RUNNING_IDS)), None):
+    elif dev := next(filter(None, (find(vid, pid) for vid, pid in ids)), None):
         print(f"the pad is running ({dev.name}): the crash record request (it clears the record)")
         record = read_running(dev)
     elif find("2e8a", "0003"):
         print(f"the pad is in BOOTSEL: picotool save -r {RECORD_ADDR:#x} (the record stays)")
         record = read_bootsel()
     else:
-        ids = ", ".join(f"{v}:{p}" for v, p in RUNNING_IDS)
-        sys.exit(f"no pad found: plug it in, running ({ids}) or in BOOTSEL (2e8a:0003)")
+        shown = ", ".join(f"{v}:{p}" for v, p in ids)
+        sys.exit(f"no pad found: plug it in, running ({shown}) or in BOOTSEL (2e8a:0003)")
     for line in decode(record):
         print(line)
 

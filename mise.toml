@@ -33,6 +33,8 @@ run = [
   "bash tools/check-shared-crates.sh",
   # docs/credits.md and the About page's libraries match the build.
   "python3 -I tools/credits.py --check",
+  # crash.py reads the USB identities from pad-proto: the parse holds.
+  "python3 -I tools/crash.py --ids",
 ]
 
 [tasks.credits]
@@ -54,7 +56,7 @@ run = "cargo run -p screen-fonts"
 [tasks."screen-preview:docs"]
 description = "Render the OLED mockups and copy the ones the screen design page shows into docs/design/screen-images/"
 depends = ["screen-preview"]
-run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-turbo-zen,overview-c16-s,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
+run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-crash,overview-turbo-zen,overview-c16-s,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks.firmware]
 description = "Clippy and build the firmware for the RP2040 and the RP2350; check the RP2040 stack frames"

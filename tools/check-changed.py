@@ -21,7 +21,8 @@ change can break:
   With the firmware, `tools/credits.py --check` (docs/credits.md and the
   About page's libraries match the build);
 - the hwtest unit tests when `tools/hwtest` changed;
-- the shared-crate check, always (it is fast).
+- the shared-crate check and `tools/crash.py --ids` (it reads the USB
+  identities from pad-proto), always (they are fast).
 
 vpad's test files (the virtual pad on the dummy UDC) wait for `mise run
 vpad-test`: only its unit tests run here.
@@ -144,6 +145,8 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     if hwtest:
         steps.append(("hwtest", ["python3", "-I", "-m", "unittest", "-q"], ROOT / "tools/hwtest"))
     steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))
+    # crash.py reads the USB identities from pad-proto: the parse holds.
+    steps.append(("crash.py ids", ["python3", "-I", "tools/crash.py", "--ids"], ROOT))
     return steps
 
 

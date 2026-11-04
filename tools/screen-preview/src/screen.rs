@@ -678,6 +678,26 @@ pub fn draw_menu_about<D: Canvas>(target: &mut D, theme: Theme, group: usize) ->
     Ok(())
 }
 
+/// The crash page (design §6.8.7): a stall of core 1 with the longest
+/// message, or a hard fault.
+pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> Result<(), D::Error> {
+    use core::fmt::Write as _;
+    use pad_core::crash::{Kind, Record};
+    let r = if hard_fault {
+        let mut r = Record::new(Kind::HardFault, 1, 0x1000_4D2C, 0x1000_4C91, 754_312);
+        let _ = r.write_str("HardFault");
+        r
+    } else {
+        let mut r = Record::new(Kind::Panic, 2, 0, 0, 1_843_207);
+        let _ =
+            r.write_str("src/watch.rs:127: c1 stall beat b=91412 o=0b000703 l=00000002 c=00000105 e=00000004 s=29184");
+        r
+    };
+    let shown = pad_screen::draw_crash_page(target, &theme, &r)?;
+    assert!(shown.fits, "{}: the crash page does not fit", theme.id);
+    Ok(())
+}
+
 /// The BOOTSEL confirmation, Start held for half the time.
 pub fn draw_menu_bootsel<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let back = [Part::Text("Back to leave")];

@@ -14,6 +14,10 @@
 //! instead. The USB bootloader keeps its data in the USB RAM, and its
 //! PICOBOOT READ reads SRAM, so `picotool save -r` reads the record there.
 //!
+//! At boot, a record shows on the OLED as the crash page for
+//! `screen::CRASH_MS` ([`peek`] reads it and does not clear it), so it can
+//! be read at a console, where no host reads it (design §6.8.7).
+//!
 //! With `probe`, panic-probe and the default HardFault handler stay, and
 //! defmt shows the panic; nothing writes the record.
 
@@ -55,6 +59,14 @@ fn write(r: &Record) {
 /// A crash record waits to be read: the last reset was a crash.
 pub fn pending() -> bool {
     read().is_valid()
+}
+
+/// The record of the last crashes, if there is one, and keeps it: the
+/// crash page at boot shows it (`screen.rs`), and the host still reads
+/// it with the request.
+pub fn peek() -> Option<Record> {
+    let r = read();
+    r.is_valid().then_some(r)
 }
 
 /// The record of the last crashes, and clears it.

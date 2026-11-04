@@ -770,3 +770,36 @@ history line. Each part is about 15 000 instructions, at most about
 the other tasks in these yields.
 
 The tables cost about 17 KB of flash in the RP2040 build.
+
+### 6.8.7 The crash page (2026-11-04)
+
+After a crash the pad resets, and the next boot finds the crash record
+(`pad_core::crash`). A host reads it with the crash record request, or
+`picotool` reads it in BOOTSEL. At a console there is no host, and a
+power loss clears the record. So at boot the screen shows the record
+for 8 s in place of the boot splash: the **crash page**.
+
+- **The rows.** `Crash 2: panic` (the crashes since the last read, and
+  the kind), `Uptime 1843.207 s` (from boot to the crash), for a hard
+  fault `PC 10004D2C LR 10004C91`, then the message. The message wraps
+  at the last character that fits a row, so all of its 108 bytes show.
+  A byte that is not printable ASCII shows as `?`.
+- **The font** comes from the largest record, never from the record
+  (`pad_screen::crash`): the theme's small font, else Tiny8, the first
+  in which a hard fault's head and 108 of the font's widest characters
+  fit. Unix, Modern A and Modern B keep their small font; the others
+  use Tiny8 (capitals only: a lowercase letter shows as its capital).
+  A test checks that every byte of a message of the largest length is
+  on the page, in each theme.
+- **The record stays.** The firmware reads the record at boot with no
+  clear (`crash::peek`), before the USB starts. `mise run pad:crash`
+  and the channel read it later, as before.
+- **In a suspend too.** The page shows over the dark state of a bus
+  suspend (`suspend.rs`): the console that made the crash can sleep
+  again before the owner reads the page. After the 8 s the panel goes
+  dark if the bus is still suspended.
+- After `crash::BOOTSEL_AFTER` crashes (3) with no read, the pad goes
+  to BOOTSEL and no page shows. The page shows after the first and the
+  second crash.
+
+![The crash page in each theme: a stall of core 1, and a hard fault](screen-images/overview-crash.png)

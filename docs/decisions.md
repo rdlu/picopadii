@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **The crash page at boot** (the Switch 2 restarts: three boot
+  splashes in the console's sleep, then BOOTSEL). After a crash the
+  OLED shows the crash record for 8 s in place of the splash: the
+  count, the kind, the uptime, the PC and LR of a hard fault, and all
+  of the message. It shows in a bus suspend too. The firmware reads the
+  record without a clear, so `pad:crash` still reads it. `crash.py`
+  reads the USB identities from pad-proto's `IDENTITIES`, so it finds
+  the pad in each mode (it missed the Switch 2 Pro).
+  ([§6.8.7](design/screen.md#687-the-crash-page-2026-11-04))
 - **A Collect is Pending while the EP0 request is not done** (the flaky
   vpad backup test). Core 1 takes the request, computes its CRC-32 out
   of the lock, then admits it. A Collect between the two found no seq in

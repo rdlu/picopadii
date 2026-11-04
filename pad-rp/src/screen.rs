@@ -8,6 +8,10 @@
 //! With no display it logs that and ends; the rest of the firmware does
 //! not wait for it.
 //!
+//! After a crash the crash page ([`pad_screen::crash`], design §6.8.7)
+//! shows for [`CRASH_MS`] in place of the splash, over a bus suspend's
+//! dark state too: the last crash record, read at boot with no clear.
+//!
 //! The history runs here, at the screen's rate, from the snapshot. It
 //! shows what the host gets: the buttons after the map, named for the
 //! mode's platform ([`Mode::platform`]), and the directions after SOCD.
@@ -74,6 +78,7 @@ use embassy_rp::{Peri, bind_interrupts};
 use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
+use pad_core::crash::Record;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
@@ -101,6 +106,9 @@ pub static DETECTED: AtomicU32 = AtomicU32::new(0);
 const FRAME_MS: u64 = 20;
 /// The splash with the detection result, at boot.
 const SPLASH_MS: u64 = 1000;
+/// The crash page at boot, in place of the splash, when the last reset
+/// was a crash (design §6.8.7).
+pub const CRASH_MS: u64 = 8000;
 /// Any one transfer; a page takes about 3 ms.
 const TIMEOUT: Duration = Duration::from_millis(20);
 const MAX_ERRORS: u32 = 20;
@@ -956,12 +964,19 @@ impl FrameTimes {
 }
 
 /// Finds the display, shows the splash (`name`: the pad's effective
-/// name of this boot), then draws a frame each
+/// name of this boot), or after a crash the crash page of `crash` for
+/// [`CRASH_MS`], then draws a frame each
 /// [`FRAME_MS`] and sends what changed. The lights share this core: a
 /// frame's drawing takes well under a millisecond, and the transfers
 /// wait on interrupts.
 #[embassy_executor::task]
-pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<'static, PIN_0>, name: &'static str) {
+pub async fn run(
+    i2c: Peri<'static, I2C0>,
+    scl: Peri<'static, PIN_1>,
+    sda: Peri<'static, PIN_0>,
+    name: &'static str,
+    crash: Option<&'static Record>,
+) {
     // Made here, on core 1: embassy-rp enables the I2C0 interrupt in the
     // NVIC of the core that makes the driver, so the FIFO refills of a
     // frame interrupt core 1 and never the scan loop of core 0.
@@ -986,7 +1001,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     let mut suspended = SuspendView::new();
     let mut fb = FrameBuffer::new();
     let mut main = Main::new(mode::active(), snapshot::read().config.style);
-    let splash_until = Instant::now() + Duration::from_millis(SPLASH_MS);
+    let splash_until = Instant::now() + Duration::from_millis(if crash.is_some() { CRASH_MS } else { SPLASH_MS });
     let mut init = true;
     let mut errors = 0u32;
     let mut frame = 0u32;
@@ -1004,7 +1019,14 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
             // A bus suspend: dark after the grace time, the wake sign
             // over it (`suspend.rs`).
             let shown = suspended.update(start.as_millis(), wake::bus().suspended, wake::marks());
-            let dark = if shown.dark {
+            // The crash page shows in a suspend too: the console that
+            // made the crash may sleep again before it is read.
+            let crash_page = crash.filter(|_| start < splash_until);
+            let dark = if let Some(record) = crash_page {
+                OLED.at(oled::SPLASH, 1);
+                let _ = pad_screen::draw_crash_page(&mut fb, &main.screen.theme, record);
+                false
+            } else if shown.dark {
                 true
             } else if start < splash_until {
                 OLED.at(oled::SPLASH, 0);

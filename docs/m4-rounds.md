@@ -295,6 +295,7 @@ powered (the dock), or the counts start again at 0.
 | W10 | After W9, open the About page. Note every row of the Now group. Do W9 two more times and note them again. | `Sleep` goes up by 1 for each sleep; the second number plus `Signal`'s first number is the first number of `Sleep`. `Wakeup` shows `On`. `Signal` refused stays 0. Note `Reset`, `Config`: do they go up at each wake? | |
 | W11 | Switch 2: do W9 and W10 in the Switch Pro mode (B1), then in the Switch 2 Pro mode. | Switch Pro: as W9, or "Wake / off" if the Switch 2 does not enable remote wakeup (`Wakeup Off`). Switch 2 Pro: "Wake / off" (no remote wakeup declared); note if the console wakes, and after how many presses. Note `Init`: does the console start its init at each wake? | |
 | W12 | "Synchronized" on the Switch 2 at a wake: still open. Compare with a real Pro Controller and the 8BitDo (wired) on the same port: which shows it at a wake? | The counts of W11 (`Reset`, `Config`, `Init`) say if the console starts over with our pad. | |
+| W13 | Switch 2, Switch 2 Pro mode, in the dock. Put the console to sleep. Wait for the first restart: the crash page shows in place of the boot splash. Photograph it. If there is time, photograph it again after the second restart. | The OLED shows the crash page for 8 s in place of the splash: `Crash 1: panic` (or `hard fault`), the uptime, and the message (`file:line: text`, all of it). The photo gives the cause. Then `mise run pad:crash` at the PC is not necessary. | |
 
 ### Results W9 to W12 (2026-11-04, build ba987ec, the owner)
 

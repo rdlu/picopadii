@@ -160,3 +160,4 @@ identity, or configuration mode).
 | overlay (config) | The firmware's RAM copy of the changed sections of the slots that are not active, and of the LED presets, until a `Save` (at most 16) (§8.12). |
 | mode host | The host that an input mode is made for (`InputMode::host`): PC, Switch or Switch 2. Another host can take the mode too (§7.4). |
 | short name (mode) | The name of an input mode on the OLED's sidebar, at most 6 characters (`InputMode::short_name`): `Kbd`, `SwPro`, `XIn++`, `Sw2Pro` (§7.4). |
+| crash page | The OLED page at boot after a crash (2026-11-04): the crash record's count, kind, uptime, PC and LR, and all of its message, for 8 s in place of the boot splash. The record stays for the host (§6.8.7). |

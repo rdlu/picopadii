@@ -22,7 +22,9 @@
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
 //! `overview-menu-about.png` (2026-11-03: the About page of each theme
-//! at the top, Now, Fonts, Code and the end),
+//! at the top, Now, Fonts, Code and the end), `overview-crash.png`
+//! (2026-11-04: the crash page at boot of each theme, a stall and a hard
+//! fault),
 //! `overview-turbo-zen.png` (round 12: the main screen with turbo marks
 //! and, since round 13, the turbo counts in the history, with each bar
 //! and the icon sidebar, and the zen screen). Round 13 also adds the
@@ -362,6 +364,19 @@ fn run() -> Result<Vec<PathBuf>, String> {
             menu_about.push((label, big));
         }
     }
+    // The crash page at boot (2026-11-04) of each theme: a stall, and a
+    // hard fault.
+    let mut crash = Vec::new();
+    for theme in themes::THEMES.iter() {
+        let theme = **theme;
+        for (name, hard_fault, label) in [
+            ("crash-stall", false, format!("{}: crash, a stall", theme.id)),
+            ("crash-hardfault", true, "crash, a hard fault".to_string()),
+        ] {
+            let m = render(|m| screen::draw_crash(m, theme, hard_fault).unwrap());
+            crash.push((label, save_pair(&out, &format!("{}-{name}", theme.id), &m)?));
+        }
+    }
     for theme in themes::THEMES.iter() {
         for (tiles, inverted_bar) in [(&mut menu, theme.inverted_bar), (&mut menu_pages, !theme.inverted_bar)] {
             let theme = Theme { inverted_bar, ..**theme };
@@ -581,6 +596,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu_s13, "overview-menu-s13.png"),
         (menu_theme, "overview-menu-theme.png"),
         (menu_about, "overview-menu-about.png"),
+        (crash, "overview-crash.png"),
         (turbo_zen, "overview-turbo-zen.png"),
     ] {
         if tiles.is_empty() {
