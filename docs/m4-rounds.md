@@ -297,6 +297,19 @@ powered (the dock), or the counts start again at 0.
 | W12 | "Synchronized" on the Switch 2 at a wake: still open. Compare with a real Pro Controller and the 8BitDo (wired) on the same port: which shows it at a wake? | The counts of W11 (`Reset`, `Config`, `Init`) say if the console starts over with our pad. | |
 | W13 | Switch 2, Switch 2 Pro mode, in the dock. Put the console to sleep. Wait for the first restart: the crash page shows in place of the boot splash. Photograph it. If there is time, photograph it again after the second restart. | The OLED shows the crash page for 8 s in place of the splash: `Crash 1: panic` (or `hard fault`), the uptime, and the message (`file:line: text`, all of it). The photo gives the cause. Then `mise run pad:crash` at the PC is not necessary. | |
 
+### Result W13 (2026-11-04, build d9dac03, the owner)
+
+- No crash page: each restart shows the normal splash ("SH1106 0x3C").
+  So the restarts in the Switch 2's sleep are not a panic or a hard
+  fault, and the firmware has no other reset of its own in a suspend.
+  The pad loses its power: the console cuts the port, or the supply
+  falls (a brownout).
+- The 3 restarts, then none, are not the crash rule (3 crashes go to
+  BOOTSEL). They come from the console.
+- Open: a power cut by the console, or an over-current cut of the
+  port. A suspended USB device may take 2.5 mA only; the pad takes far
+  more, dark or not. The next step measures the current.
+
 ### Results W9 to W12 (2026-11-04, build ba987ec, the owner)
 
 - **The wake signs**: only "Wake off" showed, once. "Wake sent" never
