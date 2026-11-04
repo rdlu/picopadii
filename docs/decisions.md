@@ -20,8 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-04
 
+- **No wake from the Switch 2's deep sleep** (owner: "lets not pursue
+  the deep sleep wake"). In its first seconds of sleep the console
+  turns the USB port off and on twice, with any device (a status-LED
+  cable with a Pro Controller), then gives power only. It no longer
+  talks USB, and a re-plug does not wake it. So a wired pad without a
+  battery cannot wake it from a deep sleep. The wake as built stays: a
+  Home press in the first seconds of a sleep (the pad connects again,
+  and the console wakes; "Synchronized" shows), the remote wakeup for
+  hosts that allow it, sticky Home, the dark state, the wake sign and
+  the counters. The wake sign stays once per suspend.
 - **The crash page at boot** (the Switch 2 restarts: three boot
-  splashes in the console's sleep, then BOOTSEL). After a crash the
+  splashes in the console's sleep; they were power cuts, not crashes,
+  see above). After a crash the
   OLED shows the crash record for 8 s in place of the splash: the
   count, the kind, the uptime, the PC and LR of a hard fault, and all
   of the message. It shows in a bus suspend too. The firmware reads the

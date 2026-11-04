@@ -310,6 +310,17 @@ powered (the dock), or the counts start again at 0.
   port. A suspended USB device may take 2.5 mA only; the pad takes far
   more, dark or not. The next step measures the current.
 
+### Result W14: the port power in the Switch 2's sleep (2026-11-04, the owner)
+
+- A cable with a status LED, a Pro Controller on it: at the start of
+  the sleep the LED goes off and on twice, then stays on and the
+  controller charges. The console cuts the port by itself, with any
+  device: not the pad's current.
+- A re-plug of the pad after the cycles does not wake the console.
+- **Closed** (owner): no deep-sleep wake on the Switch 2. A Home press
+  in the first seconds of a sleep wakes it (for a sleep by mistake).
+  See [decisions](decisions.md), 2026-11-04.
+
 ### Results W9 to W12 (2026-11-04, build ba987ec, the owner)
 
 - **The wake signs**: only "Wake off" showed, once. "Wake sent" never
