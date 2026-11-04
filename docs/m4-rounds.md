@@ -229,14 +229,29 @@ remote wakeup", then "usb: remote wakeup sent".
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| W1 | Switch 1, Switch Pro mode (B1 at plug-in), in the dock. Put the console to sleep. Wait 1 minute. Press Home. | The console wakes and shows the Home menu, as with a real Pro Controller. If the pad lost its power in the sleep (step 4), the console cannot see the press: note it. | |
+| W1 | Switch 1, Switch Pro mode (B1 at plug-in), in the dock. Put the console to sleep. Wait 1 minute. Press Home. | The console wakes and shows the Home menu, as with a real Pro Controller. If the pad lost its power in the sleep (step 4), the console cannot see the press: note it. | partly (2026-11-04, build 61dcdcf): the OLED comes on after a Home press and goes off a little later; the console wakes only after many Home presses (about 10) |
 | W2 | Do W1 again, but press A, then a D-pad direction, then wait 10 s. Then press Home. | A and the D-pad do not wake the console. Home does. | |
-| W3 | Switch 2, Switch 2 Pro mode, in the dock. Put the console to sleep. Press Home. | The console does not wake: this identity does not declare remote wakeup (S2's capture). Note what the 8BitDo does in Switch mode, for a later decision. | |
-| W4 | Switch 2, Switch Pro mode (B1), if the Switch 2 takes it. Do W1. | The console wakes, or it does not enable remote wakeup: note which. | |
+| W3 | Switch 2, Switch 2 Pro mode, in the dock. Put the console to sleep. Press Home. | The console does not wake: this identity does not declare remote wakeup (S2's capture). Note what the 8BitDo does in Switch mode, for a later decision. | other than expected (2026-11-04): the console wakes, faster than the Switch 1, after 5 to 7 Home presses. It shows "Synchronized" at each wake |
+| W4 | Switch 2, Switch Pro mode (B1), if the Switch 2 takes it. Do W1. | The console wakes, or it does not enable remote wakeup: note which. | the pad works; Home does not wake the console (2026-11-04) |
 | W5 | Linux PC, XInput mode (B2). Find the pad: `grep -l 028e /sys/bus/usb/devices/*/idProduct`. Run `echo enabled > /sys/bus/usb/devices/<pad>/power/wakeup` as root, then `systemctl suspend`. Wait 30 s. Press A. | The PC stays asleep. | |
 | W6 | Press Guide. | The PC wakes. The pad works with no re-plug. If it does not wake, check that the USB controller may wake the PC (`/proc/acpi/wakeup`). | |
 | W7 | Do W5 and W6 with `disabled` in `power/wakeup`. | Guide does not wake the PC: the kernel did not enable remote wakeup. | |
 | W8 | Linux PC, XInput++ mode (R1). Do W5 and W6; find the pad by its IDs `1209:0005` (`grep -l 0005 /sys/bus/usb/devices/*/idProduct`, then check `idVendor`). | As W5 and W6. | |
+
+### The cause of the many presses (manager, 2026-11-04)
+
+The input loop arms one report at a time, and it arms the current state
+only (`pad-rp/src/main.rs`). In a sleep, the last report from before the
+sleep stays armed, with no Home in it. A Home press cannot replace it.
+At the wake, the console reads that old report, sees no Home, and
+sleeps again: the OLED goes on, then off. A tap that ends before the
+console reads again is lost. The console wakes only when a read falls
+in a press. The Switch 2 Pro mode declares no remote wakeup, but the
+Switch 2 seems to read the pad in its sleep; the same rule loses most
+presses there. The fix: a Home press stays in the reports until the
+host has taken one report with it. The About page also counts the
+sleeps, the wake signals and the host's wakeup enable, for the next
+round.
 
 ### Compare with the 8BitDo
 
