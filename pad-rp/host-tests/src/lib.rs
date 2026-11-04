@@ -31,6 +31,8 @@ pub mod profile;
 pub mod stall;
 #[path = "../../src/sticks.rs"]
 pub mod sticks;
+#[path = "../../src/suspend.rs"]
+pub mod suspend;
 #[path = "../../src/wake.rs"]
 pub mod wake;
 /// The XSM3 exchange on EP0 (the `xsm3` feature's; it needs no xsm3

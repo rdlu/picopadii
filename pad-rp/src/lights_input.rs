@@ -9,6 +9,8 @@
 //!   once per LED choice. From it, each frame: the keys in their turbo
 //!   off half ([`KeyActions::turbo_off`], part D), and once per choice the
 //!   keys that give Caps Lock in keyboard mode ([`KeyActions::sending`]).
+//! - [`wake_sign`]: the wake sign's white blinks of the Home keys
+//!   (`suspend.rs`, 2026-11-04).
 //! - [`rumble_level`]: the rumble level of the snapshot (part E), or
 //!   the Rumble page's preview level ([`RumblePreview`], owner
 //!   2026-10-29).
@@ -16,6 +18,7 @@
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
 
+use crate::suspend::Shown;
 use pad_boards::Model;
 use pad_config::{EffectChoice, Global, KeyColours, LedChoice, LedColours, Profile, Rumble, resolve_leds};
 use pad_core::{Action, Buttons, Dpad, PinMap};
@@ -131,6 +134,51 @@ impl KeyActions {
         }
         set
     }
+
+    /// The keys whose action has button `b` (Home: the keys of the wake
+    /// sign, `suspend.rs`).
+    pub fn with_button(&self, b: Buttons) -> KeySet {
+        let mut set = KeySet::EMPTY;
+        for i in 0..self.len {
+            if let Action::Button(x) = self.action[i]
+                && x.contains(b)
+            {
+                set = set.with(i);
+            }
+        }
+        set
+    }
+
+    /// Every key of the model.
+    pub fn all(&self) -> KeySet {
+        (0..self.len).fold(KeySet::EMPTY, KeySet::with)
+    }
+}
+
+/// The wake sign on the LEDs (`suspend.rs`; 2026-11-04): what the
+/// composer takes. `home`: the keys that send Home ([`KeyActions::with_button`]);
+/// `all`: every key; `quiet`: the LEDs are dim or dark now (zen, zen
+/// off, or a bus suspend); `setting`: the brightness setting; `level`:
+/// the brightness that shows now.
+///
+/// Returns the keys white in this frame, the keys forced off, and the
+/// brightness. With no sign: nothing changes. With a sign: the Home keys
+/// blink white over the effect; with no key that sends Home, every key
+/// blinks once. When `quiet`, the other keys are dark and the sign shows
+/// at the setting, so it shows in zen and zen off too. A setting of 0
+/// (the owner's LEDs off) shows nothing.
+pub fn wake_sign(home: KeySet, all: KeySet, shown: Shown, quiet: bool, setting: u8, level: u8) -> (KeySet, KeySet, u8) {
+    if shown.sign.is_none() {
+        return (KeySet::EMPTY, KeySet::EMPTY, level);
+    }
+    let white = if home == KeySet::EMPTY {
+        if shown.first_blink { all } else { KeySet::EMPTY }
+    } else if shown.blink {
+        home
+    } else {
+        KeySet::EMPTY
+    };
+    if quiet { (white, KeySet(all.0 & !white.0), setting) } else { (white, KeySet::EMPTY, level) }
 }
 
 /// The rumble level for the lights: the stronger of the two motors

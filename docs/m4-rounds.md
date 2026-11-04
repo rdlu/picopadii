@@ -265,6 +265,37 @@ round.
   sends the wake, but the Switch 2 does not wake. The pad's wake is
   already better than that, and one press is the target.
 
+The builder confirmed the cause of the many presses from the code
+(2026-11-04): in a suspend `in_enabled()` stays true, so the report
+from before the sleep stays in flight, and `want` is false while it
+is. After the take, the loop
+arms the state of that time; a released Home equals the old state, so
+nothing new goes. "The OLED comes on and goes off" is not the pad: the
+firmware did nothing at a suspend before this fix, so it is likely the
+console's own screen (a Switch OLED).
+
+### The wake steps after the fix (2026-11-04)
+
+Build: the commit that merges "sticky Home, the wake counters, dark in
+a suspend, the wake sign"
+([§5](design/platforms.md#remote-wakeup-2026-11-03); decisions,
+2026-11-04). No wire change: gamepadii needs the new commit only for
+the pad-screen and pad-lights API (the About page's new fields, the
+LED sign). The storage is not changed.
+
+The About page (menu, last entry, the Now group) shows the counters:
+`Sleep` suspends/host resumes, `Wakeup` enable now and enables, `Home`
+wakes asked/not possible, `Signal` sent/refused, `Reset`, `Config`
+set/cleared, `Init` (Switch 2 Pro init starts). The pad must stay
+powered (the dock), or the counts start again at 0.
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| W9 | Switch 1, Switch Pro mode (B1), in the dock. Put the console to sleep. Look at the pad for 5 s. Then press Home once, a short tap. | About 1.5 s after the sleep the LEDs and the OLED go dark. At the tap: the Home key blinks white 3 times, the OLED shows "Wake / sent", and the console wakes at this one press. | |
+| W10 | After W9, open the About page. Note every row of the Now group. Do W9 two more times and note them again. | `Sleep` goes up by 1 for each sleep; the second number plus `Signal`'s first number is the first number of `Sleep`. `Wakeup` shows `On`. `Signal` refused stays 0. Note `Reset`, `Config`: do they go up at each wake? | |
+| W11 | Switch 2: do W9 and W10 in the Switch Pro mode (B1), then in the Switch 2 Pro mode. | Switch Pro: as W9, or "Wake / off" if the Switch 2 does not enable remote wakeup (`Wakeup Off`). Switch 2 Pro: "Wake / off" (no remote wakeup declared); note if the console wakes, and after how many presses. Note `Init`: does the console start its init at each wake? | |
+| W12 | "Synchronized" on the Switch 2 at a wake: still open. Compare with a real Pro Controller and the 8BitDo (wired) on the same port: which shows it at a wake? | The counts of W11 (`Reset`, `Config`, `Init`) say if the console starts over with our pad. | |
+
 ### Compare with the 8BitDo
 
 | Step | picopadii, Switch Pro | picopadii, Switch 2 Pro | 8BitDo, Switch mode |

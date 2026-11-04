@@ -38,11 +38,15 @@
 //! - **The frame time** ([`frame_time`]): the time to build the input and
 //!   compose one frame, in µs, the most in the last second and since
 //!   boot. The `lights-time` build shows both on the OLED's profile bar.
+//! - **A bus suspend** (`suspend.rs`, 2026-11-04): dark after the grace
+//!   time, one dark frame and then no writes; the wake sign's white
+//!   blinks of the Home keys over everything ([`wake_sign`]).
 
 use crate::board::{self, LED_COUNT};
-use crate::lights_input::{KeyActions, rumble_level};
+use crate::lights_input::{KeyActions, rumble_level, wake_sign};
 use crate::mode::Mode;
-use crate::{snapshot, stall, zen};
+use crate::suspend::SuspendView;
+use crate::{snapshot, stall, wake, zen};
 use core::cell::RefCell;
 use core::sync::atomic::Ordering;
 use embassy_rp::peripherals::PIO1;
@@ -50,7 +54,7 @@ use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
 use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyColours, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
-use pad_core::PinMap;
+use pad_core::{Buttons, PinMap};
 use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
 use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
 use smart_leds::RGB8;
@@ -184,6 +188,9 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
     let mut out = [RGB8::default(); LED_COUNT];
     let mut next = Instant::now();
     let mut window = (Instant::now(), 0u32);
+    let mut suspended = SuspendView::new();
+    // The LEDs got the dark frame of a suspend.
+    let mut dark = false;
     loop {
         stall::LIGHTS.next(stall::lights::APPLY);
         if let Some(c) = take_config() {
@@ -191,9 +198,29 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         }
         stall::LIGHTS.at(stall::lights::COMPOSE, 0);
         let start = Instant::now();
+        // A bus suspend: dark after the grace time, and no writes while
+        // dark; the wake sign over it (`suspend.rs`).
+        let bus = wake::bus();
+        let shown = suspended.update(start.as_millis(), bus.suspended, wake::marks());
+        if shown.dark {
+            if !dark {
+                stall::LIGHTS.at(stall::lights::WRITE, 1);
+                ws.write(&[RGB8::default(); LED_COUNT]).await;
+                dark = true;
+            }
+            stall::LIGHTS.at(stall::lights::WAIT, 1);
+            next = Instant::now() + Duration::from_millis(FRAME_MS);
+            Timer::at(next).await;
+            continue;
+        }
+        dark = false;
         let s = snapshot::read();
         let calm = zen::shown();
-        let level = calm.led_level(s.config.led_brightness.min(MAX_LED_BRIGHTNESS));
+        let setting = s.config.led_brightness.min(MAX_LED_BRIGHTNESS);
+        let level = calm.led_level(setting);
+        let quiet = bus.suspended || calm != zen::Calm::Normal;
+        let (sign, sign_off, level) =
+            wake_sign(st.keys.with_button(Buttons::MODE), st.keys.all(), shown, quiet, setting, level);
         // The animations wrap after 49 days (`u32` ms).
         let now_ms = start.as_millis() as u32;
         let pressed = st.layout.keys_from_pins(s.pins.0);
@@ -207,6 +234,8 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
             input.caps = st.caps;
         }
         input.off = st.keys.turbo_off(s.pins.0, s.turbo, (s.buttons, s.dpad), (s.out_buttons, s.out_dpad));
+        input.off = KeySet(input.off.0 | sign_off.0);
+        input.sign = sign;
         input.rumble = rumble_level(s.rumble, st.rumble_preview);
         st.motion.update(&st.layout, &st.theme, &input);
         let frame: [Rgb8; LED_COUNT] = compose(&st.layout, &st.theme, &st.motion, &input);

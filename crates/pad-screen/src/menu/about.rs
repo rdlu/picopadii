@@ -8,7 +8,8 @@
 //! - **Device**: the pad's name, the model, the chip, the board's unique
 //!   ID (`UID`).
 //! - **Now**: the input mode, the USB state, the control channel's
-//!   version, the uptime.
+//!   version, the uptime, and the wake rows since power-on ([`SLEEP`],
+//!   [`WAKEUP`], [`HOME`], [`SIGNAL`], [`RESET`], [`CONFIG`], [`INIT`]).
 //! - **Fonts**: each font of this build ([`crate::fonts::shipped`]): its
 //!   credit, then its licence (an SPDX ID).
 //! - **Code**: the main libraries that the firmware gives
@@ -24,8 +25,9 @@
 //! **The font** (N15) is the theme's small font, else Tiny8. It is the
 //! first in which every heading fits, and every value that changes while
 //! the page shows fits on its label's row at its widest: the mode (each
-//! of [`About::modes`]), the USB state and the uptime up to
-//! [`UPTIME_MAX`]. The other values (the build ID, the name, the UID)
+//! of [`About::modes`]), the USB state, the uptime up to
+//! [`UPTIME_MAX`], and the wake rows with each count up to
+//! [`COUNT_MAX`]. The other values (the build ID, the name, the UID)
 //! and the credits do not change while the page shows: they wrap where
 //! they do not fit, so they never change the font. The 8 px small fonts
 //! of DOS and Commodore do not fit `Mode` with `Switch 2 Pro` (nor
@@ -71,9 +73,41 @@ pub const USB_VALUES: [&str; 2] = ["USB", "no USB"];
 /// A longer uptime shows as this.
 pub const UPTIME_MAX: &str = "9999:59:59";
 
-/// The pattern of the uptime that the font must fit: `9` is the widest
+/// The patterns of the uptime that the font must fit: `9` is the widest
 /// digit.
-const UPTIME_FIT: &str = "9999:99:99";
+const UPTIME_FIT: [&str; 1] = ["9999:99:99"];
+
+/// The wake rows' labels (design §5, "Remote wakeup"): the host's
+/// suspends and its own resumes (`Sleep  3/2`); the host's remote wakeup
+/// enable now and its enable requests (`Wakeup  On 2`); the Home presses
+/// in a suspend that asked for a wake, and the ones that could not
+/// (`Home  2/1`); the resume signals sent and refused
+/// (`Signal  2/0`); the bus resets (`Reset  4`); the host's
+/// SET_CONFIGURATION requests, a configuration and configuration 0
+/// (`Config  4/0`); the console's init starts in the Switch 2 Pro mode
+/// (`Init  4`).
+pub const SLEEP: &str = "Sleep";
+pub const WAKEUP: &str = "Wakeup";
+pub const HOME: &str = "Home";
+pub const SIGNAL: &str = "Signal";
+pub const RESET: &str = "Reset";
+pub const CONFIG: &str = "Config";
+pub const INIT: &str = "Init";
+
+/// The enable's words in the `Wakeup` value.
+pub const WAKEUP_ON: &str = "On";
+pub const WAKEUP_OFF: &str = "Off";
+
+/// The largest count that shows; a larger count shows as
+/// [`COUNT_MAX`].
+pub const COUNT_SHOWN: u32 = 999;
+/// A count above [`COUNT_SHOWN`].
+pub const COUNT_MAX: &str = "999+";
+
+/// The patterns of the wake rows' values at their widest.
+const PAIR_FIT: [&str; 1] = ["999+/999+"];
+const WAKEUP_FIT: [&str; 2] = ["On 999+", "Off 999+"];
+const COUNT_FIT: [&str; 1] = [COUNT_MAX];
 
 /// The indent of a value under its label, and of a licence or a note.
 const INDENT: i32 = ICON_X + 6;
@@ -120,6 +154,15 @@ pub struct About<'a> {
     pub channel: &'a str,
     /// The uptime, `h:mm:ss` ([`UPTIME_MAX`] at most).
     pub uptime: &'a str,
+    /// The wake rows' values (see [`SLEEP`]): `3/2`, `On 2`, `2/1`, `2/0`,
+    /// `4`, `4/0`, `4`. Each count is at most [`COUNT_MAX`] wide.
+    pub sleep: &'a str,
+    pub wakeup: &'a str,
+    pub home: &'a str,
+    pub signal: &'a str,
+    pub reset: &'a str,
+    pub config: &'a str,
+    pub init: &'a str,
     /// The main libraries of the firmware.
     pub code: &'a [Credit<'a>],
     /// The thanks, one line each.
@@ -133,8 +176,8 @@ enum Fit<'a> {
     Wrap,
     /// Each of these.
     Texts(&'a [&'a str]),
-    /// A pattern (`9`: any digit).
-    Pattern(&'a str),
+    /// Each of these patterns (`9`: any digit).
+    Patterns(&'a [&'a str]),
 }
 
 /// One line of the page, before the wrap.
@@ -163,7 +206,14 @@ fn for_each_line<'a>(about: &About<'a>, mut f: impl FnMut(Line<'a>)) {
     f(Pair(MODE, about.mode, Fit::Texts(about.modes)));
     f(Pair(HOST, USB_VALUES[usize::from(!about.usb)], Fit::Texts(&USB_VALUES)));
     f(Pair(CHANNEL, about.channel, Fit::Wrap));
-    f(Pair(UPTIME, about.uptime, Fit::Pattern(UPTIME_FIT)));
+    f(Pair(UPTIME, about.uptime, Fit::Patterns(&UPTIME_FIT)));
+    f(Pair(SLEEP, about.sleep, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(WAKEUP, about.wakeup, Fit::Patterns(&WAKEUP_FIT)));
+    f(Pair(HOME, about.home, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(SIGNAL, about.signal, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(RESET, about.reset, Fit::Patterns(&COUNT_FIT)));
+    f(Pair(CONFIG, about.config, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(INIT, about.init, Fit::Patterns(&COUNT_FIT)));
     f(Heading(FONTS));
     for font in crate::fonts::shipped() {
         f(Text(font.credit));
@@ -206,7 +256,10 @@ fn line_fits(font: &Font, line: Line) -> bool {
             Fit::Texts(all) => {
                 pair_fits(font, label, font.width(value)) && all.iter().all(|v| pair_fits(font, label, font.width(v)))
             }
-            Fit::Pattern(p) => pair_fits(font, label, pattern_width(font, p).max(font.width(value))),
+            Fit::Patterns(all) => {
+                pair_fits(font, label, font.width(value))
+                    && all.iter().all(|p| pair_fits(font, label, pattern_width(font, p)))
+            }
         },
         Line::Text(_) | Line::Indented(_) => true,
     }

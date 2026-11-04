@@ -172,11 +172,84 @@ How it runs (`pad-rp/src/wake.rs`, `main.rs`):
 4. The patched embassy-rp sets SIE_CTRL.RESUME (§10.1). The controller
    drives the resume signal and clears the bit.
 
-The press itself goes the usual way: the input loop arms its report as
-for any change, and the host takes it at its first poll after the wake.
-So the console can show its Home menu, as with a real Pro Controller.
-The pad does not hold or replay the press. A host that resets the bus
-at the wake gets the state of that time: a short tap is then lost.
+**Sticky Home (2026-11-04).** The owner's round on build 61dcdcf: the
+Switch 1 woke only after about 10 Home presses, the Switch 2 (Switch 2
+Pro mode) after 5 to 7. The cause: the input loop arms one report at a
+time. In a sleep, the last report from before the sleep stays armed,
+and a Home press cannot replace it. At the wake the console reads that
+old report, sees no Home, and sleeps again. A tap that ends before the
+next read is lost. Now a Home press stays in the reports until the host
+has taken one report with Home in it (`wake::StickyHome`):
+
+- A Home edge (up to down) sets it. The reports have Home also after
+  the key is released.
+- When the host takes a report with Home in it, it clears. Then the
+  real state applies: a held Home stays, a released one goes.
+- A bus reset drops the armed report: the press stays for the first
+  report after the reset.
+- The system layer's neutral pass clears it: the layer's reports stay
+  neutral. Home inside the layer gives a neutral frame, so no edge.
+- No timeout. If the host does not take a report, the press waits: a
+  host that resumes late still gets the press it woke for.
+- Only Home, in every mode, in a sleep or not. The timing does not
+  change: the press clears at the pass that sees its report taken,
+  which is the first pass that can arm a new report. So a press longer
+  than one read gives the same reports as before (host test).
+- A Switch Pro `81` reply has no state, so it does not carry the press;
+  the next state report does.
+
+**The wake counters (2026-11-04).** In RAM, from power-on, for the next
+round. The menu's About page shows them in its Now group:
+
+| Row | Value | What it counts |
+|---|---|---|
+| Sleep | `3/2` | the host's suspends / the suspends the host ended itself (a resume or a bus reset) |
+| Wakeup | `On 2` | the host's remote wakeup enable now / its SET_FEATURE DEVICE_REMOTE_WAKEUP requests |
+| Home | `2/1` | the Home presses in a suspend that asked for a wake / that could not (no enable, or the identity does not declare it) |
+| Signal | `2/0` | the resume signals sent / refused by embassy-usb |
+| Reset | `4` | the bus resets |
+| Config | `4/0` | SET_CONFIGURATION with a configuration / with 0 |
+| Init | `4` | the Switch 2 Pro's init starts (`03 0D`); 0 in the other modes |
+
+A count above 999 shows as `999+`, so the font of the page never
+changes. Each counter has one writer on core 0 (the USB task, the input
+task, or the Switch 2 Pro's command task); core 1 reads them. The
+counts tell whether a console re-enumerates (Reset, Config) or starts
+the identity's init again (Init) at each wake. padctl does not show
+them: that is a wire change, and the owner reads them on the pad.
+
+**Dark in a suspend (owner, 2026-11-04: "the gamepad should minimize
+the energy consumption on console sleep").** 1.5 s after the host
+suspends the bus (`suspend::GRACE_MS`, so a short suspend does not
+flicker), the LEDs go off and the OLED panel gets its display-off
+command (the zen off rule, `zen::Panel`). Core 1's lights task writes one
+dark frame and then no frames; the screen sends no frames. At the
+resume (the host's, the pad's own signal, or a bus reset) both come
+back as they were. Before this, the firmware did nothing at a suspend.
+Core 0's input loop keeps running, so Home is seen; embassy's executor
+already sleeps the core between its ticks (WFE), and a lower clock is
+not worth its risk. The USB 2.0 suspend limit is 2.5 mA: the pad does
+not reach it (the RP2040, the RP2350 and the panel draw more). So this
+is "as low as cheap", not the spec's suspend current.
+
+**The wake sign (owner, 2026-11-04: "the 8bitdo blinks the home
+button").** For 1.5 s after the pad sends the resume signal, after
+embassy-usb refuses it, or after Home goes down in a suspend with no
+wake possible, the pad shows a sign over everything, the dark state
+too:
+
+- The OLED shows the banner "Wake / sent", "Wake / refused" or
+  "Wake / off".
+- The keys that send Home blink white 3 times in 600 ms. With no key
+  that sends Home (Home from the shift layer only), every key blinks
+  once. Over the effect while the pad is awake and in normal; in zen,
+  zen off or a suspend the other keys are dark and the blink shows at
+  the brightness setting. A brightness setting of 0 (the owner's LEDs
+  off) shows no blink.
+
+Core 1 starts the sign from a change of the counts (sent, refused,
+off). There is no other path between the cores. After the sign the pad
+is dark again if the host still sleeps.
 
 **Linux.** The kernel lets a USB device wake the PC only when its
 `power/wakeup` file says `enabled`; for most devices the default is

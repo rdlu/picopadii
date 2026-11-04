@@ -112,6 +112,9 @@ weight: 11
 | SPI image | The bytes that the Switch Pro identity gives for reads of the controller's SPI flash: the calibration, the colours; `0xFF` elsewhere. Read only (§5). |
 | HD rumble | The Switch's rumble data: two frequency bands with an amplitude each, for each of the two actuators. The pad shows its strength as light (§5). |
 | player lights | The four lights of a Switch pad that show the player number. The host sets them with subcommand `0x30` (§5). |
+| sticky Home | A Home (Guide) press stays in the reports until the host has taken one report with Home in it, so a short tap is never lost behind an older report. Not a latch: a latch keeps a held key's action over a change of the maps (§5). |
+| wake sign | What the pad shows for 1.5 s when it sends the resume signal, when the signal is refused, or when Home in a suspend cannot wake the host: a banner on the OLED and white blinks of the Home keys (§5). |
+| wake counters | Counts in RAM, from power-on, of what the host does at a sleep and a wake: suspends, resumes, enables, resume signals, bus resets, configurations, init starts. The About page shows them (§5). |
 | remote wakeup | A device that the host suspended sends the resume signal on the bus, so the host wakes. The host must enable it (SET_FEATURE DEVICE_REMOTE_WAKEUP), and the device descriptor must declare it. On the pad, only Home or Guide does it (§5). |
 | stateful identity | An identity whose next report depends on what the host sent before, not only on the frame: the Switch Pro (its handshake) and the Switch 2 Pro (its init). The input loop asks its state machine for each report. Only a power-on clears the state; a suspend, a resume and a bus reset keep it (§5). |
 | bus reset | The USB reset signal from the host. The device goes back to address 0 and is not configured. The host then enumerates it again, but the pad stays powered (§5). |

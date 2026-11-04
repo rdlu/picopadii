@@ -61,7 +61,7 @@ mod theme;
 
 pub use brightness::{LADDER, stepped};
 pub use colour::Rgb8;
-pub use compose::{CAPS_MARK, Input, compose};
+pub use compose::{CAPS_MARK, Input, SIGN_MARK, compose};
 pub use layout::{KeySet, Layout, MAX_KEYS};
 pub use motion::{MAX_RINGS, Motion, RING_MAX_MS, RUMBLE_RING_MS, rumble_ring_ms};
 pub use theme::{Colours, Look, Theme, builtin};

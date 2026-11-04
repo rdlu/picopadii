@@ -351,6 +351,7 @@ impl embassy_usb::Handler for Requests {
     }
 
     fn configured(&mut self, configured: bool) {
+        crate::wake::count_configured(configured);
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
             self.bus_reset_identity();

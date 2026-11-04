@@ -47,6 +47,10 @@
 //! host's change shows in zen off; the LEDs stay off). In zen the banner
 //! is drawn over the zen screen. The zen state itself never changes here.
 //!
+//! A bus suspend (`suspend.rs`, 2026-11-04) turns the panel off in the
+//! same way after the grace time; the wake sign's banner ("Wake / sent")
+//! lights it for as long as it shows, over any other message.
+//!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
 //! columns of each page go out, a page in one transfer (a whole page
@@ -58,8 +62,9 @@ use crate::menu::{self, Entry, Look, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
+use crate::suspend::{Sign, SuspendView};
 use crate::zen::{self, Calm, Panel};
-use crate::{about, board, build_info, mode, snapshot, storage, usb};
+use crate::{about, board, build_info, mode, snapshot, storage, usb, wake};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -383,7 +388,7 @@ impl Main {
     /// The main screen takes about 2 ms of core 1. Core 1's other tasks
     /// (the input events, the config service) run between its parts: no
     /// part is longer than about 1 ms (design §6.8.6).
-    async fn draw(&mut self, fb: &mut FrameBuffer) -> bool {
+    async fn draw(&mut self, fb: &mut FrameBuffer, sign: Option<Sign>) -> bool {
         OLED.at(oled::SNAPSHOT, 0);
         let s = snapshot::take();
         let lv = config_service::layer_view();
@@ -442,7 +447,8 @@ impl Main {
         #[cfg(not(any(feature = "storage-test", feature = "lights-time")))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
-        let message = lv.banner.at(Instant::now().as_millis());
+        // The wake sign goes over any other message.
+        let message = sign.map(layer::Message::Wake).or(lv.banner.at(Instant::now().as_millis()));
         if Panel::dark(zen::shown(), lv.page.is_some(), message.is_some()) {
             return true;
         }
@@ -767,6 +773,14 @@ impl Main {
         let uid = about::uid_text(&storage::unique_id());
         let mut channel = StrBuf::<12>::new();
         let _ = write!(channel, "{}.{}", pad_proto::MAJOR, pad_proto::MINOR);
+        let w = wake::counts();
+        let sleep = about::pair_text(w.suspends, w.resumes);
+        let wakeup = about::wakeup_text(w.enabled, w.enables);
+        let home = about::pair_text(w.asked, w.off);
+        let signal = about::pair_text(w.sent, w.refused);
+        let reset = about::count_text(w.resets);
+        let config = about::pair_text(w.configs, w.deconfigs);
+        let init = about::count_text(w.inits);
         let page = pad_screen::About {
             firmware: "picopadii",
             version: env!("CARGO_PKG_VERSION"),
@@ -780,6 +794,13 @@ impl Main {
             usb: usb::in_enabled(),
             channel: channel.as_str(),
             uptime: &uptime,
+            sleep: &sleep,
+            wakeup: &wakeup,
+            home: &home,
+            signal: &signal,
+            reset: &reset,
+            config: &config,
+            init: &init,
             code: &about::CODE,
             thanks: &about::THANKS,
         };
@@ -962,6 +983,7 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
     let mut display = Display { bus, found, shown: FrameBuffer::new(), known: [false; PAGES] };
     // Zen off turns the panel off (round 13); the init turns it on.
     let mut panel = Panel::new();
+    let mut suspended = SuspendView::new();
     let mut fb = FrameBuffer::new();
     let mut main = Main::new(mode::active(), snapshot::read().config.style);
     let splash_until = Instant::now() + Duration::from_millis(SPLASH_MS);
@@ -979,12 +1001,17 @@ pub async fn run(i2c: Peri<'static, I2C0>, scl: Peri<'static, PIN_1>, sda: Peri<
                 init = false;
             }
             let start = Instant::now();
-            let dark = if start < splash_until {
+            // A bus suspend: dark after the grace time, the wake sign
+            // over it (`suspend.rs`).
+            let shown = suspended.update(start.as_millis(), wake::bus().suspended, wake::marks());
+            let dark = if shown.dark {
+                true
+            } else if start < splash_until {
                 OLED.at(oled::SPLASH, 0);
                 draw_splash(&mut fb, &found, &main.screen.theme, name);
                 false
             } else {
-                main.draw(&mut fb).await
+                main.draw(&mut fb, shown.sign).await
             };
             let drawn = Instant::now();
             // Dark: no frames, the panel off; back: the frame, then on.

@@ -45,6 +45,13 @@ fn longest() -> About<'static> {
         usb: false,
         channel: "2.0",
         uptime: UPTIME_MAX,
+        sleep: "999+/999+",
+        wakeup: "Off 999+",
+        home: "999+/999+",
+        signal: "999+/999+",
+        reset: COUNT_MAX,
+        config: "999+/999+",
+        init: COUNT_MAX,
         code: &CODE,
         thanks: &THANKS_LINES,
     }
@@ -52,7 +59,64 @@ fn longest() -> About<'static> {
 
 /// Short values of the same page.
 fn shortest() -> About<'static> {
-    About { build: "0123456789ab", name: "S16", mode: "HID", usb: true, uptime: "0:00:00", ..longest() }
+    About {
+        build: "0123456789ab",
+        name: "S16",
+        mode: "HID",
+        usb: true,
+        uptime: "0:00:00",
+        sleep: "0/0",
+        wakeup: "On 0",
+        home: "0/0",
+        signal: "0/0",
+        reset: "0",
+        config: "0/0",
+        init: "0",
+        ..longest()
+    }
+}
+
+/// The wake rows' values: short, long, and in between. `8` and `0` are
+/// wide digits in most fonts, `1` a narrow one.
+const SLEEPS: [&str; 5] = ["0/0", "1/1", "888/880", "999+/999", "999+/999+"];
+const WAKEUPS: [&str; 6] = ["On 0", "Off 0", "On 888", "Off 888", "On 999+", "Off 999+"];
+const HOMES: [&str; 4] = ["0", "8", "888", COUNT_MAX];
+
+/// N15: the wake rows keep the font and the row count for every count up
+/// to `999+`, and they do not change the font of any theme.
+#[test]
+fn the_wake_rows_keep_the_font_and_the_rows() {
+    for theme in each_theme() {
+        let base = longest();
+        let font = about_layout(&theme, &base).font;
+        let n = rows(font, &base).len();
+        for sleep in SLEEPS {
+            for wakeup in WAKEUPS {
+                for home in HOMES {
+                    let (pair, reset, init) = (sleep, home, home);
+                    let (home, signal, config) = (pair, pair, pair);
+                    let a = About { sleep, wakeup, home, signal, reset, config, init, ..base };
+                    let l = about_layout(&theme, &a);
+                    assert!(core::ptr::eq(l.font, font) && l.fits, "{} {sleep} {wakeup} {home}", theme.id);
+                    let all = rows(font, &a);
+                    assert_eq!(all.len(), n, "{} {sleep} {wakeup} {home}", theme.id);
+                    // Each on its label's row.
+                    let pairs = [
+                        (SLEEP, sleep),
+                        (WAKEUP, wakeup),
+                        (HOME, home),
+                        (SIGNAL, signal),
+                        (RESET, reset),
+                        (CONFIG, config),
+                        (INIT, init),
+                    ];
+                    for (label, value) in pairs {
+                        assert!(all.iter().any(|r| r.text == label && r.value == value), "{} {label}", theme.id);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn rows<'a>(font: &Font, about: &About<'a>) -> Vec<AboutRow<'a>> {

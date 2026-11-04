@@ -51,6 +51,7 @@ use crate::board::keys;
 use crate::config::{self, Config};
 use crate::menu::Menu;
 use crate::mode::Mode;
+use crate::suspend::Sign;
 use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::String;
@@ -276,6 +277,9 @@ pub enum Message {
     Zen(Calm),
     /// A host's change (2026-10-27): "PC / saved".
     Pc(Pc),
+    /// The wake sign (2026-11-04, `suspend.rs`): "Wake / sent". The
+    /// screen shows it from the counters, not from the config service.
+    Wake(Sign),
 }
 
 impl Message {
@@ -297,7 +301,8 @@ impl Message {
             | Message::Empty(_)
             | Message::Turbo(..)
             | Message::Zen(_)
-            | Message::Pc(_) => false,
+            | Message::Pc(_)
+            | Message::Wake(_) => false,
         }
     }
 
@@ -390,6 +395,14 @@ impl Message {
                     Pc::GameSlotOff => write!(v, "game slot off"),
                 };
                 "PC"
+            }
+            Message::Wake(s) => {
+                let _ = v.push_str(match s {
+                    Sign::Sent => "sent",
+                    Sign::Refused => "refused",
+                    Sign::Off => "off",
+                });
+                "Wake"
             }
         };
         (title, v)

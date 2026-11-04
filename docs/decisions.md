@@ -76,6 +76,40 @@ decision. Each line links to the section that has the details.
   - **The status** has `longest_us`, the longest step's compute: the
     round checks the crate's estimate (5 to 7 ms for an init) with it.
 
+- **Sticky Home** (manager's fix after the owner's wake round on build
+  61dcdcf: the Switch 1 woke after about 10 Home presses;
+  [§5](design/platforms.md#remote-wakeup-2026-11-03)). A Home (Guide)
+  press stays in the reports until the host has taken one report with
+  Home in it. In every mode, in a sleep or not; no other button. Builder's
+  choices: no timeout (a host that resumes late still gets the press it
+  woke for; a host that never reads sees nothing); a bus reset keeps
+  the press; the system layer's neutral pass clears it (the layer's
+  reports stay neutral); a second tap while a report with Home is in
+  flight joins the first. The normal timing does not change (host
+  test).
+- **The wake counters on the About page** (manager, for the next
+  round): the suspends and the host's own resumes, the remote wakeup
+  enable and its requests, the Home presses that asked for a wake or
+  could not, the resume signals sent and refused, the bus resets, the
+  SET_CONFIGURATION requests, and the Switch 2 Pro's init starts. RAM
+  only. Seven short rows in the Now group (each count up to `999+`), so
+  no theme's font changes. Not in padctl: that is a wire change.
+- **Dark in a suspend** (owner: "the gamepad should minimize the
+  energy consumption on console sleep. the 8bitdo only wakes if I press
+  home"). 1.5 s after the suspend, the LEDs go off and the OLED panel
+  gets display-off; both come back at the resume. Core 0 keeps its
+  input loop (no lower clock: the executor already sleeps the core
+  between ticks). The pad does not reach the USB suspend limit of
+  2.5 mA. Before this, the firmware did nothing at a suspend.
+- **The wake sign** (owner: "is there a way to have some indication
+  that the wake call is being sent? the 8bitdo blinks the home
+  button"). For 1.5 s: the banner "Wake / sent", "Wake / refused" or
+  "Wake / off", and 3 white blinks of the keys that send Home (every
+  key once if none does). It shows over the dark state and in zen and
+  zen off, at the brightness setting. Builder's choice: a brightness
+  setting of 0 shows no blink (the owner turned the LEDs off). Core 1
+  starts it from the counters; no new path between the cores.
+
 ## 2026-11-03
 
 - **Home or Guide wakes a suspended host** (owner: "lets do it now?";

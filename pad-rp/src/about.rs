@@ -1,6 +1,7 @@
 //! The data of the menu's About page (owner, 2026-11-03; design §6.8.3)
 //! that is not read from the pad: the main libraries of the firmware,
-//! the thanks, and the text of the uptime and the board's ID.
+//! the thanks, and the text of the uptime, the board's ID and the wake
+//! counters (`wake.rs`).
 //! `pad_screen::menu::about` draws the page; `screen.rs` gathers the
 //! values.
 //!
@@ -58,6 +59,38 @@ pub fn uptime_text(ms: u64) -> String<10> {
     } else {
         write!(t, "{h}:{m:02}:{s:02}").unwrap_or_default();
     }
+    t
+}
+
+/// A wake count: the number up to
+/// [`pad_screen::menu::about::COUNT_SHOWN`], then
+/// [`pad_screen::menu::about::COUNT_MAX`] (`999+`).
+pub fn count_text(n: u32) -> String<4> {
+    use pad_screen::menu::about::{COUNT_MAX, COUNT_SHOWN};
+    let mut t = String::new();
+    if n > COUNT_SHOWN {
+        t.push_str(COUNT_MAX).unwrap_or_default();
+    } else {
+        write!(t, "{n}").unwrap_or_default();
+    }
+    t
+}
+
+/// Two wake counts as `a/b`: the `Sleep` row (the suspends, the host's
+/// resumes) and the `Signal` row (the resume signals sent, refused).
+pub fn pair_text(a: u32, b: u32) -> String<9> {
+    let mut t = String::new();
+    write!(t, "{}/{}", count_text(a), count_text(b)).unwrap_or_default();
+    t
+}
+
+/// The `Wakeup` row: the host's enable now and its enable requests,
+/// `On 2` or `Off 0`.
+pub fn wakeup_text(enabled: bool, enables: u32) -> String<8> {
+    use pad_screen::menu::about::{WAKEUP_OFF, WAKEUP_ON};
+    let mut t = String::new();
+    let word = if enabled { WAKEUP_ON } else { WAKEUP_OFF };
+    write!(t, "{word} {}", count_text(enables)).unwrap_or_default();
     t
 }
 

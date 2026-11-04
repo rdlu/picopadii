@@ -645,6 +645,14 @@ pub fn about_page() -> pad_screen::About<'static> {
         usb: true,
         channel: "2.0",
         uptime: "1:02:03",
+        // Three sleeps: two ended by the host, one by Home's signal.
+        sleep: "3/2",
+        wakeup: "On 3",
+        home: "1/0",
+        signal: "1/0",
+        reset: "1",
+        config: "1/0",
+        init: "0",
         code: &crate::about::CODE,
         thanks: &crate::about::THANKS,
     }

@@ -14,6 +14,9 @@ use pad_config::{DEFAULT_RUMBLE_COLOUR, Rgb, RumbleEffect, SolidColour};
 /// effect; rumble changes it as any other colour.
 pub const CAPS_MARK: Rgb = Rgb(0x00_C000);
 
+/// A key of [`Input::sign`]: white, over everything.
+pub const SIGN_MARK: Rgb = Rgb(0xFF_FFFF);
+
 /// The rainbow moves its whole palette across the plate in this time at
 /// speed 1 %: 4 s at the default 50 %.
 pub const RAINBOW_MS_AT_1: u32 = 200_000;
@@ -40,6 +43,9 @@ pub struct Input {
     /// The keys that are dark this frame, over everything (the turbo
     /// blink's off half, part D).
     pub off: KeySet,
+    /// The keys that show [`SIGN_MARK`] this frame, over everything (also
+    /// over `off` and rumble): a short sign that the user must see.
+    pub sign: KeySet,
     /// The perceived brightness, percent, 0 (off) to 100; more counts
     /// as 100. A curve gives the LED output (CIE L*: 10 % looks like a
     /// tenth of full).
@@ -65,6 +71,7 @@ impl Input {
             pressed,
             caps: KeySet::EMPTY,
             off: KeySet::EMPTY,
+            sign: KeySet::EMPTY,
             brightness,
             rumble: 0,
             key_steps: true,
@@ -174,6 +181,9 @@ pub fn compose<const N: usize>(layout: &Layout, theme: &Theme, motion: &Motion, 
         }
         if input.off.contains(k) {
             c = Rgb(0);
+        }
+        if input.sign.contains(k) {
+            c = SIGN_MARK;
         }
         let v = scale(c, levels[step_index(step)]);
         for led in layout.leds[k] {

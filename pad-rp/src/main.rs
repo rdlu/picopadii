@@ -43,6 +43,7 @@ mod snapshot;
 mod stall;
 mod sticks;
 mod storage;
+mod suspend;
 mod switch2_pro;
 mod switch_pro;
 mod usb;
@@ -286,20 +287,22 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
         usb::WAKE.reset();
         loop {
             if let Either::First(()) = select(usb.wait_resume(), usb::WAKE.wait()).await {
+                wake::count_resume();
                 break;
             }
             // USB 2.0 §7.1.7.7 (`wake::IDLE_MS`).
             let ready = suspended_at + embassy_time::Duration::from_millis(wake::IDLE_MS);
             if let Either::First(()) = select(usb.wait_resume(), embassy_time::Timer::at(ready)).await {
+                wake::count_resume();
                 break;
             }
-            match usb.remote_wakeup().await {
-                Ok(()) => {
-                    info!("usb: remote wakeup sent");
-                    break;
-                }
-                Err(_) => warn!("usb: remote wakeup refused"),
+            let sent = usb.remote_wakeup().await.is_ok();
+            wake::count_signal(sent);
+            if sent {
+                info!("usb: remote wakeup sent");
+                break;
             }
+            warn!("usb: remote wakeup refused");
         }
     }
 }
@@ -367,6 +370,7 @@ async fn input_task(
     keys.hold_back(held_back);
     let mut flash_steps = storage::steps();
     let mut wake = wake::Wake::new(mode.descriptors().device.remote_wakeup);
+    let mut sticky_home = wake::StickyHome::new();
     let mut report = [0u8; MAX_REPORT];
     let len = mode.encode(&frame, PinSample(0), &mut report);
     usb::set_last_report(&report, len);
@@ -488,24 +492,40 @@ async fn input_task(
         let (held, out) = ((frame.buttons | tb, frame.dpad | td), (frame.buttons, frame.dpad));
         snapshot::publish(|s| s.input(sample, held, out));
         frame.buttons |= timing.sampled(sample);
-        // Home (Guide) wakes a suspended host (`wake.rs`).
-        if wake.pass(wake::bus(), frame.buttons.contains(pad_core::Buttons::MODE)) {
-            info!("usb: Home asks for a remote wakeup");
-            usb::WAKE.signal(());
+        // Home (Guide) wakes a suspended host, and it stays in the
+        // reports until the host has taken one with it (`wake.rs`).
+        let home = frame.buttons.contains(pad_core::Buttons::MODE);
+        sticky_home.pass(home, pass.neutral);
+        let ask = wake.pass(wake::bus(), home);
+        match ask {
+            wake::Ask::Nothing => {}
+            wake::Ask::Wake => {
+                info!("usb: Home asks for a remote wakeup");
+                usb::WAKE.signal(());
+            }
+            wake::Ask::Off => info!("usb: Home in a suspend, remote wakeup not enabled"),
         }
+        wake::count_ask(ask);
 
         if !usb::in_enabled() {
             // Not configured, or a bus reset: send the state again later.
             sent = None;
             in_flight = false;
+            sticky_home.dropped();
             timing.pass_end();
             continue;
         }
         if in_flight && usb::in_free() {
             in_flight = false;
+            sticky_home.taken();
             taken_at = now;
             timing.taken(now);
             reports += 1;
+        }
+        // After the take: the pass that sees the Home report taken sends
+        // the real state at once.
+        if sticky_home.holds() {
+            frame.buttons |= pad_core::Buttons::MODE;
         }
         let state = (Frame { counter: 0, ..frame }, sample);
         let changed = sent != Some(state);
@@ -539,6 +559,9 @@ async fn input_task(
                 usb::set_last_report(&report, len);
                 sent = Some(state);
                 in_flight = true;
+                // The Switch Pro's `81` reply has no state in it.
+                let has_state = mode != Mode::SwitchPro || switch_pro::has_state(&report);
+                sticky_home.armed(has_state && frame.buttons.contains(pad_core::Buttons::MODE));
             }
         }
         timing.pass_end();

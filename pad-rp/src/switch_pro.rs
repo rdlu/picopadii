@@ -80,3 +80,8 @@ pub fn wants_report(changed: bool, stale: bool) -> bool {
 pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
     STATE.lock(|s| s.borrow_mut().next_report(f, out))
 }
+
+/// The report has the buttons in it (not the `81` reply).
+pub fn has_state(report: &[u8]) -> bool {
+    switch_pro::has_state(report)
+}

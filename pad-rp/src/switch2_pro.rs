@@ -86,6 +86,9 @@ pub async fn commands(mut ep_in: EpIn, mut ep_out: EpOut) {
     loop {
         ep_out.wait_enabled().await;
         let Ok(n) = ep_out.read(&mut req).await else { continue };
+        if switch2_pro::is_init_start(&req[..n]) {
+            crate::wake::count_init();
+        }
         let (len, fb) = STATE.lock(|s| s.borrow_mut().command(&req[..n], &mut reply));
         if let Some(l) = fb.led {
             snapshot::publish(|s| s.player_lights = l);

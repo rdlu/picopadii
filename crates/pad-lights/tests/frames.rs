@@ -13,7 +13,7 @@ use pad_config::{
 use pad_core::{Action, Buttons, PinMap};
 use pad_lights::sets::colour_set;
 use pad_lights::{
-    CAPS_MARK, Colours, Input, KeySet, Layout, Look, MAX_RINGS, Motion, Rgb8, Theme, compose, rumble_ring_ms,
+    CAPS_MARK, Colours, Input, KeySet, Layout, Look, MAX_RINGS, Motion, Rgb8, SIGN_MARK, Theme, compose, rumble_ring_ms,
 };
 
 const NO_LABELS: Labels = Labels { xbox: None, ps: None, switch: None };
@@ -654,6 +654,10 @@ fn marks_and_forced_off_keys() {
             input.off = KeySet::EMPTY.with(b1);
             let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), input);
             assert_eq!(f[8], Rgb8::OFF, "{e:?}");
+            // The sign is over everything, a key forced off too.
+            input.sign = KeySet::EMPTY.with(b1);
+            let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), input);
+            assert_eq!(f[8], rgb(SIGN_MARK.0), "{e:?}");
         }
     }
 }

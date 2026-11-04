@@ -711,9 +711,22 @@ pub fn axis12(v: u16) -> u16 {
     }
 }
 
+/// An input report from [`SwitchPro::next_report`] has the buttons in it:
+/// the full report (`30`) and the subcommand reply (`21`) do, the reply
+/// to a USB command (`81`) does not.
+pub fn has_state(report: &[u8]) -> bool {
+    matches!(report.first(), Some(&input::FULL | &input::SUBCMD_REPLY))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_reports_have_the_state() {
+        assert!(has_state(&[0x30, 0]) && has_state(&[0x21, 0]));
+        assert!(!has_state(&[0x81, 0x01]) && !has_state(&[]));
+    }
 
     #[test]
     fn axis_ends_and_centre() {

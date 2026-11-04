@@ -135,6 +135,23 @@ fn the_uptime_and_the_uid_text() {
     assert_eq!(uid.as_str(), "e6614103e7452d2f", "as `padctl hello` prints `uid`");
 }
 
+/// The wake rows' text: each count up to 999, then `999+`, so the width
+/// stays inside the page's patterns.
+#[test]
+fn the_wake_counter_text() {
+    use pad_screen::menu::about::COUNT_MAX;
+    let c = |n| about::count_text(n).as_str().to_owned();
+    assert_eq!(c(0), "0");
+    assert_eq!(c(999), "999");
+    assert_eq!(c(1000), COUNT_MAX);
+    assert_eq!(c(u32::MAX), COUNT_MAX);
+    assert_eq!(about::pair_text(3, 2).as_str(), "3/2");
+    assert_eq!(about::pair_text(1000, u32::MAX).as_str(), "999+/999+");
+    assert_eq!(about::wakeup_text(true, 2).as_str(), "On 2");
+    assert_eq!(about::wakeup_text(false, 0).as_str(), "Off 0");
+    assert_eq!(about::wakeup_text(false, 5000).as_str(), "Off 999+");
+}
+
 /// Each library on the page, with its version, is in the firmware's
 /// Cargo.lock: the list cannot go stale. (`tools/credits.py --check`
 /// checks the licences against `cargo metadata`.)

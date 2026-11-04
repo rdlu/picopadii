@@ -594,9 +594,25 @@ pub fn rumble_level(s: &[u8; 5]) -> u8 {
     (u32::from(high.max(low).min(511)) * 255 / 511) as u8
 }
 
+/// A command is the start of the console's init: `03 0D` (S1: required
+/// before the pad sends input reports). The firmware counts these to see
+/// whether the console starts over at a wake.
+pub fn is_init_start(req: &[u8]) -> bool {
+    matches!(req.get(..4), Some(&[cmd::INIT, cmd::REQUEST, _, 0x0D]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_init_start() {
+        assert!(is_init_start(&[0x03, 0x91, 0x00, 0x0D, 0x00, 0x08, 0x00, 0x00]));
+        // `03 03` (reports on or off), a reply, a short packet.
+        assert!(!is_init_start(&[0x03, 0x91, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00]));
+        assert!(!is_init_start(&[0x03, 0x01, 0x00, 0x0D]));
+        assert!(!is_init_start(&[0x03, 0x91, 0x00]));
+    }
 
     #[test]
     fn local_address_bits() {
