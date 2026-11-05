@@ -103,8 +103,8 @@ page says `Mode has no rumble`, but it still changes the profile.
 | You see | Meaning |
 |---|---|
 | A turbo key blinks while you hold it | Turbo presses. See [turbo](turbo-and-zen.md). |
-| All the LEDs at 10 % | The zen mode. See [the zen mode](turbo-and-zen.md#the-zen-mode). |
-| All the LEDs off, the screen off | The zen off state, or the console or PC sleeps. |
+| All the LEDs at 10 % | The zen mode, state Zen. See [the zen mode](turbo-and-zen.md#the-zen-mode). |
+| All the LEDs off, the screen off | The zen mode, state Off, or the console or PC sleeps. |
 | Every key blinks white 3 times | The wake sign: you pressed Home while the console or PC sleeps. See [sleep and wake](modes/switch.md#sleep-and-wake). |
 
 More: [design §6.5, the lights](../design/architecture.md),

@@ -75,7 +75,8 @@ the time longer on the menu's **Turbo** page, **Menu hold** row (up to
   <kbd>RIGHT</kbd> (LED) in the quick settings, or set the brightness in
   the menu's **LEDs** page.
 - The brightness is low. Below 20 % the LEDs show few colours.
-- The zen mode shows the LEDs at 10 %, the zen off state turns them off.
+- In the zen mode, the state Zen shows the LEDs at 10 %, and the state
+  Off turns them off.
 - The Home key (<kbd>A1</kbd>) and the other small keys have no LED.
 
 ## Nintendo Switch 2

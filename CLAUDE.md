@@ -176,7 +176,7 @@ These cost a round or a bug before. Check them in each change.
   factory-reset`.
 - Subagents never touch hardware. A hardware result comes from a
   hardware round, never from a subagent's report.
-- By hand: hold Back + Start at plug-in for BOOTSEL. A key held at
+- By hand: hold S1 + S2 (Back + Start) at plug-in for BOOTSEL. A key held at
   plug-in picks the mode for that boot: B1 Switch Pro, B2 XInput, B3
   HID, L2 HORI, R1 XInput++, R2 keyboard, R3 learn. The menu (Fn held 3 s) also has BOOTSEL.
 

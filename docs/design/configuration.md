@@ -774,8 +774,15 @@ its way does not open the menu or exit.
 
 The save key is the only way to keep a change without a computer,
 because nothing saves to flash as a side effect: quick changes are RAM
-only until saved. BOOTSEL and factory reset are only in the full menu,
-with a confirmation.
+only until saved. BOOTSEL is only in the full menu, with a
+confirmation (a hold of S2 for 2 s).
+
+The factory reset is on the control channel only: `FactoryReset` with
+its confirm token (control channel §8.10), which `padctl factory-reset --yes` and
+gamepadii send. It erases the config storage, the XSM3 key material
+too, and the pad restarts with the factory config. **A menu entry for
+it is not built** (2026-11-05): the owner decides later whether to add
+one.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
 the defaults come from the model data). Decided 2026-10-25. They show

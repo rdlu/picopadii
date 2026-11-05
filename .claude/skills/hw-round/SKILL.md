@@ -18,7 +18,7 @@ The owner OKs the round first. The OK covers the flashes of this round.
 3. **Flash.** `mise run --yes pad:flash` (or with a UF2 path for a test
    build). It puts the pad into BOOTSEL, flashes, and waits for the
    pad's `Hello`. If padctl cannot find the pad (learn mode, or an old
-   build without the channel), ask the owner to hold Back + Start at
+   build without the channel), ask the owner to hold S1 + S2 (Back + Start) at
    plug-in, then run the flash again.
 4. **After the flash.** `mise run pad:get` again and compare with step 1.
    The settings must be the same. A difference is a bug: say so.

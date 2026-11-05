@@ -44,6 +44,33 @@ decision. Each line links to the section that has the details.
   render hook resolves it by the file's real path, so it works on the
   site and on the forge. `mise run docs:check` (in `mise run check`)
   fails on a missing page, file or anchor.
+- **No PlayStation mode** (M5 part B). The `playstation` stub of part A
+  became `docs/guide/modes/hori.md`, "Switch (HORI)": the HORI identity
+  is a Switch pad, not a PlayStation one. The pad has no PlayStation
+  mode and no mode for the Xbox consoles. Those consoles accept a
+  controller only after an authentication, which is M6
+  ([guide, the modes](guide/modes/_index.md)).
+- **The layout tool** (M5). `tools/pad-layout` draws the guide's SVGs
+  (`mise run docs:layouts`) from the model files and the firmware's own
+  tables (the boot keys, the menu keys, the Fn layer, the quick
+  settings labels), not from text written by hand. The Fn key is in
+  picopadii's green accent, not in sofleii's magenta.
+- **No link in a hextra callout** (M5). A link inside the `callout`
+  shortcode breaks the build: the callout renders without the page
+  context, so the link render hook cannot resolve it. Put the link after
+  the callout ([M5 plan](m5-plan.md), "The rules").
+- **picopadii's own udev rule** (M5 cleanup).
+  `tools/udev/70-picopadii.rules` gives `uaccess` to each identity of
+  `pad_proto::usb::IDENTITIES`, to both boot ROMs (`2e8a:0003`,
+  `2e8a:000f`) and to the learn identity's hidraw node.
+  `mise run host:udev` installs it; `tools/udev/check-rule.py` (a gate)
+  fails on a missing or extra ID. gamepadii's `70-gamepadii.rules`
+  covers the same USB IDs: one of the two is enough.
+- **No factory reset in the menu** (M5 cleanup). The factory reset is on
+  the control channel only (`padctl factory-reset --yes`). The design
+  page said that the full menu had one; it now says that the entry is
+  not built. The owner decides later whether to add it
+  ([design §7.4](design/configuration.md#74-hotkeys-and-the-fn-key)).
 
 ## 2026-11-04
 

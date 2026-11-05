@@ -70,7 +70,7 @@ weight: 11
 | default colours | The colours of the M1 lights: the idle blue `000041` on each key and white under a pressed key. |
 | colour set | A built-in set of colours (code 16 and up) that colours each key by the logical button it gives in the active profile. It is a shell, a clear shell or a full set. Before round 18 it was an effect of its own. |
 | key colours | A profile's own colours (profile field 17): for each key, a colour and a brightness step at rest and when pressed, and a default entry for the other keys. They paint over the profile's colours. A game profile carries its colours in them. |
-| brightness step | One step along the brightness ladder (0, 1, 7, 10, 15, 20, 30 … 100 %) from the global brightness: the brightness keys move by it, and a key's colours can move its own level by -3 to 3 steps. |
+| brightness step | One value of the brightness ladder (0, 1, 7, 10, 15, 20, 30 … 100 %) from the global brightness. The brightness keys and the menu's brightness row go to it, and a key's colours can move its own level by -3 to 3 steps (configuration §7.4). |
 | custom preset | A user's colours in a preset slot: a colour per key and a pressed colour. Since round 18 it has no effect; an old preset keeps its old effect for old settings. |
 | old field | A config field from before a schema change that still decodes, with the same meaning, and that a save writes no more (the LED fields of before round 18). |
 | brightest colour | A key's colour scaled until its strongest channel is 255. `Chase` shows it on its head. |
@@ -85,7 +85,6 @@ weight: 11
 | chase order | The keys with an LED, by x, then y: the order in which the `Chase` effect lights them. |
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 | perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |
-| brightness step | One value that the brightness keys and the menu's brightness row go to: 0, 1, 7, 10, 15, 20, 30, … 100 (configuration §7.4). |
 | unsaved section | A config section in RAM that differs from the flash: the globals, the model ID, a profile slot (name, cycle flag or content) or an LED preset slot. `Status` names each one (§8.10). |
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
 | menu order | The order in which a list shows the input modes to the user: the best supported and recommended first (`InputMode::MENU_ORDER`, §7.4). Learn mode is not in it. The codes do not follow it. |
@@ -143,14 +142,6 @@ weight: 11
 | binary info | The Raspberry Pi metadata in an image, which `picotool info` reads from the pad or from a UF2 file: the name, the version, the date, the target entry (§10.11). |
 | target entry | The binary info entry that names the image's board, model and chip, as `board=… model=… chip=…` (§10.11). gamepadii reads it before a flash. |
 | SPDX ID | A short standard name of a licence, from the SPDX licence list (for example `MIT`, `OFL-1.1`). A `LicenseRef-` ID is a local name for a licence that is not on the list (§6.8.2). |
-
-Words from the gamepadii glossary keep their meaning here: control
-channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,
-stock, HELLO, STALL, RAM only, OLED, LED.
-
-Words not to use: driver (say identity for USB, or HAL driver for a
-peripheral), add-on (say stage or service), web-config (say config
-identity, or configuration mode).
 | combo trainer | A planned mode (roadmap M10) where the pad shows the steps of a combo from a game, lights their keys, and judges the timing of each step. |
 | combo | In the combo trainer: a series of inputs from a game, each with a timing window, a name and the game. gamepadii supplies it as data. |
 | overlay (combo trainer) | The combo trainer during play: the pad stays a normal controller, and the OLED judges the combo. Opposite: practice, a page of the menu with no game. |
@@ -164,3 +155,58 @@ identity, or configuration mode).
 | mount (site) | A rule in `site/hugo.toml` that puts a file or a directory of the repository at a place on the docs site. The file stays where it is (M5 plan). |
 | stub page | A docs page that has only its title and one line, until a later part of M5 writes it (M5 plan). |
 | feature card | A box on the home page of the docs site with a title, an icon, one or two lines, and a link (M5 plan). |
+
+Words from the gamepadii glossary keep their meaning here: control
+channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,
+stock, HELLO, STALL, RAM only, OLED, LED.
+
+Words not to use: driver (say identity for USB, or HAL driver for a
+peripheral), add-on (say stage or service), web-config (say config
+identity, or configuration mode).
+
+### Words of the docs (M5)
+
+The words that the Guide, Advanced and Developers pages use, in
+alphabetic order.
+
+| Term | Meaning |
+|---|---|
+| banner | A message on the OLED for 1.5 s: a title and a value, for example `SOCD` / `last wins`. The Guide calls it a message (§6.8.3). |
+| boot key | A key that you hold while you connect the pad. It selects the input mode for that connection only (B1 Switch Pro, B2 Xbox, B3 HID, L2 Switch (HORI), R1 XInput++, R2 keyboard, R3 learn on the S16) (§7.4). |
+| BOOTSEL hotkey | S1 + S2 + A1 held for 2 s while the pad runs: the pad restarts in BOOTSEL. S1 + S2 at plug-in does the same (the board file's `[bootsel]`). |
+| borrowed ID | The USB vendor and product ID of a real product that an identity uses, so the host loads its driver: `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069`. Only `Hello` proves the pad (§8.11). |
+| common keys | The keys that every model of a board has (the board file's `common_keys`). The BOOTSEL combos use only these, so a wrong model cannot lock the user out of BOOTSEL. |
+| crash record | 128 bytes in RAM (`0x20040000` on the RP2040) that a panic or a HardFault writes before the reset. A reset and BOOTSEL keep it; a power loss clears it. `mise run pad:crash` reads it. |
+| dark state | The LEDs off and the OLED panel off, 1.5 s after the host suspends the bus. A resume or a bus reset brings both back (§5, remote wakeup). |
+| default mode | The global `default_mode`: the input mode for a plug-in with no boot key and a profile with no mode. Factory: Xbox (XInput) (§7.4). |
+| default profile | The global `default_profile`: the profile slot that is active at plug-in. Factory: P1. padctl counts the slots from 0 (§7.1). |
+| default UF2 | `pad-rp-rp2040-m1.uf2`: the firmware for the RP2040 with no test feature. `mise run uf2:default` makes it. |
+| factory reset | The control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`): the pad erases its config storage and the XSM3 key material, and restarts with the factory config. The menu has no entry for it (§7.4). |
+| flash backup | A copy of the whole flash, made with picotool in BOOTSEL (`mise run pad:backup`). It holds the firmware, the config and the XSM3 key material. Not a config backup (§8.12). |
+| Fn key | The key that opens the layers and the menu, and toggles turbo (`TURBO` on the S16). It sends nothing to the host (§7.4). |
+| Fn layer | What each key does while the Fn key is held, and the Fn tap: a part of the profile (its `shift` map and `fn_tap`) (§7.4). |
+| Fn tap | A press and a release of the Fn key alone within 0.3 s. Factory: the next zen state. A profile can make it a button press (§7.4). |
+| full gates | The gates at a milestone: `mise run check`, `mise run firmware`, `mise run uf2` and `mise run vpad-test`. |
+| game slot | A profile in RAM that a host program puts on the pad for one game. It runs in place of the active profile. It is never saved, and a plug-out clears it (`padctl game`). |
+| gates | The checks that must pass before a commit: `mise run check:changed` between milestones (fmt, clippy, the tests of the changed crates and their users, and the docs links). |
+| hardware round | A test of a build on the real pad, with the owner's OK. The owner does the steps; the results go into a rounds page. |
+| history (OLED) | The bottom line of the main screen: the last inputs, the newest at the right, with the names that the host gets. Keys pressed within 50 ms are one entry (§6.8.3). |
+| icon sidebar | The sidebar of the main screen with small pictures in place of words: a gamepad for the mode, arrows for SOCD, a cross for the D-pad, a sun for the LEDs (§6.8.3). |
+| key file (XSM3) | A text file that holds the XSM3 key material: six named parts in hex, one on each line. `padctl xsm3 load` writes it to the pad. |
+| menu hold | The time that the Fn key must be held alone to open the menu: the global `fn_hold_ms`, 0.5 to 10 s, factory 3 s (§7.4). |
+| mode picker | The page of the quick settings layer (UP2) that shows an input mode on each boot key. A key restarts the pad in that mode and makes it the default mode, unsaved (§6.8.3). |
+| passive mark | What shows, with no request, that a device can be the pad: the vendor interface of the control channel, or the serial mark. padctl sends no request to a device with a borrowed ID and no mark (§8.11). |
+| pending mode | The active profile's input mode when it is not the running mode. It starts at the next plug-in. The OLED shows an hourglass after the mode. |
+| profiles layer | The layer that Fn + A2 opens: each key is one profile slot, and a key press switches to that profile (§6.8.3). |
+| quick settings | The layer that Fn + S2 opens: each key changes one setting (the SOCD mode, the D-pad mode, the LEDs, the zen state), opens the mode picker, or saves (§7.4). |
+| rounds page | A docs page that records the hardware rounds of a milestone or of the time between milestones: the build, the steps, the results. |
+| serial mark | The USB serial number that starts with `PADP` (`usb::SERIAL_MARK`): the passive mark of the identities with no vendor interface (Xbox, Switch Pro, Switch 2 Pro) (§8.11). |
+| status (board file) | How sure a part of a board or model file is: `verified` (checked on a pad in a hardware round), `measured` (measured on a pad with the learn wizard), or `unverified` (from photos, product pages or GP2040-CE data). |
+| test build | A UF2 with a Cargo test feature (`measure`, `inject`, `stall-test`, `panic-test` …) for one hardware round. `mise run uf2` makes them; `tools/build-uf2.sh` lists them. |
+| theme (OLED) | The look of the screen: its fonts and its style. There are 8 (Mac, DOS, Unix, Modern A, Modern B, Commodore, Tiny8, Arcade); the factory theme is Modern B (§6.8.2). |
+| udev rule | A file in `/etc/udev/rules.d/` that gives the user at the seat access to the pad's device nodes (`TAG+="uaccess"`). The pad's rule is `tools/udev/70-picopadii.rules`. |
+| unsaved | Different from the copy of the settings in the flash. The OLED shows a floppy disk; a save or a revert clears it (§8.10). |
+| user layer | The layer that Fn + S1 opens. It has no functions yet (§6.8.3). |
+| virtual pad (vpad) | A USB pad made of software: the firmware's identities on the Linux PC through `dummy_hcd` and `raw_gadget`, for tests with the kernel's own drivers and no pad. |
+| zen mode | The quiet mode of the screen and the LEDs. It has three zen states: Normal, Zen (only the profile name and the mode, the LEDs at 10 %) and Off (the screen and the LEDs off). It is not saved (§7.4). |
+| zen state | One of the three states of the zen mode: Normal, Zen or Off. The Fn tap goes to the next one. |

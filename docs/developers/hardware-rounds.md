@@ -30,6 +30,27 @@ The rules:
 - **Before a flash or a write**, make sure that the gamepadii session is
   not in a live test on the pad.
 
+### On your own pad
+
+The roles above are this project's way of work. On your own pad, you
+are the owner and the manager: you flash your pad and you OK your own
+rounds. Do these things:
+
+1. Install the [udev rule](../advanced/padctl.md#the-udev-rule) once.
+2. Take a config backup before the first flash:
+   `mise run pad:config-backup` (or `padctl backup FILE`). A flash keeps
+   the settings. The backup brings them back after a factory reset or a
+   change that you want to undo.
+3. For a full copy, take a flash backup in BOOTSEL too:
+   `mise run pad:backup`.
+4. Flash with `mise run pad:flash` ([build and flash](build-and-flash.md)).
+
+The tasks that only read are safe at any time: `pad:hello`,
+`pad:status`, `pad:get`, `pad:info`, `pad:backup` and
+`pad:config-backup`. `pad:crash` reads the crash record and clears it.
+To go back, use `mise run pad:config-restore` with your backup, or put
+the pad into BOOTSEL and flash the old UF2.
+
 ## 2. The pad tasks
 
 Some pad tasks only read. Others write the flash.

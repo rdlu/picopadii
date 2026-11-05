@@ -30,10 +30,10 @@ The [decisions](decisions.md) page has them too.
 | Part | What it covers | Status |
 |---|---|---|
 | A | The structure: the three sections, their index pages, a stub for each planned page, the placement of the existing pages, the look, the link check (`mise run docs:check`), the home page, this plan. | Done 2026-11-05 |
-| B | **Guide** (players): set-up (the first plug-in, the parts of the pad), the boot keys and the modes, the modes for each console and PC (Switch 1, Switch 2, PlayStation (HORI), Xbox and Windows (XInput), XInput++, HID, keyboard), the menu (Fn held), profiles and the Fn layer, turbo and the zen mode, the LEDs, the OLED screens, common problems. | Stubs |
-| C | **Advanced** (power users): padctl, profile files and backup and restore, the game slot, key colours and custom LED presets, the console details (what each mode reports). | Stubs |
-| D | **Developers**: build and flash, the virtual pad, a new board or model, the hardware rounds. The protocol and field references, the design pages and the project pages are on the site already (part A). | Stubs |
-| E | **The owner's read**: the exit test. The owner reads the three sections and marks what is wrong or missing. The builders fix it. | Waits for B, C, D |
+| B | **Guide** (players): set-up (the first plug-in, the parts of the pad), the boot keys and the modes, the modes for each console and PC (Switch 1, Switch 2, Switch (HORI), Xbox and Windows (XInput), XInput++, HID, keyboard), the menu (Fn held), profiles and the Fn layer, turbo and the zen mode, the LEDs, the OLED screens, common problems. | Written 2026-11-05 |
+| C | **Advanced** (power users): padctl, profile files and backup and restore, the game slot, key colours and custom LED presets, the console details (what each mode reports). | Written 2026-11-05 |
+| D | **Developers**: build and flash, the virtual pad, a new board or model, the hardware rounds. The protocol and field references, the design pages and the project pages are on the site already (part A). | Written 2026-11-05 |
+| E | **The owner's read**: the exit test. The owner reads the three sections and marks what is wrong or missing. The builders fix it. | Next |
 
 ## The order
 
@@ -63,6 +63,9 @@ The [decisions](decisions.md) page has them too.
   resolves it (`site/layouts/_markup/render-link.html`). `mise run
   docs:check` must pass: the build fails on a link to a missing page,
   and the check finds a missing file or anchor.
+- **No link in a callout.** A link inside the hextra `callout` shortcode
+  breaks the build: the callout renders without the page context, so
+  the link cannot resolve. Put the link after the callout (2026-11-05).
 - **No hardware.** A builder reads the code and the rounds pages. A
   builder does not use the pad.
 

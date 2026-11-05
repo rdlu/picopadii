@@ -8,7 +8,7 @@ layout: hextra-home
 hero:
   - { text: "picopadii: one pad, many consoles", hold: 4000, tagline: true }
   - { text: "Hold B1 at plug-in. Now you are a Switch Pro.", hold: 3500 }
-  - { text: "↓↘→ + P, read every 1 ms.", hold: 3000 }
+  - { text: "↓↘→ + P, the keys read every 50 µs.", hold: 3000 }
   - { text: "Insert coin. Hold Fn for the menu.", hold: 3500 }
 ---
 
@@ -43,8 +43,8 @@ hero:
 <div class="content pp-status">
 
 **Status (2026-11-05):** M0 to M4 are done (M4 on 2026-11-04). M5, the
-documentation, is in work: most pages of the Guide and Advanced
-sections have a title and one line only. See the
+documentation, is in work: the Guide, Advanced and Developers pages are
+written, and the owner's read of them is next. See the
 [roadmap](roadmap.md) and the [M5 plan](m5-plan.md).
 
 </div>
@@ -77,7 +77,7 @@ sections have a title and one line only. See the
   {{< hextra/feature-card
     title="The LEDs"
     icon="light-bulb"
-    subtitle="An effect and colours for each profile. Rumble from the game shows as light on the keys."
+    subtitle="An effect and colours, the same for all profiles or one for each. Rumble from the game shows as light on the keys."
     link="guide/leds/"
   >}}
   {{< hextra/feature-card
@@ -89,7 +89,7 @@ sections have a title and one line only. See the
   {{< hextra/feature-card
     title="Backup and restore"
     icon="archive"
-    subtitle="Copy the settings, or the whole flash, to a file on the computer. Put them back after a flash."
+    subtitle="Copy the settings, or the whole flash, to a file on the computer. Put them back later, for example after a factory reset."
     link="advanced/profile-files/"
   >}}
 {{< /hextra/feature-grid >}}

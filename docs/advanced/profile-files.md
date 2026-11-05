@@ -187,7 +187,7 @@ First put the pad into BOOTSEL. Any of these works:
 
 - `padctl bootsel`
 - the menu (hold Fn for 3 s): BOOTSEL
-- hold Back + Start at plug-in
+- hold S1 + S2 (Back + Start) at plug-in
 
 Then:
 
