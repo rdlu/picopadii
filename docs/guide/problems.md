@@ -145,8 +145,9 @@ and no crash page shows.
 Make a config backup first, if you can: see
 [profile files, backup and restore](../advanced/profile-files.md).
 
-- **On the pad:** open the menu, select **Factory reset**, and hold
-  <kbd>S2</kbd> for 5 seconds. See [the menu](menu.md#factory-reset).
+- **On the pad:** open the menu, select **Maintenance**, then
+  **Factory reset**, and hold <kbd>S2</kbd> for 5 seconds. See
+  [the menu](menu.md#factory-reset).
 - **On a computer:** `padctl factory-reset --yes`. See
   [padctl](../advanced/padctl.md).
 

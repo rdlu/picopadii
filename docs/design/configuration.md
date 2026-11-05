@@ -764,7 +764,7 @@ model has these keys):
 |---|---|---|
 | S2 | Start / Options | confirm: on a layer's keys page it opens the menu; in the list it opens the entry; in an entry it keeps the choice; on BOOTSEL its hold of 2 s confirms; on Factory reset its hold of 5 s confirms |
 | A1 | Home / Guide / PS | exit, from any page, dropping a choice not kept |
-| S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); on a layer's keys page, out (or back to the menu, when the menu opened it) |
+| S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); in Maintenance, an entry → the Maintenance list → the list; on a layer's keys page, out (or back to the menu, when the menu opened it) |
 | A2 | Capture / Touchpad | save: write the current settings to flash (a layer's keys page) |
 
 The BOOTSEL hotkey (S1 + S2 + A1 held 2 s) works from anywhere, a layer
@@ -774,8 +774,10 @@ its way does not open the menu or exit.
 
 The save key is the only way to keep a change without a computer,
 because nothing saves to flash as a side effect: quick changes are RAM
-only until saved. BOOTSEL is only in the full menu, with a
-confirmation (a hold of S2 for 2 s).
+only until saved. BOOTSEL is only in the full menu, in its Maintenance
+list (below), with a confirmation (a hold of S2 for 2 s). No Fn + key
+shortcut opens it. The BOOTSEL keys at plug-in (S1 + S2) and the
+BOOTSEL hotkey do not change.
 
 The factory reset is on the control channel: `FactoryReset` with its
 confirm token (control channel §8.10), which `padctl factory-reset --yes` and
@@ -783,7 +785,7 @@ gamepadii send. It erases the config storage, the XSM3 key material
 too, and the pad restarts with the factory config.
 
 The full menu has a **Factory reset** entry too (owner, 2026-11-05: "Yes,
-with a hold to confirm"), before BOOTSEL. Its page says what the reset
+with a hold to confirm"), in the Maintenance list after BOOTSEL. Its page says what the reset
 erases: every profile, the settings, the presets, the game slot and
 the XSM3 keys. Start held for 5 s confirms (`menu::FACTORY_RESET_HOLD_MS`;
 BOOTSEL's 2 s is too short for a step that erases the settings). A
@@ -794,6 +796,18 @@ formats the store one flash step at a time, so the 1 ms input path
 never waits for a whole erase. Then the pad resets with no hand-off,
 as after the channel's `FactoryReset`. If the format fails, the banner
 says "Factory reset / failed" and the pad runs on with its RAM config.
+
+**Maintenance** (owner, 2026-11-05: "factory reset should not be so
+easy to access. Can we put bootsel and factory reset under another
+menu?"). The list's last entry, after About, opens a submenu, the
+Maintenance list: BOOTSEL, then Factory reset (`menu::MAINTENANCE`,
+`pad-rp/src/menu/maintenance.rs`). The list opens on BOOTSEL. Up/Down
+move, Start, A or Right opens an entry, a back key goes back one level:
+an entry's page → the Maintenance list (on that entry) → the list (on
+Maintenance). L1/R1 do nothing on these pages, and the list's L1/R1
+groups skip Maintenance. So the factory reset page is at least four
+key presses from the list (Up, Start, Down, Start), then the 5 s hold.
+Each entry keeps its own hold.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
 the defaults come from the model data). Decided 2026-10-25. They show

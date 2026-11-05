@@ -80,9 +80,8 @@ the saved settings".
 | **Theme** | The look of the screen: the theme, the title bar and the sidebar. See [the OLED](oled.md#themes). | the global settings |
 | **Default mode** | The mode for a plug-in with no boot key. It applies at the next plug-in. | the global settings |
 | **Save** | Save the settings now. | |
-| **Factory reset** | Erase all the settings and start again from the factory settings (below). | |
-| **BOOTSEL** | Restart in BOOTSEL, for a firmware update. | |
 | **About** | The firmware version, the pad, the state now, and the credits. | |
+| **Maintenance** | The rare entries **BOOTSEL** and **Factory reset** (below). | |
 
 ### SOCD
 
@@ -102,9 +101,26 @@ example <kbd>LEFT</kbd> and <kbd>RIGHT</kbd>.
 In the Switch modes "Off" works as "Neutral": the Switch must not get
 two opposite directions.
 
+### Maintenance
+
+The Maintenance entry is the last entry of the menu. It opens a short
+list of two entries that you do not use frequently:
+
+- **BOOTSEL**: restart in BOOTSEL, for a firmware update.
+- **Factory reset**: erase all the settings and start again from the
+  factory settings.
+
+The list opens on BOOTSEL. To get to the factory reset, press
+<kbd>DOWN</kbd>, then <kbd>S2</kbd>. Back goes back one level: from an
+entry's page to the Maintenance list, and from that list to the menu.
+<kbd>L1</kbd> and <kbd>R1</kbd> do nothing here, and they skip
+Maintenance on the other pages.
+
+![The Maintenance list of the menu](images/oled/menu-maintenance.png)
+
 ### Factory reset
 
-The Factory reset page erases all the settings of the pad. The page
+The Factory reset page (in **Maintenance**) erases all the settings of the pad. The page
 tells you what goes:
 
 - every profile, P1 to P16, with its name,
@@ -117,7 +133,8 @@ tells you what goes:
 Hold <kbd>S2</kbd> for 5 seconds: a bar fills, the screen shows
 `Factory reset` / `erasing`, then the pad restarts with the factory
 settings. Release <kbd>S2</kbd> before that, or press Back, and nothing
-happens. <kbd>B1</kbd> does not start the hold.
+happens: Back goes to the Maintenance list. <kbd>B1</kbd> does not
+start the hold.
 
 ![The Factory reset page of the menu](images/oled/menu-factory-reset.png)
 
@@ -132,10 +149,11 @@ the settings in RAM stay, and the saved settings can be partly erased.
 
 ### BOOTSEL
 
-The BOOTSEL page restarts the pad in BOOTSEL, for a
+The BOOTSEL page (in **Maintenance**) restarts the pad in BOOTSEL, for a
 [firmware update](set-up.md#a-firmware-update-bootsel). Hold
 <kbd>S2</kbd> for 2 seconds: a bar fills, then the pad restarts. Release
-it before that, or press Back, and nothing happens.
+it before that, or press Back, and nothing happens: Back goes to the
+Maintenance list.
 
 ![The BOOTSEL page of the menu](images/oled/menu-bootsel.png)
 

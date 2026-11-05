@@ -133,7 +133,7 @@ the old config back.
 padctl factory-reset --yes
 ```
 
-On the pad, the menu's **Factory reset** entry does the same: hold
+On the pad, the menu's **Maintenance** → **Factory reset** entry does the same: hold
 <kbd>S2</kbd> for 5 seconds on its page
 ([the menu](../guide/menu.md#factory-reset)).
 
@@ -190,7 +190,7 @@ BOOTSEL. Use it as a way back before a firmware test.
 First put the pad into BOOTSEL. Any of these works:
 
 - `padctl bootsel`
-- the menu (hold Fn for 3 s): BOOTSEL
+- the menu (hold Fn for 3 s): Maintenance, then BOOTSEL
 - hold S1 + S2 (Back + Start) at plug-in
 
 Then:

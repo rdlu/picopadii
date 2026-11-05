@@ -102,7 +102,7 @@ To put the pad into BOOTSEL, do one of these:
 |---|---|
 | Hold <kbd>S1</kbd> + <kbd>S2</kbd> while you connect the pad | The pad is not connected. |
 | Hold <kbd>S1</kbd> + <kbd>S2</kbd> + <kbd>A1</kbd> for 2 seconds | The pad runs. This works in every page and layer. |
-| The menu: **BOOTSEL**, then hold <kbd>S2</kbd> for 2 seconds | The pad runs. See [the menu](menu.md#bootsel). |
+| The menu: **Maintenance**, **BOOTSEL**, then hold <kbd>S2</kbd> for 2 seconds | The pad runs. See [the menu](menu.md#bootsel). |
 | `padctl bootsel` on the computer | The pad runs and is connected to a computer. See [padctl](../advanced/padctl.md). |
 
 Then update the firmware:

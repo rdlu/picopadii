@@ -666,11 +666,12 @@ The manager's steps after the owner's steps:
 | M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | pass |
 | M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | pass: the same fields; XInput++ again |
 
-## Round 11: the factory reset in the menu (to run)
+## Round 11: the factory reset in the menu's Maintenance list (to run)
 
 Build: the default UF2 of `main` with this change (`mise run
-uf2:default`). The change: the menu has a Factory reset entry before
-BOOTSEL. Start held for 5 s erases the settings storage (the channel's
+uf2:default`). The change: the menu's last entry, Maintenance, opens a
+list of BOOTSEL and Factory reset (owner, 2026-11-05: "factory reset
+should not be so easy to access"). Start held for 5 s on Factory reset erases the settings storage (the channel's
 `FactoryReset` path), then the pad restarts with the factory config
 ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
 [decisions](decisions.md), 2026-11-05). The round erases the owner's
@@ -682,7 +683,12 @@ Sizes (RP2040 release build, against `main` at `7790fbd`): `.text`
 The stack-frame check passes (the largest frame is 11 524 bytes, the
 boot task on core 0).
 
+The Maintenance list (RP2040 release build, against `main` at
+`a295c27`): `.text` +492 bytes, `.rodata` −640, so flash −148 bytes;
+RAM is the same. The largest stack frame is the same (11 524 bytes).
+
 Preview: `mise run screen-preview`, then
+`target/screen-preview/<theme>-menu-maintenance-x4.png` and
 `target/screen-preview/<theme>-menu-factory-reset-x4.png`.
 
 The manager's steps before the owner's steps:
@@ -697,12 +703,16 @@ The owner's steps:
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| R1 | Hold Fn for 3 s. The menu opens. Press Up three times. | The cursor is on "Factory reset", with the warning sign. The entry after it is BOOTSEL. | |
+| R1 | Hold Fn for 3 s. The menu opens. Press Up once. | The cursor is on "Maintenance", with the wrench, the last entry. The entry before it is About. No "BOOTSEL" or "Factory reset" line is on the menu. | |
+| R1a | Press Start. | The page "Maintenance", with the wrench: "BOOTSEL", then "Factory reset". The cursor is on BOOTSEL. | |
+| R1b | Press Start. Then press Back. | The BOOTSEL page, then the Maintenance list again, on BOOTSEL. | |
+| R1c | Press L1 and R1. | Nothing changes. | |
+| R1d | Press Down. | The cursor is on "Factory reset", with the warning sign. | |
 | R2 | Press Start. | The page "Factory reset": three lines name what goes (every profile, the settings, presets, game slot, XSM3 keys), an empty bar, and "Hold Start 5 s · Back". Every line fits. | |
 | R3 | Press A, Left, Right, Capture. | Nothing changes; the bar stays empty. | |
 | R4 | Hold Start for about 3 s, then release it. | The bar fills part of the way, then empties. The pad does not restart. Your settings are the same. | |
-| R5 | Hold Start, then press Back while you hold it. | The menu list, on "Factory reset". No reset. | |
-| R6 | Open the entry again. Hold Start for 5 s or more. | The bar fills. The screen shows "Factory reset / erasing". The pad restarts. | |
+| R5 | Hold Start, then press Back while you hold it. Then press Back again. | The Maintenance list, on "Factory reset". No reset. Then the menu, on "Maintenance". | |
+| R6 | Open Maintenance and Factory reset again. Hold Start for 5 s or more. | The bar fills. The screen shows "Factory reset / erasing". The pad restarts. | |
 | R7 | Look at the main screen and open the menu. | P1, the Xbox mode, the factory brightness (67 %), the factory theme. The Profiles page shows P2 to P16 empty. | |
 
 The manager's steps after the owner's steps:

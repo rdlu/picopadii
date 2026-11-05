@@ -93,7 +93,7 @@ weight: 11
 | vertical list | A menu page that shows one value or entry on each line, five lines at a time (four in the theme list), with a frame on the selected line: the list of entries, a list page, a value list. |
 | theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
 | value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble effect and colour, the theme). It shows every value of the row; A or Start picks one and keeps it at once (2026-10-29; screen §6.8.3). |
-| group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save and the layers' entries are not groups. |
+| group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save, Maintenance and the layers' entries are not groups. |
 | canvas | A target that pad-screen draws on (the trait `Canvas`): an embedded-graphics draw target that also takes bitmaps of rows or columns. The frame buffer writes them a page byte at a time (screen §6.8.6). |
 | blit | To draw a small bitmap on a canvas in one call: its set bits get one colour, the others stay as they are (screen §6.8.6). |
 | column table | The columns of each glyph of a shipped font, made at compile time, bit 0 on the glyph's top row. The frame buffer draws a glyph from it (screen §6.8.6). |
@@ -136,7 +136,7 @@ weight: 11
 | stall watch | The `core1-watch` test feature: core 0 checks core 1's heartbeat and the channel's inboxes, and panics when core 1 stops, so a hang ends in the crash record (§6.5.1). |
 | heartbeat | A counter that a core 1 task moves each 100 ms. When it stops, core 1's executor is stuck (§6.5.1). |
 | place marker | One `AtomicU32` for each core 1 task: the part of the task that runs now and the task's pass count. The stall watch puts the markers in the crash message (§6.5.1). |
-| About page | The menu's last entry (owner, 2026-11-03): a read-only page with the firmware, the device, the state now (the mode, the USB state, the uptime) and the credits (§6.8.3). |
+| About page | The menu's entry after Save, before Maintenance (owner, 2026-11-03): a read-only page with the firmware, the device, the state now (the mode, the USB state, the uptime) and the credits (§6.8.3). |
 | uptime | The time since the pad started, `h:mm:ss` on the About page; `Status.uptime_ms` on the control channel. |
 | build ID | The git hash of a build (12 hex digits), with `+` when the tree had changes, or `unknown` without git. `Hello.build_id` and the binary info's version (§10.11). |
 | binary info | The Raspberry Pi metadata in an image, which `picotool info` reads from the pad or from a UF2 file: the name, the version, the date, the target entry (§10.11). |
@@ -182,7 +182,7 @@ alphabetic order.
 | default mode | The global `default_mode`: the input mode for a plug-in with no boot key and a profile with no mode. Factory: Xbox (XInput) (§7.4). |
 | default profile | The global `default_profile`: the profile slot that is active at plug-in. Factory: P1. padctl counts the slots from 0 (§7.1). |
 | default UF2 | `pad-rp-rp2040-m1.uf2`: the firmware for the RP2040 with no test feature. `mise run uf2:default` makes it. |
-| factory reset | The pad erases its config storage and the XSM3 key material, and restarts with the factory config. Two ways: the menu's Factory reset entry (Start held 5 s), or the control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`) (§7.4). |
+| factory reset | The pad erases its config storage and the XSM3 key material, and restarts with the factory config. Two ways: the menu's Factory reset entry in Maintenance (Start held 5 s), or the control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`) (§7.4). |
 | flash backup | A copy of the whole flash, made with picotool in BOOTSEL (`mise run pad:backup`). It holds the firmware, the config and the XSM3 key material. Not a config backup (§8.12). |
 | Fn key | The key that opens the layers and the menu, and toggles turbo (`TURBO` on the S16). It sends nothing to the host (§7.4). |
 | Fn layer | What each key does while the Fn key is held, and the Fn tap: a part of the profile (its `shift` map and `fn_tap`) (§7.4). |
@@ -194,6 +194,7 @@ alphabetic order.
 | history (OLED) | The bottom line of the main screen: the last inputs, the newest at the right, with the names that the host gets. Keys pressed within 50 ms are one entry (§6.8.3). |
 | icon sidebar | The sidebar of the main screen with small pictures in place of words: a gamepad for the mode, arrows for SOCD, a cross for the D-pad, a sun for the LEDs (§6.8.3). |
 | key file (XSM3) | A text file that holds the XSM3 key material: six named parts in hex, one on each line. `padctl xsm3 load` writes it to the pad. |
+| Maintenance (menu) | The menu's last entry (owner, 2026-11-05): a submenu of the entries that you do not use frequently, BOOTSEL and Factory reset. Back goes from an entry to it, and from it to the menu (§7.4, §6.8.3). Not the same as a maintenance round, a hardware round between milestones. |
 | menu hold | The time that the Fn key must be held alone to open the menu: the global `fn_hold_ms`, 0.5 to 10 s, factory 3 s (§7.4). |
 | mode picker | The page of the quick settings layer (UP2) that shows an input mode on each boot key. A key restarts the pad in that mode and makes it the default mode, unsaved (§6.8.3). |
 | passive mark | What shows, with no request, that a device can be the pad: the vendor interface of the control channel, or the serial mark. padctl sends no request to a device with a borrowed ID and no mark (§8.11). |

@@ -331,7 +331,9 @@ part G is gone):
   the moon (Zen, round 15), the display (Theme), the warning sign
   (Factory reset, 2026-11-05: `WARN`, `WARN_BAR`), the chip (BOOTSEL),
   the information sign (About, 2026-11-03: a solid circle with an "i"
-  cut out, 7 × 7 and 5 × 5; `INFO`, `INFO_BAR`).
+  cut out, 7 × 7 and 5 × 5; `INFO`, `INFO_BAR`), the wrench
+  (Maintenance, 2026-11-05: an open jaw on a handle down to the left,
+  drawn by hand, 6 × 7 and 5 × 5; `WRENCH`, `WRENCH_BAR`).
 - *The list*: one line per entry: the icon, the label, and the value at
   the right (`Modern B`, `XInput`, `60%`) when every value fits; with the
   8-pixel fonts none do, and the list shows the labels alone. The
@@ -343,8 +345,8 @@ part G is gone):
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
   Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
-  Default mode, Save, Factory reset (2026-11-05), BOOTSEL, About
-  (2026-11-03); sixteen entries with
+  Default mode, Save, About (2026-11-03), Maintenance (2026-11-05);
+  fifteen entries with
   the quick settings and user layer first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
@@ -353,7 +355,8 @@ part G is gone):
   usual sign of a device that vibrates; value the style's kind, `Blink
   off`), a crescent moon
   (after Cozette U+F186; Zen, value the state now), the display, a
-  floppy disk (Save), the chip.
+  floppy disk (Save), the information sign (About), the wrench
+  (Maintenance).
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
   tagged `empty`, a check on the active one; it scrolls, five lines at
   a time (round 14). SOCD's five modes now show without scrolling.
@@ -437,6 +440,11 @@ part G is gone):
   every effect name, every colour text and `100` (N15). While the page
   (or its list) shows, the lights show the chosen effect, colour and
   speed as under a rumble of 75 %.
+- *Maintenance* (owner, 2026-11-05; pad-screen's
+  `draw_titled_menu_list`): the list's lines under the wrench and the
+  title "Maintenance": BOOTSEL (the chip) and Factory reset (the
+  warning sign). Two lines, no scroll; the font as the list's, from
+  its labels. A test draws it in every theme, both bars, each cursor.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 - *Factory reset* (owner, 2026-11-05; pad-screen's
@@ -449,8 +457,8 @@ part G is gone):
 - *About* (owner, 2026-11-03: "a new info page on the main menu will be
   useful. it's like the About on several apps, with version and other
   minimal information about the firmware and the device"; pad-screen's
-  `menu/about.rs`, pad-rp's `about.rs`): the last entry, after BOOTSEL,
-  on both lists. A read-only page of short rows that scrolls, in groups,
+  `menu/about.rs`, pad-rp's `about.rs`): after Save, before
+  Maintenance (2026-11-05), on both lists. A read-only page of short rows that scrolls, in groups,
   each under a heading with a rule after it:
   - *Firmware*: `picopadii` and the version (`CARGO_PKG_VERSION`), the
     build ID (`PAD_BUILD_ID`, `+` for a tree with changes).
@@ -625,7 +633,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, Factory reset (2026-11-05), the value lists of Effect, Colours, Theme (2026-10-28) and the rumble effects (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), the Maintenance list, BOOTSEL, Factory reset (2026-11-05), the value lists of Effect, Colours, Theme (2026-10-28) and the rumble effects (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 

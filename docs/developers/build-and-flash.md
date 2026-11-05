@@ -184,8 +184,9 @@ ways put the pad into BOOTSEL:
 - **At plug-in:** hold S1 + S2 (Back + Start) while you connect the USB
   cable.
 - **While it runs:** hold S1 + S2 + A1 (Back + Start + Home) for 2 s.
-- **The menu:** hold Fn for 3 s, open the BOOTSEL entry, and hold Start
-  for 2 s ([the menu](../guide/menu.md)).
+- **The menu:** hold Fn for 3 s, open Maintenance, then BOOTSEL, and
+  hold Start for 2 s ([the menu](../guide/menu.md#bootsel)). The
+  BOOTSEL entry is in the Maintenance list, not on the menu itself.
 
 The keys come from the `[bootsel]` table of the board file. They are
 common keys of the board, so a wrong model cannot lock you out.
