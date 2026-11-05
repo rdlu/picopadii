@@ -142,11 +142,16 @@ and no crash page shows.
 
 ### Start again from the factory settings
 
-The pad has no factory reset in its menu. On a computer, `padctl
-factory-reset --yes` erases all the settings and profiles, and the pad
-restarts with the factory settings. Make a backup first: see
-[profile files, backup and restore](../advanced/profile-files.md) and
-[padctl](../advanced/padctl.md).
+Make a config backup first, if you can: see
+[profile files, backup and restore](../advanced/profile-files.md).
+
+- **On the pad:** open the menu, select **Factory reset**, and hold
+  <kbd>S2</kbd> for 5 seconds. See [the menu](menu.md#factory-reset).
+- **On a computer:** `padctl factory-reset --yes`. See
+  [padctl](../advanced/padctl.md).
+
+Both erase all the settings, the profiles, the presets and the XSM3
+keys. Then the pad restarts with the factory settings.
 
 More: [design §6.8.7, the crash page](../design/screen.md#687-the-crash-page-2026-11-04),
 [design §5, remote wakeup](../design/platforms.md#remote-wakeup-2026-11-03).

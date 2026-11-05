@@ -93,6 +93,9 @@ The pad gets a new firmware in **BOOTSEL**, the USB boot mode of its
 chip. In BOOTSEL the pad is a USB drive on the computer. It is not a
 controller, and its keys do nothing.
 
+The firmware file comes from GitHub releases (to come). Until then,
+build it: see Developers → [Build and flash](../developers/build-and-flash.md#5-make-the-uf2-files).
+
 To put the pad into BOOTSEL, do one of these:
 
 | How | When |

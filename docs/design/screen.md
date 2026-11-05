@@ -328,7 +328,8 @@ part G is gone):
   left of its title, as the layers do: the list (Profiles), the gamepad
   (Input mode, Default mode), the SOCD arrows, the D-pad cross, the
   bolt (Turbo), the sun (LEDs), the rumble sign (Rumble, 2026-10-29),
-  the moon (Zen, round 15), the display (Theme), the chip (BOOTSEL),
+  the moon (Zen, round 15), the display (Theme), the warning sign
+  (Factory reset, 2026-11-05: `WARN`, `WARN_BAR`), the chip (BOOTSEL),
   the information sign (About, 2026-11-03: a solid circle with an "i"
   cut out, 7 × 7 and 5 × 5; `INFO`, `INFO_BAR`).
 - *The list*: one line per entry: the icon, the label, and the value at
@@ -342,7 +343,8 @@ part G is gone):
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
   Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
-  Default mode, Save, BOOTSEL, About (2026-11-03); fifteen entries with
+  Default mode, Save, Factory reset (2026-11-05), BOOTSEL, About
+  (2026-11-03); sixteen entries with
   the quick settings and user layer first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
@@ -437,6 +439,13 @@ part G is gone):
   speed as under a rumble of 75 %.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
+- *Factory reset* (owner, 2026-11-05; pad-screen's
+  `draw_warning_hold_page`): the title with the warning sign, three
+  lines that say what the reset erases (`menu::RESET_LINES`: "Erases
+  every profile, / the settings, presets, / game slot, XSM3 keys"), the
+  same bar as BOOTSEL, and "Hold Start 5 s · Back". The lines are in
+  the small font where they fit, else in Tiny8 (DOS, Commodore and the
+  other 8 px fonts), in one font for the three.
 - *About* (owner, 2026-11-03: "a new info page on the main menu will be
   useful. it's like the About on several apps, with version and other
   minimal information about the firmware and the device"; pad-screen's
@@ -616,7 +625,7 @@ middle dot are drawn (the fonts are ASCII). Tests check that every page
 fits, inside the screen, in every shipping theme, with the bar normal
 and inverted.
 
-![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, the value lists of Effect, Colours, Theme (2026-10-28) and the rumble effects (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
+![The menu in each theme's own bar (round 14: the small title bar, five lines): the list, the Theme page, the default mode, Profiles, Input mode, SOCD, D-pad, Turbo (both rows, round 15), Zen (both rows, round 15), the LEDs (all three rows, and 15 % with the dim warning, 2026-10-29), Rumble (each row; the speed row in HID, 2026-10-29), BOOTSEL, Factory reset (2026-11-05), the value lists of Effect, Colours, Theme (2026-10-28) and the rumble effects (2026-10-29); each page with its icon (round 13)](screen-images/overview-menu.png)
 
 ![The same pages with the other bar](screen-images/overview-menu-pages.png)
 

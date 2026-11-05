@@ -665,3 +665,51 @@ The manager's steps after the owner's steps:
 |---|---|---|---|
 | M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | pass |
 | M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | pass: the same fields; XInput++ again |
+
+## Round 11: the factory reset in the menu (to run)
+
+Build: the default UF2 of `main` with this change (`mise run
+uf2:default`). The change: the menu has a Factory reset entry before
+BOOTSEL. Start held for 5 s erases the settings storage (the channel's
+`FactoryReset` path), then the pad restarts with the factory config
+([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
+[decisions](decisions.md), 2026-11-05). The round erases the owner's
+settings and the XSM3 key material, so it starts with a config backup
+and ends with a restore.
+
+Sizes (RP2040 release build, against `main` at `7790fbd`): `.text`
++1272 bytes, `.rodata` +168, so flash +1440 bytes; RAM is the same.
+The stack-frame check passes (the largest frame is 11 524 bytes, the
+boot task on core 0).
+
+Preview: `mise run screen-preview`, then
+`target/screen-preview/<theme>-menu-factory-reset-x4.png`.
+
+The manager's steps before the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M1 | Make a config backup: `mise run pad:config-backup`. Keep the file and its config hash. Also run `mise run pad:get` and `mise run pad:hello`, and keep both outputs. | The backup file is written. | |
+| M2 | Note if the pad has XSM3 key material (`padctl xsm3 status`). If it has, make sure that its source file is at hand: the reset erases it, and the config backup does not hold it. | The status is known. | |
+| M3 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. | |
+
+The owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| R1 | Hold Fn for 3 s. The menu opens. Press Up three times. | The cursor is on "Factory reset", with the warning sign. The entry after it is BOOTSEL. | |
+| R2 | Press Start. | The page "Factory reset": three lines name what goes (every profile, the settings, presets, game slot, XSM3 keys), an empty bar, and "Hold Start 5 s · Back". Every line fits. | |
+| R3 | Press A, Left, Right, Capture. | Nothing changes; the bar stays empty. | |
+| R4 | Hold Start for about 3 s, then release it. | The bar fills part of the way, then empties. The pad does not restart. Your settings are the same. | |
+| R5 | Hold Start, then press Back while you hold it. | The menu list, on "Factory reset". No reset. | |
+| R6 | Open the entry again. Hold Start for 5 s or more. | The bar fills. The screen shows "Factory reset / erasing". The pad restarts. | |
+| R7 | Look at the main screen and open the menu. | P1, the Xbox mode, the factory brightness (67 %), the factory theme. The Profiles page shows P2 to P16 empty. | |
+
+The manager's steps after the owner's steps:
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| M4 | Run `mise run pad:get`. | The factory config: no presets, profile 1 only. | |
+| M5 | With the owner's OK, restore the config backup of M1: `mise run pad:config-restore <file>`. | The pad has the config of M1 again. Its config hash is the same as the hash of M1. | |
+| M6 | If M2 found key material, load it again with the owner's OK (`padctl xsm3 load FILE`). | `padctl xsm3 status` is the same as in M2. | |
+| M7 | Run `mise run pad:get` and compare with M1. | The settings are the same. | |

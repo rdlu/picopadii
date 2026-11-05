@@ -80,6 +80,7 @@ the saved settings".
 | **Theme** | The look of the screen: the theme, the title bar and the sidebar. See [the OLED](oled.md#themes). | the global settings |
 | **Default mode** | The mode for a plug-in with no boot key. It applies at the next plug-in. | the global settings |
 | **Save** | Save the settings now. | |
+| **Factory reset** | Erase all the settings and start again from the factory settings (below). | |
 | **BOOTSEL** | Restart in BOOTSEL, for a firmware update. | |
 | **About** | The firmware version, the pad, the state now, and the credits. | |
 
@@ -100,6 +101,34 @@ example <kbd>LEFT</kbd> and <kbd>RIGHT</kbd>.
 
 In the Switch modes "Off" works as "Neutral": the Switch must not get
 two opposite directions.
+
+### Factory reset
+
+The Factory reset page erases all the settings of the pad. The page
+tells you what goes:
+
+- every profile, P1 to P16, with its name,
+- the global settings (the default mode, the theme, the LEDs, the menu
+  hold and the others),
+- the LED presets,
+- the game slot,
+- the XSM3 keys.
+
+Hold <kbd>S2</kbd> for 5 seconds: a bar fills, the screen shows
+`Factory reset` / `erasing`, then the pad restarts with the factory
+settings. Release <kbd>S2</kbd> before that, or press Back, and nothing
+happens. <kbd>B1</kbd> does not start the hold.
+
+![The Factory reset page of the menu](images/oled/menu-factory-reset.png)
+
+{{< callout type="warning" >}}
+You cannot undo a factory reset. Make a config backup first.
+{{< /callout >}}
+
+To keep a copy of the settings first, see
+[profile files, backup and restore](../advanced/profile-files.md). If
+the screen shows `Factory reset` / `failed`, the pad did not restart:
+the settings in RAM stay, and the saved settings can be partly erased.
 
 ### BOOTSEL
 

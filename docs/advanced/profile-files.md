@@ -133,6 +133,10 @@ the old config back.
 padctl factory-reset --yes
 ```
 
+On the pad, the menu's **Factory reset** entry does the same: hold
+<kbd>S2</kbd> for 5 seconds on its page
+([the menu](../guide/menu.md#factory-reset)).
+
 The pad erases its config storage and restarts with the factory
 config. In the owner's round, the pad then had profile 1 only, the
 factory settings (brightness 67 %, the Xbox mode), and no presets.

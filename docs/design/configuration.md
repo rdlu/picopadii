@@ -762,7 +762,7 @@ model has these keys):
 
 | Key | Xbox / PS name | Action in a layer and the menu (owner, 2026-10-26) |
 |---|---|---|
-| S2 | Start / Options | confirm: on a layer's keys page it opens the menu; in the list it opens the entry; in an entry it keeps the choice; on BOOTSEL its hold of 2 s confirms |
+| S2 | Start / Options | confirm: on a layer's keys page it opens the menu; in the list it opens the entry; in an entry it keeps the choice; on BOOTSEL its hold of 2 s confirms; on Factory reset its hold of 5 s confirms |
 | A1 | Home / Guide / PS | exit, from any page, dropping a choice not kept |
 | S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); on a layer's keys page, out (or back to the menu, when the menu opened it) |
 | A2 | Capture / Touchpad | save: write the current settings to flash (a layer's keys page) |
@@ -777,12 +777,23 @@ because nothing saves to flash as a side effect: quick changes are RAM
 only until saved. BOOTSEL is only in the full menu, with a
 confirmation (a hold of S2 for 2 s).
 
-The factory reset is on the control channel only: `FactoryReset` with
-its confirm token (control channel §8.10), which `padctl factory-reset --yes` and
+The factory reset is on the control channel: `FactoryReset` with its
+confirm token (control channel §8.10), which `padctl factory-reset --yes` and
 gamepadii send. It erases the config storage, the XSM3 key material
-too, and the pad restarts with the factory config. **A menu entry for
-it is not built** (2026-11-05): the owner decides later whether to add
-one.
+too, and the pad restarts with the factory config.
+
+The full menu has a **Factory reset** entry too (owner, 2026-11-05: "Yes,
+with a hold to confirm"), before BOOTSEL. Its page says what the reset
+erases: every profile, the settings, the presets, the game slot and
+the XSM3 keys. Start held for 5 s confirms (`menu::FACTORY_RESET_HOLD_MS`;
+BOOTSEL's 2 s is too short for a step that erases the settings). A
+release before that, Back or Home does nothing. The layer stays open
+on core 0 (the neutral report) until the reset. Core 1 then runs the
+channel's path (`Service::factory_reset`): core 0's storage task
+formats the store one flash step at a time, so the 1 ms input path
+never waits for a whole erase. Then the pad resets with no hand-off,
+as after the channel's `FactoryReset`. If the format fails, the banner
+says "Factory reset / failed" and the pad runs on with its RAM config.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
 the defaults come from the model data). Decided 2026-10-25. They show

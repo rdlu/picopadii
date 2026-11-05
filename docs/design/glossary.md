@@ -181,7 +181,7 @@ alphabetic order.
 | default mode | The global `default_mode`: the input mode for a plug-in with no boot key and a profile with no mode. Factory: Xbox (XInput) (§7.4). |
 | default profile | The global `default_profile`: the profile slot that is active at plug-in. Factory: P1. padctl counts the slots from 0 (§7.1). |
 | default UF2 | `pad-rp-rp2040-m1.uf2`: the firmware for the RP2040 with no test feature. `mise run uf2:default` makes it. |
-| factory reset | The control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`): the pad erases its config storage and the XSM3 key material, and restarts with the factory config. The menu has no entry for it (§7.4). |
+| factory reset | The pad erases its config storage and the XSM3 key material, and restarts with the factory config. Two ways: the menu's Factory reset entry (Start held 5 s), or the control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`) (§7.4). |
 | flash backup | A copy of the whole flash, made with picotool in BOOTSEL (`mise run pad:backup`). It holds the firmware, the config and the XSM3 key material. Not a config backup (§8.12). |
 | Fn key | The key that opens the layers and the menu, and toggles turbo (`TURBO` on the S16). It sends nothing to the host (§7.4). |
 | Fn layer | What each key does while the Fn key is held, and the Fn tap: a part of the profile (its `shift` map and `fn_tap`) (§7.4). |

@@ -66,11 +66,19 @@ decision. Each line links to the section that has the details.
   `mise run host:udev` installs it; `tools/udev/check-rule.py` (a gate)
   fails on a missing or extra ID. gamepadii's `70-gamepadii.rules`
   covers the same USB IDs: one of the two is enough.
-- **No factory reset in the menu** (M5 cleanup). The factory reset is on
-  the control channel only (`padctl factory-reset --yes`). The design
-  page said that the full menu had one; it now says that the entry is
-  not built. The owner decides later whether to add it
+- **A factory reset in the menu, with a hold to confirm** (owner: "Yes,
+  with a hold to confirm"). The menu has the entry "Factory reset",
+  before BOOTSEL. Its page says what the reset erases: every profile,
+  the global settings, the presets, the game slot and the XSM3 keys.
+  Start held for 5 s confirms (BOOTSEL's 2 s is too short for a step
+  that erases the settings); a release before that does nothing. The
+  reset is the channel's `FactoryReset` path: core 1 asks core 0's
+  storage task to format the store, then the pad resets with no
+  hand-off. `padctl factory-reset --yes` stays the other way
   ([design §7.4](design/configuration.md#74-hotkeys-and-the-fn-key)).
+- **The firmware file comes from GitHub releases later** (owner: "GitHub
+  releases later"). Until then, the user builds it. The set-up page says
+  so ([guide, set-up](guide/set-up.md)).
 
 ## 2026-11-04
 
