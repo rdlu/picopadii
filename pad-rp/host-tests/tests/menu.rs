@@ -91,17 +91,16 @@ fn the_list() {
             Entry::Theme,
             Entry::DefaultMode,
             Entry::Save,
-            Entry::FactoryReset,
-            Entry::Bootsel,
-            Entry::About
+            Entry::About,
+            Entry::Maintenance
         ]
     );
     // Down, Up and the S16's second Up; around the ends.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
-    assert_eq!(l.menu.entry(&MODEL), Entry::About, "the last entry (2026-11-03)");
-    assert_eq!((l.menu.cursor, l.menu.top), (13, 9), "the list scrolls");
+    assert_eq!(l.menu.entry(&MODEL), Entry::Maintenance, "the last entry (2026-11-05)");
+    assert_eq!((l.menu.cursor, l.menu.top), (12, 8), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
@@ -143,8 +142,8 @@ fn back_from_a_menu_opened_directly_exits() {
 fn the_list_of_a_model_with_no_fn_key() {
     let ctx = Ctx { model: &S13, ..ctx() };
     let list = entries(&S13);
-    assert_eq!(list.len(), 16);
-    assert_eq!(list.last(), Some(&Entry::About));
+    assert_eq!(list.len(), 15);
+    assert_eq!(list.last(), Some(&Entry::Maintenance));
     assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Profiles]);
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
@@ -159,7 +158,7 @@ fn the_list_of_a_model_with_no_fn_key() {
     // The window: five lines (round 14), it follows the cursor down and up.
     l.open(Open::Menu, 0);
     let mut tops = vec![];
-    for _ in 0..16 {
+    for _ in 0..15 {
         l.press(keys::DOWN, &mut cfg, &ctx);
         tops.push((l.menu.cursor, l.menu.top));
     }
@@ -180,12 +179,11 @@ fn the_list_of_a_model_with_no_fn_key() {
             (12, 8),
             (13, 9),
             (14, 10),
-            (15, 11),
             (0, 0)
         ]
     );
     l.press(keys::UP, &mut cfg, &ctx);
-    assert_eq!((l.menu.cursor, l.menu.top), (15, 11));
+    assert_eq!((l.menu.cursor, l.menu.top), (14, 10));
     // Start on "User layer": that layer, which Back leaves for the menu.
     l.open(Open::Menu, 0);
     open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
@@ -725,12 +723,13 @@ fn a_preset_setting_is_kept() {
 #[test]
 fn bootsel_is_a_hold_of_start() {
     let (mut l, mut cfg) = menu();
-    presses(&mut l, &mut cfg, &[keys::UP, keys::UP, OK]);
+    // Up: Maintenance (the last entry); its submenu opens on BOOTSEL.
+    presses(&mut l, &mut cfg, &[keys::UP, OK, OK]);
     assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
     assert!(!l.holding());
     assert_eq!(l.menu_tick(0, true), Outcome::default());
     // Other keys: nothing.
-    presses(&mut l, &mut cfg, &[keys::LEFT, keys::RIGHT, keys::B1, SAVE]);
+    presses(&mut l, &mut cfg, &[keys::LEFT, keys::RIGHT, keys::UP, keys::DOWN, keys::B1, SAVE, keys::L1, keys::R1]);
     assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
     // Start down: the time starts at the next tick.
     presses(&mut l, &mut cfg, &[OK]);
@@ -751,11 +750,13 @@ fn bootsel_is_a_hold_of_start() {
     assert_eq!(l.menu_tick(7000, true), Outcome { bootsel: true, ..Outcome::default() });
     assert!(!l.is_open());
     assert!(!cfg.unsaved());
-    // Back goes back to the list, Home exits.
+    // Back goes back to the submenu (also while held), Home exits.
     let (mut l, mut cfg) = menu();
-    presses(&mut l, &mut cfg, &[keys::UP, OK, OK, BACK]);
-    assert_eq!(l.menu.page, MenuPage::List);
+    presses(&mut l, &mut cfg, &[keys::UP, OK, OK, OK, BACK]);
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 });
     assert_eq!(l.menu_tick(10_000, true), Outcome::default());
+    presses(&mut l, &mut cfg, &[OK]);
+    assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
     presses(&mut l, &mut cfg, &[OK]);
     assert!(press(&mut l, &mut cfg, EXIT).close);
     assert!(!l.holding());
@@ -777,7 +778,7 @@ fn a_confirms_and_b_l3_r3_go_back() {
     }
     for ok in [OK, keys::B1] {
         let (mut l, mut cfg) = menu();
-        presses(&mut l, &mut cfg, &[keys::UP; 9]);
+        presses(&mut l, &mut cfg, &[keys::UP; 8]);
         assert_eq!(l.menu.entry(&MODEL), Entry::Leds, "the thumb Up moves up");
         presses(&mut l, &mut cfg, &[ok]);
         assert!(matches!(l.menu.page, MenuPage::Leds { .. }), "{ok:?}");

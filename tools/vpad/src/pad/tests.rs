@@ -218,9 +218,13 @@ fn the_menu_factory_reset_erases_the_store() {
     block_on(run.pad.svc.save_local(&mut run.pad.cfg, &run.pad.env, &mut run.pad.flash, false)).unwrap();
     assert!(!run.pad.config().unsaved());
     assert_ne!(factory, 20);
-    // The menu (Fn held 3 s), Up three times: Factory reset; Start opens it.
+    // The menu (Fn held 3 s), Up once: Maintenance (owner, 2026-11-05);
+    // Start opens its submenu on BOOTSEL, Down: Factory reset; Start
+    // opens it.
     run.play("key-fn@3100ms,none@100ms");
-    run.play("key-up@50ms,none@50ms,key-up@50ms,none@50ms,key-up@50ms,none@50ms,key-s2@50ms,none@100ms");
+    run.play("key-up@50ms,none@50ms,key-s2@50ms,none@50ms");
+    assert_eq!(run.pad.layer.menu.page, menu::MenuPage::Maintenance { at: 0 });
+    run.play("key-down@50ms,none@50ms,key-s2@50ms,none@100ms");
     assert_eq!(run.pad.layer.menu.page, menu::MenuPage::FactoryReset { hold: menu::Hold::Idle });
     // Start held 4.5 s, then let go: nothing.
     run.play("key-s2@4500ms,none@100ms");

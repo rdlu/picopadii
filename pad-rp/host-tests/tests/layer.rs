@@ -511,9 +511,10 @@ fn the_idle_close() {
     // Start held on BOOTSEL: no idle close; its release counts as a key.
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
-    // Up twice: past About, the last entry (2026-11-03).
+    // Up once: Maintenance, the last entry (2026-11-05); its submenu
+    // opens on BOOTSEL.
     press(&mut l, &mut cfg, keys::UP);
-    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, OK);
     press(&mut l, &mut cfg, OK);
     press(&mut l, &mut cfg, OK);
     assert!(l.holding());

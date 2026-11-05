@@ -372,9 +372,8 @@ pub fn draw_menu<D: Canvas>(
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
-        Item { icon: &pad_screen::icons::WARN, label: "Factory reset", value: "" },
-        Item { icon: &CHIP, label: "BOOTSEL", value: "" },
         Item { icon: &pad_screen::icons::INFO, label: "About", value: "" },
+        Item { icon: &pad_screen::icons::WRENCH, label: "Maintenance", value: "" },
     ]);
     let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
     assert!(fits, "{}: the menu list does not fit", theme.id);
@@ -696,6 +695,19 @@ pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> 
     };
     let shown = pad_screen::draw_crash_page(target, &theme, &r)?;
     assert!(shown.fits, "{}: the crash page does not fit", theme.id);
+    Ok(())
+}
+
+/// The Maintenance submenu (owner, 2026-11-05), `cursor` on its line
+/// (0 BOOTSEL, 1 Factory reset): pad-rp's `menu::MAINTENANCE`.
+pub fn draw_menu_maintenance<D: Canvas>(target: &mut D, theme: Theme, cursor: usize) -> Result<(), D::Error> {
+    let items = [
+        Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+        Item { icon: &pad_screen::icons::WARN, label: "Factory reset", value: "" },
+    ];
+    let t = title(&pad_screen::icons::WRENCH_BAR, "Maintenance");
+    let fits = pad_screen::draw_titled_menu_list(target, &theme, t, &items, cursor, 0)?;
+    assert!(fits, "{}: the Maintenance submenu does not fit", theme.id);
     Ok(())
 }
 

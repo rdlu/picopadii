@@ -83,7 +83,7 @@ use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
     MOON_BAR, PAD, PAD_BAR, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN,
-    SUN_BAR, USER, USER_BAR, WARN, WARN_BAR,
+    SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
 };
 use pad_screen::{
     FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
@@ -550,35 +550,42 @@ impl Main {
             let _ = Self::draw_value_list(fb, &shown, lv.menu.page, of, at, pick, unsaved);
             return;
         }
+        // A line of the list or of the Maintenance submenu: the entry's
+        // icon, its label, its value now.
+        let (led, rate) = (menu::brightness_text(brightness), menu::rate_text(lv.turbo_rate));
+        let item = |e: Entry| -> Item {
+            let (icon, value): (&'static Icon, &str) = match e {
+                Entry::Layer(Which::Quick) => (&QUICK, ""),
+                Entry::Layer(Which::User) => (&USER, ""),
+                Entry::Layer(Which::Profiles) | Entry::Profiles => (&PROFILES, layer::slot_label(lv.slot)),
+                Entry::InputMode => (&PAD, self.mode.name()),
+                Entry::Socd => (&SOCD, menu::socd_label(lv.settings.socd)),
+                Entry::Dpad => (&DPAD, menu::dpad_label(lv.settings.dpad_mode)),
+                Entry::Turbo => (&BOLT, rate.as_str()),
+                Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
+                Entry::DefaultMode => (&PAD, lv.default_mode.name()),
+                Entry::Leds => (&SUN, led.as_str()),
+                Entry::Rumble => (&RUMBLE, menu::rumble_value(lv.rumble)),
+                Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
+                Entry::Save => (&SAVE, ""),
+                Entry::FactoryReset => (&WARN, ""),
+                Entry::Bootsel => (&CHIP, ""),
+                Entry::About => (&INFO, ""),
+                Entry::Maintenance => (&WRENCH, ""),
+            };
+            Item { icon, label: e.label(), value }
+        };
         let ok = match lv.menu.page {
             MenuPage::List => {
-                let led = menu::brightness_text(brightness);
-                let rate = menu::rate_text(lv.turbo_rate);
-                let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 16> = heapless::Vec::new();
-                for e in list {
-                    let (icon, value): (&'static Icon, &str) = match e {
-                        Entry::Layer(Which::Quick) => (&QUICK, ""),
-                        Entry::Layer(Which::User) => (&USER, ""),
-                        Entry::Layer(Which::Profiles) | Entry::Profiles => (&PROFILES, layer::slot_label(lv.slot)),
-                        Entry::InputMode => (&PAD, self.mode.name()),
-                        Entry::Socd => (&SOCD, menu::socd_label(lv.settings.socd)),
-                        Entry::Dpad => (&DPAD, menu::dpad_label(lv.settings.dpad_mode)),
-                        Entry::Turbo => (&BOLT, rate.as_str()),
-                        Entry::Theme => (&DISPLAY, theme_name(self.style.theme)),
-                        Entry::DefaultMode => (&PAD, lv.default_mode.name()),
-                        Entry::Leds => (&SUN, led.as_str()),
-                        Entry::Rumble => (&RUMBLE, menu::rumble_value(lv.rumble)),
-                        Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
-                        Entry::Save => (&SAVE, ""),
-                        Entry::FactoryReset => (&WARN, ""),
-                        Entry::Bootsel => (&CHIP, ""),
-                        Entry::About => (&INFO, ""),
-                    };
-                    let _ = items.push(Item { icon, label: e.label(), value });
-                }
+                let items: heapless::Vec<Item, 16> = menu::entries(&board::MODEL).iter().map(|e| item(*e)).collect();
                 let (cursor, top) = (usize::from(lv.menu.cursor), usize::from(lv.menu.top));
                 pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
+            }
+            // The submenu (owner, 2026-11-05): two lines, no scroll.
+            MenuPage::Maintenance { at } => {
+                let items = menu::MAINTENANCE.map(item);
+                let title = title(&WRENCH_BAR, "Maintenance");
+                pad_screen::draw_titled_menu_list(fb, theme, title, &items, usize::from(at), 0)
             }
             MenuPage::Profiles { at, top } => {
                 // "P3 Tekken"; an empty slot "P5" tagged "empty".

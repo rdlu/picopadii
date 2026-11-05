@@ -292,7 +292,8 @@ fn on(l: &Layer) -> Entry {
 }
 
 /// L1/R1 on an entry's page: the previous and next entry's page, around,
-/// Save skipped; the list's cursor follows.
+/// Save and Maintenance (a submenu, 2026-11-05) skipped; the list's
+/// cursor follows.
 #[test]
 fn l1_r1_change_the_group() {
     let (mut l, mut cfg) = page_of(Entry::Leds);
@@ -308,8 +309,6 @@ fn l1_r1_change_the_group() {
             Entry::Zen,
             Entry::Theme,
             Entry::DefaultMode,
-            Entry::FactoryReset,
-            Entry::Bootsel,
             Entry::About,
             Entry::Profiles,
             Entry::InputMode,
@@ -318,10 +317,11 @@ fn l1_r1_change_the_group() {
             Entry::Turbo,
             Entry::Leds,
             Entry::Rumble,
+            Entry::Zen,
         ]
     );
     // L1: back; the page opens on the settings now.
-    presses(&mut l, &mut cfg, &[keys::L1, keys::L1]);
+    presses(&mut l, &mut cfg, &[keys::L1, keys::L1, keys::L1]);
     assert_eq!(on(&l), Entry::Turbo);
     assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 });
     // Back: the list, on that entry.
@@ -349,7 +349,8 @@ fn l1_r1_drop_a_choice_not_kept() {
 }
 
 /// A model with no Fn key: the layers' entries have no page; L1 from
-/// Profiles goes around to About (the last entry), then to BOOTSEL.
+/// Profiles goes around to About (past Maintenance, the last entry),
+/// then to Default mode (past Save).
 #[test]
 fn l1_r1_skip_the_layers() {
     let ctx = Ctx { model: &S13, ..ctx() };
@@ -364,7 +365,7 @@ fn l1_r1_skip_the_layers() {
     assert_eq!((l.page, l.menu.entry(&S13)), (Some(Page::Menu), Entry::About));
     assert_eq!(l.menu.page, MenuPage::About { top: 0 });
     l.press(keys::L1, &mut cfg, &ctx);
-    assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
+    assert_eq!(l.menu.entry(&S13), Entry::DefaultMode);
     l.press(keys::R1, &mut cfg, &ctx);
     l.press(keys::R1, &mut cfg, &ctx);
     assert_eq!(l.menu.entry(&S13), Entry::Profiles);

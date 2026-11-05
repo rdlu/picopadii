@@ -59,7 +59,7 @@ pub use keys::KeyState;
 pub use menu::about::{About, AboutShown, Credit, draw_about_page};
 pub use menu::{
     Item, Level, Part, Row, ValueRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list, draw_theme_page,
-    draw_value_page, draw_warning_hold_page, value_page_font,
+    draw_titled_menu_list, draw_value_page, draw_warning_hold_page, value_page_font,
 };
 pub use names::Names;
 pub use screen::{IconText, KeyLook, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};

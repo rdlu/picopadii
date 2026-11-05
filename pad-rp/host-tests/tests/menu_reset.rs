@@ -1,9 +1,13 @@
 //! The menu's factory reset (owner, 2026-11-05: "Yes, with a hold to
-//! confirm"; `pad-rp/src/menu.rs`): Start held for
+//! confirm"; `pad-rp/src/menu.rs`) in the Maintenance submenu (owner,
+//! 2026-11-05: "factory reset should not be so easy to access";
+//! `pad-rp/src/menu/maintenance.rs`): Start held for
 //! `FACTORY_RESET_HOLD_MS` asks the config service for the reset, once;
-//! a release before that, Back and Home do nothing to the config.
+//! a release before that, Back and Home do nothing to the config. Back
+//! walks out one level at a time.
 
 use pad_boards::haute42_cosmox::S13;
+use pad_boards::{KeyId, Model};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -17,16 +21,23 @@ fn ctx() -> Ctx<'static> {
     Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 1, zen: Calm::Normal, about_last: u8::MAX }
 }
 
-/// The menu opened by the Fn hold, on the Factory reset page.
-fn reset_page() -> (Layer, Config) {
+/// The menu opened by the Fn hold, on the Maintenance submenu.
+fn submenu() -> (Layer, Config) {
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
     l.open(Open::Menu, 0);
-    // Up three times: About, BOOTSEL, Factory reset.
-    for _ in 0..3 {
-        assert_eq!(l.press(keys::UP, &mut cfg, &ctx()), Outcome::default());
-    }
-    assert_eq!(l.menu.entry(&MODEL), Entry::FactoryReset);
+    // Up once: Maintenance, the last entry.
+    assert_eq!(l.press(keys::UP, &mut cfg, &ctx()), Outcome::default());
+    assert_eq!(l.menu.entry(&MODEL), Entry::Maintenance);
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 });
+    (l, cfg)
+}
+
+/// The menu on the Factory reset page: the submenu, Down, Start.
+fn reset_page() -> (Layer, Config) {
+    let (mut l, mut cfg) = submenu();
+    assert_eq!(l.press(keys::DOWN, &mut cfg, &ctx()), Outcome::default());
     assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
     assert_eq!(l.menu.page, MenuPage::FactoryReset { hold: Hold::Idle });
     (l, cfg)
@@ -36,20 +47,93 @@ fn reset() -> Outcome {
     Outcome { factory_reset: true, close: true, ..Outcome::default() }
 }
 
-/// The entry sits before BOOTSEL, with or without the layers' entries,
-/// and its hold is longer than BOOTSEL's.
+/// The list ends with Maintenance, with or without the layers'
+/// entries; BOOTSEL and Factory reset are only in its submenu, BOOTSEL
+/// first. The reset's hold is longer than BOOTSEL's.
 #[test]
-fn the_entry_is_before_bootsel() {
+fn the_entries_are_in_the_submenu() {
     for model in [&MODEL, &S13] {
         let list = entries(model);
-        let at = list.iter().position(|e| *e == Entry::FactoryReset).unwrap();
-        assert_eq!(list[at + 1], Entry::Bootsel, "{}", model.id);
-        assert_eq!(list[at - 1], Entry::Save, "{}", model.id);
+        assert_eq!(list.last(), Some(&Entry::Maintenance), "{}", model.id);
+        assert!(!list.contains(&Entry::FactoryReset) && !list.contains(&Entry::Bootsel), "{}", model.id);
     }
+    assert_eq!(MAINTENANCE, [Entry::Bootsel, Entry::FactoryReset]);
+    assert_eq!(Entry::Maintenance.label(), "Maintenance");
     assert_eq!(Entry::FactoryReset.label(), "Factory reset");
     assert_eq!(FACTORY_RESET_HOLD_MS, 5000);
     const { assert!(FACTORY_RESET_HOLD_MS > BOOTSEL_HOLD_MS) };
     assert_eq!(FACTORY_RESET_HOLD_TEXT.trim_end(), "Hold Start 5 s");
+}
+
+/// The submenu opens with Start, A or Right, on BOOTSEL. Up/Down move
+/// around its two lines, L2/R2 go to the ends; Start, A or Right opens
+/// the line's page. Nothing changes the config.
+#[test]
+fn the_submenu_opens_and_moves() {
+    for open in [OK, keys::B1, keys::RIGHT] {
+        let mut l = Layer::new();
+        let mut cfg = Config::factory(&MODEL);
+        l.open(Open::Menu, 0);
+        l.press(keys::UP, &mut cfg, &ctx());
+        assert_eq!(l.press(open, &mut cfg, &ctx()), Outcome::default(), "{open:?}");
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 }, "{open:?}");
+    }
+    let (mut l, mut cfg) = submenu();
+    let mut at = vec![];
+    for k in [keys::DOWN, keys::DOWN, keys::UP, keys::UP2, keys::R2, keys::R2, keys::L2] {
+        assert_eq!(l.press(k, &mut cfg, &ctx()), Outcome::default(), "{k:?}");
+        let MenuPage::Maintenance { at: a } = l.menu.page else { panic!("{:?}", l.menu.page) };
+        at.push(a);
+    }
+    assert_eq!(at, [1, 0, 1, 0, 1, 1, 0]);
+    // L1/R1, Left, Save: nothing.
+    for k in [keys::L1, keys::R1, keys::LEFT, SAVE] {
+        assert_eq!(l.press(k, &mut cfg, &ctx()), Outcome::default(), "{k:?}");
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 }, "{k:?}");
+    }
+    for (open, down, page) in [
+        (OK, false, MenuPage::Bootsel { hold: Hold::Idle }),
+        (keys::B1, true, MenuPage::FactoryReset { hold: Hold::Idle }),
+        (keys::RIGHT, true, MenuPage::FactoryReset { hold: Hold::Idle }),
+    ] {
+        let (mut l, mut cfg) = submenu();
+        if down {
+            l.press(keys::DOWN, &mut cfg, &ctx());
+        }
+        assert_eq!(l.press(open, &mut cfg, &ctx()), Outcome::default());
+        assert_eq!(l.menu.page, page, "{open:?}");
+    }
+    assert!(!cfg.unsaved());
+}
+
+/// Back walks out one level at a time: the entry's page goes back to
+/// the submenu on that line, the submenu to the list on Maintenance,
+/// the list out (the menu was the entry point). Each back key does so.
+#[test]
+fn back_walks_out_level_by_level() {
+    for back in [BACK, keys::B2, keys::L3, keys::R3, keys::L3B] {
+        let (mut l, mut cfg) = reset_page();
+        assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 1 }, "{back:?}");
+        assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
+        assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Maintenance), "{back:?}");
+        assert!(l.press(back, &mut cfg, &ctx()).close, "{back:?}");
+        assert!(!l.is_open());
+        // From BOOTSEL: the submenu on its line.
+        let (mut l, mut cfg) = submenu();
+        l.press(OK, &mut cfg, &ctx());
+        l.press(back, &mut cfg, &ctx());
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 }, "{back:?}");
+    }
+    // Home exits from each level.
+    for depth in 0..3 {
+        let (mut l, mut cfg) = reset_page();
+        for _ in 0..depth {
+            l.press(BACK, &mut cfg, &ctx());
+        }
+        assert!(l.press(EXIT, &mut cfg, &ctx()).close, "{depth}");
+        assert!(!l.is_open());
+    }
 }
 
 /// The reset comes only after the full hold, once; a release before
@@ -108,22 +192,17 @@ fn only_the_hold_asks_for_the_reset() {
     assert!(!l.idle(1_000_000).factory_reset);
 }
 
-/// Back goes back to the list (also while Start is held), Home exits;
-/// both end the hold, and no reset comes after.
+/// Back while Start is held ends the hold: no reset comes after.
 #[test]
-fn back_and_home_leave() {
+fn back_and_home_end_the_hold() {
     for back in [BACK, keys::B2, keys::L3, keys::R3] {
         let (mut l, mut cfg) = reset_page();
-        assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
-        assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::FactoryReset));
-        // Start held, then Back.
-        l.press(OK, &mut cfg, &ctx());
         l.press(OK, &mut cfg, &ctx());
         l.menu_tick(0, true);
         assert!(l.holding());
         assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
         assert!(!l.holding());
-        assert_eq!(l.menu.page, MenuPage::List);
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 1 });
         assert_eq!(l.menu_tick(FACTORY_RESET_HOLD_MS * 2, true), Outcome::default());
         assert!(!cfg.unsaved());
     }
@@ -134,17 +213,74 @@ fn back_and_home_leave() {
     assert_eq!(l.menu_tick(FACTORY_RESET_HOLD_MS * 2, true), Outcome::default());
 }
 
-/// L1/R1 go to the neighbours' pages, and from them back to this one
-/// with no hold.
+/// L1/R1 do nothing on the submenu's pages; from the settings' pages
+/// they skip Maintenance, so they never reach BOOTSEL or the reset.
 #[test]
-fn l1_r1_pass_through_it() {
+fn l1_r1_stay_out_of_the_submenu() {
     let (mut l, mut cfg) = reset_page();
-    l.press(keys::R1, &mut cfg, &ctx());
-    assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
-    l.press(keys::L1, &mut cfg, &ctx());
+    for k in [keys::L1, keys::R1] {
+        l.press(k, &mut cfg, &ctx());
+        assert_eq!(l.menu.page, MenuPage::FactoryReset { hold: Hold::Idle }, "{k:?}");
+    }
+    let mut l = Layer::new();
+    l.open(Open::Menu, 0);
+    l.press(OK, &mut cfg, &ctx());
+    for k in [keys::R1, keys::L1] {
+        for _ in 0..2 * entries(&MODEL).len() {
+            l.press(k, &mut cfg, &ctx());
+            assert!(!l.menu.page.in_maintenance(), "{k:?} {:?}", l.menu.page);
+        }
+    }
+}
+
+/// Every key of `model`, and the menu's keys that it may not have.
+fn all_keys(model: &Model) -> Vec<KeyId> {
+    let mut v: Vec<KeyId> = model.keys.iter().map(|k| k.id).collect();
+    v.extend([OK, BACK, EXIT, SAVE, keys::UP, keys::UP2, keys::DOWN, keys::LEFT, keys::RIGHT, keys::L1, keys::R1]);
+    v.extend([keys::L2, keys::R2, keys::B1, keys::B2, keys::L3, keys::R3, keys::L3B]);
+    v
+}
+
+/// The owner (2026-11-05): "factory reset should not be so easy to
+/// access". From the list, at any cursor, and from any page of an entry
+/// on the list, no one key press and no two key presses reach the
+/// reset's page or the reset (with or without the layers' entries).
+#[test]
+fn no_two_presses_from_the_list_reach_the_reset() {
+    for model in [&MODEL, &S13] {
+        let c = Ctx { model, ..ctx() };
+        let all = all_keys(model);
+        let mut starts = vec![];
+        for cursor in 0..entries(model).len() {
+            let mut l = Layer::new();
+            l.open(Open::Menu, 0);
+            for _ in 0..cursor {
+                l.press(keys::DOWN, &mut Config::factory(&MODEL), &c);
+            }
+            starts.push(l);
+            // The entry's page (or layer), if the entry is not Maintenance.
+            if l.menu.entry(model) != Entry::Maintenance {
+                l.press(OK, &mut Config::factory(&MODEL), &c);
+                starts.push(l);
+            }
+        }
+        for start in starts {
+            for &a in &all {
+                for &b in &all {
+                    let (mut l, mut cfg) = (start, Config::factory(&MODEL));
+                    for k in [a, b] {
+                        let out = l.press(k, &mut cfg, &c);
+                        let who = format!("{} {:?} {a:?} {b:?}", model.id, start.menu);
+                        assert!(!out.factory_reset, "{who}");
+                        assert!(!matches!(l.menu.page, MenuPage::FactoryReset { .. }), "{who}");
+                    }
+                }
+            }
+        }
+    }
+    // The shortest way: Up, Start (the submenu), Down, Start: four keys.
+    let (l, _) = reset_page();
     assert_eq!(l.menu.page, MenuPage::FactoryReset { hold: Hold::Idle });
-    l.press(keys::L1, &mut cfg, &ctx());
-    assert_eq!(l.menu.entry(&MODEL), Entry::DefaultMode, "Save has no page");
 }
 
 /// The banners of the reset.

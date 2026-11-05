@@ -937,7 +937,7 @@ pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a Ba
 
 /// Every title a layer's or the menu's bar shows (the firmware's screen): the
 /// layers, the input mode picker, the menu and its pages.
-pub const TITLES: [&str; 15] = [
+pub const TITLES: [&str; 16] = [
     "Menu",
     "Quick settings",
     "User layer",
@@ -951,6 +951,8 @@ pub const TITLES: [&str; 15] = [
     "Default mode",
     "Save",
     "BOOTSEL",
+    // The Maintenance submenu (owner, 2026-11-05).
+    "Maintenance",
     // The LEDs page's value lists (owner, 2026-10-28).
     "Effect",
     "Colours",

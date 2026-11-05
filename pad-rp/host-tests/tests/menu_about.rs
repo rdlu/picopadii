@@ -1,5 +1,5 @@
 //! The menu's About page (owner, 2026-11-03; `pad-rp/src/menu.rs`,
-//! `pad-rp/src/about.rs`): the last entry, read-only, the rows scroll
+//! `pad-rp/src/about.rs`): before Maintenance at the end, read-only, the rows scroll
 //! and stop at the ends; the libraries on the page match Cargo.lock.
 
 #[path = "../../src/about.rs"]
@@ -32,6 +32,8 @@ fn top(l: &Layer) -> u8 {
 fn about_page(cfg: &mut Config, c: &Ctx) -> Layer {
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
+    // Up twice: past Maintenance, the last entry (2026-11-05).
+    l.press(keys::UP, cfg, c);
     l.press(keys::UP, cfg, c);
     assert_eq!(l.menu.entry(&MODEL), Entry::About);
     assert_eq!(l.press(OK, cfg, c), Outcome::default());
@@ -39,12 +41,15 @@ fn about_page(cfg: &mut Config, c: &Ctx) -> Layer {
     l
 }
 
+/// About is after Save, before Maintenance (owner, 2026-11-05: the
+/// submenu at the end).
 #[test]
-fn about_is_the_last_entry() {
+fn about_is_before_maintenance() {
     for model in [&MODEL, &S13] {
         let list = entries(model);
-        assert_eq!(list.last(), Some(&Entry::About), "{}", model.id);
-        assert_eq!(list[list.len() - 2], Entry::Bootsel, "{}", model.id);
+        assert_eq!(list[list.len() - 2], Entry::About, "{}", model.id);
+        assert_eq!(list[list.len() - 3], Entry::Save, "{}", model.id);
+        assert_eq!(list.last(), Some(&Entry::Maintenance), "{}", model.id);
     }
     assert_eq!(Entry::About.label(), "About");
 }

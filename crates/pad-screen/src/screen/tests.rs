@@ -508,7 +508,7 @@ fn the_unsaved_icon_is_in_the_bar() {
 
 /// Every title a bar shows, with its icon (the firmware's screen): the
 /// layers, the menu and its pages, and the main screen's profile.
-pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 16] = {
+pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 17] = {
     use crate::icons::*;
     [
         ("Menu", Some(&MENU_BAR)),
@@ -524,6 +524,7 @@ pub(crate) const BAR_TITLES: [(&str, Option<&BarIcon>); 16] = {
         ("Default mode", Some(&PAD_BAR)),
         ("Save", Some(&UNSAVED_BAR)),
         ("BOOTSEL", Some(&CHIP_BAR)),
+        ("Maintenance", Some(&WRENCH_BAR)),
         ("Effect", Some(&SUN_BAR)),
         ("Colours", Some(&SUN_BAR)),
         ("P1 Tekken", None),

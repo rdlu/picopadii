@@ -16,7 +16,8 @@
 //! (the unsaved icon and the pending-mode mark); for the menu (M2 part
 //! G), `overview-menu.png` (each page with the theme's own bar: the
 //! list, the Theme page, the default mode list, the LEDs page with each
-//! row selected, BOOTSEL, the factory reset), `overview-menu-pages.png` (the same with the
+//! row selected, the Maintenance submenu, BOOTSEL, the factory reset),
+//! `overview-menu-pages.png` (the same with the
 //! other bar), `overview-menu-s13.png` (the list of a model with no
 //! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
@@ -462,6 +463,11 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     "A on Theme: the list".into(),
                 ),
                 (
+                    "menu-maintenance",
+                    render(|m| screen::draw_menu_maintenance(m, theme, 0).unwrap()),
+                    "Maintenance: the submenu".into(),
+                ),
+                (
                     "menu-bootsel",
                     render(|m| screen::draw_menu_bootsel(m, theme).unwrap()),
                     "BOOTSEL, Start held 1 s".into(),
@@ -522,7 +528,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
         for (name, t, cursor, top, label) in [
             ("menu-s13", theme, 0, 0, format!("{}: menu with no Fn key", theme.id)),
-            ("menu-s13-scrolled", theme, 10, 7, "scrolled to the end".into()),
+            ("menu-s13-scrolled", theme, 14, 10, "scrolled to the end".into()),
             ("menu-s13-otherbar", other, 3, 0, "the other bar".into()),
         ] {
             let m = render(|m| screen::draw_menu(m, t, cursor, top, false, true).unwrap());

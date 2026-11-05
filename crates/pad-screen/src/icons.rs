@@ -9,7 +9,8 @@
 //! the profiles, ≡ in the menu's bar): 8 × 8 in the menu's list, and as
 //! a [`BarIcon`] left of the title in the bar of its which-key page or
 //! menu page (round 13); the Rumble page's icon and the dim warning
-//! (owner, 2026-10-29).
+//! (owner, 2026-10-29); the wrench of the menu's Maintenance entry
+//! (owner, 2026-11-05).
 //!
 //! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
 //! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E7 (the
@@ -303,8 +304,21 @@ pub const INFO_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// A wrench, 6 × 7, drawn by hand (owner, 2026-11-05: the menu's
+/// Maintenance entry, the rare entries BOOTSEL and Factory reset): an
+/// open jaw on a handle that goes down to the left.
+pub const WRENCH: Icon =
+    icon(["....#.#.", "....#.#.", "....###.", "...###..", "..###...", ".###....", ".##.....", "........"]);
+/// The Maintenance page's bar: [`WRENCH`]'s 6 × 7, and a 5 × 5 redraw.
+pub const WRENCH_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(6, &["...#.#", "...#.#", "...###", "..###.", ".###..", "###...", "##...."]),
+        mark(5, &["..#.#", "..###", ".###.", "###..", "##..."]),
+    ],
+};
+
 /// Every bar icon, for the tests and the previews.
-pub const BAR_ICONS: [BarIcon; 16] = [
+pub const BAR_ICONS: [BarIcon; 17] = [
     MENU_BAR,
     QUICK_BAR,
     USER_BAR,
@@ -321,6 +335,7 @@ pub const BAR_ICONS: [BarIcon; 16] = [
     RUMBLE_BAR,
     WARN_BAR,
     INFO_BAR,
+    WRENCH_BAR,
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
@@ -374,9 +389,20 @@ mod tests {
         assert_eq!(WARN[7], 0);
     }
 
+    /// The Maintenance entry's icon is the 6 × 7 mark of its page's bar,
+    /// one column to the right.
+    #[test]
+    fn the_wrench_icon_is_the_bar_mark() {
+        let m = &WRENCH_BAR.marks[0];
+        for (y, row) in WRENCH.iter().enumerate().take(7) {
+            assert_eq!(u16::from(*row) << 9, m.rows[y], "row {y}");
+        }
+        assert_eq!(WRENCH[7], 0);
+    }
+
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE, WARN] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE, WARN, WRENCH] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.

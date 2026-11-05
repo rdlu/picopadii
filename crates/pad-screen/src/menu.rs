@@ -8,6 +8,9 @@
 //!   fits. The selected entry is framed (1 px, 1 px away from the ink: the
 //!   history's held mark; inverted text did not read well in the 3 × 5
 //!   font).
+//! - **A submenu** ([`draw_titled_menu_list`], owner, 2026-11-05): the
+//!   list's lines under the submenu's own icon and title: the
+//!   Maintenance entry's BOOTSEL and Factory reset.
 //! - **A list page** ([`draw_list_page`]): the default mode list, the
 //!   profiles, the input mode, SOCD and D-pad lists. The same bar and frame; a check before the
 //!   current choice, a tag at the right (`now`), an optional line of
@@ -307,9 +310,23 @@ pub fn draw_menu_list<D: Canvas>(
     cursor: usize,
     top: usize,
 ) -> Result<bool, D::Error> {
-    target.clear(BinaryColor::Off)?;
     // ≡ before the title (owner, 2026-10-26), as tall as the letters allow.
     let title = Title::new(Some(&icons::MENU_BAR), title, unsaved);
+    draw_titled_menu_list(target, theme, title, items, cursor, top)
+}
+
+/// [`draw_menu_list`] with its own [`Title`]: a submenu (owner,
+/// 2026-11-05: the Maintenance entry's list, its icon left of its
+/// title). Returns false if it does not fit.
+pub fn draw_titled_menu_list<D: Canvas>(
+    target: &mut D,
+    theme: &Theme,
+    title: Title,
+    items: &[Item],
+    cursor: usize,
+    top: usize,
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
     draw_title_bar(target, theme, title)?;
     let l = list_layout(theme, items);
     let (top, shown) = window(items.len(), VISIBLE, cursor, top);
@@ -1096,7 +1113,8 @@ pub(crate) mod tests {
             Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
             Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
             Item { icon: &SAVE, label: "Save", value: "" },
-            Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+            Item { icon: &crate::icons::INFO, label: "About", value: "" },
+            Item { icon: &crate::icons::WRENCH, label: "Maintenance", value: "" },
         ]);
         v
     }
@@ -1303,6 +1321,33 @@ pub(crate) mod tests {
         }
     }
 
+    /// The Maintenance submenu's lines (the firmware's
+    /// `menu::MAINTENANCE`, owner, 2026-11-05).
+    fn maintenance_items() -> [Item<'static>; 2] {
+        [
+            Item { icon: &CHIP, label: "BOOTSEL", value: "" },
+            Item { icon: &crate::icons::WARN, label: "Factory reset", value: "" },
+        ]
+    }
+
+    /// The Maintenance submenu (owner, 2026-11-05) fits in every theme,
+    /// either bar, at each cursor, its frame on the selected line, under
+    /// its own title with the wrench and the unsaved floppy.
+    #[test]
+    fn the_maintenance_list_fits_in_every_theme() {
+        let items = maintenance_items();
+        for theme in each_theme() {
+            for cursor in 0..items.len() {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {} {cursor}", theme.id, theme.inverted_bar);
+                let title = Title::new(Some(&crate::icons::WRENCH_BAR), "Maintenance", true);
+                assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, cursor, 0).unwrap(), "{who}");
+                let l = list_layout(&theme, &items);
+                assert_frame(&fb, &theme, l.first + cursor as i32 * l.pitch, l.content, WIDTH, &who);
+            }
+        }
+    }
+
     #[test]
     fn the_hold_page_fits_in_every_theme() {
         let back = [Part::Text("Back to leave")];
@@ -1350,7 +1395,7 @@ pub(crate) mod tests {
             let bar_h = title_bar_h(&theme);
             assert!(bar_h < crate::screen::bar_metrics(theme.bar).0, "{}", theme.id);
             type Draw<'a> = &'a dyn Fn(&mut FrameBuffer);
-            let pages: [(&str, Draw); 7] = [
+            let pages: [(&str, Draw); 8] = [
                 ("list", &|fb| {
                     draw_menu_list(fb, &theme, "Menu", true, &full_items(true), 0, 0).unwrap();
                 }),
@@ -1378,6 +1423,10 @@ pub(crate) mod tests {
                 ("bootsel", &|fb| {
                     let t = icon(&crate::icons::CHIP_BAR, "BOOTSEL");
                     draw_hold_page(fb, &theme, t, "Hold Start 2 s", None, &[Part::Text("Back to leave")]).unwrap();
+                }),
+                ("maintenance", &|fb| {
+                    let t = icon(&crate::icons::WRENCH_BAR, "Maintenance");
+                    draw_titled_menu_list(fb, &theme, t, &maintenance_items(), 1, 0).unwrap();
                 }),
             ];
             for (name, draw) in pages {
