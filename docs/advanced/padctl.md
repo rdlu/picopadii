@@ -9,6 +9,8 @@ keywords: [padctl, command line, udev, uaccess, usbfs, EP0, control channel, set
 settings of the pad over USB, while the pad runs and while you play. It
 sends its requests on the USB control endpoint (EP0), so the kernel
 driver of the pad (xpad, usbhid) stays bound. You need no other program.
+GP2040-CE has no tool of this kind: see
+[what picopadii adds](../guide/what-picopadii-adds.md#settings-from-a-program-while-you-play).
 
 padctl runs on **Linux**. It uses usbfs, the USB device files of Linux
 (`/dev/bus/usb/BBB/DDD`). On Windows, the configuration program

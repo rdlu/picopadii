@@ -51,6 +51,42 @@ written, and the owner's read of them is next. See the
 
 <div class="hx:mt-12"></div>
 
+{{< hextra/hero-section >}}What picopadii adds{{< /hextra/hero-section >}}
+
+<div class="hx:mt-6"></div>
+
+{{< hextra/feature-grid >}}
+  {{< hextra/feature-card
+    title="Rumble as light"
+    icon="lightning-bolt"
+    subtitle="The pad has no motor, so the keys show the rumble of the game: blink, fire, lightning, earthquake and more, in a colour that you pick. Each profile has its own."
+    link="guide/leds/#rumble"
+  >}}
+  {{< hextra/feature-card
+    title="Profiles with keys and lights"
+    icon="collection"
+    subtitle="16 profiles. Each one holds the key map, turbo and the Fn layer, and also the LED effect, the key colours and the rumble lights. One switch changes all of them."
+    link="guide/profiles/"
+  >}}
+  {{< hextra/feature-card
+    title="Settings from a program, while you play"
+    icon="switch-horizontal"
+    subtitle="padctl, gamepadii or your own program reads and changes the settings over USB at any time. The pad stays a controller. A game launcher can put a profile for one game."
+    link="advanced/padctl/"
+  >}}
+{{< /hextra/feature-grid >}}
+
+<div class="hx:mt-6"></div>
+
+<div class="content pp-status">
+
+Do you know GP2040-CE? See [what picopadii adds](guide/what-picopadii-adds.md):
+each difference, checked against the GP2040-CE source.
+
+</div>
+
+<div class="hx:mt-16"></div>
+
 {{< hextra/hero-section >}}Select your mode{{< /hextra/hero-section >}}
 
 <div class="hx:mt-6"></div>
@@ -63,9 +99,9 @@ written, and the owner's read of them is next. See the
     link="guide/modes/"
   >}}
   {{< hextra/feature-card
-    title="The menu and the profiles"
+    title="The menu"
     icon="menu"
-    subtitle="Hold Fn for 3 seconds to open the menu on the screen. Up to 16 profiles, each with its own keys, Fn layer and lights."
+    subtitle="Hold Fn for 3 seconds to open the menu on the screen: the profiles, the LEDs, the rumble lights, the theme and more. Each choice shows before you keep it."
     link="guide/menu/"
   >}}
   {{< hextra/feature-card
@@ -77,7 +113,7 @@ written, and the owner's read of them is next. See the
   {{< hextra/feature-card
     title="The LEDs"
     icon="light-bulb"
-    subtitle="An effect and colours, the same for all profiles or one for each. Rumble from the game shows as light on the keys."
+    subtitle="Five effects, colour sets and a colour for each key, the same for all profiles or one for each. The brightness as the eye sees it."
     link="guide/leds/"
   >}}
   {{< hextra/feature-card

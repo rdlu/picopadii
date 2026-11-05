@@ -1,6 +1,6 @@
 ---
 title: "The modes for each console and PC"
-weight: 4
+weight: 5
 description: "The input modes of the pad: which mode to use on each console and on the PC, and what the PlayStation and Xbox consoles need."
 ---
 

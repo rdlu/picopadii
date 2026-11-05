@@ -16,10 +16,14 @@ the pad's screen shows: <kbd>B1</kbd>, <kbd>S1</kbd>, <kbd>A1</kbd>,
 <kbd>TURBO</kbd>. The [set-up](set-up.md#the-names-of-the-keys) page
 gives the Xbox and Switch names of each key.
 
+Do you know GP2040-CE? Then read [what picopadii adds](what-picopadii-adds.md)
+first.
+
 ## Start
 
 {{< cards >}}
   {{< card link="/guide/set-up/" title="Set-up" subtitle="The first plug-in, and the parts of the pad." icon="play" >}}
+  {{< card link="/guide/what-picopadii-adds/" title="What picopadii adds" subtitle="For GP2040-CE players: rumble as light, profiles with the lights, settings from a program." icon="sparkles" >}}
   {{< card link="/guide/boot-keys/" title="The boot keys and the modes" subtitle="Hold a key at plug-in to select the mode." icon="key" >}}
   {{< card link="/guide/modes/" title="The modes for each console and PC" subtitle="Switch Pro, Switch 2 Pro, Switch (HORI), Xbox, XInput++, HID, Keyboard." icon="desktop-computer" >}}
 {{< /cards >}}

@@ -99,9 +99,10 @@ The [M4 rounds](../m4-rounds.md) page has the results.
 ## The control channel in each mode
 
 The control channel is how padctl and gamepadii talk to the pad. It
-answers in every mode but learn mode. A program first looks for a
-passive mark, so that it sends no request to a real product with the
-same ID.
+answers in every mode but learn mode, next to the controller: the pad
+stays a controller while a program uses the channel ([what picopadii adds](../guide/what-picopadii-adds.md#settings-from-a-program-while-you-play)).
+A program first looks for a passive mark, so that it sends no request
+to a real product with the same ID.
 
 | Mode | Where the channel answers | The passive mark |
 |---|---|---|

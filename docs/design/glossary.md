@@ -176,6 +176,7 @@ alphabetic order.
 | BOOTSEL hotkey | S1 + S2 + A1 held for 2 s while the pad runs: the pad restarts in BOOTSEL. S1 + S2 at plug-in does the same (the board file's `[bootsel]`). |
 | borrowed ID | The USB vendor and product ID of a real product that an identity uses, so the host loads its driver: `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069`. Only `Hello` proves the pad (§8.11). |
 | common keys | The keys that every model of a board has (the board file's `common_keys`). The BOOTSEL combos use only these, so a wrong model cannot lock the user out of BOOTSEL. |
+| control channel | The pad's request and answer link to a program on the computer (padctl, gamepadii), on EP0 or a vendor interface. It works next to the controller, so the settings change while the pad plays (§8). |
 | crash record | 128 bytes in RAM (`0x20040000` on the RP2040) that a panic or a HardFault writes before the reset. A reset and BOOTSEL keep it; a power loss clears it. `mise run pad:crash` reads it. |
 | dark state | The LEDs off and the OLED panel off, 1.5 s after the host suspends the bus. A resume or a bus reset brings both back (§5, remote wakeup). |
 | default mode | The global `default_mode`: the input mode for a plug-in with no boot key and a profile with no mode. Factory: Xbox (XInput) (§7.4). |
@@ -208,5 +209,7 @@ alphabetic order.
 | unsaved | Different from the copy of the settings in the flash. The OLED shows a floppy disk; a save or a revert clears it (§8.10). |
 | user layer | The layer that Fn + S1 opens. It has no functions yet (§6.8.3). |
 | virtual pad (vpad) | A USB pad made of software: the firmware's identities on the Linux PC through `dummy_hcd` and `raw_gadget`, for tests with the kernel's own drivers and no pad. |
+| web-config mode | GP2040-CE's mode for its configuration web page: the pad restarts as a USB network device, not as a controller. picopadii has no such mode. |
+| which-key view | The OLED page while a layer is open: the pad, with the label of each key's function at the key's place (§6.8.3). |
 | zen mode | The quiet mode of the screen and the LEDs. It has three zen states: Normal, Zen (only the profile name and the mode, the LEDs at 10 %) and Off (the screen and the LEDs off). It is not saved (§7.4). |
 | zen state | One of the three states of the zen mode: Normal, Zen or Off. The Fn tap goes to the next one. |

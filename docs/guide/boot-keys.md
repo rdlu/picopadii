@@ -1,6 +1,6 @@
 ---
 title: "The boot keys and the modes"
-weight: 3
+weight: 4
 description: "Hold a key while you connect the pad to select its mode for that connection. With no key, the pad starts in the default mode."
 ---
 

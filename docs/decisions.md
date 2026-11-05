@@ -20,6 +20,17 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-05
 
+- **The docs show what picopadii adds** (owner: "on the documentation
+  we should put a bit more emphasis on things that gp2040-ce dont have.
+  for instance: the rumble mode, the profiles (buttons and led). and the
+  protocol that can be used to change settings from an external gui, on
+  demand."). The Guide has the page "What picopadii adds", after
+  set-up. The home page leads with three feature cards: rumble as
+  light, profiles with keys and lights, settings from a program while
+  you play. Each GP2040-CE fact on the page comes from its source, and
+  the page names the commit (v0.7.12, main at `8013b41`). A weaker form
+  in GP2040-CE is said exactly; a fact we cannot check is not on the
+  page ([guide, what picopadii adds](guide/what-picopadii-adds.md)).
 - **The docs site: three sections** (owner, M5). The top menu is Guide,
   Advanced, Developers and Search. Developers has the design pages (§1
   to §12) and a Project part: the decisions, the roadmap, the process,

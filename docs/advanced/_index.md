@@ -15,6 +15,11 @@ padctl runs on Linux. Each page gives the commands with examples.
 gamepadii, the configuration program, is an option: these pages do not
 need it.
 
+Do you know GP2040-CE? Its web page works only in its web-config mode,
+when the pad is not a controller. padctl and gamepadii change the
+settings while you play: see
+[what picopadii adds](../guide/what-picopadii-adds.md#settings-from-a-program-while-you-play).
+
 {{< cards >}}
   {{< card link="/advanced/padctl/" title="padctl" subtitle="Read and change the settings of the pad over USB." icon="terminal" >}}
   {{< card link="/advanced/profile-files/" title="Profile files, backup and restore" subtitle="Profiles as files, and a copy of the settings or of the whole flash." icon="archive" >}}
