@@ -21,7 +21,7 @@ these places:
 | Tool | From | Used for |
 |---|---|---|
 | `rustup` | pacman | the Rust toolchain of `rust-toolchain.toml` |
-| `picotool` (2.x) | on the `PATH` | the UF2 files, the binary info, the flash, the crash record in BOOTSEL |
+| `picotool` (2.x) | a separate install on the `PATH` (no pacman package has it) | the UF2 files, the binary info, the flash, the crash record in BOOTSEL |
 | `hugo` | pacman | the docs site (`mise run docs`, `docs:check`) |
 | `python` | pacman | the checks and the host tools in `tools/` |
 | `mise` | pacman | the tasks |
@@ -60,7 +60,8 @@ is in `docs/` or `site/`, it runs `docs:check`.
 
 `check` runs everything: rustfmt, clippy with `-D warnings`, the host
 tests, the hwtest unit tests, the shared-crate check, the credits check,
-`tools/crash.py --ids` and the docs links. CI
+`tools/crash.py --ids`, the udev rule check (`tools/udev/check-rule.py`)
+and the docs links. CI
 (`.github/workflows/ci.yml`) runs rustfmt, clippy, the host tests and
 the two firmware builds.
 
@@ -171,8 +172,8 @@ stops USB, put the pad into BOOTSEL by hand (below), then run
 > ([the hardware rounds](hardware-rounds.md)). A subagent never flashes.
 
 USB access: `pad:flash` and padctl need write access to the pad's USB
-device. [How we work](../process.md) names the udev rule and the
-`setfacl` command for each mode.
+device. Install the pad's udev rule once (`mise run host:udev`); see
+[padctl, the udev rule](../advanced/padctl.md#the-udev-rule).
 
 ## 8. BOOTSEL by hand
 

@@ -1,5 +1,6 @@
-# Tasks only: the tools come from pacman (picotool, hugo, python) and
-# rustup (rust-toolchain.toml). `mise tasks` lists them.
+# Tasks only: the tools come from pacman (hugo, python, rustup), rustup
+# (rust-toolchain.toml), and a separate install of picotool 2.x on the
+# PATH (no pacman package has it). `mise tasks` lists them.
 
 [vars]
 backups = "{{env.HOME}}/.local/share/picopadii/backups"
@@ -35,6 +36,8 @@ run = [
   "python3 -I tools/credits.py --check",
   # crash.py reads the USB identities from pad-proto: the parse holds.
   "python3 -I tools/crash.py --ids",
+  # The udev rule lists each of those identities and the boot ROMs.
+  "python3 -I tools/udev/check-rule.py",
   # The docs site builds, and every internal link and anchor resolves.
   { task = "docs:check" },
 ]
@@ -369,7 +372,7 @@ cargo run -q -p padctl -- restore "${usage_file}" "${opts[@]}"
 description = "Print the crash record of the pad: running (reads and clears it) or in BOOTSEL (read-only)"
 run = "python3 -I tools/crash.py"
 
-# --- host setup (root, through pkexec; lost at reboot) -----------------
+# --- host setup (root, through pkexec; host:udev stays, the others go at reboot)
 
 [tasks."host:usbmon"]
 description = "Load usbmon and give read access to the bus of the pad"
@@ -387,6 +390,17 @@ done
 [ -e "/dev/usbmon$bus" ] || pkexec modprobe usbmon
 pkexec setfacl -m "u:$USER:r" "/dev/usbmon$bus"
 echo "usbmon ready on bus $bus: /dev/usbmon$bus"
+'''
+
+[tasks."host:udev"]
+description = "Install tools/udev/70-picopadii.rules (user access to the pad's USB nodes) and reload the rules"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="install -m 644 tools/udev/70-picopadii.rules /etc/udev/rules.d/ && udevadm control --reload-rules && udevadm trigger --subsystem-match=usb --subsystem-match=hidraw --action=change"
+echo "pkexec sh -c '$cmd'"
+pkexec sh -c "$cmd"
+echo "installed /etc/udev/rules.d/70-picopadii.rules: plug the pad in again"
 '''
 
 [tasks."host:vpad"]

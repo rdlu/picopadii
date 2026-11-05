@@ -85,12 +85,12 @@ shows what the pad runs (model, build, mode) without changing anything.
   plug-in), on the GP2040-CE fork, after a crash that hangs USB, or with
   a build from before M2 part C, the owner still holds the boot button.
   padctl leaves any device that is not ours alone and says why.
-- Access: the owner's `70-gamepadii.rules` gives the user `045e:028e`
-  (XInput) and `2e8a:0003` (BOOTSEL). The other modes' IDs (`1209:0001`,
-  `1209:0002`, `0f0d:0092`, `1209:0004`) need
-  `pkexec setfacl -m u:$USER:rw /dev/bus/usb/BBB/DDD` per plug-in, or a
-  rule; padctl prints the command. Flashing from XInput mode needs
-  neither.
+- Access: `tools/udev/70-picopadii.rules` (`mise run host:udev`)
+  gives the user every identity of the pad and the boot ROMs
+  (2026-11-05). gamepadii's `70-gamepadii.rules` covers the same USB
+  IDs: one of the two is enough. With no rule,
+  `pkexec setfacl -m u:$USER:rw /dev/bus/usb/BBB/DDD` gives access for
+  one plug-in; padctl prints the command.
 - Builders still never touch hardware.
 
 **Settings from the PC.** `mise run pad:get` prints the global settings

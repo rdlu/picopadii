@@ -77,8 +77,9 @@ picopadii, in learn mode.
    shows `Learn`.
 2. Give your user access to the hidraw node. For one session, use
    `pkexec setfacl -m u:$USER:rw /dev/hidrawN` (the wizard tells you N).
-   For all sessions, use the udev rule in
-   [the virtual pad](virtual-pad.md#2-the-udev-rules-once).
+   For all sessions, install the pad's udev rule (`mise run host:udev`,
+   [padctl](../advanced/padctl.md#the-udev-rule)). It has a line for this
+   node.
 3. Start the wizard:
 
    ```sh

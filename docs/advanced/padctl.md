@@ -62,33 +62,28 @@ padctl must open the device file of the pad for writing. On most Linux
 desktops, only root can do that. A udev rule with `TAG+="uaccess"` gives
 the user at the seat access to the device.
 
-The rule belongs to gamepadii (`tools/udev/70-gamepadii.rules` in that
-repository; `mise run host:udev` installs it). Without gamepadii, put
-these lines in `/etc/udev/rules.d/70-gamepadii.rules`. The IDs are the
-pad's USB identities ([console details](console-details.md)):
-
-```text {filename="/etc/udev/rules.d/70-gamepadii.rules"}
-# xinput (borrowed ID)
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="028e", TAG+="uaccess"
-# switch (borrowed ID)
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0f0d", ATTR{idProduct}=="0092", TAG+="uaccess"
-# switch-pro (borrowed ID)
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2009", TAG+="uaccess"
-# switch2-pro (borrowed ID)
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2069", TAG+="uaccess"
-# hid, keyboard, learn, config, xinput-plus (pid.codes test IDs)
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="000[1-5]", TAG+="uaccess"
-# The RP2040 and RP2350 boot ROMs (BOOTSEL), for picotool.
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003", TAG+="uaccess"
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="000f", TAG+="uaccess"
-```
-
-Then load the rules again (as root):
+The rule is in the repository: `tools/udev/70-picopadii.rules`. It
+has one line for each USB identity of the pad
+([console details](console-details.md)), one for each boot ROM
+(BOOTSEL: `2e8a:0003` on the RP2040, `2e8a:000f` on the RP2350), and one
+for the hidraw node of the learn mode. Install it from the repository:
 
 ```sh
-udevadm control --reload-rules
-udevadm trigger --subsystem-match=usb --action=change
+mise run host:udev
 ```
+
+The task prints the command, then runs it with `pkexec` (a password
+prompt). It copies the rule to `/etc/udev/rules.d/` and loads the rules
+again. Then plug in the pad again. Without mise, do the same as root:
+
+```sh
+install -m 644 tools/udev/70-picopadii.rules /etc/udev/rules.d/
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=usb --subsystem-match=hidraw --action=change
+```
+
+If gamepadii's `70-gamepadii.rules` is installed, it gives access to the
+same USB IDs. One of the two rules is enough.
 
 The number 70 puts the rule before `73-seat-late.rules`, which applies
 `uaccess`.

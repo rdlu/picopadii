@@ -1,0 +1,40 @@
+# picopadii: user access to the pad's USB device nodes (padctl, pad:flash,
+# crash.py) and to the learn identity's hidraw node (tools/learn).
+# Install with `mise run host:udev`.
+#
+# One line for each identity of pad_proto::usb::IDENTITIES, and the boot
+# ROMs. tools/udev/check-rule.py checks this list (a gate runs it).
+# gamepadii's 70-gamepadii.rules covers the same IDs: one of the two is
+# enough.
+#
+# 045e:028e, 0f0d:0092, 057e:2009 and 057e:2069 are borrowed IDs: this
+# rule also gives access to real Xbox 360 pads, HORI Pokken pads, and
+# Switch and Switch 2 Pro Controllers. padctl sends them no request unless
+# they show the pad's passive mark.
+# The number 70 is before 73-seat-late.rules, which applies "uaccess".
+
+# xinput (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="028e", TAG+="uaccess"
+# hid
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", TAG+="uaccess"
+# keyboard
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0002", TAG+="uaccess"
+# switch (HORI, borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0f0d", ATTR{idProduct}=="0092", TAG+="uaccess"
+# learn
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0003", TAG+="uaccess"
+# config
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0004", TAG+="uaccess"
+# switch-pro (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2009", TAG+="uaccess"
+# xinput-plus
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0005", TAG+="uaccess"
+# switch2-pro (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2069", TAG+="uaccess"
+
+# The boot ROMs (BOOTSEL), for picotool: the RP2040, then the RP2350.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="000f", TAG+="uaccess"
+
+# The learn identity's hidraw node: the learn tool reads the keys there.
+KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", TAG+="uaccess"

@@ -153,9 +153,12 @@ the device on EP0. usbfs passes those without claiming any interface
 keeps interface 0, and no driver is detached.
 
 **Access.** The usbfs node (`/dev/bus/usb/BBB/DDD`) must be writable.
-The owner's `70-gamepadii.rules` covers `045e:028e` and `2e8a:0003` with
-`uaccess`. `1209:0001`, `1209:0002`, `0f0d:0092` and `1209:0004` are not
-covered: padctl prints the `pkexec setfacl` line for the node.
+`tools/udev/70-picopadii.rules` gives `uaccess` to every identity of
+`pad_proto::usb::IDENTITIES` and to the boot ROMs (`2e8a:0003`,
+`2e8a:000f`); `mise run host:udev` installs it, and
+`tools/udev/check-rule.py` (a gate) checks the list. gamepadii's
+`70-gamepadii.rules` covers the same IDs: one of the two is enough.
+Without a rule, padctl prints the `pkexec setfacl` line for the node.
 
 **The restart flow** (pad-client's `Client::restart`): `Hello` for a session token, a
 Submit of `Restart { into }` with that token and a random seq, then

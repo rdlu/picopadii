@@ -23,8 +23,9 @@ change can break:
 - the hwtest unit tests when `tools/hwtest` changed;
 - the docs site and its links (`mise run docs:check`) when a file in
   `docs/` or `site/`, or a file that the site reads, changed;
-- the shared-crate check and `tools/crash.py --ids` (it reads the USB
-  identities from pad-proto), always (they are fast).
+- the shared-crate check, `tools/crash.py --ids` (it reads the USB
+  identities from pad-proto) and `tools/udev/check-rule.py` (the udev
+  rule lists them), always (they are fast).
 
 vpad's test files (the virtual pad on the dummy UDC) wait for `mise run
 vpad-test`: only its unit tests run here.
@@ -163,6 +164,8 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))
     # crash.py reads the USB identities from pad-proto: the parse holds.
     steps.append(("crash.py ids", ["python3", "-I", "tools/crash.py", "--ids"], ROOT))
+    # The udev rule lists each of those identities and the boot ROMs.
+    steps.append(("udev rule", ["python3", "-I", "tools/udev/check-rule.py"], ROOT))
     return steps
 
 

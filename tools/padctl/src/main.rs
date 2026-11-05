@@ -150,7 +150,8 @@ fn find_pad(sys: &Path) -> Result<Found, String> {
                 let user = std::env::var("USER").unwrap_or_else(|_| "$USER".into());
                 eprintln!(
                     "{at}: no access to {node} ({e}). For this plug-in:\n  pkexec setfacl -m u:{user}:rw {node}\n\
-                     or a udev rule with TAG+=\"uaccess\" for {id} (70-gamepadii.rules covers 045e:028e only)",
+                     For all plug-ins: `mise run host:udev` installs tools/udev/70-picopadii.rules, \
+                     which gives access to {id} and every other identity of the pad",
                     node = c.node().display(),
                     id = c.id(),
                 );
