@@ -11,8 +11,8 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 .pad-layout .held .top { fill: #ffffcc; }
 .pad-layout .combo .side { fill: #b8c7e6; }
 .pad-layout .combo .top { fill: #ccddff; }
-.pad-layout .accent .side { fill: #972176; stroke: #972176; }
-.pad-layout .accent .top { fill: #a82583; stroke: #a82583; }
+.pad-layout .accent .side { fill: #155a2b; stroke: #155a2b; }
+.pad-layout .accent .top { fill: #1b6d35; stroke: #1b6d35; }
 .pad-layout text { fill: #24292e; text-anchor: middle; }
 .pad-layout text.sub { fill: #5e5e5e; }
 .pad-layout .accent text.in { fill: #ffffff; }
@@ -27,11 +27,11 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 .dark .pad-layout .held .top { fill: #5f5a22; }
 .dark .pad-layout .combo .side { fill: #23304a; }
 .dark .pad-layout .combo .top { fill: #2f4066; }
-.dark .pad-layout .accent .side { fill: #e69cca; stroke: #e69cca; }
-.dark .pad-layout .accent .top { fill: #ffade1; stroke: #ffade1; }
+.dark .pad-layout .accent .side { fill: #6fbf80; stroke: #6fbf80; }
+.dark .pad-layout .accent .top { fill: #8ad89a; stroke: #8ad89a; }
 .dark .pad-layout text { fill: #e2e2e2; }
 .dark .pad-layout text.sub { fill: #c6c6c6; }
-.dark .pad-layout .accent text.in { fill: #600049; }
+.dark .pad-layout .accent text.in { fill: #00391a; }
 .dark .pad-layout text.note { fill: #c6c6c6; }
 </style>
 <rect class="pane" x="0.5" y="0.5" width="639" height="506.9"/>
