@@ -1,0 +1,20 @@
+{{- /*
+  The map from a content file's real path (absolute, after the mounts) to
+  its page's RelPermalink. The link render hook uses it: a link in the
+  Markdown is relative to the file in the repository, not to the page's
+  place on the site (hugo.toml, "Mounts"). Call it with partialCached.
+*/ -}}
+{{- $s := newScratch -}}
+{{- $root := path.Dir hugo.WorkingDir -}}
+{{- range $p := site.Pages -}}
+  {{- with $p.File -}}
+    {{- $s.SetInMap "m" .Filename $p.RelPermalink -}}
+  {{- end -}}
+  {{- /* A page made from a file outside docs/ (the references:
+    docs/developers/reference/_content.gotmpl) names its file in `source`. */ -}}
+  {{- with $p.Params.source -}}
+    {{- $s.SetInMap "m" (path.Join $root .) $p.RelPermalink -}}
+  {{- end -}}
+{{- end -}}
+{{- $m := $s.Get "m" | default dict -}}
+{{- return $m -}}

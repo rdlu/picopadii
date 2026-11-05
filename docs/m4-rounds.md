@@ -1,6 +1,6 @@
 ---
 title: "M4 rounds"
-weight: 5
+weight: 12
 ---
 
 The hardware rounds of M4 ([plan](m4-plan.md)), on the S16. The M3

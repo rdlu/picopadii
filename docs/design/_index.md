@@ -1,6 +1,6 @@
 ---
 title: "Design"
-weight: 2
+weight: 10
 ---
 
 The goals, the architecture and the plan of the firmware.

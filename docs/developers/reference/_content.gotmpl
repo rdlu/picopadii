@@ -1,0 +1,27 @@
+{{- /*
+  The protocol and field references, as pages of this section. The files
+  stay in their crates (their tests read them); site/hugo.toml mounts them
+  into assets/reference/. The first line of each file (`# Title`) becomes
+  the page's title. `source` is the file's path in the repository: the
+  link render hook sends a link to that file to this page.
+*/ -}}
+{{- $refs := slice
+  (dict "file" "PROTOCOL.md" "source" "crates/pad-proto/PROTOCOL.md" "path" "protocol" "weight" 1)
+  (dict "file" "FIELDS.md" "source" "crates/pad-config/FIELDS.md" "path" "fields" "weight" 2)
+-}}
+{{- range $ref := $refs -}}
+  {{- with resources.Get (printf "reference/%s" $ref.file) -}}
+    {{- $lines := split .Content "\n" -}}
+    {{- $title := strings.TrimPrefix "# " (index $lines 0) -}}
+    {{- $body := delimit (after 1 $lines) "\n" -}}
+    {{- $.AddPage (dict
+      "path" $ref.path
+      "title" $title
+      "weight" $ref.weight
+      "params" (dict "source" $ref.source)
+      "content" (dict "mediaType" "text/markdown" "value" $body)
+    ) -}}
+  {{- else -}}
+    {{- errorf "reference: %s is not mounted (site/hugo.toml)" $ref.source -}}
+  {{- end -}}
+{{- end -}}

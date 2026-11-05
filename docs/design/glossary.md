@@ -161,3 +161,6 @@ identity, or configuration mode).
 | mode host | The host that an input mode is made for (`InputMode::host`): PC, Switch or Switch 2. Another host can take the mode too (§7.4). |
 | short name (mode) | The name of an input mode on the OLED's sidebar, at most 6 characters (`InputMode::short_name`): `Kbd`, `SwPro`, `XIn++`, `Sw2Pro` (§7.4). |
 | crash page | The OLED page at boot after a crash (2026-11-04): the crash record's count, kind, uptime, PC and LR, and all of its message, for 8 s in place of the boot splash. The record stays for the host (§6.8.7). |
+| mount (site) | A rule in `site/hugo.toml` that puts a file or a directory of the repository at a place on the docs site. The file stays where it is (M5 plan). |
+| stub page | A docs page that has only its title and one line, until a later part of M5 writes it (M5 plan). |
+| feature card | A box on the home page of the docs site with a title, an icon, one or two lines, and a link (M5 plan). |

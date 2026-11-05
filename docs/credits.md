@@ -1,6 +1,6 @@
 ---
 title: "Credits"
-weight: 8
+weight: 5
 ---
 
 The work of other people that picopadii is built on. The pad shows the
@@ -195,3 +195,20 @@ this repository (MIT).
 | volatile-register | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | zerocopy | 0.8.63 | `BSD-2-Clause OR Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
 <!-- /credits:crates -->
+
+## The docs site
+
+The site of these pages (`site/`) is built with
+[Hugo](https://gohugo.io/). It uses these files of other people. None
+of them is in the firmware. The licence text of each is next to its
+files.
+
+| Part | Credit | Licence | Files |
+|---|---|---|---|
+| Theme | [Hextra](https://github.com/imfing/hextra) v0.13.0 by Xin and the Hextra contributors (a trimmed copy) | `MIT` | `site/themes/hextra/` (`LICENSE`) |
+| Search | [FlexSearch](https://github.com/nextapps-de/flexsearch) v0.8.143 by Thomas Wilkerling (hosted by Nextapps GmbH) | `Apache-2.0` | `site/assets/lib/flexsearch/` (`LICENSE`) |
+| Text font | [iA Writer Duo](https://github.com/iaolo/iA-Fonts) by Information Architects Inc. (Reserved Font Name "iA Writer"), based on IBM Plex by IBM Corp. (Reserved Font Name "Plex"); the official webfonts, not changed | `OFL-1.1-RFN` | `site/static/fonts/ia-writer-duo/` (`LICENSE.md`) |
+| Code font | [0xProto](https://github.com/0xType/0xProto) by the 0xType Project Authors; a subset (Latin, punctuation, box drawing) | `OFL-1.1` | `site/static/fonts/0xproto/` (`LICENSE`) |
+
+The look of the site (the colours, the fonts, the `whoami` footer, the
+typed headline) is the owner's, copied from the owner's site of sofleii.

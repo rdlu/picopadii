@@ -18,6 +18,33 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-05
+
+- **The docs site: three sections** (owner, M5). The top menu is Guide,
+  Advanced, Developers and Search. Developers has the design pages (§1
+  to §12) and a Project part: the decisions, the roadmap, the process,
+  the credits, the plans, the rounds pages, the M0 spike and the fork
+  assessment. ([M5 plan](m5-plan.md))
+- **Pictures in the guide** (owner): drawn layouts of the pad, and the
+  owner's photo on the set-up page (later). A separate tool draws the
+  layouts: SVGs of the S16 from its model file, into
+  `docs/guide/images/layout/`.
+- **The look of the site** (owner: "follow the style of my other doc
+  pages, like NMS Items and sofleii"): the Hextra skin of sofleii, its
+  fonts (iA Writer Duo, 0xProto), the `whoami` footer, dark by default
+  with a theme toggle, and a home page with a typed headline, a version
+  badge, buttons and feature cards. The accent is picopadii's own green.
+  Hextra is a vendored copy in `site/themes/hextra/`, as in sofleii: no
+  Go modules, no network for a build.
+- **The files stay where they are** (builder, M5 part A). The code, the
+  tools and `CLAUDE.md` name `docs/design/...` and the project pages
+  (about 70 places; `pad-core/src/crash.rs` keeps the length of a path).
+  So the site places the files with Hugo mounts (`site/hugo.toml`). A
+  link is written relative to the file in the repository; the link
+  render hook resolves it by the file's real path, so it works on the
+  site and on the forge. `mise run docs:check` (in `mise run check`)
+  fails on a missing page, file or anchor.
+
 ## 2026-11-04
 
 - **The channel-under-load test of M4 runs on Linux** (owner: "we dont

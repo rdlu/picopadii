@@ -1,6 +1,6 @@
 ---
 title: "Rounds between milestones"
-weight: 7
+weight: 10
 ---
 
 The hardware rounds on the S16 that belong to no milestone's exit test:

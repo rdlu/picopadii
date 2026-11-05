@@ -1,6 +1,6 @@
 ---
 title: "M6 rounds"
-weight: 5
+weight: 11
 ---
 
 The hardware rounds of M6 (console authentication;

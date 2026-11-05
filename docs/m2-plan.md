@@ -1,6 +1,6 @@
 ---
 title: "M2 plan"
-weight: 4
+weight: 22
 ---
 
 The plan for M2, **Configurable** ([roadmap](roadmap.md)). Draft,
@@ -342,7 +342,7 @@ boot and at run time") and [§7.4](design/configuration.md#74-hotkeys-and-the-fn
 
 Built 2026-10-26, on host tests only (the S16 is lent; round 9 tries
 it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key)
-("As built (M2 part E)") and screen [§6.8.3](design/screen.md#683-the-system-layer-and-the-status-marks).
+("As built (M2 part E)") and screen [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks).
 
 - **Model data:** `fn_key` in the model file (`fn_key = "turbo"` on the
   S16; none on the S13, which uses the S1 + S2 combo held 1 s).
@@ -377,7 +377,7 @@ it). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the
 Built 2026-10-26, on host tests only (the S16 is lent; the next round
 tries it, [M2 rounds](m2-rounds.md#round-8-the-turbo-key-and-the-fn-layer),
 G1–G11). Details in configuration [§7.4](design/configuration.md#74-hotkeys-and-the-fn-key)
-("As built (M2 part G)") and screen [§6.8.3](design/screen.md#683-the-system-layer-and-the-status-marks).
+("As built (M2 part G)") and screen [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks).
 
 - **The logic:** `pad-rp/src/menu.rs` (pure; host tests in
   `host-tests/tests/menu.rs`): the list, the four entries, the preview

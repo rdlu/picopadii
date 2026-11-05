@@ -1,6 +1,6 @@
 ---
 title: "M3 plan"
-weight: 4
+weight: 21
 ---
 
 The plan for M3, **Feedback** ([roadmap](roadmap.md)). Draft,

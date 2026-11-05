@@ -1,0 +1,17 @@
+{{- /*
+  The firmware's version, from pad-rp/Cargo.toml (mounted into
+  assets/firmware/ by hugo.toml), in the release form: Cargo's
+  `2026.44.0` is the release `2026.44` (docs/decisions.md, "Versions are
+  year.week.fix"); a hotfix `2026.44.1` stays as it is.
+*/ -}}
+{{- with resources.Get "firmware/Cargo.toml" -}}
+  {{- $v := (. | transform.Unmarshal).package.version -}}
+  {{- $parts := split $v "." -}}
+  {{- if and (eq (len $parts) 3) (eq (index $parts 2) "0") -}}
+    {{- printf "%s.%s" (index $parts 0) (index $parts 1) -}}
+  {{- else -}}
+    {{- $v -}}
+  {{- end -}}
+{{- else -}}
+  {{- errorf "firmware-version: pad-rp/Cargo.toml is not mounted (site/hugo.toml)" -}}
+{{- end -}}

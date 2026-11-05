@@ -1,48 +1,131 @@
 ---
 title: "picopadii"
+description: "picopadii: a Rust firmware for arcade pads on the RP2040 and the RP2350. One pad for the PC, the Switch and the Switch 2, with a menu, profiles, an OLED and LEDs."
+layout: hextra-home
+# The headline, typed again and again (site/layouts/_shortcodes/hero-typed.html):
+# each line stays for `hold` ms. `tagline` is the line for screen readers,
+# reduced motion and no JavaScript, and where a return visit starts.
+hero:
+  - { text: "picopadii: one pad, many consoles", hold: 4000, tagline: true }
+  - { text: "Hold B1 at plug-in. Now you are a Switch Pro.", hold: 3500 }
+  - { text: "↓↘→ + P, read every 1 ms.", hold: 3000 }
+  - { text: "Insert coin. Hold Fn for the menu.", hold: 3500 }
 ---
 
-A clean Rust firmware for arcade pads on the RP2040 and the RP2350. The
-first pads are the Haute42 COSMOX models (S16 first). The configuration
-tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
-UI in the firmware.
+{{< hextra/hero-badge link="/developers/project/roadmap/" >}}
+  <div class="hx:w-2 hx:h-2 hx:bg-primary-400"></div>
+  <span>firmware {{< firmware-version >}} · Rust · embassy</span>
+  {{< icon name="arrow-circle-right" attributes="height=14" >}}
+{{< /hextra/hero-badge >}}
 
-**Status (2026-11-03): M0 to M3 are done. M4's exit test passes, and
-backup/restore and the other boards are open. M5 (the documentation)
-and M6 (console authentication) are next.**
+<div class="zs-hero">
+<div class="hx:mt-6 hx:mb-6">
+{{< hero-typed >}}
+</div>
 
-## How to read this
+<div class="hx:mb-10">
+{{< hextra/hero-subtitle >}}
+  picopadii is a firmware for arcade pads with the RP2040 and the RP2350,
+  written in Rust. The first pad is the Haute42 COSMOX S16. Hold a key at
+  plug-in, and the pad is the controller that your PC or console expects.
+{{< /hextra/hero-subtitle >}}
+</div>
+</div>
 
-| Page | What it gives |
-|---|---|
-| [Decisions](decisions.md) | Every decision with its date, and the proposals that wait for a decision. Start here for a review. |
-| [Design](design/_index.md) | The architecture, section by section (§1 to §12). |
-| [Roadmap](roadmap.md) | The milestones M0 to M10, the parked work, their exit tests, the epics. |
-| [M0 spike](spike-m0.md) | The first build: what it has, results, how to test it. |
-| [M1 rounds](m1-rounds.md) | The M1 firmware on the S16: the input modes and their boot keys, the hardware rounds step by step. |
-| [M2 rounds](m2-rounds.md) | The M2 hardware rounds on the S16 (round 8 on): the Fn layers, the menu, turbo, the zen mode. |
-| [M2 plan](m2-plan.md) | The plan for M2 (configurable): the parts, the order, the decisions for the owner. Draft. |
-| [M4 plan](m4-plan.md) | The plan for M4 (Switch Pro, Switch 2 Pro, the config identity): the parts, the order, the decisions for the owner. Draft. |
-| [M4 rounds](m4-rounds.md) | The M4 hardware rounds on the S16: the Switch Pro identity first. |
-| [M6 rounds](m6-rounds.md) | The M6 hardware rounds: the XSM3 responder on the Xbox 360 first (the owner's console round). |
-| [Rounds between milestones](maintenance-rounds.md) | The hardware rounds that belong to no milestone: fixes, small features, measurements (was "M6 rounds"). |
-| [How we work](process.md) | Roles, tests, and how the hardware is shared. |
-| [Fork assessment](fork-assessment.md) | The GP2040-CE fork while this firmware is not ready. |
-| [Credits](credits.md) | The fonts, the libraries and every crate in the firmware, with their licences; the thanks to GP2040-CE. |
+<div class="zs-actions">
+{{< hextra/hero-button text="Guide" link="/guide/" >}}
+{{< hextra/hero-button text="Advanced" link="/advanced/" >}}
+{{< hextra/hero-button text="Developers" link="/developers/" >}}
+</div>
 
-Section numbers (for example §6.7) are the same on every page. The
-[design](design/_index.md) page lists which page has which numbers.
+<div class="hx:mt-6"></div>
 
-## Rules for implementers
+<div class="content pp-status">
 
-- **Write it cleanly.** Do not port GP2040-CE function by function. Take
-  the goal of each feature, write it from the design, and test it on the
-  computer.
-- **GP2040-CE is a reference for quirks, not a source of truth.** Use it
-  to learn what a console expects on the wire and to capture expected
-  bytes for tests. Do not copy its logic or trust its data.
-- **The consoles are the oracle.** A test on a real PC, Switch,
-  PlayStation or Xbox decides.
-- **Nothing blocks the 1 ms input path.** No sleep, no flash write, no
-  blocking USB host call on core 0.
-- All text uses Simplified Technical English, as in gamepadii.
+**Status (2026-11-05):** M0 to M4 are done (M4 on 2026-11-04). M5, the
+documentation, is in work: most pages of the Guide and Advanced
+sections have a title and one line only. See the
+[roadmap](roadmap.md) and the [M5 plan](m5-plan.md).
+
+</div>
+
+<div class="hx:mt-12"></div>
+
+{{< hextra/hero-section >}}Select your mode{{< /hextra/hero-section >}}
+
+<div class="hx:mt-6"></div>
+
+{{< hextra/feature-grid >}}
+  {{< hextra/feature-card
+    title="A mode for each console"
+    icon="desktop-computer"
+    subtitle="Switch Pro, Switch 2 Pro, HORI, XInput, XInput++, a HID gamepad and a keyboard. The key that you hold at plug-in selects the mode."
+    link="guide/modes/"
+  >}}
+  {{< hextra/feature-card
+    title="The menu and the profiles"
+    icon="menu"
+    subtitle="Hold Fn for 3 seconds to open the menu on the screen. Up to 16 profiles, each with its own keys, Fn layer and lights."
+    link="guide/menu/"
+  >}}
+  {{< hextra/feature-card
+    title="Eight OLED themes"
+    icon="photograph"
+    subtitle="The screen shows each key as you press it. Eight themes with bitmap fonts; the Theme page of the menu shows each one before you keep it."
+    link="guide/oled/"
+  >}}
+  {{< hextra/feature-card
+    title="The LEDs"
+    icon="light-bulb"
+    subtitle="An effect and colours for each profile. Rumble from the game shows as light on the keys."
+    link="guide/leds/"
+  >}}
+  {{< hextra/feature-card
+    title="padctl"
+    icon="terminal"
+    subtitle="Read, change and save the settings from a terminal, over the USB cable. The pad stays a controller while you do it."
+    link="advanced/padctl/"
+  >}}
+  {{< hextra/feature-card
+    title="Backup and restore"
+    icon="archive"
+    subtitle="Copy the settings, or the whole flash, to a file on the computer. Put them back after a flash."
+    link="advanced/profile-files/"
+  >}}
+{{< /hextra/feature-grid >}}
+
+<div class="hx:mt-16"></div>
+
+{{< hextra/hero-section >}}The three sections{{< /hextra/hero-section >}}
+
+<div class="hx:mt-6"></div>
+
+{{< hextra/feature-grid >}}
+  {{< hextra/feature-card
+    title="Guide: for players"
+    icon="play"
+    subtitle="Set up the pad, select the mode for your console or PC, and use the menu, the profiles, turbo, the LEDs and the screen. You need no program on the computer."
+    link="guide/"
+  >}}
+  {{< hextra/feature-card
+    title="Advanced: for power users"
+    icon="adjustments"
+    subtitle="padctl, profile files, backup and restore, the game slot, key colours, and what each mode reports to the host."
+    link="advanced/"
+  >}}
+  {{< hextra/feature-card
+    title="Developers: for hackers"
+    icon="code"
+    subtitle="Build and flash, the virtual pad, a new board, the hardware rounds, the protocol and field references, the design (§1 to §12) and the project pages."
+    link="developers/"
+  >}}
+{{< /hextra/feature-grid >}}
+
+<div class="hx:mt-6"></div>
+
+<div class="content pp-status">
+
+The configuration program [gamepadii](https://github.com/rdlu/gamepadii)
+is an option. The firmware has no web page of its own.
+
+</div>

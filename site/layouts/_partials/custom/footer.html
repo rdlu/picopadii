@@ -1,0 +1,14 @@
+{{- /* Who maintains picopadii, as a `whoami` in the terminal skin (copied from sofleii). Data: params.author, params.repo. */ -}}
+{{- with site.Params.author -}}
+<div class="zs-whoami">
+  <div class="zs-whoami-prompt">$ whoami</div>
+  <div><span class="zs-whoami-name">{{ .name }}</span>{{ with .location }} <span class="zs-whoami-dim">— {{ . }}</span>{{ end }}</div>
+  <div class="zs-whoami-links">
+    {{- range $i, $l := .links -}}
+      {{- if $i }}<span class="zs-whoami-dim"> · </span>{{ end -}}
+      <a href="{{ $l.url }}" target="_blank" rel="noopener me">{{ $l.label }}</a>
+    {{- end -}}
+  </div>
+  <div class="zs-whoami-dim">© {{ .since }}{{ if gt now.Year .since }}–{{ now.Year }}{{ end }} {{ .name }} · source at <a href="{{ site.Params.repo }}" target="_blank" rel="noopener">{{ strings.TrimPrefix "https://" site.Params.repo }}</a></div>
+</div>
+{{- end -}}

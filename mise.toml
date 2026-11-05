@@ -13,7 +13,7 @@ description = "The commit gates for the changed crates and their users only (bet
 run = "python3 -I tools/check-changed.py"
 
 [tasks.check]
-description = "The full gates at a milestone: fmt, clippy, host tests (padctl's included), hwtest unit tests"
+description = "The full gates at a milestone: fmt, clippy, host tests (padctl's included), hwtest unit tests, the docs links"
 run = [
   "cargo fmt --all --check",
   # pad-rp is its own workspace: --all above does not reach its src/.
@@ -35,6 +35,8 @@ run = [
   "python3 -I tools/credits.py --check",
   # crash.py reads the USB identities from pad-proto: the parse holds.
   "python3 -I tools/crash.py --ids",
+  # The docs site builds, and every internal link and anchor resolves.
+  { task = "docs:check" },
 ]
 
 [tasks.credits]
@@ -145,6 +147,15 @@ run = "cargo run -q -p pad-rp-host-tests --bin descriptors -- target/descriptors
 [tasks.docs]
 description = "Serve the docs at http://localhost:1313/"
 run = "hugo server --source site --port 1313 --bind 127.0.0.1"
+
+[tasks."docs:check"]
+description = "Build the docs site and check every internal link and anchor (and the links to repository files)"
+run = [
+  # The build fails on a link to a missing page (refLinksErrorLevel and
+  # the link render hook).
+  "hugo --source site --gc --minify --cleanDestinationDir --quiet",
+  "python3 -I tools/docs-check.py site/public",
+]
 
 # --- the pad (S16). Flash and restore write to the pad. ----------------
 

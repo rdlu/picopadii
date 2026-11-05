@@ -10,9 +10,9 @@ Read before a change:
   there in the same change.
 - `docs/design/`: the architecture, §1 to §12. Section numbers are the
   same on every page; cite them in comments (`design §8.7`).
-- `docs/roadmap.md` and the current pages: `docs/m4-plan.md` and
-  `docs/m4-rounds.md` (M4, open), and `docs/maintenance-rounds.md` (the
-  rounds between milestones). The M1 and M2 pages are history.
+- `docs/roadmap.md` and the current pages: `docs/m5-plan.md` (M5, the
+  documentation, open) and `docs/maintenance-rounds.md` (the rounds
+  between milestones). The M1 to M4 pages are history.
 - `docs/process.md`: roles, tests, hardware rules.
 
 ## Layout
@@ -33,7 +33,11 @@ Read before a change:
   round; `learn` makes a model file from a pad in learn mode;
   `screen-preview` renders the OLED pages to PNG; `rumble.py` plays a
   rumble of a known strength.
-- `site/`: the Hugo site of `docs/`.
+- `site/`: the Hugo site of `docs/` (Hextra, vendored). Mounts in
+  `site/hugo.toml` place the files in three sections: `docs/guide/`,
+  `docs/advanced/` and `docs/developers/`; `docs/design/` and the
+  project pages go under Developers. Write a link relative to the file
+  in the repository.
 
 **Shared crates.** gamepadii uses `pad-proto`, `pad-config`,
 `pad-boards`, `pad-core`, `pad-client`, `pad-screen` and `pad-lights` as
@@ -55,6 +59,7 @@ mise run uf2        # all the UF2 files of a hardware round
 mise run uf2:default  # only the default UF2, for a flash
 mise run vpad-test  # the identities and the channel on the virtual pad (after mise run host:vpad)
 mise run docs       # serve the docs site
+mise run docs:check # build the site; check every internal link and anchor
 ```
 
 `mise run check:changed` must pass before a commit (owner, 2026-10-28:

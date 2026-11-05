@@ -1,6 +1,6 @@
 ---
 title: "M0 spike"
-weight: 4
+weight: 23
 ---
 
 The M0 spike checks that embassy-rp and embassy-usb can carry this

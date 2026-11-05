@@ -1,6 +1,6 @@
 ---
 title: "M4 plan"
-weight: 4
+weight: 20
 ---
 
 The plan for M4, **Switch Pro, Switch 2 Pro, and the config identity**
@@ -189,7 +189,7 @@ reset, a restore, then the same config hash.
 version and a hash: proposal). Whether a backup of one model restores
 on another. Whether the restore is one transaction (all or nothing).
 
-**Hardware round steps:** [the config backup round](m4-rounds.md#the-config-backup-round-backup-factory-reset-restore).
+**Hardware round steps:** [the config backup round](m4-rounds.md#the-config-backup-round-backup-factory-reset-restore-pass).
 
 ### As built: part D (2026-11-03)
 

@@ -21,6 +21,8 @@ change can break:
   With the firmware, `tools/credits.py --check` (docs/credits.md and the
   About page's libraries match the build);
 - the hwtest unit tests when `tools/hwtest` changed;
+- the docs site and its links (`mise run docs:check`) when a file in
+  `docs/` or `site/`, or a file that the site reads, changed;
 - the shared-crate check and `tools/crash.py --ids` (it reads the USB
   identities from pad-proto), always (they are fast).
 
@@ -36,6 +38,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIRMWARE = ROOT / "pad-rp"
+# Files outside docs/ and site/ that the docs site reads.
+DOCS_INPUTS = {
+    "crates/pad-proto/PROTOCOL.md",
+    "crates/pad-config/FIELDS.md",
+    "pad-rp/Cargo.toml",
+    "tools/docs-check.py",
+}
 # Built for the RP2040 by the full `check` too: they stay no_std, no alloc.
 THUMB_CRATES = {"pad-config", "pad-proto", "pad-lights"}
 
@@ -93,8 +102,12 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     changed: set[str] = set()
     firmware = False
     hwtest = False
+    docs = False
     for f in files:
         path = ROOT / f
+        # The docs site reads these files (site/hugo.toml, "Mounts").
+        if path.is_relative_to(ROOT / "docs") or path.is_relative_to(ROOT / "site") or f in DOCS_INPUTS:
+            docs = True
         if path.is_relative_to(FIRMWARE) and not path.is_relative_to(FIRMWARE / "host-tests"):
             firmware = True
             # The host tests build the firmware's pure modules from src/.
@@ -142,6 +155,9 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
         steps.append(("stack frames", ["python3", "-I", "../tools/stack-frames.py", elf, "--main", "src/main.rs"], FIRMWARE))
         # docs/credits.md and the About page's libraries match the build.
         steps.append(("credits", ["python3", "-I", "tools/credits.py", "--check"], ROOT))
+    if docs:
+        steps.append(("docs site", ["hugo", "--source", "site", "--gc", "--minify", "--cleanDestinationDir", "--quiet"], ROOT))
+        steps.append(("docs links", ["python3", "-I", "tools/docs-check.py", "site/public"], ROOT))
     if hwtest:
         steps.append(("hwtest", ["python3", "-I", "-m", "unittest", "-q"], ROOT / "tools/hwtest"))
     steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))

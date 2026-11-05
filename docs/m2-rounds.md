@@ -1,6 +1,6 @@
 ---
 title: "M2 rounds"
-weight: 5
+weight: 14
 ---
 
 The hardware rounds of M2 ([plan](m2-plan.md)), on the S16. The M1

@@ -1,6 +1,6 @@
 ---
 title: "How we work"
-weight: 6
+weight: 4
 ---
 
 How the work is done: who does what, how it is tested, and how the

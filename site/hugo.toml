@@ -1,0 +1,190 @@
+# The picopadii site: the documentation of the pad firmware, in three
+# sections (Guide, Advanced, Developers). The content is `../docs/`, placed
+# with mounts (below), so the files keep the paths that the code, the
+# tools and CLAUDE.md name. The look is the one of the owner's other
+# doc sites (sofleii, NMS-Items): assets/css/custom.css.
+baseURL = "/"
+title = "picopadii"
+locale = "en"
+# Hextra v0.13.0, vendored (trimmed, the copy that sofleii uses) into
+# themes/hextra: no Go modules, no Node, no network for a build.
+theme = "hextra"
+enableGitInfo = true
+disableKinds = ["taxonomy", "term", "rss"]
+# A link to a page or a ref that does not resolve fails the build. The
+# link render hook (layouts/_markup/render-link.html) does the same for a
+# Markdown link to a .md file. `mise run docs:check` checks the rest.
+refLinksErrorLevel = "ERROR"
+
+[outputs]
+  home = ["html"]
+  section = ["html"]
+  page = ["html"]
+
+[markup.goldmark.renderer]
+  unsafe = true
+[markup.highlight]
+  noClasses = false
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 3
+
+# The top menu (owner, 2026-11-05): Guide, Advanced, Developers, Search.
+# The theme toggle and the GitHub link are the same as on sofleii.
+[[menu.main]]
+  name = "Guide"
+  pageRef = "/guide"
+  weight = 1
+[[menu.main]]
+  name = "Advanced"
+  pageRef = "/advanced"
+  weight = 2
+[[menu.main]]
+  name = "Developers"
+  pageRef = "/developers"
+  weight = 3
+[[menu.main]]
+  name = "Search"
+  weight = 4
+  [menu.main.params]
+    type = "search"
+[[menu.main]]
+  name = "Theme"
+  weight = 5
+  [menu.main.params]
+    type = "theme-toggle"
+[[menu.main]]
+  name = "GitHub"
+  url = "https://github.com/rdlu/picopadii"
+  weight = 6
+  [menu.main.params]
+    icon = "github"
+
+[params]
+  description = "picopadii: a Rust firmware for arcade pads on the RP2040 and the RP2350. One pad for the PC, the Switch, the Switch 2, the PlayStation and the Xbox."
+  displayUpdatedDate = false
+  # The source repository: the footer and the links to source files
+  # (the link render hook) use it.
+  repo = "https://github.com/rdlu/picopadii"
+
+  [params.navbar]
+    displayTitle = true
+    displayLogo = true
+    width = "wide"
+    [params.navbar.logo]
+      path = "favicon.svg"
+      dark = "favicon.svg"
+      width = 26
+      height = 26
+
+  [params.theme]
+    default = "dark"
+    displayToggle = true
+
+  # The footer's `whoami` block (layouts/_partials/custom/footer.html).
+  [params.author]
+    name = "Rodrigo Dlugokenski"
+    location = "Rio de Janeiro / Porto Alegre, Brazil"
+    since = 2026
+    [[params.author.links]]
+      label = "r.dlu.one"
+      url = "https://r.dlu.one"
+    [[params.author.links]]
+      label = "github.com/rdlu"
+      url = "https://github.com/rdlu"
+    [[params.author.links]]
+      label = "bsky @r.dlu.one"
+      url = "https://bsky.app/profile/r.dlu.one"
+    [[params.author.links]]
+      label = "programming.dev/u/rdlu"
+      url = "https://programming.dev/u/rdlu"
+
+  [params.footer]
+    enable = true
+    displayCopyright = false
+    displayPoweredBy = true
+
+  [params.page]
+    width = "wide"
+
+  [params.search]
+    enable = true
+    type = "flexsearch"
+    [params.search.flexsearch]
+      index = "content"
+      tokenize = "forward"
+      # Vendored (assets/lib/flexsearch, Apache-2.0), so the build needs
+      # no network.
+      js = "lib/flexsearch/flexsearch.bundle.min.js"
+
+  [params.highlight.copy]
+    enable = true
+    display = "hover"
+
+  # Off: the pages come from mounts, so Hextra's edit link would point to
+  # the wrong file.
+  [params.editURL]
+    enable = false
+
+# ── Mounts ──────────────────────────────────────────────────────────────
+# The files stay where the code, the tools and CLAUDE.md name them
+# (docs/design/..., docs/decisions.md, ...); the mounts put them into the
+# three sections. A Markdown link in a page is written relative to its
+# file in the repository, so it also works on the forge; the link render
+# hook resolves it by the file's real path.
+
+# docs/ itself: the home page, guide/, advanced/, developers/. The design
+# pages and the project pages are excluded here and mounted below.
+[[module.mounts]]
+  source = "../docs"
+  target = "content"
+  files = [
+    "! design/**",
+    "! decisions.md",
+    "! roadmap.md",
+    "! process.md",
+    "! credits.md",
+    "! spike-m0.md",
+    "! fork-assessment.md",
+    "! maintenance-rounds.md",
+    "! m?-*.md",
+  ]
+# The design pages (§1 to §12) under Developers.
+[[module.mounts]]
+  source = "../docs/design"
+  target = "content/developers/design"
+# The project pages under Developers → Project.
+[[module.mounts]]
+  source = "../docs"
+  target = "content/developers/project"
+  files = [
+    "decisions.md",
+    "roadmap.md",
+    "process.md",
+    "credits.md",
+    "spike-m0.md",
+    "fork-assessment.md",
+    "maintenance-rounds.md",
+    "m?-*.md",
+  ]
+
+# Declaring an assets mount replaces the default one, so assets/ itself
+# comes first.
+[[module.mounts]]
+  source = "assets"
+  target = "assets"
+# The protocol and field references stay in their crates (their tests read
+# them); docs/developers/reference/_content.gotmpl makes pages of them.
+[[module.mounts]]
+  source = "../crates/pad-proto"
+  target = "assets/reference"
+  files = ["PROTOCOL.md"]
+[[module.mounts]]
+  source = "../crates/pad-config"
+  target = "assets/reference"
+  files = ["FIELDS.md"]
+# The firmware's version (the home page's badge).
+[[module.mounts]]
+  source = "../pad-rp"
+  target = "assets/firmware"
+  files = ["Cargo.toml"]
