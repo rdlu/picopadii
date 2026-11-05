@@ -889,8 +889,7 @@ impl Service {
                     self.tokens.reset = Some(t);
                     return Err(with_token(Code::ConfirmNeeded, t));
                 }
-                self.tokens.reset = None;
-                storage.format().await.map_err(|e| Error::with_text(storage_code(e)))?;
+                self.factory_reset(storage).await.map_err(|e| Error::with_text(storage_code(e)))?;
                 h.after = After::Reboot;
                 Ok(Reply2::Done(id, Done { effect: Some(Effect::Reenumerates), ..Done::default() }))
             }

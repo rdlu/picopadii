@@ -280,6 +280,11 @@ pub enum Message {
     /// The wake sign (2026-11-04, `suspend.rs`): "Wake / sent". The
     /// screen shows it from the counters, not from the config service.
     Wake(Sign),
+    /// The menu's factory reset (owner, 2026-11-05): "Factory reset /
+    /// erasing" while the storage is erased, "failed" if it was not.
+    FactoryReset {
+        failed: bool,
+    },
 }
 
 impl Message {
@@ -302,7 +307,8 @@ impl Message {
             | Message::Turbo(..)
             | Message::Zen(_)
             | Message::Pc(_)
-            | Message::Wake(_) => false,
+            | Message::Wake(_)
+            | Message::FactoryReset { .. } => false,
         }
     }
 
@@ -404,6 +410,10 @@ impl Message {
                 });
                 "Wake"
             }
+            Message::FactoryReset { failed } => {
+                let _ = v.push_str(if failed { "failed" } else { "erasing" });
+                "Factory reset"
+            }
         };
         (title, v)
     }
@@ -453,7 +463,7 @@ pub struct Restart {
 }
 
 /// What a key in the layer asks the config service to do, in this order:
-/// save, switch, restart, BOOTSEL, close.
+/// save, switch, restart, BOOTSEL, the factory reset, close.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Outcome {
     pub save: bool,
@@ -461,6 +471,9 @@ pub struct Outcome {
     pub restart: Option<Restart>,
     /// Restart into the ROM's USB bootloader (the menu's BOOTSEL entry).
     pub bootsel: bool,
+    /// The factory reset (the menu's entry, owner 2026-11-05): the
+    /// channel's `FactoryReset` path, then a reset with no hand-off.
+    pub factory_reset: bool,
     pub close: bool,
     pub message: Option<Message>,
     /// The RAM config changed: a new runtime for the input loop.
@@ -593,8 +606,8 @@ impl Layer {
     }
 
     /// When the layer closes by itself if no key comes: `None` while
-    /// closed, while Start is held on the BOOTSEL entry, or on the About
-    /// page (it stays open until Back).
+    /// closed, while Start is held on a hold page (BOOTSEL, the factory
+    /// reset), or on the About page (it stays open until Back).
     pub fn deadline(&self) -> Option<u64> {
         (self.is_open() && !self.holding() && !self.on_about()).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
     }
@@ -642,7 +655,7 @@ impl Layer {
                 }
             }
         };
-        if out.close || out.restart.is_some() || out.bootsel {
+        if out.close || out.restart.is_some() || out.bootsel || out.factory_reset {
             self.close();
         }
         out

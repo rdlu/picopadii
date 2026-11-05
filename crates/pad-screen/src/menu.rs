@@ -33,6 +33,9 @@
 //!   title (round 13), the text, the unsaved floppy.
 //! - **A hold page** ([`draw_hold_page`]): BOOTSEL: a line in the bar
 //!   font and a bar that fills while the key is held.
+//! - **A warning hold page** ([`draw_warning_hold_page`], owner,
+//!   2026-11-05): the factory reset: lines that say what the hold
+//!   erases ([`RESET_LINES`]), then the same bar.
 //!
 //! Text in the theme's small font, else in the narrow Tiny8 font (as the
 //! which-key view). The fonts are ASCII: the arrows, the check and the
@@ -55,6 +58,9 @@ mod level;
 pub use level::*;
 // The About page (owner, 2026-11-03).
 pub mod about;
+// The factory reset's page (owner, 2026-11-05).
+mod warning;
+pub use warning::*;
 
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);
@@ -683,10 +689,15 @@ pub fn draw_hold_page<D: Canvas>(
     let y = bar_h + (bottom - bar_h - total).max(0) / 2;
     let w = font.width(line);
     font.draw(target, line, Point::new((WIDTH - w) / 2, y + up), BinaryColor::On)?;
-    let r = Rectangle::new(
-        Point::new((WIDTH - PROGRESS_W) / 2, y + up + down + 4),
-        Size::new(PROGRESS_W as u32, PROGRESS_H as u32),
-    );
+    draw_progress(target, y + up + down + 4, progress)?;
+    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
+    Ok(w <= max && bar_h + total < bottom && footer_fits)
+}
+
+/// The hold bar with its top at `y`, centred, filled to `progress`
+/// percent (`None`: empty).
+fn draw_progress<D: Canvas>(target: &mut D, y: i32, progress: Option<u8>) -> Result<(), D::Error> {
+    let r = Rectangle::new(Point::new((WIDTH - PROGRESS_W) / 2, y), Size::new(PROGRESS_W as u32, PROGRESS_H as u32));
     r.into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)).draw(target)?;
     let filled = (PROGRESS_W - 2) * i32::from(progress.unwrap_or(0).min(100)) / 100;
     if filled > 0 {
@@ -694,8 +705,7 @@ pub fn draw_hold_page<D: Canvas>(
             .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
             .draw(target)?;
     }
-    let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
-    Ok(w <= max && bar_h + total < bottom && footer_fits)
+    Ok(())
 }
 
 #[cfg(test)]

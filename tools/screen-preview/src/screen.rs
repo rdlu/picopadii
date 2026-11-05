@@ -372,6 +372,7 @@ pub fn draw_menu<D: Canvas>(
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
+        Item { icon: &pad_screen::icons::WARN, label: "Factory reset", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
         Item { icon: &pad_screen::icons::INFO, label: "About", value: "" },
     ]);
@@ -704,6 +705,17 @@ pub fn draw_menu_bootsel<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), 
     let fits =
         pad_screen::draw_hold_page(target, &theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", Some(50), &back)?;
     assert!(fits, "{}: the BOOTSEL page does not fit", theme.id);
+    Ok(())
+}
+
+/// The factory reset's confirmation (owner, 2026-11-05), Start held for
+/// half the time. The footer as the firmware's (`pad-rp/src/screen.rs`).
+pub fn draw_menu_factory_reset<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let footer = [Part::Text("Hold Start 5 s "), Part::Dot, Part::Text(" Back")];
+    let t = title(&pad_screen::icons::WARN_BAR, "Factory reset");
+    let lines = &pad_screen::menu::RESET_LINES;
+    let fits = pad_screen::draw_warning_hold_page(target, &theme, t, lines, Some(50), &footer)?;
+    assert!(fits, "{}: the factory reset page does not fit", theme.id);
     Ok(())
 }
 

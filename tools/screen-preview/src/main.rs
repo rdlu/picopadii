@@ -16,7 +16,7 @@
 //! (the unsaved icon and the pending-mode mark); for the menu (M2 part
 //! G), `overview-menu.png` (each page with the theme's own bar: the
 //! list, the Theme page, the default mode list, the LEDs page with each
-//! row selected, BOOTSEL), `overview-menu-pages.png` (the same with the
+//! row selected, BOOTSEL, the factory reset), `overview-menu-pages.png` (the same with the
 //! other bar), `overview-menu-s13.png` (the list of a model with no
 //! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
@@ -465,6 +465,11 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     "menu-bootsel",
                     render(|m| screen::draw_menu_bootsel(m, theme).unwrap()),
                     "BOOTSEL, Start held 1 s".into(),
+                ),
+                (
+                    "menu-factory-reset",
+                    render(|m| screen::draw_menu_factory_reset(m, theme).unwrap()),
+                    "Factory reset, Start held 2.5 s".into(),
                 ),
                 ("menu-about", render(|m| screen::draw_menu_about(m, theme, 0).unwrap()), "About: the top".into()),
             ] {

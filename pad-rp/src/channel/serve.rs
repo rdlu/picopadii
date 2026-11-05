@@ -1,5 +1,7 @@
 //! Core 1's loop: takes a request from the inboxes, serves it, and
-//! publishes what the direct reads answer from.
+//! publishes what the direct reads answer from. The factory reset
+//! ([`Service::factory_reset`]) is here too: the channel's request and
+//! the menu's entry both call it.
 
 use super::*;
 
@@ -180,4 +182,18 @@ pub fn publish<L: FrontLock>(front: &L, svc: &mut Service, cfg: &Config, env: &E
             f.publish_preset(i as u8, *e);
         }
     });
+}
+
+impl Service {
+    /// The factory reset: the channel's `FactoryReset` (after its confirm
+    /// token) and the menu's entry (owner, 2026-11-05: after a hold of
+    /// Start). It formats the storage through core 0's storage task, one
+    /// flash step at a time: every config section, the presets and the
+    /// secrets (the XSM3 key material) go. The caller then resets the
+    /// chip with no hand-off ([`After::Reboot`]): the game slot and the
+    /// RAM config go too, and the pad boots with the factory config.
+    pub async fn factory_reset<S: Storage>(&mut self, storage: &mut S) -> Result<(), pad_store::Error> {
+        self.tokens.reset = None;
+        storage.format().await
+    }
 }

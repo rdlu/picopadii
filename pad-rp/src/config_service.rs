@@ -33,9 +33,11 @@
 //! **The menu** (part G, [`crate::menu`]): its keys come the same way.
 //! Two things are the service's own: the LEDs entry's brightness preview
 //! goes into the snapshot in place of the setting (the lights show it),
-//! and while Start is held on the BOOTSEL confirmation the service wakes
-//! each [`HOLD_TICK_MS`] and reads Start from the snapshot (core 0 sends no
-//! releases); the hold ends in [`restart::bootsel`]. A held direction
+//! and while Start is held on the BOOTSEL or the factory reset
+//! confirmation the service wakes each [`HOLD_TICK_MS`] and reads Start
+//! from the snapshot (core 0 sends no releases); the hold ends in
+//! [`restart::bootsel`], or in the channel's factory reset path and
+//! [`restart::reboot`]. A held direction
 //! key repeats the same way (round 14, [`Layer::repeat_tick`]): the
 //! service polls the snapshot each [`HOLD_TICK_MS`] while it repeats.
 //!
@@ -482,9 +484,30 @@ impl State {
             info!("config: BOOTSEL from the menu");
             restart::bootsel();
         }
+        if out.factory_reset {
+            self.factory_reset().await;
+        }
         if out.close {
             LAYER_CLOSE.store(true, Ordering::Release);
         }
+    }
+
+    /// The menu's factory reset (owner, 2026-11-05): the channel's
+    /// `FactoryReset` path ([`Service::factory_reset`]), then the reset
+    /// with no hand-off, as `After::Reboot`. Core 0 keeps the layer open
+    /// meanwhile (the neutral report). A format that fails shows a
+    /// banner, and the pad runs on with its RAM config; the caller then
+    /// closes the layer.
+    async fn factory_reset(&mut self) {
+        self.show(Message::FactoryReset { failed: false });
+        info!("config: factory reset from the menu");
+        if let Err(e) = self.svc.factory_reset(&mut self.storage).await {
+            warn!("config: factory reset: {}", e);
+            self.show(Message::FactoryReset { failed: true });
+            return;
+        }
+        idle().await;
+        restart::reboot();
     }
 
     fn publish_layer(&self, cfg: &Config, ctx: &Ctx) {

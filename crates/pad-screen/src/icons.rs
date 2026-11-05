@@ -286,6 +286,11 @@ pub const WARN_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// The warning sign of [`WARN_BAR`] as an icon, 7 × 7 (Cozette
+/// U+F071): the menu's Factory reset entry (owner, 2026-11-05).
+pub const WARN: Icon =
+    icon(["...#....", "..###...", "..#.#...", ".##.##..", ".#####..", "###.###.", "#######.", "........"]);
+
 /// Information, 7 × 7, drawn by hand (owner, 2026-11-03: the menu's
 /// About entry): a solid circle with an "i" cut out.
 pub const INFO: Icon =
@@ -359,13 +364,23 @@ pub fn draw_bars<D: Canvas>(target: &mut D, lit: i32, at: Point) -> Result<(), D
 mod tests {
     use super::*;
 
+    /// The Factory reset entry's icon is the 7 × 7 mark of its page's bar.
+    #[test]
+    fn the_warning_icon_is_the_bar_mark() {
+        let m = &WARN_BAR.marks[0];
+        for (y, row) in WARN.iter().enumerate().take(7) {
+            assert_eq!(u16::from(*row) << 8, m.rows[y], "row {y}");
+        }
+        assert_eq!(WARN[7], 0);
+    }
+
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE] {
+        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE, WARN] {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
-        for icon in [SOCD, DPAD, SUN] {
+        for icon in [SOCD, DPAD, SUN, WARN] {
             for row in icon {
                 assert_eq!(row >> 1, (row >> 1).reverse_bits() >> 1, "{row:08b}");
             }

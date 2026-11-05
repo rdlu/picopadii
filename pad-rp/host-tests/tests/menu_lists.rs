@@ -308,6 +308,7 @@ fn l1_r1_change_the_group() {
             Entry::Zen,
             Entry::Theme,
             Entry::DefaultMode,
+            Entry::FactoryReset,
             Entry::Bootsel,
             Entry::About,
             Entry::Profiles,

@@ -10,6 +10,7 @@ use pad_proto::msg::{Event, Events, Hello};
 use pad_proto::{Incoming, Reply, decode_reply_frame};
 use pad_rp_host_tests::board::keys;
 use pad_rp_host_tests::front::Front;
+use pad_rp_host_tests::menu;
 use std::sync::{Arc, Mutex};
 
 struct Run {
@@ -203,6 +204,39 @@ fn a_long_fn_hold_opens_the_menu() {
     let config: Vec<EventKind> = run.events().into_iter().filter(|e| !is_input(e)).collect();
     assert_eq!(config, [EventKind::SystemLayer(true), EventKind::SystemLayer(false)]);
     assert_eq!(run.pad.config().generation(), run.config_gen(), "nothing changed");
+}
+
+/// The menu's factory reset (owner, 2026-11-05): a release before the
+/// hold's end changes nothing; the full hold of Start erases the store
+/// through the channel's path and boots the config again, once: a saved
+/// setting is gone, and the layer is closed.
+#[test]
+fn the_menu_factory_reset_erases_the_store() {
+    let mut run = Run::boot();
+    let factory = run.pad.config().global.led_brightness;
+    run.pad.cfg.edit_global(|g| g.led_brightness = 20);
+    block_on(run.pad.svc.save_local(&mut run.pad.cfg, &run.pad.env, &mut run.pad.flash, false)).unwrap();
+    assert!(!run.pad.config().unsaved());
+    assert_ne!(factory, 20);
+    // The menu (Fn held 3 s), Up three times: Factory reset; Start opens it.
+    run.play("key-fn@3100ms,none@100ms");
+    run.play("key-up@50ms,none@50ms,key-up@50ms,none@50ms,key-up@50ms,none@50ms,key-s2@50ms,none@100ms");
+    assert_eq!(run.pad.layer.menu.page, menu::MenuPage::FactoryReset { hold: menu::Hold::Idle });
+    // Start held 4.5 s, then let go: nothing.
+    run.play("key-s2@4500ms,none@100ms");
+    assert_eq!((run.pad.reboots, run.pad.config().global.led_brightness), (0, 20));
+    assert!(run.pad.banners.is_empty());
+    // Start held 5 s and more: the reset, once.
+    run.play("key-s2@5200ms,none@100ms");
+    assert_eq!(run.pad.reboots, 1);
+    assert_eq!(run.pad.config().global.led_brightness, factory, "the store is empty");
+    assert!(!run.pad.config().unsaved());
+    assert_eq!(run.pad.banners, [Message::FactoryReset { failed: false }]);
+    assert!(!run.pad.layer.is_open());
+    // Nothing reached the report while the menu was open.
+    for (held, f) in &run.frames[3100..] {
+        assert_eq!((f.buttons, f.dpad), (Buttons::NONE, Dpad::NONE), "{held:?}");
+    }
 }
 
 /// The README names every key of the S16.

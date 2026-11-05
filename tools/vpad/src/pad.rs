@@ -98,6 +98,8 @@ pub struct Pad {
     /// The banners of the keys and of the host's changes, in order (the
     /// pad shows them on the OLED).
     pub banners: Vec<Message>,
+    /// The factory resets' reboots (the channel's and the menu's).
+    pub reboots: u32,
 }
 
 impl Pad {
@@ -151,6 +153,7 @@ impl Pad {
             due_ms: None,
             out: Box::new([0; OUT_LEN]),
             banners: Vec::new(),
+            reboots: 0,
         }
     }
 
@@ -362,11 +365,14 @@ impl Pad {
     /// cache stay (the pad's re-enumeration drops them); a host sends
     /// `Hello` again as after a real reset.
     fn reboot(&mut self) {
-        eprintln!("vpad: channel: factory reset: the config boots again from the empty store (no re-enumeration)");
+        eprintln!("vpad: factory reset: the config boots again from the empty store (no re-enumeration)");
+        self.reboots += 1;
         self.cfg = block_on(config::boot(&mut self.flash.0, &MODEL, None)).config;
         *self.svc = Service::new(random());
         block_on(self.svc.boot(&mut self.flash, &self.env));
         self.layer = Layer::new();
+        // Core 0 boots again too: no layer open.
+        self.close = true;
         self.watch = Watch::of(&self.svc, &self.cfg, false);
         self.post();
     }
@@ -417,6 +423,21 @@ impl Pad {
         }
         if out.bootsel {
             eprintln!("vpad: BOOTSEL from the menu asked (not done)");
+        }
+        // The menu's factory reset: the channel's path, then the reboot
+        // (`State::factory_reset`).
+        if out.factory_reset {
+            self.show(Message::FactoryReset { failed: false });
+            match block_on(self.svc.factory_reset(&mut self.flash)) {
+                Ok(()) => {
+                    self.reboot();
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("vpad: config: factory reset: {e:?}");
+                    self.show(Message::FactoryReset { failed: true });
+                }
+            }
         }
         if out.close {
             self.close = true;

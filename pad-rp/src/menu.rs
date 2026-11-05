@@ -38,7 +38,8 @@
 //!   settings layer has, for people who prefer menus): Profiles, Input
 //!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Rumble (2026-10-29),
 //!   Zen, Theme, Default mode,
-//!   Save, BOOTSEL, About (owner, 2026-11-03: at the end); on a
+//!   Save, Factory reset (owner, 2026-11-05), BOOTSEL, About (owner,
+//!   2026-11-03: at the end); on a
 //!   model with no Fn key (only the fallback combo, which opens the menu)
 //!   first the Quick settings and User layer, which open those layers
 //!   ([`entries`]). Up/Down move (around the ends; the list scrolls past
@@ -106,6 +107,13 @@
 //!   - *BOOTSEL*: a confirmation. Start held for [`BOOTSEL_HOLD_MS`]
 //!     restarts into the ROM's USB bootloader (the BOOTSEL hotkey's
 //!     path); a release before that does nothing.
+//!   - *Factory reset* (owner, 2026-11-05: "Yes, with a hold to
+//!     confirm"): the BOOTSEL page's pattern with a longer hold. The page
+//!     says what the reset erases. Start held for
+//!     [`FACTORY_RESET_HOLD_MS`] asks the config service for the reset
+//!     ([`Outcome::factory_reset`]): the channel's `FactoryReset` path
+//!     (the storage formatted through core 0's storage task, then a reset
+//!     with no hand-off). A release before that does nothing.
 //!   - *About* (owner, 2026-11-03): the firmware, the device, the state
 //!     now and the credits, read-only (`pad_screen::menu::about`). Up/Down
 //!     scroll a row (with the auto-repeat), L2/R2 [`VISIBLE`] rows; both
@@ -192,6 +200,14 @@ pub fn page_key(key: KeyId) -> Option<bool> {
 /// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;
 
+/// How long Start is held to confirm the factory reset (owner,
+/// 2026-11-05: a hold to confirm): longer than BOOTSEL's, because the
+/// reset erases the settings. A press by mistake is never 5 s long.
+pub const FACTORY_RESET_HOLD_MS: u64 = 5000;
+/// The factory reset page's footer text, before `· Back`.
+pub const FACTORY_RESET_HOLD_TEXT: &str = "Hold Start 5 s ";
+const _: () = assert!(FACTORY_RESET_HOLD_MS == 5000, "the page's text says 5 s");
+
 /// Auto-repeat (round 14, owner: like a keyboard): a held direction key
 /// steps once at the press, again after [`REPEAT_DELAY_MS`], then each
 /// [`REPEAT_EVERY_MS`] until the release. Up/Down in the lists, Left/Right
@@ -228,6 +244,8 @@ pub enum Entry {
     Theme,
     DefaultMode,
     Save,
+    /// The factory reset (owner, 2026-11-05), confirmed by a hold.
+    FactoryReset,
     Bootsel,
     /// The About page (owner, 2026-11-03): read-only.
     About,
@@ -248,6 +266,7 @@ impl Entry {
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
             Entry::Save => "Save",
+            Entry::FactoryReset => "Factory reset",
             Entry::Bootsel => "BOOTSEL",
             Entry::About => "About",
         }
@@ -258,8 +277,10 @@ impl Entry {
 /// look, then the rare ones. Turbo (round 13) with the other game
 /// settings, after the D-pad. Zen (round 15) with the look, after the
 /// LEDs. Rumble (2026-10-29) after the LEDs: L1/R1 go between them.
-/// About (owner, 2026-11-03) at the end, after BOOTSEL.
-const SETTINGS: [Entry; 13] = [
+/// About (owner, 2026-11-03) at the end, after BOOTSEL. The factory
+/// reset (owner, 2026-11-05) before BOOTSEL: the two system entries
+/// together.
+const SETTINGS: [Entry; 14] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
@@ -271,12 +292,13 @@ const SETTINGS: [Entry; 13] = [
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
+    Entry::FactoryReset,
     Entry::Bootsel,
     Entry::About,
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 15] = [
+const WITH_LAYERS: [Entry; 16] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -290,6 +312,7 @@ const WITH_LAYERS: [Entry; 15] = [
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
+    Entry::FactoryReset,
     Entry::Bootsel,
     Entry::About,
 ];
@@ -426,7 +449,7 @@ pub const fn mode_label(m: Mode) -> &'static str {
     config::input_mode_of(m).name()
 }
 
-/// The hold of Start on the BOOTSEL confirmation.
+/// The hold of Start on the BOOTSEL and the factory reset confirmations.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hold {
     Idle,
@@ -598,6 +621,10 @@ pub enum MenuPage {
         colour: u8,
         speed: u8,
     },
+    /// The factory reset's confirmation (owner, 2026-11-05).
+    FactoryReset {
+        hold: Hold,
+    },
     Bootsel {
         hold: Hold,
     },
@@ -755,6 +782,7 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
             }
         }
         Entry::Rumble => rumble_page(&cfg.profile),
+        Entry::FactoryReset => MenuPage::FactoryReset { hold: Hold::Idle },
         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
         Entry::About => MenuPage::About { top: 0 },
     })
@@ -892,12 +920,58 @@ pub fn brightness_text(p: u8) -> String<4> {
     t
 }
 
-/// How far the BOOTSEL hold is, in percent, at `now_ms`.
-pub fn hold_progress(hold: Hold, now_ms: u64) -> Option<u8> {
+/// How far a hold of `hold_ms` (BOOTSEL's, the factory reset's) is, in
+/// percent, at `now_ms`.
+pub fn hold_progress(hold: Hold, hold_ms: u64, now_ms: u64) -> Option<u8> {
+    let hold_ms = hold_ms.max(1);
     match hold {
         Hold::Idle => None,
         Hold::Pressed => Some(0),
-        Hold::Since(t) => Some((now_ms.saturating_sub(t).min(BOOTSEL_HOLD_MS) * 100 / BOOTSEL_HOLD_MS) as u8),
+        // At most 100: the cast cannot cut.
+        Hold::Since(t) => Some((now_ms.saturating_sub(t).min(hold_ms) * 100 / hold_ms) as u8),
+    }
+}
+
+impl MenuPage {
+    /// A hold page's hold and the time it takes: BOOTSEL, the factory
+    /// reset.
+    pub const fn hold(self) -> Option<(Hold, u64)> {
+        match self {
+            MenuPage::Bootsel { hold } => Some((hold, BOOTSEL_HOLD_MS)),
+            MenuPage::FactoryReset { hold } => Some((hold, FACTORY_RESET_HOLD_MS)),
+            MenuPage::List
+            | MenuPage::Profiles { .. }
+            | MenuPage::InputMode { .. }
+            | MenuPage::Socd { .. }
+            | MenuPage::Dpad { .. }
+            | MenuPage::Turbo { .. }
+            | MenuPage::Theme { .. }
+            | MenuPage::Zen { .. }
+            | MenuPage::DefaultMode { .. }
+            | MenuPage::Leds { .. }
+            | MenuPage::Rumble { .. }
+            | MenuPage::About { .. } => None,
+        }
+    }
+
+    /// The same hold page with `hold`; another page as it is.
+    const fn with_hold(self, hold: Hold) -> Self {
+        match self {
+            MenuPage::Bootsel { .. } => MenuPage::Bootsel { hold },
+            MenuPage::FactoryReset { .. } => MenuPage::FactoryReset { hold },
+            MenuPage::List
+            | MenuPage::Profiles { .. }
+            | MenuPage::InputMode { .. }
+            | MenuPage::Socd { .. }
+            | MenuPage::Dpad { .. }
+            | MenuPage::Turbo { .. }
+            | MenuPage::Theme { .. }
+            | MenuPage::Zen { .. }
+            | MenuPage::DefaultMode { .. }
+            | MenuPage::Leds { .. }
+            | MenuPage::Rumble { .. }
+            | MenuPage::About { .. } => self,
+        }
     }
 }
 
@@ -1283,9 +1357,10 @@ impl Layer {
                 None => {}
             },
             page @ MenuPage::Rumble { .. } => return self.on_rumble(page, d, ok, cfg),
-            MenuPage::Bootsel { .. } => {
+            // Start (not A) starts the hold.
+            page @ (MenuPage::Bootsel { .. } | MenuPage::FactoryReset { .. }) => {
                 if key == OK {
-                    m.page = MenuPage::Bootsel { hold: Hold::Pressed };
+                    m.page = page.with_hold(Hold::Pressed);
                 }
             }
             // Read-only: the rows scroll and stop at the ends. A `top`
@@ -1332,35 +1407,46 @@ impl Layer {
         self.page == Some(Page::Menu) && matches!(self.menu.page, MenuPage::About { .. })
     }
 
-    /// The menu is open on the BOOTSEL confirmation and Start went down:
-    /// the config service calls [`Layer::menu_tick`] each 20 ms or so.
+    /// The menu is open on a hold page (BOOTSEL, the factory reset) and
+    /// Start went down: the config service calls [`Layer::menu_tick`]
+    /// each 20 ms or so.
     pub fn holding(&self) -> bool {
-        self.page == Some(Page::Menu)
-            && matches!(self.menu.page, MenuPage::Bootsel { hold: Hold::Pressed | Hold::Since(_) })
+        self.page == Some(Page::Menu) && matches!(self.menu.page.hold(), Some((Hold::Pressed | Hold::Since(_), _)))
     }
 
     /// The time, and whether Start is still down: a release ends the
-    /// hold (and counts as the last key for the idle close), a hold of
-    /// [`BOOTSEL_HOLD_MS`] asks for BOOTSEL.
+    /// hold (and counts as the last key for the idle close). A hold of
+    /// [`BOOTSEL_HOLD_MS`] asks for BOOTSEL, a hold of
+    /// [`FACTORY_RESET_HOLD_MS`] for the factory reset, once: the page
+    /// closes with it.
     pub fn menu_tick(&mut self, now_ms: u64, start_held: bool) -> Outcome {
         if !self.holding() {
             return Outcome::default();
         }
-        let MenuPage::Bootsel { hold } = self.menu.page else { return Outcome::default() };
+        let page = self.menu.page;
+        let Some((hold, hold_ms)) = page.hold() else { return Outcome::default() };
         let hold = match (hold, start_held) {
             (_, false) => {
                 self.touch(now_ms);
                 Hold::Idle
             }
-            (Hold::Since(t), true) if now_ms.saturating_sub(t) >= BOOTSEL_HOLD_MS => {
+            (Hold::Since(t), true) if now_ms.saturating_sub(t) >= hold_ms => {
                 self.menu.back_to_list();
                 self.page = None;
-                return Outcome { bootsel: true, ..Outcome::default() };
+                self.repeat = None;
+                // The factory reset: core 0 keeps the layer open (the
+                // neutral report) until the reset; the config service
+                // closes it only after a reset that failed.
+                return if matches!(page, MenuPage::FactoryReset { .. }) {
+                    Outcome { factory_reset: true, close: true, ..Outcome::default() }
+                } else {
+                    Outcome { bootsel: true, ..Outcome::default() }
+                };
             }
             (Hold::Since(t), true) => Hold::Since(t),
             (_, true) => Hold::Since(now_ms),
         };
-        self.menu.page = MenuPage::Bootsel { hold };
+        self.menu.page = page.with_hold(hold);
         Outcome::default()
     }
 

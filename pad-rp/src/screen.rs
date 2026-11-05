@@ -83,7 +83,7 @@ use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
     MOON_BAR, PAD, PAD_BAR, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN,
-    SUN_BAR, USER, USER_BAR, WARN_BAR,
+    SUN_BAR, USER, USER_BAR, WARN, WARN_BAR,
 };
 use pad_screen::{
     FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
@@ -555,7 +555,7 @@ impl Main {
                 let led = menu::brightness_text(brightness);
                 let rate = menu::rate_text(lv.turbo_rate);
                 let list = menu::entries(&board::MODEL);
-                let mut items: heapless::Vec<Item, 15> = heapless::Vec::new();
+                let mut items: heapless::Vec<Item, 16> = heapless::Vec::new();
                 for e in list {
                     let (icon, value): (&'static Icon, &str) = match e {
                         Entry::Layer(Which::Quick) => (&QUICK, ""),
@@ -571,6 +571,7 @@ impl Main {
                         Entry::Rumble => (&RUMBLE, menu::rumble_value(lv.rumble)),
                         Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                         Entry::Save => (&SAVE, ""),
+                        Entry::FactoryReset => (&WARN, ""),
                         Entry::Bootsel => (&CHIP, ""),
                         Entry::About => (&INFO, ""),
                     };
@@ -755,8 +756,15 @@ impl Main {
                 };
                 pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
             }
+            MenuPage::FactoryReset { hold } => {
+                let progress = menu::hold_progress(hold, menu::FACTORY_RESET_HOLD_MS, Instant::now().as_millis());
+                let footer = [Part::Text(menu::FACTORY_RESET_HOLD_TEXT), Part::Dot, Part::Text(" Back")];
+                let lines = &pad_screen::menu::RESET_LINES;
+                let title = title(&WARN_BAR, "Factory reset");
+                pad_screen::draw_warning_hold_page(fb, theme, title, lines, progress, &footer)
+            }
             MenuPage::Bootsel { hold } => {
-                let progress = menu::hold_progress(hold, Instant::now().as_millis());
+                let progress = menu::hold_progress(hold, menu::BOOTSEL_HOLD_MS, Instant::now().as_millis());
                 let back = [Part::Text("Back to leave")];
                 pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
             }
