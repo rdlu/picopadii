@@ -11,11 +11,10 @@ This section is for developers and hackers. It tells you how to build
 the firmware, test it with no pad, and add a board. It also has the
 design of the firmware and the pages of the project.
 
-> [!NOTE]
-> The how-to pages of this section are written in M5 part D. Until then,
-> each has a title and one line. The [M5 plan](../m5-plan.md) has the
-> order. The design pages, the references and the project pages are
-> complete.
+Start with [build and flash](build-and-flash.md). Then test a change
+on the [virtual pad](virtual-pad.md) before a
+[hardware round](hardware-rounds.md). To support another pad, read
+[a new board or model](new-board.md).
 
 ## How to
 
@@ -39,6 +38,9 @@ design of the firmware and the pages of the project.
 - **Nothing blocks the 1 ms input path.** No sleep, no flash write, no
   blocking USB call on core 0.
 - All text uses Simplified Technical English.
+
+The full rules, the Rust style and the gotchas are in
+[`CLAUDE.md`](../../CLAUDE.md) at the root of the repository.
 
 ## Reference
 
