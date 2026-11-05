@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pad-layout" width="640" height="547.9" viewBox="0 0 640 547.9" role="img" aria-label="Haute42 S16: menu keys">
+<title>Haute42 S16: menu keys</title>
+<style>
+svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto Sans Mono", monospace; font-weight: bold; font-variant-ligatures: none; }
+.pad-layout .pane { fill: #f9f9f9; stroke: #c6c6c6; stroke-width: 1; }
+.pad-layout .plate { fill: #f2f2f2; stroke: #c9cccf; stroke-width: 1; }
+.pad-layout .side, .pad-layout .top { stroke: #c9cccf; stroke-width: 1; }
+.pad-layout .plain .side { fill: #dddfe1; }
+.pad-layout .plain .top { fill: #f6f8fa; }
+.pad-layout .held .side { fill: #e6e6b8; }
+.pad-layout .held .top { fill: #ffffcc; }
+.pad-layout .combo .side { fill: #b8c7e6; }
+.pad-layout .combo .top { fill: #ccddff; }
+.pad-layout .accent .side { fill: #972176; stroke: #972176; }
+.pad-layout .accent .top { fill: #a82583; stroke: #a82583; }
+.pad-layout text { fill: #24292e; text-anchor: middle; }
+.pad-layout text.sub { fill: #5e5e5e; }
+.pad-layout .accent text.in { fill: #ffffff; }
+.pad-layout text.title { text-anchor: start; }
+.pad-layout text.note { text-anchor: start; font-weight: normal; fill: #474747; }
+.dark .pad-layout .pane { fill: #131313; stroke: #474747; }
+.dark .pad-layout .plate { fill: #000000; stroke: #474747; }
+.dark .pad-layout .side, .dark .pad-layout .top { stroke: #5e5e5e; }
+.dark .pad-layout .plain .side { fill: #1b1b1b; }
+.dark .pad-layout .plain .top { fill: #2a2a2a; }
+.dark .pad-layout .held .side { fill: #4a4618; }
+.dark .pad-layout .held .top { fill: #5f5a22; }
+.dark .pad-layout .combo .side { fill: #23304a; }
+.dark .pad-layout .combo .top { fill: #2f4066; }
+.dark .pad-layout .accent .side { fill: #e69cca; stroke: #e69cca; }
+.dark .pad-layout .accent .top { fill: #ffade1; stroke: #ffade1; }
+.dark .pad-layout text { fill: #e2e2e2; }
+.dark .pad-layout text.sub { fill: #c6c6c6; }
+.dark .pad-layout .accent text.in { fill: #600049; }
+.dark .pad-layout text.note { fill: #c6c6c6; }
+</style>
+<rect class="pane" x="0.5" y="0.5" width="639" height="546.9"/>
+<text class="title" x="20" y="32" font-size="14">Haute42 S16: menu keys</text>
+<rect class="plate" x="20" y="50" width="600" height="392.9" rx="12"/>
+<g class="key held" data-key="left" data-tint="held" data-text="Left">
+<circle class="side" cx="91.4" cy="207.1" r="28.6"/>
+<circle class="top" cx="91.4" cy="203.7" r="24"/>
+<text class="sub in" x="91.4" y="199.8" font-size="9">LEFT</text>
+<text class="cap in" x="91.4" y="212.4" font-size="11">Left</text>
+</g>
+<g class="key held" data-key="down" data-tint="held" data-text="Down">
+<circle class="side" cx="162.9" cy="207.1" r="28.6"/>
+<circle class="top" cx="162.9" cy="203.7" r="24"/>
+<text class="sub in" x="162.9" y="199.8" font-size="9">DOWN</text>
+<text class="cap in" x="162.9" y="212.4" font-size="11">Down</text>
+</g>
+<g class="key held" data-key="right" data-tint="held" data-text="Right">
+<circle class="side" cx="220" cy="242.9" r="28.6"/>
+<circle class="top" cx="220" cy="239.4" r="24"/>
+<text class="sub in" x="220" y="235.5" font-size="9">RIGHT</text>
+<text class="cap in" x="220" y="248.1" font-size="11">Right</text>
+</g>
+<g class="key held" data-key="up2" data-tint="held" data-text="Up">
+<circle class="side" cx="198.6" cy="150" r="28.6"/>
+<circle class="top" cx="198.6" cy="146.6" r="24"/>
+<text class="sub in" x="198.6" y="142.7" font-size="9">UP2</text>
+<text class="cap in" x="198.6" y="155.3" font-size="11">Up</text>
+</g>
+<g class="key held" data-key="l3" data-tint="held" data-text="Back">
+<circle class="side" cx="320" cy="135.7" r="28.6"/>
+<circle class="top" cx="320" cy="132.3" r="24"/>
+<text class="sub in" x="320" y="128.4" font-size="9">L3</text>
+<text class="cap in" x="320" y="141" font-size="11">Back</text>
+</g>
+<g class="key held" data-key="l3b" data-tint="held" data-text="Back">
+<circle class="side" cx="148.6" cy="335.7" r="28.6"/>
+<circle class="top" cx="148.6" cy="332.3" r="24"/>
+<text class="sub in" x="148.6" y="328.4" font-size="9">L3B</text>
+<text class="cap in" x="148.6" y="341" font-size="11">Back</text>
+</g>
+<g class="key held" data-key="up" data-tint="held" data-text="Up">
+<circle class="side" cx="241.4" cy="364.3" r="35.7"/>
+<circle class="top" cx="241.4" cy="360" r="30"/>
+<text class="sub in" x="241.4" y="356.1" font-size="9">UP</text>
+<text class="cap in" x="241.4" y="368.7" font-size="11">Up</text>
+</g>
+<g class="key held" data-key="r3" data-tint="held" data-text="Back">
+<circle class="side" cx="334.3" cy="335.7" r="28.6"/>
+<circle class="top" cx="334.3" cy="332.3" r="24"/>
+<text class="sub in" x="334.3" y="328.4" font-size="9">R3</text>
+<text class="cap in" x="334.3" y="341" font-size="11">Back</text>
+</g>
+<g class="key plain" data-key="b3">
+<circle class="side" cx="284.3" cy="207.1" r="28.6"/>
+<circle class="top" cx="284.3" cy="203.7" r="24"/>
+<text class="name in" x="284.3" y="207.3" font-size="12">B3</text>
+</g>
+<g class="key plain" data-key="b4">
+<circle class="side" cx="355.7" cy="192.9" r="28.6"/>
+<circle class="top" cx="355.7" cy="189.4" r="24"/>
+<text class="name in" x="355.7" y="193" font-size="12">B4</text>
+</g>
+<g class="key held" data-key="r1" data-tint="held" data-text="Next entry">
+<circle class="side" cx="427.1" cy="192.9" r="28.6"/>
+<circle class="top" cx="427.1" cy="189.4" r="24"/>
+<text class="sub in" x="427.1" y="178.9" font-size="9">R1</text>
+<text class="cap in" x="427.1" y="191.5" font-size="11">Next</text>
+<text class="cap in" x="427.1" y="204.7" font-size="11">entry</text>
+</g>
+<g class="key held" data-key="l1" data-tint="held" data-text="Prev entry">
+<circle class="side" cx="498.6" cy="207.1" r="28.6"/>
+<circle class="top" cx="498.6" cy="203.7" r="24"/>
+<text class="sub in" x="498.6" y="193.2" font-size="9">L1</text>
+<text class="cap in" x="498.6" y="205.8" font-size="11">Prev</text>
+<text class="cap in" x="498.6" y="219" font-size="11">entry</text>
+</g>
+<g class="key held" data-key="b1" data-tint="held" data-text="OK">
+<circle class="side" cx="284.3" cy="278.6" r="28.6"/>
+<circle class="top" cx="284.3" cy="275.1" r="24"/>
+<text class="sub in" x="284.3" y="271.2" font-size="9">B1</text>
+<text class="cap in" x="284.3" y="283.8" font-size="11">OK</text>
+</g>
+<g class="key held" data-key="b2" data-tint="held" data-text="Back">
+<circle class="side" cx="355.7" cy="264.3" r="28.6"/>
+<circle class="top" cx="355.7" cy="260.9" r="24"/>
+<text class="sub in" x="355.7" y="257" font-size="9">B2</text>
+<text class="cap in" x="355.7" y="269.6" font-size="11">Back</text>
+</g>
+<g class="key held" data-key="r2" data-tint="held" data-text="Page down">
+<circle class="side" cx="427.1" cy="264.3" r="28.6"/>
+<circle class="top" cx="427.1" cy="260.9" r="24"/>
+<text class="sub in" x="427.1" y="250.4" font-size="9">R2</text>
+<text class="cap in" x="427.1" y="263" font-size="11">Page</text>
+<text class="cap in" x="427.1" y="276.2" font-size="11">down</text>
+</g>
+<g class="key held" data-key="l2" data-tint="held" data-text="Page up">
+<circle class="side" cx="498.6" cy="278.6" r="28.6"/>
+<circle class="top" cx="498.6" cy="275.1" r="24"/>
+<text class="sub in" x="498.6" y="271.2" font-size="9">L2</text>
+<text class="cap in" x="498.6" y="283.8" font-size="11">Page up</text>
+</g>
+<g class="key plain" data-key="a2">
+<circle class="side" cx="412.9" cy="121.4" r="14.3"/>
+<circle class="top" cx="412.9" cy="119.7" r="12"/>
+<text class="name" x="412.9" y="100.7" font-size="11.4">A2</text>
+</g>
+<g class="key held" data-key="a1" data-tint="held" data-text="Exit">
+<circle class="side" cx="462.9" cy="121.4" r="14.3"/>
+<circle class="top" cx="462.9" cy="119.7" r="12"/>
+<text class="sub" x="462.9" y="89" font-size="8.5">A1</text>
+<text class="cap" x="462.9" y="101" font-size="10.4">Exit</text>
+</g>
+<g class="key held" data-key="s1" data-tint="held" data-text="Back">
+<circle class="side" cx="512.9" cy="121.4" r="14.3"/>
+<circle class="top" cx="512.9" cy="119.7" r="12"/>
+<text class="sub" x="512.9" y="89" font-size="8.5">S1</text>
+<text class="cap" x="512.9" y="101" font-size="10.4">Back</text>
+</g>
+<g class="key held" data-key="s2" data-tint="held" data-text="OK">
+<circle class="side" cx="562.9" cy="121.4" r="14.3"/>
+<circle class="top" cx="562.9" cy="119.7" r="12"/>
+<text class="sub" x="562.9" y="89" font-size="8.5">S2</text>
+<text class="cap" x="562.9" y="101" font-size="10.4">OK</text>
+</g>
+<g class="key accent" data-key="turbo" data-tint="accent" data-text="Fn 3 s">
+<circle class="side" cx="91.4" cy="121.4" r="14.3"/>
+<circle class="top" cx="91.4" cy="119.7" r="12"/>
+<text class="sub" x="91.4" y="89" font-size="8.5">TURBO</text>
+<text class="cap" x="91.4" y="101" font-size="10.4">Fn 3 s</text>
+</g>
+<text class="note" x="20" y="466.3" font-size="11">Hold Fn (the TURBO key) for 3 s, with no other key: the menu opens on the OLED.</text>
+<text class="note" x="20" y="481.7" font-size="11">In the menu: the directions move, OK opens or keeps a choice, Back goes back one level,</text>
+<text class="note" x="20" y="497.1" font-size="11">Exit closes the menu.</text>
+<text class="note" x="20" y="512.5" font-size="11">Prev entry and Next entry go to the page of the previous or next menu entry. Page up</text>
+<text class="note" x="20" y="527.9" font-size="11">and Page down move a full page in a list.</text>
+</svg>

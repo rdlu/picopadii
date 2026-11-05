@@ -1118,6 +1118,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pad-layout"
+version = "2026.44.0"
+dependencies = [
+ "pad-boards",
+ "pad-config",
+ "pad-rp-host-tests",
+]
+
+[[package]]
 name = "pad-learn"
 version = "2026.44.0"
 dependencies = [

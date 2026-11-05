@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pad-layout" width="640" height="475.1" viewBox="0 0 640 475.1" role="img" aria-label="Haute42 COSMOX M Ultra Gen 2">
+<title>Haute42 COSMOX M Ultra Gen 2</title>
+<style>
+svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto Sans Mono", monospace; font-weight: bold; font-variant-ligatures: none; }
+.pad-layout .pane { fill: #f9f9f9; stroke: #c6c6c6; stroke-width: 1; }
+.pad-layout .plate { fill: #f2f2f2; stroke: #c9cccf; stroke-width: 1; }
+.pad-layout .side, .pad-layout .top { stroke: #c9cccf; stroke-width: 1; }
+.pad-layout .plain .side { fill: #dddfe1; }
+.pad-layout .plain .top { fill: #f6f8fa; }
+.pad-layout .held .side { fill: #e6e6b8; }
+.pad-layout .held .top { fill: #ffffcc; }
+.pad-layout .combo .side { fill: #b8c7e6; }
+.pad-layout .combo .top { fill: #ccddff; }
+.pad-layout .accent .side { fill: #972176; stroke: #972176; }
+.pad-layout .accent .top { fill: #a82583; stroke: #a82583; }
+.pad-layout text { fill: #24292e; text-anchor: middle; }
+.pad-layout text.sub { fill: #5e5e5e; }
+.pad-layout .accent text.in { fill: #ffffff; }
+.pad-layout text.title { text-anchor: start; }
+.pad-layout text.note { text-anchor: start; font-weight: normal; fill: #474747; }
+.dark .pad-layout .pane { fill: #131313; stroke: #474747; }
+.dark .pad-layout .plate { fill: #000000; stroke: #474747; }
+.dark .pad-layout .side, .dark .pad-layout .top { stroke: #5e5e5e; }
+.dark .pad-layout .plain .side { fill: #1b1b1b; }
+.dark .pad-layout .plain .top { fill: #2a2a2a; }
+.dark .pad-layout .held .side { fill: #4a4618; }
+.dark .pad-layout .held .top { fill: #5f5a22; }
+.dark .pad-layout .combo .side { fill: #23304a; }
+.dark .pad-layout .combo .top { fill: #2f4066; }
+.dark .pad-layout .accent .side { fill: #e69cca; stroke: #e69cca; }
+.dark .pad-layout .accent .top { fill: #ffade1; stroke: #ffade1; }
+.dark .pad-layout text { fill: #e2e2e2; }
+.dark .pad-layout text.sub { fill: #c6c6c6; }
+.dark .pad-layout .accent text.in { fill: #600049; }
+.dark .pad-layout text.note { fill: #c6c6c6; }
+</style>
+<rect class="pane" x="0.5" y="0.5" width="639" height="474.1"/>
+<text class="title" x="20" y="32" font-size="14">Haute42 COSMOX M Ultra Gen 2</text>
+<rect class="plate" x="20" y="50" width="600" height="335.5" rx="12"/>
+<g class="key plain" data-key="left">
+<circle class="side" cx="149" cy="191.9" r="25.8"/>
+<circle class="top" cx="149" cy="188.8" r="21.7"/>
+<text class="name in" x="149" y="192.4" font-size="12">LEFT</text>
+</g>
+<g class="key plain" data-key="down">
+<circle class="side" cx="213.5" cy="191.9" r="25.8"/>
+<circle class="top" cx="213.5" cy="188.8" r="21.7"/>
+<text class="name in" x="213.5" y="192.4" font-size="12">DOWN</text>
+</g>
+<g class="key plain" data-key="right">
+<circle class="side" cx="265.2" cy="224.2" r="25.8"/>
+<circle class="top" cx="265.2" cy="221.1" r="21.7"/>
+<text class="name in" x="265.2" y="224.7" font-size="12">RIGHT</text>
+</g>
+<g class="key plain" data-key="up2">
+<circle class="side" cx="245.8" cy="140.3" r="25.8"/>
+<circle class="top" cx="245.8" cy="137.2" r="21.7"/>
+<text class="name in" x="245.8" y="140.8" font-size="12">UP2</text>
+</g>
+<g class="key plain" data-key="l3b">
+<circle class="side" cx="84.5" cy="204.8" r="25.8"/>
+<circle class="top" cx="84.5" cy="201.7" r="21.7"/>
+<text class="name in" x="84.5" y="205.3" font-size="12">L3B</text>
+</g>
+<g class="key plain" data-key="up">
+<circle class="side" cx="291" cy="340.3" r="32.3"/>
+<circle class="top" cx="291" cy="336.5" r="27.1"/>
+<text class="name in" x="291" y="340.1" font-size="12">UP</text>
+</g>
+<g class="key plain" data-key="l3">
+<circle class="side" cx="220" cy="321" r="25.8"/>
+<circle class="top" cx="220" cy="317.9" r="21.7"/>
+<text class="name in" x="220" y="321.5" font-size="12">L3</text>
+</g>
+<g class="key plain" data-key="r3">
+<circle class="side" cx="361.9" cy="321" r="25.8"/>
+<circle class="top" cx="361.9" cy="317.9" r="21.7"/>
+<text class="name in" x="361.9" y="321.5" font-size="12">R3</text>
+</g>
+<g class="key plain" data-key="b3">
+<circle class="side" cx="323.2" cy="191.9" r="25.8"/>
+<circle class="top" cx="323.2" cy="188.8" r="21.7"/>
+<text class="name in" x="323.2" y="186.4" font-size="12">B3</text>
+<text class="sub in" x="323.2" y="199" font-size="10">X</text>
+</g>
+<g class="key plain" data-key="b4">
+<circle class="side" cx="387.7" cy="179" r="25.8"/>
+<circle class="top" cx="387.7" cy="175.9" r="21.7"/>
+<text class="name in" x="387.7" y="173.5" font-size="12">B4</text>
+<text class="sub in" x="387.7" y="186.1" font-size="10">Y</text>
+</g>
+<g class="key plain" data-key="r1">
+<circle class="side" cx="452.3" cy="179" r="25.8"/>
+<circle class="top" cx="452.3" cy="175.9" r="21.7"/>
+<text class="name in" x="452.3" y="173.5" font-size="12">R1</text>
+<text class="sub in" x="452.3" y="186.1" font-size="10">RB</text>
+</g>
+<g class="key plain" data-key="l1">
+<circle class="side" cx="516.8" cy="191.9" r="25.8"/>
+<circle class="top" cx="516.8" cy="188.8" r="21.7"/>
+<text class="name in" x="516.8" y="186.4" font-size="12">L1</text>
+<text class="sub in" x="516.8" y="199" font-size="10">LB</text>
+</g>
+<g class="key plain" data-key="b1">
+<circle class="side" cx="323.2" cy="256.5" r="25.8"/>
+<circle class="top" cx="323.2" cy="253.4" r="21.7"/>
+<text class="name in" x="323.2" y="251" font-size="12">B1</text>
+<text class="sub in" x="323.2" y="263.6" font-size="10">A</text>
+</g>
+<g class="key plain" data-key="b2">
+<circle class="side" cx="387.7" cy="243.5" r="25.8"/>
+<circle class="top" cx="387.7" cy="240.5" r="21.7"/>
+<text class="name in" x="387.7" y="238.1" font-size="12">B2</text>
+<text class="sub in" x="387.7" y="250.7" font-size="10">B</text>
+</g>
+<g class="key plain" data-key="r2">
+<circle class="side" cx="452.3" cy="243.5" r="25.8"/>
+<circle class="top" cx="452.3" cy="240.5" r="21.7"/>
+<text class="name in" x="452.3" y="238.1" font-size="12">R2</text>
+<text class="sub in" x="452.3" y="250.7" font-size="10">RT</text>
+</g>
+<g class="key plain" data-key="l2">
+<circle class="side" cx="516.8" cy="256.5" r="25.8"/>
+<circle class="top" cx="516.8" cy="253.4" r="21.7"/>
+<text class="name in" x="516.8" y="251" font-size="12">L2</text>
+<text class="sub in" x="516.8" y="263.6" font-size="10">LT</text>
+</g>
+<g class="key plain" data-key="s1">
+<circle class="side" cx="413.5" cy="114.5" r="12.9"/>
+<circle class="top" cx="413.5" cy="113" r="10.8"/>
+<text class="name" x="413.5" y="83.8" font-size="11.4">S1</text>
+<text class="sub" x="413.5" y="95.8" font-size="9.5">Back</text>
+</g>
+<g class="key plain" data-key="s2">
+<circle class="side" cx="458.7" cy="114.5" r="12.9"/>
+<circle class="top" cx="458.7" cy="113" r="10.8"/>
+<text class="name" x="458.7" y="83.8" font-size="11.4">S2</text>
+<text class="sub" x="458.7" y="95.8" font-size="9.5">Start</text>
+</g>
+<g class="key plain" data-key="a1">
+<circle class="side" cx="503.9" cy="114.5" r="12.9"/>
+<circle class="top" cx="503.9" cy="113" r="10.8"/>
+<text class="name" x="503.9" y="83.8" font-size="11.4">A1</text>
+<text class="sub" x="503.9" y="95.8" font-size="9.5">Guide</text>
+</g>
+<g class="key plain" data-key="a2">
+<circle class="side" cx="549" cy="114.5" r="12.9"/>
+<circle class="top" cx="549" cy="113" r="10.8"/>
+<text class="name" x="549" y="95.2" font-size="11.4">A2</text>
+</g>
+<g class="key plain" data-key="turbo">
+<circle class="side" cx="594.2" cy="114.5" r="12.9"/>
+<circle class="top" cx="594.2" cy="113" r="10.8"/>
+<text class="name" x="594.2" y="83.8" font-size="11.4">TURBO</text>
+<text class="sub" x="594.2" y="95.8" font-size="9.5">Fn</text>
+</g>
+<text class="note" x="20" y="408.9" font-size="11">Each key shows its name as the OLED shows it. The second line is the Xbox button of the</text>
+<text class="note" x="20" y="424.3" font-size="11">model file.</text>
+<text class="note" x="20" y="439.7" font-size="11">Fn: the TURBO key is also the Fn key.</text>
+<text class="note" x="20" y="455.1" font-size="11">Unverified (not checked on a real pad): keys, LEDs, positions, labels.</text>
+</svg>

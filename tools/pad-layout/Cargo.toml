@@ -1,0 +1,19 @@
+[package]
+name = "pad-layout"
+description = "Draws a pad's key layout as SVG from its model file, for the player guide: the plain layout of each model and the S16's boot keys, menu keys and Fn layers, from the firmware's tables."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pad-boards.workspace = true
+pad-config.workspace = true
+# The firmware's pure modules (pad-rp/src, included by path): the boot
+# keys, the menu keys, the Fn layer's labels, as the firmware has them.
+pad-rp-host-tests = { path = "../../pad-rp/host-tests" }
+
+[lints]
+workspace = true

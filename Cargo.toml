@@ -16,6 +16,7 @@ members = [
   "crates/pad-client",
   "pad-rp/host-tests",
   "tools/screen-preview",
+  "tools/pad-layout",
   "tools/screen-fonts",
   "tools/vpad",
   "tools/learn",
