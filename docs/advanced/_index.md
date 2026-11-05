@@ -11,10 +11,9 @@ This section is for power users. It tells you how to change the pad from
 the computer with `padctl`, the pad's command-line tool. It also tells
 you what each mode reports to a console or a PC.
 
-> [!NOTE]
-> The pages of this section are written in M5 part C. Until then, each
-> page has a title and one line. The [M5 plan](../m5-plan.md) has the
-> order.
+padctl runs on Linux. Each page gives the commands with examples.
+gamepadii, the configuration program, is an option: these pages do not
+need it.
 
 {{< cards >}}
   {{< card link="/advanced/padctl/" title="padctl" subtitle="Read and change the settings of the pad over USB." icon="terminal" >}}

@@ -1,8 +1,339 @@
 ---
 title: "padctl"
 weight: 1
+description: "padctl, the command-line tool of the pad: install it, give it access with a udev rule, and read and change the settings over USB while you play."
+keywords: [padctl, command line, udev, uaccess, usbfs, EP0, control channel, settings, save, revert, mode, restart, BOOTSEL]
 ---
 
-padctl, the command-line tool that reads and changes the settings of the pad over USB.
+`padctl` is the command-line tool of the pad. It reads and changes the
+settings of the pad over USB, while the pad runs and while you play. It
+sends its requests on the USB control endpoint (EP0), so the kernel
+driver of the pad (xpad, usbhid) stays bound. You need no other program.
 
-To be written in M5 part C ([M5 plan](../m5-plan.md)).
+padctl runs on **Linux**. It uses usbfs, the USB device files of Linux
+(`/dev/bus/usb/BBB/DDD`). On Windows, the configuration program
+gamepadii is an option.
+
+## Install
+
+padctl is a tool in the repository of the firmware. You build it with
+Rust. The repository sets the Rust version (`rust-toolchain.toml`).
+
+{{% steps %}}
+
+### Get the repository
+
+Clone the repository, and go into it.
+
+### Build and install padctl
+
+```sh
+cargo install --path tools/padctl
+```
+
+This puts `padctl` in `~/.cargo/bin`. Or run it from the repository
+with no install:
+
+```sh
+cargo run -q -p padctl -- hello
+```
+
+### Give your user access to the pad
+
+Install the udev rule (next section). Then plug in the pad again.
+
+### Check
+
+```sh
+padctl hello
+```
+
+padctl shows the pad's name, model, firmware build and mode.
+
+{{% /steps %}}
+
+The repository also has `mise` tasks for the common commands, for
+example `mise run pad:hello` for `padctl hello`. `mise tasks` lists them
+all. The examples on these pages use `padctl`.
+
+## The udev rule
+
+padctl must open the device file of the pad for writing. On most Linux
+desktops, only root can do that. A udev rule with `TAG+="uaccess"` gives
+the user at the seat access to the device.
+
+The rule belongs to gamepadii (`tools/udev/70-gamepadii.rules` in that
+repository; `mise run host:udev` installs it). Without gamepadii, put
+these lines in `/etc/udev/rules.d/70-gamepadii.rules`. The IDs are the
+pad's USB identities ([console details](console-details.md)):
+
+```text {filename="/etc/udev/rules.d/70-gamepadii.rules"}
+# xinput (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="028e", TAG+="uaccess"
+# switch (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0f0d", ATTR{idProduct}=="0092", TAG+="uaccess"
+# switch-pro (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2009", TAG+="uaccess"
+# switch2-pro (borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2069", TAG+="uaccess"
+# hid, keyboard, learn, config, xinput-plus (pid.codes test IDs)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="000[1-5]", TAG+="uaccess"
+# The RP2040 and RP2350 boot ROMs (BOOTSEL), for picotool.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="000f", TAG+="uaccess"
+```
+
+Then load the rules again (as root):
+
+```sh
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=usb --action=change
+```
+
+The number 70 puts the rule before `73-seat-late.rules`, which applies
+`uaccess`.
+
+> [!WARNING]
+> Four of these IDs are borrowed from real products: the Xbox 360 pad,
+> the HORI Pokkén pad, and the Switch and Switch 2 Pro Controllers. The
+> rule also gives you access to those real controllers. padctl sends
+> them no request unless they show the pad's passive mark (below).
+
+**For one plug-in only**, with no rule: padctl prints the command when
+it has no access. It looks like this, with your user and the device
+file of the pad:
+
+```sh
+pkexec setfacl -m u:$USER:rw /dev/bus/usb/BBB/DDD
+```
+
+## How padctl finds the pad
+
+padctl looks in sysfs (`/sys/bus/usb/devices`) for each USB identity of
+the pad. Some of these IDs belong to real products too, so padctl first
+looks for a passive mark. It sends no request to a device without the
+mark:
+
+| The pad's mode | The passive mark |
+|---|---|
+| HID, keyboard, XInput++ | a vendor interface: class `ff`, subclass `70`, the string `pad-proto control channel` |
+| Xbox (XInput), Switch Pro, Switch 2 Pro | the USB serial number starts with `PADP` |
+| Switch (HORI) | none: padctl sends `Hello` |
+| Learn | none: learn mode has no channel. padctl leaves it alone |
+
+Then padctl sends `Hello`. Only a pad that answers with the magic
+`PADP` and the channel version 2 is the pad. padctl works with one pad
+at a time: with two pads on the bus, it stops and asks you to unplug
+all but one.
+
+## RAM, the flash, save and revert
+
+A change goes into the pad's RAM first. It works at once. A **save**
+writes it to the flash, so that it stays after a plug-out. Until then,
+the change is **unsaved**: the OLED shows the unsaved mark (a floppy
+disk), and `padctl status` lists the unsaved sections.
+
+- `set global`, `set profile`, `preset put` and `preset clear` save by
+  default. Add `--no-save` to keep the change in RAM only.
+- `padctl save` saves all the unsaved changes.
+- `padctl revert` drops **every** unsaved change: the changes from the
+  pad's own keys too, and the [game slot](game-slot.md).
+- The pad's own save key also saves the changes from padctl.
+
+## The commands
+
+`padctl --help` prints the full list. Each option can go anywhere on the
+line.
+
+### Read the pad
+
+These commands only read. They change nothing on the pad.
+
+| Command | What it does |
+|---|---|
+| `hello` | The pad's name, model, firmware build, mode, unique ID, the modes it has, the uptime, the active profile, the unsaved sections and the next mode. |
+| `status` | Every field of the pad's status: the flags, the unsaved sections (`global`, `model`, the profile and preset slots, 0-based), the next restart's mode and where it comes from, the default mode, and the counters (`config_gen` and the others). |
+| `events [--seconds N]` | Reads the input events for N seconds (10 by default) and prints each one. Then it gives the count, the median, the 95th percentile and the maximum of `queued_us` for the down and the up edges. |
+| `get global` | Every global setting, with `set` or `default`. |
+| `get profile SLOT` | Every field of a profile slot, with `set` or `default`. |
+| `choices KIND` | The choices the pad has, with their codes and keys. KIND is `rumble-effects` or `rumble-colours`. |
+| `preset list` | The custom LED presets: slot, name, hash. |
+| `preset get SLOT` | A preset's fields and the colour of each key. |
+| `game get` | The game slot's fields, or `not set`. |
+| `backup FILE` | A config backup into a new FILE ([backup and restore](profile-files.md)). |
+| `xsm3 status [FILE]` | The XSM3 key material: stored or not, its CRC-32 ([console details](console-details.md#the-xbox-360-key-file)). |
+
+"Set" means that the value differs from the model's factory default. A
+save keeps only the set values in the flash.
+
+```sh
+padctl hello
+padctl status
+padctl get global
+padctl get profile 0
+padctl events --seconds 5
+```
+
+> [!NOTE]
+> **The slots are 0-based.** Slot 0 is the profile that the screen
+> calls P1. padctl prints both numbers.
+
+### Change the global settings
+
+`set global FIELD=VALUE ...` changes one or more global settings in one
+step, saves, and reads them back. The changed lines are marked.
+
+| Field | Values |
+|---|---|
+| `fn_hold_ms` | 500 to 10000 ms (default 3000): how long you hold Fn for the menu |
+| `turbo_rate` | 2 to 30 presses each second (default 10) |
+| `led_brightness` | 0 to 100 % of the perceived brightness (default 67) |
+| `default_mode` | `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch`. Not `learn`. It applies at the next plug-in |
+| `default_profile` | a slot, 0 to 15 |
+| `theme` | an OLED theme ID, for example `modern-b`. An ID that this build does not have gives the default theme |
+| `inverted_bar`, `keep_layer_open` | `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`) |
+| `zen_tap` | `true` or `false` (default `true`): a Fn tap alone cycles the zen mode |
+| `sidebar` | `text` or `icons` |
+| `led_effect` | `from-profile` (each profile's own effect), or an effect with its speed for every profile ([key colours](key-colours.md)) |
+| `led_colours` | `from-profile` (each profile's own colours), or colours for every profile |
+| `effect_fallback` | the effect of a profile that names none (default `pressed:50`) |
+| `colours_fallback` | the colours of a profile that names none (default `default-colours`) |
+| `name` | the pad's name: text, at most 24 bytes of UTF-8 |
+
+The value `default` clears a field: the firmware's default applies, and
+a save does not store the field. `quick` and `boot_keys` are shown, but
+padctl cannot change them.
+
+```sh
+padctl set global led_brightness=40
+padctl set global fn_hold_ms=2000 turbo_rate=15
+padctl set global "name=Pad do Rodrigo"
+padctl set global name=default
+padctl set global default_mode=switch-pro --no-save
+```
+
+**The pad's name** shows in `padctl hello`, on the boot splash, and as
+the USB product string in HID, XInput++ and keyboard mode. `hello` has
+the new name at once. The splash and the product string have it after
+the next plug-in. With no name, the pad uses the model's name and a
+short serial, for example `Haute42 S16 9AB9`.
+
+**What padctl checks.** padctl parses every value before it looks for
+the pad, so a typo sends nothing. Then it checks the new settings
+against the pad's model. A value out of range is refused, and nothing
+goes to the pad. The pad checks every value again.
+
+### Change a profile
+
+`set profile SLOT FIELD=VALUE ...` changes the LED and rumble fields of
+a profile, saves, and reads them back. The fields are `led_effect`,
+`led_colours`, `rumble_effect`, `rumble_colour`, `rumble_blink_by`,
+`rumble_speed` and `key_colours`. The [key colours](key-colours.md) page
+gives their values.
+
+An empty slot is refused. Add `--new` to put the model's factory profile
+with your changes into an empty slot. From then on, the slot holds a
+profile: the menu and the profile cycle show it.
+
+```sh
+padctl set profile 0 led_effect=rainbow
+padctl set profile 1 led_colours=four-colours --new
+```
+
+padctl shows a profile's key map, but it cannot change it.
+
+### The custom LED presets
+
+| Command | What it does |
+|---|---|
+| `preset list` | the slots that hold a preset |
+| `preset get SLOT` | a preset's fields and each key's colour |
+| `preset put SLOT FIELD=VALUE ...` | writes a preset, saves, reads it back |
+| `preset clear SLOT` | empties a preset slot, then saves |
+
+The [key colours](key-colours.md#custom-led-presets) page has the fields.
+
+### The input mode and a restart
+
+| Command | What it does |
+|---|---|
+| `mode MODE` | MODE becomes the default mode in RAM. `padctl save` keeps it. It does not restart the pad |
+| `mode MODE --one-boot` | the next boot only uses MODE |
+| `restart` | restarts the pad in its boot mode |
+| `bootsel [--wait SECONDS]` | restarts the pad into BOOTSEL, and waits (5 s by default) for the boot ROM (`2e8a:0003`) |
+
+MODE is `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`,
+`keyboard`, `switch` or `learn`. The pad refuses `learn` as the default
+mode: learn mode is for one boot only.
+
+```sh
+padctl mode hid --one-boot
+padctl restart
+```
+
+`padctl revert` also drops a mode that you set and did not use.
+
+### Save, revert, backup, restore
+
+| Command | What it does |
+|---|---|
+| `save [--force]` | saves the RAM config to the flash |
+| `revert` | drops every unsaved change |
+| `backup FILE` | a config backup into a new FILE |
+| `restore FILE` | writes a config backup back, checks it, and saves |
+| `factory-reset --yes` | erases the config storage and the XSM3 key material. The pad restarts with the factory config |
+
+The [backup and restore](profile-files.md) page tells how they work.
+
+> [!CAUTION]
+> `factory-reset` erases every profile, preset and global setting.
+> Make a config backup first.
+
+### The game slot
+
+| Command | What it does |
+|---|---|
+| `game put profile SLOT` | the profile in SLOT becomes the game slot |
+| `game put FILE` | a file with a profile record (CBOR) becomes the game slot |
+| `game get` | the game slot's fields, or `not set` |
+| `game clear` | clears the game slot: the active profile runs again |
+
+The [game slot](game-slot.md) page tells how it works.
+
+### The XSM3 key material
+
+`xsm3 load FILE`, `xsm3 status [FILE]` and `xsm3 erase` are for the Xbox
+360 build only ([console details](console-details.md#the-xbox-360-key-file)).
+
+### The options
+
+| Option | For | What it does |
+|---|---|---|
+| `--no-save` | `set`, `preset put`, `preset clear` | the change stays in RAM only |
+| `--force` | `set`, `preset`, `save`, `restore` | saves over a record from a newer firmware |
+| `--new` | `set profile` | an empty slot gets the factory profile with the changes |
+| `--one-boot` | `mode` | the mode is for the next boot only |
+| `--wait SECONDS` | `bootsel` | how long padctl waits for BOOTSEL |
+| `--seconds N` | `events` | how long padctl reads the events |
+| `--other-model`, `--batches` | `restore` | see [backup and restore](profile-files.md#restore-a-config-backup) |
+| `--yes` | `factory-reset` | confirms the reset |
+| `--sys DIR` | all | looks for the pad in DIR, not in `/sys/bus/usb/devices` (for tests) |
+
+## When the pad refuses
+
+padctl prints the pad's code and what it means. The codes that you can
+see in normal use:
+
+| Code | What it means | What to do |
+|---|---|---|
+| `300` Busy | another request is in work | padctl waits about 2 s by itself |
+| `301` | the pad's config changed after padctl read it | run the command again |
+| `302` | the flash has a record from a newer firmware | padctl stops. The change is live in RAM and unsaved. `padctl save --force` saves over the record |
+| `216` | a profile or a global setting names an empty preset slot, or a preset in use | write the preset first, or change the setting that names it |
+
+The [protocol reference](../../crates/pad-proto/PROTOCOL.md) has every
+code.
+
+More: [design §8.10 and §8.11](../design/control-channel.md),
+[the protocol reference](../../crates/pad-proto/PROTOCOL.md),
+[the field reference](../../crates/pad-config/FIELDS.md).
