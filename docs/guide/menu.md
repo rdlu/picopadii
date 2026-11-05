@@ -1,8 +1,171 @@
 ---
 title: "The menu"
 weight: 11
+description: "The OLED menu of the pad: how to open it, the keys in it, each entry, how to save, and the quick settings layer."
 ---
 
-Hold Fn for 3 seconds to open the menu.
+The menu changes the settings of the pad on the pad itself, with its
+keys and its screen. You need no computer. While the menu is open, the
+game gets no input from the pad.
 
-To be written in M5 part B ([M5 plan](../m5-plan.md)).
+## Open and close the menu
+
+| To | Do |
+|---|---|
+| Open the menu | Hold <kbd>TURBO</kbd> (the Fn key) alone for 3 seconds. |
+| Open the menu at once | Hold <kbd>TURBO</kbd> and press <kbd>A1</kbd>. |
+| Open the menu from a layer | Press <kbd>S2</kbd>. |
+| Close the menu | Press <kbd>A1</kbd> (Exit). |
+
+The menu closes by itself 10 seconds after the last key press. The
+About page stays open until you go back.
+
+The time to hold <kbd>TURBO</kbd> is the **menu hold**. Change it on the
+menu's **Turbo** page, from 0.5 to 10 seconds.
+
+![The menu keys of the S16](images/layout/s16-menu-keys.svg)
+
+## The keys in the menu
+
+| Key | In the list | On an entry's page | In a value list |
+|---|---|---|---|
+| <kbd>UP</kbd> <kbd>UP2</kbd> <kbd>DOWN</kbd> | move | select a row or a line | move |
+| <kbd>LEFT</kbd> <kbd>RIGHT</kbd> | <kbd>RIGHT</kbd> opens the entry | change the value of the row | |
+| <kbd>B1</kbd> (OK) | open the entry | open the value list of the row, or keep | pick the value and keep it |
+| <kbd>S2</kbd> (OK) | open the entry | keep the choice | pick the value and keep it |
+| <kbd>S1</kbd> <kbd>B2</kbd> <kbd>L3</kbd> <kbd>L3B</kbd> <kbd>R3</kbd> (Back) | back, or close | back to the list, the change not kept | back to the row, no change |
+| <kbd>L1</kbd> <kbd>R1</kbd> | | the page of the previous or next entry | |
+| <kbd>L2</kbd> <kbd>R2</kbd> | a page up or down | a page up or down in a list | a page up or down |
+| <kbd>A1</kbd> (Exit) | close | close, the change not kept | close, no change |
+
+- **Hold a direction** to repeat it, as on a keyboard: one step at the
+  press, another after 0.4 seconds, then about 12 steps a second.
+- **A page shows a preview.** The LEDs and the screen show a choice
+  while you move through the values. Nothing changes until you keep it.
+- **A value list** opens with <kbd>B1</kbd> on the Effect and Colours
+  rows of the LEDs page, the Effect and Colour rows of the Rumble page,
+  and the Theme row. The value that you pick in the list is kept at
+  once, also when you then go back.
+
+![The menu list](images/oled/menu-list.png)
+
+## Keep and save
+
+A choice that you keep changes the settings in RAM. The pad uses it at
+once, and the screen shows a floppy disk in the title bar: the settings
+are **unsaved**. A plug-out loses unsaved settings.
+
+To save, do one of these:
+
+- Select **Save** in the menu and press <kbd>S2</kbd>. The screen shows
+  `Save` / `done`.
+- Press <kbd>A2</kbd> in a layer.
+
+The floppy disk goes away. When you change a value back to its saved
+value, the floppy disk also goes away: "unsaved" means "not the same as
+the saved settings".
+
+## The entries
+
+| Entry | What it does | Saved in |
+|---|---|---|
+| **Profiles** | Switch to another profile, P1 to P16. See [profiles](profiles.md). | |
+| **Input mode** | Restart the pad in another mode now. That mode also becomes the default mode. See [the boot keys](boot-keys.md). | the global settings |
+| **SOCD** | What the pad sends when you hold two opposite directions (below). | the profile |
+| **D-pad** | The D-pad keys as the D-pad, the left stick, or the right stick. | the profile |
+| **Turbo** | **Rate**: the turbo speed, 2 to 30 presses a second. **Menu hold**: the time to hold Fn for the menu. See [turbo](turbo-and-zen.md). | the global settings |
+| **LEDs** | The effect, the colours and the brightness. See [the LEDs](leds.md). | the global settings |
+| **Rumble** | How the LEDs show rumble. See [the LEDs](leds.md#rumble). | the profile |
+| **Zen** | The zen state now, and the Fn tap. See [the zen mode](turbo-and-zen.md#the-zen-mode). | the global settings (the tap) |
+| **Theme** | The look of the screen: the theme, the title bar and the sidebar. See [the OLED](oled.md#themes). | the global settings |
+| **Default mode** | The mode for a plug-in with no boot key. It applies at the next plug-in. | the global settings |
+| **Save** | Save the settings now. | |
+| **BOOTSEL** | Restart in BOOTSEL, for a firmware update. | |
+| **About** | The firmware version, the pad, the state now, and the credits. | |
+
+### SOCD
+
+SOCD is what the pad sends when you hold two opposite directions, for
+example <kbd>LEFT</kbd> and <kbd>RIGHT</kbd>.
+
+| Value | The pad sends | Sidebar |
+|---|---|---|
+| Neutral | no direction for that pair | `SOCD:N` |
+| Last wins (factory) | the direction pressed last | `SOCD:L` |
+| Up priority | Up for Up + Down; no direction for Left + Right | `SOCD:U` |
+| First wins | the direction pressed first | `SOCD:F` |
+| Off | both directions | `SOCD:-` |
+
+![The SOCD page of the menu](images/oled/menu-socd.png)
+
+In the Switch modes "Off" works as "Neutral": the Switch must not get
+two opposite directions.
+
+### BOOTSEL
+
+The BOOTSEL page restarts the pad in BOOTSEL, for a
+[firmware update](set-up.md#a-firmware-update-bootsel). Hold
+<kbd>S2</kbd> for 2 seconds: a bar fills, then the pad restarts. Release
+it before that, or press Back, and nothing happens.
+
+![The BOOTSEL page of the menu](images/oled/menu-bootsel.png)
+
+### About
+
+The About page shows the firmware version and build, the name of the
+pad, its model, its chip and its unique ID, the mode, the USB state and
+the time since the pad started. Then come the fonts and the libraries
+with their licences. Use <kbd>UP</kbd> and <kbd>DOWN</kbd> to scroll.
+The page changes nothing.
+
+![The About page, the state now](images/oled/menu-about-now.png)
+
+## The quick settings layer
+
+Hold <kbd>TURBO</kbd> and press <kbd>S2</kbd>: the **quick settings**
+layer opens. Each key does one thing, and the screen shows a label on
+each key. While the layer is open, the game gets no input from the pad.
+
+![The quick settings of the S16](images/layout/s16-quick-layer.svg)
+
+| Key | Label | What it does |
+|---|---|---|
+| <kbd>LEFT</kbd> | SOCD | The next SOCD mode. |
+| <kbd>DOWN</kbd> | Dpad | The D-pad as the D-pad, the left stick, or the right stick. |
+| <kbd>RIGHT</kbd> | LED | The LEDs on or off. |
+| <kbd>UP</kbd> | Efx | The next LED effect. |
+| <kbd>UP2</kbd> | Mode | The input mode picker (below). |
+| <kbd>R3</kbd> | ZEN | The next zen state: zen, off, normal. |
+| <kbd>B1</kbd> <kbd>B2</kbd> | Col- Col+ | The previous or next LED colours. |
+| <kbd>R2</kbd> <kbd>L2</kbd> | Bri- Bri+ | The LED brightness down or up. |
+| <kbd>A2</kbd> | Save | Save the settings. |
+| <kbd>S2</kbd> | Menu | Open the menu. |
+| <kbd>S1</kbd> | Back | Go back, or close. |
+| <kbd>A1</kbd> | Exit | Close the layer. |
+
+- After each key, the screen shows the new value for 1.5 seconds, for
+  example `SOCD` / `last wins`.
+- The layer stays open after a change, so you can press a key again.
+  The ZEN key closes it. The layer closes by itself 10 seconds after the
+  last key.
+- The changes are unsaved until you press <kbd>A2</kbd>.
+
+![The quick settings layer on the screen](images/oled/layer-keys.png)
+
+### The input mode picker
+
+Press <kbd>UP2</kbd> (Mode) in the quick settings. The screen shows a
+mode on each boot key: <kbd>B1</kbd> `SwPro`, <kbd>B2</kbd> `Xbox`,
+<kbd>B3</kbd> `HID`, <kbd>L2</kbd> `Switch`, <kbd>R1</kbd> `XIn++`,
+<kbd>R2</kbd> `Kbd`. The running mode is underlined.
+
+- Press another mode's key: the pad restarts in that mode. That mode
+  also becomes the default mode, unsaved.
+- Press the running mode's key: it becomes the default mode, unsaved.
+- When the mode is pending (an hourglass after the mode), <kbd>UP2</kbd>
+  shows `Now`. Press it to restart in the pending mode now.
+
+Save after the restart to keep the default mode.
+
+More: [design §6.8.3, the menu](../design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks),
+[design §7.4, the Fn key](../design/configuration.md#74-hotkeys-and-the-fn-key).

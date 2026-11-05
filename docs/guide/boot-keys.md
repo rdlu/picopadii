@@ -1,8 +1,105 @@
 ---
 title: "The boot keys and the modes"
 weight: 3
+description: "Hold a key while you connect the pad to select its mode for that connection. With no key, the pad starts in the default mode."
 ---
 
-The key that you hold at plug-in selects the mode for that boot. The default mode applies when you hold no key.
+The pad is a different controller in each mode. The key that you hold
+while you connect the pad selects the mode for that connection. With no
+key held, the pad starts in the default mode.
 
-To be written in M5 part B ([M5 plan](../m5-plan.md)).
+![The boot keys of the S16: the mode on each key](images/layout/s16-boot-keys.svg)
+
+## The boot keys
+
+| Hold at plug-in | Mode | The screen shows | For |
+|---|---|---|---|
+| no key | the default mode (factory: Xbox) | | |
+| <kbd>B1</kbd> | Switch Pro | `SwPro` | [Nintendo Switch and Switch 2](modes/switch.md) |
+| <kbd>B2</kbd> | Xbox | `Xbox` | [the PC (XInput)](modes/xinput.md) |
+| <kbd>B3</kbd> | HID | `HID` | [the PC, a generic gamepad](modes/hid.md) |
+| <kbd>L2</kbd> | Switch (HORI) | `Switch` | [Switch and Switch 2, as a HORI pad](modes/hori.md) |
+| <kbd>R1</kbd> | XInput++ | `XIn++` | [Windows, with the pad's own tools](modes/xinput-plus.md) |
+| <kbd>R2</kbd> | Keyboard | `Kbd` | [the PC, as a keyboard](modes/keyboard.md) |
+| <kbd>R3</kbd> | Learn | `Learn` | a tool for developers (below) |
+| <kbd>S1</kbd> + <kbd>S2</kbd> | BOOTSEL | (dark) | [a firmware update](set-up.md#a-firmware-update-bootsel) |
+
+{{% steps %}}
+
+### Hold the key
+
+Hold one boot key. Do not hold other keys.
+
+### Connect the pad
+
+Connect the USB cable while you hold the key.
+
+### Release the key
+
+Release the key when the main screen shows. The first line of the
+sidebar shows the mode.
+
+{{% /steps %}}
+
+- **One connection only.** A boot key does not change the default mode.
+  At the next plug-in with no key, the pad starts in the default mode
+  again.
+- **Two or more boot keys** held at once count as none: the pad starts
+  in the default mode.
+- The **Switch 2 Pro** mode has no boot key. Select it in the menu
+  (below).
+- **Learn** mode is for the learn tool, which makes a model file of a
+  new pad. It has no Fn key and no menu. To leave it, disconnect the pad
+  and connect it again. See [a new board or model](../developers/new-board.md).
+
+## The default mode
+
+The default mode is the mode for a plug-in with no key held. The
+factory default mode is Xbox. To change it:
+
+1. Hold <kbd>TURBO</kbd> (the Fn key) for 3 seconds. The menu opens.
+2. Select **Default mode**, then the mode. Press <kbd>S2</kbd> to keep it.
+3. Select **Save** in the menu.
+
+The menu's **Input mode** entry restarts the pad in a mode now. See
+[the menu](menu.md).
+
+![The menu's Default mode page](images/oled/menu-mode.png)
+
+## Which mode starts
+
+At plug-in the pad uses the first of these:
+
+1. the boot key that you hold;
+2. the mode of the profile that starts, if the profile has a mode;
+3. the default mode.
+
+A profile can have its own mode. The pad's keys do not set it: a
+profile file or gamepadii does (see [profile files](../advanced/profile-files.md)).
+When the active
+profile's mode is not the running mode, the screen shows an hourglass
+after the mode: the mode is **pending**. The pending mode starts at the
+next plug-in. See [profiles](profiles.md).
+
+{{< callout type="info" >}}
+After a crash, the pad restarts and does not read the boot keys. It
+starts in the default mode.
+{{< /callout >}}
+
+See [the crash page](problems.md#the-screen-shows-a-crash-page) in the
+common problems.
+
+## Change the mode while the pad runs
+
+A mode change makes the pad leave the USB bus and come back as another
+controller. So the pad restarts to change the mode. Two ways:
+
+- **The quick settings layer**: hold <kbd>TURBO</kbd>, press
+  <kbd>S2</kbd>, then press <kbd>UP2</kbd> (Mode). The screen shows a mode on each
+  boot key. Press a key to restart the pad in that mode.
+- **The menu**: **Input mode**, then the mode.
+
+Both also make the new mode the default mode, in RAM. Save to keep it
+after a plug-out.
+
+More: [design §7.4, the boot keys](../design/configuration.md#74-hotkeys-and-the-fn-key).

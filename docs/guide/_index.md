@@ -11,17 +11,17 @@ The guide is for players. It tells you how to use the pad with its keys,
 its menu and its screen. You need no program on the computer. A
 configuration program, gamepadii, is an option: the guide does not need it.
 
-> [!NOTE]
-> The pages of this section are written in M5 part B. Until then, each
-> page has a title and one line. The [M5 plan](../m5-plan.md) has the
-> order.
+The guide describes the Haute42 S16. The key names are the names that
+the pad's screen shows: <kbd>B1</kbd>, <kbd>S1</kbd>, <kbd>A1</kbd>,
+<kbd>TURBO</kbd>. The [set-up](set-up.md#the-names-of-the-keys) page
+gives the Xbox and Switch names of each key.
 
 ## Start
 
 {{< cards >}}
   {{< card link="/guide/set-up/" title="Set-up" subtitle="The first plug-in, and the parts of the pad." icon="play" >}}
   {{< card link="/guide/boot-keys/" title="The boot keys and the modes" subtitle="Hold a key at plug-in to select the mode." icon="key" >}}
-  {{< card link="/guide/modes/" title="The modes for each console and PC" subtitle="Switch Pro, Switch 2 Pro, HORI, XInput, XInput++, HID, keyboard." icon="desktop-computer" >}}
+  {{< card link="/guide/modes/" title="The modes for each console and PC" subtitle="Switch Pro, Switch 2 Pro, Switch (HORI), Xbox, XInput++, HID, Keyboard." icon="desktop-computer" >}}
 {{< /cards >}}
 
 ## Play
