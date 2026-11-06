@@ -1,0 +1,87 @@
+---
+title: "M7 plan"
+weight: 3
+---
+
+The plan for M7, **Extras** ([roadmap](roadmap.md)). Each item has its
+own test, and the order follows demand. The first item is the game
+screen. The other items of the roadmap's M7 row get a part here when
+they start.
+
+## The game screen
+
+A profile with action labels or a game icon gets its own main screen:
+the labels in boxes, the icon in the bar, the long labels in the
+input history, a zen logo and a splash. The owner approved it on
+2026-11-06 (option F, free positions;
+[decisions](decisions.md#2026-11-06)). The design is
+[screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
+
+| Step | What | Status |
+|---|---|---|
+| 1 | pad-screen: the checks, the placement, the drawing, `render_game` for gamepadii's simulator | Built 2026-11-06 |
+| 2 | The image region: 64 KB below the settings, one 4 KB sector for each slot ([configuration §7.2.1](design/configuration.md#721-the-image-region-built-2026-11-06-not-tested-on-the-s16)) | Built 2026-11-06, not tested on the S16 |
+| 3 | The wire sections `labels[n]`, `screen[n]`, `splash[n]` and the game slot's, at `Apply` ([control channel §8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26)) | Built 2026-11-06, not tested on the S16 |
+| 4 | The firmware shows it: the game screen, the pressed boxes, the long labels in the history, the name scroll, the splash, the zen logo | Built 2026-11-06, not tested on the S16 |
+| 5 | The hardware round on the S16 (below) | To do |
+
+### Step 4 as built
+
+- **The choice.** A stored slot's sections come from the image region,
+  the game slot's from the config service's RAM. With labels or an
+  icon, and a mode that is not learn mode, core 1 draws the game screen
+  in place of the main screen. Data that does not decode or place shows
+  the main screen, and the screen counts and logs it once.
+- **Pressed.** The boxes follow the pipeline's output: the buttons after
+  the map and the directions after SOCD, the same values as the
+  history. A press shorter than a frame shows for one frame. In a D-pad
+  mode that sends a stick, a direction's box does not invert.
+- **The history** shows an action's long label (else its short label)
+  in place of the input's name, a history-only action's too.
+- **The name scroll** runs at the frame rate: 50 Hz, 1 px a frame.
+- **The splash** shows for 1.5 s at a switch to a profile with a
+  splash, and when the active stored slot's splash changes. A new key
+  press ends it. A put of the game slot never shows it: only the start
+  of the game slot does, with the splash of that first `Apply`.
+- **The game slot** has no name: its game screen shows `Game`.
+- **The cost.** On the host the game screen with 28 labels takes 2.7
+  times the main screen's draw, with 9 labels 1.6 times. The firmware
+  draws it in three parts, with core 1's other tasks between them.
+
+### Round 1: the game screen on the S16 (to do)
+
+Build: the default UF2 of the step 4 commit (`mise run uf2:default`).
+The example files are in `tools/padctl/game-screen/` (original art, made
+with `python3 -I tools/padctl/game-screen/make.py`): the Silksong labels,
+labels at fixed places, the icons and the zen logo, and two splashes.
+
+**Before the round.** Make sure that the gamepadii session is not in a
+live test on the pad. Pick a slot *N* that holds a profile and is not
+the active one. The steps that write the pad's flash say **Owner's
+OK**. The factory reset is not part of this round. Build padctl once:
+`cargo build -q -p padctl`; the steps write `padctl` for
+`target/debug/padctl`.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| G1 | `mise run pad:config-backup` (read only; it names its new file in `~/.local/share/picopadii/backups/`). Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`. | The pad answers. The main screen is as before: no profile has images yet. |
+| G2 | **Owner's OK.** `padctl image put labels N tools/padctl/game-screen/silksong-labels.cbor`, then `screen` with `needle-screen.cbor`, then `splash` with `needle-splash.bin`. | Each line says "… bytes in the flash in *T* ms, read back". Write down the three times. The screen does not change: slot *N* is not active. |
+| G3 | Switch to slot *N* (the menu, **Profiles**). | The splash shows (a frame, a needle, `SPLASH`) for about 1.5 s. Then the game screen: the needle icon at the left of the bar, the slot's name, the mode at the right; `JUMP ATK DASH BIND` and `TOOL HARP NDLN` in two rows; the history band at the bottom. |
+| G4 | Switch to another slot and back to *N*. Press a key while the splash shows. | The splash shows again, and the key press ends it at once. |
+| G5 | Press A (the South button), then the button of each other label. Hold two at a time. Tap A as fast as you can. | Each box inverts while its button is held. Two held: two boxes. A short tap still inverts its box for a frame. |
+| G6 | Look at the history while you press A, Select, Start and a button with no label (for example L3). | The history shows `Jump`, `Map` and `Pause`; L3 keeps its name. The directions keep their arrows. |
+| G7 | Tap Fn (zen). Tap it again (zen off), and again (normal). | Zen: the needle logo on the top half, the slot's name and the mode under it. Zen off: the panel is dark. Normal: the game screen again. |
+| G8 | **Owner's OK.** With slot *N* active: `padctl image put splash N tools/padctl/game-screen/thread-splash.bin`. Then the same command again. Then `padctl image put labels N tools/padctl/game-screen/fighter-labels.cbor`. | The first put shows the new splash (`THREAD`) for 1.5 s. The second put shows no splash: the splash is the same. The labels put shows no splash and no blank frame; the screen then shows `LP MP HP PARR` and `LK MK HK` at fixed places, in the small font. Down shows `Crouch` in the history. |
+| G9 | `padctl game put profile N`. Then `padctl image put labels game tools/padctl/game-screen/silksong-labels.cbor`, then `screen` with `needle-screen.cbor` and `splash` with `needle-splash.bin`, each to `game`. | `game put` prints "put in *T* ms": write it down. After `game put` the main screen shows (no images yet). After the labels put the game screen shows, named `Game`, with no blank frame. The splash put shows no splash. |
+| G10 | Put the game slot's labels 20 times, 2 to 4 times a second, the two label files one after the other: `for i in $(seq 10); do padctl image put labels game tools/padctl/game-screen/silksong-labels.cbor; padctl image put labels game tools/padctl/game-screen/fighter-labels.cbor; done`. Press keys meanwhile. | The screen changes between the two layouts. No blank frame, no splash, no flicker of the whole screen. The boxes still invert. Each put prints its time. |
+| G11 | `padctl game clear`. | Slot *N* runs again: its splash shows (a switch), then its game screen with the fighter labels. |
+| G12 | **Owner's OK.** `padctl image clear labels N`, then `screen` and `splash`. | The main screen of slot *N* shows again. |
+| G13 | `mise run pad:config-backup` again, then `cmp` the two new files. | No difference: the settings did not change, and no slot keeps images. |
+
+Not in this round: a long name's scroll needs a slot with a long name
+(about 12 characters or more in the bar's font). If slot *N* has one,
+the name scrolls in G3: it holds 1.5 s, moves 1 px each frame, holds
+1.5 s at its end, then jumps back. One action on two keys (one box
+inverts for both) needs a key map with two keys on one button.
+
+**Results:** to do.

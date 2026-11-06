@@ -20,6 +20,29 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The firmware shows the game screen** (builder, step 4; builder
+  choices, for the owner and gamepadii to check). Not tested on the
+  S16: the round is step 5 ([M7 plan](m7-plan.md#the-game-screen)).
+  - A profile with labels or an icon gets the game screen, except in
+    learn mode. Data that does not decode or place shows the main
+    screen, logged and counted once.
+  - The boxes follow the pipeline's output (the buttons after the map,
+    the directions after SOCD), as the history does. In a D-pad mode
+    that sends a stick, no direction's box inverts.
+  - The history shows an action's long label, else its short label; a
+    direction's label replaces its arrow (a diagonal: both labels, or
+    the arrow). pad-screen's `GameScreen::draw_history` takes the
+    actions now: a change of pad-screen's API.
+  - The splash shows for 1.5 s (the proposal), and a new key press
+    ends it. The start and the end of the game slot are switches; any
+    later put of the game slot shows no splash, even a new one.
+  - The game slot has no name: its game screen shows `Game`.
+  - The name scrolls at the frame rate (50 Hz): 1 px each frame, as
+    designed. The game screen with 28 labels takes 2.7 times the main
+    screen's draw on the host, so the firmware draws it in three parts.
+    A new `buffer::Clip` cuts the name with the fast blits.
+  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16))
+
 - **The game screen's wire sections are built** (builder, step 3;
   builder choices, for the owner and gamepadii to check). Not tested on
   the S16.
@@ -53,7 +76,7 @@ decision. Each line links to the section that has the details.
     `Save`, one transaction for each slot whose hashes differ, then a
     read-back; the config hash check leaves them out.
   - The menu's factory reset page names the images.
-  ([§6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built),
+  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
   [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26),
   [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03))
 
@@ -98,7 +121,7 @@ decision. Each line links to the section that has the details.
   The build order: pad-screen (the grid, the checks, the drawing), the
   image region, the wire sections, the firmware's game screen, then a
   hardware round.
-  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built).
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
 
 - **Free label positions in pixels** (owner, through gamepadii W1.12).
   The owner: "yes, approved". This replaces the cells of a grid.
@@ -126,7 +149,7 @@ decision. Each line links to the section that has the details.
     in Spleen 5x8 or Cozette (`TooTall`).
   - The Silksong example's long label "Tool / Silk Skill" has 17
     characters. It is now "Tool/Silk Skill".
-  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built).
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
 
 - **The game screen (gamepadii W1): the owner's answers** (owner, through
   gamepadii D16). Not built: the layout comes first, then a joint

@@ -824,16 +824,15 @@ for 8 s in place of the boot splash: the **crash page**.
 ![The crash page in each theme: a stall of core 1, and a hard fault](screen-images/overview-crash.png)
 
 
-### 6.8.8 The game screen (approved 2026-11-06, not built)
+### 6.8.8 The game screen (built 2026-11-06, not tested on the S16)
 
-**Approved. pad-screen has it (step 1, 2026-11-06), the image region
-(step 2) and the wire sections (step 3) are built; the firmware does
-not show it yet.** This is the design of gamepadii W1 and D16. The
-owner approved it on 2026-11-06, in the joint session with gamepadii
-(W1.8, W1.9 and W1.12; [decisions](../decisions.md)). The build
-order: pad-screen (the checks, the placement, the drawing: built), the
-image region, the wire sections, the firmware's game screen, the long
-labels in the history, then a hardware round. The points marked *W1.8*
+**Built (step 4, 2026-11-06), not tested on the S16.** pad-screen
+has it (step 1), the image region (step 2) and the wire sections (step
+3) are built, and the firmware shows it (step 4, "The firmware" below).
+The hardware round is step 5 ([M7 plan](../m7-plan.md#the-game-screen)).
+This is the design of gamepadii W1 and D16. The owner approved it on
+2026-11-06, in the joint session with gamepadii (W1.8, W1.9 and W1.12;
+[decisions](../decisions.md)). The points marked *W1.8*
 came from the joint session. `mise run screen-preview:game` draws the
 images below with pad-screen (`tools/screen-preview/src/bin/game.rs`).
 pad-screen's tests check each theme: no box touches another box, the
@@ -873,9 +872,15 @@ inverted.
   (`name_scroll`). The mode does not move.
 - **No sidebar.** The game screen has no LED, D-pad or SOCD lines.
 - **The history band** is the main screen's band (§6.8.1), with room
-  for the ink of every printable ASCII character: the history will show
+  for the ink of every printable ASCII character: the history shows
   the long labels. In Mac and Modern B this band is 1 px taller than
   the main screen's band.
+- **The history's text** (step 4): an input that gives an action shows
+  the action's long label, else its short label, in place of the
+  input's name; a history-only action's too (`Map`). The other inputs
+  keep their names. A direction with an action shows its label in
+  place of the arrow; a diagonal shows the labels of its two
+  directions when both have one, else the arrow.
 - **The label area** is the room for the boxes: 128 × 34 px. It is
   the smallest free room of all eight themes (Mac and Modern B), from
   the row under the bar's rule to the row above the history's rule,
@@ -960,8 +965,8 @@ gap is lit, with the corners cut, and the text is dark.
   capitals in Spleen 5x8 or Cozette, and do not fit a box (`TooTall`).
   A test checks this set against the three fonts.
 - **The long label** is at most 16 printable ASCII characters, and it
-  can have small letters. gamepadii, the which-key page and (step 4)
-  the history show it.
+  can have small letters. gamepadii, the which-key page and the
+  history show it.
 
 **The zen screen and the splash.**
 
@@ -1043,17 +1048,59 @@ pub struct GameFrame<'a> { pub mode: &'a str, pub pressed: &'a InputSet, pub his
 impl GameScreen {
     pub fn new(board: &'static Board, model: &'static Model, theme: Theme, names: Names) -> Self;
     pub fn draw<D: Canvas>(&self, target: &mut D, data: &GameData, placement: &Placement, frame: &GameFrame) -> Result<(), D::Error>;
+    // Its parts, in this order: draw_bar, draw_labels, then the history with the labels (step 4).
+    pub fn draw_history<D: Canvas>(&self, target: &mut D, history: &History, actions: &[Action]) -> Result<(), D::Error>;
 }
+pub const INPUT_DPAD: u8;                            // 32: a direction's input is 32 + its D-pad bit
 /// One frame: place, then GameScreen::draw. gamepadii's simulator.
 pub fn render_game(board, model, theme, names, data: &GameData, frame: &GameFrame) -> Result<FrameBuffer, LabelError>;
 pub fn draw_zen_logo<D: Canvas>(target: &mut D, theme: &Theme, view: &View, logo: &[u8; 256]) -> Result<bool, D::Error>;
 impl FrameBuffer { pub fn from_raw(raw: &[u8; 1024]) -> Self; }
 ```
 
-The pad calls `place` once when the profile loads, and
-`GameScreen::draw` each frame. The drawing needs the three label fonts
+The pad calls `place` once for each change of the data, and draws
+the screen each frame. The drawing needs the three label fonts
 (the `modern-b` feature, and `tiny8` or `arcade`); the checks need no
 font. `InputSet` is a set of the input numbers 0 to 255.
+
+**The firmware** (step 4, built 2026-11-06, not tested on the S16;
+`pad-rp/src/screen/game.rs`, `pad-rp/src/game_view.rs`).
+
+- **The choice.** The active profile is the game slot when it is set,
+  else the active stored slot. A stored slot's sections are slices of
+  the image region (configuration §7.2.1), read again in each part of a
+  frame and never kept across an await; after each part the screen
+  checks that no sector changed, and draws again if one did. The game
+  slot's sections are in the config service's RAM: the service copies
+  them for the screen when they change (both tasks are on core 1). A
+  profile with labels or an icon, in a mode that is not learn mode,
+  gets the game screen. Data that does not decode or place (`Apply`
+  checked it, so this is a bug) shows the main screen; the screen logs
+  and counts it once for each change of the data.
+- **Pressed.** The inputs that are active now: the buttons after the
+  map (input *n* is button bit *n*) and the directions after SOCD and
+  the D-pad mode (32 + the D-pad bit), with what was pressed during the
+  frame, the same values as the history. One action on two keys is one
+  input. In a D-pad mode that sends a stick, no direction is active.
+- **The name scroll** has the frame's time base: the frame is 20 ms, so
+  a long name moves 1 px each frame. While it scrolls, only the bar's
+  pages go to the panel.
+- **The splash** shows full screen for 1.5 s, at a switch to a profile
+  that has one (the game slot's start and end are switches too), and
+  when the active stored slot's splash changes to a new one. A key
+  pressed while it shows ends it; a key held from the switch does not.
+  A put of the game slot never shows it, even with a new splash: the
+  screen draws the new data in the next frame, with no blank frame. A
+  layer page and the zen screen go over it.
+- **The zen screen** of a profile with a zen logo is `draw_zen_logo`.
+- **The game slot's name** is `Game`: the game slot has no name
+  (§8.10).
+- **The cost.** On the host (`bench_game_screen` in pad-screen) the
+  game screen takes 3.2 µs with 28 labels and 2.0 µs with 9, the main
+  screen 1.2 µs. The firmware draws it in three parts (the bar, the
+  labels, the history) with core 1's other tasks between them, as the
+  main screen's two (§6.8.6). The name is cut with a clip that keeps
+  the page-byte blits: the per-pixel clip took 7 µs alone.
 
 **The examples.** Each one uses the flow, with the icon in the bar.
 All four get Cozette (4 × 2).

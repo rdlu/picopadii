@@ -11,8 +11,8 @@ Read before a change:
 - `docs/design/`: the architecture, §1 to §12. Section numbers are the
   same on every page; cite them in comments (`design §8.7`).
 - `docs/roadmap.md` and the current pages: `docs/m8-plan.md` (M8, the
-  WebUSB page, open) and `docs/maintenance-rounds.md` (the rounds
-  between milestones). The M1 to M5 pages are history.
+  WebUSB page, open), `docs/m7-plan.md` (M7, the game screen) and
+  `docs/maintenance-rounds.md` (the rounds between milestones). The M1 to M5 pages are history.
 - `docs/process.md`: roles, tests, hardware rules.
 
 ## Layout
