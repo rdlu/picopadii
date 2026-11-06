@@ -48,7 +48,7 @@ input history, a zen logo and a splash. The owner approved it on
   times the main screen's draw, with 9 labels 1.6 times. The firmware
   draws it in three parts, with core 1's other tasks between them.
 
-### Round 1: the game screen on the S16 (2026-11-06: pass, two findings)
+### Round 1: the game screen on the S16 (2026-11-06: pass, two findings, fixed in round 2)
 
 Build: the default UF2 of the step 4 commit (`mise run uf2:default`).
 The example files are in `tools/padctl/game-screen/` (original art, made
@@ -150,3 +150,18 @@ splash during a write).
 | R8 | **Owner's OK.** As G12: `padctl image clear labels N`, then `screen` and `splash`. Then `mise run pad:config-backup` and `cmp` it with R1's file. | No banner at the clears; the main screen of slot *N*. The two backups differ only in the build ID. |
 
 **Results:** to do.
+
+#### Round 2 results (2026-11-06, build `1394dd5dc591`, slot N = 5, P6)
+
+| Step | Result |
+|---|---|
+| R1 | Pass. Backup `s16-config-20261106-202546.cbor` (hash `0xa33f67b7`), flash, hello. |
+| R2 | Pass. Three puts to the inactive slot 5 (102 to 178 ms): no banner and no change on P1. The switch to P6 shows `SPLASH` for 1.5 s. |
+| R3 | Pass (round 1's finding 2a fixed). With P6 active, the `THREAD` put (223 ms) shows the splash for 1.5 s, with no banner. The first try went to slot 5 while P1 was active: no change, which is correct. |
+| R4 | Pass. `game put profile 5`: the main screen with P6's settings (no images yet). |
+| R5 | Pass (finding 1 fixed). 20 label puts to the game slot, twice: the layout changes, with no banner, no blank frame and no splash. |
+| R6 | Pass. A game splash put shows nothing. `game put` again shows "PC applied" (a config change) and clears the game images (`labels game: none`), so the main screen shows. |
+| R7 | Pass (finding 2b fixed). `game clear` shows `THREAD` for 1.5 s, then the banner. |
+| R8 | Pass. Slot 5's parts cleared (96 to 148 ms). Backup `s16-config-20261106-203236.cbor`: the same hash `0xa33f67b7`; the files differ only in the build ID (11 bytes). |
+
+The game screen works on the S16. Step 5 is done.
