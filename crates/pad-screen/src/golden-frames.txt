@@ -1190,3 +1190,20 @@ edge modern-b b78521375c1c8423
 edge commodore 33cffba1a0efa8b7
 edge tiny8 6c0e7b824dd3c6c7
 edge arcade 0bedc166df1cbc72
+game mac false 6e47bc0ce078e410
+game mac true 1dbb9751b18aad6c
+game dos false 176f2e2cf218a5a0
+game dos true 4b69fcfc5164b65c
+game unix false 58ee53032e10ce8d
+game unix true b23852de5ff66bdd
+game modern-a false 8e4cadd18ed472ec
+game modern-a true f998c2d5c2e3d780
+game modern-b false 538a0cd8f0a0dae3
+game modern-b true a8300cee9927c28b
+game commodore false 7b03e8c5b9d4d290
+game commodore true 63c5886405cd9d20
+game tiny8 false 16eb5928ca5d7557
+game tiny8 true 7bbada724be15867
+game arcade false f0703599a4432c38
+game arcade true f4cd9ab425491c74
+game splash d8ca5345a670fb25

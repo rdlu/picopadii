@@ -31,6 +31,42 @@ const ICON_H: i32 = 8;
 /// flag; the rest is not shown). Returns false if something does not fit.
 pub fn draw_zen<D: Canvas>(target: &mut D, theme: &Theme, view: &View) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
+    draw_block(target, theme, view, 0, HEIGHT)
+}
+
+/// The bytes of a game profile's zen logo (design §6.8.8): 64 × 32 px
+/// in the page layout, a byte for each column of a page (bit 0 on top),
+/// page 0 first.
+pub const LOGO_BYTES: usize = LOGO_W as usize * LOGO_H as usize / 8;
+const LOGO_W: i32 = 64;
+const LOGO_H: i32 = 32;
+
+/// The zen screen of a game profile with a logo: the logo centred on
+/// rows 0 to 31, the name and the mode under it, centred in rows 32 to
+/// 63. Returns false if something does not fit.
+pub fn draw_zen_logo<D: Canvas>(
+    target: &mut D,
+    theme: &Theme,
+    view: &View,
+    logo: &[u8; LOGO_BYTES],
+) -> Result<bool, D::Error> {
+    target.clear(BinaryColor::Off)?;
+    let left = (WIDTH - LOGO_W) / 2;
+    let w = LOGO_W as usize;
+    // Two pages for each blit: 16 rows.
+    for half in 0..2 {
+        let mut cols = [0u16; LOGO_W as usize];
+        for (x, c) in cols.iter_mut().enumerate() {
+            let page = 2 * half;
+            *c = u16::from(logo[page * w + x]) | u16::from(logo[(page + 1) * w + x]) << 8;
+        }
+        target.blit_columns(left, 16 * half as i32, 16, &cols, BinaryColor::On)?;
+    }
+    draw_block(target, theme, view, LOGO_H, HEIGHT - LOGO_H)
+}
+
+/// The name and the mode line, centred in the `height` rows from `top`.
+fn draw_block<D: Canvas>(target: &mut D, theme: &Theme, view: &View, top: i32, height: i32) -> Result<bool, D::Error> {
     let mut slot = StrBuf::<8>::new();
     let _ = write!(slot, "P{}", view.profile);
     let name = if view.profile_name.trim().is_empty() { slot.as_str() } else { view.profile_name };
@@ -41,7 +77,8 @@ pub fn draw_zen<D: Canvas>(target: &mut D, theme: &Theme, view: &View) -> Result
     let (mu, md) = small.ink(BAR_INK);
     let line_h = ICON_H.max(mu + md);
     let total = nu + nd + LINE_GAP + line_h;
-    let top = (HEIGHT - total) / 2;
+    let room = height;
+    let top = top + (height - total) / 2;
     let name_w = big.width(name);
     big.draw(target, name, Point::new((WIDTH - name_w) / 2, top + nu), BinaryColor::On)?;
 
@@ -53,7 +90,7 @@ pub fn draw_zen<D: Canvas>(target: &mut D, theme: &Theme, view: &View) -> Result
     icons::draw_icon(target, icon, Point::new(x, line_top + (line_h - ICON_H) / 2))?;
     let baseline = line_top + (line_h - (mu + md)) / 2 + mu;
     small.draw(target, view.mode, Point::new(x + ICON_W + ICON_GAP, baseline), BinaryColor::On)?;
-    Ok(name_w <= max && w <= max && total <= HEIGHT)
+    Ok(name_w <= max && w <= max && total <= room)
 }
 
 #[cfg(test)]
@@ -113,6 +150,40 @@ mod tests {
                     // Centred within a few pixels each way.
                     assert!(((x0 + x1) - (WIDTH - 1)).abs() <= 4, "{}: {name:?} x {x0}..{x1}", theme.id);
                     assert!(((y0 + y1) - (HEIGHT - 1)).abs() <= 8, "{}: {name:?} y {y0}..{y1}", theme.id);
+                }
+            }
+        }
+    }
+
+    /// Every theme with a logo: the logo's pixels on rows 0 to 31 (and
+    /// nothing else there), the name and the mode fit under it.
+    #[test]
+    fn the_zen_logo_fits_in_every_theme() {
+        let h = History::default();
+        // A frame and a diagonal: bit 0 of a byte is the page's top row.
+        let mut logo = [0u8; LOGO_BYTES];
+        let mut want = std::collections::BTreeSet::new();
+        for y in 0..LOGO_H {
+            for x in 0..LOGO_W {
+                if x == 0 || y == 0 || x == LOGO_W - 1 || y == LOGO_H - 1 || x == 2 * y {
+                    logo[(y / 8 * LOGO_W + x) as usize] |= 1 << (y % 8);
+                    want.insert((x + (WIDTH - LOGO_W) / 2, y));
+                }
+            }
+        }
+        for theme in THEMES {
+            for name in ["Silksong", "Street Fighter 6", "WWWWWWWWWWWWWWWW", ""] {
+                for (mode, pending) in [("XInput", false), ("Switch", true), ("Kbd", false)] {
+                    let mut fb = FrameBuffer::new();
+                    let ok = draw_zen_logo(&mut fb, theme, &view(name, mode, pending, &h), &logo).unwrap();
+                    assert!(ok, "{}: {name:?} {mode}", theme.id);
+                    let px = lit(&fb);
+                    let top: std::collections::BTreeSet<_> = px.iter().copied().filter(|p| p.1 < LOGO_H).collect();
+                    assert_eq!(top, want, "{}: the logo rows", theme.id);
+                    let below: Vec<_> = px.iter().filter(|p| p.1 >= LOGO_H).collect();
+                    assert!(!below.is_empty(), "{}: no name", theme.id);
+                    // A dark row under the logo, and none at the bottom edge.
+                    assert!(below.iter().all(|p| p.1 > LOGO_H && p.1 < HEIGHT), "{}: {name:?}", theme.id);
                 }
             }
         }

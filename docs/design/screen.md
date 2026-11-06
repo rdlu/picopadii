@@ -825,158 +825,234 @@ for 8 s in place of the boot splash: the **crash page**.
 
 ### 6.8.8 The game screen (approved 2026-11-06, not built)
 
-**Approved, not built.** This is the design of gamepadii W1 and D16.
-The owner approved it on 2026-11-06, in the joint session with
-gamepadii (W1.8 and W1.9; [decisions](../decisions.md)). The build
-order: pad-screen (the grid, the checks, the drawing), the image
-region, the wire sections, the firmware's game screen, then a hardware
-round. The points marked *W1.8* came from the joint session. `mise run screen-preview:game` draws the images below
-(`tools/screen-preview/src/bin/game.rs`). The tool also checks each
-frame: no cell touches another cell, the bar or the history band.
+**Approved. pad-screen has it (step 1, 2026-11-06); the firmware does
+not show it yet.** This is the design of gamepadii W1 and D16. The
+owner approved it on 2026-11-06, in the joint session with gamepadii
+(W1.8, W1.9 and W1.12; [decisions](../decisions.md)). The build
+order: pad-screen (the checks, the placement, the drawing: built), the
+image region, the wire sections, the firmware's game screen, the long
+labels in the history, then a hardware round. The points marked *W1.8*
+came from the joint session. `mise run screen-preview:game` draws the
+images below with pad-screen (`tools/screen-preview/src/bin/game.rs`).
+pad-screen's tests check each theme: no box touches another box, the
+bar or the history band.
 
 ![The game screen of four games in Modern B, idle and pressed](screen-images/game-screen-games.png)
 
 A **game profile** is a profile with action labels or an icon. It gets
 its own main screen, the **game screen**. The screen shows the game's
-**action labels**, for example `JUMP` or `DASH`, in a **label grid**.
-The labels do not follow the model's key positions: the owner chose
-free cells over the key map. A pressed action shows its cell inverted.
+**action labels**, for example `JUMP` or `DASH`, each one in a **label
+box**. The labels do not follow the model's key positions: the owner
+chose free boxes over the key map. A pressed action shows its box
+inverted.
 
 ```
  128 × 64
 ┌──────────────────────────────────┐
 │ ▣ Silksong                  Xbox │  the bar: icon, name, mode
 ├──────────────────────────────────┤
-│   ████ ███ DASH BIND             │  the label grid: the full width,
-│   TOOL HARP NDLN                 │  the cells in flow order
+│   ████ ███ DASH BIND             │  the label area: the boxes,
+│   TOOL HARP NDLN                 │  in flow order or at their positions
 ├──────────────────────────────────┤
-│ ↓ A                              │  the history band, as on the main screen
+│ ↓ A                              │  the history band
 └──────────────────────────────────┘
 ```
 
 **The layout.**
 
 - **The bar** follows the theme: its bar font, normal or inverted. The
-  game icon is at the left, in place of `P1`. The mode is at the right,
-  in the theme's small font, on the bar's baseline.
-- **The name** stops 6 px before the mode. A long name scrolls. The
-  proposal: hold the start for 1.5 s, move the name 1 px for each
-  frame until its end shows, hold the end for 1.5 s, then jump back.
-  The mode does not move.
+  game icon is at the left, in place of `P1`. With no icon of the
+  theme's size, the name starts at the left margin. The mode is at the
+  right, in the theme's small font, on the bar's baseline.
+- **The name** stops 6 px before the mode. A long name scrolls: it
+  holds the start for 1.5 s, moves 1 px each 20 ms (one frame at
+  50 Hz) until its end shows, holds the end for 1.5 s, then jumps back.
+  The scroll is a function of the time since the name showed
+  (`name_scroll`). The mode does not move.
 - **No sidebar.** The game screen has no LED, D-pad or SOCD lines.
-- **The label grid** takes the full 128 px width, from the row under
-  the bar's rule to the row above the history band's rule. One dark row
-  stays at each rule.
-- **The history band** stays as on the main screen (§6.8.1).
+- **The history band** is the main screen's band (§6.8.1), with room
+  for the ink of every printable ASCII character: the history will show
+  the long labels. In Mac and Modern B this band is 1 px taller than
+  the main screen's band.
+- **The label area** is the room for the boxes: 128 × 34 px. It is
+  the smallest free room of all eight themes (Mac and Modern B), from
+  the row under the bar's rule to the row above the history's rule,
+  less one dark row at each rule. Each theme centres the label area in
+  its own free room. So a box has the same place in the label area in
+  every theme.
 
 **The icon** (W1.8). A profile has two square 1-bit images: 10 × 10 and
-8 × 8, in the SSD1306 page layout (20 and 8 bytes). The pad uses the
-one that fits the theme's bar, with no scaling: 8 px in Modern A,
+8 × 8, in the SSD1306 page layout (20 and 8 bytes: a byte for each
+column of a page, bit 0 on top, page 0 first). The pad uses the one
+that fits the theme's bar, with no scaling: 8 px in Modern A,
 Commodore and Arcade, 10 px in the other themes. A profile with one
 size only shows no icon in the themes of the other size. gamepadii
 ships no game art: the user brings the images. The examples use
 original glyphs: a mask, a needle, a fist and a strawberry.
 
 **The label fonts.** Three fixed fonts, from small to large. They are
-the same in every theme, so a label has a known width.
+the same in every theme, so a label has a known width. A profile uses
+one font for all its labels.
 
-| Font | Capitals | Advance | Width of *n* characters | Cell (w × h) | Grid (columns × rows) |
+| Font | Capitals | Advance | Width of *n* characters | Box (w × h) | Flow grid (columns × rows) |
 |---|---|---|---|---|---|
 | Tiny8 | 5 px | 4 px | 4*n* − 1 px | 18 × 8 px | 7 × 4 |
 | Spleen 5x8 | 6 px | 5 px | at most 5*n* px | 23 × 10 px | 5 × 3 |
-| Cozette | 8 px | 6 px | at most 6*n* px | 27 × 12 px | 4 × 3 |
+| Cozette | 8 px | 6 px | at most 6*n* px | 27 × 12 px | 4 × 2 |
 
-- **A cell** holds the ink of 4 characters, 1 px of the pressed box
-  on each side, and a 1 px gap after it.
-- **The grid** of a font is the same in every theme: the smallest that
-  fits the label room of all eight themes. Commodore and Arcade have
-  room for one more row of Tiny8 and Spleen 5x8; they use the same
-  grid, centred. There is one grid for each font: the icon is in the
-  bar, so it takes no room from the grid.
-- **At most 28 actions** (the Tiny8 grid, 7 × 4).
+- **A box** holds the ink of 4 characters, 1 px of the pressed box on
+  each side, and a 1 px gap at the right and at the bottom.
+- **The flow grid** of a font is as many boxes as fit in the label
+  area. The last box of a row or a column needs no gap.
+- **Cozette has 2 rows, not 3** (2026-11-06, step 1). The first
+  drawing measured the room with the Xbox names only. With the
+  PlayStation or Switch names, and with the long labels, the history
+  band of Mac and Modern B is 1 px taller. Then 3 rows of Cozette do
+  not fit.
+- **At most 28 actions on the screen** (the Tiny8 grid, 7 × 4), and at
+  most 32 actions in all, with the history-only ones.
 
 ![Silksong in each theme, JUMP and ATK pressed](screen-images/game-screen-themes.png)
 
-**The flow rule.** With no cells in the profile, the pad uses the
-**flow**:
+**The positions** (W1.12, approved 2026-11-06). An action on the
+screen has a position: the top-left pixel of its box in the label
+area, not on the screen. The bar's height differs in each theme (10 to
+14 rows), so a screen position would hit the bar in a theme with a
+tall bar. The user places the boxes in gamepadii, in the profile's
+font.
 
-1. The pad uses the largest label font whose grid has a cell for each
-   action.
-2. The actions fill the cells in the order of the profile's list, row
-   by row, from left to right.
-3. The rows in use are centred in the label room.
+- Either all the actions on the screen have a position, or none has
+  one. A mix is an error (`NoPosition`).
+- A box must be fully inside the label area (`OutOfArea`).
+- Two boxes must not share a pixel (`Overlap`). The gap in each box
+  keeps a dark pixel between two pressed boxes.
 
-The profile can also give each action a cell (column and row) of the
-grid of a font that it names. The user places the actions in
-gamepadii. Then the pad uses that font and those cells.
+**The flow rule.** With no positions, the pad uses the **flow**:
 
-**Pressed.** The cell of a pressed action is inverted: the cell less its
+1. The pad uses the largest label font whose flow grid has a box for
+   each action on the screen. If the profile names a font, the pad
+   uses that font.
+2. The actions fill the boxes in the order of the profile's list, row
+   by row, from left to right. A history-only action takes no box.
+3. The rows and the columns in use are centred in the label area.
+
+**History-only actions.** An action can show in the input history only,
+not on the screen: for example Map or Pause on Select and Start. Its
+short label can be empty. Its long label is necessary: it is the only
+text that the pad shows for it.
+
+**Pressed.** The box of a pressed action is inverted: the box less its
 gap is lit, with the corners cut, and the text is dark.
 
-- An input has at most one action (a check error, `SameInput`).
-- One action on two keys (Jump in Celeste) inverts the same cell.
-- An action with no input is allowed. Its cell never inverts.
+- An input has at most one action, on the screen or not (a check
+  error, `SameInput`).
+- One action on two keys (Jump in Celeste) inverts the same box.
+- An action with no input is allowed. Its box never inverts.
 
 **The labels.**
 
-- **The short label** is 1 to 4 printable ASCII characters, in capitals
-  in the data (W1.8). The pad refuses a small letter (a check error,
-  `NotCapital`). Digits and signs are allowed.
+- **The short label** is 1 to 4 characters, in capitals in the data
+  (W1.8). The pad refuses a small letter (`NotCapital`). Digits, the
+  space and the signs `#*+-.:<=>@_~` are allowed. The other signs
+  (brackets, slashes, quotes, `$`, `%`, `^`) are taller than the
+  capitals in Spleen 5x8 or Cozette, and do not fit a box (`TooTall`).
+  A test checks this set against the three fonts.
 - **The long label** is at most 16 printable ASCII characters, and it
-  can have small letters. gamepadii and the which-key page show it.
+  can have small letters. gamepadii, the which-key page and (step 4)
+  the history show it.
 
-**The data** (W1.8). Each slot has three sections, all in the slot's
-4 KB sector of the image region (a 64 KB region below the settings,
-0x101E0000 on the RP2040). The section codes are in 0x40–0x6F, on the
-wire only: they are not keys of the settings map. The game slot keeps
-its three sections in RAM (about 2.4 KB), and a mode restart loses
-them. The CBOR layout of an action below is a proposal.
+**The zen screen and the splash.**
+
+- **The zen logo** is 64 × 32 px in the page layout (256 bytes). With a
+  logo, the zen screen shows it centred on rows 0 to 31, and the name
+  and the mode under it, centred on rows 32 to 63 (`draw_zen_logo`).
+  A test checks every theme.
+- **The splash** is 128 × 64 px, raw: the 1024 bytes of the frame
+  buffer, in the page layout (`FrameBuffer::from_raw`). The pad shows
+  it only at a profile switch, or when `splash[n]` changes.
+- A put of the game slot does not blank the screen and does not flash
+  the splash.
+
+**The data** (W1.8, W1.12). Each slot has three sections, all in the
+slot's 4 KB sector of the image region (a 64 KB region below the
+settings, 0x101E0000 on the RP2040). The section codes are in
+0x40–0x6F, on the wire only: they are not keys of the settings map.
+The game slot keeps its three sections in RAM (about 2.4 KB), and a
+mode restart loses them. The CBOR layout of an action below is a
+proposal for step 3.
 
 | Section | Contents | Size |
 |---|---|---|
-| `labels[n]` | `grid_font`, and the actions | at most 1024 bytes |
+| `labels[n]` | the font, and the actions | at most 1024 bytes |
 | `screen[n]` | the two icons (20 + 8 bytes) and the zen logo (64 × 32, 256 bytes) | about 300 bytes |
 | `splash[n]` | the splash, raw | 1024 bytes |
 
-- `grid_font`: 0 for the flow, else the font of the cells (1 Tiny8,
-  2 Spleen 5x8, 3 Cozette).
+- The font: 0 for the flow's choice, else 1 Tiny8, 2 Spleen 5x8,
+  3 Cozette. With positions, the font is necessary (`NoFont`).
 - An action (CBOR): `input` (u8, the key or button that gives it, or
-  none), `cell` (u8: column × 16 + row, or none for the flow),
-  `short` (text, 1 to 4 bytes) and `long` (text, at most 16 bytes).
-  That is about 30 bytes, so 28 actions fit in 1024 bytes.
+  none), the position (`x` u8 and `y` u8 in the label area; none for
+  the flow; `x` = 0xFF for history-only), `short` (text, 0 to 4 bytes)
+  and `long` (text, at most 16 bytes). That is about 30 bytes, so 32
+  actions fit in 1024 bytes.
 
-**The API** (proposal; the build starts here). pad-screen is `no_std`, and it builds for
-`wasm32-unknown-unknown`: gamepadii's page can call the same check as
-the pad, and draw the same preview.
+**The API** (built in pad-screen, step 1, 2026-11-06). pad-screen is
+`no_std`, and it builds for `wasm32-unknown-unknown`: gamepadii's page
+calls the same checks as the pad, and draws its simulator with the
+same code as the pad.
 
 ```rust
-pub enum LabelFont { Tiny8, Spleen5x8, Cozette }
+// pad_screen::game (the main names are at the crate root too)
+pub enum LabelFont { Tiny8, Spleen5x8, Cozette }   // .cell(), .font(), .max_width(n)
 pub struct Grid { pub cols: u8, pub rows: u8, pub cell_w: u8, pub cell_h: u8 }
-/// The grid of a font: the same in every theme.
-pub fn label_grid(font: LabelFont) -> Grid;
-/// The ink width of a short label, in px.
-pub fn label_width(font: LabelFont, short: &str) -> i32;
-pub enum LabelError { TooMany, NotAscii(u8), NotCapital(u8), TooWide(u8), OutOfGrid(u8), SameCell(u8, u8), SameInput(u8, u8) }
-/// The check of a profile's labels: the font, and the cell of each action.
-pub fn fit_labels(grid_font: u8, actions: &[Action]) -> Result<Placed, LabelError>;
+pub const fn label_area() -> (u8, u8);              // (128, 34)
+pub const fn game_grid(font: LabelFont) -> Grid;    // the flow grid
+pub fn short_label_fits(font: LabelFont, short: &str) -> bool;
+pub struct Pos { pub x: u8, pub y: u8 }             // in the label area
+pub enum Place { Flow, At(Pos), HistoryOnly }
+pub struct Action<'a> { pub input: Option<u8>, pub place: Place, pub short: &'a str, pub long: &'a str }
+pub enum LabelError {
+    TooMany, TooManyOnScreen, NoRoom, NoFont,
+    NotAscii(u8), NotCapital(u8), TooTall(u8), TooWide(u8), NoShort(u8), LongTooLong(u8), NoLong(u8),
+    NoPosition(u8), OutOfArea(u8), Overlap(u8, u8), SameInput(u8, u8),
+}
+/// The checks and the box of each action: the one place that decides.
+pub fn place(font: Option<LabelFont>, actions: &[Action]) -> Result<Placement, LabelError>;
+pub fn check_labels(font: Option<LabelFont>, actions: &[Action]) -> Result<(), LabelError>;
+pub fn flow_font(n: usize) -> Option<(LabelFont, Grid)>;
+pub fn flow_pos(grid: Grid, n: usize, k: usize) -> Pos;
+pub fn name_scroll(elapsed_ms: u32, overflow: i32) -> i32;
+pub fn icon_side(theme: &Theme) -> u8;              // 10 or 8
+
+pub struct GameData<'a> { pub name: &'a str, pub icon: GameIcon<'a>, pub font: Option<LabelFont>, pub actions: &'a [Action<'a>] }
+pub struct GameFrame<'a> { pub mode: &'a str, pub pressed: &'a InputSet, pub history: &'a History, pub name_ms: u32 }
+impl GameScreen {
+    pub fn new(board: &'static Board, model: &'static Model, theme: Theme, names: Names) -> Self;
+    pub fn draw<D: Canvas>(&self, target: &mut D, data: &GameData, placement: &Placement, frame: &GameFrame) -> Result<(), D::Error>;
+}
+/// One frame: place, then GameScreen::draw. gamepadii's simulator.
+pub fn render_game(board, model, theme, names, data: &GameData, frame: &GameFrame) -> Result<FrameBuffer, LabelError>;
+pub fn draw_zen_logo<D: Canvas>(target: &mut D, theme: &Theme, view: &View, logo: &[u8; 256]) -> Result<bool, D::Error>;
+impl FrameBuffer { pub fn from_raw(raw: &[u8; 1024]) -> Self; }
 ```
 
-`fit_labels` gives the font and the cell of each action: the flow, or
-the profile's cells. It is the one place that decides. The pad draws
-from it, and gamepadii checks a profile with it before it sends one.
+The pad calls `place` once when the profile loads, and
+`GameScreen::draw` each frame. The drawing needs the three label fonts
+(the `modern-b` feature, and `tiny8` or `arcade`); the checks need no
+font. `InputSet` is a set of the input numbers 0 to 255.
 
 **The examples.** Each one uses the flow, with the icon in the bar.
-All four get Cozette (4 × 3).
+All four get Cozette (4 × 2).
 
 | Game | Actions, in list order |
 |---|---|
 | Hollow Knight | JUMP, ATK, DASH, FOCS (Focus / Cast), CAST (Quick Cast), SDSH (Super Dash), DRM (Dream Nail) |
-| Silksong | JUMP, ATK, DASH (Dash / Sprint), BIND, TOOL (Tool / Silk Skill), HARP (Harpoon), NDLN (Needolin) |
+| Silksong | JUMP, ATK, DASH (Dash / Sprint), BIND, TOOL (Tool/Silk Skill), HARP (Harpoon), NDLN (Needolin) |
 | Street Fighter 6, classic controls | LP, MP, HP, DI (Drive Impact, HP + HK), LK, MK, HK, PARR (Drive Parry, MP + MK) |
 | Celeste | JUMP, DASH, GRAB, TALK |
 
-- Menu actions (Map, Inventory, Pause) are not labelled: a player does
-  not need to see them.
+- Menu actions (Map, Inventory, Pause) are not labelled on the screen:
+  a player does not need to see them. A profile can give them as
+  history-only actions.
 - In the Street Fighter 6 list, DI comes after the punches and PARR
   after the kicks, so the flow gives two rows of four.
 

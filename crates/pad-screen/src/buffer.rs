@@ -16,6 +16,8 @@ use crate::{HEIGHT, WIDTH};
 
 const W: usize = WIDTH as usize;
 const PAGES: usize = HEIGHT as usize / 8;
+/// The bytes of a raw screen image ([`FrameBuffer::from_raw`]).
+pub const SPLASH_BYTES: usize = W * PAGES;
 
 /// A target for pad-screen's drawing. The text, the key shapes and the
 /// icons come as rows of bits through [`Canvas::blit`]; the default
@@ -52,6 +54,10 @@ pub trait Canvas: DrawTarget<Color = BinaryColor> {
     }
 }
 
+/// A target clipped to a rectangle (`DrawTargetExt::clipped`): the
+/// default methods, pixel by pixel. The game screen cuts its name with it.
+impl<T: Canvas> Canvas for embedded_graphics::draw_target::Clipped<'_, T> {}
+
 /// A one-pixel line on row `y` from `x0` to `x1` (both included, in any
 /// order): the pixels of a 1 px `Line`, drawn as a rectangle, so that
 /// [`FrameBuffer`] fills it a page byte at a time.
@@ -83,6 +89,16 @@ impl FrameBuffer {
     /// The pages, as they go to the panel.
     pub fn pages(&self) -> &[[u8; W]; PAGES] {
         &self.0
+    }
+
+    /// A raw screen image (a profile's splash, design §6.8.8): 1024
+    /// bytes in the page layout, page 0 first, a byte for each column
+    /// (bit 0 on top). The frame is a copy of it.
+    pub fn from_raw(raw: &[u8; SPLASH_BYTES]) -> Self {
+        let mut fb = Self::new();
+        let (pages, _) = raw.as_chunks::<W>();
+        fb.0.copy_from_slice(pages);
+        fb
     }
 
     fn set(&mut self, x: i32, y: i32, on: bool) {

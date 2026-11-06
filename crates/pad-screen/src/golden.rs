@@ -306,6 +306,86 @@ pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
             });
         }
     }
+    #[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
+    game_cases(&mut name, &mut each, &histories[1].1);
+}
+
+/// The game screen (design §6.8.8, 2026-11-06): each theme and bar, the
+/// flow and positions, idle and pressed, a scrolled name, no icon; the
+/// zen logo and a raw splash.
+#[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
+fn game_cases(name: &mut String, each: &mut impl FnMut(&str, &dyn Fn(&mut FrameBuffer)), h: &History) {
+    use crate::game::{Action, GameData, GameFrame, GameIcon, GameScreen, InputSet, LabelFont, Place, Pos, place};
+    let mut large = [0u8; 20];
+    let mut small = [0u8; 8];
+    // Rings: the frame of each icon.
+    for x in 0..10 {
+        let edge = x == 0 || x == 9;
+        large[x] = if edge { 0xFF } else { 0x01 };
+        large[10 + x] = if edge { 0x03 } else { 0x02 };
+    }
+    for (x, b) in small.iter_mut().enumerate() {
+        *b = if x == 0 || x == 7 { 0xFF } else { 0x81 };
+    }
+    let a = |input, short, long| Action { input: Some(input), place: Place::Flow, short, long };
+    let flow = [
+        a(0, "JUMP", "Jump"),
+        a(1, "ATK", "Attack"),
+        a(2, "DASH", "Dash"),
+        a(3, "Q@#", "Quick"),
+        Action { place: Place::HistoryOnly, short: "", ..a(4, "", "Map") },
+        a(5, "<=>", "Swap"),
+        Action { input: None, ..a(6, "8", "Eight") },
+    ];
+    let at = |x, y| Place::At(Pos { x, y });
+    let fixed = [
+        Action { place: at(0, 0), ..a(0, "LP", "Light Punch") },
+        Action { place: at(110, 26), ..a(1, "HK", "Heavy Kick") },
+        Action { place: at(50, 13), ..a(2, "PARR", "Drive Parry") },
+        Action { place: Place::HistoryOnly, ..a(3, "", "Pause") },
+    ];
+    let icon = GameIcon { large: Some(&large), small: Some(&small) };
+    let cases: [(&str, GameData, u32, u32); 4] = [
+        ("flow", GameData { name: "Hollow Knight", icon, font: None, actions: &flow }, 0, 0),
+        ("pressed", GameData { name: "Hollow Knight", icon, font: None, actions: &flow }, 0b10_0011, 0),
+        ("scrolled", GameData { name: "A long game name that scrolls", icon, font: None, actions: &flow }, 1, 2000),
+        (
+            "tiny8",
+            GameData { name: "SF6", icon: GameIcon::default(), font: Some(LabelFont::Tiny8), actions: &fixed },
+            0b101,
+            0,
+        ),
+    ];
+    for t in THEMES {
+        for inv in [false, true] {
+            let theme = Theme { inverted_bar: inv, ..**t };
+            let s = GameScreen::new(&BOARD, &S16, theme, Names::Platform(Platform::Xbox));
+            for (what, data, pressed, ms) in &cases {
+                name.clear();
+                let _ = write!(name, "game {} {inv} / {what}", t.id);
+                let placed = place(data.font, data.actions).expect("a valid profile");
+                each(name, &|fb| {
+                    let pressed = InputSet::from_mask(*pressed);
+                    let frame = GameFrame { mode: "XIn++", pressed: &pressed, history: h, name_ms: *ms };
+                    s.draw(fb, data, &placed, &frame).expect("infallible");
+                });
+            }
+            let mut logo = [0u8; crate::zen::LOGO_BYTES];
+            for (i, b) in logo.iter_mut().enumerate() {
+                *b = (i as u8).wrapping_mul(37);
+            }
+            name.clear();
+            let _ = write!(name, "game {} {inv} / zen-logo", t.id);
+            each(name, &|fb| {
+                crate::zen::draw_zen_logo(fb, &theme, &view(h, 1), &logo).expect("infallible");
+            });
+        }
+    }
+    let mut raw = [0u8; crate::buffer::SPLASH_BYTES];
+    for (i, b) in raw.iter_mut().enumerate() {
+        *b = (i as u8).wrapping_mul(13) ^ 0x5A;
+    }
+    each("game splash", &|fb| *fb = FrameBuffer::from_raw(&raw));
 }
 
 /// The hash of each group of cases (the name before ` / `), in order.

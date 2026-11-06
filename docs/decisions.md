@@ -63,6 +63,34 @@ decision. Each line links to the section that has the details.
   hardware round.
   The design: [screen §6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built).
 
+- **Free label positions in pixels** (owner, through gamepadii W1.12).
+  The owner: "yes, approved". This replaces the cells of a grid.
+  - An action's position is `x` u8 and `y` u8, relative to the label
+    area, not to the screen. `x` = 0xFF marks a history-only action.
+  - The box is the font's cell size. One font for each profile.
+  - All the actions on the screen have a position, or none has one
+    (`NoPosition`). With none, the flow places them.
+  - The checks: `OutOfArea` and `Overlap`.
+  - At most 28 actions on the screen and 32 in all.
+  - A put of the game slot does not blank or flash the screen. The
+    splash shows only at a profile switch or when `splash[n]` changes.
+  - One render function, also for wasm32: gamepadii's simulator uses
+    the pad's code.
+
+- **The game screen, step 1: built in pad-screen** (2026-11-06). Three
+  findings of the build:
+  - The label area is 128 × 34, not 128 × 35. The history band of the
+    game screen has room for every printable ASCII character (the long
+    labels go there later). The PlayStation and Switch names need that
+    room too. So Cozette has a 4 × 2 flow grid, not 4 × 3. The four
+    examples still get Cozette.
+  - A short label takes the capitals, the digits, the space and
+    `#*+-.:<=>@_~` only. The other signs are taller than the capitals
+    in Spleen 5x8 or Cozette (`TooTall`).
+  - The Silksong example's long label "Tool / Silk Skill" has 17
+    characters. It is now "Tool/Silk Skill".
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built).
+
 - **The game screen (gamepadii W1): the owner's answers** (owner, through
   gamepadii D16). Not built: the layout comes first, then a joint
   session.

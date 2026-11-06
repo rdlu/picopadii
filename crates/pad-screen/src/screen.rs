@@ -1070,7 +1070,7 @@ fn times(font: &crate::font::Font) -> &'static Mark {
 
 /// The history band that ends at row `bottom` (exclusive): its top (the
 /// rule) and its baseline.
-fn band(ink: (i32, i32), mark: HeldMark, bottom: i32) -> (i32, i32) {
+pub(crate) fn band(ink: (i32, i32), mark: HeldMark, bottom: i32) -> (i32, i32) {
     let (up, down) = ink;
     let (above, below) = mark.margins();
     let baseline = bottom - below - down;
