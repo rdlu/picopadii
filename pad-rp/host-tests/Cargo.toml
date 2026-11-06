@@ -42,12 +42,12 @@ minicbor = { workspace = true }
 pad-store = { path = "../../crates/pad-store" }
 embedded-storage-async = "0.4.1"
 heapless.workspace = true
+# channel/images.rs: the checks of the game screen's labels (2026-11-06).
+pad-screen.workspace = true
 
 # The boot tests drive the store on pad-store's mock flash.
 [dev-dependencies]
 embassy-futures = "0.1.2"
-# The screen's key map from the pin sample (the Fn key shows while held).
-pad-screen.workspace = true
 
 [lints]
 workspace = true

@@ -16,6 +16,8 @@
 //!   (design §8.12). Its spec is `config-backup.cddl`.
 //! - [`restore`]: [`Client::backup`] and [`Client::restore`]: read the
 //!   config into a [`Backup`], write one back and check it.
+//! - [`images`]: the game screen's sections (2026-11-06): read, write,
+//!   and the last step of a restore.
 //!
 //! **The rules of this crate.** std, but small: no CLI parsing, no
 //! printing, no C library. All the calls are blocking and need no async
@@ -45,6 +47,7 @@
 pub mod backup;
 pub mod client;
 pub mod error;
+pub mod images;
 pub mod probe;
 pub mod restore;
 pub mod secret;

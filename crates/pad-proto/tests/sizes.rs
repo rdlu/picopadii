@@ -30,6 +30,34 @@ fn list<T: Clone, const N: usize>(x: T) -> List<T, N> {
     List::from_slice(&vec![x; N])
 }
 
+fn max_entry() -> ProfileEntry {
+    ProfileEntry {
+        slot: 15,
+        name: text(),
+        enabled: false,
+        hash: u32::MAX,
+        labels_hash: Some(u32::MAX),
+        screen_hash: Some(u32::MAX),
+        splash_hash: Some(u32::MAX),
+    }
+}
+
+/// The longest list entries fit `MAX_ENTRY_LEN` (the firmware keeps each
+/// one encoded in that room).
+#[test]
+fn the_longest_list_entries_fit_max_entry_len() {
+    let mut buf = [0u8; 128];
+    let mut n = |v: &dyn Fn(&mut minicbor::encode::write::Cursor<&mut [u8]>)| {
+        let mut c = minicbor::encode::write::Cursor::new(&mut buf[..]);
+        v(&mut c);
+        c.position()
+    };
+    let profile = n(&|c| minicbor::encode(max_entry(), c).unwrap());
+    let preset = n(&|c| minicbor::encode(LedPresetEntry { slot: 15, name: text(), hash: u32::MAX }, c).unwrap());
+    assert_eq!(profile, 47);
+    assert!(preset <= MAX_ENTRY_LEN && profile <= MAX_ENTRY_LEN, "{profile} {preset}");
+}
+
 fn max_event(seq: u16) -> Event {
     Event {
         seq: u16::MAX - seq,
@@ -114,12 +142,24 @@ fn the_largest_messages_fit_a_frame() {
                 default_mode: Some(InputMode::Learn),
                 presets_gen: Some(u32::MAX),
                 channel_gen: Some(u32::MAX),
+                game_labels_hash: Some(u32::MAX),
+                game_screen_hash: Some(u32::MAX),
+                game_splash_hash: Some(u32::MAX),
             })),
         ),
         (
-            "ProfileList",
+            "ProfileList, no images",
             len_rep(Reply::ListProfiles(ProfileList {
-                entries: list(ProfileEntry { slot: 15, name: text(), enabled: false, hash: u32::MAX }),
+                entries: list(ProfileEntry { labels_hash: None, screen_hash: None, splash_hash: None, ..max_entry() }),
+                next: Some(u8::MAX),
+            })),
+        ),
+        (
+            // With the image hashes (2026-11-06) the pad sends the entries
+            // that fit, and `next`.
+            "ProfileList, 10 entries with images",
+            len_rep(Reply::ListProfiles(ProfileList {
+                entries: List::from_slice(&vec![max_entry(); 10]),
                 next: Some(u8::MAX),
             })),
         ),

@@ -404,3 +404,67 @@ fn mode_texts() {
         assert_eq!(got, [m.name(), m.short_name(), m.host().name()], "{m:?}");
     }
 }
+
+/// The game screen's sections (2026-11-06): the labels and screen tables
+/// against the records, the font codes and keys, the largest sizes.
+#[test]
+fn game_screen_sections() {
+    use pad_config::images::*;
+    let names = |heading: &str| -> Vec<(u64, String)> {
+        table(&page(), heading).iter().map(|r| (r[0].parse().unwrap(), r[1].trim_matches('`').to_string())).collect()
+    };
+    let mut buf = [0u8; 2048];
+    let mut actions = heapless::Vec::new();
+    actions.push(ActionRecord::default()).unwrap();
+    let labels = LabelsRecord { schema: Some(1), font: Some(1), actions };
+    let n = encode_labels(&labels, &mut buf).unwrap();
+    let want: Vec<(u64, String)> =
+        map_keys(&buf[..n]).into_iter().zip(["schema", "font", "actions"].map(String::from)).collect();
+    assert_eq!(names("## Labels"), want);
+    let dbg = format!("{labels:?}");
+    for (_, name) in &want {
+        assert!(dbg.contains(&format!("{name}:")), "{name}");
+    }
+    let (a, b, c) = ([0u8; ICON_10_LEN], [0u8; ICON_8_LEN], [0u8; ZEN_LOGO_LEN]);
+    let screen = ScreenRecord { schema: Some(1), icon_10: Some(&a), icon_8: Some(&b), zen_logo: Some(&c) };
+    let n = encode_screen(&screen, &mut buf).unwrap();
+    let want: Vec<(u64, String)> =
+        map_keys(&buf[..n]).into_iter().zip(["schema", "icon_10", "icon_8", "zen_logo"].map(String::from)).collect();
+    assert_eq!(names("## Screen"), want);
+    let dbg = format!("{screen:?}");
+    for (_, name) in &want {
+        assert!(dbg.contains(&format!("{name}:")), "{name}");
+    }
+    let action: Vec<(u64, String)> =
+        ["input", "x", "y", "short", "long"].iter().enumerate().map(|(i, n)| (i as u64, n.to_string())).collect();
+    assert_eq!(names("## A label action"), action);
+    let dbg = format!("{:?}", ActionRecord::default());
+    for (_, name) in &action {
+        assert!(dbg.contains(&format!("{name}:")), "{name}");
+    }
+    let fonts: Vec<Vec<String>> = LabelFontCode::ALL
+        .iter()
+        .map(|f| vec![f.code().to_string(), format!("`{f:?}`"), format!("`{}`", f.key())])
+        .collect();
+    let rows: Vec<Vec<String>> = table(&page(), "### LabelFont").iter().map(|r| r[..3].to_vec()).collect();
+    assert_eq!(rows, fonts);
+    let sizes: Vec<String> = table(&page(), "## Game screen sections").iter().map(|r| r[4].clone()).collect();
+    let want: Vec<String> = [MAX_LABELS_LEN, MAX_LABELS_LEN, MAX_SCREEN_LEN, MAX_SCREEN_LEN, SPLASH_LEN, SPLASH_LEN]
+        .iter()
+        .map(|n| format!("{n} B"))
+        .collect();
+    assert_eq!(sizes, want);
+}
+
+/// The keys of a CBOR map, in order.
+fn map_keys(bytes: &[u8]) -> Vec<u64> {
+    let mut d = Decoder::new(bytes);
+    let n = d.map().unwrap().unwrap();
+    (0..n)
+        .map(|_| {
+            let k = d.u64().unwrap();
+            d.skip().unwrap();
+            k
+        })
+        .collect()
+}

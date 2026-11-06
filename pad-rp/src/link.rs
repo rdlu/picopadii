@@ -23,6 +23,8 @@
 
 use crate::channel::{self, Actions, FrontLock, RawEdge, Storage};
 use crate::front::Front;
+use crate::image_sector::Parts;
+use crate::images;
 use crate::storage;
 use core::cell::{Cell, RefCell};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -30,9 +32,9 @@ use embassy_sync::signal::Signal;
 use embassy_time::Timer;
 use embassy_usb::driver::{Endpoint as _, EndpointIn as _, EndpointOut as _};
 use heapless::Deque;
-use pad_proto::MAX_FRAME_LEN;
 use pad_proto::frame::{Assembled, Packets, Reassembler};
 use pad_proto::msg::EventKind;
+use pad_proto::{Code, ImagePart, MAX_FRAME_LEN};
 
 /// The channel's state on the USB side, shared by both cores.
 pub static FRONT: Mutex<CriticalSectionRawMutex, RefCell<Front>> = Mutex::new(RefCell::new(Front::new()));
@@ -175,5 +177,51 @@ impl Storage for CoreZero {
     }
     async fn format(&mut self) -> Result<(), pad_store::Error> {
         storage::format().await
+    }
+    async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
+        // A write between the read and the copy moves the generation:
+        // copy again once, else "no part" (the write is still running).
+        for _ in 0..2 {
+            let s = images::read(usize::from(slot))?;
+            let b = image_part(&s, part);
+            out.get_mut(..b.len())?.copy_from_slice(b);
+            if s.is_current() {
+                return (!b.is_empty()).then_some(b.len());
+            }
+        }
+        None
+    }
+    fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32> {
+        let s = images::read(usize::from(slot))?;
+        let b = image_part(&s, part);
+        let h = (!b.is_empty()).then(|| pad_config::crc::crc32(b));
+        s.is_current().then_some(h).flatten()
+    }
+    async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
+        // The parts not given stay: slices of the flash, which
+        // `images::write` copies before the erase.
+        let cur = images::read(usize::from(slot)).map(|s| s.parts()).unwrap_or_default();
+        let [labels, screen, splash] = parts;
+        let splash = match splash {
+            Some([]) => None,
+            Some(b) => Some(b),
+            None => cur.splash,
+        };
+        let p = Parts { labels: labels.unwrap_or(cur.labels), screen: screen.unwrap_or(cur.screen), splash };
+        images::write(usize::from(slot), p).await.map_err(|e| match e {
+            images::Error::Slot => Code::BadSlot,
+            images::Error::TooLong(_) => Code::BadLength,
+            images::Error::Busy => Code::Busy,
+            images::Error::Flash => Code::WriteFailed,
+        })
+    }
+}
+
+/// A part of a slot's images in the memory-mapped flash (empty: none).
+fn image_part(s: &images::SlotImages, part: ImagePart) -> &'static [u8] {
+    match part {
+        ImagePart::Labels => s.labels(),
+        ImagePart::Screen => s.screen(),
+        ImagePart::Splash => s.splash().unwrap_or(&[]),
     }
 }

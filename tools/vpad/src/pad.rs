@@ -108,7 +108,7 @@ impl Pad {
     /// `InputState`.
     pub fn boot(lock: Lock, mode: Mode, vendor: bool, board_uid: [u8; 8]) -> Self {
         let (store, _) = block_on(Store::open(RamFlash::new(), RP2040_REGION)).expect("open the RAM store");
-        let mut flash = RamStore(store);
+        let mut flash = RamStore(store, Box::default());
         let cfg = block_on(config::boot(&mut flash.0, &MODEL, None)).config;
         let env = Env { board: &board::BOARD, model: &MODEL, running: mode, vendor };
         let mut svc = Box::new(Service::new(random()));

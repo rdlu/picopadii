@@ -239,8 +239,25 @@ fn status_reply() {
         default_mode: Some(InputMode::Hid),
         presets_gen: Some(0),
         channel_gen: Some(0),
+        game_labels_hash: Some(0),
+        game_screen_hash: Some(0),
+        game_splash_hash: Some(0),
     };
     assert_eq!(index_names("## StatusReply"), fields(&full));
+}
+
+#[test]
+fn profile_entry() {
+    let full = ProfileEntry {
+        slot: 0,
+        name: pad_config::WireText::new("x").unwrap(),
+        enabled: true,
+        hash: 0,
+        labels_hash: Some(0),
+        screen_hash: Some(0),
+        splash_hash: Some(0),
+    };
+    assert_eq!(index_names("## ProfileEntry"), fields(&full));
 }
 
 #[test]

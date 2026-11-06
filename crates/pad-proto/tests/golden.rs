@@ -41,6 +41,14 @@ fn every_message() {
                 let r: pad_config::LedPresetRecord = pad_config::decode_section(&s.bytes).unwrap();
                 pad_config::encode_section(&r, &mut buf).unwrap()
             }
+            Rule::Labels => {
+                let r = pad_config::images::decode_labels(&s.bytes).unwrap();
+                pad_config::images::encode_labels(&r, &mut buf).unwrap()
+            }
+            Rule::Screen => {
+                let r = pad_config::images::decode_screen(&s.bytes).unwrap();
+                pad_config::images::encode_screen(&r, &mut buf).unwrap()
+            }
         };
         assert_eq!(&buf[..n], &s.bytes[..], "{}: no round trip", s.name);
     }
@@ -59,7 +67,7 @@ fn every_message_id_has_a_sample() {
             Rule::Reply => {
                 reps.insert(Reply::decode(&x.bytes).unwrap().id());
             }
-            Rule::ModelData | Rule::LedPreset => {}
+            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen => {}
         }
     }
     let all: std::collections::BTreeSet<u8> = (1..=25).collect();

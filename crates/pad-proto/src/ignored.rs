@@ -33,6 +33,11 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
         SectionRef::LedPreset(_) => &[0, 1, 2, 3, 4, 5],
         SectionRef::ModelId => &[0, 1],
         SectionRef::Model => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+        // pad-config's `images`. An action is an array: a later item in it
+        // is skipped and not listed. The splash is raw bytes.
+        SectionRef::Labels(_) | SectionRef::GameLabels => &[0, 1, 2],
+        SectionRef::Screen(_) | SectionRef::GameScreen => &[0, 1, 2, 3],
+        SectionRef::Splash(_) | SectionRef::GameSplash => &[],
     }
 }
 
@@ -89,7 +94,15 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
             (14, "led_colours", Kind::Code(unknown::<LedColours>)),
         ],
         SectionRef::LedPreset(_) => &[(3, "effect", Kind::Code(unknown::<LedEffect>))],
-        SectionRef::ProfileMeta(_) | SectionRef::ModelId | SectionRef::Model => &[],
+        SectionRef::ProfileMeta(_)
+        | SectionRef::ModelId
+        | SectionRef::Model
+        | SectionRef::Labels(_)
+        | SectionRef::GameLabels
+        | SectionRef::Screen(_)
+        | SectionRef::GameScreen
+        | SectionRef::Splash(_)
+        | SectionRef::GameSplash => &[],
     }
 }
 
@@ -104,6 +117,12 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
         SectionRef::ModelId => s.write_str("model"),
         SectionRef::Model => s.write_str("model_data"),
         SectionRef::LedPreset(n) => write!(s, "led_preset[{n}]"),
+        SectionRef::Labels(n) => write!(s, "labels[{n}]"),
+        SectionRef::Screen(n) => write!(s, "screen[{n}]"),
+        SectionRef::Splash(n) => write!(s, "splash[{n}]"),
+        SectionRef::GameLabels => s.write_str("game.labels"),
+        SectionRef::GameScreen => s.write_str("game.screen"),
+        SectionRef::GameSplash => s.write_str("game.splash"),
     };
 }
 
@@ -141,6 +160,10 @@ fn push(out: &mut Ignored, section: SectionRef, rest: core::fmt::Arguments<'_>) 
 /// - a key-map entry with an unknown code as `<section>.<field>[<key ID>]`;
 /// - a field with an unknown code as `<section>.<field>`.
 pub fn ignored_fields(section: SectionRef, bytes: &[u8]) -> Result<Ignored, Error> {
+    if matches!(section, SectionRef::Splash(_) | SectionRef::GameSplash) {
+        // Raw bytes, no fields.
+        return Ok(Ignored::default());
+    }
     let known = known_fields(section);
     let coded = coded_fields(section);
     let mut out = Ignored::default();

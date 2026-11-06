@@ -48,7 +48,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, host, preset, profile, secret, status};
+use padctl::{config_backup, events, game, host, images, preset, profile, secret, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -104,11 +104,17 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               a file with a ProfileRecord's CBOR
   game get                    the game slot's fields, or \"not set\"
   game clear                  clear the game slot: the active profile runs again
+  image get PART SLOT|game FILE   a game screen section into a new FILE: PART is labels or
+                              screen (CBOR) or splash (1024 raw bytes)
+  image put PART SLOT|game FILE   write FILE as the section; the pad checks it. A slot's go to its
+                              flash at once (no save; the slot must hold a profile), the game
+                              slot's stay in RAM
+  image clear PART SLOT|game  remove the part
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)
-  backup FILE                 config backup: the global settings, every profile slot and LED
-                              preset, as the pad runs them, into a new FILE (CBOR; only reads).
-                              Not the flash backup of `mise run pad:backup`
+  backup FILE                 config backup: the global settings, every profile slot (with its
+                              images) and LED preset, as the pad runs them, into a new FILE
+                              (CBOR; only reads). Not the flash backup of `mise run pad:backup`
   restore FILE                config restore: write FILE back in one transaction, read it back,
       [--other-model]         check its config hash, then save. Refuses unsaved changes on the pad.
       [--batches] [--force]   --other-model: a backup of another model; --batches: a config too
@@ -451,6 +457,50 @@ fn game_cmd(sys: &Path, src: Option<game::Source>, clear: bool) -> Result<(), St
     Ok(())
 }
 
+/// `image get PART SLOT|game FILE`.
+fn image_get(sys: &Path, part: &str, target: &str, file: &str) -> Result<(), String> {
+    let section = images::section(part, target)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let bytes =
+        f.client.get_image(&f.info, &mut seq, section).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if bytes.is_empty() {
+        println!("{part} {target}: none");
+        return Ok(());
+    }
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+        .map_err(|e| format!("{file}: {e} (padctl never overwrites a file: give a new name)"))?;
+    std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("{file}: {e}"))?;
+    println!("{part} {target}: {} bytes, CRC-32 {:#010x}, into {file}", bytes.len(), pad_proto::crc32(&bytes));
+    Ok(())
+}
+
+/// `image put PART SLOT|game FILE`, or `image clear` (no file).
+fn image_put(sys: &Path, part: &str, target: &str, file: Option<&str>) -> Result<(), String> {
+    let section = images::section(part, target)?;
+    let bytes = match file {
+        Some(p) => std::fs::read(p).map_err(|e| format!("{p}: {e}"))?,
+        None => Vec::new(),
+    };
+    let (mut f, mut seq) = open_config(sys)?;
+    f.client
+        .put_images(&f.info, &mut seq, &[(section, &bytes)])
+        .map_err(|e| format!("{part} {target}: {}", global::explain(&e)))?;
+    let read =
+        f.client.get_image(&f.info, &mut seq, section).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if read != bytes {
+        return Err(format!("{part} {target} reads back otherwise ({} bytes)", read.len()));
+    }
+    let place = if target == "game" { "in RAM" } else { "in the flash" };
+    match file {
+        Some(_) => println!("{part} {target}: {} bytes {place}, read back", bytes.len()),
+        None => println!("{part} {target}: cleared"),
+    }
+    Ok(())
+}
+
 fn save(sys: &Path, force: bool) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     match global::save(&mut f.client, &f.info, &mut seq, force, &mut |s| println!("{s}"))? {
@@ -539,6 +589,7 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
         Progress::Switched { from } => println!("slot {from} is active and not in the backup: switched to slot 0"),
         Progress::Applied { batch, of } => println!("batch {batch} of {of}: live in RAM, checked"),
         Progress::Saved { batch, of } => println!("batch {batch} of {of}: saved to flash"),
+        Progress::Images { slot } => println!("slot {slot}: images written to flash, read back"),
     };
     let r = f
         .client
@@ -559,6 +610,9 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
     }
     if r.forced {
         println!("saved over a newer firmware's record (--force)");
+    }
+    if !r.image_slots.is_empty() {
+        println!("wrote the images of slots: {}", names(&r.image_slots));
     }
     println!(
         "restored and saved in {} {}: the config hash reads back as {:#010x}, the file's",
@@ -697,6 +751,9 @@ fn run(args: &[String]) -> Result<(), String> {
         ["game", "put", src @ ..] => game_cmd(&sys, Some(game::source(src)?), false),
         ["game", "get"] => game_cmd(&sys, None, false),
         ["game", "clear"] => game_cmd(&sys, None, true),
+        ["image", "get", part, target, file] => image_get(&sys, part, target, file),
+        ["image", "put", part, target, file] => image_put(&sys, part, target, Some(file)),
+        ["image", "clear", part, target] => image_put(&sys, part, target, None),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
         ["backup", file] => backup(&sys, file),

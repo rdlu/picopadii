@@ -48,6 +48,9 @@ fn status_frame(last_result: u16) -> Vec<u8> {
         default_mode: None,
         presets_gen: None,
         channel_gen: None,
+        game_labels_hash: None,
+        game_screen_hash: None,
+        game_splash_hash: None,
     };
     let mut b = [0u8; MAX_FRAME_LEN];
     let n = Reply::Status(s).to_frame(Header::reply(0, 0), &mut b).unwrap();

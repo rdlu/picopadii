@@ -13,6 +13,11 @@
 //! array, in the canonical order ([`canonical_order`]). The file keeps
 //! it; [`config_hash`] computes it again from the sections, so a host
 //! that encodes the file another way gets the same hash.
+//!
+//! **Format 2** (2026-11-06) adds the game screen's sections of the
+//! stored slots (`labels[n]`, `screen[n]`, `splash[n]`). A file with
+//! none of them is format 1, as before, so an older reader reads it.
+//! This crate reads both.
 
 use pad_proto::crc32;
 use pad_proto::msg::SectionRef;
@@ -20,8 +25,12 @@ use std::fmt;
 
 /// The first field of the file: what it is.
 pub const MAGIC: &str = "PADP config";
-/// The format version that this crate writes and reads.
-pub const FORMAT: u16 = 1;
+/// The newest format version that this crate writes and reads: a file
+/// with image sections. A file with none is [`FORMAT_V1`].
+pub const FORMAT: u16 = 2;
+/// The format of a file with no image sections (and of every file
+/// before 2026-11-06).
+pub const FORMAT_V1: u16 = 1;
 /// The CDDL spec of the file. Its `section-ref` rule is pad-proto's
 /// ([`pad_proto::CDDL`]): validate against both, joined.
 pub const CDDL: &str = include_str!("../config-backup.cddl");
@@ -94,7 +103,7 @@ impl fmt::Display for FileError {
         match self {
             Self::Decode { at, what } => write!(f, "not a config backup: CBOR at byte {at}: {what}"),
             Self::Magic => write!(f, "not a config backup: the first field is not {MAGIC:?}"),
-            Self::Format(v) => write!(f, "config backup format {v}; this tool reads format {FORMAT}"),
+            Self::Format(v) => write!(f, "config backup format {v}; this tool reads formats {FORMAT_V1} to {FORMAT}"),
             Self::Missing(i) => write!(f, "the config backup has no field {i}"),
             Self::BadSection(s) => {
                 write!(f, "the config backup holds {s:?}, which a backup cannot hold or holds twice")
@@ -128,14 +137,29 @@ pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
         SectionRef::ProfileMeta(n) => Some((1, n)),
         SectionRef::Profile(n) => Some((2, n)),
         SectionRef::LedPreset(n) => Some((6, n)),
+        // Format 2: a stored slot's game screen.
+        SectionRef::Labels(n) => Some((0x40, n)),
+        SectionRef::Screen(n) => Some((0x50, n)),
+        SectionRef::Splash(n) => Some((0x60, n)),
         // RAM only, read only, and fixed by the build (design §8.12).
-        SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => None,
+        SectionRef::GameSlot
+        | SectionRef::Model
+        | SectionRef::ModelId
+        | SectionRef::GameLabels
+        | SectionRef::GameScreen
+        | SectionRef::GameSplash => None,
     }
 }
 
 /// A section that a backup holds.
 pub fn in_backup(s: SectionRef) -> bool {
     canonical_order(s).is_some()
+}
+
+/// A game screen section (format 2): the restore writes it after the
+/// config, outside the config's `Save`.
+pub fn is_image(s: SectionRef) -> bool {
+    s.image().is_some()
 }
 
 type Enc = minicbor::Encoder<Vec<u8>>;
@@ -186,6 +210,22 @@ impl Backup {
         }
     }
 
+    /// The format of the file: [`FORMAT`] with image sections, else
+    /// [`FORMAT_V1`].
+    pub fn format(&self) -> u16 {
+        if self.sections.iter().any(|s| is_image(s.section)) { FORMAT } else { FORMAT_V1 }
+    }
+
+    /// The sections that are not images: the config that `Save` writes.
+    pub fn config_sections(&self) -> Vec<Section> {
+        self.sections.iter().filter(|s| !is_image(s.section)).cloned().collect()
+    }
+
+    /// The backup holds slot `n`'s profile (its name or its content).
+    pub fn holds_profile(&self, n: u8) -> bool {
+        self.sections.iter().any(|s| matches!(s.section, SectionRef::ProfileMeta(m) | SectionRef::Profile(m) if m == n))
+    }
+
     /// The file's bytes (preferred CBOR, fields in index order).
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut e = Enc::new(Vec::new());
@@ -193,7 +233,7 @@ impl Backup {
         done(e.u8(field::MAGIC));
         done(e.str(MAGIC));
         done(e.u8(field::FORMAT));
-        done(e.u16(FORMAT));
+        done(e.u16(self.format()));
         done(e.u8(field::BOARD));
         done(e.str(&self.board));
         done(e.u8(field::MODEL_ID));
@@ -248,7 +288,7 @@ impl Backup {
             None => return Err(FileError::Missing(field::MAGIC)),
         }
         let format = format.ok_or(FileError::Missing(field::FORMAT))?;
-        if format != u64::from(FORMAT) {
+        if format != u64::from(FORMAT) && format != u64::from(FORMAT_V1) {
             return Err(FileError::Format(format));
         }
         let mut sections = sections.ok_or(FileError::Missing(field::SECTIONS))?;
@@ -343,8 +383,27 @@ mod tests {
 
     #[test]
     fn a_backup_never_holds_the_runtime_sections() {
-        for s in [SectionRef::GameSlot, SectionRef::Model, SectionRef::ModelId] {
+        let game = [SectionRef::GameLabels, SectionRef::GameScreen, SectionRef::GameSplash];
+        for s in [SectionRef::GameSlot, SectionRef::Model, SectionRef::ModelId].into_iter().chain(game) {
             assert!(!in_backup(s), "{s:?}");
         }
+    }
+
+    #[test]
+    fn images_sort_after_the_config_and_make_format_2() {
+        let mk = |s: &[SectionRef]| -> Vec<Section> {
+            s.iter().map(|&section| Section { section, bytes: vec![0xA0] }).collect()
+        };
+        let all = [SectionRef::Splash(0), SectionRef::Labels(1), SectionRef::Profile(1), SectionRef::Screen(0)];
+        let b = Backup::new("b", "m", 0, "x", mk(&all));
+        let order: Vec<_> = b.sections.iter().map(|s| s.section).collect();
+        assert_eq!(
+            order,
+            [SectionRef::Profile(1), SectionRef::Labels(1), SectionRef::Screen(0), SectionRef::Splash(0)]
+        );
+        assert_eq!(b.format(), FORMAT);
+        assert_eq!(Backup::from_bytes(&b.to_bytes()).unwrap(), b);
+        assert_eq!(b.config_sections().len(), 1);
+        assert_eq!(Backup::new("b", "m", 0, "x", mk(&[SectionRef::Global])).format(), FORMAT_V1);
     }
 }

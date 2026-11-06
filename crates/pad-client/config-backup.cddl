@@ -1,4 +1,4 @@
-; The config backup file, format 1 (design §8.12). CDDL, RFC 8610.
+; The config backup file, formats 1 and 2 (design §8.12). CDDL, RFC 8610.
 ; The Rust code in src/backup.rs is the source of truth; the tests check
 ; the golden fixture tests/fixtures/config-backup-v1.cbor against this
 ; file. `section-ref`, `u16`, `u32` and `extra` are the rules of
@@ -18,7 +18,7 @@
 
 config-backup = {
   0: "PADP config",        ; what the file is
-  1: 1,                    ; the format
+  1: 1 / 2,                ; the format: 2 with image sections, else 1
   2: tstr,                 ; the board's ID (Hello's board)
   3: tstr,                 ; the model's ID (Hello's model_id)
   4: u32,                  ; the model data's CRC-32 (Hello's model_hash): information
@@ -29,8 +29,12 @@ config-backup = {
 }
 
 ; Only [0] global, [1, n] a slot's name and flag, [2, n] a slot's
-; content and [6, n] a custom LED preset. Not the game slot (RAM only),
-; the model data (read only) or the model ID (fixed by the build).
+; content and [6, n] a custom LED preset; in format 2 also a slot's game
+; screen (2026-11-06): [0x40, n] labels, [0x50, n] screen, [0x60, n]
+; splash. Not the game slot or its images (RAM only), the model data
+; (read only) or the model ID (fixed by the build). The canonical order
+; puts the images last (their codes are the largest). A restore writes
+; them after its last Save and checks the config hash without them.
 backup-section = {
   0: section-ref,
   1: bstr,                 ; pad-config's record, as GetSection gives it

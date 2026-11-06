@@ -33,6 +33,9 @@
 //!   change from the pad's keys, BOOTSEL, a factory reset or a power cut
 //!   clears it. A restart (a mode change) keeps it: the hand-off carries
 //!   it ([`Service::restore_game`], decision 2026-10-29).
+//! - The **game screen's sections** (2026-11-06, [`images`]): a stored
+//!   slot's go to the image region at `Apply`, outside `Save` and
+//!   `Revert` and the overlay; the game slot's stay in RAM.
 //! - A **transaction** (`Begin`, `Put`, `Apply`): the `Put` bytes in a
 //!   staging buffer of [`STAGING_LEN`] bytes, with their running length
 //!   and CRC-32. `Apply` checks the length and the CRC, then decodes,
@@ -62,9 +65,11 @@
 mod check;
 mod events;
 mod hello;
+mod images;
 #[cfg(feature = "xsm3")]
 pub mod secret;
 mod serve;
+mod slots;
 
 // The same paths as before the split. The firmware does not name all
 // of them; the host tests and vpad do.
@@ -72,6 +77,10 @@ mod serve;
 pub use events::{Actions, DownActions, RawEdge, Watch, encode_event, push_event};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use hello::{HelloInfo, HelloName, capabilities, hello_message};
+#[allow(unused_imports, reason = "the host tests and vpad use them")]
+pub use images::GameImages;
+#[cfg(not(target_os = "none"))]
+pub use images::RamImages;
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use serve::{FrontLock, Served, publish, serve};
 
@@ -86,9 +95,9 @@ use minicbor::encode::write::Cursor;
 use pad_boards::{Board, Model};
 use pad_config::crc::{Crc32, crc32};
 use pad_config::{
-    LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile, ProfileMeta,
-    ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section, encode_section,
-    resolve_model,
+    ImagePart, LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile,
+    ProfileMeta, ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section,
+    encode_section, resolve_model,
 };
 use pad_proto::ep0::Ep0Op;
 use pad_proto::error::{Code, Error};
@@ -122,6 +131,14 @@ pub trait Storage {
     async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error>;
     /// Erases every value and the image region (the factory reset).
     async fn format(&mut self) -> Result<(), pad_store::Error>;
+    /// The image region (configuration §7.2.1, 2026-11-06): `slot`'s
+    /// `part`, copied into `out`. `None`: no such part.
+    async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize>;
+    /// The CRC-32 of `slot`'s `part`; `None`: no such part.
+    fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32>;
+    /// Writes the parts of `slot` that are `Some` (an empty one: no part)
+    /// and keeps the others; all empty is a clear. On the flash at once.
+    async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code>;
 }
 
 /// What the channel's work needs besides the config.
@@ -237,7 +254,7 @@ struct Change {
 
 /// A staged section: where its bytes are in the staging buffer.
 #[derive(Clone, Copy)]
-struct Staged {
+pub(crate) struct Staged {
     section: SectionRef,
     start: u16,
     len: u16,
@@ -267,6 +284,11 @@ pub struct Service {
     txn: Option<Txn>,
     staging: [u8; STAGING_LEN],
     game: Option<Profile>,
+    /// The game slot's labels, icons and splash (2026-11-06).
+    game_images: GameImages,
+    /// The CRC-32 of each slot's labels, screen and splash in the image
+    /// region (`None`: no such part).
+    image_hashes: [[Option<u32>; 3]; MAX_PROFILES],
     /// `SetMode { one_boot }`: the mode of the next `Restart`.
     one_boot: Option<InputMode>,
     tokens: Tokens,
@@ -372,6 +394,8 @@ impl Service {
             txn: None,
             staging: [0; STAGING_LEN],
             game: None,
+            game_images: GameImages::new(),
+            image_hashes: [[None; 3]; MAX_PROFILES],
             one_boot: None,
             tokens: Tokens { newer: None, unsaved: None, reset: None },
             rng: seed | 1,
@@ -433,6 +457,7 @@ impl Service {
         let mut buf = [0u8; MAX_SECTION_LEN];
         for slot in 0..MAX_PROFILES as u8 {
             self.refresh_profile(storage, env, slot).await;
+            self.refresh_images(storage, slot);
         }
         for slot in 0..MAX_LED_PRESETS as u8 {
             self.refresh_preset(storage, slot, &mut buf).await;
@@ -613,6 +638,7 @@ impl Service {
         let r = g.check_presets(SectionId::GameSlot, |n| self.has_preset(n));
         if r.is_err() {
             self.game = None;
+            self.game_images.clear();
         }
         r
     }
@@ -660,6 +686,7 @@ impl Service {
             default_mode: cfg.global.default_mode as u8,
             presets_gen: self.presets_gen,
             channel_gen: self.channel_gen,
+            game_images: self.game_images.hashes(),
         }
     }
 
@@ -694,16 +721,14 @@ impl Service {
                 continue;
             }
             let i = &self.profiles[slot as usize];
-            let e = if slot == cfg.slot {
-                ProfileEntry {
-                    slot,
-                    name: WireText::Ok(cfg.meta.name.clone()),
-                    enabled: cfg.meta.enabled,
-                    hash: cfg.profile.content_hash(),
-                }
+            let [labels_hash, screen_hash, splash_hash] = self.image_hashes(slot);
+            let (name, enabled, hash) = if slot == cfg.slot {
+                (cfg.meta.name.clone(), cfg.meta.enabled, cfg.profile.content_hash())
             } else {
-                ProfileEntry { slot, name: WireText::Ok(i.name.clone()), enabled: i.enabled, hash: i.hash }
+                (i.name.clone(), i.enabled, i.hash)
             };
+            let name = WireText::Ok(name);
+            let e = ProfileEntry { slot, name, enabled, hash, labels_hash, screen_hash, splash_hash };
             let mut b = [0u8; ENTRY_BYTES];
             if let Some(n) = encode_into(&e, &mut b) {
                 crc.update(&b[..n]);
@@ -865,6 +890,7 @@ impl Service {
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
             }
             Request::ClearGameSlot(_) => {
+                self.game_images.clear();
                 if self.game.take().is_some() {
                     cfg.touch();
                     h.runtime = true;
@@ -1020,6 +1046,10 @@ impl Service {
                 Some(p) => self.encode(&p.to_record(), buf)?,
                 None => 0,
             },
+            sec if sec.image().is_some() => {
+                let Some((part, slot)) = sec.image() else { return Err(Error::with_text(Code::BadSection)) };
+                self.get_image(storage, part, slot, buf).await?
+            }
             sec => {
                 let id = sec.section_id().ok_or_else(|| Error::with_text(Code::BadSection))?;
                 match id {
@@ -1082,11 +1112,15 @@ impl Service {
             return Err(Error::with_text(Code::BadSection));
         }
         match p.section {
-            SectionRef::Profile(s) | SectionRef::ProfileMeta(s) => slot_ok(s, MAX_PROFILES)?,
+            SectionRef::Profile(s)
+            | SectionRef::ProfileMeta(s)
+            | SectionRef::Labels(s)
+            | SectionRef::Screen(s)
+            | SectionRef::Splash(s) => slot_ok(s, MAX_PROFILES)?,
             SectionRef::LedPreset(s) => slot_ok(s, MAX_LED_PRESETS)?,
             _ => {}
         }
-        let max = p.section.section_id().map_or(0, SectionId::max_len);
+        let max = p.section.max_len();
         let last = txn.sections.last().copied();
         let continues = last.is_some_and(|s| s.section == p.section) && p.offset > 0;
         let staged_len = if continues { last.map_or(0, |s| s.len as usize) } else { 0 };
@@ -1147,6 +1181,7 @@ impl Service {
         let has = |n: u8| presets & (1 << n) != 0;
         // Pass 1: everything decodes, resolves and names presets that
         // will be there. Nothing changes yet.
+        self.check_images(cfg, &sections)?;
         let mut ignored = Ignored::default();
         for s in &sections {
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
@@ -1160,7 +1195,9 @@ impl Service {
                 ignored.more |= i.more;
             }
         }
-        // Pass 2: make them live.
+        // Pass 2: the images go to the flash first (outside Save and
+        // Revert), then the config sections go live.
+        self.apply_images(storage, &sections).await?;
         let mut hashes: List<SlotHash, MAX_PROFILES> = List::new();
         let mut game_hash = None;
         let mut buf = [0u8; MAX_SECTION_LEN];
@@ -1228,6 +1265,13 @@ impl Service {
                     self.change(SectionId::Model, Some(&buf[..len]))?;
                 }
                 SectionRef::Model => return Err(Error::with_text(Code::BadSection)),
+                // Written above.
+                SectionRef::Labels(_)
+                | SectionRef::GameLabels
+                | SectionRef::Screen(_)
+                | SectionRef::GameScreen
+                | SectionRef::Splash(_)
+                | SectionRef::GameSplash => {}
             }
         }
         for n in refresh {
@@ -1291,12 +1335,16 @@ impl Service {
                 None => storage.remove(key).await,
             };
             r.map_err(|e| Error::with_text(storage_code(e)))?;
-            let id = c.id;
+            let (id, removed) = (c.id, c.bytes.is_none());
             self.overlay.remove(0);
             match id {
                 SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.refresh_profile(storage, env, s).await,
                 SectionId::LedPreset(s) => self.refresh_preset(storage, s, &mut buf).await,
                 _ => {}
+            }
+            // A cleared slot's images go with it (2026-11-06).
+            if let (SectionId::Profile(s), true) = (id, removed) {
+                self.clear_images(storage, s).await?;
             }
         }
         let slot = cfg.slot as usize;
@@ -1348,6 +1396,7 @@ impl Service {
         self.overlay.clear();
         self.txn = None;
         self.game = None;
+        self.game_images.clear();
         self.one_boot = None;
         let mut buf = [0u8; MAX_SECTION_LEN];
         let global = config::global_from(self.fetched(storage, SectionId::Global, &mut buf).await, env.model);
@@ -1358,115 +1407,16 @@ impl Service {
         slots &= !(1 << slot);
         for s in (0..MAX_PROFILES as u8).filter(|s| (slots & (1 << s)) != 0) {
             self.refresh_profile(storage, env, s).await;
+            // A slot that only the overlay held: its images were written
+            // at an Apply and go now (2026-11-06). A failed erase leaves
+            // them; the next profile there shows them.
+            if !self.profiles[s as usize].present {
+                let _ = self.clear_images(storage, s).await;
+            }
         }
         for s in (0..MAX_LED_PRESETS as u8).filter(|s| (presets & (1 << s)) != 0) {
             self.refresh_preset(storage, s, &mut buf).await;
         }
-    }
-
-    // --- the slots ----------------------------------------------------------------
-
-    async fn set_meta<S: Storage>(
-        &mut self,
-        cfg: &mut Config,
-        storage: &mut S,
-        m: SetProfileMeta,
-    ) -> Result<(), Error> {
-        slot_ok(m.slot, MAX_PROFILES)?;
-        let mut rec = ProfileMetaRecord { schema: Some(SCHEMA_VERSION), name: m.name, enabled: m.enabled };
-        // A name that came in too long is refused, never cut.
-        let resolved = rec.resolve(m.slot).map_err(|e| Error::from_config(&e))?;
-        if m.slot == cfg.slot {
-            cfg.edit_meta(|x| {
-                if rec.name.is_some() {
-                    x.name = resolved.name.clone();
-                }
-                if let Some(e) = rec.enabled {
-                    x.enabled = e;
-                }
-            });
-            return Ok(());
-        }
-        let i = &self.profiles[m.slot as usize];
-        if rec.name.is_none() {
-            rec.name = Some(WireText::Ok(i.name.clone()));
-        }
-        if rec.enabled.is_none() {
-            rec.enabled = Some(i.enabled);
-        }
-        let mut buf = [0u8; MAX_SECTION_LEN];
-        let n = self.encode(&rec, &mut buf)?;
-        self.change(SectionId::ProfileMeta(m.slot), Some(&buf[..n]))?;
-        let i = &mut self.profiles[m.slot as usize];
-        if let Some(WireText::Ok(name)) = rec.name {
-            i.name = name;
-        }
-        i.enabled = rec.enabled.unwrap_or(true);
-        cfg.touch();
-        let _ = storage;
-        Ok(())
-    }
-
-    async fn set_profile<S: Storage>(
-        &mut self,
-        cfg: &mut Config,
-        env: &Env,
-        storage: &mut S,
-        s: SetProfile,
-        h: &mut Handled,
-    ) -> Result<(), Error> {
-        slot_ok(s.slot, MAX_PROFILES)?;
-        if !self.present(cfg, s.slot) {
-            return Err(err_text(Code::BadSlot, "empty slot"));
-        }
-        let confirmed = s.confirm.is_some() && s.confirm == self.tokens.unsaved;
-        if s.slot != cfg.slot && cfg.switch_loses_changes() && !confirmed {
-            let t = self.token();
-            self.tokens.unsaved = Some(t);
-            return Err(with_token(Code::UnsavedChanges, t));
-        }
-        self.tokens.unsaved = None;
-        if s.slot != cfg.slot || self.game.is_some() {
-            self.switch(cfg, env, storage, s.slot).await;
-            h.runtime = true;
-        }
-        if s.persist {
-            cfg.edit_global(|g| g.default_profile = s.slot);
-        }
-        Ok(())
-    }
-
-    /// Makes `slot` the active profile, as the flash has it, with its
-    /// overlay laid over it as RAM edits (unsaved while they differ from
-    /// the flash); clears the game slot. The unsaved changes of the
-    /// profile that was active are dropped (the caller asked).
-    pub async fn switch<S: Storage>(&mut self, cfg: &mut Config, env: &Env, storage: &mut S, slot: u8) {
-        let old = cfg.slot;
-        let mut buf = [0u8; MAX_SECTION_LEN];
-        let meta = config::meta_from(flash_fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
-        let profile = flash_fetched(storage, SectionId::Profile(slot), &mut buf).await;
-        let profile = config::profile_from(profile, slot, env.model);
-        cfg.switch(slot, meta, profile);
-        if let Some(i) = self.overlay.iter().position(|c| c.id == SectionId::ProfileMeta(slot)) {
-            let c = self.overlay.remove(i);
-            let m = config::meta_from(Ok(c.bytes.as_deref()), slot).value;
-            cfg.edit_meta(|x| *x = m);
-        }
-        if let Some(i) = self.overlay.iter().position(|c| c.id == SectionId::Profile(slot)) {
-            let c = self.overlay.remove(i);
-            let p = config::profile_from(Ok(c.bytes.as_deref()), slot, env.model).value;
-            cfg.edit_profile(|x| *x = p);
-        }
-        self.game = None;
-        // The slot left keeps its index entry from the flash (its unsaved
-        // changes are gone).
-        self.refresh_profile(storage, env, old).await;
-    }
-
-    /// A system layer or shift-layer change took control: the game slot
-    /// stops.
-    pub fn clear_game(&mut self) -> bool {
-        self.game.take().is_some()
     }
 }
 

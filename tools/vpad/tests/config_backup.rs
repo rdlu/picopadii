@@ -277,3 +277,46 @@ fn a_restore_cut_off_halfway_leaves_the_old_config_in_the_flash() {
         assert_eq!(s.hash(), old, "cut at {at}: the flash keeps the old config");
     }
 }
+
+fn fixture(name: &str) -> Vec<u8> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// The game screen's sections (format 2, 2026-11-06): a backup holds
+/// each slot's images; a restore writes them after its last `Save`,
+/// clears the images that the backup lacks, and skips a slot whose
+/// images are already the file's.
+#[test]
+fn a_restore_brings_back_the_images() {
+    use SectionRef::*;
+    let ch = boot();
+    let mut s = session(&ch);
+    s.configure();
+    let (labels, screen, splash) = (fixture("labels-silksong.cbor"), fixture("screen-images.cbor"), vec![0x5A; 1024]);
+    let parts: [(SectionRef, &[u8]); 3] = [(Labels(2), &labels), (Screen(2), &screen), (Splash(5), &splash)];
+    s.c.put_images(&s.info, &mut s.seq, &parts).unwrap();
+    assert!(!s.unsaved(), "images are never unsaved");
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    assert_eq!(b.format(), pad_client::backup::FORMAT);
+    let images: Vec<SectionRef> = b.sections.iter().map(|x| x.section).filter(|x| x.image().is_some()).collect();
+    assert_eq!(images, [Labels(2), Screen(2), Splash(5)]);
+    let b = Backup::from_bytes(&b.to_bytes()).unwrap();
+
+    let mut s = s.factory_reset(&ch);
+    assert!(s.c.get_image(&s.info, &mut s.seq, Labels(2)).unwrap().is_empty(), "the factory reset erases them");
+    let mut steps = Vec::new();
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut |p| steps.push(p)).unwrap();
+    assert_eq!(r.image_slots, [2, 5]);
+    assert!(steps.contains(&pad_client::Progress::Images { slot: 5 }), "{steps:?}");
+    for (sec, bytes) in parts {
+        assert_eq!(s.c.get_image(&s.info, &mut s.seq, sec).unwrap(), bytes, "{sec:?}");
+    }
+    assert_eq!(s.hash(), b.config_hash);
+
+    // Images that the backup lacks go; slot 2 is already the file's.
+    s.c.put_images(&s.info, &mut s.seq, &[(Splash(0), &splash)]).unwrap();
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert_eq!(r.image_slots, [0]);
+    assert!(s.c.get_image(&s.info, &mut s.seq, Splash(0)).unwrap().is_empty());
+}

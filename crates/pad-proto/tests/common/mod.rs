@@ -25,6 +25,10 @@ pub enum Rule {
     ModelData,
     /// pad-config's `LedPresetRecord`: the bytes of `SectionRef::LedPreset`.
     LedPreset,
+    /// pad-config's `LabelsRecord`: the bytes of `SectionRef::Labels`.
+    Labels,
+    /// pad-config's `ScreenRecord`: the bytes of `SectionRef::Screen`.
+    Screen,
 }
 
 impl Rule {
@@ -34,6 +38,8 @@ impl Rule {
             Self::Reply => "reply",
             Self::ModelData => "model-data",
             Self::LedPreset => "led-preset",
+            Self::Labels => "labels-section",
+            Self::Screen => "screen-section",
         }
     }
 
@@ -230,6 +236,70 @@ pub fn led_preset_bytes() -> Vec<u8> {
     buf[..n].to_vec()
 }
 
+/// The game screen's labels of Silksong (design §6.8.8, the examples):
+/// the flow, an Xbox layout's inputs, and Map and Pause in the history
+/// only. Made from the design, not from a pad.
+pub fn labels_silksong_bytes() -> Vec<u8> {
+    use pad_config::images::{ActionPlace::*, ActionRecord, button_input};
+    let b = |x: Button| Some(button_input(x));
+    let mut actions = heapless::Vec::new();
+    for a in [
+        ActionRecord::new(b(Button::South), Flow, "JUMP", "Jump"),
+        ActionRecord::new(b(Button::West), Flow, "ATK", "Attack"),
+        ActionRecord::new(b(Button::Tr2), Flow, "DASH", "Dash / Sprint"),
+        ActionRecord::new(b(Button::North), Flow, "BIND", "Bind"),
+        ActionRecord::new(b(Button::Tr), Flow, "TOOL", "Tool/Silk Skill"),
+        ActionRecord::new(b(Button::Tl2), Flow, "HARP", "Harpoon"),
+        ActionRecord::new(b(Button::Tl), Flow, "NDLN", "Needolin"),
+        ActionRecord::new(b(Button::Select), HistoryOnly, "", "Map"),
+        ActionRecord::new(b(Button::Start), HistoryOnly, "", "Pause"),
+    ] {
+        actions.push(a).unwrap();
+    }
+    let r = LabelsRecord { schema: Some(1), font: None, actions };
+    let mut buf = [0u8; 1024];
+    let n = pad_config::images::encode_labels(&r, &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
+/// Street Fighter 6, classic controls, in Cozette at positions (two rows
+/// of four boxes, 27 × 12 each): Drive Impact and Drive Parry have no
+/// input of their own. The D-pad's down gives a history-only action.
+pub fn labels_sf6_bytes() -> Vec<u8> {
+    use pad_config::images::{ActionPlace::*, ActionRecord, button_input, dpad_input};
+    let b = |x: Button| Some(button_input(x));
+    let mut actions = heapless::Vec::new();
+    for a in [
+        ActionRecord::new(b(Button::West), At { x: 10, y: 5 }, "LP", "Light Punch"),
+        ActionRecord::new(b(Button::North), At { x: 37, y: 5 }, "MP", "Medium Punch"),
+        ActionRecord::new(b(Button::Tr), At { x: 64, y: 5 }, "HP", "Heavy Punch"),
+        ActionRecord::new(None, At { x: 91, y: 5 }, "DI", "Drive Impact"),
+        ActionRecord::new(b(Button::South), At { x: 10, y: 17 }, "LK", "Light Kick"),
+        ActionRecord::new(b(Button::East), At { x: 37, y: 17 }, "MK", "Medium Kick"),
+        ActionRecord::new(b(Button::Tr2), At { x: 64, y: 17 }, "HK", "Heavy Kick"),
+        ActionRecord::new(None, At { x: 91, y: 17 }, "PARR", "Drive Parry"),
+        ActionRecord::new(Some(dpad_input(Direction::Down)), HistoryOnly, "", "Crouch"),
+    ] {
+        actions.push(a).unwrap();
+    }
+    let r = LabelsRecord { schema: Some(1), font: Some(3), actions };
+    let mut buf = [0u8; 1024];
+    let n = pad_config::images::encode_labels(&r, &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
+/// A game screen section: a made-up 10 × 10 frame, an 8 × 8 cross and a
+/// 64 × 32 logo of stripes (not game art).
+pub fn screen_bytes() -> Vec<u8> {
+    let icon_10: Vec<u8> = (0..20).map(|i| if i % 10 == 0 || i % 10 == 9 { 0xFF } else { 0x01 }).collect();
+    let icon_8 = [0x81u8, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81];
+    let logo: Vec<u8> = (0..256).map(|i| if (i / 8) % 2 == 0 { 0xFF } else { 0x00 }).collect();
+    let r = ScreenRecord { schema: Some(1), icon_10: Some(&icon_10), icon_8: Some(&icon_8), zen_logo: Some(&logo) };
+    let mut buf = [0u8; 512];
+    let n = pad_config::images::encode_screen(&r, &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
 pub fn model_data_bytes() -> Vec<u8> {
     let mut buf = [0u8; model::MAX_MODEL_DATA_LEN];
     let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
@@ -248,8 +318,9 @@ pub fn hello_reply() -> HelloReply<'static> {
         capabilities: Cap::ALL
             .iter()
             // Not in the default build: no config identity, no signer, no
-            // host port.
-            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort))
+            // host port. The game screen (2026-11-06) is newer than this
+            // fixture.
+            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort | Cap::GameScreen))
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
         build_id: "059fcae+",
         board_uid: [0xE6, 0x61, 0x38, 0x52, 0x83, 0x2F, 0x1A, 0x2B],
@@ -338,7 +409,17 @@ pub fn samples() -> Vec<Sample> {
     let mut entries = List::new();
     for (slot, name, enabled) in [(0u8, "Default", true), (1, "Street Fighter 6", true), (4, "Tekken", false)] {
         let hash = if slot == 0 { factory_default(&S16).content_hash() } else { 0x1000_0000 + slot as u32 };
-        entries.push(ProfileEntry { slot, name: text(name), enabled, hash }).unwrap();
+        entries
+            .push(ProfileEntry {
+                slot,
+                name: text(name),
+                enabled,
+                hash,
+                labels_hash: None,
+                screen_hash: None,
+                splash_hash: None,
+            })
+            .unwrap();
     }
     let mut events = List::new();
     let down = |seq, t, key, action| Event {
@@ -404,6 +485,9 @@ pub fn samples() -> Vec<Sample> {
                 default_mode: None,
                 presets_gen: None,
                 channel_gen: None,
+                game_labels_hash: None,
+                game_screen_hash: None,
+                game_splash_hash: None,
             }),
         ),
         // The fields of 2026-10-28: slots 1 and 2 and preset 0 unsaved,
@@ -428,6 +512,9 @@ pub fn samples() -> Vec<Sample> {
                 default_mode: Some(InputMode::Hid),
                 presets_gen: Some(3),
                 channel_gen: Some(40),
+                game_labels_hash: None,
+                game_screen_hash: None,
+                game_splash_hash: None,
             }),
         ),
         rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
@@ -722,6 +809,52 @@ pub fn samples() -> Vec<Sample> {
     ]);
     v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });
     v.push(Sample { name: "led-preset-s16.cbor".into(), rule: Rule::LedPreset, bytes: preset.to_vec() });
+    // The game screen (2026-11-06).
+    let labels = labels_silksong_bytes();
+    let labels: &'static [u8] = labels.leak();
+    let screen = screen_bytes();
+    let mut entries = List::new();
+    for (slot, name, images) in
+        [(0u8, "Default", None), (2, "Silksong", Some((crc::crc32(labels), crc::crc32(&screen))))]
+    {
+        let hash = factory_default(&S16).content_hash();
+        let (labels_hash, screen_hash) = images.map_or((None, None), |(l, s)| (Some(l), Some(s)));
+        let e =
+            ProfileEntry { slot, name: text(name), enabled: true, hash, labels_hash, screen_hash, splash_hash: None };
+        entries.push(e).unwrap();
+    }
+    v.extend([
+        req("put-labels", Request::Put(Put { section: SectionRef::Labels(2), offset: 0, bytes: labels })),
+        req("put-game-splash", Request::Put(Put { section: SectionRef::GameSplash, offset: 448, bytes: &[0xAA; 448] })),
+        req("get-section-game-labels", Request::GetSection(GetSection { section: SectionRef::GameLabels, offset: 0 })),
+        req("get-section-screen", Request::GetSection(GetSection { section: SectionRef::Screen(15), offset: 0 })),
+        rep("list-profiles-images", Reply::ListProfiles(ProfileList { entries, next: Some(3) })),
+        rep(
+            "status-game-screen",
+            Reply::Status(StatusReply {
+                mode: Some(InputMode::XInput),
+                profile: 2,
+                flags: status_flags::GAME_SLOT,
+                uptime_ms: 3_600_000,
+                config_gen: 50,
+                profiles_gen: 12,
+                last_result: 0,
+                event_seq: 0,
+                unsaved_profiles: Some(0),
+                unsaved_presets: Some(0),
+                next_mode: Some(InputMode::XInput),
+                default_mode: Some(InputMode::XInput),
+                presets_gen: Some(3),
+                channel_gen: Some(50),
+                game_labels_hash: Some(crc::crc32(labels)),
+                game_screen_hash: None,
+                game_splash_hash: Some(crc::crc32(&[0u8; 1024])),
+            }),
+        ),
+    ]);
+    v.push(Sample { name: "labels-silksong.cbor".into(), rule: Rule::Labels, bytes: labels.to_vec() });
+    v.push(Sample { name: "labels-sf6-positions.cbor".into(), rule: Rule::Labels, bytes: labels_sf6_bytes() });
+    v.push(Sample { name: "screen-images.cbor".into(), rule: Rule::Screen, bytes: screen });
     v
 }
 
@@ -747,6 +880,9 @@ pub fn frames() -> Vec<(String, Vec<u8>)> {
         default_mode: None,
         presets_gen: None,
         channel_gen: None,
+        game_labels_hash: None,
+        game_screen_hash: None,
+        game_splash_hash: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

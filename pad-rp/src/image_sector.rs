@@ -80,6 +80,11 @@ pub const MAX_SCREEN: usize = 320;
 /// The splash: 128 × 64, one bit a pixel, raw. All or nothing.
 pub const SPLASH_LEN: usize = 1024;
 
+// The wire sections (step 3) fill the parts: their limits are these.
+const _: () = assert!(MAX_LABELS == pad_config::images::MAX_LABELS_LEN);
+const _: () = assert!(MAX_SCREEN == pad_config::images::MAX_SCREEN_LEN);
+const _: () = assert!(SPLASH_LEN == pad_config::images::SPLASH_LEN);
+
 /// The place of each part in the sector.
 pub const LABELS_AT: usize = HEADER_LEN;
 pub const SCREEN_AT: usize = LABELS_AT + MAX_LABELS;

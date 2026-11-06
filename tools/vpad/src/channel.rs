@@ -16,7 +16,8 @@ use crate::gadget::Shared;
 use crate::pad::Pad;
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
 use pad_core::Frame;
-use pad_rp_host_tests::channel::{FrontLock, Storage};
+use pad_proto::{Code, ImagePart};
+use pad_rp_host_tests::channel::{FrontLock, RamImages, Storage};
 use pad_rp_host_tests::front::{Front, Now};
 use pad_rp_host_tests::mode::Mode;
 use pad_store::{REGION_LEN, RP2040_REGION, SECTOR, Store};
@@ -134,8 +135,9 @@ fn worker(mut pad: Pad, start: Instant, wake: Receiver<()>, shared: Shared, seen
     }
 }
 
-/// The settings storage on a [`RamFlash`].
-pub(crate) struct RamStore(pub(crate) Store<RamFlash>);
+/// The settings storage on a [`RamFlash`], and the image region in RAM
+/// (2026-11-06).
+pub(crate) struct RamStore(pub(crate) Store<RamFlash>, pub(crate) Box<RamImages>);
 
 impl Storage for RamStore {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
@@ -148,7 +150,17 @@ impl Storage for RamStore {
         self.0.remove(key).await
     }
     async fn format(&mut self) -> Result<(), pad_store::Error> {
+        self.1.erase_all();
         self.0.format().await
+    }
+    async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
+        self.1.image(slot, part, out)
+    }
+    fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32> {
+        self.1.hash(slot, part)
+    }
+    async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
+        self.1.write(slot, parts)
     }
 }
 

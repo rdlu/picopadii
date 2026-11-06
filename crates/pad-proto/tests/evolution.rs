@@ -215,7 +215,7 @@ fn every_golden_reply_takes_a_new_field() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_string();
-        if !name.ends_with(".cbor") || name.starts_with("model-data") || name.starts_with("led-preset") {
+        if !(name.ends_with(".rep.cbor") || name.ends_with(".req.cbor")) {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();

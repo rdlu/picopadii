@@ -124,7 +124,7 @@ token of the error in brackets.
 |---|---|---|---|---|
 | 1 | `Hello { nonce }` | `HelloReply` | direct | |
 | 2 | `Status {}` | `StatusReply` | direct | |
-| 3 | `ListProfiles { first }` | `ProfileList { entries: [{ slot, name, enabled, hash }], next }` | direct | |
+| 3 | `ListProfiles { first }` | `ProfileList { entries: [ProfileEntry], next }` | direct | |
 | 4 | `Events { since }` | `EventBatch { events: [{ seq, time_us, kind }], next, more }` | direct | |
 | 5 | `InputState {}` | `InputStateReply { keys, buttons, dpad, event_seq }` | direct | |
 | 6 | `GetSection { section, offset }` | `SectionData { section, offset, total, bytes, crc, config_gen }` | submit | |
@@ -205,14 +205,36 @@ Notes on the requests:
   fields are of the last device that was attached: they stay after a
   detach, until the next attach. A build without the host port does not
   list the capability and answers `500`.
+- **The game screen's sections** (2026-11-06, capability
+  `GameScreen`): the labels, the icons and the zen logo, and the splash
+  of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
+  screen"). They are not config records. `Apply` writes a stored
+  slot's to the flash at once (one sector erase and up to 10 page
+  programs for each slot, about 50 ms), outside `Save` and `Revert`.
+  They never make the config unsaved. The game slot's stay in RAM: a
+  clear of the game slot, a restart or a plug-out loses them. An empty
+  section clears its part: a `Put` of 0 bytes. A slot must hold a
+  profile after the `Apply` (else `212`); the game slot must be set
+  (else `212`). `Apply` checks the labels with pad-screen's
+  `check_labels`: `200` with the error's name in the text and the
+  action's path (`labels[3].actions[5]`). A `labels` or `screen` that
+  does not decode is `213`; a splash that is not 0 or 1024 bytes is
+  `209`; an image of the wrong length is `200` (`screen[3].icon_10`). A
+  label font that the pad does not know is `207`. The `Save` of a
+  cleared slot also clears its images; a factory reset erases them. A
+  profile write never changes them.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
-  A preset's hash is the CRC-32 of its section bytes. A host stores the
-  pad's hash and never computes one.
+  A preset's hash and an image section's hash are the CRC-32 of the
+  section bytes. A host stores the pad's hash and never computes one
+  for a profile.
 
 **Sections** (`SectionRef`, `[code]` or `[code, slot]`, slot 0–15):
 `[0]` global, `[1, n]` slot meta, `[2, n]` slot content, `[3]` game
 slot (RAM only), `[4]` model data (read only), `[5]` model ID, `[6, n]`
-custom LED preset. An empty slot reads with `total` 0. A host joins the
+custom LED preset; the game screen's (2026-11-06) `[0x40, n]` labels,
+`[0x41]` the game slot's labels, `[0x50, n]` the icons and zen logo,
+`[0x51]` the game slot's, `[0x60, n]` the splash, `[0x61]` the game
+slot's. An empty slot reads with `total` 0. A host joins the
 parts of a `GetSection` with `SectionReader`: the same `total`, `crc`
 and `config_gen` in each part, else start again from offset 0.
 
@@ -260,11 +282,28 @@ and `config_gen` in each part, else start again from offset 0.
 | 11 | `default_mode` | input-mode, optional | The global `default_mode` in RAM. Never learn. | 2026-10-28 |
 | 12 | `presets_gen` | `u32`, optional | Goes up when a preset's slot, name or content changes. | 2026-10-28 |
 | 13 | `channel_gen` | `u32`, optional | `config_gen` after the last channel request that changed the config. | 2026-10-28 |
+| 14 | `game_labels_hash` | `u32`, optional | The CRC-32 of the game slot's labels (`[0x41]`). Not set: none. | 2026-11-06 |
+| 15 | `game_screen_hash` | `u32`, optional | The CRC-32 of the game slot's icons and zen logo (`[0x51]`). | 2026-11-06 |
+| 16 | `game_splash_hash` | `u32`, optional | The CRC-32 of the game slot's splash (`[0x61]`). | 2026-11-06 |
 
 A pad built before 2026-10-28 sends no field 8–13 and no flag 64–256.
 A host then reads `None` and uses `UNSAVED` alone. `config_gen` above
 `channel_gen` means that the pad itself changed the config since the
 last channel change.
+
+## ProfileEntry
+
+One slot of `ProfileList`. A change of any field moves `profiles_gen`.
+
+| Index | Field | Type | Meaning | Since |
+|---|---|---|---|---|
+| 0 | `slot` | `u8` | The slot, 0–15. | 2.0 |
+| 1 | `name` | text, ≤ 16 B | The slot's name. | 2.0 |
+| 2 | `enabled` | `bool` | In the profile cycle. | 2.0 |
+| 3 | `hash` | `u32` | `Profile::content_hash` of the content. | 2.0 |
+| 4 | `labels_hash` | `u32`, optional | The CRC-32 of the slot's labels (`[0x40, n]`). Not set: none, or an older pad. | 2026-11-06 |
+| 5 | `screen_hash` | `u32`, optional | The CRC-32 of the slot's icons and zen logo (`[0x50, n]`). | 2026-11-06 |
+| 6 | `splash_hash` | `u32`, optional | The CRC-32 of the slot's splash (`[0x60, n]`). | 2026-11-06 |
 
 ## Status flags
 
@@ -482,6 +521,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 14 | `Choices` | `ListChoices`. |
 | 15 | `Secrets` | `PutSecret`, `EraseSecret`, `SecretStatus`. |
 | 16 | `HostPort` | `HostPort`. |
+| 17 | `GameScreen` | Sections `[0x40, n]` to `[0x61]`, their hashes in `ProfileEntry` and `StatusReply`. |
 
 ## Events
 

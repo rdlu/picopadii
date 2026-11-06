@@ -115,8 +115,13 @@ key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
 ; A section: [0] global, [1, n] a slot's name and flag, [2, n] a slot's
 ; content, [3] the game slot, [4] the model data (read only), [5] the
 ; model ID, [6, n] a custom LED preset (n = 0-15). The bytes of a config
-; section are pad-config's record.
-section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot]
+; section are pad-config's record. The game screen's (2026-11-06): [0x40,
+; n] a slot's labels, [0x41] the game slot's, [0x50, n] a slot's icons and
+; zen logo, [0x51] the game slot's, [0x60, n] a slot's splash, [0x61] the
+; game slot's: not config records (labels-section, screen-section, 1024
+; raw bytes).
+section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot] /
+              [0x40, slot] / [0x41] / [0x50, slot] / [0x51] / [0x60, slot] / [0x61]
 
 ; --- the LED theme (pad-config, M2 part H; split in M3) -------------------
 ; The effect (how the lights move) and the colours (which colours) are two
@@ -273,6 +278,47 @@ led-preset = {
   extra
 }
 
+; --- the game screen (pad-config's images, 2026-11-06) ----------------------
+; An action: [input, x, y, short, long]. input: the logical output, 0-31 a
+; button code, 32-35 a D-pad direction (32 + code), null for none. x, y:
+; the box's top-left pixel in the 128 x 34 label area; both null: the
+; flow; x = 255 and y null: history only. A reader skips the items after
+; the fifth. short: 0-4 bytes, capitals, digits, the space and
+; #*+-.:<=>@_~; long: at most 16 bytes of printable ASCII.
+; The place: x and y both null (the flow places the box), both set (a
+; position), or x 255 and y null (history only). Always 5 items: a
+; flow action has null, not a shorter array.
+; input: a Button code (0-31) or 32 + a Direction code (32-35), the codes
+; of a key-action [1, button] or [2, direction]; null: no input.
+game-action = [
+  input: u8 / null,
+  x: u8 / null,
+  y: u8 / null,
+  short: tstr .size (0..4),
+  long: tstr .size (0..16),
+  * any
+]
+; The label font: 1 Tiny8, 2 Spleen 5x8, 3 Cozette. No field 1: the pad
+; picks the font (a writer never sends 0; a reader takes 0 as no field).
+label-font = 1 / 2 / 3
+; The bytes of section [0x40, n] or [0x41]: at most 1024 bytes.
+labels-section = {
+  ? 0: u16,                   ; schema
+  ? 1: label-font,
+  ? 2: [0*32 game-action],    ; in list order: the flow fills the boxes in this order
+  extra
+}
+; The bytes of section [0x50, n] or [0x51]: at most 320 bytes. Each image
+; is in the SSD1306 page layout: a byte for each column of a page, bit 0
+; on top, page 0 first.
+screen-section = {
+  ? 0: u16,                   ; schema
+  ? 1: bstr .size 20,         ; icon_10: 10 x 10
+  ? 2: bstr .size 8,          ; icon_8: 8 x 8
+  ? 3: bstr .size 256,        ; zen_logo: 64 x 32
+  extra
+}
+
 ; --- request bodies -------------------------------------------------------
 
 hello-body = { 0: u16, extra }                    ; nonce
@@ -422,11 +468,27 @@ status-reply-body = {
   ? 11: input-mode,           ; default_mode: the global default_mode in RAM (never learn)
   ? 12: u32,                  ; presets_gen
   ? 13: u32,                  ; channel_gen: config_gen after the last channel change
+  ; 14-16 came on 2026-11-06 (capability GameScreen): not set, no such part.
+  ? 14: u32,                  ; game_labels_hash: CRC-32 of section [0x41]
+  ? 15: u32,                  ; game_screen_hash: CRC-32 of section [0x51]
+  ? 16: u32,                  ; game_splash_hash: CRC-32 of section [0x61]
   extra
 }
 
 ; hash: the pad's content hash; the host stores it and never computes it.
-profile-entry = { 0: slot, 1: name, 2: bool, 3: u32, extra }   ; slot, name, enabled, hash
+; 4-6 (2026-11-06): the CRC-32 of the slot's labels, icons and splash
+; sections; not set: no such part. With them, all 16 entries may not fit
+; a frame: next names the slot to ask from.
+profile-entry = {
+  0: slot,                    ; slot
+  1: name,                    ; name
+  2: bool,                    ; enabled
+  3: u32,                     ; hash
+  ? 4: u32,                   ; labels_hash
+  ? 5: u32,                   ; screen_hash
+  ? 6: u32,                   ; splash_hash
+  extra
+}
 profile-list-body = { 0: [0*16 profile-entry], ? 1: u8, extra }  ; entries, next
 
 input-edge = {

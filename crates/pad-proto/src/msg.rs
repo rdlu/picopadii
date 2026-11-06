@@ -10,7 +10,7 @@ use crate::error::FieldPath;
 use crate::list::{CapSet, List};
 use minicbor::{Decode, Encode};
 use pad_config::codes::lenient;
-use pad_config::{InputMode, KeyAction, SectionId, WireText};
+use pad_config::{ImagePart, InputMode, KeyAction, SectionId, WireText};
 
 /// A profile name on the wire: at most 16 bytes of UTF-8 (§8.10).
 pub type Name = WireText<{ pad_config::NAME_LEN }>;
@@ -106,6 +106,28 @@ pub enum SectionRef {
     /// below `MAX_LED_PRESETS` (16). An empty slot reads with total 0.
     #[n(6)]
     LedPreset(#[n(0)] u8),
+    // The game screen's sections (2026-11-06, capability `GameScreen`,
+    // design §6.8.8): pad-config's `images`. Not config records: a slot's
+    // go to the image region's flash at `Apply`, outside `Save` and
+    // `Revert`; the game slot's stay in RAM. Codes 0x40–0x6F.
+    /// A slot's labels (pad-config's `LabelsRecord`), 0-based.
+    #[n(0x40)]
+    Labels(#[n(0)] u8),
+    /// The game slot's labels: RAM only.
+    #[n(0x41)]
+    GameLabels,
+    /// A slot's icons and zen logo (pad-config's `ScreenRecord`), 0-based.
+    #[n(0x50)]
+    Screen(#[n(0)] u8),
+    /// The game slot's icons and zen logo: RAM only.
+    #[n(0x51)]
+    GameScreen,
+    /// A slot's splash: 1024 raw bytes, 0-based.
+    #[n(0x60)]
+    Splash(#[n(0)] u8),
+    /// The game slot's splash: RAM only.
+    #[n(0x61)]
+    GameSplash,
 }
 
 impl SectionRef {
@@ -119,7 +141,54 @@ impl SectionRef {
             Self::GameSlot => Some(SectionId::GameSlot),
             Self::ModelId => Some(SectionId::Model),
             Self::LedPreset(n) => Some(SectionId::LedPreset(n)),
-            Self::Model => None,
+            Self::Model
+            | Self::Labels(_)
+            | Self::GameLabels
+            | Self::Screen(_)
+            | Self::GameScreen
+            | Self::Splash(_)
+            | Self::GameSplash => None,
+        }
+    }
+
+    /// An image section: its part, and its slot (`None`: the game slot).
+    pub const fn image(self) -> Option<(ImagePart, Option<u8>)> {
+        match self {
+            Self::Labels(n) => Some((ImagePart::Labels, Some(n))),
+            Self::GameLabels => Some((ImagePart::Labels, None)),
+            Self::Screen(n) => Some((ImagePart::Screen, Some(n))),
+            Self::GameScreen => Some((ImagePart::Screen, None)),
+            Self::Splash(n) => Some((ImagePart::Splash, Some(n))),
+            Self::GameSplash => Some((ImagePart::Splash, None)),
+            Self::Global
+            | Self::ProfileMeta(_)
+            | Self::Profile(_)
+            | Self::GameSlot
+            | Self::Model
+            | Self::ModelId
+            | Self::LedPreset(_) => None,
+        }
+    }
+
+    /// The image section of `part` for `slot` (`None`: the game slot).
+    pub const fn of_image(part: ImagePart, slot: Option<u8>) -> Self {
+        match (part, slot) {
+            (ImagePart::Labels, Some(n)) => Self::Labels(n),
+            (ImagePart::Labels, None) => Self::GameLabels,
+            (ImagePart::Screen, Some(n)) => Self::Screen(n),
+            (ImagePart::Screen, None) => Self::GameScreen,
+            (ImagePart::Splash, Some(n)) => Self::Splash(n),
+            (ImagePart::Splash, None) => Self::GameSplash,
+        }
+    }
+
+    /// The longest bytes of the section that a `Put` may stage (0 for the
+    /// model data, which is read only).
+    pub const fn max_len(self) -> usize {
+        match (self.section_id(), self.image()) {
+            (Some(id), _) => id.max_len(),
+            (None, Some((part, _))) => part.max_len(),
+            (None, None) => 0,
         }
     }
 
@@ -181,10 +250,13 @@ pub struct Put<'a> {
 }
 
 impl<'a> Put<'a> {
-    /// The `Put`s that stage all of `bytes` as `section`.
+    /// The `Put`s that stage all of `bytes` as `section`. Empty bytes are
+    /// one empty `Put` (2026-11-06): an empty image section clears its part.
     #[allow(clippy::cast_possible_truncation, reason = "a section is at most pad-config's MAX_SECTION_LEN, 1024 bytes")]
     pub fn chunks(section: SectionRef, bytes: &'a [u8]) -> impl Iterator<Item = Put<'a>> {
-        bytes.chunks(CHUNK_LEN).enumerate().map(move |(i, b)| Put { section, offset: (i * CHUNK_LEN) as u16, bytes: b })
+        let empty = bytes.is_empty().then_some(Put { section, offset: 0, bytes });
+        let parts = bytes.chunks(CHUNK_LEN).enumerate();
+        empty.into_iter().chain(parts.map(move |(i, b)| Put { section, offset: (i * CHUNK_LEN) as u16, bytes: b }))
     }
 }
 
@@ -504,10 +576,14 @@ pub enum Cap {
     Secrets = 15,
     /// `HostPort` (2026-11-06): a build with the host port.
     HostPort = 16,
+    /// The game screen's sections (2026-11-06): `[0x40, n]`, `[0x41]`,
+    /// `[0x50, n]`, `[0x51]`, `[0x60, n]`, `[0x61]`; their hashes in
+    /// `ProfileEntry` and `StatusReply`.
+    GameScreen = 17,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 17] = [
+    pub const ALL: [Cap; 18] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -525,6 +601,7 @@ impl Cap {
         Self::Choices,
         Self::Secrets,
         Self::HostPort,
+        Self::GameScreen,
     ];
 }
 
@@ -625,6 +702,15 @@ pub struct StatusReply {
     /// system layer, a hotkey, the menu) changed the config since.
     #[n(13)]
     pub channel_gen: Option<u32>,
+    /// The CRC-32 of the game slot's labels, icons and splash (sections
+    /// `[0x41]`, `[0x51]`, `[0x61]`; 2026-11-06). Not set: no such part,
+    /// or an older pad.
+    #[n(14)]
+    pub game_labels_hash: Option<u32>,
+    #[n(15)]
+    pub game_screen_hash: Option<u32>,
+    #[n(16)]
+    pub game_splash_hash: Option<u32>,
 }
 
 /// One slot in [`ProfileList`].
@@ -642,10 +728,36 @@ pub struct ProfileEntry {
     /// and the flag. The host stores the pad's hash and never computes it.
     #[n(3)]
     pub hash: u32,
+    /// The CRC-32 of the slot's labels, icons and splash (sections
+    /// `[0x40, n]`, `[0x50, n]`, `[0x60, n]`; 2026-11-06). Not set: no
+    /// such part, or an older pad. A change moves `profiles_gen`.
+    #[n(4)]
+    pub labels_hash: Option<u32>,
+    #[n(5)]
+    pub screen_hash: Option<u32>,
+    #[n(6)]
+    pub splash_hash: Option<u32>,
 }
 
+impl ProfileEntry {
+    /// The hash of an image part (`None`: the slot has none).
+    pub const fn image_hash(&self, part: ImagePart) -> Option<u32> {
+        match part {
+            ImagePart::Labels => self.labels_hash,
+            ImagePart::Screen => self.screen_hash,
+            ImagePart::Splash => self.splash_hash,
+        }
+    }
+}
+
+/// The longest encoded [`ProfileEntry`] (a 16-byte name, every hash
+/// set: 47 bytes) or [`LedPresetEntry`] (a test checks both).
+pub const MAX_ENTRY_LEN: usize = 48;
+
 /// The reply to `ListProfiles`: the slots from `first` on that hold a
-/// profile, in slot order; empty slots are left out.
+/// profile, in slot order; empty slots are left out. The entries that
+/// fit one frame: with the image hashes (2026-11-06) all 16 may not, and
+/// `next` names the slot to ask from. At least 10 entries fit.
 #[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct ProfileList {

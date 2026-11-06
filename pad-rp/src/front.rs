@@ -45,8 +45,9 @@ pub const EVENTS: usize = 64;
 /// `queued_us`, all numbers at their widest, is 30 bytes (host test).
 pub const EVENT_BYTES: usize = 32;
 /// The longest encoded profile entry (`{slot, 16-byte name, enabled,
-/// hash}`) or preset entry: 29 bytes (host test).
-pub const ENTRY_BYTES: usize = 32;
+/// hash}` and the three image hashes: 47 bytes) or preset entry
+/// (pad-proto's `MAX_ENTRY_LEN`, a test there).
+pub const ENTRY_BYTES: usize = pad_proto::MAX_ENTRY_LEN;
 /// The most events in one batch (pad-proto's `MAX_EVENTS`).
 pub const BATCH: usize = pad_proto::MAX_EVENTS;
 
@@ -129,6 +130,9 @@ pub struct StatusFields {
     pub presets_gen: u32,
     /// `config_gen` after the last channel request that changed it.
     pub channel_gen: u32,
+    /// The CRC-32 of the game slot's labels, screen and splash sections
+    /// (2026-11-06); `None`: no such part.
+    pub game_images: [Option<u32>; 3],
 }
 
 /// One pre-encoded list entry (a `ProfileEntry` or a `LedPresetEntry`),
@@ -317,6 +321,7 @@ impl Front {
                 default_mode: 0,
                 presets_gen: 0,
                 channel_gen: 0,
+                game_images: [None; 3],
             },
             hello: HelloParts { ready: false, head: [0; 16], head_len: 0, tail: [0; MAX_FRAME_LEN], tail_len: 0 },
             profiles: [Entry::EMPTY; 16],
@@ -681,7 +686,8 @@ impl Front {
             Ep0Op::Status => {
                 let s = &self.status;
                 let mut w = Cbor::frame(header, out);
-                w.raw(&[0x82, id::STATUS]).map(14);
+                let images = s.game_images.iter().filter(|h| h.is_some()).count();
+                w.raw(&[0x82, id::STATUS]).map(14 + images as u64);
                 w.uint(0).uint(s.mode as u64);
                 w.uint(1).uint(s.profile as u64);
                 w.uint(2).uint(s.flags as u64);
@@ -696,6 +702,11 @@ impl Front {
                 w.uint(11).uint(s.default_mode as u64);
                 w.uint(12).uint(s.presets_gen as u64);
                 w.uint(13).uint(s.channel_gen as u64);
+                for (i, h) in (14u64..).zip(s.game_images) {
+                    if let Some(h) = h {
+                        w.uint(i).uint(u64::from(h));
+                    }
+                }
                 w.end()
             }
             Ep0Op::InputState => {
@@ -757,14 +768,29 @@ pub fn error_frame(h: Header, code: Code, out: &mut [u8; MAX_FRAME_LEN]) -> usiz
 }
 
 /// A `ProfileList` or a `LedPresetList`: the entries from slot `first`
-/// on (all 16 fit a frame, so `next` is never set).
+/// on that fit one frame, then `next` (the first slot not sent) when
+/// some did not. Without image hashes all 16 fit; with them, at least 10
+/// (2026-11-06).
 fn list_frame(h: Header, msg: u8, entries: &[Entry; 16], first: u8, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
+    // The frame less the header, `[id, {0: [`, and `1: next`.
+    const ROOM: usize = MAX_FRAME_LEN - HEADER_LEN - 2 - 1 - 1 - 1 - 2;
     let from = (first as usize).min(entries.len());
-    let n = entries[from..].iter().filter(|e| e.len > 0).count();
+    let (mut n, mut used, mut next) = (0usize, 0usize, None);
+    for (slot, e) in entries.iter().enumerate().skip(from).filter(|(_, e)| e.len > 0) {
+        if used + e.bytes().len() > ROOM {
+            next = Some(slot);
+            break;
+        }
+        used += e.bytes().len();
+        n += 1;
+    }
     let mut w = Cbor::frame(h, out);
-    w.raw(&[0x82, msg]).map(1).uint(0).array(n as u64);
-    for e in entries[from..].iter().filter(|e| e.len > 0) {
+    w.raw(&[0x82, msg]).map(if next.is_some() { 2 } else { 1 }).uint(0).array(n as u64);
+    for e in entries[from..].iter().filter(|e| e.len > 0).take(n) {
         w.raw(e.bytes());
+    }
+    if let Some(slot) = next {
+        w.uint(1).uint(slot as u64);
     }
     w.end()
 }

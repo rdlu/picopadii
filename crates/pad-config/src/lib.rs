@@ -18,7 +18,8 @@
 //! section that is never stored. Up to 16 custom LED presets are
 //! sections of their own ([`leds`]). [`section`] encodes and decodes one
 //! section into a caller's buffer; the storage layer sees only "section
-//! key + bytes".
+//! key + bytes". The game screen's sections of a slot (the labels, the
+//! icons and the splash) are not in the settings map: [`images`].
 //!
 //! No hardware, no flash, no allocator.
 
@@ -33,6 +34,7 @@ pub mod codes;
 pub mod crc;
 pub mod error;
 pub mod factory;
+pub mod images;
 pub mod keyed;
 pub mod keymap;
 pub mod leds;
@@ -45,6 +47,7 @@ pub mod text;
 pub use codes::{Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
+pub use images::{ImagePart, LabelsRecord, ScreenRecord};
 pub use keyed::Keyed;
 pub use keymap::{KeyBits, KeyMap, KeySet};
 pub use leds::{

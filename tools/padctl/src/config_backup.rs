@@ -24,6 +24,12 @@ pub fn section_name(s: SectionRef) -> String {
         SectionRef::GameSlot => "game slot".into(),
         SectionRef::Model => "model data".into(),
         SectionRef::ModelId => "model ID".into(),
+        SectionRef::Labels(n) => format!("labels {n}"),
+        SectionRef::Screen(n) => format!("screen {n}"),
+        SectionRef::Splash(n) => format!("splash {n}"),
+        SectionRef::GameLabels => "game labels".into(),
+        SectionRef::GameScreen => "game screen".into(),
+        SectionRef::GameSplash => "game splash".into(),
     }
 }
 
@@ -37,13 +43,18 @@ pub fn summary(b: &Backup) -> String {
         SectionRef::LedPreset(n) => Some(n),
         _ => None,
     });
+    let images: Vec<String> = slots(&b.sections, |s| match s.image() {
+        Some((pad_proto::ImagePart::Labels, n)) => n,
+        Some(_) | None => None,
+    });
     let bytes: usize = b.sections.iter().map(|s| s.bytes.len()).sum();
     let none = |v: Vec<String>| if v.is_empty() { "none".into() } else { v.join(" ") };
     format!(
         "model:       {} (board {}, model data {:#010x})\n\
          firmware:    build {}\n\
          config hash: {:#010x}\n\
-         sections:    {} ({bytes} bytes): global; profile slots {}; LED presets {}\n",
+         sections:    {} ({bytes} bytes): global; profile slots {}; LED presets {}\n\
+         images:      labels of slots {} (format {})\n",
         b.model_id,
         b.board,
         b.model_hash,
@@ -52,6 +63,8 @@ pub fn summary(b: &Backup) -> String {
         b.sections.len(),
         none(profiles),
         none(presets),
+        none(images),
+        b.format(),
     )
 }
 
@@ -84,12 +97,14 @@ pub fn advice(e: &RestoreError) -> &'static str {
             "--batches restores it in parts, with a save after each: a failure then leaves a mix in the flash"
         }
         RestoreError::Plan(_) => "the backup does not fit this pad",
+        RestoreError::NoGameScreen => "this firmware has no game screen: update it, then restore again",
         RestoreError::Failed { .. } | RestoreError::Verify { .. } => match e.flash() {
             FlashState::Old => "nothing was saved: the pad keeps its config",
             FlashState::Partial { .. } | FlashState::Unknown => {
                 "restore again; a `padctl revert` or a restart drops what was not saved"
             }
             FlashState::New => "the flash holds the restored sections, but they read back otherwise",
+            FlashState::Images { .. } => "the config is saved; restore again to write the other slots' images",
         },
     }
 }

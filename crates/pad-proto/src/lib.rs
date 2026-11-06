@@ -63,7 +63,8 @@ pub use session::Seq;
 pub use pad_config;
 pub use pad_config::crc::crc32;
 pub use pad_config::{
-    Button, ColourSet, Direction, EffectSpeed, InputMode, KeyAction, LedColours, LedEffect, MAX_LED_PRESETS, Rgb,
+    Button, ColourSet, Direction, EffectSpeed, ImagePart, InputMode, KeyAction, LedColours, LedEffect, MAX_LED_PRESETS,
+    Rgb,
 };
 
 /// The first field of `HelloReply`: `PADP` in ASCII. Not the fork's.

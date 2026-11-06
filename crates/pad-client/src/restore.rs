@@ -17,15 +17,22 @@
 //!    config hash must be the file's.
 //! 4. A failure before a `Save` sends `Revert`: RAM is the flash's config
 //!    again.
+//! 5. After the last `Save`, the images (format 2, 2026-11-06): each
+//!    slot of the backup gets its three image sections in one
+//!    transaction, which the pad writes to its flash at once, and a
+//!    read-back ([`Client::restore_images`]). The config hash check of
+//!    step 3 leaves the image sections out. A failure here leaves the
+//!    config saved: [`FlashState::Images`].
 //!
 //! With one batch (most configs) the restore is all or nothing: the
 //! flash keeps the old config until the one `Save`, after the check.
 //! With more batches the flash has the earlier batches when a later one
 //! fails, so [`RestoreOptions::batches`] must allow it.
 
-use crate::backup::{Backup, Section, config_hash};
+use crate::backup::{Backup, Section, config_hash, is_image};
 use crate::client::{Client, PadInfo};
 use crate::error::{ClientError, ProtocolError};
+use crate::images::ImageFailure;
 use crate::transport::Ep0;
 use pad_proto::msg::{Cap, SectionRef, SetProfile, status_flags};
 use pad_proto::session::Seq;
@@ -117,7 +124,7 @@ pub enum PlanError {
 }
 
 fn holds_profile(b: &Backup, slot: u8) -> bool {
-    b.sections.iter().any(|s| matches!(s.section, SectionRef::ProfileMeta(n) | SectionRef::Profile(n) if n == slot))
+    b.holds_profile(slot)
 }
 
 fn holds_preset(b: &Backup, slot: u8) -> bool {
@@ -143,8 +150,11 @@ pub fn plan(
         SectionRef::ProfileMeta(n) => (2, n, 0),
         SectionRef::Profile(n) => (2, n, 1),
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => (3, 0, 0),
+        // Not in the plan: written after the last Save.
+        SectionRef::Labels(n) | SectionRef::Screen(n) | SectionRef::Splash(n) => (4, n, 0),
+        SectionRef::GameLabels | SectionRef::GameScreen | SectionRef::GameSplash => (4, 0, 0),
     };
-    let mut writes: Vec<&Section> = b.sections.iter().collect();
+    let mut writes: Vec<&Section> = b.sections.iter().filter(|s| !is_image(s.section)).collect();
     writes.sort_by_key(|s| rank(s.section));
     // What a section costs in RAM until the save: the active slot and
     // the globals are the running config, the rest goes to the overlay.
@@ -153,6 +163,13 @@ pub fn plan(
         SectionRef::ProfileMeta(n) | SectionRef::Profile(n) => usize::from(n != pad.active),
         SectionRef::LedPreset(_) => 1,
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => 1,
+        // Never in the overlay.
+        SectionRef::Labels(_)
+        | SectionRef::Screen(_)
+        | SectionRef::Splash(_)
+        | SectionRef::GameLabels
+        | SectionRef::GameScreen
+        | SectionRef::GameSplash => 0,
     };
     let mut out = Vec::new();
     let mut cur = Batch::default();
@@ -163,6 +180,12 @@ pub fn plan(
             SectionRef::LedPreset(n) => n < preset_count,
             SectionRef::Global => true,
             SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => false,
+            SectionRef::Labels(_)
+            | SectionRef::Screen(_)
+            | SectionRef::Splash(_)
+            | SectionRef::GameLabels
+            | SectionRef::GameScreen
+            | SectionRef::GameSplash => false,
         };
         if !ok {
             return Err(PlanError::BadSlot(s.section));
@@ -219,6 +242,10 @@ pub enum FlashState {
     Unknown,
     /// Every batch was saved.
     New,
+    /// Every batch was saved, and the images of `written` slots of `of`
+    /// were written: the slot after them can have its old images, or
+    /// none (2026-11-06).
+    Images { written: usize, of: usize },
 }
 
 /// Why a restore failed. The pad's flash is in `flash`; `reverted`:
@@ -238,6 +265,9 @@ pub enum RestoreError {
     /// No plan: a section too large for a transaction, or a slot that the
     /// pad does not have. Nothing was written.
     Plan(PlanError),
+    /// The backup holds image sections and the pad does not list
+    /// `Cap::GameScreen`. Nothing was sent.
+    NoGameScreen,
     /// A request failed.
     Failed { error: ClientError, flash: FlashState, reverted: bool },
     /// What the pad holds after the write is not the file's: the section
@@ -253,6 +283,7 @@ impl RestoreError {
             Self::Unsaved => "unsaved",
             Self::NeedsBatches(_) => "needs_batches",
             Self::Plan(_) => "plan",
+            Self::NoGameScreen => "no_game_screen",
             Self::Failed { .. } => "failed",
             Self::Verify { .. } => "verify",
         }
@@ -261,7 +292,9 @@ impl RestoreError {
     /// What the flash holds now.
     pub fn flash(&self) -> FlashState {
         match self {
-            Self::OtherModel { .. } | Self::Unsaved | Self::NeedsBatches(_) | Self::Plan(_) => FlashState::Old,
+            Self::OtherModel { .. } | Self::Unsaved | Self::NeedsBatches(_) | Self::Plan(_) | Self::NoGameScreen => {
+                FlashState::Old
+            }
             Self::Failed { flash, .. } | Self::Verify { flash, .. } => *flash,
         }
     }
@@ -274,6 +307,9 @@ impl fmt::Display for FlashState {
             Self::Partial { saved, of } => write!(f, "the flash holds {saved} of {of} batches: a mix"),
             Self::Unknown => f.write_str("a save did not finish: the flash can hold a part of it"),
             Self::New => f.write_str("the flash holds the restored config"),
+            Self::Images { written, of } => {
+                write!(f, "the config is saved; the images of {written} of {of} slots are written")
+            }
         }
     }
 }
@@ -293,6 +329,7 @@ impl fmt::Display for RestoreError {
             }
             Self::Plan(PlanError::TooLarge(s)) => write!(f, "{s:?} is larger than one transaction of the pad"),
             Self::Plan(PlanError::BadSlot(s)) => write!(f, "{s:?}: the pad does not have this slot"),
+            Self::NoGameScreen => f.write_str("the backup holds images and the pad has no game screen: refused"),
             Self::Failed { error, flash, reverted } => write!(f, "{error} ({flash}; {})", ram(reverted)),
             Self::Verify { section: Some(s), file, read, flash, reverted } => {
                 write!(f, "{s:?} reads back as {read:#010x}, the file has {file:#010x} ({flash}; {})", ram(reverted))
@@ -326,6 +363,9 @@ pub struct Restored {
     pub other_model: bool,
     /// A `Save` overwrote a newer firmware's record.
     pub forced: bool,
+    /// The slots whose images the restore wrote (a slot whose images
+    /// were already the file's is not written).
+    pub image_slots: Vec<u8>,
 }
 
 /// A step of the restore, for a progress display.
@@ -337,6 +377,8 @@ pub enum Progress {
     Applied { batch: usize, of: usize },
     /// A batch is in the flash.
     Saved { batch: usize, of: usize },
+    /// A slot's images are in the flash.
+    Images { slot: u8 },
 }
 
 /// The board and model that a backup and a pad name: the same pair, or
@@ -379,11 +421,15 @@ impl<T: Ep0> Client<T> {
     }
 
     /// The config sections once: the globals, each slot that holds a
-    /// profile (its name and flag, its content), each LED preset.
+    /// profile (its name and flag, its content, and with
+    /// `Cap::GameScreen` its images), each LED preset.
     fn read_sections(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Vec<Section>, ClientError> {
         let mut refs = vec![SectionRef::Global];
         for n in self.profile_slots(info)? {
             refs.extend([SectionRef::ProfileMeta(n), SectionRef::Profile(n)]);
+            if info.has(Cap::GameScreen) {
+                refs.extend(crate::images::slot_sections(n));
+            }
         }
         refs.extend(self.preset_slots(info)?.into_iter().map(SectionRef::LedPreset));
         let mut out = Vec::new();
@@ -438,6 +484,9 @@ impl<T: Ep0> Client<T> {
             });
         }
         let failed = |error| RestoreError::Failed { error, flash: FlashState::Old, reverted: false };
+        if b.format() > crate::backup::FORMAT_V1 && !info.has(Cap::GameScreen) {
+            return Err(RestoreError::NoGameScreen);
+        }
         let status = self.status().map_err(failed)?;
         if status.flags & status_flags::UNSAVED != 0 {
             return Err(RestoreError::Unsaved);
@@ -489,6 +538,23 @@ impl<T: Ep0> Client<T> {
             run.saved += 1;
             progress(Progress::Saved { batch: i + 1, of: run.of });
         }
+        let mut image_slots = Vec::new();
+        if info.has(Cap::GameScreen) {
+            let of = b.sections.iter().filter(|s| matches!(s.section, SectionRef::Profile(_))).count();
+            let images = self.restore_images(info, seq, b, |slot| progress(Progress::Images { slot }));
+            image_slots = images.map_err(|f| match f {
+                ImageFailure::Request { written, error, .. } => {
+                    RestoreError::Failed { error, flash: FlashState::Images { written, of }, reverted: false }
+                }
+                ImageFailure::Differs { written, diff, .. } => RestoreError::Verify {
+                    section: Some(diff.section),
+                    file: diff.file,
+                    read: diff.read,
+                    flash: FlashState::Images { written, of },
+                    reverted: false,
+                },
+            })?;
+        }
         let clears = |f: fn(&Batch) -> &Vec<u8>| batches.iter().flat_map(|x| f(x).iter().copied()).collect();
         Ok(Restored {
             config_hash: b.config_hash,
@@ -499,6 +565,7 @@ impl<T: Ep0> Client<T> {
             model_data_differs: b.model_hash != info.model_hash,
             other_model,
             forced: run.forced,
+            image_slots,
         })
     }
 
@@ -543,11 +610,16 @@ impl<T: Ep0> Client<T> {
         Ok(())
     }
 
-    /// The whole config read back gives the file's config hash.
+    /// The whole config read back gives the file's config hash. The
+    /// image sections are not in this check: they are written after the
+    /// last `Save` (a file with images: the hash of its other sections).
     fn check_all(&mut self, info: &PadInfo, seq: &mut Seq, b: &Backup) -> Result<(), Failure> {
-        let read = config_hash(&self.read_config(info, seq)?);
-        if read != b.config_hash {
-            return Err(Failure::Differs { section: None, file: b.config_hash, read });
+        let mut read = self.read_config(info, seq)?;
+        read.retain(|s| !is_image(s.section));
+        let read = config_hash(&read);
+        let file = config_hash(&b.config_sections());
+        if read != file {
+            return Err(Failure::Differs { section: None, file, read });
         }
         Ok(())
     }

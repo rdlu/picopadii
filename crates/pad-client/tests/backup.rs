@@ -5,7 +5,7 @@
 //! sections array's bytes. Then the file checks (a damaged file, another
 //! format, the sections a backup cannot hold) and the restore's plan.
 
-use pad_client::backup::{self, CDDL, FORMAT, MAGIC};
+use pad_client::backup::{self, CDDL, FORMAT, FORMAT_V1, MAGIC};
 use pad_client::restore::{Batch, Limits, PadSlots, PlanError, plan};
 use pad_client::{Backup, FileError, Section};
 use pad_proto::msg::SectionRef;
@@ -79,7 +79,53 @@ fn the_config_hash_is_the_crc_of_the_sections_array() {
 fn a_backup_encodes_as_the_fixture() {
     assert_eq!(golden().to_bytes(), fixture());
     assert_eq!(MAGIC, "PADP config");
-    assert_eq!(FORMAT, 1);
+    assert_eq!((FORMAT_V1, FORMAT), (1, 2));
+}
+
+/// Format 2 (2026-11-06): a file with an image section. Written by hand
+/// as the format 1 fixture; the hash is zlib's CRC-32 of the array.
+const GOLDEN_V2_HEX: &str = "
+    A8                                  # map(8)
+    00 6B 50414450 20 636F6E666967      # 0: \"PADP config\"
+    01 02                               # 1: format 2
+    02 6E 686175746534322D636F736D6F78  # 2: \"haute42-cosmox\"
+    03 6B 686175746534322D733136        # 3: \"haute42-s16\"
+    04 1A 12345678                      # 4: model hash
+    05 67 61626331323334                # 5: \"abc1234\"
+    06 1A FBFBE5C3                      # 6: config hash
+    07 83                               # 7: array(3)
+       A2 00 8100     01 41 A0          #   {0: [0],       1: h'A0'}
+       A2 00 820100   01 43 A10001      #   {0: [1, 0],    1: h'A10001'}
+       A2 00 82184000 01 41 A0          #   {0: [0x40, 0], 1: h'A0'}
+";
+
+fn golden_v2() -> Backup {
+    Backup {
+        board: "haute42-cosmox".into(),
+        model_id: "haute42-s16".into(),
+        model_hash: 0x1234_5678,
+        build_id: "abc1234".into(),
+        config_hash: 0xFBFB_E5C3,
+        sections: vec![
+            sec(SectionRef::Global, &[0xA0]),
+            sec(SectionRef::ProfileMeta(0), &[0xA1, 0x00, 0x01]),
+            sec(SectionRef::Labels(0), &[0xA0]),
+        ],
+    }
+}
+
+#[test]
+fn a_backup_with_images_is_format_2() {
+    let f = hex(GOLDEN_V2_HEX);
+    assert_eq!(golden_v2().to_bytes(), f);
+    assert_eq!(Backup::from_bytes(&f).unwrap(), golden_v2());
+    let spec = format!("{CDDL}\n{}", pad_proto::CDDL);
+    cddl::validate_cbor_from_slice(&spec, &f, None).unwrap();
+    // The game slot's images are never in a backup.
+    let mut g = golden_v2();
+    g.sections[2].section = SectionRef::GameLabels;
+    g.config_hash = backup::config_hash(&g.sections);
+    assert_eq!(Backup::from_bytes(&g.to_bytes()), Err(FileError::BadSection(SectionRef::GameLabels)));
 }
 
 #[test]
@@ -136,10 +182,10 @@ fn a_cut_file_does_not_decode() {
 #[test]
 fn another_format_is_refused() {
     let mut f = fixture();
-    // `01 01` → `01 02`.
+    // `01 01` → `01 03`.
     let at = f.windows(2).position(|w| w == [0x01, 0x01]).unwrap();
-    f[at + 1] = 0x02;
-    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(2)));
+    f[at + 1] = 0x03;
+    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(3)));
 }
 
 #[test]

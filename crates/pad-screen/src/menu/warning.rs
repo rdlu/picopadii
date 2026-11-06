@@ -16,10 +16,10 @@ use crate::{HEIGHT, WIDTH};
 
 /// The factory reset page's lines: what the reset erases (owner,
 /// 2026-11-05: say it plainly before the hold). The reset formats the
-/// whole storage: the profiles and their names, the global settings,
-/// the LED presets, the game slot (a reset with no hand-off) and the
-/// secrets (the XSM3 keys).
-pub const RESET_LINES: [&str; 3] = ["Erases every profile,", "the settings, presets,", "game slot, XSM3 keys"];
+/// whole storage: the profiles and their names, the game screen's
+/// images (2026-11-06), the global settings, the LED presets, the game
+/// slot (a reset with no hand-off) and the secrets (the XSM3 keys).
+pub const RESET_LINES: [&str; 3] = ["Erases profiles, images,", "the settings, presets,", "game slot, XSM3 keys"];
 
 /// The gap between the lines and the hold bar.
 const BAR_GAP: i32 = 3;

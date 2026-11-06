@@ -3,7 +3,8 @@
 //! sector format and the write steps; this module has the firmware's
 //! side of them.
 //!
-//! The API for the wire sections (step 3) and the game screen (step 4):
+//! The API for the wire sections (step 3: `link.rs`, the channel's
+//! storage) and the game screen (step 4):
 //!
 //! - [`read`]`(slot)`: the slot's images, as slices of the memory-mapped
 //!   flash (XIP), with no copy. Any core, no await. `None`: no images.
@@ -85,7 +86,6 @@ pub struct SlotImages {
     generation: u32,
 }
 
-#[allow(dead_code, reason = "the API of the game screen's next steps (step 3 and step 4)")]
 impl SlotImages {
     /// The labels (at most `image_sector::MAX_LABELS` bytes; may be empty).
     pub fn labels(&self) -> &'static [u8] {
@@ -112,7 +112,7 @@ impl SlotImages {
 
 /// The count of sector changes: one up before an erase, one up after the
 /// write (see the module docs).
-#[allow(dead_code, reason = "the API of the game screen's next steps (step 3 and step 4)")]
+#[allow(dead_code, reason = "the game screen (step 4) redraws when it moves")]
 pub fn generation() -> u32 {
     GENERATION.load(Ordering::Acquire)
 }
@@ -130,7 +130,6 @@ fn sector(slot: usize) -> &'static [u8] {
 
 /// `slot`'s images, or `None` (no images, a slot out of range, or a
 /// write in progress). Any core, no flash step.
-#[allow(dead_code, reason = "the API of the game screen's next steps (step 3 and step 4)")]
 pub fn read(slot: usize) -> Option<SlotImages> {
     if slot >= SLOTS {
         return None;
@@ -163,7 +162,6 @@ pub fn scan() {
 /// flash (core 1). Empty parts clear the slot. The input loop runs
 /// between the flash steps: one erase (about 45 ms) and up to 10 page
 /// programs.
-#[allow(dead_code, reason = "the API of the game screen's next steps (step 3)")]
 pub async fn write(slot: usize, parts: Parts<'_>) -> Result<(), Error> {
     if slot >= SLOTS {
         return Err(Error::Slot);
@@ -186,7 +184,6 @@ pub async fn write(slot: usize, parts: Parts<'_>) -> Result<(), Error> {
 }
 
 /// Clears `slot`'s images (core 1): one sector erase.
-#[allow(dead_code, reason = "the API of the game screen's next steps (step 3)")]
 pub async fn clear(slot: usize) -> Result<(), Error> {
     if slot >= SLOTS {
         return Err(Error::Slot);

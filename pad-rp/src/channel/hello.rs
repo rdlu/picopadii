@@ -58,6 +58,8 @@ pub fn capabilities(env: &Env) -> CapSet {
         Cap::ModelData,
         Cap::LedPresets,
         Cap::Choices,
+        // The game screen's sections (2026-11-06).
+        Cap::GameScreen,
     ] {
         c = c.with_cap(cap);
     }

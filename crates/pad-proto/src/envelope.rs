@@ -74,6 +74,10 @@ pub enum Request<'a> {
 
 /// A reply, pad to host.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a ProfileList of 16 entries with the image hashes is about 1 KB; one reply at a time, and the pad encodes its lists by hand"
+)]
 pub enum Reply<'a> {
     Error(Error),
     Hello(HelloReply<'a>),

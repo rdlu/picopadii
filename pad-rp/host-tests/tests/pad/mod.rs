@@ -26,8 +26,9 @@ pub use pad_rp_host_tests::zen::{self, Calm, DISPLAY_OFF, DISPLAY_ON, Panel};
 pub use pad_store::{RP2040_REGION, Store};
 
 /// The store, and how many loads core 1 asked for (on the pad, each is a
-/// hand-off to core 0, and a key the store lacks is a scan of the map).
-pub struct Flash<'a>(pub Store<&'a mut MockFlash>, pub u32);
+/// hand-off to core 0, and a key the store lacks is a scan of the map),
+/// and the image region in RAM (2026-11-06).
+pub struct Flash<'a>(pub Store<&'a mut MockFlash>, pub u32, pub Box<channel::RamImages>);
 
 impl Storage for Flash<'_> {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
@@ -41,7 +42,17 @@ impl Storage for Flash<'_> {
         self.0.remove(key).await
     }
     async fn format(&mut self) -> Result<(), pad_store::Error> {
+        self.2.erase_all();
         self.0.format().await
+    }
+    async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
+        self.2.image(slot, part, out)
+    }
+    fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32> {
+        self.2.hash(slot, part)
+    }
+    async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
+        self.2.write(slot, parts)
     }
 }
 
@@ -84,7 +95,7 @@ impl<'a> Pad<'a> {
     pub fn boot(flash: &'a mut MockFlash) -> Self {
         let (mut store, _) = block_on(Store::open(flash, RP2040_REGION)).unwrap();
         let cfg = block_on(config::boot(&mut store, &MODEL, None)).config;
-        let mut flash = Flash(store, 0);
+        let mut flash = Flash(store, 0, Box::default());
         let mut svc = Service::new(0xC0FFEE);
         block_on(svc.boot(&mut flash, &ENV));
         let front = Lock(RefCell::new(Front::new()));

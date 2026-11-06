@@ -118,14 +118,29 @@ fn the_longest_event_and_entry_fit() {
     let e = Event { seq: u16::MAX, time_us: u32::MAX, kind: Some(EventKind::ConfigChanged(u32::MAX)) };
     assert!(channel::encode_event(&e, &mut b).is_some());
     let name = WireText::new("0123456789abcdef");
-    let p = ProfileEntry { slot: 15, name: name.clone().unwrap(), enabled: true, hash: u32::MAX };
-    let mut c = [0u8; 64];
-    let mut cur = minicbor::encode::write::Cursor::new(&mut c[..]);
-    minicbor::encode(&p, &mut cur).unwrap();
-    let longest = cur.position();
-    assert!(longest <= pad_rp_host_tests::front::ENTRY_BYTES);
-    // A full list and a full batch fit a frame.
+    let all = Some(u32::MAX);
+    let p = ProfileEntry {
+        slot: 15,
+        name: name.clone().unwrap(),
+        enabled: true,
+        hash: u32::MAX,
+        labels_hash: None,
+        screen_hash: None,
+        splash_hash: None,
+    };
+    let len = |p: &ProfileEntry| {
+        let mut c = [0u8; 64];
+        let mut cur = minicbor::encode::write::Cursor::new(&mut c[..]);
+        minicbor::encode(p, &mut cur).unwrap();
+        cur.position()
+    };
+    let longest = len(&p);
+    let with_images = len(&ProfileEntry { labels_hash: all, screen_hash: all, splash_hash: all, ..p.clone() });
+    assert!(with_images <= pad_rp_host_tests::front::ENTRY_BYTES);
+    // A full list with no images and a full batch fit a frame; with the
+    // images, 10 entries and `next` (2026-11-06).
     assert!(8 + 6 + 16 * longest <= MAX_FRAME_LEN);
+    assert!(8 + 8 + 10 * with_images <= MAX_FRAME_LEN);
     assert!(8 + 16 + 16 * longest_event <= MAX_FRAME_LEN);
 }
 
@@ -690,7 +705,7 @@ fn the_boot_index_and_revert_read_only_stored_keys() {
     // The boot as `main` and core 1 run it.
     {
         let (store, _) = block_on(Store::open(&mut flash, RP2040_REGION)).unwrap();
-        let mut store = Flash(store, 0);
+        let mut store = Flash(store, 0, Box::default());
         let r0 = store.0.flash().reads;
         block_on(config::boot(&mut store.0, &MODEL, None));
         let mut svc = Service::new(0xC0FFEE);
@@ -737,6 +752,15 @@ impl Storage for Watching<'_, '_> {
     }
     async fn format(&mut self) -> Result<(), pad_store::Error> {
         self.flash.format().await
+    }
+    async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
+        self.flash.image(slot, part, out).await
+    }
+    fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32> {
+        self.flash.image_hash(slot, part)
+    }
+    async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
+        self.flash.write_images(slot, parts).await
     }
 }
 

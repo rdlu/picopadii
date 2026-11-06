@@ -236,6 +236,101 @@ the global section.
 | 0 | `schema` | `u16` | | `1` on a write | 2.0 |
 | 1 | `model_id` | text | ≤ 24 B, a model of the board | the board's default model | 2.0 |
 
+## Game screen sections
+
+The game screen's data of a slot (2026-11-06, design §6.8.8): the
+`images` module, not config records. The pad keeps a stored slot's in
+its image region (configuration §7.2.1), not in the settings storage:
+`Apply` writes them at once, outside `Save` and `Revert`. The game
+slot's stay in RAM. An empty section: no part. The hash of each is the
+CRC-32 of its bytes (`ProfileEntry`, `StatusReply`).
+
+| Section | `SectionRef` | Storage | Record | Largest |
+|---|---|---|---|---|
+| Labels, slot *n* | `[0x40, n]` | the image region | `LabelsRecord` | 1024 B |
+| Labels, game slot | `[0x41]` | none (RAM only) | `LabelsRecord` | 1024 B |
+| Screen, slot *n* | `[0x50, n]` | the image region | `ScreenRecord` | 320 B |
+| Screen, game slot | `[0x51]` | none (RAM only) | `ScreenRecord` | 320 B |
+| Splash, slot *n* | `[0x60, n]` | the image region | raw | 1024 B |
+| Splash, game slot | `[0x61]` | none (RAM only) | raw | 1024 B |
+
+The fixtures are in pad-proto's `tests/fixtures/`:
+`labels-silksong.cbor` (the flow, two history-only actions),
+`labels-sf6-positions.cbor` (positions, Cozette, an action with no
+input, a D-pad input) and `screen-images.cbor`.
+
+## Labels
+
+A CBOR map. `Apply` checks it with pad-screen's `check_labels`.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2026-11-06 |
+| 1 | `font` | LabelFont | 1–3 | no field: the pad picks | 2026-11-06 |
+| 2 | `actions` | `[action]` | ≤ 32, ≤ 28 on the screen | no actions | 2026-11-06 |
+
+## A label action
+
+A CBOR array, not a map: 32 actions with full labels take at most 916
+bytes. A writer sends 5 items, with `null` for an item that is not set
+(a flow action is `[input, null, null, short, long]`). A reader skips
+the items after the fifth.
+
+**The input numbers** are the codes of the key map's outputs: a
+`Button` code (the `b` of a key action `[1, b]`), or 32 + a `Direction`
+code (the `d` of `[2, d]`). So the pad compares them with the outputs
+of the profile's key map, with no other table. They are not the index
+in `KeyAction::ALL`: South is `0` here (index 1), D-pad Right is `35`
+(index 21). `pad_config::images::button_input` and `dpad_input` give
+them.
+
+| Index | Name | Type | Meaning |
+|---|---|---|---|
+| 0 | `input` | `u8` or `null` | The logical output that gives the action: `0`–`31` a `Button` code (`17`–`31` are kept), `32`–`35` a D-pad direction (`32` + its `Direction` code). `null`: none, the box never inverts. Another number is kept and never shows as pressed. |
+| 1 | `x` | `u8` or `null` | The box's left pixel in the label area (128 × 34). `255`: history only. |
+| 2 | `y` | `u8` or `null` | The box's top pixel. `null` with `x` `null`: the flow places the box. |
+| 3 | `short` | text | 0–4 bytes: capitals, digits, the space and `#*+-.:<=>@_~`. Required on the screen. |
+| 4 | `long` | text | At most 16 bytes of printable ASCII. Required for a history-only action. |
+
+- All the actions on the screen have a position, or none has one. With
+  positions, `font` must be set.
+- An input gives at most one action. One action on two keys (through
+  the key map) inverts one box.
+- `Apply` refuses a bad list with `200 Invalid`: the text is
+  pad-screen's `LabelError` (`Overlap(2, 5)`), the path the action
+  (`labels[3].actions[5]`). A font code that the pad does not know is
+  `207`.
+
+### LabelFont
+
+| Code | Name | Key |
+|---|---|---|
+| 1 | `Tiny8` | `tiny8` |
+| 2 | `Spleen5x8` | `spleen5x8` |
+| 3 | `Cozette` | `cozette` |
+
+No field 1: the pad picks the font (the flow uses the largest font with
+room). A writer never sends `0`; a reader takes `0` as no field.
+
+## Screen
+
+A CBOR map of images in the SSD1306 page layout: a byte for each
+column of a page, bit 0 on top, page 0 first. An image of another
+length is refused (`200`, path `screen[3].icon_10`).
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2026-11-06 |
+| 1 | `icon_10` | `bstr` | 20 B: 10 × 10 | no icon of this size | 2026-11-06 |
+| 2 | `icon_8` | `bstr` | 8 B: 8 × 8 | no icon of this size | 2026-11-06 |
+| 3 | `zen_logo` | `bstr` | 256 B: 64 × 32 | the zen screen of the theme | 2026-11-06 |
+
+## Splash
+
+Not CBOR: the section's bytes are the 1024 bytes of the 128 × 64 frame
+buffer (8 pages of 128 columns, bit 0 on top), or none. Another length
+is refused (`209`).
+
 ## Retired and read-only values
 
 | What | Status |
