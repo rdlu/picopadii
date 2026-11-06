@@ -10,6 +10,7 @@
 .hugo_build.lock
 /pad-rp/target/
 !**/tests/fixtures/*.bin
+!/tools/padctl/game-screen/*.bin
 __pycache__/
 /.claude/worktrees/
 
