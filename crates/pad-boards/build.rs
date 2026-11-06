@@ -10,7 +10,10 @@ mod spec;
 use std::{fs, path::Path};
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Read when the script runs, not when it is compiled (`env!`): a
+    // shared target folder can keep a script compiled in another checkout.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR for a build script");
+    let root = Path::new(&manifest);
     let boards_dir = root.join("boards");
     println!("cargo::rerun-if-changed=boards");
     println!("cargo::rerun-if-changed=build");

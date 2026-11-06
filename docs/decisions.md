@@ -18,6 +18,19 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-06
+
+- **The S16 drawing follows the pad, not the GP2040-CE layout, for six
+  keys** (owner: "move all the 4 top right buttons one to the left, so
+  they are closer to l3 … on the real pad they are actually smaller and
+  they are between Y and LB"; "move l3 a bit to the left as well and X
+  a tiny bit to the right, they align in a slight angle (L3, X and A)").
+  A2, A1, S1 and S2 are 10 mm keys, one pitch (21 mm) to the left: x
+  144 to 207.
+  L3 is at x 117 and X (B3) at x 114, on a slant above A (x 111). The
+  positions stay `unverified`: an estimate, not a measurement. The
+  OLED, the docs drawings and gamepadii read them from the model file.
+
 ## 2026-11-05
 
 - **M8: no WebUSB landing page, and the config identity waits**

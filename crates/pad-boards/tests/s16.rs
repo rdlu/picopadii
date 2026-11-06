@@ -45,6 +45,11 @@ const M0_SCREEN_KEYS: [(u8, i32, i32, u32); 20] = [
     (9, 89, 37, 4),
 ];
 
+/// The keys that the owner placed (2026-11-06), with their x in tenths
+/// of a mm: A2, A1, S1 and S2 between Y and LB; L3 and X on a slight
+/// slant above A.
+const OWNER_X: [(u8, i32); 6] = [(21, 1440), (20, 1650), (16, 1860), (17, 2070), (18, 1170), (10, 1140)];
+
 /// The Turbo key, added after M0 (GP2040-CE: `GPIO_PIN_14 =
 /// BUTTON_PRESS_TURBO`).
 const TURBO_GPIO: u8 = 14;
@@ -116,12 +121,18 @@ fn screen_and_bootsel_match_m0() {
 /// The S16 positions are the M0 screen layout at 3 mm per pixel, offset
 /// by (22, 5) pixels (s16.toml), so a screen that scales them draws what
 /// the M0 round checked. The sizes follow its radii too: 2 small, 4
-/// large, 5 jumbo (the thumb Up key).
+/// large, 5 jumbo (the thumb Up key). The exceptions: the x of the keys
+/// in `OWNER_X`, and the small size, from the owner's view of the pad.
 #[test]
 fn s16_positions_are_the_m0_screen_layout() {
     for (gpio, px, py, r) in M0_SCREEN_KEYS {
         let key = S16.key_by_gpio(gpio).unwrap();
-        assert_eq!(i32::from(key.x), (px - 22) * 30, "GPIO {gpio} x");
+        // The owner's placement (s16.toml), not the M0 layout.
+        let x = match OWNER_X.iter().find(|(g, _)| *g == gpio) {
+            Some((_, x)) => *x,
+            None => (px - 22) * 30,
+        };
+        assert_eq!(i32::from(key.x), x, "GPIO {gpio} x");
         assert_eq!(i32::from(key.y), (py - 5) * 30, "GPIO {gpio} y");
         let size = match r {
             2 => Size::Small,
@@ -129,8 +140,10 @@ fn s16_positions_are_the_m0_screen_layout() {
             _ => Size::Jumbo,
         };
         assert_eq!(key.size, size, "GPIO {gpio} size");
-        // The diameter is the M0 one at 3 mm per pixel.
-        assert_eq!(u32::from(S16.diameter(key.size)), r * 2 * 30, "GPIO {gpio} diameter");
+        // The diameter is the M0 one at 3 mm per pixel, except the small
+        // keys: 10 mm, the owner's view of the S16 (s16.toml).
+        let diameter = if size == Size::Small { 100 } else { r * 2 * 30 };
+        assert_eq!(u32::from(S16.diameter(key.size)), diameter, "GPIO {gpio} diameter");
     }
 }
 

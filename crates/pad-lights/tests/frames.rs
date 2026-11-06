@@ -267,15 +267,15 @@ fn chase_lights_each_key_in_its_own_colour() {
 
 /// The S16's keys with an LED, by x then y (the model file): left
 /// (30, 66) L0, l3b (54, 120) L15, down (60, 66) L1, up2 (75, 42) L12,
-/// right (84, 81) L2, up (93, 132) L3, b3 (111, 66) L4, b1 (111, 96) L8,
-/// l3 (126, 36) L13, r3 (132, 120) L14, b4 (141, 60) L5, b2 (141, 90)
+/// right (84, 81) L2, up (93, 132) L3, b1 (111, 96) L8, b3 (114, 66) L4,
+/// l3 (117, 36) L13, r3 (132, 120) L14, b4 (141, 60) L5, b2 (141, 90)
 /// L9, r1 (171, 60) L6, r2 (171, 90) L10, l1 (201, 66) L7, l2 (201, 96)
 /// L11. The small keys have no LED and are skipped.
 #[test]
 fn chase_on_the_s16() {
     let l = Layout::new(&S16);
     let theme = new_theme(&l, LedEffect::Chase, Colours::Default, &s16_pins());
-    let order = [0, 15, 1, 12, 2, 3, 4, 8, 13, 14, 5, 9, 6, 10, 7, 11];
+    let order = [0, 15, 1, 12, 2, 3, 8, 4, 13, 14, 5, 9, 6, 10, 7, 11];
     for (step, led) in order.iter().enumerate() {
         let f: [Rgb8; 16] = frame(&l, &theme, &Motion::new(), Input::new(200 * step as u32, KeySet::EMPTY, 100));
         let lit: Vec<usize> = (0..16).filter(|i| f[*i] == Rgb8::new(0, 0, 255)).collect();

@@ -58,9 +58,9 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 <text class="name in" x="198.6" y="150.2" font-size="12">UP2</text>
 </g>
 <g class="key plain" data-key="l3">
-<circle class="side" cx="320" cy="135.7" r="28.6"/>
-<circle class="top" cx="320" cy="132.3" r="24"/>
-<text class="name in" x="320" y="135.9" font-size="12">L3</text>
+<circle class="side" cx="298.6" cy="135.7" r="28.6"/>
+<circle class="top" cx="298.6" cy="132.3" r="24"/>
+<text class="name in" x="298.6" y="135.9" font-size="12">L3</text>
 </g>
 <g class="key plain" data-key="l3b">
 <circle class="side" cx="148.6" cy="335.7" r="28.6"/>
@@ -79,10 +79,10 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 <text class="cap in" x="334.3" y="341" font-size="11">Learn</text>
 </g>
 <g class="key held" data-key="b3" data-tint="held" data-text="HID">
-<circle class="side" cx="284.3" cy="207.1" r="28.6"/>
-<circle class="top" cx="284.3" cy="203.7" r="24"/>
-<text class="sub in" x="284.3" y="199.8" font-size="9">B3</text>
-<text class="cap in" x="284.3" y="212.4" font-size="11">HID</text>
+<circle class="side" cx="291.4" cy="207.1" r="28.6"/>
+<circle class="top" cx="291.4" cy="203.7" r="24"/>
+<text class="sub in" x="291.4" y="199.8" font-size="9">B3</text>
+<text class="cap in" x="291.4" y="212.4" font-size="11">HID</text>
 </g>
 <g class="key plain" data-key="b4">
 <circle class="side" cx="355.7" cy="192.9" r="28.6"/>
@@ -126,31 +126,31 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 <text class="cap in" x="498.6" y="283.8" font-size="11">Switch</text>
 </g>
 <g class="key plain" data-key="a2">
-<circle class="side" cx="412.9" cy="121.4" r="14.3"/>
-<circle class="top" cx="412.9" cy="119.7" r="12"/>
-<text class="name" x="412.9" y="100.7" font-size="11.4">A2</text>
+<circle class="side" cx="362.9" cy="121.4" r="11.9"/>
+<circle class="top" cx="362.9" cy="120" r="10"/>
+<text class="name" x="362.9" y="103.1" font-size="11.4">A2</text>
 </g>
 <g class="key plain" data-key="a1">
-<circle class="side" cx="462.9" cy="121.4" r="14.3"/>
-<circle class="top" cx="462.9" cy="119.7" r="12"/>
-<text class="name" x="462.9" y="100.7" font-size="11.4">A1</text>
+<circle class="side" cx="412.9" cy="121.4" r="11.9"/>
+<circle class="top" cx="412.9" cy="120" r="10"/>
+<text class="name" x="412.9" y="103.1" font-size="11.4">A1</text>
 </g>
 <g class="key combo" data-key="s1" data-tint="combo" data-text="BOOTSEL">
-<circle class="side" cx="512.9" cy="121.4" r="14.3"/>
-<circle class="top" cx="512.9" cy="119.7" r="12"/>
-<text class="sub" x="512.9" y="89" font-size="8.5">S1</text>
-<text class="cap" x="512.9" y="101" font-size="10.4">BOOTSEL</text>
+<circle class="side" cx="462.9" cy="121.4" r="11.9"/>
+<circle class="top" cx="462.9" cy="120" r="10"/>
+<text class="sub" x="462.9" y="91.4" font-size="8.5">S1</text>
+<text class="cap" x="462.9" y="103.4" font-size="10.4">BOOTSEL</text>
 </g>
 <g class="key combo" data-key="s2" data-tint="combo" data-text="BOOTSEL">
-<circle class="side" cx="562.9" cy="121.4" r="14.3"/>
-<circle class="top" cx="562.9" cy="119.7" r="12"/>
-<text class="sub" x="562.9" y="89" font-size="8.5">S2</text>
-<text class="cap" x="562.9" y="101" font-size="10.4">BOOTSEL</text>
+<circle class="side" cx="512.9" cy="121.4" r="11.9"/>
+<circle class="top" cx="512.9" cy="120" r="10"/>
+<text class="sub" x="512.9" y="91.4" font-size="8.5">S2</text>
+<text class="cap" x="512.9" y="103.4" font-size="10.4">BOOTSEL</text>
 </g>
 <g class="key plain" data-key="turbo">
-<circle class="side" cx="91.4" cy="121.4" r="14.3"/>
-<circle class="top" cx="91.4" cy="119.7" r="12"/>
-<text class="name" x="91.4" y="100.7" font-size="11.4">TURBO</text>
+<circle class="side" cx="91.4" cy="121.4" r="11.9"/>
+<circle class="top" cx="91.4" cy="120" r="10"/>
+<text class="name" x="91.4" y="103.1" font-size="11.4">TURBO</text>
 </g>
 <text class="note" x="20" y="466.3" font-size="11">Hold one yellow key while you connect the pad. The pad starts in the mode on that key,</text>
 <text class="note" x="20" y="481.7" font-size="11">for this connection only.</text>

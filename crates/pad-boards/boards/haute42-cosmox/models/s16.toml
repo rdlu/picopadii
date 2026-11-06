@@ -42,7 +42,9 @@ height = 165.0
 # bigger button on the S16.
 [sizes]
 large = 24.0
-small = 12.0
+# Small: 10 mm, not the layout's 12 mm: the owner sees smaller keys on
+# the S16 (2026-11-06). An estimate, not measured.
+small = 10.0
 jumbo = 30.0
 
 # Left hand.
@@ -76,7 +78,9 @@ leds = [12]
 
 [[key]]
 name = "l3"
-x = 126.0
+# A (B1), X (B3) and L3 are on one line with a slight slant, 3 mm to
+# the right for each row up (the owner, 2026-11-06). Not measured.
+x = 117.0
 y = 36.0
 size = "large"
 leds = [13]
@@ -106,7 +110,7 @@ leds = [14]
 # Right hand, top row.
 [[key]]
 name = "b3"
-x = 111.0
+x = 114.0
 y = 66.0
 size = "large"
 leds = [4]
@@ -169,32 +173,35 @@ size = "large"
 leds = [11]
 labels = { xbox = "LT", ps = "L2", switch = "ZL" }
 
-# The small keys of the top row, no LEDs.
+# The small keys of the top row, no LEDs. A2, A1, S1 and S2 are between
+# Y (B4) and LB (L1), as on the pad (the owner, 2026-11-06): one pitch
+# (21 mm) to the left of the GP2040-CE layout, from x 144 to 207. Not
+# measured. A2 keeps its gap to L3 because L3 moved left too.
 
 [[key]]
 name = "a2"
-x = 165.0
+x = 144.0
 y = 30.0
 size = "small"
 labels = { switch = "Capture" }
 
 [[key]]
 name = "a1"
-x = 186.0
+x = 165.0
 y = 30.0
 size = "small"
 labels = { xbox = "Guide", ps = "PS", switch = "Home" }
 
 [[key]]
 name = "s1"
-x = 207.0
+x = 186.0
 y = 30.0
 size = "small"
 labels = { xbox = "Back", ps = "Select", switch = "Minus" }
 
 [[key]]
 name = "s2"
-x = 228.0
+x = 207.0
 y = 30.0
 size = "small"
 labels = { xbox = "Start", ps = "Start", switch = "Plus" }
