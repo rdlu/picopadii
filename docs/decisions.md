@@ -47,6 +47,7 @@ decision. Each line links to the section that has the details.
   The build order: pad-screen (the grid, the checks, the drawing), the
   image region, the wire sections, the firmware's game screen, then a
   hardware round.
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built).
 
 - **The game screen (gamepadii W1): the owner's answers** (owner, through
   gamepadii D16). Not built: the layout comes first, then a joint

@@ -162,6 +162,11 @@ weight: 11
 | mount (site) | A rule in `site/hugo.toml` that puts a file or a directory of the repository at a place on the docs site. The file stays where it is (M5 plan). |
 | stub page | A docs page that has only its title and one line, until a later part of M5 writes it (M5 plan). |
 | feature card | A box on the home page of the docs site with a title, an icon, one or two lines, and a link (M5 plan). |
+| game profile | A profile with action labels or a game icon. It shows the game screen in place of the main screen (screen §6.8.8, not built). |
+| game screen | The main screen of a game profile: the icon and the name in the bar, the mode at the right, the label grid, the history band; no sidebar and no key map (screen §6.8.8, not built). |
+| action label | The name of a game action on the game screen: a short label of 1 to 4 capitals (`JUMP`) and a long label of at most 16 characters (`Dream Nail`) (screen §6.8.8, not built). |
+| label grid | The cells of the game screen for one label font. A cell holds 4 characters, a 1 px pressed box and a 1 px gap. The grid is the same in every theme (screen §6.8.8, not built). |
+| flow (labels) | The rule that places action labels with no cells: the largest label font whose grid has a cell for each action, then the cells in list order, row by row (screen §6.8.8, not built). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,

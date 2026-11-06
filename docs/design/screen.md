@@ -821,3 +821,164 @@ for 8 s in place of the boot splash: the **crash page**.
   second crash.
 
 ![The crash page in each theme: a stall of core 1, and a hard fault](screen-images/overview-crash.png)
+
+
+### 6.8.8 The game screen (approved 2026-11-06, not built)
+
+**Approved, not built.** This is the design of gamepadii W1 and D16.
+The owner approved it on 2026-11-06, in the joint session with
+gamepadii (W1.8 and W1.9; [decisions](../decisions.md)). The build
+order: pad-screen (the grid, the checks, the drawing), the image
+region, the wire sections, the firmware's game screen, then a hardware
+round. The points marked *W1.8* came from the joint session. `mise run screen-preview:game` draws the images below
+(`tools/screen-preview/src/bin/game.rs`). The tool also checks each
+frame: no cell touches another cell, the bar or the history band.
+
+![The game screen of four games in Modern B, idle and pressed](screen-images/game-screen-games.png)
+
+A **game profile** is a profile with action labels or an icon. It gets
+its own main screen, the **game screen**. The screen shows the game's
+**action labels**, for example `JUMP` or `DASH`, in a **label grid**.
+The labels do not follow the model's key positions: the owner chose
+free cells over the key map. A pressed action shows its cell inverted.
+
+```
+ 128 × 64
+┌──────────────────────────────────┐
+│ ▣ Silksong                  Xbox │  the bar: icon, name, mode
+├──────────────────────────────────┤
+│   ████ ███ DASH BIND             │  the label grid: the full width,
+│   TOOL HARP NDLN                 │  the cells in flow order
+├──────────────────────────────────┤
+│ ↓ A                              │  the history band, as on the main screen
+└──────────────────────────────────┘
+```
+
+**The layout.**
+
+- **The bar** follows the theme: its bar font, normal or inverted. The
+  game icon is at the left, in place of `P1`. The mode is at the right,
+  in the theme's small font, on the bar's baseline.
+- **The name** stops 6 px before the mode. A long name scrolls. The
+  proposal: hold the start for 1.5 s, move the name 1 px for each
+  frame until its end shows, hold the end for 1.5 s, then jump back.
+  The mode does not move.
+- **No sidebar.** The game screen has no LED, D-pad or SOCD lines.
+- **The label grid** takes the full 128 px width, from the row under
+  the bar's rule to the row above the history band's rule. One dark row
+  stays at each rule.
+- **The history band** stays as on the main screen (§6.8.1).
+
+**The icon** (W1.8). A profile has two square 1-bit images: 10 × 10 and
+8 × 8, in the SSD1306 page layout (20 and 8 bytes). The pad uses the
+one that fits the theme's bar, with no scaling: 8 px in Modern A,
+Commodore and Arcade, 10 px in the other themes. A profile with one
+size only shows no icon in the themes of the other size. gamepadii
+ships no game art: the user brings the images. The examples use
+original glyphs: a mask, a needle, a fist and a strawberry.
+
+**The label fonts.** Three fixed fonts, from small to large. They are
+the same in every theme, so a label has a known width.
+
+| Font | Capitals | Advance | Width of *n* characters | Cell (w × h) | Grid (columns × rows) |
+|---|---|---|---|---|---|
+| Tiny8 | 5 px | 4 px | 4*n* − 1 px | 18 × 8 px | 7 × 4 |
+| Spleen 5x8 | 6 px | 5 px | at most 5*n* px | 23 × 10 px | 5 × 3 |
+| Cozette | 8 px | 6 px | at most 6*n* px | 27 × 12 px | 4 × 3 |
+
+- **A cell** holds the ink of 4 characters, 1 px of the pressed box
+  on each side, and a 1 px gap after it.
+- **The grid** of a font is the same in every theme: the smallest that
+  fits the label room of all eight themes. Commodore and Arcade have
+  room for one more row of Tiny8 and Spleen 5x8; they use the same
+  grid, centred. There is one grid for each font: the icon is in the
+  bar, so it takes no room from the grid.
+- **At most 28 actions** (the Tiny8 grid, 7 × 4).
+
+![Silksong in each theme, JUMP and ATK pressed](screen-images/game-screen-themes.png)
+
+**The flow rule.** With no cells in the profile, the pad uses the
+**flow**:
+
+1. The pad uses the largest label font whose grid has a cell for each
+   action.
+2. The actions fill the cells in the order of the profile's list, row
+   by row, from left to right.
+3. The rows in use are centred in the label room.
+
+The profile can also give each action a cell (column and row) of the
+grid of a font that it names. The user places the actions in
+gamepadii. Then the pad uses that font and those cells.
+
+**Pressed.** The cell of a pressed action is inverted: the cell less its
+gap is lit, with the corners cut, and the text is dark.
+
+- An input has at most one action (a check error, `SameInput`).
+- One action on two keys (Jump in Celeste) inverts the same cell.
+- An action with no input is allowed. Its cell never inverts.
+
+**The labels.**
+
+- **The short label** is 1 to 4 printable ASCII characters, in capitals
+  in the data (W1.8). The pad refuses a small letter (a check error,
+  `NotCapital`). Digits and signs are allowed.
+- **The long label** is at most 16 printable ASCII characters, and it
+  can have small letters. gamepadii and the which-key page show it.
+
+**The data** (W1.8). Each slot has three sections, all in the slot's
+4 KB sector of the image region (a 64 KB region below the settings,
+0x101E0000 on the RP2040). The section codes are in 0x40–0x6F, on the
+wire only: they are not keys of the settings map. The game slot keeps
+its three sections in RAM (about 2.4 KB), and a mode restart loses
+them. The CBOR layout of an action below is a proposal.
+
+| Section | Contents | Size |
+|---|---|---|
+| `labels[n]` | `grid_font`, and the actions | at most 1024 bytes |
+| `screen[n]` | the two icons (20 + 8 bytes) and the zen logo (64 × 32, 256 bytes) | about 300 bytes |
+| `splash[n]` | the splash, raw | 1024 bytes |
+
+- `grid_font`: 0 for the flow, else the font of the cells (1 Tiny8,
+  2 Spleen 5x8, 3 Cozette).
+- An action (CBOR): `input` (u8, the key or button that gives it, or
+  none), `cell` (u8: column × 16 + row, or none for the flow),
+  `short` (text, 1 to 4 bytes) and `long` (text, at most 16 bytes).
+  That is about 30 bytes, so 28 actions fit in 1024 bytes.
+
+**The API** (proposal; the build starts here). pad-screen is `no_std`, and it builds for
+`wasm32-unknown-unknown`: gamepadii's page can call the same check as
+the pad, and draw the same preview.
+
+```rust
+pub enum LabelFont { Tiny8, Spleen5x8, Cozette }
+pub struct Grid { pub cols: u8, pub rows: u8, pub cell_w: u8, pub cell_h: u8 }
+/// The grid of a font: the same in every theme.
+pub fn label_grid(font: LabelFont) -> Grid;
+/// The ink width of a short label, in px.
+pub fn label_width(font: LabelFont, short: &str) -> i32;
+pub enum LabelError { TooMany, NotAscii(u8), NotCapital(u8), TooWide(u8), OutOfGrid(u8), SameCell(u8, u8), SameInput(u8, u8) }
+/// The check of a profile's labels: the font, and the cell of each action.
+pub fn fit_labels(grid_font: u8, actions: &[Action]) -> Result<Placed, LabelError>;
+```
+
+`fit_labels` gives the font and the cell of each action: the flow, or
+the profile's cells. It is the one place that decides. The pad draws
+from it, and gamepadii checks a profile with it before it sends one.
+
+**The examples.** Each one uses the flow, with the icon in the bar.
+All four get Cozette (4 × 3).
+
+| Game | Actions, in list order |
+|---|---|
+| Hollow Knight | JUMP, ATK, DASH, FOCS (Focus / Cast), CAST (Quick Cast), SDSH (Super Dash), DRM (Dream Nail) |
+| Silksong | JUMP, ATK, DASH (Dash / Sprint), BIND, TOOL (Tool / Silk Skill), HARP (Harpoon), NDLN (Needolin) |
+| Street Fighter 6, classic controls | LP, MP, HP, DI (Drive Impact, HP + HK), LK, MK, HK, PARR (Drive Parry, MP + MK) |
+| Celeste | JUMP, DASH, GRAB, TALK |
+
+- Menu actions (Map, Inventory, Pause) are not labelled: a player does
+  not need to see them.
+- In the Street Fighter 6 list, DI comes after the punches and PARR
+  after the kicks, so the flow gives two rows of four.
+
+![Silksong, JUMP and ATK pressed (Modern B)](screen-images/game-screen-silksong-x4.png)
+![Street Fighter 6, LP and LK pressed (Modern B)](screen-images/game-screen-sf6-x4.png)
