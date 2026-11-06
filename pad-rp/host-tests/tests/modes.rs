@@ -237,7 +237,8 @@ fn the_active_mode_round_trips() {
 
 /// The screen: the mode names are the sidebar's (design §6.8.1), and the
 /// history names the Switch actions on the two Switch identities, the
-/// Xbox ones on the PC modes, and the keys in learn mode (no platform).
+/// Xbox ones on the PC modes, the DualShock 3 ones in the PS3 mode, and
+/// the keys in learn mode (no platform).
 #[test]
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
@@ -246,7 +247,7 @@ fn the_screen_names_and_labels_of_each_mode() {
     for mode in Mode::ALL {
         let want = match mode {
             Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => Some(Platform::Switch),
-            Mode::Ps3 => Some(Platform::Ps),
+            Mode::Ps3 => Some(Platform::Ps3),
             Mode::Learn => None,
             _ => Some(Platform::Xbox),
         };

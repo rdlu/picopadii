@@ -73,7 +73,7 @@ pub fn draw_names<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Erro
     let bands = [
         ("Xbox", Names::Platform(Platform::Xbox)),
         ("Switch", Names::Platform(Platform::Switch)),
-        ("PS", Names::Platform(Platform::Ps)),
+        ("PS3", Names::Platform(Platform::Ps3)),
         ("Learn", Names::Keys),
     ];
     for (i, (name, names)) in bands.into_iter().enumerate() {

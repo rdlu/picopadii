@@ -121,8 +121,10 @@ The PlayStation names go by position, as on every PlayStation pad:
 South is Cross, East is Circle, West is Square, North is Triangle.
 Home is PS. Select and Start are S1 and S2. Capture (A2) and C, GL and
 GR have no DualShock 3 button: they send nothing. The OLED history
-uses the PlayStation names of `Platform::Ps` (`Share` and `Options`
-for S1 and S2: the PS4 names).
+uses the DualShock 3 names of `Platform::Ps3`: the PlayStation names,
+with `Select` and `Start` for S1 and S2 (`Platform::Ps` has the PS4
+names, `Share` and `Options`). A2 keeps its logical name, `A2`. A
+model has no labels for `Ps3`: `Labels::get` reads its `ps` labels.
 
 ### What is unknown
 

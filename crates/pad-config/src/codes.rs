@@ -578,13 +578,14 @@ impl InputMode {
     /// Whose button names the mode uses: the OLED's input history (design
     /// §6.8.1) shows the actions with them. The PC modes use the Xbox
     /// names (the keyboard too: not the keys it types), the Switch modes
-    /// the Switch names, the PS3 the PlayStation names. `None` for learn mode: it has no map, so the
+    /// the Switch names, the PS3 the DualShock 3 names (Select and Start
+    /// for S1 and S2). `None` for learn mode: it has no map, so the
     /// history names the keys.
     pub const fn button_names(self) -> Option<Platform> {
         match self {
             Self::XInput | Self::Hid | Self::Keyboard | Self::XInputPlus => Some(Platform::Xbox),
             Self::Switch | Self::SwitchPro | Self::Switch2Pro => Some(Platform::Switch),
-            Self::Ps3 => Some(Platform::Ps),
+            Self::Ps3 => Some(Platform::Ps3),
             Self::Learn => None,
         }
     }

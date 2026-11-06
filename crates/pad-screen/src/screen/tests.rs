@@ -10,10 +10,11 @@ use pad_core::Buttons;
 use std::string::String;
 use std::vec::Vec;
 
-const NAMES: [Names; 5] = [
+const NAMES: [Names; 6] = [
     Names::Neutral,
     Names::Platform(Platform::Xbox),
     Names::Platform(Platform::Ps),
+    Names::Platform(Platform::Ps3),
     Names::Platform(Platform::Switch),
     Names::Keys,
 ];

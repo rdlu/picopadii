@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The PS3 mode shows the DualShock 3 names** (manager). A new
+  `Platform::Ps3` (pad-boards) gives `Select` and `Start` for S1 and
+  S2; the other names are those of `Platform::Ps`. A model file keeps
+  three label sets: `Labels::get(Ps3)` reads the `ps` labels, because
+  a plate prints the same shapes on both pads. A new variant, not a
+  table chosen by the mode: `InputMode::button_names()` stays the one
+  source for the firmware and gamepadii.
+  ([§5.4](design/ps3-notes.md#the-buttons), [§6.8.1](design/screen.md#681-the-main-screen))
+
 - **The S16 drawing follows the pad, not the GP2040-CE layout, for six
   keys** (owner: "move all the 4 top right buttons one to the left, so
   they are closer to l3 … on the real pad they are actually smaller and

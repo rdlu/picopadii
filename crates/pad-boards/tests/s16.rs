@@ -84,7 +84,7 @@ fn s16_turbo_key() {
     assert_eq!(turbo.x, left.x);
     assert!(turbo.y < left.y);
     assert!(turbo.leds.is_empty());
-    for p in [Platform::Xbox, Platform::Ps, Platform::Switch] {
+    for p in [Platform::Xbox, Platform::Ps, Platform::Switch, Platform::Ps3] {
         assert_eq!(turbo.labels.get(p), None);
     }
 }
@@ -177,6 +177,7 @@ fn lookups() {
     let b1 = S16.key(keys::B1).unwrap();
     assert_eq!(b1.labels.get(Platform::Xbox), Some("A"));
     assert_eq!(b1.labels.get(Platform::Ps), Some("Cross"));
+    assert_eq!(b1.labels.get(Platform::Ps3), Some("Cross"));
     assert_eq!(S16.key(keys::LEFT).unwrap().labels.get(Platform::Xbox), None);
     assert_eq!(S16.diameter(Size::Large), 240);
 }

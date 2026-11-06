@@ -16,7 +16,7 @@ const TABLE: [(InputMode, &str, &str, Host, Option<Platform>); 9] = [
     (InputMode::SwitchPro, "Switch Pro", "SwPro", Host::Switch, Some(Platform::Switch)),
     (InputMode::XInputPlus, "XInput++", "XIn++", Host::Pc, Some(Platform::Xbox)),
     (InputMode::Switch2Pro, "Switch 2 Pro", "Sw2Pro", Host::Switch2, Some(Platform::Switch)),
-    (InputMode::Ps3, "PS3", "PS3", Host::Ps3, Some(Platform::Ps)),
+    (InputMode::Ps3, "PS3", "PS3", Host::Ps3, Some(Platform::Ps3)),
 ];
 
 #[test]

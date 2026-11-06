@@ -273,11 +273,18 @@ pub enum Face {
     Side,
 }
 
+/// A family of button names: the labels on a plate, and the names that
+/// a mode gives its actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
     Xbox,
+    /// PlayStation, with the PS4 names (Share, Options).
     Ps,
     Switch,
+    /// The DualShock 3: the PlayStation names, but Select and Start for
+    /// S1 and S2. A model has no labels of its own for it: it uses the
+    /// `ps` labels.
+    Ps3,
 }
 
 /// The labels printed on the plate, per platform. `None`: no print; the
@@ -290,10 +297,12 @@ pub struct Labels {
 }
 
 impl Labels {
+    /// The label for `platform`. [`Platform::Ps3`] reads the `ps`
+    /// labels: a plate prints the PlayStation shapes, the same on both.
     pub const fn get(&self, platform: Platform) -> Option<&'static str> {
         match platform {
             Platform::Xbox => self.xbox,
-            Platform::Ps => self.ps,
+            Platform::Ps | Platform::Ps3 => self.ps,
             Platform::Switch => self.switch,
         }
     }

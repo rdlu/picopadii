@@ -47,6 +47,12 @@ pub const SWITCH: [&str; NAMED] =
 pub const PS: [&str; NAMED] =
     ["X", "O", "[]", "/\\", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "PS", "A2", "C", "GL", "GR"];
 
+/// The DualShock 3 (the PS3 identity): as [`PS`], but Select and Start.
+/// MISC1 has no DualShock 3 button (the identity sends nothing for it),
+/// so it keeps its logical name, `A2`, as on the Xbox.
+pub const PS3: [&str; NAMED] =
+    ["X", "O", "[]", "/\\", "L1", "R1", "L2", "R2", "Select", "Start", "L3", "R3", "PS", "A2", "C", "GL", "GR"];
+
 /// The logical names (the GP2040-CE-compatible bit names of
 /// [`Buttons`]), when no platform is known.
 pub const NEUTRAL: [&str; NAMED] =
@@ -59,6 +65,7 @@ impl Names {
             Names::Platform(Platform::Xbox) => Some(&XBOX),
             Names::Platform(Platform::Switch) => Some(&SWITCH),
             Names::Platform(Platform::Ps) => Some(&PS),
+            Names::Platform(Platform::Ps3) => Some(&PS3),
             Names::Neutral => Some(&NEUTRAL),
             Names::Keys => None,
         }
@@ -87,12 +94,20 @@ mod tests {
         assert_eq!(at(&SWITCH, Buttons::NORTH), "X");
         assert_eq!(at(&SWITCH, Buttons::MISC1), "Capture");
         assert_eq!(at(&PS, Buttons::NORTH), "/\\");
+        assert_eq!(at(&PS, Buttons::SELECT), "Share");
+        assert_eq!(at(&PS3, Buttons::SELECT), "Select");
+        assert_eq!(at(&PS3, Buttons::START), "Start");
+        assert_eq!(at(&PS3, Buttons::MODE), "PS");
+        assert_eq!(at(&PS3, Buttons::MISC1), "A2");
+        // The PS3 names differ from the PS4 names in S1 and S2 only.
+        let differ: std::vec::Vec<usize> = (0..NAMED).filter(|&i| PS[i] != PS3[i]).collect();
+        assert_eq!(differ, [8, 9]);
         assert_eq!(at(&NEUTRAL, Buttons::THUMBL), "L3");
         assert_eq!(at(&SWITCH, Buttons::C), "C");
         assert_eq!(at(&SWITCH, Buttons::GRIPL), "GL");
         assert_eq!(at(&SWITCH, Buttons::GRIPR), "GR");
         // No name is the joiner alone, and every name is ASCII.
-        for t in [&XBOX, &SWITCH, &PS, &NEUTRAL] {
+        for t in [&XBOX, &SWITCH, &PS, &PS3, &NEUTRAL] {
             assert!(t.iter().all(|n| !n.is_empty() && *n != "+" && n.is_ascii()));
         }
     }

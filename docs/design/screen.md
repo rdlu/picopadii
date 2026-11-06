@@ -111,13 +111,14 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     |---|---|---|---|---|---|
     | Xbox (XInput, HID, keyboard) | `A B X Y` | `LB RB LT RT` | `Back Start` | `LS RS` | `Guide A2` |
     | Switch (by position, as the HORI identity) | `B A Y X` | `L R ZL ZR` | `(-) (+)` | `LS RS` | `Home Capture` |
-    | PS (later) | `X O [] /\` | `L1 R1 L2 R2` | `Share Options` | `L3 R3` | `PS A2` |
+    | PS3 (DualShock 3) | `X O [] /\` | `L1 R1 L2 R2` | `Select Start` | `L3 R3` | `PS A2` |
+    | PS (PS4, later) | `X O [] /\` | `L1 R1 L2 R2` | `Share Options` | `L3 R3` | `PS A2` |
     | neutral (no platform) | `B1 B2 B3 B4` | `L1 R1 L2 R2` | `S1 S2` | `L3 R3` | `A1 A2` |
 
     The Switch's − and + are in parentheses: a bare `+` reads as the
     joiner (`↓++`). A2 has no Xbox 360 button (XInput drops it; the HID
-    gamepad sends it as button 14) and no PS action yet, so it keeps its
-    logical name there. The keyboard mode shows the Xbox names for now,
+    gamepad sends it as button 14) and no DualShock 3 button (the PS3
+    identity sends nothing for it), so it keeps its logical name there. The keyboard mode shows the Xbox names for now,
     not the keys it types. **Learn mode** has no map, so no action: the
     history names the keys by the board's input names (`B1`, `L1`,
     `L3B`) and has no directions.

@@ -53,8 +53,8 @@ The PlayStation names go by position:
   The pad's keys are digital, so a button is always a full press.
 - **SOCD.** In the PS3 mode the SOCD setting "off" works as "neutral",
   as in the Switch modes.
-- The OLED history shows the PlayStation names, with `Share` and
-  `Options` for Select and Start.
+- The OLED history shows the DualShock 3 names: `X O [] /\` for the
+  face buttons, and `Select` and `Start` for S1 and S2.
 
 ## On a PC
 
