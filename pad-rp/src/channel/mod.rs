@@ -210,6 +210,19 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
     }
 }
 
+/// An `Apply` of these sections shows no banner (design §6.8.8): each
+/// one is an image section. A live preview puts images 2 to 4 times a
+/// second, and a banner each time would cover the screen. An empty
+/// transaction is not "images only": its `Apply` keeps the banner.
+pub fn images_only(mut sections: impl Iterator<Item = SectionRef>) -> bool {
+    let mut any = false;
+    let all = sections.all(|s| {
+        any = true;
+        s.image().is_some()
+    });
+    any && all
+}
+
 /// The sections that differ from the flash, for `Status`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Unsaved {
@@ -786,7 +799,12 @@ impl Service {
         let r = match req {
             Err(code) => Err(Error::new(code)),
             Ok(req) => {
-                let pc = pc_change(&req);
+                // Read before `run`: the `Apply` ends the transaction.
+                let images_only = self.txn.as_ref().is_some_and(|t| images_only(t.sections.iter().map(|s| s.section)));
+                let pc = match req {
+                    Request::Apply(_) if images_only => None,
+                    _ => pc_change(&req),
+                };
                 let r = self.run(cfg, env, storage, req, &mut h, out).await;
                 if r.is_ok() {
                     h.pc = pc;

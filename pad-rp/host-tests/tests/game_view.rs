@@ -242,6 +242,72 @@ fn a_re_put_during_the_splash_does_not_restart_it() {
     assert!(!s.update(SPLASH_MS, Source::Game, S2, 0), "it ends at its time");
 }
 
+/// No banner over the splash (round 1): a message that comes during the
+/// splash shows when it ends, for the message's time from then. With no
+/// splash, the banner is the layer's.
+#[test]
+fn a_banner_during_the_splash_shows_after_it() {
+    let mut h = BannerHold::new(1500);
+    assert_eq!(h.frame(0, false, Some('a')), Some('a'), "no splash: the layer's banner");
+    assert_eq!(h.frame(20, false, None), None);
+    // `game clear`: the splash and the banner start in the same frame.
+    assert_eq!(h.frame(40, true, Some('b')), None, "no banner over the splash");
+    assert_eq!(h.frame(1500, true, None), None, "the banner's own time ends");
+    assert_eq!(h.frame(1540, false, None), Some('b'), "the splash ended: the banner");
+    assert_eq!(h.frame(1540 + 1499, false, None), Some('b'));
+    assert_eq!(h.frame(1540 + 1500, false, None), None, "1.5 s after the splash");
+    // A newer message after the splash replaces the held one.
+    assert_eq!(h.frame(5000, true, Some('c')), None);
+    assert_eq!(h.frame(6000, false, Some('c')), Some('c'));
+    assert_eq!(h.frame(6020, false, Some('d')), Some('d'), "a newer message");
+    assert_eq!(h.frame(6040, false, None), None, "the held one is gone");
+}
+
+/// Round 1, G8 and G11, frame by frame through the splash and the
+/// banner: a new splash of the active slot (written while it is active)
+/// and the end of the game slot both show the splash for 1.5 s, with the
+/// "PC" banner after it.
+#[test]
+fn the_rounds_host_changes_show_the_splash_then_the_banner() {
+    // G8: slot 0 active with splash S1; a write of S2 (the slot reads as
+    // "no images" for three frames); the Apply's banner comes 60 ms
+    // after the write ends.
+    let mut s = Splash::new(Source::Slot(0), S1);
+    let mut h = BannerHold::new(1500);
+    let banner = |t: u64| (160..1660).contains(&t).then_some('p');
+    let mut shown = Vec::new();
+    for f in 0..200u64 {
+        let t = f * 20;
+        let hash = match t {
+            0..40 => S1,
+            40..100 => None,
+            _ => S2,
+        };
+        let splash = s.update(t, Source::Slot(0), hash, 0);
+        let msg = h.frame(t, splash, banner(t));
+        shown.push((t, splash, msg));
+    }
+    let splash_ms: u64 = shown.iter().filter(|(_, sp, _)| *sp).count() as u64 * 20;
+    assert_eq!(splash_ms, SPLASH_MS, "the splash for 1.5 s");
+    assert!(shown.iter().all(|(_, sp, m)| !(*sp && m.is_some())), "no banner over it");
+    let end = shown.iter().rev().find(|(_, sp, _)| *sp).unwrap().0 + 20;
+    assert_eq!(shown.iter().filter(|(t, _, m)| *t >= end && m.is_some()).count() as u64 * 20, 1500, "then the banner");
+    // G11: the game slot ends; slot 4 (splash S2) runs again, the banner
+    // ("game slot off") in the same frame.
+    let mut s = Splash::new(Source::Slot(4), S2);
+    let mut h = BannerHold::new(1500);
+    assert!(!s.update(0, Source::Game, None, 0));
+    let mut frames = 0;
+    for f in 1..100u64 {
+        let t = f * 20;
+        let banner = (20..1520).contains(&t).then_some('g');
+        let splash = s.update(t, Source::Slot(4), S2, 0);
+        assert!(h.frame(t, splash, banner).is_none() || !splash);
+        frames += u64::from(splash);
+    }
+    assert_eq!(frames * 20, SPLASH_MS);
+}
+
 // --- the round's example files ------------------------------------------------
 
 /// The example files of the hardware round (`tools/padctl/game-screen/`)

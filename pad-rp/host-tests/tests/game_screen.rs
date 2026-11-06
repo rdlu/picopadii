@@ -299,3 +299,76 @@ fn the_factory_reset_erases_the_images() {
     pad.done(t, seq, &Request::FactoryReset(FactoryReset { confirm_token: e.confirm_token }));
     assert_eq!(pad.flash.2.hash(0, pad_config::ImagePart::Labels), None);
 }
+
+// --- round 1's findings (2026-11-06) ------------------------------------------
+
+/// An `Apply` of image sections only shows no banner, for a stored slot
+/// and for the game slot: a live preview puts images 2 to 4 times a
+/// second. An `Apply` with a config section keeps the banner, and so
+/// does `game put` (the game slot's profile).
+#[test]
+fn an_apply_of_images_only_shows_no_banner() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let (l, s, sp) = (fixture("labels-silksong.cbor"), fixture("screen-images.cbor"), splash());
+    let all = [(SectionRef::Labels(0), &l[..]), (SectionRef::Screen(0), &s[..]), (SectionRef::Splash(0), &sp[..])];
+    pad.transaction(t, &mut seq, &all, false);
+    pad.transaction(t, &mut seq, &[(SectionRef::Splash(0), &sp)], false);
+    assert_eq!(pad.pcs, [], "a stored slot's images");
+    // The game slot: its profile shows the banner, its images do not.
+    let p = record(&profile_rec(SocdCode::FirstWins));
+    pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p)], false);
+    assert_eq!(pad.pcs, [Pc::Applied], "game put");
+    for _ in 0..3 {
+        pad.transaction(t, &mut seq, &[(SectionRef::GameLabels, &l)], false);
+    }
+    pad.transaction(t, &mut seq, &[(SectionRef::GameScreen, &s), (SectionRef::GameSplash, &sp)], false);
+    assert_eq!(pad.pcs, [Pc::Applied], "the live preview: no banner");
+    // Images with a config section: the banner.
+    pad.transaction(t, &mut seq, &[(SectionRef::Labels(0), &l), (SectionRef::Profile(0), &p)], false);
+    assert_eq!(pad.pcs, [Pc::Applied, Pc::Applied], "images and a profile");
+    // The rule itself; an empty transaction keeps the banner.
+    assert!(channel::images_only([SectionRef::GameLabels, SectionRef::Splash(3)].into_iter()));
+    assert!(!channel::images_only([SectionRef::GameLabels, SectionRef::GameSlot].into_iter()));
+    assert!(!channel::images_only([SectionRef::Global].into_iter()));
+    assert!(!channel::images_only(core::iter::empty()));
+}
+
+/// A new profile in the game slot clears the game slot's images, except
+/// the parts that come in the same `Apply`: a new game does not show
+/// the old game's images (2026-11-06, with gamepadii). An `Apply` of
+/// images only keeps the other parts.
+#[test]
+fn a_new_game_slot_profile_clears_the_old_images() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = record(&profile_rec(SocdCode::FirstWins));
+    let q = record(&profile_rec(SocdCode::LastWins));
+    let (l, s, sp) = (fixture("labels-silksong.cbor"), fixture("screen-images.cbor"), splash());
+    let game = |pad: &mut Pad<'_>| {
+        let st = pad.status();
+        (st.game_labels_hash, st.game_screen_hash, st.game_splash_hash)
+    };
+    let first = [(SectionRef::GameSlot, &p[..]), (SectionRef::GameLabels, &l[..]), (SectionRef::GameScreen, &s[..])];
+    pad.transaction(t, &mut seq, &first, false);
+    pad.transaction(t, &mut seq, &[(SectionRef::GameSplash, &sp)], false);
+    let full = (Some(crc32(&l)), Some(crc32(&s)), Some(crc32(&sp)));
+    assert_eq!(game(&mut pad), full, "an Apply of images only keeps the other parts");
+    // A new profile with its labels: the screen part and the splash go.
+    pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &q), (SectionRef::GameLabels, &l)], false);
+    assert_eq!(game(&mut pad), (Some(crc32(&l)), None, None));
+    assert!(pad.section(t, &mut seq, SectionRef::GameSplash).is_empty());
+    // A new profile alone: no images.
+    pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p)], false);
+    assert_eq!(game(&mut pad), (None, None, None));
+    assert!(pad.svc.game_images().part(pad_config::ImagePart::Labels).is_empty());
+    // A refused Apply changes nothing.
+    pad.transaction(t, &mut seq, &[(SectionRef::GameLabels, &l)], false);
+    let f = pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p), (SectionRef::GameSplash, &[1, 2, 3])], false);
+    assert!(matches!(reply(&f), Reply::Error(_)), "{:?}", reply(&f));
+    assert_eq!(game(&mut pad), (Some(crc32(&l)), None, None));
+}

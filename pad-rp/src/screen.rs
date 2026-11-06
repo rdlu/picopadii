@@ -384,6 +384,8 @@ struct Main {
     placed: Option<Placed>,
     /// The game screen, the zen logo and the splash (design §6.8.8).
     game: game::Game,
+    /// A message that came during the splash: it shows after it.
+    banner_hold: game_view::BannerHold<layer::Message>,
 }
 
 impl Main {
@@ -395,6 +397,7 @@ impl Main {
             mode,
             placed: None,
             game: game::Game::new(game::Game::source(slot)),
+            banner_hold: game_view::BannerHold::new(u64::from(layer::MESSAGE_MS)),
         }
     }
 
@@ -474,9 +477,10 @@ impl Main {
         #[cfg(not(any(feature = "storage-test", feature = "lights-time")))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
         let theme = self.screen.theme;
-        // The wake sign goes over any other message.
-        let message = sign.map(layer::Message::Wake).or(lv.banner.at(Instant::now().as_millis()));
-        if Panel::dark(zen::shown(), lv.page.is_some(), message.is_some()) {
+        // The wake sign goes over any other message. A banner waits while
+        // the splash shows (below).
+        let banner = lv.banner.at(game_ms);
+        if Panel::dark(zen::shown(), lv.page.is_some(), sign.is_some() || banner.is_some()) {
             return true;
         }
         let led = match s.config.led_brightness {
@@ -507,8 +511,10 @@ impl Main {
         // image region again, as its slices must not live across an
         // await. If the data changed between them, the whole screen.
         let mut game_shown = false;
+        let mut splash_shown = false;
         let game_drawn = lv.page.is_none() && zen::shown() == Calm::Normal && {
             if splash && self.game.draw(fb, source, &game::Look::Splash, &theme, self.mode) {
+                splash_shown = true;
                 true
             } else {
                 let name_ms = self.game.name_ms(game_ms, source, game_name);
@@ -588,7 +594,9 @@ impl Main {
             // The name scrolls from its start when the game screen shows again.
             self.game.name_reset();
         }
-        if let Some(m) = message {
+        // No banner over the splash: one that comes during it shows after it.
+        let held = self.banner_hold.frame(game_ms, splash_shown, banner);
+        if let Some(m) = sign.map(layer::Message::Wake).or(held) {
             OLED.at(oled::BANNER, 0);
             let (title, value) = m.text();
             // The dim warning before a brightness below 20 % (owner,

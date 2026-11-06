@@ -20,6 +20,23 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **A new game slot profile clears the old game's images** (manager,
+  with gamepadii). An `Apply` with the game slot's profile (`[3]`)
+  clears the game slot's labels, screen part and splash, except the
+  parts in the same `Apply`. An `Apply` of images only keeps the other
+  parts. So a new game does not show the old game's images.
+  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
+  [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
+
+- **Round 1's findings of the game screen** (builder; manager's rules).
+  - An `Apply` of image sections only shows no "PC" banner. An `Apply`
+    with a config section, and `game put`, keep it: `game put` changes
+    the game slot's profile, and a live preview puts only images.
+  - No banner goes over the splash. A banner that comes during the
+    splash shows for 1.5 s after it. The wake sign does not wait.
+  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
+  [M7 plan, round 2](m7-plan.md#round-2-the-two-findings-of-round-1-to-do))
+
 - **The firmware shows the game screen** (builder, step 4; builder
   choices, for the owner and gamepadii to check). Not tested on the
   S16: the round is step 5 ([M7 plan](m7-plan.md#the-game-screen)).

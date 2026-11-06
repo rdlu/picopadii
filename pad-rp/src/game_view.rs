@@ -235,3 +235,46 @@ impl Splash {
         true
     }
 }
+
+/// No banner over the splash (design §6.8.8, round 1): a message that
+/// comes while the splash shows waits, and shows when the splash ends,
+/// for `show_ms` from then. A newer message replaces it. `M` is the
+/// layer's message; the wake sign does not wait (the screen puts it over
+/// any other message).
+#[derive(Clone, Copy, Debug)]
+pub struct BannerHold<M> {
+    show_ms: u64,
+    held: Option<M>,
+    /// Until when the held message shows: set at the splash's end.
+    until: Option<u64>,
+}
+
+impl<M: Copy + PartialEq> BannerHold<M> {
+    pub const fn new(show_ms: u64) -> Self {
+        Self { show_ms, held: None, until: None }
+    }
+
+    /// One frame at `now` (ms): `splash` the splash shows in this frame,
+    /// `banner` the layer's message now. The message to draw: none while
+    /// the splash shows.
+    pub fn frame(&mut self, now: u64, splash: bool, banner: Option<M>) -> Option<M> {
+        if splash {
+            if banner.is_some() {
+                self.held = banner;
+                self.until = None;
+            }
+            return None;
+        }
+        let Some(held) = self.held else { return banner };
+        if banner.is_some() && banner != Some(held) {
+            self.held = None;
+            return banner;
+        }
+        let until = *self.until.get_or_insert(now + self.show_ms);
+        if now < until {
+            return Some(held);
+        }
+        self.held = None;
+        banner
+    }
+}

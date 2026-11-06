@@ -712,7 +712,11 @@ ID of its request; `0` is `Error`.
   A stored slot's go to the image region at `Apply` (configuration
   §7.2.1): outside `Save`, `Revert` and the unsaved marks. The slot
   must hold a profile after the `Apply` (else `212`). The game slot's
-  stay in RAM and go with the game slot. `ProfileEntry` fields 4–6 and
+  stay in RAM and go with the game slot. An `Apply` with the game
+  slot's profile (`[3]`) clears the game slot's three parts, except the
+  parts in the same `Apply`: a new game does not show the old game's
+  images (2026-11-06, with gamepadii). An `Apply` of image sections
+  only keeps the other parts. `ProfileEntry` fields 4–6 and
   `Status` fields 14–16 give the CRC-32 of each part. With them, a
   `ListProfiles` reply holds about 10 entries and sets `next`. The
   bytes of a config section are its pad-config record
@@ -927,7 +931,8 @@ bit for core 1, nothing more.
   refuse with a fresh random token; the same request with it does it.
   The pad never asks on the OLED for a host; it only shows what a
   host's request changed, as a 1.5 s banner (`PC` / `saved`, ...;
-  2026-10-27, configuration §7.4 "As built (round 16)").
+  2026-10-27, configuration §7.4 "As built (round 16)"). An `Apply` of
+  image sections only shows no banner (2026-11-06, screen §6.8.8).
 - **`ClearProfile`** of the active slot refuses (`200`, "active profile:
   switch first"). **`SetProfile`** to an empty slot is `212`.
   `persist` also sets `default_profile` in RAM.

@@ -322,8 +322,9 @@ impl Service {
 
     /// The first step of pass 2 of `Apply`: a stored slot's image
     /// sections go to the flash, one write for each slot (its other parts
-    /// stay); the game slot's to RAM. A flash failure stops here: the
-    /// slots before it are written.
+    /// stay); the game slot's to RAM. A transaction with the game slot's
+    /// profile clears the game slot's other parts. A flash failure stops
+    /// here: the slots before it are written.
     pub(super) async fn apply_images<S: Storage>(&mut self, storage: &mut S, sections: &[Staged]) -> Result<(), Error> {
         let mut written = 0u32;
         for s in sections {
@@ -342,6 +343,11 @@ impl Service {
             }
             storage.write_images(n, parts).await.map_err(Error::with_text)?;
             self.refresh_images(storage, n);
+        }
+        // A new game slot profile drops the old game's images; the parts
+        // that come with it are set below (2026-11-06, with gamepadii).
+        if sections.iter().any(|s| s.section == SectionRef::GameSlot) {
+            self.game_images.clear();
         }
         for s in sections {
             let Some((p, None)) = s.section.image() else { continue };

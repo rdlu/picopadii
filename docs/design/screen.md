@@ -979,6 +979,17 @@ gap is lit, with the corners cut, and the text is dark.
   it only at a profile switch, or when `splash[n]` changes.
 - A put of the game slot does not blank the screen and does not flash
   the splash.
+- **No banner for images** (round 1, 2026-11-06). An `Apply` whose
+  sections are all image sections shows no "PC / applied" banner, for
+  a stored slot and for the game slot. A live preview puts 2 to 4 times
+  a second, and a banner each time covers the screen. An `Apply` that
+  also holds a config section shows the banner, and so does `game put`
+  (the game slot's profile).
+- **A new game slot profile clears the old images** (2026-11-06, with
+  gamepadii). An `Apply` with the game slot's profile clears the game
+  slot's three parts, except the parts in the same `Apply`. So a new
+  game does not show the old game's images. An `Apply` of images only
+  keeps the other parts.
 
 **The data** (W1.8, W1.12). Each slot has three sections, all in the
 slot's 4 KB sector of the image region (a 64 KB region below the
@@ -1091,7 +1102,10 @@ font. `InputSet` is a set of the input numbers 0 to 255.
   pressed while it shows ends it; a key held from the switch does not.
   A put of the game slot never shows it, even with a new splash: the
   screen draws the new data in the next frame, with no blank frame. A
-  layer page and the zen screen go over it.
+  layer page and the zen screen go over it. No banner goes over the
+  splash (round 1): a banner that comes while the splash shows waits,
+  and shows for its 1.5 s after the splash ends (`BannerHold`). The
+  wake sign does not wait.
 - **The zen screen** of a profile with a zen logo is `draw_zen_logo`.
 - **The game slot's name** is `Game`: the game slot has no name
   (§8.10).

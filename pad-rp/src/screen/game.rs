@@ -171,9 +171,12 @@ impl Game {
         }
         let img = images::read(usize::from(slot));
         let hash = img.and_then(|i| i.splash()).map(pad_config::crc::crc32);
-        if img.is_none_or(|i| i.is_current()) {
-            self.slot_splash = Some((slot, generation, hash));
+        if img.is_some_and(|i| !i.is_current()) {
+            // A sector changed under the CRC: not readable now ("None"
+            // does not start a splash), read again in the next frame.
+            return None;
         }
+        self.slot_splash = Some((slot, generation, hash));
         hash
     }
 

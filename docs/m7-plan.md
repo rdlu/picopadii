@@ -110,3 +110,43 @@ active slot (G8: a blink) and the switch back after `game clear` (G11:
 none). In both cases the "PC" banner shows at the same time. Not yet
 known why.
 
+
+### Round 2: the two findings of round 1 (to do)
+
+Build: the default UF2 of the fix commit (`mise run uf2:default`). The
+same slot *N* (5) and files as round 1. Before the round, make sure
+that the gamepadii session is not in a live test on the pad.
+
+**The cause of finding 2** (from the code, frame by frame; the
+round checks it). The splash logic and its draw are correct: the same
+path passes at a menu switch. The "PC" banner is drawn over the centre
+of the splash in each frame, and both last 1.5 s from almost the same
+time (`SPLASH_MS`, `MESSAGE_MS`). In G8 the splash starts when core 0
+ends the write; the banner comes one to three frames later, at the end
+of the config service's pass: a clean splash only for those frames.
+In G11 the source change and the banner reach the screen in the same
+pass: the splash never shows without the box. Also fixed: a splash
+hash read while a sector changed is not used (it could start a false
+splash during a write).
+
+**The changes.**
+
+- An `Apply` of image sections only shows no banner (finding 1). An
+  `Apply` with a config section, and `game put`, still show it.
+- No banner goes over the splash. A banner that comes during the
+  splash shows for 1.5 s after it (finding 2).
+- An `Apply` with the game slot's profile (`game put`) clears the game
+  slot's images, except the parts in the same `Apply` (with gamepadii).
+
+| Step | What to do | What to expect |
+|---|---|---|
+| R1 | `mise run pad:config-backup`. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`. Make another slot active (the menu). | The pad answers. Slot *N* has no images (G12 cleared them). |
+| R2 | **Owner's OK.** As G2: `padctl image put labels N tools/padctl/game-screen/silksong-labels.cbor`, then `screen` with `needle-screen.cbor`, then `splash` with `needle-splash.bin`. Then switch to slot *N* (the menu). | No banner at the three puts. At the switch: the needle splash for 1.5 s, then the game screen. |
+| R3 (G8) | **Owner's OK.** With slot *N* active: `padctl image put splash N tools/padctl/game-screen/thread-splash.bin`. Then the same command again. Then `padctl image put labels N tools/padctl/game-screen/fighter-labels.cbor`. | The first put: the `THREAD` splash for 1.5 s with no banner on it, then the game screen. No banner at any of the three puts. The second put: no splash. The labels put: no splash, no blank frame, the fighter labels. |
+| R4 | `padctl game put profile N`. | The "PC applied" banner (a config change). The main screen, named `Game`: the game slot has no images. |
+| R5 (live preview) | `for i in $(seq 10); do padctl image put labels game tools/padctl/game-screen/silksong-labels.cbor; padctl image put labels game tools/padctl/game-screen/fighter-labels.cbor; done`. Press keys meanwhile. | The two layouts in turn, with no banner at any put, no blank frame and no splash. The boxes invert. |
+| R6 | `padctl image put splash game tools/padctl/game-screen/needle-splash.bin`. Then `padctl game put profile N` again. | The splash put: no splash and no banner. The second `game put`: the banner, then the main screen: the new profile cleared the game slot's labels and splash. |
+| R7 (G11) | `padctl image put labels game tools/padctl/game-screen/fighter-labels.cbor`. Then `padctl game clear`. Do R4, R7 again (two tries). | At `game clear`: slot *N*'s `THREAD` splash for 1.5 s with no banner on it. Then its game screen with the fighter labels, and the "PC / game slot off" banner for 1.5 s. |
+| R8 | **Owner's OK.** As G12: `padctl image clear labels N`, then `screen` and `splash`. Then `mise run pad:config-backup` and `cmp` it with R1's file. | No banner at the clears; the main screen of slot *N*. The two backups differ only in the build ID. |
+
+**Results:** to do.
