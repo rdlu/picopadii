@@ -699,7 +699,8 @@ writes them, and a UF2 update keeps the images. The full-flash backup
 
 **The sector.** A header, then three opaque parts at fixed places. The
 firmware does not read the parts; the wire sections (`labels[n]`,
-`screen[n]`, `splash[n]`, step 3) give them their meaning.
+`screen[n]`, `splash[n]`, step 3, built 2026-11-06) give them their
+meaning (pad-config's `images` module, screen §6.8.8).
 
 | Bytes | Field |
 |---|---|
@@ -766,6 +767,19 @@ more).
 The parts given to `write` can be slices from `read`, of the same slot
 too: the copy is done before the erase. The game slot's images stay in
 RAM (decisions 2026-11-06); they are not in this region.
+
+**The wire sections (step 3, built 2026-11-06).** The channel's
+storage (`link.rs`) has three calls for the config service:
+`image(slot, part, out)` copies a part (and copies it again once when
+the generation moved), `image_hash(slot, part)` gives its CRC-32, and
+`write_images(slot, [Option<&[u8]>; 3])` writes the given parts and
+keeps the others (`images::write`, one erase and up to 10 programs).
+`Apply` writes each slot's staged sections in one call, before it
+makes the config sections live; so a transaction with three parts of
+a slot is one sector write. The config service keeps the hashes of
+each slot in RAM (16 × 3 × `Option<u32>`, read at boot and after each
+write) for `ListProfiles`. The `Save` of a cleared slot clears its
+images, and a `Revert` clears the images of a slot that it empties.
 
 **The host tests** (`pad-rp/host-tests/tests/images.rs`, on pad-store's
 mock flash): the header bytes against a CRC-32 written bit by bit from

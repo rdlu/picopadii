@@ -107,8 +107,8 @@ The Maintenance entry is the last entry of the menu. It opens a short
 list of two entries that you do not use frequently:
 
 - **BOOTSEL**: restart in BOOTSEL, for a firmware update.
-- **Factory reset**: erase all the settings and start again from the
-  factory settings.
+- **Factory reset**: erase all the settings and the game screens, and
+  start again from the factory settings.
 
 The list opens on BOOTSEL. To get to the factory reset, press
 <kbd>DOWN</kbd>, then <kbd>S2</kbd>. Back goes back one level: from an

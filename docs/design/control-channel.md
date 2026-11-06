@@ -706,7 +706,16 @@ ID of its request; `0` is `Error`.
 - Sections (`SectionRef`, `[code]` or `[code, slot]`): 0 global,
   1 slot meta, 2 slot content, 3 game slot, 4 model data (read only),
   5 model ID, 6 a custom LED preset (`[6, n]`, n = 0–15; added in M2
-  part H). The bytes of a config section are its pad-config record
+  part H). The game screen's sections (2026-11-06, `Cap::GameScreen`,
+  screen §6.8.8): `[0x40, n]` labels, `[0x50, n]` screen, `[0x60, n]`
+  splash of slot n, and `[0x41]`, `[0x51]`, `[0x61]` of the game slot.
+  A stored slot's go to the image region at `Apply` (configuration
+  §7.2.1): outside `Save`, `Revert` and the unsaved marks. The slot
+  must hold a profile after the `Apply` (else `212`). The game slot's
+  stay in RAM and go with the game slot. `ProfileEntry` fields 4–6 and
+  `Status` fields 14–16 give the CRC-32 of each part. With them, a
+  `ListProfiles` reply holds about 10 entries and sets `next`. The
+  bytes of a config section are its pad-config record
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
   largest profile measures 268 B and the largest LED preset 261 B, so
   one `Put` holds either. An empty preset slot reads with total 0.
@@ -1239,7 +1248,9 @@ full records, not the sparse ones in the flash):
 | `[1, n]` a slot's name and cycle flag | each slot that `ListProfiles` lists (slot 0 always) |
 | `[2, n]` a slot's content | the same slots |
 | `[6, n]` a custom LED preset | each slot that `ListLedPresets` lists |
+| `[0x40, n]`, `[0x50, n]`, `[0x60, n]` a slot's game screen | each listed slot's parts that are set (format 2, 2026-11-06) |
 | `[3]` the game slot | no: RAM only, a plug-out clears it |
+| `[0x41]`, `[0x51]`, `[0x61]` the game slot's game screen | no: RAM only |
 | `[4]` the model data | no: read only, part of the firmware build |
 | `[5]` the model ID | no: fixed by the build (a write of another model is `303`). The file records the model ID in its header |
 
@@ -1248,8 +1259,9 @@ of this boot, a one-boot mode, the unsaved marks, the events), the
 crash record, and the firmware. The active slot at the next boot comes
 from the global `default_profile`, which is in the file.
 
-**The file** (format 1; the spec is `crates/pad-client/config-backup.cddl`,
-the golden fixture `crates/pad-client/tests/fixtures/config-backup-v1.cbor`):
+**The file** (format 1, or format 2 when it holds image sections; the
+spec is `crates/pad-client/config-backup.cddl`, the golden fixture
+`crates/pad-client/tests/fixtures/config-backup-v1.cbor`):
 a CBOR map with `0` the magic `"PADP config"`, `1` the format, `2` the
 board, `3` the model ID, `4` the model data's CRC-32, `5` the firmware
 build (information only), `6` the config hash, and `7` the sections
@@ -1282,8 +1294,15 @@ refused before anything goes to the pad.
    `edit_global` per change).
 5. Each batch: its transaction, its clears, a read-back, then `Save`.
    Before the last `Save`, the read-back is of the whole config: its
-   config hash must be the file's. A failure before a `Save` sends
-   `Revert`.
+   config hash must be the file's (without the image sections). A
+   failure before a `Save` sends `Revert`.
+6. The images (format 2, 2026-11-06): after the last `Save`, each slot
+   of the backup whose image hashes differ from the file's gets its
+   three sections in one transaction (an absent one is empty, so the
+   pad clears it), then a read-back. The pad writes them to its flash
+   at `Apply`. A failure here leaves the config saved
+   (`FlashState::Images`). A backup with images on a pad with no
+   `Cap::GameScreen` is refused before anything is sent.
 
 **All or nothing.** The channel has a transaction, but RAM holds at
 most 16 unsaved sections of other slots before a `Save` (the
@@ -1310,7 +1329,9 @@ in the process, no kernel modules): the firmware's channel code with
 pad-client: a backup, a factory reset, a restore, the same hash (and
 again after `Revert`, from the flash); the clears; another model;
 unsaved changes; a restore in two batches; a restore cut off at a
-`Put`, at the `Apply` and at the `Save`. After a factory reset vpad
+`Put`, at the `Apply` and at the `Save`; the images of a backup back
+after a factory reset, and a second restore that clears the images
+the backup lacks. After a factory reset vpad
 now boots its config again from the empty store.
 
 ### 8.8 The plan by milestone

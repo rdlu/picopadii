@@ -169,6 +169,8 @@ weight: 11
 | label box | The box of one action label: the ink of 4 characters, a 1 px pressed box and a 1 px gap. Its size comes from the label font (screen §6.8.8). |
 | flow (labels) | The rule that places action labels with no positions: the largest label font whose flow grid has a box for each action, then the boxes in list order, row by row (screen §6.8.8). |
 | history-only action | An action of a game profile that shows in the input history only, with its long label, not on the game screen (screen §6.8.8). |
+| image section | One of the game screen's three sections of a slot on the channel: `labels[n]`, `screen[n]` or `splash[n]` (codes 0x40, 0x50, 0x60), or of the game slot (0x41, 0x51, 0x61). `Apply` writes a stored slot's to the image region, outside `Save` and `Revert` (§8.10). |
+| input number | The number that names an action's input in a `labels` section: a `Button` code (0 to 31), or 32 + a `Direction` code. The codes of the key map's outputs (screen §6.8.8). |
 | image region | 64 KB of flash below the settings storage, one 4 KB sector for each profile slot. A sector keeps the slot's game screen images: the labels, the screen part (the icons and the zen logo) and the splash. A sector with a bad CRC has no images (configuration §7.2.1). |
 
 Words from the gamepadii glossary keep their meaning here: control

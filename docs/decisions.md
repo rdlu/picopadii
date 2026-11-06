@@ -20,6 +20,43 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The game screen's wire sections are built** (builder, step 3;
+  builder choices, for the owner and gamepadii to check). Not tested on
+  the S16.
+  - The codes: `[0x40, n]` labels, `[0x50, n]` screen, `[0x60, n]`
+    splash; the game slot's `[0x41]`, `[0x51]`, `[0x61]` (no slot
+    argument, as `[3]`). `Cap::GameScreen` (17).
+  - `labels`: a CBOR map `{0 schema, 1 font, 2 [actions]}`. An action
+    is an array `[input, x, y, short, long]`, not a map, so 32 full
+    actions take 916 bytes (the limit is 1024). A flow action has `x`
+    and `y` `null`; history-only is `x` 255 and `y` `null`. The pad's
+    choice of font is no field 1 (a reader also takes 0).
+  - The input numbers are the key map's output codes: a `Button` code
+    (0–31, 17–31 kept), or 32 + a `Direction` code. So the pad compares
+    them with the profile's key map outputs, with no other table. They
+    are not the index in `KeyAction::ALL`.
+  - `screen`: a CBOR map `{0 schema, 1 icon_10, 2 icon_8, 3 zen_logo}`,
+    each of its exact length. `splash`: 1024 raw bytes. An empty
+    section clears its part.
+  - `Apply` checks them (pass 1: `check_labels`, the lengths, the slot
+    holds a profile after the `Apply`, else `212`) and writes a stored
+    slot's sections first, one sector write for each slot. They are
+    never unsaved and not in the overlay. The `Save` of a cleared slot
+    clears its images; a `Revert` that empties a slot clears them. A
+    profile write keeps them. The game slot's go with every clear of
+    the game slot.
+  - `ProfileEntry` fields 4–6 and `Status` fields 14–16 give the CRC-32
+    of each part. A `ListProfiles` reply now pages (about 10 entries
+    with all hashes); the firmware sets `next`.
+  - The config backup is format 2 when it holds image sections (else
+    format 1, as before). The restore writes them after the last
+    `Save`, one transaction for each slot whose hashes differ, then a
+    read-back; the config hash check leaves them out.
+  - The menu's factory reset page names the images.
+  ([§6.8.8](design/screen.md#688-the-game-screen-approved-2026-11-06-not-built),
+  [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26),
+  [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03))
+
 - **The image region is built** (builder, step 2 of the game screen).
   64 KB at 0x101E0000 (RP2040) and 0x103E0000 (RP2350); the firmware
   image is 64 KB smaller. Each slot's sector has a 16-byte header

@@ -52,6 +52,7 @@ sections and 1118 bytes. The backup took 0.6 s.
 |---|---|
 | the global settings | the [game slot](game-slot.md) (RAM only) |
 | each profile slot that holds a profile: its name, its cycle flag, its content | the model data: it is part of the firmware |
+| each profile slot's game screen: its labels, its icons and zen logo, its splash (2026-11-06) | the game slot's game screen (RAM only) |
 | each custom LED preset | the model ID: the file records it in its header |
 | | the runtime state: the active slot, the mode of this boot, a one-boot mode, the unsaved marks |
 | | the XSM3 key material, the crash record, the firmware |
@@ -105,6 +106,15 @@ The whole config is read back. Its config hash must be the file's. Then
 the restore saves to the flash. If a step fails before the save,
 padctl sends `revert`: the flash keeps the old config.
 
+### It writes the game screens
+
+After the save, each profile slot gets its game screen from the file:
+the labels, the screen part and the splash. The pad writes them to its
+flash at once. A slot whose game screen is already the file's is not
+written. A part that the file does not have is cleared. Each slot is
+read back. If this step fails, the settings are saved and only some
+slots have their game screen: restore again.
+
 {{% /steps %}}
 
 In the owner's round, the restore took 1.3 s, in one batch. After a
@@ -137,8 +147,8 @@ On the pad, the menu's **Maintenance** → **Factory reset** entry does the same
 <kbd>S2</kbd> for 5 seconds on its page
 ([the menu](../guide/menu.md#factory-reset)).
 
-The pad erases its config storage and restarts with the factory
-config. In the owner's round, the pad then had profile 1 only, the
+The pad erases its config storage and the game screens of the profile
+slots, and restarts with the factory config. In the owner's round, the pad then had profile 1 only, the
 factory settings (brightness 67 %, the Xbox mode), and no presets.
 
 > [!CAUTION]
@@ -154,7 +164,7 @@ The config backup is a CBOR file. Its first field is the text
 | Key | Value |
 |---|---|
 | `0` | `"PADP config"`: what the file is |
-| `1` | the format: `1` |
+| `1` | the format: `2` if the file has game screens, else `1` |
 | `2` | the board's ID |
 | `3` | the model's ID |
 | `4` | the CRC-32 of the model data (information only) |

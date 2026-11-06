@@ -61,6 +61,25 @@ The owner's rounds checked these: a game slot through a restart in the
 menu and from the PC, a clear, and a plug-out
 ([M3 rounds](../m3-rounds.md#results-the-game-slot-and-key-colours-with-the-owner-2026-10-30-build-81d2a81)).
 
+## The game slot's game screen
+
+The game slot can have the three sections of a game screen: the
+labels, the screen part (the icons and the zen logo) and the splash
+(2026-11-06). They stay in RAM with the game slot. Every clear of the
+game slot clears them. A restart in another mode keeps the game slot,
+but not its images.
+
+```sh
+padctl image put labels game ~/silksong-labels.cbor
+padctl image get labels game ~/labels-copy.cbor
+padctl image clear splash game
+```
+
+`padctl image` also writes a profile slot's sections (`SLOT` 0–15 in
+place of `game`). The pad writes those to its flash at once, with no
+save; the slot must hold a profile. `padctl status` shows the CRC-32 of
+each game slot section (`game images`).
+
 ## Colours for a game
 
 A game slot carries its colours in its **key colours**

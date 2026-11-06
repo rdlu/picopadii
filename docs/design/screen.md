@@ -451,7 +451,8 @@ part G is gone):
 - *Factory reset* (owner, 2026-11-05; pad-screen's
   `draw_warning_hold_page`): the title with the warning sign, three
   lines that say what the reset erases (`menu::RESET_LINES`: "Erases
-  every profile, / the settings, presets, / game slot, XSM3 keys"), the
+  profiles, images, / the settings, presets, / game slot, XSM3 keys";
+  the images since 2026-11-06), the
   same bar as BOOTSEL, and "Hold Start 5 s · Back". The lines are in
   the small font where they fit, else in Tiny8 (DOS, Commodore and the
   other 8 px fonts), in one font for the three.
@@ -825,7 +826,8 @@ for 8 s in place of the boot splash: the **crash page**.
 
 ### 6.8.8 The game screen (approved 2026-11-06, not built)
 
-**Approved. pad-screen has it (step 1, 2026-11-06); the firmware does
+**Approved. pad-screen has it (step 1, 2026-11-06), the image region
+(step 2) and the wire sections (step 3) are built; the firmware does
 not show it yet.** This is the design of gamepadii W1 and D16. The
 owner approved it on 2026-11-06, in the joint session with gamepadii
 (W1.8, W1.9 and W1.12; [decisions](../decisions.md)). The build
@@ -978,22 +980,35 @@ slot's 4 KB sector of the image region (a 64 KB region below the
 settings, 0x101E0000 on the RP2040). The section codes are in
 0x40–0x6F, on the wire only: they are not keys of the settings map.
 The game slot keeps its three sections in RAM (about 2.4 KB), and a
-mode restart loses them. The CBOR layout of an action below is a
-proposal for step 3.
+mode restart loses them. The wire part is built (step 3, 2026-11-06):
+pad-config's `images` module has the schema, and
+[FIELDS.md](../../crates/pad-config/FIELDS.md) and
+[the control channel §8.10](control-channel.md) have the codes.
 
 | Section | Contents | Size |
 |---|---|---|
 | `labels[n]` | the font, and the actions | at most 1024 bytes |
-| `screen[n]` | the two icons (20 + 8 bytes) and the zen logo (64 × 32, 256 bytes) | about 300 bytes |
+| `screen[n]` | the two icons (20 + 8 bytes) and the zen logo (64 × 32, 256 bytes) | at most 320 bytes |
 | `splash[n]` | the splash, raw | 1024 bytes |
 
-- The font: 0 for the flow's choice, else 1 Tiny8, 2 Spleen 5x8,
-  3 Cozette. With positions, the font is necessary (`NoFont`).
-- An action (CBOR): `input` (u8, the key or button that gives it, or
-  none), the position (`x` u8 and `y` u8 in the label area; none for
-  the flow; `x` = 0xFF for history-only), `short` (text, 0 to 4 bytes)
-  and `long` (text, at most 16 bytes). That is about 30 bytes, so 32
-  actions fit in 1024 bytes.
+The section codes: `[0x40, n]` labels, `[0x50, n]` screen, `[0x60, n]`
+splash; the game slot's are `[0x41]`, `[0x51]` and `[0x61]`.
+
+- `labels`: a CBOR map `{0: schema, 1: font, 2: [actions]}`. The font:
+  1 Tiny8, 2 Spleen 5x8, 3 Cozette; no field 1 for the pad's choice. With
+  positions, the font is necessary (`NoFont`).
+- An action: a CBOR array `[input, x, y, short, long]`, with `null` for
+  an item that is not set. `input` is the code of a key map output: a
+  `Button` code (0 to 31), or 32 + a `Direction` code (32 to 35).
+  `x` and `y` are the box's place in the label area; both `null` for
+  the flow; `x` = 255 and `y` `null` for history-only. `short` is 0 to
+  4 bytes, `long` at most 16. 32 actions take at most 916 bytes.
+- `screen`: a CBOR map `{0: schema, 1: icon_10, 2: icon_8,
+  3: zen_logo}`, each image a byte string of its exact length.
+- `Apply` checks each section (`check_labels` for the labels) and
+  writes a stored slot's to the flash at once: no `Save`, no `Revert`,
+  and no unsaved mark. The slot must hold a profile. The `Save` of a
+  cleared slot clears its images; a profile write keeps them.
 
 **The API** (built in pad-screen, step 1, 2026-11-06). pad-screen is
 `no_std`, and it builds for `wasm32-unknown-unknown`: gamepadii's page
