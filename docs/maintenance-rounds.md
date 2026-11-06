@@ -666,7 +666,7 @@ The manager's steps after the owner's steps:
 | M4 | Run `mise run pad:get`. Compare with M3. | The settings are the same. | pass |
 | M5 | Put the pad into BOOTSEL (`mise run pad:bootsel`). Run `mise run pad:info` (it reads the pad's flash only). Then run `picotool reboot`. | The same fields as M2. The pad starts again in its last mode. | pass: the same fields; XInput++ again |
 
-## Round 11: the factory reset in the menu's Maintenance list (to run)
+## Round 11: the factory reset in the menu's Maintenance list (pass)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: the menu's last entry, Maintenance, opens a
@@ -723,3 +723,17 @@ The manager's steps after the owner's steps:
 | M5 | With the owner's OK, restore the config backup of M1: `mise run pad:config-restore <file>`. | The pad has the config of M1 again. Its config hash is the same as the hash of M1. | |
 | M6 | If M2 found key material, load it again with the owner's OK (`padctl xsm3 load FILE`). | `padctl xsm3 status` is the same as in M2. | |
 | M7 | Run `mise run pad:get` and compare with M1. | The settings are the same. | |
+
+Results (2026-11-06, build `b093ec5f82f1`, flashed before the round, so
+M3 needed no flash):
+
+| Step | Result |
+|---|---|
+| M1 | Pass: backup `s16-config-20261106-135628.cbor`, config hash `0xa33f67b7`. |
+| M2 | Pass: the default build has no XSM3 signer, so no key material to erase. |
+| M3 | Pass: the pad ran `b093ec5f82f1` already. |
+| R1 to R7 | Pass (the owner). |
+| M4 | Pass: every global field at its default, the Xbox mode (`045E:028E`), the name "Haute42 S16 9AB9", nothing unsaved. |
+| M5 | Pass: restored and saved in one transaction; the hash reads back as `0xa33f67b7`. |
+| M6 | Not needed (M2). |
+| M7 | Pass: the settings are the same as in M1. Only `config_gen` (3) and the identity of this boot differ: the pad runs the Xbox mode from the reset until the next plug-in, then XInput++ again. |
