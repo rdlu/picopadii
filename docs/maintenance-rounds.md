@@ -604,7 +604,7 @@ The manager's step after the owner's steps:
 |---|---|---|---|
 | M2 | Run `mise run pad:get` and `mise run pad:status`. Compare with M1. | The settings are the same. `pad:status`: no unsaved section. | |
 
-## Round 10: the binary info of a UF2 file (pass; B3 not run)
+## Round 10: the binary info of a UF2 file (pass)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: each image has the RP binary info, so
@@ -657,7 +657,7 @@ The owner's steps:
 |---|---|---|---|
 | B1 | Plug in the pad with no key held. Press each key. | The main screen shows the mode and the profile. Each key gives its event; the LEDs light. | pass (the owner: "keys ok") |
 | B2 | Open the menu (Fn held 3 s), then About. | The build ID is the same as M2's `version`. | pass: `05ae9dc0f0d4` |
-| B3 | Plug in again with B2 held (XInput), then with B1 held (Switch Pro). | Each mode starts, and the keys work. | not run |
+| B3 | Plug in again with B2 held (XInput), then with B1 held (Switch Pro). | Each mode starts, and the keys work. | pass (2026-11-06, build `b093ec5f82f1`): `045E:028E` and `057E:2009`, keys ok in both (the owner). Also B3 held: HID (`1209:0001`). Then no key: XInput++ again. |
 
 The manager's steps after the owner's steps:
 
