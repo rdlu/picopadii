@@ -22,6 +22,8 @@ fn every_identity_is_a_row_of_the_table() {
     assert_eq!(Identity::from_ids(0x1209, 0x0005), Some(Identity::XInputPlus));
     // The Switch 2 Pro Controller's IDs (design §5.2).
     assert_eq!(Identity::from_ids(0x057E, 0x2069), Some(Identity::Switch2Pro));
+    // A DualShock 3's IDs (design §5.4).
+    assert_eq!(Identity::from_ids(0x054C, 0x0268), Some(Identity::Ps3));
     assert_eq!(Identity::from_ids(0x2E8A, 0x0003), None, "BOOTSEL is not an identity");
 }
 
@@ -76,7 +78,9 @@ fn an_identity_with_the_interface_that_shows_none_is_left_alone() {
 
 #[test]
 fn anything_else_is_probed() {
-    for i in [Identity::Switch, Identity::Config] {
+    // The PS3 identity has no serial, as a real DualShock 3: a real pad
+    // gets a `Hello` too, and stalls it.
+    for i in [Identity::Switch, Identity::Config, Identity::Ps3] {
         assert_eq!(verdict(i, false, None), Verdict::Probe, "{i}");
         assert_eq!(verdict(i, false, Some("PADP")), Verdict::Probe, "{i}");
     }

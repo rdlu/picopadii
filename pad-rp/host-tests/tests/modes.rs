@@ -4,7 +4,7 @@
 //! each mode is the identity's.
 
 use pad_core::{Buttons, Dpad, Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, switch2_pro, xinput};
+use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput};
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, CONTROL_BUF_LEN, MAX_REPORT, Mode};
 
 /// Every set of descriptors a build can serve: the eight modes, and the
@@ -132,6 +132,7 @@ fn each_mode_encodes_with_its_identity() {
         check(Mode::Hid, &hid_gamepad::encode(f));
         check(Mode::Keyboard, &keyboard::encode(f));
         check(Mode::Switch, &hori::encode(f));
+        check(Mode::Ps3, &ps3::encode(f));
         // Learn mode sends the pins, whatever the frame.
         check(Mode::Learn, &learn::encode(pins));
         // The Switch Pro without its state: the identity's first full
@@ -241,10 +242,11 @@ fn the_active_mode_round_trips() {
 fn the_screen_names_and_labels_of_each_mode() {
     use pad_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++", "Sw2Pro"]);
+    assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++", "Sw2Pro", "PS3"]);
     for mode in Mode::ALL {
         let want = match mode {
             Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => Some(Platform::Switch),
+            Mode::Ps3 => Some(Platform::Ps),
             Mode::Learn => None,
             _ => Some(Platform::Xbox),
         };
@@ -289,7 +291,8 @@ fn a_mapped_grip_button_reaches_only_the_switch_2_pro() {
             | Mode::Keyboard
             | Mode::Switch
             | Mode::SwitchPro
-            | Mode::Learn => assert_eq!(held[..n], idle[..n], "{mode:?}"),
+            | Mode::Learn
+            | Mode::Ps3 => assert_eq!(held[..n], idle[..n], "{mode:?}"),
         }
     }
 }

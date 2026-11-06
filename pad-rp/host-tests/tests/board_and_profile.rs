@@ -111,9 +111,11 @@ fn each_boot_key_gives_its_mode() {
     for (key, mode) in BOOT_KEYS {
         assert_eq!(boot_mode(held(&[key])), mode, "key {}", key.0);
     }
-    // Every mode has a key, but the Switch 2 Pro (none yet: M4 part B).
+    // Every mode has a key, but the Switch 2 Pro (none yet: M4 part B)
+    // and the PS3 (none yet: the owner picks it, M6).
     for mode in Mode::ALL {
-        assert_eq!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), mode != Mode::Switch2Pro, "{mode:?}");
+        let none = matches!(mode, Mode::Switch2Pro | Mode::Ps3);
+        assert_eq!(BOOT_KEYS.iter().any(|(_, m)| *m == mode), !none, "{mode:?}");
     }
     // B4 stays free.
     assert!(BOOT_KEYS.iter().all(|(k, _)| *k != keys::B4));
@@ -160,14 +162,15 @@ fn socd_default_is_last_wins() {
 }
 
 #[test]
-fn socd_off_becomes_neutral_on_the_switch_only() {
-    // Both Switch identities: the HORI pad and the Switch Pro.
+fn socd_off_becomes_neutral_on_the_consoles_only() {
+    // The Switch identities: the HORI pad, the Switch Pro and the Switch
+    // 2 Pro; and the PS3 (design §6, the `socd` stage).
     for mode in Mode::ALL {
         let s = profile::settings_for(mode);
         assert_eq!(s.socd, profile::SETTINGS.socd, "the profile's mode is not off");
         assert_eq!(s.dpad_mode, profile::SETTINGS.dpad_mode);
         let off = SocdMode::Off.for_host(mode.host_needs_clean_socd());
-        let want = if matches!(mode, Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro) {
+        let want = if matches!(mode, Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro | Mode::Ps3) {
             SocdMode::Neutral
         } else {
             SocdMode::Off

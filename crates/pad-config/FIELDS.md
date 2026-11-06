@@ -319,11 +319,13 @@ lists send it too. The rules:
 | 5 | `SwitchPro` | `057E:2009` | Switch Pro | SwPro | Switch | `switch-pro` |
 | 6 | `XInputPlus` | `1209:0005` (a test PID, provisional) | XInput++ | XIn++ | PC | `xinput-plus` |
 | 7 | `Switch2Pro` | `057E:2069` (unverified) | Switch 2 Pro | Sw2Pro | Switch 2 | `switch2-pro` |
+| 8 | `Ps3` | `054C:0268` (unverified) | PS3 | PS3 | PS3 | `ps3` |
 
 The table is in the order of the codes (`InputMode::ALL`). A list for
 the user shows the modes in `InputMode::MENU_ORDER` (owner,
 2026-10-30): `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`,
-`hid`, `keyboard`, `switch`. Learn mode is not in it.
+`hid`, `keyboard`, `switch`, `ps3`. Learn mode is not in it. The PS3
+(M6) is last until a console test; the owner can move it.
 
 The texts are not on the wire (2026-11-03): one table for the OLED, the
 menu, padctl and a host tool. Text is `InputMode::name` (the mode lists,
@@ -331,7 +333,8 @@ at most 12 characters). Short is `InputMode::short_name` (the sidebar
 and the boot key picker, at most 6). Host is `InputMode::host`, the
 host the mode is made for (`Host::name`). `InputMode::button_names`
 gives whose button names the input history uses: the Xbox names on the
-PC modes, the Switch names on the Switch modes, none in learn mode.
+PC modes, the Switch names on the Switch modes, the PlayStation names
+on the PS3 mode, none in learn mode.
 
 ### SocdCode
 

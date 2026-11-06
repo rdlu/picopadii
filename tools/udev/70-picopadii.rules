@@ -7,10 +7,12 @@
 # gamepadii's 70-gamepadii.rules covers the same IDs: one of the two is
 # enough.
 #
-# 045e:028e, 0f0d:0092, 057e:2009 and 057e:2069 are borrowed IDs: this
-# rule also gives access to real Xbox 360 pads, HORI Pokken pads, and
-# Switch and Switch 2 Pro Controllers. padctl sends them no request unless
-# they show the pad's passive mark.
+# 045e:028e, 0f0d:0092, 057e:2009, 057e:2069 and 054c:0268 are borrowed
+# IDs: this rule also gives access to real Xbox 360 pads, HORI Pokken
+# pads, Switch and Switch 2 Pro Controllers, and DualShock 3 pads. padctl
+# sends the Xbox and Pro Controller IDs no request unless they show the
+# pad's passive mark. The HORI and DualShock 3 IDs get one `Hello`, which
+# a real pad stalls.
 # The number 70 is before 73-seat-late.rules, which applies "uaccess".
 
 # xinput (borrowed ID)
@@ -31,6 +33,8 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idPro
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0005", TAG+="uaccess"
 # switch2-pro (borrowed ID)
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", ATTR{idProduct}=="2069", TAG+="uaccess"
+# ps3 (DualShock 3, borrowed ID)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="054c", ATTR{idProduct}=="0268", TAG+="uaccess"
 
 # The boot ROMs (BOOTSEL), for picotool: the RP2040, then the RP2350.
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003", TAG+="uaccess"

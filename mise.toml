@@ -434,4 +434,4 @@ python3 tools/hwtest/hwtest.py --label "${usage_label}" --fixture "{{vars.fixtur
 
 [tasks.vpad-test]
 description = "The identities through the kernel's drivers (xpad, hid-generic, hid-nintendo, hidraw) and the control channel through usbfs, on the virtual pad"
-run = "cargo test -p vpad --test xpad --test hid_gamepad --test keyboard --test hori --test switch_pro --test learn --test channel_xinput --test channel_hid --test channel_xinput_plus -- --nocapture"
+run = "cargo test -p vpad --test xpad --test hid_gamepad --test keyboard --test hori --test switch_pro --test ps3 --test learn --test channel_xinput --test channel_hid --test channel_xinput_plus -- --nocapture"

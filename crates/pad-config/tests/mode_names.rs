@@ -7,7 +7,7 @@ use pad_boards::Platform;
 use pad_config::{Host, InputMode};
 
 /// (mode, name, short name, host, button names), for every mode.
-const TABLE: [(InputMode, &str, &str, Host, Option<Platform>); 8] = [
+const TABLE: [(InputMode, &str, &str, Host, Option<Platform>); 9] = [
     (InputMode::XInput, "Xbox", "Xbox", Host::Pc, Some(Platform::Xbox)),
     (InputMode::Hid, "HID", "HID", Host::Pc, Some(Platform::Xbox)),
     (InputMode::Keyboard, "Keyboard", "Kbd", Host::Pc, Some(Platform::Xbox)),
@@ -16,6 +16,7 @@ const TABLE: [(InputMode, &str, &str, Host, Option<Platform>); 8] = [
     (InputMode::SwitchPro, "Switch Pro", "SwPro", Host::Switch, Some(Platform::Switch)),
     (InputMode::XInputPlus, "XInput++", "XIn++", Host::Pc, Some(Platform::Xbox)),
     (InputMode::Switch2Pro, "Switch 2 Pro", "Sw2Pro", Host::Switch2, Some(Platform::Switch)),
+    (InputMode::Ps3, "PS3", "PS3", Host::Ps3, Some(Platform::Ps)),
 ];
 
 #[test]
@@ -53,5 +54,5 @@ fn the_names_are_unique() {
 
 #[test]
 fn the_host_names() {
-    assert_eq!(Host::ALL.map(Host::name), ["PC", "Switch", "Switch 2"]);
+    assert_eq!(Host::ALL.map(Host::name), ["PC", "Switch", "Switch 2", "PS3"]);
 }

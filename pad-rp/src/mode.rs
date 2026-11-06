@@ -10,7 +10,9 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 use pad_boards::Platform;
 use pad_core::{Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, switch_pro, switch2_pro, xinput, xinput_plus};
+use pad_identity::{
+    Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput, xinput_plus,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -41,12 +43,17 @@ pub enum Mode {
     /// commands on the bulk interface, the reports after `03 0D`
     /// (`crate::switch2_pro`).
     Switch2Pro,
+    /// A wired DualShock 3 for the PlayStation 3, `054C:0268` (M6 part 1,
+    /// unverified: design §5.4). Stateless reports; the feature reports
+    /// on EP0 keep a small state (`crate::usb`).
+    Ps3,
 }
 
 /// The longest input report of any mode: the Switch Pro's and the
 /// Switch 2 Pro's 64 bytes.
 pub const MAX_REPORT: usize = switch_pro::REPORT_LEN;
 const _: () = assert!(switch2_pro::REPORT_LEN <= MAX_REPORT);
+const _: () = assert!(ps3::REPORT_LEN <= MAX_REPORT);
 
 /// The EP0 buffers that `main` gives embassy-usb. Every mode's longest
 /// EP0 reply must fit the control buffer: embassy-usb builds the string
@@ -63,7 +70,7 @@ pub const CONFIG_DESC_LEN: usize = 256;
 impl Mode {
     /// Every mode (the host tests).
     #[allow(dead_code, reason = "only the host tests use it")]
-    pub const ALL: [Mode; 8] = [
+    pub const ALL: [Mode; 9] = [
         Mode::XInput,
         Mode::Hid,
         Mode::Keyboard,
@@ -72,6 +79,7 @@ impl Mode {
         Mode::SwitchPro,
         Mode::XInputPlus,
         Mode::Switch2Pro,
+        Mode::Ps3,
     ];
 
     /// The short name: the OLED's sidebar (its first line, design
@@ -102,6 +110,7 @@ impl Mode {
             Mode::SwitchPro => &switch_pro::DESCRIPTORS,
             Mode::XInputPlus => &xinput_plus::DESCRIPTORS,
             Mode::Switch2Pro => &switch2_pro::DESCRIPTORS,
+            Mode::Ps3 => &ps3::DESCRIPTORS,
         }
     }
 
@@ -115,16 +124,18 @@ impl Mode {
             Mode::Learn => Some(learn::REPORT_DESCRIPTOR),
             Mode::SwitchPro => Some(switch_pro::REPORT_DESCRIPTOR),
             Mode::Switch2Pro => Some(switch2_pro::REPORT_DESCRIPTOR),
+            Mode::Ps3 => Some(ps3::REPORT_DESCRIPTOR),
         }
     }
 
     /// The host may not take opposing directions, so SOCD "off" becomes
     /// neutral ([`pad_core::SocdMode::for_host`]). The Switch (both
     /// identities): GP2040-CE does the same for it (`resolveSOCDMode`),
-    /// and Switch games are not known to cope with left + right. The PC
+    /// and Switch games are not known to cope with left + right. The PS3:
+    /// design §6, the `socd` stage (off becomes neutral on the PS3). The PC
     /// modes pass "off" on.
     pub const fn host_needs_clean_socd(self) -> bool {
-        matches!(self, Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro)
+        matches!(self, Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro | Mode::Ps3)
     }
 
     /// The identity keeps a state across reports (the Switch Pro's
@@ -155,6 +166,7 @@ impl Mode {
             Mode::Learn => put(learn::encode(pins), out),
             Mode::SwitchPro => put(switch_pro_full(f), out),
             Mode::Switch2Pro => put(switch2_pro_report(f), out),
+            Mode::Ps3 => put(ps3::encode(f), out),
         }
     }
 
@@ -170,6 +182,7 @@ impl Mode {
             5 => Some(Mode::SwitchPro),
             6 => Some(Mode::XInputPlus),
             7 => Some(Mode::Switch2Pro),
+            8 => Some(Mode::Ps3),
             _ => None,
         }
     }
@@ -189,6 +202,7 @@ impl Mode {
             5 => Mode::SwitchPro,
             6 => Mode::XInputPlus,
             7 => Mode::Switch2Pro,
+            8 => Mode::Ps3,
             _ => Mode::XInput,
         }
     }

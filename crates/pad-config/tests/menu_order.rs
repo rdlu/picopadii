@@ -17,6 +17,9 @@ fn the_menu_order_is_the_owner_order() {
             InputMode::Hid,
             InputMode::Keyboard,
             InputMode::Switch,
+            // The PS3 (M6, 2026-11-06) is last until a console test; the
+            // owner can move it.
+            InputMode::Ps3,
         ]
     );
 }
@@ -39,5 +42,5 @@ fn the_codes_do_not_change() {
         e.encode(m).unwrap();
         buf[0]
     };
-    assert_eq!(InputMode::MENU_ORDER.map(code), [6, 5, 7, 0, 1, 2, 3]);
+    assert_eq!(InputMode::MENU_ORDER.map(code), [6, 5, 7, 0, 1, 2, 3, 8]);
 }

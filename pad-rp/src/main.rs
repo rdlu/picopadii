@@ -229,7 +229,7 @@ async fn main(spawner: Spawner) {
         MSOS_DESC.init([]),
         CONTROL_BUF.init([0; mode::CONTROL_BUF_LEN]),
     );
-    builder.handler(REQUESTS.init(usb::Requests::new(mode)));
+    builder.handler(REQUESTS.init(usb::Requests::new(mode, storage::unique_id())));
     // Before the stats handler: both answer bRequest 0x4D. Both are vendor
     // requests to the device, which no identity uses, so they answer in
     // every mode.
@@ -543,14 +543,26 @@ async fn input_task(
             && match mode {
                 Mode::SwitchPro => switch_pro::wants_report(changed, since_taken >= switch_pro::REFRESH_US),
                 Mode::Switch2Pro => switch2_pro::wants_report(changed, since_taken >= switch2_pro::REFRESH_US),
-                Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => changed,
+                Mode::XInput
+                | Mode::Hid
+                | Mode::Keyboard
+                | Mode::Switch
+                | Mode::Learn
+                | Mode::XInputPlus
+                | Mode::Ps3 => changed,
             };
         if want {
             frame.counter = frame.counter.wrapping_add(1);
             let next = match mode {
                 Mode::SwitchPro => Some(switch_pro::next_report(&frame, &mut report)),
                 Mode::Switch2Pro => Some(switch2_pro::next_report(&frame, &mut report)),
-                Mode::XInput | Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn | Mode::XInputPlus => None,
+                Mode::XInput
+                | Mode::Hid
+                | Mode::Keyboard
+                | Mode::Switch
+                | Mode::Learn
+                | Mode::XInputPlus
+                | Mode::Ps3 => None,
             };
             let len = match next {
                 Some(true) => report.len(),
@@ -587,7 +599,9 @@ async fn input_task(
 /// ([`switch_pro::output`]); its reply goes out before the next state
 /// report. The Switch 2 Pro: the rumble ([`switch2_pro::output`]; its
 /// commands come on the bulk interface). The Switch (HORI): the 8-byte output report, read and dropped
-/// (nothing is known to need an answer; `pad_identity::hori`). The HID
+/// (nothing is known to need an answer; `pad_identity::hori`). The PS3:
+/// read and dropped; its rumble comes as SET_REPORT on EP0 (`usb.rs`).
+/// No source shows whether the console uses this endpoint (design §5.4). The HID
 /// gamepad and the keyboard have no OUT endpoint (the keyboard LEDs come
 /// on EP0).
 #[embassy_executor::task]

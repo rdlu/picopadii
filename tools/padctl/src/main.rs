@@ -58,8 +58,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   events [--seconds N]        read the events for N seconds (default 10), then sum up queued_us
                               for the down and the up edges (only reads)
   mode MODE [--one-boot]      SetMode (RAM only, no restart): MODE is xinput-plus, switch-pro,
-                              switch2-pro, xinput, hid, keyboard, switch or learn (one boot only);
-                              --one-boot: for the next boot only
+                              switch2-pro, xinput, hid, keyboard, switch, ps3 or learn (one boot
+                              only); --one-boot: for the next boot only
   bootsel [--wait SECONDS]    restart into BOOTSEL and wait for 2e8a:0003
   restart                     restart the pad in its boot mode
   get global                  the global settings, and which are set

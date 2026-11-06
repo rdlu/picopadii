@@ -109,12 +109,13 @@ pub const SERIAL_MARK: &str = "PADP";
 /// 2026-10-27), the console identities (`switch`, `switch-pro`: a real
 /// Pro Controller has one interface; `switch2-pro`, M4, unverified: a
 /// real Pro Controller 2 has a HID and a bulk command interface, and no
-/// room for ours) and the learn identity.
-/// `045E:028E`, `0F0D:0092`, `057E:2009` and `057E:2069` are borrowed IDs
-/// of real products: only `Hello` proves the pad (on `045E:028E`,
+/// room for ours; `ps3`, M6, unverified: a real DualShock 3 has one HID
+/// interface and no serial) and the learn identity.
+/// `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069` and `054C:0268` are
+/// borrowed IDs of real products: only `Hello` proves the pad (on `045E:028E`,
 /// `057E:2009` and `057E:2069`, [`SERIAL_MARK`] hints at it first). The config
 /// identity's own bulk interface is M4 and is not counted here.
-pub const IDENTITIES: [(u16, u16, &str, bool); 9] = [
+pub const IDENTITIES: [(u16, u16, &str, bool); 10] = [
     (0x045E, 0x028E, "xinput", false),
     (0x1209, 0x0001, "hid", true),
     (0x1209, 0x0002, "keyboard", true),
@@ -124,4 +125,5 @@ pub const IDENTITIES: [(u16, u16, &str, bool); 9] = [
     (0x057E, 0x2009, "switch-pro", false),
     (0x1209, 0x0005, "xinput-plus", true),
     (0x057E, 0x2069, "switch2-pro", false),
+    (0x054C, 0x0268, "ps3", false),
 ];

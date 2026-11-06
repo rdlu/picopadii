@@ -1,6 +1,6 @@
 //! `usb::IDENTITIES` holds pad-identity's USB IDs.
 
-use pad_identity::{hid_gamepad, hori, keyboard, learn, switch_pro, switch2_pro, xinput, xinput_plus};
+use pad_identity::{hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput, xinput_plus};
 use pad_proto::usb::IDENTITIES;
 
 #[test]
@@ -15,6 +15,7 @@ fn the_ids_are_pad_identitys() {
         ("switch-pro", switch_pro::DESCRIPTORS),
         ("xinput-plus", xinput_plus::DESCRIPTORS),
         ("switch2-pro", switch2_pro::DESCRIPTORS),
+        ("ps3", ps3::DESCRIPTORS),
     ] {
         assert_eq!(ids(name), (d.device.vendor_id, d.device.product_id), "{name}");
     }
@@ -62,6 +63,7 @@ fn the_vendor_interface_is_pad_identitys() {
         ("switch-pro", switch_pro::DESCRIPTORS),
         ("xinput-plus", xinput_plus::DESCRIPTORS),
         ("switch2-pro", switch2_pro::DESCRIPTORS),
+        ("ps3", ps3::DESCRIPTORS),
     ] {
         let has = IDENTITIES.iter().find(|i| i.2 == name).unwrap().3;
         assert_eq!(d.channel_interface().is_some(), has, "{name}");

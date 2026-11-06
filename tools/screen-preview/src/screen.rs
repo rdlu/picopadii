@@ -619,8 +619,8 @@ pub fn draw_menu_input<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D:
 
 /// The modes of the About page's font (as the firmware's `ABOUT_MODES`):
 /// the menu order, then learn mode.
-const ABOUT_MODES: [&str; 8] = {
-    let mut out = [InputMode::Learn.name(); 8];
+const ABOUT_MODES: [&str; InputMode::MENU_ORDER.len() + 1] = {
+    let mut out = [InputMode::Learn.name(); InputMode::MENU_ORDER.len() + 1];
     let mut i = 0;
     while i < InputMode::MENU_ORDER.len() {
         out[i] = InputMode::MENU_ORDER[i].name();

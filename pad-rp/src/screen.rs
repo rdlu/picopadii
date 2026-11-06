@@ -624,7 +624,7 @@ impl Main {
                     checked: false,
                 });
                 let note = [Part::Text("restarts the pad")];
-                // Six modes: the list scrolls (VISIBLE lines).
+                // More modes than lines: the list scrolls (VISIBLE lines).
                 let top = usize::from(menu::scroll(0, at, rows.len()));
                 pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Input mode"), &rows, usize::from(at), top, &note)
             }
@@ -758,7 +758,7 @@ impl Main {
                 // the profile.
                 let no_rumble = [Part::Text("Mode has no rumble")];
                 let footer: &[Part] = match self.mode {
-                    Mode::XInput | Mode::XInputPlus | Mode::SwitchPro | Mode::Switch2Pro => &keep,
+                    Mode::XInput | Mode::XInputPlus | Mode::SwitchPro | Mode::Switch2Pro | Mode::Ps3 => &keep,
                     Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn => &no_rumble,
                 };
                 pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)

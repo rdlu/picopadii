@@ -93,7 +93,7 @@ name = tstr .size (0..16)
 ; profile[3].map[18], global.fn_hold_ms, profile[3].#9 (an unknown index)
 field-path = tstr .size (0..32)
 
-input-mode = &(xinput: 0, hid: 1, keyboard: 2, switch: 3, learn: 4, switch-pro: 5, xinput-plus: 6, switch2-pro: 7)
+input-mode = &(xinput: 0, hid: 1, keyboard: 2, switch: 3, learn: 4, switch-pro: 5, xinput-plus: 6, switch2-pro: 7, ps3: 8)
 ; The logical buttons, by their Linux names; the code is the bit in
 ; input-state-reply's `buttons`. 14-16 are the Switch 2 Pro Controller's
 ; C, GL and GR: only the Switch 2 Pro mode sends them.

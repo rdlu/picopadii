@@ -15,7 +15,9 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 Switch Pro Controller, 057e:2009) through hid-nintendo, which does the
 USB handshake of a real Pro Controller first. `switch-pro` has its
 state machine on both endpoints, as the firmware has
-(`pad_identity::switch_pro`). `xinput-plus` (XInput++, 1209:0005) is
+(`pad_identity::switch_pro`). `ps3` (a DualShock 3, 054c:0268) goes
+through hid-sony, which reads the feature reports 0xF2 and 0xF5 before
+it takes the pad; EP0 answers them from `pad_identity::ps3::Features`. `xinput-plus` (XInput++, 1209:0005) is
 the gamepad interface of `xinput` and the vendor interface; xpad binds
 its interface 0 (xpad matches vendor 1209 with class ff/5d/01).
 
@@ -195,7 +197,7 @@ cargo test -p vpad --test xpad -- --nocapture
 ```
 
 Each identity has its own test file (`xpad`, `hid_gamepad`, `keyboard`,
-`hori`, `switch_pro`, `learn`, and `channel_xinput`, `channel_hid`,
+`hori`, `switch_pro`, `ps3`, `learn`, and `channel_xinput`, `channel_hid`,
 `channel_xinput_plus` for the control channel): cargo runs test binaries one at a time, so only one virtual pad
 is on the dummy UDC at once.
 

@@ -241,7 +241,8 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
                         | InputMode::XInput
                         | InputMode::Hid
                         | InputMode::Keyboard
-                        | InputMode::Switch),
+                        | InputMode::Switch
+                        | InputMode::Ps3),
                     ) => Some(m),
                     None => {
                         return Err(bad(format!("{value:?}: {} or default", mode_keys())));

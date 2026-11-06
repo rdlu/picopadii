@@ -54,7 +54,7 @@ fn product(mode: Mode, p: &'static str, name: &'static str) -> &'static str {
             let model = crate::board::MODEL.name.rsplit(' ').next().unwrap_or("");
             write!(s, "picopadii ({model}){rest}")
         }
-        Mode::XInput | Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro => return p,
+        Mode::XInput | Mode::Switch | Mode::SwitchPro | Mode::Switch2Pro | Mode::Ps3 => return p,
     };
     if written.is_err() {
         return p;
@@ -206,6 +206,7 @@ pub fn set_last_report(report: &[u8; MAX_REPORT], len: usize) {
 /// The HID report types in the high byte of `wValue` (HID 1.11 §7.2.1).
 const REPORT_INPUT: u8 = 1;
 const REPORT_OUTPUT: u8 = 2;
+const REPORT_FEATURE: u8 = 3;
 
 /// The identity's answers on EP0, for the mode of this boot:
 ///
@@ -222,7 +223,10 @@ const REPORT_OUTPUT: u8 = 2;
 ///   others are taken and dropped; SET_IDLE and
 ///   SET_PROTOCOL are kept for GET_IDLE and GET_PROTOCOL, and change
 ///   nothing: the pad sends on change (idle 0) and the keyboard's report
-///   is the boot report in both protocols.
+///   is the boot report in both protocols;
+/// - the PS3: GET_REPORT and SET_REPORT of its feature reports
+///   (`pad_identity::ps3::Features`; design §5.4), and its output report
+///   as feedback (the rumble).
 ///
 /// One handler: embassy-usb takes four.
 pub struct Requests {
@@ -231,11 +235,17 @@ pub struct Requests {
     idle: u8,
     /// The HID protocol: 0 boot, 1 report (the default after reset).
     protocol: u8,
+    /// The PS3's feature reports. A bus reset keeps them, as a pad that
+    /// stays powered does.
+    ps3: pad_identity::ps3::Features,
 }
 
 impl Requests {
-    pub const fn new(mode: Mode) -> Self {
-        Self { mode, idle: 0, protocol: 1 }
+    /// `uid`: the flash's unique ID, for the PS3's Bluetooth address
+    /// (the same as the Switch Pro's).
+    pub const fn new(mode: Mode, uid: [u8; 8]) -> Self {
+        let ps3 = pad_identity::ps3::Features::new(pad_identity::switch_pro::address_from_uid(uid));
+        Self { mode, idle: 0, protocol: 1, ps3 }
     }
 
     /// The HID descriptor as it is in the configuration: length, type,
@@ -295,7 +305,8 @@ impl Requests {
             | Mode::Keyboard
             | Mode::Switch
             | Mode::Learn
-            | Mode::XInputPlus => {}
+            | Mode::XInputPlus
+            | Mode::Ps3 => {}
         }
     }
 
@@ -402,6 +413,16 @@ impl embassy_usb::Handler for Requests {
                 buf.get_mut(..len)?.copy_from_slice(&report[..len]);
                 Some(len)
             }
+            (RequestType::Class, GET_REPORT) if high == REPORT_FEATURE && self.mode == Mode::Ps3 => {
+                let [id, _] = req.value.to_le_bytes();
+                let mut reply = [0u8; pad_identity::ps3::FEATURE_MAX];
+                self.ps3.get(id, &mut reply).and_then(|n| {
+                    // Cut to wLength (GIMX answers wLength bytes).
+                    let n = n.min(usize::from(req.length));
+                    buf.get_mut(..n)?.copy_from_slice(&reply[..n]);
+                    Some(n)
+                })
+            }
             (RequestType::Class, GET_IDLE) => {
                 *buf.first_mut()? = self.idle;
                 Some(1)
@@ -466,6 +487,17 @@ impl embassy_usb::Handler for Requests {
                 }
                 if self.mode == Mode::Switch2Pro && high == REPORT_OUTPUT {
                     crate::switch2_pro::output(data);
+                }
+                // The PS3: the data has no report ID (design §5.4).
+                if self.mode == Mode::Ps3 && high == REPORT_FEATURE {
+                    self.ps3.set(low, data);
+                }
+                if self.mode == Mode::Ps3
+                    && high == REPORT_OUTPUT
+                    && let Some(fb) = pad_identity::ps3::feedback(data)
+                    && let Some(r) = fb.rumble
+                {
+                    snapshot::publish(|s| s.rumble = r);
                 }
                 OutResponse::Accepted
             }

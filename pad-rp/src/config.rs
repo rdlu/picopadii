@@ -47,6 +47,7 @@ pub const fn input_mode_of(m: Mode) -> InputMode {
         Mode::SwitchPro => InputMode::SwitchPro,
         Mode::XInputPlus => InputMode::XInputPlus,
         Mode::Switch2Pro => InputMode::Switch2Pro,
+        Mode::Ps3 => InputMode::Ps3,
     }
 }
 
@@ -61,6 +62,7 @@ pub const fn mode_of(m: InputMode) -> Mode {
         InputMode::SwitchPro => Mode::SwitchPro,
         InputMode::XInputPlus => Mode::XInputPlus,
         InputMode::Switch2Pro => Mode::Switch2Pro,
+        InputMode::Ps3 => Mode::Ps3,
     }
 }
 

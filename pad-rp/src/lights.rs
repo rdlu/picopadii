@@ -160,7 +160,8 @@ impl State {
             | Mode::Learn
             | Mode::SwitchPro
             | Mode::XInputPlus
-            | Mode::Switch2Pro => KeySet::EMPTY,
+            | Mode::Switch2Pro
+            | Mode::Ps3 => KeySet::EMPTY,
         };
     }
 }

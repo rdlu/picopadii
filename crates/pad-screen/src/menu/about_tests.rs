@@ -12,7 +12,8 @@ use std::string::String;
 use std::vec::Vec;
 
 /// Every mode name of the firmware's menu, and learn mode.
-const MODES: [&str; 8] = ["XInput++", "Switch Pro", "Switch 2 Pro", "Xbox", "HID", "Keyboard", "Switch", "Learn"];
+const MODES: [&str; 9] =
+    ["XInput++", "Switch Pro", "Switch 2 Pro", "Xbox", "HID", "Keyboard", "Switch", "PS3", "Learn"];
 
 /// Libraries in the firmware's style: long names, a long licence, a
 /// note.

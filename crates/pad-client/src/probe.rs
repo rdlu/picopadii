@@ -2,7 +2,7 @@
 //! what the host reads before any request.
 //!
 //! VID:PID never proves the pad: XInput (`045E:028E`) and the console
-//! identities (`0F0D:0092`, `057E:2009`, `057E:2069`) borrow real products' IDs, and
+//! identities (`0F0D:0092`, `057E:2009`, `057E:2069`, `054C:0268`) borrow real products' IDs, and
 //! the GP2040-CE fork uses some of them too. In HID, keyboard and
 //! XInput++ the pad has the vendor interface (class `FF`, subclass `70`, the string
 //! "pad-proto control channel"); in XInput, Switch Pro and Switch 2 Pro it
@@ -39,11 +39,14 @@ pub enum Identity {
     XInputPlus,
     /// The Switch 2 Pro Controller identity (M4, unverified).
     Switch2Pro,
+    /// The PS3 identity, a DualShock 3 (M6, unverified): no vendor
+    /// interface and no serial, so `Hello` decides.
+    Ps3,
 }
 
 impl Identity {
     /// Every identity.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::XInput,
         Self::Hid,
         Self::Keyboard,
@@ -53,6 +56,7 @@ impl Identity {
         Self::SwitchPro,
         Self::XInputPlus,
         Self::Switch2Pro,
+        Self::Ps3,
     ];
 
     /// The name in `usb::IDENTITIES` (the input mode's CDDL name).
@@ -67,6 +71,7 @@ impl Identity {
             Self::SwitchPro => "switch-pro",
             Self::XInputPlus => "xinput-plus",
             Self::Switch2Pro => "switch2-pro",
+            Self::Ps3 => "ps3",
         }
     }
 
@@ -146,8 +151,8 @@ pub enum Verdict {
     /// XInput, Switch Pro or Switch 2 Pro: the serial number starts with the mark. Send
     /// `Hello` to confirm.
     SerialMark,
-    /// No vendor interface in this identity (the console identity, the
-    /// config identity): `Hello` decides.
+    /// No vendor interface in this identity (the console identities
+    /// `switch` and `ps3`, the config identity): `Hello` decides.
     Probe,
     /// Send nothing.
     LeaveAlone(LeaveAlone),
@@ -176,7 +181,8 @@ pub fn verdict(identity: Identity, has_vendor_interface: bool, serial: Option<&s
         | Identity::Config
         | Identity::SwitchPro
         | Identity::XInputPlus
-        | Identity::Switch2Pro => {}
+        | Identity::Switch2Pro
+        | Identity::Ps3 => {}
     }
     if has_vendor_interface {
         return Verdict::Signature;

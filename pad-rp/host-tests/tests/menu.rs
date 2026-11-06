@@ -535,8 +535,8 @@ fn the_turbo_page_values() {
 }
 
 /// The default mode list: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID,
-/// Keyboard, Switch (owner, 2026-10-30); Start sets the default (RAM), used at
-/// the next plug-in.
+/// Keyboard, Switch (owner, 2026-10-30), PS3 (M6, last until a console
+/// test); Start sets the default (RAM), used at the next plug-in.
 #[test]
 fn the_default_mode_list() {
     let (mut l, mut cfg) = menu();
@@ -546,12 +546,24 @@ fn the_default_mode_list() {
     assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 3 });
     assert_eq!(
         MODES,
-        [Mode::XInputPlus, Mode::SwitchPro, Mode::Switch2Pro, Mode::XInput, Mode::Hid, Mode::Keyboard, Mode::Switch]
+        [
+            Mode::XInputPlus,
+            Mode::SwitchPro,
+            Mode::Switch2Pro,
+            Mode::XInput,
+            Mode::Hid,
+            Mode::Keyboard,
+            Mode::Switch,
+            Mode::Ps3
+        ]
     );
-    assert_eq!(MODES.map(mode_label), ["XInput++", "Switch Pro", "Switch 2 Pro", "Xbox", "HID", "Keyboard", "Switch"]);
+    assert_eq!(
+        MODES.map(mode_label),
+        ["XInput++", "Switch Pro", "Switch 2 Pro", "Xbox", "HID", "Keyboard", "Switch", "PS3"]
+    );
     // Up/Down, around the ends; Left/Right nothing.
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP, keys::UP, keys::UP]);
-    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 6 });
+    assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 7 });
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.page, MenuPage::DefaultMode { at: 0 });
     presses(&mut l, &mut cfg, &[keys::DOWN, keys::DOWN, keys::DOWN, keys::DOWN, keys::LEFT, keys::RIGHT]);

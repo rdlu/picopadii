@@ -26,6 +26,7 @@ KNOWN_IDS = {
     (0x0F0D, 0x0092): "Switch, HORI (GP2040-CE or picopadii)",
     (0x057E, 0x2009): "Switch Pro Controller (picopadii, or a real one)",
     (0x057E, 0x2069): "Switch 2 Pro Controller (picopadii, or a real one)",
+    (0x054C, 0x0268): "DualShock 3 (picopadii PS3 mode, or a real one)",
     (0xCAFE, None): "GP2040-CE (other mode)",
 }
 

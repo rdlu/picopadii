@@ -5,11 +5,13 @@
 
 use crate::channel::{self, Channel};
 use crate::endpoints::{endpoint_descriptors, patch_config, plan};
-use crate::ep0::{Ep0, Reply, Setup, VendorIn};
+use crate::ep0::{Ep0, FeatureIn, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
 use pad_core::{Frame, PinSample};
 use pad_identity::switch_pro::{self, SwitchPro};
-use pad_identity::{Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, xinput, xinput_plus};
+use pad_identity::{
+    Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, ps3, xinput, xinput_plus,
+};
 use pad_proto::frame::{Assembled, Packets, Reassembler};
 use pad_rp_host_tests::mode::Mode;
 use std::io;
@@ -31,6 +33,8 @@ pub struct Identity {
     pub vendor_in: Option<VendorIn>,
     /// The report descriptor of interface 0, for a HID identity.
     pub hid_report: Option<&'static [u8]>,
+    /// The replies to GET_REPORT of a feature report (the PS3).
+    pub feature_in: Option<FeatureIn>,
     /// The firmware mode, for the control channel on EP0 (every mode but
     /// learn) and on the vendor interface (HID, keyboard, XInput++).
     pub mode: Option<Mode>,
@@ -47,6 +51,7 @@ pub const XINPUT: Identity = Identity {
     feedback: xinput::feedback,
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
+    feature_in: None,
     mode: Some(Mode::XInput),
     switch_pro: false,
 };
@@ -60,6 +65,7 @@ pub const XINPUT_PLUS: Identity = Identity {
     feedback: xinput::feedback,
     vendor_in: Some(xinput::capabilities),
     hid_report: None,
+    feature_in: None,
     mode: Some(Mode::XInputPlus),
     switch_pro: false,
 };
@@ -71,6 +77,7 @@ pub const HID_GAMEPAD: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hid_gamepad::REPORT_DESCRIPTOR),
+    feature_in: None,
     mode: Some(Mode::Hid),
     switch_pro: false,
 };
@@ -82,6 +89,7 @@ pub const KEYBOARD: Identity = Identity {
     feedback: keyboard::feedback,
     vendor_in: None,
     hid_report: Some(keyboard::REPORT_DESCRIPTOR),
+    feature_in: None,
     mode: Some(Mode::Keyboard),
     switch_pro: false,
 };
@@ -93,7 +101,28 @@ pub const HORI: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(hori::REPORT_DESCRIPTOR),
+    feature_in: None,
     mode: Some(Mode::Switch),
+    switch_pro: false,
+};
+
+/// The PS3 identity, a DualShock 3, `054c:0268`. Its feature replies
+/// come from a fresh `ps3::Features` with the address of [`VPAD_UID`]:
+/// hid-sony only reads them (0xF2, 0xF5). The output report (the LEDs,
+/// the rumble) comes as SET_REPORT and is logged.
+pub const PS3: Identity = Identity {
+    name: "ps3",
+    descriptors: ps3::DESCRIPTORS,
+    encode: |f, _| ps3::encode(f).to_vec(),
+    feedback: ps3::feedback,
+    vendor_in: None,
+    hid_report: Some(ps3::REPORT_DESCRIPTOR),
+    feature_in: Some(|id| {
+        let mut out = [0u8; ps3::FEATURE_MAX];
+        let f = ps3::Features::new(switch_pro::address_from_uid(VPAD_UID));
+        f.get(id, &mut out).map(|n| out[..n].to_vec())
+    }),
+    mode: Some(Mode::Ps3),
     switch_pro: false,
 };
 
@@ -104,6 +133,7 @@ pub const LEARN: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(learn::REPORT_DESCRIPTOR),
+    feature_in: None,
     mode: None,
     switch_pro: false,
 };
@@ -119,6 +149,7 @@ pub const SWITCH_PRO: Identity = Identity {
     feedback: |_| None,
     vendor_in: None,
     hid_report: Some(switch_pro::REPORT_DESCRIPTOR),
+    feature_in: None,
     mode: Some(Mode::SwitchPro),
     switch_pro: true,
 };
@@ -131,7 +162,7 @@ const VPAD_UID: [u8; 8] = *b"vpad-uid";
 const HELLO_UID: [u8; 8] = *b"vpad\0\0\0\x01";
 
 /// Every identity, by the name on the command line.
-pub const IDENTITIES: [Identity; 7] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO, XINPUT_PLUS];
+pub const IDENTITIES: [Identity; 8] = [XINPUT, HID_GAMEPAD, KEYBOARD, HORI, LEARN, SWITCH_PRO, XINPUT_PLUS, PS3];
 
 pub struct Options {
     /// The UDC driver and device: `dummy_udc` and `dummy_udc.0`.
@@ -405,6 +436,9 @@ fn build_ep0(g: &RawGadget, id: Identity, endpoints: &[Endpoint]) -> io::Result<
     }
     if let Some(r) = id.hid_report {
         ep0 = ep0.with_hid_report(r);
+    }
+    if let Some(f) = id.feature_in {
+        ep0 = ep0.with_feature_in(f);
     }
     Ok(ep0)
 }

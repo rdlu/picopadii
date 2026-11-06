@@ -71,7 +71,8 @@ pub async fn boot(store: &mut Store<StepFlash>, mode: Mode, uid: [u8; 8]) -> Opt
         | Mode::Learn
         | Mode::SwitchPro
         | Mode::XInputPlus
-        | Mode::Switch2Pro => return None,
+        | Mode::Switch2Pro
+        | Mode::Ps3 => return None,
     }
     let mut buf = [0u8; MAX_SECRET_LEN];
     let n = match store.load(secret::store_key(SecretKind::Xsm3), &mut buf).await {

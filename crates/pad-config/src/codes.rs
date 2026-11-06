@@ -466,10 +466,14 @@ pub enum InputMode {
     /// unverified, design §5.2).
     #[n(7)]
     Switch2Pro,
+    /// A wired DualShock 3 for the PlayStation 3, `054C:0268` (M6;
+    /// unverified, design §5.4).
+    #[n(8)]
+    Ps3,
 }
 
 impl InputMode {
-    pub const ALL: [InputMode; 8] = [
+    pub const ALL: [InputMode; 9] = [
         Self::XInput,
         Self::Hid,
         Self::Keyboard,
@@ -478,15 +482,25 @@ impl InputMode {
         Self::SwitchPro,
         Self::XInputPlus,
         Self::Switch2Pro,
+        Self::Ps3,
     ];
 
     /// The order in which a list shows the modes to the user: from the
     /// best supported and recommended to the least (owner, 2026-10-30).
     /// Learn mode is not in it: it is a tool mode. The codes do not
     /// follow this order; [`Self::ALL`] is in the order of the codes.
-    /// The Switch 2 Pro goes right after the Switch Pro (owner).
-    pub const MENU_ORDER: [InputMode; 7] =
-        [Self::XInputPlus, Self::SwitchPro, Self::Switch2Pro, Self::XInput, Self::Hid, Self::Keyboard, Self::Switch];
+    /// The Switch 2 Pro goes right after the Switch Pro (owner). The PS3
+    /// is last until a console test (M6; the owner can move it).
+    pub const MENU_ORDER: [InputMode; 8] = [
+        Self::XInputPlus,
+        Self::SwitchPro,
+        Self::Switch2Pro,
+        Self::XInput,
+        Self::Hid,
+        Self::Keyboard,
+        Self::Switch,
+        Self::Ps3,
+    ];
 
     /// The stable key ([`crate::keyed`]). `XInput` is `xinput`, not
     /// `x-input`: padctl printed `xinput` before the keys.
@@ -500,6 +514,7 @@ impl InputMode {
             Self::SwitchPro => "switch-pro",
             Self::XInputPlus => "xinput-plus",
             Self::Switch2Pro => "switch2-pro",
+            Self::Ps3 => "ps3",
         }
     }
 
@@ -512,7 +527,7 @@ impl InputMode {
     /// Default mode, About), the menu, and a host tool. Plain XInput is
     /// `Xbox` (decision 2026-10-27); the HORI mode is `Switch`.
     /// `XInput++`, `Switch Pro` and `Switch 2 Pro` are provisional
-    /// (M4 parts B and C). The longest is 12 characters.
+    /// (M4 parts B and C), `PS3` too (M6). The longest is 12 characters.
     pub const fn name(self) -> &'static str {
         match self {
             Self::XInput => "Xbox",
@@ -523,6 +538,7 @@ impl InputMode {
             Self::SwitchPro => "Switch Pro",
             Self::XInputPlus => "XInput++",
             Self::Switch2Pro => "Switch 2 Pro",
+            Self::Ps3 => "PS3",
         }
     }
 
@@ -540,6 +556,7 @@ impl InputMode {
             Self::SwitchPro => "SwPro",
             Self::XInputPlus => "XIn++",
             Self::Switch2Pro => "Sw2Pro",
+            Self::Ps3 => "PS3",
         }
     }
 
@@ -554,18 +571,20 @@ impl InputMode {
             Self::XInput | Self::Hid | Self::Keyboard | Self::Learn | Self::XInputPlus => Host::Pc,
             Self::Switch | Self::SwitchPro => Host::Switch,
             Self::Switch2Pro => Host::Switch2,
+            Self::Ps3 => Host::Ps3,
         }
     }
 
     /// Whose button names the mode uses: the OLED's input history (design
     /// §6.8.1) shows the actions with them. The PC modes use the Xbox
     /// names (the keyboard too: not the keys it types), the Switch modes
-    /// the Switch names. `None` for learn mode: it has no map, so the
+    /// the Switch names, the PS3 the PlayStation names. `None` for learn mode: it has no map, so the
     /// history names the keys.
     pub const fn button_names(self) -> Option<Platform> {
         match self {
             Self::XInput | Self::Hid | Self::Keyboard | Self::XInputPlus => Some(Platform::Xbox),
             Self::Switch | Self::SwitchPro | Self::Switch2Pro => Some(Platform::Switch),
+            Self::Ps3 => Some(Platform::Ps),
             Self::Learn => None,
         }
     }
@@ -581,10 +600,12 @@ pub enum Host {
     Switch,
     /// The Nintendo Switch 2.
     Switch2,
+    /// The Sony PlayStation 3.
+    Ps3,
 }
 
 impl Host {
-    pub const ALL: [Host; 3] = [Self::Pc, Self::Switch, Self::Switch2];
+    pub const ALL: [Host; 4] = [Self::Pc, Self::Switch, Self::Switch2, Self::Ps3];
 
     /// The name for a person.
     pub const fn name(self) -> &'static str {
@@ -592,6 +613,7 @@ impl Host {
             Self::Pc => "PC",
             Self::Switch => "Switch",
             Self::Switch2 => "Switch 2",
+            Self::Ps3 => "PS3",
         }
     }
 }

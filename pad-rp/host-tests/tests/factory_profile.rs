@@ -19,6 +19,7 @@ fn mode(m: InputMode) -> Mode {
         InputMode::SwitchPro => Mode::SwitchPro,
         InputMode::XInputPlus => Mode::XInputPlus,
         InputMode::Switch2Pro => Mode::Switch2Pro,
+        InputMode::Ps3 => Mode::Ps3,
     }
 }
 

@@ -490,6 +490,7 @@ the sticks and the triggers, and 10 for a key list.
 | `057E` | `2009` | `switch-pro` | no |
 | `1209` | `0005` | `xinput-plus` | yes |
 | `057E` | `2069` | `switch2-pro` | no |
+| `054C` | `0268` | `ps3` | no |
 
 - **The vendor interface:** class `0xFF`, subclass `0x70`, protocol
   `0x02` (the major), interface string `pad-proto control channel`. On
@@ -511,8 +512,11 @@ the sticks and the triggers, and 10 for a key list.
   `PADP` (`usb::SERIAL_MARK`). A host may treat a `045E:028E`,
   `057E:2009` or `057E:2069` device with that serial as a likely pad
   and send the EP0 `Hello`. Only `Hello` proves it.
-- `045E:028E`, `0F0D:0092`, `057E:2009` and `057E:2069` are borrowed IDs
-  of real products. The
+- **The PS3 identity** (`ps3`, M6, unverified) has the one HID
+  interface of a real DualShock 3 and no serial, as the `switch`
+  identity: a host finds it by the EP0 `Hello` only.
+- `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069` and `054C:0268`
+  are borrowed IDs of real products. The
   `learn` identity has no channel.
 - **The config identity** (`config`, M4) is not in the firmware yet.
   Its descriptors are in `pad_identity::config`: one interface, class

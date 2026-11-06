@@ -75,15 +75,21 @@ pub struct Ep0 {
     vendor_in: Option<VendorIn>,
     /// The report descriptor of interface 0, for a HID identity.
     hid_report: Option<&'static [u8]>,
+    /// The replies to GET_REPORT of a feature report, by report ID.
+    feature_in: Option<FeatureIn>,
 }
 
 /// An identity's vendor IN requests to an interface: `bRequest`, `wValue`,
 /// `wIndex` to the reply, or `None` to stall.
 pub type VendorIn = fn(u8, u16, u16) -> Option<&'static [u8]>;
 
+/// An identity's feature reports (HID 1.11 §7.2.1, report type 3): the
+/// report ID to the reply, or `None` to stall.
+pub type FeatureIn = fn(u8) -> Option<Vec<u8>>;
+
 impl Ep0 {
     pub fn new(descriptors: Descriptors, config: Vec<u8>) -> Self {
-        Self { descriptors, config, vendor_in: None, hid_report: None }
+        Self { descriptors, config, vendor_in: None, hid_report: None, feature_in: None }
     }
 
     /// Makes interface 0 a HID interface with this report descriptor: it
@@ -93,6 +99,13 @@ impl Ep0 {
     /// change only), GET_PROTOCOL 1 (report protocol), GET_REPORT stalls.
     pub fn with_hid_report(mut self, report_descriptor: &'static [u8]) -> Self {
         self.hid_report = Some(report_descriptor);
+        self
+    }
+
+    /// Answers GET_REPORT of a feature report (the PS3's 0xF2 and 0xF5,
+    /// which hid-sony reads before it takes the pad).
+    pub fn with_feature_in(mut self, feature_in: FeatureIn) -> Self {
+        self.feature_in = Some(feature_in);
         self
     }
 
@@ -165,6 +178,12 @@ impl Ep0 {
                     (false, hid::SET_IDLE | hid::SET_PROTOCOL | hid::SET_REPORT) => Reply::Ack,
                     (true, hid::GET_IDLE) => Reply::Data(vec![0]),
                     (true, hid::GET_PROTOCOL) => Reply::Data(vec![1]),
+                    (true, hid::GET_REPORT) if s.value >> 8 == 3 => {
+                        match self.feature_in.and_then(|f| f(s.value as u8)) {
+                            Some(reply) => Reply::Data(reply),
+                            None => Reply::Stall,
+                        }
+                    }
                     _ => Reply::Stall,
                 }
             }
