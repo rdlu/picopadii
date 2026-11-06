@@ -10,9 +10,9 @@ Read before a change:
   there in the same change.
 - `docs/design/`: the architecture, §1 to §12. Section numbers are the
   same on every page; cite them in comments (`design §8.7`).
-- `docs/roadmap.md` and the current pages: `docs/m5-plan.md` (M5, the
-  documentation, open) and `docs/maintenance-rounds.md` (the rounds
-  between milestones). The M1 to M4 pages are history.
+- `docs/roadmap.md` and the current pages: `docs/m8-plan.md` (M8, the
+  WebUSB page, open) and `docs/maintenance-rounds.md` (the rounds
+  between milestones). The M1 to M5 pages are history.
 - `docs/process.md`: roles, tests, hardware rules.
 
 ## Layout

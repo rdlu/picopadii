@@ -20,6 +20,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-05
 
+- **M5 is done; M8 (the WebUSB page) starts** (owner: "the m5 is fine
+  for a initial version", "lets start m8"). The page is gamepadii's web
+  surface (gamepadii D13, D14); pad-client runs in it unchanged, in a
+  Web Worker. The firmware already serves it: vendor requests to the
+  device, WinUSB on the vendor interface. The Xbox mode cannot use
+  WebUSB on Windows (xusb22 holds the whole device), so the exit test on
+  Windows uses XInput++. ([M8 plan](m8-plan.md))
 - **The Guide has an install page** (owner: "what is missing are
   instructions on how to install the firmware using bootsel. either on
   a clean pad or coming from gp2040-ce. picopadii alone cant migrate the

@@ -3,8 +3,8 @@ title: "M5 plan"
 weight: 3
 ---
 
-The plan for M5, **Documentation** ([roadmap](roadmap.md)). Open,
-2026-11-05. The goal: the site has three sections, Guide, Advanced and
+The plan for M5, **Documentation** ([roadmap](roadmap.md)). Done
+2026-11-05 (owner: "the m5 is fine for a initial version"). The goal: the site has three sections, Guide, Advanced and
 Developers. The guides describe the pad on its own: the keys, the menu
 and padctl. They mention gamepadii only as an option. The exit test: the
 three sections cover every feature of M1 to M4, and the owner reads them.
@@ -33,7 +33,7 @@ The [decisions](decisions.md) page has them too.
 | B | **Guide** (players): set-up (the first plug-in, the parts of the pad), the boot keys and the modes, the modes for each console and PC (Switch 1, Switch 2, Switch (HORI), Xbox and Windows (XInput), XInput++, HID, keyboard), the menu (Fn held), profiles and the Fn layer, turbo and the zen mode, the LEDs, the OLED screens, common problems. | Written 2026-11-05 |
 | C | **Advanced** (power users): padctl, profile files and backup and restore, the game slot, key colours and custom LED presets, the console details (what each mode reports). | Written 2026-11-05 |
 | D | **Developers**: build and flash, the virtual pad, a new board or model, the hardware rounds. The protocol and field references, the design pages and the project pages are on the site already (part A). | Written 2026-11-05 |
-| E | **The owner's read**: the exit test. The owner reads the three sections and marks what is wrong or missing. The builders fix it. | Next |
+| E | **The owner's read**: the exit test. The owner reads the three sections and marks what is wrong or missing. The builders fix it. | Done 2026-11-05. The owner's one gap, the install with BOOTSEL (from GP2040-CE, or on a pad with no firmware), is the page [Install picopadii](guide/install.md). |
 
 ## The order
 
