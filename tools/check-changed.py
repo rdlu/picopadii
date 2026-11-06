@@ -152,6 +152,10 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
             # gamepadii's web page runs pad-client in a browser (M8).
             cmd = ["cargo", "clippy", "-q", "-ppad-client", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
             steps.append(("wasm32 build", cmd, ROOT))
+        if "pad-screen" in affected:
+            # gamepadii's web page draws the game screen's preview with pad-screen.
+            cmd = ["cargo", "clippy", "-q", "-ppad-screen", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
+            steps.append(("wasm32 build (pad-screen)", cmd, ROOT))
     if firmware:
         steps.append(("firmware rustfmt", ["cargo", "fmt", "--check"], FIRMWARE))
         steps.append(("firmware clippy", ["cargo", "clippy", "--release", "--", "-D", "warnings"], FIRMWARE))

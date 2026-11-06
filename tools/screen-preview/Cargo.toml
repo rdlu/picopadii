@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+# `cargo run -p screen-preview` runs the main tool; `--bin game` the game screen.
+default-run = "screen-preview"
 
 [dependencies]
 embedded-graphics.workspace = true
