@@ -41,6 +41,9 @@ weight: 11
 | WebUSB page | A static web page, not served by the pad, that reads and changes the config through the browser's WebUSB API and the control channel. Chromium browsers only. |
 | oracle | The source of the expected result in a test. The console is the final oracle. A capture from a GP2040-CE pad is the next best one. The C++ source itself is a reference for quirks, not an oracle. |
 | host port | The USB-A port on the right side of the pad (S16), driven by PIO, where a dongle or a controller for authentication is plugged in. |
+| enumeration | What a USB host does when a device is plugged in: it reads the device and configuration descriptors, gives the device an address and sets its configuration (USB 2.0 §9.1). On the host port, one core 1 task does it (§10.3.1). |
+| keep-alive | The signal that a USB host sends each 1 ms so that a device does not suspend: a start-of-frame packet at full speed, an EOP at low speed. |
+| host port record | What the pad saw on its host port since the boot: the attaches, the failures, the last device's ID, class and interfaces. `padctl host` reads it (`HostPort`). |
 | dongle | A USB device that answers a console's authentication challenge: a real controller or a product made for that. |
 | challenge | The data that a console sends to make the pad prove that it is a licensed controller: a nonce or an encrypted packet (§5.3). |
 | answer | The data that the pad sends back for a challenge (§5.3). |

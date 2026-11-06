@@ -232,9 +232,12 @@ the C-AS and the X Series Analog stay `unverified`.
 8. Service the control channel's EP0 requests (they only read the
    snapshot, write a command to a queue, or copy a chunk of a buffer).
 
-The USB host stack, when present, also runs on core 0 but only in its
-own task with no blocking calls. The authentication state machines run as
-async state machines there.
+The USB host stack runs on core 1, not core 0 (2026-11-06, the
+`host-port` build): its PIO driver does a transfer as a busy loop of up
+to about 10 ms, which would stop the input loop
+([§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06)). One core 1
+task owns the port. The authentication state machines on core 0 send it
+messages and never wait for it.
 
 **Core 1, the service core.** An async executor with these tasks:
 

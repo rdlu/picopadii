@@ -92,6 +92,106 @@ leave the parked list (§5), and keeps option 2 as
 the fallback. Nothing before that phase depends on the choice, and by
 then the embassy host stack will have had a release or two.
 
+#### 10.3.1 The choice (M6, 2026-11-06)
+
+Option 1, built behind the `host-port` Cargo feature (a test build:
+`mise run uf2:host-port`). The default build has no host port.
+
+| Part | Crate | Read on 2026-11-06 |
+|---|---|---|
+| The PIO driver | `rp-pio-usb-host` 0.1.0 | MIT (Grzegorz Nosek, 2026), one author, 23 commits, 3 stars. It implements `embassy-usb-driver` 0.2.2's host traits and depends on `embassy-rp` 0.10, the version we use. Its PIO programs come from Pico-PIO-USB. |
+| The host stack | `embassy-usb-host` 0.1.0 | MIT or Apache-2.0, the embassy project. It enumerates a device (`BusHandle::enumerate`), and has HID, hub and GIP (Xbox One) classes for the relays. It depends on `embassy-usb` 0.6, the version we use. |
+
+**Why these.** Both are pure Rust, both fit our embassy versions with
+no other change, and the enumeration is already written. Option 2
+(Pico-PIO-USB and TinyUSB through FFI) stays the fallback: it adds a C
+toolchain and a polling shim to the build.
+
+**The patch.** `rp-pio-usb-host` 0.1.0 asks for `fixed` 1.31, which
+needs `az` 1.3. `embedded-graphics` 0.8.2 (the OLED) asks for `az`
+~1.2, so cargo finds no version. The driver uses one function of
+`fixed` (`FixedU32::<U8>::from_bits`), which 1.28 has. So
+`pad-rp/vendor/rp-pio-usb-host` is 0.1.0 with `fixed = "1.28"` and
+without the `defmt` features that it turns on in the embassy crates
+(its code has no defmt). With them, embassy's asserts would lose the
+file and the line in the crash record. `[patch.crates-io]` in
+`pad-rp/Cargo.toml` uses it; remove it when a release takes `fixed`
+1.28, or `embedded-graphics` takes `az` 1.3.
+
+**What the driver costs.** Read in its source (`src/bus.rs`,
+`src/embassy.rs`):
+
+- one whole PIO block (three state machines, all 32 instructions) and
+  two GPIOs next to each other. PIO0 on the RP2040; the WS2812 chain
+  stays on PIO1 (§9.3);
+- a transfer is a busy loop that runs from RAM (`.data.ram_func`). A
+  control transfer sends its SETUP, then polls each stage up to 400
+  times (`DATA_TOTAL_CAP`, `STATUS_POLL_ATTEMPTS`) with no wait between
+  two polls. Each poll is a token and up to 8 µs of wait for the reply.
+  A normal descriptor read takes the core for about 0.1–1 ms; a device
+  that NAKs a stage to the limit, for about 10 ms;
+- a packet longer than 8 FIFO words (about 30 bytes on the wire) is
+  sent inside a critical section: interrupts off on that core, and the
+  hardware spinlock, which core 0 also takes. A 64-byte full-speed
+  packet is about 50 µs. The enumeration sends only 8-byte SETUP
+  packets and empty packets, so it has none;
+- a keep-alive each 1 ms (`Bus::idle_task`): a start-of-frame packet
+  for a full-speed device, an EOP for a low-speed one. A full-speed
+  device with no frame for 3 ms suspends (USB 2.0 §7.1.7.6).
+
+**The core: core 1** (owner's rule, CLAUDE.md: nothing blocks the 1 ms
+input path). The busy loops above would stop core 0's input loop, which
+scans the keys each 50 µs. On core 1 they delay only the lights, the
+OLED and the config service, which run each 25–50 ms. One task owns the
+port (`pad-rp/src/host_port.rs`): it makes the bus on core 1 (the PIO
+interrupt is then core 1's), and runs the keep-alives, the attach and
+detach events and the enumeration. A relay on core 0 sends it messages
+(console authentication §7). The keep-alive runs on core 1's thread
+executor, after the other core 1 tasks; the record keeps the longest
+gap between two 1 ms ticks (`longest_gap_us`), so a hardware round
+shows whether a frame comes late. If it does, the next step is the
+keep-alive in an interrupt executor on core 1; that needs a waker that
+works from core 0, because the timer interrupt runs on core 0.
+
+**The clock: 120 MHz in the host-port build.** The driver runs its
+PIO programs at 48 MHz (send) and 96 MHz (receive), with dividers from
+`clk_sys`. It needs 96 MHz or more, and a divider with few fraction
+bits (its README: "120 MHz is a good value"). The default 125 MHz gives
+1.302 and 2.604 (a 0.1 % error, and a jitter of one PIO cycle);
+120 MHz gives 1.25 and 2.5, exact in the 16.8 divider. The PLL: 12 MHz
+× 120 = 1440 MHz VCO, ÷ 6 ÷ 2 (`host_port::hal_config`; the same VCO as
+the USB PLL). What changes at 120 MHz:
+
+- the CPU is 4 % slower on both cores;
+- the USB device, the ADC (both on the 48 MHz USB PLL) and the timer
+  (from the 12 MHz crystal) do not change;
+- the WS2812 program and the I2C take their dividers from `clk_sys`
+  when they start, so they keep their rates;
+- the flash's SPI clock (boot2's divider 4) is 30 MHz, not 31.25 MHz.
+
+The default build stays at 125 MHz. 96 MHz (exact dividers 1 and 2)
+was not taken: the CPU would be 23 % slower. 192 MHz (also exact)
+needs 1.15 V on the RP2040.
+
+**The pins.** D+ on GPIO 23, D- on GPIO 24 (the board file's reserved
+pins, from GP2040-CE's S16 config: `USB_PERIPHERAL_PIN_DPLUS 23`,
+order D+ D-; not checked). `pad-rp/src/board.rs` checks at build time
+that the board reserves both. The driver uses the RP2040's internal
+pull-downs (about 50 kΩ): the S16's pull-downs on the port are not
+checked. Not checked either: whether the S16 switches the port's 5 V
+(GP2040-CE's config names no 5 V pin).
+
+**What it does in this step.** It enumerates each device that is
+plugged in (the device descriptor, the configuration descriptor, then
+`SET_CONFIGURATION`) and keeps a record: the counts, the last failure,
+the last device's ID, class, speed and interfaces
+(`pad-rp/src/host_record.rs`, pure and tested on the host). The channel
+answers `HostPort` with it (`padctl host`; `crates/pad-proto/PROTOCOL.md`).
+It does not talk to a device after the enumeration.
+
+**Not supported by the driver:** a low-speed device behind a hub,
+isochronous endpoints, high speed.
+
 ### 10.4 Config transport
 
 - One framing for both transports, ours, in `pad-proto` (§8.2). On EP0

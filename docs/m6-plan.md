@@ -27,7 +27,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 |---|---|---|
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
-| The host port (PIO USB host) | Not started. Every relay needs it | §9.1, §10 |
+| Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06: it enumerates a device and reports it. Not tested on the S16. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-to-do) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -77,3 +77,26 @@ The list of values where the sources differ is in
 
 **The exit test.** The [PS3 round](m6-rounds.md#the-ps3-round-to-do)
 passes on the owner's console.
+
+## Part 2: the host port (step 1 built 2026-11-06, not tested on the S16)
+
+The owner's goal (2026-11-06): the host port works at the desk, with
+no console. A USB keyboard, the DualShock 4 or a wired 360 pad on the
+host port, and the pad reports what it sees; padctl reads it from the
+PC. The PS4 relay with the DS4 comes next, on this base.
+
+**The parts:**
+
+| Part | Status |
+|---|---|
+| The stack: `rp-pio-usb-host` 0.1.0 (patched: `fixed` 1.28) and `embassy-usb-host` 0.1.0 | Built, in the `host-port` build only. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) has the choice and the costs |
+| One task on core 1 owns the port; the clock at 120 MHz in that build | Built (`pad-rp/src/host_port.rs`) |
+| The enumeration and the record: the counts, the last failure, the last device's ID, class, speed and interfaces | Built (`pad-rp/src/host_record.rs`); host tests on captures (`pad-rp/host-tests/tests/host_port.rs`) |
+| The channel: `HostPort` (25), capability `HostPort` (16); `pad-client::host_port`; `padctl host`; `mise run pad:host` | Built. A wire change ([PROTOCOL.md](../crates/pad-proto/PROTOCOL.md)) |
+| `mise run uf2:host-port`; `tools/build-uf2.sh` builds it with the others | Built |
+| The hardware round | To do: [the host port round](m6-rounds.md#the-host-port-round-at-the-desk-to-do) |
+| Step 2: talk to the device after the enumeration (the DS4's feature reports, for the PS4 relay) | Not started |
+
+**Unverified:** the pins (D+ 23, D- 24, from GP2040-CE's config), the
+S16's pull-downs and 5 V on the port, and whether the keep-alive on
+core 1 is on time (the record shows the longest gap).

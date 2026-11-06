@@ -29,6 +29,18 @@ decision. Each line links to the section that has the details.
   source for the firmware and gamepadii.
   ([§5.4](design/ps3-notes.md#the-buttons), [§6.8.1](design/screen.md#681-the-main-screen))
 
+- **The host port: `rp-pio-usb-host` and `embassy-usb-host`, one task
+  on core 1, 120 MHz, in a test build** (builder, M6 part 2). Pure Rust
+  on our embassy versions; the enumeration is in the stack. The driver
+  does a transfer as a busy loop of up to about 10 ms, so the task is
+  on core 1, not core 0 (the input path). The build runs the system
+  clock at 120 MHz (exact PIO dividers); the default stays at 125 MHz.
+  The driver is patched to `fixed` 1.28: its 1.31 conflicts with
+  `embedded-graphics` 0.8.2 through `az`. The pad reports what it saw
+  with a new request, `HostPort` (25, capability 16), read with
+  `padctl host`. The default build has none of it.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+  [M6 plan](m6-plan.md#part-2-the-host-port-step-1-built-2026-11-06-not-tested-on-the-s16))
 - **The S16 drawing follows the pad, not the GP2040-CE layout, for six
   keys** (owner: "move all the 4 top right buttons one to the left, so
   they are closer to l3 … on the real pad they are actually smaller and

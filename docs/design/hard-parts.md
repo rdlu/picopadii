@@ -22,6 +22,13 @@ the board file, core 0 keeps a slot for a host task, and the `Identity`
 trait has the `tick` and `control` hooks the relays need. No code for it
 is written while PlayStation and Xbox are parked (§5).
 
+**Since M6 (2026-11-06).** The host port is built in a test build
+(the `host-port` feature): `rp-pio-usb-host` and `embassy-usb-host`, one
+task on core 1, the system clock at 120 MHz. The choice, the costs and
+the reasons are in [§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06).
+It enumerates a device and reports it (`padctl host`); the relays come
+next.
+
 ### 9.2 Timing rules that consoles check
 
 - PS4: a report counter and a time field must advance; if nothing
@@ -39,7 +46,7 @@ These become unit tests with a fake clock.
 
 The native USB controller is the device (the console-facing port). The
 host port is PIO. On the RP2040 that is PIO0 for the host and PIO1 for the
-WS2812 chain, with DMA. On the RP2350 there are three PIO blocks, which
+WS2812 chain, with DMA (as built, 2026-11-06). On the RP2350 there are three PIO blocks, which
 removes the contention.
 
 ### 9.4 Flash writes with two cores
