@@ -946,13 +946,16 @@ recommended to the least:
 5. HID (`hid`)
 6. Keyboard (`keyboard`)
 7. HORI (`switch`)
+8. PS3 (`ps3`; unverified, M6 part 1)
 
 Learn mode is not in the lists: it is a tool mode. The source is
 `InputMode::MENU_ORDER` in `pad-config`. The menu's Input mode and
 Default mode lists, padctl's help and its messages, and gamepadii use
 it. The codes on the wire do not change (`InputMode::ALL` is in the
 order of the codes). The boot keys do not change. The Switch 2 Pro
-mode goes right after the Switch Pro (owner); it has no boot key.
+mode goes right after the Switch Pro (owner); it has no boot key. The
+PS3 mode (M6 part 1, 2026-11-06) goes last until a PS3 takes it; it has
+no boot key (§5.4).
 
 **The texts and the host of each mode** (2026-11-03). One table in
 `pad-config`, beside the codes, for the OLED, the menu, padctl and
@@ -968,6 +971,7 @@ gamepadii. It is not on the wire.
 | `switch-pro` | Switch Pro | SwPro | Switch | Switch |
 | `xinput-plus` | XInput++ | XIn++ | PC | Xbox |
 | `switch2-pro` | Switch 2 Pro | Sw2Pro | Switch 2 | Switch |
+| `ps3` | PS3 | PS3 | PS3 | Ps |
 
 - The texts are the ones the OLED showed before the table: the firmware
   takes `Mode::name` and the menu's `mode_label` from it, so the fonts
@@ -975,7 +979,7 @@ gamepadii. It is not on the wire.
 - `short_name` has at most 6 characters (`InputMode::SHORT_NAME_LEN`),
   so the sidebar keeps its width. When `name` fits, it is the same.
 - `host` is the host the mode is made for (`Host`: PC, Switch,
-  Switch 2). Another host can take it too: the HORI pad and the Switch
+  Switch 2, PS3). Another host can take it too: the HORI pad and the Switch
   Pro work on a Switch 2.
 - The table is in `pad-config`, not `pad-proto` or `pad-screen`: the
   codes are there (`pad-proto` takes `InputMode` from it), and the

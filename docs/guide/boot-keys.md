@@ -46,8 +46,8 @@ sidebar shows the mode.
   again.
 - **Two or more boot keys** held at once count as none: the pad starts
   in the default mode.
-- The **Switch 2 Pro** mode has no boot key. Select it in the menu
-  (below).
+- The **Switch 2 Pro** and **PS3** modes have no boot key. Select them
+  in the menu (below).
 - **Learn** mode is for the learn tool, which makes a model file of a
   new pad. It has no Fn key and no menu. To leave it, disconnect the pad
   and connect it again. See [a new board or model](../developers/new-board.md).

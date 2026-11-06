@@ -2,7 +2,7 @@
 title: "The console details"
 weight: 5
 description: "What each mode reports to the host: the USB IDs, the interfaces, the report, the control channel, the rumble, the remote wakeup, the Switch 2 Pro's firmware version, and the Xbox 360 key file."
-keywords: [USB ID, VID, PID, XInput, XInput++, HID, keyboard, HORI, Switch Pro, Switch 2 Pro, interfaces, serial, PADP, EP0, vendor interface, remote wakeup, firmware version, XSM3, key file]
+keywords: [USB ID, VID, PID, XInput, XInput++, HID, keyboard, HORI, Switch Pro, Switch 2 Pro, PS3, DualShock 3, interfaces, serial, PADP, EP0, vendor interface, remote wakeup, firmware version, XSM3, key file]
 ---
 
 Each mode of the pad is a USB **identity**: a USB device of its own,
@@ -21,14 +21,16 @@ pages of the guide tell which mode to use on which console.
 | HID | `hid` | B3 | `1209:0001` | the pad's name | any PC, with no driver |
 | Keyboard | `keyboard` | R2 | `1209:0002` | the pad's name and ` Keyboard` | a PC, a BIOS, a KVM switch |
 | Switch | `switch` | L2 | `0F0D:0092` | `POKKEN CONTROLLER` | Switch 1 and Switch 2 (HORI) |
+| PS3 | `ps3` | none | `054C:0268` | `PLAYSTATION(R)3 Controller` | PS3 (not tested yet) |
 | Learn | `learn` | R3 | `1209:0003` | `picopadii (S16) Learn` | the learn tool on a PC |
 
 - The order is the menu's order. Learn mode is a tool mode: it is not
   in the menu, and it is for one boot only.
 - Hold the boot key at plug-in to start in that mode for one boot
   ([boot keys](../guide/boot-keys.md)).
-- `045E:028E`, `0F0D:0092`, `057E:2009` and `057E:2069` are **borrowed
-  IDs** of real products (Microsoft, HORI, Nintendo). The consoles and
+- `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069` and `054C:0268`
+  are **borrowed IDs** of real products (Microsoft, HORI, Nintendo,
+  Sony). The consoles and
   the drivers know them. `1209:000x` are pid.codes test IDs.
 - `1209:0004` is kept for the config identity (M8). No mode uses it yet.
 - **The pad's name** is the product string of HID, XInput++ and the
@@ -46,6 +48,7 @@ pages of the guide tell which mode to use on which console.
 | HID | `00`, USB 2.1 | 0: HID gamepad, IN `0x81`, 1 ms. 1: the vendor interface, `FF/70/02` | none |
 | Keyboard | `00`, USB 2.1 | 0: HID boot keyboard (`03/01/01`), IN `0x81`, 1 ms. 1: the vendor interface, `FF/70/02` | none |
 | Switch | `00` | 0: HID, IN `0x81` and OUT `0x02`, 1 ms | none |
+| PS3 | `00`, `bcdDevice` 1.00 | 0: HID, OUT `0x02` and IN `0x81`, 1 ms | none |
 | Learn | `00` | 0: HID, IN `0x81`, 1 ms | none |
 
 **The Xbox mode has the four interfaces of a real Xbox 360 pad, and no
@@ -66,6 +69,7 @@ channel then gets an interface of its own.
 | HID | 9 bytes: 14 buttons, a hat, two sticks, two triggers | nothing |
 | Keyboard | the 8-byte boot report: the modifiers and six keys | the keyboard LEDs (Caps Lock and the others) |
 | Switch | 8 bytes: the buttons (Home and Capture too), a hat, two sticks | nothing (an 8-byte report that the pad drops) |
+| PS3 | the DualShock 3 report, 49 bytes: the buttons, the sticks, a pressure for each button (0 or 0xFF), a pad at rest; and the feature reports on EP0 | rumble (SET_REPORT on EP0), the player LEDs (dropped) |
 
 - **Rumble as light.** The pad shows the host's rumble strength on its
   LEDs. Each profile sets how ([key colours](key-colours.md#the-lights-under-rumble)).
@@ -108,7 +112,7 @@ to a real product with the same ID.
 |---|---|---|
 | XInput++, HID, keyboard | EP0, and the vendor interface (`FF/70/02`, IN `0x87`, OUT `0x07`, 64 bytes, 1 ms) | the vendor interface and its string `pad-proto control channel` |
 | Xbox, Switch Pro, Switch 2 Pro | EP0 only | the serial number `PADP` |
-| Switch (HORI) | EP0 only | none: a program sends `Hello` |
+| Switch (HORI), PS3 | EP0 only | none: a program sends `Hello` |
 | Learn | none | none |
 
 - On EP0, a request is a vendor request: `bRequest` `0x70`, `wIndex`
@@ -128,7 +132,7 @@ bus. Three things must be true:
 1. **The identity declares remote wakeup.** XInput++, the Xbox mode and
    the Switch Pro do, as the real controllers do. The Switch 2 Pro does
    not: the real Pro Controller 2 declares none. HID, the keyboard, the
-   HORI mode and learn mode do not.
+   HORI mode, the PS3 mode and learn mode do not.
 2. **The host enabled it** before the suspend.
 3. **Home went down during the suspend.** No other key wakes the host,
    so a bumped pad does not wake a PC.

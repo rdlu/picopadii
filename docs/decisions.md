@@ -594,7 +594,8 @@ other code. The pad does not change.
 
 The PS3 comes first: it needs no signer and no host port. The owner
 gets an Xbox 360 console with wired pads, and buys a DualShock 4 for
-the PS4.
+the PS4. (Pointer, 2026-11-06: the PS3 mode is built and waits for
+the console test: [M6 plan](m6-plan.md), [§5.4](design/ps3-notes.md).)
 
 **M6's PlayStation test is the PS4 with a DualShock 4; the PS5 comes last** (owner)
 

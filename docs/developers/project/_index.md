@@ -15,6 +15,7 @@ repository; the site shows them here.
 | [Decisions](../../decisions.md) | Every decision with its date, and the proposals that wait for a decision. Start here for a review. |
 | [Roadmap](../../roadmap.md) | The milestones M0 to M10, the parked work, their exit tests, the epics. |
 | [M5 plan](../../m5-plan.md) | The plan for M5 (the documentation): the parts, the order, the rules. Open. |
+| [M6 plan](../../m6-plan.md) | The plan for M6 (console authentication): the order, what exists, the PS3 first. Open. |
 | [How we work](../../process.md) | Roles, tests, and how the hardware is shared. |
 | [Credits](../../credits.md) | The fonts, the libraries and every crate in the firmware, with their licences; the thanks to GP2040-CE. |
 
@@ -23,7 +24,7 @@ repository; the site shows them here.
 | Page | What it gives |
 |---|---|
 | [Rounds between milestones](../../maintenance-rounds.md) | The hardware rounds that belong to no milestone: fixes, small features, measurements. |
-| [M6 rounds](../../m6-rounds.md) | The M6 hardware rounds: the XSM3 responder on the Xbox 360 first. |
+| [M6 rounds](../../m6-rounds.md) | The M6 hardware rounds: the XSM3 responder on the Xbox 360, the PS3 mode. |
 | [M4 rounds](../../m4-rounds.md) | The M4 hardware rounds on the S16: the Switch Pro identity first. |
 | [M3 rounds](../../m3-rounds.md) | The M3 hardware rounds on the S16: the screen, the LEDs and rumble as light. |
 | [M2 rounds](../../m2-rounds.md) | The M2 hardware rounds on the S16 (round 8 on): the Fn layers, the menu, turbo, the zen mode. |

@@ -19,7 +19,7 @@ gamepadii design notes (`docs/DESIGN.md`, `docs/design/control-channel.md`,
 |---|---|
 | §1–2 | [Goals](goals.md) |
 | §3–4 | [GP2040-CE: what we keep and change](gp2040-ce.md) |
-| §5 | [Platforms and tiers](platforms.md) |
+| §5 | [Platforms and tiers](platforms.md); §5.2 [Switch 2 Pro notes](switch2-pro-notes.md), §5.3 [console authentication](console-auth.md), §5.4 [PS3 notes](ps3-notes.md) |
 | §6.1–6.6 | [Architecture](architecture.md) |
 | §6.7 | [Boards, models and profiles](boards-and-models.md) |
 | §6.8 | [The screen](screen.md) |

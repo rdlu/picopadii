@@ -49,6 +49,9 @@ weight: 11
 | key material | The bytes a local signer needs. For XSM3: four key vault keys, an S-box and a table, 448 bytes, from the user, never in this repository (console authentication §4.4). |
 | responder | The local signer of the Xbox 360: the pad answers the console's XSM3 requests itself with the key material (console authentication §4.4). |
 | relay | The pad as a go-between for the console and a dongle on the host port: it passes the challenge and the answer (§5.3). |
+| DualShock 3 | Sony's PS3 controller, `054C:0268`. The PS3 identity is a wired DualShock 3 (§5.4). |
+| feature report | A HID report that the host reads with GET_REPORT or writes with SET_REPORT (type 3) on EP0, not on an endpoint. The PS3 reads and writes the DualShock 3's feature reports by ID: 0x01, 0xEF, 0xF2, 0xF4, 0xF5, 0xF7, 0xF8 (§5.4). |
+| pressure (PS3) | A DualShock 3 byte for each button and D-pad direction that tells how hard it is pressed, 0 to 0xFF. The pad sends 0 or 0xFF (§5.4). |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
 | LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
 | rumble as light | The lights show the host's rumble level: a profile's rumble effect is off, dim (the LEDs go darker), a colour, a rumble blink, a fast effect, or an effect with a look of its own (configuration §7.1). |
@@ -151,7 +154,7 @@ weight: 11
 | batch (restore) | One transaction and its clears, then one `Save`, in a config restore. One batch: all or nothing (§8.12). |
 | overlay (config) | The firmware's RAM copy of the changed sections of the slots that are not active, and of the LED presets, until a `Save` (at most 16) (§8.12). |
 | mode host | The host that an input mode is made for (`InputMode::host`): PC, Switch or Switch 2. Another host can take the mode too (§7.4). |
-| short name (mode) | The name of an input mode on the OLED's sidebar, at most 6 characters (`InputMode::short_name`): `Kbd`, `SwPro`, `XIn++`, `Sw2Pro` (§7.4). |
+| short name (mode) | The name of an input mode on the OLED's sidebar, at most 6 characters (`InputMode::short_name`): `Kbd`, `SwPro`, `XIn++`, `Sw2Pro`, `PS3` (§7.4). |
 | crash page | The OLED page at boot after a crash (2026-11-04): the crash record's count, kind, uptime, PC and LR, and all of its message, for 8 s in place of the boot splash. The record stays for the host (§6.8.7). |
 | mount (site) | A rule in `site/hugo.toml` that puts a file or a directory of the repository at a place on the docs site. The file stays where it is (M5 plan). |
 | stub page | A docs page that has only its title and one line, until a later part of M5 writes it (M5 plan). |
@@ -176,7 +179,7 @@ alphabetic order.
 | boot key | A key that you hold while you connect the pad. It selects the input mode for that connection only (B1 Switch Pro, B2 Xbox, B3 HID, L2 Switch (HORI), R1 XInput++, R2 keyboard, R3 learn on the S16) (§7.4). |
 | BOOT button | The small button on the bottom of the S16: the BOOTSEL button of the RP2040. Held at plug-in, it starts BOOTSEL with any firmware, also one that does not start. Other Haute42 models: not known. |
 | BOOTSEL hotkey | S1 + S2 + A1 held for 2 s while the pad runs: the pad restarts in BOOTSEL. S1 + S2 at plug-in does the same (the board file's `[bootsel]`). |
-| borrowed ID | The USB vendor and product ID of a real product that an identity uses, so the host loads its driver: `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069`. Only `Hello` proves the pad (§8.11). |
+| borrowed ID | The USB vendor and product ID of a real product that an identity uses, so the host loads its driver: `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069`, `054C:0268`. Only `Hello` proves the pad (§8.11). |
 | common keys | The keys that every model of a board has (the board file's `common_keys`). The BOOTSEL combos use only these, so a wrong model cannot lock the user out of BOOTSEL. |
 | control channel | The pad's request and answer link to a program on the computer (padctl, gamepadii), on EP0 or a vendor interface. It works next to the controller, so the settings change while the pad plays (§8). |
 | crash record | 128 bytes in RAM (`0x20040000` on the RP2040) that a panic or a HardFault writes before the reset. A reset and BOOTSEL keep it; a power loss clears it. `mise run pad:crash` reads it. |

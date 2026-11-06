@@ -185,7 +185,7 @@ step, saves, and reads them back. The changed lines are marked.
 | `fn_hold_ms` | 500 to 10000 ms (default 3000): how long you hold Fn for the menu |
 | `turbo_rate` | 2 to 30 presses each second (default 10) |
 | `led_brightness` | 0 to 100 % of the perceived brightness (default 67) |
-| `default_mode` | `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch`. Not `learn`. It applies at the next plug-in |
+| `default_mode` | `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch`, `ps3`. Not `learn`. It applies at the next plug-in |
 | `default_profile` | a slot, 0 to 15 |
 | `theme` | an OLED theme ID, for example `modern-b`. An ID that this build does not have gives the default theme |
 | `inverted_bar`, `keep_layer_open` | `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`) |
@@ -260,7 +260,7 @@ The [key colours](key-colours.md#custom-led-presets) page has the fields.
 | `bootsel [--wait SECONDS]` | restarts the pad into BOOTSEL, and waits (5 s by default) for the boot ROM (`2e8a:0003`) |
 
 MODE is `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`,
-`keyboard`, `switch` or `learn`. The pad refuses `learn` as the default
+`keyboard`, `switch`, `ps3` or `learn`. The pad refuses `learn` as the default
 mode: learn mode is for one boot only.
 
 ```sh

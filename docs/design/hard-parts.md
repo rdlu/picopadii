@@ -30,7 +30,8 @@ is written while PlayStation and Xbox are parked (§5).
 - Xbox One: ANNOUNCE about 500 ms after reset, ACK wait 2 s, keep-alive
   15 s, chunks of 58 bytes.
 - XInput: the OUT endpoint must stay armed for rumble and LED packets.
-- PS3: Linux's `hid-sony` quirk on report 0xF2.
+- PS3: Linux's `hid-sony` reads the feature reports 0xF2 (17 bytes)
+  and 0xF5 (8 bytes) before it takes a pad (§5.4).
 
 These become unit tests with a fake clock.
 

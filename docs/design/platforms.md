@@ -34,7 +34,7 @@ a requirement.
 | 2 | Switch 2 Pro | HID (+ bulk) | the C button, GL/GR, the controller image. Wanted (owner, 2026-10-25), in M4; the HORI identity already works on the Switch 2. GP2040-CE added it on 2026-10-11, partly a draft | medium-large |
 | 3 | Switch Pro (Switch 1) | HID | handshake, subcommands, SPI flash emulation, 5 ms rate rule. A hitbox gains little: rumble and the Pro layout | medium-large |
 | 3 | SInput | HID | an open protocol that SDL 3 knows | later, if wanted |
-| parked | PS3 | HID | 49-byte report, canned feature reports, Linux quirk | medium |
+| M6 part 1 | PS3 | HID | 49-byte report, canned feature reports, Linux quirk. Built 2026-11-06, not tested on a PS3 (§5.4, [PS3 notes](ps3-notes.md)) | medium |
 | parked | PS4 / PS5 | HID | 64-byte report, feature reports 0xF0–0xF3, authentication through the host port (PS5: mandatory), 5 ms keep-alive | large |
 | parked | Xbox 360 (the console) | as XInput | XSM3 authentication (LGPL reference) or a real 360 pad on the host port | large, licence question |
 | parked | Xbox One / Series (GIP) | vendor 0xFF/0x47/0xD0 | GIP framing, authentication relay through the host port | large |

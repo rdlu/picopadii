@@ -17,11 +17,13 @@ console or PC with a [boot key](../boot-keys.md) at plug-in. The
 | Windows | [XInput++](xinput-plus.md) or [Xbox](xinput.md) | <kbd>R1</kbd> or <kbd>B2</kbd> | [HID](hid.md), [Keyboard](keyboard.md) |
 | Linux | [Xbox](xinput.md) | <kbd>B2</kbd> | [XInput++](xinput-plus.md), [HID](hid.md), [Keyboard](keyboard.md) |
 | A game that reads the keyboard only | [Keyboard](keyboard.md) | <kbd>R2</kbd> | |
-| PlayStation 3, 4, 5 | none yet | | see below |
+| PlayStation 3 | [PS3](ps3.md) (not tested yet) | (menu only) | |
+| PlayStation 4, 5 | none yet | | see below |
 | Xbox 360, Xbox One, Xbox Series | none yet | | see below |
 
 The menu lists the modes in this order, from the best supported to the
-least: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID, Keyboard, Switch.
+least: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID, Keyboard, Switch,
+PS3.
 
 ## The names
 
@@ -34,6 +36,7 @@ least: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID, Keyboard, Switch.
 | HID | HID | `HID` | a generic USB gamepad |
 | Keyboard | Keyboard | `Kbd` | a USB keyboard |
 | Switch | Switch | `Switch` | a HORI Pokkén pad for the Switch |
+| PS3 | PS3 | `PS3` | a wired DualShock 3 for the PlayStation 3 |
 
 {{< cards >}}
   {{< card link="/guide/modes/switch/" title="Switch Pro" subtitle="The Nintendo Switch, and the Switch 2." >}}
@@ -43,14 +46,16 @@ least: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID, Keyboard, Switch.
   {{< card link="/guide/modes/xinput-plus/" title="XInput++" subtitle="XInput on Windows, with the pad's own tools." >}}
   {{< card link="/guide/modes/hid/" title="HID" subtitle="A generic USB gamepad." >}}
   {{< card link="/guide/modes/keyboard/" title="Keyboard" subtitle="Each key types a key." >}}
+  {{< card link="/guide/modes/ps3/" title="PS3" subtitle="The PlayStation 3, as a DualShock 3. Not tested yet." >}}
 {{< /cards >}}
 
 ## PlayStation and Xbox consoles
 
-The pad has no PlayStation mode, and no mode for the Xbox consoles. These
+The pad has no mode for the PS4, the PS5 and the Xbox consoles. These
 consoles accept a controller only after an **authentication**: the
 console sends a challenge, and only a licensed controller can give the
-correct answer. The pad cannot give it yet.
+correct answer. The pad cannot give it yet. The PS3 asks a wired pad
+for no authentication: use the [PS3](ps3.md) mode.
 
 - The **Xbox** mode is for the PC. An Xbox 360 console does not accept
   it.
