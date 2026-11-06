@@ -440,7 +440,10 @@ fn game_cmd(sys: &Path, src: Option<game::Source>, clear: bool) -> Result<(), St
         println!("game slot cleared: the active profile runs");
         None
     } else if let Some(src) = src {
-        Some(game::put(&mut f.client, &f.info, &mut seq, &src, &mut |s| println!("{s}"))?)
+        let start = std::time::Instant::now();
+        let rec = game::put(&mut f.client, &f.info, &mut seq, &src, &mut |s| println!("{s}"))?;
+        println!("put in {} ms", start.elapsed().as_millis());
+        Some(rec)
     } else {
         game::read(&mut f.client, &f.info, &mut seq)?.0
     };
@@ -485,9 +488,12 @@ fn image_put(sys: &Path, part: &str, target: &str, file: Option<&str>) -> Result
         None => Vec::new(),
     };
     let (mut f, mut seq) = open_config(sys)?;
+    let start = std::time::Instant::now();
     f.client
         .put_images(&f.info, &mut seq, &[(section, &bytes)])
         .map_err(|e| format!("{part} {target}: {}", global::explain(&e)))?;
+    // The transaction alone: the Apply, and a slot's flash write.
+    let put_ms = start.elapsed().as_millis();
     let read =
         f.client.get_image(&f.info, &mut seq, section).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
     if read != bytes {
@@ -495,8 +501,8 @@ fn image_put(sys: &Path, part: &str, target: &str, file: Option<&str>) -> Result
     }
     let place = if target == "game" { "in RAM" } else { "in the flash" };
     match file {
-        Some(_) => println!("{part} {target}: {} bytes {place}, read back", bytes.len()),
-        None => println!("{part} {target}: cleared"),
+        Some(_) => println!("{part} {target}: {} bytes {place} in {put_ms} ms, read back", bytes.len()),
+        None => println!("{part} {target}: cleared in {put_ms} ms"),
     }
     Ok(())
 }
