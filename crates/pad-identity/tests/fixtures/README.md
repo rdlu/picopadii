@@ -88,3 +88,45 @@ Ultimate in Switch mode will replace or confirm them
 - the IMU calibration, the IMU horizontal offsets and the stick
   parameters in the SPI image;
 - when a real pad starts to send full reports (after `80 04`).
+
+## PS3, DualShock 3 (`ds3-gimx-lsusb.bin`, `../ps3.rs`)
+
+`ds3-gimx-lsusb.bin` is 207 bytes: the device descriptor (18), the
+configuration descriptor (41) and the HID report descriptor (148) of a
+DualShock 3, `054C:0268`. No raw dump of a real pad was public that we
+could find, so the file joins two sources (design §5.4 has the links):
+
+- **The device and configuration descriptors:** written by hand from
+  an `lsusb -v` of a real DualShock 3 (bbs.archlinux.org, topic
+  150236): `bcdUSB` 2.00, class 0, EP0 64, `054C:0268`, `bcdDevice`
+  1.00, strings 1 and 2, no serial; 41 bytes, bus powered, 500 mA; one
+  HID interface, `bcdHID` 1.11, a report descriptor of 148 bytes;
+  interrupt OUT 0x02, then IN 0x81, 64 bytes, `bInterval` 1.
+- **The report descriptor:** GIMX, `GIMX-firmwares/EMUPS3/Descriptors.c`
+  (matlo), the `Report` array. GP2040-CE's `ps3_report_descriptor` has
+  the same 148 bytes. The Linux kernel (`hid-sony.c`, v3.10) checks the
+  length (148) and byte 83 (`0x75`) of a real pad's descriptor.
+
+The report and feature tests write their expected bytes by hand:
+
+| Test | Source |
+|---|---|
+| The report length (49), byte 1, the battery byte 30, the motion offset 41 (big endian), L2 and R2 pressure at 18 and 19 | `hid-sony.c`: `sixaxis_raw_event`, `sixaxis_mapping` |
+| The button bits | `hid-sony.c`: `sixaxis_keymap`; GIMX `ds3.c`: `build_report` |
+| The pressure bytes 14–25 | GIMX `ds3.h` (`s_report_ds3`), vivid `vivid-private.h` |
+| The neutral report: sticks, status bytes 29–40, motion | GIMX `ds3.c`: `default_report` |
+| 0xF2: 17 bytes, the address at 4 | `hid-sony.c` (`SIXAXIS_REPORT_0xF2_SIZE`, `sony_check_add`); the bytes GIMX `emu.c` `report_f2`, vivid `f2_reply` |
+| 0xF5: `01 00` and the host's address | `hid-sony.c` (8 bytes); vivid (the example `01 00 F8 2F A8 68 9D CB`) |
+| 0xEF and 0xF8: the selector | GIMX `emu.c` (`byte_6_ef`), vivid (`ef_request`) |
+| 0x01, 0xF7 | GIMX `emu.c`; vivid's 0x01 for the cross-check |
+| The output report | `hid-sony.c`: `sixaxis_output_report`, `sixaxis_send_output_report` |
+
+GIMX is `github.com/matlo/GIMX` and `github.com/matlo/GIMX-firmwares`
+(GPLv3: values read, no code taken). vivid is `github.com/isage/vivid`
+(MIT). The kernel is `torvalds/linux`, `drivers/hid/hid-sony.c` (master
+and the tags v3.10 and v4.5, read 2026-11-06).
+
+**To check against a capture or the console.** A capture of a real
+DualShock 3 on a PS3 would confirm or replace: byte 4 of 0x01 and 0xEF
+(GIMX `0x07`, vivid `0x0B`); the calibration bytes of 0xEF; all of
+0xF7 and 0xF8; the status bytes 29–40 of the input report.
