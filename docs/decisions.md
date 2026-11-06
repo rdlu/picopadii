@@ -20,6 +20,25 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The game screen (gamepadii W1): the owner's answers** (owner, through
+  gamepadii D16). Not built: the layout comes first, then a joint
+  session.
+  - The images go in a separate 64 KB region below the settings
+    (0x101E0000–0x101F0000 on the RP2040). Each slot has one 4 KB
+    sector with a CRC. A factory reset erases it.
+  - An image goes to flash at Apply, outside Save and Revert.
+  - The game slot's images stay in RAM and are lost at a mode restart.
+    gamepadii sends them again.
+  - A game profile gets its own **game main screen**: no side bar, the
+    mode and the profile name at the top right (a long name scrolls),
+    and the game icon in the side bar's room. The action labels show on
+    its key map, in the order of the profile's list, until the screen
+    is full.
+  - The labels use 2 or 3 fixed fonts, the same in every theme. The pad
+    uses the largest one in which all the labels that show fit.
+  - Labels are printable ASCII. The splash is 1024 bytes, raw. The zen
+    logo is 64 × 32.
+
 - **An event's time is held back at most 1 s** (manager, gamepadii W2).
   On the S16, after about 50 minutes, every key edge had the same
   `time_us` (430 s at an uptime of 3526 s). `Front::event_stamp` gave a
