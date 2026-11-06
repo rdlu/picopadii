@@ -1175,3 +1175,32 @@ fn event_times_never_go_back_in_seq_order() {
     let times: Vec<u32> = b.events.iter().map(|e| e.time_us).collect();
     assert_eq!(times, [base, base, base + 500, 20, 20]);
 }
+
+/// After a long quiet period, a new event keeps its own time (gamepadii
+/// W2, 2026-11-06). The S16 was quiet from 430 s to 3526 s of uptime:
+/// more than half the 32-bit wrap, so the new time looked "before"
+/// 430 s, and every later key edge got 430 s. Two edges some ms apart
+/// must have different times. A time at most 1 s back is still held.
+#[test]
+fn event_times_after_a_long_quiet_period_are_new() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    pad.hello();
+    let since = pad.front.with(|f| f.event_seq());
+    for (t, kind) in [
+        (430_376_634, EventKind::ConfigChanged(1)),
+        // 3096 s later: more than 2^31 µs.
+        (3_526_000_000, EventKind::ConfigChanged(2)),
+        (3_526_012_000, EventKind::ConfigChanged(3)),
+        (3_526_030_000, EventKind::ConfigChanged(4)),
+        // 1 s back, at the limit: held.
+        (3_525_030_000, EventKind::ConfigChanged(5)),
+        // More than 1 s back: its own time.
+        (3_525_029_999, EventKind::ConfigChanged(6)),
+    ] {
+        channel::push_event(&pad.front, t, kind);
+    }
+    let Reply::Events(b) = reply(&pad.ep0_in(Ep0Op::Events(Events { since })).unwrap()) else { panic!() };
+    let times: Vec<u32> = b.events.iter().map(|e| e.time_us).collect();
+    assert_eq!(times, [430_376_634, 3_526_000_000, 3_526_012_000, 3_526_030_000, 3_526_030_000, 3_525_029_999]);
+}

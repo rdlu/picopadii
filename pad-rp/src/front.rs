@@ -241,6 +241,10 @@ pub enum Admitted {
     Cache(Header, Admit),
 }
 
+/// How far back an event's time can be, and still get the last event's
+/// time (a late key edge, [`Front::event_stamp`]): 1 s.
+pub const MAX_HOLD_US: u32 = 1_000_000;
+
 /// The control channel's state on the USB side.
 pub struct Front {
     pub session: Session,
@@ -405,12 +409,15 @@ impl Front {
     /// whose time is before the last pushed event's time gets that time.
     /// That is a key edge that waited in core 1's queue while the config
     /// service pushed an event; the config service takes the queued edges
-    /// first, so it is rare. The clock wraps after about 71 minutes:
-    /// "before" is less than half the wrap back.
+    /// first, so it is rare, and the edge is only some ms late. So
+    /// "before" is at most [`MAX_HOLD_US`] back. A time more than that
+    /// back is a new time after a long quiet period, not a late edge: the
+    /// clock wraps after about 71 minutes, so after about 36 minutes with
+    /// no event a new time looks "before" the last one. Without the limit,
+    /// every later event kept that old time (gamepadii W2, 2026-11-06).
     pub fn event_stamp(&self, time_us: u32) -> (u16, u32) {
         let time = match self.last_time {
-            #[allow(clippy::cast_possible_wrap, reason = "a wrapping difference: negative is before")]
-            Some(last) if (time_us.wrapping_sub(last) as i32) < 0 => last,
+            Some(last) if last.wrapping_sub(time_us).wrapping_sub(1) < MAX_HOLD_US => last,
             Some(_) | None => time_us,
         };
         (self.event_seq(), time)

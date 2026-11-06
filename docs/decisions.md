@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **An event's time is held back at most 1 s** (manager, gamepadii W2).
+  On the S16, after about 50 minutes, every key edge had the same
+  `time_us` (430 s at an uptime of 3526 s). `Front::event_stamp` gave a
+  time "before" the last event the last event's time. A quiet period of
+  more than 2^31 µs made each new time look "before", so the old time
+  stayed. A late key edge is only some ms late, so the hold now covers
+  1 s back only.
+  ([§8.10](design/control-channel.md))
+
 - **The PS3 mode shows the DualShock 3 names** (manager). A new
   `Platform::Ps3` (pad-boards) gives `Select` and `Start` for S1 and
   S2; the other names are those of `Platform::Ps`. A model file keeps

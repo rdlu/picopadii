@@ -961,6 +961,10 @@ bit for core 1, nothing more.
   takes the queued edges before it pushes its events, and `time_us`
   never goes back in `seq` order: an edge that comes in the short gap
   after that gets the time of the event before it (`Front::event_stamp`).
+  Only a time at most 1 s back is held: after a quiet period longer
+  than half the 32-bit wrap (about 36 minutes), a new time looks
+  "before" the last one, and it must keep its own time (gamepadii W2,
+  2026-11-06).
   Profile, mode, system layer, `config_gen`, game slot and restart
   pending events come from a diff after each wake of the config service.
   `Events { since }` on EP0 reads the ring; the vendor interface gets
