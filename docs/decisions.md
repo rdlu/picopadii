@@ -20,6 +20,34 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The game screen is approved: option F** (owner, the joint session
+  with gamepadii, W1.8 and W1.9). The owner: "yes, approved".
+  1. The layout: free cells in a grid, the icon in the bar in place of
+     "P1", three label fonts (Tiny8, Spleen 5x8, Cozette), and one grid
+     for each font in every theme, with or without an icon.
+  2. The icons: two square images, 10 × 10 and 8 × 8, in the SSD1306
+     page layout. The pad uses the one that fits the theme, with no
+     scaling.
+  3. The labels: a short label of at most 4 capitals (the pad refuses a
+     small letter), a long label of at most 16 ASCII characters, and at
+     most 28 actions.
+  4. "Flow" is the default: with no cells set, the pad places the
+     actions in list order, in the largest font with room.
+  5. The storage: three sections for each slot, `labels[n]`,
+     `screen[n]` (the icons and the zen logo) and `splash[n]` (1024
+     bytes, raw), in one 4 KB sector for each slot. The sectors are in
+     a 64 KB image region below the settings (0x101E0000 on the
+     RP2040). The section codes are on the wire only, in 0x40–0x6F:
+     they are not keys of the settings map. The game slot keeps its
+     three sections in RAM (about 2.4 KB), and a mode restart loses
+     them.
+  6. The inputs: an input has at most one action. One action on two
+     keys inverts the same cell. An action with no input is allowed,
+     and never inverts.
+  The build order: pad-screen (the grid, the checks, the drawing), the
+  image region, the wire sections, the firmware's game screen, then a
+  hardware round.
+
 - **The game screen (gamepadii W1): the owner's answers** (owner, through
   gamepadii D16). Not built: the layout comes first, then a joint
   session.
