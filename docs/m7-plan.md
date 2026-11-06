@@ -48,7 +48,7 @@ input history, a zen logo and a splash. The owner approved it on
   times the main screen's draw, with 9 labels 1.6 times. The firmware
   draws it in three parts, with core 1's other tasks between them.
 
-### Round 1: the game screen on the S16 (to do)
+### Round 1: the game screen on the S16 (2026-11-06: pass, two findings)
 
 Build: the default UF2 of the step 4 commit (`mise run uf2:default`).
 The example files are in `tools/padctl/game-screen/` (original art, made
@@ -85,3 +85,28 @@ the name scrolls in G3: it holds 1.5 s, moves 1 px each frame, holds
 inverts for both) needs a key map with two keys on one button.
 
 **Results:** to do.
+
+#### Results (2026-11-06, build `124d26e026d0`, slot N = 5, the screen's P6)
+
+| Step | Result |
+|---|---|
+| G1 | Pass. Backup `s16-config-20261106-193807.cbor` (hash `0xa33f67b7`); the settings are the same after the flash. |
+| G2 | Pass. Labels 153 B in 107 ms, screen 295 B in 115 ms, splash 1024 B in 196 ms, each read back. |
+| G3–G7 | Pass (the owner). P6 runs the Switch 2 Pro mode, so the bar shows that mode. |
+| G8 | **Fail, findings 1 and 2.** The new splash (`THREAD`, 232 ms) shows only for a blink, not 1.5 s. The same splash again: no splash (pass). The fighter labels (170 ms): pass, `Crouch` in the history. A "PC applied" banner shows at each put. |
+| G9 | Pass. `game put profile 5`, then labels 93 ms and screen 118 ms in RAM; the splash put (178 ms) shows no splash, as designed. The first splash put was refused: a virtual pad of another session's vpad test was on dummy_hcd, and padctl saw two pads (correct). |
+| G10 | Pass, except finding 1. 20 label puts, 20 read back, about 3 to 5 a second: the layout changes with no blank frame, the boxes invert, the history shows the long labels (`Light Punch`). The "PC applied" banner shows at each put. |
+| G11 | **Fail, finding 2.** After `game clear` (two tries), slot 5's splash does not show; the "PC applied" banner shows. |
+| G12 | Pass. Each part cleared in 102 to 158 ms. |
+| G13 | Pass. Backup `s16-config-20261106-195052.cbor`: the same config hash `0xa33f67b7`; the files differ only in the build ID. |
+
+**Finding 1.** Each Apply of image sections shows the "PC applied"
+banner. In a live preview (2 to 4 puts a second) it shows all the time.
+Image-only Applies must not show it.
+
+**Finding 2.** The splash shows for 1.5 s at a switch from the menu
+(G3, G4), but not when a host request starts it: a new splash of the
+active slot (G8: a blink) and the switch back after `game clear` (G11:
+none). In both cases the "PC" banner shows at the same time. Not yet
+known why.
+
