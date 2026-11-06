@@ -22,6 +22,7 @@ first.
 ## Start
 
 {{< cards >}}
+  {{< card link="/guide/install/" title="Install picopadii" subtitle="With BOOTSEL: from GP2040-CE, or on a pad with no firmware." icon="cloud-download" >}}
   {{< card link="/guide/set-up/" title="Set-up" subtitle="The first plug-in, and the parts of the pad." icon="play" >}}
   {{< card link="/guide/what-picopadii-adds/" title="What picopadii adds" subtitle="For GP2040-CE players: rumble as light, profiles with the lights, settings from a program." icon="sparkles" >}}
   {{< card link="/guide/boot-keys/" title="The boot keys and the modes" subtitle="Hold a key at plug-in to select the mode." icon="key" >}}

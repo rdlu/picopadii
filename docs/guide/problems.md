@@ -139,6 +139,9 @@ and no crash page shows.
 - If the crashes come again, update the firmware (see
   [a firmware update](set-up.md#a-firmware-update-bootsel)), and report
   the problem.
+- If the firmware does not start and no key combo works, hold the
+  BOOT button on the bottom of the pad while you connect it. See
+  [the BOOT button](install.md#the-boot-button).
 
 ### Start again from the factory settings
 

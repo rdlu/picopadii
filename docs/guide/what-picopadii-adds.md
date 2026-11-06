@@ -1,6 +1,6 @@
 ---
 title: "What picopadii adds"
-weight: 3
+weight: 4
 description: "For players who know GP2040-CE: the features that picopadii has and GP2040-CE does not have, or has in a different form. Rumble as light, profiles with the keys and the lights, and settings from a program while you play."
 keywords: [GP2040-CE, differences, rumble as light, profiles, control channel, padctl, gamepadii, game slot, themes, which-key view, zen mode, crash page]
 ---

@@ -1,12 +1,14 @@
 ---
 title: "Set-up"
-weight: 2
+weight: 3
 description: "The first plug-in of the pad, the parts of the Haute42 S16, the names of its keys, and a firmware update in BOOTSEL."
 ---
 
 This page tells you how to connect the pad for the first time. It also
 gives the names of the keys, the screen and the LEDs, and tells you how
 to update the firmware.
+
+Is picopadii not on the pad yet? Then [install it](install.md) first.
 
 {{< callout type="info" >}}
 Photo: to come. The owner adds a photo of the Haute42 S16 here.
@@ -104,6 +106,7 @@ To put the pad into BOOTSEL, do one of these:
 | Hold <kbd>S1</kbd> + <kbd>S2</kbd> + <kbd>A1</kbd> for 2 seconds | The pad runs. This works in every page and layer. |
 | The menu: **Maintenance**, **BOOTSEL**, then hold <kbd>S2</kbd> for 2 seconds | The pad runs. See [the menu](menu.md#bootsel). |
 | `padctl bootsel` on the computer | The pad runs and is connected to a computer. See [padctl](../advanced/padctl.md). |
+| Hold the BOOT button on the bottom of the pad while you connect it | Always: also when the firmware does not start. See [the BOOT button](install.md#the-boot-button). |
 
 Then update the firmware:
 

@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-05
 
+- **The Guide has an install page** (owner: "what is missing are
+  instructions on how to install the firmware using bootsel. either on
+  a clean pad or coming from gp2040-ce. picopadii alone cant migrate the
+  profiles, but the basic install."). It covers the install with
+  BOOTSEL from GP2040-CE (a web-config backup first), on a pad with no
+  firmware, and back to GP2040-CE. picopadii does not transfer the
+  GP2040-CE settings; the page points to gamepadii's guide for it, to
+  come. ([install](guide/install.md),
+  [§7.3](design/configuration.md#73-import-from-gp2040-ce))
 - **The docs show what picopadii adds** (owner: "on the documentation
   we should put a bit more emphasis on things that gp2040-ce dont have.
   for instance: the rumble mode, the profiles (buttons and led). and the

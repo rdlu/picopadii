@@ -173,6 +173,7 @@ alphabetic order.
 |---|---|
 | banner | A message on the OLED for 1.5 s: a title and a value, for example `SOCD` / `last wins`. The Guide calls it a message (§6.8.3). |
 | boot key | A key that you hold while you connect the pad. It selects the input mode for that connection only (B1 Switch Pro, B2 Xbox, B3 HID, L2 Switch (HORI), R1 XInput++, R2 keyboard, R3 learn on the S16) (§7.4). |
+| BOOT button | The small button on the bottom of the S16: the BOOTSEL button of the RP2040. Held at plug-in, it starts BOOTSEL with any firmware, also one that does not start. Other Haute42 models: not known. |
 | BOOTSEL hotkey | S1 + S2 + A1 held for 2 s while the pad runs: the pad restarts in BOOTSEL. S1 + S2 at plug-in does the same (the board file's `[bootsel]`). |
 | borrowed ID | The USB vendor and product ID of a real product that an identity uses, so the host loads its driver: `045E:028E`, `0F0D:0092`, `057E:2009`, `057E:2069`. Only `Hello` proves the pad (§8.11). |
 | common keys | The keys that every model of a board has (the board file's `common_keys`). The BOOTSEL combos use only these, so a wrong model cannot lock the user out of BOOTSEL. |
