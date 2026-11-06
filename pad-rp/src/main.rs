@@ -1,5 +1,6 @@
 //! picopadii firmware: the input loop, USB and the flash on core 0; the
-//! WS2812 chain, the OLED and the config service on core 1.
+//! WS2812 chain, the OLED and the config service on core 1 (and, in
+//! the `host-port` build, the USB host port).
 //!
 //! At boot the config comes from the settings storage (`config::boot`;
 //! the factory default for a missing or broken section). The input mode
@@ -29,6 +30,10 @@ mod config_service;
 mod crash;
 mod front;
 mod handoff;
+#[cfg(feature = "host-port")]
+mod host_port;
+#[cfg(feature = "host-port")]
+mod host_record;
 mod layer;
 mod lights;
 mod lights_input;
@@ -95,6 +100,11 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
+    // The host port's build runs the system clock at 120 MHz
+    // (`host_port.rs`); the default build at the HAL's default.
+    #[cfg(feature = "host-port")]
+    let p = embassy_rp::init(host_port::hal_config());
+    #[cfg(not(feature = "host-port"))]
     let p = embassy_rp::init(Default::default());
     info!("picopadii M2");
 
@@ -202,6 +212,10 @@ async fn main(spawner: Spawner) {
             if let Some(signer) = signer {
                 spawner.spawn(xsm3::run(signer).expect("each task is spawned once"));
             }
+            // The host port (M6): one task owns it, on core 1, never on
+            // the input core (`host_port.rs`).
+            #[cfg(feature = "host-port")]
+            spawner.spawn(host_port::run(p.PIO0, p.PIN_23, p.PIN_24).expect("each task is spawned once"));
         });
     });
 

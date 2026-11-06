@@ -20,6 +20,8 @@
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
 #   pad-rp-rp2040-m1-storage-test.uf2  the settings storage: S2 + A2 held for 1 s saves a counter (docs/m2-plan.md)
 #   pad-rp-rp2040-m1-lights-time.uf2  the profile bar shows the lights' frame time in µs (docs/m3-plan.md part C)
+#   pad-rp-rp2040-m1-host-port.uf2  the USB host port on GPIO 23/24 (core 1, 120 MHz); `padctl host`
+#                                  shows what it saw (docs/m6-rounds.md)
 #   pad-rp-rp2040-m1-xsm3.uf2      + the XSM3 responder (docs/m6-rounds.md). Only when the xsm3
 #                                  checkout is there: ../xsm3 next to this repository, or
 #                                  XSM3_CRATE. Do not share this file: it is a build of the
@@ -49,6 +51,7 @@ variants=(
   "-panic-test" "panic-test"
   "-storage-test" "storage-test"
   "-lights-time" "lights-time"
+  "-host-port" "host-port"
   "-no-channel" "no-channel-interface"
 )
 

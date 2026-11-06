@@ -76,6 +76,8 @@ run = [
   "cargo clippy --release -- -D warnings",
   "cargo clippy --release --features storage-test -- -D warnings",
   "cargo clippy --release --features lights-time -- -D warnings",
+  # The host port's build (M6): the PIO USB host on core 1, 120 MHz.
+  "cargo clippy --release --features host-port -- -D warnings",
   "cargo build --release",
   # No one function's frame past half of core 1's stack (round 9).
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
@@ -145,6 +147,16 @@ run = [
   "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1.uf2 --chip rp2040",
 ]
 
+[tasks."uf2:host-port"]
+description = "Build only the host-port RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2): the USB host port on GPIO 23/24, `padctl host`"
+dir = "pad-rp"
+run = [
+  "cargo build --release --features host-port",
+  "mkdir -p target/uf2",
+  "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1-host-port.uf2",
+  "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1-host-port.uf2 --chip rp2040",
+]
+
 [tasks.learn]
 description = "The learn wizard: a model file from the pad in learn mode (hold R3 at plug-in). Options after --, e.g. -- --base s16"
 run = "cargo run -q --release -p learn --"
@@ -189,6 +201,10 @@ description = "Write a full flash backup back to the pad (BOOTSEL mode). Overwri
 usage = 'arg "<file>" help="a .bin from mise run pad:backup"'
 confirm = "Overwrite the whole flash of the pad with {{usage.file}}?"
 run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
+
+[tasks."pad:host"]
+description = "Show what the pad saw on its USB host port since the boot: the attaches, the last error, the last device (padctl host; the host-port build; read-only)"
+run = "cargo run -q -p padctl -- host"
 
 [tasks."pad:xsm3-status"]
 description = "Show the pad's XSM3 key material: stored, its CRC-32, the responder's counts; with a key file, whether it is that file (padctl xsm3 status; read-only)"

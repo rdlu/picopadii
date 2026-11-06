@@ -177,6 +177,7 @@ this repository (MIT).
 | rgb | 0.8.53 | `MIT` | RP2040, RP2350 | crates.io |
 | rp-binary-info | 0.1.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | rp-pac | 7.0.0 | `BSD-3-Clause` | RP2040, RP2350 | crates.io |
+| rp-pio-usb-host | 0.1.0 | `MIT` | RP2040, RP2350 | vendored, patched (`pad-rp/vendor`) |
 | rp2040-boot2 | 0.3.0 | `BSD-3-Clause` | RP2040, RP2350 | crates.io |
 | sequential-storage | 8.0.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | serde | 1.0.229 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |

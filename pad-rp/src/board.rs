@@ -69,18 +69,38 @@ pub const SCREEN_ADDRESSES: [u8; BOARD.screen.addresses.len()] = {
 
 /// The GPIOs that `main` takes as typed peripherals (the HAL types fix
 /// them at build time): the screen's I2C0 on GPIO 0 (SDA) and 1 (SCL),
-/// the LED data pin 28, and the free measure pin 22. The board data must
-/// agree, and no input may take them.
+/// the LED data pin 28, the free measure pin 22, and the host port's 23
+/// and 24. The board data must agree, and no input may take them.
 pub const SCREEN_I2C: (u8, u8, u8) = (0, 0, 1);
 pub const LED_PIN: u8 = 28;
 pub const MEASURE_PIN: u8 = 22;
+/// The host port's D+ and D- (`host_port.rs`, the `host-port` build:
+/// PIO0 takes them by type). The board must reserve both.
+pub const HOST_PORT: (u8, u8) = (23, 24);
+
+const fn reserved(pin: u8) -> bool {
+    let mut i = 0;
+    while i < BOARD.reserved.len() {
+        if BOARD.reserved[i] == pin {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
 
 const _: () = {
     let s = BOARD.screen;
     assert!(s.i2c == SCREEN_I2C.0 && s.sda == SCREEN_I2C.1 && s.scl == SCREEN_I2C.2, "screen bus");
     assert!(BOARD.leds.pin == LED_PIN, "LED pin");
     assert!(matches!(BOARD.leds.order, pad_boards::ColorOrder::Grb), "LED colour order");
-    let typed = 1u64 << SCREEN_I2C.1 | 1 << SCREEN_I2C.2 | 1 << LED_PIN | 1 << MEASURE_PIN;
+    assert!(reserved(HOST_PORT.0) && reserved(HOST_PORT.1), "the host port's pins are not reserved");
+    let typed = 1u64 << SCREEN_I2C.1
+        | 1 << SCREEN_I2C.2
+        | 1 << LED_PIN
+        | 1 << MEASURE_PIN
+        | 1 << HOST_PORT.0
+        | 1 << HOST_PORT.1;
     assert!(INPUT_MASK & typed == 0, "an input on a typed pin");
     // The ADC takes the stick pins by number (`adc.rs`): none may be a
     // typed pin or an input.

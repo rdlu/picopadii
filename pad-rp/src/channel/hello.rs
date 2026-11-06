@@ -70,6 +70,11 @@ pub fn capabilities(env: &Env) -> CapSet {
     {
         c = c.with_cap(Cap::Secrets);
     }
+    // The host port (2026-11-06): a build with the `host-port` feature.
+    #[cfg(feature = "host-port")]
+    {
+        c = c.with_cap(Cap::HostPort);
+    }
     c
 }
 

@@ -28,8 +28,8 @@ workspace = true
 
 [features]
 default = ["rp2040", "core1-watch"]
-rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-generic-03h"]
-rp235x = ["embassy-rp/rp235xa"]
+rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-generic-03h", "rp-pio-usb-host?/rp2040"]
+rp235x = ["embassy-rp/rp235xa", "rp-pio-usb-host?/rp235xa"]
 # A debug probe: panic-probe halts and defmt shows the panic, and the
 # embassy crates log through defmt. Without it, a panic or a HardFault
 # leaves a crash record in RAM and resets (src/crash.rs,
@@ -91,6 +91,12 @@ no-channel-interface = []
 # names its path (`mise run uf2:xsm3`, xsm3-stub/Cargo.toml). Not in the
 # default build.
 xsm3 = ["dep:xsm3"]
+# The host port (M6, 2026-11-06; design §9.1, §10.3): a USB host on PIO0
+# (GPIO 23 D+, 24 D-) with rp-pio-usb-host and embassy-usb-host. A core 1
+# task enumerates what is plugged in and keeps a record that the channel
+# answers (`HostPort`, `padctl host`). The system clock is 120 MHz in
+# this build (125 MHz in the default). Not in the default build.
+host-port = ["dep:rp-pio-usb-host", "dep:embassy-usb-host"]
 
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
@@ -135,6 +141,10 @@ embedded-graphics = "=0.8.2"
 # The XSM3 responder (the `xsm3` feature). A stand-in until the build
 # names the real crate: the [patch] below.
 xsm3 = { version = "0.1.0", optional = true }
+# The host port (the `host-port` feature): the PIO USB host driver and the
+# embassy host stack (enumeration). rp-pio-usb-host is patched (below).
+rp-pio-usb-host = { version = "0.1.0", optional = true }
+embassy-usb-host = { version = "0.1.0", optional = true }
 
 [profile.release]
 debug = 2
@@ -155,6 +165,12 @@ opt-level = "s"
 # Remove the patch when an embassy-rp release has both.
 [patch.crates-io]
 embassy-rp = { path = "vendor/embassy-rp" }
+# rp-pio-usb-host 0.1.0 with `fixed = "1.28"` and no defmt features
+# (vendor/rp-pio-usb-host/Cargo.toml, "picopadii patch"; 2026-11-06):
+# its fixed 1.31 needs az 1.3, and embedded-graphics 0.8.2 needs az ~1.2.
+# Remove the patch when a release takes fixed 1.28 or embedded-graphics
+# takes az 1.3.
+rp-pio-usb-host = { path = "vendor/rp-pio-usb-host" }
 # The xsm3 crate has no remote and is not on crates.io: the stand-in, so
 # that every clone resolves. `--config 'patch.crates-io.xsm3.path=...'`
 # names the real crate (xsm3-stub/Cargo.toml).

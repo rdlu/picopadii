@@ -59,6 +59,7 @@
 // A request's error is the wire's `Error` (128 bytes, its text and path
 // inline: no allocator).
 #![allow(clippy::result_large_err, reason = "made once per request, never in a loop")]
+mod check;
 mod events;
 mod hello;
 #[cfg(feature = "xsm3")]
@@ -78,15 +79,16 @@ use crate::config::{self, Config, Loaded, Part, Runtime};
 use crate::front::{Admitted, ENTRY_BYTES, Entry, Front, Now, StatusFields, Transport, error_frame, frame_key};
 use crate::layer::Pc;
 use crate::mode::Mode;
+use check::check;
 use heapless::Vec;
 use minicbor::Encode;
 use minicbor::encode::write::Cursor;
 use pad_boards::{Board, Model};
 use pad_config::crc::{Crc32, crc32};
 use pad_config::{
-    Global, LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile,
-    ProfileMeta, ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section,
-    encode_section, resolve_model,
+    LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile, ProfileMeta,
+    ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section, encode_section,
+    resolve_model,
 };
 use pad_proto::ep0::Ep0Op;
 use pad_proto::error::{Code, Error};
@@ -178,7 +180,8 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::FactoryReset(_)
         | Request::PutSecret(_)
         | Request::EraseSecret(_)
-        | Request::SecretStatus(_) => None,
+        | Request::SecretStatus(_)
+        | Request::HostPort(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -284,6 +287,9 @@ pub struct Service {
     /// The signer's counts for `SecretStatus` (2026-11-04).
     #[cfg(feature = "xsm3")]
     signer: secret::SignerStats,
+    /// The host port's record for `HostPort` (2026-11-06).
+    #[cfg(feature = "host-port")]
+    host_port: pad_proto::HostPortReply,
 }
 
 type Fetched = Result<Option<usize>, pad_store::Error>;
@@ -383,6 +389,8 @@ impl Service {
                 last_refusal: None,
                 longest_us: None,
             },
+            #[cfg(feature = "host-port")]
+            host_port: pad_proto::HostPortReply::new(),
         }
     }
 
@@ -391,6 +399,13 @@ impl Service {
     #[cfg(feature = "xsm3")]
     pub fn set_signer(&mut self, stats: secret::SignerStats) {
         self.signer = stats;
+    }
+
+    /// The host port's record that `HostPort` answers with: the firmware
+    /// copies it before each serve.
+    #[cfg(feature = "host-port")]
+    pub fn set_host_port(&mut self, record: &pad_proto::HostPortReply) {
+        self.host_port.clone_from(record);
     }
 
     fn token(&mut self) -> u32 {
@@ -766,6 +781,10 @@ impl Service {
             Ok(Reply2::Secret(s)) => {
                 h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
             }
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostPort(r)) => {
+                h.len = Reply::HostPort(r).to_frame(header, out).unwrap_or(0);
+            }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -912,6 +931,11 @@ impl Service {
             Request::PutSecret(_) | Request::EraseSecret(_) | Request::SecretStatus(_) => {
                 Err(Error::with_text(Code::NotSupported))
             }
+            // The host port (2026-11-06): its record, read only.
+            #[cfg(feature = "host-port")]
+            Request::HostPort(_) => Ok(Reply2::HostPort(self.host_port.clone())),
+            #[cfg(not(feature = "host-port"))]
+            Request::HostPort(_) => Err(Error::with_text(Code::NotSupported)),
         }
     }
 
@@ -1456,42 +1480,7 @@ enum Reply2 {
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),
-}
-
-/// Pass 1 of `Apply` for one staged section.
-fn check(section: SectionRef, bytes: &[u8], env: &Env, has: &impl Fn(u8) -> bool) -> Result<(), Error> {
-    let codec = |e: pad_config::CodecError| Error::from_codec(&e);
-    let cfgerr = |e: pad_config::ConfigError| Error::from_config(&e);
-    match section {
-        SectionRef::Global => {
-            let g: Global =
-                decode_section::<pad_config::GlobalRecord>(bytes).map_err(codec)?.resolve(env.model).map_err(cfgerr)?;
-            g.check_presets(has).map_err(cfgerr)
-        }
-        SectionRef::ProfileMeta(n) => {
-            decode_section::<ProfileMetaRecord>(bytes).map_err(codec)?.resolve(n).map_err(cfgerr).map(|_| ())
-        }
-        SectionRef::Profile(n) => {
-            let p = decode_section::<ProfileRecord>(bytes).map_err(codec)?;
-            let p = p.resolve(Slot::Stored(n), env.model).map_err(cfgerr)?;
-            p.check_presets(SectionId::Profile(n), has).map_err(cfgerr)?;
-            // A rumble code this build does not know is refused on a write
-            // (2026-10-29); a stored one plays Blink.
-            p.check_codes(SectionId::Profile(n)).map_err(cfgerr)
-        }
-        SectionRef::GameSlot => {
-            let p = decode_section::<ProfileRecord>(bytes).map_err(codec)?;
-            let p = p.resolve(Slot::Game, env.model).map_err(cfgerr)?;
-            p.check_presets(SectionId::GameSlot, has).map_err(cfgerr)?;
-            p.check_codes(SectionId::GameSlot).map_err(cfgerr)
-        }
-        SectionRef::LedPreset(n) => {
-            decode_section::<LedPresetRecord>(bytes).map_err(codec)?.resolve(n, env.model).map_err(cfgerr).map(|_| ())
-        }
-        SectionRef::ModelId => {
-            let m = decode_section::<ModelRecord>(bytes).map_err(codec)?;
-            resolve_model(&m, env.board).map_err(cfgerr).map(|_| ())
-        }
-        SectionRef::Model => Err(Error::with_text(Code::BadSection)),
-    }
+    /// A `HostPortReply` (2026-11-06).
+    #[cfg(feature = "host-port")]
+    HostPort(pad_proto::HostPortReply),
 }

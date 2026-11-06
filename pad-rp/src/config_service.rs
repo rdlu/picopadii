@@ -741,6 +741,9 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         // The signer's counts for `SecretStatus` (M6).
         #[cfg(feature = "xsm3")]
         st.svc.set_signer(crate::xsm3::stats());
+        // The host port's record for `HostPort` (M6).
+        #[cfg(feature = "host-port")]
+        st.svc.set_host_port(&crate::host_port::reply());
         st.serve(&mut cfg).await;
         CONFIG.at(at::LIGHTS, 0);
         st.lights(&cfg).await;
