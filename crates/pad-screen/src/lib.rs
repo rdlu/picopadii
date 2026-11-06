@@ -60,8 +60,8 @@ pub use buffer::{Canvas, FrameBuffer, SPLASH_BYTES, StrBuf};
 pub use crash::{CrashLayout, crash_layout, draw_crash_page};
 pub use font::Font;
 pub use game::{
-    Action, Grid, InputSet, LabelError, LabelFont, MAX_ACTIONS, MAX_ON_SCREEN, Place, Placement, Pos, check_labels,
-    flow_font, flow_pos, game_grid, icon_side, label_area, name_scroll, place, short_label_fits,
+    Action, Grid, INPUT_DPAD, InputSet, LabelError, LabelFont, MAX_ACTIONS, MAX_ON_SCREEN, Place, Placement, Pos,
+    check_labels, flow_font, flow_pos, game_grid, icon_side, label_area, name_scroll, place, short_label_fits,
 };
 #[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
 pub use game::{GameData, GameFrame, GameIcon, GameLayout, GameScreen, render_game};

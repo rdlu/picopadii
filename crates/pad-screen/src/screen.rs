@@ -13,6 +13,7 @@ use pad_core::{Dpad, DpadMode, SocdMode};
 
 use crate::buffer::{Canvas, StrBuf, hline};
 use crate::font::ARROWS;
+use crate::game::{Action, INPUT_DPAD};
 use crate::history::{CAPACITY, Entry, History};
 use crate::icons::{self, BARS_W, BarIcon, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED_BAR};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, Pill, Pills, ROOMY, Shape, ShapeSet};
@@ -151,6 +152,14 @@ pub fn key_mask(model: &Model, gpio_mask: u64) -> u32 {
         }
     }
     mask
+}
+
+/// The history's text of an input that gives one of `labels`' actions:
+/// its long label, else its short label. `None` for an input with no
+/// action, or an action with no label (design §6.8.8).
+pub(crate) fn action_label<'a>(labels: &[Action<'a>], input: u8) -> Option<&'a str> {
+    let a = labels.iter().find(|a| a.input == Some(input))?;
+    [a.long, a.short].into_iter().find(|t| !t.is_empty())
 }
 
 /// The arrow of a direction, after SOCD. Opposing directions on an
@@ -387,8 +396,14 @@ impl MainScreen {
     /// The text of a history entry: the arrow, then the input names,
     /// joined with `+`.
     pub fn entry_text(&self, e: &Entry) -> StrBuf<TEXT_MAX> {
+        self.entry_text_labelled(e, &[])
+    }
+
+    /// [`entry_text`](Self::entry_text) with a game profile's actions:
+    /// an input that gives an action shows its label ([`action_label`]).
+    pub(crate) fn entry_text_labelled(&self, e: &Entry, labels: &[Action]) -> StrBuf<TEXT_MAX> {
         let mut s = StrBuf::new();
-        self.entry_pieces(e, |p| s.push_str(p));
+        self.entry_pieces(e, labels, |p| s.push_str(p));
         s
     }
 
@@ -396,11 +411,28 @@ impl MainScreen {
     /// arrow, the input names and the `+` between them. Together they are
     /// [`entry_text`](Self::entry_text) when it is not cut. No string is
     /// put together: the history line measures and draws the pieces.
-    fn entry_pieces(&self, e: &Entry, mut f: impl FnMut(&str)) {
+    ///
+    /// With a game profile's `labels` (design §6.8.8): an input that
+    /// gives an action shows the action's label in place of its name. A
+    /// direction shows its label in place of the arrow; a diagonal shows
+    /// the labels of its two directions when both have one, else the
+    /// arrow.
+    fn entry_pieces(&self, e: &Entry, labels: &[Action], mut f: impl FnMut(&str)) {
         let mut first = true;
         if let Some(a) = arrow(e.dpad) {
-            f(a.encode_utf8(&mut [0; 4]));
-            first = false;
+            let dirs = || (0..4u8).filter(|d| e.dpad.0 >> d & 1 == 1);
+            if !labels.is_empty() && dirs().all(|d| action_label(labels, INPUT_DPAD + d).is_some()) {
+                for d in dirs() {
+                    if !first {
+                        f("+");
+                    }
+                    f(action_label(labels, INPUT_DPAD + d).unwrap_or(""));
+                    first = false;
+                }
+            } else {
+                f(a.encode_utf8(&mut [0; 4]));
+                first = false;
+            }
         }
         let table = self.names.table();
         let mut bits = e.inputs;
@@ -409,10 +441,13 @@ impl MainScreen {
             if bits & 1 == 1 {
                 // A table's name as it is, when `input_name` would not cut it.
                 let named = table.map(|t| t.get(bit).copied().unwrap_or(""));
+                // Bits 0 to 31: the input numbers of the buttons.
+                let label = u8::try_from(bit).ok().and_then(|b| action_label(labels, b));
                 let key;
-                let name = match named {
-                    Some(n) if n.len() <= NAME_MAX => n,
-                    _ => {
+                let name = match (label, named) {
+                    (Some(l), _) => l,
+                    (None, Some(n)) if n.len() <= NAME_MAX => n,
+                    (None, _) => {
                         key = self.input_name(bit);
                         key.as_str()
                     }
@@ -433,20 +468,20 @@ impl MainScreen {
     /// Calls `f` with the entry's text: in pieces, or whole when
     /// [`entry_text`](Self::entry_text) cuts it (`cut`, from
     /// [`measure`](Self::measure)).
-    fn with_entry_text(&self, e: &Entry, cut: bool, mut f: impl FnMut(&str)) {
+    fn with_entry_text(&self, e: &Entry, labels: &[Action], cut: bool, mut f: impl FnMut(&str)) {
         if cut {
-            f(self.entry_text(e).as_str());
+            f(self.entry_text_labelled(e, labels).as_str());
         } else {
-            self.entry_pieces(e, f);
+            self.entry_pieces(e, labels, f);
         }
     }
 
     /// An entry's width, whether its text is cut, and the ink of its
     /// text from the pen ([`Font::ink_x`]), in one pass over its pieces.
-    fn measure(&self, e: &Entry, times: &Mark) -> Measure {
+    fn measure(&self, e: &Entry, labels: &[Action], times: &Mark) -> Measure {
         let font = self.theme.small;
         let (mut len, mut pen, mut ink) = (0, 0, None::<(i32, i32)>);
-        self.entry_pieces(e, |p| {
+        self.entry_pieces(e, labels, |p| {
             len += p.len();
             let (span, advance) = font.ink_x_width(p);
             if let Some((a, b)) = span {
@@ -457,7 +492,7 @@ impl MainScreen {
         });
         let cut = len > TEXT_MAX;
         if cut {
-            (ink, pen) = font.ink_x_width(self.entry_text(e).as_str());
+            (ink, pen) = font.ink_x_width(self.entry_text_labelled(e, labels).as_str());
         }
         let count = self.entry_count(e).map_or(0, |c| times.w + 2 + font.width(c.as_str()));
         Measure { width: pen + count, cut, ink }
@@ -478,7 +513,7 @@ impl MainScreen {
     /// The pen advance of an entry: its text, then for a turbo entry the
     /// × and the count.
     pub fn entry_width(&self, e: &Entry) -> i32 {
-        self.measure(e, times(self.theme.small)).width
+        self.measure(e, &[], times(self.theme.small)).width
     }
 
     fn compute_layout(&self) -> Layout {
@@ -796,6 +831,20 @@ impl MainScreen {
         mark: HeldMark,
         bottom: i32,
     ) -> Result<(), D::Error> {
+        self.draw_history_labelled(target, history, mark, bottom, &[])
+    }
+
+    /// [`draw_history`](Self::draw_history) with a game profile's
+    /// actions: the game screen's history (design §6.8.8). An input that
+    /// gives an action shows its label ([`action_label`]).
+    pub(crate) fn draw_history_labelled<D: Canvas>(
+        &self,
+        target: &mut D,
+        history: &History,
+        mark: HeldMark,
+        bottom: i32,
+        labels: &[Action],
+    ) -> Result<(), D::Error> {
         let font = self.theme.small;
         let on = PrimitiveStyle::with_fill(BinaryColor::On);
         let rule = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
@@ -810,7 +859,7 @@ impl MainScreen {
         let cap = font.cap_height();
         let mut measures = [Measure::EMPTY; CAPACITY];
         for (p, e) in measures.iter_mut().zip(entries) {
-            *p = self.measure(e, times);
+            *p = self.measure(e, labels, times);
         }
 
         // The newest entries that fit, from x = 2.
@@ -871,7 +920,7 @@ impl MainScreen {
                 }
             };
             let mut end = Ok(x);
-            self.with_entry_text(e, m.cut, |p| {
+            self.with_entry_text(e, labels, m.cut, |p| {
                 if let Ok(pen) = end {
                     end = font.draw(target, p, Point::new(pen, baseline), color);
                 }

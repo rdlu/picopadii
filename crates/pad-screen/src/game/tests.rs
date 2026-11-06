@@ -346,10 +346,11 @@ mod drawing {
                         font: Some(font),
                         actions: &actions,
                     };
-                    let none = GameData { actions: &[], font: None, ..data };
                     let frame = GameFrame { mode: "XIn++", pressed: &InputSet::EMPTY, history: &h, name_ms: 0 };
+                    // The chrome: the bar, and the history with the labels.
                     let mut chrome = FrameBuffer::new();
-                    s.draw(&mut chrome, &none, &place(None, &[]).unwrap(), &frame).unwrap();
+                    s.draw_bar(&mut chrome, &data, &frame).unwrap();
+                    s.draw_history(&mut chrome, &h, &actions).unwrap();
                     let chrome = lit(&chrome);
                     for pressed in [InputSet::EMPTY, InputSet([u32::MAX; 8])] {
                         let mut fb = FrameBuffer::new();
@@ -537,5 +538,57 @@ mod drawing {
                 }
             }
         }
+    }
+
+    /// The history shows the labels of the actions (step 4): the long
+    /// label, else the short one; a history-only action's too. An input
+    /// with no action keeps its name; a diagonal shows the arrow unless
+    /// both directions have a label.
+    #[test]
+    fn the_history_shows_the_labels() {
+        let theme = **crate::themes::by_id("modern-b").as_ref().unwrap();
+        let s = GameScreen::new(&BOARD, &S16, theme, Names::Platform(Platform::Xbox));
+        let actions = [
+            Action { long: "Jump", ..act(Some(0), Place::Flow, "JUMP") },
+            Action { long: "", ..act(Some(1), Place::Flow, "ATK") },
+            Action { long: "Map", ..act(Some(9), Place::HistoryOnly, "") },
+            Action { long: "Look down", ..act(Some(INPUT_DPAD + 1), Place::HistoryOnly, "") },
+        ];
+        let mut h = History::default();
+        let dr = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
+        for (t, d, b) in [
+            (0, Dpad::DOWN, Buttons::NONE),
+            (100, Dpad::NONE, Buttons::NONE),
+            (200, Dpad::NONE, Buttons(Buttons::SOUTH.0 | Buttons::TL.0)),
+            (300, Dpad::NONE, Buttons::NONE),
+            (400, Dpad::NONE, Buttons::EAST),
+            (500, Dpad::NONE, Buttons::START),
+            (600, dr, Buttons::NONE),
+        ] {
+            h.update(t, d, b);
+        }
+        let texts = |labels: &[Action]| -> Vec<std::string::String> {
+            h.entries()
+                .iter()
+                .map(|e| std::string::String::from(s.main.entry_text_labelled(e, labels).as_str()))
+                .collect()
+        };
+        assert_eq!(texts(&actions), ["Look down", "Jump+LB", "ATK", "Map", "\u{2198}"]);
+        assert_eq!(texts(&[]), ["\u{2193}", "A+LB", "B", "Start", "\u{2198}"], "no labels: the names");
+        let right = Action { long: "Run", ..act(Some(INPUT_DPAD + 3), Place::HistoryOnly, "") };
+        let both = [actions[3], right];
+        assert_eq!(texts(&both)[4], "Look down+Run", "a diagonal with two labels");
+
+        // The band draws them: the game screen's history differs from the
+        // main screen's, and only in the band.
+        let draw = |labels: &[Action]| {
+            let mut fb = FrameBuffer::new();
+            s.draw_history(&mut fb, &h, labels).unwrap();
+            fb
+        };
+        let (named, labelled) = (draw(&[]), draw(&actions));
+        assert!(named != labelled);
+        let top = s.main.layout.hist_top;
+        assert!(lit(&labelled).iter().all(|p| p.1 >= top), "the labels stay in the band");
     }
 }

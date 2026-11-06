@@ -8,7 +8,7 @@ use embedded_graphics::primitives::Rectangle;
 use pad_boards::{Board, Model};
 
 use super::{Action, InputSet, LABEL_AREA, LabelError, LabelFont, Placement, icon_side, name_scroll, place};
-use crate::buffer::{Canvas, FrameBuffer};
+use crate::buffer::{Canvas, Clip, FrameBuffer};
 use crate::font::{ARROWS, Font};
 use crate::history::History;
 use crate::names::Names;
@@ -140,7 +140,7 @@ impl GameScreen {
         target.clear(BinaryColor::Off)?;
         self.draw_bar(target, data, frame)?;
         self.draw_labels(target, data.actions, placement, frame.pressed)?;
-        self.draw_history(target, frame.history)
+        self.draw_history(target, frame.history, data.actions)
     }
 
     /// The bar: the icon at the left, the name, the mode at the right.
@@ -173,7 +173,7 @@ impl GameScreen {
             return Ok(());
         }
         let room = Rectangle::with_corners(Point::new(name_x, 0), Point::new(cut - 1, l.bar_rows - 1));
-        let mut clipped = target.clipped(&room);
+        let mut clipped = Clip::new(target, room);
         theme.bar.draw(&mut clipped, data.name, Point::new(name_x - shift, l.bar_baseline), color)?;
         Ok(())
     }
@@ -209,11 +209,18 @@ impl GameScreen {
         Ok(())
     }
 
-    /// The history band at the bottom, as on the main screen: the input
-    /// names. Step 4 of the build (design §6.8.8) shows the long labels
-    /// here: this is the one place to change.
-    pub fn draw_history<D: Canvas>(&self, target: &mut D, history: &History) -> Result<(), D::Error> {
-        self.main.draw_history(target, history, self.main.theme.held, HEIGHT)
+    /// The history band at the bottom, as on the main screen, with the
+    /// profile's labels (design §6.8.8, step 4): an input that gives an
+    /// action shows its long label (else its short label), a
+    /// history-only action's too. The other inputs keep their names. A
+    /// direction with an action shows its label in place of the arrow.
+    pub fn draw_history<D: Canvas>(
+        &self,
+        target: &mut D,
+        history: &History,
+        actions: &[Action],
+    ) -> Result<(), D::Error> {
+        self.main.draw_history_labelled(target, history, self.main.theme.held, HEIGHT, actions)
     }
 }
 

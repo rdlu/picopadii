@@ -55,8 +55,82 @@ pub trait Canvas: DrawTarget<Color = BinaryColor> {
 }
 
 /// A target clipped to a rectangle (`DrawTargetExt::clipped`): the
-/// default methods, pixel by pixel. The game screen cuts its name with it.
+/// default methods, pixel by pixel.
 impl<T: Canvas> Canvas for embedded_graphics::draw_target::Clipped<'_, T> {}
+
+/// A [`Canvas`] cut to a rectangle that keeps the target's fast blits:
+/// the columns of [`Canvas::blit_columns`] outside it are left out, and
+/// the bits above or below it masked. The game screen cuts its name with
+/// it (`Clipped` draws pixel by pixel: about 7 µs on the host, 4 times
+/// the main screen's whole draw).
+pub struct Clip<'a, T> {
+    target: &'a mut T,
+    area: Rectangle,
+}
+
+impl<'a, T: Canvas> Clip<'a, T> {
+    pub fn new(target: &'a mut T, area: Rectangle) -> Self {
+        Self { target, area }
+    }
+}
+
+impl<T: Canvas> Dimensions for Clip<'_, T> {
+    fn bounding_box(&self) -> Rectangle {
+        self.area
+    }
+}
+
+impl<T: Canvas> DrawTarget for Clip<'_, T> {
+    type Color = BinaryColor;
+    type Error = T::Error;
+
+    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+        let area = self.area;
+        self.target.draw_iter(pixels.into_iter().filter(|p| area.contains(p.0)))
+    }
+
+    fn fill_solid(&mut self, area: &Rectangle, color: BinaryColor) -> Result<(), Self::Error> {
+        self.target.fill_solid(&area.intersection(&self.area), color)
+    }
+}
+
+impl<T: Canvas> Canvas for Clip<'_, T> {
+    fn blit_columns(
+        &mut self,
+        left: i32,
+        top: i32,
+        height: i32,
+        cols: &[u16],
+        color: BinaryColor,
+    ) -> Result<(), Self::Error> {
+        let Some(bottom_right) = self.area.bottom_right() else { return Ok(()) };
+        let (x0, y0) = (self.area.top_left.x, self.area.top_left.y);
+        // The columns inside the area.
+        let skip = (x0 - left).max(0);
+        let end = (bottom_right.x + 1 - left).min(cols.len() as i32);
+        if skip >= end {
+            return Ok(());
+        }
+        // The rows inside it: bit `y - top` for row `y`.
+        let first = (y0 - top).clamp(0, 16);
+        let last = (bottom_right.y + 1 - top).clamp(0, 16);
+        if first >= last {
+            return Ok(());
+        }
+        let mask = ((1u32 << last) - (1u32 << first)) as u16;
+        let mut cut = [0u16; 16];
+        let mut x = left + skip;
+        // At most 16 columns a call: a glyph is narrower.
+        for chunk in cols[skip as usize..end as usize].chunks(16) {
+            for (c, &col) in cut.iter_mut().zip(chunk) {
+                *c = col & mask;
+            }
+            self.target.blit_columns(x, top, height, &cut[..chunk.len()], color)?;
+            x += chunk.len() as i32;
+        }
+        Ok(())
+    }
+}
 
 /// A one-pixel line on row `y` from `x0` to `x1` (both included, in any
 /// order): the pixels of a 1 px `Line`, drawn as a rectangle, so that

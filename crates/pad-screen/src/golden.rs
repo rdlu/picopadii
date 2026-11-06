@@ -462,3 +462,53 @@ fn bench_main_screen() {
     let update = start.elapsed().as_nanos() as f64 / f64::from(N * 10) / 1000.0;
     std::println!("history update {update:7.3} us");
 }
+
+/// The draw time on the host of the game screen (design §6.8.8): 28
+/// and 9 Tiny8 labels with some pressed, the long history with labels, a
+/// scrolled name; compare it with the main screen's
+/// (`bench_main_screen`). Run it in a release build:
+/// `cargo test --release -p pad-screen bench -- --ignored --nocapture`.
+#[test]
+#[ignore = "a timing, not a check"]
+#[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
+fn bench_game_screen() {
+    use crate::game::{Action, GameData, GameFrame, GameIcon, GameScreen, InputSet, LabelFont, Place, place};
+    use std::time::Instant;
+    const N: u32 = 2000;
+    const SHORT: [&str; 4] = ["JUMP", "ATK", "DASH", "Q@#"];
+    let h = long();
+    let icon = [0xA5u8; 20];
+    let pressed = InputSet::from_mask(0x0F0F);
+    for n in [28u8, 9] {
+        let actions: Vec<Action> = (0..n)
+            .map(|i| Action {
+                input: Some(i),
+                place: Place::Flow,
+                short: SHORT[usize::from(i) % 4],
+                long: "A long label 16c",
+            })
+            .collect();
+        let placed = place(Some(LabelFont::Tiny8), &actions).expect("a valid profile");
+        let data = GameData {
+            name: "A long game name that scrolls",
+            icon: GameIcon { large: Some(&icon), small: None },
+            font: Some(LabelFont::Tiny8),
+            actions: &actions,
+        };
+        let mut fb = FrameBuffer::new();
+        let mut total = 0.0;
+        for t in THEMES {
+            let s = GameScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Xbox));
+            let frame = GameFrame { mode: "Xbox", pressed: &pressed, history: &h, name_ms: 2000 };
+            let start = Instant::now();
+            for _ in 0..N {
+                s.draw(&mut fb, core::hint::black_box(&data), &placed, &frame).expect("infallible");
+                core::hint::black_box(&fb);
+            }
+            let draw = start.elapsed().as_nanos() as f64 / f64::from(N) / 1000.0;
+            total += draw;
+            std::println!("{:10} game draw, {n} labels {draw:7.2} us", t.id);
+        }
+        std::println!("mean       game draw, {n} labels {:7.2} us", total / THEMES.len() as f64);
+    }
+}

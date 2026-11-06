@@ -26,6 +26,11 @@ pub use draw::{
 #[cfg(test)]
 mod tests;
 
+/// The input number of the first D-pad direction (up): a direction's
+/// input is this + its D-pad bit. The history names a direction with
+/// an action by its label (design §6.8.8).
+pub const INPUT_DPAD: u8 = 32;
+
 /// The most actions of a profile: on the screen and in the history only.
 pub const MAX_ACTIONS: usize = 32;
 /// The most actions on the screen (the Tiny8 flow grid, 7 × 4).
@@ -182,7 +187,9 @@ pub enum Place {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Action<'a> {
     /// The input that gives the action: none for an action that never
-    /// shows as pressed. Its numbering comes with the profile data.
+    /// shows as pressed. The profile data's numbering: 0 to 31 a button
+    /// (bit *n* of the history's buttons), [`INPUT_DPAD`] + *d* the
+    /// direction of D-pad bit *d* (up, down, left, right).
     pub input: Option<u8>,
     pub place: Place,
     /// 1 to 4 printable ASCII characters, no small letters. It can be
