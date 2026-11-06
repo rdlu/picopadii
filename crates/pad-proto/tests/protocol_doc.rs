@@ -131,6 +131,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::PutSecret(PutSecret { kind: Some(SecretKind::Xsm3), bytes: &[] }),
         Request::EraseSecret(EraseSecret::default()),
         Request::SecretStatus(SecretStatus::default()),
+        Request::HostPort(HostPort {}),
     ]
 }
 
@@ -288,6 +289,55 @@ fn secret_status_reply() {
         longest_us: Some(0),
     };
     assert_eq!(index_names("## SecretStatusReply"), fields(&full));
+}
+
+#[test]
+fn host_port_reply() {
+    let mut interfaces = List::new();
+    interfaces.push(HostInterface::default()).unwrap();
+    let full = HostPortReply {
+        attached: true,
+        attaches: 0,
+        detaches: 0,
+        enumerated: 0,
+        failures: 0,
+        last_failure: Some(HostFailure::Timeout),
+        speed: Some(HostSpeed::Full),
+        vid: Some(0),
+        pid: Some(0),
+        class: Some(0),
+        subclass: Some(0),
+        protocol: Some(0),
+        bcd_usb: Some(0),
+        max_packet0: Some(0),
+        config_len: Some(0),
+        interfaces,
+        longest_gap_us: Some(0),
+    };
+    assert_eq!(index_names("## HostPortReply"), fields(&full));
+    assert_eq!(index_names("### HostInterface"), fields(&HostInterface::default()));
+}
+
+/// The host port's open codes: the speeds and the failures, with their
+/// names. The next code does not decode (a field reads it as not set).
+#[test]
+fn host_port_codes() {
+    let speeds: Vec<(String, String)> =
+        HostSpeed::ALL.iter().enumerate().map(|(i, s)| (i.to_string(), s.name().to_string())).collect();
+    assert_eq!(index_names("### Host speeds"), speeds);
+    let failures: Vec<(String, String)> =
+        HostFailure::ALL.iter().enumerate().map(|(i, f)| (i.to_string(), f.name().to_string())).collect();
+    assert_eq!(index_names("### Host failures"), failures);
+    for (i, s) in HostSpeed::ALL.iter().enumerate() {
+        assert_eq!(encode(s), encode(&(i as u64)), "{s:?}");
+    }
+    for (i, f) in HostFailure::ALL.iter().enumerate() {
+        assert_eq!(encode(f), encode(&(i as u64)), "{f:?}");
+    }
+    let next = HostFailure::ALL.len() as u64;
+    assert!(minicbor::decode::<HostFailure>(&encode(&next)).is_err(), "host failure {next}");
+    let next = HostSpeed::ALL.len() as u64;
+    assert!(minicbor::decode::<HostSpeed>(&encode(&next)).is_err(), "host speed {next}");
 }
 
 /// The secret kinds: their codes, names and lengths; the XSM3 parts and

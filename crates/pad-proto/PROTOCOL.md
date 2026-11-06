@@ -146,6 +146,7 @@ token of the error in brackets.
 | 22 | `PutSecret { kind, bytes }` | `Done` | submit | |
 | 23 | `EraseSecret { kind }` | `Done` | submit | |
 | 24 | `SecretStatus { kind }` | `SecretStatusReply` | submit | |
+| 25 | `HostPort {}` | `HostPortReply` | submit | |
 
 Notes on the requests:
 
@@ -199,6 +200,11 @@ Notes on the requests:
   fails with `207`, of a wrong length with `209`. `EraseSecret` of a
   secret that the pad does not have is not an error. A build without a
   signer does not list the capability and answers `500`.
+- **The host port** (2026-11-06, capability `HostPort`): what the
+  pad saw on its USB host port since the boot. Read only. The device
+  fields are of the last device that was attached: they stay after a
+  detach, until the next attach. A build without the host port does not
+  list the capability and answers `500`.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
   A preset's hash is the CRC-32 of its section bytes. A host stores the
   pad's hash and never computes one.
@@ -323,6 +329,64 @@ of the key file that `padctl xsm3 load` reads.
 `mac` on the init step is also what wrong key material gives: the
 signer cannot tell a bad challenge from a wrong secret.
 
+## HostPortReply
+
+The counts are since the boot. A device field that is not set: no
+device since the boot, or the enumeration stopped before it.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `attached` | `bool` | A device is on the port now. |
+| 1 | `attaches` | `u32` | The attaches. |
+| 2 | `detaches` | `u32` | The detaches. |
+| 3 | `enumerated` | `u32` | The attaches that enumerated: the device and configuration descriptors read, the configuration set. |
+| 4 | `failures` | `u32` | The attaches that did not enumerate. |
+| 5 | `last_failure` | host-failure, optional | The reason of the last failure. Not set: no failure. |
+| 6 | `speed` | host-speed, optional | The device's speed. |
+| 7 | `vid` | `u16`, optional | `idVendor`. |
+| 8 | `pid` | `u16`, optional | `idProduct`. |
+| 9 | `class` | `u8`, optional | `bDeviceClass`. |
+| 10 | `subclass` | `u8`, optional | `bDeviceSubClass`. |
+| 11 | `protocol` | `u8`, optional | `bDeviceProtocol`. |
+| 12 | `bcd_usb` | `u16`, optional | `bcdUSB`. |
+| 13 | `max_packet0` | `u8`, optional | `bMaxPacketSize0`. |
+| 14 | `config_len` | `u16`, optional | `wTotalLength` of the configuration descriptor. |
+| 15 | `interfaces` | `[HostInterface]` | At most 8, alternate setting 0, in the descriptor's order. Empty: no configuration descriptor yet. |
+| 16 | `longest_gap_us` | `u32`, optional | The longest time in µs between two keep-alive ticks of the host task since the boot. A full-speed device wants one each 1 ms; with none for 3 ms it suspends. Not set: no tick yet. |
+
+### HostInterface
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `number` | `u8` | `bInterfaceNumber`. |
+| 1 | `class` | `u8` | `bInterfaceClass`. |
+| 2 | `subclass` | `u8` | `bInterfaceSubClass`. |
+| 3 | `protocol` | `u8` | `bInterfaceProtocol`. |
+
+### Host speeds
+
+An open code.
+
+| Code | Name |
+|---|---|
+| 0 | `low` |
+| 1 | `full` |
+
+### Host failures
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `timeout` | The device did not answer in time, or not after the retries. |
+| 1 | `stall` | The device stalled a request. |
+| 2 | `bad-packet` | A packet with a bad CRC, a wrong data toggle or too much data. |
+| 3 | `disconnected` | The device went away during the enumeration. |
+| 4 | `bad-descriptor` | A descriptor that does not parse. |
+| 5 | `too-large` | The configuration descriptor is longer than the pad's buffer. |
+| 6 | `no-pipe` | No free address or pipe on the pad's side. |
+| 7 | `other` | Any other error of the USB host stack. |
+
 ## Done
 
 The reply to IDs 7–19, 22 and 23. A field is set only when it means something.
@@ -417,6 +481,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 13 | `LedPresets` | Section `[6, n]`, `ClearLedPreset`, `ListLedPresets`. |
 | 14 | `Choices` | `ListChoices`. |
 | 15 | `Secrets` | `PutSecret`, `EraseSecret`, `SecretStatus`. |
+| 16 | `HostPort` | `HostPort`. |
 
 ## Events
 

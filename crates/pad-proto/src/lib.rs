@@ -16,6 +16,7 @@
 //! - [`choices`]: the choice lists that `ListChoices` answers.
 //! - [`reader`]: a host joins the parts of a section.
 //! - [`secret`]: the secrets that a local signer needs (write only).
+//! - [`host`]: the host port's record (read only).
 //!
 //! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
 //! code enums that messages carry, so a host needs one dependency.
@@ -38,6 +39,7 @@ pub mod envelope;
 pub mod ep0;
 pub mod error;
 pub mod frame;
+pub mod host;
 pub mod ignored;
 pub mod list;
 pub mod model;
@@ -50,6 +52,7 @@ pub mod usb;
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};
+pub use host::{HostFailure, HostInterface, HostPort, HostPortReply, HostSpeed};
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;

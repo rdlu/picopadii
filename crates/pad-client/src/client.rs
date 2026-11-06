@@ -32,6 +32,7 @@ use crate::transport::{Ep0, TransportError};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
+use pad_proto::host::{HostPort, HostPortReply};
 use pad_proto::msg::{
     Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, FactoryReset,
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
@@ -636,6 +637,19 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::SecretStatus(r))) => Ok(r),
             other => Err(unexpected("SecretStatus", &other)),
+        }
+    }
+
+    /// `HostPort {}` (2026-11-06): what the pad saw on its USB host port
+    /// since the boot. Read only.
+    pub fn host_port(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<HostPortReply, ClientError> {
+        if !info.has(Cap::HostPort) {
+            return Err(ClientError::NoCap(Cap::HostPort));
+        }
+        let f = self.call(info.token, seq, &Request::HostPort(HostPort {}))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::HostPort(r))) => Ok(r),
+            other => Err(unexpected("HostPort", &other)),
         }
     }
 

@@ -502,10 +502,12 @@ pub enum Cap {
     /// `PutSecret`, `EraseSecret`, `SecretStatus` (2026-11-04): a build
     /// with a local signer.
     Secrets = 15,
+    /// `HostPort` (2026-11-06): a build with the host port.
+    HostPort = 16,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 16] = [
+    pub const ALL: [Cap; 17] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -522,6 +524,7 @@ impl Cap {
         Self::LedPresets,
         Self::Choices,
         Self::Secrets,
+        Self::HostPort,
     ];
 }
 

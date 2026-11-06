@@ -571,3 +571,21 @@ fn secrets_use_the_golden_messages() {
     assert!(matches!(c.erase_secret(&old, &mut seq, SecretKind::Xsm3), Err(ClientError::NoCap(Cap::Secrets))));
     assert!(matches!(c.secret_status(&old, &mut seq, SecretKind::Xsm3), Err(ClientError::NoCap(Cap::Secrets))));
 }
+
+/// The host port (2026-11-06): `HostPort` sends the golden request and
+/// reads the golden reply; no request without the capability.
+#[test]
+fn host_port_uses_the_golden_messages() {
+    let i = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("25-host-port.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(50);
+    let r = c.host_port(&i, &mut seq).unwrap();
+    assert!(r.attached);
+    assert_eq!((r.vid, r.pid), (Some(0x045E), Some(0x028E)));
+    assert_eq!(r.interfaces.len(), 4);
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 50), &fixture("25-host-port.req.cbor")));
+    let old = info();
+    assert!(!old.has(Cap::HostPort));
+    assert!(matches!(c.host_port(&old, &mut seq), Err(ClientError::NoCap(Cap::HostPort))));
+}

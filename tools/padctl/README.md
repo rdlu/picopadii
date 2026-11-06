@@ -27,6 +27,7 @@ cargo run -q -p padctl -- factory-reset --yes   # erase the config storage and t
 mise run pad:xsm3-status [FILE]            # padctl xsm3 status: the XSM3 key material's state (only reads)
 mise run pad:xsm3-load FILE                # padctl xsm3 load FILE: the XSM3 key material (the owner's OK)
 mise run pad:xsm3-erase                    # padctl xsm3 erase (the owner's OK)
+mise run pad:host                          # padctl host: what the host port saw (host-port build; only reads)
 ```
 
 ## Status and the mode
@@ -367,6 +368,23 @@ message, the CRC-32); padctl's `tests/secret.rs` checks the status
 text. pad-client's
 `secrets_use_the_golden_messages` sends the three requests against
 pad-proto's fixtures 22 to 24.
+
+## The host port
+
+The host-port build of the firmware (`mise run uf2:host-port`, M6)
+has a USB host on the pad's host port. `padctl host` (`mise run
+pad:host`) shows what it saw since the boot (`HostPort`; only reads):
+
+| Line | What |
+|---|---|
+| `attached` | a device is on the port now |
+| `attaches` | the attaches, how many enumerated and failed, and the detaches |
+| `last error` | why the last enumeration failed: `timeout`, `stall`, `bad-packet`, `disconnected`, `bad-descriptor`, `too-large`, `no-pipe`, `other` |
+| `longest gap` | the longest time between two keep-alive frames; over 3 ms, a full-speed device can suspend |
+| `the device` | the last device: speed, `VID:PID`, class, USB version, EP0 size, the configuration's length, and each interface's class |
+
+The last device stays after a detach, until the next attach. A
+firmware without the host port answers "no host port".
 
 ## The custom LED presets
 

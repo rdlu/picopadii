@@ -71,6 +71,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::PutSecret(_) => "put-secret",
         Request::EraseSecret(_) => "erase-secret",
         Request::SecretStatus(_) => "secret-status",
+        Request::HostPort(_) => "host-port",
     }
 }
 
@@ -86,6 +87,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::ListLedPresets(_) => "led-preset-list",
         Reply::ListChoices(_) => "choice-list",
         Reply::SecretStatus(_) => "secret-status-reply",
+        Reply::HostPort(_) => "host-port-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -119,6 +121,11 @@ pub const TYPES: &[(&str, &str)] = &[
     ("SecretStatus", "secret-status-body"),
     ("SecretStatusReply", "secret-status-reply-body"),
     ("SecretKind", "secret-kind"),
+    ("HostPort", "host-port-body"),
+    ("HostPortReply", "host-port-reply-body"),
+    ("HostInterface", "host-interface"),
+    ("HostSpeed", "host-speed"),
+    ("HostFailure", "host-failure"),
     ("Error", "error-body"),
     ("HelloReply", "hello-reply-body"),
     ("HelloHead", "hello-head-body"),
@@ -240,8 +247,9 @@ pub fn hello_reply() -> HelloReply<'static> {
         token: 0xA1B2_C3D4,
         capabilities: Cap::ALL
             .iter()
-            // Not in the default build: no config identity, no signer.
-            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets))
+            // Not in the default build: no config identity, no signer, no
+            // host port.
+            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort))
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
         build_id: "059fcae+",
         board_uid: [0xE6, 0x61, 0x38, 0x52, 0x83, 0x2F, 0x1A, 0x2B],
@@ -666,6 +674,51 @@ pub fn samples() -> Vec<Sample> {
                 longest_us: None,
             }),
         ),
+    ]);
+    // The host port (2026-11-06): a wired Xbox 360 pad's identity and
+    // interface classes (the S16's XInput capture, pad-identity's
+    // `xinput-s16-gp2040.bin`); a failed attach; no device yet.
+    let mut interfaces = List::new();
+    for (number, subclass, protocol) in [(0, 0x5D, 0x01), (1, 0x5D, 0x03), (2, 0x5D, 0x02), (3, 0xFD, 0x13)] {
+        interfaces.push(HostInterface { number, class: 0xFF, subclass, protocol }).unwrap();
+    }
+    v.extend([
+        req("host-port", Request::HostPort(HostPort {})),
+        rep(
+            "host-port",
+            Reply::HostPort(HostPortReply {
+                attached: true,
+                attaches: 3,
+                detaches: 2,
+                enumerated: 2,
+                failures: 1,
+                last_failure: Some(HostFailure::Timeout),
+                speed: Some(HostSpeed::Full),
+                vid: Some(0x045E),
+                pid: Some(0x028E),
+                class: Some(0xFF),
+                subclass: Some(0xFF),
+                protocol: Some(0xFF),
+                bcd_usb: Some(0x0200),
+                max_packet0: Some(64),
+                config_len: Some(153),
+                interfaces,
+                longest_gap_us: Some(1_180),
+            }),
+        ),
+        rep(
+            "host-port-failed",
+            Reply::HostPort(HostPortReply {
+                attached: true,
+                attaches: 1,
+                failures: 1,
+                last_failure: Some(HostFailure::Stall),
+                speed: Some(HostSpeed::Low),
+                longest_gap_us: Some(1_020),
+                ..HostPortReply::default()
+            }),
+        ),
+        rep("host-port-none", Reply::HostPort(HostPortReply::default())),
     ]);
     v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });
     v.push(Sample { name: "led-preset-s16.cbor".into(), rule: Rule::LedPreset, bytes: preset.to_vec() });

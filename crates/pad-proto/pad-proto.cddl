@@ -29,11 +29,11 @@ request = hello / status / list-profiles / events / input-state /
           clear-profile / set-profile-meta / set-profile /
           clear-game-slot / set-mode / restart / factory-reset /
           clear-led-preset / list-led-presets / list-choices /
-          put-secret / erase-secret / secret-status
+          put-secret / erase-secret / secret-status / host-port
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
-        secret-status-reply / done
+        secret-status-reply / host-port-reply / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -65,6 +65,8 @@ list-choices = [21, list-choices-body]
 put-secret = [22, put-secret-body]
 erase-secret = [23, erase-secret-body]
 secret-status = [24, secret-status-body]
+; The host port (2026-11-06): submit, then collect. Read only.
+host-port = [25, host-port-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -76,6 +78,7 @@ section-data = [6, section-data-body]
 led-preset-list = [20, led-preset-list-body]
 choice-list = [21, choice-list-body]
 secret-status-reply = [24, secret-status-reply-body]
+host-port-reply = [25, host-port-reply-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), and
 ; to 22 (put-secret) and 23 (erase-secret).
 done = [7..19 / 22..23, done-body]
@@ -314,6 +317,40 @@ secret-status-reply-body = {
   5: u32,                     ; refused: challenges refused since the boot
   ? 6: u8,                    ; last_refusal: xsm3 1 checksum, 2 length, 3 mac, 4 no-init
   ? 7: u32,                   ; longest_us: the signer's longest step since the boot
+  extra
+}
+
+; The host port (2026-11-06). Speed and failure are open codes. The
+; device fields are of the last device that was attached.
+host-speed = &(low: 0, full: 1)
+host-failure = &(timeout: 0, stall: 1, bad-packet: 2, disconnected: 3,
+                 bad-descriptor: 4, too-large: 5, no-pipe: 6, other: 7)
+host-port-body = { extra }
+host-interface = {
+  0: u8,                      ; number: bInterfaceNumber
+  1: u8,                      ; class: bInterfaceClass
+  2: u8,                      ; subclass: bInterfaceSubClass
+  3: u8,                      ; protocol: bInterfaceProtocol
+  extra
+}
+host-port-reply-body = {
+  0: bool,                    ; attached: a device is on the port now
+  1: u32,                     ; attaches since the boot
+  2: u32,                     ; detaches since the boot
+  3: u32,                     ; enumerated: the attaches that enumerated
+  4: u32,                     ; failures: the attaches that did not
+  ? 5: host-failure,          ; last_failure
+  ? 6: host-speed,            ; speed
+  ? 7: u16,                   ; vid
+  ? 8: u16,                   ; pid
+  ? 9: u8,                    ; class: bDeviceClass
+  ? 10: u8,                   ; subclass
+  ? 11: u8,                   ; protocol
+  ? 12: u16,                  ; bcd_usb
+  ? 13: u8,                   ; max_packet0
+  ? 14: u16,                  ; config_len: wTotalLength
+  15: [0*8 host-interface],   ; interfaces, alternate setting 0
+  ? 16: u32,                  ; longest_gap_us: between two keep-alive ticks
   extra
 }
 

@@ -28,6 +28,7 @@
 //! padctl xsm3 load FILE     put the XSM3 key material of FILE on the pad (write only)
 //! padctl xsm3 status [FILE] whether the pad has it (its CRC-32; FILE's to compare), the signer's counts
 //! padctl xsm3 erase         remove the XSM3 key material from the pad
+//! padctl host               what the pad saw on its USB host port since the boot (host-port build)
 //! ```
 //!
 //! `backup` and `restore` are the config backup over the channel, not the
@@ -47,7 +48,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, preset, profile, secret, status};
+use padctl::{config_backup, events, game, host, preset, profile, secret, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -122,7 +123,10 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               Never share FILE, a full flash backup or a UF2 with the keys in it
   xsm3 status [FILE]          whether the pad has the key material (its CRC-32; with FILE: the same
                               as FILE's?), and the signer's answers and refusals since the boot
-  xsm3 erase                  remove the XSM3 key material from the pad's flash";
+  xsm3 erase                  remove the XSM3 key material from the pad's flash
+  host                        what the pad saw on its USB host port since the boot: the attaches, the
+                              last error, the last device's ID, class and interfaces (HostPort; only
+                              reads). Needs the host-port build";
 
 struct Found {
     candidate: Candidate,
@@ -625,6 +629,17 @@ fn xsm3_erase(sys: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `host`: the host port's record (the `HostPort` capability).
+fn host_port(sys: &Path) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::HostPort) {
+        return Err("this firmware has no host port (no HostPort capability): flash the host-port build".into());
+    }
+    let r = f.client.host_port(&f.info, &mut seq).map_err(|e| format!("HostPort: {}", global::explain(&e)))?;
+    print!("{}", host::show(&r));
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let mut sys = PathBuf::from(find::SYS_USB);
     let mut wait = Duration::from_secs(5);
@@ -691,6 +706,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["xsm3", "status"] => xsm3_status(&sys, None),
         ["xsm3", "status", file] => xsm3_status(&sys, Some(file)),
         ["xsm3", "erase"] => xsm3_erase(&sys),
+        ["host"] => host_port(&sys),
         _ => Err(USAGE.into()),
     }
 }

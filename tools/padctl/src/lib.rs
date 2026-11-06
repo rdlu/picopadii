@@ -22,6 +22,7 @@
 //! - [`secret`]: the XSM3 key file and the secret's status as text
 //!   (`padctl xsm3`, 2026-11-04).
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
+//! - [`host`]: the host port's record as text (`padctl host`, 2026-11-06).
 //! - [`find`]: the candidates in sysfs by VID:PID, and the inputs of the
 //!   probe policy (the vendor interface; in XInput the serial number
 //!   mark).
@@ -37,6 +38,7 @@ pub mod events;
 pub mod find;
 pub mod game;
 pub mod global;
+pub mod host;
 pub mod key_colours;
 pub mod leds;
 pub mod preset;
