@@ -558,7 +558,7 @@ Also in this round (owner, 2026-11-03, the default build of `82f92f8`):
 find the pad in XInput++ (`1209:0005`); it does now (`48cd635`).
 
 
-## Round 9: the About page (to run)
+## Round 9: the About page (pass)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: the menu has an About page at the end, after
@@ -603,6 +603,15 @@ The manager's step after the owner's steps:
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
 | M2 | Run `mise run pad:get` and `mise run pad:status`. Compare with M1. | The settings are the same. `pad:status`: no unsaved section. | |
+
+Results (2026-11-06, build `b093ec5f82f1`, no flash: the pad had the
+build already). Since round 11 the menu ends with About, then
+Maintenance, so A1 is Up twice.
+
+| Step | Result |
+|---|---|
+| A1 to A9 | Pass (the owner: "all ok"). |
+| M2 | The settings are the same, except the theme: arcade in RAM, not saved (the flash has modern-b). A9 set the theme back to a different theme; the page reported the unsaved change as it must. Not a bug. |
 
 ## Round 10: the binary info of a UF2 file (pass)
 
