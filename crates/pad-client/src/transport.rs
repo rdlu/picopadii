@@ -67,7 +67,12 @@ pub trait Ep0 {
     /// A vendor OUT request with `data` (`setup.length` is its length).
     fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), TransportError>;
     /// Wait a moment before asking again (a Pending reply, `300 Busy`).
+    ///
+    /// On `wasm32` the default does not wait: a browser has no
+    /// `thread::sleep` (it panics). A web host overrides it, for example
+    /// with `Atomics.wait` in a Web Worker.
     fn pause(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }

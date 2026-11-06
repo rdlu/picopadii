@@ -148,6 +148,10 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
         if thumb:
             cmd = ["cargo", "build", "-q", *(f"-p{p}" for p in thumb), "--target", "thumbv6m-none-eabi"]
             steps.append(("no_std build", cmd, ROOT))
+        if "pad-client" in affected:
+            # gamepadii's web page runs pad-client in a browser (M8).
+            cmd = ["cargo", "clippy", "-q", "-ppad-client", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
+            steps.append(("wasm32 build", cmd, ROOT))
     if firmware:
         steps.append(("firmware rustfmt", ["cargo", "fmt", "--check"], FIRMWARE))
         steps.append(("firmware clippy", ["cargo", "clippy", "--release", "--", "-D", "warnings"], FIRMWARE))

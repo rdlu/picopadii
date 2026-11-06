@@ -46,7 +46,7 @@ From the Chromium source (`main`, 2026-11-05) and the WebUSB spec:
 
 | Part | What it covers | Status |
 |---|---|---|
-| A | **pad-client on wasm32.** `random_u16()` reads `SystemTime`, which panics on `wasm32-unknown-unknown`. The caller gives the nonce, or a wasm32 form has no clock. gamepadii's pin does not need to move for it (gamepadii has its own nonce). | To do |
+| A | **pad-client on wasm32.** `random_u16()` reads `SystemTime`, which panics on `wasm32-unknown-unknown`. The caller gives the nonce, or a wasm32 form has no clock. gamepadii's pin does not need to move for it (gamepadii has its own nonce). | Done 2026-11-05: on `wasm32`, `random_u16` does not exist (a web host gives its own nonce to `hello`), and the default `pause` does not wait. The gates build pad-client for `wasm32-unknown-unknown` (`check:changed`, `check`). |
 | B | **The landing page** (owner decision): the WebUSB platform capability with `iLandingPage` in the modes with a WinUSB function, so Chrome shows "go to gamepadii.dlu.one" at plug-in. A descriptor change: gamepadii must know. | Owner decision |
 | C | **The config identity as a boot mode** (owner decision; from M4): bulk endpoints and WinUSB for the whole device. The page does not need it. It is the way for an Xbox-mode user on Windows, and for a fast firmware transfer later. | Owner decision |
 | D | **The guide**: a page on the web page: Chrome only, the modes that work on each system, the udev rule on Linux. A milestone is done only when the guides cover it (roadmap, M5). | To do |

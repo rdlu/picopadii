@@ -684,6 +684,12 @@ pub fn mode_name(m: Option<InputMode>) -> &'static str {
 
 /// A random u16 from the std hasher's keys (no dependency): the nonce
 /// and the first seq.
+///
+/// Not on `wasm32`: it reads the system clock, which panics in a browser
+/// (`wasm32-unknown-unknown`), and the hasher's keys there are fixed. A
+/// web host gives its own nonce to [`Client::hello`] (for example from
+/// `crypto.getRandomValues`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn random_u16() -> u16 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
