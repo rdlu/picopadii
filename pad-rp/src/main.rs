@@ -34,6 +34,8 @@ mod handoff;
 mod host_port;
 #[cfg(feature = "host-port")]
 mod host_record;
+mod image_sector;
+mod images;
 mod layer;
 mod lights;
 mod lights_input;
@@ -113,6 +115,8 @@ async fn main(spawner: Spawner) {
     // with nothing else running yet. Empty or broken sections are the
     // factory default (the M1 compiled profile).
     let mut store = storage::open(p.FLASH).await;
+    // The image region's valid bits (configuration §7.2.1): XIP reads only.
+    images::scan();
     // A restart from the system layer or the channel: its mode, profile,
     // unsaved changes and game slot.
     let handoff = restart::pending();

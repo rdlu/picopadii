@@ -502,7 +502,8 @@ that is not saved is gone after a restart, and the game slot then drops
   exported over the channel.
 
 **The region.** The last 64 KB of the flash, as the memory layout's
-`STORAGE` region (the image ends below it; the linker and a build-time
+`STORAGE` region (the image region of §7.2.1 is right below it, and the
+firmware image ends below that; the linker and a build-time
 check in `storage.rs` hold the layout and `pad-store` to the same
 range):
 
@@ -673,6 +674,109 @@ default is the compiled profile; host tests hold them equal).
 - Key `0xFFFE` stays reserved for the `storage-test` counter; the
   schema's keys are `u8`.
 
+#### 7.2.1 The image region (built 2026-11-06, not tested on the S16)
+
+The game screen's images (screen §6.8.8) are not in the settings map.
+Each profile slot has one 4 KB sector in a 64 KB region right below the
+settings storage: the **image region**
+(`pad-rp/src/image_sector.rs`, `pad-rp/src/images.rs`; decisions
+2026-11-06).
+
+The flash map:
+
+| Range (RP2040, 2 MB) | Range (RP2350, 4 MB assumed) | Contents |
+|---|---|---|
+| `0x10000000`–`0x101E0000` | `0x10000000`–`0x103E0000` | the firmware image (the memory layout's `FLASH`) |
+| `0x101E0000`–`0x101F0000` | `0x103E0000`–`0x103F0000` | the image region (`IMAGES`): slot *n* at `+ n × 4 KB` |
+| `0x101F0000`–`0x10200000` | `0x103F0000`–`0x10400000` | the settings storage (`STORAGE`, §7.2) |
+
+Nothing links into `IMAGES` or `STORAGE`. The linker stops an image that
+reaches `IMAGES`, and `build.rs` checks both regions against the code's
+constants. So a UF2 (made from the image's loaded sections only) never
+writes them, and a UF2 update keeps the images. The full-flash backup
+(`mise run pad:backup`, `picotool save -a`) includes the region, and
+`pad:restore` writes it back.
+
+**The sector.** A header, then three opaque parts at fixed places. The
+firmware does not read the parts; the wire sections (`labels[n]`,
+`screen[n]`, `splash[n]`, step 3) give them their meaning.
+
+| Bytes | Field |
+|---|---|
+| 0–3 | magic `"PIMG"` |
+| 4 | version (1) |
+| 5 | 0 |
+| 6–7 | the labels' length (at most 1024) |
+| 8–9 | the screen part's length (at most 320) |
+| 10–11 | the splash's length (0, none, or 1024) |
+| 12–15 | CRC-32 of bytes 0–11 and the three parts at their lengths |
+| 16–1039 | the labels |
+| 1040–1359 | the screen part |
+| 1360–2383 | the splash |
+
+The screen part is at most 320 bytes: the 10 × 10 icon (20 bytes), the
+8 × 8 icon (8 bytes) and the 64 × 32 zen logo (256 bytes) are 284 bytes,
+and 36 bytes stay free for a format byte and flags of step 3. The
+sector uses 2384 bytes; the rest stays erased.
+
+A sector with a bad magic, version, length or CRC has **no images**:
+the erased flash, the GP2040-CE leftovers in this area (no format is
+necessary), and a write that a power cut stopped. A clear erases the
+sector only. No generation counter: a slot has one sector, and the old
+images go at the erase.
+
+**The write.** Core 1's config service calls `images::write(slot,
+parts)`. It computes the header (the CRC is outside any lock), copies
+the parts into a static buffer of 10 pages (one short lock for each
+page), and hands the request to core 0's storage task through the
+storage's one-request slot (§9.4). The task erases the sector (one
+flash step), then programs each page that holds data, page 0 (the
+header) last (at most 10 steps). Each step is one call of the
+one-step flash, with a yield after it: the input loop runs between two
+steps. The worst input pause is one sector erase (about 45 ms; the
+W25Q16JV maximum is 400 ms), as for a settings save. A whole write is
+about 50 ms. A power cut before the last program leaves no images; a
+cut in it leaves a header that fails its CRC (or, with labels shorter
+than 112 bytes, the whole new images). Empty parts are a clear.
+
+**The read.** `images::read(slot)` gives the three parts as slices of
+the memory-mapped flash, with no copy and no flash step. The CRC is
+checked once for each slot: at boot (`images::scan`, before the input
+task, at most 16 × 2.4 KB of CRC, about 5 ms) and by core 0 after each
+write (one page of CRC, then a yield). A valid bit in RAM keeps the
+result. Before an erase, core 0 clears the slot's bit and moves
+`images::generation`; after the write it moves it again. A reader
+checks `SlotImages::is_current()` after its draw, and draws again when
+it is false. A reader does not keep the slices across an await.
+
+**The factory reset** (the channel's `FactoryReset` and the menu's
+entry, both through `storage::format`) erases the settings region, then
+the image region: 16 more sector erases, one step each (about 0.7 s
+more).
+
+**The API for steps 3 and 4** (`pad-rp/src/images.rs`):
+
+| Call | Where | Does |
+|---|---|---|
+| `read(slot) -> Option<SlotImages>` | any core | the parts: `labels()`, `screen()`, `splash()` (`Option`), `parts()`, `is_current()` |
+| `write(slot, Parts).await` | core 1 | the new images (`Error::TooLong`, `Busy`, `Slot`, `Flash`) |
+| `clear(slot).await` | core 1 | no images (one erase) |
+| `generation()` | any core | moves at each change of a sector |
+
+The parts given to `write` can be slices from `read`, of the same slot
+too: the copy is done before the erase. The game slot's images stay in
+RAM (decisions 2026-11-06); they are not in this region.
+
+**The host tests** (`pad-rp/host-tests/tests/images.rs`, on pad-store's
+mock flash): the header bytes against a CRC-32 written bit by bit from
+the spec; parts too long; erased, zero and foreign sectors; each field
+of the header damaged; every part size from empty to the maximum; the
+write's steps (1 erase and at most 10 programs; pages of 0xFF are not
+programmed); a power cut at every step of a write, four ways (the slot
+reads as its old images only when the erase did not start, else as
+none or the new ones; the other slots keep theirs); a clear; the
+factory reset (16 erases, every slot empty).
+
 ### 7.3 Import from GP2040-CE
 
 Decided 2026-10-25: **no import tool, and no protobuf in the firmware.**
@@ -782,7 +886,8 @@ BOOTSEL hotkey do not change.
 The factory reset is on the control channel: `FactoryReset` with its
 confirm token (control channel §8.10), which `padctl factory-reset --yes` and
 gamepadii send. It erases the config storage, the XSM3 key material
-too, and the pad restarts with the factory config.
+too, and the image region (§7.2.1), and the pad restarts with the
+factory config.
 
 The full menu has a **Factory reset** entry too (owner, 2026-11-05: "Yes,
 with a hold to confirm"), in the Maintenance list after BOOTSEL. Its page says what the reset

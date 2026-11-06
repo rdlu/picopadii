@@ -120,7 +120,7 @@ pub trait Storage {
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error>;
     async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error>;
     async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error>;
-    /// Erases every value (the factory reset).
+    /// Erases every value and the image region (the factory reset).
     async fn format(&mut self) -> Result<(), pad_store::Error>;
 }
 

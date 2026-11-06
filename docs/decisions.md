@@ -20,6 +20,20 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-06
 
+- **The image region is built** (builder, step 2 of the game screen).
+  64 KB at 0x101E0000 (RP2040) and 0x103E0000 (RP2350); the firmware
+  image is 64 KB smaller. Each slot's sector has a 16-byte header
+  (magic, version, three lengths, CRC-32) and three parts at fixed
+  places: labels (at most 1024 bytes), the screen part (at most 320:
+  the two icons and the zen logo are 284) and the splash (1024 or
+  none). A bad header or CRC means "no images", so the GP2040-CE
+  leftovers need no format. A write is one erase and up to 10 page
+  programs, header last, through the settings storage's task: one
+  flash step at a time, the worst input pause one erase (about 45 ms).
+  The factory reset erases the region too. No wire change: the
+  sections come in step 3. Not tested on the S16: the hardware round
+  is step 5. ([§7.2.1](design/configuration.md#721-the-image-region-built-2026-11-06-not-tested-on-the-s16))
+
 - **The game screen is approved: option F** (owner, the joint session
   with gamepadii, W1.8 and W1.9). The owner: "yes, approved".
   1. The layout: free cells in a grid, the icon in the bar in place of

@@ -1,6 +1,7 @@
 //! Puts the memory layout of the chosen chip where the linker finds it,
-//! and hands the layout's settings storage region to `src/storage.rs`,
-//! which checks it against `pad-store` at build time.
+//! and hands the layout's settings storage region to `src/storage.rs`
+//! and its image region to `src/images.rs`, which check them against
+//! `pad-store` and `src/image_sector.rs` at build time.
 
 use std::{env, fs, path::PathBuf};
 
@@ -10,13 +11,18 @@ fn main() {
     fs::copy(memory, out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
 
-    let (origin, length) = storage_region(&fs::read_to_string(memory).unwrap())
-        .unwrap_or_else(|| panic!("{memory}: no `STORAGE : ORIGIN = 0x…, LENGTH = …K` line"));
-    fs::write(
-        out.join("storage_region.rs"),
-        format!("/// The STORAGE region of {memory}: its address and length.\nconst LINKER_STORAGE: (u32, u32) = ({origin:#x}, {length:#x});\n"),
-    )
-    .unwrap();
+    let layout = fs::read_to_string(memory).unwrap();
+    for (name, file, constant) in
+        [("STORAGE", "storage_region.rs", "LINKER_STORAGE"), ("IMAGES", "images_region.rs", "LINKER_IMAGES")]
+    {
+        let (origin, length) =
+            region(&layout, name).unwrap_or_else(|| panic!("{memory}: no `{name} : ORIGIN = 0x…, LENGTH = …K` line"));
+        fs::write(
+            out.join(file),
+            format!("/// The {name} region of {memory}: its address and length.\nconst {constant}: (u32, u32) = ({origin:#x}, {length:#x});\n"),
+        )
+        .unwrap();
+    }
 
     // The channel's `Hello.build_id`: the git hash, `+` when the tree
     // has changes (`059fcae+`); `unknown` without git.
@@ -42,9 +48,13 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 }
 
-/// `STORAGE : ORIGIN = 0x101F0000, LENGTH = 64K` → (origin, length).
-fn storage_region(memory: &str) -> Option<(u32, u32)> {
-    let line = memory.lines().map(str::trim).find(|l| l.starts_with("STORAGE"))?;
+/// `STORAGE : ORIGIN = 0x101F0000, LENGTH = 64K` → (origin, length), for
+/// the region `name`.
+fn region(memory: &str, name: &str) -> Option<(u32, u32)> {
+    let line = memory
+        .lines()
+        .map(str::trim)
+        .find(|l| l.strip_prefix(name).is_some_and(|rest| rest.trim_start().starts_with(':')))?;
     let (_, rest) = line.split_once("ORIGIN")?;
     let (origin, length) = rest.split_once(',')?;
     let origin = u32::from_str_radix(origin.trim().trim_start_matches('=').trim().strip_prefix("0x")?, 16).ok()?;

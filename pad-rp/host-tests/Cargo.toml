@@ -1,6 +1,6 @@
 [package]
 name = "pad-rp-host-tests"
-description = "Host tests for the pure modules of the firmware (pad-rp/src/board.rs, config.rs, mode.rs, profile.rs, sticks.rs), which pad-rp cannot run itself: it builds only for the thumb targets."
+description = "Host tests for the pure modules of the firmware (pad-rp/src/board.rs, config.rs, image_sector.rs, mode.rs, profile.rs, sticks.rs), which pad-rp cannot run itself: it builds only for the thumb targets."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

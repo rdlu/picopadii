@@ -67,7 +67,9 @@ sectors at once. Since M2 part D, core 1's config service encodes
 the sections and decodes them on a profile switch; core 0's task only
 moves bytes between the flash and the slot, and the input loop resets
 its ticker after each flash step. A save
-happens only when the user or a hotkey asks, never on a timer. During
+happens only when the user or a hotkey asks, never on a timer. The
+image region's writes (configuration §7.2.1, 2026-11-06) use the same
+slot, task and steps: one erase and up to 10 page programs. During
 the PS4/PS5 authentication window, we delay saves as today.
 
 ### 9.5 Pin debounce and the GPIO path

@@ -19,6 +19,8 @@ pub mod front;
 pub mod handoff;
 #[path = "../../src/host_record.rs"]
 pub mod host_record;
+#[path = "../../src/image_sector.rs"]
+pub mod image_sector;
 #[path = "../../src/layer.rs"]
 pub mod layer;
 #[path = "../../src/lights_input.rs"]

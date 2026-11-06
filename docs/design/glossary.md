@@ -167,6 +167,7 @@ weight: 11
 | action label | The name of a game action on the game screen: a short label of 1 to 4 capitals (`JUMP`) and a long label of at most 16 characters (`Dream Nail`) (screen §6.8.8, not built). |
 | label grid | The cells of the game screen for one label font. A cell holds 4 characters, a 1 px pressed box and a 1 px gap. The grid is the same in every theme (screen §6.8.8, not built). |
 | flow (labels) | The rule that places action labels with no cells: the largest label font whose grid has a cell for each action, then the cells in list order, row by row (screen §6.8.8, not built). |
+| image region | 64 KB of flash below the settings storage, one 4 KB sector for each profile slot. A sector keeps the slot's game screen images: the labels, the screen part (the icons and the zen logo) and the splash. A sector with a bad CRC has no images (configuration §7.2.1). |
 
 Words from the gamepadii glossary keep their meaning here: control
 channel, capability, profile, input mode, boot mode, BOOTSEL, UF2, fork,
@@ -195,7 +196,7 @@ alphabetic order.
 | default mode | The global `default_mode`: the input mode for a plug-in with no boot key and a profile with no mode. Factory: Xbox (XInput) (§7.4). |
 | default profile | The global `default_profile`: the profile slot that is active at plug-in. Factory: P1. padctl counts the slots from 0 (§7.1). |
 | default UF2 | `pad-rp-rp2040-m1.uf2`: the firmware for the RP2040 with no test feature. `mise run uf2:default` makes it. |
-| factory reset | The pad erases its config storage and the XSM3 key material, and restarts with the factory config. Two ways: the menu's Factory reset entry in Maintenance (Start held 5 s), or the control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`) (§7.4). |
+| factory reset | The pad erases its config storage, the XSM3 key material and the image region, and restarts with the factory config. Two ways: the menu's Factory reset entry in Maintenance (Start held 5 s), or the control channel's `FactoryReset` with its confirm token (`padctl factory-reset --yes`) (§7.4). |
 | flash backup | A copy of the whole flash, made with picotool in BOOTSEL (`mise run pad:backup`). It holds the firmware, the config and the XSM3 key material. Not a config backup (§8.12). |
 | Fn key | The key that opens the layers and the menu, and toggles turbo (`TURBO` on the S16). It sends nothing to the host (§7.4). |
 | Fn layer | What each key does while the Fn key is held, and the Fn tap: a part of the profile (its `shift` map and `fn_tap`) (§7.4). |

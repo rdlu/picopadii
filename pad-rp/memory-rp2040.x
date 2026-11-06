@@ -1,7 +1,13 @@
 MEMORY {
     BOOT2 : ORIGIN = 0x10000000, LENGTH = 0x100
-    /* The image ends below the settings storage. */
-    FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100 - 64K
+    /* The image ends below the image region. */
+    FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100 - 64K - 64K
+    /* The image region (src/images.rs, src/image_sector.rs): one 4 KB
+       sector of game screen images for each profile slot, right below
+       the settings storage (configuration §7.2.1). Nothing links here,
+       so a UF2 never writes it; build.rs checks it against
+       image_sector::region. */
+    IMAGES : ORIGIN = 0x101E0000, LENGTH = 64K
     /* The settings storage (src/storage.rs, crates/pad-store): the last
        64 KB of the 2 MB flash. It covers the GP2040-CE config at
        0x101F8000, which the first boot formats (configuration §7.3).
@@ -65,11 +71,13 @@ SECTIONS {
 
 ASSERT(__crash_record == 0x20040000, "the crash record moved: update docs/spike-m0.md and tools/crash.py");
 
-/* No code or data lands in the storage: FLASH ends where it starts (the
-   linker stops an image that overflows FLASH), and the image's last
-   section, the .data copy, ends below it. */
-ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(STORAGE), "FLASH must end where the storage starts");
-ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
+/* No code or data lands in the image region or the storage: FLASH ends
+   where the image region starts, the image region ends where the
+   storage starts (the linker stops an image that overflows FLASH), and
+   the image's last section, the .data copy, ends below them. */
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(IMAGES), "FLASH must end where the image region starts");
+ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region must end where the storage starts");
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(IMAGES), "the image reaches into the image region");
 
 /* The end of the image: the binary info's binary end. */
 __flash_binary_end = LOADADDR(.data) + SIZEOF(.data);

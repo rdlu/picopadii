@@ -33,11 +33,17 @@
 //! when the count moves, so after an erase (about 45 ms) it does not run
 //! the missed passes back to back.
 //!
+//! The image region (`images.rs`, configuration §7.2.1) is on the same
+//! flash, so its writes go through the same slot and task: a write is
+//! one erase and up to 10 page programs, each one flash step. A
+//! [`format`] (the factory reset) erases it too.
+//!
 //! Key `0xFFFE` ([`TEST_KEY`]) is the `storage-test` build's counter,
 //! never a schema key: the schema's keys are `u8` (`config::key`). The
 //! secrets are from `0x0100` (`channel::secret::store_key`, the `xsm3`
 //! build), out of the schema's keys too.
 
+use crate::images;
 use core::cell::RefCell;
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -176,8 +182,14 @@ enum Op {
     Load,
     /// Removes the key's value (the channel's `ClearProfile`, saved).
     Remove,
-    /// Erases every value (the channel's `FactoryReset`).
+    /// Erases every value and the image region (the channel's
+    /// `FactoryReset`).
     Format,
+    /// Writes the image buffer to the slot `key`'s images
+    /// (`images::write`).
+    ImageWrite,
+    /// Erases the slot `key`'s images (`images::clear`).
+    ImageClear,
 }
 
 /// The one-request slot. Free when `pending` is false.
@@ -284,10 +296,32 @@ pub async fn remove(key: Key) -> Result<(), pad_store::Error> {
     awaited(Op::Remove, key, &[], &mut []).await.map(|_| ())
 }
 
-/// Erases the whole region (16 sector erases, each one flash step) and
-/// waits for the result.
+/// Erases the whole region and the image region (32 sector erases, each
+/// one flash step) and waits for the result.
 pub async fn format() -> Result<(), pad_store::Error> {
     awaited(Op::Format, 0, &[], &mut []).await.map(|_| ())
+}
+
+/// Writes the image buffer that `images::write` filled to `slot`'s
+/// sector of the image region, and waits for the result.
+pub async fn write_images(slot: usize) -> Result<(), pad_store::Error> {
+    awaited(Op::ImageWrite, image_key(slot), &[], &mut []).await.map(|_| ())
+}
+
+/// Erases `slot`'s sector of the image region and waits for the result.
+pub async fn clear_images(slot: usize) -> Result<(), pad_store::Error> {
+    awaited(Op::ImageClear, image_key(slot), &[], &mut []).await.map(|_| ())
+}
+
+/// The slot in the request's key (not a storage key).
+fn image_key(slot: usize) -> Key {
+    // `images` checks the slot against image_sector::SLOTS (16) first.
+    Key::try_from(slot).unwrap_or(Key::MAX)
+}
+
+/// An image flash step's error, as the store's.
+fn image_result(r: Result<(), Error>) -> Result<Option<usize>, pad_store::Error> {
+    r.map(|()| None).map_err(|_| pad_store::Error::Flash)
 }
 
 /// The flash's unique ID (the channel's `Hello.board_uid`), read at
@@ -353,7 +387,14 @@ pub async fn run(mut store: Store<StepFlash>) {
         let r = match op {
             Op::Load => store.load(key, &mut bytes).await,
             Op::Remove => store.remove(key).await.map(|()| None),
-            Op::Format => store.format().await.map(|()| None),
+            Op::Format => {
+                // Both regions, also when the first fails.
+                let settings = store.format().await;
+                let images = images::run_erase_all(store.flash()).await;
+                settings.and(image_result(images).map(|_| ())).map(|()| None)
+            }
+            Op::ImageWrite => image_result(images::run_write(store.flash(), usize::from(key)).await),
+            Op::ImageClear => image_result(images::run_clear(store.flash(), usize::from(key)).await),
             Op::Save => {
                 let start = Instant::now();
                 let r = store.store(key, &bytes[..len]).await;

@@ -1,6 +1,11 @@
 MEMORY {
-    /* The image ends below the settings storage. */
-    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K - 64K
+    /* The image ends below the image region. */
+    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K - 64K - 64K
+    /* The image region (src/images.rs): one 4 KB sector of game screen
+       images for each profile slot, right below the settings storage
+       (configuration §7.2.1). Nothing links here; build.rs checks it
+       against image_sector::region. */
+    IMAGES : ORIGIN = 0x103E0000, LENGTH = 64K
     /* The settings storage (src/storage.rs, crates/pad-store): the last
        64 KB of the 4 MB that this build assumes. Nothing links here;
        build.rs checks it against pad-store. */
@@ -72,10 +77,12 @@ ASSERT(__crash_record == 0x20080000, "the crash record moved: update docs/spike-
 PROVIDE(start_to_end = __end_block_addr - __start_block_addr);
 PROVIDE(end_to_start = __start_block_addr - __end_block_addr);
 
-/* No code or data lands in the storage (see memory-rp2040.x). */
-ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(STORAGE), "FLASH must end where the storage starts");
-ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
-ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(STORAGE), "the image reaches into the settings storage");
+/* No code or data lands in the image region or the storage (see
+   memory-rp2040.x). */
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(IMAGES), "FLASH must end where the image region starts");
+ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region must end where the storage starts");
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(IMAGES), "the image reaches into the image region");
+ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(IMAGES), "the image reaches into the image region");
 
 /* The end of the image: the binary info's binary end. */
 __flash_binary_end = __end_block_addr + SIZEOF(.end_block);

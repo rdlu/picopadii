@@ -188,8 +188,9 @@ impl Service {
     /// The factory reset: the channel's `FactoryReset` (after its confirm
     /// token) and the menu's entry (owner, 2026-11-05: after a hold of
     /// Start). It formats the storage through core 0's storage task, one
-    /// flash step at a time: every config section, the presets and the
-    /// secrets (the XSM3 key material) go. The caller then resets the
+    /// flash step at a time: every config section, the presets, the
+    /// secrets (the XSM3 key material) and the image region (the game
+    /// screen's images, configuration §7.2.1) go. The caller then resets the
     /// chip with no hand-off ([`After::Reboot`]): the game slot and the
     /// RAM config go too, and the pad boots with the factory config.
     pub async fn factory_reset<S: Storage>(&mut self, storage: &mut S) -> Result<(), pad_store::Error> {
