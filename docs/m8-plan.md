@@ -57,3 +57,21 @@ From the Chromium source (`main`, 2026-11-05) and the WebUSB spec:
 A and D are done. E needs gamepadii's page on a URL the owner can open (a local `mise run gui:web` is enough on Linux;
 Windows needs the page on a host or on the LAN with HTTPS or
 `localhost`, because WebUSB needs a secure context).
+
+## The exit test, round 1 (Linux, 2026-11-05 and 2026-11-06)
+
+The owner opened gamepadii's page (`mise run gui:web`, `localhost:1430`)
+in Chrome on Linux. The S16 ran build `b093ec5f82f1`.
+
+| Step | Mode | What to do | Result |
+|---|---|---|---|
+| 1 | XInput++ | Connect, select the pad | Fail at first: "Unable to claim interface". A gamepadii bug: the page claimed the first vendor-class interface, which is XInput (the `xpad` driver holds it). Fixed in gamepadii `5348e61` and `3ec7f62`. Then pass. |
+| 2 | XInput++ | Open Pad settings | Pass: the page shows the pad's settings. |
+| 3 | XInput++ | Change a setting, Review and write, Write and save | Not done. |
+| 4 | XInput++ | Read again, then reconnect | Not done. |
+| 5 | HID | Steps 1 to 4 | Not done. |
+| 6 | Xbox | Connect | Not offered: gamepadii's page leaves the Xbox mode out of its device filter. |
+
+After the round, `pad:get` showed the same settings as before it. The
+owner stopped the round to fix other gamepadii issues first. The next
+round does steps 3 to 5, then the Windows part.

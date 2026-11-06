@@ -35,6 +35,8 @@ for a console, so it does not matter there.
   XInput++: it is the same Xbox pad for games, and it has the channel.
   Hold <kbd>R1</kbd> while you connect the pad, or see
   [the boot keys](../guide/boot-keys.md).
+- **Xbox on Linux:** WebUSB can open the pad, but gamepadii's page does
+  not offer the Xbox mode yet. Use XInput++ or HID.
 - **Windows** needs no driver install. The pad tells Windows to use its
   WinUSB driver for the channel.
 - **Linux** needs the udev rule, as padctl does: see
