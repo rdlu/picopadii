@@ -165,3 +165,16 @@ splash during a write).
 | R8 | Pass. Slot 5's parts cleared (96 to 148 ms). Backup `s16-config-20261106-203236.cbor`: the same hash `0xa33f67b7`; the files differ only in the build ID (11 bytes). |
 
 The game screen works on the S16. Step 5 is done.
+
+#### gamepadii's first test on the S16 (2026-11-06, build `1394dd5dc591`)
+
+Reported by gamepadii (its docs/gui/implementation.md §9w), with the
+owner present, after a backup:
+
+- `play "Silksong G7"` put the profile and its game screen into the
+  game slot (RAM only).
+- The live preview (`pad screen … --game-slot`) changed one label, from
+  JUMP to HOP, in 0.13 s. The owner saw HOP with no blink and no
+  splash. The owner rule for a game-slot put holds.
+- No stored slot was written. The game slot holds Silksong G7 until a
+  `play --clear` or an unplug.
