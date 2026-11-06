@@ -15,6 +15,8 @@ pub mod channel;
 pub mod config;
 #[path = "../../src/front.rs"]
 pub mod front;
+#[path = "../../src/game_view.rs"]
+pub mod game_view;
 #[path = "../../src/handoff.rs"]
 pub mod handoff;
 #[path = "../../src/host_record.rs"]

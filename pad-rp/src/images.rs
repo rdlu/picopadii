@@ -112,7 +112,6 @@ impl SlotImages {
 
 /// The count of sector changes: one up before an erase, one up after the
 /// write (see the module docs).
-#[allow(dead_code, reason = "the game screen (step 4) redraws when it moves")]
 pub fn generation() -> u32 {
     GENERATION.load(Ordering::Acquire)
 }

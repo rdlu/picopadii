@@ -77,10 +77,9 @@ mod slots;
 pub use events::{Actions, DownActions, RawEdge, Watch, encode_event, push_event};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use hello::{HelloInfo, HelloName, capabilities, hello_message};
-#[allow(unused_imports, reason = "the host tests and vpad use them")]
-pub use images::GameImages;
 #[cfg(not(target_os = "none"))]
 pub use images::RamImages;
+pub use images::{GameImages, hash_of};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use serve::{FrontLock, Served, publish, serve};
 

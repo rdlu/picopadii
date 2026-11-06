@@ -69,7 +69,7 @@ use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle, Text};
 use crate::stall::{CONFIG, config as at};
-use crate::{board, build_info, lights_input, restart, storage, zen};
+use crate::{board, build_info, lights_input, restart, screen, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
@@ -654,6 +654,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
     }
     link::set_actions(channel::Actions::of(st.svc.profile(&cfg), &board::MODEL, running));
     channel::publish(&Shared, st.svc, &cfg, &env, false);
+    screen::game::publish(st.svc.game_active(), st.svc.game_images());
     publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
     let mut watch = Watch::of(st.svc, &cfg, false);
     loop {
@@ -750,6 +751,9 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);
+        // The game slot's images for the game screen, before the snapshot
+        // names the slot: the screen sees both in the same frame.
+        screen::game::publish(st.svc.game_active(), st.svc.game_images());
         publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
         st.publish_hello(&cfg);
         channel::publish(&Shared, st.svc, &cfg, &env, st.layer.is_open());

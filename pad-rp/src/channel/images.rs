@@ -20,23 +20,32 @@
 //! the CRC-32 of its bytes (`ProfileEntry`, `StatusReply`).
 
 use super::{Config, Service, Staged, Storage, err_text, slot_ok};
+use crate::game_view::{action_place, label_font};
 use pad_config::crc::crc32;
-use pad_config::images::{self, ActionPlace, LabelFontCode, MAX_ACTIONS, SPLASH_LEN};
+use pad_config::images::{self, MAX_ACTIONS, SPLASH_LEN};
 use pad_config::{ImagePart, MAX_PROFILES};
 use pad_proto::error::{Code, Error};
 use pad_proto::msg::SectionRef;
-use pad_screen::game::{Action, LabelError, LabelFont, Place, Pos};
+use pad_screen::game::{Action, LabelError};
 
 /// The game slot's three sections, in RAM.
 pub struct GameImages {
     labels: heapless::Vec<u8, { images::MAX_LABELS_LEN }>,
     screen: heapless::Vec<u8, { images::MAX_SCREEN_LEN }>,
     splash: heapless::Vec<u8, SPLASH_LEN>,
+    /// One up at each change: the screen copies the parts when it moves.
+    generation: u32,
 }
 
 impl GameImages {
     pub const fn new() -> Self {
-        Self { labels: heapless::Vec::new(), screen: heapless::Vec::new(), splash: heapless::Vec::new() }
+        Self { labels: heapless::Vec::new(), screen: heapless::Vec::new(), splash: heapless::Vec::new(), generation: 0 }
+    }
+
+    /// The count of changes ([`set`](Self::set), a [`clear`](Self::clear)
+    /// of a part): the game screen redraws from a new copy when it moves.
+    pub fn generation(&self) -> u32 {
+        self.generation
     }
 
     /// The bytes of a part (empty: none).
@@ -50,6 +59,7 @@ impl GameImages {
 
     /// Sets a part; `bytes` passed [`check_image`], so they fit.
     pub fn set(&mut self, part: ImagePart, bytes: &[u8]) -> Result<(), Error> {
+        self.generation = self.generation.wrapping_add(1);
         let r = match part {
             ImagePart::Labels => self.labels.clear_and_copy(bytes),
             ImagePart::Screen => self.screen.clear_and_copy(bytes),
@@ -58,8 +68,21 @@ impl GameImages {
         r.map_err(|()| Error::with_text(Code::BadLength))
     }
 
+    /// Makes this a copy of `other`, its generation too (the screen's
+    /// copy, `screen/game.rs`): in place, with no 2.4 KB temporary.
+    pub fn copy_from(&mut self, other: &GameImages) {
+        // The same capacities: each copy fits.
+        let _ = self.labels.clear_and_copy(&other.labels);
+        let _ = self.screen.clear_and_copy(&other.screen);
+        let _ = self.splash.clear_and_copy(&other.splash);
+        self.generation = other.generation;
+    }
+
     /// No part.
     pub fn clear(&mut self) {
+        if ImagePart::ALL.iter().any(|&p| !self.part(p).is_empty()) {
+            self.generation = self.generation.wrapping_add(1);
+        }
         self.labels.clear();
         self.screen.clear();
         self.splash.clear();
@@ -114,24 +137,6 @@ fn invalid(code: Code, section: SectionRef, rest: core::fmt::Arguments<'_>, text
     Error { text: Some(pad_config::WireText::Ok(t)), path: Some(path(section, rest)), ..Error::new(code) }
 }
 
-/// pad-screen's font of a font code.
-pub const fn label_font(code: LabelFontCode) -> LabelFont {
-    match code {
-        LabelFontCode::Tiny8 => LabelFont::Tiny8,
-        LabelFontCode::Spleen5x8 => LabelFont::Spleen5x8,
-        LabelFontCode::Cozette => LabelFont::Cozette,
-    }
-}
-
-/// pad-screen's place of an action's place.
-pub const fn place(p: ActionPlace) -> Place {
-    match p {
-        ActionPlace::Flow => Place::Flow,
-        ActionPlace::At { x, y } => Place::At(Pos { x, y }),
-        ActionPlace::HistoryOnly => Place::HistoryOnly,
-    }
-}
-
 /// The index of the action that a label error names.
 const fn error_action(e: LabelError) -> Option<u8> {
     match e {
@@ -164,7 +169,7 @@ fn check_labels(section: SectionRef, bytes: &[u8]) -> Result<(), Error> {
             return Err(invalid(Code::Invalid, section, format_args!(".actions[{i}]"), msg));
         };
         // At most MAX_ACTIONS: the decode refuses more.
-        let _ = actions.push(Action { input: a.input, place: place(p), short: a.short, long: a.long });
+        let _ = actions.push(Action { input: a.input, place: action_place(p), short: a.short, long: a.long });
     }
     pad_screen::game::check_labels(font, &actions).map_err(|e| match error_action(e) {
         Some(i) => invalid(Code::Invalid, section, format_args!(".actions[{i}]"), format_args!("{e:?}")),
@@ -274,7 +279,6 @@ impl Service {
     }
 
     /// The game slot's images, for the game screen (step 4).
-    #[allow(dead_code, reason = "the game screen's next step (step 4) reads them")]
     pub fn game_images(&self) -> &GameImages {
         &self.game_images
     }

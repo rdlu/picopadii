@@ -29,6 +29,7 @@ mod config;
 mod config_service;
 mod crash;
 mod front;
+mod game_view;
 mod handoff;
 #[cfg(feature = "host-port")]
 mod host_port;

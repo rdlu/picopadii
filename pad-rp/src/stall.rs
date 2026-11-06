@@ -108,6 +108,9 @@ pub mod oled {
     /// branch `draw-steps-hang`).
     #[allow(dead_code, reason = "for the draw steps of the branch draw-steps-hang")]
     pub const STEP: u8 = 0x11;
+    /// The game screen (design §6.8.8); the sub-part: 0 the screen, 1 the
+    /// splash, 2 the zen logo.
+    pub const GAME: u8 = 0x12;
 }
 
 /// The parts of the lights task.

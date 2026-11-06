@@ -55,12 +55,19 @@
 //! same way after the grace time; the wake sign's banner ("Wake / sent")
 //! lights it for as long as it shows, over any other message.
 //!
+//! A game profile (labels or an icon, design §6.8.8) gets the game
+//! screen in place of the main screen, its zen logo on the zen screen,
+//! and its splash at a profile switch ([`game`], step 4).
+//!
 //! The I2C is async: the driver refills the 16-byte FIFO from its
 //! interrupt, so the lights run between the refills. Only the changed
 //! columns of each page go out, a page in one transfer (a whole page
 //! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
+pub mod game;
+
 use crate::config_service::{self, LayerView};
+use crate::game_view::{self, Source};
 use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, Look, MenuPage};
 use crate::mode::Mode;
@@ -375,16 +382,19 @@ struct Main {
     history: History,
     mode: Mode,
     placed: Option<Placed>,
+    /// The game screen, the zen logo and the splash (design §6.8.8).
+    game: game::Game,
 }
 
 impl Main {
-    fn new(mode: Mode, style: ScreenStyle) -> Self {
+    fn new(mode: Mode, style: ScreenStyle, slot: u8) -> Self {
         Self {
             screen: MainScreen::new(&board::BOARD, &board::MODEL, theme_of(style), names(mode)),
             style,
             history: History::default(),
             mode,
             placed: None,
+            game: game::Game::new(game::Game::source(slot)),
         }
     }
 
@@ -404,6 +414,7 @@ impl Main {
         if style != self.style {
             self.style = style;
             self.screen = MainScreen::new(&board::BOARD, &board::MODEL, theme_of(self.style), names(self.mode));
+            self.game.restyle();
         }
         // What was pressed during the frame, so that a short tap shows.
         let pins = s.pins.0 | u64::from(s.pins_seen);
@@ -415,6 +426,14 @@ impl Main {
             Some(_) => self.history.update_counted(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0), &s.presses),
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
+        // The game screen's inputs: what the history takes (design
+        // §6.8.8). The splash's timing runs in every frame.
+        let pressed = game_view::pressed(Buttons(s.buttons.0 | s.buttons_seen.0), dpad);
+        let source = game::Game::source(s.config.slot);
+        // The splash's and the scroll's time base: in u64, as the u32
+        // milliseconds of the history wrap after 49 days.
+        let game_ms = Instant::now().as_millis();
+        let splash = self.game.splash_frame(game_ms, source, pins);
         // The pad measured 0.7 ms up to here (round 6 of M6).
         embassy_futures::yield_now().await;
         OLED.at(oled::VIEW, 0);
@@ -477,18 +496,65 @@ impl Main {
             turbo: key_mask(model, s.turbo),
             history: &self.history,
         };
+        // The game slot has no name (control channel §8.10).
+        let game_name = match source {
+            Source::Game => game::GAME_NAME,
+            Source::Slot(_) => profile_name,
+        };
+        // The splash at a profile switch, then a game profile's game
+        // screen (design §6.8.8), with no layer page and no zen. In three
+        // parts, with the other tasks between them; each part reads the
+        // image region again, as its slices must not live across an
+        // await. If the data changed between them, the whole screen.
+        let mut game_shown = false;
+        let game_drawn = lv.page.is_none() && zen::shown() == Calm::Normal && {
+            if splash && self.game.draw(fb, source, &game::Look::Splash, &theme, self.mode) {
+                true
+            } else {
+                let name_ms = self.game.name_ms(game_ms, source, game_name);
+                let mode_name = self.mode.name();
+                let history = &self.history;
+                let look = |part| game::Look::Screen {
+                    name: game_name,
+                    mode: mode_name,
+                    pressed: &pressed,
+                    history,
+                    name_ms,
+                    part,
+                };
+                game_shown = self.game.draw(fb, source, &look(game::Part::Top), &theme, self.mode);
+                for part in [game::Part::Labels, game::Part::History] {
+                    if !game_shown {
+                        break;
+                    }
+                    embassy_futures::yield_now().await;
+                    if !self.game.draw(fb, source, &look(part), &theme, self.mode) {
+                        game_shown = self.game.draw(fb, source, &look(game::Part::Whole), &theme, self.mode);
+                        break;
+                    }
+                }
+                game_shown
+            }
+        };
         match lv.page {
             // The zen mode (round 12): only the name and the mode, or
-            // nothing; a layer shows as usual.
+            // nothing; a layer shows as usual. A game profile's zen logo
+            // over the name and the mode (design §6.8.8).
             None if zen::shown() == Calm::Zen => {
                 OLED.at(oled::ZEN, 0);
-                let _ = pad_screen::draw_zen(fb, &theme, &view);
+                let zen_view = View { profile_name: game_name, ..view };
+                if !self.game.draw(fb, source, &game::Look::Zen(&zen_view), &theme, self.mode) {
+                    let _ = pad_screen::draw_zen(fb, &theme, &view);
+                }
             }
             // Off with a banner over it: the banner on a blank screen.
             None if zen::shown() == Calm::Off => {
                 OLED.at(oled::ZEN, 1);
                 let _ = fb.clear(BinaryColor::Off);
             }
+            // The splash at a profile switch, or a game profile's game
+            // screen: drawn above.
+            None if game_drawn => {}
             None => {
                 // In two parts, with the other tasks between them.
                 OLED.at(oled::BODY, 0);
@@ -517,6 +583,10 @@ impl Main {
                 OLED.at(oled::KEYS, 0);
                 Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme, unsaved)
             }
+        }
+        if !game_shown {
+            // The name scrolls from its start when the game screen shows again.
+            self.game.name_reset();
         }
         if let Some(m) = message {
             OLED.at(oled::BANNER, 0);
@@ -1015,7 +1085,8 @@ pub async fn run(
     let mut panel = Panel::new();
     let mut suspended = SuspendView::new();
     let mut fb = FrameBuffer::new();
-    let mut main = Main::new(mode::active(), snapshot::read().config.style);
+    let config = snapshot::read().config;
+    let mut main = Main::new(mode::active(), config.style, config.slot);
     let splash_until = Instant::now() + Duration::from_millis(if crash.is_some() { CRASH_MS } else { SPLASH_MS });
     let mut init = true;
     let mut errors = 0u32;
