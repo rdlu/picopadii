@@ -25,5 +25,6 @@ settings while you play: see
   {{< card link="/advanced/profile-files/" title="Profile files, backup and restore" subtitle="Profiles as files, and a copy of the settings or of the whole flash." icon="archive" >}}
   {{< card link="/advanced/game-slot/" title="The game slot" subtitle="A profile in RAM for one game." icon="puzzle" >}}
   {{< card link="/advanced/key-colours/" title="Key colours and custom LED presets" subtitle="A colour for each key, and your own presets." icon="color-swatch" >}}
+  {{< card link="/advanced/web-page/" title="Settings from a web page" subtitle="WebUSB in Chrome: the systems and the modes that work." icon="globe-alt" >}}
   {{< card link="/advanced/console-details/" title="The console details" subtitle="What each mode reports to the host." icon="chip" >}}
 {{< /cards >}}

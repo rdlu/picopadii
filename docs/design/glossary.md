@@ -121,6 +121,7 @@ weight: 11
 | XInput++ | The input mode with the Xbox 360 gamepad interface and the channel's vendor interface under our own ID (`1209:0005`), for Windows. The plain XInput mode is called Xbox on the pad (§5, §8.11). |
 | composite device | A USB device with class 0 (or `EF/02/01`), more than one interface and one configuration. Windows loads its generic parent driver (usbccgp) and gives each interface its own child device. |
 | compatible ID | A string that Windows uses to find a driver when no INF matches the device's own ID. An MS OS 2.0 set can give one to a device or to one function (`WINUSB`, `XUSB10`). |
+| WinUSB | The generic USB driver of Windows. The pad's MS OS 2.0 descriptors ask Windows to bind it to the channel's vendor interface, with no driver install. Chrome's WebUSB on Windows opens a device only through WinUSB. |
 | WebUSB platform capability | The BOS descriptor that tells a browser that a page can use the device through WebUSB: a vendor code and an optional landing page (the config identity). |
 | stream | Of the Switch Pro: the pad sends full reports without a request, after `80 04` or subcommand `03 30`, until `80 05` (§5). |
 | Switch 2 Pro | The input mode that shows the pad as a Nintendo Switch 2 Pro Controller (`057E:2069`): a HID interface for the reports and a bulk interface for the commands (§5.2). Sw2Pro on the OLED. |

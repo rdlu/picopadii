@@ -47,15 +47,13 @@ From the Chromium source (`main`, 2026-11-05) and the WebUSB spec:
 | Part | What it covers | Status |
 |---|---|---|
 | A | **pad-client on wasm32.** `random_u16()` reads `SystemTime`, which panics on `wasm32-unknown-unknown`. The caller gives the nonce, or a wasm32 form has no clock. gamepadii's pin does not need to move for it (gamepadii has its own nonce). | Done 2026-11-05: on `wasm32`, `random_u16` does not exist (a web host gives its own nonce to `hello`), and the default `pause` does not wait. The gates build pad-client for `wasm32-unknown-unknown` (`check:changed`, `check`). |
-| B | **The landing page** (owner decision): the WebUSB platform capability with `iLandingPage` in the modes with a WinUSB function, so Chrome shows "go to gamepadii.dlu.one" at plug-in. A descriptor change: gamepadii must know. | Owner decision |
-| C | **The config identity as a boot mode** (owner decision; from M4): bulk endpoints and WinUSB for the whole device. The page does not need it. It is the way for an Xbox-mode user on Windows, and for a fast firmware transfer later. | Owner decision |
-| D | **The guide**: a page on the web page: Chrome only, the modes that work on each system, the udev rule on Linux. A milestone is done only when the guides cover it (roadmap, M5). | To do |
+| B | **The landing page** (owner decision): the WebUSB platform capability with `iLandingPage` in the modes with a WinUSB function, so Chrome shows "go to gamepadii.dlu.one" at plug-in. A descriptor change: gamepadii must know. | Not done: the owner decided "never" (2026-11-05). Users open the page by hand. |
+| C | **The config identity as a boot mode** (owner decision; from M4): bulk endpoints and WinUSB for the whole device. The page does not need it. It is the way for an Xbox-mode user on Windows, and for a fast firmware transfer later. | Moved (owner, 2026-11-05): later, with gamepadii's firmware update. XInput++ covers Windows for the page. |
+| D | **The guide**: a page on the web page: Chrome only, the modes that work on each system, the udev rule on Linux. A milestone is done only when the guides cover it (roadmap, M5). | Done 2026-11-05: [Settings from a web page](advanced/web-page.md) in Advanced. |
 | E | **The exit test** (a hardware round): the owner opens gamepadii's page in Chrome on Linux, then on Windows, in HID mode and in XInput++ mode. Read, change and save a setting; the pad shows it; a restart keeps it. Then the Xbox mode on Linux. The page writes the config, so the round needs the owner's OK and a config backup first. | After A and D |
 
 ## The order
 
-A and D first (no owner decision needed). E needs gamepadii's page on a
-URL the owner can open (a local `mise run gui:web` is enough on Linux;
+A and D are done. E needs gamepadii's page on a URL the owner can open (a local `mise run gui:web` is enough on Linux;
 Windows needs the page on a host or on the LAN with HTTPS or
-`localhost`, because WebUSB needs a secure context). B and C wait for
-the owner.
+`localhost`, because WebUSB needs a secure context).

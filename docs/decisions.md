@@ -20,6 +20,11 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-05
 
+- **M8: no WebUSB landing page, and the config identity waits**
+  (owner). The PC modes get no WebUSB platform capability: users open
+  the page by hand. The config identity as a boot mode moves to later,
+  with gamepadii's firmware update; XInput++ covers Windows for the
+  page. ([M8 plan](m8-plan.md#the-parts))
 - **M5 is done; M8 (the WebUSB page) starts** (owner: "the m5 is fine
   for a initial version", "lets start m8"). The page is gamepadii's web
   surface (gamepadii D13, D14); pad-client runs in it unchanged, in a
