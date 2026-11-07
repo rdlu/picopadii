@@ -467,3 +467,119 @@ Findings:
    example the LED), and the Switch Pro needs the `80 02` handshake.
    A relay of this dongle (step 3 or later) needs one of them. The
    facts went to the owner's 8BitDo project session.
+
+## The host port send round (to do)
+
+Build: the commit of the send (2026-11-07;
+[§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
+send"). The UF2 is `pad-rp-rp2040-m1-host-port.uf2` (`mise run
+uf2:host-port`). For the owner's 8BitDo project: with the dongle held
+in Switch mode by the pad's quiet host, send one Switch Pro USB message
+at a time. Find which message makes the dongle drop (a detach and a new
+attach) and which starts its input reports. The open soaks of step 2b
+come after.
+
+What is new since the step 2b round:
+
+- **`padctl host send BYTES`** (`mise run pad:host-send BYTES`): the
+  pad sends the bytes (hex, at most 64) to the device as one interrupt
+  OUT transaction. It uses the OUT endpoint of the interface whose
+  reports it reads (`output:` in `padctl host`). After a NAK it tries
+  again for about 100 ms. padctl prints the result and the pad's time:
+  `sent`, `nak-timeout`, `stall`, `no-device`, `no-out-endpoint`,
+  `failed`.
+- **`padctl host --watch`** (`mise run pad:host-watch`): the record
+  each 200 ms, with the pad's times in s since the boot. It prints
+  each `attach`, `enumerated` (with the ID), `detach`, `first-report`
+  and `send` (with its result), a new failure, and each report whose
+  bytes changed. A report line has all its bytes (64 for a full Switch
+  Pro report), its number and the reports since the last line.
+- **The record's log:** `padctl host` shows the last 8 events with
+  their times.
+- **The host task's place marker** has two new parts: `08` a send's
+  try, `09` the wait after a NAK.
+
+**The messages** come from the owner's 8BitDo session. The firmware
+does not know them; the PC chooses each byte. A Switch Pro answers a
+USB command `80 xx` with a report that starts `81 xx`, a subcommand
+(`01 …`) with a report that starts `21`. The full input report starts
+`30`; its last 36 bytes are the IMU block (three samples of accel and
+gyro).
+
+**Sizes** (RP2040, release, `arm-none-eabi-size -A`, against `main`
+`ebfeac7`): the host-port build has 499,392 bytes in the flash (+4,156)
+and 121,736 bytes of RAM (+504). The default build: 471,584 bytes
+(+712) and 117,640 bytes (the same).
+
+**The owner's OK** covers the flashes of S1 and S15. No step writes the
+pad's settings; a send writes to the device on the host port only.
+Before S1, make sure that the gamepadii session is not in a live test
+on the pad. If the S16 is in gamepadii's Windows VM, take it out of the
+VM first (gamepadii's `win:usb-off`).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- Have the 8BitDo Ultimate 2.4G dongle, the Sofle keyboard (ZMK
+  `1d50:615e`, its output on USB), and the DualShock 4 with its cable
+  if it is at the desk.
+- `mise run pad:crash` before S1: it clears an old record, so that a
+  record after S1 is from this round.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round (stop it with Ctrl-C), the other sends.
+
+**A fresh plug-in** (S4 to S10): unplug the dongle. Plug it in. Wait
+for the watch to show `enumerated 057e:2009` (the Switch mode). Wait 10
+s more. Then send the step's messages one at a time, each after the
+reply of the one before. Watch for 30 s after the last one.
+
+**For each send, write down:** the reply line (`sent` or not, the NAKs);
+a drop or not, and its time after the send (a `detach` line, then a new
+`attach`); reports or not (`first-report`); the first bytes of each new
+report (`81 xx`, `21`, `30`).
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| S1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same as before the flash. The LEDs and the OLED work. |
+| S2 | Start `mise run pad:host-watch`. Plug the dongle in. Leave it for one minute. Then `mise run pad:host` in the other terminal. | The watch shows `attach`, `enumerated 2dc8:3106` (XInput), then `detach`, `attach`, `enumerated 057e:2009` (Switch mode), each with its time. Write down the time from the first `attach` to the change. `padctl host` shows `output: endpoint 01` (the Switch Pro's OUT endpoint, if the dongle has the same one). |
+| S3 | In Switch mode, wait 30 s from the change. Send nothing. | No `detach`; no report (as in step 2b). |
+| S4 | A fresh plug-in. `mise run pad:host-send 80 01` (status). | Unknown: this is what the round finds. A Switch Pro answers `81 01 …`. |
+| S5 | A fresh plug-in. `mise run pad:host-send 80 02` (handshake). | Unknown. A Switch Pro answers `81 02`. |
+| S6 | A fresh plug-in. `mise run pad:host-send 80 03` (baud rate 3M). | Unknown. A Switch Pro answers `81 03`. |
+| S7 | A fresh plug-in. `mise run pad:host-send 80 04` (HID only, no timeout). | Unknown. A Switch Pro sends no `81` reply to it. |
+| S8 | A fresh plug-in. `80 02`, then `80 04`. | Unknown. |
+| S9 | A fresh plug-in. The usual order: `80 01`, `80 02`, `80 03`, `80 02`, `80 04`. | Unknown. |
+| S10 | A fresh plug-in. `80 02`, `80 04`, then the subcommand `01 00 00 01 40 40 00 01 40 40 03 30` (counter 0, neutral rumble, set input report mode 0x30). | Unknown. A Switch Pro answers `21 …`, then sends `30` reports. |
+| S11 | A fresh plug-in. `80 02`, `80 04`, `01 00 00 01 40 40 00 01 40 40 03 30` (report mode 0x30), then `01 01 00 01 40 40 00 01 40 40 40 01` (counter 1: enable the IMU). Move the dongle's controller while the watch runs. | Unknown. For the `30` reports: is the IMU block (the last 36 bytes of the 64) not all zeros, and does it change when the controller moves? Copy two report lines, one at rest and one in motion. |
+| S12 | **Soak.** The Sofle keyboard (output on USB) in for 5 minutes; press a key now and then. Then `mise run pad:host`, then `mise run pad:crash`. | No reset. `pad:crash` says that there is no record. `failed` does not go up. |
+| S13 | **Soak.** The DS4 in for 5 minutes (skip if it is not at the desk). Then `mise run pad:host`, then `mise run pad:crash`. | No reset, no record, `failed` does not go up; the reports go up and start `01`. |
+| S14 | With a device that sends reports in (the dongle after S10 or S11 if it sent `30` reports; else the DS4 or the keyboard): play on the PC for one minute with the S16 (`mise run hwtest`'s key check, or a game). Press each key; hold a direction. | The S16's keys work as before; no key is late or lost. |
+| S15 | Stop the watch. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | The default build answers: `padctl host` says "no host port"; the settings are the same as at S1. |
+
+### When it fails: what to read
+
+- **`no-out-endpoint`.** The dongle has no interrupt OUT endpoint on
+  the polled interface in that mode. Keep the `padctl host` output (the
+  interfaces), and plug the dongle into the PC: save `lsusb -v -d
+  057e:2009`.
+- **`nak-timeout`.** The dongle did not take the bytes in about 100 ms.
+  Write down the NAKs and the step. Send the same message once more.
+- **`stall`.** The dongle stalled its OUT endpoint. The pad does not
+  clear the stall: each later send stalls too, until a replug. Replug
+  before the next step.
+- **`no-device`.** The send came before the enumeration, or after the
+  polls stopped (`failure:` in the watch). Wait for `enumerated`, then
+  send again.
+- **The pad resets** (the screen goes dark, then the pad comes back or
+  goes to BOOTSEL): `mise run pad:crash` and keep the record. In
+  `c1 stall …`, `h=08` or `h=09` is a send (a try, the wait after a
+  NAK); the other parts are as in step 2b.
+- **The watch misses a report.** It reads each 200 ms and shows the
+  last report only; `+N` is the count of reports since the line before.
+  A dongle that sends one `81` reply and then nothing shows one line.
+
+### Results
+
+Not run yet.

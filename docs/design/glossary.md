@@ -43,7 +43,9 @@ weight: 11
 | host port | The USB-A port on the right side of the pad (S16), driven by PIO, where a dongle or a controller for authentication is plugged in. |
 | enumeration | What a USB host does when a device is plugged in: it reads the device and configuration descriptors, gives the device an address and sets its configuration (USB 2.0 §9.1). On the host port, one core 1 task does it (§10.3.1). |
 | keep-alive | The signal that a USB host sends each 1 ms so that a device does not suspend: a start-of-frame packet at full speed, an EOP at low speed. |
-| host port record | What the pad saw on its host port since the boot: the attaches, the failures, the retries, the last device's ID, class and interfaces, its input reports, and the timing of the frame clock. `padctl host` reads it (`HostPort`). |
+| host port record | What the pad saw on its host port since the boot: the attaches, the failures, the retries, the last device's ID, class and interfaces, its input reports, the timing of the frame clock, and the host port log. `padctl host` reads it (`HostPort`). |
+| host port log | The last 8 events of the host port record, each with its time in ms since the boot: attach, enumerated, detach, the first report after an attach, and each send (2026-11-07). `padctl host --watch` prints the new ones. |
+| host send | One OUT report that the PC chooses, sent by the pad to the device on its host port as one interrupt OUT transaction (`HostSend`, 2026-11-07). The host-port build only. |
 | USB frame | The 1 ms time slot of a low- or full-speed USB bus (USB 2.0 §8.4.3.1). The host starts each one with a keep-alive. Not the pad's input frame. |
 | frame clock | The part of the host port that starts each USB frame on a fixed 1 ms grid: an alarm of the hardware timer interrupts core 1 30 µs before each frame start, and a transfer starts the frame itself before a transaction that could run over it (§10.3.1, 2026-11-07). |
 | frame gap | The time between two USB frame starts on the host port. The host port record keeps the longest (`longest_gap_us`). |

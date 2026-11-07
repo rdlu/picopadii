@@ -411,6 +411,51 @@ The model (`frame_clock.rs`) also runs the new rule for 3 s against
 holds of 3 to 120 µs at random offsets: thread mode never waits more than
 one run of the interrupt, and no frame is more than about 0.2 ms late.
 
+**The send** (2026-11-07, owner: a test for the 8BitDo project, and the
+first piece of the DS4 relay, which must also send OUT reports). The
+channel's `HostSend` carries up to 64 bytes that the PC chooses. The
+firmware has no message of its own: it does not look at the bytes.
+
+- **The endpoint.** After the enumeration, the host task also finds the
+  first interrupt OUT endpoint of the polled interface, at alternate
+  setting 0 (`host_record::output_endpoint`; host tests on the Switch
+  Pro, Switch 2 Pro, DS3 and 360 captures, and on a Switch Pro
+  configuration made by hand from the USB 2.0 layout). The record keeps
+  it (`out_endpoint`). No DS4 capture is in the fixtures yet.
+- **The hand-off.** The config service gives the bytes to the host task
+  through a `SendBox` (pure, host-tested) and waits for the reply with
+  an await (`channel::HostLink`). A refusal comes back at once:
+  `no-device` (no polled device), `no-out-endpoint`, `too-large` (more
+  than the endpoint's `wMaxPacketSize`), `busy`. When the polls stop (a
+  failed poll or the detach), the box ends a send that is not done, so
+  each accepted send gets a reply.
+- **The send.** The host task takes the bytes in its wait between two
+  polls: a queued send ends that wait early, and the next poll still
+  waits for its `bInterval`. Each try is one OUT transaction
+  (`PioPipe::send_out`, a patch like `poll_in`), through the bus lock's
+  guard (`Held`). After a NAK or no answer the task waits `bInterval` on
+  its timer (`poll_wait_us`) and tries again, at most `send_tries` times:
+  about 100 ms (12 tries at 8 ms, 100 at 1 ms). Then the result is
+  `nak-timeout`. A STALL handshake gives `stall`; the pad does not clear
+  the halt (no `CLEAR_FEATURE`), so the next sends stall too until a
+  replug. The polls wait while a send runs. Nothing runs on core 0.
+- **The log.** The record keeps the last 8 events with their time in ms
+  since the boot (`log`, `events`): each attach, enumeration (with the
+  ID) and detach (with the ID, if it had one), the first report after an
+  attach, and each send that went on the bus (with its result). It
+  also keeps the time of the last report (`last_report_ms`) and the
+  count of the sends. More reports with their times do not fit: the
+  largest `HostPortReply` is 468 of the frame's 504 bytes.
+  `padctl host --watch` reads the record each 200 ms and prints the
+  changes.
+
+**Sizes** (RP2040, release, `arm-none-eabi-size -A`, against `main`
+`ebfeac7`): the host-port build has 499,392 bytes in the flash (+4,156)
+and 121,736 bytes of RAM (+504: the log in the record and in its copies,
+the send box); the default build has 471,584 bytes (+712: the channel
+decodes `HostSend` and encodes the longer `HostPortReply` in every
+build) and the same RAM (117,640).
+
 **Not supported by the driver:** a low-speed device behind a hub,
 isochronous endpoints, high speed.
 

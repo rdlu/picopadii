@@ -356,7 +356,8 @@ tasks.
   part before its normal sleep, so the task that holds core 1 is the
   one that is not at `WAIT`. The parts are in `stall.rs`. The
   host-port build adds the host port task's marker (2026-11-07, §10.3.1):
-  its waits are `WAIT`, `POLL_WAIT` and `DETACH`.
+  its waits are `WAIT`, `POLL_WAIT` and `DETACH`. A send adds `SEND`
+  (one try) and `SEND_WAIT` (the wait after a NAK).
 - **The fire.** The check panics with `c1 stall beat` or `c1 stall
   chan`, the heartbeat count, the four markers in hex and the bytes of
   core 1's stack never used (the stack is painted before core 1

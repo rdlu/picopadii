@@ -20,6 +20,33 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The host port sends one OUT report that the PC chooses** (owner,
+  for a test of the 8BitDo project; the first piece of the DS4 relay,
+  which must also send OUT reports). In the host-port build only.
+  - **The request:** `HostSend { bytes }` (26), capability `HostSend`
+    (18), reply `HostSendReply { result, time_ms, naks }`. At most 64
+    bytes. The pad does not look at the bytes: no message is in the
+    firmware.
+  - **The endpoint:** the first interrupt OUT endpoint of the polled
+    interface (`host_record::output_endpoint`). One transaction; a NAK
+    or no answer is tried again at the endpoint's `bInterval` for about
+    100 ms (`send_tries`), then `nak-timeout`.
+  - **Core 1 rules of step 2b:** the host task sends between two
+    polls, each try through the bus lock's guard, with an await on its
+    timer between tries. The config service waits for the reply with an
+    await (`SendBox`). Nothing on core 0.
+  - **The record's log:** `HostPortReply` fields 24 to 28
+    (`out_endpoint`, `last_report_ms`, `sends`, `events`, `log`). The
+    log keeps the last 8 events (attach, enumerated, detach, first
+    report, send), each with its time in ms since the boot. Only the
+    last report, with its time: the reply has room for no more (468 of
+    504 bytes at most).
+  - **A wire change:** the three `25-host-port*.rep.cbor` fixtures
+    changed; new `26-host-send*.cbor`. padctl: `host send BYTES` and
+    `host --watch [SECONDS]`.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+  [the send round](m6-rounds.md#the-host-port-send-round-to-do))
+
 - **The host port's step 2b: core 1 always gets time** (builder, from
   the step 2 round's two core 1 stalls).
   - **The cause is a livelock of the frame interrupt.** While a
