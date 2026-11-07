@@ -319,32 +319,6 @@ fn the_record_of_the_frame_clock() {
     assert_eq!(r.reply().late_places.iter().copied().collect::<Vec<_>>(), [5, 6, 7, 8]);
 }
 
-/// The frame interrupt's next alarm: 30 µs before the next frame; while a
-/// transfer holds the bus at the frame's time, again after 5 µs, until
-/// 50 µs past the frame; then the frame after. Also across the wrap of the
-/// timer's low word.
-#[test]
-fn the_frame_alarm() {
-    use pad_rp_host_tests::host_record::{FRAME_US, GIVE_UP_US, LEAD_US, RETRY_US, frame_alarm};
-    assert_eq!((LEAD_US, RETRY_US, GIVE_UP_US, FRAME_US), (30, 5, 50, 1000));
-    for base in [0u32, 1_000_000, u32::MAX - 500] {
-        let at = |dt: u32| base.wrapping_add(dt);
-        // The step started the frame: the next one is 1 ms later.
-        assert_eq!(frame_alarm(at(10), at(1000), false), at(970));
-        // Early (the step did nothing): the same frame.
-        assert_eq!(frame_alarm(at(900), at(1000), false), at(970));
-        // Held, the frame far away: its time minus the lead.
-        assert_eq!(frame_alarm(at(500), at(1000), true), at(970));
-        // Held at the frame's time, before and after it: again shortly.
-        assert_eq!(frame_alarm(at(975), at(1000), true), at(980));
-        assert_eq!(frame_alarm(at(1030), at(1000), true), at(1035));
-        // Held 50 µs past the frame: the transfer starts it; the next.
-        assert_eq!(frame_alarm(at(1050), at(1000), true), at(1970));
-        // The transfer started the frame already (the next frame moved).
-        assert_eq!(frame_alarm(at(1003), at(2000), true), at(1970));
-    }
-}
-
 /// The channel answers with the record that the firmware copies in.
 #[cfg(feature = "host-port")]
 #[test]

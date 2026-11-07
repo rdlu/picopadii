@@ -168,30 +168,71 @@ pub fn input_endpoint(bytes: &[u8]) -> Option<InputEndpoint> {
 /// misses included).
 pub const LEAD_US: u32 = 30;
 /// A transfer holds the bus at the frame's time: the interrupt looks again
-/// after this many µs …
-pub const RETRY_US: u32 = 5;
-/// … until this many µs after the frame's time. The transfer then starts
-/// the frame itself, before its next transaction.
+/// after this many µs, at most [`MAX_RETRIES`] times for one frame …
+///
+/// The step 2 rule looked again after 5 µs. That is about the time of the
+/// interrupt's own run, so the alarm was often in the past at once, and
+/// the transfer that held the bus got almost no time to release it
+/// (§10.3.1, "The core 1 stall"). 20 µs leaves the transfer about three
+/// quarters of the core.
+pub const RETRY_US: u32 = 20;
+/// The most looks for one frame while a transfer holds the bus.
+pub const MAX_RETRIES: u8 = 4;
+/// … and only until this many µs after the frame's time. Then the
+/// transfer starts the frame: before its next transaction, or when it
+/// releases the bus (the patched driver).
 pub const GIVE_UP_US: u32 = 50;
 /// A frame: 1 ms at low and full speed (USB 2.0 §8.4.3.1).
 pub const FRAME_US: u32 = 1000;
 
-/// When the frame interrupt comes next, in µs of the timer's low word
-/// (wrapping). `now`: the time now; `next_frame`: the time of the next
-/// frame start, after the interrupt's step; `held`: a transfer held the
-/// bus, so the step did nothing.
-pub const fn frame_alarm(now: u32, next_frame: u32, held: bool) -> u32 {
+/// The frame interrupt's next alarm.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FrameAlarm {
+    /// When, in µs of the timer's low word (wrapping). Always after the
+    /// `now` of [`frame_alarm`].
+    pub at: u32,
+    /// The looks at this frame so far, for the next call.
+    pub retries: u8,
+}
+
+/// When the frame interrupt comes next. `now`: the time now, in µs of the
+/// timer's low word (wrapping); `next_frame`: the time of the next frame
+/// start, after the interrupt's step; `held`: a transfer held the bus, so
+/// the step did nothing; `retries`: [`FrameAlarm::retries`] of the last
+/// call.
+///
+/// The alarm is always after `now`: a look again [`RETRY_US`] later, or 30
+/// µs before the first frame start on the grid whose alarm time is still
+/// ahead. The step 2 rule gave `next_frame` + 970 µs after a give-up. When
+/// the interrupt itself came at that time and the bus was still held, the
+/// same alarm was in the past again, for ever: the interrupt ran with no
+/// end, and the transfer that held the bus never ran again.
+pub const fn frame_alarm(now: u32, next_frame: u32, held: bool, retries: u8) -> FrameAlarm {
     // The wrapping difference as a signed number: the frames are 1 ms
     // apart, far from the 35 minutes where the sign would turn.
     let until = next_frame.wrapping_sub(now) as i32;
-    if !held || until > LEAD_US as i32 {
-        next_frame.wrapping_sub(LEAD_US)
-    } else if until > -(GIVE_UP_US as i32) {
-        now.wrapping_add(RETRY_US)
-    } else {
-        // The transfer missed this frame's start too: the next one.
-        next_frame.wrapping_add(FRAME_US - LEAD_US)
+    if held && until <= LEAD_US as i32 && until > -(GIVE_UP_US as i32) && retries < MAX_RETRIES {
+        return FrameAlarm { at: now.wrapping_add(RETRY_US), retries: retries + 1 };
     }
+    let mut at = next_frame.wrapping_sub(LEAD_US);
+    // How far the alarm time of `next_frame` is behind `now`. 0 or more: it
+    // is not ahead, so take the first frame on the grid whose alarm time is.
+    let behind = now.wrapping_sub(at) as i32;
+    if behind >= 0 {
+        // `behind` is not negative here.
+        let frames = behind as u32 / FRAME_US + 1;
+        at = at.wrapping_add(frames.wrapping_mul(FRAME_US));
+    }
+    FrameAlarm { at, retries: 0 }
+}
+
+/// The wait after a poll of the input endpoint, in µs: its `bInterval`
+/// (USB 2.0 §9.6.6: in frames at low and full speed), and one frame for a
+/// `bInterval` of 0. The same after a report, a NAK and no answer. So a
+/// device that NAKs for ever costs one transaction each `bInterval`.
+pub const fn poll_wait_us(interval: u8) -> u32 {
+    let frames = if interval == 0 { 1 } else { interval as u32 };
+    frames * FRAME_US
 }
 
 /// The tries of one attach's enumeration (the first and the retries).

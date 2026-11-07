@@ -10,6 +10,10 @@
 //! executor gets to it. A control transfer polls a busy device's stage again
 //! after a frame, with no new SETUP. A root-port reset releases the bus lock
 //! while it waits.
+//!
+//! picopadii patch (2026-11-07, step 2b): thread mode takes the bus lock
+//! through `Bus::lock`, whose guard starts an overdue frame before the lock
+//! goes; `PioPipe::poll_in` is one IN transaction with no retry.
 
 use crate::bus::{Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, Stage};
 use crate::pio_instance::UsbPioInstance;
@@ -79,8 +83,9 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
     /// If the next frame starts in `lead_us` µs or less, waits for it in a busy
     /// loop and starts it (the keep-alive, if a device is attached). `None`: a
     /// transfer holds the bus now. That transfer starts the frame itself before
-    /// its next transaction (`Bus::frame_guard`), so the caller only comes back
-    /// a few µs later, or at the next frame ([`Self::next_frame_us`]).
+    /// its next transaction (`Bus::frame_guard`), or when it releases the lock
+    /// if the frame's time has passed (`Held`). So the caller only comes back
+    /// a little later, or at the next frame ([`Self::next_frame_us`]).
     ///
     /// The interrupt must not preempt a transaction: call it only near a frame
     /// start, where no transaction runs.
@@ -115,14 +120,21 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
         }
     }
 
+    /// picopadii patch (2026-11-07, step 2b): the bus lock, for thread mode.
+    /// When the guard goes, it starts a frame whose time has passed
+    /// (`Held`).
+    async fn lock(&self) -> Held<'_, 'd, PIO> {
+        Held(self.bus.lock().await)
+    }
+
     /// picopadii patch: a root-port reset that releases the bus lock while it
     /// waits, so the frame clock keeps its grid (no keep-alive while SE0 is
     /// driven). The future must run to its end: dropped in the SE0 wait, it
     /// leaves the reset driven until the next reset.
     async fn reset_port(&self) {
-        self.bus.lock().await.begin_reset();
+        self.lock().await.begin_reset();
         Timer::after_micros(RESET_SE0_US).await;
-        self.bus.lock().await.end_reset();
+        self.lock().await.end_reset();
         // Reset recovery (USB 2.0 §7.1.7.5): frames only. A frame interrupt
         // starts them; without one, these calls do.
         for _ in 0..RESET_RECOVERY_FRAMES {
@@ -131,6 +143,38 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
             }
             PioUsbBus::<PIO>::wait_for_next_frame().await;
         }
+    }
+}
+
+/// picopadii patch (2026-11-07, step 2b): the bus lock of thread mode.
+///
+/// The frame interrupt does nothing while thread mode holds the lock; after a
+/// few looks it gives the frame up. So before the lock goes, the holder starts
+/// a frame whose time has passed (`frame_due(0)`: no wait, as the time has
+/// passed). A frame is then late by the rest of the holder's step only, not by
+/// a whole frame.
+struct Held<'g, 'd, PIO: UsbPioInstance>(
+    embassy_sync::mutex::MutexGuard<'g, CriticalSectionRawMutex, PioUsbBus<'d, PIO>>,
+);
+
+impl<'d, PIO: UsbPioInstance> core::ops::Deref for Held<'_, 'd, PIO> {
+    type Target = PioUsbBus<'d, PIO>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<PIO: UsbPioInstance> core::ops::DerefMut for Held<'_, '_, PIO> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl<PIO: UsbPioInstance> Drop for Held<'_, '_, PIO> {
+    fn drop(&mut self) {
+        // Then the guard in the field goes, and with it the lock.
+        self.0.frame_due(0);
     }
 }
 
@@ -163,11 +207,28 @@ fn needs_terminating_zlp(len: usize, mps: usize, ensure_transaction_end: bool) -
 impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
     PioPipe<'a, 'd, T, D, PIO>
 {
+    /// picopadii patch (2026-11-07, step 2b): one IN transaction of an
+    /// interrupt or bulk endpoint, with no retry. `Ok(Some(n))`: a packet of
+    /// `n` bytes; `Ok(None)`: a NAK or no answer. The caller waits before the
+    /// next poll (its own timer), so a device that NAKs for ever costs one
+    /// transaction each wait.
+    pub async fn poll_in(&mut self, buf: &mut [u8]) -> Result<Option<usize>, PipeError>
+    where
+        D: pipe::IsIn,
+    {
+        let res = self.shared.lock().await.request_in(self.addr, self.ep, buf, &mut self.toggle_data1);
+        match res {
+            Ok(n) => Ok(Some(n)),
+            Err(PipeError::Timeout) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Send one OUT packet, retrying NAK/no-response until cancellation.
     async fn request_out_packet(&mut self, data: &[u8]) -> Result<(), PipeError> {
         loop {
             let res = {
-                let mut bus = self.shared.bus.lock().await;
+                let mut bus = self.shared.lock().await;
                 bus.request_out(self.addr, self.ep, data, &mut self.toggle_data1)
             };
 
@@ -198,7 +259,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         let wlen = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
         let (addr, ep, mps) = (self.addr, self.ep, self.mps);
         'transfer: loop {
-            let res = self.shared.bus.lock().await.control_setup(addr, ep, setup);
+            let res = self.shared.lock().await.control_setup(addr, ep, setup);
             match res {
                 Ok(()) => {}
                 Err(PipeError::Timeout) if Instant::now() < deadline => {
@@ -210,7 +271,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
             let mut stage = InStage::new();
             loop {
                 let res =
-                    self.shared.bus.lock().await.control_in_data(addr, ep, mps, wlen, buf, &mut stage);
+                    self.shared.lock().await.control_in_data(addr, ep, mps, wlen, buf, &mut stage);
                 match res {
                     Ok(Stage::Done) => break,
                     Ok(Stage::Busy) if Instant::now() < deadline => {
@@ -225,7 +286,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
                 }
             }
             loop {
-                let res = self.shared.bus.lock().await.control_in_status(addr, ep);
+                let res = self.shared.lock().await.control_in_status(addr, ep);
                 match res {
                     Ok(Stage::Done) => return Ok(stage.total),
                     Ok(Stage::Busy) if Instant::now() < deadline => {
@@ -254,7 +315,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         let deadline = Instant::now() + Duration::from_millis(timeout.as_millis() as u64);
         let (addr, ep, mps) = (self.addr, self.ep, self.mps);
         'transfer: loop {
-            let res = self.shared.bus.lock().await.control_out_setup(addr, ep, mps, setup, buf);
+            let res = self.shared.lock().await.control_out_setup(addr, ep, mps, setup, buf);
             match res {
                 Ok(()) => {}
                 Err(PipeError::Timeout) if Instant::now() < deadline => {
@@ -264,7 +325,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
                 Err(e) => return Err(e),
             }
             loop {
-                let res = self.shared.bus.lock().await.control_out_status(addr, ep);
+                let res = self.shared.lock().await.control_out_status(addr, ep);
                 match res {
                     Ok(Stage::Done) => return Ok(()),
                     Ok(Stage::Busy) if Instant::now() < deadline => {
@@ -291,7 +352,7 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         // dropping this future.
         loop {
             let res = {
-                let mut bus = self.shared.bus.lock().await;
+                let mut bus = self.shared.lock().await;
                 bus.request_in(self.addr, self.ep, buf, &mut self.toggle_data1)
             };
 
@@ -416,7 +477,7 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostController<'a> for PioUsbController
     /// attached (then only a detach can come, and it needs no reset).
     async fn wait_for_device_event(&mut self) -> DeviceEvent {
         loop {
-            let event = self.shared.bus.lock().await.poll_device_event();
+            let event = self.shared.lock().await.poll_device_event();
             if let Some(event) = event {
                 if matches!(event, DeviceEvent::Connected(_)) {
                     self.shared.reset_port().await;

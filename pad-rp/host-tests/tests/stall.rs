@@ -141,11 +141,14 @@ fn the_longest_report_fits_the_crash_record() {
         lights: u32::MAX,
         config: u32::MAX,
         events: u32::MAX,
+        host: u32::MAX,
         stack_free: 32768,
     };
     // As the panic handler writes it: the location, then the message.
+    // pad-rp is its own workspace, so `file!()` is `src/watch.rs` (the
+    // records of the step 2 round show it).
     let mut rec = Record::new(Kind::Panic, 1, 0, 0, 0);
-    write!(rec, "{}:{}: ", short_path("/home/x/picopadii/pad-rp/src/watch.rs"), 99999).unwrap();
+    write!(rec, "{}:{}: ", short_path("src/watch.rs"), 99999).unwrap();
     write!(rec, "{r}").unwrap();
     let text = core::str::from_utf8(rec.message()).unwrap();
     assert!(text.ends_with("s=32768"), "cut: {text}");
@@ -160,10 +163,28 @@ fn the_longest_report_fits_the_crash_record() {
                 lights: 0x0400_0010,
                 config: 0x0200_0003,
                 events: 0x0100_0009,
+                host: 0,
                 stack_free: 20480
             }
         ),
         "c1 stall beat b=12 o=0d03002a l=04000010 c=02000003 e=01000009 s=20480"
+    );
+    // The host-port build: the host task's part and pass count.
+    assert_eq!(
+        format!(
+            "{}",
+            Report {
+                stall: Stall::Beat,
+                beats: 1478,
+                oled: 0x0F00_1CE0,
+                lights: 0x0400_171E,
+                config: 0x0200_0004,
+                events: 0x0100_0002,
+                host: 0x0500_2A3F,
+                stack_free: 12892
+            }
+        ),
+        "c1 stall beat b=1478 o=0f001ce0 l=0400171e c=02000004 e=01000002 h=052a3f s=12892"
     );
 }
 

@@ -23,19 +23,28 @@
 //! 0) interrupts core 1 [`LEAD_US`] before each frame start, on a fixed
 //! 1 ms grid. The interrupt waits for the frame's time and sends the SOF
 //! (the EOP at low speed). A transfer that holds the bus starts the frame
-//! itself before its next transaction. The alarm's interrupt is enabled on
-//! core 1's NVIC only: core 0 never takes it. The constants and the
-//! alarm's rule are in `host_record.rs` ([`frame_alarm`]), with host tests.
+//! itself before its next transaction, or when it releases the bus after
+//! the frame's time. The alarm's interrupt is enabled on core 1's NVIC
+//! only: core 0 never takes it. The constants and the alarm's rule are in
+//! `host_record.rs` ([`frame_alarm`]), with host tests.
+//!
+//! **Core 1 must always get time** (step 2b, 2026-11-07; §10.3.1, "The
+//! core 1 stall"). The alarm is always ahead of the time now, and the
+//! interrupt runs at most 1 + `MAX_RETRIES` times in a frame. Each poll is
+//! one transaction, then a wait on the task's timer. The task's place
+//! marker (`stall::HOST`) goes into the stall watch's crash message.
 //!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
-use crate::host_record::{Device, InputEndpoint, LEAD_US, Next, Record, Tries, frame_alarm, input_endpoint};
+use crate::host_record::{
+    Device, InputEndpoint, LEAD_US, Next, Record, Tries, frame_alarm, input_endpoint, poll_wait_us,
+};
 use crate::stall;
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicU32, Ordering};
 use defmt::{info, warn};
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
@@ -48,7 +57,7 @@ use embassy_rp::peripherals::{PIN_23, PIN_24, PIO0};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Timer;
-use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, UsbPipe, pipe};
+use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
 use pad_proto::host::{HostFailure, HostPortReply, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES};
@@ -87,6 +96,9 @@ static LONGEST_WAIT_US: AtomicU32 = AtomicU32::new(0);
 static LATE_PLACES: [AtomicU32; MAX_LATE_PLACES] = [const { AtomicU32::new(0) }; MAX_LATE_PLACES];
 /// When [`watch_executor`] last ran, in µs of the timer's low word.
 static TASK_RAN_AT: AtomicU32 = AtomicU32::new(0);
+/// The frame interrupt's looks at the current frame while a transfer holds
+/// the bus ([`frame_alarm`]). Only the interrupt reads and writes it.
+static RETRIES: AtomicU8 = AtomicU8::new(0);
 
 /// The record as the channel's reply, for the config service.
 pub fn reply() -> HostPortReply {
@@ -216,9 +228,12 @@ fn frame_interrupt() {
         LONGEST_GAP_US.store(t.longest_gap_us, Ordering::Relaxed);
     }
     // `None`: a transfer holds the bus. It starts the frame itself before
-    // its next transaction; `frame_alarm` looks again shortly, until the
-    // frame is past.
-    arm(frame_alarm(now_us(), bus.next_frame_us(), tick.is_none()));
+    // its next transaction, or when it releases the bus; `frame_alarm`
+    // looks again a few times, then goes to the next frame. The alarm is
+    // always ahead: the interrupt costs at most 1 + MAX_RETRIES runs a frame.
+    let alarm = frame_alarm(now_us(), bus.next_frame_us(), tick.is_none(), RETRIES.load(Ordering::Relaxed));
+    RETRIES.store(alarm.retries, Ordering::Relaxed);
+    arm(alarm.at);
 }
 
 /// Core 1's executor delay: the time since [`watch_executor`] last ran.
@@ -255,6 +270,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
     let config = CONFIG.init([0; CONFIG_LEN]);
     let (mut ctrl, handle) = embassy_usb_host::bus(bus.controller(), &STATE);
     loop {
+        stall::HOST.at(stall::host::WAIT, 0);
         let speed = match ctrl.wait_for_device_event().await {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
@@ -270,6 +286,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
                 r.attach(HostSpeed::Full);
                 r.failed(HostFailure::Other);
             });
+            stall::HOST.at(stall::host::DETACH, 0);
             wait_detach(&mut ctrl).await;
             record(Record::detach);
             continue;
@@ -291,6 +308,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
         // One device on the root port, no hub: every address is free
         // again. (A failed `enumerate` can keep its address.)
         free_addresses(handle);
+        stall::HOST.at(stall::host::ENUM, 0);
         let failure = match handle.enumerate(BusRoute::Direct(speed), config).await {
             Ok((e, n)) => {
                 let d = &e.device_desc;
@@ -312,7 +330,10 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                         let endpoint = input_endpoint(bytes);
                         let addr = e.device_address;
                         match select(poll(handle, addr, endpoint), wait_detach(ctrl)).await {
-                            Either::First(()) => wait_detach(ctrl).await,
+                            Either::First(()) => {
+                                stall::HOST.at(stall::host::DETACH, 0);
+                                wait_detach(ctrl).await;
+                            }
                             Either::Second(()) => {}
                         }
                         return;
@@ -330,14 +351,17 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
         match tries.failed(failure) {
             Next::Retry { after_ms } => {
                 // The back-off; a detach ends the session.
+                stall::HOST.at(stall::host::BACK_OFF, 0);
                 if let Either::Second(()) = select(Timer::after_millis(after_ms), wait_detach(ctrl)).await {
                     return;
                 }
                 record(Record::retry);
                 info!("host port: retry after {} ms, with a bus reset", after_ms);
+                stall::HOST.at(stall::host::RESET, 0);
                 ctrl.controller_mut().bus_reset().await;
             }
             Next::GiveUp => {
+                stall::HOST.at(stall::host::DETACH, 0);
                 wait_detach(ctrl).await;
                 return;
             }
@@ -359,6 +383,11 @@ async fn wait_detach(ctrl: &mut Ctrl) {
 /// Polls the input endpoint at its `bInterval` and keeps each report in
 /// the record. Returns when a poll fails (the session then waits for the
 /// detach), or at once when the device has no such endpoint.
+///
+/// Each poll is one IN transaction with no retry in the driver; after a
+/// report, a NAK or no answer alike, the task waits [`poll_wait_us`] (at
+/// least one frame) on its timer. So a device that NAKs for ever costs
+/// one transaction each `bInterval` (step 2b, §10.3.1).
 async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
     let Some(ep) = endpoint else {
         info!("host port: no input endpoint");
@@ -382,9 +411,11 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
     info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
     let mut buf = [0u8; MAX_HOST_REPORT];
     loop {
-        // A NAK (no new report) waits `bInterval` inside the driver.
-        match pipe.request_in(&mut buf).await {
-            Ok(n) => record(|r| r.report(buf.get(..n).unwrap_or(&buf))),
+        stall::HOST.next(stall::host::POLL);
+        match pipe.poll_in(&mut buf).await {
+            Ok(Some(n)) => record(|r| r.report(buf.get(..n).unwrap_or(&buf))),
+            // A NAK (no new report) or no answer: poll again after the wait.
+            Ok(None) => {}
             Err(e) => {
                 let f = pipe_failure(e);
                 warn!("host port: the polls stopped: {}", f.name());
@@ -392,8 +423,9 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
                 return;
             }
         }
-        // At most one report each `bInterval` (USB 2.0 §5.7.4).
-        Timer::after_millis(u64::from(ep.interval.max(1))).await;
+        // At most one poll each `bInterval` (USB 2.0 §5.7.4).
+        stall::HOST.at(stall::host::POLL_WAIT, 0);
+        Timer::after_micros(u64::from(poll_wait_us(ep.interval))).await;
     }
 }
 

@@ -123,6 +123,7 @@ pub async fn check() {
             lights: stall::LIGHTS.get(),
             config: stall::CONFIG.get(),
             events: stall::EVENTS.get(),
+            host: stall::HOST.get(),
             stack_free: stack_free(),
         };
         panic!("{}", report);

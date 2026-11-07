@@ -69,6 +69,9 @@ pub static LIGHTS: Place = Place::new();
 pub static CONFIG: Place = Place::new();
 /// The input events task (`link::events`). The pass count is the wake.
 pub static EVENTS: Place = Place::new();
+/// The host port task (`host_port.rs`, the `host-port` build; 0 in the
+/// other builds). The pass count is the poll.
+pub static HOST: Place = Place::new();
 
 /// The parts of the OLED task.
 pub mod oled {
@@ -162,6 +165,27 @@ pub mod events {
     pub const WAIT: u8 = 0x01;
     /// The edges into events.
     pub const ENCODE: u8 = 0x02;
+}
+
+/// The parts of the host port task (2026-11-07, step 2b). The task
+/// waits at three parts: [`host::WAIT`], [`host::POLL_WAIT`] and
+/// [`host::DETACH`]. At the others it uses the bus.
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "only the host-port build has the task"))]
+pub mod host {
+    /// The wait for a device (normal, nothing on the port).
+    pub const WAIT: u8 = 0x01;
+    /// The enumeration of a device.
+    pub const ENUM: u8 = 0x02;
+    /// The back-off before a retry.
+    pub const BACK_OFF: u8 = 0x03;
+    /// The bus reset before a retry.
+    pub const RESET: u8 = 0x04;
+    /// One poll of the input endpoint (one IN transaction).
+    pub const POLL: u8 = 0x05;
+    /// The wait between two polls (normal, a device attached).
+    pub const POLL_WAIT: u8 = 0x06;
+    /// The wait for the detach, with no polls (normal).
+    pub const DETACH: u8 = 0x07;
 }
 
 /// Core 1's heartbeat: a task moves it each [`BEAT_MS`] (`watch.rs`).
@@ -264,6 +288,8 @@ pub struct Report {
     pub lights: u32,
     pub config: u32,
     pub events: u32,
+    /// [`HOST`]: 0 (not shown) in a build with no host port.
+    pub host: u32,
     /// Core 1's stack bytes never used; 0: it overflowed (or reached the
     /// guard).
     pub stack_free: u32,
@@ -277,9 +303,15 @@ impl fmt::Display for Report {
         };
         write!(
             f,
-            "c1 stall {} b={} o={:08x} l={:08x} c={:08x} e={:08x} s={}",
-            what, self.beats, self.oled, self.lights, self.config, self.events, self.stack_free
-        )
+            "c1 stall {} b={} o={:08x} l={:08x} c={:08x} e={:08x} ",
+            what, self.beats, self.oled, self.lights, self.config, self.events
+        )?;
+        if self.host != 0 {
+            // Six digits, so that the longest message fits: the part and
+            // the pass count. The host task has no sub-part.
+            write!(f, "h={:02x}{:04x} ", self.host >> 24, self.host & 0xFFFF)?;
+        }
+        write!(f, "s={}", self.stack_free)
     }
 }
 
