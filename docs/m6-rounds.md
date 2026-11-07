@@ -621,7 +621,7 @@ Findings:
    dummy_hcd, it reads the vpad, not the S16. A way to choose the pad
    (or a refusal when two pads are on the bus) would stop this.
 
-## The host port long-packet round (to do)
+## The host port long-packet round (done: the serial read is the gate)
 
 Build: the commits of the long-packet fix and the control transfer
 (2026-11-07; [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
@@ -739,4 +739,43 @@ the times below are from it.
 
 ### Results
 
-Not run yet.
+2026-11-07, build `6de945e74a92`, at the desk, with the 8BitDo dongle
+and the Sofle keyboard. The steps changed during the round: the
+string reads came early and became the main result, and the variants
+of the owner's 8BitDo investigation took the place of L4 to L11. Each
+"session" is a fresh plug-in: the dongle in, then its controller on.
+
+| Step | Result |
+|---|---|
+| L1 | Pass. The settings are the same after the flash. |
+| L2 | No unprompted `81 01`, and no drop: 72 s in Switch mode with no report (no string read yet). `in_bad_crc` and `in_toggle_drops` stayed 0. |
+| L3 | **Pass: the long packets go out.** `80 02` padded to 3, 8, 9, 10, 16, 32 and 64 bytes: each `sent`. EP0 reads of the device descriptor (18 bytes) and the config descriptor (41 bytes): done. The dongle's endpoints: 81 interrupt IN, 64 bytes, bInterval 8; 02 interrupt OUT, 64 bytes, bInterval 8. |
+| L12a | **The main result.** Strings 0 to 3 read at 93.2–93.4 s: "Nintendo.Co.Ltd.", "Pro Controller", "000000000001". 13 ms after the last read, the first reports: the held replies (`81 02`, 64 bytes, whole). A detach 3.11 s after the reads. |
+| — | **One string at a time** (one session, about 14 s apart): string 0, then 2, then 1: nothing. String 3 (the serial): `81 01 00 03 e4 17 d8 80 3d fb` 13 ms later, a detach 3.11 s later. |
+| — | The serial with `wLength` 2 (the header only): a detach 3.09 s later. The serial with `wIndex` 0000: `81 01` 14 ms later, a detach 3.11 s later. |
+| L12b | SET_IDLE: done. The report descriptor: done, 203 bytes. No report released, no detach in 18 s. |
+| L10 (changed) | The same session as L12b, then the serial read, then at once (120 ms apart, 64 bytes each) `80 01`, `80 02`, `80 03`, `80 02`, `80 04`, device info `02`, an SPI read (0x6020), `03 30`, `48 01`, `40 01`, `30 01`, `38 01`. Each answered (`81 02`; `21` with `82 02`, `80 03`, `80 40`, `80 38`; the last `21` has byte 2 `71`). **No `0x30` report.** A detach 3.11 s after the serial read. The same as on Linux. |
+| — | `80 02` as a HID SET_REPORT on EP0 (`21 09 0280 0000`, 64 bytes): `stall`. |
+| L4–L9, L11, L13 | Not run as written. L11's hold is shown by L2 (72 s) and the other sessions before their serial read. |
+| L14 | Pass. The Sofle: 72 reports; its device descriptor read on EP0 (`12 01 … 50 1d 5e 61`); no crash record. |
+| L15 | Pass. The default UF2 is back; no host port; the settings are the same. |
+
+Findings:
+
+1. **The long-packet fix works** for OUT, IN and EP0: 64-byte packets
+   go out and come in whole.
+2. **The dongle's gate is the serial string read.** It holds its
+   replies until the host reads string 3 (any `wLength`, any `wIndex`).
+   The read releases them and starts a timer: the dongle detaches
+   3.1 s later, whatever the host sends. With no serial read it stays
+   in Switch mode for minutes, silent. Strings 0, 1, 2, SET_IDLE and
+   the report descriptor do nothing.
+3. **The dongle never streams `0x30` to the S16**, the same as on
+   Linux, although it answers the whole Switch Pro init. So a real
+   Switch does something that neither host does. The capture proxy
+   ([decisions](decisions.md), 2026-11-07) shows it.
+4. The dongle refuses output on EP0 (SET_REPORT stalls).
+5. After a failed Switch session the dongle stays in `2dc8:3106`
+   until the controller is turned off and on, or the dongle is
+   replugged.
+

@@ -55,7 +55,7 @@ decision. Each line links to the section that has the details.
   wire change: the `25-host-port*.rep.cbor` and `26-host-send*.rep.cbor`
   fixtures changed.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
-  [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do))
+  [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate))
 
 - **The host port sends a control transfer that the PC chooses**
   (coordinator, 2026-11-07; for the dongle's drop on Linux about 2.8 s

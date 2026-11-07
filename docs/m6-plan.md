@@ -101,8 +101,8 @@ PC. The PS4 relay with the DS4 comes next, on this base.
 | Step 2: the frame clock (a timer interrupt on core 1 starts each USB frame), the busy stage (a NAKed stage is polled again, no new SETUP), the retries with a bus reset, the polls of the input endpoint, the reports and core 1's wait in the record | Built 2026-11-07, in the patched driver and `host_port.rs`; host tests. A wire change (fields 17 to 23). [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) has the cause of the 15 ms gap and the choice. Round: [step 2](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls) |
 | Step 2b: the frame alarm is always ahead (the cause of the step 2 round's stalls: a livelock of the frame interrupt), the holder of the bus starts an overdue frame, one transaction for each poll, the host task's place marker | Built 2026-11-07; host tests with a model of core 1. No wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The core 1 stall". Round: [step 2b](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) (to do) |
 | The send: `HostSend` (26), capability `HostSend` (18): one OUT report that the PC chooses, on the first interrupt OUT endpoint of the polled interface; the record's log of the last 8 events with their times (fields 24 to 28); `padctl host send BYTES`, `padctl host --watch [SECONDS]`, `mise run pad:host-send`, `mise run pad:host-watch` | Built 2026-11-07 (owner's OK; a test for the 8BitDo project, and the first piece of the DS4 relay); host tests. A wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The send". Round: [the send round](m6-rounds.md#the-host-port-send-round-partly-done-long-out-packets-fail) (to do) |
-| The long-packet fix: one symbol stream for a token and its DATA packet (a gap of 3 bit times for each length), each transaction masked on core 1 after the frame guard, the send's answers apart (NAK, no answer, bad handshake), the dropped IN packets in the record (fields 29 and 30); the report rate in `padctl host --watch` | Built 2026-11-07; host tests with a model of the TX program and of core 1. A wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The long OUT packets". Round: [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do) (to do) |
-| The control transfer: `HostControl` (27), capability `HostControl` (19): one control transfer that the PC chooses, on the device's EP0, with its time in the log; `padctl host control`, `mise run pad:host-control`; `tools/host-switch.sh` for the round's Switch steps | Built 2026-11-07; host tests. A wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The control transfer". Round: [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do) (to do) |
+| The long-packet fix: one symbol stream for a token and its DATA packet (a gap of 3 bit times for each length), each transaction masked on core 1 after the frame guard, the send's answers apart (NAK, no answer, bad handshake), the dropped IN packets in the record (fields 29 and 30); the report rate in `padctl host --watch` | Built 2026-11-07; host tests with a model of the TX program and of core 1. A wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The long OUT packets". Round: [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate) (to do) |
+| The control transfer: `HostControl` (27), capability `HostControl` (19): one control transfer that the PC chooses, on the device's EP0, with its time in the log; `padctl host control`, `mise run pad:host-control`; `tools/host-switch.sh` for the round's Switch steps | Built 2026-11-07; host tests. A wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The control transfer". Round: [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate) (to do) |
 | Step 3: the DS4 relay (the DS4's feature reports, for the PS4) | Not started |
 
 **Unverified:** the 15 ms gap's cause on the pad (step 2 records the
@@ -149,12 +149,12 @@ four interfaces of a real 360 pad (Windows fails a fifth).
    carry sticks, gyro and rumble.
 5. Rumble from the host goes back to the controller as OUT reports
    (built: the send; the long-packet fix is built, not tested on the
-   S16; see [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do)).
+   S16; see [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate)).
 
 **What it needs first:**
 
 - OUT packets up to 64 bytes (the send round's finding 1). The fix is
-  built (2026-11-07); [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do) tests it.
+  built (2026-11-07); [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate) tests it.
 - A controller that sends reports to the pad: the Switch Pro USB
   handshake (`80 02`, `80 04`, subcommands), proven on the S16 with
   the 8BitDo dongle.
