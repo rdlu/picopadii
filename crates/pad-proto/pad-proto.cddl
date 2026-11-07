@@ -396,7 +396,14 @@ host-port-reply-body = {
   ? 13: u8,                   ; max_packet0
   ? 14: u16,                  ; config_len: wTotalLength
   15: [0*8 host-interface],   ; interfaces, alternate setting 0
-  ? 16: u32,                  ; longest_gap_us: between two keep-alive ticks
+  ? 16: u32,                  ; longest_gap_us: between two frame starts
+  17: u32,                    ; retries: tries after the first, since the boot
+  ? 18: u8,                   ; report_interface: bInterfaceNumber
+  ? 19: u8,                   ; report_endpoint: bEndpointAddress
+  20: u32,                    ; reports: since the attach
+  ? 21: bstr .size (0..64),   ; last_report
+  ? 22: u32,                  ; longest_wait_us: the host port core's tasks
+  23: [0*4 u32],              ; late_places: place markers at that delay
   extra
 }
 

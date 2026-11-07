@@ -52,7 +52,7 @@ pub mod usb;
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};
-pub use host::{HostFailure, HostInterface, HostPort, HostPortReply, HostSpeed};
+pub use host::{HostFailure, HostInterface, HostPort, HostPortReply, HostReport, HostSpeed};
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;

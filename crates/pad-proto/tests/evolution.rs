@@ -89,6 +89,24 @@ fn a_hello_without_the_name() {
     assert_eq!(h.name, Some("Haute42 S16 2C6A"));
 }
 
+/// A host port reply of the first host-port build (2026-11-06: fields 0
+/// to 16) decodes: the counts of step 2 (`retries`, `reports`) are 0, the
+/// place markers empty.
+#[test]
+fn a_host_port_reply_without_the_step_2_fields() {
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(25).unwrap().map(6).unwrap();
+        e.u8(0).unwrap().bool(true).unwrap();
+        e.u8(1).unwrap().u8(1).unwrap();
+        e.u8(2).unwrap().u8(0).unwrap();
+        e.u8(3).unwrap().u8(1).unwrap();
+        e.u8(4).unwrap().u8(0).unwrap();
+        e.u8(15).unwrap().array(0).unwrap();
+    });
+    let Reply::HostPort(r) = Reply::decode(&b).unwrap() else { panic!() };
+    assert_eq!(r, HostPortReply { attached: true, attaches: 1, enumerated: 1, ..HostPortReply::default() });
+}
+
 #[test]
 fn a_missing_required_field_is_a_bad_message() {
     // [14, {0: 1}]: SetProfile with no persist.
@@ -230,14 +248,25 @@ fn every_golden_reply_takes_a_new_field() {
     assert!(n > 30);
 }
 
-/// `[id, {…}]` with `99: "new"` added to the body map (the map's length
-/// is below 24, so its header is one byte).
+/// `[id, {…}]` with `99: "new"` added to the body map. The map's header
+/// is one byte (a length below 23), or `0xB8` and a length byte (the host
+/// port's reply has 24 fields, 2026-11-07).
 fn add_field(msg: &[u8]) -> Vec<u8> {
     let mut v = msg.to_vec();
     assert_eq!(v[0], 0x82);
     let at = if v[1] < 24 { 2 } else { 3 };
-    assert!((0xA0..0xB7).contains(&v[at]), "a small map");
-    v[at] += 1;
+    match v[at] {
+        0xA0..0xB7 => v[at] += 1,
+        0xB7 => {
+            v[at] = 0xB8;
+            v.insert(at + 1, 24);
+        }
+        0xB8 => {
+            assert!(v[at + 1] < u8::MAX, "a map of at most 255 fields");
+            v[at + 1] += 1;
+        }
+        h => panic!("not a map of a known header: {h:#04x}"),
+    }
     v.extend_from_slice(&[0x18, 0x63, 0x63, b'n', b'e', b'w']);
     v
 }

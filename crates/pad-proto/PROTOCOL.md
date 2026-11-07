@@ -204,7 +204,10 @@ Notes on the requests:
   pad saw on its USB host port since the boot. Read only. The device
   fields are of the last device that was attached: they stay after a
   detach, until the next attach. A build without the host port does not
-  list the capability and answers `500`.
+  list the capability and answers `500`. Since 2026-11-07 (fields 17 to
+  23) it also has the retries of an enumeration, the input reports that
+  the pad reads from the device, and the longest delay of the tasks on
+  the host port's core.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -379,8 +382,8 @@ device since the boot, or the enumeration stopped before it.
 | 1 | `attaches` | `u32` | The attaches. |
 | 2 | `detaches` | `u32` | The detaches. |
 | 3 | `enumerated` | `u32` | The attaches that enumerated: the device and configuration descriptors read, the configuration set. |
-| 4 | `failures` | `u32` | The attaches that did not enumerate. |
-| 5 | `last_failure` | host-failure, optional | The reason of the last failure. Not set: no failure. |
+| 4 | `failures` | `u32` | The enumeration tries that failed. Each retry counts (2026-11-07). |
+| 5 | `last_failure` | host-failure, optional | The reason of the last failure of an enumeration try or of a poll. Not set: no failure. |
 | 6 | `speed` | host-speed, optional | The device's speed. |
 | 7 | `vid` | `u16`, optional | `idVendor`. |
 | 8 | `pid` | `u16`, optional | `idProduct`. |
@@ -391,7 +394,14 @@ device since the boot, or the enumeration stopped before it.
 | 13 | `max_packet0` | `u8`, optional | `bMaxPacketSize0`. |
 | 14 | `config_len` | `u16`, optional | `wTotalLength` of the configuration descriptor. |
 | 15 | `interfaces` | `[HostInterface]` | At most 8, alternate setting 0, in the descriptor's order. Empty: no configuration descriptor yet. |
-| 16 | `longest_gap_us` | `u32`, optional | The longest time in µs between two keep-alive ticks of the host task since the boot. A full-speed device wants one each 1 ms; with none for 3 ms it suspends. Not set: no tick yet. |
+| 16 | `longest_gap_us` | `u32`, optional | The longest time in µs between two frame starts of the host port since the boot. While a device is attached, each frame start sends its keep-alive. A full-speed device wants one each 1 ms; with none for 3 ms it suspends. Not set: no frame yet. |
+| 17 | `retries` | `u32` | The enumeration tries after the first of an attach since the boot. Each comes after a back-off and a bus reset. |
+| 18 | `report_interface` | `u8`, optional | The interface whose input reports the pad reads (`bInterfaceNumber`): the first HID interface or Xbox 360 input interface (`ff/5d/01`) with an interrupt IN endpoint. Not set: none, or no enumeration yet. |
+| 19 | `report_endpoint` | `u8`, optional | That interface's IN endpoint (`bEndpointAddress`, bit 7 set). |
+| 20 | `reports` | `u32` | The input reports read from the device since its attach. |
+| 21 | `last_report` | `bstr`, optional | The last input report, at most 64 bytes. Not set: none since the attach. |
+| 22 | `longest_wait_us` | `u32`, optional | The longest delay in µs of the firmware's tasks on the host port's core since the boot: the time between two runs of a 1 ms task. Not set: not measured yet. |
+| 23 | `late_places` | `[u32]` | At most 4: the place markers of that core's tasks at the longest delay, in the firmware's order. Empty: no delay measured. |
 
 ### HostInterface
 

@@ -330,6 +330,13 @@ fn host_port_reply() {
         config_len: Some(0),
         interfaces,
         longest_gap_us: Some(0),
+        retries: 0,
+        report_interface: Some(0),
+        report_endpoint: Some(0),
+        reports: 0,
+        last_report: Some(pad_proto::HostReport::new()),
+        longest_wait_us: Some(0),
+        late_places: pad_proto::List::from_slice(&[0]),
     };
     assert_eq!(index_names("## HostPortReply"), fields(&full));
     assert_eq!(index_names("### HostInterface"), fields(&HostInterface::default()));

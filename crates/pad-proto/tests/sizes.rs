@@ -259,6 +259,13 @@ fn the_largest_messages_fit_a_frame() {
                     &[HostInterface { number: u8::MAX, class: u8::MAX, subclass: u8::MAX, protocol: u8::MAX }; 8],
                 ),
                 longest_gap_us: Some(u32::MAX),
+                retries: u32::MAX,
+                report_interface: Some(u8::MAX),
+                report_endpoint: Some(u8::MAX),
+                reports: u32::MAX,
+                last_report: Some(HostReport::from_slice(&[u8::MAX; 64])),
+                longest_wait_us: Some(u32::MAX),
+                late_places: List::from_slice(&[u32::MAX; 4]),
             })),
         ),
         (

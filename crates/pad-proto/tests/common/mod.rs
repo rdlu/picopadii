@@ -791,6 +791,19 @@ pub fn samples() -> Vec<Sample> {
                 config_len: Some(153),
                 interfaces,
                 longest_gap_us: Some(1_180),
+                // Step 2 (2026-11-07): a retry, the polls of interface 0's
+                // endpoint 0x81 (the capture's), and a 360 pad's input
+                // report at rest: message 0x00, length 0x14 (20 bytes),
+                // no button, the sticks and triggers at 0.
+                retries: 1,
+                report_interface: Some(0),
+                report_endpoint: Some(0x81),
+                reports: 1234,
+                last_report: Some(HostReport::from_slice(&[
+                    0x00, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                ])),
+                longest_wait_us: Some(15_060),
+                late_places: List::from_slice(&[0x0F00_0123, 0x0400_0456, 0x0A00_0007, 0x0100_0002]),
             }),
         ),
         rep(
