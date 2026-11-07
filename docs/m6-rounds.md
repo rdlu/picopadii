@@ -138,7 +138,7 @@ gamepadii session is not in a live test on the pad.
 
 To do (the owner).
 
-## The host port round (at the desk) (to do)
+## The host port round (at the desk) (2026-11-07: partly done; findings)
 
 Build: the commit that adds the host port (2026-11-06;
 [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)). The UF2
@@ -195,4 +195,28 @@ live test on the pad.
 
 ### Results
 
-To do (the owner).
+Results (2026-11-07, host-port build `fff1bdec141f`). The owner had a
+USB keyboard (with a battery) and an 8BitDo pad, not the DS4 or a 360
+pad at the desk.
+
+| Step | Result |
+|---|---|
+| H1 | Pass. Flash; the settings are the same. |
+| H2 | **Finding.** The longest keep-alive gap is 15.06 ms at the first read, and 15.16 ms later. Target: below 1.5 ms; over 3 ms a full-speed device can suspend. |
+| H3 | **Fail, the keyboard.** Attached at full speed and powered (it charges), but the first descriptor read times out (`timeout`). After the failure the record says "attached: no" and the pad does not try again, while the keyboard stays plugged in. |
+| H4 | The keyboard's replug: the same timeout, attaches 2, failed 2, detaches 2. |
+| H5 (8BitDo, in place of the DS4) | Pass. `2dc8:310b`, full speed, USB 2.00, EP0 64, config 105 bytes, interfaces `ff/5d/01` (XInput), `03/01/01` (boot keyboard), `03/00/00` (HID). 9 attaches, 4 enumerated, 5 failed (`stall`): the 8BitDo connects again while it changes modes. Then it blinks and turns off: the pad sends no SET_CONFIGURATION and no polls (step 2 work), as expected. |
+| H6 | Pass. The S16's keys work on the PC while a device is on the host port. |
+| H7–H9 | Not run: no wired 360 pad at the desk. |
+| H10 | Pass. The default build `fff1bdec141f` again: `padctl host` says "no host port"; the settings are the same. |
+
+**Findings for step 2:**
+1. The keep-alive gap of about 15 ms. The design names the fix:
+   an interrupt executor on core 1 for the host task.
+2. The keyboard's timeout. A device that answers slowly, or that the
+   late keep-alive suspends, can explain it. Fix finding 1 first, then
+   test the keyboard again.
+3. After a failed enumeration, the record says "attached: no" although
+   the device is still plugged in, and the pad does not try again.
+   Step 2 must retry, or report the line state correctly.
+
