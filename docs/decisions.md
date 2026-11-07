@@ -20,6 +20,28 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The host port goes into the default build** (owner, 2026-11-07:
+  "it should be part of the core product … and can really
+  differentiate this firmware"; unless the delays suffer). The relay
+  and the merge are core features, not a test build. The `host-port`
+  feature becomes the default when these gates pass, measured on the
+  S16 with the host-port build against the default build:
+  1. **Core 0's input latency** with the measure build: the same
+     distribution (no new tail) with the port empty, with a keyboard,
+     and with a controller streaming.
+  2. **Core 1:** the LED and OLED frames keep their rate; the config
+     service answers at once while a controller streams (the send
+     round saw a short run of HostPort timeouts with a stuck adapter).
+  3. **No cost with the port empty:** the frame clock and the polls
+     run only while a device is attached.
+  4. **A way off:** the Controller menu's Mode Off stops the host
+     task and frees its PIO.
+  5. **A soak:** 1 hour with a controller streaming, and a day of
+     normal play with the port empty, with no crash record.
+  6. **The clock:** 120 MHz (the driver's value) on both chips; the
+     USB device side, the LEDs and the flash at that clock are already
+     checked in the host-port rounds.
+
 - **The relay is a copy of the full report (R2)** (owner, 2026-11-07;
   the builder recommended R1, the merge with the S16's keys idle). In
   relay mode the S16 sends the controller's 0x30 report as it came, in

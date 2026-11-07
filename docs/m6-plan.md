@@ -340,7 +340,8 @@ icon). Its rows:
 **The LEDs.** None at first: the keys' LEDs keep the S16's own
 effects. A later option can light the keys the controller presses.
 
-**An open owner decision with these:** the host port is in the
+**Decided (owner, 2026-11-07): the host port goes into the default build**, after the gates in [decisions](decisions.md) (2026-11-07). Before:
+the host port is in the
 `host-port` test build only today (the 120 MHz clock, the PIO, core 1's
 time). A relay or merge for users needs the host port in the default
 build, or a second release UF2. The costs: about 25–30 KB of flash,
