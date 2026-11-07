@@ -16,10 +16,12 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
    no authentication. So it comes before the host port.
 2. **The Xbox 360.** The local XSM3 responder, then the relay to a
    wired 360 pad.
-3. **The PS4**, with the owner's DualShock 4: the identity alone, then
+3. **An added controller** on the host port (owner, 2026-11-07:
+   before the DS4 relay), Switch modes first. See part 3.
+4. **The PS4**, with the owner's DualShock 4: the identity alone, then
    the DS4 as the relay signer, then the local signer.
-4. **The Xbox One and Series**: the relay only.
-5. **The PS5**, last and low priority.
+5. **The Xbox One and Series**: the relay only.
+6. **The PS5**, last and low priority.
 
 ## What exists
 
@@ -28,7 +30,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
-| Part 3: an added controller (idea, owner 2026-11-07) | Not designed. After the DS4 relay; Switch modes first | [Part 3](#part-3-an-added-controller-idea-2026-11-07) |
+| Part 3: an added controller (idea, owner 2026-11-07) | Not designed. Next after the host port, before the DS4 relay (owner, 2026-11-07); Switch modes first | [Part 3](#part-3-an-added-controller-idea-2026-11-07) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -111,8 +113,9 @@ The pins (D+ 23, D- 24) work: the 8BitDo enumerated.
 The owner's goal (2026-11-07): a controller or a dongle on the host
 port adds its sticks, triggers, buttons, gyro and rumble to the S16.
 The pad reads the controller and sends one merged report to the host.
-The Switch modes come first, because the Switch Pro report has gyro
-and rumble together; XInput has no gyro.
+It comes before the DS4 relay (owner, 2026-11-07). The Switch modes
+come first, because the Switch Pro report has gyro and rumble
+together; XInput has no gyro.
 
 **Not a passthrough.** The RP2040 cannot be a USB hub, so the PC never
 sees the controller as its own device. A second controller identity
