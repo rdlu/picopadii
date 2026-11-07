@@ -1,13 +1,20 @@
-//! The host port's record (M6, 2026-11-06; hard parts §9.1): what the
-//! pad saw on its USB host port since the boot, as the channel's
-//! `HostPortReply` (`padctl host`).
+//! The host port's pure part (M6, 2026-11-06; hard parts §9.1): the
+//! record of what the pad saw on its USB host port since the boot, as the
+//! channel's `HostPortReply` (`padctl host`); the retry policy of an
+//! enumeration ([`Tries`]); the input endpoint of a configuration
+//! descriptor ([`input_endpoint`]).
 //!
-//! Pure: no hardware types, so the host tests check the descriptor parse
-//! and the counts. The host task (`host_port.rs`, core 1) calls
-//! [`Record::attach`], then [`Record::enumerated`] or [`Record::failed`],
-//! then [`Record::detach`]; and [`Record::tick`] each keep-alive frame.
+//! Pure: no hardware types, so the host tests check the descriptor walks,
+//! the retries and the counts. The host task (`host_port.rs`, core 1)
+//! calls [`Record::attach`]; then [`Record::enumerated`], or
+//! [`Record::failed`] and [`Record::retry`] for each try; then
+//! [`Record::polling`] and [`Record::report`] for each input report; then
+//! [`Record::detach`]. The frame clock's numbers come with
+//! [`Record::tick`] and [`Record::late`].
 
-use pad_proto::host::{HostFailure, HostInterface, HostPortReply, HostSpeed, MAX_HOST_INTERFACES};
+use pad_proto::host::{
+    HostFailure, HostInterface, HostPortReply, HostReport, HostSpeed, MAX_HOST_INTERFACES, MAX_LATE_PLACES,
+};
 use pad_proto::list::List;
 
 /// `bDescriptorType` of a configuration descriptor (USB 2.0 §9.4, table
@@ -15,6 +22,10 @@ use pad_proto::list::List;
 pub const CONFIGURATION: u8 = 2;
 /// `bDescriptorType` of an interface descriptor.
 pub const INTERFACE: u8 = 4;
+/// `bDescriptorType` of an endpoint descriptor.
+pub const ENDPOINT: u8 = 5;
+/// The length of an endpoint descriptor (USB 2.0 §9.6.6).
+const ENDPOINT_LEN: usize = 7;
 /// The length of a configuration and of an interface descriptor
 /// (USB 2.0 §9.6.3, §9.6.5).
 const DESCRIPTOR_LEN: usize = 9;
@@ -98,6 +109,139 @@ pub fn parse_config(bytes: &[u8]) -> Result<Config, HostFailure> {
     Ok(Config { total_len, interfaces })
 }
 
+/// The endpoint whose input reports the pad reads: an interrupt IN
+/// endpoint (USB 2.0 §9.6.6) of an interface at alternate setting 0.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InputEndpoint {
+    /// `bInterfaceNumber` of its interface.
+    pub interface: u8,
+    /// `bEndpointAddress`, bit 7 set (IN).
+    pub address: u8,
+    /// `wMaxPacketSize`, bits 10..0.
+    pub max_packet: u16,
+    /// `bInterval`: the polling interval in frames (1 ms at low and full
+    /// speed).
+    pub interval: u8,
+}
+
+/// Whether the pad reads an interface's input reports: HID (class 3, any
+/// subclass) or the Xbox 360 controller's input interface (vendor class,
+/// subclass 0x5D, protocol 0x01).
+pub const fn reads_reports(class: u8, subclass: u8, protocol: u8) -> bool {
+    class == 3 || (class == 0xFF && subclass == 0x5D && protocol == 0x01)
+}
+
+/// The first interrupt IN endpoint of the first interface that
+/// [`reads_reports`] says yes to, in the descriptor's order. `bytes` as
+/// [`parse_config`] takes them; `None` for a descriptor that does not
+/// parse, or no such endpoint.
+pub fn input_endpoint(bytes: &[u8]) -> Option<InputEndpoint> {
+    let total = usize::from(parse_config(bytes).ok()?.total_len);
+    let all = bytes.get(..total)?;
+    // The interface that the endpoints after it belong to, if it reads
+    // reports and is at alternate setting 0.
+    let mut current: Option<u8> = None;
+    let mut at = 0;
+    while let Some(d) = all.get(at..).and_then(|rest| rest.get(..usize::from(*rest.first()?))) {
+        // `parse_config` checked each length: 2 or more, inside the total.
+        at += d.len();
+        match d[1] {
+            INTERFACE => {
+                current = (d[3] == 0 && reads_reports(d[5], d[6], d[7])).then_some(d[2]);
+            }
+            ENDPOINT if d.len() >= ENDPOINT_LEN => {
+                let Some(interface) = current else { continue };
+                // bit 7: IN; bits 1..0 of bmAttributes: 3 is interrupt.
+                if d[2] & 0x80 != 0 && d[3] & 0x03 == 3 {
+                    let max_packet = u16::from_le_bytes([d[4], d[5]]) & 0x07FF;
+                    return Some(InputEndpoint { interface, address: d[2], max_packet, interval: d[6] });
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The frame interrupt comes this many µs before the frame's time, and
+/// waits for it in a busy loop: room for the interrupt's entry (XIP cache
+/// misses included).
+pub const LEAD_US: u32 = 30;
+/// A transfer holds the bus at the frame's time: the interrupt looks again
+/// after this many µs …
+pub const RETRY_US: u32 = 5;
+/// … until this many µs after the frame's time. The transfer then starts
+/// the frame itself, before its next transaction.
+pub const GIVE_UP_US: u32 = 50;
+/// A frame: 1 ms at low and full speed (USB 2.0 §8.4.3.1).
+pub const FRAME_US: u32 = 1000;
+
+/// When the frame interrupt comes next, in µs of the timer's low word
+/// (wrapping). `now`: the time now; `next_frame`: the time of the next
+/// frame start, after the interrupt's step; `held`: a transfer held the
+/// bus, so the step did nothing.
+pub const fn frame_alarm(now: u32, next_frame: u32, held: bool) -> u32 {
+    // The wrapping difference as a signed number: the frames are 1 ms
+    // apart, far from the 35 minutes where the sign would turn.
+    let until = next_frame.wrapping_sub(now) as i32;
+    if !held || until > LEAD_US as i32 {
+        next_frame.wrapping_sub(LEAD_US)
+    } else if until > -(GIVE_UP_US as i32) {
+        now.wrapping_add(RETRY_US)
+    } else {
+        // The transfer missed this frame's start too: the next one.
+        next_frame.wrapping_add(FRAME_US - LEAD_US)
+    }
+}
+
+/// The tries of one attach's enumeration (the first and the retries).
+pub const MAX_TRIES: u8 = 4;
+/// The wait before the first retry; it doubles for each next retry.
+pub const FIRST_BACK_OFF_MS: u64 = 250;
+
+/// What the host task does after a failed enumeration try.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Next {
+    /// Wait `after_ms`, reset the bus, then try again.
+    Retry { after_ms: u64 },
+    /// No more tries: wait for the detach.
+    GiveUp,
+}
+
+/// The retry policy of one attach (finding 3 of the host port round,
+/// 2026-11-07): at most [`MAX_TRIES`] tries, each retry after a back-off
+/// that doubles from [`FIRST_BACK_OFF_MS`] (250, 500, 1000 ms) and a bus
+/// reset. A failure that a retry cannot fix gives up at once.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Tries {
+    failed: u8,
+}
+
+impl Tries {
+    /// A new attach: no try failed yet.
+    pub const fn new() -> Self {
+        Self { failed: 0 }
+    }
+
+    /// A try failed with `failure`: what comes next.
+    pub fn failed(&mut self, failure: HostFailure) -> Next {
+        self.failed = self.failed.saturating_add(1);
+        let retry = match failure {
+            // A slow or busy device, a bad transfer, or a device that
+            // changed its mode while it enumerated (the 8BitDo stalls).
+            HostFailure::Timeout | HostFailure::Stall | HostFailure::BadPacket | HostFailure::BadDescriptor => true,
+            HostFailure::Other => true,
+            // Gone: its detach comes. Too large and no pipe are the
+            // pad's limits: the same again.
+            HostFailure::Disconnected | HostFailure::TooLarge | HostFailure::NoPipe => false,
+        };
+        if !retry || self.failed >= MAX_TRIES {
+            return Next::GiveUp;
+        }
+        Next::Retry { after_ms: FIRST_BACK_OFF_MS << (self.failed - 1) }
+    }
+}
+
 /// The record: the reply, kept up to date.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Record {
@@ -132,8 +276,37 @@ impl Record {
             bcd_usb: None,
             max_packet0: None,
             config_len: None,
+            report_interface: None,
+            report_endpoint: None,
+            reports: 0,
+            last_report: None,
             ..r.clone()
         };
+    }
+
+    /// A retry of the attached device's enumeration: after a bus reset.
+    pub fn retry(&mut self) {
+        let r = &mut self.reply;
+        r.retries = r.retries.saturating_add(1);
+    }
+
+    /// The pad reads the input reports of `endpoint` now.
+    pub fn polling(&mut self, endpoint: &InputEndpoint) {
+        self.reply.report_interface = Some(endpoint.interface);
+        self.reply.report_endpoint = Some(endpoint.address);
+    }
+
+    /// An input report from the device (its first 64 bytes).
+    pub fn report(&mut self, bytes: &[u8]) {
+        let r = &mut self.reply;
+        r.reports = r.reports.saturating_add(1);
+        r.last_report = Some(HostReport::from_slice(bytes));
+    }
+
+    /// The polls of the input endpoint stopped with `failure`. Not an
+    /// enumeration failure: the counts stay.
+    pub fn poll_failed(&mut self, failure: HostFailure) {
+        self.reply.last_failure = Some(failure);
     }
 
     /// The enumeration of the attached device worked: its device
@@ -179,10 +352,23 @@ impl Record {
         }
     }
 
-    /// The time in µs between two keep-alive ticks of the host task.
+    /// The longest time in µs between two frame starts in a span of the
+    /// frame clock.
     pub fn tick(&mut self, gap_us: u32) {
         let r = &mut self.reply;
         r.longest_gap_us = Some(r.longest_gap_us.map_or(gap_us, |m| m.max(gap_us)));
+    }
+
+    /// A delay of the tasks on the host port's core: `wait_us` between two
+    /// runs of the 1 ms task, and the tasks' place markers then. Kept if it
+    /// is the longest since the boot.
+    pub fn late(&mut self, wait_us: u32, places: &[u32; MAX_LATE_PLACES]) {
+        let r = &mut self.reply;
+        if r.longest_wait_us.is_some_and(|m| m >= wait_us) {
+            return;
+        }
+        r.longest_wait_us = Some(wait_us);
+        r.late_places = List::from_slice(places);
     }
 
     pub fn reply(&self) -> &HostPortReply {

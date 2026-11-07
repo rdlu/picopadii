@@ -4,15 +4,15 @@
 //! reset, and low-/full-speed keep-alives. Higher-level adapters can build control,
 //! bulk, and interrupt transfers on top of these primitives.
 
-use crate::frame_counter::FrameCounter;
 use crate::pio_instance::UsbPioInstance;
 use crate::ram::now_us;
 use crate::rx_driver::{RxDriver, RxPacketStatus};
 use crate::tx_driver::TxDriver;
+use core::sync::atomic::{AtomicU32, Ordering};
 use embassy_rp::Peri;
 use embassy_rp::interrupt::typelevel::Binding;
 use embassy_rp::pio::{Common, Instance, InterruptHandler, Pin, Pio, PioPin};
-use embassy_time::{Duration, Timer};
+use embassy_time::Timer;
 use embassy_usb_driver::Speed;
 use embassy_usb_driver::host::{DeviceEvent, PipeError};
 
@@ -20,12 +20,30 @@ use embassy_usb_driver::host::{DeviceEvent, PipeError};
 ///
 /// USB 2.0 §7.1.7.5 "Reset Signaling" (T_DRST, table 7-14) requires at least
 /// 10 ms of SE0; 15 ms leaves some margin.
-const RESET_SE0_US: u64 = 15_000;
+pub(crate) const RESET_SE0_US: u64 = 15_000;
 
 /// Reset-recovery hold: after releasing reset, emit SOF-only frames (no transactions)
 /// for this many frames before talking to the device. USB 2.0 §7.1.7.5 reset-recovery
 /// interval T_RSTRCY (table 7-14) is ≥10 ms; at one frame/ms (below) 15 frames ≈ 15 ms.
-const RESET_RECOVERY_FRAMES: u32 = 15;
+pub(crate) const RESET_RECOVERY_FRAMES: u32 = 15;
+
+/// picopadii patch (2026-11-07): the frame clock.
+///
+/// Before each transaction, the bus starts the next frame if its time is
+/// nearer than this (full speed), so that no transaction runs over a frame
+/// start. The longest full-speed transaction (a token, 64 data bytes and the
+/// handshake, with the reply waits) is about 70 µs.
+const FS_FRAME_GUARD_US: u32 = 100;
+
+/// The same for low speed: an 8-byte transaction is about 120 µs at 1.5 Mbit/s.
+const LS_FRAME_GUARD_US: u32 = 200;
+
+/// picopadii patch: the time of the next frame start, in µs of [`now_us`].
+///
+/// [`Bus::frame_due`] writes it under the bus lock; a frame interrupt reads it
+/// without the lock, to know when to come back. One bus per firmware (the
+/// picopadii host port): a second bus would share this value.
+pub(crate) static NEXT_FRAME_US: AtomicU32 = AtomicU32::new(0);
 
 /// Debounce counter
 ///
@@ -39,11 +57,41 @@ const DEBOUNCE_FRAMES: u32 = 15;
 /// than the time spent plugged in, before we consider it "detached".
 const DEBOUNCE_CAP: u32 = 60;
 
-/// `control_out` STATUS-stage IN polls before giving up.
+/// picopadii patch: the STATUS-stage IN polls of one call of
+/// [`Bus::control_out_status`] (was one busy loop of 400 polls).
 ///
 /// Devices may NAK the write-status IN while processing requests such as
 /// `SET_CONFIGURATION`; retrying the whole transfer too early restarts the request.
-const STATUS_POLL_ATTEMPTS: u32 = 400;
+/// So after these polls with NAKs, the caller waits a frame and polls the
+/// STATUS stage again, with no new SETUP.
+const STATUS_POLLS_PER_CALL: u32 = 64;
+
+/// picopadii patch: where one call of a control transfer's stage ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
+    /// The stage is complete.
+    Done,
+    /// The device NAKed: it is busy. Wait a frame, then call again (no new SETUP).
+    Busy,
+}
+
+/// picopadii patch: a control-IN DATA stage across calls of
+/// [`Bus::control_in_data`].
+pub(crate) struct InStage {
+    /// The bytes received so far.
+    pub(crate) total: usize,
+    /// The PID of the next DATA packet: the first of a control-IN is DATA1.
+    expect_data1: bool,
+}
+
+impl InStage {
+    pub(crate) const fn new() -> Self {
+        Self {
+            total: 0,
+            expect_data1: true,
+        }
+    }
+}
 
 /// Maximum CRC errors tolerated during a STATUS-stage IN poll loop.
 ///
@@ -124,19 +172,22 @@ pub struct Bus<'a, PIO: UsbPioInstance> {
     /// Saturating attach/detach debounce accumulator.
     debounce: u32,
 
-    /// Timestamp of the last packet put on the bus, in microseconds from [`now_us`].
-    ///
-    /// For LS devices, keepalives are sent 1 ms after the last bus activity
-    /// (the deadline is 3 ms so we try to keep comfortable headroom).
-    /// This is updated by [`Self::mark_activity`] from every TX path, including
-    /// keep-alive itself.
-    last_activity: u32,
+    /// picopadii patch: the frame clock. The time of the next frame start, in
+    /// µs of [`now_us`]: a fixed 1 ms grid (USB 2.0 §8.4.3.1).
+    next_frame: u32,
 
-    /// Timestamp of the last SOF packet sent, in microseconds from [`now_us`].
-    ///
-    /// For FS devices, we need to send one SOF frame every millisecond,
-    /// *if* the bus is not busy at the moment.
-    last_sof: u32,
+    /// The number of the last frame started (11 bits, USB 2.0 §8.4.3.1).
+    frame: u16,
+
+    /// A reset (SE0) is driven: no keep-alive goes out.
+    resetting: bool,
+
+    /// When the last frame started, in µs of [`now_us`] (`None`: none yet).
+    last_frame_at: Option<u32>,
+
+    /// The longest time between two frame starts since the last
+    /// [`Self::take_longest_gap`], in µs (0: none).
+    longest_gap: u32,
 
     /// Scratch buffer for the NRZI/bit-stuff encoder.
     enc: [u8; crate::encoding::MAX_ENCODED_PACKET_BYTES],
@@ -211,7 +262,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             gpio_high_window,
         );
 
-        let now = now_us();
+        let next_frame = now_us().wrapping_add(FRAME_INTERVAL_US);
+        NEXT_FRAME_US.store(next_frame, Ordering::Relaxed);
 
         Self {
             _common: common,
@@ -220,8 +272,11 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             speed: Speed::Full,
             attached: false,
             debounce: 0,
-            last_activity: now,
-            last_sof: now,
+            next_frame,
+            frame: 0,
+            resetting: false,
+            last_frame_at: None,
+            longest_gap: 0,
             enc: [0u8; crate::encoding::MAX_ENCODED_PACKET_BYTES],
             tx,
             rx,
@@ -251,11 +306,79 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         self.rx.set_speed(speed);
     }
 
-    /// Drive a single SOF frame (keep-alive). Advances the internal frame counter.
-    fn sof(&mut self, frame: u16) {
-        self.last_sof = now_us();
+    /// picopadii patch (2026-11-07): the frame clock, in place of a keep-alive
+    /// task (USB 2.0 §8.4.3.1, §7.1.7.6, §11.8.4.1).
+    ///
+    /// Starts the next frame when its time is `lead_us` µs away or less: waits
+    /// for the time in a busy loop, then sends the keep-alive if a device is
+    /// attached and no reset is driven (a SOF at full speed, an EOP at low
+    /// speed: [`Self::ls_keepalive`]). Missed frames advance the frame number;
+    /// the next frame stays on the 1 ms grid. Returns `false`, and does
+    /// nothing, when the next frame is further away than `lead_us`.
+    ///
+    /// Callers: a frame interrupt (shortly before each frame start), and each
+    /// transaction (through [`Self::frame_guard`]), so that a frame start never
+    /// falls inside a transaction.
+    pub(crate) fn frame_due(&mut self, lead_us: u32) -> bool {
+        // The wrapping difference as a signed number: the grid never lags
+        // 35 minutes behind, as the frame interrupt calls this each 1 ms.
+        let until = self.next_frame.wrapping_sub(now_us()) as i32;
+        if until > lead_us as i32 {
+            return false;
+        }
+        let send = self.attached && !self.resetting;
+        let frame = (self.frame + 1) & 0x7ff;
+        // Encode before the wait, so that the SOF goes out at the frame's time.
         let sof = crate::encoding::build_sof(frame);
-        self.tx.transmit(&sof);
+        while (self.next_frame.wrapping_sub(now_us()) as i32) > 0 {}
+        let now = now_us();
+        if send {
+            match self.speed {
+                Speed::Low => self.ls_keepalive(),
+                _ => self.tx.transmit(&sof),
+            }
+        }
+        if let Some(last) = self.last_frame_at {
+            self.longest_gap = self.longest_gap.max(now.wrapping_sub(last));
+        }
+        self.last_frame_at = Some(now);
+        // The frames missed since `next_frame` (0 normally).
+        let missed = now.wrapping_sub(self.next_frame) / FRAME_INTERVAL_US;
+        self.next_frame = self.next_frame.wrapping_add((missed + 1) * FRAME_INTERVAL_US);
+        self.frame = (frame + (missed & 0x7ff) as u16) & 0x7ff;
+        NEXT_FRAME_US.store(self.next_frame, Ordering::Relaxed);
+        true
+    }
+
+    /// Starts the next frame first if a transaction that starts now could run
+    /// over it.
+    #[inline(never)]
+    fn frame_guard(&mut self) {
+        let guard = match self.speed {
+            Speed::Low => LS_FRAME_GUARD_US,
+            _ => FS_FRAME_GUARD_US,
+        };
+        self.frame_due(guard);
+    }
+
+    /// The longest time between two frame starts since the last call, in µs
+    /// (0: fewer than two frames). Resets it.
+    pub(crate) fn take_longest_gap(&mut self) -> u32 {
+        core::mem::take(&mut self.longest_gap)
+    }
+
+    /// Starts a root-port reset: SE0 on both lines, and no keep-alive until
+    /// [`Self::end_reset`]. The caller times the SE0 (≥ 10 ms, USB 2.0
+    /// §7.1.7.5) without the bus lock, so the frame clock keeps its grid.
+    pub(crate) fn begin_reset(&mut self) {
+        self.resetting = true;
+        self.tx.drive_reset_se0();
+    }
+
+    /// Ends the reset: the bus goes to idle J; the frames carry keep-alives again.
+    pub(crate) fn end_reset(&mut self) {
+        self.tx.release_reset();
+        self.resetting = false;
     }
 
     /// Low-speed keep-alive: send a single low-speed **EOP** via the TX player. Encoding
@@ -269,29 +392,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// 2.5 µs of SE0 (T_DETRST, USB 2.0 table 7-14). Letting the PIO player time
     /// the EOP from the low-speed divider keeps it at two bit-times.
     fn ls_keepalive(&mut self) {
-        self.mark_activity();
         self.tx.transmit(&crate::encoding::LS_KEEPALIVE_PACKET);
-        self.mark_activity();
-    }
-
-    pub(crate) fn keepalive(&mut self, frame: u16) {
-        if !self.attached {
-            return;
-        }
-
-        match self.speed {
-            Speed::Full => {
-                if now_us().wrapping_sub(self.last_sof) >= FRAME_INTERVAL_US {
-                    self.sof(frame)
-                }
-            }
-            Speed::Low => {
-                if now_us().wrapping_sub(self.last_activity) >= FRAME_INTERVAL_US {
-                    self.ls_keepalive()
-                }
-            }
-            _ => (), // only FS and LS are supported by the PIO host transport
-        }
     }
 
     /// Sample and debounce the root-port line state once without waiting.
@@ -329,28 +430,6 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     #[inline(always)]
     pub(crate) async fn wait_for_next_frame() {
         Timer::after_micros(FRAME_INTERVAL_US as u64).await;
-    }
-
-    pub(crate) async fn bus_reset(&mut self, frame_counter: &FrameCounter) {
-        self.tx.drive_reset_se0();
-        Timer::after(Duration::from_micros(RESET_SE0_US)).await;
-        self.tx.release_reset();
-
-        for _ in 0..RESET_RECOVERY_FRAMES {
-            self.keepalive(frame_counter.next());
-            Self::wait_for_next_frame().await;
-        }
-    }
-
-    /// Record that a packet was just transmitted.
-    ///
-    /// Any bus activity — SOF, keep-alive, or a transaction's token/DATA — resets
-    /// the attached device's 3 ms suspend timer (USB 2.0 §7.1.7.6), so every TX
-    /// path stamps this. Uses the RAM-safe [`now_us`] helper because it can run
-    /// at transaction boundaries.
-    #[inline(always)]
-    fn mark_activity(&mut self) {
-        self.last_activity = now_us();
     }
 
     /// Send an IN token, catch the device reply, and ACK valid DATA before returning.
@@ -403,6 +482,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// and [`transmit_and_check_ack`](Self::transmit_and_check_ack).
     #[inline(always)]
     fn transmit_for_reply_inner(&mut self, first: &[u32], second: Option<&[u32]>) {
+        // picopadii patch: no frame start inside the transaction.
+        self.frame_guard();
         self.rx.prepare_for_receive();
         self.tx.transmit(first);
         if let Some(second) = second {
@@ -425,7 +506,6 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         self.transmit_for_reply_inner(first, second);
         let mut hbuf = [0u8; 8];
         let (hlen, _) = self.rx.receive(&mut hbuf);
-        self.mark_activity();
         if hlen < 2 {
             return Ok(false);
         }
@@ -457,7 +537,6 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             // Fire the pre-staged ACK with one MMIO write.
             self.tx.start_tx();
         }
-        self.mark_activity();
         (n, status, status == RxPacketStatus::ValidData)
     }
 
@@ -472,7 +551,6 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         expect_data1: bool,
         out: &mut [u8],
     ) -> Result<Option<usize>, PipeError> {
-        self.mark_activity(); // an IN transaction is bus activity — stamp before the TX
         let in_tok = crate::encoding::build_token(crate::pid::USB_PID_IN, addr, ep);
 
         let mut pkt = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
@@ -531,7 +609,10 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     }
 
     /// Send the SETUP token and DATA0 setup packet, expecting an ACK handshake.
-    fn control_setup(&mut self, addr: u8, ep: u8, setup: &[u8; 8]) -> Result<(), PipeError> {
+    ///
+    /// picopadii patch: `pub(crate)`, the first step of a staged control
+    /// transfer (`embassy.rs`).
+    pub(crate) fn control_setup(&mut self, addr: u8, ep: u8, setup: &[u8; 8]) -> Result<(), PipeError> {
         let setup_tok = crate::encoding::build_token(crate::pid::USB_PID_SETUP, addr, ep);
         let mut data0 = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
         let mut data_w = [0u32; crate::encoding::MAX_DATA_PACKET_WORDS];
@@ -551,51 +632,45 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         }
     }
 
-    /// Execute one control-IN transfer and copy the DATA stage into `data`.
+    /// picopadii patch (2026-11-07): one call of a control-IN transfer's DATA
+    /// stage, from `stage.total` bytes on.
     ///
-    /// Sends SETUP, polls IN packets until the requested length or a short packet is
-    /// received, ACKs each valid DATA packet, then completes the status OUT stage.
-    /// Returns the number of payload bytes copied into `data`.
-    pub(crate) fn control_in(
+    /// Polls IN, ACKs each valid DATA packet and copies it into `data`, until
+    /// the stage completes (`wLength` bytes or a short packet), or until
+    /// [`DATA_STALL_BUDGET`] polls in a row bring no packet. Then:
+    /// [`Stage::Busy`] if the device NAKed (it prepares the data: the caller
+    /// waits a frame and calls again, with no new SETUP: USB 2.0 §9.2.6.4 lets
+    /// a device take up to 500 ms), or `Err(Timeout)` if it never answered.
+    ///
+    /// Before the patch, a device that NAKed for about 0.6 ms got a new SETUP,
+    /// which restarts its request: a slow device never completed it.
+    pub(crate) fn control_in_data(
         &mut self,
         addr: u8,
         ep: u8,
         mps: u16,
-        setup: &[u8; 8],
+        wlen: usize,
         data: &mut [u8],
-    ) -> Result<usize, PipeError> {
-        // wLength from the SETUP request: the data stage also ends once this many bytes
-        // are received (not only on a short packet) — essential when the configured `mps`
-        // doesn't match the device's real mps0 (e.g. the bootstrap device-descriptor read
-        // at mps=8, where the device's single 18-byte packet is never "< mps").
-        let wlen = u16::from_le_bytes([setup[6], setup[7]]) as usize;
+        stage: &mut InStage,
+    ) -> Result<Stage, PipeError> {
         if wlen > data.len() {
             return Err(PipeError::BufferOverflow);
         }
-
-        // Build + encode the fixed packets for this transfer.
+        if stage.total >= wlen {
+            return Ok(Stage::Done);
+        }
         let in_tok = crate::encoding::build_token(crate::pid::USB_PID_IN, addr, ep);
-
-        self.control_setup(addr, ep, setup)?;
-
-        // ---- DATA-IN stage: poll IN, ACK each DATA, accumulate until short. ----
-        let mut total = 0usize;
-        let mut expect_data1 = true; // first data packet of a control-IN is DATA1
         let mut pkt = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
-        let mut completed = wlen == 0;
-        // Each packet gets its own NAK-poll budget, reset on a received packet;
-        // DATA_TOTAL_CAP bounds a device that never sends a short packet.
+        // Each packet gets its own poll budget, reset on a received packet;
+        // DATA_TOTAL_CAP bounds one call.
         let mut stall_polls = 0u32;
         let mut total_polls = 0u32;
-        loop {
-            if stall_polls >= DATA_STALL_BUDGET || total_polls >= DATA_TOTAL_CAP || completed {
-                break;
-            }
+        let mut naks = false;
+        while stall_polls < DATA_STALL_BUDGET && total_polls < DATA_TOTAL_CAP {
             stall_polls += 1;
             total_polls += 1;
 
             let (is_data1, payload_len) = match self.in_reply(&in_tok, &mut pkt)? {
-                InReply::NoReply => continue,
                 InReply::Data {
                     pid: crate::pid::USB_PID_DATA0,
                     valid_crc: true,
@@ -606,43 +681,49 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                     valid_crc: true,
                     payload_len,
                 } => (true, payload_len),
-                InReply::Data {
-                    valid_crc: false, ..
-                } => continue,
-                _ => continue,
+                InReply::Nak => {
+                    naks = true;
+                    continue;
+                }
+                InReply::NoReply | InReply::Data { .. } | InReply::Other => continue,
             };
 
-            if is_data1 == expect_data1 {
-                if total + payload_len > data.len() {
+            if is_data1 == stage.expect_data1 {
+                if stage.total + payload_len > data.len() {
                     return Err(PipeError::BufferOverflow);
                 }
-                for i in 0..payload_len {
-                    data[total] = pkt[2 + i];
-                    total += 1;
-                }
-                expect_data1 = !expect_data1;
+                data[stage.total..stage.total + payload_len].copy_from_slice(&pkt[2..2 + payload_len]);
+                stage.total += payload_len;
+                stage.expect_data1 = !stage.expect_data1;
                 stall_polls = 0; // progress — give the next packet a fresh budget
-                if payload_len < mps as usize || total >= wlen {
-                    completed = true;
+                if payload_len < mps as usize || stage.total >= wlen {
+                    return Ok(Stage::Done);
                 }
             }
         }
-
-        if !completed {
-            return Err(PipeError::Timeout);
+        if naks {
+            Ok(Stage::Busy)
+        } else {
+            Err(PipeError::Timeout)
         }
-
-        // ---- STATUS stage: host sends OUT + zero-length DATA1, expects ACK. ----
-        for _ in 0..DATA_STALL_BUDGET {
-            if self.out_once(addr, ep, true, &[])? {
-                return Ok(total);
-            }
-        }
-        Err(PipeError::Timeout)
     }
 
-    /// One **control-OUT** transfer: SETUP(token + DATA0 request) → optional OUT **data
-    /// stage** → STATUS (host IN → device returns a zero-length DATA1 → host ACK).
+    /// picopadii patch: one call of a control-IN transfer's STATUS stage (OUT,
+    /// a zero-length DATA1). [`Stage::Busy`] after [`DATA_STALL_BUDGET`] tries
+    /// with no ACK: the caller waits a frame and calls again.
+    pub(crate) fn control_in_status(&mut self, addr: u8, ep: u8) -> Result<Stage, PipeError> {
+        for _ in 0..DATA_STALL_BUDGET {
+            if self.out_once(addr, ep, true, &[])? {
+                return Ok(Stage::Done);
+            }
+        }
+        Ok(Stage::Busy)
+    }
+
+    /// One **control-OUT** transfer's SETUP and OUT **data stage**: SETUP(token +
+    /// DATA0 request), then the data, if any. The STATUS stage is
+    /// [`Self::control_out_status`] (picopadii patch: a separate call, so that the
+    /// caller can wait between its polls).
     ///
     /// With `data` empty this is a no-data control write (`SET_ADDRESS`,
     /// `SET_CONFIGURATION`, HID `SET_IDLE`/`SET_PROTOCOL`, hub port features). With `data`
@@ -650,7 +731,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// The data stage starts on the **DATA1** toggle and is split into `mps`-sized packets;
     /// each is retried on NAK. The control STATUS stage of a write is always an **IN**
     /// (device returns a ZLP), regardless of whether there was an OUT data stage.
-    pub(crate) fn control_out(
+    pub(crate) fn control_out_setup(
         &mut self,
         addr: u8,
         ep: u8,
@@ -658,8 +739,6 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         setup: &[u8; 8],
         data: &[u8],
     ) -> Result<(), PipeError> {
-        let in_tok = crate::encoding::build_token(crate::pid::USB_PID_IN, addr, ep);
-
         // ---- SETUP stage. ----
         self.control_setup(addr, ep, setup)?;
 
@@ -686,21 +765,25 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 off = end;
             }
         }
+        Ok(())
+    }
 
-        // ---- STATUS stage: IN → device sends zero-length DATA1 → host ACK. ----
-        // Poll the STATUS IN *persistently* (not just a few times): a device NAKs the
-        // status IN while it completes the request — SET_CONFIGURATION on a multi-interface
-        // device can take milliseconds to bring up all its endpoints. Giving up early lets
-        // the caller's retry re-issue the SETUP, which RESTARTS the request before the
-        // device can send its ZLP, so it's never caught (the device configures but our
-        // control_out reports Timeout — which a host stack treats as failure). Returns Ok
-        // the instant the ZLP arrives, so a fast device/link is unaffected.
+    /// One call of a control-OUT transfer's STATUS stage: IN → the device sends
+    /// a zero-length DATA1 → host ACK.
+    ///
+    /// A device NAKs the status IN while it completes the request:
+    /// SET_CONFIGURATION on a multi-interface device can take milliseconds to
+    /// bring up all its endpoints. A new SETUP would restart the request, so the
+    /// caller polls the STATUS stage again, without a new SETUP, while this
+    /// returns [`Stage::Busy`] (picopadii patch: [`STATUS_POLLS_PER_CALL`] polls
+    /// for each call, with a wait of a frame between calls, in place of one busy
+    /// loop of up to about 4 ms). No reply at all: `Err(Timeout)`.
+    pub(crate) fn control_out_status(&mut self, addr: u8, ep: u8) -> Result<Stage, PipeError> {
+        let in_tok = crate::encoding::build_token(crate::pid::USB_PID_IN, addr, ep);
         let mut pkt = [0u8; 8];
-        let mut polls = 0u32;
         let mut crc_errors = 0u32;
-        let mut got_any_reply = false;
-        while polls < STATUS_POLL_ATTEMPTS && crc_errors < STATUS_CRC_ERROR_BUDGET {
-            polls += 1;
+        let mut naks = false;
+        for _ in 0..STATUS_POLLS_PER_CALL {
             match self.in_reply(&in_tok, &mut pkt)? {
                 // The USB 2.0 specification (§8.5.3.1) mandates that the STATUS stage
                 // of a control-write transfer uses a DATA1 PID for the zero-length status packet,
@@ -710,27 +793,25 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                     pid: crate::pid::USB_PID_DATA0 | crate::pid::USB_PID_DATA1,
                     valid_crc: true,
                     payload_len: 0,
-                } => return Ok(()),
+                } => return Ok(Stage::Done),
                 InReply::Data {
                     valid_crc: false, ..
                 } => {
-                    got_any_reply = true;
                     crc_errors += 1;
+                    if crc_errors >= STATUS_CRC_ERROR_BUDGET {
+                        return Err(PipeError::BadResponse);
+                    }
                 }
                 InReply::Data { .. } => return Err(PipeError::BadResponse),
-                InReply::Nak => {
-                    got_any_reply = true;
-                }
+                InReply::Nak => naks = true,
                 InReply::NoReply => {}
                 InReply::Other => {
                     return Err(PipeError::BadResponse);
                 }
             }
         }
-        if !got_any_reply {
-            Err(PipeError::Disconnected)
-        } else if crc_errors >= STATUS_CRC_ERROR_BUDGET {
-            Err(PipeError::BadResponse)
+        if naks || crc_errors > 0 {
+            Ok(Stage::Busy)
         } else {
             Err(PipeError::Timeout)
         }

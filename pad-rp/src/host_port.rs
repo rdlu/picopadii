@@ -3,42 +3,62 @@
 //! S16's board file). In the `host-port` build only.
 //!
 //! One task on core 1 owns the port ([`run`]): the PIO driver
-//! (`rp-pio-usb-host`), the keep-alive frames and the enumeration
-//! (`embassy-usb-host`). It enumerates each device that is plugged in,
-//! and keeps a [`Record`] that the channel answers (`HostPort`, `padctl
-//! host`). It does not talk to the device after the enumeration.
+//! (`rp-pio-usb-host`, patched), the enumeration (`embassy-usb-host`), the
+//! retries, and the polls of the device's input endpoint. It keeps a
+//! [`Record`] that the channel answers (`HostPort`, `padctl host`). It
+//! forwards nothing to the pad's own USB device and does not touch the
+//! input pipeline (the relays come later, console authentication §2.6).
 //!
-//! **Why core 1.** The driver does a transfer as a busy loop in RAM:
-//! it waits for each reply of the device, and retries a NAK at once. A
-//! control transfer takes the core for about 0.1–1 ms, and up to about
-//! 10 ms when a device NAKs a stage to its retry limit. On core 0 that
-//! would stop the input loop (CLAUDE.md: nothing blocks the 1 ms input
-//! path). On core 1 it delays only the lights, the OLED and the config
-//! service. The keep-alive frames run on core 1's executor too: a late
-//! frame shows in the record (`longest_gap_us`).
+//! **Why core 1.** The driver does a transaction as a busy loop in RAM.
+//! A control transfer's stage takes the core for at most about 1 ms (the
+//! patched driver waits a frame between the polls of a busy device). On
+//! core 0 that would stop the input loop (CLAUDE.md: nothing blocks the
+//! 1 ms input path). On core 1 it delays only the lights, the OLED and
+//! the config service.
+//!
+//! **The frame clock** (step 2, 2026-11-07; §10.3.1). The keep-alive
+//! frames do not come from core 1's executor: its tasks share one
+//! cooperative executor, and the round measured 15 ms between two ticks.
+//! A hardware alarm of the timer (alarm 1; embassy's time driver has alarm
+//! 0) interrupts core 1 [`LEAD_US`] before each frame start, on a fixed
+//! 1 ms grid. The interrupt waits for the frame's time and sends the SOF
+//! (the EOP at low speed). A transfer that holds the bus starts the frame
+//! itself before its next transaction. The alarm's interrupt is enabled on
+//! core 1's NVIC only: core 0 never takes it. The constants and the
+//! alarm's rule are in `host_record.rs` ([`frame_alarm`]), with host tests.
 //!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
-use crate::host_record::{Device, Record};
+use crate::host_record::{Device, InputEndpoint, LEAD_US, Next, Record, Tries, frame_alarm, input_endpoint};
+use crate::stall;
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use defmt::{info, warn};
-use embassy_futures::join::join3;
+use embassy_futures::join::join;
+use embassy_futures::select::{Either, select};
 use embassy_rp::Peri;
 use embassy_rp::bind_interrupts;
 use embassy_rp::clocks::{ClockConfig, PllConfig};
+use embassy_rp::interrupt;
+use embassy_rp::interrupt::InterruptExt;
 use embassy_rp::peripherals::{PIN_23, PIN_24, PIO0};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::{Instant, Timer};
-use embassy_usb::driver::Speed;
-use embassy_usb::driver::host::{DeviceEvent, PipeError};
-use embassy_usb_host::{BusRoute, BusState, EnumerationError};
-use pad_proto::host::{HostFailure, HostPortReply, HostSpeed};
-use rp_pio_usb_host::{Bus, Pulldown};
+use embassy_time::Timer;
+use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, UsbPipe, pipe};
+use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
+use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
+use pad_proto::host::{HostFailure, HostPortReply, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES};
+use rp_pio_usb_host::{Bus, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
+
+#[cfg(feature = "rp2040")]
+use embassy_rp::pac::TIMER;
+#[cfg(feature = "rp235x")]
+use embassy_rp::pac::TIMER0 as TIMER;
 
 bind_interrupts!(struct Irqs {
     PIO0_IRQ_0 => embassy_rp::pio::InterruptHandler<PIO0>;
@@ -48,13 +68,44 @@ bind_interrupts!(struct Irqs {
 /// Xbox 360 pad has 153 bytes; USB 2.0 allows 65535.
 const CONFIG_LEN: usize = 512;
 
+/// The timer's alarm of the frame clock. embassy-rp's time driver has
+/// alarm 0.
+const ALARM: usize = 1;
+
 /// The record. The host task writes it, the config service reads it
-/// (both on core 1).
+/// (both on core 1, thread mode).
 static RECORD: Mutex<CriticalSectionRawMutex, RefCell<Record>> = Mutex::new(RefCell::new(Record::new()));
+
+/// The bus, for the frame interrupt (set once in [`run`], before the
+/// interrupt is enabled).
+static BUS: AtomicPtr<Bus<'static, PIO0>> = AtomicPtr::new(core::ptr::null_mut());
+
+/// The frame interrupt's numbers. Only the interrupt writes them (a load
+/// and a store, on one core); [`reply`] reads them.
+static LONGEST_GAP_US: AtomicU32 = AtomicU32::new(0);
+static LONGEST_WAIT_US: AtomicU32 = AtomicU32::new(0);
+static LATE_PLACES: [AtomicU32; MAX_LATE_PLACES] = [const { AtomicU32::new(0) }; MAX_LATE_PLACES];
+/// When [`watch_executor`] last ran, in µs of the timer's low word.
+static TASK_RAN_AT: AtomicU32 = AtomicU32::new(0);
 
 /// The record as the channel's reply, for the config service.
 pub fn reply() -> HostPortReply {
-    RECORD.lock(|r| r.borrow().reply().clone())
+    // A critical section: the frame interrupt (core 1) does not write the
+    // places in the middle of the copy.
+    let (gap, wait, places) = cortex_m::interrupt::free(|_| {
+        let places = LATE_PLACES.each_ref().map(|p| p.load(Ordering::Relaxed));
+        (LONGEST_GAP_US.load(Ordering::Relaxed), LONGEST_WAIT_US.load(Ordering::Relaxed), places)
+    });
+    RECORD.lock(|r| {
+        let mut r = r.borrow_mut();
+        if gap != 0 {
+            r.tick(gap);
+        }
+        if wait != 0 {
+            r.late(wait, &places);
+        }
+        r.reply().clone()
+    })
 }
 
 fn record(f: impl FnOnce(&mut Record)) {
@@ -74,98 +125,282 @@ pub fn hal_config() -> embassy_rp::config::Config {
     config
 }
 
-/// Owns the host port: the keep-alive frames, the attach and detach
-/// events and the enumeration, as one task on core 1. Never returns.
+/// The timer's low word: µs since the boot, wrapping.
+fn now_us() -> u32 {
+    TIMER.timerawl().read()
+}
+
+/// Owns the host port: the frame clock, the attach and detach events,
+/// the enumeration and the polls, on core 1. Never returns.
 #[embassy_executor::task]
 pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'static, PIN_24>) -> ! {
     // On core 1: `Pio::new` enables the PIO interrupt on the core that
     // calls it. The internal pull-downs (about 50 kΩ): the S16's
     // pull-downs on the port are not checked.
-    static BUS: StaticCell<Bus<'static, PIO0>> = StaticCell::new();
-    let bus: &'static Bus<'static, PIO0> = BUS.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
+    static CELL: StaticCell<Bus<'static, PIO0>> = StaticCell::new();
+    let bus: &'static Bus<'static, PIO0> = CELL.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
     info!("host port: PIO0, D+ GPIO 23, D- GPIO 24");
-    join3(bus.idle_task(), watch_frames(), events(bus)).await;
-    // All three loop for ever.
+    start_frame_clock(bus);
+    join(watch_executor(), events(bus)).await;
+    // Both loop for ever.
     loop {
         Timer::after_secs(3600).await;
     }
 }
 
-/// Measures the time between two 1 ms ticks of core 1's executor: the
-/// keep-alive task waits in the same way, so a late tick here is a late
-/// frame there.
-async fn watch_frames() {
-    let mut last = Instant::now();
-    loop {
-        Timer::after_micros(1000).await;
-        let now = Instant::now();
-        // At most a few seconds: fits in a u32 of µs.
-        let gap = u32::try_from((now - last).as_micros()).unwrap_or(u32::MAX);
-        last = now;
-        record(|r| r.tick(gap));
+/// Starts the frame clock: the alarm's interrupt, on this core (core 1).
+fn start_frame_clock(bus: &'static Bus<'static, PIO0>) {
+    BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
+    TASK_RAN_AT.store(now_us(), Ordering::Relaxed);
+    // `inte` is shared with the time driver's alarm 0. Core 0 writes it
+    // once, at its init, before core 1 starts: no race.
+    TIMER.inte().modify(|w| w.set_alarm(ALARM, true));
+    let irq = frame_irq();
+    irq.unpend();
+    irq.set_priority(embassy_rp::interrupt::Priority::P0);
+    // SAFETY: the handler (`TIMER_IRQ_1`) takes no lock that thread code on
+    // this core holds across an await; it only tries the bus lock. The
+    // interrupt is enabled on core 1's NVIC only.
+    unsafe { irq.enable() };
+    arm(bus.next_frame_us().wrapping_sub(LEAD_US));
+}
+
+#[cfg(feature = "rp2040")]
+fn frame_irq() -> embassy_rp::interrupt::Interrupt {
+    embassy_rp::interrupt::TIMER_IRQ_1
+}
+
+#[cfg(feature = "rp235x")]
+fn frame_irq() -> embassy_rp::interrupt::Interrupt {
+    embassy_rp::interrupt::TIMER0_IRQ_1
+}
+
+/// Sets the alarm to `at` (µs, the timer's low word). If `at` has passed,
+/// the alarm would wait for the low word to wrap (72 minutes): the
+/// interrupt is pended at once instead.
+fn arm(at: u32) {
+    TIMER.alarm(ALARM).write_value(at);
+    // The wrapping difference as a signed number.
+    if (at.wrapping_sub(now_us()) as i32) <= 0 {
+        TIMER.armed().write(|w| w.set_armed(1 << ALARM));
+        cortex_m::peripheral::NVIC::pend(frame_irq());
     }
 }
 
-/// The attach and detach events, and an enumeration after each attach.
+#[cfg(feature = "rp2040")]
+#[interrupt]
+fn TIMER_IRQ_1() {
+    frame_interrupt();
+}
+
+#[cfg(feature = "rp235x")]
+#[interrupt]
+fn TIMER0_IRQ_1() {
+    frame_interrupt();
+}
+
+/// The frame clock's interrupt (core 1): starts the frame, measures, and
+/// sets the alarm for the next one.
+fn frame_interrupt() {
+    TIMER.intr().write(|w| w.set_alarm(ALARM, true));
+    let p = BUS.load(Ordering::Acquire);
+    // SAFETY: `run` stores a `&'static Bus` before it enables the
+    // interrupt; it is never freed. Null: not started (cannot happen).
+    let Some(bus) = (unsafe { p.as_ref() }) else { return };
+    let now = now_us();
+    note_wait(now);
+    let tick = bus.frame_interrupt(LEAD_US);
+    if let Some(t) = tick
+        && t.longest_gap_us > LONGEST_GAP_US.load(Ordering::Relaxed)
+    {
+        LONGEST_GAP_US.store(t.longest_gap_us, Ordering::Relaxed);
+    }
+    // `None`: a transfer holds the bus. It starts the frame itself before
+    // its next transaction; `frame_alarm` looks again shortly, until the
+    // frame is past.
+    arm(frame_alarm(now_us(), bus.next_frame_us(), tick.is_none()));
+}
+
+/// Core 1's executor delay: the time since [`watch_executor`] last ran.
+/// At the longest delay, the place markers show which task holds core 1
+/// (the one that is not at its `WAIT` part; design §6.5.1).
+fn note_wait(now: u32) {
+    let wait = now.wrapping_sub(TASK_RAN_AT.load(Ordering::Relaxed));
+    if wait <= LONGEST_WAIT_US.load(Ordering::Relaxed) {
+        return;
+    }
+    LONGEST_WAIT_US.store(wait, Ordering::Relaxed);
+    let places = [stall::OLED.get(), stall::LIGHTS.get(), stall::CONFIG.get(), stall::EVENTS.get()];
+    for (to, p) in LATE_PLACES.iter().zip(places) {
+        to.store(p, Ordering::Relaxed);
+    }
+}
+
+/// A 1 ms task on core 1's executor: it notes when it runs, so that the
+/// frame interrupt measures how late the executor is (the round's 15 ms).
+async fn watch_executor() {
+    loop {
+        TASK_RAN_AT.store(now_us(), Ordering::Relaxed);
+        Timer::after_micros(1000).await;
+    }
+}
+
+type Ctrl = BusController<'static, PioUsbController<'static, 'static, PIO0>>;
+type Handle = BusHandle<'static, PioUsbAllocator<'static, 'static, PIO0>>;
+
+/// The attach and detach events; for each attach, a session.
 async fn events(bus: &'static Bus<'static, PIO0>) {
     static STATE: BusState = BusState::new();
     static CONFIG: StaticCell<[u8; CONFIG_LEN]> = StaticCell::new();
     let config = CONFIG.init([0; CONFIG_LEN]);
     let (mut ctrl, handle) = embassy_usb_host::bus(bus.controller(), &STATE);
-    // The address of the enumerated device, freed at its detach.
-    let mut address = None;
     loop {
-        match ctrl.wait_for_device_event().await {
-            DeviceEvent::Connected(speed) => {
-                if let Some(a) = address.take() {
-                    handle.free_address(a);
-                }
-                let Some(s) = host_speed(speed) else {
-                    warn!("host port: a high-speed device");
-                    record(|r| {
-                        r.attach(HostSpeed::Full);
-                        r.failed(HostFailure::Other);
-                    });
-                    continue;
-                };
-                record(|r| r.attach(s));
-                info!("host port: attach, {} speed", s.name());
-                match handle.enumerate(BusRoute::Direct(speed), config).await {
-                    Ok((e, n)) => {
-                        address = Some(e.device_address);
-                        let d = &e.device_desc;
-                        let device = Device {
-                            bcd_usb: d.bcd_usb,
-                            class: d.device_class,
-                            subclass: d.device_subclass,
-                            protocol: d.device_protocol,
-                            max_packet0: d.max_packet_size0,
-                            vid: d.vendor_id,
-                            pid: d.product_id,
-                        };
-                        info!("host port: {:04x}:{:04x}, class {:02x}", device.vid, device.pid, device.class);
-                        let bytes = config.get(..n).unwrap_or(&[]);
-                        record(|r| {
-                            let _ = r.enumerated(&device, bytes);
-                        });
-                    }
-                    Err(e) => {
-                        let f = failure(&e);
-                        warn!("host port: the enumeration failed: {}", f.name());
-                        record(|r| r.failed(f));
-                    }
-                }
-            }
+        let speed = match ctrl.wait_for_device_event().await {
+            DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
-                if let Some(a) = address.take() {
-                    handle.free_address(a);
-                }
-                info!("host port: detach");
                 record(Record::detach);
+                continue;
             }
             // Overcurrent: the S16's port has no sense line.
-            _ => {}
+            _ => continue,
+        };
+        let Some(s) = host_speed(speed) else {
+            warn!("host port: a high-speed device");
+            record(|r| {
+                r.attach(HostSpeed::Full);
+                r.failed(HostFailure::Other);
+            });
+            wait_detach(&mut ctrl).await;
+            record(Record::detach);
+            continue;
+        };
+        record(|r| r.attach(s));
+        info!("host port: attach, {} speed", s.name());
+        session(&mut ctrl, &handle, speed, config).await;
+        free_addresses(&handle);
+        info!("host port: detach");
+        record(Record::detach);
+    }
+}
+
+/// One attach, until its detach: the enumeration with its retries, then
+/// the polls of the input endpoint.
+async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u8; CONFIG_LEN]) {
+    let mut tries = Tries::new();
+    loop {
+        // One device on the root port, no hub: every address is free
+        // again. (A failed `enumerate` can keep its address.)
+        free_addresses(handle);
+        let failure = match handle.enumerate(BusRoute::Direct(speed), config).await {
+            Ok((e, n)) => {
+                let d = &e.device_desc;
+                let device = Device {
+                    bcd_usb: d.bcd_usb,
+                    class: d.device_class,
+                    subclass: d.device_subclass,
+                    protocol: d.device_protocol,
+                    max_packet0: d.max_packet_size0,
+                    vid: d.vendor_id,
+                    pid: d.product_id,
+                };
+                info!("host port: {:04x}:{:04x}, class {:02x}", device.vid, device.pid, device.class);
+                let bytes = config.get(..n).unwrap_or(&[]);
+                match RECORD.lock(|r| r.borrow_mut().enumerated(&device, bytes)) {
+                    // The device is configured (`enumerate` sent
+                    // SET_CONFIGURATION): read its reports until it goes.
+                    Ok(()) => {
+                        let endpoint = input_endpoint(bytes);
+                        let addr = e.device_address;
+                        match select(poll(handle, addr, endpoint), wait_detach(ctrl)).await {
+                            Either::First(()) => wait_detach(ctrl).await,
+                            Either::Second(()) => {}
+                        }
+                        return;
+                    }
+                    Err(f) => f,
+                }
+            }
+            Err(e) => {
+                let f = failure(&e);
+                record(|r| r.failed(f));
+                f
+            }
+        };
+        warn!("host port: the enumeration failed: {}", failure.name());
+        match tries.failed(failure) {
+            Next::Retry { after_ms } => {
+                // The back-off; a detach ends the session.
+                if let Either::Second(()) = select(Timer::after_millis(after_ms), wait_detach(ctrl)).await {
+                    return;
+                }
+                record(Record::retry);
+                info!("host port: retry after {} ms, with a bus reset", after_ms);
+                ctrl.controller_mut().bus_reset().await;
+            }
+            Next::GiveUp => {
+                wait_detach(ctrl).await;
+                return;
+            }
         }
+    }
+}
+
+/// Waits for the detach of the attached device. Only a detach can come
+/// while a device is attached, so this future may be dropped (the
+/// driver's rule).
+async fn wait_detach(ctrl: &mut Ctrl) {
+    loop {
+        if let DeviceEvent::Disconnected = ctrl.wait_for_device_event().await {
+            return;
+        }
+    }
+}
+
+/// Polls the input endpoint at its `bInterval` and keeps each report in
+/// the record. Returns when a poll fails (the session then waits for the
+/// detach), or at once when the device has no such endpoint.
+async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
+    let Some(ep) = endpoint else {
+        info!("host port: no input endpoint");
+        return;
+    };
+    let info = EndpointInfo {
+        addr: EndpointAddress::from_parts(usize::from(ep.address & 0x0F), Direction::In),
+        ep_type: EndpointType::Interrupt,
+        max_packet_size: ep.max_packet,
+        interval_ms: ep.interval,
+    };
+    let mut pipe = match handle.alloc_pipe::<pipe::Interrupt, pipe::In>(addr, &info, None) {
+        Ok(p) => p,
+        Err(_) => {
+            // The driver takes packets of 64 bytes at most.
+            record(|r| r.poll_failed(HostFailure::NoPipe));
+            return;
+        }
+    };
+    record(|r| r.polling(&ep));
+    info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
+    let mut buf = [0u8; MAX_HOST_REPORT];
+    loop {
+        // A NAK (no new report) waits `bInterval` inside the driver.
+        match pipe.request_in(&mut buf).await {
+            Ok(n) => record(|r| r.report(buf.get(..n).unwrap_or(&buf))),
+            Err(e) => {
+                let f = pipe_failure(e);
+                warn!("host port: the polls stopped: {}", f.name());
+                record(|r| r.poll_failed(f));
+                return;
+            }
+        }
+        // At most one report each `bInterval` (USB 2.0 §5.7.4).
+        Timer::after_millis(u64::from(ep.interval.max(1))).await;
+    }
+}
+
+/// Frees every device address: one device on the root port, no hub.
+fn free_addresses(handle: &Handle) {
+    for a in 1..=127 {
+        handle.free_address(a);
     }
 }
 
@@ -177,17 +412,21 @@ const fn host_speed(s: Speed) -> Option<HostSpeed> {
     }
 }
 
+fn pipe_failure(p: PipeError) -> HostFailure {
+    match p {
+        PipeError::Timeout => HostFailure::Timeout,
+        PipeError::Stall => HostFailure::Stall,
+        PipeError::BadResponse | PipeError::Babble | PipeError::DataToggleError => HostFailure::BadPacket,
+        PipeError::Disconnected => HostFailure::Disconnected,
+        PipeError::BufferOverflow => HostFailure::TooLarge,
+        // Canceled, and the codes of a later embassy-usb-driver.
+        _ => HostFailure::Other,
+    }
+}
+
 fn failure(e: &EnumerationError) -> HostFailure {
     match e {
-        EnumerationError::Transfer(p) => match p {
-            PipeError::Timeout => HostFailure::Timeout,
-            PipeError::Stall => HostFailure::Stall,
-            PipeError::BadResponse | PipeError::Babble | PipeError::DataToggleError => HostFailure::BadPacket,
-            PipeError::Disconnected => HostFailure::Disconnected,
-            PipeError::BufferOverflow => HostFailure::TooLarge,
-            // Canceled, and the codes of a later embassy-usb-driver.
-            _ => HostFailure::Other,
-        },
+        EnumerationError::Transfer(p) => pipe_failure(*p),
         EnumerationError::InvalidDescriptor => HostFailure::BadDescriptor,
         EnumerationError::ConfigBufferTooSmall(_) => HostFailure::TooLarge,
         EnumerationError::NoPipe => HostFailure::NoPipe,

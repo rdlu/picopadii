@@ -10,7 +10,7 @@
 mod pad;
 
 use pad::*;
-use pad_proto::host::{HostFailure, HostInterface, HostPort, HostSpeed};
+use pad_proto::host::{HostFailure, HostInterface, HostPort, HostReport, HostSpeed};
 use pad_rp_host_tests::host_record::{Device, parse_config};
 
 /// pad-identity's fixtures: captures.
@@ -180,6 +180,169 @@ fn the_record() {
     let b = r.reply();
     assert_eq!((b.failures, b.last_failure, b.vid), (2, Some(HostFailure::BadDescriptor), Some(0x045E)));
     assert_eq!(b.enumerated, 2);
+}
+
+/// The input endpoint of each capture, as its endpoint descriptors say
+/// (bytes read in the fixtures: `07 05 81 03 …`).
+#[test]
+fn input_endpoints_of_the_captures() {
+    use pad_rp_host_tests::host_record::{InputEndpoint, input_endpoint};
+    let ep = |interface, address, max_packet, interval| InputEndpoint { interface, address, max_packet, interval };
+    // The 360 pad: interface 0 (ff/5d/01), endpoint 0x81, 32 bytes, each
+    // frame. Interfaces 1 and 2 (ff/5d/03, ff/5d/02) are not read.
+    let capture = fixture("xinput-s16-gp2040.bin");
+    assert_eq!(input_endpoint(split(&capture).1), Some(ep(0, 0x81, 32, 1)));
+    // The DS3: the OUT endpoint 0x02 comes first; 0x81 is the input.
+    let capture = fixture("ds3-gimx-lsusb.bin");
+    assert_eq!(input_endpoint(split(&capture).1), Some(ep(0, 0x81, 64, 1)));
+    // The Switch Pro Controller: 0x81, 64 bytes, each 8 frames.
+    let capture = fixture("switch-pro-tmk.bin");
+    assert_eq!(input_endpoint(split(&capture).1), Some(ep(0, 0x81, 64, 8)));
+    // The HID spec's boot keyboard (E.7): 0x81, 8 bytes, each 10 frames.
+    assert_eq!(input_endpoint(&HID_SPEC_KEYBOARD), Some(ep(0, 0x81, 8, 10)));
+}
+
+/// No input endpoint: a class that the pad does not read, an endpoint of
+/// an alternate setting, an OUT or bulk endpoint, a broken descriptor.
+#[test]
+fn no_input_endpoint() {
+    use pad_rp_host_tests::host_record::input_endpoint;
+    // Mass storage (class 8) in place of HID.
+    let mut b = HID_SPEC_KEYBOARD;
+    b[14] = 0x08;
+    assert_eq!(input_endpoint(&b), None);
+    // The interface at alternate setting 1.
+    let mut b = HID_SPEC_KEYBOARD;
+    b[12] = 1;
+    assert_eq!(input_endpoint(&b), None);
+    // An OUT endpoint (0x01), then a bulk IN endpoint (bmAttributes 2).
+    let mut b = HID_SPEC_KEYBOARD;
+    b[29] = 0x01;
+    assert_eq!(input_endpoint(&b), None);
+    let mut b = HID_SPEC_KEYBOARD;
+    b[30] = 0x02;
+    assert_eq!(input_endpoint(&b), None);
+    // Shorter than wTotalLength.
+    assert_eq!(input_endpoint(&HID_SPEC_KEYBOARD[..30]), None);
+    // The 360 pad's security interface (ff/fd/13) alone is not read: the
+    // capture's input interface turned into another vendor subclass.
+    let capture = fixture("xinput-s16-gp2040.bin");
+    let mut config = split(&capture).1.to_vec();
+    // Interface 0's descriptor starts at byte 9: subclass at 9 + 6.
+    assert_eq!(&config[9..18], &[0x09, 0x04, 0x00, 0x00, 0x02, 0xFF, 0x5D, 0x01, 0x00]);
+    config[15] = 0x47;
+    assert_eq!(input_endpoint(&config), None);
+}
+
+/// The retries of one attach: four tries at most, the back-off doubles
+/// from 250 ms; a failure that a retry cannot fix gives up at once.
+#[test]
+fn the_retries() {
+    use pad_rp_host_tests::host_record::{MAX_TRIES, Next, Tries};
+    assert_eq!(MAX_TRIES, 4);
+    let mut t = Tries::new();
+    assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 250 });
+    assert_eq!(t.failed(HostFailure::Stall), Next::Retry { after_ms: 500 });
+    assert_eq!(t.failed(HostFailure::BadPacket), Next::Retry { after_ms: 1000 });
+    assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp);
+    assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp, "still given up");
+    for f in HostFailure::ALL {
+        let retry = !matches!(f, HostFailure::Disconnected | HostFailure::TooLarge | HostFailure::NoPipe);
+        let want = if retry { Next::Retry { after_ms: 250 } } else { Next::GiveUp };
+        assert_eq!(Tries::new().failed(f), want, "{f:?}");
+    }
+    // The worst case of an attach: three back-offs, 1.75 s.
+    let mut t = Tries::new();
+    let mut waits = 0;
+    while let Next::Retry { after_ms } = t.failed(HostFailure::Timeout) {
+        waits += after_ms;
+    }
+    assert_eq!(waits, 1750);
+}
+
+/// The record through a step 2 session: a failed try and a retry, the
+/// enumeration, the polls with their reports, a poll failure, the detach;
+/// then a new attach clears the reports.
+#[test]
+fn the_record_with_retries_and_reports() {
+    use pad_rp_host_tests::host_record::{Record, input_endpoint};
+    let mut r = Record::new();
+    r.attach(HostSpeed::Full);
+    r.failed(HostFailure::Timeout);
+    r.retry();
+    let capture = fixture("ds3-gimx-lsusb.bin");
+    let (d, config) = split(&capture);
+    r.enumerated(&d, config).unwrap();
+    let ep = input_endpoint(config).unwrap();
+    r.polling(&ep);
+    // Two reports of the DS3's 49 bytes (its report ID 0x01 first), then
+    // a report longer than 64 bytes: its first 64.
+    let mut report = [0u8; 49];
+    report[0] = 0x01;
+    r.report(&report);
+    report[3] = 0x10;
+    r.report(&report);
+    let x = r.reply().clone();
+    assert!(x.attached);
+    assert_eq!((x.attaches, x.enumerated, x.failures, x.retries), (1, 1, 1, 1));
+    assert_eq!((x.report_interface, x.report_endpoint, x.reports), (Some(0), Some(0x81), 2));
+    assert_eq!(x.last_report.as_ref().map(HostReport::as_slice), Some(&report[..]));
+    assert_eq!(x.last_failure, Some(HostFailure::Timeout), "the try's failure");
+    r.report(&[0xAB; 70]);
+    assert_eq!(r.reply().last_report.as_ref().map(HostReport::as_slice), Some(&[0xAB; 64][..]));
+    // A poll that stops: the reason, no new count.
+    r.poll_failed(HostFailure::Stall);
+    assert_eq!((r.reply().failures, r.reply().last_failure), (1, Some(HostFailure::Stall)));
+    // The detach keeps the last device's reports; the next attach clears them.
+    r.detach();
+    assert_eq!((r.reply().reports, r.reply().report_endpoint), (3, Some(0x81)));
+    r.attach(HostSpeed::Low);
+    let n = r.reply();
+    assert_eq!((n.reports, n.last_report.clone(), n.report_interface, n.report_endpoint), (0, None, None, None));
+    assert_eq!(n.retries, 1, "the retries are since the boot");
+}
+
+/// The frame clock's numbers: the longest gap, and the longest delay of
+/// core 1's tasks with the place markers at that time.
+#[test]
+fn the_record_of_the_frame_clock() {
+    use pad_rp_host_tests::host_record::Record;
+    let mut r = Record::new();
+    assert_eq!((r.reply().longest_wait_us, r.reply().late_places.len()), (None, 0));
+    r.late(15_060, &[0x0500_0012, 0x0400_0034, 0x0200_0056, 0x0100_0078]);
+    r.late(2_000, &[1, 2, 3, 4]);
+    let x = r.reply();
+    assert_eq!(x.longest_wait_us, Some(15_060));
+    assert_eq!(x.late_places.iter().copied().collect::<Vec<_>>(), [0x0500_0012, 0x0400_0034, 0x0200_0056, 0x0100_0078]);
+    r.late(15_160, &[5, 6, 7, 8]);
+    assert_eq!(r.reply().longest_wait_us, Some(15_160));
+    assert_eq!(r.reply().late_places.iter().copied().collect::<Vec<_>>(), [5, 6, 7, 8]);
+}
+
+/// The frame interrupt's next alarm: 30 µs before the next frame; while a
+/// transfer holds the bus at the frame's time, again after 5 µs, until
+/// 50 µs past the frame; then the frame after. Also across the wrap of the
+/// timer's low word.
+#[test]
+fn the_frame_alarm() {
+    use pad_rp_host_tests::host_record::{FRAME_US, GIVE_UP_US, LEAD_US, RETRY_US, frame_alarm};
+    assert_eq!((LEAD_US, RETRY_US, GIVE_UP_US, FRAME_US), (30, 5, 50, 1000));
+    for base in [0u32, 1_000_000, u32::MAX - 500] {
+        let at = |dt: u32| base.wrapping_add(dt);
+        // The step started the frame: the next one is 1 ms later.
+        assert_eq!(frame_alarm(at(10), at(1000), false), at(970));
+        // Early (the step did nothing): the same frame.
+        assert_eq!(frame_alarm(at(900), at(1000), false), at(970));
+        // Held, the frame far away: its time minus the lead.
+        assert_eq!(frame_alarm(at(500), at(1000), true), at(970));
+        // Held at the frame's time, before and after it: again shortly.
+        assert_eq!(frame_alarm(at(975), at(1000), true), at(980));
+        assert_eq!(frame_alarm(at(1030), at(1000), true), at(1035));
+        // Held 50 µs past the frame: the transfer starts it; the next.
+        assert_eq!(frame_alarm(at(1050), at(1000), true), at(1970));
+        // The transfer started the frame already (the next frame moved).
+        assert_eq!(frame_alarm(at(1003), at(2000), true), at(1970));
+    }
 }
 
 /// The channel answers with the record that the firmware copies in.

@@ -1,13 +1,20 @@
 //! Async `embassy` integration for sharing the direct PIO USB bus.
 //!
-//! The wrapper serializes access to the physical root port, provides an idle task
-//! for frame keep-alives, and exposes the host-controller/allocator types used by
-//! `embassy-usb-host`.
+//! The wrapper serializes access to the physical root port, provides the frame
+//! clock's entry points (a frame interrupt, or an idle task), and exposes the
+//! host-controller/allocator types used by `embassy-usb-host`.
+//!
+//! picopadii patch (2026-11-07): the keep-alives come from a frame clock with a
+//! fixed 1 ms grid ([`Bus::frame_interrupt`], called from a hardware timer
+//! interrupt by the firmware), not from an async task that runs when its
+//! executor gets to it. A control transfer polls a busy device's stage again
+//! after a frame, with no new SETUP. A root-port reset releases the bus lock
+//! while it waits.
 
-use crate::bus::{Bus as PioUsbBus, Pulldown};
-use crate::frame_counter::FrameCounter;
+use crate::bus::{Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, Stage};
 use crate::pio_instance::UsbPioInstance;
 use core::marker::PhantomData;
+use core::sync::atomic::Ordering;
 use embassy_rp::Peri;
 use embassy_rp::interrupt::typelevel::Binding;
 use embassy_rp::peripherals::PIO0;
@@ -23,6 +30,16 @@ use embassy_usb_driver::{EndpointInfo, EndpointType};
 
 const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
 
+/// picopadii patch: what one call of [`Bus::frame_interrupt`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameTick {
+    /// A frame started in this call.
+    pub started: bool,
+    /// The longest time between two frame starts since the last call, in µs
+    /// (0: fewer than two frames).
+    pub longest_gap_us: u32,
+}
+
 /// Shared, interior-mutable bus state referenced by the controller and all pipes.
 ///
 /// Construct once (typically into a `StaticCell`) and hand out a controller via
@@ -31,8 +48,6 @@ const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
 pub struct Bus<'d, PIO: UsbPioInstance = PIO0> {
     /// The single physical bus shared by the controller and all allocated pipes.
     bus: Mutex<CriticalSectionRawMutex, PioUsbBus<'d, PIO>>,
-
-    frame_counter: FrameCounter,
 }
 
 impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
@@ -50,7 +65,6 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
         let bus = PioUsbBus::new(pio, dp, dm, irq0, pulldown);
         Self {
             bus: Mutex::new(bus),
-            frame_counter: FrameCounter::new(),
         }
     }
 
@@ -59,26 +73,62 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
         PioUsbController { shared: self }
     }
 
-    /// Perform one non-blocking keep-alive check.
+    /// picopadii patch: the frame clock's step, for a timer interrupt on the
+    /// core that runs the transfers.
     ///
-    /// If an in-flight transfer owns the bus, this frame is skipped because that
-    /// transfer itself provides bus activity. [`Self::idle_task`] calls this once
-    /// per frame.
-    fn tick(&self) {
-        let frame = self.frame_counter.next();
-        if let Ok(mut bus) = self.bus.try_lock() {
-            bus.keepalive(frame);
-        }
+    /// If the next frame starts in `lead_us` µs or less, waits for it in a busy
+    /// loop and starts it (the keep-alive, if a device is attached). `None`: a
+    /// transfer holds the bus now. That transfer starts the frame itself before
+    /// its next transaction (`Bus::frame_guard`), so the caller only comes back
+    /// a few µs later, or at the next frame ([`Self::next_frame_us`]).
+    ///
+    /// The interrupt must not preempt a transaction: call it only near a frame
+    /// start, where no transaction runs.
+    pub fn frame_interrupt(&self, lead_us: u32) -> Option<FrameTick> {
+        let mut bus = self.bus.try_lock().ok()?;
+        let started = bus.frame_due(lead_us);
+        Some(FrameTick {
+            started,
+            longest_gap_us: bus.take_longest_gap(),
+        })
+    }
+
+    /// picopadii patch: the time of the next frame start, in µs of the
+    /// hardware timer's low word. Read without the bus lock.
+    pub fn next_frame_us(&self) -> u32 {
+        crate::bus::NEXT_FRAME_US.load(Ordering::Relaxed)
     }
 
     /// Run the keep-alive task for as long as the bus is in use.
     ///
-    /// This future never returns. Spawn it once beside the USB host stack so full-speed
-    /// devices receive SOFs and low-speed devices receive keep-alive EOPs between
-    /// transfers.
+    /// This future never returns. Without a frame interrupt, spawn it once beside
+    /// the USB host stack so full-speed devices receive SOFs and low-speed devices
+    /// receive keep-alive EOPs between transfers. Its frames are only as punctual
+    /// as its executor (picopadii patch: the firmware uses
+    /// [`Self::frame_interrupt`] instead).
     pub async fn idle_task(&self) {
         loop {
-            self.tick();
+            if let Ok(mut bus) = self.bus.try_lock() {
+                bus.frame_due(0);
+            }
+            PioUsbBus::<PIO>::wait_for_next_frame().await;
+        }
+    }
+
+    /// picopadii patch: a root-port reset that releases the bus lock while it
+    /// waits, so the frame clock keeps its grid (no keep-alive while SE0 is
+    /// driven). The future must run to its end: dropped in the SE0 wait, it
+    /// leaves the reset driven until the next reset.
+    async fn reset_port(&self) {
+        self.bus.lock().await.begin_reset();
+        Timer::after_micros(RESET_SE0_US).await;
+        self.bus.lock().await.end_reset();
+        // Reset recovery (USB 2.0 §7.1.7.5): frames only. A frame interrupt
+        // starts them; without one, these calls do.
+        for _ in 0..RESET_RECOVERY_FRAMES {
+            if let Ok(mut bus) = self.bus.try_lock() {
+                bus.frame_due(0);
+            }
             PioUsbBus::<PIO>::wait_for_next_frame().await;
         }
     }
@@ -139,21 +189,51 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         T: pipe::IsControl,
         D: pipe::IsIn,
     {
-        // The trait contract is retry-until-timeout. Keep-alive is emitted at
-        // transaction boundaries so retries also preserve the USB frame timebase.
+        // The trait contract is retry-until-timeout. picopadii patch: a stage that
+        // the device NAKs is polled again after a frame, with no new SETUP (a new
+        // SETUP restarts the request); only a SETUP or a stage with no answer at
+        // all sends the SETUP again. The frame clock keeps the frames meanwhile.
         let deadline =
             Instant::now() + Duration::from_millis(self.timeout.data_timeout.as_millis() as u64);
-        loop {
-            let res = {
-                let mut bus = self.shared.bus.lock().await;
-                bus.control_in(self.addr, self.ep, self.mps, setup, buf)
-            };
-
+        let wlen = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
+        'transfer: loop {
+            let res = self.shared.bus.lock().await.control_setup(addr, ep, setup);
             match res {
+                Ok(()) => {}
                 Err(PipeError::Timeout) if Instant::now() < deadline => {
-                    Timer::after(Duration::from_micros(FRAME_INTERVAL_US as u64)).await;
+                    PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    continue 'transfer;
                 }
-                _ => return res,
+                Err(e) => return Err(e),
+            }
+            let mut stage = InStage::new();
+            loop {
+                let res =
+                    self.shared.bus.lock().await.control_in_data(addr, ep, mps, wlen, buf, &mut stage);
+                match res {
+                    Ok(Stage::Done) => break,
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(PipeError::Timeout) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                        continue 'transfer;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            loop {
+                let res = self.shared.bus.lock().await.control_in_status(addr, ep);
+                match res {
+                    Ok(Stage::Done) => return Ok(stage.total),
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
@@ -172,20 +252,35 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
             self.timeout.data_timeout
         };
         let deadline = Instant::now() + Duration::from_millis(timeout.as_millis() as u64);
-        loop {
-            let res = {
-                let mut bus = self.shared.bus.lock().await;
-                bus.control_out(self.addr, self.ep, self.mps, setup, buf)
-            };
-
+        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
+        'transfer: loop {
+            let res = self.shared.bus.lock().await.control_out_setup(addr, ep, mps, setup, buf);
             match res {
+                Ok(()) => {}
                 Err(PipeError::Timeout) if Instant::now() < deadline => {
-                    Timer::after(Duration::from_micros(FRAME_INTERVAL_US as u64)).await;
+                    PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    continue 'transfer;
                 }
-                _ => return res,
+                Err(e) => return Err(e),
+            }
+            loop {
+                let res = self.shared.bus.lock().await.control_out_status(addr, ep);
+                match res {
+                    Ok(Stage::Done) => return Ok(()),
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(PipeError::Timeout) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                        continue 'transfer;
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
+
 
     async fn request_in(&mut self, buf: &mut [u8]) -> Result<usize, PipeError>
     where
@@ -316,17 +411,16 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostController<'a> for PioUsbController
         }
     }
 
+    /// picopadii patch: the reset after an attach releases the bus lock while it
+    /// waits ([`Bus::reset_port`]). Drop this future only while a device is
+    /// attached (then only a detach can come, and it needs no reset).
     async fn wait_for_device_event(&mut self) -> DeviceEvent {
         loop {
-            let event = {
-                let mut bus = self.shared.bus.lock().await;
-                let event = bus.poll_device_event();
-                if matches!(event, Some(DeviceEvent::Connected(_))) {
-                    bus.bus_reset(&self.shared.frame_counter).await;
-                }
-                event
-            };
+            let event = self.shared.bus.lock().await.poll_device_event();
             if let Some(event) = event {
+                if matches!(event, DeviceEvent::Connected(_)) {
+                    self.shared.reset_port().await;
+                }
                 return event;
             }
             PioUsbBus::<PIO>::wait_for_next_frame().await;
@@ -334,7 +428,6 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostController<'a> for PioUsbController
     }
 
     async fn bus_reset(&mut self) {
-        let mut bus = self.shared.bus.lock().await;
-        bus.bus_reset(&self.shared.frame_counter).await
+        self.shared.reset_port().await
     }
 }
