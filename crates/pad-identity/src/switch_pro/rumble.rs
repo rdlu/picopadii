@@ -69,6 +69,37 @@ pub fn rumble_level(data: &[u8; 8]) -> (u8, u8) {
     (actuator_level(&data[..4]), actuator_level(&data[4..]))
 }
 
+/// The neutral rumble bytes: no amplitude on either actuator
+/// (`bluetooth_hid_notes.md`).
+pub const NEUTRAL: [u8; 8] = [0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40];
+
+/// The high band's frequency byte of [`rumble_bytes`]: `0x28` (with bit 0
+/// of byte 1 clear), the value that buzzed the 8BitDo Pro 3 on the S16
+/// (`docs/m6-rounds.md`, "The new 8BitDo dongles at the desk").
+const HIGH_FREQ: u8 = 0x28;
+/// The low band's frequency byte: `0x60`, from the same round.
+const LOW_FREQ: u8 = 0x60;
+
+/// One actuator's four bytes for amplitude step `step` (0–100; more is
+/// cut to 100, the safe maximum) on both bands. Step 0 is neutral.
+const fn actuator_bytes(step: u8) -> [u8; 4] {
+    let n = if step > 100 { 100 } else { step };
+    if n == 0 {
+        return [0x00, 0x01, 0x40, 0x40];
+    }
+    // `2n` is at most 200; `0x40 + n / 2` at most 0x72.
+    [HIGH_FREQ, n * 2, LOW_FREQ | ((n & 1) << 7), 0x40 + n / 2]
+}
+
+/// The eight rumble bytes of output report `0x10` for the amplitude steps
+/// (0–100) of the left and the right actuator (M6 part 3, 2026-11-07:
+/// `padctl host rumble`). The inverse of [`rumble_level`] on the step.
+pub const fn rumble_bytes(left: u8, right: u8) -> [u8; 8] {
+    let [a, b, c, d] = actuator_bytes(left);
+    let [e, f, g, h] = actuator_bytes(right);
+    [a, b, c, d, e, f, g, h]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +135,15 @@ mod tests {
         assert_eq!(actuator_level(&[0x00, 0x01, 0xC0, 0x40]), 3);
         let data = [0x00, 0x01, 0x40, 0x40, 0xA8, 0x89, 0xE3, 0x4D];
         assert_eq!(rumble_level(&data), (0, 127));
+    }
+
+    #[test]
+    fn the_bytes_of_a_step() {
+        assert_eq!(rumble_bytes(0, 0), NEUTRAL);
+        // Step 0x44: HA `0x88` (the round's bytes `28 88 60 61` have LA
+        // step 66; here both bands have step 68).
+        assert_eq!(rumble_bytes(0x44, 0), [0x28, 0x88, 0x60, 0x62, 0x00, 0x01, 0x40, 0x40]);
+        assert_eq!(rumble_level(&rumble_bytes(0x44, 100)), (127, 255));
+        assert_eq!(rumble_bytes(200, 1), [0x28, 200, 0x60, 0x72, 0x28, 2, 0xE0, 0x40]);
     }
 }

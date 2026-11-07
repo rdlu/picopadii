@@ -47,6 +47,15 @@ const fn pack(a: u16, b: u16) -> [u8; 3] {
     [(a & 0xFF) as u8, ((a >> 8) & 0x0F) as u8 | ((b & 0x0F) << 4) as u8, (b >> 4) as u8]
 }
 
+/// The two 12-bit values of 3 bytes in the same packing: the inverse of
+/// [`pack`]. The host side reads the sticks of a full report and the
+/// calibration of a real controller with it (M6 part 3, 2026-11-07).
+pub const fn unpack(b: [u8; 3]) -> (u16, u16) {
+    let a = b[0] as u16 | ((b[1] as u16 & 0x0F) << 8);
+    let c = (b[1] as u16 >> 4) | ((b[2] as u16) << 4);
+    (a, c)
+}
+
 const fn join(p: [[u8; 3]; 3]) -> [u8; 9] {
     [p[0][0], p[0][1], p[0][2], p[1][0], p[1][1], p[1][2], p[2][0], p[2][1], p[2][2]]
 }
@@ -172,6 +181,16 @@ mod tests {
         let mut r = [0u8; 9];
         read(0x6046, &mut r);
         assert_eq!(decode(&r), [0x800, 0x800, 0x600, 0x600, 0x600, 0x600]);
+    }
+
+    #[test]
+    fn unpack_is_the_inverse_of_pack() {
+        for (a, b) in [(0, 0), (0x800, 0x800), (0xFFF, 0), (0x123, 0xABC)] {
+            assert_eq!(unpack(pack(a, b)), (a, b));
+        }
+        // The RE notes' decode agrees.
+        let [x, y, ..] = decode(&LEFT_STICK_CAL);
+        assert_eq!(unpack([LEFT_STICK_CAL[0], LEFT_STICK_CAL[1], LEFT_STICK_CAL[2]]), (x, y));
     }
 
     #[test]

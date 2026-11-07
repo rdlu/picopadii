@@ -57,11 +57,13 @@
 //! The logical buttons go by position, as in the HORI identity: South is
 //! B, East is A, West is Y, North is X.
 
+pub mod decode;
+pub mod host;
 mod rumble;
 mod spi;
 
-pub use rumble::{amplitude_level, rumble_level};
-pub use spi::{STICK_CENTER_RAW, STICK_RANGE_RAW, read as spi_read};
+pub use rumble::{NEUTRAL as NEUTRAL_RUMBLE, amplitude_level, rumble_bytes, rumble_level};
+pub use spi::{STICK_CENTER_RAW, STICK_RANGE_RAW, read as spi_read, unpack};
 
 use crate::Feedback;
 use crate::descriptors::{Descriptors, Device, Endpoint, EndpointKind::Interrupt, Interface};
