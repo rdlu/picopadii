@@ -468,7 +468,7 @@ Findings:
    A relay of this dongle (step 3 or later) needs one of them. The
    facts went to the owner's 8BitDo project session.
 
-## The host port send round (to do)
+## The host port send round (partly done: long OUT packets fail)
 
 Build: the commit of the send (2026-11-07;
 [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
@@ -582,4 +582,41 @@ report (`81 xx`, `21`, `30`).
 
 ### Results
 
-Not run yet.
+2026-11-07, build `0cfa2a43d240`, at the desk. The DS4 was not at the
+desk. The PC had the `xpad` driver removed (the owner's 8BitDo test),
+so no PC driver bound the S16 in XInput++.
+
+| Step | Result |
+|---|---|
+| S1 | Pass. The settings are the same after the flash. A gamepadii vpad test on dummy_hcd ran at the same time: padctl first read the vpad (`045e:028e` comes before `1209:0005`). The reads were repeated after the vpad was gone. |
+| S2 | Pass. The dongle with its controller off: XInput-class `2dc8:3106` (interface `ff/5d/01`) from 0.26 s, a detach at 16.94 s, then `057e:2009` (one HID interface, IN 81, OUT 02). With the controller on: one more enumeration as `2dc8:3106` when the controller paired, then `057e:2009` about 3 s later. Unplugging the dongle turns its controller off. |
+| S3 | Pass. 55 s in Switch mode with no send, no drop. |
+| S4 | `80 01` sent (controller off, and again with it on). No drop; 0 reports (no `81 01` reply). |
+| S5, S7 | `80 02` and `80 04` sent (controller on, the same plug-in). No drop in about 2 minutes; 0 reports. |
+| S6, S8, S9 | Not run as separate plug-ins. |
+| S10, S11 | `01 00 00 01 40 40 00 01 40 40 03 30` and `01 01 … 40 01`: `nak-timeout` (12 tries). No drop. |
+| — | **Finding: the long OUT packets fail.** `80 02` with zero padding: 2–4 bytes sent at once, 8 bytes after 11 tries, 9 bytes after 4, 10 and 12 bytes never; 16, 32 and 64 bytes never. The driver counts "no answer" as a NAK. So the S10 and S11 results and the 64-byte test say nothing about the dongle. |
+| S12 | Pass. The Sofle keyboard for about 4.5 minutes: 754 reports, no reset, no crash record. A held A gave `01 00 00 04 …`, so the polls work on this build. |
+| S13 | Not run: no DS4. |
+| S14 | Partly. While the dongle was in, the S16's keys made the LEDs and the screen react at once. The USB output was not checked: no PC driver for XInput++ on Linux without `xpad`. |
+| S15 | Pass. The default UF2 is back; `padctl host` says that there is no host port; the settings are the same; no crash record. |
+
+Findings:
+
+1. **OUT packets longer than about 8 bytes do not reach the device.**
+   Most likely the pad garbles them; the length pattern does not fit a
+   device that refuses. A probable cause, not checked: the frame
+   clock interrupt (P0, core 1) runs while thread mode feeds the PIO,
+   and the transmit underruns. It blocks the 64-byte Switch session
+   and every relay that sends reports (the DS4's output report is 32
+   bytes).
+2. **No reset with sends and polls** (the step 2b fix holds): 12
+   minutes with the dongle and the Sofle, no crash record.
+3. **The dongle's mode change** takes about 3 s with its controller
+   paired and about 17 s with no controller. On the quiet host it
+   holds Switch mode for minutes, with the 2-byte `80 xx` messages.
+4. **The dongle sends no `81 xx` reply to 2-byte `80 xx` messages.**
+   A real host pads them to 64 bytes; that test needs finding 1 fixed.
+5. **padctl picks the first pad by VID:PID.** With a vpad on
+   dummy_hcd, it reads the vpad, not the S16. A way to choose the pad
+   (or a refusal when two pads are on the bus) would stop this.

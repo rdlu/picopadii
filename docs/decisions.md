@@ -45,7 +45,7 @@ decision. Each line links to the section that has the details.
     changed; new `26-host-send*.cbor`. padctl: `host send BYTES` and
     `host --watch [SECONDS]`.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
-  [the send round](m6-rounds.md#the-host-port-send-round-to-do))
+  [the send round](m6-rounds.md#the-host-port-send-round-partly-done-long-out-packets-fail))
 
 - **The host port's step 2b: core 1 always gets time** (builder, from
   the step 2 round's two core 1 stalls).
