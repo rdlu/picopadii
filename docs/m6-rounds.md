@@ -348,10 +348,10 @@ Findings:
 Step 2b (2026-11-07) answers findings 1 and 2
 ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
 core 1 stall"); its round is
-[the host port step 2b round](#the-host-port-step-2b-round-to-do).
+[the host port step 2b round](#the-host-port-step-2b-round-partly-done-the-stall-is-fixed).
 
 
-## The host port step 2b round (to do)
+## The host port step 2b round (partly done: the stall is fixed)
 
 Build: the commit of step 2b (2026-11-07;
 [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
@@ -432,3 +432,38 @@ out of the VM first (gamepadii's `win:usb-off`).
   before and after: no reports means the polls do not reach it.
 - **`last error` after `enumerated`.** A poll failed (the polls stop
   until a replug). Write the error down.
+
+### Results
+
+2026-11-07, build `827976d0bd98`, at the desk. Partly done: the owner
+took the S16 away after the dongle's soak. The test build is still on
+the S16; Q14 (the default UF2 back) is open.
+
+| Step | Result |
+|---|---|
+| Q1 | Pass. The settings are the same after the flash. |
+| Q2 | Pass. `longest gap` 1.34 ms; `core 1 wait` 17.79 ms. |
+| Q3 | Small finding, as in step 2. After one minute: `longest gap` 2.02 ms (one frame missed); `core 1 wait` 18.31 ms. |
+| Q4 | Pass. The Sofle keyboard (ZMK, `1d50:615e`) enumerated at the first try, `input: interface 2, endpoint 83`, reports. A plug that was not fully in gave no attach; the keyboard then sent on Bluetooth. |
+| Q5 | Pass. While A was held: `01 00 00 04 00 00 00 00 00` (report ID 1, then the key code 04). |
+| Q6 | Partly. The owner's 8BitDo is a dongle. It enumerated as XInput `2dc8:3106` (interface 0 `ff/5d/01`, endpoint 81), 0 reports. |
+| Q7 | Changed. The dongle stayed on with a steady light (no blink-off), but sent 0 reports. A few seconds later it detached and came back as a Switch Pro (`057e:2009`). One enumeration timed out in the change; a retry passed. |
+| Q8 | **Pass: no reset.** The dongle in Switch mode, 0 reports (no `80 02` handshake). The step 2 round reset here. |
+| Q11 (dongle) | **Pass.** The dongle in Switch mode for more than 5 minutes: uptime 655 s, no reset, `failed` stayed at 1. |
+| Q9, Q10, Q11 (other devices), Q12, Q13 | Not run. |
+| Q14 | Open: the test build is still on the S16. |
+
+Findings:
+
+1. **The core 1 stall is fixed** for the device that caused it in
+   step 2 (the dongle in Switch mode, 5 minutes). The keyboard's and
+   the DS4's soaks are still to do.
+2. **A missed frame now and then** (small, as in step 2): `longest gap`
+   2.0 ms with no device.
+3. **The 8BitDo dongle picks its mode from the host.** It starts as
+   XInput. A host that sends nothing XInput-specific gets a Switch Pro
+   a few seconds later. In neither mode does it send reports to a host
+   that only polls: XInput needs the host's first OUT message (for
+   example the LED), and the Switch Pro needs the `80 02` handshake.
+   A relay of this dongle (step 3 or later) needs one of them. The
+   facts went to the owner's 8BitDo project session.

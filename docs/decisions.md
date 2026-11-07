@@ -46,7 +46,7 @@ decision. Each line links to the section that has the details.
     message shows it as `h=PPNNNN` (no sub-part, so the longest message
     still fits). Not in `padctl host`'s `places`: no wire change.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
-  [the step 2b round](m6-rounds.md#the-host-port-step-2b-round-to-do))
+  [the step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed))
 - **The host port's step 2: a frame clock, the busy stage, retries and
   polls** (builder, from the desk round's three findings).
   - **The 15 ms gap came from core 1's executor.** With no device the
