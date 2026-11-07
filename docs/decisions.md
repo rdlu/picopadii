@@ -38,9 +38,14 @@ decision. Each line links to the section that has the details.
      task and frees its PIO.
   5. **A soak:** 1 hour with a controller streaming, and a day of
      normal play with the port empty, with no crash record.
-  6. **The clock:** 120 MHz (the driver's value) on both chips; the
-     USB device side, the LEDs and the flash at that clock are already
-     checked in the host-port rounds.
+  6. **The clock** (owner, 2026-11-07): **132 MHz on the RP2040**
+     (12 MHz × 132 = 1584 MHz VCO, ÷ 6 ÷ 2; inside the 133 MHz rating,
+     no voltage change; 5.6 % faster than 125 MHz) and **150 MHz on
+     the RP2350** (its default). Both are exact for the host port's
+     PIO dividers (132: 2.75 and 1.375; 150: 3.125 and 1.5625). Check
+     at 132 MHz: the flash's SPI clock (33 MHz with boot2's divider 4),
+     the WS2812 timing, the I2C rate, and the latency gate above. The
+     host-port test build's 120 MHz is replaced.
 
 - **The relay is a copy of the full report (R2)** (owner, 2026-11-07;
   the builder recommended R1, the merge with the S16's keys idle). In

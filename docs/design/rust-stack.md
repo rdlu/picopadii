@@ -175,7 +175,9 @@ the USB PLL). What changes at 120 MHz:
   when they start, so they keep their rates;
 - the flash's SPI clock (boot2's divider 4) is 30 MHz, not 31.25 MHz.
 
-The default build stays at 125 MHz. 96 MHz (exact dividers 1 and 2)
+**Planned (owner, 2026-11-07):** with the host port in the default build, 132 MHz on the RP2040 (12 × 132 = 1584 MHz VCO, ÷ 6 ÷ 2; exact dividers 2.75 and 1.375; inside the 133 MHz rating) and the default 150 MHz on the RP2350 (exact: 3.125 and 1.5625). See [decisions](../decisions.md), 2026-11-07.
+
+The default build stays at 125 MHz until then. 96 MHz (exact dividers 1 and 2)
 was not taken: the CPU would be 23 % slower. 192 MHz (also exact)
 needs 1.15 V on the RP2040.
 
