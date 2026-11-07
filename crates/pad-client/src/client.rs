@@ -33,6 +33,7 @@ use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
+use pad_proto::host_switch::{HostSwitch, HostSwitchReply};
 use pad_proto::msg::{
     Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, FactoryReset,
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
@@ -685,6 +686,25 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::HostControl(r))) => Ok(r),
             other => Err(unexpected("HostControl", &other)),
+        }
+    }
+
+    /// `HostSwitch` (2026-11-07): the Switch host's record (a Switch Pro
+    /// controller on the host port); with `rumble` or `auto` set, the pad
+    /// changes them first.
+    pub fn host_switch(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        req: &HostSwitch,
+    ) -> Result<HostSwitchReply, ClientError> {
+        if !info.has(Cap::HostSwitch) {
+            return Err(ClientError::NoCap(Cap::HostSwitch));
+        }
+        let f = self.call(info.token, seq, &Request::HostSwitch(*req))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::HostSwitch(r))) => Ok(r),
+            other => Err(unexpected("HostSwitch", &other)),
         }
     }
 

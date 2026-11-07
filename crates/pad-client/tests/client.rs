@@ -626,3 +626,21 @@ fn host_control_uses_the_golden_messages() {
     let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
     assert!(matches!(c.host_control(&old, &mut seq, &get), Err(ClientError::NoCap(Cap::HostControl))));
 }
+
+/// The Switch host (2026-11-07): `HostSwitch` sends the golden request
+/// and reads the golden reply; no request without the capability.
+#[test]
+fn host_switch_uses_the_golden_messages() {
+    use pad_proto::host_switch::{HostSwitch, SwitchState};
+    let i = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16, Cap::HostSwitch as u16]].concat(), ..info() };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("28-host-switch.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(80);
+    let req = HostSwitch { rumble: Some([0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]), auto: None };
+    let r = c.host_switch(&i, &mut seq, &req).unwrap();
+    assert_eq!(r.state, Some(SwitchState::Streaming));
+    assert_eq!(r.gyro.0.as_slice(), [-2, -19, -19]);
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 80), &fixture("28-host-switch-rumble.req.cbor")));
+    let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
+    assert!(matches!(c.host_switch(&old, &mut seq, &req), Err(ClientError::NoCap(Cap::HostSwitch))));
+}

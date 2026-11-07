@@ -40,6 +40,7 @@ pub mod ep0;
 pub mod error;
 pub mod frame;
 pub mod host;
+pub mod host_switch;
 pub mod ignored;
 pub mod list;
 pub mod model;
@@ -56,6 +57,7 @@ pub use host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure,
     HostInterface, HostPort, HostPortReply, HostReport, HostSend, HostSendReply, HostSendResult, HostSpeed,
 };
+pub use host_switch::{HostSwitch, HostSwitchReply, SwitchState, SwitchStop};
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;

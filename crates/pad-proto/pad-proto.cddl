@@ -30,12 +30,12 @@ request = hello / status / list-profiles / events / input-state /
           clear-game-slot / set-mode / restart / factory-reset /
           clear-led-preset / list-led-presets / list-choices /
           put-secret / erase-secret / secret-status / host-port /
-          host-send / host-control
+          host-send / host-control / host-switch
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
         secret-status-reply / host-port-reply / host-send-reply /
-        host-control-reply / done
+        host-control-reply / host-switch-reply / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -73,6 +73,8 @@ host-port = [25, host-port-body]
 host-send = [26, host-send-body]
 ; The control transfer (2026-11-07): submit, then collect.
 host-control = [27, host-control-body]
+; The Switch host (2026-11-07): submit, then collect.
+host-switch = [28, host-switch-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -87,6 +89,7 @@ secret-status-reply = [24, secret-status-reply-body]
 host-port-reply = [25, host-port-reply-body]
 host-send-reply = [26, host-send-reply-body]
 host-control-reply = [27, host-control-reply-body]
+host-switch-reply = [28, host-switch-reply-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), and
 ; to 22 (put-secret) and 23 (erase-secret).
 done = [7..19 / 22..23, done-body]
@@ -466,6 +469,45 @@ host-send-reply-body = {
   3: u16,                     ; no_answers: no handshake (2026-11-07)
   4: u16,                     ; bad_handshakes: not ACK, NAK or STALL
   ? 5: u8,                    ; bad_pid: of the last bad handshake
+  extra
+}
+; The Switch host (2026-11-07). The state and the stop are open codes.
+switch-state = &(idle: 0, off: 1, strings: 2, status: 3, usb: 4,
+                 subcommands: 5, wait-stream: 6, streaming: 7, stopped: 8)
+switch-stop = &(no-reply: 0, no-stream: 1, detached: 2)
+host-switch-body = {
+  ? 0: bstr .size 8,          ; rumble: the 8 bytes of a report 0x10
+  ? 1: bool,                  ; auto: the automatic handshake on or off
+  extra
+}
+host-switch-reply-body = {
+  0: switch-state,            ; state
+  ? 1: switch-stop,           ; stop: why it stopped
+  ? 2: u16,                   ; step: 80cc, 01ii, 03nn, 8101 or 3000
+  3: u8,                      ; attempts: handshakes since the attach
+  4: bool,                    ; auto: the automatic handshake is on
+  ? 5: bstr .size 6,          ; mac: of the status reply, as sent
+  ? 6: bstr .size 2,          ; firmware: major, minor
+  ? 7: u8,                    ; kind: the controller type (3: Pro)
+  ? 8: bstr .size (0..64),    ; product: string 2, ASCII
+  9: u32,                     ; reports: full reports since the attach
+  10: u16,                    ; rate: full reports in the last second
+  11: u32,                    ; gaps: over 50 ms between two
+  12: u32,                    ; bad: 0x30 reports too short
+  ? 13: u32,                  ; last_ms: the last full report
+  ? 14: u32,                  ; buttons: bytes 3 to 5
+  15: [0*4 int],              ; sticks: calibrated, -32767 to 32767
+  16: [0*4 u16],              ; raw_sticks: 12-bit
+  17: [0*3 int],              ; accel: the latest IMU sample, raw
+  18: [0*3 int],              ; gyro: the latest IMU sample, raw
+  ? 19: u8,                   ; battery: byte 2
+  ? 20: u8,                   ; timer: byte 1
+  21: bool,                   ; stick_cal: the controller's is in use
+  ? 22: bstr .size 24,        ; imu_cal: SPI 0x6020, not applied
+  ? 23: bstr .size 8,         ; rumble: the one the PC set
+  24: u32,                    ; rumbles: 0x10 reports sent
+  25: u32,                    ; resends: steps sent again
+  26: u32,                    ; send_failures: OUT reports not taken
   extra
 }
 

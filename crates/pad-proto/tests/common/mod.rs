@@ -80,6 +80,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::HostPort(_) => "host-port",
         Request::HostSend(_) => "host-send",
         Request::HostControl(_) => "host-control",
+        Request::HostSwitch(_) => "host-switch",
     }
 }
 
@@ -98,6 +99,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::HostPort(_) => "host-port-reply",
         Reply::HostSend(_) => "host-send-reply",
         Reply::HostControl(_) => "host-control-reply",
+        Reply::HostSwitch(_) => "host-switch-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -142,6 +144,10 @@ pub const TYPES: &[(&str, &str)] = &[
     ("HostControl", "host-control-body"),
     ("HostControlReply", "host-control-reply-body"),
     ("HostControlResult", "host-control-result"),
+    ("HostSwitch", "host-switch-body"),
+    ("HostSwitchReply", "host-switch-reply-body"),
+    ("SwitchState", "switch-state"),
+    ("SwitchStop", "switch-stop"),
     ("HostEvent", "host-event"),
     ("HostEventKind", "host-event-kind"),
     ("Error", "error-body"),
@@ -341,6 +347,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::GameScreen
                         | Cap::HostSend
                         | Cap::HostControl
+                        | Cap::HostSwitch
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -914,6 +921,68 @@ pub fn samples() -> Vec<Sample> {
                 data: None,
             }),
         ),
+        // The Switch host (2026-11-07): a read; the rumble bytes that
+        // buzzed the 8BitDo Pro 3 on the S16 (docs/m6-rounds.md); the
+        // automatic handshake off.
+        req("host-switch", Request::HostSwitch(HostSwitch::default())),
+        req(
+            "host-switch-rumble",
+            Request::HostSwitch(HostSwitch {
+                rumble: Some([0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]),
+                auto: None,
+            }),
+        ),
+        req("host-switch-off", Request::HostSwitch(HostSwitch { rumble: None, auto: Some(false) })),
+        // The Pro 3 receiver streaming on the S16: its status reply's MAC,
+        // its device info (fw 03 48, type 3), a full report at rest from
+        // the usbmon capture (sticks 7fa/80e and 7e6/833 with its
+        // calibration f0 07 7f; accel -947 -4 3995, gyro -2 -19 -19), and
+        // its IMU calibration.
+        rep(
+            "host-switch",
+            Reply::HostSwitch(HostSwitchReply {
+                state: Some(SwitchState::Streaming),
+                attempts: 1,
+                auto: true,
+                mac: Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]),
+                firmware: Some([0x03, 0x48]),
+                kind: Some(3),
+                product: Some(HostReport::from_slice(b"Pro Controller")),
+                reports: 13_513,
+                rate: 83,
+                last_ms: Some(219_000),
+                buttons: Some(0),
+                sticks: List::from_slice(&[161, 483, -161, 1080]),
+                raw_sticks: List::from_slice(&[0x7FA, 0x80E, 0x7E6, 0x833]),
+                accel: List::from_slice(&[-947, -4, 3995]),
+                gyro: List::from_slice(&[-2, -19, -19]),
+                battery: Some(0x60),
+                timer: Some(0x30),
+                stick_cal: true,
+                imu_cal: Some([
+                    0x99, 0x00, 0x49, 0x00, 0x27, 0x01, 0x00, 0x40, 0x00, 0x40, 0x00, 0x40, 0xF4, 0xFF, 0x00, 0x00,
+                    0xFF, 0xFF, 0xE7, 0x3B, 0xE7, 0x3B, 0xE7, 0x3B,
+                ]),
+                rumble: Some([0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]),
+                rumbles: 16,
+                ..HostSwitchReply::new(true)
+            }),
+        ),
+        // The Ultimate receiver: every step answered, no stream.
+        rep(
+            "host-switch-no-stream",
+            Reply::HostSwitch(HostSwitchReply {
+                state: Some(SwitchState::Stopped),
+                stop: Some(SwitchStop::NoStream),
+                step: Some(0x3000),
+                attempts: 1,
+                mac: Some([0xE4, 0x17, 0xD8, 0x80, 0x3D, 0xFB]),
+                firmware: Some([0x03, 0x48]),
+                kind: Some(3),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
+        rep("host-switch-idle", Reply::HostSwitch(HostSwitchReply::new(true))),
         rep(
             "host-send",
             Reply::HostSend(HostSendReply {

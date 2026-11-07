@@ -6,6 +6,7 @@
 use crate::error::{Code, Error};
 use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
 use crate::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
+use crate::host_switch::{HostSwitch, HostSwitchReply};
 use crate::msg::*;
 use crate::secret::{EraseSecret, PutSecret, SecretStatus, SecretStatusReply};
 use minicbor::decode::Decoder;
@@ -42,6 +43,7 @@ pub mod id {
     pub const HOST_PORT: u8 = 25;
     pub const HOST_SEND: u8 = 26;
     pub const HOST_CONTROL: u8 = 27;
+    pub const HOST_SWITCH: u8 = 28;
 }
 
 /// A request, host to pad.
@@ -74,6 +76,7 @@ pub enum Request<'a> {
     HostPort(HostPort),
     HostSend(HostSend<'a>),
     HostControl(HostControl<'a>),
+    HostSwitch(HostSwitch),
 }
 
 /// A reply, pad to host.
@@ -96,6 +99,7 @@ pub enum Reply<'a> {
     HostPort(HostPortReply),
     HostSend(HostSendReply),
     HostControl(HostControlReply),
+    HostSwitch(HostSwitchReply),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -178,6 +182,7 @@ impl<'a> Request<'a> {
             Self::HostPort(_) => id::HOST_PORT,
             Self::HostSend(_) => id::HOST_SEND,
             Self::HostControl(_) => id::HOST_CONTROL,
+            Self::HostSwitch(_) => id::HOST_SWITCH,
         }
     }
 
@@ -226,6 +231,7 @@ impl<'a> Request<'a> {
             Self::HostPort(b) => write(self.id(), b, buf),
             Self::HostSend(b) => write(self.id(), b, buf),
             Self::HostControl(b) => write(self.id(), b, buf),
+            Self::HostSwitch(b) => write(self.id(), b, buf),
         }
     }
 
@@ -262,6 +268,7 @@ impl<'a> Request<'a> {
             id::HOST_PORT => Self::HostPort(body(d)?),
             id::HOST_SEND => Self::HostSend(body(d)?),
             id::HOST_CONTROL => Self::HostControl(body(d)?),
+            id::HOST_SWITCH => Self::HostSwitch(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -300,6 +307,7 @@ impl<'a> Reply<'a> {
             Self::HostPort(_) => id::HOST_PORT,
             Self::HostSend(_) => id::HOST_SEND,
             Self::HostControl(_) => id::HOST_CONTROL,
+            Self::HostSwitch(_) => id::HOST_SWITCH,
             Self::Done { to, .. } => *to,
         }
     }
@@ -324,6 +332,7 @@ impl<'a> Reply<'a> {
             Self::HostPort(b) => write(self.id(), b, buf),
             Self::HostSend(b) => write(self.id(), b, buf),
             Self::HostControl(b) => write(self.id(), b, buf),
+            Self::HostSwitch(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -347,6 +356,7 @@ impl<'a> Reply<'a> {
             id::HOST_PORT => Self::HostPort(body(d)?),
             id::HOST_SEND => Self::HostSend(body(d)?),
             id::HOST_CONTROL => Self::HostControl(body(d)?),
+            id::HOST_SWITCH => Self::HostSwitch(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

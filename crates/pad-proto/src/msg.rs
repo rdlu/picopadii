@@ -586,10 +586,14 @@ pub enum Cap {
     /// `HostControl` (2026-11-07): a build with the host port sends a
     /// host's control transfer to the device on it.
     HostControl = 19,
+    /// `HostSwitch` (2026-11-07): a build with the host port runs the
+    /// Switch handshake with a Switch Pro device on it and decodes its
+    /// reports.
+    HostSwitch = 20,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 20] = [
+    pub const ALL: [Cap; 21] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -610,6 +614,7 @@ impl Cap {
         Self::GameScreen,
         Self::HostSend,
         Self::HostControl,
+        Self::HostSwitch,
     ];
 }
 

@@ -134,6 +134,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::HostPort(HostPort {}),
         Request::HostSend(HostSend { bytes: &[] }),
         Request::HostControl(HostControl { request_type: 0, request: 0, value: 0, index: 0, length: 0, data: &[] }),
+        Request::HostSwitch(HostSwitch::default()),
     ]
 }
 
@@ -396,6 +397,62 @@ fn host_control_codes() {
     }
     let next = HostControlResult::ALL.len() as u64;
     assert!(minicbor::decode::<HostControlResult>(&encode(&next)).is_err(), "host control result {next}");
+}
+
+#[test]
+fn host_switch_reply() {
+    let full = HostSwitchReply {
+        state: Some(SwitchState::Stopped),
+        stop: Some(SwitchStop::NoReply),
+        step: Some(0),
+        attempts: 0,
+        auto: true,
+        mac: Some([0; 6]),
+        firmware: Some([0; 2]),
+        kind: Some(0),
+        product: Some(pad_proto::HostReport::new()),
+        reports: 0,
+        rate: 0,
+        gaps: 0,
+        bad: 0,
+        last_ms: Some(0),
+        buttons: Some(0),
+        sticks: pad_proto::List::from_slice(&[0]),
+        raw_sticks: pad_proto::List::from_slice(&[0]),
+        accel: pad_proto::List::from_slice(&[0]),
+        gyro: pad_proto::List::from_slice(&[0]),
+        battery: Some(0),
+        timer: Some(0),
+        stick_cal: true,
+        imu_cal: Some([0; 24]),
+        rumble: Some([0; 8]),
+        rumbles: 0,
+        resends: 0,
+        send_failures: 0,
+    };
+    assert_eq!(index_names("## HostSwitchReply"), fields(&full));
+}
+
+/// The Switch host's open codes (2026-11-07). The next code does not
+/// decode.
+#[test]
+fn host_switch_codes() {
+    let states: Vec<(String, String)> =
+        SwitchState::ALL.iter().enumerate().map(|(i, s)| (i.to_string(), s.name().to_string())).collect();
+    assert_eq!(index_names("### Switch states"), states);
+    let stops: Vec<(String, String)> =
+        SwitchStop::ALL.iter().enumerate().map(|(i, s)| (i.to_string(), s.name().to_string())).collect();
+    assert_eq!(index_names("### Switch stops"), stops);
+    for (i, s) in SwitchState::ALL.iter().enumerate() {
+        assert_eq!(encode(s), encode(&(i as u64)), "{s:?}");
+    }
+    for (i, s) in SwitchStop::ALL.iter().enumerate() {
+        assert_eq!(encode(s), encode(&(i as u64)), "{s:?}");
+    }
+    let next = SwitchState::ALL.len() as u64;
+    assert!(minicbor::decode::<SwitchState>(&encode(&next)).is_err(), "switch state {next}");
+    let next = SwitchStop::ALL.len() as u64;
+    assert!(minicbor::decode::<SwitchStop>(&encode(&next)).is_err(), "switch stop {next}");
 }
 
 /// The send's open codes: the results and the event kinds, with their

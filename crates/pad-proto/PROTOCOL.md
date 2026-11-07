@@ -149,6 +149,7 @@ token of the error in brackets.
 | 25 | `HostPort {}` | `HostPortReply` | submit | |
 | 26 | `HostSend { bytes }` | `HostSendReply` | submit | |
 | 27 | `HostControl { request_type, request, value, index, length, data }` | `HostControlReply` | submit | |
+| 28 | `HostSwitch { rumble, auto }` | `HostSwitchReply` | submit | |
 
 Notes on the requests:
 
@@ -234,6 +235,15 @@ Notes on the requests:
   (50 ms with no data stage). The reply comes when the transfer ends,
   with the IN data. The record's log has each transfer that went on the
   bus, with its time, its result and its `wValue`.
+- **The Switch host** (2026-11-07, capability `HostSwitch`): after the
+  enumeration of a Switch Pro device (`057e:2009`), the pad runs the
+  Switch handshake by itself and decodes the controller's full reports
+  (`HostSwitchReply`). `HostSwitch` reads that record. With `rumble` (8
+  bytes, as in a report `0x10`) the pad sends that rumble to the
+  controller while it streams: each 50 ms while it is not neutral, once
+  when it is neutral. With `auto` it turns the automatic handshake on or
+  off (on at the boot); off stops a handshake that runs, and the polls go
+  on for `HostSend` and `HostControl` by hand. The reply comes at once.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -544,6 +554,71 @@ An open code. A code is never used again.
 | 5 | `bad-request` | The request does not fit: an IN `wLength` over 255, OUT data over 64 bytes or not `wLength` long, or data with an IN. |
 | 6 | `failed` | Any other failure: a bad packet, a detach during the transfer, or an error of the USB host stack. |
 
+## HostSwitchReply
+
+The Switch host's record (2026-11-07): the last Switch Pro device
+(`057e:2009`) on the host port. After its enumeration the pad runs the
+Switch handshake by itself (the automatic handshake, on at the boot) and
+decodes its full reports `0x30`. `HostSwitch { rumble, auto }` sets the
+rumble and the automatic handshake first; with no field it only reads.
+The counts are since the device's attach.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `state` | switch-state | Where the Switch host is. |
+| 1 | `stop` | switch-stop, optional | Why the handshake stopped (`stopped` only). |
+| 2 | `step` | `u16`, optional | The step that the handshake is at, or where it stopped: `0x80cc` a USB command, `0x01ii` a subcommand, `0x03nn` the read of string `nn`, `0x8101` the wait for the status reply, `0x3000` the wait for the first full report. Not set: streaming, or no handshake. |
+| 3 | `attempts` | `u8` | The handshakes that started. A stopped one starts again after 1 s, 3 at most. |
+| 4 | `auto` | `bool` | The automatic handshake is on. |
+| 5 | `mac` | `bstr`, optional | The MAC address of the status reply `81 01`, 6 bytes in the order of the reply. |
+| 6 | `firmware` | `bstr`, optional | The device info's firmware version: major, minor. |
+| 7 | `kind` | `u8`, optional | The device info's controller type: 3 is a Pro Controller. |
+| 8 | `product` | `bstr`, optional | String 2, one byte for each UTF-16 unit, at most 32. |
+| 9 | `reports` | `u32` | The full reports. |
+| 10 | `rate` | `u16` | The full reports in the last whole second; 0 when none came for a second. |
+| 11 | `gaps` | `u32` | The times over 50 ms between two full reports while streaming. |
+| 12 | `bad` | `u32` | The `0x30` reports too short to decode. |
+| 13 | `last_ms` | `u32`, optional | When the last full report came, in ms since the boot. |
+| 14 | `buttons` | `u32`, optional | Bytes 3 to 5 of the last full report as one little-endian value. |
+| 15 | `sticks` | `[int]` | The sticks of the last full report, calibrated: left X, Y, right X, Y, each -32767 to 32767, up and right positive. Empty: no report. |
+| 16 | `raw_sticks` | `[u16]` | The same, raw 12-bit. |
+| 17 | `accel` | `[int]` | The accelerometer of the latest IMU sample, raw: X, Y, Z. |
+| 18 | `gyro` | `[int]` | The gyro of the latest IMU sample, raw: X, Y, Z. |
+| 19 | `battery` | `u8`, optional | Byte 2: the battery (high nibble) and the connection (low nibble). |
+| 20 | `timer` | `u8`, optional | Byte 1: the report's timer. |
+| 21 | `stick_cal` | `bool` | The controller's SPI stick calibration is valid and in use; else the centre default. |
+| 22 | `imu_cal` | `bstr`, optional | The IMU factory calibration (SPI `0x6020`, 24 bytes), as read. Not applied. |
+| 23 | `rumble` | `bstr`, optional | The rumble that the PC set last (8 bytes). Not set: neutral. |
+| 24 | `rumbles` | `u32` | The rumble reports (`0x10`) sent. |
+| 25 | `resends` | `u32` | The steps sent again after a timeout. |
+| 26 | `send_failures` | `u32` | The OUT reports that the device did not take. |
+
+### Switch states
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `idle` | No Switch Pro device since the attach. |
+| 1 | `off` | A Switch Pro device; the automatic handshake is off. |
+| 2 | `strings` | The reads of strings 1, 2 and 3. |
+| 3 | `status` | The wait for the status reply `81 01`. |
+| 4 | `usb` | The USB commands `80 xx`. |
+| 5 | `subcommands` | The subcommands. |
+| 6 | `wait-stream` | The wait for the first full report. |
+| 7 | `streaming` | Full reports come. |
+| 8 | `stopped` | The handshake stopped. |
+
+### Switch stops
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `no-reply` | A needed step got no reply after its tries. |
+| 1 | `no-stream` | Every step was answered, but no full report came in 1 s. |
+| 2 | `detached` | The device went away. |
+
 ## Done
 
 The reply to IDs 7–19, 22 and 23. A field is set only when it means something.
@@ -642,6 +717,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 17 | `GameScreen` | Sections `[0x40, n]` to `[0x61]`, their hashes in `ProfileEntry` and `StatusReply`. |
 | 18 | `HostSend` | `HostSend`. |
 | 19 | `HostControl` | `HostControl`. |
+| 20 | `HostSwitch` | `HostSwitch`. |
 
 ## Events
 
