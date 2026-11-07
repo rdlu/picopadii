@@ -19,7 +19,7 @@ fn golden(name: &str) -> pad_proto::HostPortReply {
 fn a_wired_360_pad() {
     let s = show(&golden("25-host-port.rep.cbor"));
     assert!(s.contains("attached:    yes"), "{s}");
-    assert!(s.contains("attaches:    3 (enumerated 2, failed 1); detaches: 2"), "{s}");
+    assert!(s.contains("attaches:    3 (enumerated 2, failed 1, retries 1); detaches: 2"), "{s}");
     assert!(s.contains("last error:  timeout"), "{s}");
     assert!(s.contains("id:        045e:028e"), "{s}");
     assert!(s.contains("speed:     full"), "{s}");
@@ -28,7 +28,12 @@ fn a_wired_360_pad() {
     assert!(s.contains("interface 3: ff/fd/13 (vendor)"), "{s}");
     assert!(s.contains("USB:       2.00"), "{s}");
     assert!(s.contains("config:    153 bytes"), "{s}");
-    assert!(s.contains("longest gap: 1.18 ms"), "{s}");
+    assert!(s.contains("longest gap: 1.18 ms between two frames"), "{s}");
+    // Step 2 (2026-11-07): the input endpoint, the reports, core 1's wait.
+    assert!(s.contains("input:     interface 0, endpoint 81"), "{s}");
+    assert!(s.contains("reports:   1234, last: 00 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"), "{s}");
+    assert!(s.contains("core 1 wait: 15.06 ms"), "{s}");
+    assert!(s.contains("places:    oled 0f000123, lights 04000456, config 0a000007, events 01000002"), "{s}");
 }
 
 #[test]

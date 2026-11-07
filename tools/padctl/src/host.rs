@@ -33,20 +33,36 @@ fn class_text(class: u8, subclass: u8, protocol: u8) -> String {
     }
 }
 
+/// The names of the tasks in `late_places`, in the firmware's order.
+const LATE_TASKS: [&str; 4] = ["oled", "lights", "config", "events"];
+
+/// Bytes as hex pairs: `01 7f 80`.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+}
+
 /// The record as text: the counts, then the last device.
 pub fn show(r: &HostPortReply) -> String {
     let mut s = String::new();
     s += &format!("attached:    {}\n", if r.attached { "yes" } else { "no" });
     s += &format!(
-        "attaches:    {} (enumerated {}, failed {}); detaches: {}\n",
-        r.attaches, r.enumerated, r.failures, r.detaches
+        "attaches:    {} (enumerated {}, failed {}, retries {}); detaches: {}\n",
+        r.attaches, r.enumerated, r.failures, r.retries, r.detaches
     );
     if let Some(f) = r.last_failure {
         s += &format!("last error:  {}\n", f.name());
     }
     if let Some(us) = r.longest_gap_us {
         let note = if us > 3_000 { " (over 3 ms: a full-speed device can suspend)" } else { "" };
-        s += &format!("longest gap: {:.2} ms between two keep-alive frames{note}\n", f64::from(us) / 1000.0);
+        s += &format!("longest gap: {:.2} ms between two frames{note}\n", f64::from(us) / 1000.0);
+    }
+    if let Some(us) = r.longest_wait_us {
+        s += &format!("core 1 wait: {:.2} ms at most between two runs of a 1 ms task\n", f64::from(us) / 1000.0);
+        if !r.late_places.is_empty() {
+            let places: Vec<String> =
+                r.late_places.iter().zip(LATE_TASKS).map(|(p, name)| format!("{name} {p:08x}")).collect();
+            s += &format!("  places:    {}\n", places.join(", "));
+        }
     }
     if r.attaches == 0 {
         s += "no device since the boot\n";
@@ -76,6 +92,17 @@ pub fn show(r: &HostPortReply) -> String {
     }
     if r.vid.is_none() {
         s += "  no descriptor read: see the last error\n";
+    }
+    if let (Some(i), Some(e)) = (r.report_interface, r.report_endpoint) {
+        s += &format!("  input:     interface {i}, endpoint {e:02x}\n");
+    } else if r.config_len.is_some() {
+        s += "  input:     no HID or XInput endpoint to read\n";
+    }
+    if r.reports > 0 || r.report_endpoint.is_some() {
+        match &r.last_report {
+            Some(b) => s += &format!("  reports:   {}, last: {}\n", r.reports, hex(b.as_slice())),
+            None => s += &format!("  reports:   {}\n", r.reports),
+        }
     }
     s
 }
