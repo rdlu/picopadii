@@ -310,3 +310,27 @@ The output for the PC: plain text lines, `t_us dir ep len hex`. The
 device side shows the dongle's own descriptors and strings (read
 before it attaches) and passes the class requests to the dongle. The
 log survives the move from the Switch to the PC.
+
+### The Adapter 2's placeholder (input for the next step, 2026-11-07)
+
+From the 8BitDo session's Linux tests (not yet checked on the S16).
+In forced Switch mode the Adapter 2 shows two kinds of `057e:2009`:
+
+- **The placeholder** (the controller is not linked): about 3 ms
+  after the setup it sends an unprompted `81 01 00 03` with the
+  adapter's own MAC. It detaches about 0.63 s after the attach, even
+  with no OUT report. An `80 02` makes it drop at once (or, on the
+  S16, gets no reply). Each wake-up also has a short `057e` device of
+  130–170 ms.
+- **The linked device**: it stays attached for seconds to minutes and
+  sends nothing unprompted. Then `80 02` gets `81 02` in 7 ms, and the
+  whole handshake passes, `80 03` included.
+
+The rule to try in the Switch host: after the setup, listen for
+about 1 s. An unprompted `81 01` means a placeholder: send nothing,
+let it drop, and wait for the next enumeration. A device that stays
+attached and silent for 1–2 s gets the handshake, from `80 02` on
+(no serial read is needed for this release). The controller may link
+only after a few placeholder cycles that the host lets die. The Pro 3
+receiver and the Ultimate dongle keep the current order: the serial
+read, then `81 01`, then the handshake.
