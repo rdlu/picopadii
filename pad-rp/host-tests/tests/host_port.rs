@@ -584,6 +584,47 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
         }
         b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
+
+    fn switch(&self, req: &pad_proto::HostSwitch) -> pad_proto::HostSwitchReply {
+        SWITCH.lock().unwrap().request(req, 13)
+    }
+}
+
+/// The fake host task's Switch host.
+#[cfg(feature = "host-port")]
+static SWITCH: std::sync::Mutex<pad_rp_host_tests::host_switch::SwitchHost> =
+    std::sync::Mutex::new(pad_rp_host_tests::host_switch::SwitchHost::new());
+
+/// `HostSwitch` (2026-11-07): the capability, `500` with no host task, a
+/// read, the rumble and the automatic handshake.
+#[cfg(feature = "host-port")]
+#[test]
+fn the_channel_runs_the_switch_host() {
+    use pad_proto::{HostSwitch, SwitchState};
+    use pad_rp_host_tests::host_record::SendBox;
+    static LINK: std::sync::LazyLock<FakeLink> =
+        std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
+    let Reply::Hello(h) = reply(&f) else { panic!() };
+    assert!(h.capabilities.has(Cap::HostSwitch));
+    let read = Request::HostSwitch(HostSwitch::default());
+    assert_eq!(code(&pad.error(t, 1, &read)), Code::NotSupported, "no host task");
+    pad.svc.set_host_link(&*LINK);
+    let f = pad.request(t, 2, &read);
+    let Reply::HostSwitch(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
+    assert_eq!((r.state, r.auto, r.rumble), (Some(SwitchState::Idle), true, None));
+    let buzz = [0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61];
+    let f = pad.request(t, 3, &Request::HostSwitch(HostSwitch { rumble: Some(buzz), auto: Some(false) }));
+    let Reply::HostSwitch(r) = reply(&f) else { panic!() };
+    assert_eq!((r.auto, r.rumble), (false, Some(buzz)));
+    let f = pad.request(t, 4, &Request::HostSwitch(HostSwitch { rumble: None, auto: Some(true) }));
+    let Reply::HostSwitch(r) = reply(&f) else { panic!() };
+    assert!(r.auto);
+    // No banner, no config change.
+    assert!(pad.pcs.is_empty(), "{:?}", pad.pcs);
 }
 
 /// The fake host task's control transfers.
@@ -705,6 +746,9 @@ fn the_default_build_has_no_host_port() {
     assert_eq!(code(&pad.error(t, 1, &Request::HostPort(HostPort {}))), Code::NotSupported);
     let send = Request::HostSend(pad_proto::host::HostSend { bytes: &[0x80, 0x02] });
     assert_eq!(code(&pad.error(t, 2, &send)), Code::NotSupported);
+    assert!(!h.capabilities.has(Cap::HostSwitch));
+    let switch = Request::HostSwitch(pad_proto::HostSwitch::default());
+    assert_eq!(code(&pad.error(t, 3, &switch)), Code::NotSupported);
 }
 
 /// The control transfer's hand-off (2026-11-07): the checks of a request,
@@ -767,4 +811,32 @@ fn the_log_has_the_control_transfers() {
     assert_eq!((log[1].time_ms, log[1].control, log[1].value), (3_700, Some(HostControlResult::Timeout), Some(0x2200)));
     assert_eq!((log[1].result, log[1].vid), (None, None));
     assert_eq!(r.reply().sends, 0, "a control transfer is not a send");
+}
+
+/// The root port's first read (2026-11-07): 64 bytes asked on address 0;
+/// the 18-byte reply of each device, and a first packet of 8 bytes, give
+/// `bMaxPacketSize0`. The bytes of the receivers are the usbmon captures
+/// of the Linux binds (`docs/m6-rounds.md`, 2026-11-07); the keyboard's
+/// are the pad's own keyboard identity (`keyboard-channel.bin`).
+#[test]
+fn the_first_read() {
+    use pad_rp_host_tests::host_record::{FIRST_READ_LEN, first_descriptor};
+    assert_eq!(FIRST_READ_LEN, 64);
+    let ultimate =
+        [0x12, 0x01, 0x00, 0x02, 0xFF, 0xFF, 0xFF, 0x40, 0xC8, 0x2D, 0x06, 0x31, 0x14, 0x01, 0x01, 0x02, 0x03, 0x01];
+    let ultimate_switch =
+        [0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0x7E, 0x05, 0x09, 0x20, 0x00, 0x02, 0x01, 0x02, 0x03, 0x01];
+    let pro3 =
+        [0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0xC8, 0x2D, 0x0B, 0x31, 0x00, 0x01, 0x01, 0x02, 0x00, 0x01];
+    for d in [&ultimate[..], &ultimate_switch, &pro3, &fixture("keyboard-channel.bin")[..18]] {
+        assert_eq!(first_descriptor(d), Some(64), "{d:02x?}");
+        assert!(Device::parse(d).is_some(), "the full read after the reset still parses: {d:02x?}");
+    }
+    // A low-speed device sends one packet of 8 bytes first.
+    let low = [0x12, 0x01, 0x10, 0x01, 0x00, 0x00, 0x00, 0x08];
+    assert_eq!(first_descriptor(&low), Some(8));
+    // Not a device descriptor: too short, another type, a bad size.
+    assert_eq!(first_descriptor(&ultimate[..7]), None);
+    assert_eq!(first_descriptor(&[0x09, 0x02, 0x29, 0x00, 0x01, 0x01, 0x00, 0xA0]), None);
+    assert_eq!(first_descriptor(&[0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x07]), None);
 }

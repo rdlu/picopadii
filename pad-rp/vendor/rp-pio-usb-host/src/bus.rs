@@ -18,14 +18,18 @@ use embassy_usb_driver::host::{DeviceEvent, PipeError};
 
 /// Root-port reset SE0 duration.
 ///
-/// USB 2.0 §7.1.7.5 "Reset Signaling" (T_DRST, table 7-14) requires at least
-/// 10 ms of SE0; 15 ms leaves some margin.
-pub(crate) const RESET_SE0_US: u64 = 15_000;
+/// picopadii patch (2026-11-07): 60 ms. A root port drives the reset for
+/// at least 50 ms (T_DRSTR, USB 2.0 §7.1.7.5, table 7-14); 10 ms (T_DRST)
+/// is the minimum of a hub's downstream port only. Linux drives about 60
+/// ms. The 8BitDo USB Adapter 2 detached 30 to 80 ms after the attach with
+/// the old 15 ms (docs/m6-rounds.md).
+pub(crate) const RESET_SE0_US: u64 = 60_000;
 
 /// Reset-recovery hold: after releasing reset, emit SOF-only frames (no transactions)
 /// for this many frames before talking to the device. USB 2.0 §7.1.7.5 reset-recovery
-/// interval T_RSTRCY (table 7-14) is ≥10 ms; at one frame/ms (below) 15 frames ≈ 15 ms.
-pub(crate) const RESET_RECOVERY_FRAMES: u32 = 15;
+/// interval T_RSTRCY (table 7-14) is ≥10 ms. picopadii patch (2026-11-07): 50
+/// frames (was 15), about 50 ms, as Linux waits before its first request.
+pub(crate) const RESET_RECOVERY_FRAMES: u32 = 50;
 
 /// picopadii patch (2026-11-07): the frame clock.
 ///
@@ -63,14 +67,18 @@ fn bump(c: &AtomicU32) {
 /// Debounce counter
 ///
 /// A device has to be plugged in for at least this many frames (1 ms each) before we
-/// consider it "attached".
-const DEBOUNCE_FRAMES: u32 = 15;
+/// consider it "attached". picopadii patch (2026-11-07): 100 frames of a stable
+/// attach (T_ATTDB, USB 2.0 §7.1.7.3, table 7-14), as Linux; was 15. A frame
+/// with no device before the attach starts the count again.
+const DEBOUNCE_FRAMES: u32 = 100;
 
 /// Debounce cap
 ///
 /// A device has to be unplugged for at least this many frames (1 ms each), but longer
-/// than the time spent plugged in, before we consider it "detached".
-const DEBOUNCE_CAP: u32 = 60;
+/// than the time spent plugged in, before we consider it "detached". picopadii
+/// patch (2026-11-07): 100 (was 60), so that the count can reach
+/// [`DEBOUNCE_FRAMES`]; a detach shows after 100 ms.
+const DEBOUNCE_CAP: u32 = 100;
 
 /// picopadii patch: the STATUS-stage IN polls of one call of
 /// [`Bus::control_out_status`] (was one busy loop of 400 polls).
@@ -435,8 +443,12 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         let speed = self.detect_speed();
         if speed.is_some() {
             self.debounce = (self.debounce + 1).min(DEBOUNCE_CAP);
-        } else {
+        } else if self.attached {
             self.debounce = self.debounce.saturating_sub(1);
+        } else {
+            // picopadii patch (2026-11-07): before the attach, a stable
+            // attach only (T_ATTDB).
+            self.debounce = 0;
         }
 
         if !self.attached

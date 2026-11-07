@@ -35,6 +35,8 @@ mod handoff;
 mod host_port;
 #[cfg(feature = "host-port")]
 mod host_record;
+#[cfg(feature = "host-port")]
+mod host_switch;
 mod image_sector;
 mod images;
 mod layer;

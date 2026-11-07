@@ -50,15 +50,25 @@
 //! waits a frame after a NAK; a stage ends in 500 ms (50 ms with no data
 //! stage). The polls wait while it runs.
 //!
+//! **The Switch host** (2026-11-07, M6 part 3; §10.3.2). After the
+//! enumeration of a Switch Pro device (`057e:2009`), the task runs the
+//! Switch handshake by itself: [`SWITCH`] (a [`SwitchHost`], with the
+//! pure state machine of `pad-identity`) says what to do after each poll:
+//! a string read on EP0 or a 64-byte OUT report. It decodes each full
+//! report into the record that the channel's `HostSwitch` reads. The
+//! channel sets the rumble there; the task sends it as report `0x10`.
+//! Nothing goes to core 0 or to the pad's own reports (step 2 does).
+//!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
 use crate::host_record::{
-    ControlBox, ControlRequest, Device, Endpoint, LEAD_US, Next, Record, SendBox, SendTally, Tries, TryAnswer,
-    control_reply, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
+    ControlBox, ControlRequest, Device, Endpoint, FIRST_READ_LEN, LEAD_US, Next, Record, SendBox, SendTally, Tries,
+    TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
+use crate::host_switch::SwitchHost;
 use crate::stall;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicU32, Ordering};
@@ -79,10 +89,12 @@ use embassy_time::{Instant, Timer};
 use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
+use pad_identity::switch_pro::host::Out as SwitchOut;
 use pad_proto::host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostFailure, HostPortReply, HostSendReply,
     HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
+use pad_proto::{HostSwitch, HostSwitchReply};
 use rp_pio_usb_host::{Bus, Handshake, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
 
@@ -134,6 +146,13 @@ static SEND_DONE: AtomicWaker = AtomicWaker::new();
 static CONTROL: Mutex<CriticalSectionRawMutex, RefCell<ControlBox>> = Mutex::new(RefCell::new(ControlBox::new()));
 /// Wakes the config service: a control transfer ended.
 static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
+/// The Switch host (2026-11-07): the host task drives it; the config
+/// service reads it and sets its rumble (both on core 1, thread mode).
+static SWITCH: Mutex<CriticalSectionRawMutex, RefCell<SwitchHost>> = Mutex::new(RefCell::new(SwitchHost::new()));
+
+fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
+    SWITCH.lock(|s| f(&mut s.borrow_mut()))
+}
 
 /// The host task's side of the channel's `HostSend`: the config service
 /// sets it at the start (`Service::set_host_link`).
@@ -165,6 +184,15 @@ impl crate::channel::HostLink for Link {
     fn poll_control(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<HostControlReply> {
         CONTROL_DONE.register(cx.waker());
         control_box(ControlBox::collect).map_or(core::task::Poll::Pending, core::task::Poll::Ready)
+    }
+
+    fn switch(&self, req: &HostSwitch) -> HostSwitchReply {
+        let reply = switch(|s| s.request(req, now_ms()));
+        // A new rumble goes at once, not after the poll's wait.
+        if req.rumble.is_some() || req.auto.is_some() {
+            QUEUED.signal(());
+        }
+        reply
     }
 }
 
@@ -359,6 +387,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
                 record(|r| r.detach(now_ms()));
+                switch(SwitchHost::detach);
                 continue;
             }
             // Overcurrent: the S16's port has no sense line.
@@ -381,6 +410,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
         free_addresses(&handle);
         info!("host port: detach");
         record(|r| r.detach(now_ms()));
+        switch(SwitchHost::detach);
     }
 }
 
@@ -392,6 +422,19 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
         // One device on the root port, no hub: every address is free
         // again. (A failed `enumerate` can keep its address.)
         free_addresses(handle);
+        stall::HOST.at(stall::host::ENUM, 0);
+        // The root port's first request (2026-11-07, as Linux): 64 bytes of
+        // the device descriptor on address 0, then a second reset.
+        if let Err(f) = first_read(handle, speed).await {
+            warn!("host port: the first descriptor read failed: {}", f.name());
+            record(|r| r.failed(f));
+            if retry(ctrl, &mut tries, f).await {
+                continue;
+            }
+            return;
+        }
+        stall::HOST.at(stall::host::RESET, 0);
+        ctrl.controller_mut().bus_reset().await;
         stall::HOST.at(stall::host::ENUM, 0);
         let failure = match handle.enumerate(BusRoute::Direct(speed), config).await {
             Ok((e, n)) => {
@@ -411,6 +454,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                     // The device is configured (`enumerate` sent
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
+                        switch(|s| s.enumerated(device.vid, device.pid, now_ms()));
                         let endpoint = input_endpoint(bytes);
                         let out = endpoint.and_then(|ep| output_endpoint(bytes, ep.interface));
                         let target = Target { addr: e.device_address, max_packet0: device.max_packet0 };
@@ -435,25 +479,57 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
             }
         };
         warn!("host port: the enumeration failed: {}", failure.name());
-        match tries.failed(failure) {
-            Next::Retry { after_ms } => {
-                // The back-off; a detach ends the session.
-                stall::HOST.at(stall::host::BACK_OFF, 0);
-                if let Either::Second(()) = select(Timer::after_millis(after_ms), wait_detach(ctrl)).await {
-                    return;
-                }
-                record(Record::retry);
-                info!("host port: retry after {} ms, with a bus reset", after_ms);
-                stall::HOST.at(stall::host::RESET, 0);
-                ctrl.controller_mut().bus_reset().await;
-            }
-            Next::GiveUp => {
-                stall::HOST.at(stall::host::DETACH, 0);
-                wait_detach(ctrl).await;
-                return;
-            }
+        if !retry(ctrl, &mut tries, failure).await {
+            return;
         }
     }
+}
+
+/// After a failed try: the back-off and a bus reset, then `true` (try
+/// again); or `false` when the session ends (a detach, or no more tries:
+/// then it waits for the detach).
+async fn retry(ctrl: &mut Ctrl, tries: &mut Tries, failure: HostFailure) -> bool {
+    match tries.failed(failure) {
+        Next::Retry { after_ms } => {
+            // The back-off; a detach ends the session.
+            stall::HOST.at(stall::host::BACK_OFF, 0);
+            if let Either::Second(()) = select(Timer::after_millis(after_ms), wait_detach(ctrl)).await {
+                return false;
+            }
+            record(Record::retry);
+            info!("host port: retry after {} ms, with a bus reset", after_ms);
+            stall::HOST.at(stall::host::RESET, 0);
+            ctrl.controller_mut().bus_reset().await;
+            true
+        }
+        Next::GiveUp => {
+            stall::HOST.at(stall::host::DETACH, 0);
+            wait_detach(ctrl).await;
+            false
+        }
+    }
+}
+
+/// The root port's first request (2026-11-07; USB 2.0 §9.1.2, as Linux):
+/// GET_DESCRIPTOR of the device descriptor with `wLength` 64 on address 0,
+/// on an EP0 of the speed's largest packet. A device sends 18 bytes (a
+/// short packet ends the stage) or its first packet; [`first_descriptor`]
+/// checks it. The enumeration then starts after a second reset.
+async fn first_read(handle: &Handle, speed: Speed) -> Result<u8, HostFailure> {
+    use embassy_usb::driver::host::UsbPipe;
+    let ep0 = EndpointInfo {
+        addr: EndpointAddress::from_parts(0, Direction::In),
+        ep_type: EndpointType::Control,
+        max_packet_size: speed.max_packet_size(),
+        interval_ms: 0,
+    };
+    let mut p = handle.alloc_pipe::<pipe::Control, pipe::InOut>(0, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
+    let mut buf = [0u8; FIRST_READ_LEN];
+    // wLength 64: `FIRST_READ_LEN`.
+    const _: () = assert!(FIRST_READ_LEN == 0x40);
+    let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00];
+    let n = p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
+    first_descriptor(buf.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)
 }
 
 /// Waits for the detach of the attached device. Only a detach can come
@@ -547,7 +623,11 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
     loop {
         stall::HOST.next(stall::host::POLL);
         match pipe.poll_in(&mut buf).await {
-            Ok(Some(n)) => record(|r| r.report(buf.get(..n).unwrap_or(&buf), now_ms())),
+            Ok(Some(n)) => {
+                let report = buf.get(..n).unwrap_or(&buf);
+                record(|r| r.report(report, now_ms()));
+                switch(|s| s.input(report, now_ms()));
+            }
             // A NAK (no new report) or no answer: poll again after the wait.
             Ok(None) => {}
             Err(e) => {
@@ -557,6 +637,8 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
                 return;
             }
         }
+        // The Switch host's next steps (2026-11-07), after each poll.
+        drive_switch(out_pipe.as_mut(), control_pipe.as_mut()).await;
         // At most one poll each `bInterval` (USB 2.0 §5.7.4). The sends
         // go in this wait.
         let next = Instant::now() + embassy_time::Duration::from_micros(u64::from(poll_wait_us(ep.interval)));
@@ -571,22 +653,72 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
                     if let Some(p) = control_pipe.as_mut() {
                         control(p).await;
                     }
+                    drive_switch(out_pipe.as_mut(), control_pipe.as_mut()).await;
                 }
             }
         }
     }
 }
 
-/// Sends the queued bytes, if any, on the OUT endpoint `o`: one try each
-/// `bInterval` while the device NAKs or does not answer, at most
-/// [`send_tries`]. The reply goes to the record's log and to the channel.
-async fn send(p: &mut OutPipe, o: &Endpoint) {
-    let Some(bytes) = send_box(SendBox::take) else { return };
+/// The most Switch host steps after one poll: the string reads and the
+/// steps that need no reply go at once; a step with a reply waits for the
+/// next poll.
+const SWITCH_STEPS_AT_ONCE: usize = 4;
+
+/// Does what the Switch host asks now (2026-11-07): a string read on EP0
+/// (logged as a control transfer), or a 64-byte OUT report on `out` (not
+/// logged: the Switch record counts them). A device with no OUT endpoint
+/// or no EP0 pipe: the step fails, and the handshake's timeout handles it.
+async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option<&mut ControlPipe>) {
+    for _ in 0..SWITCH_STEPS_AT_ONCE {
+        let Some(step) = switch(|s| s.next(now_ms())) else { return };
+        stall::HOST.at(stall::host::SWITCH, 0);
+        match step {
+            SwitchOut::ReadString(n) => {
+                let c = string_request(n);
+                // In the task's future (a static), not on core 1's stack.
+                let mut buf = [0u8; MAX_HOST_CONTROL_IN];
+                let got = match ep0.as_deref_mut() {
+                    Some(p) => run_control(p, &c, &mut buf).await,
+                    None => Err(PipeError::Disconnected),
+                };
+                let reply = match got {
+                    Ok(n) => HostControlReply {
+                        result: Some(HostControlResult::Done),
+                        time_ms: now_ms(),
+                        data: n.map(|n| HostControlData::from_slice(buf.get(..n).unwrap_or(&[]))),
+                    },
+                    Err(e) => control_reply(control_result(e), now_ms()),
+                };
+                record(|r| r.controlled(&reply, c.value()));
+                let bytes = reply.data.as_ref().map(HostControlData::as_slice);
+                switch(|s| s.string_read(n, bytes, now_ms()));
+            }
+            SwitchOut::Report(r) => {
+                let ok = match out.as_deref_mut() {
+                    Some((p, o)) => send_bytes(p, o, &r).await.0 == HostSendResult::Sent,
+                    None => false,
+                };
+                switch(|s| s.sent(ok));
+            }
+        }
+    }
+}
+
+/// GET_DESCRIPTOR of string `n` in US English, 255 bytes at most (USB 2.0
+/// §9.4.3; the rounds' string reads).
+fn string_request(n: u8) -> ControlRequest {
+    ControlRequest { setup: [0x80, 0x06, n, 0x03, 0x09, 0x04, 0xFF, 0x00], data: pad_proto::HostReport::new() }
+}
+
+/// Sends `bytes` on the OUT endpoint `o`: one try each `bInterval` while
+/// the device NAKs or does not answer, at most [`send_tries`].
+async fn send_bytes(p: &mut OutPipe, o: &Endpoint, bytes: &[u8]) -> (HostSendResult, SendTally) {
     let tries = send_tries(o.interval);
     let mut tally = SendTally::new();
     let result = loop {
         stall::HOST.at(stall::host::SEND, 0);
-        let answer = match p.send_out(bytes.as_slice()).await {
+        let answer = match p.send_out(bytes).await {
             Ok(Handshake::Ack) => break HostSendResult::Sent,
             Ok(Handshake::Nak) => TryAnswer::Nak,
             Ok(Handshake::NoAnswer) => TryAnswer::NoAnswer,
@@ -601,6 +733,14 @@ async fn send(p: &mut OutPipe, o: &Endpoint) {
         stall::HOST.at(stall::host::SEND_WAIT, 0);
         Timer::after_micros(u64::from(poll_wait_us(o.interval))).await;
     };
+    (result, tally)
+}
+
+/// Sends the queued bytes, if any, on the OUT endpoint `o` ([`send_bytes`]).
+/// The reply goes to the record's log and to the channel.
+async fn send(p: &mut OutPipe, o: &Endpoint) {
+    let Some(bytes) = send_box(SendBox::take) else { return };
+    let (result, tally) = send_bytes(p, o, bytes.as_slice()).await;
     let reply = tally.reply(result, now_ms());
     record(|r| r.sent(&reply));
     send_box(|b| b.finish(reply));

@@ -72,6 +72,24 @@ impl Device {
     }
 }
 
+/// The `wLength` of the root port's first request (2026-11-07): Linux
+/// asks for 64 bytes of the device descriptor on address 0, and the
+/// 8BitDo USB Adapter 2 enumerates on Linux. A device sends its 18 bytes
+/// (a short packet ends the data stage) or one packet of 8 to 64 bytes.
+pub const FIRST_READ_LEN: usize = 64;
+
+/// `bMaxPacketSize0` of the first read's reply (USB 2.0 §9.6.1: byte 7 of
+/// the device descriptor; 8, 16, 32 or 64), or `None` when the reply is
+/// not the start of a device descriptor: less than 8 bytes, or another
+/// type.
+pub fn first_descriptor(bytes: &[u8]) -> Option<u8> {
+    let d = bytes.get(..8)?;
+    if d[1] != 1 || usize::from(d[0]) < 18 {
+        return None;
+    }
+    matches!(d[7], 8 | 16 | 32 | 64).then_some(d[7])
+}
+
 /// What a configuration descriptor says: `wTotalLength` and the
 /// interfaces of alternate setting 0, the first [`MAX_HOST_INTERFACES`].
 #[derive(Clone, PartialEq, Eq, Debug)]
