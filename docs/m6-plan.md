@@ -151,3 +151,26 @@ four interfaces of a real 360 pad (Windows fails a fifth).
 and its poll interval, likely 4 to 10 ms) adds to the S16's 1 ms. The
 S16's own keys stay the fast path.
 
+
+### The capture proxy (owner, 2026-11-07; after the long-packet fix)
+
+The S16 between a Switch (device side) and the 8BitDo dongle (host
+port), to learn what a real Switch does that a PC host does not
+([decisions](decisions.md), 2026-11-07). What the log must hold, so
+that one capture answers the question (from the 8BitDo session):
+
+1. One clock: µs since the device side attached. The host port's
+   enumeration of the dongle goes on the same clock.
+2. Each packet in full (up to 64 bytes), with its direction and
+   endpoint; each EP0 SETUP packet and its data stage.
+3. The bus events: the dongle's detaches and enumerations; the
+   Switch's suspend, resume and bus reset; the frame gaps if cheap.
+4. The key check: whether the dongle ever sends a `0x30` report to
+   the Switch, and when, from the Switch's first request.
+5. Two captures if possible: the controller on at plug-in, and the
+   controller turned on after plug-in.
+
+The output for the PC: plain text lines, `t_us dir ep len hex`. The
+device side shows the dongle's own descriptors and strings (read
+before it attaches) and passes the class requests to the dongle. The
+log survives the move from the Switch to the PC.
