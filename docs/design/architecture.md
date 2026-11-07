@@ -233,11 +233,14 @@ the C-AS and the X Series Analog stay `unverified`.
    snapshot, write a command to a queue, or copy a chunk of a buffer).
 
 The USB host stack runs on core 1, not core 0 (2026-11-06, the
-`host-port` build): its PIO driver does a transfer as a busy loop of up
-to about 10 ms, which would stop the input loop
+`host-port` build): its PIO driver does each transaction as a busy loop,
+which would stop the input loop
 ([§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06)). One core 1
 task owns the port. The authentication state machines on core 0 send it
-messages and never wait for it.
+messages and never wait for it. The USB frames come from a timer
+interrupt on core 1 (the frame clock, 2026-11-07), not from core 1's
+executor, whose tasks can hold it for 15 ms; core 0's NVIC never takes
+that interrupt.
 
 **Core 1, the service core.** An async executor with these tasks:
 

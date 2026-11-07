@@ -220,3 +220,93 @@ pad at the desk.
    the device is still plugged in, and the pad does not try again.
    Step 2 must retry, or report the line state correctly.
 
+Step 2 (2026-11-07) answers the three findings
+([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)); its
+round is [the host port step 2 round](#the-host-port-step-2-round-to-do).
+
+
+## The host port step 2 round (to do)
+
+Build: the commit of step 2 (2026-11-07;
+[§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)). The UF2
+is `pad-rp-rp2040-m1-host-port.uf2` (`mise run uf2:host-port`). No
+console: the pad reports what it sees on its host port, and padctl
+reads it from the PC.
+
+What changed since the first round:
+
+- **The frame clock.** A timer interrupt on core 1 starts each USB
+  frame on a fixed 1 ms grid. The 15 ms gap came from core 1's
+  executor, not from the wire: with no device, step 1 sent no frame at
+  all.
+- **Core 1's wait.** The record measures the longest delay of core 1's
+  tasks (`core 1 wait`) and the place markers then (`places`). This
+  round names the task that held core 1 for 15 ms.
+- **The busy stage.** The driver polls a stage that the device NAKs
+  again after a frame, with no new SETUP (the likely cause of the
+  keyboard's timeout, with the irregular frames).
+- **The retries.** At most 4 tries for each attach, each after a
+  back-off (250, 500, 1000 ms) and a bus reset. `attached` follows the
+  line.
+- **The polls.** After the enumeration the pad polls the input endpoint
+  of the first HID or XInput interface and keeps the last report.
+  Nothing goes to the PC from the device: the S16's own reports do not
+  change.
+
+**Sizes** (RP2040, release, against `main` `71e2a2d`): the host-port
+build has 492,076 bytes in the flash (+4,944) and 121,224 bytes of RAM
+(+280). The default build: 469,424 bytes (+636) and 117,640 bytes (the
+same).
+
+**The owner's OK** covers the flashes of P1 and P12. No step writes the
+settings. Before P1, make sure that the gamepadii session is not in a
+live test on the pad. If the S16 is in gamepadii's Windows VM, take it
+out of the VM first (gamepadii's `win:usb-off`).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- Have the USB keyboard of the first round, the 8BitDo pad
+  (`2dc8:310b`), and the DualShock 4 with its cable if it is at the
+  desk.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| P1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same as before the flash. The LEDs and the OLED work. |
+| P2 | Nothing on the host port. `mise run pad:host` at once. Write down all of the output. | `attached: no`, `no device since the boot`. `longest gap` near 1.00 ms. `core 1 wait` and `places`: write them down (they name the task that holds core 1). |
+| P3 | Nothing on the host port. Touch nothing for one minute. `mise run pad:host`. | `longest gap` below 1.5 ms (target: about 1.00–1.05 ms). `core 1 wait`: write it down again. |
+| P4 | Plug the USB keyboard in. Wait 3 s. `mise run pad:host`. | `attached: yes`, `enumerated 1`, its ID, `speed: full`, an interface `03/01/01 (HID, boot keyboard)`, `input: interface 0, endpoint 81` (or the endpoint that the keyboard has), `reports: N`. If it failed: write down `failed`, `retries` and `last error`; `attached` stays `yes` while the keyboard is in. |
+| P5 | With the keyboard in: hold the key A, and run `mise run pad:host` while you hold it. Release it; run `mise run pad:host` again. | `reports` goes up. While A is held, the last report has `04` in its third byte (the boot report: modifiers, reserved, key codes; HID 1.11 Appendix B.1), for example `00 00 04 00 00 00 00 00`. After the release, the key bytes are `00`. A keyboard with report IDs can show another layout: write it down. |
+| P6 | Unplug the keyboard. Plug the 8BitDo pad in (in the mode of the first round). Wait 3 s. `mise run pad:host`. | `2dc8:310b`, enumerated, `input: interface 0, endpoint 81` (its XInput interface), `reports` goes up. The last report starts `00 14` (an XInput report: message 0, 20 bytes). |
+| P7 | Leave the 8BitDo in for two minutes. Move its left stick and press A; run `mise run pad:host` twice during that. | The 8BitDo stays on: no blink, no power-off. The last report changes with the stick and the key. `failed` does not go up. |
+| P8 | Unplug the 8BitDo. Plug the DualShock 4 in (skip if it is not at the desk). Wait 3 s. `mise run pad:host`. | `054c:05c4` (first model) or `054c:09cc` (second model), `speed: full`, interface 0 `03/00/00 (HID)`, an input endpoint, `reports` goes up; the last report starts `01` (its report ID). Moving a stick changes it. The light bar can stay dark: the pad sends it nothing. |
+| P9 | Unplug and plug each device three times, 2 s apart (keyboard, 8BitDo, DS4). `mise run pad:host` after each device. | The attaches and the detaches go up by three each; `enumerated` goes up by three; `reports` starts again at each attach. `retries` can go up while the 8BitDo changes its mode (it stalled in the first round). |
+| P10 | With the 8BitDo (or the DS4) in and sending: play on the PC for one minute with the S16 (`mise run hwtest`'s key check, or a game). Press each key; hold a direction. | The S16's keys work as before; no key is late or lost. |
+| P11 | `mise run pad:host`. | `longest gap` below 1.5 ms over the whole round (no save happened). Write down `core 1 wait` and `places`. |
+| P12 | Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | The default build answers: `padctl host` says "no host port"; the settings are the same as at P1. |
+
+### When it fails: what to read
+
+- **`longest gap` over 1.5 ms with no save.** Write down the value and
+  the step. 2 ms: one frame was missed. More: core 1 had its interrupts
+  off for that long; give the manager the `places` line.
+- **`places`.** Four hex words: the OLED, the lights, the config
+  service, the input events. The top byte is the part
+  (`pad-rp/src/stall.rs`): a task that is not at its wait part (OLED
+  `0f`, lights `04`, config `02`, events `01`) held core 1. All four at
+  their wait parts: the host task or another task held it.
+- **The keyboard fails again.** Write down `failed`, `retries`, `last
+  error` and `speed`. Plug it into the PC and save `lsusb -v -d
+  VID:PID` for the manager.
+- **The 8BitDo blinks off.** Write down `reports` before and after:
+  no reports means the polls do not reach it.
+- **`last error` after `enumerated`.** A poll failed (the polls stop
+  until a replug). Write the error down.
+- **The pad resets** (the screen goes dark, then BOOTSEL): read the
+  crash record (`mise run pad:crash`) and keep it.
+
+### Results
+
+Not run yet.

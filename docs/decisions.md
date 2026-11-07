@@ -18,6 +18,42 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-07
+
+- **The host port's step 2: a frame clock, the busy stage, retries and
+  polls** (builder, from the desk round's three findings).
+  - **The 15 ms gap came from core 1's executor.** With no device the
+    driver sent no frame; the gap was the delay of a 1 ms task on core
+    1's cooperative executor. A host measurement points at the config
+    service's channel request (one step with no `await`; about 5–23 ms
+    on the pad by maintenance round 6's factor). Not proven: the record
+    now keeps core 1's longest wait and the place markers then.
+  - **The keep-alive is a frame clock, not a task.** The timer's alarm 1
+    interrupts core 1 (its NVIC only) 30 µs before each frame start on a
+    fixed 1 ms grid, and sends the SOF or the EOP. A transfer that holds
+    the bus starts the frame itself before a transaction that could run
+    over it. Not taken: an interrupt executor (a cross-core wake through
+    the SIO FIFO, and the transfers' busy loops in the interrupt), a PIO
+    SOF (no free instructions in PIO0).
+  - **The vendored driver gets a source patch** (`src/bus.rs`,
+    `src/embassy.rs`, "picopadii patch"): the frame clock, the busy
+    stage (a NAKed stage is polled again after a frame, with no new
+    SETUP; USB 2.0 §9.2.6.4), and the reset without the bus lock. To
+    send upstream after the owner's OK.
+  - **Retries:** at most 4 tries for each attach, back-off 250, 500,
+    1000 ms, a bus reset before each retry; `disconnected`,
+    `too-large` and `no-pipe` stop at once.
+  - **Polls:** the first interrupt IN endpoint of the first HID or
+    `ff/5d/01` interface, at its `bInterval`. The record keeps the
+    count and the last report (64 bytes). Nothing goes to the pad's USB
+    device or the input pipeline.
+  - **A wire change:** `HostPortReply` fields 17 to 23 (`retries`,
+    `report_interface`, `report_endpoint`, `reports`, `last_report`,
+    `longest_wait_us`, `late_places`); `failures` counts each failed
+    try. The three `25-host-port*.rep.cbor` fixtures changed.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+  [the step 2 round](m6-rounds.md#the-host-port-step-2-round-to-do))
+
 ## 2026-11-06
 
 - **A new game slot profile clears the old game's images** (manager,
@@ -219,7 +255,7 @@ decision. Each line links to the section that has the details.
   with a new request, `HostPort` (25, capability 16), read with
   `padctl host`. The default build has none of it.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
-  [M6 plan](m6-plan.md#part-2-the-host-port-step-1-built-2026-11-06-not-tested-on-the-s16))
+  [M6 plan](m6-plan.md#part-2-the-host-port-step-2-built-2026-11-07-not-tested-on-the-s16))
 - **The S16 drawing follows the pad, not the GP2040-CE layout, for six
   keys** (owner: "move all the 4 top right buttons one to the left, so
   they are closer to l3 … on the real pad they are actually smaller and

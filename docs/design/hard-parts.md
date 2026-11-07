@@ -27,7 +27,9 @@ is written while PlayStation and Xbox are parked (§5).
 task on core 1, the system clock at 120 MHz. The choice, the costs and
 the reasons are in [§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06).
 It enumerates a device and reports it (`padctl host`); the relays come
-next.
+next. Step 2 (2026-11-07): the frame clock (a timer interrupt on core 1
+starts each USB frame), the retries of an enumeration, and the polls of
+the device's input endpoint, with the reports in the record.
 
 ### 9.2 Timing rules that consoles check
 

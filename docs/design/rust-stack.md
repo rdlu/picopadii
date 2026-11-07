@@ -118,6 +118,13 @@ file and the line in the crash record. `[patch.crates-io]` in
 `pad-rp/Cargo.toml` uses it; remove it when a release takes `fixed`
 1.28, or `embedded-graphics` takes `az` 1.3.
 
+Since step 2 (2026-11-07) the vendored copy also has a source patch
+(`src/bus.rs`, `src/embassy.rs`, each change marked "picopadii
+patch"): the frame clock, the staged control transfers and the reset
+without the bus lock (below). So a new release does not replace it
+until these changes are upstream; send them as a pull request after the
+owner's OK.
+
 **What the driver costs.** Read in its source (`src/bus.rs`,
 `src/embassy.rs`):
 
@@ -129,7 +136,8 @@ file and the line in the crash record. `[patch.crates-io]` in
   times (`DATA_TOTAL_CAP`, `STATUS_POLL_ATTEMPTS`) with no wait between
   two polls. Each poll is a token and up to 8 µs of wait for the reply.
   A normal descriptor read takes the core for about 0.1–1 ms; a device
-  that NAKs a stage to the limit, for about 10 ms;
+  that NAKs a stage to the limit, for about 10 ms (0.1.0; since step 2,
+  at most 64 polls for each call, about 1 ms: see the busy stage below);
 - a packet longer than 8 FIFO words (about 30 bytes on the wire) is
   sent inside a critical section: interrupts off on that core, and the
   hardware spinlock, which core 0 also takes. A 64-byte full-speed
@@ -146,12 +154,10 @@ OLED and the config service, which run each 25–50 ms. One task owns the
 port (`pad-rp/src/host_port.rs`): it makes the bus on core 1 (the PIO
 interrupt is then core 1's), and runs the keep-alives, the attach and
 detach events and the enumeration. A relay on core 0 sends it messages
-(console authentication §7). The keep-alive runs on core 1's thread
-executor, after the other core 1 tasks; the record keeps the longest
-gap between two 1 ms ticks (`longest_gap_us`), so a hardware round
-shows whether a frame comes late. If it does, the next step is the
-keep-alive in an interrupt executor on core 1; that needs a waker that
-works from core 0, because the timer interrupt runs on core 0.
+(console authentication §7). Step 1 ran the keep-alive on core 1's
+thread executor, after the other core 1 tasks, and the record kept the
+longest gap between two 1 ms ticks (`longest_gap_us`). The round
+measured 15 ms; step 2 moved the keep-alive to the frame clock (below).
 
 **The clock: 120 MHz in the host-port build.** The driver runs its
 PIO programs at 48 MHz (send) and 96 MHz (receive), with dividers from
@@ -181,13 +187,155 @@ pull-downs (about 50 kΩ): the S16's pull-downs on the port are not
 checked. Not checked either: whether the S16 switches the port's 5 V
 (GP2040-CE's config names no 5 V pin).
 
-**What it does in this step.** It enumerates each device that is
-plugged in (the device descriptor, the configuration descriptor, then
-`SET_CONFIGURATION`) and keeps a record: the counts, the last failure,
-the last device's ID, class, speed and interfaces
-(`pad-rp/src/host_record.rs`, pure and tested on the host). The channel
-answers `HostPort` with it (`padctl host`; `crates/pad-proto/PROTOCOL.md`).
-It does not talk to a device after the enumeration.
+**What it does.** Step 1 (2026-11-06): it enumerates each device that
+is plugged in (the device descriptor, the configuration descriptor,
+then `SET_CONFIGURATION`: `embassy-usb-host`'s `enumerate` sends it)
+and keeps a record: the counts, the last failure, the last device's
+ID, class, speed and interfaces (`pad-rp/src/host_record.rs`, pure and
+tested on the host). The channel answers `HostPort` with it (`padctl
+host`; `crates/pad-proto/PROTOCOL.md`). Step 2 (2026-11-07): the frame
+clock, the retries, and the polls of the input endpoint (below).
+
+**The 15 ms gap: the cause** (step 2, from the round of 2026-11-07,
+build `fff1bdec141f`). The record's `longest_gap_us` was 15.06 ms, then
+15.16 ms, with no device on the port (H2). These are the facts:
+
+- With no device, the driver's keep-alive (`Bus::keepalive` in 0.1.0)
+  sends nothing (it returns while `attached` is false). So the 15 ms is
+  not a frame on the wire. It is the time between two runs of the
+  record's 1 ms task on core 1's thread executor: the executor's delay.
+  The driver's keep-alive task waits in the same way, so its frames are
+  as late when a device is attached.
+- Core 1's tasks share one cooperative executor. A task that computes
+  for 14 ms without an `await` delays every other task by 14 ms.
+- **Not a flash step.** Core 1 stops while core 0 erases or programs the
+  flash (the SIO FIFO pause; interrupts off on core 1). A sector erase
+  is about 45 ms, a page program under 1 ms (`storage.rs`). No step of
+  the round wrote the flash (H1 and H2 only read), and 15 ms fits
+  neither.
+- **Not the OLED or the lights, by the old measurements.** The longest
+  part of the main screen's draw is 2.5 ms on the pad (maintenance
+  round 6); the lights' frame time is at most about 0.9 ms
+  (`lights-time` build). The I2C and WS2812 writes wait in interrupts
+  and DMA, not in busy loops.
+- **The config service, by a measurement on the host.** It serves a
+  channel request in one step with no `await`: the decode, the request,
+  the reply's encode, then the Hello and the channel's publish. The
+  host tests' channel, in a release build on the PC, takes 1.4 µs for a
+  `HostPort` request, 2.2 µs for `GetSection` of the global section and
+  6.9 µs for `GetSection` of the model data. Maintenance round 6 found a
+  factor of about 3400 between the PC and the pad for flash-heavy code
+  (1.19 µs against about 4 ms). At that factor the pad needs about 5,
+  7 and 23 ms. The round's padctl calls (`pad:hello`, `pad:get`,
+  `pad:host`) are such requests, and the gap grew a little from the
+  first read to the second. So the config service's request is the
+  likely cause. The index build at boot (a decode of each profile
+  between the reads) is the next suspect.
+- This is not proven on the pad. So step 2 also measures it: the frame
+  interrupt measures the time since the 1 ms task last ran
+  (`longest_wait_us`), and at the longest wait it copies the place
+  markers of core 1's tasks (§6.5.1) into the record (`late_places`).
+  The task whose marker is not at its `WAIT` part holds core 1. The next
+  round reads it with `padctl host`.
+
+**The keep-alive: the choice** (step 2). Whatever holds core 1's
+executor, the keep-alive must not wait for it. The options:
+
+| Option | For | Against |
+|---|---|---|
+| The keep-alive task in an interrupt executor on core 1 (the step 1 plan) | Little new code | embassy-time's alarm interrupt runs on core 0. A wake from core 0 must pend core 1's software interrupt through the SIO FIFO, which the flash pause also uses. The frame time is then the alarm's time plus two interrupts, not a fixed grid. The transfers' busy loops would run in that interrupt too, and hold the other core 1 tasks the same way |
+| A frame clock: a hardware alarm of the timer, its interrupt on core 1 only (chosen) | A fixed 1 ms grid with no executor in the path; no cross-core wake; the transfers stay in thread mode | A source patch of the vendored driver: the transfers must start the frame themselves when they hold the bus |
+| SOF from a PIO program | No CPU at all | The driver's three state machines use all 32 instructions of PIO0; the SOF must not collide with a transaction, which only the CPU knows |
+
+How the frame clock works (`pad-rp/src/host_port.rs` and the patched
+driver):
+
+- The timer's alarm 1 (embassy's time driver has alarm 0) interrupts
+  core 1 30 µs before each frame start. Only core 1's NVIC enables that
+  interrupt; core 0 never takes it. The interrupt waits for the frame's
+  time in a busy loop, then sends the SOF (at low speed, the EOP) and
+  sets the alarm for the next frame. The grid is fixed: frame n starts at
+  t0 + n ms; a missed frame advances the frame number.
+- A transfer holds the bus lock in thread mode. Before each transaction
+  it starts the next frame itself if the frame is less than 100 µs away
+  (200 µs at low speed): it waits for the frame's time and sends the
+  SOF. So no frame start falls inside a transaction, and no transaction
+  runs over a frame start. The interrupt then finds the bus lock taken,
+  and looks again each 5 µs until 50 µs past the frame's time
+  (`host_record::frame_alarm`, tested on the host). Near a frame start no
+  transaction runs, so the interrupt never cuts one.
+- A root-port reset releases the bus lock while it waits for its 15 ms
+  of SE0; the frame clock keeps its grid and sends no keep-alive during
+  the SE0.
+- **The expected gap:** 1.000 ms, with a jitter of the timer's 1 µs
+  plus the SOF's start (a few µs). A frame is late only when core 1 has
+  its interrupts off: a long packet in the driver (about 50 µs, inside a
+  transfer, so far from a frame start), a short critical section, or a
+  flash step of core 0 (core 1 is paused: up to 45 ms for an erase, only
+  during a save). Two frames 2 ms apart show a frame that a lock missed.
+- **The cost:** about 1000 interrupts each second, each about 30 µs of
+  wait and a few µs of work: about 3–4 % of core 1. Nothing on core 0.
+
+**The keyboard's timeout** (finding 2). Two causes in the driver can
+explain it, and step 2 fixes both:
+
+- **Late and irregular frames.** In 0.1.0 a SOF went out only when the
+  keep-alive task ran, 1 ms after its last run plus the executor's
+  delay: the interval was never 1.000 ms. A full-speed device with no
+  crystal tunes its clock from the SOF interval (USB 2.0 §7.1.11: ±0.25 %
+  at full speed). Irregular frames prevent the tuning, so the device
+  cannot answer. The 8BitDo, which enumerated, can have a crystal.
+- **A busy device got a new SETUP.** In 0.1.0 a control transfer polled
+  a stage that the device NAKed for at most 64 polls (about 0.6 ms),
+  then sent the SETUP again. A new SETUP restarts the request (USB 2.0
+  §8.5.3), so a device that takes 1 ms or more to prepare its first
+  descriptor never completed it. USB 2.0 §9.2.6.4 allows 500 ms.
+  The patch keeps the stage: after 64 polls with NAKs it waits a frame
+  (the lock is free meanwhile) and polls the same stage again, until
+  the pipe's timeout (500 ms with a data stage, 50 ms without). A stage
+  with no answer at all still sends the SETUP again. Each call holds
+  core 1 for at most about 1 ms.
+
+The timing checks against USB 2.0 §9.2.6 and §7.1.7.5, in the driver
+and the stack: the reset is 15 ms of SE0 (≥ 10 ms); the recovery after
+it is 15 frames (≥ 10 ms); `SET_ADDRESS` has 2 ms of recovery (§9.2.6.3);
+the first `GET_DESCRIPTOR` asks for 8 bytes with a packet size of 64
+(full speed) or 8 (low speed), and its data stage ends at 8 bytes. All
+agree.
+
+**The retries** (finding 3). In step 1 a failed enumeration was final
+until a replug. The record's "attached: no" after it was correct: the
+driver reports a detach only after about 60 frames with no device on
+the line, so the keyboard probably took its pull-up away (a device that
+gets no configuration can do that; not checked). Step 2 tries again while the device
+stays: at most 4 tries for each attach, each retry after a back-off of
+250, 500, then 1000 ms and a bus reset (`host_record::Tries`, tested on
+the host). A detach ends the back-off. A failure that a retry cannot
+change (`disconnected`, `too-large`, `no-pipe`) stops at once. Then the
+session waits for the detach: `attached` follows the line. The record
+counts the retries (`retries`); `failures` counts each failed try. The
+worst case of an attach: 4 tries of up to about 5.5 s each (the stack
+tries the first descriptor 11 times with the 500 ms timeout) and 1.75 s
+of back-off.
+
+**The polls** (finding 4). After the enumeration (the configuration is
+set), the host task finds the input endpoint in the configuration
+descriptor (`host_record::input_endpoint`, tested on the host on the
+360, DS3, Switch Pro and HID-spec keyboard captures): the first
+interrupt IN endpoint of the first interface at alternate setting 0
+that is HID (class 3) or the 360 pad's input interface (`ff/5d/01`).
+It polls that endpoint at its `bInterval` (a NAK waits `bInterval` in
+the driver) and keeps the count and the last report (64 bytes at most)
+in the record. A failed poll stops the polls and sets `last_failure`;
+the session then waits for the detach. A boot keyboard stays in report
+protocol (no `SET_PROTOCOL`). Nothing goes to the pad's USB device or to
+the input pipeline: this is the base of the DS4 relay (console
+authentication §2.6).
+
+**Sizes** (RP2040, release, against `main` `71e2a2d`): the host-port
+build has 492,076 bytes in the flash (+4,944) and 121,224 bytes of RAM
+(+280); the default build has 469,424 bytes (+636: the channel encodes
+the longer `HostPortReply` in every build) and the same RAM (117,640).
 
 **Not supported by the driver:** a low-speed device behind a hub,
 isochronous endpoints, high speed.
