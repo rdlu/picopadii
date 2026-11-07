@@ -329,8 +329,9 @@ In forced Switch mode the Adapter 2 shows two kinds of `057e:2009`:
 The rule to try in the Switch host: after the setup, listen for
 about 1 s. An unprompted `81 01` means a placeholder: send nothing,
 let it drop, and wait for the next enumeration. A device that stays
-attached and silent for 1–2 s gets the handshake, from `80 02` on
-(no serial read is needed for this release). The controller may link
+attached and silent for 1–2 s gets the handshake, from `80 02` on.
+Whether the Adapter 2 also needs the serial read is not known. The
+controller may link
 only after a few placeholder cycles that the host lets die. The Pro 3
 receiver and the Ultimate dongle keep the current order: the serial
 read, then `81 01`, then the handshake.
