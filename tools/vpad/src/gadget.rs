@@ -263,7 +263,7 @@ pub fn run(id: Identity, opts: &Options, shared: Shared) -> io::Result<()> {
                     eprintln!("vpad: ep0 {setup:02x?} -> {reply:02x?}");
                 }
                 let result = match reply {
-                    Reply::Data(d) if setup.is_in() => g.ep0_write(&d).map(drop),
+                    Reply::Data(d) if setup.is_in() => g.ep0_write(&d, setup.length).map(drop),
                     Reply::Ack if setup.request_type == 0x21 && setup.request == hid::SET_REPORT => {
                         set_report(&g, &setup, id.feedback)
                     }
@@ -327,7 +327,7 @@ fn channel_ep0(g: &RawGadget, c: &Channel, s: &Setup) -> Option<io::Result<()>> 
     pad_proto::ep0::Ep0Op::parse(&setup)?;
     if s.request_type & 0x80 != 0 {
         let reply = c.control_in(&setup)?;
-        return Some(if reply.is_empty() { ack(g, s) } else { g.ep0_write(&reply).map(drop) });
+        return Some(if reply.is_empty() { ack(g, s) } else { g.ep0_write(&reply, s.length).map(drop) });
     }
     // raw_gadget acks the status stage with the data stage, so a refused
     // Submit cannot stall here as on the pad: it is logged (and Status's

@@ -156,9 +156,16 @@ impl RawGadget {
         Ok(Event { kind: e.kind, data: e.data[..len].to_vec() })
     }
 
-    /// Answers the pending IN control request with `data`.
-    pub fn ep0_write(&self, data: &[u8]) -> io::Result<usize> {
+    /// Answers the pending IN control request with `data`. `w_length` is
+    /// the setup's wLength: a reply shorter than it ends with a short
+    /// packet, or with a zero-length packet when its length is a multiple
+    /// of the packet size (USB 2.0 §8.5.3.2), as embassy-usb does on the
+    /// pad. `USB_RAW_IO_FLAGS_ZERO` asks raw_gadget for that packet.
+    pub fn ep0_write(&self, data: &[u8], w_length: u16) -> io::Result<usize> {
         let mut io = ep_io(0, data)?;
+        if data.len() < usize::from(w_length) {
+            io.flags = IO_FLAGS_ZERO;
+        }
         self.ioctl(IOCTL_EP0_WRITE, &mut *io).map(|n| n as usize)
     }
 
@@ -228,6 +235,11 @@ fn copy_name(out: &mut [u8; UDC_NAME_LENGTH_MAX], name: &str) -> io::Result<()> 
     out[..name.len()].copy_from_slice(name.as_bytes());
     Ok(())
 }
+
+/// `USB_RAW_IO_FLAGS_ZERO` (linux/usb/raw_gadget.h): end the transfer
+/// with a zero-length packet when its length is a multiple of the packet
+/// size.
+const IO_FLAGS_ZERO: u16 = 0x0001;
 
 fn ep_io(handle: u32, data: &[u8]) -> io::Result<Box<EpIo>> {
     if data.len() > IO_MAX {
