@@ -261,9 +261,11 @@ driver):
   (200 µs at low speed): it waits for the frame's time and sends the
   SOF. So no frame start falls inside a transaction, and no transaction
   runs over a frame start. The interrupt then finds the bus lock taken,
-  and looks again each 5 µs until 50 µs past the frame's time
-  (`host_record::frame_alarm`, tested on the host). Near a frame start no
-  transaction runs, so the interrupt never cuts one.
+  and looks again each 20 µs, at most 4 times and until 50 µs past the
+  frame's time; then it goes to the next frame on the grid
+  (`host_record::frame_alarm`, tested on the host). Since step 2b, the
+  holder starts an overdue frame when it releases the lock. Near a frame
+  start no transaction runs, so the interrupt never cuts one.
 - A root-port reset releases the bus lock while it waits for its 15 ms
   of SE0; the frame clock keeps its grid and sends no keep-alive during
   the SE0.
@@ -275,6 +277,7 @@ driver):
   during a save). Two frames 2 ms apart show a frame that a lock missed.
 - **The cost:** about 1000 interrupts each second, each about 30 µs of
   wait and a few µs of work: about 3–4 % of core 1. Nothing on core 0.
+  At most 1 + 4 runs for each frame (step 2b).
 
 **The keyboard's timeout** (finding 2). Two causes in the driver can
 explain it, and step 2 fixes both:
@@ -324,9 +327,11 @@ descriptor (`host_record::input_endpoint`, tested on the host on the
 360, DS3, Switch Pro and HID-spec keyboard captures): the first
 interrupt IN endpoint of the first interface at alternate setting 0
 that is HID (class 3) or the 360 pad's input interface (`ff/5d/01`).
-It polls that endpoint at its `bInterval` (a NAK waits `bInterval` in
-the driver) and keeps the count and the last report (64 bytes at most)
-in the record. A failed poll stops the polls and sets `last_failure`;
+It polls that endpoint at its `bInterval` and keeps the count and the
+last report (64 bytes at most) in the record. Since step 2b each poll is
+one IN transaction (`PioPipe::poll_in`, a patch); after a report, a NAK
+or no answer alike, the host task waits `bInterval` on its own timer
+(`host_record::poll_wait_us`: at least one frame). A failed poll stops the polls and sets `last_failure`;
 the session then waits for the detach. A boot keyboard stays in report
 protocol (no `SET_PROTOCOL`). Nothing goes to the pad's USB device or to
 the input pipeline: this is the base of the DS4 relay (console
@@ -336,6 +341,75 @@ authentication §2.6).
 build has 492,076 bytes in the flash (+4,944) and 121,224 bytes of RAM
 (+280); the default build has 469,424 bytes (+636: the channel encodes
 the longer `HostPortReply` in every build) and the same RAM (117,640).
+
+**The core 1 stall: the cause** (step 2b, from the step 2 round of
+2026-11-07, build `df91ad8a3bfa`). With a device on the port, the stall
+watch reset the pad twice, after 72 s and 150 s. Every place marker was
+at its wait part, so no executor task held core 1. The cause is a
+livelock of the frame interrupt, in the step 2 rule of
+`host_record::frame_alarm`:
+
+- While a transfer holds the bus lock at a frame's time, the interrupt
+  looked again after 5 µs. One run of the interrupt is about as long
+  (its code is in the flash), so the next alarm was often in the past at
+  once, and `arm` pended the interrupt at once. A pended interrupt runs
+  again before thread mode gets one instruction (a tail-chain). So the
+  holder could not release the lock, and the interrupt gave the frame up
+  50 µs past its time, with the alarm at the frame's time + 970 µs.
+- At that alarm, the frame time is 970 µs in the past. When thread mode
+  held the lock again at that moment (a poll, or the line-state sample
+  of the detach watch: each about 1 ms apart with a device attached),
+  the rule gave the same time + 970 µs again: in the past. `arm` pended
+  the interrupt again, for ever. Thread mode, the executor and the
+  heartbeat stopped; core 0 saw no heartbeat for 2 s.
+- Why only with a device: with no device, the only holder is the
+  line-state sample, and its next sample comes 1 ms after its release,
+  after the give-up alarm. The first half (a give-up) did happen: it is
+  the likely cause of the 2.1 ms `longest gap` with no device.
+- How sure: high for the mechanism. It is in the code (the rule gives
+  an alarm in the past for a late interrupt with the bus held: a host
+  test now checks the opposite), and a model of core 1 in the host tests
+  (`pad-rp/host-tests/tests/frame_clock.rs`) stops thread mode for good
+  with the step 2 rule and two holds. Not measured on the pad: the
+  length of one run of the interrupt, and so how often the first half
+  happens.
+
+Checked and not the cause: the driver's busy loops (each loop has a
+time limit: 8 µs for a reply, 50 µs for a send, 64 or 400 polls for a
+stage); the awaits (every NAK path waits a timer of at least one frame;
+the bus lock is never held across an await, so no task waits for it);
+a critical section across a transfer (only a send of more than 8 FIFO
+words, about 50 µs, and the polls send none); the wrap of the timer's
+low word (all differences are wrapping and signed); the heartbeat (a
+core 1 task: it stopped because thread mode stopped, so the watch was
+right).
+
+**The fix** (step 2b):
+
+- `frame_alarm` gives an alarm that is always ahead: a look again after
+  20 µs (`RETRY_US`), at most 4 times for a frame (`MAX_RETRIES`) and
+  only until 50 µs past the frame; else 30 µs before the first frame on
+  the grid whose alarm time is still ahead. So the interrupt runs at
+  most 1 + 4 times in a frame, and between two looks the holder has
+  about three quarters of the core. Host tests: every offset, held or
+  not, gives an alarm ahead, also across the wrap.
+- The patched driver takes the bus lock of thread mode through a guard
+  that starts an overdue frame when the lock goes (`Held`,
+  `frame_due(0)`: no wait). A frame that the interrupt gave up is late by
+  the rest of the holder's step only.
+- Each poll is one transaction, then a wait on the host task's timer
+  (`poll_wait_us`). A device that NAKs for ever costs one transaction of
+  about 10–20 µs each `bInterval`: about 1–2 % of core 1 at 1 ms.
+- The host task has a place marker (`stall::HOST`, design §6.5.1): its
+  part (wait, enumeration, back-off, reset, poll, poll wait, detach wait)
+  and its poll count. The stall watch's crash message shows it as
+  `h=PPNNNN` (the part, then the count) in the host-port build. Only in
+  the crash message: `padctl host`'s `places` stay four words, so the
+  wire does not change.
+
+The model (`frame_clock.rs`) also runs the new rule for 3 s against
+holds of 3 to 120 µs at random offsets: thread mode never waits more than
+one run of the interrupt, and no frame is more than about 0.2 ms late.
 
 **Not supported by the driver:** a low-speed device behind a hub,
 isochronous endpoints, high speed.

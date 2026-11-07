@@ -354,13 +354,17 @@ tasks.
   31..24), a sub-part (bits 23..16: the page of a flush, a draw step)
   and the task's pass count (bits 15..0). Each task writes a `WAIT`
   part before its normal sleep, so the task that holds core 1 is the
-  one that is not at `WAIT`. The parts are in `stall.rs`.
+  one that is not at `WAIT`. The parts are in `stall.rs`. The
+  host-port build adds the host port task's marker (2026-11-07, §10.3.1):
+  its waits are `WAIT`, `POLL_WAIT` and `DETACH`.
 - **The fire.** The check panics with `c1 stall beat` or `c1 stall
   chan`, the heartbeat count, the four markers in hex and the bytes of
   core 1's stack never used (the stack is painted before core 1
   starts; 32 or less on the RP2040 is an overflow into the guard). For
   example `c1 stall beat b=812 o=0d03002a l=04000a10 c=02000005
-  e=01000020 s=20480`. The panic handler (`crash.rs`) needs nothing
+  e=01000020 s=20480`. The host-port build adds `h=PPNNNN` before `s`:
+  the host task's part and its poll count, with no sub-part, so that
+  the longest message fits the record. The panic handler (`crash.rs`) needs nothing
   from core 1: it writes the record and resets the chip with the
   watchdog, and goes to BOOTSEL after 3 crashes with no read.
 - **The limits.** The watch cannot see a core 1 that holds the

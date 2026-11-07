@@ -20,6 +20,33 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The host port's step 2b: core 1 always gets time** (builder, from
+  the step 2 round's two core 1 stalls).
+  - **The cause is a livelock of the frame interrupt.** While a
+    transfer held the bus, the step 2 rule looked again after 5 µs
+    (about one run of the interrupt, so the alarm was often already
+    past), then gave the frame up with an alarm at the frame's time +
+    970 µs. When the bus was held again at that alarm, the same time
+    came again, now in the past, for ever. The interrupt tail-chained,
+    and thread mode never ran again. A model in the host tests shows
+    it. Not measured on the pad.
+  - **The alarm is always ahead.** A look again after 20 µs, at most 4
+    times for a frame and until 50 µs past it; else the next frame on
+    the grid whose alarm time is ahead. At most 1 + 4 runs a frame. Not
+    taken: no looks at all (a frame that the holder releases just before
+    its time would wait for the next frame).
+  - **The holder starts an overdue frame** when it releases the bus
+    lock (a guard in the patched driver: `frame_due(0)`, no wait).
+  - **A poll is one transaction** (`PioPipe::poll_in`, a patch), then a
+    wait of `bInterval`, at least one frame, on the host task's timer.
+    The rate stays `bInterval`: no back-off for a device that NAKs, so
+    that a quiet device's first report is not late. Cost: about 1–2 % of
+    core 1 at 1 ms.
+  - **The host task has a place marker** (`stall::HOST`). The crash
+    message shows it as `h=PPNNNN` (no sub-part, so the longest message
+    still fits). Not in `padctl host`'s `places`: no wire change.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+  [the step 2b round](m6-rounds.md#the-host-port-step-2b-round-to-do))
 - **The host port's step 2: a frame clock, the busy stage, retries and
   polls** (builder, from the desk round's three findings).
   - **The 15 ms gap came from core 1's executor.** With no device the

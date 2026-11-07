@@ -344,3 +344,91 @@ Findings:
 5. Not confirmed: the first stall happened while the keyboard charged
    from the port. The second came with the 8BitDo, so power is not the
    likely cause.
+
+Step 2b (2026-11-07) answers findings 1 and 2
+([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
+core 1 stall"); its round is
+[the host port step 2b round](#the-host-port-step-2b-round-to-do).
+
+
+## The host port step 2b round (to do)
+
+Build: the commit of step 2b (2026-11-07;
+[§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
+core 1 stall"). The UF2 is `pad-rp-rp2040-m1-host-port.uf2` (`mise run
+uf2:host-port`). The steps are those of the step 2 round, with the same
+devices, and a soak step.
+
+What changed since the step 2 round:
+
+- **The frame alarm is always ahead.** The cause of both stalls was a
+  livelock of the frame interrupt: a late interrupt while the bus was
+  held set its alarm in the past, again and again, and core 1's thread
+  mode never ran again. Now the interrupt looks again after 20 µs, at
+  most 4 times for a frame, then goes to the next frame.
+- **The holder of the bus starts an overdue frame** when it releases
+  the bus. This can also remove the 2.1 ms `longest gap` of P2 and P3.
+- **A poll is one transaction,** then a wait of `bInterval` on the host
+  task's timer.
+- **The host task's place marker.** A stall's crash record has
+  `h=PPNNNN` before `s=`: the part of the host task (`01` wait for a
+  device, `02` enumeration, `03` back-off, `04` reset, `05` poll, `06`
+  wait between polls, `07` wait for the detach) and its poll count.
+
+**Sizes** (RP2040, release, against `main` `8500a8c`): the host-port
+build has 493,880 bytes in the flash (+1,808) and 121,232 bytes of RAM
+(+8). The default build: 469,516 bytes (+96, the crash message's
+format) and 117,640 bytes (the same).
+
+**The owner's OK** covers the flashes of Q1 and Q14. No step writes the
+settings. Before Q1, make sure that the gamepadii session is not in a
+live test on the pad. If the S16 is in gamepadii's Windows VM, take it
+out of the VM first (gamepadii's `win:usb-off`).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- Have the ZMK keyboard `1d50:615e` (its output on USB), the 8BitDo
+  Ultimate (XInput mode `2dc8:310b` and Switch mode `057e:2009`), and
+  the DualShock 4 with its cable if it is at the desk.
+- `mise run pad:crash` before Q1: it clears an old record, so that a
+  record after Q1 is from this round.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| Q1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same as before the flash. The LEDs and the OLED work. |
+| Q2 | Nothing on the host port. `mise run pad:host` at once. Write down all of the output. | `attached: no`, `no device since the boot`. `longest gap` near 1.00 ms. Write down `core 1 wait` and `places`. |
+| Q3 | Nothing on the host port. Touch nothing for one minute. `mise run pad:host`. | `longest gap` below 1.5 ms (the step 2 round: 2.11–2.14 ms). Write it down, and `core 1 wait`. |
+| Q4 | Plug the ZMK keyboard in, its output on USB. Wait 3 s. `mise run pad:host`. | `attached: yes`, `enumerated 1`, `1d50:615e`, `speed: full`, `input: interface 2, endpoint 83`, `reports: N`. |
+| Q5 | With the keyboard in: hold the key A, and run `mise run pad:host` while you hold it. Release it; run `mise run pad:host` again. | `reports` goes up. While A is held, the last report has `04` in a key byte (after the report ID `01`). After the release, the key bytes are `00`. |
+| Q6 | Unplug the keyboard. Plug the 8BitDo in, in XInput mode (`2dc8:310b`). Wait 3 s. `mise run pad:host`. | `2dc8:310b`, enumerated, `input: interface 0, endpoint 81`, `reports` goes up. The last report starts `00 14`. |
+| Q7 | Leave the 8BitDo in for two minutes. Move its left stick and press A; run `mise run pad:host` twice during that. | The 8BitDo stays on: no blink, no power-off. The last report changes with the stick and the key. `failed` does not go up. |
+| Q8 | Unplug the 8BitDo. Plug it in again in Switch mode (`057e:2009`). Wait 3 s. `mise run pad:host`. | `057e:2009`, enumerated, `input: interface 0, endpoint 81`, `reports: 0` (a Switch Pro sends nothing before the `80 02` handshake). **No reset** (the step 2 round reset here). |
+| Q9 | Unplug the 8BitDo. Plug the DualShock 4 in (skip if it is not at the desk). Wait 3 s. `mise run pad:host`. | `054c:05c4` or `054c:09cc`, `speed: full`, interface 0 `03/00/00 (HID)`, `reports` goes up; the last report starts `01`. Moving a stick changes it. |
+| Q10 | Unplug and plug each device three times, 2 s apart (the keyboard, the 8BitDo in both modes, the DS4). `mise run pad:host` after each device. | The attaches and the detaches go up by three each; `enumerated` goes up by three; `reports` starts again at each attach. `retries` can go up while the 8BitDo changes its mode. |
+| Q11 | **Soak.** Each device in for 5 minutes, one after the other: the keyboard (press a key now and then), the 8BitDo in XInput mode, the 8BitDo in Switch mode, the DS4. After each device: `mise run pad:host`, then `mise run pad:crash`. | No reset in the 20 minutes. `mise run pad:crash` says that there is no record each time. `failed` does not go up while a device stays in. |
+| Q12 | With the 8BitDo (or the DS4) in and sending: play on the PC for one minute with the S16 (`mise run hwtest`'s key check, or a game). Press each key; hold a direction. | The S16's keys work as before; no key is late or lost. |
+| Q13 | `mise run pad:host`. | `longest gap` below 1.5 ms over the whole round (no save happened). Write down `core 1 wait` and `places`. |
+| Q14 | Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | The default build answers: `padctl host` says "no host port"; the settings are the same as at Q1. |
+
+### When it fails: what to read
+
+- **The pad resets** (the screen goes dark, then the pad comes back or
+  goes to BOOTSEL): `mise run pad:crash` and keep the record. Write down
+  the step and the device. In `c1 stall …`, `h=` names the host task's
+  part: at `05` (poll) or `02` (enumeration), thread mode held the bus
+  when core 1 stopped; at a wait part (`01`, `06`, `07`), something else
+  held core 1. Leave the device in, and write down whether it
+  enumerates again after the boot (the step 2 round: 4 timeouts with
+  the keyboard).
+- **`longest gap` over 1.5 ms with no save.** Write down the value and
+  the step. Near 2 ms: one frame missed; more: core 1 had its
+  interrupts off that long. Give the manager the `places` line.
+- **The keyboard fails.** Write down `failed`, `retries`, `last error`
+  and `speed`. Plug it into the PC and save `lsusb -v -d 1d50:615e`.
+- **The 8BitDo blinks off in XInput mode.** Write down `reports`
+  before and after: no reports means the polls do not reach it.
+- **`last error` after `enumerated`.** A poll failed (the polls stop
+  until a replug). Write the error down.

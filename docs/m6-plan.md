@@ -27,7 +27,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 |---|---|---|
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
-| Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls) |
+| Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-to-do) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -96,6 +96,7 @@ PC. The PS4 relay with the DS4 comes next, on this base.
 | `mise run uf2:host-port`; `tools/build-uf2.sh` builds it with the others | Built |
 | The hardware round | Partly done 2026-11-07: [the host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings). The 8BitDo enumerated; three findings |
 | Step 2: the frame clock (a timer interrupt on core 1 starts each USB frame), the busy stage (a NAKed stage is polled again, no new SETUP), the retries with a bus reset, the polls of the input endpoint, the reports and core 1's wait in the record | Built 2026-11-07, in the patched driver and `host_port.rs`; host tests. A wire change (fields 17 to 23). [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) has the cause of the 15 ms gap and the choice. Round: [step 2](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls) |
+| Step 2b: the frame alarm is always ahead (the cause of the step 2 round's stalls: a livelock of the frame interrupt), the holder of the bus starts an overdue frame, one transaction for each poll, the host task's place marker | Built 2026-11-07; host tests with a model of core 1. No wire change. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The core 1 stall". Round: [step 2b](m6-rounds.md#the-host-port-step-2b-round-to-do) (to do) |
 | Step 3: the DS4 relay (the DS4's feature reports, for the PS4) | Not started |
 
 **Unverified:** the 15 ms gap's cause on the pad (step 2 records the
