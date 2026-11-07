@@ -78,6 +78,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::EraseSecret(_) => "erase-secret",
         Request::SecretStatus(_) => "secret-status",
         Request::HostPort(_) => "host-port",
+        Request::HostSend(_) => "host-send",
     }
 }
 
@@ -94,6 +95,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::ListChoices(_) => "choice-list",
         Reply::SecretStatus(_) => "secret-status-reply",
         Reply::HostPort(_) => "host-port-reply",
+        Reply::HostSend(_) => "host-send-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -132,6 +134,11 @@ pub const TYPES: &[(&str, &str)] = &[
     ("HostInterface", "host-interface"),
     ("HostSpeed", "host-speed"),
     ("HostFailure", "host-failure"),
+    ("HostSend", "host-send-body"),
+    ("HostSendReply", "host-send-reply-body"),
+    ("HostSendResult", "host-send-result"),
+    ("HostEvent", "host-event"),
+    ("HostEventKind", "host-event-kind"),
     ("Error", "error-body"),
     ("HelloReply", "hello-reply-body"),
     ("HelloHead", "hello-head-body"),
@@ -318,9 +325,14 @@ pub fn hello_reply() -> HelloReply<'static> {
         capabilities: Cap::ALL
             .iter()
             // Not in the default build: no config identity, no signer, no
-            // host port. The game screen (2026-11-06) is newer than this
-            // fixture.
-            .filter(|c| !matches!(**c, Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort | Cap::GameScreen))
+            // host port (no host send). The game screen (2026-11-06) is
+            // newer than this fixture.
+            .filter(|c| {
+                !matches!(
+                    **c,
+                    Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort | Cap::GameScreen | Cap::HostSend
+                )
+            })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
         build_id: "059fcae+",
         board_uid: [0xE6, 0x61, 0x38, 0x52, 0x83, 0x2F, 0x1A, 0x2B],
@@ -804,6 +816,39 @@ pub fn samples() -> Vec<Sample> {
                 ])),
                 longest_wait_us: Some(15_060),
                 late_places: List::from_slice(&[0x0F00_0123, 0x0400_0456, 0x0A00_0007, 0x0100_0002]),
+                // The send (2026-11-07): interface 0's OUT endpoint 0x02
+                // (the capture's `07 05 02 03 20 00 08`), the last report's
+                // time, and a log: an attach, its enumeration, the first
+                // report 9 ms later, and a rumble message sent (a 360
+                // pad's `00 08 00 40 ff 00 00 00`, from the host).
+                out_endpoint: Some(0x02),
+                last_report_ms: Some(65_432),
+                sends: 1,
+                events: 7,
+                log: List::from_slice(&[
+                    HostEvent {
+                        kind: Some(HostEventKind::Detach),
+                        time_ms: 41_000,
+                        vid: None,
+                        pid: None,
+                        result: None,
+                    },
+                    HostEvent { kind: Some(HostEventKind::Attach), time_ms: 52_100, ..HostEvent::default() },
+                    HostEvent {
+                        kind: Some(HostEventKind::Enumerated),
+                        time_ms: 52_180,
+                        vid: Some(0x045E),
+                        pid: Some(0x028E),
+                        result: None,
+                    },
+                    HostEvent { kind: Some(HostEventKind::FirstReport), time_ms: 52_189, ..HostEvent::default() },
+                    HostEvent {
+                        kind: Some(HostEventKind::Send),
+                        time_ms: 60_002,
+                        result: Some(HostSendResult::Sent),
+                        ..HostEvent::default()
+                    },
+                ]),
             }),
         ),
         rep(
@@ -819,6 +864,18 @@ pub fn samples() -> Vec<Sample> {
             }),
         ),
         rep("host-port-none", Reply::HostPort(HostPortReply::default())),
+        // The send (2026-11-07): a Switch Pro Controller's USB command
+        // `80 02` (the handshake; the dekuNukem notes, and the PC's choice),
+        // taken after 3 NAKs; a send with no device.
+        req("host-send", Request::HostSend(HostSend { bytes: &[0x80, 0x02] })),
+        rep(
+            "host-send",
+            Reply::HostSend(HostSendReply { result: Some(HostSendResult::Sent), time_ms: 61_250, naks: 3 }),
+        ),
+        rep(
+            "host-send-no-device",
+            Reply::HostSend(HostSendReply { result: Some(HostSendResult::NoDevice), time_ms: 1_200, naks: 0 }),
+        ),
     ]);
     v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });
     v.push(Sample { name: "led-preset-s16.cbor".into(), rule: Rule::LedPreset, bytes: preset.to_vec() });

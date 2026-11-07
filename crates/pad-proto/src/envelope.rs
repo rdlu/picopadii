@@ -5,7 +5,7 @@
 
 use crate::error::{Code, Error};
 use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
-use crate::host::{HostPort, HostPortReply};
+use crate::host::{HostPort, HostPortReply, HostSend, HostSendReply};
 use crate::msg::*;
 use crate::secret::{EraseSecret, PutSecret, SecretStatus, SecretStatusReply};
 use minicbor::decode::Decoder;
@@ -40,6 +40,7 @@ pub mod id {
     pub const ERASE_SECRET: u8 = 23;
     pub const SECRET_STATUS: u8 = 24;
     pub const HOST_PORT: u8 = 25;
+    pub const HOST_SEND: u8 = 26;
 }
 
 /// A request, host to pad.
@@ -70,6 +71,7 @@ pub enum Request<'a> {
     EraseSecret(EraseSecret),
     SecretStatus(SecretStatus),
     HostPort(HostPort),
+    HostSend(HostSend<'a>),
 }
 
 /// A reply, pad to host.
@@ -90,6 +92,7 @@ pub enum Reply<'a> {
     ListChoices(ChoiceList),
     SecretStatus(SecretStatusReply),
     HostPort(HostPortReply),
+    HostSend(HostSendReply),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -170,6 +173,7 @@ impl<'a> Request<'a> {
             Self::EraseSecret(_) => id::ERASE_SECRET,
             Self::SecretStatus(_) => id::SECRET_STATUS,
             Self::HostPort(_) => id::HOST_PORT,
+            Self::HostSend(_) => id::HOST_SEND,
         }
     }
 
@@ -216,6 +220,7 @@ impl<'a> Request<'a> {
             Self::EraseSecret(b) => write(self.id(), b, buf),
             Self::SecretStatus(b) => write(self.id(), b, buf),
             Self::HostPort(b) => write(self.id(), b, buf),
+            Self::HostSend(b) => write(self.id(), b, buf),
         }
     }
 
@@ -250,6 +255,7 @@ impl<'a> Request<'a> {
             id::ERASE_SECRET => Self::EraseSecret(body(d)?),
             id::SECRET_STATUS => Self::SecretStatus(body(d)?),
             id::HOST_PORT => Self::HostPort(body(d)?),
+            id::HOST_SEND => Self::HostSend(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -286,6 +292,7 @@ impl<'a> Reply<'a> {
             Self::ListChoices(_) => id::LIST_CHOICES,
             Self::SecretStatus(_) => id::SECRET_STATUS,
             Self::HostPort(_) => id::HOST_PORT,
+            Self::HostSend(_) => id::HOST_SEND,
             Self::Done { to, .. } => *to,
         }
     }
@@ -308,6 +315,7 @@ impl<'a> Reply<'a> {
             Self::ListChoices(b) => write(self.id(), b, buf),
             Self::SecretStatus(b) => write(self.id(), b, buf),
             Self::HostPort(b) => write(self.id(), b, buf),
+            Self::HostSend(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -329,6 +337,7 @@ impl<'a> Reply<'a> {
             id::LIST_CHOICES => Self::ListChoices(body(d)?),
             id::SECRET_STATUS => Self::SecretStatus(body(d)?),
             id::HOST_PORT => Self::HostPort(body(d)?),
+            id::HOST_SEND => Self::HostSend(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

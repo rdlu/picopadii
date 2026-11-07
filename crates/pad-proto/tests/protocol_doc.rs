@@ -132,6 +132,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::EraseSecret(EraseSecret::default()),
         Request::SecretStatus(SecretStatus::default()),
         Request::HostPort(HostPort {}),
+        Request::HostSend(HostSend { bytes: &[] }),
     ]
 }
 
@@ -337,9 +338,50 @@ fn host_port_reply() {
         last_report: Some(pad_proto::HostReport::new()),
         longest_wait_us: Some(0),
         late_places: pad_proto::List::from_slice(&[0]),
+        out_endpoint: Some(0),
+        last_report_ms: Some(0),
+        sends: 0,
+        events: 0,
+        log: pad_proto::List::new(),
     };
     assert_eq!(index_names("## HostPortReply"), fields(&full));
     assert_eq!(index_names("### HostInterface"), fields(&HostInterface::default()));
+    let event = HostEvent {
+        kind: Some(HostEventKind::Send),
+        time_ms: 0,
+        vid: Some(0),
+        pid: Some(0),
+        result: Some(HostSendResult::Sent),
+    };
+    assert_eq!(index_names("### HostEvent"), fields(&event));
+}
+
+#[test]
+fn host_send_reply() {
+    let full = HostSendReply { result: Some(HostSendResult::Sent), time_ms: 0, naks: 0 };
+    assert_eq!(index_names("## HostSendReply"), fields(&full));
+}
+
+/// The send's open codes: the results and the event kinds, with their
+/// names. The next code does not decode.
+#[test]
+fn host_send_codes() {
+    let results: Vec<(String, String)> =
+        HostSendResult::ALL.iter().enumerate().map(|(i, r)| (i.to_string(), r.name().to_string())).collect();
+    assert_eq!(index_names("### Host send results"), results);
+    let kinds: Vec<(String, String)> =
+        HostEventKind::ALL.iter().enumerate().map(|(i, k)| (i.to_string(), k.name().to_string())).collect();
+    assert_eq!(index_names("### Host event kinds"), kinds);
+    for (i, r) in HostSendResult::ALL.iter().enumerate() {
+        assert_eq!(encode(r), encode(&(i as u64)), "{r:?}");
+    }
+    for (i, k) in HostEventKind::ALL.iter().enumerate() {
+        assert_eq!(encode(k), encode(&(i as u64)), "{k:?}");
+    }
+    let next = HostSendResult::ALL.len() as u64;
+    assert!(minicbor::decode::<HostSendResult>(&encode(&next)).is_err(), "host send result {next}");
+    let next = HostEventKind::ALL.len() as u64;
+    assert!(minicbor::decode::<HostEventKind>(&encode(&next)).is_err(), "host event kind {next}");
 }
 
 /// The host port's open codes: the speeds and the failures, with their

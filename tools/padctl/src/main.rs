@@ -29,6 +29,8 @@
 //! padctl xsm3 status [FILE] whether the pad has it (its CRC-32; FILE's to compare), the signer's counts
 //! padctl xsm3 erase         remove the XSM3 key material from the pad
 //! padctl host               what the pad saw on its USB host port since the boot (host-port build)
+//! padctl host send BYTES     send hex BYTES to the device on the host port (one interrupt OUT transaction)
+//! padctl host --watch [S]    read the record each 200 ms for S seconds; print only what changed
 //! ```
 //!
 //! `backup` and `restore` are the config backup over the channel, not the
@@ -132,7 +134,14 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   xsm3 erase                  remove the XSM3 key material from the pad's flash
   host                        what the pad saw on its USB host port since the boot: the attaches, the
                               last error, the last device's ID, class and interfaces (HostPort; only
-                              reads). Needs the host-port build";
+                              reads). Needs the host-port build
+  host send BYTES             send BYTES (hex, at most 64: `80 02`, `8002`) to the device on the host
+                              port, as one interrupt OUT transaction on the OUT endpoint of the
+                              interface whose reports the pad reads (HostSend). The pad tries again
+                              after a NAK for about 100 ms. Prints the result and its time
+  host --watch [SECONDS]      read the record each 200 ms (until Ctrl-C, or for SECONDS) and print only
+                              the changes, with the pad's times: attaches, detaches, the first report,
+                              sends, failures, and each new report's bytes";
 
 struct Found {
     candidate: Candidate,
@@ -689,6 +698,62 @@ fn xsm3_erase(sys: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `host send BYTES`: one send to the device on the host port (the
+/// `HostSend` capability, 2026-11-07).
+fn host_send(sys: &Path, words: &[&str]) -> Result<(), String> {
+    let bytes = host::parse_hex(words)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::HostSend) {
+        return Err(
+            "this firmware cannot send on its host port (no HostSend capability): flash the host-port build".into()
+        );
+    }
+    let r = f.client.host_send(&f.info, &mut seq, &bytes).map_err(|e| format!("HostSend: {}", global::explain(&e)))?;
+    println!("{}", host::send_line(&r));
+    if r.result == Some(pad_proto::host::HostSendResult::Sent) {
+        Ok(())
+    } else {
+        Err("the device did not get the bytes".into())
+    }
+}
+
+/// `host --watch [SECONDS]`: the record each 200 ms; only the changes.
+fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
+    let end = match seconds {
+        Some(s) => {
+            let s: f64 = s.parse().map_err(|_| format!("{s}: not a number of seconds"))?;
+            Some(std::time::Instant::now() + Duration::from_secs_f64(s.max(0.0)))
+        }
+        None => None,
+    };
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::HostPort) {
+        return Err("this firmware has no host port (no HostPort capability): flash the host-port build".into());
+    }
+    let mut before: Option<pad_proto::HostPortReply> = None;
+    // A read can fail once while another padctl uses the channel (a send
+    // in a second terminal): print it and read again; five in a row end it.
+    let mut failed = 0;
+    while end.is_none_or(|e| std::time::Instant::now() < e) {
+        match f.client.host_port(&f.info, &mut seq) {
+            Ok(r) => {
+                failed = 0;
+                for line in host::changes(before.as_ref(), &r) {
+                    println!("{line}");
+                }
+                before = Some(r);
+            }
+            Err(e) if failed < 4 => {
+                failed += 1;
+                eprintln!("padctl: HostPort: {} (reading again)", global::explain(&e));
+            }
+            Err(e) => return Err(format!("HostPort: {}", global::explain(&e))),
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
 /// `host`: the host port's record (the `HostPort` capability).
 fn host_port(sys: &Path) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
@@ -708,6 +773,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut one_boot = false;
     let mut restore_opts = RestoreOptions::default();
     let mut yes = false;
+    let mut watch = false;
     let mut seconds = 10.0;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
@@ -726,6 +792,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--other-model" => restore_opts.other_model = true,
             "--batches" => restore_opts.batches = true,
             "--yes" => yes = true,
+            "--watch" => watch = true,
             "--no-save" => opts.save = false,
             "--new" => create = true,
             "--one-boot" => one_boot = true,
@@ -769,7 +836,10 @@ fn run(args: &[String]) -> Result<(), String> {
         ["xsm3", "status"] => xsm3_status(&sys, None),
         ["xsm3", "status", file] => xsm3_status(&sys, Some(file)),
         ["xsm3", "erase"] => xsm3_erase(&sys),
+        ["host"] if watch => host_watch(&sys, None),
+        ["host", secs] if watch => host_watch(&sys, Some(secs)),
         ["host"] => host_port(&sys),
+        ["host", "send", bytes @ ..] if !bytes.is_empty() => host_send(&sys, bytes),
         _ => Err(USAGE.into()),
     }
 }

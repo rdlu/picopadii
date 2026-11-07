@@ -592,3 +592,19 @@ fn host_port_uses_the_golden_messages() {
     assert!(!old.has(Cap::HostPort));
     assert!(matches!(c.host_port(&old, &mut seq), Err(ClientError::NoCap(Cap::HostPort))));
 }
+
+/// The send (2026-11-07): `HostSend` sends the golden request and reads the
+/// golden reply; no request without the capability.
+#[test]
+fn host_send_uses_the_golden_messages() {
+    use pad_proto::host::HostSendResult;
+    let i = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16, Cap::HostSend as u16]].concat(), ..info() };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("26-host-send.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(60);
+    let r = c.host_send(&i, &mut seq, &[0x80, 0x02]).unwrap();
+    assert_eq!((r.result, r.naks), (Some(HostSendResult::Sent), 3));
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 60), &fixture("26-host-send.req.cbor")));
+    let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
+    assert!(matches!(c.host_send(&old, &mut seq, &[0x80, 0x02]), Err(ClientError::NoCap(Cap::HostSend))));
+}

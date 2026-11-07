@@ -34,13 +34,22 @@
 //! one transaction, then a wait on the task's timer. The task's place
 //! marker (`stall::HOST`) goes into the stall watch's crash message.
 //!
+//! **The send** (2026-11-07; §10.3.1). The channel's `HostSend` gives
+//! bytes to this task through [`LINK`] (a [`SendBox`]). Between two
+//! polls, the task sends them as one interrupt OUT transaction on the OUT
+//! endpoint of the polled interface. A NAK or no answer: the task waits
+//! the endpoint's `bInterval` on its timer and tries again, for about 100
+//! ms ([`send_tries`]). Each try takes the bus lock through the guard,
+//! as a poll does. The polls wait while a send runs.
+//!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
 use crate::host_record::{
-    Device, InputEndpoint, LEAD_US, Next, Record, Tries, frame_alarm, input_endpoint, poll_wait_us,
+    Device, Endpoint, LEAD_US, Next, Record, SendBox, Tries, frame_alarm, input_endpoint, output_endpoint,
+    poll_wait_us, send_tries,
 };
 use crate::stall;
 use core::cell::RefCell;
@@ -56,11 +65,15 @@ use embassy_rp::interrupt::InterruptExt;
 use embassy_rp::peripherals::{PIN_23, PIN_24, PIO0};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::Timer;
+use embassy_sync::signal::Signal;
+use embassy_sync::waitqueue::AtomicWaker;
+use embassy_time::{Instant, Timer};
 use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
-use pad_proto::host::{HostFailure, HostPortReply, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES};
+use pad_proto::host::{
+    HostFailure, HostPortReply, HostSendReply, HostSendResult, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES,
+};
 use rp_pio_usb_host::{Bus, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
 
@@ -99,6 +112,44 @@ static TASK_RAN_AT: AtomicU32 = AtomicU32::new(0);
 /// The frame interrupt's looks at the current frame while a transfer holds
 /// the bus ([`frame_alarm`]). Only the interrupt reads and writes it.
 static RETRIES: AtomicU8 = AtomicU8::new(0);
+
+/// The send's hand-off (2026-11-07): the config service (through
+/// [`LINK`]) and the host task, both on core 1, thread mode.
+static SEND: Mutex<CriticalSectionRawMutex, RefCell<SendBox>> = Mutex::new(RefCell::new(SendBox::new()));
+/// Wakes the host task's wait between two polls: a send is queued.
+static SEND_QUEUED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Wakes the config service: a send ended.
+static SEND_DONE: AtomicWaker = AtomicWaker::new();
+
+/// The host task's side of the channel's `HostSend`: the config service
+/// sets it at the start (`Service::set_host_link`).
+pub struct Link;
+
+/// The one [`Link`].
+pub static LINK: Link = Link;
+
+impl crate::channel::HostLink for Link {
+    fn submit(&self, bytes: &[u8]) -> Result<(), HostSendReply> {
+        SEND.lock(|b| b.borrow_mut().submit(bytes, now_ms()))?;
+        SEND_QUEUED.signal(());
+        Ok(())
+    }
+
+    fn poll_done(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<HostSendReply> {
+        SEND_DONE.register(cx.waker());
+        SEND.lock(|b| b.borrow_mut().collect()).map_or(core::task::Poll::Pending, core::task::Poll::Ready)
+    }
+}
+
+fn send_box<R>(f: impl FnOnce(&mut SendBox) -> R) -> R {
+    SEND.lock(|b| f(&mut b.borrow_mut()))
+}
+
+/// The time for the record's log and the send's reply: ms since the boot.
+#[allow(clippy::cast_possible_truncation, reason = "wraps after 49 days; the log's times are for one round")]
+fn now_ms() -> u32 {
+    Instant::now().as_millis() as u32
+}
 
 /// The record as the channel's reply, for the config service.
 pub fn reply() -> HostPortReply {
@@ -274,7 +325,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
         let speed = match ctrl.wait_for_device_event().await {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
-                record(Record::detach);
+                record(|r| r.detach(now_ms()));
                 continue;
             }
             // Overcurrent: the S16's port has no sense line.
@@ -283,20 +334,20 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
         let Some(s) = host_speed(speed) else {
             warn!("host port: a high-speed device");
             record(|r| {
-                r.attach(HostSpeed::Full);
+                r.attach(HostSpeed::Full, now_ms());
                 r.failed(HostFailure::Other);
             });
             stall::HOST.at(stall::host::DETACH, 0);
             wait_detach(&mut ctrl).await;
-            record(Record::detach);
+            record(|r| r.detach(now_ms()));
             continue;
         };
-        record(|r| r.attach(s));
+        record(|r| r.attach(s, now_ms()));
         info!("host port: attach, {} speed", s.name());
         session(&mut ctrl, &handle, speed, config).await;
         free_addresses(&handle);
         info!("host port: detach");
-        record(Record::detach);
+        record(|r| r.detach(now_ms()));
     }
 }
 
@@ -323,18 +374,21 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                 };
                 info!("host port: {:04x}:{:04x}, class {:02x}", device.vid, device.pid, device.class);
                 let bytes = config.get(..n).unwrap_or(&[]);
-                match RECORD.lock(|r| r.borrow_mut().enumerated(&device, bytes)) {
+                match RECORD.lock(|r| r.borrow_mut().enumerated(&device, bytes, now_ms())) {
                     // The device is configured (`enumerate` sent
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
                         let endpoint = input_endpoint(bytes);
+                        let out = endpoint.and_then(|ep| output_endpoint(bytes, ep.interface));
                         let addr = e.device_address;
-                        match select(poll(handle, addr, endpoint), wait_detach(ctrl)).await {
+                        match select(poll(handle, addr, endpoint, out), wait_detach(ctrl)).await {
                             Either::First(()) => {
+                                // No more sends: the polls stopped.
+                                close_sends();
                                 stall::HOST.at(stall::host::DETACH, 0);
                                 wait_detach(ctrl).await;
                             }
-                            Either::Second(()) => {}
+                            Either::Second(()) => close_sends(),
                         }
                         return;
                     }
@@ -380,26 +434,39 @@ async fn wait_detach(ctrl: &mut Ctrl) {
     }
 }
 
+/// Ends the sends of a session: a send that is not done gets its reply.
+fn close_sends() {
+    send_box(|b| b.close(now_ms()));
+    SEND_DONE.wake();
+}
+
+fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
+    EndpointInfo {
+        addr: EndpointAddress::from_parts(usize::from(ep.address & 0x0F), direction),
+        ep_type: EndpointType::Interrupt,
+        max_packet_size: ep.max_packet,
+        interval_ms: ep.interval,
+    }
+}
+
+type OutPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::Out>;
+
 /// Polls the input endpoint at its `bInterval` and keeps each report in
-/// the record. Returns when a poll fails (the session then waits for the
-/// detach), or at once when the device has no such endpoint.
+/// the record; between two polls, sends what the channel queued on `out`.
+/// Returns when a poll fails (the session then waits for the detach), or
+/// at once when the device has no input endpoint.
 ///
 /// Each poll is one IN transaction with no retry in the driver; after a
 /// report, a NAK or no answer alike, the task waits [`poll_wait_us`] (at
 /// least one frame) on its timer. So a device that NAKs for ever costs
-/// one transaction each `bInterval` (step 2b, §10.3.1).
-async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
+/// one transaction each `bInterval` (step 2b, §10.3.1). A queued send
+/// ends the wait early; the next poll still waits for its time.
+async fn poll(handle: &Handle, addr: u8, endpoint: Option<Endpoint>, out: Option<Endpoint>) {
     let Some(ep) = endpoint else {
         info!("host port: no input endpoint");
         return;
     };
-    let info = EndpointInfo {
-        addr: EndpointAddress::from_parts(usize::from(ep.address & 0x0F), Direction::In),
-        ep_type: EndpointType::Interrupt,
-        max_packet_size: ep.max_packet,
-        interval_ms: ep.interval,
-    };
-    let mut pipe = match handle.alloc_pipe::<pipe::Interrupt, pipe::In>(addr, &info, None) {
+    let mut pipe = match handle.alloc_pipe::<pipe::Interrupt, pipe::In>(addr, &pipe_info(&ep, Direction::In), None) {
         Ok(p) => p,
         Err(_) => {
             // The driver takes packets of 64 bytes at most.
@@ -407,13 +474,20 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
             return;
         }
     };
-    record(|r| r.polling(&ep));
+    // The OUT endpoint: a pipe the driver cannot make counts as none.
+    let mut out_pipe = out.and_then(|o| {
+        let p = handle.alloc_pipe::<pipe::Interrupt, pipe::Out>(addr, &pipe_info(&o, Direction::Out), None).ok()?;
+        Some((p, o))
+    });
+    let out = out_pipe.as_ref().map(|(_, o)| *o);
+    record(|r| r.polling(&ep, out.as_ref()));
+    send_box(|b| b.open(out.map(|o| o.max_packet)));
     info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
     let mut buf = [0u8; MAX_HOST_REPORT];
     loop {
         stall::HOST.next(stall::host::POLL);
         match pipe.poll_in(&mut buf).await {
-            Ok(Some(n)) => record(|r| r.report(buf.get(..n).unwrap_or(&buf))),
+            Ok(Some(n)) => record(|r| r.report(buf.get(..n).unwrap_or(&buf), now_ms())),
             // A NAK (no new report) or no answer: poll again after the wait.
             Ok(None) => {}
             Err(e) => {
@@ -423,10 +497,51 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<InputEndpoint>) {
                 return;
             }
         }
-        // At most one poll each `bInterval` (USB 2.0 §5.7.4).
-        stall::HOST.at(stall::host::POLL_WAIT, 0);
-        Timer::after_micros(u64::from(poll_wait_us(ep.interval))).await;
+        // At most one poll each `bInterval` (USB 2.0 §5.7.4). The sends
+        // go in this wait.
+        let next = Instant::now() + embassy_time::Duration::from_micros(u64::from(poll_wait_us(ep.interval)));
+        loop {
+            stall::HOST.at(stall::host::POLL_WAIT, 0);
+            match select(Timer::at(next), SEND_QUEUED.wait()).await {
+                Either::First(()) => break,
+                Either::Second(()) => {
+                    if let Some((p, o)) = out_pipe.as_mut() {
+                        send(p, o).await;
+                    }
+                }
+            }
+        }
     }
+}
+
+/// Sends the queued bytes, if any, on the OUT endpoint `o`: one try each
+/// `bInterval` while the device NAKs or does not answer, at most
+/// [`send_tries`]. The reply goes to the record's log and to the channel.
+async fn send(p: &mut OutPipe, o: &Endpoint) {
+    let Some(bytes) = send_box(SendBox::take) else { return };
+    let tries = send_tries(o.interval);
+    let mut naks: u16 = 0;
+    let result = loop {
+        stall::HOST.at(stall::host::SEND, 0);
+        match p.send_out(bytes.as_slice()).await {
+            Ok(true) => break HostSendResult::Sent,
+            Ok(false) => {
+                naks = naks.saturating_add(1);
+                if u32::from(naks) >= tries {
+                    break HostSendResult::NakTimeout;
+                }
+                stall::HOST.at(stall::host::SEND_WAIT, 0);
+                Timer::after_micros(u64::from(poll_wait_us(o.interval))).await;
+            }
+            Err(PipeError::Stall) => break HostSendResult::Stall,
+            Err(_) => break HostSendResult::Failed,
+        }
+    };
+    let reply = HostSendReply { result: Some(result), time_ms: now_ms(), naks };
+    record(|r| r.sent(&reply));
+    send_box(|b| b.finish(reply));
+    SEND_DONE.wake();
+    info!("host port: send of {} bytes: {} after {} NAKs", bytes.as_slice().len(), result.name(), naks);
 }
 
 /// Frees every device address: one device on the root port, no hub.

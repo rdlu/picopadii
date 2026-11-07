@@ -28,6 +28,8 @@ mise run pad:xsm3-status [FILE]            # padctl xsm3 status: the XSM3 key ma
 mise run pad:xsm3-load FILE                # padctl xsm3 load FILE: the XSM3 key material (the owner's OK)
 mise run pad:xsm3-erase                    # padctl xsm3 erase (the owner's OK)
 mise run pad:host                          # padctl host: what the host port saw (host-port build; only reads)
+mise run pad:host-watch [SECONDS]          # padctl host --watch: the record's changes each 200 ms (only reads)
+mise run pad:host-send BYTES               # padctl host send BYTES: one OUT report to the device on the host port
 ```
 
 ## Status and the mode
@@ -385,9 +387,28 @@ pad:host`) shows what it saw since the boot (`HostPort`; only reads):
 | `the device` | the last device: speed, `VID:PID`, class, USB version, EP0 size, the configuration's length, and each interface's class |
 | `input` | the interface and endpoint whose input reports the pad reads |
 | `reports` | the input reports since the attach, and the last one in hex |
+| `output` | the OUT endpoint where `padctl host send` sends (2026-11-07) |
+| `sends` | the sends that went on the bus since the boot |
+| `log` | the last 8 events with the pad's time (s since the boot): `attach`, `enumerated` (with the ID), `detach`, `first-report`, `send` (with its result) |
 
 The last device stays after a detach, until the next attach. A
 firmware without the host port answers "no host port".
+
+`padctl host send BYTES` (`HostSend`, 2026-11-07) sends the bytes (hex,
+at most 64: `80 02`, `8002` or `80,02`) to the device as one interrupt
+OUT transaction. The pad sends them on the OUT endpoint of the
+interface whose reports it reads. After a NAK it tries again at the
+endpoint's interval, for about 100 ms. padctl prints the result and the
+pad's time: `sent`, `no-device`, `no-out-endpoint`, `busy`,
+`nak-timeout`, `stall`, `too-large` or `failed`. A result that is not
+`sent` gives the exit code 1.
+
+`padctl host --watch [SECONDS]` reads the record each 200 ms, until
+Ctrl-C or for SECONDS. The first read prints the log and the last
+report. Then it prints only the changes: the new events, a new failure,
+and a report whose bytes changed (all its bytes, its number, and the
+reports since the last read). Reports that come faster than 200 ms show
+as the count only.
 
 ## The custom LED presets
 

@@ -10,6 +10,11 @@
 //! Step 2 (2026-11-07): the retries of an enumeration, the input reports
 //! that the pad reads from the device, and the delays of the tasks on the
 //! host port's core.
+//!
+//! The send (2026-11-07): [`HostSend`] sends a host's bytes to the device
+//! as one interrupt OUT transaction, and the record has a short log of
+//! what happened when ([`HostEvent`]). A build with the host port lists
+//! the capability `HostSend`.
 
 use crate::list::List;
 use minicbor::decode::{self, Decoder};
@@ -28,6 +33,10 @@ pub const MAX_HOST_REPORT: usize = 64;
 /// The most place markers in [`HostPortReply::late_places`]: one for each
 /// task with a marker on the host port's core.
 pub const MAX_LATE_PLACES: usize = 4;
+
+/// The most events in [`HostPortReply::log`]: the last ones since the
+/// boot.
+pub const MAX_HOST_EVENTS: usize = 8;
 
 /// The bytes of an input report: a CBOR byte string of at most
 /// [`MAX_HOST_REPORT`] bytes. A longer one fails the decode.
@@ -265,6 +274,27 @@ pub struct HostPortReply {
     #[n(23)]
     #[cbor(default)]
     pub late_places: List<u32, MAX_LATE_PLACES>,
+    /// The first interrupt OUT endpoint of the interface whose reports the
+    /// pad reads (`bEndpointAddress`, bit 7 clear): where [`HostSend`]
+    /// sends. Not set: no such endpoint, or no enumeration yet.
+    #[n(24)]
+    pub out_endpoint: Option<u8>,
+    /// When the last input report came, in ms since the boot. Not set: no
+    /// report since the attach.
+    #[n(25)]
+    pub last_report_ms: Option<u32>,
+    /// The sends that went on the bus since the boot.
+    #[n(26)]
+    #[cbor(default)]
+    pub sends: u32,
+    /// The events since the boot: the number of the last one in `log`.
+    #[n(27)]
+    #[cbor(default)]
+    pub events: u32,
+    /// The last [`MAX_HOST_EVENTS`] events, the oldest first.
+    #[n(28)]
+    #[cbor(default)]
+    pub log: List<HostEvent, MAX_HOST_EVENTS>,
 }
 
 impl HostPortReply {
@@ -295,6 +325,159 @@ impl HostPortReply {
             last_report: None,
             longest_wait_us: None,
             late_places: List::new(),
+            out_endpoint: None,
+            last_report_ms: None,
+            sends: 0,
+            events: 0,
+            log: List::new(),
         }
     }
+}
+
+/// Sends `bytes` to the device on the host port as one interrupt OUT
+/// transaction, on the first interrupt OUT endpoint of the interface whose
+/// reports the pad reads ([`HostPortReply::out_endpoint`]). The reply comes
+/// when the device took the bytes or the pad stopped the tries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostSend<'a> {
+    /// At most [`MAX_HOST_REPORT`] bytes, and at most the endpoint's
+    /// `wMaxPacketSize`. A longer request fails the decode on the pad.
+    #[b(0)]
+    #[cbor(with = "minicbor::bytes")]
+    pub bytes: &'a [u8],
+}
+
+/// The result of a [`HostSend`]: an open code. A code is never used again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum HostSendResult {
+    /// The device took the bytes (an ACK).
+    #[n(0)]
+    Sent,
+    /// No device that the pad reads reports from: none attached, not
+    /// enumerated yet, or its polls stopped.
+    #[n(1)]
+    NoDevice,
+    /// The interface has no interrupt OUT endpoint.
+    #[n(2)]
+    NoOutEndpoint,
+    /// Another send is not done yet.
+    #[n(3)]
+    Busy,
+    /// The device did not take the bytes in time: a NAK or no answer to
+    /// each try.
+    #[n(4)]
+    NakTimeout,
+    /// The device stalled the endpoint.
+    #[n(5)]
+    Stall,
+    /// More bytes than the endpoint's `wMaxPacketSize`.
+    #[n(6)]
+    TooLarge,
+    /// Any other failure: a bad packet, a detach during the send, or an
+    /// error of the USB host stack.
+    #[n(7)]
+    Failed,
+}
+
+impl HostSendResult {
+    pub const ALL: [HostSendResult; 8] = [
+        Self::Sent,
+        Self::NoDevice,
+        Self::NoOutEndpoint,
+        Self::Busy,
+        Self::NakTimeout,
+        Self::Stall,
+        Self::TooLarge,
+        Self::Failed,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::NoDevice => "no-device",
+            Self::NoOutEndpoint => "no-out-endpoint",
+            Self::Busy => "busy",
+            Self::NakTimeout => "nak-timeout",
+            Self::Stall => "stall",
+            Self::TooLarge => "too-large",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// The reply to [`HostSend`].
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostSendReply {
+    /// Not set after decoding: a result that this host does not know.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub result: Option<HostSendResult>,
+    /// When the send ended, in ms since the boot (the record's clock).
+    #[n(1)]
+    pub time_ms: u32,
+    /// The tries that the device did not take (a NAK or no answer).
+    #[n(2)]
+    #[cbor(default)]
+    pub naks: u16,
+}
+
+/// What an event of the log is: an open code. A code is never used again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum HostEventKind {
+    /// A device came (before its enumeration: no ID yet).
+    #[n(0)]
+    Attach,
+    /// The enumeration worked: the event has the device's ID.
+    #[n(1)]
+    Enumerated,
+    /// The device went away: the event has its ID, if it had one.
+    #[n(2)]
+    Detach,
+    /// The first input report after the attach.
+    #[n(3)]
+    FirstReport,
+    /// A [`HostSend`] that went on the bus: the event has its result.
+    #[n(4)]
+    Send,
+}
+
+impl HostEventKind {
+    pub const ALL: [HostEventKind; 5] = [Self::Attach, Self::Enumerated, Self::Detach, Self::FirstReport, Self::Send];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Attach => "attach",
+            Self::Enumerated => "enumerated",
+            Self::Detach => "detach",
+            Self::FirstReport => "first-report",
+            Self::Send => "send",
+        }
+    }
+}
+
+/// One event of the log in [`HostPortReply::log`].
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostEvent {
+    /// Not set after decoding: a kind that this host does not know.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub kind: Option<HostEventKind>,
+    /// When, in ms since the boot.
+    #[n(1)]
+    pub time_ms: u32,
+    /// The device's `idVendor` (enumerated, detach).
+    #[n(2)]
+    pub vid: Option<u16>,
+    /// The device's `idProduct`.
+    #[n(3)]
+    pub pid: Option<u16>,
+    /// The result of a send.
+    #[n(4)]
+    #[cbor(decode_with = "lenient")]
+    pub result: Option<HostSendResult>,
 }

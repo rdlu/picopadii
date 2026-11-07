@@ -147,6 +147,7 @@ token of the error in brackets.
 | 23 | `EraseSecret { kind }` | `Done` | submit | |
 | 24 | `SecretStatus { kind }` | `SecretStatusReply` | submit | |
 | 25 | `HostPort {}` | `HostPortReply` | submit | |
+| 26 | `HostSend { bytes }` | `HostSendReply` | submit | |
 
 Notes on the requests:
 
@@ -208,6 +209,17 @@ Notes on the requests:
   23) it also has the retries of an enumeration, the input reports that
   the pad reads from the device, and the longest delay of the tasks on
   the host port's core.
+- **The send** (2026-11-07, capability `HostSend`): `HostSend` sends
+  the host's bytes (at most 64) to the device on the host port. The pad
+  sends them as one interrupt OUT transaction on `out_endpoint`: the
+  first interrupt OUT endpoint of the interface whose reports the pad
+  reads. The pad does not look at the bytes. It tries again after each
+  NAK, at the endpoint's `bInterval`, for about 100 ms; then the result
+  is `nak-timeout`. The reply comes when the send ends. A build with the
+  host port lists the capability; a build without it answers `500`. The
+  record (fields 24 to 28) has the endpoint, the time of the last report,
+  and a log of the last 8 events: attach, enumerated, detach, the first
+  report, and each send, each with its time in ms since the boot.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -402,6 +414,33 @@ device since the boot, or the enumeration stopped before it.
 | 21 | `last_report` | `bstr`, optional | The last input report, at most 64 bytes. Not set: none since the attach. |
 | 22 | `longest_wait_us` | `u32`, optional | The longest delay in µs of the firmware's tasks on the host port's core since the boot: the time between two runs of a 1 ms task. Not set: not measured yet. |
 | 23 | `late_places` | `[u32]` | At most 4: the place markers of that core's tasks at the longest delay, in the firmware's order. Empty: no delay measured. |
+| 24 | `out_endpoint` | `u8`, optional | The first interrupt OUT endpoint of the interface in `report_interface` (`bEndpointAddress`, bit 7 clear): where `HostSend` sends (2026-11-07). Not set: none, or no enumeration yet. |
+| 25 | `last_report_ms` | `u32`, optional | When the last input report came, in ms since the boot. Not set: none since the attach. |
+| 26 | `sends` | `u32` | The sends that went on the bus since the boot. |
+| 27 | `events` | `u32` | The events since the boot. The last event in `log` has this number, so a host sees which events are new. |
+| 28 | `log` | `[HostEvent]` | The last 8 events, the oldest first. |
+
+### HostEvent
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `kind` | host-event-kind | What happened. |
+| 1 | `time_ms` | `u32` | When, in ms since the boot. |
+| 2 | `vid` | `u16`, optional | The device's `idVendor`: on `enumerated`, and on `detach` after an enumeration. |
+| 3 | `pid` | `u16`, optional | The device's `idProduct`, as `vid`. |
+| 4 | `result` | host-send-result, optional | The result of a `send`. |
+
+### Host event kinds
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `attach` | A device came. No ID yet. |
+| 1 | `enumerated` | The enumeration worked. |
+| 2 | `detach` | The device went away. |
+| 3 | `first-report` | The first input report after the attach. |
+| 4 | `send` | A `HostSend` went on the bus. Refused sends (`no-device`, `busy`, `too-large`) are not in the log. |
 
 ### HostInterface
 
@@ -435,6 +474,29 @@ An open code. A code is never used again.
 | 5 | `too-large` | The configuration descriptor is longer than the pad's buffer. |
 | 6 | `no-pipe` | No free address or pipe on the pad's side. |
 | 7 | `other` | Any other error of the USB host stack. |
+
+## HostSendReply
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `result` | host-send-result | What the send did. |
+| 1 | `time_ms` | `u32` | When the send ended, in ms since the boot (the clock of the record's log). |
+| 2 | `naks` | `u16` | The tries that the device did not take: a NAK or no answer. |
+
+### Host send results
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `sent` | The device took the bytes (an ACK). |
+| 1 | `no-device` | No device that the pad reads reports from: none attached, not enumerated yet, or its polls stopped. |
+| 2 | `no-out-endpoint` | The interface has no interrupt OUT endpoint. |
+| 3 | `busy` | Another send is not done yet. |
+| 4 | `nak-timeout` | The device did not take the bytes in about 100 ms. |
+| 5 | `stall` | The device stalled the endpoint. |
+| 6 | `too-large` | More bytes than the endpoint's `wMaxPacketSize`. |
+| 7 | `failed` | Any other failure: a bad packet, a detach during the send, or an error of the USB host stack. |
 
 ## Done
 
@@ -532,6 +594,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 15 | `Secrets` | `PutSecret`, `EraseSecret`, `SecretStatus`. |
 | 16 | `HostPort` | `HostPort`. |
 | 17 | `GameScreen` | Sections `[0x40, n]` to `[0x61]`, their hashes in `ProfileEntry` and `StatusReply`. |
+| 18 | `HostSend` | `HostSend`. |
 
 ## Events
 

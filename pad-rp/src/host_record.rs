@@ -2,18 +2,22 @@
 //! record of what the pad saw on its USB host port since the boot, as the
 //! channel's `HostPortReply` (`padctl host`); the retry policy of an
 //! enumeration ([`Tries`]); the input endpoint of a configuration
-//! descriptor ([`input_endpoint`]).
+//! descriptor ([`input_endpoint`]); the send's OUT endpoint
+//! ([`output_endpoint`]), its tries ([`send_tries`]) and its hand-off
+//! between the config service and the host task ([`SendBox`]).
 //!
 //! Pure: no hardware types, so the host tests check the descriptor walks,
 //! the retries and the counts. The host task (`host_port.rs`, core 1)
 //! calls [`Record::attach`]; then [`Record::enumerated`], or
 //! [`Record::failed`] and [`Record::retry`] for each try; then
-//! [`Record::polling`] and [`Record::report`] for each input report; then
-//! [`Record::detach`]. The frame clock's numbers come with
-//! [`Record::tick`] and [`Record::late`].
+//! [`Record::polling`] and [`Record::report`] for each input report, and
+//! [`Record::sent`] for each send; then [`Record::detach`]. The frame
+//! clock's numbers come with [`Record::tick`] and [`Record::late`]. The
+//! times are in ms since the boot: the log of the last events has them.
 
 use pad_proto::host::{
-    HostFailure, HostInterface, HostPortReply, HostReport, HostSpeed, MAX_HOST_INTERFACES, MAX_LATE_PLACES,
+    HostEvent, HostEventKind, HostFailure, HostInterface, HostPortReply, HostReport, HostSendReply, HostSendResult,
+    HostSpeed, MAX_HOST_INTERFACES, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
 use pad_proto::list::List;
 
@@ -109,13 +113,14 @@ pub fn parse_config(bytes: &[u8]) -> Result<Config, HostFailure> {
     Ok(Config { total_len, interfaces })
 }
 
-/// The endpoint whose input reports the pad reads: an interrupt IN
-/// endpoint (USB 2.0 §9.6.6) of an interface at alternate setting 0.
+/// An interrupt endpoint (USB 2.0 §9.6.6) of an interface at alternate
+/// setting 0: the IN endpoint whose input reports the pad reads, or the
+/// OUT endpoint where a send goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct InputEndpoint {
+pub struct Endpoint {
     /// `bInterfaceNumber` of its interface.
     pub interface: u8,
-    /// `bEndpointAddress`, bit 7 set (IN).
+    /// `bEndpointAddress`: bit 7 set for IN, clear for OUT.
     pub address: u8,
     /// `wMaxPacketSize`, bits 10..0.
     pub max_packet: u16,
@@ -135,26 +140,42 @@ pub const fn reads_reports(class: u8, subclass: u8, protocol: u8) -> bool {
 /// [`reads_reports`] says yes to, in the descriptor's order. `bytes` as
 /// [`parse_config`] takes them; `None` for a descriptor that does not
 /// parse, or no such endpoint.
-pub fn input_endpoint(bytes: &[u8]) -> Option<InputEndpoint> {
+pub fn input_endpoint(bytes: &[u8]) -> Option<Endpoint> {
+    first_interrupt(bytes, true, |d| reads_reports(d[5], d[6], d[7]))
+}
+
+/// The first interrupt OUT endpoint (USB 2.0 §9.6.6: bit 7 of
+/// `bEndpointAddress` clear) of interface `interface` at alternate setting
+/// 0: where a send goes (2026-11-07). `bytes` as [`parse_config`] takes
+/// them; `None` for a descriptor that does not parse, or no such endpoint.
+pub fn output_endpoint(bytes: &[u8], interface: u8) -> Option<Endpoint> {
+    first_interrupt(bytes, false, |d| d[2] == interface)
+}
+
+/// The first interrupt endpoint in the direction `input` of the first
+/// interface at alternate setting 0 that `take` says yes to (it gets the
+/// interface descriptor, 9 bytes or more).
+fn first_interrupt(bytes: &[u8], input: bool, take: impl Fn(&[u8]) -> bool) -> Option<Endpoint> {
     let total = usize::from(parse_config(bytes).ok()?.total_len);
     let all = bytes.get(..total)?;
-    // The interface that the endpoints after it belong to, if it reads
-    // reports and is at alternate setting 0.
+    // The interface that the endpoints after it belong to, if `take` says
+    // yes to it and it is at alternate setting 0.
     let mut current: Option<u8> = None;
     let mut at = 0;
     while let Some(d) = all.get(at..).and_then(|rest| rest.get(..usize::from(*rest.first()?))) {
-        // `parse_config` checked each length: 2 or more, inside the total.
+        // `parse_config` checked each length: 2 or more, inside the total;
+        // 9 or more for an interface descriptor.
         at += d.len();
         match d[1] {
             INTERFACE => {
-                current = (d[3] == 0 && reads_reports(d[5], d[6], d[7])).then_some(d[2]);
+                current = (d[3] == 0 && take(d)).then_some(d[2]);
             }
             ENDPOINT if d.len() >= ENDPOINT_LEN => {
                 let Some(interface) = current else { continue };
                 // bit 7: IN; bits 1..0 of bmAttributes: 3 is interrupt.
-                if d[2] & 0x80 != 0 && d[3] & 0x03 == 3 {
+                if (d[2] & 0x80 != 0) == input && d[3] & 0x03 == 3 {
                     let max_packet = u16::from_le_bytes([d[4], d[5]]) & 0x07FF;
-                    return Some(InputEndpoint { interface, address: d[2], max_packet, interval: d[6] });
+                    return Some(Endpoint { interface, address: d[2], max_packet, interval: d[6] });
                 }
             }
             _ => {}
@@ -283,6 +304,125 @@ impl Tries {
     }
 }
 
+/// The send's time window (2026-11-07): the tries after a NAK end after
+/// about this many µs. Then the result is `nak-timeout`.
+pub const SEND_WINDOW_US: u32 = 100_000;
+
+/// The tries of one send on an OUT endpoint with this `bInterval`: one
+/// each [`poll_wait_us`] (at most one transaction each `bInterval`, USB
+/// 2.0 §5.7.4), for about [`SEND_WINDOW_US`]. At least one.
+pub const fn send_tries(interval: u8) -> u32 {
+    let n = SEND_WINDOW_US / poll_wait_us(interval);
+    if n == 0 { 1 } else { n }
+}
+
+/// Where a send is between the config service and the host task.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum SendState {
+    /// No send.
+    Idle,
+    /// The config service gave these bytes; the host task did not take
+    /// them yet.
+    Queued(HostReport),
+    /// The host task sends them now.
+    Sending,
+    /// The send ended; the config service did not collect the reply yet.
+    Done(HostSendReply),
+}
+
+/// The hand-off of one send (2026-11-07): the config service gives the
+/// bytes ([`SendBox::submit`]) and waits for the reply
+/// ([`SendBox::collect`]); the host task takes them ([`SendBox::take`])
+/// between two polls and gives the reply ([`SendBox::finish`]). Both on
+/// core 1. Each accepted send gets a reply: when the polls stop,
+/// [`SendBox::close`] ends a send that is not done.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SendBox {
+    state: SendState,
+    /// `None`: no device that the host task polls. `Some(None)`: a device
+    /// with no OUT endpoint. `Some(Some(n))`: the OUT endpoint's
+    /// `wMaxPacketSize`.
+    out: Option<Option<u16>>,
+}
+
+impl Default for SendBox {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SendBox {
+    pub const fn new() -> Self {
+        Self { state: SendState::Idle, out: None }
+    }
+
+    /// The host task polls a device now; `out_max_packet` is its OUT
+    /// endpoint's `wMaxPacketSize`, if it has one.
+    pub fn open(&mut self, out_max_packet: Option<u16>) {
+        self.out = Some(out_max_packet);
+    }
+
+    /// The polls stopped at `time_ms`: no more sends. A send that the host
+    /// task did not take gets `no-device`; one that it was sending (a
+    /// detach in the middle) gets `failed`.
+    pub fn close(&mut self, time_ms: u32) {
+        self.out = None;
+        let result = match self.state {
+            SendState::Queued(_) => HostSendResult::NoDevice,
+            SendState::Sending => HostSendResult::Failed,
+            SendState::Idle | SendState::Done(_) => return,
+        };
+        self.state = SendState::Done(HostSendReply { result: Some(result), time_ms, naks: 0 });
+    }
+
+    /// The config service gives `bytes` at `time_ms`. `Err`: the reply at
+    /// once, with nothing sent.
+    pub fn submit(&mut self, bytes: &[u8], time_ms: u32) -> Result<(), HostSendReply> {
+        let refuse = |r| Err(HostSendReply { result: Some(r), time_ms, naks: 0 });
+        let max = match self.out {
+            None => return refuse(HostSendResult::NoDevice),
+            Some(None) => return refuse(HostSendResult::NoOutEndpoint),
+            Some(Some(n)) => usize::from(n).min(MAX_HOST_REPORT),
+        };
+        if bytes.len() > max {
+            return refuse(HostSendResult::TooLarge);
+        }
+        match self.state {
+            SendState::Queued(_) | SendState::Sending => return refuse(HostSendResult::Busy),
+            // A reply that no one collected: the new send replaces it.
+            SendState::Idle | SendState::Done(_) => {}
+        }
+        self.state = SendState::Queued(HostReport::from_slice(bytes));
+        Ok(())
+    }
+
+    /// The host task takes the queued bytes, if any.
+    pub fn take(&mut self) -> Option<HostReport> {
+        if !matches!(self.state, SendState::Queued(_)) {
+            return None;
+        }
+        match core::mem::replace(&mut self.state, SendState::Sending) {
+            SendState::Queued(bytes) => Some(bytes),
+            // Not reached: the state was `Queued` above.
+            SendState::Idle | SendState::Sending | SendState::Done(_) => None,
+        }
+    }
+
+    /// The host task ends the send that it took.
+    pub fn finish(&mut self, reply: HostSendReply) {
+        if self.state == SendState::Sending {
+            self.state = SendState::Done(reply);
+        }
+    }
+
+    /// The config service collects the reply, if the send ended.
+    pub fn collect(&mut self) -> Option<HostSendReply> {
+        let SendState::Done(r) = self.state else { return None };
+        self.state = SendState::Idle;
+        Some(r)
+    }
+}
+
 /// The record: the reply, kept up to date.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Record {
@@ -301,8 +441,21 @@ impl Record {
         Self { reply: HostPortReply::new() }
     }
 
-    /// A device came: a new last device, with its speed only so far.
-    pub fn attach(&mut self, speed: HostSpeed) {
+    /// A new event: it goes last into the log, and the oldest goes when
+    /// the log is full.
+    fn log(&mut self, event: HostEvent) {
+        let r = &mut self.reply;
+        r.events = r.events.wrapping_add(1);
+        if r.log.0.is_full() {
+            r.log.0.remove(0);
+        }
+        // Not full: the oldest went above.
+        let _ = r.log.0.push(event);
+    }
+
+    /// A device came at `time_ms`: a new last device, with its speed only
+    /// so far.
+    pub fn attach(&mut self, speed: HostSpeed, time_ms: u32) {
         let r = &mut self.reply;
         r.attaches = r.attaches.saturating_add(1);
         *r = HostPortReply {
@@ -321,8 +474,11 @@ impl Record {
             report_endpoint: None,
             reports: 0,
             last_report: None,
+            out_endpoint: None,
+            last_report_ms: None,
             ..r.clone()
         };
+        self.log(HostEvent { kind: Some(HostEventKind::Attach), time_ms, ..HostEvent::default() });
     }
 
     /// A retry of the attached device's enumeration: after a bus reset.
@@ -331,17 +487,34 @@ impl Record {
         r.retries = r.retries.saturating_add(1);
     }
 
-    /// The pad reads the input reports of `endpoint` now.
-    pub fn polling(&mut self, endpoint: &InputEndpoint) {
+    /// The pad reads the input reports of `endpoint` now; a send goes to
+    /// `out`, the same interface's OUT endpoint, if it has one.
+    pub fn polling(&mut self, endpoint: &Endpoint, out: Option<&Endpoint>) {
         self.reply.report_interface = Some(endpoint.interface);
         self.reply.report_endpoint = Some(endpoint.address);
+        self.reply.out_endpoint = out.map(|o| o.address);
     }
 
-    /// An input report from the device (its first 64 bytes).
-    pub fn report(&mut self, bytes: &[u8]) {
+    /// An input report from the device (its first 64 bytes) at `time_ms`.
+    /// The first after the attach goes into the log.
+    pub fn report(&mut self, bytes: &[u8], time_ms: u32) {
         let r = &mut self.reply;
+        let first = r.reports == 0;
         r.reports = r.reports.saturating_add(1);
         r.last_report = Some(HostReport::from_slice(bytes));
+        r.last_report_ms = Some(time_ms);
+        if first {
+            self.log(HostEvent { kind: Some(HostEventKind::FirstReport), time_ms, ..HostEvent::default() });
+        }
+    }
+
+    /// A send went on the bus: its result and time go into the log. A
+    /// refused send (no device, busy, too large) does not come here.
+    pub fn sent(&mut self, reply: &HostSendReply) {
+        let r = &mut self.reply;
+        r.sends = r.sends.saturating_add(1);
+        let kind = Some(HostEventKind::Send);
+        self.log(HostEvent { kind, time_ms: reply.time_ms, result: reply.result, ..HostEvent::default() });
     }
 
     /// The polls of the input endpoint stopped with `failure`. Not an
@@ -354,7 +527,7 @@ impl Record {
     /// descriptor's fields and its configuration descriptor (all
     /// `wTotalLength` bytes). A configuration descriptor that does not
     /// parse counts as a failure, with the device's fields kept.
-    pub fn enumerated(&mut self, device: &Device, config: &[u8]) -> Result<(), HostFailure> {
+    pub fn enumerated(&mut self, device: &Device, config: &[u8], time_ms: u32) -> Result<(), HostFailure> {
         let r = &mut self.reply;
         r.vid = Some(device.vid);
         r.pid = Some(device.pid);
@@ -368,6 +541,13 @@ impl Record {
                 r.config_len = Some(c.total_len);
                 r.interfaces = c.interfaces;
                 r.enumerated = r.enumerated.saturating_add(1);
+                self.log(HostEvent {
+                    kind: Some(HostEventKind::Enumerated),
+                    time_ms,
+                    vid: Some(device.vid),
+                    pid: Some(device.pid),
+                    result: None,
+                });
                 Ok(())
             }
             Err(f) => {
@@ -384,12 +564,15 @@ impl Record {
         r.last_failure = Some(failure);
     }
 
-    /// The device went away. Its fields stay until the next attach.
-    pub fn detach(&mut self) {
+    /// The device went away at `time_ms`. Its fields stay until the next
+    /// attach.
+    pub fn detach(&mut self, time_ms: u32) {
         let r = &mut self.reply;
         if r.attached {
             r.attached = false;
             r.detaches = r.detaches.saturating_add(1);
+            let (vid, pid) = (r.vid, r.pid);
+            self.log(HostEvent { kind: Some(HostEventKind::Detach), time_ms, vid, pid, result: None });
         }
     }
 

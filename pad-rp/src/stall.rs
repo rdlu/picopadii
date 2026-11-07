@@ -186,6 +186,10 @@ pub mod host {
     pub const POLL_WAIT: u8 = 0x06;
     /// The wait for the detach, with no polls (normal).
     pub const DETACH: u8 = 0x07;
+    /// One try of a send (one OUT transaction; 2026-11-07).
+    pub const SEND: u8 = 0x08;
+    /// The wait between two tries of a send, after a NAK.
+    pub const SEND_WAIT: u8 = 0x09;
 }
 
 /// Core 1's heartbeat: a task moves it each [`BEAT_MS`] (`watch.rs`).

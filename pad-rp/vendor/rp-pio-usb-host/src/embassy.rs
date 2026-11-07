@@ -14,6 +14,9 @@
 //! picopadii patch (2026-11-07, step 2b): thread mode takes the bus lock
 //! through `Bus::lock`, whose guard starts an overdue frame before the lock
 //! goes; `PioPipe::poll_in` is one IN transaction with no retry.
+//!
+//! picopadii patch (2026-11-07, the send): `PioPipe::send_out` is one OUT
+//! transaction with no retry, for the same caller-side waits.
 
 use crate::bus::{Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, Stage};
 use crate::pio_instance::UsbPioInstance;
@@ -220,6 +223,23 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
         match res {
             Ok(n) => Ok(Some(n)),
             Err(PipeError::Timeout) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// picopadii patch (2026-11-07, the send): one OUT transaction of an
+    /// interrupt or bulk endpoint, with no retry. `Ok(true)`: the device took
+    /// the packet (an ACK; the data toggle moves on). `Ok(false)`: a NAK or no
+    /// answer; the next try sends the same toggle. The caller waits before the
+    /// next try (its own timer), as for [`Self::poll_in`].
+    pub async fn send_out(&mut self, data: &[u8]) -> Result<bool, PipeError>
+    where
+        D: pipe::IsOut,
+    {
+        let res = self.shared.lock().await.request_out(self.addr, self.ep, data, &mut self.toggle_data1);
+        match res {
+            Ok(()) => Ok(true),
+            Err(PipeError::Timeout) => Ok(false),
             Err(e) => Err(e),
         }
     }

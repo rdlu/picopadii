@@ -65,6 +65,8 @@
 mod check;
 mod events;
 mod hello;
+#[cfg(feature = "host-port")]
+mod host_send;
 mod images;
 #[cfg(feature = "xsm3")]
 pub mod secret;
@@ -77,6 +79,8 @@ mod slots;
 pub use events::{Actions, DownActions, RawEdge, Watch, encode_event, push_event};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use hello::{HelloInfo, HelloName, capabilities, hello_message};
+#[cfg(feature = "host-port")]
+pub use host_send::HostLink;
 #[cfg(not(target_os = "none"))]
 pub use images::RamImages;
 pub use images::{GameImages, hash_of};
@@ -197,7 +201,8 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::PutSecret(_)
         | Request::EraseSecret(_)
         | Request::SecretStatus(_)
-        | Request::HostPort(_) => None,
+        | Request::HostPort(_)
+        | Request::HostSend(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -324,6 +329,10 @@ pub struct Service {
     /// The host port's record for `HostPort` (2026-11-06).
     #[cfg(feature = "host-port")]
     host_port: pad_proto::HostPortReply,
+    /// The host task's side of `HostSend` (2026-11-07). `None`: not set
+    /// (`500`).
+    #[cfg(feature = "host-port")]
+    host_link: Option<&'static dyn HostLink>,
 }
 
 type Fetched = Result<Option<usize>, pad_store::Error>;
@@ -427,6 +436,8 @@ impl Service {
             },
             #[cfg(feature = "host-port")]
             host_port: pad_proto::HostPortReply::new(),
+            #[cfg(feature = "host-port")]
+            host_link: None,
         }
     }
 
@@ -442,6 +453,13 @@ impl Service {
     #[cfg(feature = "host-port")]
     pub fn set_host_port(&mut self, record: &pad_proto::HostPortReply) {
         self.host_port.clone_from(record);
+    }
+
+    /// The host task's side of `HostSend`: the firmware sets it once at
+    /// the start.
+    #[cfg(feature = "host-port")]
+    pub fn set_host_link(&mut self, link: &'static dyn HostLink) {
+        self.host_link = Some(link);
     }
 
     fn token(&mut self) -> u32 {
@@ -827,6 +845,10 @@ impl Service {
             Ok(Reply2::HostPort(r)) => {
                 h.len = Reply::HostPort(r).to_frame(header, out).unwrap_or(0);
             }
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostSend(r)) => {
+                h.len = Reply::HostSend(r).to_frame(header, out).unwrap_or(0);
+            }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -979,6 +1001,15 @@ impl Service {
             Request::HostPort(_) => Ok(Reply2::HostPort(self.host_port.clone())),
             #[cfg(not(feature = "host-port"))]
             Request::HostPort(_) => Err(Error::with_text(Code::NotSupported)),
+            // The send (2026-11-07): the host task sends the bytes; the
+            // reply waits for its end (bounded: `HostLink::poll_done`).
+            #[cfg(feature = "host-port")]
+            Request::HostSend(s) => {
+                let Some(link) = self.host_link else { return Err(Error::with_text(Code::NotSupported)) };
+                Ok(Reply2::HostSend(host_send::send(link, s.bytes).await))
+            }
+            #[cfg(not(feature = "host-port"))]
+            Request::HostSend(_) => Err(Error::with_text(Code::NotSupported)),
         }
     }
 
@@ -1450,4 +1481,7 @@ enum Reply2 {
     /// A `HostPortReply` (2026-11-06).
     #[cfg(feature = "host-port")]
     HostPort(pad_proto::HostPortReply),
+    /// A `HostSendReply` (2026-11-07).
+    #[cfg(feature = "host-port")]
+    HostSend(pad_proto::HostSendReply),
 }

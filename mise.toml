@@ -212,6 +212,16 @@ run = 'picotool load -v -x "${usage_file}" -t bin -o 0x10000000'
 description = "Show what the pad saw on its USB host port since the boot: the attaches, the last error, the last device (padctl host; the host-port build; read-only)"
 run = "cargo run -q -p padctl -- host"
 
+[tasks."pad:host-watch"]
+description = "Read the host port's record each 200 ms and print only the changes, with the pad's times: attaches, detaches, sends, reports (padctl host --watch; the host-port build; read-only)"
+usage = 'arg "[seconds]" help="stop after this many seconds (default: until Ctrl-C)"'
+run = "cargo run -q -p padctl -- host --watch ${usage_seconds:-}"
+
+[tasks."pad:host-send"]
+description = "Send hex bytes to the device on the pad's host port as one interrupt OUT transaction (padctl host send; the host-port build). Writes nothing to the pad's flash"
+usage = 'arg "<bytes>" var=#true help="the bytes in hex, e.g. 80 02"'
+run = "cargo run -q -p padctl -- host send ${usage_bytes}"
+
 [tasks."pad:xsm3-status"]
 description = "Show the pad's XSM3 key material: stored, its CRC-32, the responder's counts; with a key file, whether it is that file (padctl xsm3 status; read-only)"
 usage = 'arg "[file]" help="a key file to compare (its CRC-32 only)"'

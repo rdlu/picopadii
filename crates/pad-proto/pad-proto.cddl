@@ -29,11 +29,12 @@ request = hello / status / list-profiles / events / input-state /
           clear-profile / set-profile-meta / set-profile /
           clear-game-slot / set-mode / restart / factory-reset /
           clear-led-preset / list-led-presets / list-choices /
-          put-secret / erase-secret / secret-status / host-port
+          put-secret / erase-secret / secret-status / host-port /
+          host-send
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
-        secret-status-reply / host-port-reply / done
+        secret-status-reply / host-port-reply / host-send-reply / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -67,6 +68,8 @@ erase-secret = [23, erase-secret-body]
 secret-status = [24, secret-status-body]
 ; The host port (2026-11-06): submit, then collect. Read only.
 host-port = [25, host-port-body]
+; The send (2026-11-07): submit, then collect.
+host-send = [26, host-send-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -79,6 +82,7 @@ led-preset-list = [20, led-preset-list-body]
 choice-list = [21, choice-list-body]
 secret-status-reply = [24, secret-status-reply-body]
 host-port-reply = [25, host-port-reply-body]
+host-send-reply = [26, host-send-reply-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), and
 ; to 22 (put-secret) and 23 (erase-secret).
 done = [7..19 / 22..23, done-body]
@@ -404,6 +408,34 @@ host-port-reply-body = {
   ? 21: bstr .size (0..64),   ; last_report
   ? 22: u32,                  ; longest_wait_us: the host port core's tasks
   23: [0*4 u32],              ; late_places: place markers at that delay
+  ? 24: u8,                   ; out_endpoint: bEndpointAddress (2026-11-07)
+  ? 25: u32,                  ; last_report_ms: ms since the boot
+  26: u32,                    ; sends: since the boot
+  27: u32,                    ; events: since the boot
+  28: [0*8 host-event],       ; log: the last events, the oldest first
+  extra
+}
+; The send (2026-11-07). The result and the event kind are open codes.
+host-send-result = &(sent: 0, no-device: 1, no-out-endpoint: 2, busy: 3,
+                     nak-timeout: 4, stall: 5, too-large: 6, failed: 7)
+host-event-kind = &(attach: 0, enumerated: 1, detach: 2, first-report: 3,
+                    send: 4)
+host-event = {
+  0: host-event-kind,         ; kind
+  1: u32,                     ; time_ms: ms since the boot
+  ? 2: u16,                   ; vid
+  ? 3: u16,                   ; pid
+  ? 4: host-send-result,      ; result of a send
+  extra
+}
+host-send-body = {
+  0: bstr .size (0..64),      ; bytes: one OUT transaction
+  extra
+}
+host-send-reply-body = {
+  0: host-send-result,        ; result
+  1: u32,                     ; time_ms: when the send ended
+  2: u16,                     ; naks: the tries the device did not take
   extra
 }
 

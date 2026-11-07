@@ -32,7 +32,7 @@ use crate::transport::{Ep0, TransportError};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
-use pad_proto::host::{HostPort, HostPortReply};
+use pad_proto::host::{HostPort, HostPortReply, HostSend, HostSendReply};
 use pad_proto::msg::{
     Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, FactoryReset,
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
@@ -650,6 +650,21 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::HostPort(r))) => Ok(r),
             other => Err(unexpected("HostPort", &other)),
+        }
+    }
+
+    /// `HostSend { bytes }` (2026-11-07): the pad sends `bytes` (at most
+    /// 64) to the device on its host port as one interrupt OUT
+    /// transaction. The reply has the result: a refusal or a failed send is
+    /// a reply, not an error.
+    pub fn host_send(&mut self, info: &PadInfo, seq: &mut Seq, bytes: &[u8]) -> Result<HostSendReply, ClientError> {
+        if !info.has(Cap::HostSend) {
+            return Err(ClientError::NoCap(Cap::HostSend));
+        }
+        let f = self.call(info.token, seq, &Request::HostSend(HostSend { bytes }))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::HostSend(r))) => Ok(r),
+            other => Err(unexpected("HostSend", &other)),
         }
     }
 

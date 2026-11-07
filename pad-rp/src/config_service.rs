@@ -639,6 +639,9 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
     // the model's keys for InputState.
     let start = Instant::now();
     st.svc.boot(&mut st.storage, &env).await;
+    // The host task's side of `HostSend` (M6, 2026-11-07).
+    #[cfg(feature = "host-port")]
+    st.svc.set_host_link(&crate::host_port::LINK);
     info!("channel: slot index in {} ms", start.elapsed().as_millis());
     // The restart's game slot, against the presets in the flash: as
     // `Apply`, a preset that is gone refuses it, so it stops.

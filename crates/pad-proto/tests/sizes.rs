@@ -266,6 +266,28 @@ fn the_largest_messages_fit_a_frame() {
                 last_report: Some(HostReport::from_slice(&[u8::MAX; 64])),
                 longest_wait_us: Some(u32::MAX),
                 late_places: List::from_slice(&[u32::MAX; 4]),
+                out_endpoint: Some(u8::MAX),
+                last_report_ms: Some(u32::MAX),
+                sends: u32::MAX,
+                events: u32::MAX,
+                log: List::from_slice(
+                    &[HostEvent {
+                        kind: Some(HostEventKind::Send),
+                        time_ms: u32::MAX,
+                        vid: Some(u16::MAX),
+                        pid: Some(u16::MAX),
+                        result: Some(HostSendResult::Failed),
+                    }; pad_proto::host::MAX_HOST_EVENTS],
+                ),
+            })),
+        ),
+        ("HostSend", len_req(Request::HostSend(HostSend { bytes: &[u8::MAX; 64] }))),
+        (
+            "HostSend reply",
+            len_rep(Reply::HostSend(HostSendReply {
+                result: Some(HostSendResult::Failed),
+                time_ms: u32::MAX,
+                naks: u16::MAX,
             })),
         ),
         (

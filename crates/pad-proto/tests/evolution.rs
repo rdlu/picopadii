@@ -107,6 +107,35 @@ fn a_host_port_reply_without_the_step_2_fields() {
     assert_eq!(r, HostPortReply { attached: true, attaches: 1, enumerated: 1, ..HostPortReply::default() });
 }
 
+/// The send (2026-11-07): a result and an event kind of a newer pad read
+/// as not set; the fields after them still decode.
+#[test]
+fn a_newer_send_result_and_event_kind() {
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(26).unwrap().map(3).unwrap();
+        e.u8(0).unwrap().u8(99).unwrap();
+        e.u8(1).unwrap().u16(500).unwrap();
+        e.u8(2).unwrap().u8(2).unwrap();
+    });
+    let Reply::HostSend(r) = Reply::decode(&b).unwrap() else { panic!() };
+    assert_eq!(r, HostSendReply { result: None, time_ms: 500, naks: 2 });
+    let b = cbor(|e| {
+        e.array(2).unwrap().u8(25).unwrap().map(7).unwrap();
+        e.u8(0).unwrap().bool(false).unwrap();
+        e.u8(1).unwrap().u8(0).unwrap();
+        e.u8(2).unwrap().u8(0).unwrap();
+        e.u8(3).unwrap().u8(0).unwrap();
+        e.u8(4).unwrap().u8(0).unwrap();
+        e.u8(15).unwrap().array(0).unwrap();
+        e.u8(28).unwrap().array(1).unwrap().map(3).unwrap();
+        e.u8(0).unwrap().u8(99).unwrap();
+        e.u8(1).unwrap().u8(7).unwrap();
+        e.u8(4).unwrap().u8(99).unwrap();
+    });
+    let Reply::HostPort(r) = Reply::decode(&b).unwrap() else { panic!() };
+    assert_eq!(r.log.iter().copied().collect::<Vec<_>>(), [HostEvent { time_ms: 7, ..HostEvent::default() }]);
+}
+
 #[test]
 fn a_missing_required_field_is_a_bad_message() {
     // [14, {0: 1}]: SetProfile with no persist.

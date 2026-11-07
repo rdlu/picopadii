@@ -580,10 +580,13 @@ pub enum Cap {
     /// `[0x50, n]`, `[0x51]`, `[0x60, n]`, `[0x61]`; their hashes in
     /// `ProfileEntry` and `StatusReply`.
     GameScreen = 17,
+    /// `HostSend` (2026-11-07): a build with the host port sends a host's
+    /// bytes to the device on it.
+    HostSend = 18,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 18] = [
+    pub const ALL: [Cap; 19] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -602,6 +605,7 @@ impl Cap {
         Self::Secrets,
         Self::HostPort,
         Self::GameScreen,
+        Self::HostSend,
     ];
 }
 

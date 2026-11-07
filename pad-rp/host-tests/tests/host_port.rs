@@ -140,33 +140,33 @@ fn the_record() {
     assert_eq!(r.reply().longest_gap_us, Some(1_400));
 
     // A keyboard (the HID spec's, low speed).
-    r.attach(HostSpeed::Low);
+    r.attach(HostSpeed::Low, 0);
     let keyboard = Device { bcd_usb: 0x0110, class: 0, subclass: 0, protocol: 0, max_packet0: 8, vid: 0x1234, pid: 1 };
-    r.enumerated(&keyboard, &HID_SPEC_KEYBOARD).unwrap();
+    r.enumerated(&keyboard, &HID_SPEC_KEYBOARD, 0).unwrap();
     let k = r.reply().clone();
     assert!(k.attached);
     assert_eq!((k.attaches, k.enumerated, k.failures, k.detaches), (1, 1, 0, 0));
     assert_eq!((k.speed, k.vid, k.config_len), (Some(HostSpeed::Low), Some(0x1234), Some(34)));
-    r.detach();
+    r.detach(0);
     // The last device stays after the detach.
     assert!(!r.reply().attached);
     assert_eq!((r.reply().detaches, r.reply().vid), (1, Some(0x1234)));
-    r.detach();
+    r.detach(0);
     assert_eq!(r.reply().detaches, 1, "a second detach does not count");
 
     // A failed attach clears the last device's fields.
-    r.attach(HostSpeed::Full);
+    r.attach(HostSpeed::Full, 0);
     r.failed(HostFailure::Timeout);
     let f = r.reply().clone();
     assert_eq!((f.attaches, f.failures, f.last_failure), (2, 1, Some(HostFailure::Timeout)));
     assert_eq!((f.vid, f.config_len, f.interfaces.len()), (None, None, 0));
-    r.detach();
+    r.detach(0);
 
     // The 360 capture.
     let capture = fixture("xinput-s16-gp2040.bin");
     let (d, config) = split(&capture);
-    r.attach(HostSpeed::Full);
-    r.enumerated(&d, config).unwrap();
+    r.attach(HostSpeed::Full, 0);
+    r.enumerated(&d, config, 0).unwrap();
     let x = r.reply().clone();
     assert_eq!((x.attaches, x.enumerated, x.failures, x.detaches), (3, 2, 1, 2));
     assert_eq!(x.last_failure, Some(HostFailure::Timeout), "the last failure stays");
@@ -175,8 +175,8 @@ fn the_record() {
 
     // A configuration descriptor that does not parse: a failure, with the
     // device descriptor's fields kept.
-    r.attach(HostSpeed::Full);
-    assert_eq!(r.enumerated(&d, &config[..20]), Err(HostFailure::BadDescriptor));
+    r.attach(HostSpeed::Full, 0);
+    assert_eq!(r.enumerated(&d, &config[..20], 0), Err(HostFailure::BadDescriptor));
     let b = r.reply();
     assert_eq!((b.failures, b.last_failure, b.vid), (2, Some(HostFailure::BadDescriptor), Some(0x045E)));
     assert_eq!(b.enumerated, 2);
@@ -186,8 +186,8 @@ fn the_record() {
 /// (bytes read in the fixtures: `07 05 81 03 …`).
 #[test]
 fn input_endpoints_of_the_captures() {
-    use pad_rp_host_tests::host_record::{InputEndpoint, input_endpoint};
-    let ep = |interface, address, max_packet, interval| InputEndpoint { interface, address, max_packet, interval };
+    use pad_rp_host_tests::host_record::{Endpoint, input_endpoint};
+    let ep = |interface, address, max_packet, interval| Endpoint { interface, address, max_packet, interval };
     // The 360 pad: interface 0 (ff/5d/01), endpoint 0x81, 32 bytes, each
     // frame. Interfaces 1 and 2 (ff/5d/03, ff/5d/02) are not read.
     let capture = fixture("xinput-s16-gp2040.bin");
@@ -267,36 +267,36 @@ fn the_retries() {
 fn the_record_with_retries_and_reports() {
     use pad_rp_host_tests::host_record::{Record, input_endpoint};
     let mut r = Record::new();
-    r.attach(HostSpeed::Full);
+    r.attach(HostSpeed::Full, 0);
     r.failed(HostFailure::Timeout);
     r.retry();
     let capture = fixture("ds3-gimx-lsusb.bin");
     let (d, config) = split(&capture);
-    r.enumerated(&d, config).unwrap();
+    r.enumerated(&d, config, 0).unwrap();
     let ep = input_endpoint(config).unwrap();
-    r.polling(&ep);
+    r.polling(&ep, None);
     // Two reports of the DS3's 49 bytes (its report ID 0x01 first), then
     // a report longer than 64 bytes: its first 64.
     let mut report = [0u8; 49];
     report[0] = 0x01;
-    r.report(&report);
+    r.report(&report, 0);
     report[3] = 0x10;
-    r.report(&report);
+    r.report(&report, 0);
     let x = r.reply().clone();
     assert!(x.attached);
     assert_eq!((x.attaches, x.enumerated, x.failures, x.retries), (1, 1, 1, 1));
     assert_eq!((x.report_interface, x.report_endpoint, x.reports), (Some(0), Some(0x81), 2));
     assert_eq!(x.last_report.as_ref().map(HostReport::as_slice), Some(&report[..]));
     assert_eq!(x.last_failure, Some(HostFailure::Timeout), "the try's failure");
-    r.report(&[0xAB; 70]);
+    r.report(&[0xAB; 70], 0);
     assert_eq!(r.reply().last_report.as_ref().map(HostReport::as_slice), Some(&[0xAB; 64][..]));
     // A poll that stops: the reason, no new count.
     r.poll_failed(HostFailure::Stall);
     assert_eq!((r.reply().failures, r.reply().last_failure), (1, Some(HostFailure::Stall)));
     // The detach keeps the last device's reports; the next attach clears them.
-    r.detach();
+    r.detach(0);
     assert_eq!((r.reply().reports, r.reply().report_endpoint), (3, Some(0x81)));
-    r.attach(HostSpeed::Low);
+    r.attach(HostSpeed::Low, 0);
     let n = r.reply();
     assert_eq!((n.reports, n.last_report.clone(), n.report_interface, n.report_endpoint), (0, None, None, None));
     assert_eq!(n.retries, 1, "the retries are since the boot");
@@ -319,6 +319,260 @@ fn the_record_of_the_frame_clock() {
     assert_eq!(r.reply().late_places.iter().copied().collect::<Vec<_>>(), [5, 6, 7, 8]);
 }
 
+/// A Switch Pro Controller's configuration, made by hand from the USB 2.0
+/// layout (§9.6.3, §9.6.5, §9.6.6) and the HID class descriptor (HID 1.11
+/// §6.2.1): one HID interface with two endpoints, IN 0x81 and OUT 0x01,
+/// 64 bytes each, `bInterval` 8. The real controller's has the same
+/// values (tmk's dump, pad-identity's `switch-pro-tmk.bin`).
+const SWITCH_PRO_BY_HAND: [u8; 41] = [
+    0x09, 0x02, 0x29, 0x00, 0x01, 0x01, 0x00, 0xA0, 0xFA, // configuration: 41 bytes, 1 interface
+    0x09, 0x04, 0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, // interface 0: 2 endpoints, HID
+    0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0xCB, 0x00, // HID 1.11, one report descriptor
+    0x07, 0x05, 0x81, 0x03, 0x40, 0x00, 0x08, // endpoint 1 IN, interrupt, 64, 8 ms
+    0x07, 0x05, 0x01, 0x03, 0x40, 0x00, 0x08, // endpoint 1 OUT, interrupt, 64, 8 ms
+];
+
+/// The OUT endpoint of the interface that the pad reads (2026-11-07), as
+/// the endpoint descriptors of the captures say. No DS4 capture is in the
+/// fixtures yet.
+#[test]
+fn output_endpoints() {
+    use pad_rp_host_tests::host_record::{Endpoint, input_endpoint, output_endpoint};
+    let ep = |interface, address, max_packet, interval| Endpoint { interface, address, max_packet, interval };
+    // By hand: 0x01, 64 bytes, each 8 frames; the IN endpoint is 0x81.
+    assert_eq!(input_endpoint(&SWITCH_PRO_BY_HAND), Some(ep(0, 0x81, 64, 8)));
+    assert_eq!(output_endpoint(&SWITCH_PRO_BY_HAND, 0), Some(ep(0, 0x01, 64, 8)));
+    // The OUT endpoint before the IN endpoint: the same.
+    let mut b = SWITCH_PRO_BY_HAND;
+    b[29] = 0x01;
+    b[36] = 0x81;
+    assert_eq!(output_endpoint(&b, 0), Some(ep(0, 0x01, 64, 8)));
+    // Another interface number: none.
+    assert_eq!(output_endpoint(&SWITCH_PRO_BY_HAND, 1), None);
+    // The real Switch Pro Controller (`07 05 01 03 40 00 08`).
+    let capture = fixture("switch-pro-tmk.bin");
+    assert_eq!(output_endpoint(split(&capture).1, 0), Some(ep(0, 0x01, 64, 8)));
+    // The DS3: 0x02 first (`07 05 02 03 40 00 01`).
+    let capture = fixture("ds3-gimx-lsusb.bin");
+    assert_eq!(output_endpoint(split(&capture).1, 0), Some(ep(0, 0x02, 64, 1)));
+    // The 360 pad: interface 0's 0x02 (`07 05 02 03 20 00 08`), not
+    // interface 1's 0x04.
+    let capture = fixture("xinput-s16-gp2040.bin");
+    assert_eq!(output_endpoint(split(&capture).1, 0), Some(ep(0, 0x02, 32, 8)));
+    // The Switch 2 Pro: interface 0's 0x01 (`07 05 01 03 40 00 04`);
+    // interface 1 has bulk endpoints only.
+    let capture = fixture("switch2-pro-ndeadly.bin");
+    let config = split(&capture).1;
+    assert_eq!(input_endpoint(config), Some(ep(0, 0x81, 64, 4)));
+    assert_eq!(output_endpoint(config, 0), Some(ep(0, 0x01, 64, 4)));
+    assert_eq!(output_endpoint(config, 1), None);
+    // The boot keyboard has no OUT endpoint.
+    assert_eq!(output_endpoint(&HID_SPEC_KEYBOARD, 0), None);
+    // A bulk OUT endpoint is not an interrupt one.
+    let mut b = SWITCH_PRO_BY_HAND;
+    b[37] = 0x02;
+    assert_eq!(output_endpoint(&b, 0), None);
+    // An OUT endpoint of alternate setting 1 only.
+    let mut b = SWITCH_PRO_BY_HAND.to_vec();
+    b.truncate(34);
+    b.extend([0x09, 0x04, 0x00, 0x01, 0x01, 0x03, 0x00, 0x00, 0x00]);
+    b.extend([0x07, 0x05, 0x01, 0x03, 0x40, 0x00, 0x08]);
+    b[4] = 1;
+    let total = u16::try_from(b.len()).unwrap().to_le_bytes();
+    b[2..4].copy_from_slice(&total);
+    assert_eq!(output_endpoint(&b, 0), None);
+    // Shorter than wTotalLength.
+    assert_eq!(output_endpoint(&SWITCH_PRO_BY_HAND[..40], 0), None);
+}
+
+/// The tries of one send: one each `bInterval`, for about 100 ms.
+#[test]
+fn send_tries() {
+    use pad_rp_host_tests::host_record::{SEND_WINDOW_US, send_tries};
+    assert_eq!(SEND_WINDOW_US, 100_000);
+    assert_eq!(send_tries(8), 12);
+    assert_eq!(send_tries(1), 100);
+    assert_eq!(send_tries(0), 100);
+    assert_eq!(send_tries(255), 1, "at least one try");
+}
+
+/// The hand-off of a send between the config service and the host task.
+#[test]
+fn the_send_box() {
+    use pad_proto::host::{HostSendReply, HostSendResult as R};
+    use pad_rp_host_tests::host_record::SendBox;
+    let reply = |r, time_ms| HostSendReply { result: Some(r), time_ms, naks: 0 };
+    let mut b = SendBox::new();
+    // No device that the host task polls.
+    assert_eq!(b.submit(&[0x80, 0x02], 10), Err(reply(R::NoDevice, 10)));
+    // A device with no OUT endpoint.
+    b.open(None);
+    assert_eq!(b.submit(&[0x80, 0x02], 11), Err(reply(R::NoOutEndpoint, 11)));
+    // The Switch Pro's: 64 bytes.
+    b.open(Some(64));
+    assert_eq!(b.submit(&[0; 65], 12), Err(reply(R::TooLarge, 12)));
+    assert_eq!(b.take(), None, "nothing queued");
+    assert_eq!(b.submit(&[0x80, 0x02], 13), Ok(()));
+    assert_eq!(b.submit(&[0x80, 0x04], 14), Err(reply(R::Busy, 14)));
+    assert_eq!(b.collect(), None, "not sent yet");
+    assert_eq!(b.take().as_ref().map(HostReport::as_slice), Some(&[0x80, 0x02][..]));
+    assert_eq!(b.take(), None, "taken once");
+    assert_eq!(b.submit(&[0x80, 0x04], 15), Err(reply(R::Busy, 15)), "busy while it sends");
+    let sent = HostSendReply { result: Some(R::Sent), time_ms: 20, naks: 3 };
+    b.finish(sent);
+    assert_eq!(b.collect(), Some(sent));
+    assert_eq!(b.collect(), None, "collected once");
+    // All 64 bytes fit; a smaller endpoint takes fewer.
+    assert_eq!(b.submit(&[0; 64], 21), Ok(()));
+    b.take();
+    b.finish(sent);
+    b.collect();
+    b.open(Some(8));
+    assert_eq!(b.submit(&[0; 9], 22), Err(reply(R::TooLarge, 22)));
+    // The polls stop: a queued send gets `no-device`, a send in the
+    // middle `failed`; then no device.
+    assert_eq!(b.submit(&[0x01], 23), Ok(()));
+    b.close(24);
+    assert_eq!(b.collect(), Some(reply(R::NoDevice, 24)));
+    b.open(Some(64));
+    assert_eq!(b.submit(&[0x01], 25), Ok(()));
+    b.take();
+    b.close(26);
+    b.finish(sent);
+    assert_eq!(b.collect(), Some(reply(R::Failed, 26)), "the late finish does not count");
+    assert_eq!(b.submit(&[0x01], 27), Err(reply(R::NoDevice, 27)));
+    // A reply that no one collected: the next send replaces it.
+    b.open(Some(64));
+    assert_eq!(b.submit(&[0x01], 28), Ok(()));
+    b.take();
+    b.finish(sent);
+    assert_eq!(b.submit(&[0x02], 29), Ok(()));
+    assert_eq!(b.take().as_ref().map(HostReport::as_slice), Some(&[0x02][..]));
+}
+
+/// The log of the record (2026-11-07): the 8BitDo dongle's round as the
+/// host task writes it. An attach as XInput, its enumeration, a detach
+/// (the dongle changes its mode), an attach as a Switch Pro, the polls
+/// with the OUT endpoint, a send, the first report.
+#[test]
+fn the_record_log() {
+    use pad_proto::host::{HostEvent, HostEventKind as K, HostSendReply, HostSendResult};
+    use pad_rp_host_tests::host_record::{Record, input_endpoint, output_endpoint};
+    let ev = |kind, time_ms, id: Option<(u16, u16)>| HostEvent {
+        kind: Some(kind),
+        time_ms,
+        vid: id.map(|i| i.0),
+        pid: id.map(|i| i.1),
+        result: None,
+    };
+    let mut r = Record::new();
+    let xinput = fixture("xinput-s16-gp2040.bin");
+    let (x, x_config) = split(&xinput);
+    r.attach(HostSpeed::Full, 1_000);
+    r.enumerated(&x, x_config, 1_080).unwrap();
+    let ep = input_endpoint(x_config).unwrap();
+    let out = output_endpoint(x_config, ep.interface);
+    r.polling(&ep, out.as_ref());
+    assert_eq!(r.reply().out_endpoint, Some(0x02));
+    r.detach(9_500);
+    let pro = fixture("switch-pro-tmk.bin");
+    let (p, p_config) = split(&pro);
+    r.attach(HostSpeed::Full, 10_000);
+    let a = r.reply().clone();
+    assert_eq!((a.out_endpoint, a.last_report_ms), (None, None), "the attach clears them");
+    r.enumerated(&p, p_config, 10_090).unwrap();
+    let ep = input_endpoint(p_config).unwrap();
+    let out = output_endpoint(p_config, ep.interface);
+    r.polling(&ep, out.as_ref());
+    let sent = HostSendReply { result: Some(HostSendResult::Sent), time_ms: 40_000, naks: 0 };
+    r.sent(&sent);
+    r.report(&[0x81, 0x02], 40_008);
+    r.report(&[0x81, 0x02, 0x00], 40_016);
+    let x = r.reply().clone();
+    assert_eq!((x.out_endpoint, x.last_report_ms, x.sends, x.events), (Some(0x01), Some(40_016), 1, 7));
+    let send = HostEvent { result: Some(HostSendResult::Sent), ..ev(K::Send, 40_000, None) };
+    let want = [
+        ev(K::Attach, 1_000, None),
+        ev(K::Enumerated, 1_080, Some((0x045E, 0x028E))),
+        ev(K::Detach, 9_500, Some((0x045E, 0x028E))),
+        ev(K::Attach, 10_000, None),
+        ev(K::Enumerated, 10_090, Some((0x057E, 0x2009))),
+        send,
+        ev(K::FirstReport, 40_008, None),
+    ];
+    assert_eq!(x.log.iter().copied().collect::<Vec<_>>(), want, "one first report only");
+    // A full 64-byte report stays whole (the IMU block of a 0x30 report
+    // is its last 36 bytes).
+    let mut full = [0u8; 64];
+    full[0] = 0x30;
+    full[63] = 0x5A;
+    r.report(&full, 40_024);
+    assert_eq!(r.reply().last_report.as_ref().map(HostReport::as_slice), Some(&full[..]));
+    // A detach with no enumeration has no ID; the log keeps the last 8.
+    r.detach(41_000);
+    r.attach(HostSpeed::Low, 42_000);
+    r.detach(42_500);
+    let x = r.reply().clone();
+    assert_eq!(x.events, 10);
+    assert_eq!(x.log.len(), 8);
+    assert_eq!(x.log.iter().next().copied(), Some(ev(K::Detach, 9_500, Some((0x045E, 0x028E)))));
+    assert_eq!(x.log.iter().last().copied(), Some(ev(K::Detach, 42_500, None)));
+    assert_eq!(x.sends, 1, "the sends are since the boot");
+}
+
+/// A fake host task for the channel: it sends at once and the device takes
+/// the bytes after 2 NAKs.
+#[cfg(feature = "host-port")]
+struct FakeLink(std::sync::Mutex<pad_rp_host_tests::host_record::SendBox>);
+
+#[cfg(feature = "host-port")]
+impl pad_rp_host_tests::channel::HostLink for FakeLink {
+    fn submit(&self, bytes: &[u8]) -> Result<(), pad_proto::HostSendReply> {
+        self.0.lock().unwrap().submit(bytes, 7)
+    }
+
+    fn poll_done(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<pad_proto::HostSendReply> {
+        use pad_proto::host::{HostSendReply, HostSendResult};
+        let mut b = self.0.lock().unwrap();
+        if b.take().is_some() {
+            b.finish(HostSendReply { result: Some(HostSendResult::Sent), time_ms: 9, naks: 2 });
+        }
+        b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
+    }
+}
+
+/// `HostSend` (2026-11-07): the capability, the host task's reply, a
+/// refusal, and `500` with no host task.
+#[cfg(feature = "host-port")]
+#[test]
+fn the_channel_sends() {
+    use pad_proto::host::{HostSend, HostSendReply, HostSendResult};
+    use pad_rp_host_tests::host_record::SendBox;
+    static LINK: std::sync::LazyLock<FakeLink> =
+        std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
+    let Reply::Hello(h) = reply(&f) else { panic!() };
+    assert!(h.capabilities.has(Cap::HostSend));
+    let send = Request::HostSend(HostSend { bytes: &[0x80, 0x02] });
+    assert_eq!(code(&pad.error(t, 1, &send)), Code::NotSupported, "no host task");
+    pad.svc.set_host_link(&*LINK);
+    let f = pad.request(t, 2, &send);
+    let Reply::HostSend(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
+    assert_eq!(r, HostSendReply { result: Some(HostSendResult::NoDevice), time_ms: 7, naks: 0 });
+    LINK.0.lock().unwrap().open(Some(64));
+    let f = pad.request(t, 3, &send);
+    let Reply::HostSend(r) = reply(&f) else { panic!() };
+    assert_eq!(r, HostSendReply { result: Some(HostSendResult::Sent), time_ms: 9, naks: 2 });
+    let f = pad.request(t, 4, &Request::HostSend(HostSend { bytes: &[0; 65] }));
+    let Reply::HostSend(r) = reply(&f) else { panic!() };
+    assert_eq!(r.result, Some(HostSendResult::TooLarge));
+    // No banner, no config change.
+    assert!(pad.pcs.is_empty(), "{:?}", pad.pcs);
+}
+
 /// The channel answers with the record that the firmware copies in.
 #[cfg(feature = "host-port")]
 #[test]
@@ -334,8 +588,8 @@ fn the_channel_answers_with_the_record() {
     let Reply::HostPort(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
     assert_eq!(r, pad_proto::HostPortReply::default());
     let mut rec = Record::new();
-    rec.attach(HostSpeed::Low);
-    rec.enumerated(&Device::parse(&fixture("ds3-gimx-lsusb.bin")).unwrap(), &HID_SPEC_KEYBOARD).unwrap();
+    rec.attach(HostSpeed::Low, 0);
+    rec.enumerated(&Device::parse(&fixture("ds3-gimx-lsusb.bin")).unwrap(), &HID_SPEC_KEYBOARD, 0).unwrap();
     pad.svc.set_host_port(rec.reply());
     let f = pad.request(t, 2, &Request::HostPort(HostPort {}));
     let Reply::HostPort(r) = reply(&f) else { panic!() };
@@ -354,5 +608,8 @@ fn the_default_build_has_no_host_port() {
     let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
     let Reply::Hello(h) = reply(&f) else { panic!() };
     assert!(!h.capabilities.has(Cap::HostPort));
+    assert!(!h.capabilities.has(Cap::HostSend));
     assert_eq!(code(&pad.error(t, 1, &Request::HostPort(HostPort {}))), Code::NotSupported);
+    let send = Request::HostSend(pad_proto::host::HostSend { bytes: &[0x80, 0x02] });
+    assert_eq!(code(&pad.error(t, 2, &send)), Code::NotSupported);
 }
