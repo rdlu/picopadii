@@ -195,6 +195,9 @@ decision. Each line links to the section that has the details.
   stayed. A late key edge is only some ms late, so the hold now covers
   1 s back only.
   ([§8.10](design/control-channel.md))
+  Checked on the S16 by gamepadii (2026-11-07, build `1394dd5dc591`):
+  after 2271 s with no key (more than 2^31 µs), 332 key events each
+  had their own time, in order (W2 closed).
 
 - **The PS3 mode shows the DualShock 3 names** (manager). A new
   `Platform::Ps3` (pad-boards) gives `Select` and `Start` for S1 and

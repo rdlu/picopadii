@@ -178,3 +178,19 @@ owner present, after a backup:
   splash. The owner rule for a game-slot put holds.
 - No stored slot was written. The game slot holds Silksong G7 until a
   `play --clear` or an unplug.
+
+#### gamepadii's second test on the S16 (2026-11-07, build `1394dd5dc591`)
+
+Reported by gamepadii (wishlist W1.14), with the owner present and
+backups first:
+
+- `play` after `play --clear` showed the splash for about 1.5 s, then
+  the game screen: the icon, the name, the mode, and 7 Cozette flow
+  labels in 2 rows. A pressed key inverted its box. The history showed
+  the long labels (Jump, Needolin, Map, Pause).
+- An image-only put with 2 changes took 0.175 s. The new labels showed
+  in the new flow order, with no banner, no blank frame and no splash.
+- Slot 2: the three parts went to flash. A read gave the same 9 actions
+  and 4 images back. Then a clear.
+- The last backup has the same data in each section as the first,
+  except the game slot (now clear).
