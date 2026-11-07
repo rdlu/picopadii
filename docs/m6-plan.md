@@ -295,6 +295,57 @@ HID gamepads): each needs its own decoder. A second added controller
 6. The drop's 100 ms timeout.
 
 
+### The user's view: the screen and the menu (proposal, 2026-11-07)
+
+The owner asks (2026-11-07) where the added controller shows on the
+OLED and in the menu, so that the user sees that it works. A proposal
+for review; design §6.8 gets the result.
+
+**A status mark.** One mark for the host port, in the sidebar (a text
+row `Pad+` with a short value, or an icon in the icon sidebar: a small
+gamepad with a link):
+
+| State | Mark |
+|---|---|
+| No device | no mark |
+| A device, not a controller (a keyboard) | `USB` |
+| Handshake running | the mark blinks |
+| Streaming, merge | `Pad+` and the battery (0–4 bars) |
+| Streaming, relay | `RLY` and the battery |
+| Stopped (no reply, a gate) | `Pad!` |
+
+**Banners** (the existing banner, about 1 s): "Pro Controller linked"
+(the product string), "Relay on", "Relay off", "Controller lost". No
+banner over the game screen's splash (the BannerHold rule).
+
+**The relay screen.** In relay mode the S16's keys are not in the
+report, so the main screen changes: the key map goes dim (outlines
+only), and the middle shows the relay: `RELAY`, the product, the
+battery, the report rate, and a live view (two small circles with a
+dot for each stick; a mark for each pressed button; one bar for the
+gyro's size). The user sees at once that the controller's input goes
+through. Fn still opens the menu; the menu has "Stop the relay".
+
+**A menu entry: Controller** (after Rumble; the gamepad-with-link
+icon). Its rows:
+
+1. *Mode*: Off, Merge, Relay (a global setting, `added`).
+2. *Device*: the product, the state, the battery, the firmware (read
+   only; "none" when the port is empty).
+3. *Test*: a live page with the sticks, the buttons and the gyro, and
+   a rumble test (a short buzz on A).
+4. *Merge* rows (in Merge only): Buttons on/off, Sticks on/off/swap,
+   Gyro on/off, Rumble on/off: the per-profile settings of step 2.
+
+**The LEDs.** None at first: the keys' LEDs keep the S16's own
+effects. A later option can light the keys the controller presses.
+
+**An open owner decision with these:** the host port is in the
+`host-port` test build only today (the 120 MHz clock, the PIO, core 1's
+time). A relay or merge for users needs the host port in the default
+build, or a second release UF2. The costs: about 25–30 KB of flash,
+the clock change, and core 1's time (the frame clock, about 3–4 %).
+
 ### The capture proxy (owner, 2026-11-07; after the long-packet fix)
 
 The S16 between a Switch (device side) and the 8BitDo dongle (host
