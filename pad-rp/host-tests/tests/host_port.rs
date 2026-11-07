@@ -396,12 +396,36 @@ fn send_tries() {
     assert_eq!(send_tries(255), 1, "at least one try");
 }
 
+/// The answers of the tries that the device did not take (the long-packet
+/// fix, 2026-11-07): each kind is counted, and the last one picks the
+/// result.
+#[test]
+fn send_tally() {
+    use pad_proto::host::{HostSendReply, HostSendResult as R};
+    use pad_rp_host_tests::host_record::{SendTally, TryAnswer as A};
+    let mut t = SendTally::new();
+    assert_eq!((t.tries(), t.timeout()), (0, R::NakTimeout));
+    assert_eq!(t.reply(R::Sent, 5), HostSendReply { result: Some(R::Sent), time_ms: 5, ..HostSendReply::default() });
+    for a in [A::Nak, A::NoAnswer, A::Bad(0x2D), A::NoAnswer, A::Bad(0xC3)] {
+        t.add(a);
+    }
+    assert_eq!((t.tries(), t.timeout()), (5, R::BadHandshake));
+    let r = t.reply(t.timeout(), 70);
+    assert_eq!((r.naks, r.no_answers, r.bad_handshakes, r.bad_pid), (1, 2, 2, Some(0xC3)));
+    t.add(A::NoAnswer);
+    assert_eq!(t.timeout(), R::NoAnswer);
+    t.add(A::Nak);
+    assert_eq!(t.timeout(), R::NakTimeout);
+    // The result after an ACK keeps the counts of the tries before it.
+    assert_eq!(t.reply(R::Sent, 80).no_answers, 3);
+}
+
 /// The hand-off of a send between the config service and the host task.
 #[test]
 fn the_send_box() {
     use pad_proto::host::{HostSendReply, HostSendResult as R};
     use pad_rp_host_tests::host_record::SendBox;
-    let reply = |r, time_ms| HostSendReply { result: Some(r), time_ms, naks: 0 };
+    let reply = |r, time_ms| HostSendReply { result: Some(r), time_ms, naks: 0, ..HostSendReply::default() };
     let mut b = SendBox::new();
     // No device that the host task polls.
     assert_eq!(b.submit(&[0x80, 0x02], 10), Err(reply(R::NoDevice, 10)));
@@ -418,7 +442,7 @@ fn the_send_box() {
     assert_eq!(b.take().as_ref().map(HostReport::as_slice), Some(&[0x80, 0x02][..]));
     assert_eq!(b.take(), None, "taken once");
     assert_eq!(b.submit(&[0x80, 0x04], 15), Err(reply(R::Busy, 15)), "busy while it sends");
-    let sent = HostSendReply { result: Some(R::Sent), time_ms: 20, naks: 3 };
+    let sent = HostSendReply { result: Some(R::Sent), time_ms: 20, naks: 3, ..HostSendReply::default() };
     b.finish(sent);
     assert_eq!(b.collect(), Some(sent));
     assert_eq!(b.collect(), None, "collected once");
@@ -484,7 +508,8 @@ fn the_record_log() {
     let ep = input_endpoint(p_config).unwrap();
     let out = output_endpoint(p_config, ep.interface);
     r.polling(&ep, out.as_ref());
-    let sent = HostSendReply { result: Some(HostSendResult::Sent), time_ms: 40_000, naks: 0 };
+    let sent =
+        HostSendReply { result: Some(HostSendResult::Sent), time_ms: 40_000, naks: 0, ..HostSendReply::default() };
     r.sent(&sent);
     r.report(&[0x81, 0x02], 40_008);
     r.report(&[0x81, 0x02, 0x00], 40_016);
@@ -535,7 +560,12 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
         use pad_proto::host::{HostSendReply, HostSendResult};
         let mut b = self.0.lock().unwrap();
         if b.take().is_some() {
-            b.finish(HostSendReply { result: Some(HostSendResult::Sent), time_ms: 9, naks: 2 });
+            b.finish(HostSendReply {
+                result: Some(HostSendResult::Sent),
+                time_ms: 9,
+                naks: 2,
+                ..HostSendReply::default()
+            });
         }
         b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
@@ -561,11 +591,17 @@ fn the_channel_sends() {
     pad.svc.set_host_link(&*LINK);
     let f = pad.request(t, 2, &send);
     let Reply::HostSend(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
-    assert_eq!(r, HostSendReply { result: Some(HostSendResult::NoDevice), time_ms: 7, naks: 0 });
+    assert_eq!(
+        r,
+        HostSendReply { result: Some(HostSendResult::NoDevice), time_ms: 7, naks: 0, ..HostSendReply::default() }
+    );
     LINK.0.lock().unwrap().open(Some(64));
     let f = pad.request(t, 3, &send);
     let Reply::HostSend(r) = reply(&f) else { panic!() };
-    assert_eq!(r, HostSendReply { result: Some(HostSendResult::Sent), time_ms: 9, naks: 2 });
+    assert_eq!(
+        r,
+        HostSendReply { result: Some(HostSendResult::Sent), time_ms: 9, naks: 2, ..HostSendReply::default() }
+    );
     let f = pad.request(t, 4, &Request::HostSend(HostSend { bytes: &[0; 65] }));
     let Reply::HostSend(r) = reply(&f) else { panic!() };
     assert_eq!(r.result, Some(HostSendResult::TooLarge));

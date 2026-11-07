@@ -109,6 +109,12 @@ pub fn show(r: &HostPortReply) -> String {
             None => s += &format!("  reports:   {}\n", r.reports),
         }
     }
+    if r.in_bad_crc > 0 || r.in_toggle_drops > 0 {
+        s += &format!(
+            "IN dropped:  {} with a bad CRC, {} of the wrong toggle (since the boot)\n",
+            r.in_bad_crc, r.in_toggle_drops
+        );
+    }
     show_send(r, &mut s);
     s
 }
@@ -153,12 +159,24 @@ pub fn event_line(e: &HostEvent) -> String {
 /// The reply of `padctl host send`.
 pub fn send_line(r: &HostSendReply) -> String {
     let result = r.result.map_or("(a newer result)", HostSendResult::name);
-    let naks = match r.naks {
-        0 => String::new(),
-        1 => ", after 1 NAK".to_string(),
-        n => format!(", after {n} NAKs"),
+    let count = |n: u16, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
     };
-    format!("{} send: {result}{naks}", time_text(r.time_ms))
+    let mut tries: Vec<String> = [
+        count(r.naks, "NAK", "NAKs"),
+        count(r.no_answers, "no answer", "no answers"),
+        count(r.bad_handshakes, "bad handshake", "bad handshakes"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(pid) = r.bad_pid {
+        tries.push(format!("last bad PID {pid:02x}"));
+    }
+    let after = if tries.is_empty() { String::new() } else { format!(", after {}", tries.join(", ")) };
+    format!("{} send: {result}{after}", time_text(r.time_ms))
 }
 
 /// The bytes of `padctl host send`: hex pairs, in one word or in many
@@ -195,7 +213,7 @@ pub fn changes(before: Option<&HostPortReply>, now: &HostPortReply) -> Vec<Strin
         out.push(format!("{attached}{id}; {} reports, {} sends; the log:", now.reports, now.sends));
         out.extend(now.log.iter().map(event_line));
         if let Some(r) = &now.last_report {
-            out.push(report_line(now.last_report_ms, now.reports, None, r.as_slice()));
+            out.push(report_line(now.last_report_ms, now.reports, None, None, r.as_slice()));
         }
         return out;
     };
@@ -209,19 +227,38 @@ pub fn changes(before: Option<&HostPortReply>, now: &HostPortReply) -> Vec<Strin
         let f = now.last_failure.map_or("(none)", HostFailure::name);
         out.push(format!("failure: {f} (failed tries since the boot: {})", now.failures));
     }
+    if now.in_bad_crc != b.in_bad_crc || now.in_toggle_drops != b.in_toggle_drops {
+        out.push(format!(
+            "IN dropped: +{} with a bad CRC, +{} of the wrong toggle",
+            now.in_bad_crc.wrapping_sub(b.in_bad_crc),
+            now.in_toggle_drops.wrapping_sub(b.in_toggle_drops)
+        ));
+    }
     if let Some(r) = &now.last_report
         && (b.last_report.as_ref() != Some(r) || now.attaches != b.attaches)
     {
         let since = if now.attaches == b.attaches { Some(b.reports) } else { None };
-        out.push(report_line(now.last_report_ms, now.reports, since, r.as_slice()));
+        let rate = since.and_then(|s| report_rate(b.last_report_ms, s, now.last_report_ms, now.reports));
+        out.push(report_line(now.last_report_ms, now.reports, since, rate, r.as_slice()));
     }
     out
 }
 
+/// The reports each second between two reads, on the pad's clock: the new
+/// reports over the time between the last reports of the two reads. `None`
+/// when a time is missing or the same.
+pub fn report_rate(before_ms: Option<u32>, before: u32, now_ms: Option<u32>, now: u32) -> Option<f64> {
+    let dt = now_ms?.checked_sub(before_ms?).filter(|&d| d > 0)?;
+    Some(f64::from(now.wrapping_sub(before)) * 1000.0 / f64::from(dt))
+}
+
 /// A report line: its time, its count (and the new ones since the last
-/// read), its length and all its bytes.
-fn report_line(ms: Option<u32>, reports: u32, since: Option<u32>, bytes: &[u8]) -> String {
+/// read, with their rate), its length and all its bytes.
+fn report_line(ms: Option<u32>, reports: u32, since: Option<u32>, rate: Option<f64>, bytes: &[u8]) -> String {
     let time = ms.map_or_else(|| " ".repeat(11), time_text);
-    let new = since.map_or(String::new(), |s| format!(", +{}", reports.wrapping_sub(s)));
+    let mut new = since.map_or(String::new(), |s| format!(", +{}", reports.wrapping_sub(s)));
+    if let Some(r) = rate {
+        new += &format!(" ({r:.0}/s)");
+    }
     format!("{time} report #{reports}{new}, {} bytes: {}", bytes.len(), hex(bytes))
 }

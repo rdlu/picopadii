@@ -57,6 +57,28 @@ fn send_replies() {
     assert_eq!(send_line(&r), "   61.250 s send: sent, after 3 NAKs");
     let Reply::HostSend(r) = reply("26-host-send-no-device.rep.cbor") else { panic!() };
     assert_eq!(send_line(&r), "    1.200 s send: no-device");
+    // The long-packet fix (2026-11-07): each kind of try apart.
+    let r = pad_proto::host::HostSendReply {
+        result: Some(pad_proto::host::HostSendResult::NoAnswer),
+        time_ms: 2_000,
+        naks: 1,
+        no_answers: 10,
+        bad_handshakes: 1,
+        bad_pid: Some(0x2D),
+    };
+    assert_eq!(
+        send_line(&r),
+        "    2.000 s send: no-answer, after 1 NAK, 10 no answers, 1 bad handshake, last bad PID 2d"
+    );
+}
+
+/// `--watch`: the reports each second, on the pad's clock.
+#[test]
+fn report_rates() {
+    use padctl::host::report_rate;
+    assert_eq!(report_rate(Some(1_000), 10, Some(1_200), 35), Some(125.0));
+    assert_eq!(report_rate(None, 10, Some(1_200), 35), None);
+    assert_eq!(report_rate(Some(1_200), 10, Some(1_200), 10), None);
 }
 
 /// The bytes of `padctl host send`: the forms of the round's messages.
@@ -118,13 +140,19 @@ fn watch_changes() {
     assert_eq!(lines[0], "   70.000 s send: nak-timeout");
     assert_eq!(lines[1], "   70.500 s detach 045e:028e");
     assert_eq!(lines[2], "failure: stall (failed tries since the boot: 2)");
-    assert!(lines[3].starts_with("   70.100 s report #1259, +25, 64 bytes: 30 00"), "{}", lines[3]);
+    assert!(lines[3].starts_with("   70.100 s report #1259, +25 (5/s), 64 bytes: 30 00"), "{}", lines[3]);
     assert!(lines[3].ends_with(" 00 ab"), "{}", lines[3]);
     assert_eq!(lines.len(), 4);
     // More new events than the log keeps.
     let mut many = now.clone();
     many.events += 20;
     assert!(changes(Some(&now), &many)[0].starts_with("(13 events not seen"), "{:?}", changes(Some(&now), &many));
+    // Dropped IN packets (2026-11-07): a line in the watch and in `show`.
+    let mut drops = now.clone();
+    drops.in_bad_crc = 3;
+    drops.in_toggle_drops = 1;
+    assert_eq!(changes(Some(&now), &drops), ["IN dropped: +3 with a bad CRC, +1 of the wrong toggle"]);
+    assert!(show(&drops).contains("IN dropped:  3 with a bad CRC, 1 of the wrong toggle (since the boot)\n"));
 }
 
 #[test]

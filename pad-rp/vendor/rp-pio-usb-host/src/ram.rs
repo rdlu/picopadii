@@ -32,6 +32,37 @@ fn timer() -> pac::timer::Timer {
     pac::TIMER0
 }
 
+/// picopadii patch (2026-11-07, the long-packet fix): turns this core's
+/// interrupts off and returns the earlier PRIMASK for [`irq_restore`].
+///
+/// Only this core: no spinlock, so the other core never waits (the
+/// `critical_section` of embassy-rp also takes hardware spinlock 31, which
+/// the other core uses too). Inline assembly, so that a RAM function stays in
+/// RAM. The asm has no `nomem`: it is also a compiler barrier.
+#[cfg(target_arch = "arm")]
+#[inline(always)]
+pub(crate) fn irq_save() -> u32 {
+    let primask: u32;
+    // SAFETY: reads PRIMASK and sets it; no memory or stack effect.
+    unsafe {
+        core::arch::asm!("mrs {}, PRIMASK", "cpsid i", out(reg) primask, options(nostack, preserves_flags));
+    }
+    primask
+}
+
+/// picopadii patch: turns this core's interrupts on again if they were on
+/// before the [`irq_save`] that gave `primask`.
+#[cfg(target_arch = "arm")]
+#[inline(always)]
+pub(crate) fn irq_restore(primask: u32) {
+    if primask & 1 == 0 {
+        // SAFETY: the interrupts were on at the matching irq_save.
+        unsafe {
+            core::arch::asm!("cpsie i", options(nostack, preserves_flags));
+        }
+    }
+}
+
 /// RAM-only replacement for `StateMachine::set_enable(true)`.
 #[inline(always)]
 pub(crate) fn pio_sm_enable<PIO: UsbPioInstance, const SM: usize>() {

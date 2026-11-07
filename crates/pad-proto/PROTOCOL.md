@@ -215,7 +215,11 @@ Notes on the requests:
   first interrupt OUT endpoint of the interface whose reports the pad
   reads. The pad does not look at the bytes. It tries again after each
   NAK, at the endpoint's `bInterval`, for about 100 ms; then the result
-  is `nak-timeout`. The reply comes when the send ends. A build with the
+  is `nak-timeout`. The reply comes when the send ends. Since 2026-11-07
+  (the long-packet fix) the reply counts the NAKs, the tries with no
+  answer and the bad handshakes apart (fields 3 to 5), and the last
+  try's answer picks the result: `nak-timeout`, `no-answer` or
+  `bad-handshake`. A build with the
   host port lists the capability; a build without it answers `500`. The
   record (fields 24 to 28) has the endpoint, the time of the last report,
   and a log of the last 8 events: attach, enumerated, detach, the first
@@ -419,6 +423,8 @@ device since the boot, or the enumeration stopped before it.
 | 26 | `sends` | `u32` | The sends that went on the bus since the boot. |
 | 27 | `events` | `u32` | The events since the boot. The last event in `log` has this number, so a host sees which events are new. |
 | 28 | `log` | `[HostEvent]` | The last 8 events, the oldest first. |
+| 29 | `in_bad_crc` | `u32` | The IN DATA packets with a bad CRC16 since the boot: not ACKed, so the device sends them again (2026-11-07). |
+| 30 | `in_toggle_drops` | `u32` | The IN DATA packets of the wrong data toggle since the boot: ACKed and dropped as a repeat (2026-11-07). |
 
 ### HostEvent
 
@@ -481,7 +487,10 @@ An open code. A code is never used again.
 |---|---|---|---|
 | 0 | `result` | host-send-result | What the send did. |
 | 1 | `time_ms` | `u32` | When the send ended, in ms since the boot (the clock of the record's log). |
-| 2 | `naks` | `u16` | The tries that the device did not take: a NAK or no answer. |
+| 2 | `naks` | `u16` | The tries that the device answered with a NAK. Before 2026-11-07 (the long-packet fix) also the tries with no answer. |
+| 3 | `no_answers` | `u16` | The tries with no answer: no handshake came back (2026-11-07). |
+| 4 | `bad_handshakes` | `u16` | The tries whose answer was not an ACK, a NAK or a STALL (2026-11-07). |
+| 5 | `bad_pid` | `u8` | The PID byte of the last bad handshake; 0: the packet had none. Not set: no bad handshake. |
 
 ### Host send results
 
@@ -493,10 +502,12 @@ An open code. A code is never used again.
 | 1 | `no-device` | No device that the pad reads reports from: none attached, not enumerated yet, or its polls stopped. |
 | 2 | `no-out-endpoint` | The interface has no interrupt OUT endpoint. |
 | 3 | `busy` | Another send is not done yet. |
-| 4 | `nak-timeout` | The device did not take the bytes in about 100 ms. |
+| 4 | `nak-timeout` | The device did not take the bytes in about 100 ms; the last try got a NAK. |
 | 5 | `stall` | The device stalled the endpoint. |
 | 6 | `too-large` | More bytes than the endpoint's `wMaxPacketSize`. |
 | 7 | `failed` | Any other failure: a bad packet, a detach during the send, or an error of the USB host stack. |
+| 8 | `no-answer` | The device did not take the bytes in about 100 ms; the last try got no answer (2026-11-07). |
+| 9 | `bad-handshake` | The device did not take the bytes in about 100 ms; the last try got a packet that is not a handshake (2026-11-07). |
 
 ## Done
 

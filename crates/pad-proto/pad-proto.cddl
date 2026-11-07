@@ -413,11 +413,14 @@ host-port-reply-body = {
   26: u32,                    ; sends: since the boot
   27: u32,                    ; events: since the boot
   28: [0*8 host-event],       ; log: the last events, the oldest first
+  29: u32,                    ; in_bad_crc: since the boot (2026-11-07)
+  30: u32,                    ; in_toggle_drops: since the boot
   extra
 }
 ; The send (2026-11-07). The result and the event kind are open codes.
 host-send-result = &(sent: 0, no-device: 1, no-out-endpoint: 2, busy: 3,
-                     nak-timeout: 4, stall: 5, too-large: 6, failed: 7)
+                     nak-timeout: 4, stall: 5, too-large: 6, failed: 7,
+                     no-answer: 8, bad-handshake: 9)
 host-event-kind = &(attach: 0, enumerated: 1, detach: 2, first-report: 3,
                     send: 4)
 host-event = {
@@ -435,7 +438,10 @@ host-send-body = {
 host-send-reply-body = {
   0: host-send-result,        ; result
   1: u32,                     ; time_ms: when the send ended
-  2: u16,                     ; naks: the tries the device did not take
+  2: u16,                     ; naks: the tries the device NAKed
+  3: u16,                     ; no_answers: no handshake (2026-11-07)
+  4: u16,                     ; bad_handshakes: not ACK, NAK or STALL
+  ? 5: u8,                    ; bad_pid: of the last bad handshake
   extra
 }
 

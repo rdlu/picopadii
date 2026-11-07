@@ -19,6 +19,7 @@
 //! transaction with no retry, for the same caller-side waits.
 
 use crate::bus::{Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, Stage};
+pub use crate::bus::Handshake;
 use crate::pio_instance::UsbPioInstance;
 use core::marker::PhantomData;
 use core::sync::atomic::Ordering;
@@ -36,6 +37,13 @@ use embassy_usb_driver::host::{
 use embassy_usb_driver::{EndpointInfo, EndpointType};
 
 const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
+
+/// picopadii patch (2026-11-07, the long-packet fix): the IN DATA packets
+/// that the host dropped since the boot: (a bad CRC16, the wrong data
+/// toggle).
+pub fn in_drops() -> (u32, u32) {
+    (crate::bus::IN_BAD_CRC.load(Ordering::Relaxed), crate::bus::IN_TOGGLE_DROPS.load(Ordering::Relaxed))
+}
 
 /// picopadii patch: what one call of [`Bus::frame_interrupt`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,20 +236,16 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
     }
 
     /// picopadii patch (2026-11-07, the send): one OUT transaction of an
-    /// interrupt or bulk endpoint, with no retry. `Ok(true)`: the device took
-    /// the packet (an ACK; the data toggle moves on). `Ok(false)`: a NAK or no
-    /// answer; the next try sends the same toggle. The caller waits before the
-    /// next try (its own timer), as for [`Self::poll_in`].
-    pub async fn send_out(&mut self, data: &[u8]) -> Result<bool, PipeError>
+    /// interrupt or bulk endpoint, with no retry. The device's [`Handshake`]
+    /// (the long-packet fix: was `Ok(true)` for an ACK, `Ok(false)` for all
+    /// else). After an ACK the data toggle moves on; after anything else the
+    /// next try sends the same toggle. The caller waits before the next try
+    /// (its own timer), as for [`Self::poll_in`].
+    pub async fn send_out(&mut self, data: &[u8]) -> Result<Handshake, PipeError>
     where
         D: pipe::IsOut,
     {
-        let res = self.shared.lock().await.request_out(self.addr, self.ep, data, &mut self.toggle_data1);
-        match res {
-            Ok(()) => Ok(true),
-            Err(PipeError::Timeout) => Ok(false),
-            Err(e) => Err(e),
-        }
+        self.shared.lock().await.send_out_once(self.addr, self.ep, data, &mut self.toggle_data1)
     }
 
     /// Send one OUT packet, retrying NAK/no-response until cancellation.

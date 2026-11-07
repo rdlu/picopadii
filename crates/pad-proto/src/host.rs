@@ -295,6 +295,16 @@ pub struct HostPortReply {
     #[n(28)]
     #[cbor(default)]
     pub log: List<HostEvent, MAX_HOST_EVENTS>,
+    /// The IN DATA packets with a bad CRC16 since the boot: not ACKed, so
+    /// the device sends them again (2026-11-07, the long-packet fix).
+    #[n(29)]
+    #[cbor(default)]
+    pub in_bad_crc: u32,
+    /// The IN DATA packets of the wrong data toggle since the boot: ACKed and
+    /// dropped as a repeat (USB 2.0 §8.6.4; 2026-11-07).
+    #[n(30)]
+    #[cbor(default)]
+    pub in_toggle_drops: u32,
 }
 
 impl HostPortReply {
@@ -330,6 +340,8 @@ impl HostPortReply {
             sends: 0,
             events: 0,
             log: List::new(),
+            in_bad_crc: 0,
+            in_toggle_drops: 0,
         }
     }
 }
@@ -365,8 +377,9 @@ pub enum HostSendResult {
     /// Another send is not done yet.
     #[n(3)]
     Busy,
-    /// The device did not take the bytes in time: a NAK or no answer to
-    /// each try.
+    /// The device did not take the bytes in time; the last try got a NAK
+    /// (the device was busy). Since 2026-11-07 (the long-packet fix) a try
+    /// with no answer or a bad handshake has its own result.
     #[n(4)]
     NakTimeout,
     /// The device stalled the endpoint.
@@ -379,10 +392,19 @@ pub enum HostSendResult {
     /// error of the USB host stack.
     #[n(7)]
     Failed,
+    /// The device did not take the bytes in time; the last try got no
+    /// answer: no handshake came back (2026-11-07). A device that receives
+    /// a bad DATA packet does not answer (USB 2.0 §8.5.2).
+    #[n(8)]
+    NoAnswer,
+    /// The device did not take the bytes in time; the last try got a
+    /// packet that is not an ACK, a NAK or a STALL (2026-11-07).
+    #[n(9)]
+    BadHandshake,
 }
 
 impl HostSendResult {
-    pub const ALL: [HostSendResult; 8] = [
+    pub const ALL: [HostSendResult; 10] = [
         Self::Sent,
         Self::NoDevice,
         Self::NoOutEndpoint,
@@ -391,6 +413,8 @@ impl HostSendResult {
         Self::Stall,
         Self::TooLarge,
         Self::Failed,
+        Self::NoAnswer,
+        Self::BadHandshake,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -403,6 +427,8 @@ impl HostSendResult {
             Self::Stall => "stall",
             Self::TooLarge => "too-large",
             Self::Failed => "failed",
+            Self::NoAnswer => "no-answer",
+            Self::BadHandshake => "bad-handshake",
         }
     }
 }
@@ -418,10 +444,22 @@ pub struct HostSendReply {
     /// When the send ended, in ms since the boot (the record's clock).
     #[n(1)]
     pub time_ms: u32,
-    /// The tries that the device did not take (a NAK or no answer).
+    /// The tries that the device answered with a NAK. Before 2026-11-07
+    /// (the long-packet fix) it also counted the tries with no answer.
     #[n(2)]
     #[cbor(default)]
     pub naks: u16,
+    /// The tries with no answer: no handshake came back (2026-11-07).
+    #[n(3)]
+    #[cbor(default)]
+    pub no_answers: u16,
+    /// The tries whose answer was not an ACK, a NAK or a STALL (2026-11-07).
+    #[n(4)]
+    #[cbor(default)]
+    pub bad_handshakes: u16,
+    /// The PID byte of the last bad handshake (0: the packet had none).
+    #[n(5)]
+    pub bad_pid: Option<u8>,
 }
 
 /// What an event of the log is: an open code. A code is never used again.

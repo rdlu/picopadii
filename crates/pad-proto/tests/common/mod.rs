@@ -849,6 +849,7 @@ pub fn samples() -> Vec<Sample> {
                         ..HostEvent::default()
                     },
                 ]),
+                ..HostPortReply::default()
             }),
         ),
         rep(
@@ -870,11 +871,21 @@ pub fn samples() -> Vec<Sample> {
         req("host-send", Request::HostSend(HostSend { bytes: &[0x80, 0x02] })),
         rep(
             "host-send",
-            Reply::HostSend(HostSendReply { result: Some(HostSendResult::Sent), time_ms: 61_250, naks: 3 }),
+            Reply::HostSend(HostSendReply {
+                result: Some(HostSendResult::Sent),
+                time_ms: 61_250,
+                naks: 3,
+                ..Default::default()
+            }),
         ),
         rep(
             "host-send-no-device",
-            Reply::HostSend(HostSendReply { result: Some(HostSendResult::NoDevice), time_ms: 1_200, naks: 0 }),
+            Reply::HostSend(HostSendReply {
+                result: Some(HostSendResult::NoDevice),
+                time_ms: 1_200,
+                naks: 0,
+                ..Default::default()
+            }),
         ),
     ]);
     v.push(Sample { name: "model-data-s16.cbor".into(), rule: Rule::ModelData, bytes: model.to_vec() });

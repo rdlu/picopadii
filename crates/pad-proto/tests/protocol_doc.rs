@@ -343,6 +343,8 @@ fn host_port_reply() {
         sends: 0,
         events: 0,
         log: pad_proto::List::new(),
+        in_bad_crc: 0,
+        in_toggle_drops: 0,
     };
     assert_eq!(index_names("## HostPortReply"), fields(&full));
     assert_eq!(index_names("### HostInterface"), fields(&HostInterface::default()));
@@ -358,7 +360,14 @@ fn host_port_reply() {
 
 #[test]
 fn host_send_reply() {
-    let full = HostSendReply { result: Some(HostSendResult::Sent), time_ms: 0, naks: 0 };
+    let full = HostSendReply {
+        result: Some(HostSendResult::Sent),
+        time_ms: 0,
+        naks: 0,
+        no_answers: 0,
+        bad_handshakes: 0,
+        bad_pid: Some(0),
+    };
     assert_eq!(index_names("## HostSendReply"), fields(&full));
 }
 

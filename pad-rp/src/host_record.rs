@@ -304,8 +304,9 @@ impl Tries {
     }
 }
 
-/// The send's time window (2026-11-07): the tries after a NAK end after
-/// about this many µs. Then the result is `nak-timeout`.
+/// The send's time window (2026-11-07): the tries after a NAK (or no
+/// answer, or a bad handshake) end after about this many µs. Then the
+/// result is `nak-timeout`, `no-answer` or `bad-handshake` ([`SendTally`]).
 pub const SEND_WINDOW_US: u32 = 100_000;
 
 /// The tries of one send on an OUT endpoint with this `bInterval`: one
@@ -314,6 +315,75 @@ pub const SEND_WINDOW_US: u32 = 100_000;
 pub const fn send_tries(interval: u8) -> u32 {
     let n = SEND_WINDOW_US / poll_wait_us(interval);
     if n == 0 { 1 } else { n }
+}
+
+/// The answer of one send try that the device did not take (2026-11-07,
+/// the long-packet fix). An ACK ends the send; a STALL fails it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TryAnswer {
+    /// A NAK: the device is busy.
+    Nak,
+    /// No handshake came back.
+    NoAnswer,
+    /// A packet that is not a handshake: its PID byte (0: none).
+    Bad(u8),
+}
+
+/// The tries of one send that the device did not take, by their answer
+/// (2026-11-07, the long-packet fix). The last answer picks the result
+/// when the tries end: `nak-timeout`, `no-answer` or `bad-handshake`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct SendTally {
+    naks: u16,
+    no_answers: u16,
+    bad_handshakes: u16,
+    bad_pid: Option<u8>,
+    last: Option<TryAnswer>,
+}
+
+impl SendTally {
+    pub const fn new() -> Self {
+        Self { naks: 0, no_answers: 0, bad_handshakes: 0, bad_pid: None, last: None }
+    }
+
+    /// One more try that the device did not take.
+    pub fn add(&mut self, a: TryAnswer) {
+        match a {
+            TryAnswer::Nak => self.naks = self.naks.saturating_add(1),
+            TryAnswer::NoAnswer => self.no_answers = self.no_answers.saturating_add(1),
+            TryAnswer::Bad(pid) => {
+                self.bad_handshakes = self.bad_handshakes.saturating_add(1);
+                self.bad_pid = Some(pid);
+            }
+        }
+        self.last = Some(a);
+    }
+
+    /// The tries so far that the device did not take.
+    pub fn tries(&self) -> u32 {
+        u32::from(self.naks) + u32::from(self.no_answers) + u32::from(self.bad_handshakes)
+    }
+
+    /// The result when the tries end with no ACK: from the last answer.
+    pub fn timeout(&self) -> HostSendResult {
+        match self.last {
+            Some(TryAnswer::Nak) | None => HostSendResult::NakTimeout,
+            Some(TryAnswer::NoAnswer) => HostSendResult::NoAnswer,
+            Some(TryAnswer::Bad(_)) => HostSendResult::BadHandshake,
+        }
+    }
+
+    /// The reply with `result` at `time_ms`, with the counts.
+    pub fn reply(&self, result: HostSendResult, time_ms: u32) -> HostSendReply {
+        HostSendReply {
+            result: Some(result),
+            time_ms,
+            naks: self.naks,
+            no_answers: self.no_answers,
+            bad_handshakes: self.bad_handshakes,
+            bad_pid: self.bad_pid,
+        }
+    }
 }
 
 /// Where a send is between the config service and the host task.
@@ -372,13 +442,13 @@ impl SendBox {
             SendState::Sending => HostSendResult::Failed,
             SendState::Idle | SendState::Done(_) => return,
         };
-        self.state = SendState::Done(HostSendReply { result: Some(result), time_ms, naks: 0 });
+        self.state = SendState::Done(SendTally::new().reply(result, time_ms));
     }
 
     /// The config service gives `bytes` at `time_ms`. `Err`: the reply at
     /// once, with nothing sent.
     pub fn submit(&mut self, bytes: &[u8], time_ms: u32) -> Result<(), HostSendReply> {
-        let refuse = |r| Err(HostSendReply { result: Some(r), time_ms, naks: 0 });
+        let refuse = |r| Err(SendTally::new().reply(r, time_ms));
         let max = match self.out {
             None => return refuse(HostSendResult::NoDevice),
             Some(None) => return refuse(HostSendResult::NoOutEndpoint),

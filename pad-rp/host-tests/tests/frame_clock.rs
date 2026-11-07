@@ -122,6 +122,27 @@ struct Core1 {
     /// time). Sorted by `from`. A hold starts at the first thread step at
     /// or after `from`.
     holds: Vec<(u64, u64)>,
+    /// The long-packet fix (2026-11-07): the last `masked_us` of each hold
+    /// run with core 1's interrupts off (one transaction); a pended
+    /// interrupt waits for their end. 0: none.
+    masked_us: u64,
+    /// Before the masked part, the hold starts the next frame if it is
+    /// `guard_us` or less away (the driver's frame guard, 100 µs at full
+    /// speed): it waits for the frame's time and starts it. 0: no guard.
+    guard_us: u64,
+}
+
+impl Core1 {
+    /// No masked part and no guard (the models of steps 2 and 2b).
+    const NO_MASK: Core1 = Core1 {
+        rule: step2b_rule,
+        start_at_release: true,
+        entry_us: 4,
+        after_us: 6,
+        holds: Vec::new(),
+        masked_us: 0,
+        guard_us: 0,
+    };
 }
 
 /// What the model saw.
@@ -134,6 +155,10 @@ struct Seen {
     /// The longest time between two frame starts.
     longest_gap_us: u64,
     frames: u64,
+    /// The latest frame start after its time on the grid.
+    latest_frame_us: u64,
+    /// The longest wait of a pended interrupt for the end of a masked part.
+    longest_mask_wait_us: u64,
 }
 
 /// The timer's low word at the model's start: it wraps after 5 ms.
@@ -157,6 +182,8 @@ impl Core1 {
         let mut hold_ix = 0usize;
         let mut starve_from: Option<u64> = None;
         let mut runs: std::collections::VecDeque<u64> = Default::default();
+        // When the interrupt was pended.
+        let mut pended_at = 0u64;
 
         let mut start_frame = |at: u64, next_frame: &mut u32, seen: &mut Seen| {
             if let Some(l) = last_frame {
@@ -164,14 +191,19 @@ impl Core1 {
             }
             last_frame = Some(at);
             seen.frames += 1;
+            let late = low(at).wrapping_sub(*next_frame) as i32;
+            seen.latest_frame_us = seen.latest_frame_us.max(late.max(0) as u64);
             let missed = low(at).wrapping_sub(*next_frame) / FRAME_US;
             *next_frame = next_frame.wrapping_add((missed + 1) * FRAME_US);
         };
 
         while t < end_us {
-            if pending {
+            // Inside a hold's masked part the interrupt waits.
+            let masked = holding.is_some_and(|left| left <= self.masked_us);
+            if pending && !masked {
                 // One run of the interrupt; thread mode gets nothing.
                 pending = false;
+                seen.longest_mask_wait_us = seen.longest_mask_wait_us.max(t - pended_at);
                 starve_from.get_or_insert(t);
                 runs.push_back(t);
                 while runs.front().is_some_and(|&r| r + 1000 <= t) {
@@ -193,6 +225,7 @@ impl Core1 {
                 if (at.wrapping_sub(low(t)) as i32) <= 0 {
                     // `arm`: the time has passed, pend at once (a tail-chain).
                     pending = true;
+                    pended_at = t;
                     alarm = None;
                 } else {
                     alarm = Some(at);
@@ -204,7 +237,30 @@ impl Core1 {
                 seen.longest_starve_us = seen.longest_starve_us.max(t - from);
             }
             match holding {
-                Some(left) if left > 1 => holding = Some(left - 1),
+                Some(left) if left > 1 => {
+                    if self.guard_us > 0 && left - 1 == self.masked_us {
+                        // The frame guard: start a near frame first.
+                        let until = next_frame.wrapping_sub(low(t)) as i32;
+                        if until <= self.guard_us as i32 {
+                            let wait = until.max(0) as u64;
+                            if let Some(a) = alarm
+                                && (1..=wait as i32).contains(&(a.wrapping_sub(low(t)) as i32))
+                            {
+                                pending = true;
+                                pended_at = t + u64::from(a.wrapping_sub(low(t)));
+                                alarm = None;
+                            }
+                            t += wait;
+                            start_frame(t, &mut next_frame, &mut seen);
+                            // Simpler than the pad: on the pad the interrupt
+                            // runs during the guard's wait (it finds the bus
+                            // held). Here it waits; only its wait for the
+                            // masked part counts.
+                            pended_at = pended_at.max(t);
+                        }
+                    }
+                    holding = Some(left - 1);
+                }
                 Some(_) => {
                     holding = None;
                     if self.start_at_release && (next_frame.wrapping_sub(low(t)) as i32) <= 0 {
@@ -223,6 +279,7 @@ impl Core1 {
             t += 1;
             if alarm == Some(low(t)) {
                 pending = true;
+                pended_at = t;
                 alarm = None;
             }
         }
@@ -244,7 +301,14 @@ fn the_stall_script() -> Vec<(u64, u64)> {
 /// at 5.97 ms. The stall watch fires 2 s later (the round's records).
 #[test]
 fn the_step_2_rule_stops_thread_mode() {
-    let core = Core1 { rule: step2_rule, start_at_release: false, entry_us: 4, after_us: 6, holds: the_stall_script() };
+    let core = Core1 {
+        rule: step2_rule,
+        start_at_release: false,
+        entry_us: 4,
+        after_us: 6,
+        holds: the_stall_script(),
+        ..Core1::NO_MASK
+    };
     let seen = core.run(2_500_000);
     assert!(seen.longest_starve_us > 2_000_000, "{seen:?}");
 }
@@ -253,7 +317,14 @@ fn the_step_2_rule_stops_thread_mode() {
 /// frames go on.
 #[test]
 fn the_step_2b_rule_keeps_thread_mode() {
-    let core = Core1 { rule: step2b_rule, start_at_release: true, entry_us: 4, after_us: 6, holds: the_stall_script() };
+    let core = Core1 {
+        rule: step2b_rule,
+        start_at_release: true,
+        entry_us: 4,
+        after_us: 6,
+        holds: the_stall_script(),
+        ..Core1::NO_MASK
+    };
     let seen = core.run(100_000);
     assert!(seen.longest_starve_us <= 60, "{seen:?}");
     assert!(seen.longest_gap_us <= 1100, "{seen:?}");
@@ -281,7 +352,7 @@ fn the_step_2b_rule_with_many_holds() {
             holds.push((t, work));
             t += work + 200 + rand(1100);
         }
-        let core = Core1 { rule: step2b_rule, start_at_release: true, entry_us, after_us, holds };
+        let core = Core1 { rule: step2b_rule, start_at_release: true, entry_us, after_us, holds, ..Core1::NO_MASK };
         let seen = core.run(3_000_000);
         let one_run = entry_us + after_us + u64::from(LEAD_US);
         assert!(seen.longest_starve_us <= one_run + 5, "{entry_us} {after_us}: {seen:?}");
@@ -289,5 +360,41 @@ fn the_step_2b_rule_with_many_holds() {
         // The longest hold (120 µs of work, with the interrupt's runs in it).
         assert!(seen.longest_gap_us <= 1000 + 200, "{entry_us} {after_us}: {seen:?}");
         assert!(seen.frames >= 2990, "{entry_us} {after_us}: {seen:?}");
+    }
+}
+
+/// The long-packet fix (2026-11-07): each transaction runs with core 1's
+/// interrupts off, after the frame guard. A send's hold: up to about 45 µs
+/// to encode a 64-byte packet (interrupts on), the guard (100 µs), then
+/// the transaction, at most about 65 µs with the interrupts off. For 3 s
+/// at all offsets to the frames: no frame starts late by more than a
+/// hold's unmasked part and two runs of the interrupt, the frames go on,
+/// and a pended interrupt never waits longer than one masked part.
+#[test]
+fn masked_transactions_keep_the_frames() {
+    for (entry_us, after_us) in [(2, 2), (4, 6), (10, 10)] {
+        for masked_us in [15, 40, 65] {
+            let mut holds = Vec::new();
+            let mut x = 777u64;
+            let mut rand = |m: u64| {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (x >> 33) % m
+            };
+            let mut t = 0u64;
+            while t < 3_000_000 {
+                let work = masked_us + [1, 10, 45][rand(3) as usize];
+                holds.push((t, work));
+                t += work + 150 + rand(1100);
+            }
+            let core = Core1 { entry_us, after_us, holds, masked_us, guard_us: 100, ..Core1::NO_MASK };
+            let seen = core.run(3_000_000);
+            let one_run = entry_us + after_us + u64::from(LEAD_US);
+            let label = format!("{entry_us} {after_us} {masked_us}: {seen:?}");
+            assert!(seen.frames >= 2990, "{label}");
+            assert!(seen.latest_frame_us <= 45 + 2 * one_run, "{label}");
+            assert!(seen.longest_gap_us <= 1000 + 45 + 2 * one_run, "{label}");
+            assert!(seen.longest_mask_wait_us <= masked_us + 1, "{label}");
+            assert!(seen.longest_starve_us <= one_run + 5, "{label}");
+        }
     }
 }

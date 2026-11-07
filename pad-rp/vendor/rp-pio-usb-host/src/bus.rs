@@ -45,6 +45,21 @@ const LS_FRAME_GUARD_US: u32 = 200;
 /// picopadii host port): a second bus would share this value.
 pub(crate) static NEXT_FRAME_US: AtomicU32 = AtomicU32::new(0);
 
+/// picopadii patch (2026-11-07, the long-packet fix): the IN DATA packets
+/// of [`Bus::in_once`] that the host dropped since the boot: a bad CRC16 (not
+/// ACKed: the device sends it again), and a DATA PID of the wrong toggle
+/// (ACKed and dropped: a repeat, USB 2.0 §8.6.4). A diagnosis for a device
+/// whose reports do not come. One bus per firmware, as [`NEXT_FRAME_US`].
+pub(crate) static IN_BAD_CRC: AtomicU32 = AtomicU32::new(0);
+/// See [`IN_BAD_CRC`].
+pub(crate) static IN_TOGGLE_DROPS: AtomicU32 = AtomicU32::new(0);
+
+/// Adds 1 to a counter. A load and a store, as the RP2040 has no atomic
+/// add: the holder of the bus lock is the only writer.
+fn bump(c: &AtomicU32) {
+    c.store(c.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
+}
+
 /// Debounce counter
 ///
 /// A device has to be plugged in for at least this many frames (1 ms each) before we
@@ -152,6 +167,22 @@ enum InReply {
     },
     /// Any other non-terminal response.
     Other,
+}
+
+/// picopadii patch (2026-11-07, the long-packet fix): the device's answer
+/// to an OUT or SETUP transaction (a STALL is `Err(PipeError::Stall)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handshake {
+    /// The device took the DATA packet.
+    Ack,
+    /// The device is busy: a NAK handshake.
+    Nak,
+    /// No packet came back in the receive window: the device saw no valid
+    /// transaction (for example a bad DATA packet), or is gone.
+    NoAnswer,
+    /// A packet came back, but not an ACK, NAK or STALL handshake: the
+    /// byte where its PID should be (0 if the packet had no second byte).
+    Bad(u8),
 }
 
 /// Physical USB bus, implemented with a PIO block and two GPIO pins.
@@ -434,13 +465,32 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
 
     /// Send an IN token, catch the device reply, and ACK valid DATA before returning.
     ///
-    /// This spans the TX→RX turnaround (`transmit_for_reply` returns with RX armed, then
+    /// This spans the TX→RX turnaround (`transmit_for_reply_inner` returns with RX armed, then
     /// `receive_data_and_ack` pre-stages/fires the host ACK), so keep the wrapper itself in
     /// RAM as well as the transmit/receive helpers it calls.
     #[unsafe(link_section = ".data.ram_func")]
     #[inline(never)]
     fn in_reply(&mut self, in_tok: &[u32], pkt: &mut [u8]) -> Result<InReply, PipeError> {
-        self.transmit_for_reply(in_tok, None);
+        // picopadii patch: no frame start inside the transaction, and no
+        // interrupt of this core in it (the long-packet fix).
+        self.frame_guard();
+        let primask = crate::ram::irq_save();
+        let reply = self.in_reply_masked(in_tok, pkt);
+        crate::ram::irq_restore(primask);
+        reply
+    }
+
+    /// The body of [`Self::in_reply`], with this core's interrupts off.
+    ///
+    /// picopadii patch (2026-11-07, the long-packet fix): the whole IN
+    /// transaction (the token, the device's DATA packet of up to about 54 µs,
+    /// the ACK) runs with this core's interrupts off, at most about 70 µs.
+    /// The RX FIFO holds 8 bytes (about 5 µs on the wire); a longer interrupt
+    /// lost bytes of a long packet, and one at its EOP lost the ACK. The frame
+    /// guard before it keeps the frame interrupt away (100 µs).
+    #[inline(always)]
+    fn in_reply_masked(&mut self, in_tok: &[u32], pkt: &mut [u8]) -> Result<InReply, PipeError> {
+        self.transmit_for_reply_inner(in_tok);
         let (n, status, ack_sent) = self.receive_data_and_ack(pkt);
         if status == RxPacketStatus::Overflow {
             return Err(PipeError::Babble);
@@ -469,50 +519,48 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         }
     }
 
-    /// Transmit one or two packets, then arm RX for the device reply.
+    /// Transmit one symbol stream, then arm RX for the device reply.
     ///
-    /// Used for token-only IN transactions and token+DATA OUT/SETUP transactions.
-    #[unsafe(link_section = ".data.ram_func")]
-    #[inline(never)]
-    pub(crate) fn transmit_for_reply(&mut self, first: &[u32], second: Option<&[u32]>) {
-        self.transmit_for_reply_inner(first, second);
-    }
-
-    /// Shared RAM-inlined body for [`transmit_for_reply`](Self::transmit_for_reply)
-    /// and [`transmit_and_check_ack`](Self::transmit_and_check_ack).
+    /// picopadii patch (2026-11-07, the long-packet fix): one stream (was a
+    /// first and an optional second packet): a token alone, or a token and
+    /// its DATA packet ([`crate::encoding::build_token_data`]). The callers
+    /// run the frame guard first and turn this core's interrupts off.
     #[inline(always)]
-    fn transmit_for_reply_inner(&mut self, first: &[u32], second: Option<&[u32]>) {
-        // picopadii patch: no frame start inside the transaction.
-        self.frame_guard();
+    fn transmit_for_reply_inner(&mut self, words: &[u32]) {
         self.rx.prepare_for_receive();
-        self.tx.transmit(first);
-        if let Some(second) = second {
-            self.tx.transmit(second);
-        }
+        self.tx.transmit(words);
         self.rx.start_receive();
     }
 
-    /// Transmit a token or token+DATA pair and interpret the device handshake.
+    /// Transmit a token and its DATA packet as one stream, and read the
+    /// device handshake.
     ///
-    /// Returns `Ok(true)` for ACK, `Ok(false)` for no reply/NAK/other non-ACK
-    /// response, and `Err(PipeError::Stall)` for STALL.
+    /// picopadii patch (2026-11-07, the long-packet fix): returns the
+    /// [`Handshake`] (was `Ok(true)` for an ACK and `Ok(false)` for all
+    /// else), so that a caller can tell a NAK from no answer. `Err(Stall)`
+    /// for a STALL. The frame guard runs first (no frame start inside the
+    /// transaction); then the whole transaction runs with this core's
+    /// interrupts off: the feed of the TX FIFO and the catch of the
+    /// handshake, which comes 2 to 7.5 bit times after the EOP. At most
+    /// about 65 µs at full speed.
     #[unsafe(link_section = ".data.ram_func")]
     #[inline(never)]
-    pub(crate) fn transmit_and_check_ack(
-        &mut self,
-        first: &[u32],
-        second: Option<&[u32]>,
-    ) -> Result<bool, PipeError> {
-        self.transmit_for_reply_inner(first, second);
+    pub(crate) fn transmit_and_handshake(&mut self, words: &[u32]) -> Result<Handshake, PipeError> {
+        self.frame_guard();
+        let primask = crate::ram::irq_save();
+        self.transmit_for_reply_inner(words);
         let mut hbuf = [0u8; 8];
         let (hlen, _) = self.rx.receive(&mut hbuf);
-        if hlen < 2 {
-            return Ok(false);
-        }
-        match hbuf[1] {
-            crate::pid::USB_PID_ACK => Ok(true),
-            crate::pid::USB_PID_STALL => Err(PipeError::Stall),
-            _ => Ok(false),
+        crate::ram::irq_restore(primask);
+        match hlen {
+            0 => Ok(Handshake::NoAnswer),
+            1 => Ok(Handshake::Bad(0)),
+            _ => match hbuf[1] {
+                crate::pid::USB_PID_ACK => Ok(Handshake::Ack),
+                crate::pid::USB_PID_NAK => Ok(Handshake::Nak),
+                crate::pid::USB_PID_STALL => Err(PipeError::Stall),
+                other => Ok(Handshake::Bad(other)),
+            },
         }
     }
 
@@ -563,6 +611,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             } => {
                 let is_data1 = pid == crate::pid::USB_PID_DATA1;
                 if is_data1 != expect_data1 {
+                    bump(&IN_TOGGLE_DROPS);
                     return Ok(None);
                 }
                 if payload_len > out.len() {
@@ -574,15 +623,20 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             }
             InReply::Data {
                 valid_crc: false, ..
-            } => Ok(None), // DATA caught but CRC failed
+            } => {
+                // DATA caught but CRC failed
+                bump(&IN_BAD_CRC);
+                Ok(None)
+            }
             InReply::Nak => Ok(None),
             InReply::Other => Ok(None),
         }
     }
 
     /// One **OUT** transaction (interrupt/bulk or one control-OUT data packet): OUT token + DATA →
-    /// device handshake. `data1` selects the DATA1/DATA0 toggle. Returns `Ok(true)`
-    /// on device ACK, `Ok(false)` on NAK (caller retries), `Err(Stall)` on stall.
+    /// device handshake. `data1` selects the DATA1/DATA0 toggle. Returns the
+    /// [`Handshake`] (picopadii patch: was `Ok(true)` on an ACK and `Ok(false)`
+    /// on all else), `Err(Stall)` on stall.
     ///
     /// This helper sends a single DATA packet; callers that need multi-packet OUT
     /// transfers must split the payload and manage toggles.
@@ -592,20 +646,39 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         ep: u8,
         data1: bool,
         data: &[u8],
-    ) -> Result<bool, PipeError> {
-        let out_tok = crate::encoding::build_token(crate::pid::USB_PID_OUT, addr, ep);
+    ) -> Result<Handshake, PipeError> {
         let pid = if data1 {
             crate::pid::USB_PID_DATA1
         } else {
             crate::pid::USB_PID_DATA0
         };
+        self.token_data(crate::pid::USB_PID_OUT, addr, ep, pid, data)
+    }
+
+    /// picopadii patch (2026-11-07, the long-packet fix): a token and its
+    /// DATA packet as one symbol stream, then the handshake.
+    fn token_data(
+        &mut self,
+        token_pid: u8,
+        addr: u8,
+        ep: u8,
+        data_pid: u8,
+        data: &[u8],
+    ) -> Result<Handshake, PipeError> {
         let mut dbuf = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
-
-        let mut data_w = [0u32; crate::encoding::MAX_DATA_PACKET_WORDS];
-        let data_w = crate::encoding::build_data(pid, data, &mut dbuf, &mut self.enc, &mut data_w)
-            .ok_or(PipeError::BufferOverflow)?;
-
-        self.transmit_and_check_ack(&out_tok, Some(data_w))
+        let mut words = [0u32; crate::encoding::MAX_DATA_PACKET_WORDS];
+        let words = crate::encoding::build_token_data(
+            token_pid,
+            addr,
+            ep,
+            data_pid,
+            data,
+            &mut dbuf,
+            &mut self.enc,
+            &mut words,
+        )
+        .ok_or(PipeError::BufferOverflow)?;
+        self.transmit_and_handshake(words)
     }
 
     /// Send the SETUP token and DATA0 setup packet, expecting an ACK handshake.
@@ -613,22 +686,9 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// picopadii patch: `pub(crate)`, the first step of a staged control
     /// transfer (`embassy.rs`).
     pub(crate) fn control_setup(&mut self, addr: u8, ep: u8, setup: &[u8; 8]) -> Result<(), PipeError> {
-        let setup_tok = crate::encoding::build_token(crate::pid::USB_PID_SETUP, addr, ep);
-        let mut data0 = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
-        let mut data_w = [0u32; crate::encoding::MAX_DATA_PACKET_WORDS];
-        let data_w = crate::encoding::build_data(
-            crate::pid::USB_PID_DATA0,
-            setup,
-            &mut data0,
-            &mut self.enc,
-            &mut data_w,
-        )
-        .ok_or(PipeError::BufferOverflow)?;
-
-        if self.transmit_and_check_ack(&setup_tok, Some(data_w))? {
-            Ok(())
-        } else {
-            Err(PipeError::Timeout)
+        match self.token_data(crate::pid::USB_PID_SETUP, addr, ep, crate::pid::USB_PID_DATA0, setup)? {
+            Handshake::Ack => Ok(()),
+            Handshake::Nak | Handshake::NoAnswer | Handshake::Bad(_) => Err(PipeError::Timeout),
         }
     }
 
@@ -713,7 +773,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// with no ACK: the caller waits a frame and calls again.
     pub(crate) fn control_in_status(&mut self, addr: u8, ep: u8) -> Result<Stage, PipeError> {
         for _ in 0..DATA_STALL_BUDGET {
-            if self.out_once(addr, ep, true, &[])? {
+            if self.out_once(addr, ep, true, &[])? == Handshake::Ack {
                 return Ok(Stage::Done);
             }
         }
@@ -752,7 +812,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 let chunk = &data[off..end];
                 let mut acked = false;
                 for _ in 0..DATA_STALL_BUDGET {
-                    if self.out_once(addr, ep, toggle_data1, chunk)? {
+                    if self.out_once(addr, ep, toggle_data1, chunk)? == Handshake::Ack {
                         acked = true;
                         break;
                     }
@@ -843,13 +903,26 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         data: &[u8],
         toggle_data1: &mut bool,
     ) -> Result<(), PipeError> {
-        match self.out_once(addr, ep, *toggle_data1, data) {
-            Ok(true) => {
-                *toggle_data1 = !*toggle_data1;
-                Ok(())
-            }
-            Ok(false) => Err(PipeError::Timeout),
-            Err(err) => Err(err),
+        match self.send_out_once(addr, ep, data, toggle_data1)? {
+            Handshake::Ack => Ok(()),
+            Handshake::Nak | Handshake::NoAnswer | Handshake::Bad(_) => Err(PipeError::Timeout),
         }
+    }
+
+    /// picopadii patch (2026-11-07, the long-packet fix): one step of a
+    /// bulk/interrupt OUT transfer with the device's [`Handshake`]. The data
+    /// toggle moves on after an ACK only.
+    pub(crate) fn send_out_once(
+        &mut self,
+        addr: u8,
+        ep: u8,
+        data: &[u8],
+        toggle_data1: &mut bool,
+    ) -> Result<Handshake, PipeError> {
+        let h = self.out_once(addr, ep, *toggle_data1, data)?;
+        if h == Handshake::Ack {
+            *toggle_data1 = !*toggle_data1;
+        }
+        Ok(h)
     }
 }

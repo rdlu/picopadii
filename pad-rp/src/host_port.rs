@@ -37,9 +37,10 @@
 //! **The send** (2026-11-07; §10.3.1). The channel's `HostSend` gives
 //! bytes to this task through [`LINK`] (a [`SendBox`]). Between two
 //! polls, the task sends them as one interrupt OUT transaction on the OUT
-//! endpoint of the polled interface. A NAK or no answer: the task waits
-//! the endpoint's `bInterval` on its timer and tries again, for about 100
-//! ms ([`send_tries`]). Each try takes the bus lock through the guard,
+//! endpoint of the polled interface. A NAK, no answer or a bad handshake:
+//! the task waits the endpoint's `bInterval` on its timer and tries again,
+//! for about 100 ms ([`send_tries`]); the reply counts each kind
+//! ([`SendTally`], the long-packet fix). Each try takes the bus lock through the guard,
 //! as a poll does. The polls wait while a send runs.
 //!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
@@ -48,8 +49,8 @@
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
 use crate::host_record::{
-    Device, Endpoint, LEAD_US, Next, Record, SendBox, Tries, frame_alarm, input_endpoint, output_endpoint,
-    poll_wait_us, send_tries,
+    Device, Endpoint, LEAD_US, Next, Record, SendBox, SendTally, Tries, TryAnswer, frame_alarm, input_endpoint,
+    output_endpoint, poll_wait_us, send_tries,
 };
 use crate::stall;
 use core::cell::RefCell;
@@ -74,7 +75,7 @@ use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, Enumeration
 use pad_proto::host::{
     HostFailure, HostPortReply, HostSendReply, HostSendResult, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
-use rp_pio_usb_host::{Bus, PioUsbAllocator, PioUsbController, Pulldown};
+use rp_pio_usb_host::{Bus, Handshake, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
 
 #[cfg(feature = "rp2040")]
@@ -167,7 +168,9 @@ pub fn reply() -> HostPortReply {
         if wait != 0 {
             r.late(wait, &places);
         }
-        r.reply().clone()
+        let mut reply = r.reply().clone();
+        (reply.in_bad_crc, reply.in_toggle_drops) = rp_pio_usb_host::in_drops();
+        reply
     })
 }
 
@@ -520,28 +523,36 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<Endpoint>, out: Option
 async fn send(p: &mut OutPipe, o: &Endpoint) {
     let Some(bytes) = send_box(SendBox::take) else { return };
     let tries = send_tries(o.interval);
-    let mut naks: u16 = 0;
+    let mut tally = SendTally::new();
     let result = loop {
         stall::HOST.at(stall::host::SEND, 0);
-        match p.send_out(bytes.as_slice()).await {
-            Ok(true) => break HostSendResult::Sent,
-            Ok(false) => {
-                naks = naks.saturating_add(1);
-                if u32::from(naks) >= tries {
-                    break HostSendResult::NakTimeout;
-                }
-                stall::HOST.at(stall::host::SEND_WAIT, 0);
-                Timer::after_micros(u64::from(poll_wait_us(o.interval))).await;
-            }
+        let answer = match p.send_out(bytes.as_slice()).await {
+            Ok(Handshake::Ack) => break HostSendResult::Sent,
+            Ok(Handshake::Nak) => TryAnswer::Nak,
+            Ok(Handshake::NoAnswer) => TryAnswer::NoAnswer,
+            Ok(Handshake::Bad(pid)) => TryAnswer::Bad(pid),
             Err(PipeError::Stall) => break HostSendResult::Stall,
             Err(_) => break HostSendResult::Failed,
+        };
+        tally.add(answer);
+        if tally.tries() >= tries {
+            break tally.timeout();
         }
+        stall::HOST.at(stall::host::SEND_WAIT, 0);
+        Timer::after_micros(u64::from(poll_wait_us(o.interval))).await;
     };
-    let reply = HostSendReply { result: Some(result), time_ms: now_ms(), naks };
+    let reply = tally.reply(result, now_ms());
     record(|r| r.sent(&reply));
     send_box(|b| b.finish(reply));
     SEND_DONE.wake();
-    info!("host port: send of {} bytes: {} after {} NAKs", bytes.as_slice().len(), result.name(), naks);
+    info!(
+        "host port: send of {} bytes: {} after {} NAKs, {} no answers, {} bad handshakes",
+        bytes.as_slice().len(),
+        result.name(),
+        reply.naks,
+        reply.no_answers,
+        reply.bad_handshakes
+    );
 }
 
 /// Frees every device address: one device on the root port, no hub.

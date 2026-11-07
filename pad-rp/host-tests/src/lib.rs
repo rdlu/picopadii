@@ -47,3 +47,85 @@ pub mod wake;
 pub mod xsm3_exchange;
 #[path = "../../src/zen.rs"]
 pub mod zen;
+
+// The host port driver's packet encoder (the vendored rp-pio-usb-host;
+// the long-packet fix, 2026-11-07). Its paths are `crate::crc` and
+// `crate::pid`, and its items are crate-private: `pio_usb` gives them to
+// the tests. `rustfmt::skip`: the vendored files keep their own format.
+#[allow(dead_code, reason = "the driver's other packets; the tests use some")]
+#[rustfmt::skip]
+#[path = "../../vendor/rp-pio-usb-host/src/crc.rs"]
+mod crc;
+#[allow(dead_code, reason = "the driver's other packets; the tests use some")]
+#[rustfmt::skip]
+#[path = "../../vendor/rp-pio-usb-host/src/encoding.rs"]
+mod encoding;
+#[allow(dead_code, reason = "the driver's other PIDs; the tests use some")]
+#[rustfmt::skip]
+#[path = "../../vendor/rp-pio-usb-host/src/pid.rs"]
+mod pid;
+
+/// The host port driver's packet encoder, for the tests (`tests/pio_usb.rs`).
+pub mod pio_usb {
+    use crate::pid;
+
+    pub const INTER_PACKET_IDLE_BITS: usize = crate::encoding::INTER_PACKET_IDLE_BITS;
+    pub const MAX_DATA_PACKET_WORDS: usize = crate::encoding::MAX_DATA_PACKET_WORDS;
+    pub const USB_SYNC: u8 = pid::USB_SYNC;
+    pub const USB_PID_SOF: u8 = pid::USB_PID_SOF;
+    pub const USB_PID_SETUP: u8 = pid::USB_PID_SETUP;
+    pub const USB_PID_IN: u8 = pid::USB_PID_IN;
+    pub const USB_PID_OUT: u8 = pid::USB_PID_OUT;
+    pub const USB_PID_DATA0: u8 = pid::USB_PID_DATA0;
+    pub const USB_PID_DATA1: u8 = pid::USB_PID_DATA1;
+    pub const USB_PID_ACK: u8 = pid::USB_PID_ACK;
+
+    /// The FIFO words of a token and its DATA packet in one stream, and
+    /// their count.
+    pub fn token_data(
+        token_pid: u8,
+        addr: u8,
+        ep: u8,
+        data_pid: u8,
+        payload: &[u8],
+    ) -> Option<([u32; MAX_DATA_PACKET_WORDS], usize)> {
+        let mut packet = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
+        let mut scratch = [0u8; crate::encoding::MAX_ENCODED_PACKET_BYTES];
+        let mut words = [0u32; MAX_DATA_PACKET_WORDS];
+        let n = crate::encoding::build_token_data(
+            token_pid,
+            addr,
+            ep,
+            data_pid,
+            payload,
+            &mut packet,
+            &mut scratch,
+            &mut words,
+        )?
+        .len();
+        Some((words, n))
+    }
+
+    /// The FIFO words of a token alone (IN).
+    pub fn token(pid: u8, addr: u8, ep: u8) -> [u32; 3] {
+        crate::encoding::build_token(pid, addr, ep)
+    }
+
+    /// The FIFO words of a SOF.
+    pub fn sof(frame: u16) -> [u32; 3] {
+        crate::encoding::build_sof(frame)
+    }
+
+    /// The FIFO words of the host's ACK.
+    pub const ACK: [u32; 2] = crate::encoding::ACK_PACKET;
+
+    /// The CRC16 of a DATA payload (USB 2.0 §8.3.5).
+    pub const fn crc16(data: &[u8]) -> u16 {
+        crate::crc::calc_crc16(data)
+    }
+
+    /// The CRC5 of a token's 11 bits (USB 2.0 §8.3.5).
+    pub const fn crc5(bits: u16) -> u8 {
+        crate::crc::calc_crc5(bits)
+    }
+}

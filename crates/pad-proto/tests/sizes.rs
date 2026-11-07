@@ -279,6 +279,8 @@ fn the_largest_messages_fit_a_frame() {
                         result: Some(HostSendResult::Failed),
                     }; pad_proto::host::MAX_HOST_EVENTS],
                 ),
+                in_bad_crc: u32::MAX,
+                in_toggle_drops: u32::MAX,
             })),
         ),
         ("HostSend", len_req(Request::HostSend(HostSend { bytes: &[u8::MAX; 64] }))),
@@ -288,6 +290,9 @@ fn the_largest_messages_fit_a_frame() {
                 result: Some(HostSendResult::Failed),
                 time_ms: u32::MAX,
                 naks: u16::MAX,
+                no_answers: u16::MAX,
+                bad_handshakes: u16::MAX,
+                bad_pid: Some(u8::MAX),
             })),
         ),
         (

@@ -16,9 +16,14 @@ const TX_CLOCK_HZ_LS: u32 = 6_000_000;
 /// TX state-machine IRQ bit raised by the EOP instruction.
 const IRQ_TX_EOP_BIT: u8 = 1 << 0;
 
-/// Busy-wait timeout for `wait_tx_complete`. Realistically, we should expect about 25µs max
-/// for a full-size LS packet.
-const TX_WAIT_TIMEOUT_US: u32 = 50;
+/// Busy-wait timeout for each of the two loops of [`TxDriver::wait`].
+///
+/// picopadii patch (2026-11-07, the long-packet fix): 150 µs (was 50). A
+/// token and a 64-byte DATA packet in one stream are at most about 57 µs at
+/// full speed, and the EOP flag comes at the token's EOP, near the start. A
+/// token and an 8-byte DATA packet at low speed are at most about 105 µs. It
+/// bounds a fault only: a normal send ends at its EOP.
+const TX_WAIT_TIMEOUT_US: u32 = 150;
 
 /// TX FIFO capacity when the state machine uses [`FifoJoin::TxOnly`].
 const TX_FIFO_DEPTH: usize = 8;
@@ -222,13 +227,20 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
         } else {
             // Once SM0 starts, prevent a long interrupt from draining the FIFO
             // before software has queued the rest of the packet.
-            critical_section::with(|_| {
-                self.start_tx();
-                for word in remaining {
-                    while ram::pio_sm_tx_full::<PIO, 0>() {}
-                    ram::pio_sm_push_tx::<PIO, 0>(*word);
-                }
-            });
+            //
+            // picopadii patch (2026-11-07, the long-packet fix): this core's
+            // interrupts only (`ram::irq_save`), not `critical_section`: that
+            // also took hardware spinlock 31, so the other core could wait
+            // for the whole packet (about 50 µs), and its acquire ran from
+            // the flash. The transactions of `Bus` already run with the
+            // interrupts off; this covers the other callers.
+            let primask = ram::irq_save();
+            self.start_tx();
+            for word in remaining {
+                while ram::pio_sm_tx_full::<PIO, 0>() {}
+                ram::pio_sm_push_tx::<PIO, 0>(*word);
+            }
+            ram::irq_restore(primask);
         }
         self.wait();
     }

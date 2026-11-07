@@ -7,14 +7,17 @@ use crate::crc::{calc_crc5, calc_crc16};
 pub(crate) const MAX_DATA_PAYLOAD_BYTES: usize = 64;
 /// Maximum raw packet buffer: SYNC, PID, DATA payload, and CRC16.
 pub(crate) const MAX_DATA_PACKET_BYTES: usize = MAX_DATA_PAYLOAD_BYTES + 4;
-/// Worst-case encoded symbol bytes for a 64-byte DATA packet.
+/// Worst-case encoded symbol bytes for a token and a 64-byte DATA packet in
+/// one stream ([`build_token_data`]).
 ///
 /// Bit stuffing inserts at most one bit after every six consecutive one bits
-/// (USB 2.0 §7.1.9). This bound covers SYNC/PID/payload/CRC16 plus EOP and idle
-/// padding.
-pub(crate) const MAX_ENCODED_PACKET_BYTES: usize = 160;
+/// (USB 2.0 §7.1.9). The DATA packet: 68 bytes, 544 bits, at most 90 stuff
+/// bits and its SE0. The token: 32 bits, at most 5 stuff bits and its SE0.
+/// Then the idle J between them, COMP and the alignment: at most 680
+/// symbols, 170 bytes (picopadii patch: was 160, one DATA packet).
+pub(crate) const MAX_ENCODED_PACKET_BYTES: usize = 176;
 /// FIFO words required by [`MAX_ENCODED_PACKET_BYTES`].
-pub(crate) const MAX_DATA_PACKET_WORDS: usize = 40;
+pub(crate) const MAX_DATA_PACKET_WORDS: usize = 44;
 
 /// 2-bit TX symbols = `out pc` jump targets into the `usb_tx` player
 /// (`usb_tx.pio`): SE0=0, idle-J=1, COMP=2, K=3.
@@ -27,13 +30,86 @@ const SYM_COMP: u8 = 2;
 /// Logical K symbol for the currently selected TX PIO program.
 const SYM_K: u8 = 3;
 
-/// Encode a raw USB packet into the 2-bit symbols consumed by the TX PIO player.
+/// picopadii patch (2026-11-07, the long-packet fix): the symbol writer of
+/// [`encode_tx_data`], so that one stream can hold two packets
+/// ([`encode_tx_pair`]).
 ///
 /// USB transmits each byte LSB-first, uses NRZI where zero bits cause a
 /// transition (USB 2.0 §7.1.8), and inserts a stuff bit after six consecutive
 /// one bits (§7.1.9). The resulting line symbols are packed four per byte,
 /// most-significant symbol first, because the PIO player consumes bits from the
 /// MSB end of each FIFO word.
+struct Symbols<'o> {
+    out: &'o mut [u8],
+    bit_idx: usize,
+}
+
+impl<'o> Symbols<'o> {
+    fn new(out: &'o mut [u8]) -> Self {
+        Self { out, bit_idx: 0 }
+    }
+
+    /// Append a 2-bit symbol at the current bit position.
+    #[inline(always)]
+    fn put(&mut self, sym: u8) -> Option<()> {
+        let slot = self.out.get_mut(self.bit_idx >> 2)?;
+        *slot = (*slot << 2) | sym;
+        self.bit_idx += 1;
+        Some(())
+    }
+
+    /// One packet from idle J: its bits in NRZI with bit stuffing, then the
+    /// SE0 of its EOP. The player follows the SE0 with one bit time of J (the
+    /// end of the EOP, USB 2.0 §7.1.7.2), so the line is J after it.
+    fn packet(&mut self, buffer: &[u8]) -> Option<()> {
+        let mut state_j = true; // current NRZI line state
+        let mut stuffing: i32 = 6;
+        for &data_byte in buffer {
+            for b in 0..8 {
+                if data_byte & (1 << b) != 0 {
+                    // '1' → no transition; emit the symbol for the current state.
+                    stuffing -= 1;
+                } else {
+                    // '0' → transition.
+                    state_j = !state_j;
+                    stuffing = 6;
+                }
+                self.put(if state_j { SYM_J } else { SYM_K })?;
+
+                if stuffing == 0 {
+                    // Insert a stuff bit (forced transition).
+                    state_j = !state_j;
+                    self.put(if state_j { SYM_J } else { SYM_K })?;
+                    stuffing = 6;
+                }
+            }
+        }
+        self.put(SYM_SE0)
+    }
+
+    /// `n` more bit times of idle J.
+    fn idle(&mut self, n: usize) -> Option<()> {
+        for _ in 0..n {
+            self.put(SYM_J)?;
+        }
+        Some(())
+    }
+
+    /// COMP (the player releases the bus after the EOP), then idle-J until
+    /// byte-aligned. Returns the number of encoded bytes.
+    fn finish(mut self) -> Option<usize> {
+        self.put(SYM_COMP)?;
+        loop {
+            self.put(SYM_J)?;
+            if self.bit_idx & 0x03 == 0 {
+                break;
+            }
+        }
+        Some(self.bit_idx >> 2)
+    }
+}
+
+/// Encode a raw USB packet into the 2-bit symbols consumed by the TX PIO player.
 ///
 /// Appends the low-/full-speed EOP sequence (§7.1.7.2) as `SE0` then `COMP`
 /// and pads with idle-J symbols to a byte boundary. Returns the number of
@@ -42,66 +118,36 @@ const SYM_K: u8 = 3;
 /// `out` must have room for two encoded bits per input bit, worst-case stuffing,
 /// EOP, and up to three alignment symbols. Its initial contents are irrelevant.
 fn encode_tx_data(buffer: &[u8], out: &mut [u8]) -> Option<usize> {
-    let mut bit_idx: usize = 0;
-    let mut state_j = true; // current NRZI line state
-    let mut stuffing: i32 = 6;
+    let mut s = Symbols::new(out);
+    s.packet(buffer)?;
+    s.finish()
+}
 
-    // Append a 2-bit symbol at the current bit position.
-    #[inline(always)]
-    fn put(out: &mut [u8], bit_idx: &mut usize, sym: u8) -> Option<()> {
-        let byte_idx = *bit_idx >> 2;
-        if byte_idx >= out.len() {
-            return None;
-        }
-        out[byte_idx] = (out[byte_idx] << 2) | sym;
-        *bit_idx += 1;
-        Some(())
-    }
+/// picopadii patch (2026-11-07, the long-packet fix): the idle J between the
+/// two packets of [`encode_tx_pair`], after the EOP's own bit of J.
+///
+/// The inter-packet delay is then 1 + 2 = 3 bit times: at least the 2 that
+/// USB 2.0 §7.1.18.1 asks of a host, and far below the 16 bit times after
+/// which a device stops waiting for the next packet (the bus turn-around
+/// timeout, §7.1.19.1).
+pub(crate) const INTER_PACKET_IDLE_BITS: usize = 2;
 
-    for &data_byte in buffer {
-        for b in 0..8 {
-            if data_byte & (1 << b) != 0 {
-                // '1' → no transition; emit the symbol for the current state.
-                put(out, &mut bit_idx, if state_j { SYM_J } else { SYM_K })?;
-                stuffing -= 1;
-            } else {
-                // '0' → transition.
-                if state_j {
-                    put(out, &mut bit_idx, SYM_K)?;
-                    state_j = false;
-                } else {
-                    put(out, &mut bit_idx, SYM_J)?;
-                    state_j = true;
-                }
-                stuffing = 6;
-            }
-
-            if stuffing == 0 {
-                // Insert a stuff bit (forced transition).
-                if state_j {
-                    put(out, &mut bit_idx, SYM_K)?;
-                    state_j = false;
-                } else {
-                    put(out, &mut bit_idx, SYM_J)?;
-                    state_j = true;
-                }
-                stuffing = 6;
-            }
-        }
-    }
-
-    // EOP marker: SE0 then COMP (the player turns COMP into the real EOP).
-    put(out, &mut bit_idx, SYM_SE0)?;
-    put(out, &mut bit_idx, SYM_COMP)?;
-    // Terminate the buffer with idle-J until byte-aligned.
-    loop {
-        put(out, &mut bit_idx, SYM_J)?;
-        if bit_idx & 0x03 == 0 {
-            break;
-        }
-    }
-
-    Some(bit_idx >> 2)
+/// picopadii patch (2026-11-07, the long-packet fix): the two packets of one
+/// transaction (a token, then its DATA packet) in one symbol stream: the
+/// first packet and its EOP, [`INTER_PACKET_IDLE_BITS`] of idle J, the second
+/// packet and its EOP, then COMP.
+///
+/// The PIO player sends the stream with no gap of its own, so the stream
+/// sets the delay between the token and the DATA packet, not the CPU. Before
+/// this patch the CPU loaded the DATA packet after the token's EOP: at
+/// 120 MHz that took about 15 to 18 bit times, more with each FIFO word, and
+/// the device lost the DATA packet of an OUT longer than about 8 bytes.
+fn encode_tx_pair(first: &[u8], second: &[u8], out: &mut [u8]) -> Option<usize> {
+    let mut s = Symbols::new(out);
+    s.packet(first)?;
+    s.idle(INTER_PACKET_IDLE_BITS)?;
+    s.packet(second)?;
+    s.finish()
 }
 
 /// Repack the encoder's MSB-first symbol **bytes** into big-endian u32 **words**
@@ -149,12 +195,8 @@ pub(crate) const LS_KEEPALIVE_PACKET: [u32; 1] = [0x25555555];
 pub(crate) fn build_sof(frame: u16) -> [u32; 3] {
     let f = frame & 0x7ff;
     let crc5 = calc_crc5(f);
-    let pkt = [
-        crate::pid::USB_SYNC,
-        crate::pid::USB_PID_SOF,
-        (f & 0xff) as u8,
-        (((f >> 8) & 0x07) as u8) | (crc5 << 3),
-    ];
+    let pkt =
+        [crate::pid::USB_SYNC, crate::pid::USB_PID_SOF, (f & 0xff) as u8, (((f >> 8) & 0x07) as u8) | (crc5 << 3)];
     let mut scratch = [0u8; 12];
     let mut words = [0x55555555u32; 3];
     let n = match encode(&pkt, &mut scratch, &mut words) {
@@ -165,6 +207,13 @@ pub(crate) fn build_sof(frame: u16) -> [u32; 3] {
     words
 }
 
+/// The raw token packet `[SYNC, PID, ADDR/ENDP, ENDP/CRC5]` (USB 2.0 §8.4.1).
+fn token_packet(pid: u8, addr: u8, ep: u8) -> [u8; 4] {
+    let dat: u16 = (((ep & 0x0f) as u16) << 7) | (addr & 0x7f) as u16;
+    let crc5 = calc_crc5(dat);
+    [crate::pid::USB_SYNC, pid, (dat & 0xff) as u8, (crc5 << 3) | (((dat >> 8) & 0x1f) as u8)]
+}
+
 /// Build a FIFO-ready token packet.
 ///
 /// `pid` is IN, OUT, or SETUP; `addr` is the 7-bit device address and `ep` the
@@ -173,14 +222,7 @@ pub(crate) fn build_sof(frame: u16) -> [u32; 3] {
 /// Token packets encode to 9 or 10 symbol-bytes after bit-stuffing, so they
 /// always fit in exactly 3 FIFO words.
 pub(crate) fn build_token(pid: u8, addr: u8, ep: u8) -> [u32; 3] {
-    let dat: u16 = (((ep & 0x0f) as u16) << 7) | (addr & 0x7f) as u16;
-    let crc5 = calc_crc5(dat);
-    let pkt = [
-        crate::pid::USB_SYNC,
-        pid,
-        (dat & 0xff) as u8,
-        (crc5 << 3) | (((dat >> 8) & 0x1f) as u8),
-    ];
+    let pkt = token_packet(pid, addr, ep);
     let mut scratch = [0u8; 12];
     let mut words = [0x55555555u32; 3];
     let n = match encode(&pkt, &mut scratch, &mut words) {
@@ -209,22 +251,30 @@ fn build_data_packet(pid: u8, payload: &[u8], out: &mut [u8]) -> Option<usize> {
     Some(len + 2)
 }
 
-/// Build a FIFO-ready DATA0/DATA1 packet into `words`.
+/// picopadii patch (2026-11-07, the long-packet fix): a FIFO-ready token
+/// (OUT or SETUP) and its DATA0/DATA1 packet in one symbol stream
+/// ([`encode_tx_pair`]), in place of a token and a separate DATA packet.
 ///
 /// DATA packet format and CRC16 placement are defined in USB 2.0 §8.4.4 and
-/// §8.3.5. `pid` must be `USB_PID_DATA0` or `USB_PID_DATA1`.
+/// §8.3.5. `data_pid` must be `USB_PID_DATA0` or `USB_PID_DATA1`.
 ///
 /// `packet` must be at least `payload.len() + 4` bytes. `scratch` must be large
 /// enough for the encoded symbol bytes, and `words` must be large enough for the
 /// FIFO words. Returns the initialized part of `words`.
-pub(crate) fn build_data<'w, const N: usize>(
-    pid: u8,
+#[allow(clippy::too_many_arguments, reason = "the token's fields, the DATA packet's, and three buffers")]
+pub(crate) fn build_token_data<'w, const N: usize>(
+    token_pid: u8,
+    addr: u8,
+    ep: u8,
+    data_pid: u8,
     payload: &[u8],
     packet: &mut [u8],
     scratch: &mut [u8; N],
     words: &'w mut [u32],
 ) -> Option<&'w [u32]> {
-    let n = build_data_packet(pid, payload, packet)?;
-    let n = encode(&packet[..n], scratch, words)?;
+    let token = token_packet(token_pid, addr, ep);
+    let n = build_data_packet(data_pid, payload, packet)?;
+    let n = encode_tx_pair(&token, &packet[..n], scratch)?;
+    let n = repack_for_fifo(&scratch[..n], words)?;
     Some(&words[..n])
 }

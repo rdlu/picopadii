@@ -118,7 +118,7 @@ fn a_newer_send_result_and_event_kind() {
         e.u8(2).unwrap().u8(2).unwrap();
     });
     let Reply::HostSend(r) = Reply::decode(&b).unwrap() else { panic!() };
-    assert_eq!(r, HostSendReply { result: None, time_ms: 500, naks: 2 });
+    assert_eq!(r, HostSendReply { result: None, time_ms: 500, naks: 2, ..HostSendReply::default() });
     let b = cbor(|e| {
         e.array(2).unwrap().u8(25).unwrap().map(7).unwrap();
         e.u8(0).unwrap().bool(false).unwrap();
