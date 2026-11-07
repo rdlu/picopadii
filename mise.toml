@@ -227,6 +227,11 @@ description = "Send one control transfer to the device on the pad's host port, o
 usage = 'arg "<words>" var=#true help="TYPE REQUEST VALUE INDEX (hex) LENGTH (decimal) [DATA (hex)], e.g. 80 06 0300 0000 255"'
 run = "cargo run -q -p padctl -- host control ${usage_words}"
 
+[tasks."pad:host-rumble"]
+description = "Set the rumble that the pad sends to a Switch Pro controller on its host port: LEFT RIGHT (0 to 100), off, or raw BYTES (padctl host rumble; the host-port build). Writes nothing to the pad's flash"
+usage = 'arg "<words>" var=#true help="LEFT RIGHT (0 to 100), off, or raw and 8 hex bytes"'
+run = "cargo run -q -p padctl -- host rumble ${usage_words}"
+
 [tasks."pad:xsm3-status"]
 description = "Show the pad's XSM3 key material: stored, its CRC-32, the responder's counts; with a key file, whether it is that file (padctl xsm3 status; read-only)"
 usage = 'arg "[file]" help="a key file to compare (its CRC-32 only)"'

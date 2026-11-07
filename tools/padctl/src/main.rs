@@ -51,7 +51,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, host, images, preset, profile, secret, status};
+use padctl::{config_backup, events, game, host, host_switch, images, preset, profile, secret, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -146,9 +146,18 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               (an IN reads at most 255), DATA in hex for an OUT. Example, string 0:
                               `host control 80 06 0300 0000 255`. Prints the result, its time and
                               the IN data in hex
+  host rumble LEFT RIGHT      the rumble that the pad sends to a Switch Pro controller on its host port
+      | off | raw BYTES       (HostSwitch): LEFT and RIGHT are amplitude steps 0 to 100; off is neutral;
+                              raw gives the 8 bytes of a report 10. While not neutral the pad sends it
+                              each 50 ms while the controller streams; off sends one neutral report
+  host handshake on|off       the automatic Switch handshake after a Switch Pro device (057e:2009)
+                              enumerates (HostSwitch; on at the boot). Off leaves the device to
+                              host send and host control by hand
   host --watch [SECONDS]      read the record each 200 ms (until Ctrl-C, or for SECONDS) and print only
                               the changes, with the pad's times: attaches, detaches, the first report,
-                              sends, failures, and each new report's bytes";
+                              sends, failures, and each new report's bytes; with a Switch Pro
+                              controller, its handshake state and a line when its input moves
+                              (buttons, sticks, gyro, accel)";
 
 struct Found {
     candidate: Candidate,
@@ -755,6 +764,37 @@ fn host_control(sys: &Path, words: &[&str]) -> Result<(), String> {
     }
 }
 
+/// `host rumble LEFT RIGHT | off | raw BYTES`: the rumble that the pad
+/// sends to a Switch Pro controller on its host port (the `HostSwitch`
+/// capability, 2026-11-07).
+fn host_rumble(sys: &Path, words: &[&str]) -> Result<(), String> {
+    let rumble = host_switch::parse_rumble(words)?;
+    let r = switch_request(sys, &pad_proto::HostSwitch { rumble: Some(rumble), auto: None })?;
+    println!("rumble set: {}; the Switch host: {}", host_switch::hex(&rumble), host_switch::state_line(&r));
+    Ok(())
+}
+
+/// `host handshake on|off`: the automatic Switch handshake.
+fn host_handshake(sys: &Path, word: &str) -> Result<(), String> {
+    let req = host_switch::parse_handshake(word)?;
+    let r = switch_request(sys, &req)?;
+    println!(
+        "the automatic handshake is {}; the Switch host: {}",
+        if r.auto { "on" } else { "off" },
+        host_switch::state_line(&r)
+    );
+    Ok(())
+}
+
+/// One `HostSwitch` request.
+fn switch_request(sys: &Path, req: &pad_proto::HostSwitch) -> Result<pad_proto::HostSwitchReply, String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::HostSwitch) {
+        return Err("this firmware has no Switch host (no HostSwitch capability): flash the host-port build".into());
+    }
+    f.client.host_switch(&f.info, &mut seq, req).map_err(|e| format!("HostSwitch: {}", global::explain(&e)))
+}
+
 /// `host --watch [SECONDS]`: the record each 200 ms; only the changes.
 fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
     let end = match seconds {
@@ -769,6 +809,8 @@ fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
         return Err("this firmware has no host port (no HostPort capability): flash the host-port build".into());
     }
     let mut before: Option<pad_proto::HostPortReply> = None;
+    let mut switch_before: Option<pad_proto::HostSwitchReply> = None;
+    let read = pad_proto::HostSwitch::default();
     // A read can fail once while another padctl uses the channel (a send
     // in a second terminal): print it and read again; five in a row end it.
     let mut failed = 0;
@@ -780,6 +822,16 @@ fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
                     println!("{line}");
                 }
                 before = Some(r);
+                // The Switch host (2026-11-07): its state and the decoded
+                // input when it moved.
+                if f.info.has(Cap::HostSwitch)
+                    && let Ok(s) = f.client.host_switch(&f.info, &mut seq, &read)
+                {
+                    for line in host_switch::changes(switch_before.as_ref(), &s) {
+                        println!("{line}");
+                    }
+                    switch_before = Some(s);
+                }
             }
             Err(e) if failed < 4 => {
                 failed += 1;
@@ -800,6 +852,13 @@ fn host_port(sys: &Path) -> Result<(), String> {
     }
     let r = f.client.host_port(&f.info, &mut seq).map_err(|e| format!("HostPort: {}", global::explain(&e)))?;
     print!("{}", host::show(&r));
+    if f.info.has(Cap::HostSwitch) {
+        let s = f
+            .client
+            .host_switch(&f.info, &mut seq, &pad_proto::HostSwitch::default())
+            .map_err(|e| format!("HostSwitch: {}", global::explain(&e)))?;
+        print!("{}", host_switch::show(&s));
+    }
     Ok(())
 }
 
@@ -879,6 +938,8 @@ fn run(args: &[String]) -> Result<(), String> {
         ["host"] => host_port(&sys),
         ["host", "send", bytes @ ..] if !bytes.is_empty() => host_send(&sys, bytes),
         ["host", "control", words @ ..] => host_control(&sys, words),
+        ["host", "rumble", words @ ..] => host_rumble(&sys, words),
+        ["host", "handshake", word] => host_handshake(&sys, word),
         _ => Err(USAGE.into()),
     }
 }

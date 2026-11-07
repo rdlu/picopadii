@@ -220,3 +220,62 @@ fn control_events() {
     };
     assert_eq!(event_line(&e), "    3.100 s control: done, wValue 0301");
 }
+
+fn switch_golden(name: &str) -> pad_proto::HostSwitchReply {
+    let Reply::HostSwitch(r) = reply(name) else { panic!("{name} is not a HostSwitch reply") };
+    r
+}
+
+/// The Switch host (2026-11-07): the Pro 3 receiver streaming, the
+/// Ultimate receiver stopped, and no Switch device (`28-host-switch*`).
+#[test]
+fn switch_records() {
+    use padctl::host_switch::show;
+    let s = show(&switch_golden("28-host-switch.rep.cbor"));
+    assert!(s.contains("handshake: streaming (automatic on)"), "{s}");
+    assert!(s.contains("product:   Pro Controller"), "{s}");
+    assert!(s.contains("MAC:       e4:17:d8:a5:95:d3"), "{s}");
+    assert!(s.contains("firmware:  03.48, type 3 (Pro Controller)"), "{s}");
+    assert!(s.contains("13513 full, 83/s, 0 gaps"), "{s}");
+    assert!(s.contains("buttons 000000 L   +161   +483 R   -161  +1080 gyro     -2    -19    -19"), "{s}");
+    assert!(s.contains("rumble:    28 88 60 61 28 88 60 61 (16 reports 10 sent)"), "{s}");
+    let s = show(&switch_golden("28-host-switch-no-stream.rep.cbor"));
+    assert!(s.contains("stopped: no-stream, at the wait for the first full report"), "{s}");
+    assert!(s.contains("MAC:       e4:17:d8:80:3d:fb"), "{s}");
+    let s = show(&switch_golden("28-host-switch-idle.rep.cbor"));
+    assert_eq!(s, "switch host:\n  handshake: idle (automatic on)\n");
+}
+
+#[test]
+fn switch_watch() {
+    use padctl::host_switch::changes;
+    let idle = switch_golden("28-host-switch-idle.rep.cbor");
+    let streaming = switch_golden("28-host-switch.rep.cbor");
+    assert_eq!(changes(None, &idle), ["            switch: idle"]);
+    let lines = changes(Some(&idle), &streaming);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].ends_with("switch: streaming"), "{lines:?}");
+    assert!(lines[1].contains("switch 83/s buttons 000000"), "{lines:?}");
+    // The IMU's noise alone prints nothing; a button does.
+    let mut next = streaming.clone();
+    next.gyro = pad_proto::List::from_slice(&[-5, -17, -20]);
+    next.last_ms = Some(219_012);
+    assert!(changes(Some(&streaming), &next).is_empty());
+    next.buttons = Some(0x08);
+    let lines = changes(Some(&streaming), &next);
+    assert!(lines[0].contains("buttons 000008"), "{lines:?}");
+}
+
+#[test]
+fn rumble_words() {
+    use padctl::host_switch::{parse_handshake, parse_rumble};
+    assert_eq!(parse_rumble(&["off"]).unwrap(), [0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40]);
+    assert_eq!(parse_rumble(&["68", "0"]).unwrap(), [0x28, 0x88, 0x60, 0x62, 0x00, 0x01, 0x40, 0x40]);
+    let raw = parse_rumble(&["raw", "28", "88", "60", "61", "2888", "6061"]).unwrap();
+    assert_eq!(raw, [0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]);
+    assert!(parse_rumble(&["101", "0"]).is_err());
+    assert!(parse_rumble(&["raw", "28 88"]).is_err());
+    assert!(parse_rumble(&[]).is_err());
+    assert_eq!(parse_handshake("off").unwrap().auto, Some(false));
+    assert!(parse_handshake("maybe").is_err());
+}

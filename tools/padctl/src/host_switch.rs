@@ -1,0 +1,171 @@
+//! `padctl host` and `padctl host --watch`: the Switch host's record as
+//! text (2026-11-07, M6 part 3). `padctl host rumble` and `padctl host
+//! handshake`: the words of a `HostSwitch` request.
+
+use crate::host::time_text;
+use pad_proto::host_switch::NEUTRAL_RUMBLE;
+use pad_proto::{HostSwitch, HostSwitchReply, SwitchState};
+
+/// Bytes as hex pairs: `01 7f 80`.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+}
+
+/// A step code of the record as text: `80 02`, `subcommand 03`.
+pub fn step_text(code: u16) -> String {
+    let [hi, lo] = code.to_be_bytes();
+    match hi {
+        0x80 => format!("USB command 80 {lo:02x}"),
+        0x01 => format!("subcommand {lo:02x}"),
+        0x03 => format!("string {lo} read"),
+        0x81 => "the wait for the status reply 81 01".into(),
+        0x30 => "the wait for the first full report".into(),
+        _ => format!("{code:04x}"),
+    }
+}
+
+fn state_text(r: &HostSwitchReply) -> String {
+    let state = r.state.map_or("(a newer state)", SwitchState::name);
+    let mut s = state.to_string();
+    if let Some(stop) = r.stop {
+        s += &format!(": {}", stop.name());
+    } else if r.state == Some(SwitchState::Stopped) {
+        s += ": (a newer reason)";
+    }
+    if let Some(step) = r.step {
+        s += &format!(", at {}", step_text(step));
+    }
+    s
+}
+
+/// The state in one line: `streaming`, `stopped: no-reply, at USB
+/// command 80 02`.
+pub fn state_line(r: &HostSwitchReply) -> String {
+    state_text(r)
+}
+
+/// The record as text, for `padctl host` after the host port's record.
+pub fn show(r: &HostSwitchReply) -> String {
+    let mut s = String::from("switch host:\n");
+    s += &format!("  handshake: {} (automatic {})\n", state_text(r), if r.auto { "on" } else { "off" });
+    if r.state == Some(SwitchState::Idle) {
+        if let Some(b) = r.rumble {
+            s += &format!("  rumble:    {} (set; it waits for a stream)\n", hex(&b));
+        }
+        return s;
+    }
+    s += &format!("  attempts:  {} (resends {}, OUT reports not taken {})\n", r.attempts, r.resends, r.send_failures);
+    if let Some(p) = &r.product {
+        s += &format!("  product:   {}\n", String::from_utf8_lossy(p.as_slice()));
+    }
+    if let Some(m) = r.mac {
+        let m: Vec<String> = m.iter().map(|b| format!("{b:02x}")).collect();
+        s += &format!("  MAC:       {} (as the 81 01 reply has it)\n", m.join(":"));
+    }
+    if let Some([major, minor]) = r.firmware {
+        s += &format!("  firmware:  {major:02x}.{minor:02x}");
+        if let Some(k) = r.kind {
+            let name = if k == 3 { " (Pro Controller)" } else { "" };
+            s += &format!(", type {k}{name}");
+        }
+        s += "\n";
+    }
+    if let Some(c) = r.imu_cal {
+        s += &format!("  IMU cal:   {} (not applied)\n", hex(&c));
+    }
+    s += &format!(
+        "  sticks:    {} calibration\n",
+        if r.stick_cal { "the controller's" } else { "the default (centre 800, 600 to each end)" }
+    );
+    s += &format!("  reports:   {} full, {}/s, {} gaps over 50 ms, {} too short\n", r.reports, r.rate, r.gaps, r.bad);
+    if r.last_ms.is_some() {
+        s += &format!("  input:     {}\n", input_text(r));
+        if let Some(b) = r.battery {
+            s += &format!("  battery:   {} (connection {:x})\n", b >> 4, b & 0x0F);
+        }
+    }
+    match r.rumble {
+        Some(b) => s += &format!("  rumble:    {} ({} reports 10 sent)\n", hex(&b), r.rumbles),
+        None => s += &format!("  rumble:    neutral ({} reports 10 sent)\n", r.rumbles),
+    }
+    s
+}
+
+/// The decoded input in one line: the buttons, the sticks, the gyro and
+/// the accelerometer.
+pub fn input_text(r: &HostSwitchReply) -> String {
+    let buttons = r.buttons.map_or("------".into(), |b| format!("{b:06x}"));
+    let st: Vec<String> = r.sticks.iter().map(|v| format!("{v:+6}")).collect();
+    let gyro: Vec<String> = r.gyro.iter().map(|v| format!("{v:+6}")).collect();
+    let accel: Vec<String> = r.accel.iter().map(|v| format!("{v:+6}")).collect();
+    let (l, rt) = (st.get(..2).unwrap_or(&[]).join(" "), st.get(2..).unwrap_or(&[]).join(" "));
+    format!("buttons {buttons} L {l} R {rt} gyro {} accel {}", gyro.join(" "), accel.join(" "))
+}
+
+/// A coarse copy of what `--watch` compares, so that the IMU's noise
+/// alone does not print a line: the buttons exactly, the sticks in steps
+/// of 1/64 of the range, the gyro in steps of 256.
+fn coarse(r: &HostSwitchReply) -> (Option<u32>, Vec<i16>, Vec<i16>) {
+    (r.buttons, r.sticks.iter().map(|v| v / 512).collect(), r.gyro.iter().map(|v| v / 256).collect())
+}
+
+/// What changed for `padctl host --watch`: the state, and the decoded
+/// input when it moved. `None` before: the first read.
+pub fn changes(before: Option<&HostSwitchReply>, now: &HostSwitchReply) -> Vec<String> {
+    let mut out = Vec::new();
+    let time = now.last_ms.map_or_else(|| " ".repeat(11), time_text);
+    let new_state =
+        before.is_none_or(|b| (b.state, b.stop, b.step, b.attempts) != (now.state, now.stop, now.step, now.attempts));
+    if new_state {
+        let mut line = format!("{time} switch: {}", state_text(now));
+        if now.attempts > 1 {
+            line += &format!(" (attempt {})", now.attempts);
+        }
+        out.push(line);
+    }
+    let moved = match before {
+        None => now.last_ms.is_some(),
+        Some(b) => now.last_ms.is_some() && (b.last_ms.is_none() || coarse(b) != coarse(now)),
+    };
+    if moved && now.state == Some(SwitchState::Streaming) {
+        out.push(format!("{time} switch {}/s {}", now.rate, input_text(now)));
+    }
+    if let Some(b) = before
+        && b.gaps != now.gaps
+    {
+        out.push(format!("{time} switch: +{} gaps over 50 ms", now.gaps.wrapping_sub(b.gaps)));
+    }
+    out
+}
+
+/// The words of `padctl host rumble`: `LEFT RIGHT` (amplitude steps 0 to
+/// 100), `off`, or `raw` and 8 hex bytes.
+pub fn parse_rumble(words: &[&str]) -> Result<[u8; 8], String> {
+    match words {
+        ["off"] => Ok(NEUTRAL_RUMBLE),
+        ["raw", bytes @ ..] => {
+            let b = crate::host::parse_hex(bytes)?;
+            <[u8; 8]>::try_from(b.as_slice()).map_err(|_| format!("{} bytes: give the 8 bytes of a report 10", b.len()))
+        }
+        [l, r] => {
+            let step = |w: &str| -> Result<u8, String> {
+                let n: u8 = w.parse().map_err(|_| format!("{w}: give a step from 0 to 100"))?;
+                if n > 100 {
+                    return Err(format!("{n}: the step is 0 to 100 (above 100 is not safe for the actuators)"));
+                }
+                Ok(n)
+            };
+            Ok(pad_identity::switch_pro::rumble_bytes(step(l)?, step(r)?))
+        }
+        _ => Err("give LEFT RIGHT (0 to 100), off, or raw and 8 hex bytes".into()),
+    }
+}
+
+/// The request of `padctl host handshake on|off`.
+pub fn parse_handshake(word: &str) -> Result<HostSwitch, String> {
+    match word {
+        "on" => Ok(HostSwitch { rumble: None, auto: Some(true) }),
+        "off" => Ok(HostSwitch { rumble: None, auto: Some(false) }),
+        _ => Err(format!("{word}: give on or off")),
+    }
+}

@@ -12,6 +12,8 @@ publish = false
 pad-proto.workspace = true
 pad-client.workspace = true
 pad-boards.workspace = true
+# host_switch.rs: the rumble bytes of `padctl host rumble`.
+pad-identity.workspace = true
 libc.workspace = true
 
 [lints]

@@ -31,6 +31,7 @@ mise run pad:host                          # padctl host: what the host port saw
 mise run pad:host-watch [SECONDS]          # padctl host --watch: the record's changes each 200 ms (only reads)
 mise run pad:host-send BYTES               # padctl host send BYTES: one OUT report to the device on the host port
 mise run pad:host-control T R V I L [DATA] # padctl host control: one control transfer to the device on the host port
+mise run pad:host-rumble LEFT RIGHT        # padctl host rumble: the rumble of a Switch Pro controller on the host port
 ```
 
 ## Status and the mode
@@ -433,6 +434,36 @@ and a report whose bytes changed (all its bytes, its number, and the
 reports since the last read). Reports that come faster than 200 ms show
 as the count only, with the rate in reports per second. A line `IN
 dropped` shows new dropped IN packets.
+
+### The Switch host
+
+After a Switch Pro device (`057e:2009`, the 8BitDo receivers in Switch
+mode too) enumerates, the pad runs the Switch handshake by itself and
+decodes the controller's full reports (`HostSwitch`, 2026-11-07, M6
+part 3). `padctl host` then shows a `switch host:` part:
+
+| Line | Meaning |
+|---|---|
+| `handshake` | the state (`strings`, `status`, `usb`, `subcommands`, `wait-stream`, `streaming`, `stopped`, `off`, `idle`); for `stopped` the reason (`no-reply`, `no-stream`, `detached`) and the step |
+| `attempts` | the handshakes since the attach (3 at most), the steps sent again, the OUT reports not taken |
+| `product`, `MAC`, `firmware` | string 2, the MAC of the `81 01` reply, the device info |
+| `IMU cal` | the IMU calibration as read (SPI `0x6020`); the pad does not apply it |
+| `sticks` | the controller's stick calibration, or the default |
+| `reports` | the full reports, the rate, the gaps over 50 ms, the reports too short |
+| `input` | the last report: the buttons (bytes 3 to 5), the calibrated sticks, the latest gyro and accel sample (raw) |
+| `rumble` | the rumble that the PC set, and the reports `10` sent |
+
+`padctl host rumble LEFT RIGHT` sets the rumble: amplitude steps 0 to
+100 for the left and the right actuator. `padctl host rumble off` stops
+it; `padctl host rumble raw BYTES` gives the 8 bytes of a report `10`.
+While the controller streams, the pad sends a rumble that is not
+neutral each 50 ms, and a neutral one once. `padctl host handshake
+off` turns the automatic handshake off (for `host send` and `host
+control` by hand); `on` turns it on again. It is on at the boot.
+
+`padctl host --watch` also prints the Switch host's state when it
+changes, and a line when the controller's input moves (the buttons, the
+sticks, the gyro; the IMU's noise alone prints nothing).
 
 ## The custom LED presets
 
