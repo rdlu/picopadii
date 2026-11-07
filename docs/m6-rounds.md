@@ -222,10 +222,10 @@ pad at the desk.
 
 Step 2 (2026-11-07) answers the three findings
 ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)); its
-round is [the host port step 2 round](#the-host-port-step-2-round-to-do).
+round is [the host port step 2 round](#the-host-port-step-2-round-failed-core-1-stalls).
 
 
-## The host port step 2 round (to do)
+## The host port step 2 round (failed: core 1 stalls)
 
 Build: the commit of step 2 (2026-11-07;
 [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)). The UF2
@@ -309,4 +309,38 @@ out of the VM first (gamepadii's `win:usb-off`).
 
 ### Results
 
-Not run yet.
+2026-11-07, build `df91ad8a3bfa`, at the desk. The round stopped after
+P6: core 1 stalled twice with a device on the port. The default UF2 is
+back (P12); the settings are the same as at P1.
+
+| Step | Result |
+|---|---|
+| P1 | Pass. The settings are the same after the flash. |
+| P2 | Pass, with a small finding. `longest gap` 2.11 ms (one frame missed); `core 1 wait` 16.75 ms. |
+| P3 | Pass, with the same finding. Over one minute: `longest gap` 2.11–2.14 ms (target below 1.5 ms). |
+| P4 | Pass. The keyboard `1d50:615e` (ZMK; interfaces CDC, CDC data, HID) enumerated at the first try, no retries. `input: interface 2, endpoint 83`. The first round's timeout is gone. |
+| P5 | Pass, after a change of the keyboard's output to USB. 182 reports; the last `01 00 00 00 00 00 00 00 00` (report ID 1, no key). With its output on Bluetooth, the keyboard sent no report on the USB. |
+| — | **Fail: core 1 stall.** With the keyboard in, the pad reset twice. Crash record: `src/watch.rs:128: c1 stall beat b=1478 o=0f001ce0 l=0400171e c=02000004 e=01000002 s=12892` at 150.0 s. After that reset, 4 tries failed with `timeout` (`retries 3`). |
+| P6 | **Fail: core 1 stall.** The 8BitDo Ultimate, plugged in its Switch mode: `057e:2009`, one HID interface, `input: interface 0, endpoint 81`, 0 reports. The pad reset: `c1 stall beat b=696 o=0f000d98 l=04000ae4 c=02000002 e=01000000 s=13164` at 71.9 s. |
+| P7–P11 | Not run. |
+| P12 | Pass. The default UF2 is back, and the settings are the same. |
+
+Findings:
+
+1. **Core 1 stalls with a device attached** (blocks step 2). In both
+   records all four place markers are at their wait parts (OLED `0f`,
+   lights `04`, config `02`, events `01`). So no executor task held
+   core 1: the frame clock interrupt or the host task held it, longer
+   than the stall watch allows. With nothing on the port the pad ran
+   for minutes with no stall.
+2. **A missed frame now and then** (small). `longest gap` 2.1 ms with
+   no device.
+3. **Switch-mode pads send no report on polls.** A Switch Pro identity
+   (`057e:2009`) sends input reports only after the USB handshake
+   (`80 02`, `80 04`). This is not a bug of the polls; a relay of such
+   a pad needs the handshake.
+4. **A ZMK keyboard sends on one output only.** With its output on
+   Bluetooth it sends no report on the USB. Not a bug.
+5. Not confirmed: the first stall happened while the keyboard charged
+   from the port. The second came with the 8BitDo, so power is not the
+   likely cause.
