@@ -52,7 +52,7 @@ decision. Each line links to the section that has the details.
     `longest_wait_us`, `late_places`); `failures` counts each failed
     try. The three `25-host-port*.rep.cbor` fixtures changed.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
-  [the step 2 round](m6-rounds.md#the-host-port-step-2-round-to-do))
+  [the step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls))
 
 ## 2026-11-06
 
