@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The Switch host, M6 part 3 step 1** (coordinator, 2026-11-07). The
+  host-port build runs the Switch Pro handshake by itself after a
+  `057e:2009` device enumerates, and decodes its full reports into a
+  record. The state machine is pure, in `pad-identity` (the caller
+  gives the time), and is tested on models of the 8BitDo receivers.
+  Each needed step has 3 tries 200 ms apart; each enumeration has at
+  most 3 attempts. The record goes over a new request, `HostSwitch`
+  (28, capability 20), not `HostPortReply` (no room). The rumble goes
+  out as report `0x10` each 50 ms while not neutral. Nothing goes to
+  core 0 in step 1. Step 2 (the merge and the relay) is a design for
+  the owner. ([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07),
+  [M6 part 3](m6-plan.md#part-3-an-added-controller-step-1-built-2026-11-07))
+- **The root port's timing as Linux** (coordinator, 2026-11-07, for the
+  USB Adapter 2): 100 ms of a stable attach, a 60 ms reset, 50 ms of
+  recovery, and a first 64-byte read of the device descriptor on
+  address 0 before a second reset and the enumeration. A patch of the
+  vendored driver and the host task.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
 - **The S16 as a capture proxy for the 8BitDo dongle** (owner,
   2026-11-07; chosen over a Raspberry Pi proxy or a USB analyzer). The
   dongle answers the Switch Pro handshake from stored replies and
@@ -34,7 +52,7 @@ decision. Each line links to the section that has the details.
     before the device side attaches) and logs every request of the
     Switch on EP0; class requests go to the dongle.
   - **Order:** after the long-packet fix. It reuses the relay path of
-    [M6 part 3](m6-plan.md#part-3-an-added-controller-idea-2026-11-07)
+    [M6 part 3](m6-plan.md#part-3-an-added-controller-step-1-built-2026-11-07)
     and the DS4 relay. The log must survive the move from the Switch to
     the PC (flash, or a read on the Switch side).
 
@@ -77,7 +95,7 @@ decision. Each line links to the section that has the details.
   they carry gyro and rumble together, XInput has no gyro. Not a
   passthrough to the PC (the RP2040 is no hub). Needs the long OUT
   packets fixed and the Switch Pro handshake proven on the S16. See
-  [M6 part 3](m6-plan.md#part-3-an-added-controller-idea-2026-11-07).
+  [M6 part 3](m6-plan.md#part-3-an-added-controller-step-1-built-2026-11-07).
 
 - **The host port sends one OUT report that the PC chooses** (owner,
   for a test of the 8BitDo project; the first piece of the DS4 relay,

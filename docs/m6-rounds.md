@@ -803,3 +803,49 @@ Findings:
    (Linux reads 64 bytes of the device descriptor first; the S16 reads
    8), or power at its start. Next: a usbmon capture of its enumeration
    on the PC, to compare.
+
+## The Switch host round (to do)
+
+What it tests: M6 part 3 step 1
+([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)).
+The S16 runs the Switch Pro handshake by itself on its host port and
+decodes the controller's input. It also tests the root port's new
+timing ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+"The root port's timing") with the USB Adapter 2.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- Have the 8BitDo Pro 3 receiver with the Pro 3, the Ultimate 2.4G
+  dongle with its controller, the USB Adapter 2 with the genuine Switch
+  Pro Controller, and the Sofle keyboard (ZMK `1d50:615e`, its output
+  on USB).
+- `mise run pad:crash` before W1.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round, the other runs the commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| W1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same as before the flash. |
+| W2 | **The handshake by itself.** Plug the Pro 3 receiver in, the Pro 3 on. Send nothing. | The watch shows `enumerated 057e:2009` (after `2dc8:310b`), then `switch: strings`, and the next states to `switch: streaming` in about 1 s, with one attempt. Write down the time from the enumeration to `streaming`. |
+| W3 | `mise run pad:host`. | `handshake: streaming (automatic on)`, `MAC: e4:17:d8:a5:95:d3`, the product string, `firmware` with `type 3`, `reports` at about 83/s with 0 gaps, and the stick calibration (the controller's or the default). Copy the `switch host:` part. |
+| W4 | **The input.** Move each stick to its four ends and back. Press each button once. Turn the controller. | The watch prints a `switch` line for each change. The buttons' bits change. The sticks go near ±32767 at the ends and near 0 at rest. The gyro moves when the controller turns and stays near 0 at rest. Write down a stick's value at each end. |
+| W5 | **The rumble.** `mise run pad:host-rumble 50 50`. After 2 s: `mise run pad:host-rumble off`. Then `mise run pad:host-rumble raw 28 88 60 61 28 88 60 61`, then `off`. | The controller buzzes from the first command and stops at `off`, each time. `padctl host` counts the reports 10. |
+| W6 | **5 minutes stable.** Leave the Pro 3 for 5 minutes; move it now and then. Then `mise run pad:host`, then `mise run pad:crash`. | `streaming`, the same rate, `gaps` 0 or a few, no reset, no crash record. |
+| W7 | **Replug 3 times.** Unplug the receiver, wait 5 s, plug it in again. Do this 3 times. | Each time: `streaming` again with one attempt, the same MAC. No reset. |
+| W8 | **The Ultimate dongle.** Plug it in, its controller on. Watch for 30 s. Then `mise run pad:host` and `mise run pad:crash`. | The handshake runs to the wait for the stream. Then `switch: stopped: no-stream, at the wait for the first full report`, and a detach about 3 s after the serial read. A new attach can follow (the dongle's cycle). At most 3 attempts for each enumeration. No reset, no crash record. |
+| W9 | **The Adapter 2.** Plug it in, the Switch Pro Controller on. Watch for 30 s. | It enumerates again (this failed in [the round of the new dongles](#the-new-8bitdo-dongles-at-the-desk-2026-11-07)). Write down each ID that it shows. If it shows `057e:2009`: the handshake's result. If it does not enumerate: the attach and detach times. |
+| W10 | **The Sofle.** Plug it in. Press keys for 30 s. `mise run pad:host`. | `1d50:615e`, reports; `handshake: idle` (no handshake). |
+| W11 | **The S16's keys while the controller streams.** The Pro 3 receiver in and `streaming`. Press the S16's keys in a gamepad test on the PC (for example `jstest`). | The S16's keys work as before. The controller's input does not go to the PC (step 1 records it only). |
+| W12 | Stop the watch. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | `padctl host` says "no host port"; the settings are the same as at W1. |
+
+### When it fails: what to read
+
+- `mise run pad:host` after the step: the `switch host:` part has the
+  state, the stop reason, the step and the attempts.
+- `stopped: no-reply` at a step: that step had no reply in 3 tries.
+  Write down the step.
+- A reset: `mise run pad:crash`. The host task's place marker `0B` is
+  a Switch host step.

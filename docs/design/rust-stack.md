@@ -559,6 +559,125 @@ kind only); the largest `HostControlReply` is 270.
 **Not supported by the driver:** a low-speed device behind a hub,
 isochronous endpoints, high speed.
 
+**The root port's timing** (2026-11-07, for the 8BitDo USB Adapter 2:
+it enumerates on Linux, and on the S16 it detached 30 to 80 ms after the
+attach). The patched driver and the host task now do what Linux does
+on a root port:
+
+| Step | Before | Now | Source |
+|---|---|---|---|
+| A stable attach before the reset (T_ATTDB) | 15 frames | 100 frames; a frame with no device before the attach starts the count again | USB 2.0 §7.1.7.3, table 7-14 |
+| The reset (SE0) | 15 ms | 60 ms (a root port: at least 50 ms, T_DRSTR) | USB 2.0 §7.1.7.5 |
+| The recovery after the reset | 15 frames | 50 frames | T_RSTRCY is at least 10 ms; Linux waits about 50 ms |
+| The first request | `embassy-usb-host` reads 8 bytes of the device descriptor | a 64-byte read of the device descriptor on address 0, then a second reset, then the enumeration | Linux; USB 2.0 §9.1.2 |
+
+The first read (`host_port::first_read`) takes the short reply of 18
+bytes or the first packet; `host_record::first_descriptor` checks it
+and gives `bMaxPacketSize0` (host tests on the captures of both 8BitDo
+receivers and on a keyboard descriptor). A failure there goes to the
+same retries as an enumeration failure. The detach debounce is now 100
+frames (was 60), so a detach shows after about 100 ms.
+
+#### 10.3.2 The Switch host (M6 part 3 step 1, 2026-11-07)
+
+The S16 runs the Switch Pro USB handshake on its host port by itself
+and decodes the controller's input. Step 1 records the input only.
+Nothing goes to core 0 or into the S16's own reports (the step 2
+design is in [M6 part 3](../m6-plan.md#part-3-an-added-controller-step-1-built-2026-11-07)).
+
+**Which devices.** A device with the ID `057e:2009` gets the
+handshake after its enumeration (`pad-rp/src/host_switch.rs`): a Pro
+Controller, and the 8BitDo receivers in Switch mode. Every other device
+stays a plain HID device with polls only.
+
+**The parts:**
+
+- **The state machine** (`pad_identity::switch_pro::host::Host`, in a
+  shared crate, pure). The caller gives the time and the bytes; it
+  makes no USB call. It says what to do next (`Host::next`): a string
+  read on EP0, or a 64-byte OUT report. It reads each input report
+  (`Host::input`). Tested on the host with a model of each 8BitDo
+  receiver, from the round records and the usbmon capture of a Linux
+  bind (`crates/pad-identity/tests/switch_host.rs`).
+- **The decoder** (`switch_pro::decode`). A full report (`0x30`) gives
+  the timer byte, the battery and connection byte, the buttons (bytes 3
+  to 5), the two sticks (12 bits for each axis), and three IMU samples
+  (accel and gyro, raw `i16`). The sticks use the controller's SPI
+  calibration (`0x603D`) when it is valid, else a default (centre
+  `0x800`, `0x600` to each end), into `-32767..32767`. The IMU
+  calibration (`0x6020`) is recorded, not applied.
+- **The glue** (`host_switch::SwitchHost`, in a static of the host
+  task). It starts a new handshake at each enumeration, keeps the
+  rumble across the attaches, and makes the channel's record.
+- **The host task** (`host_port.rs`). After each poll it asks the
+  state machine for at most 4 steps: a string read goes on EP0 (logged
+  as a control transfer), an OUT report goes on the OUT endpoint with
+  the send's NAK retries.
+
+**The handshake** (the order of the Linux driver `hid-nintendo`, as the
+captures show it):
+
+1. The strings 1, 2 and 3. **The serial read is the receivers' gate**
+   (the long-packet round): they hold their replies until string 3 is
+   read.
+2. The status reply `81 01` (the MAC). The receivers send it after the
+   serial read without a request.
+3. The USB commands `80 01` (optional), `80 02` (handshake, needed),
+   `80 03` (optional), `80 02` again, `80 04` (no reply expected; the
+   receivers send `81 02`).
+4. The subcommands: `02` (device info, needed), SPI reads `0x6020`
+   (IMU calibration) and `0x603D` (stick calibration), `03 30` (full
+   report mode, needed), `48 01` (rumble on), `40 01` (IMU on), `30 01`
+   (player light), `38 01` (home light, 1 try).
+5. The wait for the first full report: 1 s.
+
+A step that needs a reply waits 200 ms and has 3 tries (the Pro 3
+receiver's first bind on Linux had no reply to `03 30`). An optional
+step that fails is skipped. A needed step that fails stops the attempt
+(`no-reply`); no full report in 1 s stops it with `no-stream`. After a
+stop, the host tries again after 1 s, at most 3 attempts for each
+enumeration. A full report that comes later still starts the stream.
+A re-enumeration starts a new handshake from step 1.
+
+**The rumble.** The channel's `HostSwitch` sets 8 rumble bytes. While
+the controller streams and the rumble is not neutral, the host sends it
+as report `0x10` each 50 ms; a change to neutral sends one neutral
+report. `padctl host rumble LEFT RIGHT` makes the bytes from amplitude
+steps 0 to 100 (`switch_pro::rumble_bytes`: one fixed frequency for
+each actuator, and the step in the amplitude bits).
+
+**The record and the channel.** `HostSwitch` (request 28, capability
+20) reads the record and can set the rumble and turn the automatic
+handshake off or on. The reply (fields 0 to 26, at most 250 of 504
+bytes) has the state and the stop, the step code, the attempts, the
+MAC, the device info, the product string, the full-report count, the
+rate and the gaps over 50 ms, the decoded input, both calibrations,
+and the rumble counts ([PROTOCOL.md](../../crates/pad-proto/PROTOCOL.md)).
+A separate request, because `HostPortReply` is already 466 bytes.
+
+**The Ultimate receiver** stops at its gate: it never streams, and it
+detaches about 3.1 s after the serial read. The record then says
+`stopped: no-stream` at step `3000`, then `detached`. The attempts are
+bounded; nothing crashes.
+
+**The MAC order.** The receivers send the MAC in display order in `81
+01` and reversed in the device info. Our device side does the
+opposite. To check against a real Switch (a finding for the device
+side, not changed here).
+
+**Core 0.** No change. The Switch host runs in the host task on core 1;
+the channel reads it on the same core (a critical-section mutex).
+
+**Sizes** (RP2040, release, flash = text + rodata + data, against `main`
+`e9b1c15`): the host-port build has 517,596 bytes in the flash
+(+12,732: the state machine, the decoder, the glue and the timing) and
+122,668 bytes of RAM (+264: the Switch host's static); the default build
+has 476,812 bytes (+2,940: the channel decodes `HostSwitch` and encodes
+its reply in every build) and the same RAM. **A trap:** an async function
+that returns a `Result` in a `Service::run` arm made that function three
+times larger (88 KB) on the RP2040; the arms check the host task before
+the wait.
+
 ### 10.4 Config transport
 
 - One framing for both transports, ours, in `pad-proto` (§8.2). On EP0

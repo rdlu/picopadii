@@ -30,7 +30,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
-| Part 3: an added controller (idea, owner 2026-11-07) | Not designed. Next after the host port, before the DS4 relay (owner, 2026-11-07); Switch modes first | [Part 3](#part-3-an-added-controller-idea-2026-11-07) |
+| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2 (merge and relay) is designed below and waits for the owner | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-to-do) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -110,7 +110,7 @@ place markers at the longest wait), the frame clock's gap on the pad,
 the keyboard with step 2, the S16's pull-downs and 5 V on the port.
 The pins (D+ 23, D- 24) work: the 8BitDo enumerated.
 
-## Part 3: an added controller (idea, 2026-11-07)
+## Part 3: an added controller (step 1 built 2026-11-07)
 
 The owner's goal (2026-11-07): a controller or a dongle on the host
 port adds its sticks, triggers, buttons, gyro and rumble to the S16.
@@ -156,13 +156,136 @@ four interfaces of a real 360 pad (Windows fails a fifth).
 - OUT packets up to 64 bytes (the send round's finding 1). The fix is
   built (2026-11-07); [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-done-the-serial-read-is-the-gate) tests it.
 - A controller that sends reports to the pad: the Switch Pro USB
-  handshake (`80 02`, `80 04`, subcommands), proven on the S16 with
-  the 8BitDo dongle.
+  handshake (`80 02`, `80 04`, subcommands). The manual steps worked on
+  the S16 with the Pro 3 receiver (2026-11-07); step 1 does them by
+  itself.
 - The settings: which keys and sticks map where, in the profile.
 
 **Costs and limits:** the controller's own delay (its wireless link
 and its poll interval, likely 4 to 10 ms) adds to the S16's 1 ms. The
 S16's own keys stay the fast path.
+
+### Step 1: the Switch host (built 2026-11-07, not tested on the S16)
+
+| Part | Status |
+|---|---|
+| The handshake's state machine (`pad_identity::switch_pro::host`, pure, the caller gives the time): strings 1 to 3 (the serial read is the receivers' gate), `81 01`, `80 01`–`80 04`, the subcommands `02`, SPI `0x6020` and `0x603D`, `03 30`, `48 01`, `40 01`, `30 01`, `38 01`, the wait for the stream. 3 tries 200 ms apart for each needed step; at most 3 attempts for each enumeration | Built; host tests with a model of each 8BitDo receiver (`crates/pad-identity/tests/switch_host.rs`) |
+| The decoder of the full report (`switch_pro::decode`): buttons, two 12-bit sticks with the SPI calibration or a default, three raw IMU samples, the battery and timer bytes; the IMU calibration recorded, not applied | Built; tests on the usbmon capture's bytes |
+| The host task drives it after a `057e:2009` enumeration (`pad-rp/src/host_switch.rs`, `host_port.rs`); the rumble as report `0x10` each 50 ms while not neutral | Built; host tests (`pad-rp/host-tests/tests/host_switch.rs`) |
+| The channel: `HostSwitch` (28), capability 20: the record, the rumble, the automatic handshake on or off; `padctl host`, `padctl host --watch`, `padctl host rumble`, `padctl host handshake`, `mise run pad:host-rumble` | Built. A wire change ([PROTOCOL.md](../crates/pad-proto/PROTOCOL.md)) |
+| The root port's timing (for the Adapter 2): 100 ms of a stable attach, a 60 ms reset, 50 ms of recovery, a first 64-byte read of the device descriptor | Built; host tests of the first read. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The root port's timing" |
+| The round | To do: [the Switch host round](m6-rounds.md#the-switch-host-round-to-do) |
+
+[§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)
+has the design. Core 0 has no change.
+
+### Step 2: the merge and the relay (design, for the owner's review)
+
+Step 2 takes the decoded input of step 1 to core 0. It waits for the
+owner's decisions at the end of this section, and for the Switch host
+round.
+
+**1. The handoff from core 1 to core 0.** Core 1 writes, core 0 reads,
+and core 0 never waits.
+
+| Option | How | For | Against |
+|---|---|---|---|
+| A. A seqlock record | Core 1 writes a sequence number (odd), the record (about 48 bytes: buttons, 4 stick axes, 3 accel and 3 gyro axes for each of 3 samples, the time), the number again (even). Core 0 reads the number, the record, the number; if they differ or are odd, it uses the last good copy | Core 0 never waits; one writer, as the zen state ([`zen.rs`](../pad-rp/src/zen.rs)); no lock | Core 1 can, in theory, write in a loop and core 0 never gets a good copy: not at 83 reports per second |
+| B. Two buffers and an index byte | Core 1 writes the free buffer, then swaps the index | Simple | Core 0 can read a buffer while core 1 starts on it again after two reports in one pass (1 ms): not likely, but not excluded |
+| C. The SIO FIFO | 8 words for each report | Hardware | Too small for a full record |
+
+**Recommendation: A**, with a time stamp. Core 0 drops a record older
+than 100 ms (see 6).
+
+**2. Where the merge joins pad-core.** A new stage `merge` in
+`pad_core::pipeline`, after `map_keys` and `directions`, before the
+analog combine (`analog::combine`). The record goes in as a neutral
+`Added` type in pad-core (no host types), and the stage:
+
+- **Buttons.** The Switch Pro bits map to logical buttons
+  (`pad_core::Buttons`) by position, as the S16's Switch Pro identity
+  maps them back: B to `SOUTH`, A to `EAST`, Y to `WEST`, X to `NORTH`,
+  L/R to `TL`/`TR`, ZL/ZR to `TL2`/`TR2`, minus/plus to
+  `SELECT`/`START`, the stick clicks to `THUMBL`/`THUMBR`, home to
+  `MODE`, capture to `MISC1`, the D-pad bits to the D-pad. The merge is
+  an OR with the S16's keys. The SOCD of the D-pad runs after the OR
+  (one D-pad). A profile option can turn the added buttons off.
+- **Sticks.** The controller's sticks replace the S16's stick values
+  when they are out of a dead zone (default 10 %); else the S16's keys
+  win (its D-pad as a stick, its analog sticks). The calibrated values
+  (`-32767..32767`) map to the frame's `u16` scale.
+- **Gyro and accel.** The frame gets an `imu` part (three samples, raw).
+  The Switch Pro identity sends it in bytes 13 to 48 of its full report
+  as it came (the same units: both are Switch Pro reports). The Switch
+  2 Pro identity sends its own IMU layout: the owner's Switch 2 capture
+  must show the scale first. Without an added controller, zeros, as
+  now.
+- **Triggers.** The Switch Pro has digital ZL and ZR only: the
+  triggers stay digital.
+
+**3. The relay mode** (the controller alone to the host). Two options:
+
+| Option | How | For | Against |
+|---|---|---|---|
+| R1. A merge with the S16's keys idle | The same path as the merge; a profile setting turns the S16's keys off | No new code path; the S16's keys can come back with a hotkey | The S16's own identity, not the controller's (the PC sees the S16) |
+| R2. A copy of the full report | Core 0 sends the controller's report bytes as they came, with the S16's timer | The exact input, with no rounding | A second path in core 0; the identity must be Switch Pro; no S16 keys |
+
+**Recommendation: R1.** The PC always sees the S16's identity (the
+RP2040 cannot be a hub). R1 has the same latency, and the S16's Fn key
+still opens its menu.
+
+**4. The settings** (a wire change; for the owner to accept):
+
+| Setting | Where | Values | Default |
+|---|---|---|---|
+| `added` | global | `off`, `merge`, `relay` | `merge` |
+| `added_buttons` | profile | `on`, `off` | `on` |
+| `added_sticks` | profile | `on`, `off`, `swap` (the controller's left stick to the S16's right) | `on` |
+| `added_dead_zone` | profile | 0–50 % | 10 |
+| `added_gyro` | profile | `on`, `off` | `on` |
+| `added_rumble` | profile | `on`, `off` | `on` |
+
+Each new field goes into the schema, the CDDL, `known_fields`, padctl's
+`get`/`set`, a golden fixture and `FIELDS.md` (CLAUDE.md, "A new config
+field"). The menu gets a page "Added controller" with `added` and the
+state of the Switch host.
+
+**5. The rumble back to the controller.** Core 0 already decodes the
+host's rumble for the lights (the snapshot's feedback). Core 1's host
+task reads it from the snapshot (core 1 already reads the snapshot each
+frame) and gives it to the Switch host as 8 rumble bytes. In the S16's
+Switch Pro modes the host's 8 rumble bytes can go out unchanged (to
+check: the device side keeps the bytes, not only the levels). From XInput or HID, the two levels go through
+`switch_pro::rumble_bytes`. The 50 ms resend of step 1 stays; a change
+goes at the next poll. The channel's `HostSwitch` rumble wins while it
+is not neutral (for the rounds).
+
+**6. The latency, and a drop.**
+
+- **Latency.** The controller's link and its 12 ms report period (83
+  per second) come first. Then the host port's poll (at most one
+  `bInterval` of the receiver), core 1's decode (a few µs), and
+  the next core 0 pass (1 ms). The S16's own keys keep their 1 ms.
+- **A drop** (a detach, no full report for 100 ms, or a handshake
+  stop). Core 0 sees the record's time stamp grow old. After 100 ms it
+  uses a neutral record: no buttons, the sticks at the centre, the IMU
+  at zero. A button held on the controller at the drop thus releases.
+  The S16's keys keep working. The OLED shows the state of the Switch
+  host on the "Added controller" page.
+
+**7. What is not in step 2.** Other controller types (XInput, the DS4,
+HID gamepads): each needs its own decoder. A second added controller
+(no hub). The DS4 relay for the PS4 (a separate part).
+
+**The owner's decisions:**
+
+1. The handoff: A (seqlock), recommended.
+2. The merge stage's place and the button map above.
+3. The relay: R1, recommended.
+4. The settings and their defaults (a wire change).
+5. The IMU in the Switch Pro identity as it came; the Switch 2 Pro after
+   a capture.
+6. The drop's 100 ms timeout.
 
 
 ### The capture proxy (owner, 2026-11-07; after the long-packet fix)

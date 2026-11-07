@@ -62,6 +62,11 @@ weight: 11
 | input endpoint | The interrupt IN endpoint that the host port polls for input reports: the first one of the first HID or Xbox 360 input interface (`ff/5d/01`) at alternate setting 0. |
 | busy stage | A control transfer's data or status stage that the device answers with NAK. The patched host driver polls it again after a USB frame, with no new SETUP (§10.3.1). |
 | added controller | A controller on the host port whose buttons, sticks, triggers, gyro and rumble join the pad's own keys (an idea, M6 part 3). Not a passthrough: the pad reads the controller and sends one merged report. |
+| Switch host | The part of the host-port build that runs the Switch Pro USB handshake with a `057e:2009` device on the host port by itself, decodes its full reports and sends it rumble (§10.3.2, 2026-11-07). The pad acts as a Switch toward the device. |
+| full report | The Switch Pro input report `0x30`: the timer, the battery, the buttons, both sticks and three IMU samples (§10.3.2). |
+| automatic handshake | The Switch host starts the handshake by itself after a `057e:2009` device enumerates. On at the boot; `padctl host handshake off` turns it off (§10.3.2). |
+| first read | The root port's first request after the reset: a 64-byte read of the device descriptor on address 0, as Linux does, before a second reset and the enumeration (§10.3.1, 2026-11-07). |
+| controller relay | M6 part 3: the pad sends an added controller's input alone to the host, with its own keys idle. Not the same as a relay (a console's authentication through a dongle). |
 | tail-chain | On a Cortex-M core: when an interrupt is pending at the end of an interrupt, the core runs it next, with no instruction of thread mode between the two. |
 | livelock | A fault where code runs but makes no progress. In the step 2 host port, the frame interrupt ran again and again (tail-chains), and core 1's thread mode never ran (§10.3.1, "The core 1 stall"). |
 | give-up (frame) | The frame interrupt stops looking at a frame that a transfer holds the bus for, and sets the alarm for the next frame on the grid (§10.3.1). |

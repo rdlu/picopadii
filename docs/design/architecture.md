@@ -357,7 +357,9 @@ tasks.
   one that is not at `WAIT`. The parts are in `stall.rs`. The
   host-port build adds the host port task's marker (2026-11-07, §10.3.1):
   its waits are `WAIT`, `POLL_WAIT` and `DETACH`. A send adds `SEND`
-  (one try) and `SEND_WAIT` (the wait after a NAK).
+  (one try) and `SEND_WAIT` (the wait after a NAK). The Switch host
+  (2026-11-07, §10.3.2) adds `SWITCH` (`0B`: a string read or an OUT
+  report of the handshake).
 - **The fire.** The check panics with `c1 stall beat` or `c1 stall
   chan`, the heartbeat count, the four markers in hex and the bytes of
   core 1's stack never used (the stack is painted before core 1
