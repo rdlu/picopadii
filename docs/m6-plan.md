@@ -119,6 +119,17 @@ It comes before the DS4 relay (owner, 2026-11-07). The Switch modes
 come first, because the Switch Pro report has gyro and rumble
 together; XInput has no gyro.
 
+**Two uses** (owner, 2026-11-07, "it will simplify the setup a lot"):
+
+- **Merge:** the controller's sticks, gyro and rumble join the S16's
+  keys in one report.
+- **Relay:** the S16 carries the controller alone to the host, for
+  example the 8BitDo dongle to a PC as a Switch Pro with gyro and
+  rumble. On its host port the S16 behaves like a Switch toward the
+  dongle (its serial read included). The 8BitDo investigation gives
+  the spec of the Switch's host behaviour, from the capture proxy and
+  the desk rounds.
+
 **Not a passthrough.** The RP2040 cannot be a USB hub, so the PC never
 sees the controller as its own device. A second controller identity
 next to the pad's own is not planned: the XInput modes allow only the
