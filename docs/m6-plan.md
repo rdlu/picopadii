@@ -28,6 +28,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
+| Part 3: an added controller (idea, owner 2026-11-07) | Not designed. After the DS4 relay; Switch modes first | [Part 3](#part-3-an-added-controller-idea-2026-11-07) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -104,3 +105,46 @@ PC. The PS4 relay with the DS4 comes next, on this base.
 place markers at the longest wait), the frame clock's gap on the pad,
 the keyboard with step 2, the S16's pull-downs and 5 V on the port.
 The pins (D+ 23, D- 24) work: the 8BitDo enumerated.
+
+## Part 3: an added controller (idea, 2026-11-07)
+
+The owner's goal (2026-11-07): a controller or a dongle on the host
+port adds its sticks, triggers, buttons, gyro and rumble to the S16.
+The pad reads the controller and sends one merged report to the host.
+The Switch modes come first, because the Switch Pro report has gyro
+and rumble together; XInput has no gyro.
+
+**Not a passthrough.** The RP2040 cannot be a USB hub, so the PC never
+sees the controller as its own device. A second controller identity
+next to the pad's own is not planned: the XInput modes allow only the
+four interfaces of a real 360 pad (Windows fails a fifth).
+
+**The data path (a proposal, to design):**
+
+1. Core 1's host task reads the controller's reports (built: the
+   polls, step 2).
+2. A decoder for each controller type makes a neutral record: buttons,
+   two sticks, two triggers, three gyro and three accel axes. First
+   type: a Switch Pro controller (the 8BitDo dongle in Switch mode).
+3. Core 1 gives the record to core 0 through a one-writer handoff, as
+   for the zen state. Core 0 never waits for it.
+4. Core 0 merges it with the S16's keys in `pad-core`. The output
+   identity carries what it can: the Switch Pro and the Switch 2 Pro
+   carry sticks, gyro and rumble.
+5. Rumble from the host goes back to the controller as OUT reports
+   (built: the send, but long packets fail; see
+   [the send round](m6-rounds.md#the-host-port-send-round-partly-done-long-out-packets-fail)).
+
+**What it needs first:**
+
+- OUT packets up to 64 bytes (the send round's finding 1; a builder
+  works on it, 2026-11-07).
+- A controller that sends reports to the pad: the Switch Pro USB
+  handshake (`80 02`, `80 04`, subcommands), proven on the S16 with
+  the 8BitDo dongle.
+- The settings: which keys and sticks map where, in the profile.
+
+**Costs and limits:** the controller's own delay (its wireless link
+and its poll interval, likely 4 to 10 ms) adds to the S16's 1 ms. The
+S16's own keys stay the fast path.
+

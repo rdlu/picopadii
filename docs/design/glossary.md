@@ -54,6 +54,7 @@ weight: 11
 | back-off | The wait before a retry: 250 ms, then 500 ms, then 1000 ms. |
 | input endpoint | The interrupt IN endpoint that the host port polls for input reports: the first one of the first HID or Xbox 360 input interface (`ff/5d/01`) at alternate setting 0. |
 | busy stage | A control transfer's data or status stage that the device answers with NAK. The patched host driver polls it again after a USB frame, with no new SETUP (§10.3.1). |
+| added controller | A controller on the host port whose buttons, sticks, triggers, gyro and rumble join the pad's own keys (an idea, M6 part 3). Not a passthrough: the pad reads the controller and sends one merged report. |
 | tail-chain | On a Cortex-M core: when an interrupt is pending at the end of an interrupt, the core runs it next, with no instruction of thread mode between the two. |
 | livelock | A fault where code runs but makes no progress. In the step 2 host port, the frame interrupt ran again and again (tail-chains), and core 1's thread mode never ran (§10.3.1, "The core 1 stall"). |
 | give-up (frame) | The frame interrupt stops looking at a frame that a transfer holds the bus for, and sets the alarm for the next frame on the grid (§10.3.1). |

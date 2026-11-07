@@ -20,6 +20,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **An added controller on the host port** (owner, 2026-11-07; an
+  idea, M6 part 3, after the DS4 relay). A controller or dongle on the
+  host port adds its sticks, triggers, buttons, gyro and rumble to the
+  S16's own keys, in one merged report. The Switch modes come first:
+  they carry gyro and rumble together, XInput has no gyro. Not a
+  passthrough to the PC (the RP2040 is no hub). Needs the long OUT
+  packets fixed and the Switch Pro handshake proven on the S16. See
+  [M6 part 3](m6-plan.md#part-3-an-added-controller-idea-2026-11-07).
+
 - **The host port sends one OUT report that the PC chooses** (owner,
   for a test of the 8BitDo project; the first piece of the DS4 relay,
   which must also send OUT reports). In the host-port build only.
