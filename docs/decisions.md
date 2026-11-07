@@ -20,6 +20,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The relay is a copy of the full report (R2)** (owner, 2026-11-07;
+  the builder recommended R1, the merge with the S16's keys idle). In
+  relay mode the S16 sends the controller's 0x30 report as it came, in
+  the Switch Pro identity: the exact sticks and the three IMU samples,
+  not rebuilt from a decoded record. The S16's device side answers the
+  host's handshake and subcommands itself; its SPI reads give the
+  controller's own calibration (read in the Switch host handshake);
+  the host's rumble goes to the controller. The S16's keys are not in
+  the report during the relay; core 0 still reads its Fn key, so the
+  menu can stop the relay. The merge comes later on its own stage
+  (R1's path) and reuses the handoff and the decoder. See
+  [M6 part 3, step 2](m6-plan.md#step-2-the-merge-and-the-relay-design-for-the-owners-review).
+
 - **The relay mode comes before the merge** (owner, 2026-11-07). M6
   part 3 step 2 builds the relay first: the S16 carries a controller
   on the host port alone to the host (first the 8BitDo Pro 3 receiver,

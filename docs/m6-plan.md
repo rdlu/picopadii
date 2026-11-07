@@ -235,7 +235,9 @@ analog combine (`analog::combine`). The record goes in as a neutral
 | R1. A merge with the S16's keys idle | The same path as the merge; a profile setting turns the S16's keys off | No new code path; the S16's keys can come back with a hotkey | The S16's own identity, not the controller's (the PC sees the S16) |
 | R2. A copy of the full report | Core 0 sends the controller's report bytes as they came, with the S16's timer | The exact input, with no rounding | A second path in core 0; the identity must be Switch Pro; no S16 keys |
 
-**Recommendation: R1.** The PC always sees the S16's identity (the
+**Decided (owner, 2026-11-07): R2 for the relay** (the builder had recommended R1). The merge keeps R1's path for later.
+
+*The builder's first recommendation: R1.* The PC always sees the S16's identity (the
 RP2040 cannot be a hub). R1 has the same latency, and the S16's Fn key
 still opens its menu.
 
@@ -286,7 +288,7 @@ HID gamepads): each needs its own decoder. A second added controller
 
 1. The handoff: A (seqlock), recommended.
 2. The merge stage's place and the button map above.
-3. The relay: R1, recommended.
+3. The relay: **R2, decided** (owner, 2026-11-07).
 4. The settings and their defaults (a wire change).
 5. The IMU in the Switch Pro identity as it came; the Switch 2 Pro after
    a capture.
