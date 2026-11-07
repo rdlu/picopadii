@@ -583,10 +583,13 @@ pub enum Cap {
     /// `HostSend` (2026-11-07): a build with the host port sends a host's
     /// bytes to the device on it.
     HostSend = 18,
+    /// `HostControl` (2026-11-07): a build with the host port sends a
+    /// host's control transfer to the device on it.
+    HostControl = 19,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 19] = [
+    pub const ALL: [Cap; 20] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -606,6 +609,7 @@ impl Cap {
         Self::HostPort,
         Self::GameScreen,
         Self::HostSend,
+        Self::HostControl,
     ];
 }
 

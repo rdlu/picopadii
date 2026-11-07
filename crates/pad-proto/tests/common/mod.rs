@@ -79,6 +79,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::SecretStatus(_) => "secret-status",
         Request::HostPort(_) => "host-port",
         Request::HostSend(_) => "host-send",
+        Request::HostControl(_) => "host-control",
     }
 }
 
@@ -96,6 +97,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::SecretStatus(_) => "secret-status-reply",
         Reply::HostPort(_) => "host-port-reply",
         Reply::HostSend(_) => "host-send-reply",
+        Reply::HostControl(_) => "host-control-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -137,6 +139,9 @@ pub const TYPES: &[(&str, &str)] = &[
     ("HostSend", "host-send-body"),
     ("HostSendReply", "host-send-reply-body"),
     ("HostSendResult", "host-send-result"),
+    ("HostControl", "host-control-body"),
+    ("HostControlReply", "host-control-reply-body"),
+    ("HostControlResult", "host-control-result"),
     ("HostEvent", "host-event"),
     ("HostEventKind", "host-event-kind"),
     ("Error", "error-body"),
@@ -330,7 +335,12 @@ pub fn hello_reply() -> HelloReply<'static> {
             .filter(|c| {
                 !matches!(
                     **c,
-                    Cap::RestartConfigIdentity | Cap::Secrets | Cap::HostPort | Cap::GameScreen | Cap::HostSend
+                    Cap::RestartConfigIdentity
+                        | Cap::Secrets
+                        | Cap::HostPort
+                        | Cap::GameScreen
+                        | Cap::HostSend
+                        | Cap::HostControl
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -832,6 +842,8 @@ pub fn samples() -> Vec<Sample> {
                         vid: None,
                         pid: None,
                         result: None,
+                        control: None,
+                        value: None,
                     },
                     HostEvent { kind: Some(HostEventKind::Attach), time_ms: 52_100, ..HostEvent::default() },
                     HostEvent {
@@ -840,6 +852,8 @@ pub fn samples() -> Vec<Sample> {
                         vid: Some(0x045E),
                         pid: Some(0x028E),
                         result: None,
+                        control: None,
+                        value: None,
                     },
                     HostEvent { kind: Some(HostEventKind::FirstReport), time_ms: 52_189, ..HostEvent::default() },
                     HostEvent {
@@ -869,6 +883,37 @@ pub fn samples() -> Vec<Sample> {
         // `80 02` (the handshake; the dekuNukem notes, and the PC's choice),
         // taken after 3 NAKs; a send with no device.
         req("host-send", Request::HostSend(HostSend { bytes: &[0x80, 0x02] })),
+        // The control transfer (2026-11-07): GET_DESCRIPTOR of string 0
+        // (USB 2.0 §9.4.3, §9.6.7), and the language ID table of a device
+        // with US English only (0x0409); a SET_IDLE (HID 1.11 §7.2.4) with
+        // no device.
+        req(
+            "host-control",
+            Request::HostControl(HostControl {
+                request_type: 0x80,
+                request: 0x06,
+                value: 0x0300,
+                index: 0,
+                length: 255,
+                data: &[],
+            }),
+        ),
+        rep(
+            "host-control",
+            Reply::HostControl(HostControlReply {
+                result: Some(HostControlResult::Done),
+                time_ms: 3_120,
+                data: Some(HostControlData::from_slice(&[0x04, 0x03, 0x09, 0x04])),
+            }),
+        ),
+        rep(
+            "host-control-no-device",
+            Reply::HostControl(HostControlReply {
+                result: Some(HostControlResult::NoDevice),
+                time_ms: 900,
+                data: None,
+            }),
+        ),
         rep(
             "host-send",
             Reply::HostSend(HostSendReply {

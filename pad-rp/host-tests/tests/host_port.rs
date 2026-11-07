@@ -487,7 +487,7 @@ fn the_record_log() {
         time_ms,
         vid: id.map(|i| i.0),
         pid: id.map(|i| i.1),
-        result: None,
+        ..HostEvent::default()
     };
     let mut r = Record::new();
     let xinput = fixture("xinput-s16-gp2040.bin");
@@ -569,6 +569,63 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
         }
         b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
+
+    fn submit_control(&self, c: &pad_proto::HostControl<'_>) -> Option<pad_proto::HostControlReply> {
+        CONTROL.lock().unwrap().submit(c, 7)
+    }
+
+    /// The device answers each IN with string 0 (US English only).
+    fn poll_control(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<pad_proto::HostControlReply> {
+        use pad_proto::host::{HostControlData, HostControlReply, HostControlResult};
+        let mut b = CONTROL.lock().unwrap();
+        if let Some(c) = b.take() {
+            let data = c.is_in().then(|| HostControlData::from_slice(&[0x04, 0x03, 0x09, 0x04]));
+            b.finish(HostControlReply { result: Some(HostControlResult::Done), time_ms: 11, data });
+        }
+        b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
+    }
+}
+
+/// The fake host task's control transfers.
+#[cfg(feature = "host-port")]
+static CONTROL: std::sync::Mutex<pad_rp_host_tests::host_record::ControlBox> =
+    std::sync::Mutex::new(pad_rp_host_tests::host_record::ControlBox::new());
+
+/// `HostControl` (2026-11-07): the capability, a refusal, the host task's
+/// reply with the IN data, and a bad request.
+#[cfg(feature = "host-port")]
+#[test]
+fn the_channel_runs_a_control_transfer() {
+    use pad_proto::host::{HostControl, HostControlResult};
+    use pad_rp_host_tests::host_record::SendBox;
+    static LINK: std::sync::LazyLock<FakeLink> =
+        std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
+    let Reply::Hello(h) = reply(&f) else { panic!() };
+    assert!(h.capabilities.has(Cap::HostControl));
+    let get = HostControl { request_type: 0x80, request: 0x06, value: 0x0300, index: 0, length: 255, data: &[] };
+    assert_eq!(code(&pad.error(t, 1, &Request::HostControl(get))), Code::NotSupported, "no host task");
+    pad.svc.set_host_link(&*LINK);
+    let f = pad.request(t, 2, &Request::HostControl(get));
+    let Reply::HostControl(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
+    assert_eq!((r.result, r.time_ms, r.data), (Some(HostControlResult::NoDevice), 7, None));
+    CONTROL.lock().unwrap().open();
+    let f = pad.request(t, 3, &Request::HostControl(get));
+    let Reply::HostControl(r) = reply(&f) else { panic!() };
+    assert_eq!(r.result, Some(HostControlResult::Done));
+    assert_eq!(r.data.unwrap().as_slice(), [0x04, 0x03, 0x09, 0x04]);
+    let idle = HostControl { request_type: 0x21, request: 0x0A, value: 0, index: 0, length: 0, data: &[] };
+    let f = pad.request(t, 4, &Request::HostControl(idle));
+    let Reply::HostControl(r) = reply(&f) else { panic!() };
+    assert_eq!((r.result, r.data), (Some(HostControlResult::Done), None));
+    let long = HostControl { length: 256, ..get };
+    let f = pad.request(t, 5, &Request::HostControl(long));
+    let Reply::HostControl(r) = reply(&f) else { panic!() };
+    assert_eq!(r.result, Some(HostControlResult::BadRequest));
+    assert!(pad.pcs.is_empty(), "{:?}", pad.pcs);
 }
 
 /// `HostSend` (2026-11-07): the capability, the host task's reply, a
@@ -648,4 +705,66 @@ fn the_default_build_has_no_host_port() {
     assert_eq!(code(&pad.error(t, 1, &Request::HostPort(HostPort {}))), Code::NotSupported);
     let send = Request::HostSend(pad_proto::host::HostSend { bytes: &[0x80, 0x02] });
     assert_eq!(code(&pad.error(t, 2, &send)), Code::NotSupported);
+}
+
+/// The control transfer's hand-off (2026-11-07): the checks of a request,
+/// busy, the reply, and the close in the middle of a transfer.
+#[test]
+fn control_box() {
+    use pad_proto::host::{HostControl, HostControlReply, HostControlResult as R};
+    use pad_rp_host_tests::host_record::{ControlBox, control_reply};
+    let mut b = ControlBox::new();
+    // String 1 in US English (USB 2.0 §9.4.3).
+    let get = HostControl { request_type: 0x80, request: 0x06, value: 0x0301, index: 0x0409, length: 255, data: &[] };
+    assert_eq!(b.submit(&get, 1), Some(control_reply(R::NoDevice, 1)));
+    let too_long = HostControl { length: 256, ..get };
+    assert_eq!(b.submit(&too_long, 1), Some(control_reply(R::BadRequest, 1)), "a bad request before no device");
+    b.open();
+    let refuse = |c: HostControl<'_>| b.clone().submit(&c, 2).unwrap().result;
+    assert_eq!(refuse(too_long), Some(R::BadRequest), "IN over 255");
+    assert_eq!(refuse(HostControl { data: &[1], ..get }), Some(R::BadRequest), "data with an IN");
+    let out = HostControl { request_type: 0x21, request: 0x09, value: 0x0200, index: 0, length: 2, data: &[1, 2] };
+    assert_eq!(refuse(HostControl { length: 3, ..out }), Some(R::BadRequest), "OUT data not wLength");
+    assert_eq!(refuse(HostControl { length: 65, data: &[0; 65], ..out }), Some(R::BadRequest), "OUT over 64");
+    assert_eq!(b.submit(&get, 3), None);
+    assert_eq!(b.submit(&out, 3), Some(control_reply(R::Busy, 3)));
+    let c = b.take().unwrap();
+    assert_eq!(c.setup, [0x80, 0x06, 0x01, 0x03, 0x09, 0x04, 0xFF, 0x00]);
+    assert!(c.is_in());
+    assert_eq!((c.value(), c.length()), (0x0301, 255));
+    assert_eq!(b.take(), None);
+    assert_eq!(b.collect(), None, "not done yet");
+    let done = HostControlReply { result: Some(R::Done), time_ms: 5, data: None };
+    b.finish(done.clone());
+    assert_eq!(b.collect(), Some(done));
+    assert_eq!(b.collect(), None);
+    // A detach while the host task runs a transfer: `failed`; a queued one:
+    // `no-device`. Then the box refuses.
+    assert_eq!(b.submit(&out, 6), None);
+    assert_eq!(b.take().unwrap().data.as_slice(), [1, 2]);
+    b.close(7);
+    assert_eq!(b.collect(), Some(control_reply(R::Failed, 7)));
+    b.open();
+    assert_eq!(b.submit(&out, 8), None);
+    b.close(9);
+    assert_eq!(b.collect(), Some(control_reply(R::NoDevice, 9)));
+    assert_eq!(b.submit(&out, 10), Some(control_reply(R::NoDevice, 10)));
+}
+
+/// Each control transfer goes into the log with its time, its result and
+/// its `wValue` (2026-11-07): the round compares a drop with them.
+#[test]
+fn the_log_has_the_control_transfers() {
+    use pad_proto::host::{HostControlResult, HostEventKind};
+    use pad_rp_host_tests::host_record::{Record, control_reply};
+    let mut r = Record::new();
+    r.controlled(&control_reply(HostControlResult::Done, 3_100), 0x0301);
+    r.controlled(&control_reply(HostControlResult::Timeout, 3_700), 0x2200);
+    let log = &r.reply().log.0;
+    assert_eq!(r.reply().events, 2);
+    assert_eq!(log[0].kind, Some(HostEventKind::Control));
+    assert_eq!((log[0].time_ms, log[0].control, log[0].value), (3_100, Some(HostControlResult::Done), Some(0x0301)));
+    assert_eq!((log[1].time_ms, log[1].control, log[1].value), (3_700, Some(HostControlResult::Timeout), Some(0x2200)));
+    assert_eq!((log[1].result, log[1].vid), (None, None));
+    assert_eq!(r.reply().sends, 0, "a control transfer is not a send");
 }

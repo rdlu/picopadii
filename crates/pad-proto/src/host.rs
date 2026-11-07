@@ -481,10 +481,15 @@ pub enum HostEventKind {
     /// A [`HostSend`] that went on the bus: the event has its result.
     #[n(4)]
     Send,
+    /// A [`HostControl`] that went on the bus (2026-11-07): the event has
+    /// its result and its `wValue`.
+    #[n(5)]
+    Control,
 }
 
 impl HostEventKind {
-    pub const ALL: [HostEventKind; 5] = [Self::Attach, Self::Enumerated, Self::Detach, Self::FirstReport, Self::Send];
+    pub const ALL: [HostEventKind; 6] =
+        [Self::Attach, Self::Enumerated, Self::Detach, Self::FirstReport, Self::Send, Self::Control];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -493,6 +498,7 @@ impl HostEventKind {
             Self::Detach => "detach",
             Self::FirstReport => "first-report",
             Self::Send => "send",
+            Self::Control => "control",
         }
     }
 }
@@ -518,4 +524,166 @@ pub struct HostEvent {
     #[n(4)]
     #[cbor(decode_with = "lenient")]
     pub result: Option<HostSendResult>,
+    /// The result of a control transfer (2026-11-07).
+    #[n(5)]
+    #[cbor(decode_with = "lenient")]
+    pub control: Option<HostControlResult>,
+    /// The control transfer's `wValue` (2026-11-07): for `GET_DESCRIPTOR`,
+    /// the type and the index.
+    #[n(6)]
+    pub value: Option<u16>,
+}
+
+/// The most IN bytes of a [`HostControl`]: a `wLength` of 255 reads any
+/// string descriptor whole (USB 2.0 §9.6.7).
+pub const MAX_HOST_CONTROL_IN: usize = 255;
+
+/// The most OUT bytes of a [`HostControl`]: one packet of a full-speed
+/// EP0.
+pub const MAX_HOST_CONTROL_OUT: usize = 64;
+
+/// Sends one control transfer to the device on the host port, on its EP0
+/// (2026-11-07): the SETUP fields (USB 2.0 §9.3) and, for an OUT data
+/// stage, its bytes. The direction is bit 7 of `request_type`. The reply
+/// comes when the transfer ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostControl<'a> {
+    /// `bmRequestType`.
+    #[n(0)]
+    pub request_type: u8,
+    /// `bRequest`.
+    #[n(1)]
+    pub request: u8,
+    /// `wValue`.
+    #[n(2)]
+    pub value: u16,
+    /// `wIndex`.
+    #[n(3)]
+    pub index: u16,
+    /// `wLength`: at most [`MAX_HOST_CONTROL_IN`] for IN; the length of
+    /// `data` for OUT.
+    #[n(4)]
+    pub length: u16,
+    /// The OUT data stage, at most [`MAX_HOST_CONTROL_OUT`] bytes. Empty
+    /// for IN and for no data stage.
+    #[b(5)]
+    #[cbor(with = "minicbor::bytes")]
+    pub data: &'a [u8],
+}
+
+impl HostControl<'_> {
+    /// The 8 bytes of the SETUP packet (USB 2.0 §9.3), little-endian.
+    pub fn setup(&self) -> [u8; 8] {
+        let [v0, v1] = self.value.to_le_bytes();
+        let [i0, i1] = self.index.to_le_bytes();
+        let [l0, l1] = self.length.to_le_bytes();
+        [self.request_type, self.request, v0, v1, i0, i1, l0, l1]
+    }
+
+    /// An IN transfer: bit 7 of `bmRequestType`.
+    pub const fn is_in(&self) -> bool {
+        self.request_type & 0x80 != 0
+    }
+}
+
+/// The result of a [`HostControl`]: an open code. A code is never used
+/// again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum HostControlResult {
+    /// The transfer ended with its status stage.
+    #[n(0)]
+    Done,
+    /// No device that the pad reads reports from: none attached, not
+    /// enumerated yet, or its polls stopped.
+    #[n(1)]
+    NoDevice,
+    /// Another control transfer is not done yet.
+    #[n(2)]
+    Busy,
+    /// The device stalled the request.
+    #[n(3)]
+    Stall,
+    /// The device did not complete a stage in time (500 ms with a data
+    /// stage, 50 ms without).
+    #[n(4)]
+    Timeout,
+    /// The request does not fit: an IN `wLength` over 255, OUT data over 64
+    /// bytes, OUT data that is not `wLength` long, or data with an IN.
+    #[n(5)]
+    BadRequest,
+    /// Any other failure: a bad packet, a detach during the transfer, or an
+    /// error of the USB host stack.
+    #[n(6)]
+    Failed,
+}
+
+impl HostControlResult {
+    pub const ALL: [HostControlResult; 7] =
+        [Self::Done, Self::NoDevice, Self::Busy, Self::Stall, Self::Timeout, Self::BadRequest, Self::Failed];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::NoDevice => "no-device",
+            Self::Busy => "busy",
+            Self::Stall => "stall",
+            Self::Timeout => "timeout",
+            Self::BadRequest => "bad-request",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// The IN data of a [`HostControlReply`]: a CBOR byte string of at most
+/// [`MAX_HOST_CONTROL_IN`] bytes. A longer one fails the decode.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct HostControlData(pub heapless::Vec<u8, MAX_HOST_CONTROL_IN>);
+
+impl HostControlData {
+    /// The first [`MAX_HOST_CONTROL_IN`] bytes of `bytes`.
+    pub fn from_slice(bytes: &[u8]) -> Self {
+        let n = bytes.len().min(MAX_HOST_CONTROL_IN);
+        let mut v = heapless::Vec::new();
+        // Fits: `n` is at most the capacity.
+        let _ = v.extend_from_slice(&bytes[..n]);
+        Self(v)
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<C> Encode<C> for HostControlData {
+    fn encode<W: Write>(&self, e: &mut Encoder<W>, _: &mut C) -> Result<(), encode::Error<W::Error>> {
+        e.bytes(&self.0)?;
+        Ok(())
+    }
+}
+
+impl<'b, C> Decode<'b, C> for HostControlData {
+    fn decode(d: &mut Decoder<'b>, _: &mut C) -> Result<Self, decode::Error> {
+        let at = d.position();
+        let b = d.bytes()?;
+        let v = heapless::Vec::from_slice(b).map_err(|_| decode::Error::message("data over 255 bytes").at(at))?;
+        Ok(Self(v))
+    }
+}
+
+/// The reply to [`HostControl`].
+#[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostControlReply {
+    /// Not set after decoding: a result that this host does not know.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub result: Option<HostControlResult>,
+    /// When the transfer ended, in ms since the boot (the record's clock).
+    #[n(1)]
+    pub time_ms: u32,
+    /// The IN data stage's bytes. Not set: an OUT transfer, or no data.
+    #[n(2)]
+    pub data: Option<HostControlData>,
 }

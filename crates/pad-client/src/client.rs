@@ -32,7 +32,7 @@ use crate::transport::{Ep0, TransportError};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
-use pad_proto::host::{HostPort, HostPortReply, HostSend, HostSendReply};
+use pad_proto::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
 use pad_proto::msg::{
     Apply, Begin, Cap, ChoiceEntry, ChoiceList, ClearLedPreset, ClearProfile, Done, EventBatch, Events, FactoryReset,
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
@@ -665,6 +665,26 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::HostSend(r))) => Ok(r),
             other => Err(unexpected("HostSend", &other)),
+        }
+    }
+
+    /// `HostControl` (2026-11-07): the pad sends one control transfer to
+    /// the device on its host port, on EP0. The reply has the result and
+    /// the IN data: a refusal or a failed transfer is a reply, not an
+    /// error.
+    pub fn host_control(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        control: &HostControl<'_>,
+    ) -> Result<HostControlReply, ClientError> {
+        if !info.has(Cap::HostControl) {
+            return Err(ClientError::NoCap(Cap::HostControl));
+        }
+        let f = self.call(info.token, seq, &Request::HostControl(*control))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::HostControl(r))) => Ok(r),
+            other => Err(unexpected("HostControl", &other)),
         }
     }
 

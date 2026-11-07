@@ -71,6 +71,40 @@ fn max_event(seq: u16) -> Event {
     }
 }
 
+/// The largest event of the host port's log: a detach with the device's ID.
+/// Each kind has its own fields only: a send its result, a control its
+/// result and `wValue`.
+fn largest_host_event() -> HostEvent {
+    let detach = HostEvent {
+        kind: Some(HostEventKind::Detach),
+        time_ms: u32::MAX,
+        vid: Some(u16::MAX),
+        pid: Some(u16::MAX),
+        ..HostEvent::default()
+    };
+    let send = HostEvent {
+        kind: Some(HostEventKind::Send),
+        time_ms: u32::MAX,
+        result: Some(HostSendResult::BadHandshake),
+        ..HostEvent::default()
+    };
+    let control = HostEvent {
+        kind: Some(HostEventKind::Control),
+        time_ms: u32::MAX,
+        control: Some(HostControlResult::Failed),
+        value: Some(u16::MAX),
+        ..HostEvent::default()
+    };
+    let len = |e: &HostEvent| {
+        let mut buf = [0u8; 64];
+        let mut cur = minicbor::encode::write::Cursor::new(&mut buf[..]);
+        minicbor::encode(e, &mut cur).unwrap();
+        cur.position()
+    };
+    assert!(len(&send) <= len(&detach) && len(&control) <= len(&detach));
+    detach
+}
+
 #[test]
 fn the_largest_messages_fit_a_frame() {
     let bytes = [0xFFu8; CHUNK_LEN];
@@ -270,15 +304,10 @@ fn the_largest_messages_fit_a_frame() {
                 last_report_ms: Some(u32::MAX),
                 sends: u32::MAX,
                 events: u32::MAX,
-                log: List::from_slice(
-                    &[HostEvent {
-                        kind: Some(HostEventKind::Send),
-                        time_ms: u32::MAX,
-                        vid: Some(u16::MAX),
-                        pid: Some(u16::MAX),
-                        result: Some(HostSendResult::Failed),
-                    }; pad_proto::host::MAX_HOST_EVENTS],
-                ),
+                // An event has the fields of its kind only (2026-11-07):
+                // the largest is a detach with the ID, larger than a
+                // send (its result) or a control (its result and wValue).
+                log: List::from_slice(&[largest_host_event(); pad_proto::host::MAX_HOST_EVENTS]),
                 in_bad_crc: u32::MAX,
                 in_toggle_drops: u32::MAX,
             })),
@@ -293,6 +322,25 @@ fn the_largest_messages_fit_a_frame() {
                 no_answers: u16::MAX,
                 bad_handshakes: u16::MAX,
                 bad_pid: Some(u8::MAX),
+            })),
+        ),
+        (
+            "HostControl",
+            len_req(Request::HostControl(HostControl {
+                request_type: u8::MAX,
+                request: u8::MAX,
+                value: u16::MAX,
+                index: u16::MAX,
+                length: u16::MAX,
+                data: &[u8::MAX; pad_proto::host::MAX_HOST_CONTROL_OUT],
+            })),
+        ),
+        (
+            "HostControl reply",
+            len_rep(Reply::HostControl(HostControlReply {
+                result: Some(HostControlResult::Failed),
+                time_ms: u32::MAX,
+                data: Some(HostControlData::from_slice(&[u8::MAX; pad_proto::host::MAX_HOST_CONTROL_IN])),
             })),
         ),
         (

@@ -1,8 +1,9 @@
 //! `padctl host`: the host port's record as text, from pad-proto's golden
-//! replies (`25-host-port*.rep.cbor`, `26-host-send*.rep.cbor`).
+//! replies (`25-host-port*.rep.cbor`, `26-host-send*.rep.cbor`,
+//! `27-host-control*.rep.cbor`).
 
 use pad_proto::{Incoming, Reply, decode_reply_frame, frame::Header};
-use padctl::host::{changes, parse_hex, send_line, show};
+use padctl::host::{ControlArgs, changes, control_lines, event_line, parse_control, parse_hex, send_line, show};
 
 fn reply(name: &str) -> Reply<'static> {
     let path = format!("{}/../../crates/pad-proto/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -123,7 +124,7 @@ fn watch_changes() {
         time_ms: 70_500,
         vid: Some(0x045E),
         pid: Some(0x028E),
-        result: None,
+        ..HostEvent::default()
     };
     now.log.0.push(send).unwrap();
     now.log.0.push(detach).unwrap();
@@ -165,4 +166,57 @@ fn a_failed_attach_and_no_device() {
     assert!(s.contains("attached:    no"), "{s}");
     assert!(s.contains("no device since the boot"), "{s}");
     assert!(!s.contains("longest gap"), "{s}");
+}
+
+/// `padctl host control` (2026-11-07): the golden replies as text.
+#[test]
+fn control_replies() {
+    let Reply::HostControl(r) = reply("27-host-control.rep.cbor") else { panic!() };
+    assert_eq!(control_lines(&r), ["    3.120 s control: done, 4 bytes in", "  04 03 09 04"]);
+    let Reply::HostControl(r) = reply("27-host-control-no-device.rep.cbor") else { panic!() };
+    assert_eq!(control_lines(&r), ["    0.900 s control: no-device"]);
+    // 20 bytes: two lines.
+    let long = pad_proto::HostControlReply { data: Some(pad_proto::HostControlData::from_slice(&[0xAA; 20])), ..r };
+    let lines = control_lines(&long);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[2], "  aa aa aa aa");
+}
+
+/// The words of `padctl host control`: hex fields, a decimal length, OUT
+/// data, and the refusals.
+#[test]
+fn control_words() {
+    let string0 = parse_control(&["80", "06", "0300", "0000", "255"]).unwrap();
+    assert_eq!(
+        string0,
+        ControlArgs { request_type: 0x80, request: 0x06, value: 0x0300, index: 0, length: 255, data: vec![] }
+    );
+    let idle = parse_control(&["21", "0A", "0000", "0000", "0"]).unwrap();
+    assert_eq!((idle.request_type, idle.request, idle.length), (0x21, 0x0A, 0));
+    let report = parse_control(&["81", "06", "2200", "0000", "203"]).unwrap();
+    assert_eq!((report.value, report.length), (0x2200, 203));
+    let hex_len = parse_control(&["80", "06", "0x0100", "0", "0x12"]).unwrap();
+    assert_eq!((hex_len.value, hex_len.length), (0x0100, 18));
+    let out = parse_control(&["21", "09", "0200", "0000", "2", "01", "02"]).unwrap();
+    assert_eq!(out.data, [1, 2]);
+    assert!(parse_control(&["80", "06", "0300", "0000"]).is_err(), "no LENGTH");
+    assert!(parse_control(&["80", "06", "0300", "0000", "256"]).is_err(), "IN over 255");
+    assert!(parse_control(&["80", "06", "0300", "0000", "2", "01", "02"]).is_err(), "DATA with an IN");
+    assert!(parse_control(&["21", "09", "0200", "0000", "3", "01", "02"]).is_err(), "LENGTH not the DATA");
+    assert!(parse_control(&["180", "06", "0300", "0000", "2"]).is_err(), "TYPE over a byte");
+    assert!(parse_control(&["80", "06", "zz", "0000", "2"]).is_err(), "not hex");
+}
+
+/// A control transfer in the log: its result and its `wValue`.
+#[test]
+fn control_events() {
+    use pad_proto::host::{HostControlResult, HostEvent, HostEventKind};
+    let e = HostEvent {
+        kind: Some(HostEventKind::Control),
+        time_ms: 3_100,
+        control: Some(HostControlResult::Done),
+        value: Some(0x0301),
+        ..HostEvent::default()
+    };
+    assert_eq!(event_line(&e), "    3.100 s control: done, wValue 0301");
 }

@@ -38,6 +38,38 @@ decision. Each line links to the section that has the details.
     and the DS4 relay. The log must survive the move from the Switch to
     the PC (flash, or a read on the Switch side).
 
+- **The host port's long OUT packets: one stream, a masked
+  transaction** (builder, from the send round's finding 1). The cause:
+  the driver's CPU code between the token and the DATA packet made a
+  gap of about 15 bit times at 8 bytes and 18 or more from 9 bytes. The
+  device's turn-around timeout is 16 to 18 bit times. The fix: one
+  symbol stream for the token, 3 bit times of idle, and the DATA
+  packet; each whole transaction with core 1's interrupts off
+  (PRIMASK, at most about 70 µs) after the frame guard; no
+  `critical_section` in the TX feed, so core 0 never waits. Not DMA
+  (no channel in the driver; the CPU must catch the handshake packet
+  anyway). The send's reply counts NAKs, no answers and bad handshakes
+  apart (`HostSendResult` 8 `no-answer`, 9 `bad-handshake`;
+  `HostSendReply` fields 3 to 5; `naks` now counts NAKs only). The
+  record counts dropped IN packets (`HostPortReply` fields 29, 30). A
+  wire change: the `25-host-port*.rep.cbor` and `26-host-send*.rep.cbor`
+  fixtures changed.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+  [the long-packet round](m6-rounds.md#the-host-port-long-packet-round-to-do))
+
+- **The host port sends a control transfer that the PC chooses**
+  (coordinator, 2026-11-07; for the dongle's drop on Linux about 2.8 s
+  after the string reads). `HostControl` (27), capability
+  `HostControl` (19): the SETUP fields and at most 64 OUT bytes; an IN
+  reads at most 255 bytes. Reply `HostControlReply { result, time_ms,
+  data }`, results `done`, `no-device`, `busy`, `stall`, `timeout`,
+  `bad-request`, `failed`. On the host task between two polls, on EP0,
+  with the driver's bounded stage polls (500 ms). The log has each
+  transfer with its time, result and `wValue` (event kind 5 `control`,
+  `HostEvent` fields 5 and 6). padctl: `host control TYPE REQUEST VALUE
+  INDEX LENGTH [DATA]`. A wire change: new `27-host-control*.cbor`
+  fixtures. ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
+
 - **An added controller on the host port** (owner, 2026-11-07; an
   idea, M6 part 3; next after the host port, before the DS4 relay). A controller or dongle on the
   host port adds its sticks, triggers, buttons, gyro and rumble to the

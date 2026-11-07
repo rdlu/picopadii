@@ -620,3 +620,123 @@ Findings:
 5. **padctl picks the first pad by VID:PID.** With a vpad on
    dummy_hcd, it reads the vpad, not the S16. A way to choose the pad
    (or a refusal when two pads are on the bus) would stop this.
+
+## The host port long-packet round (to do)
+
+Build: the commits of the long-packet fix and the control transfer
+(2026-11-07; [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+"The long OUT packets" and "The control transfer"). The UF2 is
+`pad-rp-rp2040-m1-host-port.uf2` (`mise run uf2:host-port`). The goal:
+OUT packets up to 64 bytes reach the device, then the 64-byte Switch
+session that the added controller needs (M6 part 3, next after the host
+port). The control transfer steps look for the dongle's drop that Linux
+sees about 2.8 s after its string reads.
+
+What is new since the send round:
+
+- **One stream for a token and its DATA packet,** with 3 bit times
+  between them for each length, and each transaction masked on core 1.
+  Expected: each length from 0 to 64 bytes goes out.
+- **The send's answers apart:** the reply line counts NAKs, no answers
+  and bad handshakes, and gives the PID byte of the last bad handshake.
+  New results: `no-answer`, `bad-handshake`.
+- **`IN dropped`** in `padctl host` and in the watch: the IN packets
+  with a bad CRC, and those of the wrong data toggle, since the boot.
+- **The rate:** a report line of the watch has the reports per second
+  after `+N`.
+- **`padctl host control TYPE REQUEST VALUE INDEX LENGTH [DATA]`**
+  (`mise run pad:host-control …`): one control transfer on the device's
+  EP0. TYPE, REQUEST, VALUE, INDEX in hex; LENGTH in decimal. It prints
+  the result, the pad's time and the IN data. The log has each transfer
+  with its time, its result and its `wValue` (`control: done, wValue
+  0301`).
+- **`tools/host-switch.sh`:** `send BYTES` pads the bytes with zeros to
+  64 and sends them; `wait81` waits for the `81 01` report in the
+  record; `burst` waits for it and sends the hid_nintendo order.
+- **The host task's place marker** has a new part: `0A` a control
+  transfer.
+
+**The Switch messages.** `RUMBLE` is the neutral rumble, `00 01 40 40
+00 01 40 40`. Each Switch message goes out padded to 64 bytes on OUT
+0x02 (`tools/host-switch.sh send …`). A Switch Pro answers `80 xx` with
+`81 xx …`, a subcommand with a `21` report (its ack at bytes 13 and 14,
+`80 xx` or `82 xx`). A `30` report has the IMU block at bytes 13 to 48.
+
+**The parked dongle.** After a few failed Switch attempts, the dongle
+stays in `2dc8:3106` until its controller is turned off and on again.
+If a fresh plug-in does not change to `057e:2009` in about 20 s, turn
+the controller off and on.
+
+**The owner's OK** covers the flashes of L1, L13 (optional) and L14.
+No step writes the pad's settings. A send or a control transfer writes
+to the device on the host port only. Before L1, make sure that the
+gamepadii session is not in a live test on the pad. If the S16 is in
+gamepadii's Windows VM, take it out first (gamepadii's `win:usb-off`).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- For the optional L13: the host-port UF2 of `main` before the fix
+  (`4129958`). In a separate worktree: `git worktree add /tmp/old
+  4129958`, then `mise run uf2:host-port` there. Keep
+  `pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2` of that worktree
+  as `old-host-port.uf2`.
+- Have the 8BitDo Ultimate 2.4G dongle with its controller, and the
+  Sofle keyboard (ZMK `1d50:615e`, its output on USB).
+- `mise run pad:crash` before L1.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round, the other sends.
+
+**A fresh plug-in:** unplug the dongle. Plug it in. Wait for the watch
+to show `enumerated 057e:2009`. Write down the pad's time of that line:
+the times below are from it.
+
+**For each Switch step, write down:**
+
+- the time since `enumerated 057e:2009`;
+- the reply line of the send (`sent`, the NAKs, the no answers);
+- the first 16 bytes of the reply report;
+- the report rate (the `/s` in the watch);
+- for a `30` report: the IMU block (bytes 13 to 48) is not all zeros,
+  and it changes when the controller moves;
+- a drop (`detach`, then `attach`), with its time.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| L1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same as before the flash. |
+| L2 | **The unprompted `81 01`.** Start the watch. Plug the dongle in, its controller on. Send nothing. | `enumerated 057e:2009`. Then, about 3 s after the attach of that ID, a `first-report` and a report `81 01 00 03 …` (Linux sees it 2.75 s after the attach). Write down its time and its bytes. No report: write down `IN dropped`. |
+| L3 | **The lengths.** The same plug-in. `mise run pad:host-send` with `80 02` padded with zeros to 3, 8, 9, 10, 16 and 32 bytes (`80 02 00`, `80 02 00 00 00 00 00 00`, …). Then `tools/host-switch.sh send 80 02` (64 bytes). | Each one `sent`, with no no-answers. A reply `81 02` to the padded ones is possible. A length that fails: write down its counts and the last bad PID. |
+| L4 | **The Switch session, part 1.** A fresh plug-in. `tools/host-switch.sh send 80 01`. | A report `81 01 00 03` and the MAC in reverse order. |
+| L5 | `tools/host-switch.sh send 80 02`. Wait for `81 02` (5 s at most). Then `send 80 04`. | `81 02`. After `80 04`, no `81` reply. |
+| L6 | `tools/host-switch.sh send 01 00 00 01 40 40 00 01 40 40 03 30` (set the report mode 0x30). Then `send 01 01 00 01 40 40 00 01 40 40 40 01` (enable the IMU). Move the controller. | A `21` report for each (ack `80 03`, `80 40`), then `30` reports at about 60 to 125 per second. The IMU block is not zero and changes with a move. Copy one report line at rest and one in motion. |
+| L7 | While the `30` reports come: `tools/host-switch.sh send 01 02 00 01 40 40 00 01 40 40 02` (device info). | A `21` report with the ack `82 02`. Copy its first 16 bytes. |
+| L8 | Let the `30` reports run for 2 minutes. Then `mise run pad:host`. | No drop. The rate stays the same. Write down the rate and `IN dropped`. |
+| L9 | After about 30 s more of `30` reports: `tools/host-switch.sh send 80 03` (3 Mbit baud). Keep the watch for 60 s. | Unknown. Write down a `81 03` reply, a drop and its time after the `80 03`, and whether the `30` reports go on. |
+| L10 | **The hid_nintendo order.** A fresh plug-in. `tools/host-switch.sh burst`: it waits for the `81 01` report, then sends `80 01`, `80 02`, `80 03`, `80 02`, `80 04`, `01 00 RUMBLE 03 30`, `01 01 RUMBLE 40 01`, each as soon as the one before ends. Watch for 60 s. | Unknown. Write down each reply, the first `30` report and its time, the IMU block, and a drop with its time. If no `81 01` comes in 10 s, the script stops: write that down. |
+| L11 | **The control plug-in.** A fresh plug-in. Send nothing, no control transfer: polls only, for 5 minutes. | No drop for 5 minutes. A drop: write down its time from `enumerated`. |
+| L12a | **The string reads,** in the same sitting as L11. A fresh plug-in; no send. At once, one after the other: `mise run pad:host-control 80 06 0300 0000 255` (string 0), then `80 06 0301 0409 255`, `80 06 0302 0409 255`, `80 06 0303 0409 255`. Then poll only for 2 minutes. | Each `done`, with the string's bytes in hex. Write down each pad time (the reply line and the `control` lines of the watch). A drop: its time after the last string read (Linux: about 2.80 s). |
+| L12b | **The HID requests.** A fresh plug-in; no send. `mise run pad:host-control 21 0A 0000 0000 0` (SET_IDLE), then `81 06 2200 0000 203` (the report descriptor). Then poll only for 2 minutes. | `done` for each (a `stall` for SET_IDLE is possible). The report descriptor's bytes in hex: keep them. A drop: its time after the last transfer. |
+| L13 | **Optional, before and after.** Flash `old-host-port.uf2`. A fresh plug-in; polls only, for 5 minutes, as L11. Then L3's lengths. Then flash the new UF2 again. | The old build: the dongle holds as in the send round; 9 bytes and more fail. A difference in the hold between L11 and L13 comes from the masked transactions. |
+| L14 | **The keyboard.** The Sofle in for 1 minute; press a key now and then. `mise run pad:host-control 80 06 0100 0000 18` (its device descriptor). Then `mise run pad:host` and `mise run pad:crash`. | No reset, no crash record. The descriptor starts `12 01`; bytes 8 to 11 are `50 1d 5e 61` (`1d50:615e`, low byte first). |
+| L15 | Stop the watch. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | `padctl host` says "no host port"; the settings are the same as at L1. |
+
+### When it fails: what to read
+
+- **A length still fails (L3).** The counts tell why: `no answers` means
+  the device saw no good packet; `bad handshakes` with a PID means the
+  pad saw a broken answer; `NAKs` means the device took the packet and
+  was busy. Keep the reply lines of each length.
+- **No `81 01` report (L2).** `IN dropped` in `padctl host`: a bad CRC
+  count means the pad lost the packet on the wire; a toggle count means
+  it took the packet as a repeat. Both 0: the dongle sent nothing to
+  this host.
+- **`timeout` for a control transfer.** The dongle did not end a stage
+  in 500 ms. Send it once more; then write down the step.
+- **The pad resets.** `mise run pad:crash` and keep the record. In
+  `c1 stall …`, `h=0A` is a control transfer, `h=08`/`h=09` a send.
+
+### Results
+
+Not run yet.

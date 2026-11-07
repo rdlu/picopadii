@@ -30,6 +30,7 @@ mise run pad:xsm3-erase                    # padctl xsm3 erase (the owner's OK)
 mise run pad:host                          # padctl host: what the host port saw (host-port build; only reads)
 mise run pad:host-watch [SECONDS]          # padctl host --watch: the record's changes each 200 ms (only reads)
 mise run pad:host-send BYTES               # padctl host send BYTES: one OUT report to the device on the host port
+mise run pad:host-control T R V I L [DATA] # padctl host control: one control transfer to the device on the host port
 ```
 
 ## Status and the mode
@@ -387,9 +388,10 @@ pad:host`) shows what it saw since the boot (`HostPort`; only reads):
 | `the device` | the last device: speed, `VID:PID`, class, USB version, EP0 size, the configuration's length, and each interface's class |
 | `input` | the interface and endpoint whose input reports the pad reads |
 | `reports` | the input reports since the attach, and the last one in hex |
+| `IN dropped` | the IN packets that the pad dropped since the boot: with a bad CRC (the device sends them again), and of the wrong data toggle (a repeat). Only when not 0 (2026-11-07) |
 | `output` | the OUT endpoint where `padctl host send` sends (2026-11-07) |
 | `sends` | the sends that went on the bus since the boot |
-| `log` | the last 8 events with the pad's time (s since the boot): `attach`, `enumerated` (with the ID), `detach`, `first-report`, `send` (with its result) |
+| `log` | the last 8 events with the pad's time (s since the boot): `attach`, `enumerated` (with the ID), `detach`, `first-report`, `send` (with its result), `control` (with its result and `wValue`) |
 
 The last device stays after a detach, until the next attach. A
 firmware without the host port answers "no host port".
@@ -400,15 +402,37 @@ OUT transaction. The pad sends them on the OUT endpoint of the
 interface whose reports it reads. After a NAK it tries again at the
 endpoint's interval, for about 100 ms. padctl prints the result and the
 pad's time: `sent`, `no-device`, `no-out-endpoint`, `busy`,
-`nak-timeout`, `stall`, `too-large` or `failed`. A result that is not
-`sent` gives the exit code 1.
+`nak-timeout`, `no-answer`, `bad-handshake`, `stall`, `too-large` or
+`failed`. After the result, it prints the tries that the device did not
+take, by their answer: NAKs, no answers, bad handshakes, and the PID of
+the last bad handshake (2026-11-07). The last answer picks the result
+when the tries end. A result that is not `sent` gives the exit code 1.
+
+`padctl host control TYPE REQUEST VALUE INDEX LENGTH [DATA]`
+(`HostControl`, 2026-11-07) sends one control transfer to the device on
+its EP0. TYPE (`bmRequestType`), REQUEST, VALUE and INDEX are hex;
+LENGTH is decimal, or hex with `0x`. An IN (TYPE bit 7 set) reads at
+most 255 bytes and has no DATA. An OUT sends DATA (hex, at most 64
+bytes), and LENGTH is the count of DATA bytes. The pad runs the
+transfer between two polls; a stage ends in 500 ms (50 ms with no data
+stage). padctl prints the result, the pad's time and the IN data in hex:
+`done`, `no-device`, `busy`, `stall`, `timeout`, `bad-request` or
+`failed`. A result that is not `done` gives the exit code 1. Examples:
+
+| Command | What it reads or sends |
+|---|---|
+| `host control 80 06 0300 0000 255` | string 0, the language IDs |
+| `host control 80 06 0301 0409 255` | string 1 in US English |
+| `host control 21 0A 0000 0000 0` | HID `SET_IDLE` to interface 0 |
+| `host control 81 06 2200 0000 203` | the HID report descriptor of interface 0 |
 
 `padctl host --watch [SECONDS]` reads the record each 200 ms, until
 Ctrl-C or for SECONDS. The first read prints the log and the last
 report. Then it prints only the changes: the new events, a new failure,
 and a report whose bytes changed (all its bytes, its number, and the
 reports since the last read). Reports that come faster than 200 ms show
-as the count only.
+as the count only, with the rate in reports per second. A line `IN
+dropped` shows new dropped IN packets.
 
 ## The custom LED presets
 

@@ -148,6 +148,7 @@ token of the error in brackets.
 | 24 | `SecretStatus { kind }` | `SecretStatusReply` | submit | |
 | 25 | `HostPort {}` | `HostPortReply` | submit | |
 | 26 | `HostSend { bytes }` | `HostSendReply` | submit | |
+| 27 | `HostControl { request_type, request, value, index, length, data }` | `HostControlReply` | submit | |
 
 Notes on the requests:
 
@@ -224,6 +225,15 @@ Notes on the requests:
   record (fields 24 to 28) has the endpoint, the time of the last report,
   and a log of the last 8 events: attach, enumerated, detach, the first
   report, and each send, each with its time in ms since the boot.
+- **The control transfer** (2026-11-07, capability `HostControl`):
+  `HostControl` sends one control transfer to the device on the host
+  port, on EP0: the host's SETUP fields and, for an OUT data stage, at
+  most 64 bytes. An IN reads at most 255 bytes. The pad does not look at
+  the request. The host task runs it between two polls, as a send; a
+  stage that the device NAKs is polled again after a frame, until 500 ms
+  (50 ms with no data stage). The reply comes when the transfer ends,
+  with the IN data. The record's log has each transfer that went on the
+  bus, with its time, its result and its `wValue`.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -435,6 +445,8 @@ device since the boot, or the enumeration stopped before it.
 | 2 | `vid` | `u16`, optional | The device's `idVendor`: on `enumerated`, and on `detach` after an enumeration. |
 | 3 | `pid` | `u16`, optional | The device's `idProduct`, as `vid`. |
 | 4 | `result` | host-send-result, optional | The result of a `send`. |
+| 5 | `control` | host-control-result, optional | The result of a `control` (2026-11-07). |
+| 6 | `value` | `u16`, optional | The `wValue` of a `control` (2026-11-07). |
 
 ### Host event kinds
 
@@ -447,6 +459,7 @@ An open code. A code is never used again.
 | 2 | `detach` | The device went away. |
 | 3 | `first-report` | The first input report after the attach. |
 | 4 | `send` | A `HostSend` went on the bus. Refused sends (`no-device`, `busy`, `too-large`) are not in the log. |
+| 5 | `control` | A `HostControl` went on the bus (2026-11-07). Refused ones (`no-device`, `busy`, `bad-request`) are not in the log. |
 
 ### HostInterface
 
@@ -508,6 +521,28 @@ An open code. A code is never used again.
 | 7 | `failed` | Any other failure: a bad packet, a detach during the send, or an error of the USB host stack. |
 | 8 | `no-answer` | The device did not take the bytes in about 100 ms; the last try got no answer (2026-11-07). |
 | 9 | `bad-handshake` | The device did not take the bytes in about 100 ms; the last try got a packet that is not a handshake (2026-11-07). |
+
+## HostControlReply
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `result` | host-control-result | What the transfer did. |
+| 1 | `time_ms` | `u32` | When the transfer ended, in ms since the boot (the clock of the record's log). |
+| 2 | `data` | `bstr`, optional | The IN data stage, at most 255 bytes. Not set: an OUT transfer or no data. |
+
+### Host control results
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `done` | The transfer ended with its status stage. |
+| 1 | `no-device` | No device that the pad reads reports from: none attached, not enumerated yet, or its polls stopped. |
+| 2 | `busy` | Another control transfer is not done yet. |
+| 3 | `stall` | The device stalled the request. |
+| 4 | `timeout` | The device did not complete a stage in time: 500 ms with a data stage, 50 ms without. |
+| 5 | `bad-request` | The request does not fit: an IN `wLength` over 255, OUT data over 64 bytes or not `wLength` long, or data with an IN. |
+| 6 | `failed` | Any other failure: a bad packet, a detach during the transfer, or an error of the USB host stack. |
 
 ## Done
 
@@ -606,6 +641,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 16 | `HostPort` | `HostPort`. |
 | 17 | `GameScreen` | Sections `[0x40, n]` to `[0x61]`, their hashes in `ProfileEntry` and `StatusReply`. |
 | 18 | `HostSend` | `HostSend`. |
+| 19 | `HostControl` | `HostControl`. |
 
 ## Events
 

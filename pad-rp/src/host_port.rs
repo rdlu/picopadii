@@ -43,14 +43,21 @@
 //! ([`SendTally`], the long-packet fix). Each try takes the bus lock through the guard,
 //! as a poll does. The polls wait while a send runs.
 //!
+//! **The control transfer** (2026-11-07; §10.3.1). The channel's
+//! `HostControl` gives one control transfer through [`LINK`] (a
+//! [`ControlBox`]). Between two polls, the task runs it on the device's
+//! EP0, as a send. The driver takes the bus lock for each transaction and
+//! waits a frame after a NAK; a stage ends in 500 ms (50 ms with no data
+//! stage). The polls wait while it runs.
+//!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
 //! 2.5 and 1.25) in place of the default 125 MHz.
 
 use crate::host_record::{
-    Device, Endpoint, LEAD_US, Next, Record, SendBox, SendTally, Tries, TryAnswer, frame_alarm, input_endpoint,
-    output_endpoint, poll_wait_us, send_tries,
+    ControlBox, ControlRequest, Device, Endpoint, LEAD_US, Next, Record, SendBox, SendTally, Tries, TryAnswer,
+    control_reply, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::stall;
 use core::cell::RefCell;
@@ -73,7 +80,8 @@ use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHos
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
 use pad_proto::host::{
-    HostFailure, HostPortReply, HostSendReply, HostSendResult, HostSpeed, MAX_HOST_REPORT, MAX_LATE_PLACES,
+    HostControl, HostControlData, HostControlReply, HostControlResult, HostFailure, HostPortReply, HostSendReply,
+    HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
 use rp_pio_usb_host::{Bus, Handshake, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
@@ -117,10 +125,15 @@ static RETRIES: AtomicU8 = AtomicU8::new(0);
 /// The send's hand-off (2026-11-07): the config service (through
 /// [`LINK`]) and the host task, both on core 1, thread mode.
 static SEND: Mutex<CriticalSectionRawMutex, RefCell<SendBox>> = Mutex::new(RefCell::new(SendBox::new()));
-/// Wakes the host task's wait between two polls: a send is queued.
-static SEND_QUEUED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Wakes the host task's wait between two polls: a send or a control
+/// transfer is queued.
+static QUEUED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Wakes the config service: a send ended.
 static SEND_DONE: AtomicWaker = AtomicWaker::new();
+/// The control transfer's hand-off (2026-11-07), as [`SEND`].
+static CONTROL: Mutex<CriticalSectionRawMutex, RefCell<ControlBox>> = Mutex::new(RefCell::new(ControlBox::new()));
+/// Wakes the config service: a control transfer ended.
+static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
 
 /// The host task's side of the channel's `HostSend`: the config service
 /// sets it at the start (`Service::set_host_link`).
@@ -132,7 +145,7 @@ pub static LINK: Link = Link;
 impl crate::channel::HostLink for Link {
     fn submit(&self, bytes: &[u8]) -> Result<(), HostSendReply> {
         SEND.lock(|b| b.borrow_mut().submit(bytes, now_ms()))?;
-        SEND_QUEUED.signal(());
+        QUEUED.signal(());
         Ok(())
     }
 
@@ -140,6 +153,23 @@ impl crate::channel::HostLink for Link {
         SEND_DONE.register(cx.waker());
         SEND.lock(|b| b.borrow_mut().collect()).map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
+
+    fn submit_control(&self, control: &HostControl<'_>) -> Option<HostControlReply> {
+        let refused = control_box(|b| b.submit(control, now_ms()));
+        if refused.is_none() {
+            QUEUED.signal(());
+        }
+        refused
+    }
+
+    fn poll_control(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<HostControlReply> {
+        CONTROL_DONE.register(cx.waker());
+        control_box(ControlBox::collect).map_or(core::task::Poll::Pending, core::task::Poll::Ready)
+    }
+}
+
+fn control_box<R>(f: impl FnOnce(&mut ControlBox) -> R) -> R {
+    CONTROL.lock(|b| f(&mut b.borrow_mut()))
 }
 
 fn send_box<R>(f: impl FnOnce(&mut SendBox) -> R) -> R {
@@ -383,8 +413,8 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                     Ok(()) => {
                         let endpoint = input_endpoint(bytes);
                         let out = endpoint.and_then(|ep| output_endpoint(bytes, ep.interface));
-                        let addr = e.device_address;
-                        match select(poll(handle, addr, endpoint, out), wait_detach(ctrl)).await {
+                        let target = Target { addr: e.device_address, max_packet0: device.max_packet0 };
+                        match select(poll(handle, target, endpoint, out), wait_detach(ctrl)).await {
                             Either::First(()) => {
                                 // No more sends: the polls stopped.
                                 close_sends();
@@ -437,10 +467,20 @@ async fn wait_detach(ctrl: &mut Ctrl) {
     }
 }
 
-/// Ends the sends of a session: a send that is not done gets its reply.
+/// Ends the sends and the control transfers of a session: one that is not
+/// done gets its reply.
 fn close_sends() {
     send_box(|b| b.close(now_ms()));
     SEND_DONE.wake();
+    control_box(|b| b.close(now_ms()));
+    CONTROL_DONE.wake();
+}
+
+/// The polled device: its address and the `bMaxPacketSize0` of its EP0.
+#[derive(Clone, Copy)]
+struct Target {
+    addr: u8,
+    max_packet0: u8,
 }
 
 fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
@@ -453,18 +493,23 @@ fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
 }
 
 type OutPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::Out>;
+type ControlPipe =
+    <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Control, pipe::InOut>;
 
 /// Polls the input endpoint at its `bInterval` and keeps each report in
-/// the record; between two polls, sends what the channel queued on `out`.
+/// the record; between two polls, sends what the channel queued on `out`
+/// and runs the channel's control transfer on EP0.
 /// Returns when a poll fails (the session then waits for the detach), or
 /// at once when the device has no input endpoint.
 ///
 /// Each poll is one IN transaction with no retry in the driver; after a
 /// report, a NAK or no answer alike, the task waits [`poll_wait_us`] (at
 /// least one frame) on its timer. So a device that NAKs for ever costs
-/// one transaction each `bInterval` (step 2b, §10.3.1). A queued send
-/// ends the wait early; the next poll still waits for its time.
-async fn poll(handle: &Handle, addr: u8, endpoint: Option<Endpoint>, out: Option<Endpoint>) {
+/// one transaction each `bInterval` (step 2b, §10.3.1). A queued send or
+/// control transfer ends the wait early; the next poll still waits for
+/// its time.
+async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: Option<Endpoint>) {
+    let addr = target.addr;
     let Some(ep) = endpoint else {
         info!("host port: no input endpoint");
         return;
@@ -483,8 +528,20 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<Endpoint>, out: Option
         Some((p, o))
     });
     let out = out_pipe.as_ref().map(|(_, o)| *o);
+    // EP0 for the channel's control transfers: a pipe the driver cannot
+    // make refuses them (`no-device`).
+    let ep0 = EndpointInfo {
+        addr: EndpointAddress::from_parts(0, Direction::In),
+        ep_type: EndpointType::Control,
+        max_packet_size: u16::from(target.max_packet0),
+        interval_ms: 0,
+    };
+    let mut control_pipe = handle.alloc_pipe::<pipe::Control, pipe::InOut>(addr, &ep0, None).ok();
     record(|r| r.polling(&ep, out.as_ref()));
     send_box(|b| b.open(out.map(|o| o.max_packet)));
+    if control_pipe.is_some() {
+        control_box(ControlBox::open);
+    }
     info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
     let mut buf = [0u8; MAX_HOST_REPORT];
     loop {
@@ -505,11 +562,14 @@ async fn poll(handle: &Handle, addr: u8, endpoint: Option<Endpoint>, out: Option
         let next = Instant::now() + embassy_time::Duration::from_micros(u64::from(poll_wait_us(ep.interval)));
         loop {
             stall::HOST.at(stall::host::POLL_WAIT, 0);
-            match select(Timer::at(next), SEND_QUEUED.wait()).await {
+            match select(Timer::at(next), QUEUED.wait()).await {
                 Either::First(()) => break,
                 Either::Second(()) => {
                     if let Some((p, o)) = out_pipe.as_mut() {
                         send(p, o).await;
+                    }
+                    if let Some(p) = control_pipe.as_mut() {
+                        control(p).await;
                     }
                 }
             }
@@ -553,6 +613,53 @@ async fn send(p: &mut OutPipe, o: &Endpoint) {
         reply.no_answers,
         reply.bad_handshakes
     );
+}
+
+/// Runs the queued control transfer, if any, on EP0. The driver polls a
+/// stage that the device NAKs once a frame, until its time ends. The
+/// reply goes to the record's log, with its time, and to the channel.
+async fn control(p: &mut ControlPipe) {
+    let Some(c) = control_box(ControlBox::take) else { return };
+    stall::HOST.at(stall::host::CONTROL, 0);
+    // In the task's future (a static), not on core 1's stack.
+    let mut buf = [0u8; MAX_HOST_CONTROL_IN];
+    let reply = match run_control(p, &c, &mut buf).await {
+        Ok(n) => HostControlReply {
+            result: Some(HostControlResult::Done),
+            time_ms: now_ms(),
+            data: n.map(|n| HostControlData::from_slice(buf.get(..n).unwrap_or(&[]))),
+        },
+        Err(e) => control_reply(control_result(e), now_ms()),
+    };
+    record(|r| r.controlled(&reply, c.value()));
+    let result = reply.result.map_or("?", HostControlResult::name);
+    let n = reply.data.as_ref().map_or(0, |d| d.as_slice().len());
+    control_box(|b| b.finish(reply));
+    CONTROL_DONE.wake();
+    info!("host port: control {=[u8]:02x}: {}, {} bytes in", c.setup, result, n);
+}
+
+/// One control transfer: `Some(n)`, the IN data's length; `None`, an OUT.
+async fn run_control(p: &mut ControlPipe, c: &ControlRequest, buf: &mut [u8]) -> Result<Option<usize>, PipeError> {
+    use embassy_usb::driver::host::UsbPipe;
+    if c.is_in() {
+        let want = usize::from(c.length()).min(buf.len());
+        let n = p.control_in(&c.setup, buf.get_mut(..want).unwrap_or_default()).await?;
+        Ok(Some(n))
+    } else {
+        p.control_out(&c.setup, c.data.as_slice()).await?;
+        Ok(None)
+    }
+}
+
+fn control_result(p: PipeError) -> HostControlResult {
+    match p {
+        PipeError::Stall => HostControlResult::Stall,
+        PipeError::Timeout => HostControlResult::Timeout,
+        // A bad packet, a detach, and the codes of a later
+        // embassy-usb-driver.
+        _ => HostControlResult::Failed,
+    }
 }
 
 /// Frees every device address: one device on the root port, no hub.

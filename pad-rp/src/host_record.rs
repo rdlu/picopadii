@@ -4,20 +4,23 @@
 //! enumeration ([`Tries`]); the input endpoint of a configuration
 //! descriptor ([`input_endpoint`]); the send's OUT endpoint
 //! ([`output_endpoint`]), its tries ([`send_tries`]) and its hand-off
-//! between the config service and the host task ([`SendBox`]).
+//! between the config service and the host task ([`SendBox`]); the same
+//! hand-off for a control transfer ([`ControlBox`]).
 //!
 //! Pure: no hardware types, so the host tests check the descriptor walks,
 //! the retries and the counts. The host task (`host_port.rs`, core 1)
 //! calls [`Record::attach`]; then [`Record::enumerated`], or
 //! [`Record::failed`] and [`Record::retry`] for each try; then
 //! [`Record::polling`] and [`Record::report`] for each input report, and
-//! [`Record::sent`] for each send; then [`Record::detach`]. The frame
+//! [`Record::sent`] for each send and [`Record::controlled`] for each
+//! control transfer; then [`Record::detach`]. The frame
 //! clock's numbers come with [`Record::tick`] and [`Record::late`]. The
 //! times are in ms since the boot: the log of the last events has them.
 
 use pad_proto::host::{
-    HostEvent, HostEventKind, HostFailure, HostInterface, HostPortReply, HostReport, HostSendReply, HostSendResult,
-    HostSpeed, MAX_HOST_INTERFACES, MAX_HOST_REPORT, MAX_LATE_PLACES,
+    HostControl, HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure, HostInterface,
+    HostPortReply, HostReport, HostSendReply, HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_CONTROL_OUT,
+    MAX_HOST_INTERFACES, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
 use pad_proto::list::List;
 
@@ -493,6 +496,143 @@ impl SendBox {
     }
 }
 
+/// A control transfer that the config service gave (2026-11-07): the
+/// SETUP packet and the OUT data stage.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ControlRequest {
+    /// The 8 bytes of the SETUP packet (USB 2.0 §9.3).
+    pub setup: [u8; 8],
+    /// The OUT data stage; empty for an IN.
+    pub data: HostReport,
+}
+
+impl ControlRequest {
+    /// An IN transfer: bit 7 of `bmRequestType`.
+    pub const fn is_in(&self) -> bool {
+        self.setup[0] & 0x80 != 0
+    }
+
+    /// `wValue`, for the record's log.
+    pub const fn value(&self) -> u16 {
+        u16::from_le_bytes([self.setup[2], self.setup[3]])
+    }
+
+    /// `wLength`.
+    pub const fn length(&self) -> u16 {
+        u16::from_le_bytes([self.setup[6], self.setup[7]])
+    }
+}
+
+/// Where a control transfer is between the config service and the host
+/// task.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum ControlState {
+    Idle,
+    Queued(ControlRequest),
+    Running,
+    Done(HostControlReply),
+}
+
+/// The hand-off of one control transfer (2026-11-07), as [`SendBox`]:
+/// the config service gives it ([`ControlBox::submit`]) and collects the
+/// reply ([`ControlBox::collect`]); the host task takes it between two
+/// polls ([`ControlBox::take`]) and ends it ([`ControlBox::finish`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ControlBox {
+    state: ControlState,
+    /// The host task polls a device now.
+    open: bool,
+}
+
+impl Default for ControlBox {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The reply with `result` at `time_ms`, with no data.
+pub const fn control_reply(result: HostControlResult, time_ms: u32) -> HostControlReply {
+    HostControlReply { result: Some(result), time_ms, data: None }
+}
+
+impl ControlBox {
+    pub const fn new() -> Self {
+        Self { state: ControlState::Idle, open: false }
+    }
+
+    /// The host task polls a device now: control transfers go to it.
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+
+    /// The polls stopped at `time_ms`. A transfer that the host task did
+    /// not take gets `no-device`; one that it was running gets `failed`.
+    pub fn close(&mut self, time_ms: u32) {
+        self.open = false;
+        let result = match self.state {
+            ControlState::Queued(_) => HostControlResult::NoDevice,
+            ControlState::Running => HostControlResult::Failed,
+            ControlState::Idle | ControlState::Done(_) => return,
+        };
+        self.state = ControlState::Done(control_reply(result, time_ms));
+    }
+
+    /// The config service gives `c` at `time_ms`. `Some`: the reply at
+    /// once, with nothing on the bus. (Not a `Result`: the reply is large.)
+    pub fn submit(&mut self, c: &HostControl<'_>, time_ms: u32) -> Option<HostControlReply> {
+        let refuse = |r| Some(control_reply(r, time_ms));
+        let fits = if c.is_in() {
+            c.data.is_empty() && usize::from(c.length) <= MAX_HOST_CONTROL_IN
+        } else {
+            c.data.len() <= MAX_HOST_CONTROL_OUT && c.data.len() == usize::from(c.length)
+        };
+        if !fits {
+            return refuse(HostControlResult::BadRequest);
+        }
+        if !self.open {
+            return refuse(HostControlResult::NoDevice);
+        }
+        match self.state {
+            ControlState::Queued(_) | ControlState::Running => return refuse(HostControlResult::Busy),
+            // A reply that no one collected: the new transfer replaces it.
+            ControlState::Idle | ControlState::Done(_) => {}
+        }
+        self.state = ControlState::Queued(ControlRequest { setup: c.setup(), data: HostReport::from_slice(c.data) });
+        None
+    }
+
+    /// The host task takes the queued transfer, if any.
+    pub fn take(&mut self) -> Option<ControlRequest> {
+        if !matches!(self.state, ControlState::Queued(_)) {
+            return None;
+        }
+        match core::mem::replace(&mut self.state, ControlState::Running) {
+            ControlState::Queued(c) => Some(c),
+            // Not reached: the state was `Queued` above.
+            ControlState::Idle | ControlState::Running | ControlState::Done(_) => None,
+        }
+    }
+
+    /// The host task ends the transfer that it took.
+    pub fn finish(&mut self, reply: HostControlReply) {
+        if self.state == ControlState::Running {
+            self.state = ControlState::Done(reply);
+        }
+    }
+
+    /// The config service collects the reply, if the transfer ended.
+    pub fn collect(&mut self) -> Option<HostControlReply> {
+        if !matches!(self.state, ControlState::Done(_)) {
+            return None;
+        }
+        match core::mem::replace(&mut self.state, ControlState::Idle) {
+            ControlState::Done(r) => Some(r),
+            // Not reached: the state was `Done` above.
+            ControlState::Idle | ControlState::Queued(_) | ControlState::Running => None,
+        }
+    }
+}
+
 /// The record: the reply, kept up to date.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Record {
@@ -587,6 +727,15 @@ impl Record {
         self.log(HostEvent { kind, time_ms: reply.time_ms, result: reply.result, ..HostEvent::default() });
     }
 
+    /// A control transfer with `wValue` `value` went on the bus: its
+    /// result and time go into the log (2026-11-07). A refused one does
+    /// not come here.
+    pub fn controlled(&mut self, reply: &HostControlReply, value: u16) {
+        let kind = Some(HostEventKind::Control);
+        let (time_ms, control) = (reply.time_ms, reply.result);
+        self.log(HostEvent { kind, time_ms, control, value: Some(value), ..HostEvent::default() });
+    }
+
     /// The polls of the input endpoint stopped with `failure`. Not an
     /// enumeration failure: the counts stay.
     pub fn poll_failed(&mut self, failure: HostFailure) {
@@ -616,7 +765,7 @@ impl Record {
                     time_ms,
                     vid: Some(device.vid),
                     pid: Some(device.pid),
-                    result: None,
+                    ..HostEvent::default()
                 });
                 Ok(())
             }
@@ -642,7 +791,7 @@ impl Record {
             r.attached = false;
             r.detaches = r.detaches.saturating_add(1);
             let (vid, pid) = (r.vid, r.pid);
-            self.log(HostEvent { kind: Some(HostEventKind::Detach), time_ms, vid, pid, result: None });
+            self.log(HostEvent { kind: Some(HostEventKind::Detach), time_ms, vid, pid, ..HostEvent::default() });
         }
     }
 

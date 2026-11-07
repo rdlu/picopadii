@@ -133,6 +133,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::SecretStatus(SecretStatus::default()),
         Request::HostPort(HostPort {}),
         Request::HostSend(HostSend { bytes: &[] }),
+        Request::HostControl(HostControl { request_type: 0, request: 0, value: 0, index: 0, length: 0, data: &[] }),
     ]
 }
 
@@ -354,6 +355,8 @@ fn host_port_reply() {
         vid: Some(0),
         pid: Some(0),
         result: Some(HostSendResult::Sent),
+        control: Some(HostControlResult::Done),
+        value: Some(0),
     };
     assert_eq!(index_names("### HostEvent"), fields(&event));
 }
@@ -369,6 +372,30 @@ fn host_send_reply() {
         bad_pid: Some(0),
     };
     assert_eq!(index_names("## HostSendReply"), fields(&full));
+}
+
+#[test]
+fn host_control_reply() {
+    let full = HostControlReply {
+        result: Some(HostControlResult::Done),
+        time_ms: 0,
+        data: Some(HostControlData::from_slice(&[0])),
+    };
+    assert_eq!(index_names("## HostControlReply"), fields(&full));
+}
+
+/// The control transfer's results (2026-11-07). The next code does not
+/// decode.
+#[test]
+fn host_control_codes() {
+    let results: Vec<(String, String)> =
+        HostControlResult::ALL.iter().enumerate().map(|(i, r)| (i.to_string(), r.name().to_string())).collect();
+    assert_eq!(index_names("### Host control results"), results);
+    for (i, r) in HostControlResult::ALL.iter().enumerate() {
+        assert_eq!(encode(r), encode(&(i as u64)), "{r:?}");
+    }
+    let next = HostControlResult::ALL.len() as u64;
+    assert!(minicbor::decode::<HostControlResult>(&encode(&next)).is_err(), "host control result {next}");
 }
 
 /// The send's open codes: the results and the event kinds, with their

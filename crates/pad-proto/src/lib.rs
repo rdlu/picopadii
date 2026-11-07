@@ -53,8 +53,8 @@ pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, de
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};
 pub use host::{
-    HostEvent, HostEventKind, HostFailure, HostInterface, HostPort, HostPortReply, HostReport, HostSend, HostSendReply,
-    HostSendResult, HostSpeed,
+    HostControl, HostControlData, HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure,
+    HostInterface, HostPort, HostPortReply, HostReport, HostSend, HostSendReply, HostSendResult, HostSpeed,
 };
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};

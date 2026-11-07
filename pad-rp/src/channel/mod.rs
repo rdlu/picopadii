@@ -202,7 +202,8 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::EraseSecret(_)
         | Request::SecretStatus(_)
         | Request::HostPort(_)
-        | Request::HostSend(_) => None,
+        | Request::HostSend(_)
+        | Request::HostControl(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -849,6 +850,8 @@ impl Service {
             Ok(Reply2::HostSend(r)) => {
                 h.len = Reply::HostSend(r).to_frame(header, out).unwrap_or(0);
             }
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -1008,8 +1011,13 @@ impl Service {
                 let Some(link) = self.host_link else { return Err(Error::with_text(Code::NotSupported)) };
                 Ok(Reply2::HostSend(host_send::send(link, s.bytes).await))
             }
+            #[cfg(feature = "host-port")]
+            Request::HostControl(c) => {
+                let Some(link) = self.host_link else { return Err(Error::with_text(Code::NotSupported)) };
+                Ok(Reply2::HostControl(host_send::control(link, &c).await))
+            }
             #[cfg(not(feature = "host-port"))]
-            Request::HostSend(_) => Err(Error::with_text(Code::NotSupported)),
+            Request::HostSend(_) | Request::HostControl(_) => Err(Error::with_text(Code::NotSupported)),
         }
     }
 
@@ -1484,4 +1492,6 @@ enum Reply2 {
     /// A `HostSendReply` (2026-11-07).
     #[cfg(feature = "host-port")]
     HostSend(pad_proto::HostSendReply),
+    #[cfg(feature = "host-port")]
+    HostControl(pad_proto::HostControlReply),
 }

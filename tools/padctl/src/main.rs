@@ -30,6 +30,7 @@
 //! padctl xsm3 erase         remove the XSM3 key material from the pad
 //! padctl host               what the pad saw on its USB host port since the boot (host-port build)
 //! padctl host send BYTES     send hex BYTES to the device on the host port (one interrupt OUT transaction)
+//! padctl host control T R V I L [DATA]  one control transfer to the device on the host port, on EP0
 //! padctl host --watch [S]    read the record each 200 ms for S seconds; print only what changed
 //! ```
 //!
@@ -139,6 +140,12 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               port, as one interrupt OUT transaction on the OUT endpoint of the
                               interface whose reports the pad reads (HostSend). The pad tries again
                               after a NAK for about 100 ms. Prints the result and its time
+  host control TYPE REQUEST VALUE INDEX LENGTH [DATA]
+                              send one control transfer to the device on the host port, on its EP0
+                              (HostControl). TYPE, REQUEST, VALUE and INDEX in hex, LENGTH in decimal
+                              (an IN reads at most 255), DATA in hex for an OUT. Example, string 0:
+                              `host control 80 06 0300 0000 255`. Prints the result, its time and
+                              the IN data in hex
   host --watch [SECONDS]      read the record each 200 ms (until Ctrl-C, or for SECONDS) and print only
                               the changes, with the pad's times: attaches, detaches, the first report,
                               sends, failures, and each new report's bytes";
@@ -717,6 +724,37 @@ fn host_send(sys: &Path, words: &[&str]) -> Result<(), String> {
     }
 }
 
+/// `host control TYPE REQUEST VALUE INDEX LENGTH [DATA]`: one control
+/// transfer to the device on the host port (the `HostControl` capability,
+/// 2026-11-07).
+fn host_control(sys: &Path, words: &[&str]) -> Result<(), String> {
+    let c = host::parse_control(words)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::HostControl) {
+        return Err("this firmware cannot send a control transfer on its host port (no HostControl capability): \
+                    flash the host-port build"
+            .into());
+    }
+    let req = pad_proto::host::HostControl {
+        request_type: c.request_type,
+        request: c.request,
+        value: c.value,
+        index: c.index,
+        length: c.length,
+        data: &c.data,
+    };
+    let r =
+        f.client.host_control(&f.info, &mut seq, &req).map_err(|e| format!("HostControl: {}", global::explain(&e)))?;
+    for line in host::control_lines(&r) {
+        println!("{line}");
+    }
+    if r.result == Some(pad_proto::host::HostControlResult::Done) {
+        Ok(())
+    } else {
+        Err("the control transfer did not end".into())
+    }
+}
+
 /// `host --watch [SECONDS]`: the record each 200 ms; only the changes.
 fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
     let end = match seconds {
@@ -840,6 +878,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["host", secs] if watch => host_watch(&sys, Some(secs)),
         ["host"] => host_port(&sys),
         ["host", "send", bytes @ ..] if !bytes.is_empty() => host_send(&sys, bytes),
+        ["host", "control", words @ ..] => host_control(&sys, words),
         _ => Err(USAGE.into()),
     }
 }

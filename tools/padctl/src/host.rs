@@ -3,9 +3,12 @@
 //!
 //! `padctl host send` and `padctl host --watch` (2026-11-07): the bytes
 //! of a send, its reply, and the changes of the record between two reads.
+//! `padctl host control` (2026-11-07): the SETUP fields of a control
+//! transfer and its reply.
 
 use pad_proto::host::{
-    HostEvent, HostEventKind, HostFailure, HostPortReply, HostSendReply, HostSendResult, MAX_HOST_REPORT,
+    HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure, HostPortReply, HostSendReply,
+    HostSendResult, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT,
 };
 
 /// A name for a USB class code (the USB-IF's defined class codes); `None`
@@ -153,7 +156,76 @@ pub fn event_line(e: &HostEvent) -> String {
     if e.kind == Some(HostEventKind::Send) {
         s += &format!(": {}", e.result.map_or("(a newer result)", HostSendResult::name));
     }
+    if e.kind == Some(HostEventKind::Control) {
+        s += &format!(": {}", e.control.map_or("(a newer result)", HostControlResult::name));
+        if let Some(v) = e.value {
+            s += &format!(", wValue {v:04x}");
+        }
+    }
     s
+}
+
+/// The fields of `padctl host control TYPE REQUEST VALUE INDEX LENGTH
+/// [DATA]`: a control transfer's SETUP packet (USB 2.0 §9.3) and its OUT
+/// data.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ControlArgs {
+    pub request_type: u8,
+    pub request: u8,
+    pub value: u16,
+    pub index: u16,
+    pub length: u16,
+    pub data: Vec<u8>,
+}
+
+/// Reads `padctl host control`'s words. TYPE, REQUEST, VALUE and INDEX are
+/// hex (`80 06 0300 0409`); LENGTH is decimal (`255`), or hex with `0x`.
+/// DATA is hex bytes, for an OUT: its LENGTH is the count of DATA bytes.
+pub fn parse_control(words: &[&str]) -> Result<ControlArgs, String> {
+    let [t, r, v, i, l, data @ ..] = words else {
+        return Err("give TYPE REQUEST VALUE INDEX LENGTH [DATA], e.g. 80 06 0300 0000 255".into());
+    };
+    fn hex<T: TryFrom<u32>>(name: &str, w: &str) -> Result<T, String> {
+        let digits = w.strip_prefix("0x").or_else(|| w.strip_prefix("0X")).unwrap_or(w);
+        let n = u32::from_str_radix(digits, 16).map_err(|_| format!("{name} {w}: not hex"))?;
+        T::try_from(n).map_err(|_| format!("{name} {w}: too large"))
+    }
+    let length = match l.strip_prefix("0x").or_else(|| l.strip_prefix("0X")) {
+        Some(h) => u16::from_str_radix(h, 16).map_err(|_| format!("LENGTH {l}: not hex"))?,
+        None => l.parse::<u16>().map_err(|_| format!("LENGTH {l}: not a number"))?,
+    };
+    let c = ControlArgs {
+        request_type: hex("TYPE", t)?,
+        request: hex("REQUEST", r)?,
+        value: hex("VALUE", v)?,
+        index: hex("INDEX", i)?,
+        length,
+        data: parse_hex(data)?,
+    };
+    if c.request_type & 0x80 != 0 {
+        if !c.data.is_empty() {
+            return Err("an IN request (TYPE bit 7 set) has no DATA".into());
+        }
+        if usize::from(c.length) > MAX_HOST_CONTROL_IN {
+            return Err(format!("LENGTH {}: an IN reads at most {MAX_HOST_CONTROL_IN} bytes", c.length));
+        }
+    } else if usize::from(c.length) != c.data.len() {
+        return Err(format!("LENGTH {} but {} DATA bytes: an OUT sends LENGTH bytes", c.length, c.data.len()));
+    }
+    Ok(c)
+}
+
+/// The reply of `padctl host control`: the result and its time, then the
+/// IN data in lines of 16 bytes.
+pub fn control_lines(r: &HostControlReply) -> Vec<String> {
+    let result = r.result.map_or("(a newer result)", HostControlResult::name);
+    let data = r.data.as_ref().map_or(&[][..], |d| d.as_slice());
+    let mut out = vec![match &r.data {
+        Some(_) => format!("{} control: {result}, {} bytes in", time_text(r.time_ms), data.len()),
+        None => format!("{} control: {result}", time_text(r.time_ms)),
+    }];
+    out.extend(data.chunks(16).map(|c| format!("  {}", hex(c))));
+    out
 }
 
 /// The reply of `padctl host send`.

@@ -190,6 +190,8 @@ pub mod host {
     pub const SEND: u8 = 0x08;
     /// The wait between two tries of a send, after a NAK.
     pub const SEND_WAIT: u8 = 0x09;
+    /// A control transfer that the channel gave (2026-11-07).
+    pub const CONTROL: u8 = 0x0A;
 }
 
 /// Core 1's heartbeat: a task moves it each [`BEAT_MS`] (`watch.rs`).

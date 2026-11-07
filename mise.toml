@@ -222,6 +222,11 @@ description = "Send hex bytes to the device on the pad's host port as one interr
 usage = 'arg "<bytes>" var=#true help="the bytes in hex, e.g. 80 02"'
 run = "cargo run -q -p padctl -- host send ${usage_bytes}"
 
+[tasks."pad:host-control"]
+description = "Send one control transfer to the device on the pad's host port, on its EP0, and print the IN data in hex (padctl host control; the host-port build). Writes nothing to the pad's flash"
+usage = 'arg "<words>" var=#true help="TYPE REQUEST VALUE INDEX (hex) LENGTH (decimal) [DATA (hex)], e.g. 80 06 0300 0000 255"'
+run = "cargo run -q -p padctl -- host control ${usage_words}"
+
 [tasks."pad:xsm3-status"]
 description = "Show the pad's XSM3 key material: stored, its CRC-32, the responder's counts; with a key file, whether it is that file (padctl xsm3 status; read-only)"
 usage = 'arg "[file]" help="a key file to compare (its CRC-32 only)"'

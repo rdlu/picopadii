@@ -608,3 +608,21 @@ fn host_send_uses_the_golden_messages() {
     let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
     assert!(matches!(c.host_send(&old, &mut seq, &[0x80, 0x02]), Err(ClientError::NoCap(Cap::HostSend))));
 }
+
+/// The control transfer (2026-11-07): `HostControl` sends the golden
+/// request and reads the golden reply; no request without the capability.
+#[test]
+fn host_control_uses_the_golden_messages() {
+    use pad_proto::host::{HostControl, HostControlResult};
+    let i = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16, Cap::HostControl as u16]].concat(), ..info() };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("27-host-control.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(70);
+    let get = HostControl { request_type: 0x80, request: 0x06, value: 0x0300, index: 0, length: 255, data: &[] };
+    let r = c.host_control(&i, &mut seq, &get).unwrap();
+    assert_eq!(r.result, Some(HostControlResult::Done));
+    assert_eq!(r.data.unwrap().as_slice(), [0x04, 0x03, 0x09, 0x04]);
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 70), &fixture("27-host-control.req.cbor")));
+    let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
+    assert!(matches!(c.host_control(&old, &mut seq, &get), Err(ClientError::NoCap(Cap::HostControl))));
+}

@@ -449,12 +449,112 @@ firmware has no message of its own: it does not look at the bytes.
   `padctl host --watch` reads the record each 200 ms and prints the
   changes.
 
+**The long OUT packets: the cause** (from the send round of
+2026-11-07: OUT packets up to 8 bytes went out, longer ones never got
+an ACK). The driver sent the token and then the DATA packet with CPU
+code between the two. The time between the token's end and the DATA
+packet's start was about 100 + 7N CPU cycles at 120 MHz, plus the PIO's
+lead-in, with N the 32-bit words that the code put in the TX FIFO before
+the start (from the disassembly of the release build). The FIFO has 8
+words of 16 bit times. A DATA packet of 8 bytes or less is 4 to 5 words:
+a gap of about 15 to 16 bit times. 7 words: about 17.5. 8 words: about
+18. A longer packet also called the `critical_section` acquire in the
+flash before the start: more time. The device's turn-around timeout is
+16 to 18 bit times (USB 2.0 §7.1.19.1): after it, the device does not
+wait for the DATA packet. This agrees with the round: 3 to 8 bytes
+worked, 9 bytes and more did not. A SETUP (8 bytes, 7 words) was on
+the edge too, but the driver sends it again with no record. Upstream
+has the same code; step 2b only added the frame guard. How sure: high
+for the mechanism (the cycle count and the round's pattern agree); the
+gap on the pad's wire is not measured. Pico-PIO-USB sends the token and
+the DATA packet from one buffer with DMA, so it has no gap of this kind.
+
+**The long OUT packets: the fix** (2026-11-07). Three options:
+
+1. DMA for the TX FIFO, as Pico-PIO-USB. Not chosen: the driver has no
+   DMA channel, and the CPU must catch the handshake packet anyway.
+2. A faster CPU feed with the same two streams. Not chosen: the gap
+   stays a function of the code, and an interrupt between the two can
+   still make it too long.
+3. One symbol stream for the token and its DATA packet, with an idle
+   time between them that the PIO plays (chosen). The gap is the same
+   for each length.
+
+- **One stream.** `encoding::build_token_data` encodes the token, 3 bit
+  times of J (`INTER_PACKET_IDLE_BITS` = 2, plus the EOP's J), then the
+  DATA packet, into one buffer. The TX program plays the buffer with no
+  CPU step between the packets. The gap is 3 bit times for each length
+  (the inter-packet delay of USB 2.0 §7.1.18.1 is at least 2). Host
+  tests run a model of the TX program on each length from 0 to 64
+  bytes: the gap, the CRC16, and the release of the bus only at the end
+  (`pad-rp/host-tests/tests/pio_usb.rs`).
+- **A masked transaction.** Each whole transaction (OUT, SETUP and IN)
+  runs with core 1's interrupts off, after the frame guard: a PRIMASK
+  mask in inline assembly (`ram::irq_save`), not `critical_section`. So
+  core 0 never waits on spinlock 31, and no interrupt of core 1 (the
+  frame clock, the PIO, the executor) comes between a packet and its
+  handshake packet. The longest masked time is about 65 to 70 µs at full
+  speed (a 64-byte DATA packet is under 60 µs). The frame guard (100 µs
+  before the frame start) makes sure that the frame clock is not due in
+  that time. The `frame_clock.rs` tests model the masked time: the
+  frames stay on the grid and the frame clock waits at most the masked
+  time.
+- **The TX feed.** `tx_driver::transmit` uses the same mask in place of
+  `critical_section` for a buffer of more than 8 words.
+  `TX_WAIT_TIMEOUT_US` is 150 µs (it was too short for the longest
+  stream).
+- **The answers apart.** `Handshake { Ack, Nak, NoAnswer, Bad(pid) }`
+  comes back from each OUT try. The send's reply counts NAKs, no answers
+  and bad handshakes apart (`naks`, `no_answers`, `bad_handshakes`,
+  `bad_pid`); the last answer picks the result (`nak-timeout`,
+  `no-answer`, `bad-handshake`). Before, `naks` counted the no answers
+  too.
+- **Long IN packets.** The receive path takes 64 bytes and more. A
+  report of 64 bytes could still go: a core 1 interrupt during the
+  receive (now masked), or a data toggle that does not agree (the
+  driver ACKs it and drops it as a repeat). The record now counts both
+  drops since the boot (`in_bad_crc`, `in_toggle_drops`, `HostPortReply`
+  fields 29 and 30).
+- **Core 0** is not changed: the mask is on core 1 only.
+
+**The control transfer** (2026-11-07, for the dongle's drop: on Linux
+the dongle in Switch mode drops about 2.8 s after Linux reads its string
+descriptors; our host reads no strings, and the dongle stays). The
+channel's `HostControl` carries one control transfer that the PC
+chooses: the SETUP fields and, for an OUT, at most 64 data bytes. An IN
+reads at most 255 bytes. The firmware does not look at the request.
+
+- **The hand-off.** As the send: a `ControlBox` (pure, host-tested), an
+  await in the config service (`HostLink::submit_control`,
+  `poll_control`). A refusal at once: `bad-request` (an IN over 255,
+  data with an IN, OUT data over 64 or not `wLength` long),
+  `no-device`, `busy`.
+- **The transfer.** The host task runs it in its wait between two polls,
+  on the device's EP0 (a control pipe with `bMaxPacketSize0`). The
+  driver takes the bus lock through the guard for each transaction; a
+  busy stage is polled again after a frame, until 500 ms (50 ms with no
+  data stage). Then `timeout`. A STALL gives `stall`. The polls wait
+  meanwhile. Nothing runs on core 0.
+- **The log.** Each transfer that went on the bus goes into the host
+  port log with its time, its result and its `wValue` (event kind
+  `control`, `HostEvent` fields 5 and 6). The round compares a drop with
+  these times.
+
 **Sizes** (RP2040, release, `arm-none-eabi-size -A`, against `main`
 `ebfeac7`): the host-port build has 499,392 bytes in the flash (+4,156)
 and 121,736 bytes of RAM (+504: the log in the record and in its copies,
 the send box); the default build has 471,584 bytes (+712: the channel
 decodes `HostSend` and encodes the longer `HostPortReply` in every
 build) and the same RAM (117,640).
+
+**Sizes after the long-packet fix and the control transfer** (RP2040,
+release, flash = text + data, against `main` `4129958`): the host-port
+build has 504,496 bytes in the flash (+4,372) and 123,428 bytes of RAM
+(+668: the control box, the control transfer's IN buffer in the host
+task); the default build has 473,488 bytes (+1,176: the channel decodes
+`HostControl` in every build) and the same RAM (118,664). The largest
+`HostPortReply` is 466 of 504 bytes (an event has the fields of its
+kind only); the largest `HostControlReply` is 270.
 
 **Not supported by the driver:** a low-speed device behind a hub,
 isochronous endpoints, high speed.
