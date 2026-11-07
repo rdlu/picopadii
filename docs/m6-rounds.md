@@ -779,3 +779,27 @@ Findings:
    until the controller is turned off and on, or the dongle is
    replugged.
 
+
+## The new 8BitDo dongles at the desk (2026-11-07)
+
+Build `6de945e74a92` (host-port), at the desk, after the long-packet
+round. The owner's 8BitDo Pro 3 receiver and the USB Adapter 2. The
+same init as the long-packet round's L10. The settings are the same
+before and after; the default UF2 is back; no crash record.
+
+| Device | Result |
+|---|---|
+| **Pro 3 receiver** (with the Pro 3) | `2dc8:310b`, then `057e:2009` after 3.5 s. The device descriptor and strings 1 to 3 are the same as the Ultimate dongle's. Strings 1 and 2 released nothing. The serial read released `81 01` (MAC `e4:17:d8:a5:95:d3`) in 13 ms. `80 03` is answered (`81 03`). **`0x30` reports from 0.1 s after `03 30`**, about 83 per second, with a live IMU block and a counting timer byte. **Rumble works:** `10 <n> 28 88 60 61 28 88 60 61` made the controller buzz. **No detach** in 2 min 45 s (13,513 reports). |
+| **USB Adapter 2** (with a genuine Switch Pro Controller) | `2dc8:3106` with interfaces `ff/5d/01` and `03/01/01`; strings "8BitDo", "8BitDo Receiver". With no host answer it cycles its identity each 2–4 s: `2dc8:3106`, `057e:2009`, `045e:028e`. A script sent the serial read and the init while it was `2dc8:3106` (a manager's error). After that it does not enumerate on the S16: its LED lights for less than 1 s, and it detaches 30–80 ms after the attach, before the first `GET_DESCRIPTOR`. A replug, a time on the PC (it works there) and a power cycle of the S16 did not help. The Sofle and the Ultimate dongle enumerate on the same port. No Switch-mode result. |
+
+Findings:
+
+1. **The Pro 3 receiver works with the S16 as a Switch host:** live
+   `0x30` with the IMU, rumble, and no detach. So M6 part 3 (the added
+   controller) can start with it. The Ultimate dongle's firmware is
+   the one with the 3 s gate.
+2. **The Adapter 2 fails to enumerate on the S16** after its identity
+   cycle. Cause not known: the owner suspects an enumeration detail
+   (Linux reads 64 bytes of the device descriptor first; the S16 reads
+   8), or power at its start. Next: a usbmon capture of its enumeration
+   on the PC, to compare.
