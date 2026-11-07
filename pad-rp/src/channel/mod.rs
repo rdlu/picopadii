@@ -844,7 +844,13 @@ impl Service {
                 h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
             }
             #[cfg(feature = "host-port")]
-            Ok(Reply2::Host(r)) => h.len = r.into_reply().to_frame(header, out).unwrap_or(0),
+            Ok(Reply2::HostPort(r)) => h.len = Reply::HostPort(r).to_frame(header, out).unwrap_or(0),
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostSend(r)) => h.len = Reply::HostSend(r).to_frame(header, out).unwrap_or(0),
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
+            #[cfg(feature = "host-port")]
+            Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -995,13 +1001,17 @@ impl Service {
             // The host port (2026-11-06; host_send.rs): its record, the
             // send, the control transfer and the Switch host.
             #[cfg(feature = "host-port")]
-            Request::HostPort(_) => Ok(Reply2::Host(host_send::HostReply::Port(self.host_port.clone()))),
+            Request::HostPort(_) => Ok(Reply2::HostPort(self.host_port.clone())),
             #[cfg(feature = "host-port")]
-            Request::HostSend(s) => host_send::send(self.host_link, s.bytes).await.map(Reply2::Host),
+            Request::HostSend(s) => {
+                Ok(Reply2::HostSend(host_send::send(host_send::linked(self.host_link)?, s.bytes).await))
+            }
             #[cfg(feature = "host-port")]
-            Request::HostControl(c) => host_send::control(self.host_link, &c).await.map(Reply2::Host),
+            Request::HostControl(c) => {
+                Ok(Reply2::HostControl(host_send::control(host_send::linked(self.host_link)?, &c).await))
+            }
             #[cfg(feature = "host-port")]
-            Request::HostSwitch(s) => host_send::switch(self.host_link, &s).map(Reply2::Host),
+            Request::HostSwitch(s) => host_send::switch(self.host_link, &s).map(Reply2::HostSwitch),
             #[cfg(not(feature = "host-port"))]
             Request::HostPort(_) | Request::HostSend(_) | Request::HostControl(_) | Request::HostSwitch(_) => {
                 Err(Error::with_text(Code::NotSupported))
@@ -1474,7 +1484,13 @@ enum Reply2 {
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),
-    /// A reply of the host port (2026-11-06, host_send.rs).
+    /// The host port's replies (2026-11-06, host_send.rs).
     #[cfg(feature = "host-port")]
-    Host(host_send::HostReply),
+    HostPort(pad_proto::HostPortReply),
+    #[cfg(feature = "host-port")]
+    HostSend(pad_proto::HostSendReply),
+    #[cfg(feature = "host-port")]
+    HostControl(pad_proto::HostControlReply),
+    #[cfg(feature = "host-port")]
+    HostSwitch(pad_proto::HostSwitchReply),
 }

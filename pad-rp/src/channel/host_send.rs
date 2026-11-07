@@ -4,7 +4,7 @@
 //! transfer to the device on the host port, and of the Switch host. In the
 //! `host-port` build only.
 
-use pad_proto::{Code, Error, HostControlReply, HostPortReply, HostSendReply, HostSwitch, HostSwitchReply, Reply};
+use pad_proto::{Code, Error, HostControlReply, HostSendReply, HostSwitch, HostSwitchReply};
 
 /// The host task's side of `HostSend` (2026-11-07; `host_port.rs` in the
 /// firmware, a fake in the host tests). The config service gives the bytes
@@ -30,57 +30,34 @@ pub trait HostLink: Sync {
     fn switch(&self, req: &HostSwitch) -> HostSwitchReply;
 }
 
-/// A reply of the host port's requests.
-#[allow(clippy::large_enum_variant, reason = "one per request, on the stack")]
-pub enum HostReply {
-    Port(HostPortReply),
-    Send(HostSendReply),
-    Control(HostControlReply),
-    Switch(HostSwitchReply),
-}
-
-impl HostReply {
-    pub fn into_reply(self) -> Reply<'static> {
-        match self {
-            Self::Port(r) => Reply::HostPort(r),
-            Self::Send(r) => Reply::HostSend(r),
-            Self::Control(r) => Reply::HostControl(r),
-            Self::Switch(r) => Reply::HostSwitch(r),
-        }
-    }
-}
-
 /// The host task's side, or `500` when the firmware did not set it.
-fn linked(link: Option<&'static dyn HostLink>) -> Result<&'static dyn HostLink, Error> {
+///
+/// The `HostSend` and `HostControl` arms call it before the wait: an
+/// async function that returns a `Result` made `Service::run` three times
+/// larger on the RP2040 (88 KB, 2026-11-07).
+pub(super) fn linked(link: Option<&'static dyn HostLink>) -> Result<&'static dyn HostLink, Error> {
     link.ok_or_else(|| Error::with_text(Code::NotSupported))
 }
 
 /// `HostSend`: gives `bytes` to the host task and waits for the send's
 /// reply (bounded: `HostLink::poll_done`).
-pub(super) async fn send(link: Option<&'static dyn HostLink>, bytes: &[u8]) -> Result<HostReply, Error> {
-    let link = linked(link)?;
-    let r = match link.submit(bytes) {
+pub(super) async fn send(link: &dyn HostLink, bytes: &[u8]) -> HostSendReply {
+    match link.submit(bytes) {
         Ok(()) => core::future::poll_fn(|cx| link.poll_done(cx)).await,
         Err(r) => r,
-    };
-    Ok(HostReply::Send(r))
+    }
 }
 
 /// `HostControl`: gives `control` to the host task and waits for the
 /// transfer's reply.
-pub(super) async fn control(
-    link: Option<&'static dyn HostLink>,
-    control: &pad_proto::HostControl<'_>,
-) -> Result<HostReply, Error> {
-    let link = linked(link)?;
-    let r = match link.submit_control(control) {
+pub(super) async fn control(link: &dyn HostLink, control: &pad_proto::HostControl<'_>) -> HostControlReply {
+    match link.submit_control(control) {
         None => core::future::poll_fn(|cx| link.poll_control(cx)).await,
         Some(r) => r,
-    };
-    Ok(HostReply::Control(r))
+    }
 }
 
 /// `HostSwitch`: the Switch host's record, after the request's changes.
-pub(super) fn switch(link: Option<&'static dyn HostLink>, req: &HostSwitch) -> Result<HostReply, Error> {
-    Ok(HostReply::Switch(linked(link)?.switch(req)))
+pub(super) fn switch(link: Option<&'static dyn HostLink>, req: &HostSwitch) -> Result<HostSwitchReply, Error> {
+    Ok(linked(link)?.switch(req))
 }
