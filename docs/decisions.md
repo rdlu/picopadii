@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The S16 as a capture proxy for the 8BitDo dongle** (owner,
+  2026-11-07; chosen over a Raspberry Pi proxy or a USB analyzer). The
+  dongle answers the Switch Pro handshake from stored replies and
+  never streams to a PC host; it drops about 3 s after enumeration
+  (the owner's 8BitDo investigation, with usbmon captures). Only a
+  capture on a real Switch shows what the Switch does differently. The
+  S16 does it: the Switch sees the S16's device side, the dongle is on
+  the host port, and the S16 logs both directions, EP0 included.
+  - **To keep the capture useful** (the 8BitDo session's caution): the
+    gate can be in the Switch's enumeration or control requests. So the
+    device side presents the dongle's own descriptors and strings (read
+    before the device side attaches) and logs every request of the
+    Switch on EP0; class requests go to the dongle.
+  - **Order:** after the long-packet fix. It reuses the relay path of
+    [M6 part 3](m6-plan.md#part-3-an-added-controller-idea-2026-11-07)
+    and the DS4 relay. The log must survive the move from the Switch to
+    the PC (flash, or a read on the Switch side).
+
 - **An added controller on the host port** (owner, 2026-11-07; an
   idea, M6 part 3; next after the host port, before the DS4 relay). A controller or dongle on the
   host port adds its sticks, triggers, buttons, gyro and rumble to the
