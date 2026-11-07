@@ -804,7 +804,7 @@ Findings:
    8), or power at its start. Next: a usbmon capture of its enumeration
    on the PC, to compare.
 
-## The Switch host round (to do)
+## The Switch host round (done: the Pro 3 streams; the Adapter 2 enumerates)
 
 What it tests: M6 part 3 step 1
 ([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)).
@@ -849,3 +849,44 @@ timing ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
   Write down the step.
 - A reset: `mise run pad:crash`. The host task's place marker `0B` is
   a Switch host step.
+
+### Results
+
+2026-11-07, build `1d65a79a3ac5`, at the desk. The settings are the
+same before and after; the default UF2 is back; no crash record.
+
+| Step | Result |
+|---|---|
+| W1 | Pass. |
+| W2 | Pass. The Pro 3 receiver: the handshake ran by itself, 1 attempt, no resends, state `streaming`. |
+| W3 | Pass. MAC `e4:17:d8:a5:95:d3`, firmware 03.48, type 3; 83 full reports per second, no gaps. |
+| W4 | Pass. Both sticks reached about full travel (up to ±32767), several button sets decoded, the gyro and accel follow the moves. |
+| W5 | Pass. `padctl host rumble 100 100` buzzed for 2 s (42 reports `28 c8 60 72 …`); `off` stopped it. A step above 100 is refused. |
+| W6 | Pass. 5 min 12 s streaming: 25,682 reports, 83/s, no gap, no detach. |
+| W7 | Pass. 3 replugs: each time the handshake ran again (1 attempt) and streamed about 0.2 s after `057e:2009`. |
+| W8 | Pass. The Ultimate: the whole handshake in about 0.2 s, every ack, no `0x30`; a second attempt after 1 s; a detach 3.2 s after the first serial read; then it parked in `2dc8:3106`. No crash. |
+| W9 | Partly. **The Adapter 2 enumerates again** with the root-port timing (`2dc8:3107`, then `057e:2009` after − + L). The handshake stopped `no-reply` at `80 02` (3 attempts). A restart (`host handshake off`, `on`) gave control timeouts on the string reads and OUT reports not taken. |
+| W10 | Pass. The Sofle: plain HID reports; the handshake stayed idle. |
+| W11 | Pass. The S16's keys made the LEDs and the screen react. |
+| W12 | Pass. |
+
+Findings:
+
+1. **The Switch host works with the Pro 3 receiver**: automatic
+   handshake, decoded sticks, buttons and IMU, rumble, 5 minutes
+   stable, replugs. Step 2 (merge and relay) can build on it.
+2. **The root-port timing fixes the Adapter 2's enumeration.**
+3. **The Adapter 2's handshake fails** in forced Switch mode. The
+   8BitDo session reports a placeholder `057e:2009` phase before the
+   controller links (its `81 01` carries the adapter's own MAC), in
+   which an early `80 02` fails. The handshake must wait for the
+   controller's link (a second `81 01`, or a MAC change) before
+   `80 02`. After the failed attempts the adapter stopped answering
+   control requests until a replug.
+4. **The stop record keeps the last handshake step** ("at the wait for
+   the first full report") although the session streamed. Small.
+5. **The first watch line of a new stream** shows the sticks at full
+   travel and the IMU at zero before the first report. Small.
+6. **The channel's HostPort reads timed out for a short time** (5 in a
+   row) while the stuck Adapter 2 held the host task. They recovered.
+

@@ -30,7 +30,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
-| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2 (merge and relay) is designed below and waits for the owner | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-to-do) |
+| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2 (merge and relay) is designed below and waits for the owner | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -174,7 +174,7 @@ S16's own keys stay the fast path.
 | The host task drives it after a `057e:2009` enumeration (`pad-rp/src/host_switch.rs`, `host_port.rs`); the rumble as report `0x10` each 50 ms while not neutral | Built; host tests (`pad-rp/host-tests/tests/host_switch.rs`) |
 | The channel: `HostSwitch` (28), capability 20: the record, the rumble, the automatic handshake on or off; `padctl host`, `padctl host --watch`, `padctl host rumble`, `padctl host handshake`, `mise run pad:host-rumble` | Built. A wire change ([PROTOCOL.md](../crates/pad-proto/PROTOCOL.md)) |
 | The root port's timing (for the Adapter 2): 100 ms of a stable attach, a 60 ms reset, 50 ms of recovery, a first 64-byte read of the device descriptor | Built; host tests of the first read. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The root port's timing" |
-| The round | To do: [the Switch host round](m6-rounds.md#the-switch-host-round-to-do) |
+| The round | To do: [the Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates) |
 
 [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)
 has the design. Core 0 has no change.
