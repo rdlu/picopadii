@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-07
 
+- **The relay mode comes before the merge** (owner, 2026-11-07). M6
+  part 3 step 2 builds the relay first: the S16 carries a controller
+  on the host port alone to the host (first the 8BitDo Pro 3 receiver,
+  which streams gyro and rumbles on the S16). The merge with the S16's
+  keys follows on the same path. The design's options and the owner's
+  decisions are in
+  [M6 part 3, step 2](m6-plan.md#step-2-the-merge-and-the-relay-design-for-the-owners-review).
+
 - **The Switch host, M6 part 3 step 1** (coordinator, 2026-11-07). The
   host-port build runs the Switch Pro handshake by itself after a
   `057e:2009` device enumerates, and decodes its full reports into a

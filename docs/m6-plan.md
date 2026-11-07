@@ -182,8 +182,13 @@ has the design. Core 0 has no change.
 ### Step 2: the merge and the relay (design, for the owner's review)
 
 Step 2 takes the decoded input of step 1 to core 0. It waits for the
-owner's decisions at the end of this section, and for the Switch host
-round.
+owner's decisions at the end of this section. The Switch host round
+passed (2026-11-07).
+
+**The order (owner, 2026-11-07): the relay first, the merge after.**
+The relay carries a controller alone to the host (for example the Pro
+3 receiver to a PC as a Switch Pro with gyro and rumble). The merge
+with the S16's keys comes in a later step on the same path.
 
 **1. The handoff from core 1 to core 0.** Core 1 writes, core 0 reads,
 and core 0 never waits.
