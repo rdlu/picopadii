@@ -63,7 +63,7 @@ mod rumble;
 mod spi;
 
 pub use rumble::{NEUTRAL as NEUTRAL_RUMBLE, amplitude_level, rumble_bytes, rumble_level};
-pub use spi::{STICK_CENTER_RAW, STICK_RANGE_RAW, read as spi_read, unpack};
+pub use spi::{Calibration, STICK_CENTER_RAW, STICK_RANGE_RAW, read as spi_read, read_with as spi_read_with, unpack};
 
 use crate::Feedback;
 use crate::descriptors::{Descriptors, Device, Endpoint, EndpointKind::Interrupt, Interface};
@@ -378,6 +378,20 @@ enum Pending {
     Usb(u8),
     /// A `0x21` report: ACK byte, subcommand ID, data.
     Subcmd { ack: u8, id: u8, data: [u8; SUBCMD_DATA_LEN], len: u8 },
+    /// An SPI read (subcommand `0x10`): its bytes are read when the reply
+    /// goes, so that the relay's calibration can still come (2026-11-08).
+    Spi { addr: u32, len: u8 },
+}
+
+/// What the input reports carry (2026-11-08, M6 part 3 step 2a).
+#[derive(Clone, Copy, Debug)]
+pub enum Source<'a> {
+    /// The pad's own keys.
+    Keys(&'a Frame),
+    /// The relay: a controller's full report (`0x30`, 64 bytes) as it
+    /// came, or `None` for a neutral report; and its calibration for the
+    /// SPI reads.
+    Relay { report: Option<&'a [u8; REPORT_LEN]>, cal: &'a Calibration },
 }
 
 /// The subcommand reply data, bytes 15–49 of a `0x21` report.
@@ -539,14 +553,12 @@ impl SwitchPro {
             }
             subcmd::SPI_READ => {
                 // Address (u32 LE) and length (max 0x1D); the reply
-                // echoes both, then the bytes.
+                // echoes both, then the bytes, read when it goes.
                 let addr = args.get(..4).map_or(0, |a| u32::from_le_bytes([a[0], a[1], a[2], a[3]]));
                 let n = usize::from(args.get(4).copied().unwrap_or(0)).min(spi::MAX_READ);
-                data[..4].copy_from_slice(&addr.to_le_bytes());
                 // `n` is at most `spi::MAX_READ` (0x1D): it fits.
-                data[4] = n as u8;
-                spi::read(addr, &mut data[5..5 + n]);
-                (0x90, 5 + n)
+                self.pending = Some(Pending::Spi { addr, len: n as u8 });
+                return;
             }
             subcmd::SPI_WRITE | subcmd::SPI_ERASE => {
                 // The pad keeps no SPI flash: status 1, "write
@@ -618,6 +630,26 @@ impl SwitchPro {
     /// endpoint is free; how often a full report goes is the firmware's
     /// choice (design §5: the console's rate rule).
     pub fn next_report(&mut self, f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
+        self.next_report_from(Source::Keys(f), out)
+    }
+
+    /// The SPI read whose reply waits: its address and length. The relay
+    /// holds a read of the calibration until the calibration comes
+    /// ([`Calibration::covers`]).
+    pub const fn pending_spi(&self) -> Option<(u32, u8)> {
+        match self.pending {
+            Some(Pending::Spi { addr, len }) => Some((addr, len)),
+            Some(Pending::Usb(_) | Pending::Subcmd { .. }) | None => None,
+        }
+    }
+
+    /// [`Self::next_report`] from `src` (2026-11-08). In the relay a full
+    /// report is the controller's report as it came, but the timer byte,
+    /// which is this identity's own (one count for each report it sends,
+    /// the `0x21` replies too). With no report, a neutral one: no button,
+    /// the sticks at the centre that the calibration declares, no IMU.
+    /// The replies carry the same state bytes (2 to 12).
+    pub fn next_report_from(&mut self, src: Source<'_>, out: &mut [u8; REPORT_LEN]) -> bool {
         *out = [0; REPORT_LEN];
         match self.pending.take() {
             Some(Pending::Usb(cmd)) => {
@@ -634,16 +666,40 @@ impl SwitchPro {
                 true
             }
             Some(Pending::Subcmd { ack, id, data, len }) => {
-                self.state(input::SUBCMD_REPLY, f, out);
+                self.state(input::SUBCMD_REPLY, &src, out);
                 out[13] = ack;
                 out[14] = id;
                 let len = usize::from(len);
                 out[SUBCMD_DATA_AT..SUBCMD_DATA_AT + len].copy_from_slice(&data[..len]);
                 true
             }
+            Some(Pending::Spi { addr, len }) => {
+                self.state(input::SUBCMD_REPLY, &src, out);
+                out[13] = 0x90;
+                out[14] = subcmd::SPI_READ;
+                let n = usize::from(len);
+                out[SUBCMD_DATA_AT..SUBCMD_DATA_AT + 4].copy_from_slice(&addr.to_le_bytes());
+                out[SUBCMD_DATA_AT + 4] = len;
+                let bytes = &mut out[SUBCMD_DATA_AT + 5..SUBCMD_DATA_AT + 5 + n];
+                match src {
+                    Source::Keys(_) => spi::read(addr, bytes),
+                    Source::Relay { cal, .. } => spi::read_with(addr, bytes, cal),
+                }
+                true
+            }
             None if self.streaming => {
-                // The IMU, bytes 13–48, stays zeros.
-                self.state(input::FULL, f, out);
+                match src {
+                    Source::Relay { report: Some(r), .. } => {
+                        // The controller's report as it came, with this
+                        // identity's timer.
+                        *out = *r;
+                        out[0] = input::FULL;
+                        out[1] = self.timer;
+                        self.timer = self.timer.wrapping_add(1);
+                    }
+                    // The IMU, bytes 13–48, stays zeros.
+                    Source::Keys(_) | Source::Relay { report: None, .. } => self.state(input::FULL, &src, out),
+                }
                 true
             }
             None => false,
@@ -651,13 +707,25 @@ impl SwitchPro {
     }
 
     /// Bytes 0–12: the ID, the timer, the state.
-    fn state(&mut self, id: u8, f: &Frame, out: &mut [u8; REPORT_LEN]) {
+    fn state(&mut self, id: u8, src: &Source<'_>, out: &mut [u8; REPORT_LEN]) {
         out[0] = id;
         out[1] = self.timer;
         self.timer = self.timer.wrapping_add(1);
-        out[2] = BATTERY_CONNECTION;
-        out[3..12].copy_from_slice(&encode_state(f));
-        out[12] = VIBRATOR_REPORT;
+        match src {
+            Source::Keys(f) => {
+                out[2] = BATTERY_CONNECTION;
+                out[3..12].copy_from_slice(&encode_state(f));
+                out[12] = VIBRATOR_REPORT;
+            }
+            Source::Relay { report: Some(r), .. } => out[2..13].copy_from_slice(&r[2..13]),
+            Source::Relay { report: None, cal } => {
+                out[2] = BATTERY_CONNECTION;
+                let (l, r) = cal.centres().unwrap_or((spi::CENTRE, spi::CENTRE));
+                out[6..9].copy_from_slice(&l);
+                out[9..12].copy_from_slice(&r);
+                out[12] = VIBRATOR_REPORT;
+            }
+        }
     }
 }
 

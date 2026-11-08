@@ -8,13 +8,26 @@
 //!
 //! # The handshake ([`STEPS`])
 //!
-//! The order is the one that streams on the S16 with the 8BitDo Pro 3
-//! receiver (`docs/m6-rounds.md`, "The new 8BitDo dongles at the desk"):
+//! First the host listens for [`LISTEN_MS`] after the enumeration and
+//! sends nothing (2026-11-08, the USB Adapter 2's placeholder rule,
+//! `docs/m6-plan.md`). An unprompted status reply `81 01` in that time
+//! means a placeholder of the Adapter 2 (no controller linked): it drops
+//! by itself about 0.63 s after the attach, and an `80 02` makes it drop
+//! at once. The host then sends nothing until the detach
+//! ([`Phase::Placeholder`]). The 8BitDo receivers send nothing before the
+//! serial read, so they only wait the listen time.
+//!
+//! The order after it is the one that streams on the S16 with the 8BitDo
+//! Pro 3 receiver (`docs/m6-rounds.md`, "The new 8BitDo dongles at the
+//! desk"):
 //!
 //! 1. Read strings 1, 2 and 3. The 8BitDo receivers hold their replies
 //!    until the host reads string 3 (the serial number).
 //! 2. Wait for the status reply `81 01 00 03 <MAC>`.
-//! 3. The USB commands `80 01`, `80 02`, `80 03`, `80 02`, `80 04`.
+//! 3. The USB commands `80 01`, `80 02`, `80 03`, `80 02`, `80 04`. With no
+//!    status reply after the serial read (the Adapter 2 with a linked
+//!    controller is silent), `80 01` is left out: the handshake goes on
+//!    from `80 02`.
 //! 4. The subcommands: the device info, the IMU and the stick calibration,
 //!    the report mode `0x30`, the vibration, the IMU, the player light 1
 //!    and the home light.
@@ -115,6 +128,10 @@ const fn step(action: Action, expect: Expect, tries: u8, timeout_ms: u32, needed
     Step { action, expect, tries, timeout_ms, needed }
 }
 
+/// The time after the enumeration in which the host only listens (the
+/// Adapter 2's placeholder rule, 2026-11-08).
+pub const LISTEN_MS: u32 = 1000;
+
 /// The SPI address of the IMU factory calibration (24 bytes).
 pub const SPI_IMU_CAL: u32 = 0x6020;
 /// The SPI address of the left stick's factory calibration; the right
@@ -178,6 +195,11 @@ impl Step {
 /// Where the host is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
+    /// The first [`LISTEN_MS`] after the enumeration: nothing is sent.
+    Listen,
+    /// An unprompted status reply came in the listen time: a placeholder
+    /// of the USB Adapter 2. Nothing is sent until the detach.
+    Placeholder,
     /// The string reads.
     Strings,
     /// The wait for the status reply.
@@ -247,6 +269,10 @@ pub struct Learned {
     pub imu_cal: Option<[u8; 24]>,
     /// The SPI stick calibration, left and right, if it is valid.
     pub stick_cal: Option<[StickCal; 2]>,
+    /// The SPI stick calibration as read: 9 bytes for the left stick
+    /// (`0x603D`), 9 for the right (`0x6046`). Valid or not: the relay
+    /// gives the host these bytes (2026-11-08).
+    pub stick_cal_raw: Option<[u8; 18]>,
     /// String 2 (the product), first 32 bytes, as UTF-16 code units cut
     /// to one byte (ASCII). Its length in `product_len`.
     pub product: [u8; 32],
@@ -278,6 +304,8 @@ pub struct Host {
     rumble: [u8; 8],
     /// A rumble report is due at this time; `None`: none due.
     rumble_due: Option<u32>,
+    /// The end of the listen time.
+    listen_until: u32,
 }
 
 /// Wrapping "`a` is at or after `b`" on a ms clock.
@@ -304,8 +332,10 @@ impl Host {
             window_count: 0,
             rumble: NEUTRAL_RUMBLE,
             rumble_due: None,
+            listen_until: now.wrapping_add(LISTEN_MS),
         };
         h.restart();
+        h.phase = Phase::Listen;
         h
     }
 
@@ -322,11 +352,16 @@ impl Host {
     }
 
     /// The current step, or the one where the handshake stopped. `None`
-    /// while streaming.
+    /// while streaming, listening, or for a placeholder.
     pub fn step(&self) -> Option<&'static Step> {
         match self.phase {
-            Phase::Streaming => None,
-            _ => STEPS.get(self.at),
+            Phase::Streaming | Phase::Listen | Phase::Placeholder => None,
+            Phase::Strings
+            | Phase::Status
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::WaitStream
+            | Phase::Stopped(_) => STEPS.get(self.at),
         }
     }
 
@@ -386,7 +421,7 @@ impl Host {
     }
 
     /// The device went away: a handshake that runs stops, and the stream
-    /// ends.
+    /// ends. A placeholder too.
     pub fn detach(&mut self) {
         self.phase = Phase::Stopped(Stop::Detached);
         self.waiting = false;
@@ -429,7 +464,13 @@ impl Host {
     /// endpoint, and again after each [`Out`] it did.
     pub fn next(&mut self, now: u32) -> Option<Out> {
         match self.phase {
-            Phase::Stopped(Stop::Detached) => return None,
+            Phase::Stopped(Stop::Detached) | Phase::Placeholder => return None,
+            Phase::Listen => {
+                if !reached(now, self.listen_until) {
+                    return None;
+                }
+                self.phase = phase_of(&STEPS[0]);
+            }
             Phase::Stopped(_) => {
                 if self.counts.attempts >= MAX_ATTEMPTS || !reached(now, self.stopped_at.wrapping_add(BACK_OFF_MS)) {
                     return None;
@@ -443,7 +484,7 @@ impl Host {
         for _ in 0..=STEPS.len() {
             match self.phase {
                 Phase::Streaming => return self.next_rumble(now),
-                Phase::Stopped(_) => return None,
+                Phase::Stopped(_) | Phase::Listen | Phase::Placeholder => return None,
                 Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
             }
             let s = STEPS.get(self.at)?;
@@ -463,6 +504,14 @@ impl Host {
                         return None;
                     }
                     self.advance(now);
+                    // No status reply after the serial read (the Adapter 2
+                    // with a linked controller): on from `80 02`, without
+                    // `80 01` (2026-11-08).
+                    if s.action == Action::WaitStatus
+                        && STEPS.get(self.at).is_some_and(|n| n.action == Action::Usb(usb_cmd::STATUS))
+                    {
+                        self.advance(now);
+                    }
                     continue;
                 }
                 self.counts.resends = self.counts.resends.saturating_add(1);
@@ -555,7 +604,16 @@ impl Host {
             self.full(report, now);
             return;
         }
-        if matches!(self.phase, Phase::Stopped(_) | Phase::Streaming) {
+        if self.phase == Phase::Listen {
+            // An unprompted status reply in the listen time: the Adapter
+            // 2's placeholder (2026-11-08).
+            if let Some(mac) = decode::status_mac(report) {
+                self.learned.mac = Some(mac);
+                self.phase = Phase::Placeholder;
+            }
+            return;
+        }
+        if matches!(self.phase, Phase::Stopped(_) | Phase::Streaming | Phase::Placeholder) {
             return;
         }
         let Some(s) = STEPS.get(self.at) else { return };
@@ -593,6 +651,7 @@ impl Host {
             }
             Expect::Spi(SPI_STICK_CAL) => {
                 let b = decode::spi_data(data).map_or(&[][..], |d| d.bytes);
+                self.learned.stick_cal_raw = b.get(..18).and_then(|r| r.try_into().ok());
                 let (Some(l), Some(r)) = (b.get(..9), b.get(9..18)) else { return };
                 let (Ok(l), Ok(r)) = (<&[u8; 9]>::try_from(l), <&[u8; 9]>::try_from(r)) else { return };
                 let cal = [StickCal::left(l), StickCal::right(r)];
@@ -632,6 +691,8 @@ impl Host {
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => self.stream(now),
             Phase::Stopped(Stop::Detached)
             | Phase::Streaming
+            | Phase::Listen
+            | Phase::Placeholder
             | Phase::Strings
             | Phase::Status
             | Phase::Usb

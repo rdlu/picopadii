@@ -139,6 +139,63 @@ const AREAS: [(u32, &[u8]); 9] = [
     // `0x8000`–: the user calibration, no magic: 0xFF.
 ];
 
+/// A real controller's calibration, for the relay (2026-11-08, M6 part 3
+/// step 2a): the bytes that the pad's Switch host read from the
+/// controller on its host port. A read of these addresses gives the
+/// controller's bytes in place of the image's, so that the console reads
+/// the calibration that fits the relayed sticks and IMU.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Calibration {
+    /// `0x6020`–`0x6037`: the IMU factory calibration.
+    pub imu: Option<[u8; 24]>,
+    /// `0x603D`–`0x604E`: the stick factory calibration, left then right.
+    pub sticks: Option<[u8; 18]>,
+}
+
+/// The address of [`Calibration::imu`].
+pub const IMU_CAL_AT: u32 = 0x6020;
+/// The address of [`Calibration::sticks`].
+pub const STICK_CAL_AT: u32 = 0x603D;
+
+impl Calibration {
+    /// The controller's byte at `addr`, if the calibration has it.
+    fn byte(&self, addr: u32) -> Option<u8> {
+        let at = |start: u32, bytes: Option<&[u8]>| {
+            let i = addr.checked_sub(start)?;
+            bytes?.get(usize::try_from(i).ok()?).copied()
+        };
+        at(IMU_CAL_AT, self.imu.as_ref().map(|b| &b[..]))
+            .or_else(|| at(STICK_CAL_AT, self.sticks.as_ref().map(|b| &b[..])))
+    }
+
+    /// A read of `len` bytes from `addr` covers a part of the calibration
+    /// (set or not): the relay holds such a reply until the calibration
+    /// comes.
+    pub fn covers(addr: u32, len: u8) -> bool {
+        let end = addr.saturating_add(u32::from(len));
+        let hits = |start: u32, n: u32| addr < start + n && end > start;
+        hits(IMU_CAL_AT, 24) || hits(STICK_CAL_AT, 18)
+    }
+
+    /// Both parts are known.
+    pub const fn complete(&self) -> bool {
+        self.imu.is_some() && self.sticks.is_some()
+    }
+
+    /// The packed centre of the left and the right stick (the report's
+    /// stick bytes at rest), if the calibration has them and they are not
+    /// erased flash.
+    pub fn centres(&self) -> Option<([u8; 3], [u8; 3])> {
+        let s = self.sticks?;
+        let l = [s[3], s[4], s[5]];
+        let r = [s[9], s[10], s[11]];
+        (l != [0xFF; 3] && r != [0xFF; 3]).then_some((l, r))
+    }
+}
+
+/// The packed centre that the image's calibration declares.
+pub const CENTRE: [u8; 3] = pack(STICK_CENTER_RAW, STICK_CENTER_RAW);
+
 /// One byte of the image.
 fn byte(addr: u32) -> u8 {
     for (start, bytes) in AREAS {
@@ -151,9 +208,16 @@ fn byte(addr: u32) -> u8 {
 
 /// Fills `out` with the image from `addr` on.
 pub fn read(addr: u32, out: &mut [u8]) {
+    read_with(addr, out, &Calibration::default());
+}
+
+/// Fills `out` from `addr` on: the controller's calibration where `cal`
+/// has it, else the image.
+pub fn read_with(addr: u32, out: &mut [u8], cal: &Calibration) {
     for (i, o) in out.iter_mut().enumerate() {
         // A read is at most 0x1D bytes: `i` fits in u32.
-        *o = byte(addr.wrapping_add(i as u32));
+        let a = addr.wrapping_add(i as u32);
+        *o = cal.byte(a).unwrap_or_else(|| byte(a));
     }
 }
 
@@ -197,6 +261,30 @@ mod tests {
     fn stick_params_decode() {
         assert_eq!(decode(&STICK_PARAMS[..9]), [0x019, 0x4CD, 0x0AE, 0xE14, 0x2EE, 0x2EE]);
         assert_eq!(decode(&STICK_PARAMS[9..]), [0x2EE, 0x2EE, 0xAB4, 0xAB4, 0x496, 0x496]);
+    }
+
+    #[test]
+    fn the_controllers_calibration_over_the_image() {
+        let cal = Calibration { imu: Some([0x11; 24]), sticks: Some([0x22; 18]) };
+        // The host's reads of step 1: 0x6020 (24 bytes), 0x603D (25 bytes).
+        let mut b = [0u8; 24];
+        read_with(0x6020, &mut b, &cal);
+        assert_eq!(b, [0x11; 24]);
+        let mut b = [0u8; 25];
+        read_with(0x603D, &mut b, &cal);
+        assert_eq!(&b[..18], &[0x22; 18]);
+        // 0x604F stays erased, 0x6050 is the image's colours.
+        assert_eq!(b[18], 0xFF);
+        assert_eq!(&b[19..22], &COLOURS[..3]);
+        // Only a part known: the rest is the image.
+        let half = Calibration { imu: None, sticks: Some([0x22; 18]) };
+        let mut b = [0u8; 24];
+        read_with(0x6020, &mut b, &half);
+        assert_eq!(b, IMU_CAL);
+        assert!(Calibration::covers(0x6020, 24) && Calibration::covers(0x603D, 0x19));
+        assert!(Calibration::covers(0x6030, 0x10) && Calibration::covers(0x6040, 1));
+        assert!(!Calibration::covers(0x6050, 12) && !Calibration::covers(0x6012, 2));
+        assert!(!Calibration::covers(0x8010, 0x16), "the user calibration: the image's (none)");
     }
 
     #[test]
