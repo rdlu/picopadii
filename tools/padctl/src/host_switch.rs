@@ -4,7 +4,8 @@
 
 use crate::host::time_text;
 use pad_proto::host_switch::NEUTRAL_RUMBLE;
-use pad_proto::{HostSwitch, HostSwitchReply, SwitchState};
+use pad_proto::pad_config::Added;
+use pad_proto::{HostRelay, HostSwitch, HostSwitchReply, SwitchState};
 
 /// Bytes as hex pairs: `01 7f 80`.
 pub fn hex(bytes: &[u8]) -> String {
@@ -52,6 +53,9 @@ pub fn show(r: &HostSwitchReply) -> String {
         if let Some(b) = r.rumble {
             s += &format!("  rumble:    {} (set; it waits for a stream)\n", hex(&b));
         }
+        if let Some(rl) = &r.relay {
+            s += &relay_text(rl);
+        }
         return s;
     }
     s += &format!("  attempts:  {} (resends {}, OUT reports not taken {})\n", r.attempts, r.resends, r.send_failures);
@@ -87,6 +91,35 @@ pub fn show(r: &HostSwitchReply) -> String {
     match r.rumble {
         Some(b) => s += &format!("  rumble:    {} ({} reports 10 sent)\n", hex(&b), r.rumbles),
         None => s += &format!("  rumble:    neutral ({} reports 10 sent)\n", r.rumbles),
+    }
+    if let Some(rl) = &r.relay {
+        s += &relay_text(rl);
+    }
+    s
+}
+
+/// The relay's lines (2026-11-08): the setting, whether it runs, the age
+/// of the last report, the counts and the PC's rumble.
+pub fn relay_text(rl: &HostRelay) -> String {
+    let added = match rl.added {
+        Some(a @ (Added::Off | Added::Relay)) => a.key().to_string(),
+        Some(Added::Merge) => "merge (stored; it does nothing yet)".to_string(),
+        None => "(a newer value)".to_string(),
+    };
+    let mut s = format!("  added:     {added}\n");
+    if !rl.active {
+        if rl.added == Some(Added::Relay) {
+            s += "  relay:     not active (the pad is not a Switch Pro in this boot)\n";
+        }
+        return s;
+    }
+    let age = rl.age_ms.map_or_else(|| "no report yet".to_string(), |a| format!("last report {a} ms ago"));
+    let fresh = if rl.fresh { "fresh: copies" } else { "not fresh: neutral reports" };
+    s += &format!("  relay:     active, {fresh}, {age}\n");
+    s += &format!("  relayed:   {} copies, {} neutral reports\n", rl.relayed, rl.neutral);
+    match rl.rumble {
+        Some(b) => s += &format!("  PC rumble: {} ({} changes forwarded)\n", hex(&b), rl.rumbles),
+        None => s += &format!("  PC rumble: neutral ({} changes forwarded)\n", rl.rumbles),
     }
     s
 }

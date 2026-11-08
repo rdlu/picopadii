@@ -244,6 +244,7 @@ Notes on the requests:
   when it is neutral. With `auto` it turns the automatic handshake on or
   off (on at the boot); off stops a handshake that runs, and the polls go
   on for `HostSend` and `HostControl` by hand. The reply comes at once.
+  Since 2026-11-08 the reply also has the relay's part (`relay`).
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -592,6 +593,26 @@ The counts are since the device's attach.
 | 24 | `rumbles` | `u32` | The rumble reports (`0x10`) sent. |
 | 25 | `resends` | `u32` | The steps sent again after a timeout. |
 | 26 | `send_failures` | `u32` | The OUT reports that the device did not take. |
+| 27 | `relay` | host-relay, optional | The relay (2026-11-08): below. Not set: a pad with no relay. |
+
+### Host relay
+
+The relay's part (2026-11-08, M6 part 3 step 2a). With the global
+`added` at `relay`, the pad restarts as a Switch Pro Controller for that
+boot and sends a copy of each full report of the controller; the timer
+byte is the pad's own. With no full report for 100 ms it sends neutral
+reports. The PC's rumble goes to the controller.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `added` | added, optional | The global `added`. Not set: a value that this host does not know. |
+| 1 | `active` | `bool` | The relay runs: `added` is relay and the pad is a Switch Pro Controller in this boot. |
+| 2 | `fresh` | `bool` | The last full report is younger than 100 ms. |
+| 3 | `age_ms` | `u32`, optional | The age of the last full report given to the relay. Not set: none since the boot. |
+| 4 | `relayed` | `u32` | The copies of the controller's report that the pad sent. |
+| 5 | `neutral` | `u32` | The neutral reports that the pad sent in place of a copy. |
+| 6 | `rumbles` | `u32` | The rumble changes from the PC that went to the controller. |
+| 7 | `rumble` | `bstr`, optional | The PC's last rumble, 8 bytes. Not set: neutral. |
 
 ### Switch states
 
@@ -608,6 +629,8 @@ An open code. A code is never used again.
 | 6 | `wait-stream` | The wait for the first full report. |
 | 7 | `streaming` | Full reports come. |
 | 8 | `stopped` | The handshake stopped. |
+| 9 | `listen` | The first second after the enumeration: the host sends nothing and listens. |
+| 10 | `placeholder` | A status reply `81 01` came in that second: a placeholder of the USB Adapter 2. The host sends nothing and waits for its detach. |
 
 ### Switch stops
 

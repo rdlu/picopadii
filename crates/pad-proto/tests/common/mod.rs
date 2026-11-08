@@ -148,6 +148,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ("HostSwitchReply", "host-switch-reply-body"),
     ("SwitchState", "switch-state"),
     ("SwitchStop", "switch-stop"),
+    ("HostRelay", "host-relay"),
     ("HostEvent", "host-event"),
     ("HostEventKind", "host-event-kind"),
     ("Error", "error-body"),
@@ -983,6 +984,44 @@ pub fn samples() -> Vec<Sample> {
             }),
         ),
         rep("host-switch-idle", Reply::HostSwitch(HostSwitchReply::new(true))),
+        // The relay (2026-11-08): the Pro 3 receiver streaming, relayed to
+        // the PC; the PC rumbles.
+        rep(
+            "host-switch-relay",
+            Reply::HostSwitch(HostSwitchReply {
+                state: Some(SwitchState::Streaming),
+                attempts: 1,
+                product: Some(HostReport::from_slice(b"Pro Controller")),
+                reports: 2_490,
+                rate: 83,
+                last_ms: Some(31_004),
+                relay: Some(pad_proto::HostRelay {
+                    added: Some(pad_proto::pad_config::Added::Relay),
+                    active: true,
+                    fresh: true,
+                    age_ms: Some(3),
+                    relayed: 2_460,
+                    neutral: 12,
+                    rumbles: 4,
+                    rumble: Some([0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]),
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
+        // The USB Adapter 2's placeholder (2026-11-08).
+        rep(
+            "host-switch-placeholder",
+            Reply::HostSwitch(HostSwitchReply {
+                state: Some(SwitchState::Placeholder),
+                attempts: 1,
+                mac: Some([0x98, 0xB6, 0xE9, 0x12, 0x34, 0x56]),
+                relay: Some(pad_proto::HostRelay {
+                    added: Some(pad_proto::pad_config::Added::Off),
+                    ..Default::default()
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
         rep(
             "host-send",
             Reply::HostSend(HostSendReply {

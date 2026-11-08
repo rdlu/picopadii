@@ -246,6 +246,22 @@ fn switch_records() {
     assert_eq!(s, "switch host:\n  handshake: idle (automatic on)\n");
 }
 
+/// The relay (2026-11-08) and the Adapter 2's placeholder
+/// (`28-host-switch-relay`, `28-host-switch-placeholder`).
+#[test]
+fn relay_records() {
+    use padctl::host_switch::show;
+    let s = show(&switch_golden("28-host-switch-relay.rep.cbor"));
+    assert!(s.contains("added:     relay"), "{s}");
+    assert!(s.contains("relay:     active, fresh: copies, last report 3 ms ago"), "{s}");
+    assert!(s.contains("relayed:   2460 copies, 12 neutral reports"), "{s}");
+    assert!(s.contains("PC rumble: 28 88 60 61 28 88 60 61 (4 changes forwarded)"), "{s}");
+    let s = show(&switch_golden("28-host-switch-placeholder.rep.cbor"));
+    assert!(s.contains("handshake: placeholder (automatic on)"), "{s}");
+    assert!(s.contains("added:     off"), "{s}");
+    assert!(!s.contains("relay:"), "{s}");
+}
+
 #[test]
 fn switch_watch() {
     use padctl::host_switch::changes;

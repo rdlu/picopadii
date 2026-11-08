@@ -374,6 +374,16 @@ fn the_largest_messages_fit_a_frame() {
                 rumbles: u32::MAX,
                 resends: u32::MAX,
                 send_failures: u32::MAX,
+                relay: Some(pad_proto::HostRelay {
+                    added: Some(pad_proto::pad_config::Added::Relay),
+                    active: true,
+                    fresh: true,
+                    age_ms: Some(u32::MAX),
+                    relayed: u32::MAX,
+                    neutral: u32::MAX,
+                    rumbles: u32::MAX,
+                    rumble: Some([u8::MAX; 8]),
+                }),
             })),
         ),
         (

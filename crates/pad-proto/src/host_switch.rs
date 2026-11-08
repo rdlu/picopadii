@@ -12,6 +12,7 @@
 use crate::host::HostReport;
 use crate::list::List;
 use minicbor::{Decode, Encode};
+use pad_config::Added;
 use pad_config::codes::lenient;
 
 /// The rumble bytes of a Switch Pro report `0x10`: four for the left
@@ -71,10 +72,19 @@ pub enum SwitchState {
     /// The handshake stopped: `stop` tells why, `step` where.
     #[n(8)]
     Stopped,
+    /// The first second after the enumeration: the host sends nothing and
+    /// listens (2026-11-08, the USB Adapter 2's placeholder rule).
+    #[n(9)]
+    Listen,
+    /// The device sent the status reply `81 01` in that second: a
+    /// placeholder of the USB Adapter 2 (no controller linked). The host
+    /// sends nothing and waits for its detach.
+    #[n(10)]
+    Placeholder,
 }
 
 impl SwitchState {
-    pub const ALL: [SwitchState; 9] = [
+    pub const ALL: [SwitchState; 11] = [
         Self::Idle,
         Self::Off,
         Self::Strings,
@@ -84,6 +94,8 @@ impl SwitchState {
         Self::WaitStream,
         Self::Streaming,
         Self::Stopped,
+        Self::Listen,
+        Self::Placeholder,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -97,6 +109,8 @@ impl SwitchState {
             Self::WaitStream => "wait-stream",
             Self::Streaming => "streaming",
             Self::Stopped => "stopped",
+            Self::Listen => "listen",
+            Self::Placeholder => "placeholder",
         }
     }
 }
@@ -247,6 +261,54 @@ pub struct HostSwitchReply {
     #[n(26)]
     #[cbor(default)]
     pub send_failures: u32,
+    /// The relay (2026-11-08, M6 part 3 step 2a). Not set: a pad with no
+    /// relay.
+    #[n(27)]
+    pub relay: Option<HostRelay>,
+}
+
+/// The relay's part of [`HostSwitchReply`]: the setting, what core 0
+/// sends, and the rumble that goes back to the controller.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct HostRelay {
+    /// The global `added`. Not set after decoding: a value that this host
+    /// does not know.
+    #[n(0)]
+    #[cbor(decode_with = "lenient")]
+    pub added: Option<Added>,
+    /// The relay runs: `added` is relay and the pad is a Switch Pro
+    /// Controller in this boot.
+    #[n(1)]
+    #[cbor(default)]
+    pub active: bool,
+    /// The last full report is younger than 100 ms: the pad sends copies.
+    /// Else it sends neutral reports.
+    #[n(2)]
+    #[cbor(default)]
+    pub fresh: bool,
+    /// The age of the last full report given to the relay, in ms. Not
+    /// set: none since the boot.
+    #[n(3)]
+    pub age_ms: Option<u32>,
+    /// The copies of the controller's report that the pad sent.
+    #[n(4)]
+    #[cbor(default)]
+    pub relayed: u32,
+    /// The neutral reports that the pad sent in place of a copy.
+    #[n(5)]
+    #[cbor(default)]
+    pub neutral: u32,
+    /// The rumble changes that came from the PC and went to the
+    /// controller.
+    #[n(6)]
+    #[cbor(default)]
+    pub rumbles: u32,
+    /// The PC's last rumble (8 bytes, as in a report `0x10`). Not set:
+    /// neutral.
+    #[n(7)]
+    #[cbor(with = "minicbor::bytes")]
+    pub rumble: Option<[u8; RUMBLE_LEN]>,
 }
 
 impl HostSwitchReply {
@@ -281,6 +343,7 @@ impl HostSwitchReply {
             rumbles: 0,
             resends: 0,
             send_failures: 0,
+            relay: None,
         }
     }
 }

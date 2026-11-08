@@ -481,7 +481,8 @@ host-send-reply-body = {
 }
 ; The Switch host (2026-11-07). The state and the stop are open codes.
 switch-state = &(idle: 0, off: 1, strings: 2, status: 3, usb: 4,
-                 subcommands: 5, wait-stream: 6, streaming: 7, stopped: 8)
+                 subcommands: 5, wait-stream: 6, streaming: 7, stopped: 8,
+                 listen: 9, placeholder: 10)
 switch-stop = &(no-reply: 0, no-stream: 1, detached: 2)
 host-switch-body = {
   ? 0: bstr .size 8,          ; rumble: the 8 bytes of a report 0x10
@@ -516,6 +517,19 @@ host-switch-reply-body = {
   24: u32,                    ; rumbles: 0x10 reports sent
   25: u32,                    ; resends: steps sent again
   26: u32,                    ; send_failures: OUT reports not taken
+  ? 27: host-relay,           ; relay (2026-11-08)
+  extra
+}
+; The relay (2026-11-08, M6 part 3 step 2a).
+host-relay = {
+  ? 0: added,                 ; added: the global setting
+  1: bool,                    ; active: relay set and the pad is a Switch Pro
+  2: bool,                    ; fresh: a full report younger than 100 ms
+  ? 3: u32,                   ; age_ms: of the last full report
+  4: u32,                     ; relayed: copies sent
+  5: u32,                     ; neutral: neutral reports sent
+  6: u32,                     ; rumbles: rumble changes forwarded
+  ? 7: bstr .size 8,          ; rumble: the PC's last one
   extra
 }
 

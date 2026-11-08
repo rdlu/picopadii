@@ -429,8 +429,23 @@ fn host_switch_reply() {
         rumbles: 0,
         resends: 0,
         send_failures: 0,
+        relay: Some(full_relay()),
     };
     assert_eq!(index_names("## HostSwitchReply"), fields(&full));
+    assert_eq!(index_names("### Host relay"), fields(&full_relay()));
+}
+
+fn full_relay() -> pad_proto::HostRelay {
+    pad_proto::HostRelay {
+        added: Some(pad_proto::pad_config::Added::Relay),
+        active: true,
+        fresh: true,
+        age_ms: Some(0),
+        relayed: 0,
+        neutral: 0,
+        rumbles: 0,
+        rumble: Some([0; 8]),
+    }
 }
 
 /// The Switch host's open codes (2026-11-07). The next code does not
