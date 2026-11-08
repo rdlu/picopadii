@@ -109,6 +109,13 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
         })
     }
 
+    /// picopadii patch (2026-11-08): the line shows a device, the attach
+    /// debounce counts, or a device is attached (the last 1 ms sample). Read
+    /// without the bus lock.
+    pub fn line_busy(&self) -> bool {
+        crate::bus::LINE_BUSY.load(Ordering::Relaxed)
+    }
+
     /// picopadii patch: the time of the next frame start, in µs of the
     /// hardware timer's low word. Read without the bus lock.
     pub fn next_frame_us(&self) -> u32 {

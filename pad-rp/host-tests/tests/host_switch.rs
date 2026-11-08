@@ -42,12 +42,16 @@ fn a_keyboard_is_idle() {
     assert_eq!(s.reply(0).state, Some(SwitchState::Idle));
 }
 
-/// A Switch Pro device: the handshake starts with the string reads; the
-/// record has the state, the step and the MAC.
+/// A Switch Pro device: the listen time (1 s, nothing goes), then the
+/// handshake starts with the string reads; the record has the state, the
+/// step and the MAC.
 #[test]
 fn a_switch_pro_device_starts_the_handshake() {
     let mut s = SwitchHost::new();
-    s.enumerated(0x057E, 0x2009, 1000);
+    s.enumerated(0x057E, 0x2009, 0);
+    assert_eq!(s.next(0), None);
+    assert_eq!(s.reply(0).state, Some(SwitchState::Listen));
+    assert_eq!(s.next(999), None);
     assert_eq!(s.next(1000), Some(Out::ReadString(1)));
     let r = s.reply(1000);
     assert_eq!((r.state, r.step, r.attempts, r.auto), (Some(SwitchState::Strings), Some(0x0301), 1, true));
@@ -97,11 +101,12 @@ fn the_automatic_handshake() {
     assert_eq!(s.reply(10).state, Some(SwitchState::Off));
     let on = HostSwitch { rumble: None, auto: Some(true) };
     let r = s.request(&on, 20);
-    assert_eq!(r.state, Some(SwitchState::Strings));
-    assert_eq!(s.next(20), Some(Out::ReadString(1)));
+    assert_eq!(r.state, Some(SwitchState::Listen));
+    assert_eq!(s.next(20), None);
+    assert_eq!(s.next(1020), Some(Out::ReadString(1)));
     // Off in the middle stops it.
-    s.request(&off, 30);
-    assert_eq!(s.next(30), None);
+    s.request(&off, 1030);
+    assert_eq!(s.next(1030), None);
 }
 
 /// The rumble the PC sets: in the record, and kept across an attach.
@@ -123,7 +128,10 @@ fn the_rumble_is_kept() {
 fn a_detach_and_a_new_enumeration() {
     let mut s = SwitchHost::new();
     s.enumerated(0x057E, 0x2009, 0);
+    // An unprompted status reply in the listen time: a placeholder.
     s.input(&r64(&STATUS), 5);
+    assert_eq!(s.reply(5).state, Some(SwitchState::Placeholder));
+    assert_eq!(s.next(2000), None);
     s.detach();
     let r = s.reply(10);
     assert_eq!((r.state, r.stop), (Some(SwitchState::Stopped), Some(SwitchStop::Detached)));
@@ -131,9 +139,62 @@ fn a_detach_and_a_new_enumeration() {
     assert_eq!(s.next(10), None);
     s.enumerated(0x057E, 0x2009, 20);
     let r = s.reply(20);
-    assert_eq!((r.state, r.mac, r.attempts), (Some(SwitchState::Strings), None, 1));
+    assert_eq!((r.state, r.mac, r.attempts), (Some(SwitchState::Listen), None, 1));
     // Another device after it: idle.
     s.detach();
     s.enumerated(0x2DC8, 0x3106, 30);
     assert_eq!(s.reply(30).state, Some(SwitchState::Idle));
+}
+
+// --- the relay (2026-11-08) ----------------------------------------------------
+
+use pad_config::Added;
+use pad_rp_host_tests::host_switch::{HostState, RelayFacts};
+use pad_rp_host_tests::relay::ReportBox;
+
+/// A streaming controller's full reports go to core 0; the replies and
+/// the reports before the stream do not.
+#[test]
+fn only_the_streams_full_reports_go_to_the_relay() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    assert!(!s.input(&r64(&FULL), 10), "not streaming");
+    assert_eq!(s.view(10).0, HostState::Linking);
+    let mut s = SwitchHost::new();
+    s.enumerated(0x2DC8, 0x3106, 0);
+    assert!(!s.input(&r64(&FULL), 10), "not a Switch Pro device");
+    assert_eq!(s.view(10).0, HostState::Device);
+    assert_eq!(SwitchHost::new().view(0).0, HostState::None);
+}
+
+/// The host's rumble through the relay: a change counts; the channel's
+/// rumble wins while it is not neutral.
+#[test]
+fn the_relays_rumble_goes_forward() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    let buzz = [0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61];
+    s.relay_rumble(buzz, 10);
+    s.relay_rumble(buzz, 20);
+    assert_eq!(s.relay_rumbles(), (buzz, 1), "the same bytes again change nothing");
+    let facts = RelayFacts { added: Added::Relay, switch_pro: true, handed: None, sent: (5, 2) };
+    let rl = s.relay_record(&facts, 30);
+    assert_eq!((rl.active, rl.fresh, rl.relayed, rl.neutral, rl.rumbles), (true, false, 5, 2, 1));
+    assert_eq!(rl.rumble, Some(buzz));
+    let neutral = pad_proto::host_switch::NEUTRAL_RUMBLE;
+    s.relay_rumble(neutral, 40);
+    assert_eq!(s.relay_record(&facts, 40).rumble, None);
+}
+
+/// The record's age and freshness come from the handed report.
+#[test]
+fn the_relay_record_of_a_handed_report() {
+    let s = SwitchHost::new();
+    let b = ReportBox::new();
+    b.put(&FULL, 1000);
+    let facts = RelayFacts { added: Added::Relay, switch_pro: false, handed: b.get(), sent: (0, 0) };
+    let rl = s.relay_record(&facts, 1050);
+    assert_eq!((rl.added, rl.active, rl.fresh, rl.age_ms), (Some(Added::Relay), false, true, Some(50)));
+    let rl = s.relay_record(&facts, 1100);
+    assert!(!rl.fresh, "100 ms old: not fresh");
 }

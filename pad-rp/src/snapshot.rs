@@ -19,7 +19,7 @@ pub type Name = Text<{ pad_config::NAME_LEN }>;
 
 /// A short text, `Copy` for the snapshot and the layer's view: at most
 /// `N` bytes of UTF-8.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Text<const N: usize> {
     len: u8,
     bytes: [u8; N],
@@ -130,6 +130,46 @@ pub struct Snapshot {
     pub turbo: u64,
     /// The active config.
     pub config: ConfigView,
+    /// The host port (the host-port build; core 1's host task writes it
+    /// when it changes, 2026-11-08).
+    #[cfg_attr(
+        not(feature = "host-port"),
+        allow(dead_code, reason = "the default build has no host port; the screen reads it in step 2b")
+    )]
+    pub host: HostView,
+}
+
+/// The host port for the screen (M6 part 3 step 2a, for step 2b's sidebar
+/// mark, banners and relay screen). The default build keeps
+/// [`HostView::NONE`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code, reason = "the screen reads it in step 2b")]
+pub struct HostView {
+    pub state: crate::relay::HostState,
+    /// The device's product string (ASCII, as the Switch host reads it).
+    pub product: Text<32>,
+    /// The controller's battery: 0 (empty) to 8 (full).
+    pub battery: Option<u8>,
+    /// The controller's full reports a second.
+    pub rate: u16,
+    /// The global `added`.
+    pub added: pad_config::Added,
+    /// The relay runs: `added` is relay and the pad is a Switch Pro.
+    pub relay: bool,
+    /// The relay has a fresh report (else it sends neutral reports).
+    pub fresh: bool,
+}
+
+impl HostView {
+    pub const NONE: Self = Self {
+        state: crate::relay::HostState::None,
+        product: Text::EMPTY,
+        battery: None,
+        rate: 0,
+        added: pad_config::Added::Off,
+        relay: false,
+        fresh: false,
+    };
 }
 
 impl Snapshot {
@@ -176,6 +216,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
         led_brightness: pad_config::DEFAULT_LED_BRIGHTNESS,
         style: ScreenStyle { theme: 0, inverted_bar: None, icons: None },
     },
+    host: HostView::NONE,
 }));
 
 pub fn publish(f: impl FnOnce(&mut Snapshot)) {

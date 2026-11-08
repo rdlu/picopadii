@@ -58,7 +58,7 @@ fn large_game() -> Profile {
     p
 }
 
-const H: Handoff = Handoff { mode: Mode::Switch, slot: 0, picked: true };
+const H: Handoff = Handoff { mode: Mode::Switch, slot: 0, picked: true, back: None };
 
 #[test]
 fn a_clean_config_carries_only_the_mode_and_the_slot() {

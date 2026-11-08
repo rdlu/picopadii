@@ -4,8 +4,18 @@
 //! `HostSwitchReply`. The handshake itself is `pad_identity::switch_pro::
 //! host::Host`. The host task (`host_port.rs`, core 1) owns one
 //! [`SwitchHost`] in a static; the config service reads it on the same
-//! core. Nothing here goes to core 0.
+//! core.
+//!
+//! **The relay** (2026-11-08, M6 part 3 step 2a; `relay.rs`): [`SwitchHost::
+//! input`] says which reports go to core 0 (the full reports of a
+//! streaming controller), [`SwitchHost::take_cal`] gives the controller's
+//! calibration once for each attach, and the host's rumble from core 0
+//! goes to the controller ([`SwitchHost::relay_rumble`]). The channel's
+//! rumble wins while it is not neutral (for the rounds).
 
+pub use crate::relay::HostState;
+use pad_config::Added;
+use pad_identity::switch_pro::Calibration;
 use pad_identity::switch_pro::host::{Host, Out, Phase, Stop};
 use pad_proto::host_switch::NEUTRAL_RUMBLE;
 use pad_proto::{HostReport, HostSwitch, HostSwitchReply, List, SwitchState, SwitchStop};
@@ -33,6 +43,12 @@ pub struct SwitchHost {
     auto: bool,
     /// The rumble that the channel set last.
     rumble: [u8; 8],
+    /// The host's rumble through the relay (2026-11-08), and the changes
+    /// that went to the controller.
+    relay_rumble: [u8; 8],
+    relay_rumbles: u32,
+    /// The calibration of this attach went to core 0.
+    cal_given: bool,
 }
 
 impl Default for SwitchHost {
@@ -43,7 +59,16 @@ impl Default for SwitchHost {
 
 impl SwitchHost {
     pub const fn new() -> Self {
-        Self { host: None, switch_device: false, attached: false, auto: true, rumble: NEUTRAL_RUMBLE }
+        Self {
+            host: None,
+            switch_device: false,
+            attached: false,
+            auto: true,
+            rumble: NEUTRAL_RUMBLE,
+            relay_rumble: NEUTRAL_RUMBLE,
+            relay_rumbles: 0,
+            cal_given: false,
+        }
     }
 
     /// A device enumerated at `now`: a Switch Pro device starts the
@@ -53,6 +78,7 @@ impl SwitchHost {
         self.switch_device = is_switch_pro(vid, pid);
         self.attached = true;
         self.host = None;
+        self.cal_given = false;
         if self.switch_device && self.auto {
             self.start(now);
         }
@@ -60,8 +86,83 @@ impl SwitchHost {
 
     fn start(&mut self, now: u32) {
         let mut h = Host::new(now);
-        h.set_rumble(self.rumble, now);
+        h.set_rumble(self.wanted_rumble(), now);
         self.host = Some(h);
+    }
+
+    /// The rumble for the controller: the channel's while it is not
+    /// neutral, else the relay's.
+    fn wanted_rumble(&self) -> [u8; 8] {
+        if self.rumble != NEUTRAL_RUMBLE { self.rumble } else { self.relay_rumble }
+    }
+
+    /// The host's rumble through the relay at `now` (core 0's last bytes).
+    /// A change goes to the controller; the same bytes again change
+    /// nothing.
+    pub fn relay_rumble(&mut self, bytes: [u8; 8], now: u32) {
+        if bytes == self.relay_rumble {
+            return;
+        }
+        self.relay_rumble = bytes;
+        self.relay_rumbles = self.relay_rumbles.wrapping_add(1);
+        let r = self.wanted_rumble();
+        if let Some(h) = self.host.as_mut() {
+            h.set_rumble(r, now);
+        }
+    }
+
+    /// The host's last rumble through the relay, and the changes that went.
+    pub const fn relay_rumbles(&self) -> ([u8; 8], u32) {
+        (self.relay_rumble, self.relay_rumbles)
+    }
+
+    /// The controller's calibration for the relay, once for each attach:
+    /// when the handshake is past its SPI reads (streaming, or stopped).
+    /// `None`: not yet, or already given.
+    pub fn take_cal(&mut self) -> Option<Calibration> {
+        let h = self.host.as_ref()?;
+        let past = match h.phase() {
+            Phase::Streaming | Phase::Stopped(Stop::NoReply | Stop::NoStream) | Phase::WaitStream => true,
+            Phase::Listen
+            | Phase::Placeholder
+            | Phase::Strings
+            | Phase::Status
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::Stopped(Stop::Detached) => false,
+        };
+        if self.cal_given || !past {
+            return None;
+        }
+        self.cal_given = true;
+        let l = h.learned();
+        Some(Calibration { imu: l.imu_cal, sticks: l.stick_cal_raw })
+    }
+
+    /// The host port as the screen shows it, at `now`: the state, the
+    /// product, the battery (the high nibble of byte 2: 0 to 8) and the
+    /// rate.
+    pub fn view(&self, now: u32) -> (HostState, &[u8], Option<u8>, u16) {
+        if !self.attached {
+            return (HostState::None, &[], None, 0);
+        }
+        let Some(h) = self.host.as_ref() else { return (HostState::Device, &[], None, 0) };
+        let state = match h.phase() {
+            Phase::Streaming => HostState::Streaming,
+            Phase::Stopped(Stop::NoReply | Stop::NoStream) => HostState::Stopped,
+            Phase::Stopped(Stop::Detached) => HostState::None,
+            Phase::Listen
+            | Phase::Placeholder
+            | Phase::Strings
+            | Phase::Status
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::WaitStream => HostState::Linking,
+        };
+        let l = h.learned();
+        let product = l.product.get(..usize::from(l.product_len)).unwrap_or(&[]);
+        let battery = h.last().map(|(f, _)| f.battery >> 4);
+        (state, product, battery, h.rate(now))
     }
 
     /// The device went away. Its record stays until the next enumeration.
@@ -80,11 +181,12 @@ impl SwitchHost {
         self.host.as_mut()?.next(now)
     }
 
-    /// An input report of the device.
-    pub fn input(&mut self, report: &[u8], now: u32) {
-        if let Some(h) = self.host.as_mut().filter(|_| self.attached) {
-            h.input(report, now);
-        }
+    /// An input report of the device. `true`: a full report of a
+    /// streaming controller, for the relay.
+    pub fn input(&mut self, report: &[u8], now: u32) -> bool {
+        let Some(h) = self.host.as_mut().filter(|_| self.attached) else { return false };
+        h.input(report, now);
+        report.first() == Some(&pad_identity::switch_pro::input::FULL) && h.phase() == Phase::Streaming
     }
 
     /// The string read of `Out::ReadString` ended.
@@ -115,8 +217,9 @@ impl SwitchHost {
         }
         if let Some(r) = req.rumble {
             self.rumble = r;
+            let want = self.wanted_rumble();
             if let Some(h) = self.host.as_mut() {
-                h.set_rumble(r, now);
+                h.set_rumble(want, now);
             }
         }
         self.reply(now)
@@ -168,9 +271,40 @@ impl SwitchHost {
     }
 }
 
+/// The relay's part of the record (`HostSwitchReply.relay`): the setting
+/// `added`, whether the pad `runs` as a Switch Pro in this boot, the last
+/// handed report, the counts of core 0, and the host's rumble.
+pub struct RelayFacts {
+    pub added: Added,
+    pub switch_pro: bool,
+    pub handed: Option<crate::relay::Handed>,
+    pub sent: (u32, u32),
+}
+
+impl SwitchHost {
+    /// The relay's part of the record at `now` (ms).
+    pub fn relay_record(&self, f: &RelayFacts, now: u32) -> pad_proto::HostRelay {
+        let (relayed, neutral) = f.sent;
+        let (rumble, rumbles) = self.relay_rumbles();
+        let report = f.handed.filter(|h| h.report.is_some());
+        pad_proto::HostRelay {
+            added: Some(f.added),
+            active: f.added == Added::Relay && f.switch_pro,
+            fresh: report.is_some_and(|h| h.fresh(now).is_some()),
+            age_ms: report.map(|h| now.wrapping_sub(h.time_ms)),
+            relayed,
+            neutral,
+            rumbles,
+            rumble: (rumble != NEUTRAL_RUMBLE).then_some(rumble),
+        }
+    }
+}
+
 /// The wire's state and stop of a phase.
 fn state_of(p: Phase) -> (SwitchState, Option<SwitchStop>) {
     match p {
+        Phase::Listen => (SwitchState::Listen, None),
+        Phase::Placeholder => (SwitchState::Placeholder, None),
         Phase::Strings => (SwitchState::Strings, None),
         Phase::Status => (SwitchState::Status, None),
         Phase::Usb => (SwitchState::Usb, None),

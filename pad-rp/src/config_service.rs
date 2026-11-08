@@ -69,7 +69,7 @@ use crate::menu::Menu;
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle, Text};
 use crate::stall::{CONFIG, config as at};
-use crate::{board, build_info, lights_input, restart, screen, storage, zen};
+use crate::{board, build_info, lights_input, relay, restart, screen, storage, zen};
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::Ordering;
 use defmt::{Display2Format, info, warn};
@@ -77,7 +77,7 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{KeyColours, LedChoice, Profile, Rumble, Sidebar};
+use pad_config::{Added, KeyColours, LedChoice, Profile, Rumble, Sidebar};
 use pad_core::{KeyPass, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
@@ -358,9 +358,36 @@ struct State {
     /// rename.
     hello: channel::HelloName,
     hello_info: channel::HelloInfo<'static>,
+    /// A relay boot: the mode to go back to when the relay goes off
+    /// (`relay.rs`, 2026-11-08).
+    relay_back: Option<Mode>,
+    /// The global `added` that this boot last acted on.
+    added_seen: Added,
 }
 
 impl State {
+    /// The hand-off of a restart in `mode` for another reason (the menu,
+    /// the channel): a relay boot keeps its mode to go back to while the
+    /// relay goes on.
+    fn handoff(&self, cfg: &Config, mode: Mode, picked: bool) -> Handoff {
+        let back = relay::carry_back(cfg.global.added, self.running, self.relay_back, mode);
+        Handoff { mode, slot: cfg.slot, picked, back }
+    }
+
+    /// After a host's change: hands `added` to the other cores, and gives
+    /// the restart that a changed `added` needs (`relay::restart_for`).
+    /// Only a change acts: a boot key's mode with relay saved stays.
+    fn relay_change(&mut self, cfg: &Config) -> Option<Handoff> {
+        let added = cfg.global.added;
+        relay::set_added(added);
+        if added == self.added_seen {
+            return None;
+        }
+        self.added_seen = added;
+        let (mode, back) = relay::restart_for(added, self.running, self.relay_back)?;
+        Some(Handoff { mode, slot: cfg.slot, picked: false, back })
+    }
+
     /// Publishes the Hello reply again if the pad's name changed (only
     /// in a mode with the channel).
     fn publish_hello(&mut self, cfg: &Config) {
@@ -477,7 +504,7 @@ impl State {
         if let Some(r) = out.restart {
             idle().await;
             info!("config: restart in {}", r.mode.name());
-            restart::restart(cfg, self.svc.game(), Handoff { mode: r.mode, slot: cfg.slot, picked: r.picked });
+            restart::restart(cfg, self.svc.game(), self.handoff(cfg, r.mode, r.picked));
         }
         if out.bootsel {
             idle().await;
@@ -566,7 +593,9 @@ impl State {
             self.publish_hello(cfg);
             channel::publish(&Shared, self.svc, cfg, &self.env, self.layer.is_open());
         }
-        if after == After::Nothing {
+        // The relay on or off (2026-11-08): a restart, after the reply.
+        let relay = self.relay_change(cfg);
+        if after == After::Nothing && relay.is_none() {
             return;
         }
         CONFIG.at(at::AFTER, 0);
@@ -578,10 +607,14 @@ impl State {
         }
         Timer::after_millis(2).await;
         idle().await;
+        if let (After::Nothing, Some(h)) = (after, relay) {
+            info!("config: restart in {} (relay)", h.mode.name());
+            restart::restart(cfg, self.svc.game(), h);
+        }
         match after {
             After::Restart(mode) => {
                 info!("config: restart in {} (channel)", mode.name());
-                restart::restart(cfg, self.svc.game(), Handoff { mode, slot: cfg.slot, picked: false });
+                restart::restart(cfg, self.svc.game(), self.handoff(cfg, mode, false));
             }
             After::Bootsel => restart::bootsel(),
             After::Reboot => restart::reboot(),
@@ -598,9 +631,9 @@ async fn idle() {
 }
 
 /// Core 1: owns the config after boot. `running` is the mode of this
-/// plug-in.
+/// plug-in; `relay_back`, a relay boot's mode to go back to.
 #[embassy_executor::task]
-pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
+pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_back: Option<Mode>) {
     CONFIG.at(at::BOOT, 0);
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
@@ -631,6 +664,8 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>) {
         storage: CoreZero,
         hello: channel::HelloName::new(),
         hello_info: channel::HelloInfo { build_id: build_info::BUILD_ID, board_uid: storage::unique_id() },
+        relay_back,
+        added_seen: cfg.global.added,
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.

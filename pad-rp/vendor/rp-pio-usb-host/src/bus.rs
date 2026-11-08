@@ -8,7 +8,7 @@ use crate::pio_instance::UsbPioInstance;
 use crate::ram::now_us;
 use crate::rx_driver::{RxDriver, RxPacketStatus};
 use crate::tx_driver::TxDriver;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_rp::Peri;
 use embassy_rp::interrupt::typelevel::Binding;
 use embassy_rp::pio::{Common, Instance, InterruptHandler, Pin, Pio, PioPin};
@@ -57,6 +57,13 @@ pub(crate) static NEXT_FRAME_US: AtomicU32 = AtomicU32::new(0);
 pub(crate) static IN_BAD_CRC: AtomicU32 = AtomicU32::new(0);
 /// See [`IN_BAD_CRC`].
 pub(crate) static IN_TOGGLE_DROPS: AtomicU32 = AtomicU32::new(0);
+
+/// picopadii patch (2026-11-08): the line shows a device, or the debounce
+/// counts, or a device is attached. [`Bus::poll_device_event`] writes it at
+/// each sample (1 ms); the firmware runs its frame clock only while it is
+/// true, so an empty port costs no interrupt. One bus per firmware, as
+/// [`NEXT_FRAME_US`].
+pub(crate) static LINE_BUSY: AtomicBool = AtomicBool::new(false);
 
 /// Adds 1 to a counter. A load and a store, as the RP2040 has no atomic
 /// add: the holder of the bus lock is the only writer.
@@ -450,6 +457,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             // attach only (T_ATTDB).
             self.debounce = 0;
         }
+
+        LINE_BUSY.store(speed.is_some() || self.attached || self.debounce > 0, Ordering::Relaxed);
 
         if !self.attached
             && self.debounce >= DEBOUNCE_FRAMES

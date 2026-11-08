@@ -46,7 +46,7 @@
 //! | 4 | version (2; version 1 had no game slot, and is refused) |
 //! | 5 | the mode (`Mode as u8`) |
 //! | 6 | the active slot |
-//! | 7 | flags: bit 0, the mode was picked (it becomes the default) |
+//! | 7 | flags: bit 0, the mode was picked (it becomes the default); bits 4–7, the mode to go back to when the relay goes off, `Mode as u8` + 1 (0: none; 2026-11-08) |
 //! | 8–13 | the lengths of the carried global, meta and profile sections (0: not carried) |
 //! | 14–15 | the length of the game slot (0: not set) |
 //! | 16–19 | CRC-32 of bytes 0–15 and the data |
@@ -81,6 +81,9 @@ const _: () = assert!(LEN <= REGION_LEN, "the hand-off record does not fit its r
 const GAME_AT: usize = 14;
 
 const PICKED: u8 = 1;
+/// Bits 4–7 of the flags: the relay's mode to go back to, + 1.
+const BACK_SHIFT: u8 = 4;
+const _: () = assert!(Mode::ALL.len() < 15);
 
 /// What the next boot does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +96,9 @@ pub struct Handoff {
     /// default mode in RAM (saved by the save key). False for "apply
     /// now", the active profile's pending mode.
     pub picked: bool,
+    /// A relay boot (2026-11-08, `relay.rs`): the mode to go back to when
+    /// the relay goes off. `None`: not a relay boot.
+    pub back: Option<Mode>,
 }
 
 /// A record that checks: the hand-off and the carried sections' bytes.
@@ -115,7 +121,9 @@ pub fn write(cfg: &Config, game: Option<&Profile>, h: Handoff, out: &mut [u8; LE
     out[4] = VERSION;
     out[5] = h.mode as u8;
     out[6] = h.slot;
-    out[7] = if h.picked { PICKED } else { 0 };
+    // A mode code is below 15 (`Mode::ALL` has 9): + 1 fits 4 bits.
+    let back = h.back.map_or(0, |m| (m as u8 + 1) << BACK_SHIFT);
+    out[7] = if h.picked { PICKED } else { 0 } | back;
     let mut at = HEADER;
     for part in cfg.unsaved_parts() {
         let max = max_len(part);
@@ -184,7 +192,11 @@ pub fn read(rec: &[u8; LEN]) -> Option<Read<'_>> {
         at += l;
     }
     let game = (game > 0).then(|| &rec[at..at + game]);
-    let handoff = Handoff { mode, slot: rec[6], picked: rec[7] & PICKED != 0 };
+    let back = match rec[7] >> BACK_SHIFT {
+        0 => None,
+        c => Some(Mode::from_code(c - 1)?),
+    };
+    let handoff = Handoff { mode, slot: rec[6], picked: rec[7] & PICKED != 0, back };
     Some(Read { handoff, parts, game })
 }
 

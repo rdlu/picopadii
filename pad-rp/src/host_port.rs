@@ -57,21 +57,34 @@
 //! a string read on EP0 or a 64-byte OUT report. It decodes each full
 //! report into the record that the channel's `HostSwitch` reads. The
 //! channel sets the rumble there; the task sends it as report `0x10`.
-//! Nothing goes to core 0 or to the pad's own reports (step 2 does).
+//!
+//! **The relay** (2026-11-08, M6 part 3 step 2a; `relay.rs`). Each full
+//! report of a streaming controller goes to core 0 through
+//! [`relay::REPORT`], and its calibration through [`relay::CAL`]. A detach
+//! clears them. The host's rumble from core 0 ([`relay::RUMBLE`]) goes to
+//! the controller after each poll.
+//!
+//! **The frame clock only with a device** (2026-11-08). The driver
+//! samples the line each 1 ms in thread mode (the attach and detach
+//! events). [`watch_executor`] starts the frame interrupt when the line
+//! shows a device (in the 100 ms debounce, before the attach event) and
+//! stops it when the line is empty again. An empty port costs no
+//! interrupt.
 //!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
-//! one with a short PIO divider: [`hal_config`] sets 120 MHz (dividers
-//! 2.5 and 1.25) in place of the default 125 MHz.
+//! one with a short PIO divider: [`hal_config`] sets 132 MHz on the RP2040
+//! (dividers 2.75 and 1.375) and 150 MHz on the RP2350 (3.125 and
+//! 1.5625), owner 2026-11-08.
 
 use crate::host_record::{
     ControlBox, ControlRequest, Device, Endpoint, FIRST_READ_LEN, LEAD_US, Next, Record, SendBox, SendTally, Tries,
     TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
-use crate::host_switch::SwitchHost;
-use crate::stall;
+use crate::host_switch::{RelayFacts, SwitchHost};
+use crate::{mode, relay, snapshot, stall};
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
 use defmt::{info, warn};
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
@@ -187,7 +200,18 @@ impl crate::channel::HostLink for Link {
     }
 
     fn switch(&self, req: &HostSwitch) -> HostSwitchReply {
-        let reply = switch(|s| s.request(req, now_ms()));
+        let now = now_ms();
+        let facts = RelayFacts {
+            added: relay::added(),
+            switch_pro: mode::active() == mode::Mode::SwitchPro,
+            handed: relay::REPORT.get(),
+            sent: relay::sent_counts(),
+        };
+        let reply = switch(|s| {
+            let mut r = s.request(req, now);
+            r.relay = Some(s.relay_record(&facts, now));
+            r
+        });
         // A new rumble goes at once, not after the poll's wait.
         if req.rumble.is_some() || req.auto.is_some() {
             QUEUED.signal(());
@@ -236,15 +260,24 @@ fn record(f: impl FnOnce(&mut Record)) {
     RECORD.lock(|r| f(&mut r.borrow_mut()));
 }
 
-/// The HAL's config: the system PLL at 120 MHz from the 12 MHz crystal
-/// (VCO 12 MHz × 120 = 1440 MHz, then ÷ 6 ÷ 2), on both chips. The USB
-/// PLL (48 MHz), the ADC and the timer do not change. The WS2812 PIO
-/// program and the I2C take their dividers from the clock at init.
+/// The HAL's config (owner, 2026-11-08): the system PLL from the 12 MHz
+/// crystal at 132 MHz on the RP2040 (VCO 12 MHz × 132 = 1584 MHz, then ÷ 6
+/// ÷ 2) and at 150 MHz on the RP2350 (VCO 1500 MHz, ÷ 5 ÷ 2; its own
+/// default). The driver's PIO dividers are exact at both: 2.75 and 1.375,
+/// 3.125 and 1.5625. The USB PLL (48 MHz), the ADC and the timer do not
+/// change. The WS2812 PIO program and the I2C take their dividers from
+/// the clock at init. The flash: boot2 (RP2040) reads with command 03h
+/// at clk_sys ÷ 4, so 33 MHz at 132 MHz (31.25 MHz at the default 125
+/// MHz); design §10.3.1 has the risk.
 pub fn hal_config() -> embassy_rp::config::Config {
     let mut config = embassy_rp::config::Config::default();
     config.clocks = ClockConfig::crystal(12_000_000);
+    #[cfg(feature = "rp2040")]
+    let pll = PllConfig { refdiv: 1, fbdiv: 132, post_div1: 6, post_div2: 2 };
+    #[cfg(feature = "rp235x")]
+    let pll = PllConfig { refdiv: 1, fbdiv: 125, post_div1: 5, post_div2: 2 };
     if let Some(xosc) = config.clocks.xosc.as_mut() {
-        xosc.sys_pll = Some(PllConfig { refdiv: 1, fbdiv: 120, post_div1: 6, post_div2: 2 });
+        xosc.sys_pll = Some(pll);
     }
     config
 }
@@ -264,17 +297,19 @@ pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'
     static CELL: StaticCell<Bus<'static, PIO0>> = StaticCell::new();
     let bus: &'static Bus<'static, PIO0> = CELL.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
     info!("host port: PIO0, D+ GPIO 23, D- GPIO 24");
-    start_frame_clock(bus);
-    join(watch_executor(), events(bus)).await;
+    BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
+    join(watch_executor(bus), events(bus)).await;
     // Both loop for ever.
     loop {
         Timer::after_secs(3600).await;
     }
 }
 
+/// The frame clock runs (core 1's thread code writes it).
+static CLOCK_ON: AtomicBool = AtomicBool::new(false);
+
 /// Starts the frame clock: the alarm's interrupt, on this core (core 1).
 fn start_frame_clock(bus: &'static Bus<'static, PIO0>) {
-    BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
     TASK_RAN_AT.store(now_us(), Ordering::Relaxed);
     // `inte` is shared with the time driver's alarm 0. Core 0 writes it
     // once, at its init, before core 1 starts: no race.
@@ -286,7 +321,23 @@ fn start_frame_clock(bus: &'static Bus<'static, PIO0>) {
     // this core holds across an await; it only tries the bus lock. The
     // interrupt is enabled on core 1's NVIC only.
     unsafe { irq.enable() };
+    CLOCK_ON.store(true, Ordering::Relaxed);
     arm(bus.next_frame_us().wrapping_sub(LEAD_US));
+}
+
+/// Stops the frame clock: the line is empty. The alarm is disarmed and its
+/// interrupt disabled; `inte` stays as it is (shared with the time
+/// driver). The driver's thread-mode line samples keep the frame grid
+/// current (each lock's release starts a frame that is due), so a start
+/// later takes up the grid.
+fn stop_frame_clock() {
+    let irq = frame_irq();
+    irq.disable();
+    // A 1 disarms the alarm (RP2040 datasheet §4.6.5, ARMED).
+    TIMER.armed().write(|w| w.set_armed(1 << ALARM));
+    TIMER.intr().write(|w| w.set_alarm(ALARM, true));
+    irq.unpend();
+    CLOCK_ON.store(false, Ordering::Relaxed);
 }
 
 #[cfg(feature = "rp2040")]
@@ -365,9 +416,25 @@ fn note_wait(now: u32) {
 
 /// A 1 ms task on core 1's executor: it notes when it runs, so that the
 /// frame interrupt measures how late the executor is (the round's 15 ms).
-async fn watch_executor() {
+/// It also starts the frame clock when the line shows a device, and stops
+/// it when the line is empty (2026-11-08).
+async fn watch_executor(bus: &'static Bus<'static, PIO0>) {
+    let mut ticks = 0u32;
     loop {
+        ticks = ticks.wrapping_add(1);
+        // The screen's view of the port, each 50 ms (step 2b).
+        if ticks.is_multiple_of(50) {
+            publish_view();
+        }
         TASK_RAN_AT.store(now_us(), Ordering::Relaxed);
+        let busy = bus.line_busy();
+        if busy != CLOCK_ON.load(Ordering::Relaxed) {
+            if busy {
+                start_frame_clock(bus);
+            } else {
+                stop_frame_clock();
+            }
+        }
         Timer::after_micros(1000).await;
     }
 }
@@ -388,6 +455,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
             DeviceEvent::Disconnected => {
                 record(|r| r.detach(now_ms()));
                 switch(SwitchHost::detach);
+                relay_reset();
                 continue;
             }
             // Overcurrent: the S16's port has no sense line.
@@ -411,7 +479,37 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
         info!("host port: detach");
         record(|r| r.detach(now_ms()));
         switch(SwitchHost::detach);
+        relay_reset();
     }
+}
+
+/// The host port's view for the screen, into the snapshot when it changed.
+fn publish_view() {
+    let now = now_ms();
+    let added = relay::added();
+    let fresh = relay::REPORT.get().is_some_and(|h| h.fresh(now).is_some());
+    let view = switch(|s| {
+        let (state, product, battery, rate) = s.view(now);
+        snapshot::HostView {
+            state,
+            product: snapshot::Text::new(core::str::from_utf8(product).unwrap_or("")),
+            battery,
+            rate,
+            added,
+            relay: added == pad_config::Added::Relay && mode::active() == mode::Mode::SwitchPro,
+            fresh,
+        }
+    });
+    if snapshot::read().host != view {
+        snapshot::publish(|s| s.host = view);
+    }
+}
+
+/// A detach: the relay has no report and no calibration (core 0 then
+/// sends neutral reports).
+fn relay_reset() {
+    relay::REPORT.clear(now_ms());
+    relay::CAL.put(&pad_identity::switch_pro::Calibration::default(), false);
 }
 
 /// One attach, until its detach: the enumeration with its retries, then
@@ -625,8 +723,13 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
         match pipe.poll_in(&mut buf).await {
             Ok(Some(n)) => {
                 let report = buf.get(..n).unwrap_or(&buf);
-                record(|r| r.report(report, now_ms()));
-                switch(|s| s.input(report, now_ms()));
+                let now = now_ms();
+                record(|r| r.report(report, now));
+                // A streaming controller's full report: to core 0 for the
+                // relay (always: core 0 reads it only in a relay boot).
+                if switch(|s| s.input(report, now)) {
+                    relay::REPORT.put(report, now);
+                }
             }
             // A NAK (no new report) or no answer: poll again after the wait.
             Ok(None) => {}
@@ -670,6 +773,18 @@ const SWITCH_STEPS_AT_ONCE: usize = 4;
 /// logged: the Switch record counts them). A device with no OUT endpoint
 /// or no EP0 pipe: the step fails, and the handshake's timeout handles it.
 async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option<&mut ControlPipe>) {
+    // The relay (2026-11-08): the host's rumble from core 0, and the
+    // controller's calibration to core 0 once it is read.
+    let rumble = relay::RUMBLE.get();
+    let cal = switch(|s| {
+        if let Some((bytes, _)) = rumble {
+            s.relay_rumble(bytes, now_ms());
+        }
+        s.take_cal()
+    });
+    if let Some(c) = cal {
+        relay::CAL.put(&c, true);
+    }
     for _ in 0..SWITCH_STEPS_AT_ONCE {
         let Some(step) = switch(|s| s.next(now_ms())) else { return };
         stall::HOST.at(stall::host::SWITCH, 0);

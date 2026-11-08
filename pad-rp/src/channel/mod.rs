@@ -1026,15 +1026,20 @@ impl Service {
     }
 
     /// The mode of a `Restart { Pad }`: the one-boot mode, else the mode
-    /// at plug-in (with no boot key held) of the RAM config.
+    /// at plug-in (with no boot key held) of the RAM config: a Switch Pro
+    /// with `added` at relay (`relay::plug_in`, 2026-11-08).
     pub fn next_mode(&self, cfg: &Config) -> Mode {
         match self.one_boot {
             Some(m) => config::mode_of(m),
-            None => config::plug_in_mode(
-                None,
-                cfg.profile.mode.map(config::mode_of),
-                config::mode_of(cfg.global.default_mode),
-            ),
+            None => {
+                crate::relay::plug_in(
+                    cfg.global.added,
+                    None,
+                    cfg.profile.mode.map(config::mode_of),
+                    config::mode_of(cfg.global.default_mode),
+                )
+                .0
+            }
         }
     }
 

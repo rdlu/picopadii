@@ -12,7 +12,7 @@ use pad_rp_host_tests::handoff::{self, Handoff, LEN};
 /// and the game slot (`restart::restart`).
 fn restart(pad: &Pad, mode: Mode) -> Box<[u8; LEN]> {
     let mut rec = Box::new([0u8; LEN]);
-    let h = Handoff { mode, slot: pad.cfg.slot, picked: false };
+    let h = Handoff { mode, slot: pad.cfg.slot, picked: false, back: None };
     handoff::write(&pad.cfg, pad.svc.game(), h, &mut rec);
     rec
 }

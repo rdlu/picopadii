@@ -47,6 +47,7 @@ mod measure;
 mod menu;
 mod mode;
 mod profile;
+mod relay;
 mod restart;
 mod screen;
 mod snapshot;
@@ -105,8 +106,9 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    // The host port's build runs the system clock at 120 MHz
-    // (`host_port.rs`); the default build at the HAL's default.
+    // The host port's build runs the system clock at 132 MHz on the
+    // RP2040 and 150 MHz on the RP2350 (`host_port.rs`, owner
+    // 2026-11-08); the default build at the HAL's default.
     #[cfg(feature = "host-port")]
     let p = embassy_rp::init(host_port::hal_config());
     #[cfg(not(feature = "host-port"))]
@@ -173,9 +175,13 @@ async fn main(spawner: Spawner) {
         bootsel();
     }
     let boot_key = if after_reset { None } else { config::boot_key(&cfg.global, &board::MODEL, held) };
-    let mode = match handoff {
-        Some(h) => h.mode,
-        None => config::plug_in_mode(
+    // The relay (2026-11-08, `relay.rs`): with `added` at relay and no
+    // boot key, a Switch Pro for this boot.
+    relay::set_added(cfg.global.added);
+    let (mode, relay_back) = match handoff {
+        Some(h) => (h.mode, h.back),
+        None => relay::plug_in(
+            cfg.global.added,
             boot_key,
             cfg.profile.mode.map(config::mode_of),
             config::mode_of(cfg.global.default_mode),
@@ -211,7 +217,7 @@ async fn main(spawner: Spawner) {
             spawner.spawn(
                 screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name, crash_shown).expect("each task is spawned once"),
             );
-            spawner.spawn(config_service::run(cfg, mode, game).expect("each task is spawned once"));
+            spawner.spawn(config_service::run(cfg, mode, game, relay_back).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
             #[cfg(feature = "core1-watch")]
             spawner.spawn(watch::beat().expect("each task is spawned once"));

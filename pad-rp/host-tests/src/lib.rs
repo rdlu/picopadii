@@ -35,6 +35,8 @@ pub mod menu;
 pub mod mode;
 #[path = "../../src/profile.rs"]
 pub mod profile;
+#[path = "../../src/relay.rs"]
+pub mod relay;
 #[path = "../../src/stall.rs"]
 pub mod stall;
 #[path = "../../src/sticks.rs"]

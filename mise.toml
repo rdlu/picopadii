@@ -82,7 +82,7 @@ run = [
   "cargo clippy --release -- -D warnings",
   "cargo clippy --release --features storage-test -- -D warnings",
   "cargo clippy --release --features lights-time -- -D warnings",
-  # The host port's build (M6): the PIO USB host on core 1, 120 MHz.
+  # The host port's build (M6): the PIO USB host on core 1, 132 MHz (RP2040), 150 MHz (RP2350).
   "cargo clippy --release --features host-port -- -D warnings",
   "cargo build --release",
   # No one function's frame past half of core 1's stack (round 9).

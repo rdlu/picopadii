@@ -10,17 +10,41 @@
 //!   report, and [`next_report`] writes it. A waiting reply goes first:
 //!   the host waits for it before its next request.
 //!
+//! **The relay** (2026-11-08, M6 part 3 step 2a; `relay.rs`). In the
+//! host-port build with the global `added` at relay, the reports carry a
+//! controller on the host port, not the pad's keys: each new full report
+//! of the controller goes once, as it came, with the identity's timer;
+//! with no fresh report a neutral one at the refresh time. An SPI read
+//! of the calibration waits for the controller's calibration (at most
+//! [`relay::CAL_WAIT_MS`]). The host's rumble goes to core 1
+//! ([`relay::RUMBLE`]), which sends it to the controller.
+//!
 //! Each call takes the lock for one step of the state machine: a copy of
 //! at most 64 bytes, no wait. Nothing here blocks the 1 ms input path.
 
-use crate::snapshot;
+use crate::{relay, snapshot};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use pad_config::Added;
 use pad_core::Frame;
-use pad_identity::switch_pro::{self, DESCRIPTORS, REPORT_LEN, SwitchPro};
+use pad_identity::switch_pro::{self, Calibration, DESCRIPTORS, REPORT_LEN, Source, SwitchPro, output as out_id};
 
-static STATE: Mutex<CriticalSectionRawMutex, RefCell<SwitchPro>> =
-    Mutex::new(RefCell::new(SwitchPro::new([0x02, 0, 0, 0, 0, 0])));
+/// The identity and the relay's state on core 0.
+struct State {
+    pro: SwitchPro,
+    picker: relay::Picker,
+    /// What [`wants_report`] picked for [`next_report`].
+    pick: relay::Pick,
+    /// When the SPI reply that waits was asked for (ms), for the hold.
+    spi_since: Option<u32>,
+}
+
+static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
+    pro: SwitchPro::new([0x02, 0, 0, 0, 0, 0]),
+    picker: relay::Picker::new(),
+    pick: relay::Pick::Nothing,
+    spi_since: None,
+}));
 
 /// The poll interval of the report IN endpoint, in ms: the descriptor's
 /// `bInterval` (the capture's 8 ms; 1 ms is the alternative, owner
@@ -38,20 +62,48 @@ pub const REFRESH_US: u64 = POLL_MS.saturating_sub(2) * 1000;
 /// (`storage::unique_id`; zeros on the RP2350). Before the USB device
 /// starts.
 pub fn init(uid: [u8; 8]) {
-    STATE.lock(|s| *s.borrow_mut() = SwitchPro::new(switch_pro::address_from_uid(uid)));
+    STATE.lock(|s| s.borrow_mut().pro = SwitchPro::new(switch_pro::address_from_uid(uid)));
 }
 
 /// A bus reset or a lost configuration: only the reply that waits goes.
 /// The handshake, the report mode and the player lights stay
 /// ([`SwitchPro::bus_reset`]).
 pub fn bus_reset() {
-    STATE.lock(|s| s.borrow_mut().bus_reset());
+    STATE.lock(|s| s.borrow_mut().pro.bus_reset());
+}
+
+/// The relay runs: the host-port build, and the setting is relay. This
+/// identity is the boot's, so the pad is a Switch Pro.
+fn relaying() -> bool {
+    cfg!(feature = "host-port") && relay::added() == Added::Relay
+}
+
+/// The time for the relay: ms since the boot (the same timer as core 1's
+/// host task).
+#[allow(clippy::cast_possible_truncation, reason = "wraps after 49 days; the relay compares ages of 100 ms")]
+fn now_ms() -> u32 {
+    embassy_time::Instant::now().as_millis() as u32
 }
 
 /// An output report from the host (the ID first). Its rumble and player
-/// lights go into the snapshot; its reply waits for [`next_report`].
+/// lights go into the snapshot; its reply waits for [`next_report`]. In
+/// the relay the rumble bytes also go to core 1 for the controller.
 pub fn output(report: &[u8]) {
-    let fb = STATE.lock(|s| s.borrow_mut().output(report));
+    let (fb, vibration) = STATE.lock(|s| {
+        let mut s = s.borrow_mut();
+        let fb = s.pro.output(report);
+        if s.pro.pending_spi().is_some() {
+            s.spi_since = Some(now_ms());
+        }
+        (fb, s.pro.vibration_enabled())
+    });
+    if relaying()
+        && matches!(report.first(), Some(&(out_id::RUMBLE | out_id::RUMBLE_AND_SUBCMD)))
+        && let Some(bytes) = report.get(2..10).and_then(|b| <[u8; 8]>::try_from(b).ok())
+    {
+        // The host turned the vibration off (`48 00`): neutral.
+        relay::RUMBLE.put(if vibration { bytes } else { switch_pro::NEUTRAL_RUMBLE });
+    }
     if fb.rumble.is_none() && fb.led.is_none() {
         return;
     }
@@ -67,18 +119,69 @@ pub fn output(report: &[u8]) {
 
 /// The input loop should arm a report now: a reply waits, or the host
 /// streams and the state `changed` or the last report went
-/// [`REFRESH_US`] or more ago (`stale`).
+/// [`REFRESH_US`] or more ago (`stale`). In the relay: a reply waits (an
+/// SPI read of the calibration may wait for it), or a new report of the
+/// controller came, or no fresh one and `stale`.
 pub fn wants_report(changed: bool, stale: bool) -> bool {
+    let relay_on = relaying();
+    // The seqlocks, before the lock: no wait on core 1.
+    let handed = if relay_on { relay::REPORT.get() } else { None };
+    let cal = if relay_on { relay::CAL.get() } else { None };
+    let now = now_ms();
     STATE.lock(|s| {
-        let s = s.borrow();
-        s.has_reply() || (s.streaming() && (changed || stale))
+        let mut s = s.borrow_mut();
+        if !relay_on {
+            return s.pro.has_reply() || (s.pro.streaming() && (changed || stale));
+        }
+        if s.pro.has_reply() {
+            // An SPI read of the calibration waits for it, a little.
+            if let (Some((addr, len)), Some(since)) = (s.pro.pending_spi(), s.spi_since) {
+                let c = cal.unwrap_or_default();
+                if relay::hold_spi(addr, len, &c, now.wrapping_sub(since)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if !s.pro.streaming() {
+            return false;
+        }
+        let pick = s.picker.pick(handed, now, stale);
+        s.pick = pick;
+        pick != relay::Pick::Nothing
     })
 }
 
 /// The next report for `f` in `out`: the waiting reply, else a full
-/// report while the host streams. `false`: nothing to send.
+/// report while the host streams. `false`: nothing to send. In the relay
+/// the reports carry the controller (see [`wants_report`]).
 pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
-    STATE.lock(|s| s.borrow_mut().next_report(f, out))
+    if !relaying() {
+        return STATE.lock(|s| s.borrow_mut().pro.next_report(f, out));
+    }
+    let cal = relay::CAL.get().map_or(Calibration::default(), |c| c.cal);
+    let latest = relay::REPORT.get();
+    STATE.lock(|s| {
+        let mut s = s.borrow_mut();
+        let reply = s.pro.has_reply();
+        let pick = core::mem::replace(&mut s.pick, relay::Pick::Nothing);
+        // The replies carry the controller's state: the latest report.
+        let state = latest.and_then(|h| h.fresh(now_ms()).copied());
+        let report = match pick {
+            relay::Pick::Copy(_, r) if !reply => Some(r),
+            relay::Pick::Copy(..) | relay::Pick::Neutral | relay::Pick::Nothing => state,
+        };
+        let src = Source::Relay { report: report.as_ref(), cal: &cal };
+        let sent = s.pro.next_report_from(src, out);
+        if sent && !reply {
+            s.picker.sent(pick);
+            relay::count_sent(matches!(pick, relay::Pick::Copy(..)));
+        }
+        if !s.pro.has_reply() {
+            s.spi_since = None;
+        }
+        sent
+    })
 }
 
 /// The report has the buttons in it (not the `81` reply).
