@@ -297,6 +297,8 @@ HID gamepads): each needs its own decoder. A second added controller
 
 ### The user's view: the screen and the menu (proposal, 2026-11-07)
 
+**Accepted (owner, 2026-11-08): all four parts.** Relay switches the USB identity to Switch Pro for the boot by itself; the default mode is Off; the relay is an exact copy (no S16 keys added). See [decisions](decisions.md), 2026-11-08.
+
 The owner asks (2026-11-07) where the added controller shows on the
 OLED and in the menu, so that the user sees that it works. A proposal
 for review; design §6.8 gets the result.

@@ -18,6 +18,29 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-08
+
+- **The relay's behaviour and the user's view** (owner, 2026-11-08;
+  M6 part 3 step 2).
+  - **Relay switches the mode by itself:** turning Relay on restarts
+    the S16's USB as a Switch Pro for that boot (a one-boot mode, as
+    `padctl mode --one-boot`); turning it off goes back to the boot
+    mode. The host sees a short replug.
+  - **The default is Off:** a controller that links changes nothing on
+    its own. The sidebar mark and a banner show that it is ready; the
+    user turns Relay (or later Merge) on in the menu.
+  - **The relay sends an exact copy** of the controller's report. The
+    S16's Home and Capture keys are not added; the S16's keys work
+    only locally (Fn opens the menu, which stops the relay).
+  - **The user's view, all four parts of the proposal:** the sidebar
+    mark (`Pad+` merge, `RLY` relay, `Pad!` stopped, blinking while it
+    links, with the battery), the banners ("<product> linked",
+    "Controller lost", "Relay on", "Relay off"), the relay screen (the
+    key map dimmed; `RELAY`, the product, the battery, the rate, a
+    live view), and the menu entry *Controller* after Rumble (Mode,
+    Device, Test, the merge rows). See
+    [M6 part 3](m6-plan.md#the-users-view-the-screen-and-the-menu-proposal-2026-11-07).
+
 ## 2026-11-07
 
 - **The host port goes into the default build** (owner, 2026-11-07:
