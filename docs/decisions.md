@@ -20,6 +20,33 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-08
 
+- **The relay, step 2a: the builder's choices** (M6 part 3; design
+  [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
+  - **The timer byte is the S16's** (the owner's rule), one count for
+    each report it sends, the replies too: no jump at a neutral period.
+  - **Each controller report goes once**, not again at the S16's
+    refresh: no IMU sample twice. With no fresh report (100 ms), a
+    neutral report at the refresh time.
+  - **The S16 keeps its own MAC**: the host sees one Pro Controller with
+    one address, whichever controller is on the port.
+  - **The SPI calibration reads wait up to 800 ms** for the controller's
+    calibration, because the relay boot is often faster than the
+    controller's handshake. The user calibration (`0x8010`) stays the
+    S16's (none).
+  - **The mode to go back to** goes through the restart in the
+    hand-off's flags (bits 4 to 7). At plug-in with relay saved, no boot
+    key: a Switch Pro; a boot key wins and the relay waits. Only a
+    change of `added` restarts.
+  - **A layer open pauses the relay** (neutral reports), as the owner's
+    "Fn opens the menu, which stops the relay".
+  - **The frame clock runs only while the line shows a device.**
+  - **The listen time: 1 s for every `057e:2009` device**, then the
+    serial read. With no `81 01` after it, the handshake skips `80 01`
+    (the Adapter 2 linked). An unprompted `81 01` in the listen time: a
+    placeholder, sent nothing.
+  - **Merge is stored and does nothing yet** (padctl and `FIELDS.md`
+    say so). A build with no host port treats `added` as off.
+
 - **The relay's behaviour and the user's view** (owner, 2026-11-08;
   M6 part 3 step 2).
   - **Relay switches the mode by itself:** turning Relay on restarts

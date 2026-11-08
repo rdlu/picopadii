@@ -159,7 +159,8 @@ thread executor, after the other core 1 tasks, and the record kept the
 longest gap between two 1 ms ticks (`longest_gap_us`). The round
 measured 15 ms; step 2 moved the keep-alive to the frame clock (below).
 
-**The clock: 120 MHz in the host-port build.** The driver runs its
+**The clock: 132 MHz (RP2040) and 150 MHz (RP2350) in the host-port
+build** (owner, 2026-11-08; 120 MHz before). The driver runs its
 PIO programs at 48 MHz (send) and 96 MHz (receive), with dividers from
 `clk_sys`. It needs 96 MHz or more, and a divider with few fraction
 bits (its README: "120 MHz is a good value"). The default 125 MHz gives
@@ -175,9 +176,27 @@ the USB PLL). What changes at 120 MHz:
   when they start, so they keep their rates;
 - the flash's SPI clock (boot2's divider 4) is 30 MHz, not 31.25 MHz.
 
-**Planned (owner, 2026-11-07):** with the host port in the default build, 132 MHz on the RP2040 (12 × 132 = 1584 MHz VCO, ÷ 6 ÷ 2; exact dividers 2.75 and 1.375; inside the 133 MHz rating) and the default 150 MHz on the RP2350 (exact: 3.125 and 1.5625). See [decisions](../decisions.md), 2026-11-07.
+**Now (owner, 2026-11-07 and 2026-11-08):** 132 MHz on the RP2040
+(12 × 132 = 1584 MHz VCO, ÷ 6 ÷ 2; exact dividers 2.75 and 1.375;
+inside the 133 MHz rating) and 150 MHz on the RP2350 (1500 MHz VCO, ÷ 5
+÷ 2, the chip's default; exact dividers 3.125 and 1.5625). See
+[decisions](../decisions.md), 2026-11-07. The checks of 2026-11-08:
 
-The default build stays at 125 MHz until then. 96 MHz (exact dividers 1 and 2)
+- the driver's PIO dividers are exact at both clocks;
+- the WS2812 program and the I2C (400 kHz) compute their dividers at
+  init: the WS2812 from `clk_sys_freq`, the I2C from `clk_peri_freq`
+  (`clk_peri` runs from `clk_sys` in `ClockConfig::crystal`);
+- the USB device, the ADC and the timer do not change;
+- **a risk: the flash.** On the RP2040, boot2 (`boot2-generic-03h`)
+  reads with command `03h` at `clk_sys` ÷ 4: 33 MHz at 132 MHz (31.25
+  MHz at 125 MHz). Many QSPI flash chips allow `03h` at 50 MHz or more;
+  some allow only 33 MHz. The S16's flash chip is not known. A failure
+  shows as a boot that does not come up, or a crash on an XIP read: the
+  relay round checks the boot and `pad:get` first.
+- the RP2350's boot ROM sets its own flash clock; 150 MHz is the clock
+  that its default build already runs.
+
+The default build stays at 125 MHz until the host port goes into it. 96 MHz (exact dividers 1 and 2)
 was not taken: the CPU would be 23 % slower. 192 MHz (also exact)
 needs 1.15 V on the RP2040.
 
@@ -271,6 +290,15 @@ driver):
 - A root-port reset releases the bus lock while it waits for its 15 ms
   of SE0; the frame clock keeps its grid and sends no keep-alive during
   the SE0.
+- **Only with a device** (2026-11-08, M6 part 3 step 2a). The driver
+  samples the line each 1 ms in thread mode for the attach and detach
+  events. The 1 ms watch task (`watch_executor`) starts the frame
+  interrupt when a sample shows a device (in the 100 ms debounce,
+  before the attach event and its reset), and stops it when the line is
+  empty again (the alarm disarmed, the interrupt disabled; `inte` stays,
+  as the time driver shares it). The thread-mode samples take the bus
+  lock, and its release starts a frame that is due, so the grid stays
+  current while the clock is off. An empty port costs no interrupt.
 - **The expected gap:** 1.000 ms, with a jitter of the timer's 1 µs
   plus the SOF's start (a few µs). A frame is late only when core 1 has
   its interrupts off: a long packet in the driver (about 50 µs, inside a
@@ -667,8 +695,22 @@ bounded; nothing crashes.
 opposite. To check against a real Switch (a finding for the device
 side, not changed here).
 
-**Core 0.** No change. The Switch host runs in the host task on core 1;
-the channel reads it on the same core (a critical-section mutex).
+**Core 0.** No change in step 1. The Switch host runs in the host task
+on core 1; the channel reads it on the same core (a critical-section
+mutex). Step 2a's relay hands its reports to core 0 (§10.3.3).
+
+**The listen time and the Adapter 2's placeholder** (2026-11-08, step
+2a; from the 8BitDo session's Linux tests). After the enumeration the
+host sends nothing for 1 s (`host::LISTEN_MS`, the state `listen`). An
+unprompted `81 01` in that time is the USB Adapter 2's placeholder (no
+controller linked): the state is `placeholder`, and the host sends
+nothing to it until its detach. After the listen time, the handshake
+starts with the strings. A device that sends no `81 01` after the
+serial read (the Adapter 2 with its controller linked) gets the
+handshake from `80 02` on: the host skips `80 01`. The receivers keep
+their order: the serial read, `81 01`, `80 01`, `80 02`. A risk: the
+receivers have not been tested with the 1 s wait before the serial
+read.
 
 **Sizes** (RP2040, release, flash = text + rodata + data, against `main`
 `e9b1c15`): the host-port build has 517,596 bytes in the flash
@@ -679,6 +721,106 @@ its reply in every build) and the same RAM. **A trap:** an async function
 that returns a `Result` in a `Service::run` arm made that function three
 times larger (88 KB) on the RP2040; the arms check the host task before
 the wait.
+
+#### 10.3.3 The relay (M6 part 3 step 2a, 2026-11-08)
+
+The owner's decisions (2026-11-07 and 2026-11-08, R2): the relay sends
+an exact copy of the controller's full report, as the S16's Switch Pro
+identity. Relay on restarts the S16 as a Switch Pro for that boot; off
+goes back to the mode before. No S16 key goes into the copy.
+
+**The setting.** The global `added` (field 20): `off` (the default),
+`merge`, `relay`. Merge is stored and does nothing yet. A build with no
+host port treats every value as `off` (`relay::effective`).
+
+**The handoffs** (`pad-rp/src/relay.rs`, pure, host tests in
+`pad-rp/host-tests/tests/relay.rs`). Seqlocks of `AtomicU32` words, one
+writer each (option A of the step 2 design). A write makes the
+sequence number odd, writes the words, and makes it even. A read reads
+the number, the words, and the number again; an odd or a changed
+number is a torn read, and the reader drops it. Core 0 never waits.
+
+| Box | Writer → reader | What |
+|---|---|---|
+| `REPORT` | core 1 → core 0 | The last full report (64 bytes), its time, a flag; cleared at a detach |
+| `CAL` | core 1 → core 0 | The controller's calibration: SPI `0x6020` (24 bytes), `0x603D` (18 bytes), and "the handshake is past its SPI reads" |
+| `RUMBLE` | core 0 → core 1 | The host's last rumble bytes (report `0x10` or `0x01`), with a count |
+| `ADDED` | core 1 (`main` once) → both | The setting |
+
+**Core 0** (`pad-rp/src/switch_pro.rs`, the device side in
+`pad_identity::switch_pro`). The relay runs when `added` is relay in a
+Switch Pro boot.
+
+- **Each report once.** A new report of the controller goes once, at
+  the next pass. Bytes 2 to 63 go as they came; byte 1, the timer, is
+  the identity's own: one count for each report it sends, the `0x21`
+  replies too. So the host sees no jump of the timer and no IMU sample
+  twice.
+- **Fresh means younger than 100 ms.** With no fresh report, a neutral
+  report at the identity's refresh time: no button, both sticks at the
+  centre that the controller's calibration declares (else `0x800`), the
+  IMU at zero, battery `0x81`.
+- **The replies** (`0x21`) carry the state bytes 2 to 12 of the latest
+  fresh report (or neutral ones).
+- **The SPI reads** give the controller's calibration at `0x6020` to
+  `0x6037` and `0x603D` to `0x604E`; other addresses give the S16's own
+  image. The reply is read when it goes. While the calibration is not
+  known, a read that covers it waits, at most 800 ms
+  (`relay::CAL_WAIT_MS`; `hid-nintendo` waits 1 s for each reply): the
+  relay boot is often faster than the controller's handshake. The user
+  calibration (`0x8010`) is the S16's (none), so the host uses the
+  factory calibration.
+- **The MAC** is the S16's own, in the device info and in `81 01`. The
+  host sees one Pro Controller with one address, whichever controller
+  is on the port.
+- **The rumble.** Each report `0x10` or `0x01` of the host puts its 8
+  rumble bytes in `RUMBLE` (neutral when the host turned the vibration
+  off). Core 1 sends them to the controller as report `0x10`, with the
+  50 ms resend of step 1. The channel's `HostSwitch` rumble wins while it
+  is not neutral.
+- **A layer open** (the Fn menu): neutral reports (owner: "Fn opens the
+  menu, which stops the relay"). The copies go on when it closes.
+
+**Core 1** (`host_port.rs`, `host_switch.rs`). Each full report of a
+streaming controller goes into `REPORT`, in every boot (a copy of 64
+bytes). The calibration goes into `CAL` once for each attach, when the
+handshake is past its SPI reads. The host task reads `RUMBLE` after each
+poll.
+
+**The mode.** `relay::restart_for` after each served request of the
+channel, on a change of `added` only:
+
+- relay on in a boot that is not a Switch Pro: a restart as a Switch
+  Pro, with the mode to go back to in the hand-off (flags bits 4 to 7,
+  the mode code + 1; `handoff.rs`);
+- relay on in a Switch Pro boot: no restart, the relay starts;
+- relay off (off or merge) in a relay boot: a restart in the mode to go
+  back to;
+- at plug-in with relay saved and no boot key: a Switch Pro, back to
+  the plug-in mode. A boot key wins; the relay then waits.
+
+The restart is the existing one (`restart::restart`, after the reply).
+A restart for another reason keeps the mode to go back to while the
+relay stays on (`relay::carry_back`). A profile with its own mode shows
+a pending mode in a relay boot.
+
+**The record.** `HostSwitchReply` field 27 (`HostRelay`): the setting,
+active, fresh, the age of the last report, the copies, the neutral
+reports, the rumble changes and the last rumble. `padctl host` prints
+it. The snapshot has `HostView` (the state none, device, linking,
+streaming or stopped; the product; the battery; the rate; the setting;
+relay and fresh) for the screen of step 2b.
+
+**Latency** (to measure in the round). The controller's link and its
+report period (about 8 to 12 ms) come first. Then the host port's poll
+(at most one `bInterval`), the handoff (the next core 0 pass, 1 ms),
+and the S16's IN endpoint (`bInterval` 8 ms, the capture's).
+
+**Sizes** (release, text, against `main` `c7d95fc`): the RP2040 default
+build 479,176 bytes (+992) and 118,268 bytes of RAM (+96); the RP2350
+default build 479,316 (+1,076) and 120,468 (+96); the RP2040 host-port
+build 524,536 (+5,572) and 120,820 (+276). The largest frame of core 1
+stays 11,532 bytes (`tools/stack-frames.py`, limit 16,384).
 
 ### 10.4 Config transport
 

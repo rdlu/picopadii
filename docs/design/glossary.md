@@ -66,7 +66,14 @@ weight: 11
 | full report | The Switch Pro input report `0x30`: the timer, the battery, the buttons, both sticks and three IMU samples (§10.3.2). |
 | automatic handshake | The Switch host starts the handshake by itself after a `057e:2009` device enumerates. On at the boot; `padctl host handshake off` turns it off (§10.3.2). |
 | first read | The root port's first request after the reset: a 64-byte read of the device descriptor on address 0, as Linux does, before a second reset and the enumeration (§10.3.1, 2026-11-07). |
-| controller relay | M6 part 3: the pad sends an added controller's input alone to the host, with its own keys idle. Not the same as a relay (a console's authentication through a dongle). |
+| controller relay | M6 part 3: the pad sends an added controller's input alone to the host, with its own keys idle. Since step 2a (2026-11-08): an exact copy of each full report, in the pad's Switch Pro identity, with the setting `added` at `relay` (§10.3.3). In the code and in padctl, "relay" names it. Not the same as a relay (a console's authentication through a dongle). |
+| relay boot | A boot as a Switch Pro that the controller relay started. The hand-off keeps the mode to go back to when the relay goes off (§10.3.3). |
+| seqlock | A handoff with one writer: a sequence number, odd while the writer writes the words. A reader that sees an odd or a changed number drops the read and never waits (§10.3.3). |
+| torn read | A read of a seqlock that a write cut: the reader drops it. |
+| fresh report | A full report of the added controller that came less than 100 ms ago. With no fresh report, the controller relay sends neutral reports (§10.3.3). |
+| neutral report | A full report with no button, the sticks at the centre and no IMU (§10.3.3). |
+| listen time | The first 1 s after the enumeration of a `057e:2009` device: the Switch host sends nothing and waits for an unprompted `81 01` (§10.3.2). |
+| placeholder | The `057e:2009` device that the 8BitDo USB Adapter 2 shows while no controller is linked. It sends an unprompted `81 01` and detaches after about 0.6 s. The Switch host sends it nothing (§10.3.2). |
 | tail-chain | On a Cortex-M core: when an interrupt is pending at the end of an interrupt, the core runs it next, with no instruction of thread mode between the two. |
 | livelock | A fault where code runs but makes no progress. In the step 2 host port, the frame interrupt ran again and again (tail-chains), and core 1's thread mode never ran (§10.3.1, "The core 1 stall"). |
 | give-up (frame) | The frame interrupt stops looking at a frame that a transfer holds the bus for, and sets the alarm for the next frame on the grid (§10.3.1). |

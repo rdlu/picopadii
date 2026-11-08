@@ -890,3 +890,54 @@ Findings:
 6. **The channel's HostPort reads timed out for a short time** (5 in a
    row) while the stuck Adapter 2 held the host task. They recovered.
 
+## The relay round (to do)
+
+What it tests: M6 part 3 step 2a
+([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
+The S16 carries the Pro 3 to the PC as a Switch Pro: an exact copy of
+each full report, with the gyro and the rumble. It also tests the
+placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before R1.
+- The 8BitDo Pro 3 receiver with the Pro 3, the USB Adapter 2 with the
+  Switch Pro Controller.
+- `evtest` and `fftest` on the PC (Linux, `hid-nintendo`).
+- The steps R3 and R7 change `added` in RAM only (`--no-save`): no
+  flash write. A save of `added` needs the owner's OK, as each
+  `pad:set`.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| R1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad boots at 132 MHz and answers. The settings are the same as before the flash, with `added: off`. The LEDs and the OLED work. |
+| R2 | **The Pro 3 streams.** Plug the Pro 3 receiver in, the Pro 3 on. `mise run pad:host`. | `switch: listen` for 1 s, then the handshake, then `streaming`. The `relay:` line says `off` and `not active`. |
+| R3 | **Relay on.** `mise run pad:set --no-save added=relay`. | The reply comes, then the S16 restarts: the PC sees a replug as a Pro Controller (`057e:2009`, `dmesg`). The OLED shows the Switch Pro mode. `mise run pad:host`: `relay: relay, active, fresh`, the copies go up at the controller's rate. |
+| R4 | **The input on the PC.** `evtest` on the S16's Pro Controller. Move each stick to its ends, press each button. | Each stick and button of the Pro 3 shows, with the right names. The S16's own keys do nothing in the report. |
+| R5 | **The IMU.** `evtest` on the S16's IMU device (`Nintendo Switch Pro Controller IMU`). Turn the Pro 3, then put it down. | The gyro and the accel axes move when it turns and stay near 0 (gyro) at rest. Write down whether the axes and the signs look right. |
+| R6 | **The rumble.** `fftest` on the S16's Pro Controller; play the effects 0 and 1. | The Pro 3 buzzes. `mise run pad:host`: the rumble changes count up. |
+| R7 | **Unplug and replug.** Unplug the receiver; watch `evtest` for 2 s. Plug it in again. | At the unplug the report goes neutral in about 100 ms (no button held, sticks at the centre). After the replug and the handshake, the input comes again. The S16 does not restart. |
+| R8 | **The Fn menu.** Hold Fn 3 s; move in the menu; close it. | The menu works. While it is open, the PC gets neutral reports. After it closes, the Pro 3's input comes again. |
+| R9 | **Latency** (if the tools are there). Press a Pro 3 button and watch both `evtest` streams (the receiver on the PC directly, then through the S16). | Write down the extra delay. Else note "for the gate". |
+| R10 | **Relay off.** `mise run pad:set --no-save added=off`. | The S16 restarts in the mode before the relay (the boot mode of R1). `mise run pad:get`: `added: off`. |
+| R11 | **The Adapter 2's placeholder.** Plug the Adapter 2 in, its controller off, then on. Watch for 60 s. | With the controller off: `switch: listen`, then `placeholder`, nothing sent, a detach after about 0.6 s, and new cycles. With the controller linked: the handshake from `80 02` (no `80 01`) and `streaming`, or write down where it stops. |
+| R12 | **Plug-in with relay saved** (only with the owner's OK for a save). `mise run pad:set added=relay`; unplug the S16, plug it in. Then `mise run pad:set added=off`. | At plug-in the S16 is a Pro Controller with the relay on. After `off`, the boot mode again. |
+| R13 | Stop the watch. `mise run pad:crash`. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | No crash record. `padctl host` says "no host port"; the settings are the same as at R1. |
+
+### When it fails: what to read
+
+- `mise run pad:host`: the `relay:` line has the setting, active,
+  fresh, the age of the last report, the copies, the neutral reports
+  and the rumble.
+- No restart at R3: the reply of `set global`, and `mise run pad:get`
+  (`added`).
+- The PC sees the Pro Controller but no input: `fresh` and the copies.
+  `neutral` that grows means that no fresh report comes.
+- A boot that does not come up after R1: the 132 MHz flash risk
+  (§10.3.1). Hold S1 + S2 for BOOTSEL and flash the default UF2.
+- A reset: `mise run pad:crash`.
