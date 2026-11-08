@@ -647,6 +647,53 @@ impl Sidebar {
     }
 }
 
+/// What the pad does with a controller on its host port (M6 part 3,
+/// owner 2026-11-07 and 2026-11-08): the global `added`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum Added {
+    /// Nothing: the pad reads and reports the controller, and sends its
+    /// own keys only.
+    #[default]
+    #[n(0)]
+    Off,
+    /// The controller's input joins the pad's keys. Stored, but it does
+    /// nothing yet (a later step).
+    #[n(1)]
+    Merge,
+    /// The pad sends a copy of the controller's report, as a Switch Pro
+    /// Controller (the pad's keys stay local).
+    #[n(2)]
+    Relay,
+}
+
+impl Added {
+    pub const ALL: [Added; 3] = [Self::Off, Self::Merge, Self::Relay];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Merge => "merge",
+            Self::Relay => "relay",
+        }
+    }
+
+    /// The value of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+
+    /// The name for a person.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Merge => "Merge",
+            Self::Relay => "Relay",
+        }
+    }
+}
+
 /// A quick function of the Fn key's layers (§7.4). CBOR: `[code]` or
 /// `[code, arg]`. Data only: the engine is part E.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]

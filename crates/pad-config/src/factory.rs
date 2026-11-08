@@ -148,5 +148,6 @@ pub fn factory_global(model: &Model) -> Global {
         turbo_rate: DEFAULT_TURBO_RATE,
         zen_tap: DEFAULT_ZEN_TAP,
         name: String::new(),
+        added: crate::Added::Off,
     }
 }

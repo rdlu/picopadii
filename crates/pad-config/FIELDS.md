@@ -66,8 +66,16 @@ record (see pad-proto).
 | 17 | `effect_fallback` | EffectSpeed | speed 0–100 | `[0, 50]` | 2026-10-28 |
 | 18 | `colours_fallback` | LedColours | slot 0–15 | `[0]` | 2026-10-28 |
 | 19 | `name` | text | ≤ 24 B | not set: the default name | 2026-11-02 |
+| 20 | `added` | Added | | `0` (off) | 2026-11-08 |
 
 - `zen_tap` true: a Fn tap whose action is `turbo` cycles the zen mode.
+- `added`: what the pad does with a controller on its host port (the
+  host-port build; M6 part 3). `off`: nothing; the pad reads the
+  controller and reports it only. `relay`: the pad restarts as a
+  Switch Pro Controller for that boot and sends a copy of the
+  controller's reports; `off` again goes back to the boot mode.
+  `merge` is accepted and stored, but does nothing yet. A build with
+  no host port stores the field and ignores it.
 - `name`: the pad's name, at most 24 bytes of UTF-8 (a longer one is
   refused, never cut). Not set, or empty: the default name, the model's
   name, a space and the short serial (`Haute42 S16 9AB9`). The short
@@ -455,6 +463,14 @@ on the PS3 mode, none in learn mode.
 |---|---|---|
 | 0 | `Text` | `text` |
 | 1 | `Icons` | `icons` |
+
+### Added
+
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Off` | `off` |
+| 1 | `Merge` | `merge` |
+| 2 | `Relay` | `relay` |
 
 ### Button
 

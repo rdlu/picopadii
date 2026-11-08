@@ -126,6 +126,7 @@ fn full_global() -> GlobalRecord {
         effect_fallback: Some(EffectSpeed::DEFAULT),
         colours_fallback: Some(LedColours::Default),
         name: text(),
+        added: Some(Added::Relay),
     }
 }
 
@@ -171,6 +172,7 @@ fn global() {
         (14, diag_of(&g.zen_tap)),
         (17, diag_of(&fallback)),
         (18, diag_of(&g.colours_fallback)),
+        (20, diag_of(&g.added)),
     ];
     check_record("## Global", fields(&full_global()), &defaults);
 }
@@ -311,6 +313,7 @@ fn enums() {
     check_codes::<SocdCode>("### SocdCode");
     check_codes::<DpadModeCode>("### DpadModeCode");
     check_codes::<Sidebar>("### Sidebar");
+    check_codes::<Added>("### Added");
     check_codes::<Button>("### Button");
     check_codes::<Direction>("### Direction");
     check_codes::<LedEffect>("### LedEffect");
@@ -367,6 +370,7 @@ fn keys() {
     check_keys::<SocdCode>("### SocdCode");
     check_keys::<DpadModeCode>("### DpadModeCode");
     check_keys::<Sidebar>("### Sidebar");
+    check_keys::<Added>("### Added");
     check_keys::<Button>("### Button");
     check_keys::<Direction>("### Direction");
     check_keys::<KeyAction>("### KeyAction");

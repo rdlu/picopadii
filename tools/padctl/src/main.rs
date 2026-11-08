@@ -71,7 +71,10 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       [--no-save] [--force]   --no-save: RAM only; --force: save over a newer firmware's record
       fields: default_profile theme inverted_bar sidebar led_brightness fn_hold_ms
               keep_layer_open default_mode turbo_rate zen_tap led_effect led_colours
-              effect_fallback colours_fallback name; VALUE `default` clears one
+              effect_fallback colours_fallback name added; VALUE `default` clears one
+      added=off|merge|relay                     the host port's controller (host-port build): relay
+                                                restarts the pad as a Switch Pro and copies the
+                                                controller; off goes back; merge does nothing yet
       name=TEXT                                 the pad's name, at most 24 bytes; `name=` or
                                                 `name=default`: the default (model + short serial)
       led_effect=EFFECT[:SPEED]|from-profile    EFFECT: pressed static rainbow chase ripple (or 0-4);

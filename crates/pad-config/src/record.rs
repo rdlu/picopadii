@@ -12,7 +12,7 @@
 //! Records are not validated by decoding: [`crate::resolve`] checks them
 //! against the model.
 
-use crate::codes::{DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+use crate::codes::{Added, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::{KeyMap, KeySet};
 use crate::leds::{
     EffectSpeed, KeyColours, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord,
@@ -123,6 +123,11 @@ pub struct GlobalRecord {
     /// serial ([`crate::pad_name::effective_name`]).
     #[n(19)]
     pub name: Option<WireText<PAD_NAME_LEN>>,
+    /// A controller on the host port (M6 part 3, 2026-11-08): off, merge
+    /// or relay. Not set: off.
+    #[n(20)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub added: Option<Added>,
 }
 
 /// A slot's name and cycle flag: a section of its own, so a rename or
@@ -264,7 +269,7 @@ impl GlobalRecord {
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, default_profile, theme, inverted_bar, sidebar, led_brightness,
             fn_hold_ms, keep_layer_open, quick, default_mode, boot_keys, leds, led_fallback, turbo_rate,
-            zen_tap, led_effect, led_colours, effect_fallback, colours_fallback, name);
+            zen_tap, led_effect, led_colours, effect_fallback, colours_fallback, name, added);
     }
 }
 

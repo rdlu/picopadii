@@ -20,7 +20,7 @@
 //! caller with no import) and implements [`Keyed`] (for generic code:
 //! one test covers every enum).
 
-use crate::codes::{Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+use crate::codes::{Added, Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::leds::{BlinkBy, ColourSet, LedEffect, RumbleEffect, SolidColour};
 
 /// A settings enum with a stable key for each value (see the module).
@@ -56,6 +56,7 @@ keyed!(
     DpadModeCode,
     InputMode,
     Sidebar,
+    Added,
     Button,
     Direction,
     KeyAction,
@@ -125,6 +126,7 @@ mod tests {
         check_names::<DpadModeCode>(&[]);
         check_names::<InputMode>(&[("XInput", "xinput"), ("XInputPlus", "xinput-plus")]);
         check_names::<Sidebar>(&[]);
+        check_names::<Added>(&[]);
         check_names::<Button>(&[]);
         check_names::<Direction>(&[]);
         check_names::<LedEffect>(&[]);
@@ -196,6 +198,7 @@ mod tests {
             "xinput hid keyboard switch learn switch-pro xinput-plus switch2-pro ps3"
         );
         assert_eq!(keys(check::<Sidebar>()), "text icons");
+        assert_eq!(keys(check::<Added>()), "off merge relay");
         assert_eq!(
             keys(check::<Button>()),
             "south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 c gripl gripr"

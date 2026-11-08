@@ -413,6 +413,30 @@ fn zen_tap_off_and_back() {
     assert!(global::set(&mut GlobalRecord::default(), "zen_tap=maybe").is_err());
 }
 
+/// 2026-11-08: `added` (Global field 20): relay, then merge (shown as
+/// stored with no effect yet), then back to the default (off, nothing in
+/// the flash).
+#[test]
+fn added_relay_merge_and_back() {
+    use pad_proto::pad_config::Added;
+    let (c, r, _) = set(Sim::new(owners_flash()), &["added=relay"], SAVE);
+    let out = r.unwrap();
+    assert_eq!((out.before.added, out.after.added), (None, Some(Added::Relay)));
+    assert_eq!(c.dev.flash().added, Some(Added::Relay));
+    let (board, model) = s16();
+    let lines = global::lines(&out.after, board, model).unwrap();
+    let line = lines.iter().find(|l| l.field == "added").unwrap();
+    assert_eq!((line.value.as_str(), line.set.as_deref()), ("relay", Some("off")));
+    let (c, r, _) = set(c.dev, &["added=merge"], SAVE);
+    let lines = global::lines(&r.unwrap().after, board, model).unwrap();
+    let line = lines.iter().find(|l| l.field == "added").unwrap();
+    assert!(line.value.contains("does nothing yet"), "{line:?}");
+    let (c, r, _) = set(c.dev, &["added=default"], SAVE);
+    r.unwrap();
+    assert_eq!(c.dev.flash().added, None);
+    assert!(global::set(&mut GlobalRecord::default(), "added=on").is_err());
+}
+
 /// 2026-11-02: the pad's name (Global field 19): set, shown by `get
 /// global`, then cleared with `name=` (nothing of it in the flash).
 #[test]

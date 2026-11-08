@@ -87,6 +87,7 @@ pad-config, not read from the pad.
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true`/`false` (default `true`): a Fn tap alone cycles the zen mode (with the profile's tap `turbo`) |
 | `sidebar` | `text`, `icons` |
+| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge` is stored, but does nothing yet |
 | `led_effect` | `from-profile` (each profile's own effect; also `default`), or an effect with its speed: one effect for every profile |
 | `led_colours` | `from-profile` (each profile's own colours; also `default`), or colours: the same colours for every profile |
 | `effect_fallback` | an effect with its speed: the effect of a profile that names none (default `pressed:50`) |

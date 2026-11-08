@@ -191,6 +191,7 @@ step, saves, and reads them back. The changed lines are marked.
 | `inverted_bar`, `keep_layer_open` | `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true` or `false` (default `true`): a Fn tap alone cycles the zen mode |
 | `sidebar` | `text` or `icons` |
+| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge` is stored, but does nothing yet |
 | `led_effect` | `from-profile` (each profile's own effect), or an effect with its speed for every profile ([key colours](key-colours.md)) |
 | `led_colours` | `from-profile` (each profile's own colours), or colours for every profile |
 | `effect_fallback` | the effect of a profile that names none (default `pressed:50`) |

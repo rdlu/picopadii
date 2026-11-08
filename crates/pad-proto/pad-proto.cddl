@@ -176,6 +176,14 @@ zen-tap = bool
 ; Hello's board_uid). A longer name is refused (204), never cut.
 pad-name = tstr .size (0..24)
 ;
+; A controller on the host port (2026-11-08, M6 part 3): the global
+; record's field 20 is added (not set: 0, off). 2 relay: the pad
+; restarts as a Switch Pro Controller for that boot and sends a copy of
+; the controller's reports; off again goes back to the boot mode. 1
+; merge is stored and does nothing yet. A build with no host port
+; ignores it.
+added = 0..2                      ; off, merge, relay
+;
 ; Rumble as light (2026-10-29: the effect and the colour as two
 ; choices): the profile record's field 16 is rumble-record, a map of
 ; numbered parts, each optional; a reader skips a part it does not know.

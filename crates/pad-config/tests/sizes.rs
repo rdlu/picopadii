@@ -79,6 +79,7 @@ fn max_global() -> GlobalRecord {
         effect_fallback: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
         colours_fallback: Some(LedColours::Custom(u8::MAX)),
         name: text(),
+        added: Some(Added::Relay),
     }
 }
 

@@ -17,7 +17,7 @@
 //! The full record stays what the channel reads and what the profile
 //! hash covers ([`Profile::content_hash`]).
 
-use crate::codes::{InputMode, KeyAction, QuickFn, Sidebar};
+use crate::codes::{Added, InputMode, KeyAction, QuickFn, Sidebar};
 use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
 use crate::factory::{factory_default, factory_global};
@@ -78,6 +78,9 @@ pub struct Global {
     /// The pad's name; empty: not set (the default name,
     /// [`crate::pad_name::effective_name`]).
     pub name: String<PAD_NAME_LEN>,
+    /// A controller on the host port: off, merge (stored, no effect yet)
+    /// or relay.
+    pub added: Added,
 }
 
 /// A slot's name and cycle flag, resolved.
@@ -336,6 +339,9 @@ impl GlobalRecord {
         if let Some(t) = &self.name {
             g.name = text(t, s, "name")?;
         }
+        if let Some(a) = self.added {
+            g.added = a;
+        }
         Ok(g)
     }
 }
@@ -363,6 +369,9 @@ impl Global {
             // Unset when not set (2026-11-02): the factory record stays
             // the same bytes.
             name: self.name_field(),
+            // Unset at the default (2026-11-08): the factory record stays
+            // the same bytes.
+            added: differs(self.added, Added::Off),
             // Unset at the default; the old fields only for a preset's old
             // effect (`leds::old`).
             ..self.led_fields(&factory_led_defaults())
@@ -417,6 +426,7 @@ impl Global {
             turbo_rate: differs(self.turbo_rate, d.turbo_rate),
             zen_tap: differs(self.zen_tap, d.zen_tap),
             name: self.name_field(),
+            added: differs(self.added, d.added),
             ..self.led_fields(&(d.effect_fallback, d.colours_fallback))
         }
     }
