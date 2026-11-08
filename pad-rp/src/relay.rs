@@ -159,6 +159,9 @@ pub struct Handed {
 }
 
 impl Handed {
+    /// No report: the relay pauses (a layer is open on the pad).
+    pub const NONE: Self = Self { seq: 0, report: None, time_ms: 0 };
+
     /// The report, if it came less than [`FRESH_MS`] before `now_ms`.
     pub fn fresh(&self, now_ms: u32) -> Option<&[u8; REPORT_LEN]> {
         self.report.as_ref().filter(|_| now_ms.wrapping_sub(self.time_ms) < FRESH_MS)

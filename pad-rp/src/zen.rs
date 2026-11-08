@@ -171,6 +171,11 @@ pub fn set_layer_open(open: bool) {
     STATE.store(if open { s | LAYER_OPEN } else { s }, Ordering::Relaxed);
 }
 
+/// A layer is open (the menu, the shift layer): any core.
+pub fn layer_open() -> bool {
+    STATE.load(Ordering::Relaxed) & LAYER_OPEN != 0
+}
+
 /// The state as the screen and the lights show it now.
 pub fn shown() -> Calm {
     let s = STATE.load(Ordering::Relaxed);

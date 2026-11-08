@@ -17,12 +17,14 @@
 //! with no fresh report a neutral one at the refresh time. An SPI read
 //! of the calibration waits for the controller's calibration (at most
 //! [`relay::CAL_WAIT_MS`]). The host's rumble goes to core 1
-//! ([`relay::RUMBLE`]), which sends it to the controller.
+//! ([`relay::RUMBLE`]), which sends it to the controller. While a layer
+//! is open on the pad (the Fn menu), the relay pauses: neutral reports
+//! (owner, 2026-11-08: "Fn opens the menu, which stops the relay").
 //!
 //! Each call takes the lock for one step of the state machine: a copy of
 //! at most 64 bytes, no wait. Nothing here blocks the 1 ms input path.
 
-use crate::{relay, snapshot};
+use crate::{relay, snapshot, zen};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_config::Added;
@@ -125,7 +127,11 @@ pub fn output(report: &[u8]) {
 pub fn wants_report(changed: bool, stale: bool) -> bool {
     let relay_on = relaying();
     // The seqlocks, before the lock: no wait on core 1.
-    let handed = if relay_on { relay::REPORT.get() } else { None };
+    let handed = match (relay_on, zen::layer_open()) {
+        (false, _) => None,
+        (true, true) => Some(relay::Handed::NONE),
+        (true, false) => relay::REPORT.get(),
+    };
     let cal = if relay_on { relay::CAL.get() } else { None };
     let now = now_ms();
     STATE.lock(|s| {
@@ -160,7 +166,7 @@ pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
         return STATE.lock(|s| s.borrow_mut().pro.next_report(f, out));
     }
     let cal = relay::CAL.get().map_or(Calibration::default(), |c| c.cal);
-    let latest = relay::REPORT.get();
+    let latest = if zen::layer_open() { None } else { relay::REPORT.get() };
     STATE.lock(|s| {
         let mut s = s.borrow_mut();
         let reply = s.pro.has_reply();
