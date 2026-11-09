@@ -366,6 +366,9 @@ struct State {
     /// The relay's restart that waits for a quiet channel, and when the
     /// change came (ms; 2026-11-09, `relay::restart_wait`).
     relay_restart: Option<(Handoff, u64)>,
+    /// The host port's session end before that restart (2026-11-09,
+    /// `relay::restart_step`).
+    relay_end: relay::EndState,
     /// When the channel served its last request (ms).
     last_request_ms: u64,
 }
@@ -390,13 +393,32 @@ impl State {
             return;
         }
         self.added_seen = added;
-        self.relay_restart = relay::restart_for(added, self.running, self.relay_back)
+        // Once the session end is asked, the host task has stopped: a
+        // change back still restarts (2026-11-09).
+        let next = relay::restart_for(added, self.running, self.relay_back);
+        self.relay_restart = relay::restart_after_change(next, self.relay_end, self.running, self.relay_back)
             .map(|(mode, back)| (Handoff { mode, slot: cfg.slot, picked: false, back }, now_ms));
     }
 
-    /// The wait in ms before the relay's restart, if one waits.
-    fn relay_wait(&self, now_ms: u64) -> Option<u64> {
-        self.relay_restart.map(|(_, since)| relay::restart_wait(since, self.last_request_ms, now_ms))
+    /// What the relay's restart does now, if one waits: the quiet channel,
+    /// then the session end, then the restart (`relay::restart_step`).
+    fn relay_step(&mut self, now_ms: u64) -> Option<relay::RestartStep> {
+        let (_, since) = self.relay_restart?;
+        if let relay::EndState::Asked(_) = self.relay_end
+            && end_done()
+        {
+            self.relay_end = relay::EndState::Done;
+        }
+        let step = relay::restart_step(since, self.last_request_ms, can_end(), self.relay_end, now_ms);
+        Some(step)
+    }
+
+    /// The wait in ms before the relay's restart looks again, if one waits.
+    fn relay_wait(&mut self, now_ms: u64) -> Option<u64> {
+        match self.relay_step(now_ms)? {
+            relay::RestartStep::Wait(ms) => Some(ms),
+            relay::RestartStep::End | relay::RestartStep::Restart => Some(0),
+        }
     }
 
     /// Publishes the Hello reply again if the pad's name changed (only
@@ -614,13 +636,23 @@ impl State {
         // The relay on or off (2026-11-08): a restart once the channel
         // is quiet (2026-11-09): the client's write ends first (its
         // `Save`, its read back), as `relay::restart_wait` says.
+        // Since 2026-11-09 the host port's session ends first
+        // (`relay::restart_step`, design §10.3.3, "The session end").
         let now_ms = Instant::now().as_millis();
         self.relay_change(cfg, now_ms);
         if after == After::Nothing {
-            if let (Some(0), Some((h, _))) = (self.relay_wait(now_ms), self.relay_restart) {
-                idle().await;
-                info!("config: restart in {} (relay)", h.mode.name());
-                restart::restart(cfg, self.svc.game(), h);
+            match (self.relay_step(now_ms), self.relay_restart) {
+                (Some(relay::RestartStep::End), _) => {
+                    info!("config: the host port's session ends before the restart");
+                    ask_end();
+                    self.relay_end = relay::EndState::Asked(now_ms);
+                }
+                (Some(relay::RestartStep::Restart), Some((h, _))) => {
+                    idle().await;
+                    info!("config: restart in {} (relay)", h.mode.name());
+                    restart::restart(cfg, self.svc.game(), h);
+                }
+                (Some(relay::RestartStep::Wait(_) | relay::RestartStep::Restart) | None, _) => {}
             }
             return;
         }
@@ -643,6 +675,36 @@ impl State {
             After::Nothing => {}
         }
     }
+}
+
+/// The host port's session can end before the relay's restart (2026-11-09).
+#[cfg(feature = "host-port")]
+fn can_end() -> bool {
+    crate::host_port::can_end()
+}
+
+/// A build with no host port has no session to end.
+#[cfg(not(feature = "host-port"))]
+fn can_end() -> bool {
+    false
+}
+
+#[cfg(feature = "host-port")]
+fn ask_end() {
+    crate::host_port::ask_end();
+}
+
+#[cfg(not(feature = "host-port"))]
+fn ask_end() {}
+
+#[cfg(feature = "host-port")]
+fn end_done() -> bool {
+    crate::host_port::end_done()
+}
+
+#[cfg(not(feature = "host-port"))]
+fn end_done() -> bool {
+    true
 }
 
 /// No flash step may run into a reset.
@@ -689,6 +751,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         relay_back,
         added_seen: cfg.global.added,
         relay_restart: None,
+        relay_end: relay::EndState::NotAsked,
         last_request_ms: 0,
     };
     // The lights at once, before the index: a custom preset is not known

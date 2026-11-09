@@ -195,6 +195,9 @@ pub mod host {
     /// A step of the Switch host (2026-11-07): a string read or an OUT
     /// report.
     pub const SWITCH: u8 = 0x0B;
+    /// The session end before the relay's restart (2026-11-09): the
+    /// command, the port reset and the read after it.
+    pub const END: u8 = 0x0C;
 }
 
 /// Core 1's heartbeat: a task moves it each [`BEAT_MS`] (`watch.rs`).

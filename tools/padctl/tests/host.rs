@@ -315,3 +315,16 @@ fn attach_trace() {
     assert!(s.contains("  0.964 s old-address: timeout; GET_DESCRIPTOR device on address 1"), "{s}");
     assert!(s.contains("  9.120 s enumerated 310b\n"), "{s}");
 }
+
+/// The session end before a restart (2026-11-09, `28-host-switch-end`):
+/// the steps of the boot before come first, with their own times.
+#[test]
+fn session_end_trace() {
+    use padctl::host_switch::show;
+    let s = show(&switch_golden("28-host-switch-end.rep.cbor"));
+    assert!(s.contains("  41.230 s end-command 80 05 (the boot before): taken\n"), "{s}");
+    assert!(s.contains("  41.246 s end-reply 81 05 (the boot before)\n"), "{s}");
+    assert!(s.contains("  41.402 s end-reset (the boot before): it answered, 310b\n"), "{s}");
+    assert!(s.contains("  0.498 s attach (warm: a resume first)\n"), "{s}");
+    assert!(s.contains("  0.631 s enumerated 310b\n"), "{s}");
+}

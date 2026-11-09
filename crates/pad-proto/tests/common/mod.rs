@@ -1068,6 +1068,54 @@ pub fn samples() -> Vec<Sample> {
                 ..HostSwitchReply::new(true)
             }),
         ),
+        // The session end before a restart (2026-11-09): in the boot
+        // before, the command 80 05 taken, its reply 81 05, the port reset
+        // and the read of the receiver's descriptor (2dc8:310b); then the
+        // warm attach of this boot and its enumeration.
+        rep(
+            "host-switch-end",
+            Reply::HostSwitch(HostSwitchReply {
+                trace: Some(pad_proto::HostTrace {
+                    first_line: Some(pad_proto::HostLine::Full),
+                    empty_samples: 0,
+                    resumes: 1,
+                    steps: List::from_slice(&[
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::EndCommand),
+                            time_ms: 41_230,
+                            value: Some(0x8005),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::EndReply),
+                            time_ms: 41_246,
+                            value: Some(0x8105),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::EndReset),
+                            time_ms: 41_402,
+                            value: Some(0x310B),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Attach),
+                            time_ms: 498,
+                            value: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Enumerated),
+                            time_ms: 631,
+                            value: Some(0x310B),
+                            ..Default::default()
+                        },
+                    ]),
+                    dropped: 0,
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
         // The USB Adapter 2's placeholder (2026-11-08).
         rep(
             "host-switch-placeholder",

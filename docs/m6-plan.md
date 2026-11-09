@@ -194,7 +194,8 @@ as the owner accepted them (2026-11-08).
 | The images | `overview-host-mark.png`, `overview-relay.png`, `overview-controller.png` |
 | The round | To do: [the Controller screen round](m6-rounds.md#the-controller-screen-round-to-do) |
 | The relay fixes (2026-11-09, after the relay round): the warm attach's resume (finding 1), the OLED's abort of a cut transfer and the screen's pace (finding 2), the new relay screen (finding 3) | Built; host tests (`oled_flush.rs`, pad-screen's relay tests). Round: [the relay fixes round](m6-rounds.md#the-relay-fixes-round-done-2026-11-09) |
-| The relay improvements (2026-11-09, after the relay fixes round): the resume drives K and the attach trace (finding 1), the gyro bar at 360 dps with a peak hold and the live view in the controller's layout (finding 3) | Built; host tests (`pio_line.rs`, `host_trace.rs`, the gyro tests in `controller.rs`, pad-screen's live view tests). Round: [the relay improvements round](m6-rounds.md#the-relay-improvements-round-to-do) |
+| The relay improvements (2026-11-09, after the relay fixes round): the resume drives K and the attach trace (finding 1), the gyro bar at 360 dps with a peak hold and the live view in the controller's layout (finding 3) | Built; host tests (`pio_line.rs`, `host_trace.rs`, the gyro tests in `controller.rs`, pad-screen's live view tests). Round: [the relay improvements round](m6-rounds.md#the-relay-improvements-round-done-2026-11-09) |
+| The session end (2026-11-09, after the relay improvements round, finding 1): before the relay's restart, `80 05`, a port reset and one descriptor read; the end note across the restart | Built; host tests (`session_end.rs`, padctl's `session_end_trace`). Round: [the session end round](m6-rounds.md#the-session-end-round-to-do) |
 
 [§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)
 has the design. A pad-screen API change: gamepadii must know it.

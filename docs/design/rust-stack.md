@@ -890,7 +890,9 @@ enumerated at once.
   device that follows the spec, and it did not); to keep the session
   through the restart (the watchdog reset stops the PIO and both
   cores); a reset of the port before the restart (the restart can come
-  from either core, and the host task owns the PIO).
+  from either core, and the host task owns the PIO). Since 2026-11-09
+  the relay's restart ends the session first, with a port reset in it:
+  see "The session end" below.
 - **How sure: low.** The resume is the spec's wake, and a cheap test.
   If the round still shows the timeouts, the next step is a
   measurement: the line during the restart (a logic analyser on D+ and
@@ -957,6 +959,95 @@ restart, the last error a timeout, and the first `310b` at about 9 s
 - **Cost.** Host-port build: +5.8 KB of flash, +80 bytes of RAM
   (against `75f96d9`). Nothing new on core 0's input path: the trace is
   in the host task (core 1), behind a critical section.
+
+**The session end (2026-11-09; owner: "let's try ending the session
+before the restart").** The relay improvements round showed where the
+8 s comes from. With no session, the receiver answered 130 ms after the
+warm attach (G1). In a session (`057e:2009`, streaming), it took each
+SETUP at address 0 and NAKed each data stage, until it detached by
+itself at about 8.2 to 8.5 s (G2, G5). So the receiver keeps its
+session state through the restart, and drops it only on its own timer.
+The relay's restart now ends the session first, so that the receiver
+is idle at the warm attach, as at G1.
+
+- **The order** (`relay::restart_step`, pure). First the quiet channel
+  (300 ms, at most 2 s after the change). Then, when the host task polls
+  a Switch Pro device (`host_port::can_end`), the config service asks for
+  the end and waits for it, at most 1 s (`relay::END_MAX_MS`). Then the
+  restart. With no such device (an idle `310b` receiver, another device,
+  an empty port) the restart comes at once, as before. The menu and the
+  channel take the same path: both change `added`, and the config
+  service's next pass acts. Once the end is asked, the host task has
+  stopped: a change back of `added` still restarts, in this boot's mode
+  (`relay::restart_after_change`).
+- **The end** (`host_port.rs`, `session_end.rs`), between two polls:
+  1. The end command, `80 05`, padded to 64 bytes on the OUT endpoint,
+     as the handshake's messages (at most about 100 ms of tries).
+  2. The polls look for its `81 xx` reply for 100 ms.
+  3. A port reset: SE0 for 60 ms, then 50 frames (the driver's
+     `bus_reset`).
+  4. One read of the device descriptor on address 0, 300 ms at most. An
+     answer means that the device is idle and serves again; NAKs until
+     the limit mean that it still holds its session.
+  5. The steps go into the end note. The task stops; the frame interrupt
+     keeps the SOFs until the restart. The config service restarts.
+- **Why `80 05`.** dekuNukem's `USB-HID-Notes.md`: `80 04` "forces the
+  Joy-Con or Pro Controller to only talk over USB HID without any
+  timeouts"; `80 05` "allows the Joy-Con or Pro Controller to time out
+  and talk Bluetooth again". The handshake sends `80 04`, so `80 05` is
+  the host's own way to let the controller go. It does not touch the
+  radio link. How sure: low that the 8BitDo receiver takes it as the end
+  of its session; it answers the whole handshake, so it parses the `80`
+  commands.
+- **The fallback** (a compile-time constant, `session_end::END_COMMAND`;
+  no config field and no padctl knob): `80 06`, which the notes call
+  "possibly resets?" (a UART command to the radio chip). It can break
+  the Pro 3's radio link (G2: about 6 s to link again), so it is not the
+  first choice.
+- **Not taken:**
+  - A port reset alone. G2's four retries were full resets (60 ms SE0,
+    then frames), and the receiver NAKed the data stage after each one.
+    The end keeps the reset after the command: the restart's bus goes
+    the same way, and the read after it shows the receiver's state
+    before the restart.
+  - Subcommand `06` (set HCI state: `00` disconnect, `01` reboot and
+    reconnect, `02` pair, `04` HOME mode;
+    `bluetooth_hid_subcommands_notes.md`). Each option changes the
+    controller's power or radio state, so the Pro 3 can lose its link.
+  - Subcommand `30` with the lights off: it changes the lights only.
+  - A detach that the device sees. A device sees a disconnect only as
+    the loss of VBUS (USB 2.0 §7.1.7.3), and the S16's port cannot
+    switch VBUS. SE0 for longer than 2.5 µs is a reset (§7.1.7.5), not a
+    disconnect; idle for 3 ms is a suspend (§7.1.7.6), which the restart
+    already gives. No way without a hardware change.
+- **The end note** (`restart.rs`, `session_end.rs`). Up to three steps
+  (the command, its reply, the read after the reset) as CBOR, with a
+  magic and a CRC-32, in 96 bytes of the `.handoff` region after the
+  hand-off record (2612 + 96 of 2816 bytes). The watchdog reset keeps
+  it. The host task of the next boot reads it once, clears it, and puts
+  its steps first in the attach trace. A power cut leaves any bytes: the
+  CRC fails, and no step shows.
+- **The trace steps** (new codes of `HostStepKind`, open codes):
+  `end-command` (6; `value` the command, `8005`; a failure and the last
+  answer when the device did not take it), `end-reply` (7; `value` the
+  reply's first two bytes) and `end-reset` (8; `value` the `idProduct`
+  when the device answered, else the failure and the fault, as a failed
+  first read). Their `time_ms` is of the boot before the restart.
+  `padctl host` marks them "(the boot before)".
+- **Core 1 and the input path.** The end runs in the host task (core 1);
+  core 0 does not wait for it. The config service waits on its timer,
+  not in a busy loop. The task's place marker for the end is `0C`.
+- **How sure: low** that `80 05` makes the receiver idle. The round
+  ("The session end round") shows it: an `end-reset` with `310b` or
+  `2009` means that the receiver serves again before the restart; a
+  NAK timeout means that it does not. Then the next tries are the
+  fallback `80 06`, or a longer wait (the receiver's own timer is about
+  8 s, too long for a restart).
+- **Cost** (release, against `ee7f179`): the RP2040 host-port build
+  547,492 bytes of flash (+5,368; the note's CBOR) and 121,248 bytes of
+  RAM (+192, with the note's 96 in `.handoff`); the default build
+  489,684 (−704) and 118,436 (+16). Core 1's largest frame stays 11,532
+  bytes.
 
 **The record.** `HostSwitchReply` field 27 (`HostRelay`): the setting,
 active, fresh, the age of the last report, the copies, the neutral

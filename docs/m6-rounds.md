@@ -1252,3 +1252,60 @@ Findings:
    later plug-in needs a restart to show its steps.
 4. `tools/host-switch.sh burst` fails: its `wait81` sees no 81 01 and
    padctl panics on a broken pipe.
+
+## The session end round (to do)
+
+What it tests: the session end before the relay's restart
+([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08),
+"The session end"). Before the restart, the host task sends `80 05`,
+resets the port and reads the device descriptor once. The goal: the
+receiver is idle at the warm attach, as at G1 of the relay improvements
+round, not 8.2 to 8.5 s of NAKs as at G2 and G5.
+
+**Writes need the owner's OK.** E2 to E5 change `added` in RAM only
+(`--no-save`). No step saves.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before E1.
+- The 8BitDo Pro 3 receiver with the Pro 3. **Leave the Pro 3 on
+  through every restart**: do not turn it off and on.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+**For each restart, write down** from `mise run pad:host` about 20 s
+after it: the `end-command`, `end-reply` and `end-reset` lines (the
+boot before), then the times of `attach`, of each failed `first-read`
+and of each `enumerated` (`310b`, `2009`). Also the time to `streaming`
+in the watch, and whether the Pro 3 linked again by itself.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| E1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same, with `added: off`. |
+| E2 | **Relay on, three times.** The receiver plugged in, the Pro 3 on, `streaming`. `mise run pad:set --no-save added=relay`. Watch for 30 s; `mise run pad:host`. Do E2 and E3 in turn, three times each. | The trace starts with `end-command 80 05 (the boot before): taken`, maybe `end-reply 81 05`, then `end-reset`. Best: `end-reset … it answered, 310b` (or `2009`), then `enumerated` under 1 s after the attach, with no failed `first-read`. Compare to G2: four `first-read` NAK timeouts, the detach at 8.5 s. |
+| E3 | **Relay off, three times** (between the E2 tries). `mise run pad:set --no-save added=off`. Watch for 30 s; `mise run pad:host`. | As E2. Compare to G5 (the detach at 8.2 s). |
+| E4 | **No controller.** Turn the Pro 3 off; wait until the receiver shows `2dc8:310b`. `added=relay`, then `added=off` (`--no-save`), 20 s apart. | No `end-*` lines (the receiver is not in Switch mode: no end). `enumerated 310b` about 130 ms after the attach, as G1. |
+| E5 | **Nothing in the port.** Unplug the receiver. `added=relay`, then `added=off` (`--no-save`). | No `end-*` lines. The restart comes about 0.3 s after the command, as before. |
+| E6 | Plug the receiver in again, the Pro 3 on. `mise run pad:crash`. Flash the default UF2 (`mise run pad:flash`) or keep the host-port build (owner's choice). `mise run pad:hello`, `mise run pad:get`. | No crash record. The settings are the same as at E1. |
+
+### When it fails: what to read
+
+- `end-command … : timeout, nak` or `no-answer`: the receiver did not take
+  `80 05`. Write down the answer.
+- `end-reset … timeout; GET_DESCRIPTOR device on address 0, data stage,
+  nak`: the receiver still held its session after `80 05` and the reset.
+  Then the warm attach shows the NAKs of G2. The next try is the
+  fallback build (`session_end::END_COMMAND = EndCommand::Reset`, `80
+  06`).
+- `end-reset … it answered`, but the warm attach still NAKs: the
+  receiver was idle before the restart, and the restart's dead bus put
+  it back. Write down the times.
+- No `end-*` line after a restart with the receiver in Switch mode: the
+  end did not run (`config: the host port's session ends` is missing in
+  the log) or the note did not survive the reset.
+- The restart comes more than about 1.3 s after `set`: write down the
+  time; the end's limit is 1 s after the quiet channel.
+- A reset: `mise run pad:crash`. `h=0C` is the session end.

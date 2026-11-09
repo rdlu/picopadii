@@ -64,6 +64,14 @@
 //! clears them. The host's rumble from core 0 ([`relay::RUMBLE`]) goes to
 //! the controller after each poll.
 //!
+//! **The session end** (2026-11-09; `session_end.rs`, design §10.3.3).
+//! Before the relay's restart, the config service asks the task to end
+//! the session of a Switch Pro device ([`ask_end`]). Between two polls,
+//! the task sends the end command on the OUT endpoint and looks for its
+//! reply; then it resets the port, reads the device descriptor once on
+//! address 0, writes the steps into the note for the next boot, and
+//! stops: the restart follows. The frames go on until the restart.
+//!
 //! **The frame clock only with a device** (2026-11-08). The driver
 //! samples the line each 1 ms in thread mode (the attach and detach
 //! events). [`watch_executor`] starts the frame interrupt when the line
@@ -82,7 +90,8 @@ use crate::host_record::{
     TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
-use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace};
+use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace, end_command, end_reply, end_reset};
+use crate::session_end::{END_COMMAND, END_PROBE_MS, END_REPLY_MS, EndSteps, product_id, refusal, reply_code};
 use crate::{host_view, mode, relay, snapshot, stall};
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
@@ -163,6 +172,31 @@ static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
 /// The Switch host (2026-11-07): the host task drives it; the config
 /// service reads it and sets its rumble (both on core 1, thread mode).
 static SWITCH: Mutex<CriticalSectionRawMutex, RefCell<SwitchHost>> = Mutex::new(RefCell::new(SwitchHost::new()));
+
+/// The session end (2026-11-09): the config service asks it
+/// ([`ask_end`]); the host task says when it ended ([`end_done`]).
+static END_ASKED: AtomicBool = AtomicBool::new(false);
+static END_DONE: AtomicBool = AtomicBool::new(false);
+/// The host task polls a device: it can take the end between two polls.
+static POLLING: AtomicBool = AtomicBool::new(false);
+
+/// The relay's restart ends a session first: a Switch Pro device that
+/// the task polls (2026-11-09). An idle receiver (`2dc8:310b`), another
+/// device or an empty port: no end.
+pub fn can_end() -> bool {
+    POLLING.load(Ordering::Relaxed) && switch(|s| s.in_switch_mode())
+}
+
+/// Asks the host task to end the session (core 1's config service).
+pub fn ask_end() {
+    END_ASKED.store(true, Ordering::Relaxed);
+    QUEUED.signal(());
+}
+
+/// The host task ended the session; the restart can go.
+pub fn end_done() -> bool {
+    END_DONE.load(Ordering::Relaxed)
+}
 
 fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
     SWITCH.lock(|s| f(&mut s.borrow_mut()))
@@ -345,6 +379,15 @@ pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'
     let bus: &'static Bus<'static, PIO0> = CELL.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
     info!("host port: PIO0, D+ GPIO 23, D- GPIO 24");
     BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
+    // The session end of the boot before (2026-11-09): first in the trace.
+    if let Some(steps) = crate::restart::take_end_note() {
+        info!("host port: the session end of the boot before: {} steps", steps.len());
+        trace(|t| {
+            for s in steps.iter() {
+                t.earlier(*s);
+            }
+        });
+    }
     join(watch_executor(bus), events(bus)).await;
     // Both loop for ever.
     loop {
@@ -629,12 +672,19 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                         let endpoint = input_endpoint(bytes);
                         let out = endpoint.and_then(|ep| output_endpoint(bytes, ep.interface));
                         let target = Target { addr: e.device_address, max_packet0: device.max_packet0 };
-                        match select(poll(handle, target, endpoint, out), wait_detach(ctrl)).await {
-                            Either::First(()) => {
+                        POLLING.store(true, Ordering::Relaxed);
+                        let polled = select(poll(handle, target, endpoint, out), wait_detach(ctrl)).await;
+                        POLLING.store(false, Ordering::Relaxed);
+                        match polled {
+                            Either::First(Polled::Stopped) => {
                                 // No more sends: the polls stopped.
                                 close_sends();
                                 stall::HOST.at(stall::host::DETACH, 0);
                                 wait_detach(ctrl).await;
+                            }
+                            Either::First(Polled::End(steps)) => {
+                                close_sends();
+                                end_session(ctrl, handle, speed, steps).await;
                             }
                             Either::Second(()) => close_sends(),
                         }
@@ -731,6 +781,54 @@ async fn read_old_address(handle: &Handle, speed: Speed) -> Result<(), HostFailu
     Ok(())
 }
 
+/// The second half of the session end (2026-11-09): the port reset
+/// (SE0 for 60 ms, then frames), one read of the device descriptor on
+/// address 0, the note for the next boot. Then the task stops; the frame
+/// interrupt keeps the frames until the restart.
+async fn end_session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, mut steps: EndSteps) -> ! {
+    stall::HOST.at(stall::host::END, 0);
+    ctrl.controller_mut().bus_reset().await;
+    free_addresses(handle);
+    let _ = rp_pio_usb_host::take_control_fault();
+    let result = end_probe(handle, speed).await.map_err(|f| (f, take_fault()));
+    match result {
+        Ok(Some(pid)) => info!("host port: the end's read after the reset: {:04x}", pid),
+        Ok(None) => info!("host port: the end's read after the reset: a short descriptor"),
+        Err((f, _)) => info!("host port: the end's read after the reset: {}", f.name()),
+    }
+    let _ = steps.push(end_reset(now_ms(), result));
+    crate::restart::put_end_note(&steps);
+    END_DONE.store(true, Ordering::Relaxed);
+    crate::config_service::wake();
+    loop {
+        stall::HOST.at(stall::host::END, 0);
+        Timer::after_secs(3600).await;
+    }
+}
+
+/// The session end's read: the device descriptor (18 bytes) on address 0,
+/// [`END_PROBE_MS`] for each stage. A device that NAKs until then is not
+/// idle. `Some(pid)`: its `idProduct`.
+async fn end_probe(handle: &Handle, speed: Speed) -> Result<Option<u16>, HostFailure> {
+    use embassy_usb::driver::host::{TimeoutConfig, UsbPipe};
+    let ep0 = EndpointInfo {
+        addr: EndpointAddress::from_parts(0, Direction::In),
+        ep_type: EndpointType::Control,
+        max_packet_size: speed.max_packet_size(),
+        interval_ms: 0,
+    };
+    let mut p = handle.alloc_pipe::<pipe::Control, pipe::InOut>(0, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
+    let limit = core::time::Duration::from_millis(END_PROBE_MS);
+    let mut timeout = TimeoutConfig::default();
+    timeout.data_timeout = limit;
+    timeout.no_data_timeout = limit;
+    p.set_timeout(timeout);
+    let mut buf = [0u8; 18];
+    let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00];
+    let n = p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
+    Ok(product_id(buf.get(..n).unwrap_or(&[])))
+}
+
 /// Waits for the detach of the attached device. Only a detach can come
 /// while a device is attached, so this future may be dropped (the
 /// driver's rule).
@@ -767,6 +865,7 @@ fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
     }
 }
 
+type InPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::In>;
 type OutPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::Out>;
 type ControlPipe =
     <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Control, pipe::InOut>;
@@ -775,7 +874,9 @@ type ControlPipe =
 /// the record; between two polls, sends what the channel queued on `out`
 /// and runs the channel's control transfer on EP0.
 /// Returns when a poll fails (the session then waits for the detach), or
-/// at once when the device has no input endpoint.
+/// at once when the device has no input endpoint; or with the first half
+/// of the session end, when the config service asks for it
+/// ([`ask_end`]).
 ///
 /// Each poll is one IN transaction with no retry in the driver; after a
 /// report, a NAK or no answer alike, the task waits [`poll_wait_us`] (at
@@ -783,18 +884,18 @@ type ControlPipe =
 /// one transaction each `bInterval` (step 2b, §10.3.1). A queued send or
 /// control transfer ends the wait early; the next poll still waits for
 /// its time.
-async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: Option<Endpoint>) {
+async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: Option<Endpoint>) -> Polled {
     let addr = target.addr;
     let Some(ep) = endpoint else {
         info!("host port: no input endpoint");
-        return;
+        return Polled::Stopped;
     };
     let mut pipe = match handle.alloc_pipe::<pipe::Interrupt, pipe::In>(addr, &pipe_info(&ep, Direction::In), None) {
         Ok(p) => p,
         Err(_) => {
             // The driver takes packets of 64 bytes at most.
             record(|r| r.poll_failed(HostFailure::NoPipe));
-            return;
+            return Polled::Stopped;
         }
     };
     // The OUT endpoint: a pipe the driver cannot make counts as none.
@@ -820,6 +921,9 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
     info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
     let mut buf = [0u8; MAX_HOST_REPORT];
     loop {
+        if END_ASKED.load(Ordering::Relaxed) {
+            return Polled::End(end_command_step(&mut pipe, &ep, out_pipe.as_mut(), &mut buf).await);
+        }
         stall::HOST.next(stall::host::POLL);
         match pipe.poll_in(&mut buf).await {
             Ok(Some(n)) => {
@@ -838,7 +942,7 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
                 let f = pipe_failure(e);
                 warn!("host port: the polls stopped: {}", f.name());
                 record(|r| r.poll_failed(f));
-                return;
+                return Polled::Stopped;
             }
         }
         // The Switch host's next steps (2026-11-07), after each poll.
@@ -851,6 +955,9 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
             match select(Timer::at(next), QUEUED.wait()).await {
                 Either::First(()) => break,
                 Either::Second(()) => {
+                    if END_ASKED.load(Ordering::Relaxed) {
+                        break;
+                    }
                     if let Some((p, o)) = out_pipe.as_mut() {
                         send(p, o).await;
                     }
@@ -862,6 +969,52 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
             }
         }
     }
+}
+
+/// How [`poll`] ended.
+enum Polled {
+    /// A poll failed, or the device has no input endpoint.
+    Stopped,
+    /// The session end asked: the steps of its first half.
+    End(EndSteps),
+}
+
+/// The first half of the session end (2026-11-09): the end command on the
+/// OUT endpoint (64 bytes, as the handshake's), then the polls look for
+/// its `81 xx` reply for [`END_REPLY_MS`]. A device with no OUT endpoint
+/// gets no command.
+async fn end_command_step(
+    pipe: &mut InPipe,
+    ep: &Endpoint,
+    out: Option<&mut (OutPipe, Endpoint)>,
+    buf: &mut [u8; MAX_HOST_REPORT],
+) -> EndSteps {
+    stall::HOST.at(stall::host::END, 0);
+    let mut steps = EndSteps::default();
+    let Some((p, o)) = out else { return steps };
+    let mut bytes = [0u8; 64];
+    bytes[..2].copy_from_slice(&END_COMMAND.bytes());
+    let len = usize::from(o.max_packet).min(bytes.len());
+    let (result, tally) = send_bytes(p, o, bytes.get(..len).unwrap_or(&bytes)).await;
+    let refused = refusal(result, tally.reply(result, 0).bad_pid);
+    info!("host port: the session end: {=[u8]:02x}: {}", END_COMMAND.bytes(), result.name());
+    let _ = steps.push(end_command(now_ms(), END_COMMAND.code(), refused));
+    if refused.is_some() {
+        return steps;
+    }
+    let until = Instant::now() + embassy_time::Duration::from_millis(END_REPLY_MS);
+    while Instant::now() < until {
+        stall::HOST.at(stall::host::END, 0);
+        if let Ok(Some(n)) = pipe.poll_in(buf).await
+            && let Some(code) = reply_code(buf.get(..n).unwrap_or(&[]))
+        {
+            info!("host port: the session end: reply {:04x}", code);
+            let _ = steps.push(end_reply(now_ms(), code));
+            break;
+        }
+        Timer::after_micros(u64::from(poll_wait_us(ep.interval))).await;
+    }
+    steps
 }
 
 /// The most Switch host steps after one poll: the string reads and the

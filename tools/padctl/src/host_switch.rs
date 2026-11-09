@@ -108,6 +108,28 @@ pub fn trace_step_line(t: &HostStep) -> String {
                 s += ": it answered (the device kept its address)";
             }
         }
+        // The session end (2026-11-09): its times are of the boot before.
+        Some(HostStepKind::EndCommand) => {
+            if let Some(c) = t.value {
+                s += &format!(" {:02x} {:02x}", c >> 8, c & 0xFF);
+            }
+            s += " (the boot before)";
+            if t.failure.is_none() {
+                s += ": taken";
+            }
+        }
+        Some(HostStepKind::EndReply) => {
+            if let Some(c) = t.value {
+                s += &format!(" {:02x} {:02x}", c >> 8, c & 0xFF);
+            }
+            s += " (the boot before)";
+        }
+        Some(HostStepKind::EndReset) => {
+            s += " (the boot before)";
+            if let Some(id) = t.value {
+                s += &format!(": it answered, {id:04x}");
+            }
+        }
         Some(HostStepKind::Detach) | None => {}
     }
     if let Some(f) = t.failure {

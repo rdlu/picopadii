@@ -78,7 +78,10 @@ weight: 11
 | relay screen | The OLED page in place of the main screen while the controller relay runs: the bar `RELAY`, the live view and the product in the main part, and the status column (§6.8.9). No key map since 2026-11-09. |
 | status column | The relay screen's narrow column on the right: the link (`Live` or `Wait`), the battery and the report rate (§6.8.9). |
 | warm attach | A device on the host port that was there at the driver's first line sample after the boot: it kept its power through the pad's restart. Its attach starts with a resume before the reset (§10.3.3). |
-| attach trace | The host port's record of the early boot: the first line sample, the resumes, and up to 8 steps (attach, failed read, enumerated, detach, old-address probe) with their times and the fault of each failed control transfer. `HostSwitchReply` field 28; `padctl host` shows it (§10.3.3). |
+| attach trace | The host port's record of the early boot: the first line sample, the resumes, and up to 8 steps (the end note's steps of the boot before, attach, failed read, enumerated, detach, old-address probe) with their times and the fault of each failed control transfer. `HostSwitchReply` field 28; `padctl host` shows it (§10.3.3). |
+| session end | Before the relay's restart, the host task ends the Switch session of a `057e:2009` device on the host port: the end command, a port reset, and one read of the device descriptor (§10.3.3, 2026-11-09). |
+| end command | The USB command of the session end: `80 05`, the end of the USB-only mode (`80 06` in the fallback build) (§10.3.3). |
+| end note | The steps of the session end, kept in the hand-off region through the restart. The next boot puts them first in the attach trace (§10.3.3). |
 | side-set | Bits of a PIO instruction that drive pins in the same cycle as the instruction. It takes priority over a `set pins` to the same pin (RP2040 datasheet §3.5.1; §10.3.3). |
 | old-address probe | One device-descriptor read at address 1 after a warm attach's first read gets no answer at address 0: it shows whether the device kept the address of the last boot (§10.3.3). |
 | cut transfer | An I2C write to the OLED that stopped before its end, with no STOP: a timeout dropped it. The screen task aborts it and sends every page again (§6.8.6). |

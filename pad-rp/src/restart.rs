@@ -28,6 +28,37 @@ fn record() -> &'static [u8; LEN] {
     unsafe { &*(&raw const RECORD).cast::<[u8; LEN]>() }
 }
 
+/// The note of the session end (2026-11-09, `session_end.rs`): in the
+/// same region, after the record. The host task (core 1) writes it before
+/// the relay's restart and reads it once at its start.
+#[cfg(feature = "host-port")]
+#[unsafe(link_section = ".handoff")]
+static mut END_NOTE: MaybeUninit<[u8; crate::session_end::NOTE_LEN]> = MaybeUninit::uninit();
+#[cfg(feature = "host-port")]
+const _: () = assert!(LEN + crate::session_end::NOTE_LEN <= handoff::REGION_LEN, "the end note does not fit");
+
+/// Writes the session end's note for the next boot.
+#[cfg(feature = "host-port")]
+pub fn put_end_note(steps: &crate::session_end::EndSteps) {
+    // SAFETY: only the host task (core 1) uses the note: here, and once
+    // in `take_end_note` at its start. No reference lives after the call.
+    let rec = unsafe { &mut *(&raw mut END_NOTE).cast::<[u8; crate::session_end::NOTE_LEN]>() };
+    crate::session_end::write_note(steps, rec);
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// The session end's note of the boot before, if any; it is cleared, so
+/// that a later reset (a crash) does not show it again.
+#[cfg(feature = "host-port")]
+pub fn take_end_note() -> Option<crate::session_end::EndSteps> {
+    // SAFETY: as in `put_end_note`. After a power-up the bytes are any
+    // bytes; the note's CRC tells.
+    let rec = unsafe { &mut *(&raw mut END_NOTE).cast::<[u8; crate::session_end::NOTE_LEN]>() };
+    let steps = crate::session_end::read_note(rec);
+    rec.fill(0);
+    steps
+}
+
 /// The hand-off of the restart that led to this boot, if any. Call
 /// [`clear`] once it is used.
 pub fn pending() -> Option<handoff::Read<'static>> {

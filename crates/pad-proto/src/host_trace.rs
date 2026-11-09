@@ -66,11 +66,35 @@ pub enum HostStepKind {
     /// answers there did not take the reset.
     #[n(5)]
     OldAddress,
+    /// The session end before a restart (2026-11-09), in the boot before
+    /// the restart: the USB command that went on the OUT endpoint. `value`
+    /// is its two bytes (`8005`). `failure` and `answer`: the device did
+    /// not take it (none: it took it).
+    #[n(6)]
+    EndCommand,
+    /// The session end: a reply to the command came. `value` is its first
+    /// two bytes (`8105`).
+    #[n(7)]
+    EndReply,
+    /// The session end: the port reset, then a read of the device
+    /// descriptor on address 0. `value` is the `idProduct` when the device
+    /// answered; else `failure` and the fields of a failed try.
+    #[n(8)]
+    EndReset,
 }
 
 impl HostStepKind {
-    pub const ALL: [HostStepKind; 6] =
-        [Self::Attach, Self::FirstRead, Self::Enumeration, Self::Enumerated, Self::Detach, Self::OldAddress];
+    pub const ALL: [HostStepKind; 9] = [
+        Self::Attach,
+        Self::FirstRead,
+        Self::Enumeration,
+        Self::Enumerated,
+        Self::Detach,
+        Self::OldAddress,
+        Self::EndCommand,
+        Self::EndReply,
+        Self::EndReset,
+    ];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -80,6 +104,9 @@ impl HostStepKind {
             Self::Enumerated => "enumerated",
             Self::Detach => "detach",
             Self::OldAddress => "old-address",
+            Self::EndCommand => "end-command",
+            Self::EndReply => "end-reply",
+            Self::EndReset => "end-reset",
         }
     }
 }
@@ -165,13 +192,14 @@ pub struct HostStep {
     #[n(0)]
     #[cbor(decode_with = "lenient")]
     pub kind: Option<HostStepKind>,
-    /// When, in ms since the boot.
+    /// When, in ms since the boot. A step of the session end: since the
+    /// boot before the restart.
     #[n(1)]
     pub time_ms: u32,
     /// The step's number: an attach, 1 if it got a resume before its
     /// reset (a warm attach), else 0; a failed try, the time from the
     /// try's start (after its reset) to the failure, in ms; an
-    /// enumeration, the `idProduct`.
+    /// enumeration, the `idProduct`; the session end, as its kind says.
     #[n(2)]
     pub value: Option<u16>,
     /// A failed try: its failure.

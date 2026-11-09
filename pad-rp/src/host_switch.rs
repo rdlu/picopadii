@@ -242,6 +242,13 @@ impl SwitchHost {
         }
     }
 
+    /// A Switch Pro device is attached (an 8BitDo receiver in its Switch
+    /// mode): the relay's restart ends its session first (2026-11-09,
+    /// `session_end.rs`).
+    pub fn in_switch_mode(&self) -> bool {
+        self.switch_device && self.attached
+    }
+
     /// What the host task does now (see `Host::next`).
     pub fn next(&mut self, now: u32) -> Option<Out> {
         // The Test page's buzz ends: the rumble from before goes back.

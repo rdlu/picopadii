@@ -106,9 +106,50 @@ impl Trace {
         self.reply.push(s);
     }
 
+    /// A step of the boot before the restart (the session end's,
+    /// 2026-11-09): the boot puts them first.
+    pub fn earlier(&mut self, s: HostStep) {
+        self.reply.push(s);
+    }
+
     /// The trace for the channel.
     pub fn reply(&self) -> &HostTrace {
         &self.reply
+    }
+}
+
+/// The session end's command `command` (two bytes) at `time_ms`: `None`
+/// the device took it, else why not and its last answer.
+pub fn end_command(
+    time_ms: u32,
+    command: u16,
+    refused: Option<(HostFailure, Option<HostAnswer>, Option<u8>)>,
+) -> HostStep {
+    let mut s = step(HostStepKind::EndCommand, time_ms, Some(command));
+    if let Some((failure, answer, bad_pid)) = refused {
+        s.failure = Some(failure);
+        s.answer = answer;
+        s.bad_pid = bad_pid;
+    }
+    s
+}
+
+/// The session end: the device's reply (its first two bytes) came.
+pub fn end_reply(time_ms: u32, reply: u16) -> HostStep {
+    step(HostStepKind::EndReply, time_ms, Some(reply))
+}
+
+/// The session end: the read after the port reset. `Ok`: the device
+/// answered, with its `idProduct` when the descriptor had it.
+pub fn end_reset(time_ms: u32, result: Result<Option<u16>, (HostFailure, Option<Fault>)>) -> HostStep {
+    match result {
+        Ok(pid) => step(HostStepKind::EndReset, time_ms, pid),
+        Err((failure, fault)) => {
+            let mut s = step(HostStepKind::EndReset, time_ms, None);
+            s.failure = Some(failure);
+            with_fault(&mut s, fault);
+            s
+        }
     }
 }
 

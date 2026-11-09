@@ -452,7 +452,7 @@ device since the boot, or the enumeration stopped before it.
 | Index | Field | Type | Meaning |
 |---|---|---|---|
 | 0 | `kind` | host-event-kind | What happened. |
-| 1 | `time_ms` | `u32` | When, in ms since the boot. |
+| 1 | `time_ms` | `u32` | When, in ms since the boot. The steps of the session end (`end-*`): since the boot before the restart. |
 | 2 | `vid` | `u16`, optional | The device's `idVendor`: on `enumerated`, and on `detach` after an enumeration. |
 | 3 | `pid` | `u16`, optional | The device's `idProduct`, as `vid`. |
 | 4 | `result` | host-send-result, optional | The result of a `send`. |
@@ -641,8 +641,8 @@ left out. A newer pad can add items at the end.
 | Index | Field | Type | Meaning |
 |---|---|---|---|
 | 0 | `kind` | host-step-kind | What the step is. |
-| 1 | `time_ms` | `u32` | When, in ms since the boot. |
-| 2 | `value` | `u16`, optional | An attach: 1 if it got a resume before its reset (a warm attach), else 0. A failed try: the time from the try's start (after its reset) to the failure, in ms. An enumeration: the `idProduct`. |
+| 1 | `time_ms` | `u32` | When, in ms since the boot. The steps of the session end (`end-*`): since the boot before the restart. |
+| 2 | `value` | `u16`, optional | An attach: 1 if it got a resume before its reset (a warm attach), else 0. A failed try: the time from the try's start (after its reset) to the failure, in ms. An enumeration: the `idProduct`. `end-command`: the command's two bytes (`8005`). `end-reply`: the reply's first two bytes (`8105`). `end-reset`: the `idProduct`, when the device answered. |
 | 3 | `failure` | host-failure, optional | A failed try: its failure. |
 | 4 | `addr` | `u8`, optional | The failed control transfer: the device address. |
 | 5 | `request` | `u8`, optional | Its `bRequest`: 6 `GET_DESCRIPTOR`, 5 `SET_ADDRESS`, 9 `SET_CONFIGURATION`. |
@@ -674,6 +674,9 @@ An open code. A code is never used again.
 | 3 | `enumerated` | The enumeration worked. |
 | 4 | `detach` | The device went away. |
 | 5 | `old-address` | A read of the device descriptor on address 1 (the last session's), once in a boot, after a failed first read of a warm attach with no answer to its SETUP. A device that answers there did not take the reset. |
+| 6 | `end-command` | The session end before a restart (2026-11-09), in the boot before it: the USB command on the OUT endpoint. `failure` and `answer`: the device did not take it. |
+| 7 | `end-reply` | The session end: the device's reply to the command came. |
+| 8 | `end-reset` | The session end: the port reset, then a read of the device descriptor on address 0. With `failure`: the read failed, as a failed first read. |
 
 ### Host stages
 

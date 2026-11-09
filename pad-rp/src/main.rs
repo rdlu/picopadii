@@ -55,6 +55,8 @@ mod profile;
 mod relay;
 mod restart;
 mod screen;
+#[cfg(feature = "host-port")]
+mod session_end;
 mod snapshot;
 mod stall;
 mod sticks;

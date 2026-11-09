@@ -20,6 +20,23 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The host port ends the Switch session before the relay's restart**
+  (owner: "let's try ending the session before the restart"; the relay
+  improvements round, G1 against G2 and G5). After the quiet channel,
+  when a `057e:2009` device is polled, the host task sends `80 05` (the
+  end of the USB-only mode that the handshake's `80 04` started;
+  dekuNukem `USB-HID-Notes.md`), looks 100 ms for its `81 05`, resets the
+  port and reads the device descriptor once on address 0 (300 ms). Then
+  the restart goes, at most 1 s after the quiet channel. A reset alone is
+  not the choice: G2's four retries were full resets with frames, and the
+  receiver NAKed after each. Subcommand `06` (HCI state) is not taken: it
+  can drop the Pro 3's radio link. `80 06` ("possibly resets?") is the
+  fallback, a compile-time constant (`session_end::END_COMMAND`). No
+  device-side detach exists without VBUS (USB 2.0 §7.1.7.3, §7.1.7.5).
+  The steps go to the next boot in the hand-off region and show first in
+  the attach trace (new step kinds 6 to 8). How sure: low that `80 05`
+  makes the receiver idle; the trace shows it.
+  ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
 - **The warm attach's resume drives K; an attach trace shows each
   failed try** (after the relay fixes round). The resume of the relay
   fixes drove SE0, not K: the TX program's side-set wins over `set

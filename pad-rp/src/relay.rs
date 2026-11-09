@@ -472,6 +472,69 @@ pub fn restart_wait(changed_ms: u64, last_request_ms: u64, now_ms: u64) -> u64 {
     quiet.min(latest).saturating_sub(now_ms)
 }
 
+/// The session end before the relay's restart (2026-11-09, design
+/// §10.3.3, "The session end"): the restart waits at most this long for
+/// the host task's end, after the quiet channel.
+pub const END_MAX_MS: u64 = 1000;
+
+/// The session end, as the config service sees it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EndState {
+    /// Not asked yet.
+    NotAsked,
+    /// Asked at this time (ms); the host task did not end yet.
+    Asked(u64),
+    /// The host task ended the session (or gave up on it).
+    Done,
+}
+
+/// What the relay's restart does now ([`restart_step`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RestartStep {
+    /// Wait this long (ms), then look again.
+    Wait(u64),
+    /// Ask the host task to end the session, then wait.
+    End,
+    /// Restart now.
+    Restart,
+}
+
+/// The order of the relay's restart (2026-11-09): first the quiet channel
+/// ([`restart_wait`]), then the session end when a session runs on the
+/// host port (`session`), then the restart. The restart waits at most
+/// [`END_MAX_MS`] for the end. With no session, no end.
+pub fn restart_step(changed_ms: u64, last_request_ms: u64, session: bool, end: EndState, now_ms: u64) -> RestartStep {
+    match end {
+        EndState::Done => RestartStep::Restart,
+        EndState::Asked(at) => match at.saturating_add(END_MAX_MS).saturating_sub(now_ms) {
+            0 => RestartStep::Restart,
+            ms => RestartStep::Wait(ms),
+        },
+        EndState::NotAsked => match restart_wait(changed_ms, last_request_ms, now_ms) {
+            0 if session => RestartStep::End,
+            0 => RestartStep::Restart,
+            ms => RestartStep::Wait(ms),
+        },
+    }
+}
+
+/// The relay's restart after a change of `added` ([`restart_for`]'s
+/// `next`), when the session end may have run: once the end is asked,
+/// the host task has stopped, so a change back still restarts, in this
+/// boot's mode (`running`, with its `back`).
+pub fn restart_after_change(
+    next: Option<(Mode, Option<Mode>)>,
+    end: EndState,
+    running: Mode,
+    back: Option<Mode>,
+) -> Option<(Mode, Option<Mode>)> {
+    match (next, end) {
+        (Some(r), _) => Some(r),
+        (None, EndState::NotAsked) => None,
+        (None, EndState::Asked(_) | EndState::Done) => Some((running, back)),
+    }
+}
+
 /// The `back` of a restart into `next` for another reason (the menu, the
 /// channel): kept while the relay goes on as a Switch Pro.
 pub fn carry_back(added: Added, running: Mode, back: Option<Mode>, next: Mode) -> Option<Mode> {
