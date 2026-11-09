@@ -80,6 +80,10 @@ impl MenuPage {
             | MenuPage::DefaultMode { .. }
             | MenuPage::Leds { .. }
             | MenuPage::Rumble { .. }
+            | MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest
             | MenuPage::About { .. } => false,
         }
     }
@@ -102,6 +106,10 @@ impl MenuPage {
             | MenuPage::DefaultMode { .. }
             | MenuPage::Leds { .. }
             | MenuPage::Rumble { .. }
+            | MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest
             | MenuPage::About { .. } => None,
         }
     }
@@ -123,6 +131,10 @@ impl MenuPage {
             | MenuPage::DefaultMode { .. }
             | MenuPage::Leds { .. }
             | MenuPage::Rumble { .. }
+            | MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest
             | MenuPage::About { .. } => self,
         }
     }
@@ -145,6 +157,10 @@ fn line_of(page: MenuPage) -> u8 {
         | MenuPage::DefaultMode { .. }
         | MenuPage::Leds { .. }
         | MenuPage::Rumble { .. }
+        | MenuPage::Controller { .. }
+        | MenuPage::ControllerMode { .. }
+        | MenuPage::ControllerDevice
+        | MenuPage::ControllerTest
         | MenuPage::About { .. } => Entry::Bootsel,
     };
     index_of(&MAINTENANCE, &entry)
@@ -191,6 +207,10 @@ impl Layer {
             | MenuPage::DefaultMode { .. }
             | MenuPage::Leds { .. }
             | MenuPage::Rumble { .. }
+            | MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest
             | MenuPage::About { .. } => {}
         }
         Outcome::default()

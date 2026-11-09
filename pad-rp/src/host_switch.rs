@@ -49,6 +49,36 @@ pub struct SwitchHost {
     relay_rumbles: u32,
     /// The calibration of this attach went to core 0.
     cal_given: bool,
+    /// The menu's Test page buzzes the controller until this time
+    /// (2026-11-08, step 2b); `None`: no buzz.
+    buzz_until: Option<u32>,
+}
+
+/// The menu's Test page: a short buzz on A (owner, 2026-11-08), at 60 of
+/// 100 on both actuators.
+pub const BUZZ: [u8; 8] = pad_identity::switch_pro::rumble_bytes(60, 60);
+pub const BUZZ_MS: u32 = 300;
+
+/// The host port as the screen shows it at one time ([`SwitchHost::view`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ScreenRead<'a> {
+    pub state: HostState,
+    /// The product string (ASCII, as read).
+    pub product: &'a [u8],
+    /// The battery: the high nibble of byte 2, 0 to 8.
+    pub battery: Option<u8>,
+    /// The full reports a second.
+    pub rate: u16,
+    /// The controller's firmware, major then minor.
+    pub firmware: Option<[u8; 2]>,
+    /// The last full report of a streaming controller: the buttons, the
+    /// calibrated sticks (-32767 to 32767), the latest gyro sample.
+    pub input: Option<(u32, [i16; 4], [i16; 3])>,
+}
+
+impl ScreenRead<'_> {
+    pub const NONE: ScreenRead<'static> =
+        ScreenRead { state: HostState::None, product: &[], battery: None, rate: 0, firmware: None, input: None };
 }
 
 impl Default for SwitchHost {
@@ -68,6 +98,7 @@ impl SwitchHost {
             relay_rumble: NEUTRAL_RUMBLE,
             relay_rumbles: 0,
             cal_given: false,
+            buzz_until: None,
         }
     }
 
@@ -90,10 +121,36 @@ impl SwitchHost {
         self.host = Some(h);
     }
 
-    /// The rumble for the controller: the channel's while it is not
-    /// neutral, else the relay's.
+    /// The rumble for the controller: the Test page's buzz, else the
+    /// channel's while it is not neutral, else the relay's.
     fn wanted_rumble(&self) -> [u8; 8] {
-        if self.rumble != NEUTRAL_RUMBLE { self.rumble } else { self.relay_rumble }
+        if self.buzz_until.is_some() {
+            BUZZ
+        } else if self.rumble != NEUTRAL_RUMBLE {
+            self.rumble
+        } else {
+            self.relay_rumble
+        }
+    }
+
+    /// The menu's Test page (2026-11-08): the controller buzzes for
+    /// [`BUZZ_MS`] from `now`, then the rumble goes back to what it was.
+    pub fn buzz(&mut self, now: u32) {
+        self.buzz_until = Some(now.wrapping_add(BUZZ_MS));
+        self.apply_rumble(now);
+    }
+
+    /// The Test page's buzz runs.
+    #[allow(dead_code, reason = "the host tests read it")]
+    pub const fn buzzing(&self) -> bool {
+        self.buzz_until.is_some()
+    }
+
+    fn apply_rumble(&mut self, now: u32) {
+        let r = self.wanted_rumble();
+        if let Some(h) = self.host.as_mut() {
+            h.set_rumble(r, now);
+        }
     }
 
     /// The host's rumble through the relay at `now` (core 0's last bytes).
@@ -140,13 +197,13 @@ impl SwitchHost {
     }
 
     /// The host port as the screen shows it, at `now`: the state, the
-    /// product, the battery (the high nibble of byte 2: 0 to 8) and the
-    /// rate.
-    pub fn view(&self, now: u32) -> (HostState, &[u8], Option<u8>, u16) {
+    /// product, the battery (the high nibble of byte 2: 0 to 8), the rate,
+    /// the firmware, and the last full report's input while it streams.
+    pub fn view(&self, now: u32) -> ScreenRead<'_> {
         if !self.attached {
-            return (HostState::None, &[], None, 0);
+            return ScreenRead::NONE;
         }
-        let Some(h) = self.host.as_ref() else { return (HostState::Device, &[], None, 0) };
+        let Some(h) = self.host.as_ref() else { return ScreenRead { state: HostState::Device, ..ScreenRead::NONE } };
         let state = match h.phase() {
             Phase::Streaming => HostState::Streaming,
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => HostState::Stopped,
@@ -162,7 +219,12 @@ impl SwitchHost {
         let l = h.learned();
         let product = l.product.get(..usize::from(l.product_len)).unwrap_or(&[]);
         let battery = h.last().map(|(f, _)| f.battery >> 4);
-        (state, product, battery, h.rate(now))
+        let input = match (state, h.last(), h.sticks()) {
+            (HostState::Streaming, Some((f, _)), Some(sticks)) => Some((f.buttons, sticks, f.latest().gyro)),
+            _ => None,
+        };
+        let firmware = l.info.map(|i| i.firmware);
+        ScreenRead { state, product, battery, rate: h.rate(now), firmware, input }
     }
 
     /// The device went away. Its record stays until the next enumeration.
@@ -175,6 +237,13 @@ impl SwitchHost {
 
     /// What the host task does now (see `Host::next`).
     pub fn next(&mut self, now: u32) -> Option<Out> {
+        // The Test page's buzz ends: the rumble from before goes back.
+        if let Some(t) = self.buzz_until
+            && now.wrapping_sub(t) < u32::MAX / 2
+        {
+            self.buzz_until = None;
+            self.apply_rumble(now);
+        }
         if !self.attached {
             return None;
         }

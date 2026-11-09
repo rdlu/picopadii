@@ -82,7 +82,7 @@ use crate::host_record::{
     TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
-use crate::{mode, relay, snapshot, stall};
+use crate::{host_view, mode, relay, snapshot, stall};
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -489,20 +489,28 @@ fn publish_view() {
     let added = relay::added();
     let fresh = relay::REPORT.get().is_some_and(|h| h.fresh(now).is_some());
     let view = switch(|s| {
-        let (state, product, battery, rate) = s.view(now);
-        snapshot::HostView {
-            state,
-            product: snapshot::Text::new(core::str::from_utf8(product).unwrap_or("")),
-            battery,
-            rate,
-            added,
-            relay: added == pad_config::Added::Relay && mode::active() == mode::Mode::SwitchPro,
-            fresh,
-        }
+        let r = s.view(now);
+        let mut v = snapshot::HostView::NONE.with_product(r.product);
+        v.state = r.state;
+        v.battery = r.battery;
+        v.rate = r.rate;
+        v.firmware = r.firmware;
+        v.added = added;
+        v.relay = added == pad_config::Added::Relay && mode::active() == mode::Mode::SwitchPro;
+        v.fresh = fresh;
+        v.live = r.input.map(|(buttons, sticks, gyro)| host_view::live_of(buttons, sticks, gyro));
+        v
     });
     if snapshot::read().host != view {
         snapshot::publish(|s| s.host = view);
     }
+}
+
+/// The menu's Test page (core 1's config service, 2026-11-08): a short
+/// buzz of the controller ([`SwitchHost::buzz`]). Nothing without a
+/// streaming controller.
+pub fn buzz() {
+    switch(|s| s.buzz(now_ms()));
 }
 
 /// A detach: the relay has no report and no calibration (core 0 then

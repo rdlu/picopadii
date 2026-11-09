@@ -159,12 +159,12 @@ fn only_the_streams_full_reports_go_to_the_relay() {
     let mut s = SwitchHost::new();
     s.enumerated(0x057E, 0x2009, 0);
     assert!(!s.input(&r64(&FULL), 10), "not streaming");
-    assert_eq!(s.view(10).0, HostState::Linking);
+    assert_eq!(s.view(10).state, HostState::Linking);
     let mut s = SwitchHost::new();
     s.enumerated(0x2DC8, 0x3106, 0);
     assert!(!s.input(&r64(&FULL), 10), "not a Switch Pro device");
-    assert_eq!(s.view(10).0, HostState::Device);
-    assert_eq!(SwitchHost::new().view(0).0, HostState::None);
+    assert_eq!(s.view(10).state, HostState::Device);
+    assert_eq!(SwitchHost::new().view(0).state, HostState::None);
 }
 
 /// The host's rumble through the relay: a change counts; the channel's

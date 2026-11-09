@@ -1,0 +1,264 @@
+//! The added controller for the user (M6 part 3 step 2b, owner
+//! 2026-11-08; design §6.8.9): the sidebar mark from the host view, the
+//! banners, the live view's mapping, the Test page's buzz and the menu's
+//! Controller entry.
+
+#![cfg(feature = "host-port")]
+
+use pad_config::Added;
+use pad_identity::switch_pro::button;
+use pad_rp_host_tests::board::{MODEL, keys};
+use pad_rp_host_tests::config::Config;
+use pad_rp_host_tests::host_switch::{BUZZ_MS, SwitchHost};
+use pad_rp_host_tests::host_view::*;
+use pad_rp_host_tests::layer::*;
+use pad_rp_host_tests::menu::*;
+use pad_rp_host_tests::mode::Mode;
+use pad_rp_host_tests::relay::HostState;
+use pad_rp_host_tests::zen::Calm;
+use pad_screen::{HostKind, HostMark};
+
+fn view(state: HostState, added: Added, relay: bool, battery: Option<u8>) -> HostView {
+    let mut v = HostView::NONE.with_product(b"Pro Controller");
+    v.state = state;
+    v.added = added;
+    v.relay = relay;
+    v.battery = battery;
+    v
+}
+
+fn lit(kind: HostKind, battery: Option<u8>) -> Option<HostMark> {
+    Some(HostMark { kind, battery, lit: true })
+}
+
+/// The owner's table (2026-11-08): each state and setting to its mark.
+#[test]
+fn the_mark_of_each_state() {
+    let v = |s, a, r, b| mark(&view(s, a, r, b), 0);
+    assert_eq!(v(HostState::None, Added::Relay, false, None), None, "no device: nothing");
+    assert_eq!(v(HostState::Device, Added::Off, false, None), lit(HostKind::Usb, None));
+    assert_eq!(v(HostState::Streaming, Added::Off, false, Some(8)), lit(HostKind::Ready, Some(4)));
+    assert_eq!(v(HostState::Streaming, Added::Merge, false, Some(6)), lit(HostKind::Merge, Some(3)));
+    assert_eq!(v(HostState::Streaming, Added::Relay, true, Some(3)), lit(HostKind::Relay, Some(1)), "charging");
+    assert_eq!(
+        v(HostState::Streaming, Added::Relay, false, None),
+        lit(HostKind::Ready, None),
+        "relay set, but this boot is not a Switch Pro boot"
+    );
+    assert_eq!(v(HostState::Stopped, Added::Merge, false, Some(8)), lit(HostKind::Stopped, None));
+    // Linking blinks: lit, then dark, each BLINK_MS.
+    let linking = view(HostState::Linking, Added::Merge, false, None);
+    assert_eq!(mark(&linking, 0), lit(HostKind::Merge, None));
+    assert_eq!(mark(&linking, BLINK_MS - 1).map(|m| m.lit), Some(true));
+    assert_eq!(mark(&linking, BLINK_MS).map(|m| m.lit), Some(false));
+    assert_eq!(mark(&linking, 2 * BLINK_MS).map(|m| m.lit), Some(true));
+    // The default build's view: no mark.
+    assert_eq!(mark(&HostView::NONE, 0), None);
+}
+
+#[test]
+fn the_battery_and_the_texts() {
+    let cells: Vec<u8> = (0..=9).map(battery_cells).collect();
+    assert_eq!(cells, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    assert_eq!(battery_text(Some(8)), "Full");
+    assert_eq!(battery_text(Some(6)), "Medium");
+    assert_eq!(battery_text(Some(4)), "Low");
+    assert_eq!(battery_text(Some(2)), "Critical");
+    assert_eq!(battery_text(Some(0)), "Empty");
+    assert_eq!(battery_text(Some(5)), "Charging");
+    assert_eq!(battery_text(None), "-");
+    assert_eq!(firmware_text(Some([3, 72])).as_str(), "3.72");
+    assert_eq!(firmware_text(Some([4, 5])).as_str(), "4.05");
+    assert_eq!(firmware_text(None).as_str(), "-");
+    assert_eq!(report_rate_text(83).as_str(), "83/s");
+    assert_eq!(report_rate_text(u16::MAX).as_str(), "65535/s");
+}
+
+/// The product string: printable ASCII, other bytes as `?`, cut at 32,
+/// the trailing spaces off.
+#[test]
+fn the_product_string() {
+    assert_eq!(HostView::NONE.product(), "");
+    assert_eq!(HostView::NONE.with_product(b"Pro\x01Pad  ").product(), "Pro?Pad");
+    let long = [b'x'; 40];
+    assert_eq!(HostView::NONE.with_product(&long).product().len(), PRODUCT_LEN);
+}
+
+/// The banners: the relay first, then the link and the loss.
+#[test]
+fn the_banners() {
+    let none = HostView::NONE;
+    let linking = view(HostState::Linking, Added::Off, false, None);
+    let streaming = view(HostState::Streaming, Added::Off, false, Some(8));
+    let relay = view(HostState::Streaming, Added::Relay, true, Some(8));
+    assert_eq!(banner(&none, &linking), None);
+    assert_eq!(banner(&linking, &streaming), Some(HostBanner::Linked));
+    assert_eq!(banner(&streaming, &streaming), None);
+    assert_eq!(banner(&streaming, &none), Some(HostBanner::Lost));
+    assert_eq!(banner(&streaming, &relay), Some(HostBanner::RelayOn));
+    assert_eq!(banner(&relay, &streaming), Some(HostBanner::RelayOff));
+    assert_eq!(banner(&none, &relay), Some(HostBanner::RelayOn), "a relay boot: the relay first");
+    // The texts.
+    assert_eq!(HostBanner::Linked.text("Pro Controller"), ("Pro Controller", "linked"));
+    assert_eq!(HostBanner::Linked.text(""), ("Controller", "linked"));
+    assert_eq!(HostBanner::Lost.text("x"), ("Controller", "lost"));
+    assert_eq!(HostBanner::RelayOn.text("x"), ("Relay", "on"));
+    assert_eq!(HostBanner::RelayOff.text("x"), ("Relay", "off"));
+}
+
+/// The screen's banner: it shows for its time from the change, and a new
+/// change shows over it.
+#[test]
+fn a_banner_shows_for_its_time() {
+    let mut b = Banners::new(1000);
+    let linking = view(HostState::Linking, Added::Off, false, None);
+    let streaming = view(HostState::Streaming, Added::Off, false, Some(8));
+    assert_eq!(b.frame(&linking, 0), None);
+    assert_eq!(b.frame(&streaming, 100), Some(HostBanner::Linked));
+    assert_eq!(b.frame(&streaming, 1099), Some(HostBanner::Linked));
+    assert_eq!(b.frame(&streaming, 1100), None);
+    assert_eq!(b.frame(&streaming, 1200), None, "no change, no banner");
+    assert_eq!(b.frame(&linking, 1300), Some(HostBanner::Lost));
+    assert_eq!(b.frame(&streaming, 1400), Some(HostBanner::Linked), "the new one over it");
+}
+
+/// The live view: the buttons in the row's order, the sticks to i8, the
+/// gyro's size.
+#[test]
+fn the_live_view() {
+    let l = live_of(button::ZL | button::A | button::ZR, [32767, -32767, 0, 255], [0, 0, 0]);
+    assert_eq!(l.buttons, 1 | 1 << 15 | 1 << 17);
+    assert_eq!(l.sticks, [127, -128, 0, 0]);
+    assert_eq!(l.gyro, 0);
+    assert_eq!(live_of(0, [0; 4], [128, -128, 256]).gyro, 4);
+    assert_eq!(live_of(0, [0; 4], [i16::MIN, i16::MIN, i16::MIN]).gyro, 255, "at most 255");
+    assert_eq!(usize::from(ROW_LEN), ROW.len());
+    // Every button once.
+    let all = ROW.iter().fold(0, |a, b| a | b);
+    assert_eq!(all.count_ones(), 18);
+    assert_eq!(live_of(all, [0; 4], [0; 3]).buttons, (1 << 18) - 1);
+}
+
+/// The Test page's buzz (2026-11-08): it runs for `BUZZ_MS`, then ends
+/// at the next step; the time wraps.
+#[test]
+fn the_buzz_ends() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    s.buzz(100);
+    assert!(s.buzzing());
+    s.next(100 + BUZZ_MS - 1);
+    assert!(s.buzzing(), "not yet");
+    s.next(100 + BUZZ_MS);
+    assert!(!s.buzzing());
+    let start = u32::MAX - 10;
+    s.buzz(start);
+    s.next(start.wrapping_add(BUZZ_MS - 1));
+    assert!(s.buzzing(), "across the wrap");
+    s.next(start.wrapping_add(BUZZ_MS));
+    assert!(!s.buzzing());
+}
+
+const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
+
+fn ctx() -> Ctx<'static> {
+    Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 1, zen: Calm::Normal, about_last: u8::MAX }
+}
+
+fn press(l: &mut Layer, cfg: &mut Config, k: pad_boards::KeyId) -> Outcome {
+    l.press(k, cfg, &ctx())
+}
+
+/// The menu on the Controller submenu (the factory config: `added` off).
+fn controller() -> (Layer, Config) {
+    let mut l = Layer::new();
+    let mut cfg = Config::factory(&MODEL);
+    l.open(Open::Menu, 0);
+    while l.menu.entry(&MODEL) != Entry::Controller {
+        press(&mut l, &mut cfg, keys::DOWN);
+    }
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Controller { at: 0 });
+    (l, cfg)
+}
+
+/// After Rumble (owner, 2026-11-08), in a build with the host port.
+#[test]
+fn the_entry_is_after_rumble() {
+    let list = entries(&MODEL);
+    let at = list.iter().position(|e| *e == Entry::Controller).expect("the host-port build has it");
+    assert_eq!(list[at - 1], Entry::Rumble);
+}
+
+/// Mode: one edit of `added`, the unsaved mark, back on the submenu; the
+/// same value again changes nothing.
+#[test]
+fn the_mode_row_edits_added_once() {
+    let (mut l, mut cfg) = controller();
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::ControllerMode { at: 0 }, "on the value now: off");
+    // Down twice: Relay; confirm.
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, keys::DOWN);
+    let before = cfg.generation();
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { changed: true, ..Outcome::default() });
+    assert_eq!(cfg.global.added, Added::Relay);
+    assert_eq!(cfg.generation(), before.wrapping_add(1), "one edit");
+    assert!(cfg.unsaved());
+    assert_eq!(l.menu.page, MenuPage::Controller { at: 0 });
+    // Again: the page opens on Relay; confirm changes nothing.
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(l.menu.page, MenuPage::ControllerMode { at: 2 });
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    assert_eq!(cfg.generation(), before.wrapping_add(1));
+    // Off from the menu: the relay stops; the setting is the flash's again.
+    press(&mut l, &mut cfg, OK);
+    press(&mut l, &mut cfg, keys::DOWN);
+    assert!(press(&mut l, &mut cfg, OK).changed);
+    assert_eq!(cfg.global.added, Added::Off);
+    assert!(!cfg.unsaved());
+    // Back on the page: no change.
+    press(&mut l, &mut cfg, OK);
+    press(&mut l, &mut cfg, keys::DOWN);
+    assert_eq!(press(&mut l, &mut cfg, BACK), Outcome::default());
+    assert_eq!(cfg.global.added, Added::Off);
+}
+
+/// Test: A (or Start) buzzes; the page stays open with no key. Device:
+/// read-only, stays open too.
+#[test]
+fn the_test_page_buzzes() {
+    let (mut l, mut cfg) = controller();
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(l.menu.page, MenuPage::ControllerTest);
+    for k in [OK, keys::B1] {
+        assert_eq!(press(&mut l, &mut cfg, k), Outcome { buzz: true, ..Outcome::default() }, "{k:?}");
+    }
+    assert!(!cfg.unsaved());
+    assert_eq!(l.deadline(), None, "a live page");
+    assert_eq!(press(&mut l, &mut cfg, BACK), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Controller { at: 2 });
+    assert!(l.deadline().is_some());
+    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(l.menu.page, MenuPage::ControllerDevice);
+    assert_eq!(l.deadline(), None);
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome::default());
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.menu.page, MenuPage::Controller { at: 1 });
+    // Back on the submenu: the list, on the entry.
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Controller));
+}
+
+/// L1/R1 do nothing on the submenu's pages.
+#[test]
+fn no_group_keys_in_the_submenu() {
+    let (mut l, mut cfg) = controller();
+    for k in [keys::L1, keys::R1] {
+        assert_eq!(press(&mut l, &mut cfg, k), Outcome::default());
+        assert_eq!(l.menu.page, MenuPage::Controller { at: 0 });
+    }
+}

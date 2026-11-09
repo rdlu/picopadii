@@ -24,6 +24,8 @@ run = [
   # The host tests have the xsm3 feature on (the channel's secrets);
   # the default firmware's channel answers 500 for them.
   "cargo test -q -p pad-rp-host-tests --no-default-features --test secret",
+  # The menu of the default build: no Controller entry (2026-11-08).
+  "cargo test -q -p pad-rp-host-tests --no-default-features --test menu_no_port",
   # pad-config, pad-proto and pad-lights are not all in the firmware yet:
   # build them for the RP2040 here, so they stay no_std and no alloc.
   "cargo build -q -p pad-config -p pad-proto -p pad-lights --target thumbv6m-none-eabi",

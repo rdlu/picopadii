@@ -64,6 +64,7 @@
 //! columns of each page go out, a page in one transfer (a whole page
 //! takes about 3 ms at 400 kHz; a key press changes a few columns).
 
+mod controller;
 pub mod game;
 
 use crate::config_service::{self, LayerView};
@@ -75,7 +76,7 @@ use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
 use crate::suspend::{Sign, SuspendView};
 use crate::zen::{self, Calm, Panel};
-use crate::{about, board, build_info, mode, snapshot, storage, usb, wake};
+use crate::{about, board, build_info, host_view, mode, snapshot, storage, usb, wake};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -89,8 +90,8 @@ use pad_core::crash::Record;
 use pad_core::{Buttons, Dpad};
 use pad_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
-    MOON_BAR, PAD, PAD_BAR, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN,
-    SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
+    MOON_BAR, PAD, PAD_BAR, PAD_LINK, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD,
+    SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
 };
 use pad_screen::{
     FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
@@ -385,7 +386,9 @@ struct Main {
     /// The game screen, the zen logo and the splash (design §6.8.8).
     game: game::Game,
     /// A message that came during the splash: it shows after it.
-    banner_hold: game_view::BannerHold<layer::Message>,
+    banner_hold: game_view::BannerHold<controller::Shown>,
+    /// The host port's banners (design §6.8.9).
+    host_banners: host_view::Banners,
 }
 
 impl Main {
@@ -398,6 +401,7 @@ impl Main {
             placed: None,
             game: game::Game::new(game::Game::source(slot)),
             banner_hold: game_view::BannerHold::new(u64::from(layer::MESSAGE_MS)),
+            host_banners: host_view::Banners::new(u64::from(layer::MESSAGE_MS)),
         }
     }
 
@@ -479,7 +483,9 @@ impl Main {
         let theme = self.screen.theme;
         // The wake sign goes over any other message. A banner waits while
         // the splash shows (below).
-        let banner = lv.banner.at(game_ms);
+        // The host port's banner (design §6.8.9) after a layer's message.
+        let host_banner = self.host_banners.frame(&s.host, game_ms);
+        let banner = lv.banner.at(game_ms).map(controller::Shown::Layer).or(host_banner.map(controller::Shown::Host));
         if Panel::dark(zen::shown(), lv.page.is_some(), sign.is_some() || banner.is_some()) {
             return true;
         }
@@ -499,7 +505,11 @@ impl Main {
             pressed: key_mask(model, pins),
             turbo: key_mask(model, s.turbo),
             history: &self.history,
+            host: host_view::mark(&s.host, game_ms),
         };
+        // The relay screen replaces the main and the game screens while
+        // the relay runs (design §6.8.9).
+        let relay = s.host.relay;
         // The game slot has no name (control channel §8.10).
         let game_name = match source {
             Source::Game => game::GAME_NAME,
@@ -512,7 +522,7 @@ impl Main {
         // await. If the data changed between them, the whole screen.
         let mut game_shown = false;
         let mut splash_shown = false;
-        let game_drawn = lv.page.is_none() && zen::shown() == Calm::Normal && {
+        let game_drawn = lv.page.is_none() && zen::shown() == Calm::Normal && !relay && {
             if splash && self.game.draw(fb, source, &game::Look::Splash, &theme, self.mode) {
                 splash_shown = true;
                 true
@@ -561,6 +571,10 @@ impl Main {
             // The splash at a profile switch, or a game profile's game
             // screen: drawn above.
             None if game_drawn => {}
+            None if relay => {
+                OLED.at(oled::BODY, 1);
+                controller::draw_relay(&self.screen, fb, &s.host, unsaved);
+            }
             None => {
                 // In two parts, with the other tasks between them.
                 OLED.at(oled::BODY, 0);
@@ -578,7 +592,7 @@ impl Main {
             }
             Some(Page::Menu) => {
                 OLED.at(oled::MENU, 0);
-                self.draw_menu(fb, &lv, unsaved, s.config.led_brightness)
+                self.draw_menu(fb, &lv, &s.host, unsaved, s.config.led_brightness)
             }
             Some(Page::Prompt { slot, from_menu }) => {
                 OLED.at(oled::PROMPT, 0);
@@ -596,19 +610,22 @@ impl Main {
         }
         // No banner over the splash: one that comes during it shows after it.
         let held = self.banner_hold.frame(game_ms, splash_shown, banner);
-        if let Some(m) = sign.map(layer::Message::Wake).or(held) {
+        if let Some(m) = sign.map(|w| controller::Shown::Layer(layer::Message::Wake(w))).or(held) {
             OLED.at(oled::BANNER, 0);
-            let (title, value) = m.text();
-            // The dim warning before a brightness below 20 % (owner,
-            // 2026-10-29), not in zen.
-            let mark = m.warns(zen::shown()).then_some(&WARN_BAR);
-            let _ = pad_screen::draw_banner_marked(fb, &theme, title, &value, mark);
+            m.draw(fb, &theme, &s.host, zen::shown());
         }
         false
     }
 
     /// The menu's page: the list, or an entry's page.
-    fn draw_menu(&self, fb: &mut FrameBuffer, lv: &LayerView, unsaved: bool, brightness: u8) {
+    fn draw_menu(
+        &self,
+        fb: &mut FrameBuffer,
+        lv: &LayerView,
+        host: &host_view::HostView,
+        unsaved: bool,
+        brightness: u8,
+    ) {
         let theme = &self.screen.theme;
         let theme_name = |at: u8| themes::THEMES.get(usize::from(at)).map_or("", |t| t.short);
         let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
@@ -644,6 +661,7 @@ impl Main {
                 Entry::DefaultMode => (&PAD, lv.default_mode.name()),
                 Entry::Leds => (&SUN, led.as_str()),
                 Entry::Rumble => (&RUMBLE, menu::rumble_value(lv.rumble)),
+                Entry::Controller => (&PAD_LINK, host_view::mode_label(host.added)),
                 Entry::Zen => (&MOON, menu::zen_label(zen::wanted())),
                 Entry::Save => (&SAVE, ""),
                 Entry::FactoryReset => (&WARN, ""),
@@ -853,6 +871,10 @@ impl Main {
                 let back = [Part::Text("Back to leave")];
                 pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
             }
+            MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest => controller::draw_page(fb, theme, lv.menu.page, host, unsaved),
             MenuPage::About { top } => Self::draw_about(fb, theme, title(&INFO_BAR, "About"), lv, self.mode, top),
         };
         // pad-screen's tests check that every page fits in every theme.

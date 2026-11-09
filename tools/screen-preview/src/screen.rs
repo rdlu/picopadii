@@ -123,6 +123,7 @@ fn view_base(history: &History) -> View<'_> {
         pressed: 0,
         turbo: 0,
         history,
+        host: None,
     }
 }
 
@@ -352,6 +353,24 @@ pub fn draw_menu<D: Canvas>(
     unsaved: bool,
     layers: bool,
 ) -> Result<(), D::Error> {
+    let items = menu_items(theme, layers, false);
+    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
+    assert!(fits, "{}: the menu list does not fit", theme.id);
+    Ok(())
+}
+
+/// The list of a build with the host port (2026-11-08): the Controller
+/// entry after Rumble, the cursor on it.
+pub fn draw_menu_controller<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let items = menu_items(theme, false, true);
+    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", false, &items, 7, 4)?;
+    assert!(fits, "{}: the menu list does not fit", theme.id);
+    Ok(())
+}
+
+/// The menu's lines: the layers on a model with no Fn key, the Controller
+/// entry in a build with the host port.
+fn menu_items(theme: Theme, layers: bool, controller: bool) -> Vec<Item<'static>> {
     let mut items = Vec::new();
     if layers {
         items.extend([
@@ -368,6 +387,11 @@ pub fn draw_menu<D: Canvas>(
         Item { icon: &BOLT, label: "Turbo", value: "10/s" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
         Item { icon: &pad_screen::icons::RUMBLE, label: "Rumble", value: "Blink off" },
+    ]);
+    if controller {
+        items.push(Item { icon: &pad_screen::icons::PAD_LINK, label: "Controller", value: "Relay" });
+    }
+    items.extend([
         Item { icon: &MOON, label: "Zen", value: "Normal" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
@@ -375,9 +399,7 @@ pub fn draw_menu<D: Canvas>(
         Item { icon: &pad_screen::icons::INFO, label: "About", value: "" },
         Item { icon: &pad_screen::icons::WRENCH, label: "Maintenance", value: "" },
     ]);
-    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
-    assert!(fits, "{}: the menu list does not fit", theme.id);
-    Ok(())
+    items
 }
 
 /// The Theme page (round 11): the page in `theme` (the chosen theme with

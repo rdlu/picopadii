@@ -1,0 +1,124 @@
+//! Core 1: the added controller on the OLED (M6 part 3 step 2b, owner
+//! 2026-11-08; design §6.8.9): the relay screen and the menu's Controller
+//! pages, from the snapshot's [`HostView`]. The sidebar mark and the
+//! banners come from `host_view.rs` (pure); the drawing is pad-screen's.
+
+use crate::host_view::{self, HostBanner, HostView, MODES, ROW_LEN};
+use crate::layer::Message;
+use crate::menu::{self, CONTROLLER, ControllerLine, MenuPage};
+use crate::zen::Calm;
+use core::convert::Infallible;
+use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR, WARN_BAR};
+use pad_screen::menu::controller::{BATTERY, FIRMWARE, PRODUCT, RATE_LABEL, STATE};
+use pad_screen::{FrameBuffer, InfoRow, Item, MainScreen, Part, RelayView, Row, Theme, Title};
+
+/// A banner on the screen: a layer's message, or the host port's. A
+/// layer's message comes first: it answers a key the user just pressed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shown {
+    Layer(Message),
+    Host(HostBanner),
+}
+
+impl Shown {
+    /// Draws the banner; a host's banner names the product of `host`, cut
+    /// to fit.
+    pub(super) fn draw(self, fb: &mut FrameBuffer, theme: &Theme, host: &HostView, calm: Calm) {
+        match self {
+            Shown::Layer(m) => {
+                let (title, value) = m.text();
+                // The dim warning before a brightness below 20 % (owner,
+                // 2026-10-29), not in zen.
+                let mark = m.warns(calm).then_some(&WARN_BAR);
+                let _ = pad_screen::draw_banner_marked(fb, theme, title, &value, mark);
+            }
+            Shown::Host(b) => {
+                let (title, value) = b.text(host.product());
+                let title = pad_screen::banner_title(theme, title);
+                let _ = pad_screen::draw_banner_marked(fb, theme, title, value, Some(&PAD_LINK_BAR));
+            }
+        }
+    }
+}
+
+/// The relay screen of `host` on `screen`'s layout.
+pub(super) fn draw_relay(screen: &MainScreen, fb: &mut FrameBuffer, host: &HostView, unsaved: bool) {
+    let rate = host_view::report_rate_text(host.rate);
+    let view = RelayView {
+        product: host.product(),
+        battery: host.battery.map(host_view::battery_cells),
+        rate: &rate,
+        live: host.live,
+        count: ROW_LEN,
+        unsaved,
+    };
+    // pad-screen's tests check that it fits in every theme.
+    let _ = screen.draw_relay(fb, &view);
+}
+
+/// A page of the Controller submenu; `false` for another page.
+pub(super) fn draw_page(
+    fb: &mut FrameBuffer,
+    theme: &Theme,
+    page: MenuPage,
+    host: &HostView,
+    unsaved: bool,
+) -> Result<bool, Infallible> {
+    let title = |text: &'static str| Title::new(Some(&PAD_LINK_BAR), text, unsaved);
+    match page {
+        MenuPage::Controller { at } => {
+            let items = CONTROLLER.map(|l| {
+                let (icon, value) = match l {
+                    ControllerLine::Mode => (&PAD_LINK, host_view::mode_label(host.added)),
+                    ControllerLine::Device => (&INFO, host_view::state_text(host.state)),
+                    ControllerLine::Test => (&DPAD, ""),
+                };
+                Item { icon, label: l.label(), value }
+            });
+            pad_screen::draw_titled_menu_list(fb, theme, title("Controller"), &items, usize::from(at), 0)
+        }
+        MenuPage::ControllerMode { at } => {
+            // Merge is stored and does nothing yet (2026-11-08).
+            let rows = MODES.map(|a| Row {
+                text: host_view::mode_label(a),
+                font: None,
+                tag: if a == pad_config::Added::Merge { "later" } else { "" },
+                checked: a == host.added,
+            });
+            let note = [Part::Text(menu::MODE_NOTE)];
+            pad_screen::draw_list_page(fb, theme, title(ControllerLine::Mode.label()), &rows, usize::from(at), 0, &note)
+        }
+        MenuPage::ControllerDevice => {
+            let (firmware, rate) = (host_view::firmware_text(host.firmware), host_view::report_rate_text(host.rate));
+            let product = if host.product().is_empty() { "-" } else { host.product() };
+            let rows = [
+                InfoRow { label: PRODUCT, value: product },
+                InfoRow { label: STATE, value: host_view::state_text(host.state) },
+                InfoRow { label: BATTERY, value: host_view::battery_text(host.battery) },
+                InfoRow { label: FIRMWARE, value: &firmware },
+                InfoRow { label: RATE_LABEL, value: &rate },
+            ];
+            pad_screen::draw_info_page(fb, theme, title(ControllerLine::Device.label()), &rows, &[])
+        }
+        MenuPage::ControllerTest => {
+            let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
+            let t = title(ControllerLine::Test.label());
+            pad_screen::draw_test_page(fb, theme, t, ROW_LEN, host.live.as_ref(), &footer)
+        }
+        MenuPage::List
+        | MenuPage::Profiles { .. }
+        | MenuPage::InputMode { .. }
+        | MenuPage::Socd { .. }
+        | MenuPage::Dpad { .. }
+        | MenuPage::Turbo { .. }
+        | MenuPage::Theme { .. }
+        | MenuPage::Zen { .. }
+        | MenuPage::DefaultMode { .. }
+        | MenuPage::Leds { .. }
+        | MenuPage::Rumble { .. }
+        | MenuPage::Maintenance { .. }
+        | MenuPage::FactoryReset { .. }
+        | MenuPage::Bootsel { .. }
+        | MenuPage::About { .. } => Ok(false),
+    }
+}

@@ -37,6 +37,7 @@ mod host_port;
 mod host_record;
 #[cfg(feature = "host-port")]
 mod host_switch;
+mod host_view;
 mod image_sector;
 mod images;
 mod layer;

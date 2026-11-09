@@ -130,47 +130,14 @@ pub struct Snapshot {
     pub turbo: u64,
     /// The active config.
     pub config: ConfigView,
-    /// The host port (the host-port build; core 1's host task writes it
-    /// when it changes, 2026-11-08).
-    #[cfg_attr(
-        not(feature = "host-port"),
-        allow(dead_code, reason = "the default build has no host port; the screen reads it in step 2b")
-    )]
+    /// The host port (core 1's host task writes it when it changes,
+    /// 2026-11-08; the screen's mark, banners, relay screen and
+    /// Controller pages read it). The default build keeps
+    /// [`HostView::NONE`].
     pub host: HostView,
 }
 
-/// The host port for the screen (M6 part 3 step 2a, for step 2b's sidebar
-/// mark, banners and relay screen). The default build keeps
-/// [`HostView::NONE`].
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "the screen reads it in step 2b")]
-pub struct HostView {
-    pub state: crate::relay::HostState,
-    /// The device's product string (ASCII, as the Switch host reads it).
-    pub product: Text<32>,
-    /// The controller's battery: 0 (empty) to 8 (full).
-    pub battery: Option<u8>,
-    /// The controller's full reports a second.
-    pub rate: u16,
-    /// The global `added`.
-    pub added: pad_config::Added,
-    /// The relay runs: `added` is relay and the pad is a Switch Pro.
-    pub relay: bool,
-    /// The relay has a fresh report (else it sends neutral reports).
-    pub fresh: bool,
-}
-
-impl HostView {
-    pub const NONE: Self = Self {
-        state: crate::relay::HostState::None,
-        product: Text::EMPTY,
-        battery: None,
-        rate: 0,
-        added: pad_config::Added::Off,
-        relay: false,
-        fresh: false,
-    };
-}
+pub use crate::host_view::HostView;
 
 impl Snapshot {
     /// The input loop's part, each pass: `held` the buttons and the D-pad

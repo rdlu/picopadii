@@ -491,6 +491,12 @@ impl State {
         if let Some(z) = out.zen {
             zen::request(z);
         }
+        // The Controller Test page's buzz (2026-11-08): the host task's
+        // state, on this core. A build with no host port has no such page.
+        #[cfg(feature = "host-port")]
+        if out.buzz {
+            crate::host_port::buzz();
+        }
         if let Some(m) = out.message {
             self.show(m);
         }

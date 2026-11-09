@@ -481,6 +481,9 @@ pub struct Outcome {
     /// Set the zen state (round 15: the menu's Zen page, the ZEN key):
     /// core 0 applies it; it shows once the layer is closed.
     pub zen: Option<Calm>,
+    /// Buzz the added controller (the menu's Controller Test page, owner
+    /// 2026-11-08): the host task's `SwitchHost::buzz`, on core 1.
+    pub buzz: bool,
 }
 
 /// What the layer needs besides the config.
@@ -607,9 +610,11 @@ impl Layer {
 
     /// When the layer closes by itself if no key comes: `None` while
     /// closed, while Start is held on a hold page (BOOTSEL, the factory
-    /// reset), or on the About page (it stays open until Back).
+    /// reset), or on the About page and the Controller's live pages (they
+    /// stay open until Back).
     pub fn deadline(&self) -> Option<u64> {
-        (self.is_open() && !self.holding() && !self.on_about()).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
+        let stays = self.holding() || self.on_about() || self.on_live_page();
+        (self.is_open() && !stays).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))
     }
 
     /// Closes the layer [`IDLE_CLOSE_MS`] after the last key, as Home

@@ -45,12 +45,16 @@
 //! its effect list (`<theme>-menu-list-rumble`). The shipping themes need no
 //! downloads; the preview-only ones read their BDF fonts (made by
 //! `tools/screen-preview/fetch-fonts.sh`) at run time and are skipped
-//! without them.
+//! without them. 2026-11-08 (M6 part 3 step 2b): the added controller,
+//! `overview-host-mark.png` (the sidebar mark in each state, the
+//! banner), `overview-relay.png` (the relay screen) and
+//! `overview-controller.png` (the menu's Controller pages).
 
 // The firmware's About data: its libraries and thanks.
 #[path = "../../../pad-rp/src/about.rs"]
 #[allow(dead_code, reason = "the preview shows the lists, not the uptime or the UID")]
 mod about;
+mod controller;
 mod image;
 mod screen;
 
@@ -595,7 +599,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
     // M4 part F: the first model with pill keys.
     let (board, c16_s) = find_model("c16-s").ok_or("no C16-S model")?;
     let mut written = vec![model_overview(&out, board, c16_s)?];
+    // M6 part 3 step 2b: the added controller.
+    let [host_mark, relay, controller] = controller::tiles(&out)?;
     for (tiles, name) in [
+        host_mark,
+        relay,
+        controller,
         (ships, "overview.png"),
         (icons, "overview-icons.png"),
         (preview, "overview-preview-only.png"),

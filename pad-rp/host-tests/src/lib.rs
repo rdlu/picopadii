@@ -23,6 +23,8 @@ pub mod handoff;
 pub mod host_record;
 #[path = "../../src/host_switch.rs"]
 pub mod host_switch;
+#[path = "../../src/host_view.rs"]
+pub mod host_view;
 #[path = "../../src/image_sector.rs"]
 pub mod image_sector;
 #[path = "../../src/layer.rs"]

@@ -168,6 +168,9 @@ pub use pick::*;
 #[path = "menu/maintenance.rs"]
 pub mod maintenance;
 pub use maintenance::*;
+#[path = "menu/controller.rs"]
+pub mod controller;
+pub use controller::*;
 
 /// A confirm key of the menu: Start, or A (B1).
 pub fn confirms(key: KeyId) -> bool {
@@ -237,6 +240,9 @@ pub enum Entry {
     Leds,
     /// The active profile's rumble lights (owner, 2026-10-29).
     Rumble,
+    /// The added controller on the host port (owner, 2026-11-08): the
+    /// submenu [`CONTROLLER`]. Only in a build with the host port.
+    Controller,
     Zen,
     Theme,
     DefaultMode,
@@ -264,6 +270,7 @@ impl Entry {
             Entry::Turbo => "Turbo",
             Entry::Leds => "LEDs",
             Entry::Rumble => "Rumble",
+            Entry::Controller => "Controller",
             Entry::Zen => "Zen",
             Entry::Theme => "Theme",
             Entry::DefaultMode => "Default mode",
@@ -282,8 +289,9 @@ impl Entry {
 /// LEDs. Rumble (2026-10-29) after the LEDs: L1/R1 go between them.
 /// About (owner, 2026-11-03) after Save. Maintenance (owner,
 /// 2026-11-05) at the end: BOOTSEL and the factory reset are in its
-/// submenu, never on the list itself.
-const SETTINGS: [Entry; 13] = [
+/// submenu, never on the list itself. Controller (owner, 2026-11-08)
+/// after Rumble, in a build with the host port.
+const SETTINGS: [Entry; 14] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
@@ -291,6 +299,7 @@ const SETTINGS: [Entry; 13] = [
     Entry::Turbo,
     Entry::Leds,
     Entry::Rumble,
+    Entry::Controller,
     Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
@@ -300,7 +309,7 @@ const SETTINGS: [Entry; 13] = [
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 15] = [
+const WITH_LAYERS: [Entry; 16] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -310,6 +319,7 @@ const WITH_LAYERS: [Entry; 15] = [
     Entry::Turbo,
     Entry::Leds,
     Entry::Rumble,
+    Entry::Controller,
     Entry::Zen,
     Entry::Theme,
     Entry::DefaultMode,
@@ -317,6 +327,26 @@ const WITH_LAYERS: [Entry; 15] = [
     Entry::About,
     Entry::Maintenance,
 ];
+/// The lists of a build with no host port (the default build, builder
+/// 2026-11-08): no Controller entry. Its port does not exist, so the
+/// entry could only say so.
+const SETTINGS_NO_PORT: [Entry; 13] = without_controller(SETTINGS);
+const WITH_LAYERS_NO_PORT: [Entry; 15] = without_controller(WITH_LAYERS);
+
+/// `list` without its Controller entry (`M` is one less than `N`).
+const fn without_controller<const N: usize, const M: usize>(list: [Entry; N]) -> [Entry; M] {
+    let mut out = [Entry::Profiles; M];
+    let (mut i, mut j) = (0, 0);
+    while i < N {
+        if !matches!(list[i], Entry::Controller) {
+            out[j] = list[i];
+            j += 1;
+        }
+        i += 1;
+    }
+    assert!(j == M, "one Controller entry");
+    out
+}
 
 /// The zen states of the Zen page's Now row, in the tap's order.
 pub const ZEN_STATES: [Calm; 3] = [Calm::Normal, Calm::Zen, Calm::Off];
@@ -366,9 +396,15 @@ fn index_of<T: PartialEq>(list: &[T], v: &T) -> u8 {
 }
 
 /// The list of `model`: the settings; first the layers on a model with
-/// no Fn key (Fn + Start, Select, Capture open them elsewhere).
+/// no Fn key (Fn + Start, Select, Capture open them elsewhere). The
+/// Controller entry only in a build with the host port.
 pub fn entries(model: &Model) -> &'static [Entry] {
-    if model.fn_key.is_some() { &SETTINGS } else { &WITH_LAYERS }
+    match (model.fn_key.is_some(), cfg!(feature = "host-port")) {
+        (true, true) => &SETTINGS,
+        (false, true) => &WITH_LAYERS,
+        (true, false) => &SETTINGS_NO_PORT,
+        (false, false) => &WITH_LAYERS_NO_PORT,
+    }
 }
 
 /// The turbo rates of the Turbo page, presses per second.
@@ -612,6 +648,20 @@ pub enum MenuPage {
         colour: u8,
         speed: u8,
     },
+    /// The Controller submenu (owner, 2026-11-08); `at`: the index in
+    /// [`CONTROLLER`].
+    Controller {
+        at: u8,
+    },
+    /// The Controller's Mode page; `at`: the index in
+    /// [`crate::host_view::MODES`].
+    ControllerMode {
+        at: u8,
+    },
+    /// The Controller's Device page (read-only).
+    ControllerDevice,
+    /// The Controller's Test page (the live view; A buzzes).
+    ControllerTest,
     /// The Maintenance submenu (owner, 2026-11-05); `at`: the index in
     /// [`MAINTENANCE`].
     Maintenance {
@@ -778,6 +828,8 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
             }
         }
         Entry::Rumble => rumble_page(&cfg.profile),
+        // The submenu opens on its first line, Mode.
+        Entry::Controller => MenuPage::Controller { at: 0 },
         // The submenu opens on its first entry, BOOTSEL.
         Entry::Maintenance => MenuPage::Maintenance { at: 0 },
         Entry::FactoryReset => MenuPage::FactoryReset { hold: Hold::Idle },
@@ -964,6 +1016,8 @@ impl Layer {
             | MenuPage::Dpad { at }
             | MenuPage::DefaultMode { at }
             | MenuPage::Maintenance { at }
+            | MenuPage::Controller { at }
+            | MenuPage::ControllerMode { at }
             | MenuPage::About { top: at }
                 if vertical =>
             {
@@ -1056,8 +1110,9 @@ impl Layer {
         }
         if self.menu.page != MenuPage::List {
             if let Some(forward) = group_key(key) {
-                // Not from the Maintenance submenu: its pages are no group.
-                if !self.menu.page.in_maintenance() {
+                // Not from a submenu (Maintenance, Controller): its pages
+                // are no group.
+                if !self.menu.page.in_maintenance() && !self.menu.page.in_controller() {
                     self.go_to_group(forward, cfg, ctx);
                 }
                 return Outcome::default();
@@ -1100,6 +1155,10 @@ impl Layer {
             MenuPage::Maintenance { .. } | MenuPage::Bootsel { .. } | MenuPage::FactoryReset { .. } => {
                 return self.on_maintenance(key, cfg, ctx);
             }
+            MenuPage::Controller { .. }
+            | MenuPage::ControllerMode { .. }
+            | MenuPage::ControllerDevice
+            | MenuPage::ControllerTest => return self.on_controller(key, cfg),
             _ if back => m.back_to_list(),
             MenuPage::Profiles { at, top } => {
                 if vertical {
@@ -1327,7 +1386,7 @@ impl Layer {
 
     /// L1/R1 on an entry's page: the page of the previous or next entry
     /// with a page, around the ends (Save and the layers have none;
-    /// Maintenance is a submenu, not a group). The
+    /// Maintenance and Controller are submenus, not groups). The
     /// list's cursor follows, so Back goes back to that entry. A choice
     /// not kept is dropped, as with Back.
     fn go_to_group(&mut self, forward: bool, cfg: &Config, ctx: &Ctx) {
@@ -1338,7 +1397,7 @@ impl Layer {
         for _ in 0..list.len() {
             at = step(at, list.len(), forward);
             let Some(entry) = list.get(usize::from(at)) else { return };
-            if *entry == Entry::Maintenance {
+            if matches!(entry, Entry::Maintenance | Entry::Controller) {
                 continue;
             }
             if let Opens::Page(page) = opens(*entry, cfg, ctx) {

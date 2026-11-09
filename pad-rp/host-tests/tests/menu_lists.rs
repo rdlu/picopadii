@@ -292,8 +292,8 @@ fn on(l: &Layer) -> Entry {
 }
 
 /// L1/R1 on an entry's page: the previous and next entry's page, around,
-/// Save and Maintenance (a submenu, 2026-11-05) skipped; the list's
-/// cursor follows.
+/// Save, Maintenance and Controller (submenus, 2026-11-05 and
+/// 2026-11-08) skipped; the list's cursor follows.
 #[test]
 fn l1_r1_change_the_group() {
     let (mut l, mut cfg) = page_of(Entry::Leds);
@@ -318,10 +318,11 @@ fn l1_r1_change_the_group() {
             Entry::Leds,
             Entry::Rumble,
             Entry::Zen,
+            Entry::Theme,
         ]
     );
     // L1: back; the page opens on the settings now.
-    presses(&mut l, &mut cfg, &[keys::L1, keys::L1, keys::L1]);
+    presses(&mut l, &mut cfg, &[keys::L1, keys::L1, keys::L1, keys::L1]);
     assert_eq!(on(&l), Entry::Turbo);
     assert_eq!(l.menu.page, MenuPage::Turbo { row: TurboRow::Rate, rate: 10, hold: 3000 });
     // Back: the list, on that entry.
