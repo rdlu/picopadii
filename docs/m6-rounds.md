@@ -897,6 +897,8 @@ What it tests: M6 part 3 step 2a
 The S16 carries the Pro 3 to the PC as a Switch Pro: an exact copy of
 each full report, with the gyro and the rumble. It also tests the
 placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
+Since 2026-11-09 it first checks the fix of the relay boot's EP0 hang
+(R1a; [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
 
 ### Before the round (host)
 
@@ -905,7 +907,7 @@ placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
 - The 8BitDo Pro 3 receiver with the Pro 3, the USB Adapter 2 with the
   Switch Pro Controller.
 - `evtest` and `fftest` on the PC (Linux, `hid-nintendo`).
-- The steps R3 and R7 change `added` in RAM only (`--no-save`): no
+- The steps R1a, R3 and R10 change `added` in RAM only (`--no-save`): no
   flash write. A save of `added` needs the owner's OK, as each
   `pad:set`.
 - Two terminals: one runs `mise run pad:host-watch`, the other runs the
@@ -916,8 +918,9 @@ placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
 | Step | What to do | What to expect |
 |---|---|---|
 | R1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad boots at 132 MHz and answers. The settings are the same as before the flash, with `added: off`. The LEDs and the OLED work. |
+| R1a | **The relay boot with no controller** (2026-11-09: the EP0 hang of build `bad6ba74665a`). Nothing on the host port. Start `sudo dmesg -w` in a third terminal. `mise run pad:set --no-save added=relay`. Wait 5 s. `mise run pad:hello`. Then `mise run pad:set --no-save added=off`. | The `set` ends with no error and says that the pad restarts. About 0.3 s later the S16 restarts. `dmesg`: `057e:2009` "Pro Controller", then usbhid and hid-nintendo bind (an input device "Nintendo Switch Pro Controller", no `-110`, no "can't add hid device"). `pad:hello` answers in the Switch Pro mode. After `added=off`: a restart in the boot mode of R1. If usbhid fails or `pad:hello` times out, stop the round and write down the `dmesg` lines. |
 | R2 | **The Pro 3 streams.** Plug the Pro 3 receiver in, the Pro 3 on. `mise run pad:host`. | `switch: listen` for 1 s, then the handshake, then `streaming`. The `relay:` line says `off` and `not active`. |
-| R3 | **Relay on.** `mise run pad:set --no-save added=relay`. | The reply comes, then the S16 restarts: the PC sees a replug as a Pro Controller (`057e:2009`, `dmesg`). The OLED shows the Switch Pro mode. `mise run pad:host`: `relay: relay, active, fresh`, the copies go up at the controller's rate. |
+| R3 | **Relay on.** `mise run pad:set --no-save added=relay`. | The command ends with no error, then the S16 restarts: the PC sees a replug as a Pro Controller (`057e:2009`, `dmesg`). The OLED shows the Switch Pro mode. `mise run pad:host`: `relay: relay, active, fresh`, the copies go up at the controller's rate. |
 | R4 | **The input on the PC.** `evtest` on the S16's Pro Controller. Move each stick to its ends, press each button. | Each stick and button of the Pro 3 shows, with the right names. The S16's own keys do nothing in the report. |
 | R5 | **The IMU.** `evtest` on the S16's IMU device (`Nintendo Switch Pro Controller IMU`). Turn the Pro 3, then put it down. | The gyro and the accel axes move when it turns and stay near 0 (gyro) at rest. Write down whether the axes and the signs look right. |
 | R6 | **The rumble.** `fftest` on the S16's Pro Controller; play the effects 0 and 1. | The Pro 3 buzzes. `mise run pad:host`: the rumble changes count up. |
@@ -935,7 +938,11 @@ placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
   fresh, the age of the last report, the copies, the neutral reports
   and the rumble.
 - No restart at R3: the reply of `set global`, and `mise run pad:get`
-  (`added`).
+  (`added`). The restart comes about 0.3 s after the last request of the
+  command (at most 2 s after the change).
+- EP0 times out in the relay boot (R1a, R3): the `dmesg` lines from the
+  enumeration to the first `-110`. Write down whether the keys, the
+  LEDs and the Fn menu still work (core 0's input task).
 - The PC sees the Pro Controller but no input: `fresh` and the copies.
   `neutral` that grows means that no fresh report comes.
 - A boot that does not come up after R1: the 132 MHz flash risk

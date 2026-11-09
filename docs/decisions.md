@@ -18,6 +18,28 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-09
+
+- **The relay boot's EP0 hang: the builder's choices** (design
+  [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
+  - **The input loop waits with a new timer at each pass, not with a
+    `Ticker`** (`pad-rp/src/pace.rs`). A late ticker never waits, so a
+    pass longer than 50 µs stopped every other core 0 task, EP0 too. A
+    new `Timer::at` always waits once. A late loop drops the ticks that
+    it missed and does not run them back to back. The scan period stays
+    50 µs.
+  - **The relay reads its seqlocks only when a report can go** (a reply
+    waits, or the host streams), so the pass before the handshake is as
+    short as without the relay.
+  - **The relay's restart waits for a quiet channel** in the firmware:
+    no served request for 300 ms, at most 2 s after the change. The
+    alternative, padctl treating a disconnect after `Apply` as success,
+    was not taken: the restart also cut a `Save` and the read back that
+    come after the `Apply`, and every client (gamepadii too) would need
+    the same rule. padctl only says that the pad restarts.
+  - **The cause is from the code, not measured.** The relay round
+    checks it first, with no controller on the host port.
+
 ## 2026-11-08
 
 - **The user's view of the added controller, step 2b: the builder's

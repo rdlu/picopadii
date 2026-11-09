@@ -799,10 +799,49 @@ channel, on a change of `added` only:
 - at plug-in with relay saved and no boot key: a Switch Pro, back to
   the plug-in mode. A boot key wins; the relay then waits.
 
-The restart is the existing one (`restart::restart`, after the reply).
-A restart for another reason keeps the mode to go back to while the
+The restart is the existing one (`restart::restart`). Since 2026-11-09
+it comes when the channel is quiet: no served request for 300 ms
+(`relay::RESTART_QUIET_MS`), at most 2 s after the change
+(`relay::RESTART_MAX_MS`). Before, it came 100 ms after the request
+that changed `added`, and cut the rest of the client's write: padctl's
+`set` failed (os error 108) after its `Apply`, although the change
+applied. A restart for another reason keeps the mode to go back to while the
 relay stays on (`relay::carry_back`). A profile with its own mode shows
 a pending mode in a relay boot.
+
+**The EP0 hang of the relay boot** (2026-11-09; round of build
+`bad6ba74665a`). In the relay boot the PC enumerated the S16 as a Pro
+Controller. After `SET_CONFIGURATION` every EP0 request timed out:
+usbhid's `SET_IDLE` and report descriptor read (`-110`), and the
+channel. The keys, the LEDs and the Fn menu worked. It happened with no
+controller on the host port too.
+
+- **The cause** (from the code; not measured on the S16). The input
+  task waited for its next pass with an `embassy_time::Ticker` of 50 µs
+  (`profile::SCAN_US`). A late `Ticker::next` returns at once, with no
+  wait. When the mean pass is longer than 50 µs, the ticker never
+  catches up, and the input task never gives core 0's executor back.
+  The USB task (EP0), the OUT endpoint's task, the storage task and the
+  stall watch then stop; the input pass goes on. The relay made the
+  pass longer: from `SET_CONFIGURATION` on (the report endpoint is
+  enabled), each pass read both seqlocks and decoded the 64-byte report
+  bit by bit, before it knew whether a report could go. The host-port
+  build adds to it: core 1's host task shares the 16 KB XIP cache, and
+  boot2 reads the flash with command `03h`. The M3 rounds measured a
+  pass mean of 14 µs to 29 µs in the default build, so the margin was
+  small. The timeline fits: enumeration works (the pass skips the
+  identity while the endpoint is off), and EP0 stops at the first
+  request after `SET_CONFIGURATION`. The SPI hold is not the cause:
+  usbhid fails before hid-nintendo sends a subcommand.
+- **The fix.** The input loop waits with a new `Timer::at` at each pass
+  (`pace.rs`). A new timer always waits once, also for a time in the
+  past, so the other tasks run between two passes, however long a pass
+  is. A late loop starts the next pass at once and drops the ticks that
+  it missed. The relay reads its seqlocks only when a reply waits or
+  the host streams, and decodes the report four bytes at a time.
+- **The tests.** `pad-rp/host-tests/tests/pace.rs` runs both waits on
+  embassy-time's mock clock with a 60 µs pass: the ticker runs all the
+  passes in one turn of the executor, the pace one pass in each turn.
 
 **The record.** `HostSwitchReply` field 27 (`HostRelay`): the setting,
 active, fresh, the age of the last report, the copies, the neutral

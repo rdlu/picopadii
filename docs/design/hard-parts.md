@@ -67,8 +67,9 @@ A save is up to four erases when a full page is collected (configuration
 45 ms for a 4 KB sector) at most. Today the fork stops it for eight
 sectors at once. Since M2 part D, core 1's config service encodes
 the sections and decodes them on a profile switch; core 0's task only
-moves bytes between the flash and the slot, and the input loop resets
-its ticker after each flash step. A save
+moves bytes between the flash and the slot, and the input loop starts
+its pace again after each flash step (`pace.rs`; until 2026-11-09 a
+ticker, §10.3.3). A save
 happens only when the user or a hotkey asks, never on a timer. The
 image region's writes (configuration §7.2.1, 2026-11-06) use the same
 slot, task and steps: one erase and up to 10 page programs. During

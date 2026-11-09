@@ -666,8 +666,10 @@ default is the compiled profile; host tests hold them equal).
   changed sections on core 1 and hands each to core 0's storage task;
   nothing saves without a request. A section whose stored record came
   from a newer firmware is refused unless the save is forced.
-- The input task resets its ticker after each flash step, so after an
-  erase it does not run the missed passes back to back. A flash read
+- The input task starts its pace again after each flash step, so after an
+  erase it does not run the missed passes back to back (since
+  2026-11-09 a late pass never runs the missed ones: `pace.rs`,
+  rust-stack §10.3.3). A flash read
   yields too, so a load that scans the map does not hold up a pass
   (since round 17, only a load when the store does not know all its
   keys scans the map).
