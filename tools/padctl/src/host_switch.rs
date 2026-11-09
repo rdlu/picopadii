@@ -5,7 +5,10 @@
 use crate::host::time_text;
 use pad_proto::host_switch::NEUTRAL_RUMBLE;
 use pad_proto::pad_config::Added;
-use pad_proto::{HostAnswer, HostRelay, HostStep, HostStepKind, HostSwitch, HostSwitchReply, HostTrace, SwitchState};
+use pad_proto::{
+    HostAdoptFailure, HostAnswer, HostRelay, HostStep, HostStepKind, HostSwitch, HostSwitchReply, HostTrace,
+    SwitchState,
+};
 
 /// Bytes as hex pairs: `01 7f 80`.
 pub fn hex(bytes: &[u8]) -> String {
@@ -128,6 +131,38 @@ pub fn trace_step_line(t: &HostStep) -> String {
             s += " (the boot before)";
             if let Some(id) = t.value {
                 s += &format!(": it answered, {id:04x}");
+            }
+        }
+        // The carried session (2026-11-09): `carry-saved` has a time of
+        // the boot before.
+        Some(HostStepKind::CarrySaved) => {
+            if let Some(id) = t.value {
+                s += &format!(" {id:04x}");
+            }
+            if let Some(a) = t.addr {
+                s += &format!(" on address {a}");
+            }
+            s += " (the boot before)";
+        }
+        Some(HostStepKind::Adopted) => {
+            if let Some(id) = t.value {
+                s += &format!(" {id:04x}");
+            }
+            if let Some(a) = t.addr {
+                s += &format!(" on address {a}");
+            }
+            s += ": no reset, no enumeration";
+        }
+        Some(HostStepKind::AdoptFailed) => {
+            let why =
+                t.value.map(|c| HostAdoptFailure::from_code(c).map_or("(a newer reason)", HostAdoptFailure::name));
+            if let Some(w) = why {
+                s += &format!(" ({w})");
+            }
+        }
+        Some(HostStepKind::FirstReport) => {
+            if let Some(n) = t.value {
+                s += &format!(" ({n} toggle drops)");
             }
         }
         Some(HostStepKind::Detach) | None => {}

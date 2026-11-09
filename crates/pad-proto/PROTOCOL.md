@@ -641,10 +641,10 @@ left out. A newer pad can add items at the end.
 | Index | Field | Type | Meaning |
 |---|---|---|---|
 | 0 | `kind` | host-step-kind | What the step is. |
-| 1 | `time_ms` | `u32` | When, in ms since the boot. The steps of the session end (`end-*`): since the boot before the restart. |
-| 2 | `value` | `u16`, optional | An attach: 1 if it got a resume before its reset (a warm attach), else 0. A failed try: the time from the try's start (after its reset) to the failure, in ms. An enumeration: the `idProduct`. `end-command`: the command's two bytes (`8005`). `end-reply`: the reply's first two bytes (`8105`). `end-reset`: the `idProduct`, when the device answered. |
+| 1 | `time_ms` | `u32` | When, in ms since the boot. The steps of the session end (`end-*`) and `carry-saved`: since the boot before the restart. |
+| 2 | `value` | `u16`, optional | An attach: 1 if it got a resume (a warm attach), else 0. A failed try: the time from the try's start (after its reset) to the failure, in ms. An enumeration: the `idProduct`. `end-command`: the command's two bytes (`8005`). `end-reply`: the reply's first two bytes (`8105`). `end-reset`: the `idProduct`, when the device answered. `carry-saved` and `adopted`: the `idProduct`. `adopt-failed`: a [host adopt failure](#host-adopt-failures) code. `first-report`: the IN packets dropped for a wrong data toggle since the boot. |
 | 3 | `failure` | host-failure, optional | A failed try: its failure. |
-| 4 | `addr` | `u8`, optional | The failed control transfer: the device address. |
+| 4 | `addr` | `u8`, optional | The failed control transfer: the device address. `carry-saved` and `adopted`: the carried address. |
 | 5 | `request` | `u8`, optional | Its `bRequest`: 6 `GET_DESCRIPTOR`, 5 `SET_ADDRESS`, 9 `SET_CONFIGURATION`. |
 | 6 | `value_hi` | `u8`, optional | The high byte of its `wValue`: for `GET_DESCRIPTOR`, the type (1 device, 2 configuration). |
 | 7 | `stage` | host-stage, optional | The stage that failed. |
@@ -674,9 +674,28 @@ An open code. A code is never used again.
 | 3 | `enumerated` | The enumeration worked. |
 | 4 | `detach` | The device went away. |
 | 5 | `old-address` | A read of the device descriptor on address 1 (the last session's), once in a boot, after a failed first read of a warm attach with no answer to its SETUP. A device that answers there did not take the reset. |
-| 6 | `end-command` | The session end before a restart (2026-11-09), in the boot before it: the USB command on the OUT endpoint. `failure` and `answer`: the device did not take it. |
+| 6 | `end-command` | The session end before a restart (2026-11-09; no build sends it since the carried session), in the boot before it: the USB command on the OUT endpoint. `failure` and `answer`: the device did not take it. |
 | 7 | `end-reply` | The session end: the device's reply to the command came. |
 | 8 | `end-reset` | The session end: the port reset, then a read of the device descriptor on address 0. With `failure`: the read failed, as a failed first read. |
+| 9 | `carry-saved` | The carried session (2026-11-09), in the boot before the restart: the polls stopped and the carry record went into the RAM that the restart keeps. |
+| 10 | `adopted` | The carried session: after the resume, the device answered on its old address with the carried descriptor. No reset, no enumeration. |
+| 11 | `adopt-failed` | The carried session was not used (`value`: why). A reset and an enumeration follow. |
+| 12 | `first-report` | The first input report after the adopt. |
+
+### Host adopt failures
+
+The `value` of an `adopt-failed` step. An open code. A code is never
+used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `cold` | The attach was not warm: the line was empty at the first sample, or the device came later. |
+| 1 | `speed` | The device's speed is not the carried one. |
+| 2 | `check` | The read of the device descriptor on the old address failed: `failure` and the fields of a failed try. |
+| 3 | `other-device` | Another device answered: its descriptor is not the carried one. |
+| 4 | `no-pipe` | The driver could not make a pipe. |
+| 5 | `no-data` | The check got NAKs, and no input report came in the time limit. |
+| 6 | `poll` | A poll of the input endpoint failed (`failure`). |
 
 ### Host stages
 

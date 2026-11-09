@@ -489,6 +489,15 @@ fn host_trace_codes() {
     check("### Host step kinds", &HostStepKind::ALL, |x| x.name());
     check("### Host stages", &HostStage::ALL, |x| x.name());
     check("### Host answers", &HostAnswer::ALL, |x| x.name());
+    // The adopt failures (2026-11-09) are a code in a step's `value`.
+    let doc: Vec<(String, String)> =
+        pad_proto::HostAdoptFailure::ALL.iter().map(|f| (f.code().to_string(), f.name().to_string())).collect();
+    assert_eq!(index_names("### Host adopt failures"), doc);
+    for f in pad_proto::HostAdoptFailure::ALL {
+        assert_eq!(pad_proto::HostAdoptFailure::from_code(f.code()), Some(f));
+    }
+    let next = u16::try_from(pad_proto::HostAdoptFailure::ALL.len()).unwrap();
+    assert_eq!(pad_proto::HostAdoptFailure::from_code(next), None);
 }
 
 fn full_relay() -> pad_proto::HostRelay {

@@ -526,7 +526,8 @@ host-switch-reply-body = {
 host-line = &(empty: 0, full: 1, low: 2)
 host-step-kind = &(attach: 0, first-read: 1, enumeration: 2, enumerated: 3,
                    detach: 4, old-address: 5, end-command: 6,
-                   end-reply: 7, end-reset: 8)
+                   end-reply: 7, end-reset: 8, carry-saved: 9,
+                   adopted: 10, adopt-failed: 11, first-report: 12)
 host-stage = &(setup: 0, data: 1, status: 2)
 host-answer = &(no-answer: 0, nak: 1, stall: 2, bad-pid: 3, bad-crc: 4,
                 toggle: 5, overflow: 6)
@@ -542,12 +543,15 @@ host-trace = {
 ; time_ms, in this order, each null when it does not apply (trailing
 ; nulls left out): value (u16: attach 1 warm or 0; a failed try, its ms;
 ; enumerated, idProduct; end-command, the command's two bytes;
-; end-reply, the reply's first two bytes; end-reset, idProduct), failure (host-failure), addr (u8), request
+; end-reply, the reply's first two bytes; end-reset, idProduct;
+; carry-saved and adopted, idProduct; adopt-failed, the adopt failure:
+; cold 0, speed 1, check 2, other-device 3, no-pipe 4, no-data 5, poll 6;
+; first-report, the IN toggle drops), failure (host-failure), addr (u8), request
 ; (u8, bRequest), value_hi (u8), stage (host-stage), answer
 ; (host-answer), bad_pid (u8), setups (u8). A newer pad can add items.
 host-step = [
   host-step-kind,             ; kind
-  u32,                        ; time_ms: ms since the boot (end-*: the boot before)
+  u32,                        ; time_ms: ms since the boot (end-*, carry-saved: the boot before)
   * (uint / nil)              ; value, failure, addr, request, value_hi, stage, answer, bad_pid, setups
 ]
 ; The relay (2026-11-08, M6 part 3 step 2a).

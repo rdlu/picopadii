@@ -1116,6 +1116,99 @@ pub fn samples() -> Vec<Sample> {
                 ..HostSwitchReply::new(true)
             }),
         ),
+        // The carried session (2026-11-09): in the boot before, the carry
+        // record of the Pro 3 receiver (057e:2009 on address 1); in this
+        // boot the warm attach, the adopt with no reset, and the first
+        // report with no toggle drop.
+        rep(
+            "host-switch-carry",
+            Reply::HostSwitch(HostSwitchReply {
+                trace: Some(pad_proto::HostTrace {
+                    first_line: Some(pad_proto::HostLine::Full),
+                    empty_samples: 0,
+                    resumes: 1,
+                    steps: List::from_slice(&[
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::CarrySaved),
+                            time_ms: 52_310,
+                            value: Some(0x2009),
+                            addr: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Attach),
+                            time_ms: 402,
+                            value: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Adopted),
+                            time_ms: 531,
+                            value: Some(0x2009),
+                            addr: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::FirstReport),
+                            time_ms: 540,
+                            value: Some(0),
+                            ..Default::default()
+                        },
+                    ]),
+                    dropped: 0,
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
+        // A carried session that was not used (2026-11-09): the check on
+        // the old address got NAKs in its data stage until its limit, so
+        // the reset and the enumeration followed.
+        rep(
+            "host-switch-carry-failed",
+            Reply::HostSwitch(HostSwitchReply {
+                trace: Some(pad_proto::HostTrace {
+                    first_line: Some(pad_proto::HostLine::Full),
+                    empty_samples: 0,
+                    resumes: 1,
+                    steps: List::from_slice(&[
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::CarrySaved),
+                            time_ms: 52_310,
+                            value: Some(0x2009),
+                            addr: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Attach),
+                            time_ms: 402,
+                            value: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::AdoptFailed),
+                            time_ms: 733,
+                            value: Some(pad_proto::HostAdoptFailure::Check.code()),
+                            failure: Some(HostFailure::Timeout),
+                            addr: Some(1),
+                            request: Some(6),
+                            value_hi: Some(1),
+                            stage: Some(pad_proto::HostStage::Data),
+                            answer: Some(pad_proto::HostAnswer::Nak),
+                            bad_pid: None,
+                            setups: Some(1),
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Enumerated),
+                            time_ms: 9_020,
+                            value: Some(0x310B),
+                            ..Default::default()
+                        },
+                    ]),
+                    dropped: 0,
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
         // The USB Adapter 2's placeholder (2026-11-08).
         rep(
             "host-switch-placeholder",

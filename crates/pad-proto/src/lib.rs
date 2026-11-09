@@ -59,7 +59,7 @@ pub use host::{
     HostInterface, HostPort, HostPortReply, HostReport, HostSend, HostSendReply, HostSendResult, HostSpeed,
 };
 pub use host_switch::{HostRelay, HostSwitch, HostSwitchReply, SwitchState, SwitchStop};
-pub use host_trace::{HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
+pub use host_trace::{HostAdoptFailure, HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
 pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;

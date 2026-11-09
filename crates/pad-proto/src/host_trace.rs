@@ -66,10 +66,11 @@ pub enum HostStepKind {
     /// answers there did not take the reset.
     #[n(5)]
     OldAddress,
-    /// The session end before a restart (2026-11-09), in the boot before
-    /// the restart: the USB command that went on the OUT endpoint. `value`
-    /// is its two bytes (`8005`). `failure` and `answer`: the device did
-    /// not take it (none: it took it).
+    /// The session end before a restart (2026-11-09, replaced by the
+    /// carried session the same day: no build sends it now), in the boot
+    /// before the restart: the USB command that went on the OUT endpoint.
+    /// `value` is its two bytes (`8005`). `failure` and `answer`: the
+    /// device did not take it (none: it took it).
     #[n(6)]
     EndCommand,
     /// The session end: a reply to the command came. `value` is its first
@@ -81,10 +82,30 @@ pub enum HostStepKind {
     /// answered; else `failure` and the fields of a failed try.
     #[n(8)]
     EndReset,
+    /// The carried session (2026-11-09), in the boot before the restart:
+    /// the polls stopped and the carry record went into RAM that the
+    /// restart keeps. `value` is the `idProduct`, `addr` the device
+    /// address.
+    #[n(9)]
+    CarrySaved,
+    /// The carried session: the device answered on its old address after
+    /// the resume, with no reset and no enumeration. `value` is the
+    /// `idProduct`, `addr` the address.
+    #[n(10)]
+    Adopted,
+    /// The carried session was not used: `value` is a
+    /// [`HostAdoptFailure`] code; a failed check has `failure` and the
+    /// fields of a failed try. A reset and an enumeration follow.
+    #[n(11)]
+    AdoptFailed,
+    /// The first input report after the adopt. `value` is the IN packets
+    /// that the host dropped for a wrong data toggle since the boot.
+    #[n(12)]
+    FirstReport,
 }
 
 impl HostStepKind {
-    pub const ALL: [HostStepKind; 9] = [
+    pub const ALL: [HostStepKind; 13] = [
         Self::Attach,
         Self::FirstRead,
         Self::Enumeration,
@@ -94,6 +115,10 @@ impl HostStepKind {
         Self::EndCommand,
         Self::EndReply,
         Self::EndReset,
+        Self::CarrySaved,
+        Self::Adopted,
+        Self::AdoptFailed,
+        Self::FirstReport,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -107,6 +132,67 @@ impl HostStepKind {
             Self::EndCommand => "end-command",
             Self::EndReply => "end-reply",
             Self::EndReset => "end-reset",
+            Self::CarrySaved => "carry-saved",
+            Self::Adopted => "adopted",
+            Self::AdoptFailed => "adopt-failed",
+            Self::FirstReport => "first-report",
+        }
+    }
+}
+
+/// Why a carried session was not used (2026-11-09): the `value` of an
+/// `adopt-failed` step. An open code: a code is never used again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HostAdoptFailure {
+    /// The attach was not warm: the line was empty at the first sample,
+    /// or the device came later.
+    Cold,
+    /// The device's speed is not the carried one.
+    Speed,
+    /// The read of the device descriptor on the old address failed
+    /// (`failure` and the fault's fields).
+    Check,
+    /// Another device answered: its descriptor is not the carried one.
+    OtherDevice,
+    /// The driver could not make a pipe.
+    NoPipe,
+    /// The check got NAKs, and no input report came in the time limit.
+    NoData,
+    /// A poll of the input endpoint failed (`failure`).
+    Poll,
+}
+
+impl HostAdoptFailure {
+    pub const ALL: [HostAdoptFailure; 7] =
+        [Self::Cold, Self::Speed, Self::Check, Self::OtherDevice, Self::NoPipe, Self::NoData, Self::Poll];
+
+    /// The code in the step's `value`.
+    pub const fn code(self) -> u16 {
+        match self {
+            Self::Cold => 0,
+            Self::Speed => 1,
+            Self::Check => 2,
+            Self::OtherDevice => 3,
+            Self::NoPipe => 4,
+            Self::NoData => 5,
+            Self::Poll => 6,
+        }
+    }
+
+    /// The failure of `code`; `None`: a code that this host does not know.
+    pub fn from_code(code: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.code() == code)
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Cold => "cold",
+            Self::Speed => "speed",
+            Self::Check => "check",
+            Self::OtherDevice => "other-device",
+            Self::NoPipe => "no-pipe",
+            Self::NoData => "no-data",
+            Self::Poll => "poll",
         }
     }
 }
@@ -192,14 +278,15 @@ pub struct HostStep {
     #[n(0)]
     #[cbor(decode_with = "lenient")]
     pub kind: Option<HostStepKind>,
-    /// When, in ms since the boot. A step of the session end: since the
-    /// boot before the restart.
+    /// When, in ms since the boot. A step of the session end and
+    /// `carry-saved`: since the boot before the restart.
     #[n(1)]
     pub time_ms: u32,
     /// The step's number: an attach, 1 if it got a resume before its
     /// reset (a warm attach), else 0; a failed try, the time from the
     /// try's start (after its reset) to the failure, in ms; an
-    /// enumeration, the `idProduct`; the session end, as its kind says.
+    /// enumeration, the `idProduct`; the session end and the carried
+    /// session, as its kind says.
     #[n(2)]
     pub value: Option<u16>,
     /// A failed try: its failure.

@@ -328,3 +328,24 @@ fn session_end_trace() {
     assert!(s.contains("  0.498 s attach (warm: a resume first)\n"), "{s}");
     assert!(s.contains("  0.631 s enumerated 310b\n"), "{s}");
 }
+
+/// The carried session (2026-11-09, `28-host-switch-carry` and
+/// `28-host-switch-carry-failed`): the carry of the boot before, the
+/// adopt with no reset, the first report; and an adopt that failed.
+#[test]
+fn carried_session_trace() {
+    use padctl::host_switch::show;
+    let s = show(&switch_golden("28-host-switch-carry.rep.cbor"));
+    assert!(s.contains("  52.310 s carry-saved 2009 on address 1 (the boot before)\n"), "{s}");
+    assert!(s.contains("  0.402 s attach (warm: a resume first)\n"), "{s}");
+    assert!(s.contains("  0.531 s adopted 2009 on address 1: no reset, no enumeration\n"), "{s}");
+    assert!(s.contains("  0.540 s first-report (0 toggle drops)\n"), "{s}");
+    let s = show(&switch_golden("28-host-switch-carry-failed.rep.cbor"));
+    assert!(
+        s.contains(
+            "  0.733 s adopt-failed (check): timeout; GET_DESCRIPTOR device on address 1, data stage, nak, 1 SETUPs\n"
+        ),
+        "{s}"
+    );
+    assert!(s.contains("  9.020 s enumerated 310b\n"), "{s}");
+}
