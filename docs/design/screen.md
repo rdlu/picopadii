@@ -1134,3 +1134,101 @@ All four get Cozette (4 × 2).
 
 ![Silksong, JUMP and ATK pressed (Modern B)](screen-images/game-screen-silksong-x4.png)
 ![Street Fighter 6, LP and LK pressed (Modern B)](screen-images/game-screen-sf6-x4.png)
+
+
+### 6.8.9 The added controller (built 2026-11-08, not tested on the S16)
+
+M6 part 3 step 2b (owner, 2026-11-08): the user sees the controller on
+the host port. Every build has the code. The default build has no host
+port: its view stays empty, so no mark, no banner and no relay screen
+show, and its menu has no Controller entry. The firmware's part is
+`pad-rp/src/host_view.rs` (pure, with host tests) and
+`pad-rp/src/screen/controller.rs`; the drawing is pad-screen's `host`
+module and `menu::controller`.
+
+**The host mark.** It takes the sidebar's last row: the LED row when
+four rows fit, else the last of three. The LED brightness is the value
+that a player reads least, and the LEDs show it themselves. No row
+moves, so the other rows never go off the screen. In the icon sidebar
+the row shows the gamepad-with-a-link icon and the word.
+
+| State | Mark |
+|---|---|
+| No device | none (the row keeps its own value) |
+| A device that is not a controller | `USB` |
+| A controller that links | the word of the setting, blinking (500 ms lit, 500 ms dark) |
+| Streaming, `added` off | `Pad` and the battery |
+| Streaming, merge | `Pad+` and the battery |
+| Streaming, the relay runs | `RLY` and the battery |
+| The handshake stopped | `Pad!` |
+
+- The battery is four cells: full 4, medium 3, low 2, critical 1,
+  empty 0. A charging controller shows its level.
+- The word always shows. The battery shows when it fits after the
+  word: in the text sidebar and the full icon sidebar. The narrow icon
+  sidebars (Bars, Short) drop it. A test checks every theme, both bars
+  and both sidebar styles.
+- `RLY` needs the relay to run: `added` at relay and a Switch Pro
+  boot. Before the restart the word is `Pad`.
+
+![The host mark in each theme: Pad+, RLY, Pad!, USB and Pad with icons; a long product's banner](screen-images/overview-host-mark.png)
+
+**The banners** use the existing banner and its time (1.5 s):
+
+- "<product> linked" when a controller starts to stream. A long
+  product string is cut to the banner's width in its narrowest font
+  (`pad_screen::banner_title`). With no product string: "Controller
+  linked".
+- "Controller lost" when it stops.
+- "Relay on" and "Relay off" when the relay starts or stops. A relay
+  change comes first: both can change in one step.
+- A relay boot shows "Relay on" after the splash. "Relay off" does not
+  show after the restart: the pad comes back in its own mode.
+- A layer's message comes before a host banner. No banner shows over
+  the game screen's splash: one that comes during it shows after it
+  (`BannerHold`).
+
+**The relay screen.** While the relay runs and zen is normal, it takes
+the place of the main screen and the game screen. Fn still opens the
+menu.
+
+- The bar: the gamepad-with-a-link icon, `RELAY`, and the battery at
+  the right end.
+- The key map, dotted: each key's outline with every other pixel off.
+  The S16's keys are not in the report.
+- The live view, in the sidebar's place: two circles with a dot for
+  each stick, a row of 18 button marks (a pressed one is 2 × 2 px, a
+  released one 1 px), and a gyro bar that fills with the gyro's size.
+  The marks are in the hands' order: ZL, L, minus, the D-pad, the left
+  stick's click, capture, then home, the right stick's click, plus, Y,
+  X, B, A, R, ZR.
+- The bottom line: the product (cut to fit) on the left, the report
+  rate on the right.
+
+The proposal put the relay's texts in the middle. The live view needs
+the height, so the texts go to the bar and the bottom line (builder,
+2026-11-08).
+
+![The relay screen in each theme: live, the other bar with a long product, before the first report](screen-images/overview-relay.png)
+
+**The Controller entry** is after Rumble, with the same icon. It is a
+submenu in the Maintenance style, with three lines:
+
+- **Mode**: Off, Merge, Relay (the global `added`), the current one
+  checked. Confirm makes one global edit, and the unsaved mark shows
+  it. Relay on restarts the pad as a Switch Pro for this boot; off
+  goes back to the mode before. The bottom line says "Relay on or off
+  restarts". Off is "Stop the relay". Merge is tagged "later": it is
+  stored and does nothing yet.
+- **Device**: the product, the state, the battery, the firmware and
+  the report rate, read-only. With no device: the state "None" and
+  `-`.
+- **Test**: the live view on a page. A (or Start) buzzes the
+  controller for 300 ms through the Switch host's rumble.
+
+The Device and Test pages stay open with no key: the user holds the
+controller, not the pad. L1/R1 do nothing in the submenu, and the
+list's groups skip the entry. The merge's rows (Buttons, Sticks, Gyro,
+Rumble) are not on the menu yet: those settings do not exist.
+
+![The Controller entry in each theme: the list, the submenu, Mode, Device, Test, and the Relay on banner](screen-images/overview-controller.png)

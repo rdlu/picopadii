@@ -20,6 +20,32 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-08
 
+- **The user's view of the added controller, step 2b: the builder's
+  choices** (M6 part 3; design
+  [§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)).
+  - **The host mark takes the sidebar's last row** (the LED row when
+    four fit). No row moves, so no other row goes off the screen. The
+    LED brightness is the value read least, and the LEDs show it.
+  - **The word always shows; the battery only where it fits** (the
+    text sidebar and the full icon sidebar). `Pad` is the word for a
+    streaming controller with `added` off.
+  - **The default build has no Controller entry.** Its port does not
+    exist, so the entry could only say "No host port".
+  - **The merge's rows are not on the menu.** Those per-profile
+    settings do not exist yet. Merge is on the Mode page, tagged
+    "later".
+  - **The Mode page has no second confirmation** before the restart,
+    as the Input mode page. Its bottom line says "Relay on or off
+    restarts".
+  - **The relay screen's texts go to the bar and the bottom line**, and
+    the live view takes the sidebar's place: the middle has no room
+    for both.
+  - **The Device and Test pages stay open with no key**, as the About
+    page: the user holds the controller.
+  - **The Test page's buzz** is 300 ms at a fixed strength, over the
+    channel's and the relay's rumble, then their rumble again.
+  - **A layer's message comes before a host banner.**
+
 - **The relay, step 2a: the builder's choices** (M6 part 3; design
   [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
   - **The timer byte is the S16's** (the owner's rule), one count for

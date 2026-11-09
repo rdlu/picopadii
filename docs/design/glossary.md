@@ -72,6 +72,10 @@ weight: 11
 | torn read | A read of a seqlock that a write cut: the reader drops it. |
 | fresh report | A full report of the added controller that came less than 100 ms ago. With no fresh report, the controller relay sends neutral reports (§10.3.3). |
 | neutral report | A full report with no button, the sticks at the centre and no IMU (§10.3.3). |
+| host mark | The word in the sidebar's last row that shows the host port's state: `USB`, `Pad`, `Pad+`, `RLY` or `Pad!`, with a battery while a controller streams. It blinks while a controller links (§6.8.9). |
+| relay screen | The OLED page in place of the main screen while the controller relay runs: `RELAY`, the dotted key map, the live view, the product and the report rate (§6.8.9). |
+| live view | Two stick circles with a dot each, a row of button marks and a gyro bar: the added controller's last full report. On the relay screen and the menu's Test page (§6.8.9). |
+| buzz | A short rumble (300 ms) of the added controller that the menu's Controller Test page sends when you press A (§6.8.9). |
 | listen time | The first 1 s after the enumeration of a `057e:2009` device: the Switch host sends nothing and waits for an unprompted `81 01` (§10.3.2). |
 | placeholder | The `057e:2009` device that the 8BitDo USB Adapter 2 shows while no controller is linked. It sends an unprompted `81 01` and detaches after about 0.6 s. The Switch host sends it nothing (§10.3.2). |
 | tail-chain | On a Cortex-M core: when an interrupt is pending at the end of an interrupt, the core runs it next, with no instruction of thread mode between the two. |

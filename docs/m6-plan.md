@@ -179,6 +179,24 @@ S16's own keys stay the fast path.
 [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)
 has the design. Core 0 has no change.
 
+### Step 2b: the user's view (built 2026-11-08, not tested on the S16)
+
+The four parts of [the user's view](#the-users-view-the-screen-and-the-menu-proposal-2026-11-07),
+as the owner accepted them (2026-11-08).
+
+| Part | Status |
+|---|---|
+| The host mark in the sidebar's last row, in each state; the icon in the icon sidebar | Built; host tests of the mapping from the view, pad-screen tests of the fit (every theme, both bars, both sidebar styles) |
+| The banners: "<product> linked", "Controller lost", "Relay on", "Relay off" | Built; host tests of the events and of their time; pad-screen tests of the fit |
+| The relay screen: the dotted key map, the live view, the product, the battery, the rate | Built; pad-screen tests in every theme |
+| The Controller entry: Mode (one edit of `added`), Device, Test (the buzz). Merge's rows not yet. Not in the default build | Built; host tests of the edit, the buzz and the lists with and without the port |
+| `HostView` with the firmware and the live input | Built (`pad-rp/src/host_view.rs`) |
+| The images | `overview-host-mark.png`, `overview-relay.png`, `overview-controller.png` |
+| The round | To do: [the Controller screen round](m6-rounds.md#the-controller-screen-round-to-do) |
+
+[§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)
+has the design. A pad-screen API change: gamepadii must know it.
+
 ### Step 2a: the relay (built 2026-11-08, not tested on the S16)
 
 The owner's decisions (2026-11-07 and 2026-11-08): R2, an exact copy
@@ -197,7 +215,7 @@ off; no S16 keys in the copy; 132 MHz and 150 MHz.
 | The frame clock only while the line shows a device | Built (a driver patch, `LINE_BUSY`) |
 | The clock: 132 MHz (RP2040), 150 MHz (RP2350), in the host-port build | Built. The flash risk: [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) |
 | The record: `HostSwitchReply.relay` (field 27), the states `listen` and `placeholder`; `padctl host` prints it | Built. A wire change |
-| The snapshot's `HostView` for step 2b (the screen) | Built; the screen and the menu are step 2b |
+| The snapshot's `HostView` for step 2b (the screen) | Built; the screen and the menu are step 2b (built 2026-11-08) |
 | The round | To do: [the relay round](m6-rounds.md#the-relay-round-to-do) |
 
 [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)

@@ -941,3 +941,50 @@ placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
 - A boot that does not come up after R1: the 132 MHz flash risk
   (§10.3.1). Hold S1 + S2 for BOOTSEL and flash the default UF2.
 - A reset: `mise run pad:crash`.
+
+## The Controller screen round (to do)
+
+What it tests: M6 part 3 step 2b
+([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)).
+The user sees the added controller: the host mark, the banners, the
+relay screen and the menu's Controller entry.
+
+**Writes need the owner's OK.** C5 and C9 change `added` from the
+menu (a global edit in RAM, and the relay's restart); C10 changes the
+theme in RAM. Each one needs the owner's OK in the round. No step saves; C11 puts the settings of C1
+back. Before C1, make sure that the gamepadii session is not in a live
+test on the pad.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before C1.
+- The 8BitDo Pro 3 receiver with the Pro 3, and the Sofle keyboard.
+- `evtest` on the PC (Linux, `hid-nintendo`).
+- The images of §6.8.9, to compare with the OLED.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| C1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`). `mise run pad:hello`, then `mise run pad:get`. | The pad answers; the settings are the same, with `added: off`. The sidebar's last row shows the LED value: no device, no mark. |
+| C2 | **Not a controller.** Plug the Sofle into the host port. Unplug it. | The mark `USB` in the last row. After the unplug, the LED value again. No banner. |
+| C3 | **The link.** Plug the Pro 3 receiver in, the Pro 3 on. | During the handshake the mark `Pad` blinks (about twice a second). Then the banner "Pro Controller linked" (or the product, cut) for about 1.5 s, and the mark `Pad` with the battery (text sidebar). |
+| C4 | **The menu.** Hold Fn 3 s. Go to Controller (after Rumble). Open it; open Device; Back; open Test. Move the sticks, press buttons, turn the Pro 3. Press A. Wait 10 s with no key. | The entry shows the gamepad icon and `Off`. Device: the product, `Linked`, the battery word, the firmware, the rate (about 60/s to 120/s). Test: the dots follow the sticks, the button marks grow when pressed, the gyro bar moves. A: the Pro 3 buzzes for about 0.3 s. The page stays open with no key. |
+| C5 | **Mode Relay** (owner's OK). Back to the submenu; Mode; Down to Relay; Start. | The unsaved mark shows. The pad restarts as a Pro Controller (`dmesg`: `057e:2009`). After the boot: the banner "Relay on", then the relay screen: `RELAY`, the battery, the dotted key map, the product and the rate. |
+| C6 | **The live view.** Move each stick, press each button, turn the Pro 3. Watch `evtest` too. | The dots, the button marks and the gyro bar follow the controller. `evtest` shows the same input. Write down any button mark that does not light. |
+| C7 | **The menu during the relay.** Hold Fn 3 s; Controller; Test; press A. Then Back to Mode: it shows Relay checked. Close the menu. | The Test page and the buzz work during the relay. The PC gets neutral reports while the menu is open. After it closes, the relay screen again. |
+| C8 | **The loss.** Turn the Pro 3 off (or unplug the receiver), then on again. | The banner "Controller lost", the mark blinks while it links again, then "... linked". The relay screen shows the live view again. |
+| C9 | **Mode Off** (owner's OK). Menu, Controller, Mode, Off, Start. | The pad restarts in the mode of C1. No "Relay off" banner after the restart. The mark `Pad` and the battery; the main screen. |
+| C10 | **Every theme** (owner's OK). Menu, Theme; pick a theme, Start keep, close the menu and look at the mark. Do it for each theme, then with the icon sidebar. At the end, pick the theme and the sidebar of C1 again. | The mark and the battery fit in each theme; in the narrow icon sidebars the word shows without the battery. No row goes off the screen. |
+| C11 | Unplug the receiver. `mise run pad:crash`. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | No crash record. The settings are the same as at C1 (`added: off`). The menu has no Controller entry. |
+
+### When it fails: what to read
+
+- `mise run pad:host`: the state of the host port, the `relay:` line.
+- No mark with a controller that streams: `pad:host` says `streaming`?
+  If so, the screen's view does not update: note the theme and the
+  sidebar style.
+- No restart at C5: `mise run pad:get` (`added`), and whether the
+  unsaved mark showed.
+- A reset: `mise run pad:crash`.
