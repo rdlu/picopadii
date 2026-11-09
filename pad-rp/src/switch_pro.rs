@@ -125,20 +125,31 @@ pub fn output(report: &[u8]) {
 /// SPI read of the calibration may wait for it), or a new report of the
 /// controller came, or no fresh one and `stale`.
 pub fn wants_report(changed: bool, stale: bool) -> bool {
-    let relay_on = relaying();
-    // The seqlocks, before the lock: no wait on core 1.
-    let handed = match (relay_on, zen::layer_open()) {
-        (false, _) => None,
-        (true, true) => Some(relay::Handed::NONE),
-        (true, false) => relay::REPORT.get(),
+    if !relaying() {
+        return STATE.lock(|s| {
+            let s = s.borrow();
+            s.pro.has_reply() || (s.pro.streaming() && (changed || stale))
+        });
+    }
+    // The relay reads its seqlocks only when a report can go: before the
+    // host's handshake each pass stays short (2026-11-09, `pace.rs`).
+    let (reply, streaming) = STATE.lock(|s| {
+        let s = s.borrow();
+        (s.pro.has_reply(), s.pro.streaming())
+    });
+    if !reply && !streaming {
+        return false;
+    }
+    // The seqlocks, out of the lock: no wait on core 1.
+    let handed = match (reply, zen::layer_open()) {
+        (true, _) => None,
+        (false, true) => Some(relay::Handed::NONE),
+        (false, false) => relay::REPORT.get(),
     };
-    let cal = if relay_on { relay::CAL.get() } else { None };
+    let cal = if reply { relay::CAL.get() } else { None };
     let now = now_ms();
     STATE.lock(|s| {
         let mut s = s.borrow_mut();
-        if !relay_on {
-            return s.pro.has_reply() || (s.pro.streaming() && (changed || stale));
-        }
         if s.pro.has_reply() {
             // An SPI read of the calibration waits for it, a little.
             if let (Some((addr, len)), Some(since)) = (s.pro.pending_spi(), s.spi_since) {

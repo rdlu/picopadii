@@ -47,6 +47,7 @@ mod link;
 mod measure;
 mod menu;
 mod mode;
+mod pace;
 mod profile;
 mod relay;
 mod restart;
@@ -410,7 +411,9 @@ async fn input_task(
     let len = mode.encode(&frame, PinSample(0), &mut report);
     usb::set_last_report(&report, len);
     let mut timing = measure::Timing::new();
-    let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_micros(profile::SCAN_US));
+    // A new timer at each pass, not a `Ticker`: a late ticker never
+    // waits, and the USB task then stops (`pace.rs`, 2026-11-09).
+    let mut pace = pace::Pace::new(embassy_time::Instant::now().as_micros(), profile::SCAN_US);
     // What the report sent last was made from: the frame without its
     // counter, and the debounced pins.
     let mut sent: Option<(Frame, PinSample)> = None;
@@ -426,14 +429,16 @@ async fn input_task(
     #[cfg(feature = "storage-test")]
     let mut save_since: Option<embassy_time::Instant> = None;
     loop {
-        ticker.next().await;
-        // A flash step stopped both cores (an erase: about 45 ms). The
-        // ticker would run the missed passes back to back; start its
-        // ticks again from now.
+        // Always one wait, also when the pass was late: the other core 0
+        // tasks (USB, the OUT endpoint, the storage) run here.
+        let start = pace.next(embassy_time::Instant::now().as_micros());
+        embassy_time::Timer::at(embassy_time::Instant::from_micros(start)).await;
+        // A flash step stopped both cores (an erase: about 45 ms): the
+        // next pass starts one period from now.
         let steps = storage::steps();
         if steps != flash_steps {
             flash_steps = steps;
-            ticker.reset();
+            pace.restart(embassy_time::Instant::now().as_micros());
         }
         // A profile switch, between two passes.
         if let Some(rt) = config_service::take_runtime() {

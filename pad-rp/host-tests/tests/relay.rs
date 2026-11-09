@@ -221,3 +221,25 @@ fn the_handoff_carries_the_back_mode() {
     assert_eq!(rec[7], 1, "no back mode: the old flags byte");
     assert_eq!(handoff::read(&rec).unwrap().handoff, h);
 }
+
+// --- the restart waits for a quiet channel (2026-11-09) -----------------------
+
+#[test]
+fn the_relay_restart_waits_for_a_quiet_channel() {
+    use pad_rp_host_tests::relay::{RESTART_MAX_MS, RESTART_QUIET_MS, restart_wait};
+    // A client's Apply at 1000 changed `added`: no restart while it goes
+    // on (a Save, a read back), then one quiet time after its last
+    // request.
+    assert_eq!(restart_wait(1000, 1000, 1000), RESTART_QUIET_MS);
+    assert_eq!(restart_wait(1000, 1000, 1200), RESTART_QUIET_MS - 200);
+    assert_eq!(restart_wait(1000, 1250, 1260), RESTART_QUIET_MS - 10);
+    assert_eq!(restart_wait(1000, 1250, 1250 + RESTART_QUIET_MS), 0);
+    // The menu's change: no request after it.
+    assert_eq!(restart_wait(5000, 10, 5000), RESTART_QUIET_MS);
+    assert_eq!(restart_wait(5000, 10, 5000 + RESTART_QUIET_MS), 0);
+    // Requests that keep coming: at most RESTART_MAX_MS after the change.
+    let changed = 1000;
+    let last = changed + RESTART_MAX_MS - 1;
+    assert_eq!(restart_wait(changed, last, last), 1);
+    assert_eq!(restart_wait(changed, last + 1, last + 1), 0);
+}

@@ -48,6 +48,10 @@ pad-screen.workspace = true
 # The boot tests drive the store on pad-store's mock flash.
 [dev-dependencies]
 embassy-futures = "0.1.2"
+# pace.rs: the input loop's wait on embassy-time's own Timer and Ticker,
+# with the mock clock (2026-11-09, the relay boot's EP0 hang).
+embassy-time = { version = "0.5", features = ["mock-driver", "generic-queue-8"] }
+critical-section = { version = "1.2", features = ["std"] }
 # game_view.rs: a frame of the game screen, drawn as on the pad (the
 # label fonts are in these two themes).
 pad-screen = { workspace = true, features = ["modern-b", "tiny8"] }

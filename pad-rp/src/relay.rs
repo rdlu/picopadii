@@ -137,8 +137,15 @@ fn to_words<const W: usize>(bytes: &[u8]) -> [u32; W] {
     })
 }
 
+/// Four bytes at a time: core 0 decodes a report at each pass of the
+/// relay, which must stay short (2026-11-09, `pace.rs`).
 fn to_bytes<const B: usize>(words: &[u32]) -> [u8; B] {
-    core::array::from_fn(|i| words.get(i / 4).map_or(0, |w| w.to_le_bytes()[i % 4]))
+    let mut out = [0u8; B];
+    for (o, w) in out.chunks_mut(4).zip(words) {
+        let n = o.len();
+        o.copy_from_slice(&w.to_le_bytes()[..n]);
+    }
+    out
 }
 
 // --- the report: core 1 → core 0 ---------------------------------------------
@@ -444,6 +451,25 @@ pub fn restart_for(added: Added, running: Mode, back: Option<Mode>) -> Option<(M
         Added::Relay => None,
         Added::Off | Added::Merge => back.map(|m| (m, None)),
     }
+}
+
+/// The relay's restart waits until the channel had no request for this
+/// long (2026-11-09): a client's write goes on after its `Apply` (a
+/// `Save`, a read back), and the restart cuts it otherwise. pad-client
+/// collects each reply within 5 ms.
+pub const RESTART_QUIET_MS: u64 = 300;
+/// The relay's restart comes at most this long after the change, also
+/// when requests keep coming.
+pub const RESTART_MAX_MS: u64 = 2000;
+
+/// The wait, in ms, before the restart of a relay change made at
+/// `changed_ms`; 0: restart now. `last_request_ms`: the time of the
+/// channel's last served request. Quiet means [`RESTART_QUIET_MS`] with no
+/// request after the change, and the wait is at most [`RESTART_MAX_MS`].
+pub fn restart_wait(changed_ms: u64, last_request_ms: u64, now_ms: u64) -> u64 {
+    let quiet = last_request_ms.max(changed_ms).saturating_add(RESTART_QUIET_MS);
+    let latest = changed_ms.saturating_add(RESTART_MAX_MS);
+    quiet.min(latest).saturating_sub(now_ms)
 }
 
 /// The `back` of a restart into `next` for another reason (the menu, the

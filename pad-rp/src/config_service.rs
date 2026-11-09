@@ -363,6 +363,11 @@ struct State {
     relay_back: Option<Mode>,
     /// The global `added` that this boot last acted on.
     added_seen: Added,
+    /// The relay's restart that waits for a quiet channel, and when the
+    /// change came (ms; 2026-11-09, `relay::restart_wait`).
+    relay_restart: Option<(Handoff, u64)>,
+    /// When the channel served its last request (ms).
+    last_request_ms: u64,
 }
 
 impl State {
@@ -374,18 +379,24 @@ impl State {
         Handoff { mode, slot: cfg.slot, picked, back }
     }
 
-    /// After a host's change: hands `added` to the other cores, and gives
-    /// the restart that a changed `added` needs (`relay::restart_for`).
-    /// Only a change acts: a boot key's mode with relay saved stays.
-    fn relay_change(&mut self, cfg: &Config) -> Option<Handoff> {
+    /// After a change (the channel, the menu): hands `added` to the other
+    /// cores, and notes the restart that a changed `added` needs
+    /// (`relay::restart_for`). Only a change acts: a boot key's mode with
+    /// relay saved stays. A change back before the restart drops it.
+    fn relay_change(&mut self, cfg: &Config, now_ms: u64) {
         let added = cfg.global.added;
         relay::set_added(added);
         if added == self.added_seen {
-            return None;
+            return;
         }
         self.added_seen = added;
-        let (mode, back) = relay::restart_for(added, self.running, self.relay_back)?;
-        Some(Handoff { mode, slot: cfg.slot, picked: false, back })
+        self.relay_restart = relay::restart_for(added, self.running, self.relay_back)
+            .map(|(mode, back)| (Handoff { mode, slot: cfg.slot, picked: false, back }, now_ms));
+    }
+
+    /// The wait in ms before the relay's restart, if one waits.
+    fn relay_wait(&self, now_ms: u64) -> Option<u64> {
+        self.relay_restart.map(|(_, since)| relay::restart_wait(since, self.last_request_ms, now_ms))
     }
 
     /// Publishes the Hello reply again if the pad's name changed (only
@@ -578,6 +589,7 @@ impl State {
             let served =
                 channel::serve(&Shared, self.svc, cfg, &self.env, &mut self.storage, &now, random, self.out).await;
             let Some(s) = served else { break };
+            self.last_request_ms = Instant::now().as_millis();
             // A request that kept the host waiting (round 16b: a Revert
             // that read the whole slot index); the probe log shows it.
             let ms = start.elapsed().as_millis();
@@ -599,9 +611,17 @@ impl State {
             self.publish_hello(cfg);
             channel::publish(&Shared, self.svc, cfg, &self.env, self.layer.is_open());
         }
-        // The relay on or off (2026-11-08): a restart, after the reply.
-        let relay = self.relay_change(cfg);
-        if after == After::Nothing && relay.is_none() {
+        // The relay on or off (2026-11-08): a restart once the channel
+        // is quiet (2026-11-09): the client's write ends first (its
+        // `Save`, its read back), as `relay::restart_wait` says.
+        let now_ms = Instant::now().as_millis();
+        self.relay_change(cfg, now_ms);
+        if after == After::Nothing {
+            if let (Some(0), Some((h, _))) = (self.relay_wait(now_ms), self.relay_restart) {
+                idle().await;
+                info!("config: restart in {} (relay)", h.mode.name());
+                restart::restart(cfg, self.svc.game(), h);
+            }
             return;
         }
         CONFIG.at(at::AFTER, 0);
@@ -613,10 +633,6 @@ impl State {
         }
         Timer::after_millis(2).await;
         idle().await;
-        if let (After::Nothing, Some(h)) = (after, relay) {
-            info!("config: restart in {} (relay)", h.mode.name());
-            restart::restart(cfg, self.svc.game(), h);
-        }
         match after {
             After::Restart(mode) => {
                 info!("config: restart in {} (channel)", mode.name());
@@ -672,6 +688,8 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         hello_info: channel::HelloInfo { build_id: build_info::BUILD_ID, board_uid: storage::unique_id() },
         relay_back,
         added_seen: cfg.global.added,
+        relay_restart: None,
+        last_request_ms: 0,
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.
@@ -709,6 +727,11 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
             (true, _) => Some(HOLD_TICK_MS),
             (false, Some(t)) => Some(t.saturating_sub(now_ms).max(1)),
             (false, None) => None,
+        };
+        // The relay's restart that waits for a quiet channel.
+        let wait = match (wait, st.relay_wait(now_ms).map(|w| w.max(1))) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         };
         CONFIG.at(at::WAIT, 0);
         match wait {
