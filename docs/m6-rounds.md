@@ -1253,7 +1253,7 @@ Findings:
 4. `tools/host-switch.sh burst` fails: its `wait81` sees no 81 01 and
    padctl panics on a broken pipe.
 
-## The session end round (to do)
+## The session end round (stopped, 2026-11-09)
 
 What it tests: the session end before the relay's restart
 ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08),
@@ -1309,3 +1309,21 @@ in the watch, and whether the Pro 3 linked again by itself.
 - The restart comes more than about 1.3 s after `set`: write down the
   time; the end's limit is 1 s after the quiet channel.
 - A reset: `mise run pad:crash`. `h=0C` is the session end.
+
+### Results (2026-11-09)
+
+Build `5544e7c87741` (host-port), the Pro 3 receiver, the Pro 3 on.
+
+| Step | Result |
+|---|---|
+| E1 | Pass. The settings are the same, `added: off`. |
+| E2 (1) | `end-command 80 05 (the boot before): taken`; no `81` reply. `end-reset (the boot before): timeout; GET_DESCRIPTOR device on address 0, data stage, nak`. After the restart: four first reads, data stage NAK, a detach at 8.3 s. The relay runs after the dongle's own detach, as in G2. |
+| E3 (1) | The same: `80 05` taken, the reset before the restart already NAKed, then the same after the restart. |
+| E2–E6 rest | Not run: the first two tries settled the question. |
+
+Finding: **a USB reset in a Switch session puts the receiver into a NAK
+state until its own detach at about 8 s.** The `80 05` does not change
+this, and the restart is not the trigger: the reset before the restart
+gets the NAK already. Next (owner, 2026-11-09): no reset at the relay
+restart. Keep the device's address and descriptors across the restart,
+resume the bus, and use the device at its old address.
