@@ -20,8 +20,8 @@ use pad_boards::haute42_cosmox_m_ultra::{BOARD as M_ULTRA, C16_S};
 use pad_core::{DpadMode, SocdMode};
 use std::vec::Vec;
 
-/// The Switch Pro's buttons in the firmware's row (18).
-const COUNT: u8 = 18;
+/// Every button pressed.
+const ALL: u32 = (1 << 18) - 1;
 
 fn screens() -> impl Iterator<Item = MainScreen> {
     THEMES.iter().flat_map(|t| {
@@ -139,7 +139,7 @@ fn the_mark_fits_the_last_sidebar_row() {
 }
 
 /// The relay screen fits in every theme, bar and sidebar style (owner,
-/// 2026-11-09): the live view in the main part with circles of at least
+/// 2026-11-09): the live view in the main part with places of at least
 /// 15 px, the product under it, the status column on the right. No key
 /// map: under the bar, every lit pixel is the live view's, the product
 /// line's, or the column's.
@@ -148,15 +148,15 @@ fn the_relay_screen_fits_in_every_theme() {
     let live = Live { sticks: [127, -128, -128, 127], buttons: 0b10_1010_1010_1010_1010, gyro: 255 };
     for s in screens() {
         let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
-        for (product, battery, live, rate) in [
-            ("Pro Controller", Some(4), Some(live), "125/s"),
-            ("", None, None, "0/s"),
-            ("8BitDo Ultimate 2 Wireless Controller", Some(0), Some(Live::default()), "999/s"),
+        for (product, battery, live, rate, shape) in [
+            ("Pro Controller", Some(4), Some(live), "125/s", PadShape::Symmetric),
+            ("", None, None, "0/s", PadShape::Offset),
+            ("8BitDo Ultimate 2 Wireless Controller", Some(0), Some(Live::default()), "999/s", PadShape::Symmetric),
         ] {
-            let v = RelayView { product, battery, rate, live, count: COUNT, unsaved: true };
+            let v = RelayView { product, battery, rate, live, shape, unsaved: true };
             let mut fb = FrameBuffer::new();
             assert!(s.draw_relay(&mut fb, &v).unwrap(), "{who:?} {product}");
-            let layout = s.relay_live_layout(COUNT);
+            let layout = s.relay_live_layout(shape);
             assert!(layout.fits && layout.d >= 15, "{who:?}: {layout:?}");
             let a = s.relay_area();
             let rule = s.relay_rule_x();
@@ -188,7 +188,14 @@ fn the_relay_screen_fits_in_every_theme() {
 #[test]
 fn the_status_column_follows_the_link() {
     for s in screens() {
-        let wait = RelayView { product: "", battery: None, rate: "0/s", live: None, count: COUNT, unsaved: false };
+        let wait = RelayView {
+            product: "",
+            battery: None,
+            rate: "0/s",
+            live: None,
+            shape: PadShape::Symmetric,
+            unsaved: false,
+        };
         let live = RelayView { rate: "83/s", live: Some(Live::default()), battery: Some(4), ..wait };
         let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
         s.draw_relay(&mut a, &wait).unwrap();
@@ -201,41 +208,116 @@ fn the_status_column_follows_the_link() {
     }
 }
 
-/// A stick at its ends puts the dot inside its ring.
+/// The places of each shape: the sticks' circles.
+fn stick_places(l: &LiveLayout, shape: PadShape) -> [Point; 2] {
+    let at = |part: PadPart| {
+        let i = shape.places().iter().position(|p| *p == part).unwrap();
+        l.places[i]
+    };
+    [at(PadPart::LeftStick), at(PadPart::RightStick)]
+}
+
+/// A stick at its ends puts the dot inside its ring, in each shape.
 #[test]
 fn the_stick_dot_stays_inside() {
-    let area = Rectangle::new(Point::new(0, 0), Size::new(41, 36));
-    let l = live_layout(area, COUNT);
-    let mut rings = FrameBuffer::new();
-    draw_live(&mut rings, area, COUNT, None).unwrap();
-    let r = l.d / 2;
-    for sticks in [[127, 127, -128, -128], [-128, 127, 127, -128], [0, 0, 0, 0], [127, 0, 0, -128]] {
-        let mut fb = FrameBuffer::new();
-        draw_live(&mut fb, area, COUNT, Some(&Live { sticks, buttons: 0, gyro: 0 })).unwrap();
-        // The dots: what the rings alone do not have, above the buttons.
-        let dots: Vec<_> = lit(&fb).into_iter().filter(|&(x, y)| y < l.left.y + l.d && !rings.get(x, y)).collect();
-        assert!(dots.len() >= 6, "{sticks:?}: {dots:?}");
-        for (x, y) in dots {
-            let cx = if x < l.left.x + l.d { l.left.x + r } else { l.left.x + l.d + 3 + r };
-            let (dx, dy) = (x - cx, y - (l.left.y + r));
-            assert!(dx * dx + dy * dy < r * r, "{sticks:?}: {x},{y}");
+    let area = Rectangle::new(Point::new(0, 0), Size::new(98, 38));
+    for shape in PadShape::ALL {
+        let l = live_layout(area, shape);
+        assert!(l.fits, "{shape:?}: {l:?}");
+        let mut rings = FrameBuffer::new();
+        draw_live(&mut rings, area, shape, None).unwrap();
+        let r = l.d / 2;
+        let circles = stick_places(&l, shape);
+        for sticks in [[127, 127, -128, -128], [-128, 127, 127, -128], [0, 0, 0, 0], [127, 0, 0, -128]] {
+            let mut fb = FrameBuffer::new();
+            draw_live(&mut fb, area, shape, Some(&Live { sticks, buttons: 0, gyro: 0 })).unwrap();
+            // The dots: what the rings alone do not have.
+            let dots: Vec<_> = lit(&fb).into_iter().filter(|&(x, y)| !rings.get(x, y)).collect();
+            assert_eq!(dots.len(), 10, "{shape:?} {sticks:?}: {dots:?}");
+            for (x, y) in dots {
+                let inside = circles.iter().any(|c| {
+                    let (dx, dy) = (x - (c.x + r), y - (c.y + r));
+                    dx * dx + dy * dy < (r - 1) * (r - 1)
+                });
+                assert!(inside, "{shape:?} {sticks:?}: {x},{y}");
+            }
         }
     }
 }
 
-/// A pressed button fills its cell; the gyro bar fills with the size.
+/// The parts do not overlap: the four places, the shoulders, the small
+/// buttons and the gyro bar, in areas of the relay's and the Test page's
+/// sizes.
 #[test]
-fn buttons_and_gyro_show() {
+fn the_parts_do_not_overlap() {
+    for (w, h) in [(98, 38), (98, 33), (128, 40), (128, 30)] {
+        let area = Rectangle::new(Point::new(1, 12), Size::new(w, h));
+        let l = live_layout(area, PadShape::Symmetric);
+        let size = Size::new(l.d as u32, l.d as u32);
+        let mut parts: Vec<Rectangle> = l.places.iter().map(|p| Rectangle::new(*p, size)).collect();
+        parts.extend(l.shoulders);
+        parts.extend(l.small);
+        parts.push(l.gyro);
+        for (i, a) in parts.iter().enumerate() {
+            let inside = area.intersection(a) == *a;
+            assert!(!l.fits || inside, "{w}x{h}: part {i} {a:?} out of the area");
+            for (j, b) in parts.iter().enumerate().skip(i + 1) {
+                assert!(a.intersection(b).is_zero_sized(), "{w}x{h}: parts {i} and {j} overlap: {a:?} {b:?}");
+            }
+        }
+    }
+}
+
+/// Each button shows in a place of its own when pressed, and only then;
+/// the gyro bar fills with the value. Both shapes.
+#[test]
+fn each_button_shows_in_its_place() {
     let area = Rectangle::new(Point::new(0, 0), Size::new(128, 40));
-    let l = live_layout(area, COUNT);
-    let mut none = FrameBuffer::new();
-    draw_live(&mut none, area, COUNT, Some(&Live::default())).unwrap();
-    let mut a = FrameBuffer::new();
-    draw_live(&mut a, area, COUNT, Some(&Live { buttons: 1 << 3, gyro: 255, ..Live::default() })).unwrap();
-    let cell = l.buttons + Point::new(3 * 3, 0);
-    assert!(a.get(cell.x, cell.y) && a.get(cell.x + 1, cell.y + 1) && !none.get(cell.x, cell.y));
-    let g = l.gyro.top_left + Point::new(l.gyro.size.width as i32 - 2, 1);
-    assert!(a.get(g.x, g.y) && !none.get(g.x, g.y));
+    for shape in PadShape::ALL {
+        let mut none = FrameBuffer::new();
+        draw_live(&mut none, area, shape, Some(&Live::default())).unwrap();
+        let mut seen: Vec<Vec<(i32, i32)>> = Vec::new();
+        for b in PadButton::ALL {
+            let mut fb = FrameBuffer::new();
+            draw_live(&mut fb, area, shape, Some(&Live { buttons: b.bit(), ..Live::default() })).unwrap();
+            let new: Vec<_> = lit(&fb).into_iter().filter(|&(x, y)| !none.get(x, y)).collect();
+            assert!(!new.is_empty(), "{shape:?} {b:?}: nothing shows");
+            for other in &seen {
+                assert!(new.iter().all(|p| !other.contains(p)), "{shape:?} {b:?}: shares pixels");
+            }
+            seen.push(new);
+        }
+        let l = live_layout(area, shape);
+        let mut full = FrameBuffer::new();
+        draw_live(&mut full, area, shape, Some(&Live { gyro: 255, ..Live::default() })).unwrap();
+        let g = l.gyro.top_left + Point::new(l.gyro.size.width as i32 - 2, 1);
+        assert!(full.get(g.x, g.y) && !none.get(g.x, g.y), "{shape:?}");
+    }
+}
+
+/// The face buttons are the Nintendo diamond (X top, A right, B bottom,
+/// Y left) in the top right place; the D-pad is top left in the Pro 3's
+/// shape and lower in the Pro Controller's.
+#[test]
+fn the_diamonds_are_where_the_controller_has_them() {
+    let area = Rectangle::new(Point::new(0, 0), Size::new(98, 38));
+    let centre_of = |shape: PadShape, b: PadButton| {
+        let mut none = FrameBuffer::new();
+        draw_live(&mut none, area, shape, Some(&Live::default())).unwrap();
+        let mut fb = FrameBuffer::new();
+        draw_live(&mut fb, area, shape, Some(&Live { buttons: b.bit(), ..Live::default() })).unwrap();
+        let new: Vec<_> = lit(&fb).into_iter().filter(|&(x, y)| !none.get(x, y)).collect();
+        let n = new.len() as i32;
+        (new.iter().map(|p| p.0).sum::<i32>() / n, new.iter().map(|p| p.1).sum::<i32>() / n)
+    };
+    for shape in PadShape::ALL {
+        let [x, a, b, y] = [PadButton::X, PadButton::A, PadButton::B, PadButton::Y].map(|k| centre_of(shape, k));
+        assert!(x.1 < a.1 && a.1 < b.1 && y.0 < x.0 && x.0 < a.0, "{shape:?}: X {x:?} A {a:?} B {b:?} Y {y:?}");
+        assert!(a.0 > 98 * 3 / 4, "{shape:?}: the face buttons at the right");
+    }
+    let up = |shape| centre_of(shape, PadButton::Up);
+    let (sym, off) = (up(PadShape::Symmetric), up(PadShape::Offset));
+    assert!(sym.0 < off.0 && sym.1 < off.1, "the D-pad: top left (Pro 3) {sym:?}, lower (Pro) {off:?}");
 }
 
 /// The Test page and the Device page fit in every theme, bar and sidebar
@@ -247,9 +329,11 @@ fn the_controller_pages_fit_in_every_theme() {
         let who = (theme.id, theme.inverted_bar, theme.sidebar);
         let title = Title::new(Some(&PAD_LINK_BAR), TEST, true);
         let mut fb = FrameBuffer::new();
-        let live = Live { sticks: [100, 0, 0, -100], buttons: u32::MAX, gyro: 128 };
-        assert!(draw_test_page(&mut fb, &theme, title, COUNT, Some(&live), &footer).unwrap(), "{who:?}");
-        assert!(live_layout(test_area(&theme, &footer), COUNT).d >= 15, "{who:?}");
+        let live = Live { sticks: [100, 0, 0, -100], buttons: ALL, gyro: 128 };
+        for shape in PadShape::ALL {
+            assert!(draw_test_page(&mut fb, &theme, title, shape, Some(&live), &footer).unwrap(), "{who:?}");
+            assert!(live_layout(test_area(&theme, &footer), shape).d >= 15, "{who:?}");
+        }
         for product in ["Pro Controller", "8BitDo Ultimate 2 Wireless Controller"] {
             let rows = [
                 InfoRow { label: PRODUCT, value: product },

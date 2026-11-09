@@ -11,7 +11,7 @@ use embedded_graphics::primitives::Rectangle;
 use super::{ICON_X, Part, VALUE_GAP, draw_footer, footer_font, footer_height, rows};
 use crate::buffer::Canvas;
 use crate::font::Font;
-use crate::host::{Live, cut_to, draw_live};
+use crate::host::{Live, PadShape, cut_to, draw_live};
 use crate::screen::{Title, draw_title_bar, title_bar_h};
 use crate::system::{LABEL_INK, fonts};
 use crate::themes::Theme;
@@ -90,20 +90,20 @@ pub fn test_area(theme: &Theme, footer: &[Part]) -> Rectangle {
     Rectangle::new(Point::new(0, top), Size::new(WIDTH as u32, (bottom - top).max(0) as u32))
 }
 
-/// The Test page: the bar with `title`, the live view of `live` with
-/// `count` buttons (`None`: no input), and `footer` at the bottom
+/// The Test page: the bar with `title`, the live view of `live` for a
+/// controller of `shape` (`None`: no input), and `footer` at the bottom
 /// (`A rumble · Back`). Returns false if it does not fit.
 pub fn draw_test_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
-    count: u8,
+    shape: PadShape,
     live: Option<&Live>,
     footer: &[Part],
 ) -> Result<bool, D::Error> {
     target.clear(BinaryColor::Off)?;
     draw_title_bar(target, theme, title)?;
-    let live_fits = draw_live(target, test_area(theme, footer), count, live)?;
+    let live_fits = draw_live(target, test_area(theme, footer), shape, live)?;
     let footer_fits = draw_footer(target, footer_font(theme, footer), footer)?;
     Ok(live_fits && footer_fits)
 }

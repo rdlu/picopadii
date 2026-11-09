@@ -71,7 +71,7 @@ pub use game::{
 #[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
 pub use game::{GameData, GameFrame, GameIcon, GameLayout, GameScreen, render_game};
 pub use history::{History, Presses, Timing};
-pub use host::{HostKind, HostMark, Live, RelayView, draw_live};
+pub use host::{HostKind, HostMark, Live, PadButton, PadShape, RelayView, draw_live};
 pub use keys::KeyState;
 pub use menu::about::{About, AboutShown, Credit, draw_about_page};
 pub use menu::controller::{InfoRow, draw_info_page, draw_test_page};

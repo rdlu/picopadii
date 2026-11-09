@@ -3,7 +3,7 @@
 //! pages, from the snapshot's [`HostView`]. The sidebar mark and the
 //! banners come from `host_view.rs` (pure); the drawing is pad-screen's.
 
-use crate::host_view::{self, HostBanner, HostView, MODES, ROW_LEN};
+use crate::host_view::{self, HostBanner, HostView, MODES, SHAPE};
 use crate::layer::Message;
 use crate::menu::{self, CONTROLLER, ControllerLine, MenuPage};
 use crate::zen::Calm;
@@ -49,7 +49,7 @@ pub(super) fn draw_relay(screen: &MainScreen, fb: &mut FrameBuffer, host: &HostV
         battery: host.battery.map(host_view::battery_cells),
         rate: &rate,
         live: host.live,
-        count: ROW_LEN,
+        shape: SHAPE,
         unsaved,
     };
     // pad-screen's tests check that it fits in every theme.
@@ -103,7 +103,7 @@ pub(super) fn draw_page(
         MenuPage::ControllerTest => {
             let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
             let t = title(ControllerLine::Test.label());
-            pad_screen::draw_test_page(fb, theme, t, ROW_LEN, host.live.as_ref(), &footer)
+            pad_screen::draw_test_page(fb, theme, t, SHAPE, host.live.as_ref(), &footer)
         }
         MenuPage::List
         | MenuPage::Profiles { .. }

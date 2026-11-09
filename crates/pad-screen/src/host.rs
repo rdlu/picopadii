@@ -8,20 +8,24 @@
 //!   The caller blinks it while the controller links ([`HostMark::lit`]).
 //!   In the icon sidebar the row has the gamepad with a link
 //!   ([`crate::icons::PAD_LINK`]) before the word.
-//! - **The live view** ([`draw_live`]): two circles with a dot for the
-//!   sticks, a mark for each button (filled while pressed), one bar for
-//!   the gyro's size. The relay screen and the menu's Test page draw it.
+//! - **The live view** ([`draw_live`], owner 2026-11-09): the controller
+//!   drawn in its real layout ([`PadShape`]): the shoulders at the top
+//!   corners, the D-pad and the face buttons as diamonds, the sticks as
+//!   circles with a dot, the small buttons and the gyro bar in the
+//!   middle. A pressed button is filled. The relay screen and the menu's
+//!   Test page draw it.
 //! - **The relay screen** ([`MainScreen::draw_relay`], owner 2026-11-09):
 //!   the bar `RELAY`; the relayed controller's live view, large, in the
 //!   main part, with the product under it; a narrow status column on the
 //!   right with the link, the battery and the report rate. No key map:
 //!   the pad's keys are not in the report.
 //!
-//! The caller gives plain values: no controller type is known here.
+//! The caller gives plain values and the shape: no controller type is
+//! known here.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use crate::buffer::Canvas;
 use crate::font::Font;
@@ -132,142 +136,30 @@ pub fn cut_to<'a>(font: &Font, text: &'a str, width: i32) -> &'a str {
 
 // --- the live view -----------------------------------------------------------
 
-/// The controller's input for the live view: plain values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Live {
-    /// Left X, left Y, right X, right Y: -128 to 127, up and right
-    /// positive.
-    pub sticks: [i8; 4],
-    /// Bit `i`: button `i` of the row is pressed (the caller's order).
-    pub buttons: u32,
-    /// The gyro's size: 0 (still) to 255 (a fast turn or more).
-    pub gyro: u8,
-}
+mod live;
+pub use live::{Live, LiveLayout, MIN_D, PadButton, PadPart, PadShape};
 
-/// The buttons of the row: at most 32 (the mask's bits).
-pub const MAX_BUTTONS: u8 = 32;
-/// A button's cell: a 2 × 2 mark and a gap.
-const CELL: i32 = 3;
-/// The gyro bar's height: the frame and two rows of fill.
-const GYRO_H: i32 = 4;
-/// The gap between the parts of the view.
-const PART_GAP: i32 = 2;
-/// The gap between the two circles.
-const PAIR_GAP: i32 = 3;
-/// The circles are at most this wide (they look best small), and at
-/// least this wide to read.
+/// The places of the live view are at most this wide: larger looks
+/// empty.
 const MAX_D: i32 = 25;
-pub const MIN_D: i32 = 9;
 
-/// Where the parts of the live view go in an area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LiveLayout {
-    /// The circles' diameter (odd: a centre pixel) and the left circle's
-    /// top left.
-    pub d: i32,
-    pub left: Point,
-    /// The buttons: in rows of `per_row`, the first row's top left.
-    pub per_row: i32,
-    pub rows: i32,
-    pub buttons: Point,
-    /// The gyro bar.
-    pub gyro: Rectangle,
-    /// Every part is in the area, and the circles are at least [`MIN_D`].
-    pub fits: bool,
+/// The live view's layout in `area` for a controller of `shape` (the
+/// places do not depend on the shape).
+pub fn live_layout(area: Rectangle, _shape: PadShape) -> LiveLayout {
+    live::layout_with(area, MAX_D)
 }
 
-/// The live view's layout in `area` for `count` buttons: the circles side
-/// by side, the buttons under them, then the gyro bar, centred.
-pub fn live_layout(area: Rectangle, count: u8) -> LiveLayout {
-    layout_with(area, count, MAX_D)
-}
-
-/// [`live_layout`] with circles of at most `max_d`.
-fn layout_with(area: Rectangle, count: u8, max_d: i32) -> LiveLayout {
-    let (w, h) = (area.size.width as i32, area.size.height as i32);
-    let n = i32::from(count.clamp(1, MAX_BUTTONS));
-    let per_row = ((w + 1) / CELL).clamp(1, n);
-    let rows = (n + per_row - 1) / per_row;
-    let buttons_h = rows * CELL - 1;
-    let mut d = ((w - PAIR_GAP) / 2).min(h - buttons_h - GYRO_H - 2 * PART_GAP).min(max_d);
-    if d % 2 == 0 {
-        d -= 1;
-    }
-    let pair_w = 2 * d + PAIR_GAP;
-    let total = d + PART_GAP + buttons_h + PART_GAP + GYRO_H;
-    let top = area.top_left.y + (h - total).max(0) / 2;
-    let left = Point::new(area.top_left.x + (w - pair_w) / 2, top);
-    let row_w = per_row * CELL - 1;
-    let buttons = Point::new(area.top_left.x + (w - row_w) / 2, top + d + PART_GAP);
-    let bar_w = pair_w.min(w);
-    let gyro = Rectangle::new(
-        Point::new(area.top_left.x + (w - bar_w) / 2, buttons.y + buttons_h + PART_GAP),
-        Size::new(bar_w.max(0) as u32, GYRO_H as u32),
-    );
-    let fits = d >= MIN_D && total <= h && pair_w <= w && row_w <= w;
-    LiveLayout { d, left, per_row, rows, buttons, gyro, fits }
-}
-
-/// `(dx, dy)` moved in to the circle of radius `reach` (a stick in a
-/// corner of its square: the dot stays in its ring).
-fn in_circle(dx: i32, dy: i32, reach: i32) -> (i32, i32) {
-    let (dx, dy) = (dx.clamp(-reach, reach), dy.clamp(-reach, reach));
-    let len2 = dx * dx + dy * dy;
-    if len2 <= reach * reach {
-        return (dx, dy);
-    }
-    // The integer square root, rounded up, so the result is inside.
-    let mut len = 0;
-    while len * len < len2 {
-        len += 1;
-    }
-    (dx * reach / len, dy * reach / len)
-}
-
-/// Draws the live view of `live` (`None`: no input yet, the dots and the
-/// bar left out) with `count` buttons in `area`. Returns false if it does
-/// not fit.
-pub fn draw_live<D: Canvas>(target: &mut D, area: Rectangle, count: u8, live: Option<&Live>) -> Result<bool, D::Error> {
-    draw_live_in(target, &live_layout(area, count), count, live)
-}
-
-/// Draws the live view on the layout `l`. Returns `l.fits`.
-fn draw_live_in<D: Canvas>(target: &mut D, l: &LiveLayout, count: u8, live: Option<&Live>) -> Result<bool, D::Error> {
-    let r = l.d / 2;
-    for (i, x) in [l.left.x, l.left.x + l.d + PAIR_GAP].into_iter().enumerate() {
-        Circle::new(Point::new(x, l.left.y), l.d as u32)
-            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1))
-            .draw(target)?;
-        let Some(v) = live else { continue };
-        // The dot stays inside the ring: its centre at most r - 2 out.
-        let reach = (r - 2).max(0);
-        let (dx, dy) =
-            in_circle(i32::from(v.sticks[2 * i]) * reach / 127, -i32::from(v.sticks[2 * i + 1]) * reach / 127, reach);
-        let c = Point::new(x + r + dx, l.left.y + r + dy);
-        // A plus of five pixels.
-        let dot = [c, c + Point::new(1, 0), c - Point::new(1, 0), c + Point::new(0, 1), c - Point::new(0, 1)];
-        target.draw_iter(dot.into_iter().map(|p| Pixel(p, BinaryColor::On)))?;
-    }
-    let pressed = live.map_or(0, |v| v.buttons);
-    for b in 0..i32::from(count.min(MAX_BUTTONS)) {
-        let (row, col) = (b / l.per_row, b % l.per_row);
-        let at = l.buttons + Point::new(col * CELL, row * CELL);
-        if pressed >> b & 1 == 1 {
-            Rectangle::new(at, Size::new(2, 2)).into_styled(PrimitiveStyle::with_fill(BinaryColor::On)).draw(target)?;
-        } else {
-            // A released button: one pixel, so the row's places show.
-            Pixel(at + Point::new(0, 1), BinaryColor::On).draw(target)?;
-        }
-    }
-    l.gyro.into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1)).draw(target)?;
-    let inner = l.gyro.size.width as i32 - 2;
-    let fill = live.map_or(0, |v| i32::from(v.gyro) * inner / 255);
-    if fill > 0 {
-        Rectangle::new(l.gyro.top_left + Point::new(1, 1), Size::new(fill as u32, (GYRO_H - 2) as u32))
-            .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
-            .draw(target)?;
-    }
-    Ok(l.fits)
+/// Draws the live view of `live` (`None`: no input yet, the dots left out
+/// and the buttons released) for a controller of `shape` in `area`
+/// (owner, 2026-11-09: the controller's real layout). Returns false if it
+/// does not fit.
+pub fn draw_live<D: Canvas>(
+    target: &mut D,
+    area: Rectangle,
+    shape: PadShape,
+    live: Option<&Live>,
+) -> Result<bool, D::Error> {
+    live::draw_on(target, &live_layout(area, shape), shape, live)
 }
 
 // --- the relay screen --------------------------------------------------------
@@ -283,8 +175,8 @@ pub struct RelayView<'a> {
     pub rate: &'a str,
     /// The input; `None`: no fresh report.
     pub live: Option<Live>,
-    /// The buttons of the live view's row.
-    pub count: u8,
+    /// Where the controller's parts are.
+    pub shape: PadShape,
     /// The unsaved icon after the title, as on the main screen.
     pub unsaved: bool,
 }
@@ -306,9 +198,6 @@ const NO_BATTERY: &str = "-";
 /// font is the same for every value, so it never changes while the rate
 /// changes. A wider rate is cut.
 const RATE_SAMPLE: &str = "999/s";
-/// The relay's circles are at most this wide: larger than the Test
-/// page's, as the view has the main part.
-const RELAY_MAX_D: i32 = 31;
 
 impl MainScreen {
     /// The x of the status column's rule; the column is right of it.
@@ -340,8 +229,8 @@ impl MainScreen {
     }
 
     /// The live view's layout on the relay screen.
-    pub fn relay_live_layout(&self, count: u8) -> LiveLayout {
-        layout_with(self.relay_area(), count, RELAY_MAX_D)
+    pub fn relay_live_layout(&self, shape: PadShape) -> LiveLayout {
+        live_layout(self.relay_area(), shape)
     }
 
     /// The relay screen (owner, 2026-11-09): the bar `RELAY`; the live
@@ -353,7 +242,7 @@ impl MainScreen {
         target.clear(BinaryColor::Off)?;
         let title = Title::new(Some(&PAD_LINK_BAR), RELAY, view.unsaved);
         draw_bar_lead(target, &self.theme, (l.bar_h, l.bar_baseline), title)?;
-        let live_fits = draw_live_in(target, &self.relay_live_layout(view.count), view.count, view.live.as_ref())?;
+        let live_fits = live::draw_on(target, &self.relay_live_layout(view.shape), view.shape, view.live.as_ref())?;
         // The product, under the live view, cut to the main part.
         let small = self.theme.small;
         let product = if view.product.is_empty() { NO_PRODUCT } else { view.product };

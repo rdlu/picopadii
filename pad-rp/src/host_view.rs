@@ -26,7 +26,7 @@ use core::fmt::Write as _;
 use heapless::String;
 use pad_config::Added;
 use pad_identity::switch_pro::button;
-use pad_screen::{HostKind, HostMark, Live};
+use pad_screen::{HostKind, HostMark, Live, PadButton, PadShape};
 
 /// The product string's bytes in the view (the Switch host reads at most
 /// 32).
@@ -90,49 +90,107 @@ impl HostView {
     }
 }
 
-/// The Switch Pro's buttons in the live view's row, left to right: the
-/// left hand's (ZL, L, minus, the D-pad, the left stick's click, capture),
-/// then the right hand's (home, the right stick's click, plus, Y, X, B, A,
-/// R, ZR).
-pub const ROW: [u32; 18] = [
-    button::ZL,
-    button::L,
-    button::MINUS,
-    button::UP,
-    button::LEFT,
-    button::DOWN,
-    button::RIGHT,
-    button::LSTICK,
-    button::CAPTURE,
-    button::HOME,
-    button::RSTICK,
-    button::PLUS,
-    button::Y,
-    button::X,
-    button::B,
-    button::A,
-    button::R,
-    button::ZR,
+/// The Switch Pro's buttons and the live view's button for each (design
+/// §6.8.9).
+pub const BUTTONS: [(u32, PadButton); 18] = [
+    (button::UP, PadButton::Up),
+    (button::DOWN, PadButton::Down),
+    (button::LEFT, PadButton::Left),
+    (button::RIGHT, PadButton::Right),
+    (button::A, PadButton::A),
+    (button::B, PadButton::B),
+    (button::X, PadButton::X),
+    (button::Y, PadButton::Y),
+    (button::L, PadButton::L),
+    (button::R, PadButton::R),
+    (button::ZL, PadButton::ZL),
+    (button::ZR, PadButton::ZR),
+    (button::MINUS, PadButton::Minus),
+    (button::PLUS, PadButton::Plus),
+    (button::HOME, PadButton::Home),
+    (button::CAPTURE, PadButton::Capture),
+    (button::LSTICK, PadButton::LStick),
+    (button::RSTICK, PadButton::RStick),
 ];
-/// The row's length, for pad-screen.
-pub const ROW_LEN: u8 = ROW.len() as u8;
 
-/// The live view of a full report: the Switch buttons in [`ROW`]'s order,
-/// the calibrated sticks (-32767 to 32767) as -128 to 127, the gyro's
-/// size (the sum of the three axes' sizes, raw, / 128, at most 255).
+/// The shape of the relayed controller on the screen (owner,
+/// 2026-11-09; decisions 2026-11-09): the 8BitDo Pro 3's, for every
+/// controller. The pad cannot tell a Pro 3 from a Pro Controller or an
+/// 8BitDo Ultimate: in Switch mode all are `057e:2009`, type 3, with the
+/// same strings; the Pro 3 and the Ultimate share the receiver and the
+/// MAC prefix (8BitDo's `e4:17:d8`).
+pub const SHAPE: PadShape = PadShape::Symmetric;
+
+#[cfg_attr(not(feature = "host-port"), allow(unused_imports, reason = "the host task reads the gyro"))]
+pub use gyro::*;
+
+/// The gyro bar's scale and peak hold (owner, 2026-11-09; design
+/// §6.8.9).
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task reads the gyro"))]
+mod gyro {
+    /// The gyro's LSB for each degree a second: hid-nintendo's 14.247 (the
+    /// IMU at ±2000 dps, 16.384 LSB/dps, less ST's 15 %), × 1000. The Pro 3's
+    /// factory calibration (SPI `0x6020`, gyro sensitivity `0x3be7`, origin
+    /// near 0) gives the same scale within 0.1 %.
+    const GYRO_LSB_PER_KDPS: u32 = 14_247;
+    /// The gyro bar is full at this rate: one turn a second. A calm turn of
+    /// the hand is about 50 to 150 dps; a hard shake is 500 dps and more.
+    pub const GYRO_FULL_DPS: u32 = 360;
+    /// The rate of [`GYRO_FULL_DPS`] in LSB (5128).
+    const GYRO_FULL_LSB: u32 = GYRO_FULL_DPS * GYRO_LSB_PER_KDPS / 1000;
+    /// The bar's fall at each view (50 ms): from full to empty in 0.5 s, so a
+    /// short peak stays visible.
+    pub const GYRO_FALL: u8 = 26;
+
+    /// The size of the angular rate of one gyro sample, in LSB: the length of
+    /// the vector (the integer square root).
+    pub fn gyro_rate(g: [i16; 3]) -> u32 {
+        // At most 3 × 32768², under u32::MAX.
+        let sum: u32 = g.iter().map(|v| u32::from(v.unsigned_abs()).pow(2)).sum();
+        sum.isqrt()
+    }
+
+    /// The bar's fill (0 to 255) for a rate in LSB: linear, full at
+    /// [`GYRO_FULL_DPS`].
+    pub fn gyro_level(rate: u32) -> u8 {
+        // At most 255 after the `min`.
+        (rate.saturating_mul(255) / GYRO_FULL_LSB).min(255) as u8
+    }
+
+    /// The gyro bar with a peak hold: it shows the peak since the last view,
+    /// or the last level less [`GYRO_FALL`], whichever is larger.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    pub struct GyroBar {
+        level: u8,
+    }
+
+    impl GyroBar {
+        pub const fn new() -> Self {
+            Self { level: 0 }
+        }
+
+        /// One view with the peak rate (LSB) since the last one: the level.
+        pub fn step(&mut self, peak: u32) -> u8 {
+            self.level = gyro_level(peak).max(self.level.saturating_sub(GYRO_FALL));
+            self.level
+        }
+    }
+}
+
+/// The live view of a full report: the buttons as pad-screen's
+/// [`PadButton`] bits, the calibrated sticks (-32767 to 32767) as -128
+/// to 127, and the gyro bar's level.
 #[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task writes the view"))]
-pub fn live_of(buttons: u32, sticks: [i16; 4], gyro: [i16; 3]) -> Live {
-    let mut row = 0u32;
-    for (i, b) in ROW.iter().enumerate() {
+pub fn live_of(buttons: u32, sticks: [i16; 4], gyro: u8) -> Live {
+    let mut bits = 0u32;
+    for (b, p) in BUTTONS {
         if buttons & b != 0 {
-            row |= 1 << i;
+            bits |= p.bit();
         }
     }
     // An i16 shifted by 8 fits an i8.
     let sticks = sticks.map(|s| (s >> 8) as i8);
-    let size: u32 = gyro.iter().map(|g| g.unsigned_abs() as u32).sum();
-    // At most 255 after the `min`.
-    Live { sticks, buttons: row, gyro: (size >> 7).min(255) as u8 }
+    Live { sticks, buttons: bits, gyro }
 }
 
 /// The battery's cells, 0 to 4, from the level 0 to 8 (bit 0, charging,

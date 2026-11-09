@@ -67,7 +67,7 @@ run = "cargo run -p screen-fonts"
 [tasks."screen-preview:docs"]
 description = "Render the OLED mockups and copy the ones the screen design page shows into docs/design/screen-images/"
 depends = ["screen-preview"]
-run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-crash,overview-turbo-zen,overview-c16-s,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
+run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-crash,overview-turbo-zen,overview-c16-s,overview-relay,overview-controller,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks."screen-preview:game"]
 description = "Draw the game screen's examples (design §6.8.8) into docs/design/screen-images/game-screen-*.png"

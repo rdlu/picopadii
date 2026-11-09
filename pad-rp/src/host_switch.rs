@@ -13,6 +13,7 @@
 //! goes to the controller ([`SwitchHost::relay_rumble`]). The channel's
 //! rumble wins while it is not neutral (for the rounds).
 
+use crate::host_view::{GyroBar, gyro_rate};
 pub use crate::relay::HostState;
 use pad_config::Added;
 use pad_identity::switch_pro::Calibration;
@@ -52,6 +53,10 @@ pub struct SwitchHost {
     /// The menu's Test page buzzes the controller until this time
     /// (2026-11-08, step 2b); `None`: no buzz.
     buzz_until: Option<u32>,
+    /// The largest gyro rate (LSB) of the full reports since the last
+    /// view, and the screen's bar (2026-11-09).
+    gyro_peak: u32,
+    gyro_bar: GyroBar,
 }
 
 /// The menu's Test page: a short buzz on A (owner, 2026-11-08), at 60 of
@@ -71,9 +76,9 @@ pub struct ScreenRead<'a> {
     pub rate: u16,
     /// The controller's firmware, major then minor.
     pub firmware: Option<[u8; 2]>,
-    /// The last full report of a streaming controller: the buttons, the
-    /// calibrated sticks (-32767 to 32767), the latest gyro sample.
-    pub input: Option<(u32, [i16; 4], [i16; 3])>,
+    /// The last full report of a streaming controller: the buttons and
+    /// the calibrated sticks (-32767 to 32767).
+    pub input: Option<(u32, [i16; 4])>,
 }
 
 impl ScreenRead<'_> {
@@ -99,6 +104,8 @@ impl SwitchHost {
             relay_rumbles: 0,
             cal_given: false,
             buzz_until: None,
+            gyro_peak: 0,
+            gyro_bar: GyroBar::new(),
         }
     }
 
@@ -220,7 +227,7 @@ impl SwitchHost {
         let product = l.product.get(..usize::from(l.product_len)).unwrap_or(&[]);
         let battery = h.last().map(|(f, _)| f.battery >> 4);
         let input = match (state, h.last(), h.sticks()) {
-            (HostState::Streaming, Some((f, _)), Some(sticks)) => Some((f.buttons, sticks, f.latest().gyro)),
+            (HostState::Streaming, Some((f, _)), Some(sticks)) => Some((f.buttons, sticks)),
             _ => None,
         };
         let firmware = l.info.map(|i| i.firmware);
@@ -255,7 +262,21 @@ impl SwitchHost {
     pub fn input(&mut self, report: &[u8], now: u32) -> bool {
         let Some(h) = self.host.as_mut().filter(|_| self.attached) else { return false };
         h.input(report, now);
-        report.first() == Some(&pad_identity::switch_pro::input::FULL) && h.phase() == Phase::Streaming
+        let full = report.first() == Some(&pad_identity::switch_pro::input::FULL) && h.phase() == Phase::Streaming;
+        if full && let Some((f, _)) = h.last() {
+            // The three IMU samples of the report (about 5 ms apart).
+            let peak = f.imu.iter().map(|s| gyro_rate(s.gyro)).max().unwrap_or(0);
+            self.gyro_peak = self.gyro_peak.max(peak);
+        }
+        full
+    }
+
+    /// The gyro bar's level for one view of the screen (each 50 ms): the
+    /// peak rate since the last view, held and falling
+    /// ([`GyroBar`]).
+    pub fn gyro_view(&mut self) -> u8 {
+        let peak = core::mem::take(&mut self.gyro_peak);
+        self.gyro_bar.step(peak)
     }
 
     /// The string read of `Out::ReadString` ended.

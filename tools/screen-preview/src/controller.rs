@@ -11,18 +11,21 @@ use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR};
 use pad_screen::menu::controller::{BATTERY, DEVICE, FIRMWARE, MODE, PRODUCT, RATE_LABEL, STATE, TEST};
 use pad_screen::themes::{self, Theme};
 use pad_screen::{
-    HostKind, HostMark, InfoRow, Item, Live, MainScreen, Part, RelayView, Row, SidebarStyle, Title, draw_info_page,
-    draw_test_page,
+    HostKind, HostMark, InfoRow, Item, Live, MainScreen, PadButton, PadShape, Part, RelayView, Row, SidebarStyle,
+    Title, draw_info_page, draw_test_page,
 };
 
 use crate::image::Rgb;
 use crate::{XBOX, render, save_pair, screen};
 
-/// The Switch Pro's buttons in the firmware's row (18).
-const BUTTONS: u8 = 18;
 /// A moment of play: the left stick up and right, the right stick left,
-/// ZL, B and R held, the controller turned a little.
-const LIVE: Live = Live { sticks: [70, 90, -110, 0], buttons: 1 | 1 << 14 | 1 << 16, gyro: 90 };
+/// ZL, B, R and the D-pad's up held, the controller turned at about 130
+/// dps (the bar is full at 360 dps).
+const LIVE: Live = Live {
+    sticks: [70, 90, -110, 0],
+    buttons: PadButton::ZL.bit() | PadButton::B.bit() | PadButton::R.bit() | PadButton::Up.bit(),
+    gyro: 90,
+};
 const PRODUCT_NAME: &str = "Pro Controller";
 /// A long product string: the banner and the bar cut it.
 const LONG_NAME: &str = "8BitDo Ultimate 2 Wireless";
@@ -61,12 +64,22 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
         });
         marks.push(("a long product, linked: cut".into(), save_pair(out, &format!("{id}-banner-linked"), &m)?));
 
-        // The relay screen: live, the other bar, before the first report.
+        // The relay screen: live (the Pro 3's shape, the default); the
+        // other bar with the Pro Controller's shape and a long product;
+        // before the first report.
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
-        for (name, t, product, live, label) in [
-            ("relay", theme, PRODUCT_NAME, Some(LIVE), format!("{id}: the relay screen")),
-            ("relay-otherbar", other, LONG_NAME, Some(LIVE), "the other bar, a long product".into()),
-            ("relay-wait", theme, "", None, "no report yet".into()),
+        let sym = PadShape::Symmetric;
+        for (name, t, product, live, shape, label) in [
+            ("relay", theme, PRODUCT_NAME, Some(LIVE), sym, format!("{id}: the relay screen (Pro 3 shape)")),
+            (
+                "relay-otherbar",
+                other,
+                LONG_NAME,
+                Some(LIVE),
+                PadShape::Offset,
+                "other bar, Pro Controller shape".into(),
+            ),
+            ("relay-wait", theme, "", None, sym, "no report yet".into()),
         ] {
             let s = MainScreen::new(&BOARD, &S16, t, XBOX);
             let view = RelayView {
@@ -74,7 +87,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
                 battery: live.map(|_| 3),
                 rate: if live.is_some() { "83/s" } else { "0/s" },
                 live,
-                count: BUTTONS,
+                shape,
                 unsaved: false,
             };
             let m = render(|f| assert!(s.draw_relay(f, &view).unwrap(), "{id}: the relay screen fits"));
@@ -128,7 +141,9 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
         let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
         drawn.push((
             "menu-controller-test",
-            render(|f| assert!(draw_test_page(f, &theme, title(TEST), BUTTONS, Some(&LIVE), &footer).unwrap())),
+            render(|f| {
+                assert!(draw_test_page(f, &theme, title(TEST), PadShape::Symmetric, Some(&LIVE), &footer).unwrap())
+            }),
             "Test: the live view".into(),
         ));
         let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
@@ -140,7 +155,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
                     battery: Some(4),
                     rate: "83/s",
                     live: Some(LIVE),
-                    count: BUTTONS,
+                    shape: PadShape::Symmetric,
                     unsaved: false,
                 };
                 s.draw_relay(f, &view).unwrap();

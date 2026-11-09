@@ -16,7 +16,7 @@ use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::relay::HostState;
 use pad_rp_host_tests::zen::Calm;
-use pad_screen::{HostKind, HostMark};
+use pad_screen::{HostKind, HostMark, PadButton, PadShape};
 
 fn view(state: HostState, added: Added, relay: bool, battery: Option<u8>) -> HostView {
     let mut v = HostView::NONE.with_product(b"Pro Controller");
@@ -122,21 +122,57 @@ fn a_banner_shows_for_its_time() {
     assert_eq!(b.frame(&streaming, 1400), Some(HostBanner::Linked), "the new one over it");
 }
 
-/// The live view: the buttons in the row's order, the sticks to i8, the
-/// gyro's size.
+/// The live view: each Switch Pro button to its pad-screen button, the
+/// sticks to i8, the gyro level passed through.
 #[test]
 fn the_live_view() {
-    let l = live_of(button::ZL | button::A | button::ZR, [32767, -32767, 0, 255], [0, 0, 0]);
-    assert_eq!(l.buttons, 1 | 1 << 15 | 1 << 17);
+    let l = live_of(button::ZL | button::A | button::ZR, [32767, -32767, 0, 255], 7);
+    assert_eq!(l.buttons, PadButton::ZL.bit() | PadButton::A.bit() | PadButton::ZR.bit());
     assert_eq!(l.sticks, [127, -128, 0, 0]);
-    assert_eq!(l.gyro, 0);
-    assert_eq!(live_of(0, [0; 4], [128, -128, 256]).gyro, 4);
-    assert_eq!(live_of(0, [0; 4], [i16::MIN, i16::MIN, i16::MIN]).gyro, 255, "at most 255");
-    assert_eq!(usize::from(ROW_LEN), ROW.len());
-    // Every button once.
-    let all = ROW.iter().fold(0, |a, b| a | b);
+    assert_eq!(l.gyro, 7);
+    // Every button once, each to a bit of its own.
+    let all = BUTTONS.iter().fold(0, |a, (b, _)| a | b);
     assert_eq!(all.count_ones(), 18);
-    assert_eq!(live_of(all, [0; 4], [0; 3]).buttons, (1 << 18) - 1);
+    assert_eq!(live_of(all, [0; 4], 0).buttons, (1 << 18) - 1);
+    for (b, p) in BUTTONS {
+        assert_eq!(live_of(b, [0; 4], 0).buttons, p.bit(), "{p:?}");
+    }
+    assert_eq!(SHAPE, PadShape::Symmetric, "the Pro 3's shape (owner, 2026-11-09)");
+}
+
+/// The gyro bar (2026-11-09): the vector's length, full at 360 dps
+/// (hid-nintendo's 14.247 LSB/dps: 5128 LSB), linear under it.
+#[test]
+fn the_gyro_bar_scale() {
+    assert_eq!(gyro_rate([0, 0, 0]), 0);
+    assert_eq!(gyro_rate([3000, -4000, 0]), 5000, "the length, not the sum");
+    assert_eq!(gyro_rate([i16::MIN; 3]), 56755, "no overflow");
+    assert_eq!(gyro_level(0), 0);
+    // The Pro 3 at rest: noise of a few LSB (the origin, -12, 0, -1).
+    assert_eq!(gyro_level(gyro_rate([-12, 0, -1])), 0);
+    // 90 dps: a quarter; 180 dps: a half; 360 dps and more: full.
+    assert_eq!(gyro_level(1282), 63);
+    assert_eq!(gyro_level(2564), 127);
+    assert_eq!(gyro_level(5128), 255);
+    assert_eq!(gyro_level(30000), 255);
+    assert_eq!(GYRO_FULL_DPS, 360);
+}
+
+/// The bar holds a peak and falls in 0.5 s (ten views of 50 ms).
+#[test]
+fn the_gyro_bar_holds_a_peak() {
+    let mut bar = GyroBar::new();
+    assert_eq!(bar.step(5128), 255);
+    let mut levels = Vec::new();
+    for _ in 0..10 {
+        levels.push(bar.step(0));
+    }
+    assert_eq!(levels[0], 255 - GYRO_FALL);
+    assert!(levels.windows(2).all(|w| w[1] < w[0] || w[1] == 0), "{levels:?}");
+    assert_eq!(levels[9], 0, "empty after 0.5 s");
+    // A new peak shows at once; a smaller one under the fall waits.
+    assert_eq!(bar.step(2564), 127);
+    assert_eq!(bar.step(1282), 127 - GYRO_FALL);
 }
 
 /// The Test page's buzz (2026-11-08): it runs for `BUZZ_MS`, then ends

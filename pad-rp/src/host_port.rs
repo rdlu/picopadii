@@ -542,6 +542,7 @@ fn publish_view() {
     let added = relay::added();
     let fresh = relay::REPORT.get().is_some_and(|h| h.fresh(now).is_some());
     let view = switch(|s| {
+        let gyro = s.gyro_view();
         let r = s.view(now);
         let mut v = snapshot::HostView::NONE.with_product(r.product);
         v.state = r.state;
@@ -551,7 +552,7 @@ fn publish_view() {
         v.added = added;
         v.relay = added == pad_config::Added::Relay && mode::active() == mode::Mode::SwitchPro;
         v.fresh = fresh;
-        v.live = r.input.map(|(buttons, sticks, gyro)| host_view::live_of(buttons, sticks, gyro));
+        v.live = r.input.map(|(buttons, sticks)| host_view::live_of(buttons, sticks, gyro));
         v
     });
     if snapshot::read().host != view {
