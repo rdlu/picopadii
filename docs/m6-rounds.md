@@ -942,6 +942,21 @@ placeholder rule with the USB Adapter 2, and the new clock (132 MHz).
   (§10.3.1). Hold S1 + S2 for BOOTSEL and flash the default UF2.
 - A reset: `mise run pad:crash`.
 
+### Results (first try, 2026-11-09)
+
+Build `bad6ba74665a` (host-port), RP2040 at 132 MHz. Stopped at R3.
+
+| Step | Result |
+|---|---|
+| R1 | Pass. The pad boots at 132 MHz and answers; the settings are the same, `added: off`. |
+| R2 | Pass. The Pro 3: `streaming`, 80/s. |
+| R3 | **Fail.** `pad:set --no-save added=relay`: the pad restarted and enumerated as `057e:2009` "Pro Controller", serial `PADP`, bcdDevice 2.10. Then every EP0 request timed out: usbhid's probe failed with `-110` about 36 s after the enumeration, and padctl's channel requests timed out. Core 0 was alive (the OLED showed Switch Pro, the keys lit the LEDs, the Fn menu opened). The same with nothing on the host port. padctl's `set` also reported an error (os error 108): the restart came before the end of its write, although the change applied. |
+| R4–R12 | Not run. |
+| R13 | A replug (the RAM setting went back to off), then the default UF2 (`7ef1060d0c15`). The settings are the same; no crash record. |
+
+Finding: **the relay boot's EP0 hangs** (blocks the round). A builder
+works on it (2026-11-09).
+
 ## The Controller screen round (to do)
 
 What it tests: M6 part 3 step 2b
