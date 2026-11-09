@@ -890,7 +890,7 @@ Findings:
 6. **The channel's HostPort reads timed out for a short time** (5 in a
    row) while the stuck Adapter 2 held the host task. They recovered.
 
-## The relay round (to do)
+## The relay round (done, 2026-11-09)
 
 What it tests: M6 part 3 step 2a
 ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
@@ -963,6 +963,44 @@ Build `bad6ba74665a` (host-port), RP2040 at 132 MHz. Stopped at R3.
 
 Finding: **the relay boot's EP0 hangs** (blocks the round). A builder
 works on it (2026-11-09).
+
+### Results (second try, 2026-11-09)
+
+Build `00d88650efa3` (host-port, with the pace fix), RP2040 at 132 MHz.
+The Pro 3 receiver. Recorded with `evtest` on the PC.
+
+| Step | Result |
+|---|---|
+| R1 | Pass. The settings are the same as before the flash. |
+| R1a | Pass. With no controller, `added=relay` (RAM): the pad restarts as `057e:2009`; usbhid and hid-nintendo bind at once (the Pro Controller and its IMU device, the factory calibration read); `padctl hello` answers. `set` ends with no error. Then `added=off`. |
+| R2 | Pass. `streaming`, 84/s. |
+| R3 | Pass with a finding. The pad restarts as a Pro Controller and sends neutral reports. The receiver, plugged in through the restart, fails its first enumerations (4 timeouts in 8 s), then enumerates as `2dc8:310b` and stays there: no Switch mode, no relay. A replug of the receiver gives `057e:2009`, the handshake, and the relay (68/s, fresh). See finding 1. |
+| R4 | Pass. A, B, X, Y, L, R, ZL, ZR, −, +, Home, L3, R3 and the D-pad show with the right names; both sticks reach both ends. The S16's keys do not show. Capture does not show: the receiver sends no button bit for it (all button bytes 0 while it is held). The relay copies the report, so this is the receiver. |
+| R5 | Pass. The three gyro axes move when the Pro 3 turns and stay near 0 at rest; the accel reads about 1 G on the axis that points up. |
+| R6 | Pass. `fftest` effects 0, 4 and 5: the owner felt 3 buzzes; 4 rumble changes forwarded. Effect 1 (constant) is not supported by hid-nintendo. |
+| R7 | Pass. A held stick goes to the centre at the unplug. After the replug, Switch mode and the relay again in about 1 s, with no failed enumeration. The S16 does not restart. |
+| R8 | Pass. A reaches the PC before and after the menu, nothing while it is open. **The OLED shows garbage characters, mostly on the title** (finding 2). |
+| R9 | Not run (for the default-build latency gate). |
+| R10 | Pass. `added=off` (RAM): the pad restarts in XInput++. The receiver fails the same way as at R3. |
+| R11 | Not run: the Adapter 2 is not at the desk. |
+| R12 | Pass. `added=relay` saved; at a real power-up the pad is a Pro Controller with the relay on, the receiver enumerates at once, the OLED shows "Controller" until the Pro 3 links, then the relay screen. Then `added=off` saved. |
+| R13 | Pass. No crash record. The default UF2 (`00d88650efa3`): "no host port"; the settings are the same as at R1. |
+
+Findings:
+
+1. **The receiver fails after a software restart, not at a power-up.**
+   At R3 and R10 the receiver stayed plugged in while the pad
+   restarted. Its enumeration timed out for 8 s, then it stayed at
+   `2dc8:310b`. At a power-up (R12) and at a replug (R7) it enumerated
+   at once. A likely cause: the host port's power stays on through the
+   restart, so the receiver does not reset. To fix before the relay is
+   usable.
+2. **Garbage characters on the OLED, mostly on the title**, in the
+   relay boot with the menu (owner, R8). Likely in the step 2b code.
+3. **The owner's view of the relay screen** (2026-11-09): leave out the
+   S16 key map. Use the main area for the relayed pad, with some status
+   on the right.
+4. The Pro 3 receiver sends no Capture bit in Switch mode.
 
 ## The Controller screen round (to do)
 
