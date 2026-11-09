@@ -23,6 +23,8 @@ pub mod handoff;
 pub mod host_record;
 #[path = "../../src/host_switch.rs"]
 pub mod host_switch;
+#[path = "../../src/host_trace.rs"]
+pub mod host_trace;
 #[path = "../../src/host_view.rs"]
 pub mod host_view;
 #[path = "../../src/image_sector.rs"]
@@ -74,6 +76,10 @@ mod encoding;
 #[rustfmt::skip]
 #[path = "../../vendor/rp-pio-usb-host/src/pid.rs"]
 mod pid;
+// The `exec` instructions of a reset and a resume (2026-11-09).
+#[rustfmt::skip]
+#[path = "../../vendor/rp-pio-usb-host/src/line.rs"]
+mod line;
 
 /// The host port driver's packet encoder, for the tests (`tests/pio_usb.rs`).
 pub mod pio_usb {
@@ -89,6 +95,18 @@ pub mod pio_usb {
     pub const USB_PID_DATA0: u8 = pid::USB_PID_DATA0;
     pub const USB_PID_DATA1: u8 = pid::USB_PID_DATA1;
     pub const USB_PID_ACK: u8 = pid::USB_PID_ACK;
+    /// The levels of SE0, and the `exec` instructions of a reset and a
+    /// resume (`line.rs`, 2026-11-09).
+    pub const SE0: u8 = crate::line::SE0;
+    pub const fn set_pins(levels: u8) -> u16 {
+        crate::line::set_pins(levels)
+    }
+    pub const fn drive(levels: u8) -> u16 {
+        crate::line::drive(levels)
+    }
+    pub const fn k_levels(j_high_on_lower: bool) -> u8 {
+        crate::line::k_levels(j_high_on_lower)
+    }
 
     /// The FIFO words of a token and its DATA packet in one stream, and
     /// their count.

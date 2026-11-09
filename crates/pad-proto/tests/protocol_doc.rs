@@ -430,9 +430,65 @@ fn host_switch_reply() {
         resends: 0,
         send_failures: 0,
         relay: Some(full_relay()),
+        trace: Some(full_trace()),
     };
     assert_eq!(index_names("## HostSwitchReply"), fields(&full));
     assert_eq!(index_names("### Host relay"), fields(&full_relay()));
+    assert_eq!(index_names("### Host trace"), fields(&full_trace()));
+    // The step is an array: its fields in their order.
+    let step = full_step();
+    let names: Vec<(String, String)> =
+        debug_fields(&format!("{step:?}")).into_iter().enumerate().map(|(i, n)| (i.to_string(), n)).collect();
+    assert_eq!(index_names("### Host step"), names);
+    let bytes = encode(&step);
+    assert_eq!(Decoder::new(&bytes).array().unwrap(), Some(names.len() as u64));
+}
+
+fn full_step() -> pad_proto::HostStep {
+    pad_proto::HostStep {
+        kind: Some(pad_proto::HostStepKind::Attach),
+        time_ms: 0,
+        value: Some(0),
+        failure: Some(pad_proto::HostFailure::Timeout),
+        addr: Some(0),
+        request: Some(0),
+        value_hi: Some(0),
+        stage: Some(pad_proto::HostStage::Setup),
+        answer: Some(pad_proto::HostAnswer::BadPid),
+        bad_pid: Some(0),
+        setups: Some(0),
+    }
+}
+
+fn full_trace() -> pad_proto::HostTrace {
+    pad_proto::HostTrace {
+        first_line: Some(pad_proto::HostLine::Full),
+        empty_samples: 0,
+        resumes: 0,
+        steps: pad_proto::List::from_slice(&[full_step()]),
+        dropped: 0,
+    }
+}
+
+/// The attach trace's open codes (2026-11-09). The next code does not
+/// decode.
+#[test]
+fn host_trace_codes() {
+    fn check<T: Encode<()> + for<'b> minicbor::Decode<'b, ()> + Debug>(heading: &str, all: &[T], name: fn(&T) -> &str) {
+        let doc: Vec<(String, String)> =
+            all.iter().enumerate().map(|(i, x)| (i.to_string(), name(x).to_string())).collect();
+        assert_eq!(index_names(heading), doc);
+        for (i, x) in all.iter().enumerate() {
+            assert_eq!(encode(x), encode(&(i as u64)), "{x:?}");
+        }
+        let next = all.len() as u64;
+        assert!(minicbor::decode::<T>(&encode(&next)).is_err(), "{heading} {next}");
+    }
+    use pad_proto::{HostAnswer, HostLine, HostStage, HostStepKind};
+    check("### Host lines", &HostLine::ALL, |x| x.name());
+    check("### Host step kinds", &HostStepKind::ALL, |x| x.name());
+    check("### Host stages", &HostStage::ALL, |x| x.name());
+    check("### Host answers", &HostAnswer::ALL, |x| x.name());
 }
 
 fn full_relay() -> pad_proto::HostRelay {

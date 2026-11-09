@@ -32,12 +32,6 @@ const TX_FIFO_DEPTH: usize = 8;
 const SET_PINDIRS_OUT: u16 = 0xE083; // set pindirs, 0b11 (both outputs)
 /// PIO `exec` instruction: drive SE0 (`D+ = D- = 0`).
 const SET_PINS_SE0: u16 = 0xE000; // set pins, 0b00     (both low = SE0)
-/// picopadii patch (2026-11-09): PIO `exec` instruction: the lower pin high,
-/// the higher low.
-const SET_PINS_LOWER: u16 = 0xE001; // set pins, 0b01
-/// picopadii patch (2026-11-09): PIO `exec` instruction: the higher pin high,
-/// the lower low.
-const SET_PINS_HIGHER: u16 = 0xE002; // set pins, 0b10
 /// PIO `exec` instruction: release D+/D- to inputs.
 const SET_PINDIRS_IN: u16 = 0xE080; // set pindirs, 0b00  (both inputs = release bus)
 
@@ -164,14 +158,18 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
 
     /// picopadii patch (2026-11-09): start driving resume K (USB 2.0
     /// §7.1.7.7). The caller owns the duration (at least 20 ms).
+    ///
+    /// The second patch of 2026-11-09: the levels go in the side-set too
+    /// (`line.rs`). The side-set wins over `set pins` (RP2040 datasheet
+    /// §3.5.1), so the first patch drove SE0 here: a 25 ms reset. The
+    /// levels go first, with the pins still inputs; then the pins become
+    /// outputs at K, with no SE0 between.
     pub fn drive_resume_k(&mut self) {
-        // `set pins` bit 0 is the lower GPIO. J has the J-high pin high; K
-        // has the other pin high.
-        let k = if self.j_high_on_lower { SET_PINS_HIGHER } else { SET_PINS_LOWER };
+        let k = crate::line::k_levels(self.j_high_on_lower);
         self.tx_sm.set_enable(false);
         unsafe {
-            self.tx_sm.exec_instr(SET_PINDIRS_OUT);
-            self.tx_sm.exec_instr(k);
+            self.tx_sm.exec_instr(crate::line::set_pins(k));
+            self.tx_sm.exec_instr(crate::line::drive(k));
         }
     }
 
@@ -185,7 +183,7 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             let t0 = ram::now_us();
             while ram::now_us() == t0 {}
             unsafe {
-                self.tx_sm.exec_instr(SET_PINS_SE0);
+                self.tx_sm.exec_instr(crate::line::set_pins(crate::line::SE0));
             }
             let t1 = ram::now_us();
             while ram::now_us() == t1 {}

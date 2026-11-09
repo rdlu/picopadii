@@ -10,6 +10,7 @@
 //! near the frame's limit.
 
 use crate::host::HostReport;
+use crate::host_trace::HostTrace;
 use crate::list::List;
 use minicbor::{Decode, Encode};
 use pad_config::Added;
@@ -265,6 +266,11 @@ pub struct HostSwitchReply {
     /// relay.
     #[n(27)]
     pub relay: Option<HostRelay>,
+    /// The host port's attach trace since the boot (2026-11-09; the warm
+    /// attach). Not set: a pad with no trace. Here, as `HostPortReply` is
+    /// near the frame's limit.
+    #[n(28)]
+    pub trace: Option<HostTrace>,
 }
 
 /// The relay's part of [`HostSwitchReply`]: the setting, what core 0
@@ -344,6 +350,7 @@ impl HostSwitchReply {
             resends: 0,
             send_failures: 0,
             relay: None,
+            trace: None,
         }
     }
 }

@@ -4,11 +4,12 @@
 //! reset, and low-/full-speed keep-alives. Higher-level adapters can build control,
 //! bulk, and interrupt transfers on top of these primitives.
 
+use crate::fault::Answer;
 use crate::pio_instance::UsbPioInstance;
 use crate::ram::now_us;
 use crate::rx_driver::{RxDriver, RxPacketStatus};
 use crate::tx_driver::TxDriver;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use embassy_rp::Peri;
 use embassy_rp::interrupt::typelevel::Binding;
 use embassy_rp::pio::{Common, Instance, InterruptHandler, Pin, Pio, PioPin};
@@ -46,6 +47,17 @@ pub(crate) const RESUME_RECOVERY_FRAMES: u32 = 100;
 /// picopadii patch (2026-11-09): the warm attaches that got a resume
 /// since the boot.
 pub(crate) static RESUMES: AtomicU32 = AtomicU32::new(0);
+
+/// picopadii patch (2026-11-09, the warm attach diagnostics): the line at
+/// the first sample after the boot: 0 not sampled yet, 1 empty, 2 a
+/// full-speed device, 3 a low-speed device. One bus per firmware, as
+/// [`NEXT_FRAME_US`].
+pub(crate) static FIRST_LINE: AtomicU8 = AtomicU8::new(0);
+
+/// picopadii patch (2026-11-09): the samples with no device before the
+/// first attach since the boot. One of them makes the attach a plug-in (no
+/// resume).
+pub(crate) static EMPTY_BEFORE_ATTACH: AtomicU32 = AtomicU32::new(0);
 
 /// picopadii patch (2026-11-07): the frame clock.
 ///
@@ -252,6 +264,13 @@ pub struct Bus<'a, PIO: UsbPioInstance> {
     /// resume ([`Self::take_resume_first`]).
     resume_first: bool,
 
+    /// picopadii patch (2026-11-09): a device was attached since the boot.
+    attached_once: bool,
+
+    /// picopadii patch (2026-11-09, the warm attach diagnostics): the
+    /// device's last answer in the last stage call that made no progress.
+    pub(crate) answer: Answer,
+
     /// When the last frame started, in µs of [`now_us`] (`None`: none yet).
     last_frame_at: Option<u32>,
 
@@ -347,6 +366,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             resetting: false,
             first_sample: true,
             resume_first: false,
+            attached_once: false,
+            answer: Answer::NoAnswer,
             last_frame_at: None,
             longest_gap: 0,
             enc: [0u8; crate::encoding::MAX_ENCODED_PACKET_BYTES],
@@ -474,6 +495,17 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         core::mem::take(&mut self.resume_first)
     }
 
+    /// picopadii patch (2026-11-09, the warm attach diagnostics): keeps a
+    /// handshake that is not an ACK as the stage's last answer.
+    fn note(&mut self, h: Handshake) {
+        self.answer = match h {
+            Handshake::Ack => return,
+            Handshake::Nak => Answer::Nak,
+            Handshake::NoAnswer => Answer::NoAnswer,
+            Handshake::Bad(pid) => Answer::BadPid(pid),
+        };
+    }
+
     /// Low-speed keep-alive: send a single low-speed **EOP** via the TX player. Encoding
     /// an empty payload yields just `[SE0, COMP]`, so the player drives SE0 for its EOP
     /// slot — `irq 0 side 0b00 [7]` = 8 SM cycles = **1.33 µs at the LS clock = exactly 2
@@ -501,8 +533,17 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         if self.first_sample {
             self.first_sample = false;
             self.resume_first = speed.is_some();
+            let line = match speed {
+                None => 1,
+                Some(Speed::Low) => 3,
+                Some(_) => 2,
+            };
+            FIRST_LINE.store(line, Ordering::Relaxed);
         } else if speed.is_none() && !self.attached {
             self.resume_first = false;
+        }
+        if speed.is_none() && !self.attached_once {
+            bump(&EMPTY_BEFORE_ATTACH);
         }
         if speed.is_some() {
             self.debounce = (self.debounce + 1).min(DEBOUNCE_CAP);
@@ -522,6 +563,7 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         {
             self.set_speed(speed);
             self.attached = true;
+            self.attached_once = true;
 
             return Some(DeviceEvent::Connected(speed));
         }
@@ -763,7 +805,9 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// picopadii patch: `pub(crate)`, the first step of a staged control
     /// transfer (`embassy.rs`).
     pub(crate) fn control_setup(&mut self, addr: u8, ep: u8, setup: &[u8; 8]) -> Result<(), PipeError> {
-        match self.token_data(crate::pid::USB_PID_SETUP, addr, ep, crate::pid::USB_PID_DATA0, setup)? {
+        let h = self.token_data(crate::pid::USB_PID_SETUP, addr, ep, crate::pid::USB_PID_DATA0, setup)?;
+        self.note(h);
+        match h {
             Handshake::Ack => Ok(()),
             Handshake::Nak | Handshake::NoAnswer | Handshake::Bad(_) => Err(PipeError::Timeout),
         }
@@ -820,9 +864,25 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 } => (true, payload_len),
                 InReply::Nak => {
                     naks = true;
+                    self.answer = Answer::Nak;
                     continue;
                 }
-                InReply::NoReply | InReply::Data { .. } | InReply::Other => continue,
+                InReply::NoReply => {
+                    self.answer = Answer::NoAnswer;
+                    continue;
+                }
+                InReply::Data { pid, .. } => {
+                    self.answer = if pid == crate::pid::USB_PID_DATA0 || pid == crate::pid::USB_PID_DATA1 {
+                        Answer::BadCrc
+                    } else {
+                        Answer::BadPid(pid)
+                    };
+                    continue;
+                }
+                InReply::Other => {
+                    self.answer = Answer::BadPid(pkt[1]);
+                    continue;
+                }
             };
 
             if is_data1 == stage.expect_data1 {
@@ -836,6 +896,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 if payload_len < mps as usize || stage.total >= wlen {
                     return Ok(Stage::Done);
                 }
+            } else {
+                self.answer = Answer::Toggle;
             }
         }
         if naks {
@@ -850,7 +912,9 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// with no ACK: the caller waits a frame and calls again.
     pub(crate) fn control_in_status(&mut self, addr: u8, ep: u8) -> Result<Stage, PipeError> {
         for _ in 0..DATA_STALL_BUDGET {
-            if self.out_once(addr, ep, true, &[])? == Handshake::Ack {
+            let h = self.out_once(addr, ep, true, &[])?;
+            self.note(h);
+            if h == Handshake::Ack {
                 return Ok(Stage::Done);
             }
         }
@@ -889,7 +953,9 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 let chunk = &data[off..end];
                 let mut acked = false;
                 for _ in 0..DATA_STALL_BUDGET {
-                    if self.out_once(addr, ep, toggle_data1, chunk)? == Handshake::Ack {
+                    let h = self.out_once(addr, ep, toggle_data1, chunk)?;
+                    self.note(h);
+                    if h == Handshake::Ack {
                         acked = true;
                         break;
                     }
@@ -935,14 +1001,22 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                     valid_crc: false, ..
                 } => {
                     crc_errors += 1;
+                    self.answer = Answer::BadCrc;
                     if crc_errors >= STATUS_CRC_ERROR_BUDGET {
                         return Err(PipeError::BadResponse);
                     }
                 }
-                InReply::Data { .. } => return Err(PipeError::BadResponse),
-                InReply::Nak => naks = true,
-                InReply::NoReply => {}
+                InReply::Data { pid, .. } => {
+                    self.answer = Answer::BadPid(pid);
+                    return Err(PipeError::BadResponse);
+                }
+                InReply::Nak => {
+                    naks = true;
+                    self.answer = Answer::Nak;
+                }
+                InReply::NoReply => self.answer = Answer::NoAnswer,
                 InReply::Other => {
+                    self.answer = Answer::BadPid(pkt[1]);
                     return Err(PipeError::BadResponse);
                 }
             }

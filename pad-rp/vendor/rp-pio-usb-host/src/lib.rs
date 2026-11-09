@@ -7,6 +7,8 @@ mod clock;
 mod crc;
 mod embassy;
 mod encoding;
+mod fault;
+mod line;
 mod pid;
 mod pio_instance;
 mod ram;
@@ -16,5 +18,6 @@ mod tx_driver;
 mod tx_pio;
 
 pub use bus::Pulldown;
+pub use fault::{Answer, ControlFault, Step};
 pub use embassy::*;
 pub use pio_instance::UsbPioInstance;

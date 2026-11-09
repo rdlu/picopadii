@@ -149,6 +149,12 @@ pub const TYPES: &[(&str, &str)] = &[
     ("SwitchState", "switch-state"),
     ("SwitchStop", "switch-stop"),
     ("HostRelay", "host-relay"),
+    ("HostTrace", "host-trace"),
+    ("HostStep", "host-step"),
+    ("HostStepKind", "host-step-kind"),
+    ("HostLine", "host-line"),
+    ("HostStage", "host-stage"),
+    ("HostAnswer", "host-answer"),
     ("HostEvent", "host-event"),
     ("HostEventKind", "host-event-kind"),
     ("Error", "error-body"),
@@ -1004,6 +1010,60 @@ pub fn samples() -> Vec<Sample> {
                     neutral: 12,
                     rumbles: 4,
                     rumble: Some([0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61]),
+                }),
+                ..HostSwitchReply::new(true)
+            }),
+        ),
+        // The attach trace (2026-11-09): a warm attach of the Pro 3
+        // receiver whose first read gets no answer, the read on the old
+        // address, and the enumeration as 2dc8:310b later.
+        rep(
+            "host-switch-trace",
+            Reply::HostSwitch(HostSwitchReply {
+                trace: Some(pad_proto::HostTrace {
+                    first_line: Some(pad_proto::HostLine::Full),
+                    empty_samples: 0,
+                    resumes: 1,
+                    steps: List::from_slice(&[
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Attach),
+                            time_ms: 412,
+                            value: Some(1),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::FirstRead),
+                            time_ms: 913,
+                            value: Some(500),
+                            failure: Some(HostFailure::Timeout),
+                            addr: Some(0),
+                            request: Some(6),
+                            value_hi: Some(1),
+                            stage: Some(pad_proto::HostStage::Setup),
+                            answer: Some(pad_proto::HostAnswer::NoAnswer),
+                            setups: Some(255),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::OldAddress),
+                            time_ms: 964,
+                            failure: Some(HostFailure::Timeout),
+                            addr: Some(1),
+                            request: Some(6),
+                            value_hi: Some(1),
+                            stage: Some(pad_proto::HostStage::Setup),
+                            answer: Some(pad_proto::HostAnswer::NoAnswer),
+                            setups: Some(48),
+                            ..Default::default()
+                        },
+                        pad_proto::HostStep {
+                            kind: Some(pad_proto::HostStepKind::Enumerated),
+                            time_ms: 9_120,
+                            value: Some(0x310B),
+                            ..Default::default()
+                        },
+                    ]),
+                    dropped: 0,
                 }),
                 ..HostSwitchReply::new(true)
             }),

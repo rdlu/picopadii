@@ -82,6 +82,7 @@ use crate::host_record::{
     TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
+use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace};
 use crate::{host_view, mode, relay, snapshot, stall};
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
@@ -167,6 +168,51 @@ fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
     SWITCH.lock(|s| f(&mut s.borrow_mut()))
 }
 
+/// The attach trace (2026-11-09): the host task writes it, the config
+/// service reads it (both on core 1, thread mode).
+static TRACE: Mutex<CriticalSectionRawMutex, RefCell<Trace>> = Mutex::new(RefCell::new(Trace::new()));
+
+fn trace(f: impl FnOnce(&mut Trace)) {
+    TRACE.lock(|t| f(&mut t.borrow_mut()));
+}
+
+/// The trace for the channel, with the driver's facts of the boot.
+fn trace_reply() -> pad_proto::HostTrace {
+    let line = rp_pio_usb_host::boot_line();
+    let first = line.first.map(|l| match l {
+        None => pad_proto::HostLine::Empty,
+        Some(Speed::Low) => pad_proto::HostLine::Low,
+        Some(Speed::Full | Speed::High) => pad_proto::HostLine::Full,
+    });
+    TRACE.lock(|t| {
+        let mut t = t.borrow_mut();
+        t.boot_line(first, line.empty_before_attach, rp_pio_usb_host::warm_resumes());
+        t.reply().clone()
+    })
+}
+
+/// The driver's last failed control transfer, as plain values.
+fn take_fault() -> Option<Fault> {
+    use pad_proto::{HostAnswer, HostStage};
+    use rp_pio_usb_host::{Answer, Step};
+    let f = rp_pio_usb_host::take_control_fault()?;
+    let stage = match f.step {
+        Step::Setup => HostStage::Setup,
+        Step::Data => HostStage::Data,
+        Step::Status => HostStage::Status,
+    };
+    let (answer, bad_pid) = match f.answer {
+        Answer::NoAnswer => (HostAnswer::NoAnswer, None),
+        Answer::Nak => (HostAnswer::Nak, None),
+        Answer::Stall => (HostAnswer::Stall, None),
+        Answer::BadPid(p) => (HostAnswer::BadPid, Some(p)),
+        Answer::BadCrc => (HostAnswer::BadCrc, None),
+        Answer::Toggle => (HostAnswer::Toggle, None),
+        Answer::Overflow => (HostAnswer::Overflow, None),
+    };
+    Some(Fault { addr: f.addr, request: f.request, value_hi: f.value_hi, stage, answer, bad_pid, setups: f.setups })
+}
+
 /// The host task's side of the channel's `HostSend`: the config service
 /// sets it at the start (`Service::set_host_link`).
 pub struct Link;
@@ -207,11 +253,12 @@ impl crate::channel::HostLink for Link {
             handed: relay::REPORT.get(),
             sent: relay::sent_counts(),
         };
-        let reply = switch(|s| {
+        let mut reply = switch(|s| {
             let mut r = s.request(req, now);
             r.relay = Some(s.relay_record(&facts, now));
             r
         });
+        reply.trace = Some(trace_reply());
         // A new rumble goes at once, not after the poll's wait.
         if req.rumble.is_some() || req.auto.is_some() {
             QUEUED.signal(());
@@ -450,10 +497,12 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
     let (mut ctrl, handle) = embassy_usb_host::bus(bus.controller(), &STATE);
     loop {
         stall::HOST.at(stall::host::WAIT, 0);
+        let resumes = rp_pio_usb_host::warm_resumes();
         let speed = match ctrl.wait_for_device_event().await {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
                 record(|r| r.detach(now_ms()));
+                trace(|t| t.detach(now_ms()));
                 switch(SwitchHost::detach);
                 relay_reset();
                 continue;
@@ -473,11 +522,15 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
             continue;
         };
         record(|r| r.attach(s, now_ms()));
-        info!("host port: attach, {} speed, {} warm resumes", s.name(), rp_pio_usb_host::warm_resumes());
+        // A warm attach: the driver resumed the device before its reset.
+        let warm = rp_pio_usb_host::warm_resumes() != resumes;
+        trace(|t| t.attach(now_ms(), warm));
+        info!("host port: attach, {} speed, warm {}", s.name(), warm);
         session(&mut ctrl, &handle, speed, config).await;
         free_addresses(&handle);
         info!("host port: detach");
         record(|r| r.detach(now_ms()));
+        trace(|t| t.detach(now_ms()));
         switch(SwitchHost::detach);
         relay_reset();
     }
@@ -529,11 +582,21 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
         // again. (A failed `enumerate` can keep its address.)
         free_addresses(handle);
         stall::HOST.at(stall::host::ENUM, 0);
+        // The try starts after its reset; no fault of an earlier transfer.
+        let start = now_ms();
+        let _ = rp_pio_usb_host::take_control_fault();
         // The root port's first request (2026-11-07, as Linux): 64 bytes of
         // the device descriptor on address 0, then a second reset.
         if let Err(f) = first_read(handle, speed).await {
             warn!("host port: the first descriptor read failed: {}", f.name());
             record(|r| r.failed(f));
+            let fault = take_fault();
+            let now = now_ms();
+            trace(|t| t.failed(true, now, now.wrapping_sub(start), f, fault));
+            if TRACE.lock(|t| t.borrow().probe_old_address(fault.as_ref())) {
+                let result = read_old_address(handle, speed).await.map_err(|f| (f, take_fault()));
+                trace(|t| t.old_address(now_ms(), result));
+            }
             if retry(ctrl, &mut tries, f).await {
                 continue;
             }
@@ -555,6 +618,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                     pid: d.product_id,
                 };
                 info!("host port: {:04x}:{:04x}, class {:02x}", device.vid, device.pid, device.class);
+                trace(|t| t.enumerated(now_ms(), device.pid));
                 let bytes = config.get(..n).unwrap_or(&[]);
                 match RECORD.lock(|r| r.borrow_mut().enumerated(&device, bytes, now_ms())) {
                     // The device is configured (`enumerate` sent
@@ -584,6 +648,9 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                 f
             }
         };
+        let fault = take_fault();
+        let now = now_ms();
+        trace(|t| t.failed(false, now, now.wrapping_sub(start), failure, fault));
         warn!("host port: the enumeration failed: {}", failure.name());
         if !retry(ctrl, &mut tries, failure).await {
             return;
@@ -636,6 +703,31 @@ async fn first_read(handle: &Handle, speed: Speed) -> Result<u8, HostFailure> {
     let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00];
     let n = p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
     first_descriptor(buf.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)
+}
+
+/// The warm attach diagnosis (2026-11-09): a read of the device
+/// descriptor (18 bytes) on [`OLD_ADDRESS`], with a short time limit. A
+/// device that answers there kept the address of the last session: it
+/// did not take the reset.
+async fn read_old_address(handle: &Handle, speed: Speed) -> Result<(), HostFailure> {
+    use embassy_usb::driver::host::{TimeoutConfig, UsbPipe};
+    let ep0 = EndpointInfo {
+        addr: EndpointAddress::from_parts(0, Direction::In),
+        ep_type: EndpointType::Control,
+        max_packet_size: speed.max_packet_size(),
+        interval_ms: 0,
+    };
+    let mut p =
+        handle.alloc_pipe::<pipe::Control, pipe::InOut>(OLD_ADDRESS, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
+    let limit = core::time::Duration::from_millis(OLD_ADDRESS_MS);
+    let mut timeout = TimeoutConfig::default();
+    timeout.data_timeout = limit;
+    timeout.no_data_timeout = limit;
+    p.set_timeout(timeout);
+    let mut buf = [0u8; 18];
+    let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00];
+    p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
+    Ok(())
 }
 
 /// Waits for the detach of the attached device. Only a detach can come

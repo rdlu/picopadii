@@ -21,12 +21,18 @@
 //! picopadii patch (2026-11-09, the warm attach): a device that was on the
 //! line at the first sample after the boot gets a resume (K, a low-speed
 //! EOP, then frames) before its first reset.
+//!
+//! picopadii patch (2026-11-09, the warm attach diagnostics): a failed
+//! control transfer leaves a [`ControlFault`] ([`take_control_fault`]); the
+//! line at the first sample is in [`boot_line`].
 
 use crate::bus::{
     Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, RESUME_K_US, RESUME_RECOVERY_FRAMES,
     RESUMES, Stage,
 };
 pub use crate::bus::Handshake;
+use crate::fault::{Answer, ControlFault, Step};
+use core::cell::Cell;
 use crate::pio_instance::UsbPioInstance;
 use core::marker::PhantomData;
 use core::sync::atomic::Ordering;
@@ -49,6 +55,52 @@ const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
 /// their reset, since the boot.
 pub fn warm_resumes() -> u32 {
     RESUMES.load(Ordering::Relaxed)
+}
+
+/// picopadii patch (2026-11-09, the warm attach diagnostics): the last
+/// failed control transfer, until [`take_control_fault`]. One bus per
+/// firmware.
+static FAULT: critical_section::Mutex<Cell<Option<ControlFault>>> = critical_section::Mutex::new(Cell::new(None));
+
+/// picopadii patch (2026-11-09): the last failed control transfer since the
+/// last call, and clears it.
+pub fn take_control_fault() -> Option<ControlFault> {
+    critical_section::with(|cs| FAULT.borrow(cs).take())
+}
+
+/// picopadii patch (2026-11-09): the line after the boot, for the warm
+/// attach diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BootLine {
+    /// The line at the first sample: `None` not sampled yet; `Some(None)`
+    /// empty; else the speed of the device on it.
+    pub first: Option<Option<embassy_usb_driver::Speed>>,
+    /// The samples with no device before the first attach.
+    pub empty_before_attach: u32,
+}
+
+/// picopadii patch (2026-11-09): see [`BootLine`].
+pub fn boot_line() -> BootLine {
+    let first = match crate::bus::FIRST_LINE.load(Ordering::Relaxed) {
+        0 => None,
+        1 => Some(None),
+        3 => Some(Some(embassy_usb_driver::Speed::Low)),
+        _ => Some(Some(embassy_usb_driver::Speed::Full)),
+    };
+    BootLine { first, empty_before_attach: crate::bus::EMPTY_BEFORE_ATTACH.load(Ordering::Relaxed) }
+}
+
+/// picopadii patch (2026-11-09): keeps the fault of a control transfer that
+/// failed with `e`.
+fn record_fault(e: PipeError, addr: u8, setup: &[u8; 8], step: Step, last: Answer, setups: u16, start: Instant) {
+    let answer = match e {
+        PipeError::Stall => Answer::Stall,
+        PipeError::BufferOverflow | PipeError::Babble => Answer::Overflow,
+        _ => last,
+    };
+    let ms = u16::try_from(start.elapsed().as_millis()).unwrap_or(u16::MAX);
+    let fault = ControlFault::of(addr, setup, step, answer, setups, ms);
+    critical_section::with(|cs| FAULT.borrow(cs).set(Some(fault)));
 }
 
 /// picopadii patch (2026-11-07, the long-packet fix): the IN DATA packets
@@ -285,6 +337,105 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
         self.shared.lock().await.send_out_once(self.addr, self.ep, data, &mut self.toggle_data1)
     }
 
+    /// The body of `control_in`; `at` follows the stage and counts the
+    /// SETUP packets (picopadii patch, 2026-11-09).
+    async fn control_in_staged(&mut self, setup: &[u8; 8], buf: &mut [u8], at: &mut (Step, u16)) -> Result<usize, PipeError> {
+        // The trait contract is retry-until-timeout. picopadii patch: a stage that
+        // the device NAKs is polled again after a frame, with no new SETUP (a new
+        // SETUP restarts the request); only a SETUP or a stage with no answer at
+        // all sends the SETUP again. The frame clock keeps the frames meanwhile.
+        let deadline =
+            Instant::now() + Duration::from_millis(self.timeout.data_timeout.as_millis() as u64);
+        let wlen = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
+        'transfer: loop {
+            *at = (Step::Setup, at.1.saturating_add(1));
+            let res = self.shared.lock().await.control_setup(addr, ep, setup);
+            match res {
+                Ok(()) => {}
+                Err(PipeError::Timeout) if Instant::now() < deadline => {
+                    PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    continue 'transfer;
+                }
+                Err(e) => return Err(e),
+            }
+            let mut stage = InStage::new();
+            at.0 = Step::Data;
+            loop {
+                let res =
+                    self.shared.lock().await.control_in_data(addr, ep, mps, wlen, buf, &mut stage);
+                match res {
+                    Ok(Stage::Done) => break,
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(PipeError::Timeout) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                        continue 'transfer;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            at.0 = Step::Status;
+            loop {
+                let res = self.shared.lock().await.control_in_status(addr, ep);
+                match res {
+                    Ok(Stage::Done) => return Ok(stage.total),
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+
+    /// The body of `control_out`, as [`Self::control_in_staged`].
+    async fn control_out_staged(&mut self, setup: &[u8; 8], buf: &[u8], at: &mut (Step, u16)) -> Result<(), PipeError> {
+        // Same retry-until-timeout contract as `control_in`. No-data control
+        // writes use `no_data_timeout`; writes with an OUT data stage use
+        // `data_timeout`.
+        let timeout = if buf.is_empty() {
+            self.timeout.no_data_timeout
+        } else {
+            self.timeout.data_timeout
+        };
+        let deadline = Instant::now() + Duration::from_millis(timeout.as_millis() as u64);
+        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
+        'transfer: loop {
+            // The SETUP and an OUT data stage are one call: `Setup` for both.
+            *at = (Step::Setup, at.1.saturating_add(1));
+            let res = self.shared.lock().await.control_out_setup(addr, ep, mps, setup, buf);
+            match res {
+                Ok(()) => {}
+                Err(PipeError::Timeout) if Instant::now() < deadline => {
+                    PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    continue 'transfer;
+                }
+                Err(e) => return Err(e),
+            }
+            at.0 = Step::Status;
+            loop {
+                let res = self.shared.lock().await.control_out_status(addr, ep);
+                match res {
+                    Ok(Stage::Done) => return Ok(()),
+                    Ok(Stage::Busy) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                    }
+                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    Err(PipeError::Timeout) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                        continue 'transfer;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+
+
     /// Send one OUT packet, retrying NAK/no-response until cancellation.
     async fn request_out_packet(&mut self, data: &[u8]) -> Result<(), PipeError> {
         loop {
@@ -311,53 +462,15 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         T: pipe::IsControl,
         D: pipe::IsIn,
     {
-        // The trait contract is retry-until-timeout. picopadii patch: a stage that
-        // the device NAKs is polled again after a frame, with no new SETUP (a new
-        // SETUP restarts the request); only a SETUP or a stage with no answer at
-        // all sends the SETUP again. The frame clock keeps the frames meanwhile.
-        let deadline =
-            Instant::now() + Duration::from_millis(self.timeout.data_timeout.as_millis() as u64);
-        let wlen = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
-        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
-        'transfer: loop {
-            let res = self.shared.lock().await.control_setup(addr, ep, setup);
-            match res {
-                Ok(()) => {}
-                Err(PipeError::Timeout) if Instant::now() < deadline => {
-                    PioUsbBus::<PIO>::wait_for_next_frame().await;
-                    continue 'transfer;
-                }
-                Err(e) => return Err(e),
-            }
-            let mut stage = InStage::new();
-            loop {
-                let res =
-                    self.shared.lock().await.control_in_data(addr, ep, mps, wlen, buf, &mut stage);
-                match res {
-                    Ok(Stage::Done) => break,
-                    Ok(Stage::Busy) if Instant::now() < deadline => {
-                        PioUsbBus::<PIO>::wait_for_next_frame().await;
-                    }
-                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
-                    Err(PipeError::Timeout) if Instant::now() < deadline => {
-                        PioUsbBus::<PIO>::wait_for_next_frame().await;
-                        continue 'transfer;
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-            loop {
-                let res = self.shared.lock().await.control_in_status(addr, ep);
-                match res {
-                    Ok(Stage::Done) => return Ok(stage.total),
-                    Ok(Stage::Busy) if Instant::now() < deadline => {
-                        PioUsbBus::<PIO>::wait_for_next_frame().await;
-                    }
-                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
-                    Err(e) => return Err(e),
-                }
-            }
+        // picopadii patch (2026-11-09): the fault of a failed transfer.
+        let start = Instant::now();
+        let mut at = (Step::Setup, 0u16);
+        let res = self.control_in_staged(setup, buf, &mut at).await;
+        if let Err(e) = res {
+            let last = self.shared.lock().await.answer;
+            record_fault(e, self.addr, setup, at.0, last, at.1, start);
         }
+        res
     }
 
     async fn control_out(&mut self, setup: &[u8; 8], buf: &[u8]) -> Result<(), PipeError>
@@ -365,44 +478,16 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         T: pipe::IsControl,
         D: pipe::IsOut,
     {
-        // Same retry-until-timeout contract as `control_in`. No-data control
-        // writes use `no_data_timeout`; writes with an OUT data stage use
-        // `data_timeout`.
-        let timeout = if buf.is_empty() {
-            self.timeout.no_data_timeout
-        } else {
-            self.timeout.data_timeout
-        };
-        let deadline = Instant::now() + Duration::from_millis(timeout.as_millis() as u64);
-        let (addr, ep, mps) = (self.addr, self.ep, self.mps);
-        'transfer: loop {
-            let res = self.shared.lock().await.control_out_setup(addr, ep, mps, setup, buf);
-            match res {
-                Ok(()) => {}
-                Err(PipeError::Timeout) if Instant::now() < deadline => {
-                    PioUsbBus::<PIO>::wait_for_next_frame().await;
-                    continue 'transfer;
-                }
-                Err(e) => return Err(e),
-            }
-            loop {
-                let res = self.shared.lock().await.control_out_status(addr, ep);
-                match res {
-                    Ok(Stage::Done) => return Ok(()),
-                    Ok(Stage::Busy) if Instant::now() < deadline => {
-                        PioUsbBus::<PIO>::wait_for_next_frame().await;
-                    }
-                    Ok(Stage::Busy) => return Err(PipeError::Timeout),
-                    Err(PipeError::Timeout) if Instant::now() < deadline => {
-                        PioUsbBus::<PIO>::wait_for_next_frame().await;
-                        continue 'transfer;
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
+        // picopadii patch (2026-11-09): the fault of a failed transfer.
+        let start = Instant::now();
+        let mut at = (Step::Setup, 0u16);
+        let res = self.control_out_staged(setup, buf, &mut at).await;
+        if let Err(e) = res {
+            let last = self.shared.lock().await.answer;
+            record_fault(e, self.addr, setup, at.0, last, at.1, start);
         }
+        res
     }
-
 
     async fn request_in(&mut self, buf: &mut [u8]) -> Result<usize, PipeError>
     where

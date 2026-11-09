@@ -518,8 +518,36 @@ host-switch-reply-body = {
   25: u32,                    ; resends: steps sent again
   26: u32,                    ; send_failures: OUT reports not taken
   ? 27: host-relay,           ; relay (2026-11-08)
+  ? 28: host-trace,           ; trace: the attach trace (2026-11-09)
   extra
 }
+; The attach trace (2026-11-09): the first steps since the boot. The
+; codes are open.
+host-line = &(empty: 0, full: 1, low: 2)
+host-step-kind = &(attach: 0, first-read: 1, enumeration: 2, enumerated: 3,
+                   detach: 4, old-address: 5)
+host-stage = &(setup: 0, data: 1, status: 2)
+host-answer = &(no-answer: 0, nak: 1, stall: 2, bad-pid: 3, bad-crc: 4,
+                toggle: 5, overflow: 6)
+host-trace = {
+  ? 0: host-line,             ; first_line: the line at the first sample
+  1: u16,                     ; empty_samples: before the first attach
+  2: u16,                     ; resumes: warm attaches with a resume
+  3: [0*8 host-step],         ; steps: the first 8 since the boot
+  4: u16,                     ; dropped: later steps not kept
+  extra
+}
+; An array, not a map (eight steps fit the frame). After kind and
+; time_ms, in this order, each null when it does not apply (trailing
+; nulls left out): value (u16: attach 1 warm or 0; a failed try, its ms;
+; enumerated, idProduct), failure (host-failure), addr (u8), request
+; (u8, bRequest), value_hi (u8), stage (host-stage), answer
+; (host-answer), bad_pid (u8), setups (u8). A newer pad can add items.
+host-step = [
+  host-step-kind,             ; kind
+  u32,                        ; time_ms: ms since the boot
+  * (uint / nil)              ; value, failure, addr, request, value_hi, stage, answer, bad_pid, setups
+]
 ; The relay (2026-11-08, M6 part 3 step 2a).
 host-relay = {
   ? 0: added,                 ; added: the global setting

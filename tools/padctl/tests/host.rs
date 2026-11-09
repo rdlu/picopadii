@@ -295,3 +295,23 @@ fn rumble_words() {
     assert_eq!(parse_handshake("off").unwrap().auto, Some(false));
     assert!(parse_handshake("maybe").is_err());
 }
+
+/// The attach trace (2026-11-09, `28-host-switch-trace`): a warm attach,
+/// its failed first read with the stage and the answer, the read on the
+/// old address, and the enumeration.
+#[test]
+fn attach_trace() {
+    use padctl::host_switch::show;
+    let s = show(&switch_golden("28-host-switch-trace.rep.cbor"));
+    assert!(s.contains("first sample: full; 0 empty samples before the first attach; 1 resumes"), "{s}");
+    assert!(s.contains("  0.412 s attach (warm: a resume first)\n"), "{s}");
+    assert!(
+        s.contains(
+            "  0.913 s first-read 500 ms into the try: timeout; GET_DESCRIPTOR device on address 0, setup stage, \
+             no-answer, 255 SETUPs\n"
+        ),
+        "{s}"
+    );
+    assert!(s.contains("  0.964 s old-address: timeout; GET_DESCRIPTOR device on address 1"), "{s}");
+    assert!(s.contains("  9.120 s enumerated 310b\n"), "{s}");
+}

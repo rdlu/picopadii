@@ -594,6 +594,7 @@ The counts are since the device's attach.
 | 25 | `resends` | `u32` | The steps sent again after a timeout. |
 | 26 | `send_failures` | `u32` | The OUT reports that the device did not take. |
 | 27 | `relay` | host-relay, optional | The relay (2026-11-08): below. Not set: a pad with no relay. |
+| 28 | `trace` | host-trace, optional | The host port's attach trace (2026-11-09): below. Not set: a pad with no trace. |
 
 ### Host relay
 
@@ -613,6 +614,90 @@ reports. The PC's rumble goes to the controller.
 | 5 | `neutral` | `u32` | The neutral reports that the pad sent in place of a copy. |
 | 6 | `rumbles` | `u32` | The rumble changes from the PC that went to the controller. |
 | 7 | `rumble` | `bstr`, optional | The PC's last rumble, 8 bytes. Not set: neutral. |
+
+### Host trace
+
+The host port's attach trace (2026-11-09): the first steps of the
+attaches since the boot, with the cause of each failed try. It is for a
+warm attach: a device that stayed on the port through the pad's restart.
+The log of `HostPortReply` keeps the last events; the trace keeps the
+first [`MAX_TRACE_STEPS`](src/host_trace.rs) (8) and then counts the
+others. It is here because `HostPortReply` is near the frame's limit.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `first_line` | host-line, optional | The line at the first sample after the boot. Not set: not sampled yet. |
+| 1 | `empty_samples` | `u16` | The samples with no device before the first attach. One of them makes the first attach a plug-in: no resume. |
+| 2 | `resumes` | `u16` | The warm attaches that got a resume before their reset. |
+| 3 | `steps` | `[host-step]` | The first 8 steps since the boot. |
+| 4 | `dropped` | `u16` | The later steps, not kept. |
+
+### Host step
+
+One step of the trace: a CBOR **array**, not a map, so that eight steps
+fit the frame. A field that does not apply is null; nulls at the end are
+left out. A newer pad can add items at the end.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `kind` | host-step-kind | What the step is. |
+| 1 | `time_ms` | `u32` | When, in ms since the boot. |
+| 2 | `value` | `u16`, optional | An attach: 1 if it got a resume before its reset (a warm attach), else 0. A failed try: the time from the try's start (after its reset) to the failure, in ms. An enumeration: the `idProduct`. |
+| 3 | `failure` | host-failure, optional | A failed try: its failure. |
+| 4 | `addr` | `u8`, optional | The failed control transfer: the device address. |
+| 5 | `request` | `u8`, optional | Its `bRequest`: 6 `GET_DESCRIPTOR`, 5 `SET_ADDRESS`, 9 `SET_CONFIGURATION`. |
+| 6 | `value_hi` | `u8`, optional | The high byte of its `wValue`: for `GET_DESCRIPTOR`, the type (1 device, 2 configuration). |
+| 7 | `stage` | host-stage, optional | The stage that failed. |
+| 8 | `answer` | host-answer, optional | The device's last answer in that stage. |
+| 9 | `bad_pid` | `u8`, optional | The PID byte of a bad packet. |
+| 10 | `setups` | `u8`, optional | The SETUP packets of the transfer, at most 255. A SETUP with no answer goes again until the time limit. |
+
+### Host lines
+
+An open code.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `empty` | No device: SE0. |
+| 1 | `full` | A full-speed device: D+ high. |
+| 2 | `low` | A low-speed device: D- high. |
+
+### Host step kinds
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `attach` | A device came. |
+| 1 | `first-read` | The first read of the device descriptor on address 0 failed. |
+| 2 | `enumeration` | The enumeration failed after the first read. |
+| 3 | `enumerated` | The enumeration worked. |
+| 4 | `detach` | The device went away. |
+| 5 | `old-address` | A read of the device descriptor on address 1 (the last session's), once in a boot, after a failed first read of a warm attach with no answer to its SETUP. A device that answers there did not take the reset. |
+
+### Host stages
+
+An open code.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `setup` | The SETUP transaction (with the OUT data of a control write). |
+| 1 | `data` | The IN data stage. |
+| 2 | `status` | The status stage. |
+
+### Host answers
+
+An open code. A code is never used again.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `no-answer` | No packet came back. |
+| 1 | `nak` | A NAK until the time limit: the device was busy. |
+| 2 | `stall` | A STALL. |
+| 3 | `bad-pid` | A packet with a PID that does not fit (`bad_pid`). |
+| 4 | `bad-crc` | A DATA packet with a bad CRC16. |
+| 5 | `toggle` | A DATA packet of the wrong data toggle. |
+| 6 | `overflow` | More data than the buffer. |
 
 ### Switch states
 

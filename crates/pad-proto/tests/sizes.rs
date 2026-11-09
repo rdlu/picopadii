@@ -384,6 +384,7 @@ fn the_largest_messages_fit_a_frame() {
                     rumbles: u32::MAX,
                     rumble: Some([u8::MAX; 8]),
                 }),
+                trace: Some(largest_host_trace()),
             })),
         ),
         (
@@ -409,5 +410,31 @@ fn every_model_fits_the_model_data_limit() {
             let n = cur.position();
             println!("model data {}: {n} bytes, {} parts", model.id, n.div_ceil(CHUNK_LEN));
         }
+    }
+}
+
+/// The largest attach trace (2026-11-09): every step with every field at
+/// its largest value.
+fn largest_host_trace() -> pad_proto::HostTrace {
+    use pad_proto::{HostAnswer, HostFailure, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
+    let step = HostStep {
+        kind: Some(HostStepKind::OldAddress),
+        time_ms: u32::MAX,
+        value: Some(u16::MAX),
+        failure: Some(HostFailure::Other),
+        addr: Some(u8::MAX),
+        request: Some(u8::MAX),
+        value_hi: Some(u8::MAX),
+        stage: Some(HostStage::Status),
+        answer: Some(HostAnswer::Overflow),
+        bad_pid: Some(u8::MAX),
+        setups: Some(u8::MAX),
+    };
+    HostTrace {
+        first_line: Some(HostLine::Low),
+        empty_samples: u16::MAX,
+        resumes: u16::MAX,
+        steps: List::from_slice(&[step; pad_proto::host_trace::MAX_TRACE_STEPS]),
+        dropped: u16::MAX,
     }
 }

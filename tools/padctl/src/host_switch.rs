@@ -5,7 +5,7 @@
 use crate::host::time_text;
 use pad_proto::host_switch::NEUTRAL_RUMBLE;
 use pad_proto::pad_config::Added;
-use pad_proto::{HostRelay, HostSwitch, HostSwitchReply, SwitchState};
+use pad_proto::{HostAnswer, HostRelay, HostStep, HostStepKind, HostSwitch, HostSwitchReply, HostTrace, SwitchState};
 
 /// Bytes as hex pairs: `01 7f 80`.
 pub fn hex(bytes: &[u8]) -> String {
@@ -45,8 +45,98 @@ pub fn state_line(r: &HostSwitchReply) -> String {
     state_text(r)
 }
 
-/// The record as text, for `padctl host` after the host port's record.
+/// The record as text, for `padctl host` after the host port's record:
+/// the Switch host, then the attach trace (2026-11-09).
 pub fn show(r: &HostSwitchReply) -> String {
+    let mut s = show_switch(r);
+    if let Some(t) = &r.trace {
+        s += &trace_text(t);
+    }
+    s
+}
+
+/// The attach trace (2026-11-09): the line after the boot, then each step.
+pub fn trace_text(t: &HostTrace) -> String {
+    let line = t.first_line.map_or("not sampled", |l| l.name());
+    let mut s = String::from("attach trace (the first steps since the boot):\n");
+    s += &format!(
+        "  first sample: {line}; {} empty samples before the first attach; {} resumes\n",
+        t.empty_samples, t.resumes
+    );
+    for step in t.steps.iter() {
+        s += &format!("  {}\n", trace_step_line(step));
+    }
+    if t.dropped > 0 {
+        s += &format!("  ({} later steps not kept)\n", t.dropped);
+    }
+    s
+}
+
+/// A control request as text: `GET_DESCRIPTOR device`, `SET_ADDRESS`.
+fn request_text(request: u8, value_hi: u8) -> String {
+    match (request, value_hi) {
+        (6, 1) => "GET_DESCRIPTOR device".into(),
+        (6, 2) => "GET_DESCRIPTOR configuration".into(),
+        (6, 3) => "GET_DESCRIPTOR string".into(),
+        (6, t) => format!("GET_DESCRIPTOR type {t}"),
+        (5, _) => "SET_ADDRESS".into(),
+        (9, _) => "SET_CONFIGURATION".into(),
+        (r, _) => format!("request {r}"),
+    }
+}
+
+/// One step of the trace in one line.
+pub fn trace_step_line(t: &HostStep) -> String {
+    let kind = t.kind.map_or("(a newer step)", HostStepKind::name);
+    let mut s = format!("{} {kind}", time_text(t.time_ms).trim_start());
+    match t.kind {
+        Some(HostStepKind::Attach) => {
+            s += if t.value == Some(1) { " (warm: a resume first)" } else { " (no resume)" };
+        }
+        Some(HostStepKind::Enumerated) => {
+            if let Some(id) = t.value {
+                s += &format!(" {id:04x}");
+            }
+        }
+        Some(HostStepKind::FirstRead | HostStepKind::Enumeration) => {
+            if let Some(ms) = t.value {
+                s += &format!(" {ms} ms into the try");
+            }
+        }
+        Some(HostStepKind::OldAddress) => {
+            if t.failure.is_none() {
+                s += ": it answered (the device kept its address)";
+            }
+        }
+        Some(HostStepKind::Detach) | None => {}
+    }
+    if let Some(f) = t.failure {
+        s += &format!(": {}", f.name());
+    }
+    if let (Some(req), Some(hi)) = (t.request, t.value_hi) {
+        s += &format!("; {}", request_text(req, hi));
+        if let Some(a) = t.addr {
+            s += &format!(" on address {a}");
+        }
+        if let Some(stage) = t.stage {
+            s += &format!(", {} stage", stage.name());
+        }
+        if let Some(a) = t.answer {
+            s += &format!(", {}", a.name());
+            if a == HostAnswer::BadPid
+                && let Some(p) = t.bad_pid
+            {
+                s += &format!(" {p:02x}");
+            }
+        }
+        if let Some(n) = t.setups {
+            s += &format!(", {n} SETUPs");
+        }
+    }
+    s
+}
+
+fn show_switch(r: &HostSwitchReply) -> String {
     let mut s = String::from("switch host:\n");
     s += &format!("  handshake: {} (automatic {})\n", state_text(r), if r.auto { "on" } else { "off" });
     if r.state == Some(SwitchState::Idle) {
