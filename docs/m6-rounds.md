@@ -1115,10 +1115,13 @@ Build `061a0c60cb90` (host-port), RP2040 at 132 MHz, the Pro 3 receiver.
 Findings:
 
 1. **The warm attach is better, not fixed.** The receiver now reaches
-   Switch mode by itself after a restart, but at about 16 s, not about
-   2 s. The first enumerations still time out for about 8 s. Next: see
-   whether the resume runs (the `warm_resumes` count), and capture
-   D+/D- through the restart.
+   Switch mode after a restart, at about 16 s. Most of the time after
+   the enumeration is the Pro 3's: the restart breaks its radio link,
+   and the owner turns it off and on again (owner, 2026-11-09); the
+   receiver goes to `057e:2009` when the controller links. The part of
+   the pad is the first about 8 s: the first enumerations time out.
+   Next: see whether the resume runs (the `warm_resumes` count), and
+   capture D+/D- through the restart.
 2. **The OLED garbage is gone** (F5, F6).
 3. **The relay screen, owner's requests:** a gyro bar scale that shows a
    normal movement; button marks in the pad's real layout.
