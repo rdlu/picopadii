@@ -1210,3 +1210,45 @@ Findings:
    is idle at the warm attach as at G1.
 2. **The PC's xHCI failed once** (G2, first try), after about 40
    attaches on its port that day. Not seen again. Watch for it.
+
+## The dongles and a wired Pro Controller (2026-11-09, no plan)
+
+Build `8e39c589b164` (host-port). Owner's desk test after the relay
+improvements round.
+
+- **The Adapter 2, its controller off.** It attaches every 8 s and
+  detaches about 0.4 s later. The trace (a restart with it plugged in):
+  the device descriptor and SET_ADDRESS work; then `SET_CONFIGURATION on
+  address 1, setup stage, no-answer, 28–34 SETUPs`, and a detach. The
+  S16 reads no string and no HID report descriptor before
+  SET_CONFIGURATION; a PC and a Switch do. Likely: the adapter decides
+  its mode from the host's enumeration, and leaves when it does not
+  match.
+- **The Adapter 2 after a new sync and − + L.** It enumerates as
+  `057e:2009` "Pro Controller"; the strings read. It sends no 81 01, so
+  the handshake starts from `80 02` and stops `no-reply` at `80 02`
+  (3 attempts, OUT reports not taken 7 after a handshake restart). No
+  report comes.
+- **The Ultimate.** `057e:2009`; the strings read; an 81 01 comes right
+  after the serial read. The placeholder rule takes it as a placeholder
+  and sends nothing; about 3 s later the dongle detaches and parks as
+  `2dc8:3106`.
+- **A genuine Switch Pro Controller, wired.** `057e:2009`, OUT endpoint
+  01. It sends an unprompted `81 01 00 03 <MAC>` at the attach. The
+  placeholder rule takes it as a placeholder and sends nothing. With
+  the automatic handshake off, `80 02` then `80 04` by hand: it streams
+  0x30 at once (232 reports in about 3 s; the IMU is zero because no
+  `40 01` was sent).
+
+Findings:
+
+1. **The placeholder rule is wrong.** A genuine Pro Controller sends an
+   unprompted 81 01 too. Remove the rule: always run the handshake.
+2. **The S16's enumeration differs from a Switch's.** The Adapter 2
+   leaves at SET_CONFIGURATION. Stage 1 of the capture proxy (log the
+   Switch's requests to the S16 in Switch Pro mode) gives the order to
+   copy.
+3. The attach trace keeps only the first 8 steps since the boot. A
+   later plug-in needs a restart to show its steps.
+4. `tools/host-switch.sh burst` fails: its `wait81` sees no 81 01 and
+   padctl panics on a broken pipe.
