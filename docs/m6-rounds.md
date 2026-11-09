@@ -1049,7 +1049,7 @@ test on the pad.
   unsaved mark showed.
 - A reset: `mise run pad:crash`.
 
-## The relay fixes round (to do)
+## The relay fixes round (done, 2026-11-09)
 
 What it tests: the three fixes after the relay round (2026-11-09):
 
@@ -1096,3 +1096,29 @@ RAM only (`--no-save`); F6 changes the theme in RAM. No step saves.
   at the next page change (a resend) or stays. `mise run pad:host`
   while it shows: the state of the host port.
 - A reset: `mise run pad:crash`.
+
+### Results (2026-11-09)
+
+Build `061a0c60cb90` (host-port), RP2040 at 132 MHz, the Pro 3 receiver.
+
+| Step | Result |
+|---|---|
+| F1 | Pass. The settings are the same, `added: off`. |
+| F2 | **Part pass.** The pad restarts as a Pro Controller. The receiver still fails its first enumerations (`failed 4, retries 3`), and enumerates as `2dc8:310b` at about 9 s. But now it detaches at about 15 s and comes back as `057e:2009`: the handshake and the relay run at about 16 s. Before the fix it stayed at `310b`. The Pro 3 loses its link at the restart and links again. |
+| F3 | Pass. No S16 key map; the live view follows the Pro 3; the column shows `Live`, then `Wait` with the Pro 3 off, then `Live` again. Owner's notes: the gyro bar moves only a little, even at a hard shake; the button marks should follow the pad's real layout (the Pro 3: a Switch Pro shape with the sticks in the middle and the D-pad in the main left place, like a PS3 pad). |
+| F4 | Part pass, as F2: back in XInput++, the receiver streams again at about 16 s after 4 failed enumerations. |
+| F5 | Pass. No garbage on the relay screen or in any menu page. |
+| F6 | Pass. Every theme: the Controller pages (with Test) and the relay screen are clean. The theme of F1 is set again (RAM). |
+| F7 | Part pass, as F2: each of three restarts gives 4 failed enumerations, then `057e:2009` and `streaming`. |
+| F8 | Pass. No crash record. The default UF2 (`061a0c60cb90`); the settings are the same as at F1; nothing unsaved. |
+
+Findings:
+
+1. **The warm attach is better, not fixed.** The receiver now reaches
+   Switch mode by itself after a restart, but at about 16 s, not about
+   2 s. The first enumerations still time out for about 8 s. Next: see
+   whether the resume runs (the `warm_resumes` count), and capture
+   D+/D- through the restart.
+2. **The OLED garbage is gone** (F5, F6).
+3. **The relay screen, owner's requests:** a gyro bar scale that shows a
+   normal movement; button marks in the pad's real layout.
