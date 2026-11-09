@@ -1127,7 +1127,7 @@ Findings:
    normal movement; button marks in the pad's real layout.
    Done in the next round's build: see "The relay improvements round".
 
-## The relay improvements round (to do)
+## The relay improvements round (done, 2026-11-09)
 
 What it tests: the changes after the relay fixes round (2026-11-09):
 
@@ -1185,3 +1185,28 @@ What it tests: the changes after the relay fixes round (2026-11-09):
   Write down the level at each of (a), (b), (c).
 - G4: write down each mark in the wrong place.
 - A reset: `mise run pad:crash`.
+
+### Results (2026-11-09)
+
+Build `8e39c589b164` (host-port), RP2040 at 132 MHz, the Pro 3 receiver.
+
+| Step | Result |
+|---|---|
+| G1 | Pass. The settings are the same, `added: off`. The flash was a warm restart with the receiver idle (no controller session): `1 resumes`, `attach (warm: a resume first)` at 0.502 s, `enumerated 310b` at 0.632 s. |
+| G2 | Pass with a finding. First try: the pad restarted, but the PC's xHCI failed to give it a slot (`Error while assigning device slot ID: Command Aborted`, then `Command Ring Stopped`), before any packet to the pad. A replug of the S16 worked with the receiver out. The second try was clean on the PC. Trace: `1 resumes`; four first reads, each `timeout; GET_DESCRIPTOR device on address 0, data stage, nak, 1 SETUPs` (about 500 ms each); the receiver detaches by itself at 8.5 s, attaches again (no resume), enumerates as `310b` at 9.4 s, and as `057e:2009` at 15.3 s when the Pro 3 links again by itself. The relay runs. |
+| G3 | Pass. The gyro bar: empty at rest, part full in a slow turn, full at a hard shake. |
+| G4 | Pass. Every button mark and both sticks in the right place, on the relay screen and on the Test page. |
+| G5 | As G2: four data-stage NAKs, the receiver's own detach at 8.2 s, then `310b` at 8.9 s. The PC was clean. |
+| G6 | Pass. No crash record; the settings are the same as at G1; nothing unsaved. The host-port build stays on the pad (owner's use of the relay), not the default UF2. |
+
+Findings:
+
+1. **The resume works; the 8 s is the receiver's.** After a restart in
+   the middle of a session, the receiver takes each SETUP and NAKs each
+   data stage, until it detaches by itself at about 8 s. When it has no
+   session (G1), it answers at once. A next step to try: end the
+   receiver's session before the restart (for example a USB reset of
+   the host port, or the Switch commands that end the session), so it
+   is idle at the warm attach as at G1.
+2. **The PC's xHCI failed once** (G2, first try), after about 40
+   attaches on its port that day. Not seen again. Watch for it.
