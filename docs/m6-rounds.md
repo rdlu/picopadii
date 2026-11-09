@@ -1555,7 +1555,7 @@ buttons are larger ([screen §6.8.9](design/screen.md#689-the-added-controller-b
 - The Pro 3 receiver does not stream with the new order: the step where
   it stopped. The old order is in the decisions of 2026-11-09.
 
-## The 144 MHz round (to do)
+## The 144 MHz round (stopped, 2026-11-09)
 
 What it tests: whether the system clock is why a genuine wired Switch
 Pro Controller ignores the host's SETUP and OUT packets
@@ -1615,3 +1615,20 @@ default UF2) and check `pad:get`.
   the clock of the host-port build (§10.3.1, "The candidates").
 - **The LEDs show wrong colours** (T5): the WS2812 program's divider at
   144 MHz. Write down the effect and the colour.
+
+### Results (2026-11-09)
+
+Build `3c92655b2808` with `clk-144` (144 MHz, 1.15 V, flash SPI 36 MHz).
+
+| Step | Result |
+|---|---|
+| T1 | Pass. The pad boots at 144 MHz; the settings are the same; no crash record. |
+| T2 | **Fail.** Four plug-ins of the genuine Pro Controller: 0 enumerated, 22 failed tries. The same trace as at 132 MHz: `GET_DESCRIPTOR device on address 1, setup stage, no-answer, 166–174 SETUPs` and on address 0 `setup stage, no-answer, 125–128 SETUPs`. No lights on the controller (owner). |
+| T3–T5 | Not run. |
+| T6 | No crash record. The 132 MHz host-port build (`3c92655b2808`, no `clk-144`) is flashed back; the settings are the same. |
+
+Finding: **the clock is not the cause** of the Pro Controller's failed
+enumeration (as the builder expected from the divider model). The Pro
+Controller is parked. Suspects left: the pins' drive strength and slew
+rate, the charging current at the plug-in, a timing the controller
+needs. A logic analyser or a USB meter would split them.
