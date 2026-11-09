@@ -10,7 +10,9 @@
 //! a [`BarIcon`] left of the title in the bar of its which-key page or
 //! menu page (round 13); the Rumble page's icon and the dim warning
 //! (owner, 2026-10-29); the wrench of the menu's Maintenance entry
-//! (owner, 2026-11-05).
+//! (owner, 2026-11-05); the gamepad with a link of the added controller
+//! and its battery (owner, 2026-11-08: the sidebar mark and the menu's
+//! Controller entry).
 //!
 //! Drawn by hand, MIT, except the Cozette glyphs: U+F254 (the
 //! hourglass), U+F108 (the display), U+F2DB (the chip), U+F0E7 (the
@@ -317,8 +319,42 @@ pub const WRENCH_BAR: BarIcon = BarIcon {
     ],
 };
 
+/// A gamepad with a link, 8 × 7, drawn by hand (owner, 2026-11-08: the
+/// added controller on the host port): a plug's loop and stem over the
+/// pad's body, two holes, the grips. Symmetric left to right. The sidebar
+/// mark of the host port and the menu's Controller entry.
+pub const PAD_LINK: Icon =
+    icon(["..####..", "..#..#..", "...##...", ".######.", "##.##.##", "########", "##....##", "........"]);
+/// The Controller pages' bar: [`PAD_LINK`]'s 8 × 7, and 8 × 5 (the loop
+/// left out).
+pub const PAD_LINK_BAR: BarIcon = BarIcon {
+    marks: &[
+        mark(8, &["..####..", "..#..#..", "...##...", ".######.", "##.##.##", "########", "##....##"]),
+        mark(8, &["...##...", ".######.", "##.##.##", "########", "##....##"]),
+    ],
+};
+
+/// The battery's width (owner, 2026-11-08: the added controller's level,
+/// 0 to 4 cells): the case 10 columns, the cap 1.
+pub const BATTERY_W: i32 = 11;
+/// The battery's height.
+pub const BATTERY_H: i32 = 5;
+
+/// Draws the battery with `cells` of 4 lit, its bottom left at `at` (it
+/// sits on a baseline, as [`draw_mark`]): the case, a fill of two columns
+/// for each cell from the left, the cap at the right on the middle rows.
+pub fn draw_battery<D: Canvas>(target: &mut D, cells: u8, at: Point, color: BinaryColor) -> Result<(), D::Error> {
+    let mut fill = 0u16;
+    for i in 0..cells.min(4) {
+        fill |= 0x6000 >> (2 * i);
+    }
+    let side = 0x8040 | 0x0020 | fill;
+    let rows = [0xFFC0, side, side, side, 0xFFC0];
+    target.blit(at.x, at.y - BATTERY_H + 1, &rows, color)
+}
+
 /// Every bar icon, for the tests and the previews.
-pub const BAR_ICONS: [BarIcon; 17] = [
+pub const BAR_ICONS: [BarIcon; 18] = [
     MENU_BAR,
     QUICK_BAR,
     USER_BAR,
@@ -336,6 +372,7 @@ pub const BAR_ICONS: [BarIcon; 17] = [
     WARN_BAR,
     INFO_BAR,
     WRENCH_BAR,
+    PAD_LINK_BAR,
 ];
 
 /// Draws `m` with its bottom left at `at` (it sits on a baseline).
@@ -402,7 +439,9 @@ mod tests {
 
     #[test]
     fn icons_fit_their_column() {
-        for icon in [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE, WARN, WRENCH] {
+        for icon in
+            [PAD, SOCD, DPAD, SUN, QUICK, USER, PROFILES, SAVE, BOLT, DISPLAY, CHIP, RUMBLE, WARN, WRENCH, PAD_LINK]
+        {
             assert!(icon.iter().all(|r| r.count_ones() <= ICON_W as u32));
         }
         // The 7×7 icons are symmetric left to right.
@@ -448,10 +487,35 @@ mod tests {
                 assert_eq!(bits, bits.reverse_bits() >> (16 - m.w), "{r:016b}");
             }
         }
+        // The gamepad with a link (8 wide) is symmetric left to right, as
+        // an icon and in each bar size.
+        for row in PAD_LINK {
+            assert_eq!(row, row.reverse_bits(), "{row:08b}");
+        }
+        for m in PAD_LINK_BAR.marks {
+            for r in &m.rows[..m.h as usize] {
+                assert_eq!(r >> 8, (r >> 8).reverse_bits() >> 8, "{r:016b}");
+            }
+        }
         // The hourglass is symmetric both ways.
         for y in 0..5 {
             assert_eq!(PENDING.rows[y], PENDING.rows[4 - y]);
             assert_eq!(PENDING.rows[y] >> 11, (PENDING.rows[y] >> 11).reverse_bits() >> 11);
+        }
+    }
+
+    /// The battery: 11 × 5, two columns of fill for each cell, the case
+    /// and the cap always.
+    #[test]
+    fn battery() {
+        use crate::buffer::FrameBuffer;
+        for cells in 0..=5u8 {
+            let mut fb = FrameBuffer::new();
+            draw_battery(&mut fb, cells, Point::new(0, BATTERY_H - 1), BinaryColor::On).unwrap();
+            let lit = (0..BATTERY_W).flat_map(|x| (0..BATTERY_H).map(move |y| (x, y))).filter(|&(x, y)| fb.get(x, y));
+            // The case 10 + 10 + 2 × 3, the cap 3; a cell 2 × 3.
+            assert_eq!(lit.count(), 10 + 10 + 6 + 3 + 6 * usize::from(cells.min(4)), "{cells}");
+            assert!((0..64).all(|y| !fb.get(BATTERY_W, y)) && (0..128).all(|x| !fb.get(x, BATTERY_H)));
         }
     }
 

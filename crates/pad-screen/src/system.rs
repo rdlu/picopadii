@@ -268,6 +268,14 @@ pub(crate) fn font_for(theme: &Theme, lines: &[&str], width: i32) -> &'static Fo
     last
 }
 
+/// The start of `title` that a banner shows in `theme` (owner, 2026-11-08:
+/// "<product> linked", a product string of up to 32 bytes): cut to fit
+/// the banner in the theme's narrowest font.
+pub fn banner_title<'a>(theme: &Theme, title: &'a str) -> &'a str {
+    let narrowest = fonts(theme).min_by_key(|f| f.width(title)).unwrap_or(theme.small);
+    crate::host::cut_to(narrowest, title, WIDTH - 6)
+}
+
 /// A message over what is on the screen: a framed box in the middle with
 /// a title (small font) and a value (the bar font when it fits, else the
 /// small font). Returns false if the text does not fit (cut).

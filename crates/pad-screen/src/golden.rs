@@ -168,6 +168,7 @@ fn view<'a>(h: &'a History, n: usize) -> View<'a> {
         pressed: 0,
         turbo: 0,
         history: h,
+        host: None,
     };
     match n {
         0 => base,

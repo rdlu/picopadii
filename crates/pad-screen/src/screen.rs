@@ -15,6 +15,7 @@ use crate::buffer::{Canvas, StrBuf, hline};
 use crate::font::ARROWS;
 use crate::game::{Action, INPUT_DPAD};
 use crate::history::{CAPACITY, Entry, History};
+use crate::host::{HostMark, draw_mark_text};
 use crate::icons::{self, BARS_W, BarIcon, ICON_GAP, ICON_W, Mark, PENDING, UNSAVED_BAR};
 use crate::keys::{COMPACT, COMPACT_NO_JUMBO, KeyState, Pill, Pills, ROOMY, Shape, ShapeSet};
 use crate::names::Names;
@@ -105,6 +106,10 @@ pub struct View<'a> {
     /// The keys with turbo on, the same way.
     pub turbo: u32,
     pub history: &'a History,
+    /// The host port's mark (owner, 2026-11-08; [`crate::host`]): it takes
+    /// the sidebar's last row (the LED row when four fit) while a device
+    /// is on the port. `None`: no device, the row as before.
+    pub host: Option<HostMark>,
 }
 
 /// The sidebar text of a SOCD mode.
@@ -248,7 +253,7 @@ pub enum KeyLook<'a> {
 impl KeyLook<'_> {
     /// The look of model key `i`, with the shapes of `set` and the pill
     /// bitmaps of `pills`.
-    fn of<'a>(set: &ShapeSet, pills: &'a Pills, i: usize, key: &pad_boards::Key) -> KeyLook<'a> {
+    pub(crate) fn of<'a>(set: &ShapeSet, pills: &'a Pills, i: usize, key: &pad_boards::Key) -> KeyLook<'a> {
         match pills.of(i) {
             Some(p) => KeyLook::Pill(p),
             None => KeyLook::Round(set.shape(key.size)),
@@ -772,10 +777,18 @@ impl MainScreen {
         let l = &self.layout;
         let small = self.theme.small;
         let led = led_line(view.led);
+        // The host port's mark takes the last row that shows (owner,
+        // 2026-11-08): the LED row, the one a player reads least.
+        let host_row = l.sidebar_lines.checked_sub(1);
+        let host = |i: usize| view.host.filter(|_| Some(i) == host_row);
         let Some(icon_text) = l.icon_text else {
             let lines = [view.mode, socd_line(view.socd), dpad_line(view.dpad_mode), led.as_str()];
             for (i, line) in lines.iter().take(l.sidebar_lines).enumerate() {
                 let y = l.bar_h + 1 + small.ascent as i32 + i as i32 * l.sidebar_pitch;
+                if let Some(m) = host(i) {
+                    draw_mark_text(target, small, &m, l.sidebar_x, y, WIDTH)?;
+                    continue;
+                }
                 let end = small.draw(target, line, Point::new(l.sidebar_x, y), BinaryColor::On)?;
                 if i == 0 && view.pending {
                     icons::draw_mark(target, &PENDING, Point::new(end + PENDING_GAP, y), BinaryColor::On)?;
@@ -798,8 +811,16 @@ impl MainScreen {
         let text_x = l.sidebar_x + ICON_W + ICON_GAP;
         for (i, (icon, text)) in rows.iter().take(l.sidebar_lines).enumerate() {
             let y = top + i as i32 * l.sidebar_pitch;
-            icons::draw_icon(target, icon, Point::new(l.sidebar_x, y))?;
             let pen = Point::new(text_x, y + 1 + small.ascent as i32);
+            if let Some(m) = host(i) {
+                // The whole row blinks while the controller links.
+                if m.lit {
+                    icons::draw_icon(target, &icons::PAD_LINK, Point::new(l.sidebar_x, y))?;
+                }
+                draw_mark_text(target, small, &m, text_x, pen.y, WIDTH)?;
+                continue;
+            }
+            icons::draw_icon(target, icon, Point::new(l.sidebar_x, y))?;
             if i == 3 {
                 match (icon_text, view.led) {
                     (IconText::Full, _) => small.draw(target, led.as_str(), pen, BinaryColor::On).map(|_| ())?,
@@ -986,7 +1007,7 @@ pub(crate) fn bar_icon<'a>(font: &crate::font::Font, baseline: i32, icon: &'a Ba
 
 /// Every title a layer's or the menu's bar shows (the firmware's screen): the
 /// layers, the input mode picker, the menu and its pages.
-pub const TITLES: [&str; 16] = [
+pub const TITLES: [&str; 20] = [
     "Menu",
     "Quick settings",
     "User layer",
@@ -1005,6 +1026,11 @@ pub const TITLES: [&str; 16] = [
     // The LEDs page's value lists (owner, 2026-10-28).
     "Effect",
     "Colours",
+    // The Controller entry and its pages (owner, 2026-11-08).
+    "Controller",
+    "Mode",
+    "Device",
+    "Test",
 ];
 
 /// The font of every layer's and menu page's bar (round 14, owner: the

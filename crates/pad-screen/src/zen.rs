@@ -116,6 +116,7 @@ mod tests {
             pressed: u32::MAX,
             turbo: u32::MAX,
             history: h,
+            host: None,
         }
     }
 

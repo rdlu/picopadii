@@ -64,6 +64,8 @@ pub mod about;
 // The factory reset's page (owner, 2026-11-05).
 mod warning;
 pub use warning::*;
+// The Controller pages (owner, 2026-11-08).
+pub mod controller;
 
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);
@@ -1110,6 +1112,7 @@ pub(crate) mod tests {
             Item { icon: &crate::icons::BOLT, label: "Turbo", value: "30/s" },
             Item { icon: &SUN, label: "LEDs", value: "100%" },
             Item { icon: &crate::icons::RUMBLE, label: "Rumble", value: "Blink colour" },
+            Item { icon: &crate::icons::PAD_LINK, label: "Controller", value: "Relay" },
             Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
             Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
             Item { icon: &SAVE, label: "Save", value: "" },
