@@ -1327,3 +1327,70 @@ this, and the restart is not the trigger: the reset before the restart
 gets the NAK already. Next (owner, 2026-11-09): no reset at the relay
 restart. Keep the device's address and descriptors across the restart,
 resume the bus, and use the device at its old address.
+
+## The carried session round (to do)
+
+What it tests: the carried session
+([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09)).
+Before the relay's restart, the host task stops its polls and writes the
+carry record. After the restart, the receiver gets a resume and no
+reset, and the pad uses it at its old address with no enumeration. The
+goal: the relay runs about 0.5 s after the restart, with no 8 s of
+NAKs and no new handshake.
+
+**Writes need the owner's OK.** C2 to C6 change `added` in RAM only
+(`--no-save`). C7 saves `added=relay` (owner's OK), and C8 sets it back.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before C1.
+- The 8BitDo Pro 3 receiver with the Pro 3. **Leave the Pro 3 on
+  through every restart**: do not turn it off and on.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+**For each restart, write down** from `mise run pad:host` about 10 s
+after it: each trace line with its time (`carry-saved`, `attach`,
+`adopted` or `adopt-failed`, `first-report`, `enumerated`), the IN
+toggle drops (`in_toggle_drops`), and the time from the `set` to
+`streaming` in the watch.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| C1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same, with `added: off`. |
+| C2 | **Relay on, three times.** The receiver plugged in, the Pro 3 on, `streaming`. `mise run pad:set --no-save added=relay`. Watch for 20 s; `mise run pad:host`. Do C2 and C3 in turn, three times each. | `carry-saved 2009 on address 1 (the boot before)`, `attach (warm: a resume first)` at about 0.4 s, `adopted 2009 on address 1` about 130 ms later, `first-report (0 toggle drops)` a few ms after it. No `first-read`, no `enumerated`. `streaming` and the relay (`relay: relay, active, fresh`) under 1 s after the restart. The Pro 3's lights do not change. |
+| C3 | **Relay off, three times** (between the C2 tries). `mise run pad:set --no-save added=off`. Watch for 20 s; `mise run pad:host`. | As C2. The receiver streams in the mode of C1 (`Pad` mark). |
+| C4 | **No controller.** Turn the Pro 3 off; wait until the receiver shows `2dc8:310b`. `added=relay`, then `added=off` (`--no-save`), 20 s apart. | No `carry-saved` (no Switch session: no carry). `enumerated 310b` about 130 ms after the attach, as G1. |
+| C5 | **Nothing in the port.** Unplug the receiver. `added=relay`, then `added=off` (`--no-save`). | No `carry-*` lines. The restart comes about 0.3 s after the command. |
+| C6 | **A genuine wired Switch Pro Controller** (if one is at hand). Plug it in; `streaming`. `added=relay`, then `added=off` (`--no-save`), 20 s apart. | As C2: `adopted 2009`, then `first-report`. If it does not stream in 1 s, the handshake runs again with no reset (the trace shows no `enumerated`; the Switch record shows 2 attempts). Write down which. |
+| C7 | **A power-up with relay saved** (owner's OK to save). The receiver in, the Pro 3 on. `mise run pad:set added=relay` (saved). Unplug the S16 for 5 s, plug it in. `mise run pad:host`. | No `carry-saved` and no `adopted`: a power-up does not use a carry record. The usual attach and enumeration. |
+| C8 | `mise run pad:set added=off` (saved, owner's OK). Unplug the receiver. `mise run pad:crash`. Flash the default UF2 or keep the host-port build (owner's choice). `mise run pad:hello`, `mise run pad:get`. | No crash record. The settings are the same as at C1. |
+
+### When it fails: what to read
+
+- `adopt-failed (cold)`: the attach was not warm. Read `first sample` and
+  the empty samples: the line went empty in the restart.
+- `adopt-failed (check): timeout; … address 1, data stage, nak`: the
+  receiver holds the address, but NAKs; the trial of 300 ms then decides
+  (`adopted`, then `first-report` or `adopt-failed (no-data)`).
+- `adopt-failed (check): timeout; … setup stage, no-answer`: the device
+  is not at the old address. It took the restart as a reset, or it lost
+  power. Write down the times.
+- `adopt-failed (other-device)`: another device descriptor came on the
+  old address.
+- `adopt-failed (poll): …`: a poll of the adopted session failed. Then
+  the reset and the enumeration follow, as before.
+- `first-report (1 toggle drops)` or more: a toggle did not agree. One
+  drop costs one report; more than one is a finding.
+- `adopted` but no `first-report`, and the Switch record goes from
+  `wait-stream` to `stopped`, then to a new handshake: the receiver
+  needs a handshake after the resume. Write down whether it streams
+  after it.
+- No `carry-saved` after a restart with the receiver streaming: the
+  carry did not run (`config: the host port's session is carried` is
+  missing in the log), or the record did not count.
+- A reset: `mise run pad:crash`. `h=0C` is the carry, `h=0D` the
+  adopt's check.

@@ -64,13 +64,15 @@
 //! clears them. The host's rumble from core 0 ([`relay::RUMBLE`]) goes to
 //! the controller after each poll.
 //!
-//! **The session end** (2026-11-09; `session_end.rs`, design §10.3.3).
-//! Before the relay's restart, the config service asks the task to end
-//! the session of a Switch Pro device ([`ask_end`]). Between two polls,
-//! the task sends the end command on the OUT endpoint and looks for its
-//! reply; then it resets the port, reads the device descriptor once on
-//! address 0, writes the steps into the note for the next boot, and
-//! stops: the restart follows. The frames go on until the restart.
+//! **The carried session** (2026-11-09; `carry.rs`, design §10.3.4).
+//! Before the relay's restart, the config service asks the task to carry
+//! the session of a streaming Switch Pro device ([`ask_carry`]). Between
+//! two polls, the task stops, reads the data toggles of its pipes, writes
+//! the carry record for the next boot, and waits for the restart. The
+//! frames go on until then. At the next boot, a warm attach gets its
+//! resume and no reset; the task checks the device on its old address
+//! and uses it with no enumeration ([`adopt`]), or resets the port and
+//! enumerates as before.
 //!
 //! **The frame clock only with a device** (2026-11-08). The driver
 //! samples the line each 1 ms in thread mode (the attach and detach
@@ -85,13 +87,13 @@
 //! (dividers 2.75 and 1.375) and 150 MHz on the RP2350 (3.125 and
 //! 1.5625), owner 2026-11-08.
 
+use crate::carry::{self, Adopt, Carry, Watch, Watched};
 use crate::host_record::{
     ControlBox, ControlRequest, Device, Endpoint, FIRST_READ_LEN, LEAD_US, Next, Record, SendBox, SendTally, Tries,
     TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
-use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace, end_command, end_reply, end_reset};
-use crate::session_end::{END_COMMAND, END_PROBE_MS, END_REPLY_MS, EndSteps, product_id, refusal, reply_code};
+use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace, carry_saved};
 use crate::{host_view, mode, relay, snapshot, stall};
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
@@ -117,7 +119,7 @@ use pad_proto::host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostFailure, HostPortReply, HostSendReply,
     HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
-use pad_proto::{HostSwitch, HostSwitchReply};
+use pad_proto::{HostAdoptFailure, HostSwitch, HostSwitchReply};
 use rp_pio_usb_host::{Bus, Handshake, PioUsbAllocator, PioUsbController, Pulldown};
 use static_cell::StaticCell;
 
@@ -173,29 +175,32 @@ static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
 /// service reads it and sets its rumble (both on core 1, thread mode).
 static SWITCH: Mutex<CriticalSectionRawMutex, RefCell<SwitchHost>> = Mutex::new(RefCell::new(SwitchHost::new()));
 
-/// The session end (2026-11-09): the config service asks it
-/// ([`ask_end`]); the host task says when it ended ([`end_done`]).
-static END_ASKED: AtomicBool = AtomicBool::new(false);
-static END_DONE: AtomicBool = AtomicBool::new(false);
-/// The host task polls a device: it can take the end between two polls.
+/// The carried session (2026-11-09): the config service asks for the
+/// carry ([`ask_carry`]); the host task says when it stopped
+/// ([`carry_done`]).
+static CARRY_ASKED: AtomicBool = AtomicBool::new(false);
+static CARRY_DONE: AtomicBool = AtomicBool::new(false);
+/// The host task polls a device: it can take the carry between two polls.
 static POLLING: AtomicBool = AtomicBool::new(false);
 
-/// The relay's restart ends a session first: a Switch Pro device that
-/// the task polls (2026-11-09). An idle receiver (`2dc8:310b`), another
-/// device or an empty port: no end.
-pub fn can_end() -> bool {
-    POLLING.load(Ordering::Relaxed) && switch(|s| s.in_switch_mode())
+/// The relay's restart carries the session first: a Switch Pro device that
+/// the task polls and that streams (2026-11-09). An idle receiver
+/// (`2dc8:310b`), another device, a handshake that did not end or an
+/// empty port: no carry.
+pub fn can_carry() -> bool {
+    POLLING.load(Ordering::Relaxed) && switch(|s| s.carry().is_some())
 }
 
-/// Asks the host task to end the session (core 1's config service).
-pub fn ask_end() {
-    END_ASKED.store(true, Ordering::Relaxed);
+/// Asks the host task to carry the session (core 1's config service).
+pub fn ask_carry() {
+    CARRY_ASKED.store(true, Ordering::Relaxed);
     QUEUED.signal(());
 }
 
-/// The host task ended the session; the restart can go.
-pub fn end_done() -> bool {
-    END_DONE.load(Ordering::Relaxed)
+/// The host task stopped its polls (with the carry record, or with
+/// nothing to carry); the restart can go.
+pub fn carry_done() -> bool {
+    CARRY_DONE.load(Ordering::Relaxed)
 }
 
 fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
@@ -379,16 +384,15 @@ pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'
     let bus: &'static Bus<'static, PIO0> = CELL.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
     info!("host port: PIO0, D+ GPIO 23, D- GPIO 24");
     BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
-    // The session end of the boot before (2026-11-09): first in the trace.
-    if let Some(steps) = crate::restart::take_end_note() {
-        info!("host port: the session end of the boot before: {} steps", steps.len());
-        trace(|t| {
-            for s in steps.iter() {
-                t.earlier(*s);
-            }
-        });
+    // The carried session of the boot before (2026-11-09): first in the
+    // trace. The next warm attach gets no reset.
+    let carry = crate::restart::take_carry();
+    if let Some(c) = &carry {
+        info!("host port: a carried session: {:04x}:{:04x} on address {}", c.device.vid, c.device.pid, c.address);
+        trace(|t| t.earlier(carry_saved(c.saved_ms, c.address, c.device.pid)));
+        rp_pio_usb_host::keep_warm_session();
     }
-    join(watch_executor(bus), events(bus)).await;
+    join(watch_executor(bus), events(bus, carry)).await;
     // Both loop for ever.
     loop {
         Timer::after_secs(3600).await;
@@ -532,8 +536,9 @@ async fn watch_executor(bus: &'static Bus<'static, PIO0>) {
 type Ctrl = BusController<'static, PioUsbController<'static, 'static, PIO0>>;
 type Handle = BusHandle<'static, PioUsbAllocator<'static, 'static, PIO0>>;
 
-/// The attach and detach events; for each attach, a session.
-async fn events(bus: &'static Bus<'static, PIO0>) {
+/// The attach and detach events; for each attach, a session. The first
+/// attach may carry on the session of the boot before (`carry`).
+async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
     static STATE: BusState = BusState::new();
     static CONFIG: StaticCell<[u8; CONFIG_LEN]> = StaticCell::new();
     let config = CONFIG.init([0; CONFIG_LEN]);
@@ -565,11 +570,33 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
             continue;
         };
         record(|r| r.attach(s, now_ms()));
-        // A warm attach: the driver resumed the device before its reset.
+        // A warm attach: the driver resumed the device (before its reset,
+        // or with no reset for a carried session).
         let warm = rp_pio_usb_host::warm_resumes() != resumes;
+        let kept = rp_pio_usb_host::take_kept_session();
         trace(|t| t.attach(now_ms(), warm));
-        info!("host port: attach, {} speed, warm {}", s.name(), warm);
-        session(&mut ctrl, &handle, speed, config).await;
+        info!("host port: attach, {} speed, warm {}, no reset {}", s.name(), warm, kept);
+        let adopted = match carry.take() {
+            Some(c) => adopt(&mut ctrl, &handle, s, kept, &c, config).await,
+            None => Adopted::No,
+        };
+        match adopted {
+            Adopted::Detached => {}
+            Adopted::No => {
+                // The driver resumed the device and did not reset it: the
+                // enumeration needs the reset.
+                if kept {
+                    stall::HOST.at(stall::host::RESET, 0);
+                    ctrl.controller_mut().bus_reset().await;
+                }
+                session(&mut ctrl, &handle, speed, s, config).await;
+            }
+        }
+        // A carry asked while no session could take it: nothing to carry.
+        if CARRY_ASKED.load(Ordering::Relaxed) && !CARRY_DONE.load(Ordering::Relaxed) {
+            CARRY_DONE.store(true, Ordering::Relaxed);
+            crate::config_service::wake();
+        }
         free_addresses(&handle);
         info!("host port: detach");
         record(|r| r.detach(now_ms()));
@@ -619,7 +646,7 @@ fn relay_reset() {
 
 /// One attach, until its detach: the enumeration with its retries, then
 /// the polls of the input endpoint.
-async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u8; CONFIG_LEN]) {
+async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, config: &mut [u8; CONFIG_LEN]) {
     let mut tries = Tries::new();
     loop {
         // One device on the root port, no hub: every address is free
@@ -668,25 +695,14 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, config: &mut [u
                     // The device is configured (`enumerate` sent
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
-                        switch(|s| s.enumerated(device.vid, device.pid, now_ms()));
-                        let endpoint = input_endpoint(bytes);
-                        let out = endpoint.and_then(|ep| output_endpoint(bytes, ep.interface));
-                        let target = Target { addr: e.device_address, max_packet0: device.max_packet0 };
-                        POLLING.store(true, Ordering::Relaxed);
-                        let polled = select(poll(handle, target, endpoint, out), wait_detach(ctrl)).await;
-                        POLLING.store(false, Ordering::Relaxed);
-                        match polled {
-                            Either::First(Polled::Stopped) => {
-                                // No more sends: the polls stopped.
-                                close_sends();
+                        switch(|sw| sw.enumerated(device.vid, device.pid, now_ms()));
+                        let target = Target { addr: e.device_address, speed: s, device, config: bytes };
+                        match serve(ctrl, handle, &target, None).await {
+                            Served::Stopped(_) | Served::NoData => {
                                 stall::HOST.at(stall::host::DETACH, 0);
                                 wait_detach(ctrl).await;
                             }
-                            Either::First(Polled::End(steps)) => {
-                                close_sends();
-                                end_session(ctrl, handle, speed, steps).await;
-                            }
-                            Either::Second(()) => close_sends(),
+                            Served::Detached => {}
                         }
                         return;
                     }
@@ -781,52 +797,149 @@ async fn read_old_address(handle: &Handle, speed: Speed) -> Result<(), HostFailu
     Ok(())
 }
 
-/// The second half of the session end (2026-11-09): the port reset
-/// (SE0 for 60 ms, then frames), one read of the device descriptor on
-/// address 0, the note for the next boot. Then the task stops; the frame
-/// interrupt keeps the frames until the restart.
-async fn end_session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, mut steps: EndSteps) -> ! {
-    stall::HOST.at(stall::host::END, 0);
-    ctrl.controller_mut().bus_reset().await;
-    free_addresses(handle);
-    let _ = rp_pio_usb_host::take_control_fault();
-    let result = end_probe(handle, speed).await.map_err(|f| (f, take_fault()));
-    match result {
-        Ok(Some(pid)) => info!("host port: the end's read after the reset: {:04x}", pid),
-        Ok(None) => info!("host port: the end's read after the reset: a short descriptor"),
-        Err((f, _)) => info!("host port: the end's read after the reset: {}", f.name()),
+/// How [`adopt`] ended.
+enum Adopted {
+    /// The carried session was not used (or none): reset and enumerate.
+    No,
+    /// The adopted device went away.
+    Detached,
+}
+
+/// The carried session after the restart (2026-11-09, `carry.rs`): the
+/// attach of `speed`, `kept` with no reset. The device descriptor on the
+/// old address, at most [`carry::CHECK_MS`] for each stage, decides
+/// ([`carry::decide`]). Then the polls run with the carried endpoints and
+/// data toggles, and the Switch host goes on from what it learned. A
+/// failure goes into the trace; the caller resets the port and
+/// enumerates.
+async fn adopt(
+    ctrl: &mut Ctrl,
+    handle: &Handle,
+    speed: HostSpeed,
+    kept: bool,
+    c: &Carry,
+    config: &mut [u8; CONFIG_LEN],
+) -> Adopted {
+    let failed = |why: HostAdoptFailure, failure: Option<HostFailure>, fault: Option<Fault>| {
+        warn!("host port: the carried session was not used: {}", why.name());
+        trace(|t| t.adopt_failed(now_ms(), why, failure, fault));
+        relay_reset();
+        Adopted::No
+    };
+    if let Some(why) = carry::attach_check(c, kept, speed) {
+        return failed(why, None, None);
     }
-    let _ = steps.push(end_reset(now_ms(), result));
-    crate::restart::put_end_note(&steps);
-    END_DONE.store(true, Ordering::Relaxed);
-    crate::config_service::wake();
-    loop {
-        stall::HOST.at(stall::host::END, 0);
-        Timer::after_secs(3600).await;
+    stall::HOST.at(stall::host::ADOPT, 0);
+    let _ = rp_pio_usb_host::take_control_fault();
+    let mut buf = [0u8; 18];
+    let check = match check_old_address(handle, c, &mut buf).await {
+        Ok(n) => Ok(buf.get(..n).unwrap_or(&[])),
+        Err(f) => Err((f, take_fault())),
+    };
+    let decision = carry::decide(c, check.map_err(|(f, fault)| (f, fault.map(|x| x.answer))));
+    let on_trial = match decision {
+        Adopt::Yes => false,
+        Adopt::OnTrial => true,
+        Adopt::No(why) => {
+            let (failure, fault) = match check {
+                Ok(_) => (None, None),
+                Err((f, fault)) => (Some(f), fault),
+            };
+            return failed(why, failure, fault);
+        }
+    };
+    let n = c.config().len();
+    config[..n].copy_from_slice(c.config());
+    let bytes = config.get(..n).unwrap_or(&[]);
+    let now = now_ms();
+    // The record shows the device as after an enumeration. The descriptor
+    // parsed when the carry was written.
+    let _ = RECORD.lock(|r| r.borrow_mut().enumerated(&c.device, bytes, now));
+    switch(|sw| sw.resumed(c.device.vid, c.device.pid, &c.switch, now));
+    trace(|t| t.adopted(now, c.address, c.device.pid));
+    info!("host port: the carried session goes on: address {}, on trial {}", c.address, on_trial);
+    let target = Target { addr: c.address, speed, device: c.device, config: bytes };
+    let start = Start { watch: Watch::new(now, on_trial), in_data1: c.in_data1, out_data1: c.out_data1 };
+    match serve(ctrl, handle, &target, Some(start)).await {
+        Served::Detached => Adopted::Detached,
+        Served::NoData => failed(HostAdoptFailure::NoData, None, None),
+        Served::Stopped(None) => failed(HostAdoptFailure::NoPipe, None, None),
+        Served::Stopped(Some(f)) => failed(HostAdoptFailure::Poll, Some(f), None),
     }
 }
 
-/// The session end's read: the device descriptor (18 bytes) on address 0,
-/// [`END_PROBE_MS`] for each stage. A device that NAKs until then is not
-/// idle. `Some(pid)`: its `idProduct`.
-async fn end_probe(handle: &Handle, speed: Speed) -> Result<Option<u16>, HostFailure> {
+/// The adopt's check: the device descriptor (18 bytes) on the carried
+/// address, on an EP0 of the carried `bMaxPacketSize0`. A standard request
+/// that changes no state (USB 2.0 §9.4.3). The bytes' count.
+async fn check_old_address(handle: &Handle, c: &Carry, buf: &mut [u8; 18]) -> Result<usize, HostFailure> {
     use embassy_usb::driver::host::{TimeoutConfig, UsbPipe};
     let ep0 = EndpointInfo {
         addr: EndpointAddress::from_parts(0, Direction::In),
         ep_type: EndpointType::Control,
-        max_packet_size: speed.max_packet_size(),
+        max_packet_size: u16::from(c.device.max_packet0),
         interval_ms: 0,
     };
-    let mut p = handle.alloc_pipe::<pipe::Control, pipe::InOut>(0, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
-    let limit = core::time::Duration::from_millis(END_PROBE_MS);
+    let mut p =
+        handle.alloc_pipe::<pipe::Control, pipe::InOut>(c.address, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
+    let limit = core::time::Duration::from_millis(carry::CHECK_MS);
     let mut timeout = TimeoutConfig::default();
     timeout.data_timeout = limit;
     timeout.no_data_timeout = limit;
     p.set_timeout(timeout);
-    let mut buf = [0u8; 18];
     let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00];
-    let n = p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
-    Ok(product_id(buf.get(..n).unwrap_or(&[])))
+    p.control_in(&setup, buf).await.map_err(pipe_failure)
+}
+
+/// How [`serve`] ended.
+enum Served {
+    /// The polls stopped: a poll failed (`Some`), or no pipe or no input
+    /// endpoint (`None`). Not on trial: the session waits for the detach.
+    Stopped(Option<HostFailure>),
+    /// An adopted session on trial got no input report in time.
+    NoData,
+    /// The device went away.
+    Detached,
+}
+
+/// The polls of a configured device until they stop or the device goes;
+/// or the carry before the relay's restart, which does not return.
+/// `start`: an adopted session's toggles and watch.
+async fn serve(ctrl: &mut Ctrl, handle: &Handle, t: &Target<'_>, start: Option<Start>) -> Served {
+    let endpoint = input_endpoint(t.config);
+    let out = endpoint.and_then(|ep| output_endpoint(t.config, ep.interface));
+    POLLING.store(true, Ordering::Relaxed);
+    let polled = select(poll(handle, t, endpoint, out, start), wait_detach(ctrl)).await;
+    POLLING.store(false, Ordering::Relaxed);
+    // No more sends: the polls stopped.
+    close_sends();
+    match polled {
+        Either::First(Polled::Stopped(f)) => Served::Stopped(f),
+        Either::First(Polled::NoData) => Served::NoData,
+        Either::First(Polled::Carry(toggles)) => carry_session(t, toggles).await,
+        Either::Second(()) => Served::Detached,
+    }
+}
+
+/// The carry before the relay's restart (2026-11-09): the polls stopped
+/// with the data toggles `(IN, OUT)`. Writes the carry record and waits
+/// for the restart; the frame interrupt keeps the frames until then.
+async fn carry_session(t: &Target<'_>, toggles: (bool, bool)) -> ! {
+    stall::HOST.at(stall::host::CARRY, 0);
+    let now = now_ms();
+    let carry = switch(|s| s.carry()).and_then(|sw| Carry::new(now, t.addr, t.speed, t.device, t.config, toggles, sw));
+    match carry {
+        Some(c) => {
+            crate::restart::put_carry(&c);
+            info!("host port: the session is carried: address {}, toggles {} {}", c.address, toggles.0, toggles.1);
+        }
+        None => info!("host port: nothing to carry"),
+    }
+    CARRY_DONE.store(true, Ordering::Relaxed);
+    crate::config_service::wake();
+    loop {
+        stall::HOST.at(stall::host::CARRY, 0);
+        Timer::after_secs(3600).await;
+    }
 }
 
 /// Waits for the detach of the attached device. Only a detach can come
@@ -849,11 +962,23 @@ fn close_sends() {
     CONTROL_DONE.wake();
 }
 
-/// The polled device: its address and the `bMaxPacketSize0` of its EP0.
+/// The polled device: its address, speed, device descriptor and
+/// configuration descriptor (all `wTotalLength` bytes).
 #[derive(Clone, Copy)]
-struct Target {
+struct Target<'c> {
     addr: u8,
-    max_packet0: u8,
+    speed: HostSpeed,
+    device: Device,
+    config: &'c [u8],
+}
+
+/// An adopted session's start (2026-11-09): the watch of its first polls
+/// and the carried data toggles.
+#[derive(Clone, Copy)]
+struct Start {
+    watch: Watch,
+    in_data1: bool,
+    out_data1: bool,
 }
 
 fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
@@ -865,7 +990,6 @@ fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
     }
 }
 
-type InPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::In>;
 type OutPipe = <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Interrupt, pipe::Out>;
 type ControlPipe =
     <PioUsbAllocator<'static, 'static, PIO0> as UsbHostAllocator<'static>>::Pipe<pipe::Control, pipe::InOut>;
@@ -874,9 +998,10 @@ type ControlPipe =
 /// the record; between two polls, sends what the channel queued on `out`
 /// and runs the channel's control transfer on EP0.
 /// Returns when a poll fails (the session then waits for the detach), or
-/// at once when the device has no input endpoint; or with the first half
-/// of the session end, when the config service asks for it
-/// ([`ask_end`]).
+/// at once when the device has no input endpoint; or with the data
+/// toggles, when the config service asks for the carry ([`ask_carry`]).
+/// An adopted session (`start`) starts with the carried toggles, and its
+/// watch can end it ([`Watch`]).
 ///
 /// Each poll is one IN transaction with no retry in the driver; after a
 /// report, a NAK or no answer alike, the task waits [`poll_wait_us`] (at
@@ -884,18 +1009,24 @@ type ControlPipe =
 /// one transaction each `bInterval` (step 2b, §10.3.1). A queued send or
 /// control transfer ends the wait early; the next poll still waits for
 /// its time.
-async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: Option<Endpoint>) -> Polled {
+async fn poll(
+    handle: &Handle,
+    target: &Target<'_>,
+    endpoint: Option<Endpoint>,
+    out: Option<Endpoint>,
+    start: Option<Start>,
+) -> Polled {
     let addr = target.addr;
     let Some(ep) = endpoint else {
         info!("host port: no input endpoint");
-        return Polled::Stopped;
+        return Polled::Stopped(None);
     };
     let mut pipe = match handle.alloc_pipe::<pipe::Interrupt, pipe::In>(addr, &pipe_info(&ep, Direction::In), None) {
         Ok(p) => p,
         Err(_) => {
             // The driver takes packets of 64 bytes at most.
             record(|r| r.poll_failed(HostFailure::NoPipe));
-            return Polled::Stopped;
+            return Polled::Stopped(None);
         }
     };
     // The OUT endpoint: a pipe the driver cannot make counts as none.
@@ -904,12 +1035,21 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
         Some((p, o))
     });
     let out = out_pipe.as_ref().map(|(_, o)| *o);
+    // An adopted session (2026-11-09): the toggles go on from the boot
+    // before (USB 2.0 §8.6: a resume keeps the device's toggles).
+    let mut watch = start.map(|s| {
+        pipe.set_data_toggle(s.in_data1);
+        if let Some((p, _)) = out_pipe.as_mut() {
+            p.set_data_toggle(s.out_data1);
+        }
+        s.watch
+    });
     // EP0 for the channel's control transfers: a pipe the driver cannot
     // make refuses them (`no-device`).
     let ep0 = EndpointInfo {
         addr: EndpointAddress::from_parts(0, Direction::In),
         ep_type: EndpointType::Control,
-        max_packet_size: u16::from(target.max_packet0),
+        max_packet_size: u16::from(target.device.max_packet0),
         interval_ms: 0,
     };
     let mut control_pipe = handle.alloc_pipe::<pipe::Control, pipe::InOut>(addr, &ep0, None).ok();
@@ -921,11 +1061,25 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
     info!("host port: polling interface {}, endpoint {:02x}", ep.interface, ep.address);
     let mut buf = [0u8; MAX_HOST_REPORT];
     loop {
-        if END_ASKED.load(Ordering::Relaxed) {
-            return Polled::End(end_command_step(&mut pipe, &ep, out_pipe.as_mut(), &mut buf).await);
+        if CARRY_ASKED.load(Ordering::Relaxed) {
+            // Between two polls: no transfer runs, so the toggles are
+            // final.
+            let out_toggle = out_pipe.as_ref().is_some_and(|(p, _)| p.data_toggle());
+            return Polled::Carry((pipe.data_toggle(), out_toggle));
         }
         stall::HOST.next(stall::host::POLL);
-        match pipe.poll_in(&mut buf).await {
+        let polled = pipe.poll_in(&mut buf).await;
+        if let Some(w) = watch.as_mut() {
+            match w.poll(matches!(polled, Ok(Some(_))), now_ms()) {
+                Some(Watched::FirstReport) => {
+                    let (_, drops) = rp_pio_usb_host::in_drops();
+                    trace(|t| t.first_report(now_ms(), drops));
+                }
+                Some(Watched::NoData) => return Polled::NoData,
+                None => {}
+            }
+        }
+        match polled {
             Ok(Some(n)) => {
                 let report = buf.get(..n).unwrap_or(&buf);
                 let now = now_ms();
@@ -942,7 +1096,7 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
                 let f = pipe_failure(e);
                 warn!("host port: the polls stopped: {}", f.name());
                 record(|r| r.poll_failed(f));
-                return Polled::Stopped;
+                return Polled::Stopped(Some(f));
             }
         }
         // The Switch host's next steps (2026-11-07), after each poll.
@@ -955,7 +1109,7 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
             match select(Timer::at(next), QUEUED.wait()).await {
                 Either::First(()) => break,
                 Either::Second(()) => {
-                    if END_ASKED.load(Ordering::Relaxed) {
+                    if CARRY_ASKED.load(Ordering::Relaxed) {
                         break;
                     }
                     if let Some((p, o)) = out_pipe.as_mut() {
@@ -973,48 +1127,13 @@ async fn poll(handle: &Handle, target: Target, endpoint: Option<Endpoint>, out: 
 
 /// How [`poll`] ended.
 enum Polled {
-    /// A poll failed, or the device has no input endpoint.
-    Stopped,
-    /// The session end asked: the steps of its first half.
-    End(EndSteps),
-}
-
-/// The first half of the session end (2026-11-09): the end command on the
-/// OUT endpoint (64 bytes, as the handshake's), then the polls look for
-/// its `81 xx` reply for [`END_REPLY_MS`]. A device with no OUT endpoint
-/// gets no command.
-async fn end_command_step(
-    pipe: &mut InPipe,
-    ep: &Endpoint,
-    out: Option<&mut (OutPipe, Endpoint)>,
-    buf: &mut [u8; MAX_HOST_REPORT],
-) -> EndSteps {
-    stall::HOST.at(stall::host::END, 0);
-    let mut steps = EndSteps::default();
-    let Some((p, o)) = out else { return steps };
-    let mut bytes = [0u8; 64];
-    bytes[..2].copy_from_slice(&END_COMMAND.bytes());
-    let len = usize::from(o.max_packet).min(bytes.len());
-    let (result, tally) = send_bytes(p, o, bytes.get(..len).unwrap_or(&bytes)).await;
-    let refused = refusal(result, tally.reply(result, 0).bad_pid);
-    info!("host port: the session end: {=[u8]:02x}: {}", END_COMMAND.bytes(), result.name());
-    let _ = steps.push(end_command(now_ms(), END_COMMAND.code(), refused));
-    if refused.is_some() {
-        return steps;
-    }
-    let until = Instant::now() + embassy_time::Duration::from_millis(END_REPLY_MS);
-    while Instant::now() < until {
-        stall::HOST.at(stall::host::END, 0);
-        if let Ok(Some(n)) = pipe.poll_in(buf).await
-            && let Some(code) = reply_code(buf.get(..n).unwrap_or(&[]))
-        {
-            info!("host port: the session end: reply {:04x}", code);
-            let _ = steps.push(end_reply(now_ms(), code));
-            break;
-        }
-        Timer::after_micros(u64::from(poll_wait_us(ep.interval))).await;
-    }
-    steps
+    /// A poll failed (`Some`), or no pipe or no input endpoint.
+    Stopped(Option<HostFailure>),
+    /// An adopted session on trial got no input report in time.
+    NoData,
+    /// The carry asked: the data toggles of the next IN and OUT
+    /// transaction.
+    Carry((bool, bool)),
 }
 
 /// The most Switch host steps after one poll: the string reads and the

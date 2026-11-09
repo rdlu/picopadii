@@ -48,6 +48,16 @@ pub(crate) const RESUME_RECOVERY_FRAMES: u32 = 100;
 /// since the boot.
 pub(crate) static RESUMES: AtomicU32 = AtomicU32::new(0);
 
+/// picopadii patch (2026-11-09, the carried session): the next warm attach
+/// gets its resume and no reset, so that the device keeps its address and
+/// its configuration (USB 2.0 §7.1.7.7). The firmware sets it once, at
+/// the start, when it has a session to carry on. Any attach clears it.
+pub(crate) static KEEP_SESSION: AtomicBool = AtomicBool::new(false);
+
+/// picopadii patch (2026-11-09): the last attach got its resume and no
+/// reset ([`KEEP_SESSION`]). The firmware reads and clears it.
+pub(crate) static KEPT_SESSION: AtomicBool = AtomicBool::new(false);
+
 /// picopadii patch (2026-11-09, the warm attach diagnostics): the line at
 /// the first sample after the boot: 0 not sampled yet, 1 empty, 2 a
 /// full-speed device, 3 a low-speed device. One bus per firmware, as

@@ -9,6 +9,7 @@
 //! task (`host_port.rs`) gives the driver's facts as plain values
 //! ([`Fault`]).
 
+use pad_proto::HostAdoptFailure;
 use pad_proto::host::HostFailure;
 use pad_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
 
@@ -106,8 +107,8 @@ impl Trace {
         self.reply.push(s);
     }
 
-    /// A step of the boot before the restart (the session end's,
-    /// 2026-11-09): the boot puts them first.
+    /// A step of the boot before the restart (`carry-saved`, 2026-11-09):
+    /// the boot puts it first.
     pub fn earlier(&mut self, s: HostStep) {
         self.reply.push(s);
     }
@@ -118,38 +119,45 @@ impl Trace {
     }
 }
 
-/// The session end's command `command` (two bytes) at `time_ms`: `None`
-/// the device took it, else why not and its last answer.
-pub fn end_command(
-    time_ms: u32,
-    command: u16,
-    refused: Option<(HostFailure, Option<HostAnswer>, Option<u8>)>,
-) -> HostStep {
-    let mut s = step(HostStepKind::EndCommand, time_ms, Some(command));
-    if let Some((failure, answer, bad_pid)) = refused {
-        s.failure = Some(failure);
-        s.answer = answer;
-        s.bad_pid = bad_pid;
-    }
+/// The carried session (2026-11-09, `carry.rs`): the carry record of the
+/// boot before, saved at `time_ms` of that boot for the device `pid` on
+/// `addr`.
+pub fn carry_saved(time_ms: u32, addr: u8, pid: u16) -> HostStep {
+    let mut s = step(HostStepKind::CarrySaved, time_ms, Some(pid));
+    s.addr = Some(addr);
     s
 }
 
-/// The session end: the device's reply (its first two bytes) came.
-pub fn end_reply(time_ms: u32, reply: u16) -> HostStep {
-    step(HostStepKind::EndReply, time_ms, Some(reply))
-}
+impl Trace {
+    /// The device `pid` on `addr` goes on with no reset and no
+    /// enumeration.
+    pub fn adopted(&mut self, time_ms: u32, addr: u8, pid: u16) {
+        let mut s = step(HostStepKind::Adopted, time_ms, Some(pid));
+        s.addr = Some(addr);
+        self.reply.push(s);
+    }
 
-/// The session end: the read after the port reset. `Ok`: the device
-/// answered, with its `idProduct` when the descriptor had it.
-pub fn end_reset(time_ms: u32, result: Result<Option<u16>, (HostFailure, Option<Fault>)>) -> HostStep {
-    match result {
-        Ok(pid) => step(HostStepKind::EndReset, time_ms, pid),
-        Err((failure, fault)) => {
-            let mut s = step(HostStepKind::EndReset, time_ms, None);
-            s.failure = Some(failure);
-            with_fault(&mut s, fault);
-            s
-        }
+    /// The carried session was not used: `why`, and for a failed check its
+    /// failure and the driver's fault; for a failed poll, its failure.
+    pub fn adopt_failed(
+        &mut self,
+        time_ms: u32,
+        why: HostAdoptFailure,
+        failure: Option<HostFailure>,
+        fault: Option<Fault>,
+    ) {
+        let mut s = step(HostStepKind::AdoptFailed, time_ms, Some(why.code()));
+        s.failure = failure;
+        with_fault(&mut s, fault);
+        self.reply.push(s);
+    }
+
+    /// The first input report after the adopt; `toggle_drops`: the IN
+    /// packets that the driver dropped for a wrong data toggle since the
+    /// boot.
+    pub fn first_report(&mut self, time_ms: u32, toggle_drops: u32) {
+        let drops = u16::try_from(toggle_drops).unwrap_or(u16::MAX);
+        self.reply.push(step(HostStepKind::FirstReport, time_ms, Some(drops)));
     }
 }
 

@@ -20,6 +20,37 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The relay's restart carries the host port's USB session: no reset,
+  no enumeration** (owner: "go with the no reset approach"; the session
+  end round: a USB reset in a Switch session is the trigger of the
+  receiver's 8 s of NAKs). This replaces the session end (`80 05` and a
+  port reset), which is gone from the build. Before the restart, the
+  host task stops the polls of a streaming `057e:2009` device between
+  two of them and writes a carry record into the hand-off region: the
+  address, the speed, the device descriptor's fields, the configuration
+  descriptor, the data toggles of the IN and OUT pipes, and what the
+  Switch host learned (the MAC, the device info, the calibrations, the
+  product, the report counter). The frames go on until the restart; the
+  idle bus of the restart suspends the device (USB 2.0 §7.1.7.6). At the
+  next boot, a warm attach gets the resume and no reset (§7.1.7.7: a
+  resumed device keeps its address and configuration). The host task
+  reads the device descriptor on the old address (200 ms); with the
+  carried descriptor it polls at once with the carried toggles, and the
+  Switch host waits for the first full report with no handshake. NAKs
+  until the limit: a trial of 300 ms for a first report. Else, and after
+  any failed poll of an adopted session: a reset and the enumeration, as
+  before. Choices: no `80 05` (it undoes the `80 04` that the session
+  needs) and no `80 04` again (a suspend keeps the device's state; with
+  no full report in 1 s the handshake runs again, on the same session);
+  no SET_CONFIGURATION or CLEAR_FEATURE(ENDPOINT_HALT) to set the
+  toggles (each resets a toggle, and SET_CONFIGURATION is a new session
+  to some devices); the toggles are saved exact, and a wrong one costs
+  one packet each way (USB 2.0 §8.6.4: the receiver ACKs and drops a
+  packet of the wrong toggle, the sender moves on). The record counts
+  only after a restart with a valid hand-off record, once. New trace
+  steps 9 to 12 and the adopt failure codes. How sure: medium that the
+  receiver answers after the resume with no reset; the round shows it.
+  ([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09))
 - **The host port ends the Switch session before the relay's restart**
   (owner: "let's try ending the session before the restart"; the relay
   improvements round, G1 against G2 and G5). After the quiet channel,

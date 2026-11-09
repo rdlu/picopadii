@@ -28,41 +28,51 @@ fn record() -> &'static [u8; LEN] {
     unsafe { &*(&raw const RECORD).cast::<[u8; LEN]>() }
 }
 
-/// The note of the session end (2026-11-09, `session_end.rs`): in the
-/// same region, after the record. The host task (core 1) writes it before
-/// the relay's restart and reads it once at its start.
+/// The carry record (2026-11-09, `carry.rs`): in the same region, after
+/// the hand-off record. The host task (core 1) writes it before the
+/// relay's restart and reads it once at its start.
 #[cfg(feature = "host-port")]
 #[unsafe(link_section = ".handoff")]
-static mut END_NOTE: MaybeUninit<[u8; crate::session_end::NOTE_LEN]> = MaybeUninit::uninit();
+static mut CARRY: MaybeUninit<[u8; crate::carry::LEN]> = MaybeUninit::uninit();
 #[cfg(feature = "host-port")]
-const _: () = assert!(LEN + crate::session_end::NOTE_LEN <= handoff::REGION_LEN, "the end note does not fit");
+const _: () = assert!(LEN + crate::carry::LEN <= handoff::REGION_LEN, "the carry record does not fit");
 
-/// Writes the session end's note for the next boot.
+/// This boot came from a restart with a valid hand-off record (set once at
+/// the boot, before core 1 starts). A carry record counts only then: not
+/// after a power-up or a crash.
 #[cfg(feature = "host-port")]
-pub fn put_end_note(steps: &crate::session_end::EndSteps) {
-    // SAFETY: only the host task (core 1) uses the note: here, and once
-    // in `take_end_note` at its start. No reference lives after the call.
-    let rec = unsafe { &mut *(&raw mut END_NOTE).cast::<[u8; crate::session_end::NOTE_LEN]>() };
-    crate::session_end::write_note(steps, rec);
+static FROM_RESTART: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Writes the carry record for the next boot.
+#[cfg(feature = "host-port")]
+pub fn put_carry(c: &crate::carry::Carry) {
+    // SAFETY: only the host task (core 1) uses the record: here, and once
+    // in `take_carry` at its start. No reference lives after the call.
+    let rec = unsafe { &mut *(&raw mut CARRY).cast::<[u8; crate::carry::LEN]>() };
+    crate::carry::write(c, rec);
     compiler_fence(Ordering::SeqCst);
 }
 
-/// The session end's note of the boot before, if any; it is cleared, so
-/// that a later reset (a crash) does not show it again.
+/// The carry record of the boot before, if any and if this boot came from
+/// a restart; it is cleared, so that a later reset does not use it again.
 #[cfg(feature = "host-port")]
-pub fn take_end_note() -> Option<crate::session_end::EndSteps> {
-    // SAFETY: as in `put_end_note`. After a power-up the bytes are any
-    // bytes; the note's CRC tells.
-    let rec = unsafe { &mut *(&raw mut END_NOTE).cast::<[u8; crate::session_end::NOTE_LEN]>() };
-    let steps = crate::session_end::read_note(rec);
+pub fn take_carry() -> Option<crate::carry::Carry> {
+    // SAFETY: as in `put_carry`. After a power-up the bytes are any bytes;
+    // the record's CRC tells.
+    let rec = unsafe { &mut *(&raw mut CARRY).cast::<[u8; crate::carry::LEN]>() };
+    let carry = crate::carry::read(rec).filter(|_| FROM_RESTART.load(Ordering::Relaxed));
     rec.fill(0);
-    steps
+    compiler_fence(Ordering::SeqCst);
+    carry
 }
 
 /// The hand-off of the restart that led to this boot, if any. Call
-/// [`clear`] once it is used.
+/// [`clear`] once it is used. Call it once, at the boot.
 pub fn pending() -> Option<handoff::Read<'static>> {
-    handoff::read(record())
+    let r = handoff::read(record());
+    #[cfg(feature = "host-port")]
+    FROM_RESTART.store(r.is_some(), Ordering::Relaxed);
+    r
 }
 
 /// Clears the record: the next reset (a crash, the BOOTSEL hotkey) is

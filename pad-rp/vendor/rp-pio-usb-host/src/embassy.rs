@@ -22,13 +22,19 @@
 //! line at the first sample after the boot gets a resume (K, a low-speed
 //! EOP, then frames) before its first reset.
 //!
+//! picopadii patch (2026-11-09, the carried session): after
+//! [`keep_warm_session`], the next warm attach gets its resume and no
+//! reset ([`take_kept_session`]); a pipe's data toggle can be read and set
+//! ([`PioPipe::data_toggle`], [`PioPipe::set_data_toggle`]), so that a
+//! session goes on at the device's address with no enumeration.
+//!
 //! picopadii patch (2026-11-09, the warm attach diagnostics): a failed
 //! control transfer leaves a [`ControlFault`] ([`take_control_fault`]); the
 //! line at the first sample is in [`boot_line`].
 
 use crate::bus::{
-    Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, RESUME_K_US, RESUME_RECOVERY_FRAMES,
-    RESUMES, Stage,
+    Bus as PioUsbBus, InStage, KEEP_SESSION, KEPT_SESSION, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US,
+    RESUME_K_US, RESUME_RECOVERY_FRAMES, RESUMES, Stage,
 };
 pub use crate::bus::Handshake;
 use crate::fault::{Answer, ControlFault, Step};
@@ -55,6 +61,24 @@ const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
 /// their reset, since the boot.
 pub fn warm_resumes() -> u32 {
     RESUMES.load(Ordering::Relaxed)
+}
+
+/// picopadii patch (2026-11-09, the carried session): the next attach, if it
+/// is warm (the device was on the line at the first sample), gets its
+/// resume and no reset. Any attach clears the request. Call it before the
+/// first device event.
+pub fn keep_warm_session() {
+    KEEP_SESSION.store(true, Ordering::Relaxed);
+}
+
+/// picopadii patch (2026-11-09): the last attach got its resume and no
+/// reset (see [`keep_warm_session`]). Clears it. A caller that cannot use
+/// the device as it is resets the port (`bus_reset`) before the
+/// enumeration.
+pub fn take_kept_session() -> bool {
+    let kept = KEPT_SESSION.load(Ordering::Relaxed);
+    KEPT_SESSION.store(false, Ordering::Relaxed);
+    kept
 }
 
 /// picopadii patch (2026-11-09, the warm attach diagnostics): the last
@@ -335,6 +359,19 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
         D: pipe::IsOut,
     {
         self.shared.lock().await.send_out_once(self.addr, self.ep, data, &mut self.toggle_data1)
+    }
+
+    /// picopadii patch (2026-11-09, the carried session): the data toggle of
+    /// the next transaction (`true`: DATA1).
+    pub fn data_toggle(&self) -> bool {
+        self.toggle_data1
+    }
+
+    /// picopadii patch (2026-11-09, the carried session): sets the data
+    /// toggle of the next transaction (`true`: DATA1), as a session before
+    /// a restart left it.
+    pub fn set_data_toggle(&mut self, data1: bool) {
+        self.toggle_data1 = data1;
     }
 
     /// The body of `control_in`; `at` follows the stage and counts the
@@ -636,7 +673,16 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostController<'a> for PioUsbController
                     if resume {
                         self.shared.resume_port().await;
                     }
-                    self.shared.reset_port().await;
+                    // picopadii patch (2026-11-09, the carried session): a
+                    // warm attach that the firmware asked to keep gets no
+                    // reset. Thread mode on one core: a load and a store.
+                    let keep = KEEP_SESSION.load(Ordering::Relaxed);
+                    KEEP_SESSION.store(false, Ordering::Relaxed);
+                    let kept = resume && keep;
+                    KEPT_SESSION.store(kept, Ordering::Relaxed);
+                    if !kept {
+                        self.shared.reset_port().await;
+                    }
                 }
                 return event;
             }

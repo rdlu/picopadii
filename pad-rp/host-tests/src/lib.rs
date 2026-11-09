@@ -9,6 +9,8 @@
 pub mod board;
 #[path = "../../src/build_info.rs"]
 pub mod build_info;
+#[path = "../../src/carry.rs"]
+pub mod carry;
 #[path = "../../src/channel/mod.rs"]
 pub mod channel;
 #[path = "../../src/config.rs"]
@@ -45,8 +47,6 @@ pub mod pace;
 pub mod profile;
 #[path = "../../src/relay.rs"]
 pub mod relay;
-#[path = "../../src/session_end.rs"]
-pub mod session_end;
 #[path = "../../src/stall.rs"]
 pub mod stall;
 #[path = "../../src/sticks.rs"]

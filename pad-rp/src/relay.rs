@@ -472,19 +472,20 @@ pub fn restart_wait(changed_ms: u64, last_request_ms: u64, now_ms: u64) -> u64 {
     quiet.min(latest).saturating_sub(now_ms)
 }
 
-/// The session end before the relay's restart (2026-11-09, design
-/// §10.3.3, "The session end"): the restart waits at most this long for
-/// the host task's end, after the quiet channel.
-pub const END_MAX_MS: u64 = 1000;
+/// The carried session before the relay's restart (2026-11-09, design
+/// §10.3.4): the restart waits at most this long for the host task's
+/// carry record, after the quiet channel. The carry takes one poll
+/// interval; the limit is for a host task that hangs.
+pub const CARRY_MAX_MS: u64 = 1000;
 
-/// The session end, as the config service sees it.
+/// The carry, as the config service sees it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EndState {
+pub enum CarryState {
     /// Not asked yet.
     NotAsked,
-    /// Asked at this time (ms); the host task did not end yet.
+    /// Asked at this time (ms); the host task did not stop yet.
     Asked(u64),
-    /// The host task ended the session (or gave up on it).
+    /// The host task stopped its polls (with the record written, or not).
     Done,
 }
 
@@ -493,25 +494,32 @@ pub enum EndState {
 pub enum RestartStep {
     /// Wait this long (ms), then look again.
     Wait(u64),
-    /// Ask the host task to end the session, then wait.
-    End,
+    /// Ask the host task to stop its polls and write the carry record,
+    /// then wait.
+    Carry,
     /// Restart now.
     Restart,
 }
 
 /// The order of the relay's restart (2026-11-09): first the quiet channel
-/// ([`restart_wait`]), then the session end when a session runs on the
-/// host port (`session`), then the restart. The restart waits at most
-/// [`END_MAX_MS`] for the end. With no session, no end.
-pub fn restart_step(changed_ms: u64, last_request_ms: u64, session: bool, end: EndState, now_ms: u64) -> RestartStep {
-    match end {
-        EndState::Done => RestartStep::Restart,
-        EndState::Asked(at) => match at.saturating_add(END_MAX_MS).saturating_sub(now_ms) {
+/// ([`restart_wait`]), then the carry when the host port has a session to
+/// carry (`session`), then the restart. The restart waits at most
+/// [`CARRY_MAX_MS`] for the carry. With no session, no carry.
+pub fn restart_step(
+    changed_ms: u64,
+    last_request_ms: u64,
+    session: bool,
+    carry: CarryState,
+    now_ms: u64,
+) -> RestartStep {
+    match carry {
+        CarryState::Done => RestartStep::Restart,
+        CarryState::Asked(at) => match at.saturating_add(CARRY_MAX_MS).saturating_sub(now_ms) {
             0 => RestartStep::Restart,
             ms => RestartStep::Wait(ms),
         },
-        EndState::NotAsked => match restart_wait(changed_ms, last_request_ms, now_ms) {
-            0 if session => RestartStep::End,
+        CarryState::NotAsked => match restart_wait(changed_ms, last_request_ms, now_ms) {
+            0 if session => RestartStep::Carry,
             0 => RestartStep::Restart,
             ms => RestartStep::Wait(ms),
         },
@@ -519,19 +527,19 @@ pub fn restart_step(changed_ms: u64, last_request_ms: u64, session: bool, end: E
 }
 
 /// The relay's restart after a change of `added` ([`restart_for`]'s
-/// `next`), when the session end may have run: once the end is asked,
-/// the host task has stopped, so a change back still restarts, in this
-/// boot's mode (`running`, with its `back`).
+/// `next`), when the carry may have run: once the carry is asked, the host
+/// task has stopped, so a change back still restarts, in this boot's mode
+/// (`running`, with its `back`).
 pub fn restart_after_change(
     next: Option<(Mode, Option<Mode>)>,
-    end: EndState,
+    carry: CarryState,
     running: Mode,
     back: Option<Mode>,
 ) -> Option<(Mode, Option<Mode>)> {
-    match (next, end) {
+    match (next, carry) {
         (Some(r), _) => Some(r),
-        (None, EndState::NotAsked) => None,
-        (None, EndState::Asked(_) | EndState::Done) => Some((running, back)),
+        (None, CarryState::NotAsked) => None,
+        (None, CarryState::Asked(_) | CarryState::Done) => Some((running, back)),
     }
 }
 

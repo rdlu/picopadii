@@ -339,6 +339,35 @@ impl Host {
         h
     }
 
+    /// A session that a host before a restart left in [`Phase::Streaming`]
+    /// and that goes on with no new handshake (2026-11-09, the carried
+    /// session): the device kept its state through a USB suspend. The
+    /// host knows what the earlier host `learned`, and the report counter
+    /// goes on from `counter`. It waits for the first full report as the
+    /// last step of a handshake ([`Phase::WaitStream`]): with none in
+    /// [`STREAM_MS`] it stops, and the handshake starts again after
+    /// [`BACK_OFF_MS`], on the same USB session. A neutral rumble goes
+    /// once when the stream comes: it stops a rumble that ran at the
+    /// restart.
+    pub fn resume(now: u32, learned: Learned, counter: u8) -> Self {
+        let mut h = Self::new(now);
+        h.learned = learned;
+        h.learned.stick_cal = learned.stick_cal_raw.as_ref().and_then(stick_cal_of);
+        h.counter = counter & 0x0F;
+        h.at = STEPS.len() - 1;
+        h.phase = phase_of(&STEPS[h.at]);
+        h.sent = 1;
+        h.waiting = true;
+        h.deadline = now.wrapping_add(STREAM_MS);
+        h.rumble_due = Some(now);
+        h
+    }
+
+    /// The 4-bit counter of the next report `0x01` or `0x10`.
+    pub const fn counter(&self) -> u8 {
+        self.counter
+    }
+
     fn restart(&mut self) {
         self.counts.attempts = self.counts.attempts.saturating_add(1);
         self.at = 0;
@@ -652,10 +681,9 @@ impl Host {
             Expect::Spi(SPI_STICK_CAL) => {
                 let b = decode::spi_data(data).map_or(&[][..], |d| d.bytes);
                 self.learned.stick_cal_raw = b.get(..18).and_then(|r| r.try_into().ok());
-                let (Some(l), Some(r)) = (b.get(..9), b.get(9..18)) else { return };
-                let (Ok(l), Ok(r)) = (<&[u8; 9]>::try_from(l), <&[u8; 9]>::try_from(r)) else { return };
-                let cal = [StickCal::left(l), StickCal::right(r)];
-                self.learned.stick_cal = cal.iter().all(StickCal::valid).then_some(cal);
+                if let Some(raw) = self.learned.stick_cal_raw.as_ref() {
+                    self.learned.stick_cal = stick_cal_of(raw);
+                }
             }
             Expect::Ack(_) | Expect::Spi(_) | Expect::String | Expect::Usb(_) | Expect::Nothing | Expect::Full => {}
         }
@@ -699,6 +727,15 @@ impl Host {
             | Phase::Subcommands => {}
         }
     }
+}
+
+/// The SPI stick calibration of 18 bytes (left, then right), if both
+/// halves are valid.
+fn stick_cal_of(raw: &[u8; 18]) -> Option<[StickCal; 2]> {
+    let (l, r) = raw.split_at(9);
+    let (Ok(l), Ok(r)) = (<&[u8; 9]>::try_from(l), <&[u8; 9]>::try_from(r)) else { return None };
+    let cal = [StickCal::left(l), StickCal::right(r)];
+    cal.iter().all(StickCal::valid).then_some(cal)
 }
 
 const fn phase_of(s: &Step) -> Phase {

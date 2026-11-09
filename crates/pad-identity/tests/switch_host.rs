@@ -633,3 +633,50 @@ fn the_receivers_keep_their_order_after_the_listen() {
         assert!(b.sent[0].0 >= LISTEN_MS);
     }
 }
+
+/// The carried session (2026-11-09): a host after the pad's restart goes
+/// on with what the host before it learned. No handshake report goes: the
+/// first full report makes it stream, and one neutral rumble goes with the
+/// counter that the host before left.
+#[test]
+fn a_carried_session_streams_with_no_handshake() {
+    let mut b = Bench::new(PRO3);
+    b.run(3000);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    let (learned, counter) = (*b.host.learned(), b.host.counter());
+    assert_eq!(counter, 8, "eight subcommands went");
+    // The restart: a new host, the receiver streams on.
+    let start = b.now + 500;
+    b.host = Host::resume(start, learned, counter);
+    b.now = start;
+    b.next_full = start + 4;
+    b.sent.clear();
+    b.strings.clear();
+    assert_eq!(b.host.phase(), Phase::WaitStream);
+    assert_eq!(b.host.step().unwrap().code(), 0x3000);
+    let l = b.host.learned();
+    assert_eq!(l.mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
+    assert!(l.stick_cal.is_some(), "made again from the raw bytes");
+    b.run(start + 100);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    assert!(b.strings.is_empty());
+    assert_eq!(b.heads(2), [vec![0x10, 8]], "one neutral rumble, the counter goes on");
+    assert_eq!(&b.sent[0].1[2..10], &NEUTRAL_RUMBLE);
+    assert_eq!(b.host.sticks(), Some([161, 483, -161, 1080]));
+    assert_eq!(b.host.counts().attempts, 1);
+}
+
+/// A carried session whose device does not stream: after [`STREAM_MS`]
+/// the host stops, and the handshake starts again after the back-off, on
+/// the same USB session.
+#[test]
+fn a_carried_session_with_no_stream_starts_the_handshake_again() {
+    let mut b = Bench::new(Receiver { gate_open: true, ..PRO3 });
+    b.host = Host::resume(0, pad_identity::switch_pro::host::Learned::default(), 3);
+    b.run(STREAM_MS + 8);
+    assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
+    b.run(STREAM_MS + BACK_OFF_MS + 2500);
+    assert_eq!(b.strings, [1, 2, 3]);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    assert_eq!(b.host.counts().attempts, 2);
+}

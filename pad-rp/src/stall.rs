@@ -195,9 +195,13 @@ pub mod host {
     /// A step of the Switch host (2026-11-07): a string read or an OUT
     /// report.
     pub const SWITCH: u8 = 0x0B;
-    /// The session end before the relay's restart (2026-11-09): the
-    /// command, the port reset and the read after it.
-    pub const END: u8 = 0x0C;
+    /// The carried session before the relay's restart (2026-11-09): the
+    /// polls stop, the carry record goes, then the wait for the restart
+    /// (normal there). The session end of the same day had this code.
+    pub const CARRY: u8 = 0x0C;
+    /// The carried session after the restart (2026-11-09): the check on
+    /// the old address.
+    pub const ADOPT: u8 = 0x0D;
 }
 
 /// Core 1's heartbeat: a task moves it each [`BEAT_MS`] (`watch.rs`).

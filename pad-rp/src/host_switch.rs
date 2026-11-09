@@ -13,6 +13,7 @@
 //! goes to the controller ([`SwitchHost::relay_rumble`]). The channel's
 //! rumble wins while it is not neutral (for the rounds).
 
+use crate::carry::SwitchCarry;
 use crate::host_view::{GyroBar, gyro_rate};
 pub use crate::relay::HostState;
 use pad_config::Added;
@@ -242,11 +243,38 @@ impl SwitchHost {
         }
     }
 
-    /// A Switch Pro device is attached (an 8BitDo receiver in its Switch
-    /// mode): the relay's restart ends its session first (2026-11-09,
-    /// `session_end.rs`).
-    pub fn in_switch_mode(&self) -> bool {
-        self.switch_device && self.attached
+    /// What the relay's restart carries to the next boot (2026-11-09,
+    /// `carry.rs`): a Switch Pro device that streams. `None`: no such
+    /// device, or its handshake did not end (the next boot runs it again).
+    pub fn carry(&self) -> Option<SwitchCarry> {
+        let h = self.host.as_ref().filter(|_| self.switch_device && self.attached)?;
+        match h.phase() {
+            Phase::Streaming => Some(SwitchCarry { learned: *h.learned(), counter: h.counter() }),
+            Phase::Listen
+            | Phase::Placeholder
+            | Phase::Strings
+            | Phase::Status
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::WaitStream
+            | Phase::Stopped(_) => None,
+        }
+    }
+
+    /// The device `vid:pid` goes on in the session of the boot before, at
+    /// `now` (2026-11-09, the carried session): no handshake. The host
+    /// waits for the first full report (`Host::resume`). With the
+    /// automatic handshake off, nothing runs, as after an enumeration.
+    pub fn resumed(&mut self, vid: u16, pid: u16, carry: &SwitchCarry, now: u32) {
+        self.switch_device = is_switch_pro(vid, pid);
+        self.attached = true;
+        self.host = None;
+        self.cal_given = false;
+        if self.switch_device && self.auto {
+            let mut h = Host::resume(now, carry.learned, carry.counter);
+            h.set_rumble(self.wanted_rumble(), now);
+            self.host = Some(h);
+        }
     }
 
     /// What the host task does now (see `Host::next`).

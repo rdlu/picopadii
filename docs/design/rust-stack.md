@@ -891,8 +891,9 @@ enumerated at once.
   through the restart (the watchdog reset stops the PIO and both
   cores); a reset of the port before the restart (the restart can come
   from either core, and the host task owns the PIO). Since 2026-11-09
-  the relay's restart ends the session first, with a port reset in it:
-  see "The session end" below.
+  the relay's restart ended the session first, with a port reset in it
+  ("The session end" below); later the same day the session goes across
+  the restart with no reset ([§10.3.4](#1034-the-carried-session-2026-11-09)).
 - **How sure: low.** The resume is the spec's wake, and a cheap test.
   If the round still shows the timeouts, the next step is a
   measurement: the line during the restart (a logic analyser on D+ and
@@ -961,7 +962,9 @@ restart, the last error a timeout, and the first `310b` at about 9 s
   in the host task (core 1), behind a critical section.
 
 **The session end (2026-11-09; owner: "let's try ending the session
-before the restart").** The relay improvements round showed where the
+before the restart"; replaced the same day by the carried session,
+[§10.3.4](#1034-the-carried-session-2026-11-09): the build has no
+session end now).** The relay improvements round showed where the
 8 s comes from. With no session, the receiver answered 130 ms after the
 warm attach (G1). In a session (`057e:2009`, streaming), it took each
 SETUP at address 0 and NAKed each data stage, until it detached by
@@ -1066,6 +1069,110 @@ build 479,176 bytes (+992) and 118,268 bytes of RAM (+96); the RP2350
 default build 479,316 (+1,076) and 120,468 (+96); the RP2040 host-port
 build 524,536 (+5,572) and 120,820 (+276). The largest frame of core 1
 stays 11,532 bytes (`tools/stack-frames.py`, limit 16,384).
+
+#### 10.3.4 The carried session (2026-11-09)
+
+The owner's decision (2026-11-09): "go with the no reset approach".
+The session end round showed that the port reset itself is the
+trigger: the read after the reset before the restart got the
+data-stage NAKs already. So the relay's restart now keeps the USB
+session of the device on the host port: no reset and no enumeration
+after the restart. The session end (`80 05`, the reset, the end note)
+is gone from the build.
+
+- **What the spec gives** (USB 2.0). A device suspends after 3 ms of
+  idle bus, and keeps its address and its configuration (§7.1.7.6,
+  §9.1.1.6). The restart's idle bus (about 0.3 to 0.5 s) suspends it. A
+  resume (K for at least 20 ms, then a low-speed EOP, then SOFs in 3 ms)
+  wakes it in the state that it had (§7.1.7.7). A suspend does not
+  change the data toggles: they change only with a transaction (§8.6).
+- **Before the restart** (`host_port.rs`, `carry.rs`). The restart's
+  order is the same as for the session end (`relay::restart_step`): the
+  quiet channel, then the carry when the host task polls a
+  `057e:2009` device that streams (`host_port::can_carry`), then the
+  restart, at most 1 s later (`relay::CARRY_MAX_MS`). Between two polls
+  the task stops. No transfer runs then, so the data toggles of its IN
+  and OUT pipes are final. It writes the carry record and waits. The
+  frame interrupt keeps the SOFs until the watchdog reset. A device that
+  does not stream (an idle `310b` receiver, a handshake that did not
+  end, another device) gets no carry: the restart goes at once, and the
+  next boot attaches it as before.
+- **The carry record** (184 bytes in the hand-off region, after the
+  hand-off record: 2612 + 184 of 2816 bytes; in place of the end note's
+  96). A magic, a version and a CRC-32. The address, the speed, the
+  device descriptor's fields, the configuration descriptor (64 bytes of
+  room; a Pro Controller's is 41), the toggle of the next IN and OUT
+  transaction, and what the Switch host learned: the MAC, the device
+  info, the IMU and stick calibrations, the product string and the
+  4-bit report counter. The configuration value is not in it: a poll of
+  an endpoint other than EP0 works only in the configured state
+  (§9.1.1.5), so the first poll checks it.
+- **When it counts.** Only in a boot that came from a restart with a
+  valid hand-off record (`restart::pending`, at the boot). Not after a
+  power-up (any bytes; the CRC tells, and the hand-off record fails too)
+  or a crash (no hand-off record). The host task reads it once at its
+  start and clears it.
+- **After the restart.** The task tells the driver to keep the next warm
+  attach (`rp_pio_usb_host::keep_warm_session`). That attach gets the
+  resume of "The resume drove SE0, not K" (K for 25 ms, the low-speed
+  EOP, then 100 frames with SOFs) and no reset. Then the check: one read
+  of the device descriptor on the old address, 200 ms for each stage
+  (`carry::CHECK_MS`). A standard request that changes no state
+  (§9.4.3). The decision (`carry::decide`):
+
+  | The check | Then |
+  |---|---|
+  | The carried descriptor's fields | Adopt: poll at once |
+  | NAKs until the limit | On trial: adopt; a first input report must come in 300 ms (`carry::DATA_MS`). A device at address 0 never answers the old address, so a NAK shows that the device kept it. |
+  | Another descriptor | `other-device`: reset, enumerate |
+  | No answer, a STALL, a bad packet | `check`: reset, enumerate |
+  | (before the check) not a warm attach | `cold`: the driver reset it already |
+  | (before the check) another speed | `speed`: reset, enumerate |
+
+  An adopted session uses the carried address, endpoints and toggles
+  (`PioPipe::set_data_toggle`, a driver patch). The record shows the
+  device as after an enumeration. A failed poll of an adopted session
+  (`poll`), or no report on trial (`no-data`): a reset and the
+  enumeration, with the retries of before.
+- **The Switch host** (`Host::resume` in `pad-identity`). It goes on
+  with what the host before it learned, in the last step of the
+  handshake: the wait for the first full report. So the calibration goes
+  to core 0 at once, and the relay boot's SPI reads do not wait. No `80
+  04` again: the device kept its state, and the USB-only mode of `80 04`
+  is a state (dekuNukem `USB-HID-Notes.md`: "without any timeouts"). No
+  `80 05` before the restart: it ends that mode. With no full report in
+  1 s (`STREAM_MS`), the handshake stops and runs again after the
+  back-off, on the same USB session. A neutral rumble goes once with
+  the first report: it stops a rumble that ran at the restart; the
+  host's next rumble follows through the relay.
+- **The toggles.** They are saved exact. A wrong one costs one packet
+  each way, and then they agree again (§8.6.4): the receiver of a packet
+  with the wrong toggle ACKs it and drops it, and the sender moves on
+  after the ACK. For IN, the driver drops such a packet and counts it
+  (`in_toggle_drops`); the trace's `first-report` step shows the count.
+  Not taken: SET_CONFIGURATION (it resets the toggles, but some devices
+  take it as a new session) and CLEAR_FEATURE(ENDPOINT_HALT) (it resets
+  one toggle, and some devices do it badly). Neither is needed.
+- **The trace** (new codes of `HostStepKind`): `carry-saved` (9; the
+  boot before; `value` the `idProduct`, `addr` the address), `adopted`
+  (10), `adopt-failed` (11; `value` the reason: `cold`, `speed`,
+  `check`, `other-device`, `no-pipe`, `no-data`, `poll`; a failed check
+  has the fault's fields) and `first-report` (12; `value` the IN toggle
+  drops). The attach's time, the adopt's time and the first report's
+  time show the restart's timing. Steps 6 to 8 (the session end) stay
+  in the protocol; no build sends them.
+- **Core 1 and the input path.** All of it runs in the host task, on
+  core 1. Core 0 does not wait for it. The task's place markers: `0C`
+  the carry, `0D` the adopt's check.
+- **Cost** (release, against `09df640`): the RP2040 host-port build
+  547,936 bytes of flash (+452) and 122,180 bytes of RAM (+932: the
+  record's 88 more than the end note, and the host task's future, a
+  static); the default build 489,792 (+100) and 118,436 (+0). Core 1's
+  largest frame stays 11,532 bytes.
+- **How sure: medium.** The spec says that the device keeps its session
+  through a suspend and a resume. Not known: whether the 8BitDo receiver
+  answers at once after the resume, or NAKs as after the reset. The
+  round ("The carried session round") shows it in the trace.
 
 ### 10.4 Config transport
 
