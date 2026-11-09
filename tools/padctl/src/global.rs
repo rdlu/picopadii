@@ -515,6 +515,11 @@ pub fn set_global<T: Ep0>(
     if written && rec.default_mode != before.default_mode {
         log("default_mode takes effect at the next plug-in or restart".into());
     }
+    // 2026-11-09: the pad restarts when the relay goes on or off, once
+    // the channel has had no request for 300 ms (after this command).
+    if written && rec.added != before.added {
+        log("added: if the relay goes on or off, the pad restarts about 0.3 s after this command".into());
+    }
     let write = bytes.as_deref().map(|b| (SectionRef::Global, b));
     let saved = write_and_save(c, info, seq, config_gen, write, opts, log)?;
     let (after, _) = read(c, info, seq)?;
