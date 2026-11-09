@@ -1554,3 +1554,64 @@ buttons are larger ([screen §6.8.9](design/screen.md#689-the-added-controller-b
 - `stopped: no-reply` at a step: the step's code.
 - The Pro 3 receiver does not stream with the new order: the step where
   it stopped. The old order is in the decisions of 2026-11-09.
+
+## The 144 MHz round (to do)
+
+What it tests: whether the system clock is why a genuine wired Switch
+Pro Controller ignores the host's SETUP and OUT packets
+([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The
+144 MHz test build"). At 132 MHz the host port's PIO dividers are
+fractional (2.75 and 1.375); at 144 MHz the send divider is 3. By the
+model of the divider, 132 MHz already gives bits of the same length, so
+a pass is not certain. The build is the host-port build with three
+changes only: `clk_sys` 144 MHz, the core at 1.15 V, and the flash's
+SPI clock at 36 MHz (was 66 MHz).
+
+**Writes need the owner's OK.** No step saves a setting.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`,
+  `mise run uf2:host-port-144`.
+- `picotool info pad-rp/target/uf2/pad-rp-rp2040-m1-host-port-144.uf2`:
+  the description ends with `test build: clk_sys 144 MHz, flash SPI 36
+  MHz`.
+- `mise run pad:crash` before T1.
+- The genuine Switch Pro Controller with its USB cable, and the 8BitDo
+  Pro 3 receiver with the Pro 3.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round, the other runs the commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| T1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port-144.uf2` (`mise run pad:flash pad-rp/target/uf2/pad-rp-rp2040-m1-host-port-144.uf2`). `mise run pad:hello`, `mise run pad:get`. | The pad boots and answers. The settings are the same as before the flash. |
+| T2 | **Ten plug-ins.** Plug the Pro Controller in, wait for `streaming` (or 10 s), unplug it, wait 5 s. Ten times. | Each time: `enumerated 2009`. Write down for each: the time from the attach to `enumerated`, the `failed` lines of the trace (`mise run pad:host`: the stage, the answer, the SETUPs), and `in_bad_packets`. At 132 MHz, three plug-ins failed for seconds (the carried session round, C6 and C7, and one more). |
+| T3 | **5 minutes.** Leave the Pro Controller streaming for 5 minutes; move it and turn it now and then. `mise run pad:host`. | Still `streaming`. Write down `in_bad_packets`, `in_bad_crc` and `in_toggle_drops`. |
+| T4 | **The Pro 3 receiver.** Unplug the Pro Controller. Plug the receiver in with the Pro 3 on. Leave it 2 minutes. `mise run pad:host`. | `enumerated 310b` or `2009`, `streaming`, about 83 reports a second, no stop. |
+| T5 | **The LEDs and the OLED.** Look at the LED effects (a colour cycle, a press effect) and the OLED pages (the main screen, the menu, the relay screen if the relay is on). | The LED colours and the timing look as at 132 MHz: no wrong colour, no flicker (the WS2812 timing). The OLED draws each page (the I2C). |
+| T6 | `mise run pad:crash`. `mise run pad:get`. | No crash record. The settings are the same as at T1. |
+
+**Then:** if T2 passes, the Pro Controller round's P3 to P9 follow on
+this build (its P1 flash is this build; skip P2, which is T2). If the
+round ends here, flash `pad-rp-rp2040-m1-host-port.uf2` again (or the
+default UF2) and check `pad:get`.
+
+### When it fails: what to read
+
+- **The pad does not boot** after the flash (no Hello in 30 s, no
+  BOOTSEL): the clock, the voltage or the flash's boot2. Hold S1 + S2 at
+  plug-in for BOOTSEL and flash the host-port UF2 again. Then
+  `mise run pad:crash`.
+- **A crash record** at T6: write down its place. A crash on an XIP read
+  points to the flash; read the record before a new flash.
+- **T2 fails as at 132 MHz** (`setup stage, no-answer` or `status
+  stage, no-answer`, `255 SETUPs`): the PIO divider is not the cause.
+  Write down the counts of the fails and the passes; compare them with
+  132 MHz. The next step is a logic analyser on D+
+  and D-, or the GPIO drive strength and slew rate (§10.3.1).
+- **T2 passes ten of ten:** write down the times; the owner decides
+  the clock of the host-port build (§10.3.1, "The candidates").
+- **The LEDs show wrong colours** (T5): the WS2812 program's divider at
+  144 MHz. Write down the effect and the colour.

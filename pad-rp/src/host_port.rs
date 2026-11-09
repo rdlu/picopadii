@@ -85,7 +85,8 @@
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
 //! one with a short PIO divider: [`hal_config`] sets 132 MHz on the RP2040
 //! (dividers 2.75 and 1.375) and 150 MHz on the RP2350 (3.125 and
-//! 1.5625), owner 2026-11-08.
+//! 1.5625), owner 2026-11-08. The `clk-144` test build sets 144 MHz on
+//! the RP2040 (dividers 3 and 1.5), 2026-11-09.
 
 use crate::carry::{self, Adopt, Carry, Watch, Watched};
 use crate::host_record::{
@@ -350,17 +351,27 @@ fn record(f: impl FnOnce(&mut Record)) {
 /// The HAL's config (owner, 2026-11-08): the system PLL from the 12 MHz
 /// crystal at 132 MHz on the RP2040 (VCO 12 MHz × 132 = 1584 MHz, then ÷ 6
 /// ÷ 2) and at 150 MHz on the RP2350 (VCO 1500 MHz, ÷ 5 ÷ 2; its own
-/// default). The driver's PIO dividers are exact at both: 2.75 and 1.375,
-/// 3.125 and 1.5625. The USB PLL (48 MHz), the ADC and the timer do not
-/// change. The WS2812 PIO program and the I2C take their dividers from
-/// the clock at init. The flash: boot2 (RP2040) reads with command 03h
-/// at clk_sys ÷ 4, so 33 MHz at 132 MHz (31.25 MHz at the default 125
-/// MHz); design §10.3.1 has the risk.
+/// default). The driver's PIO dividers: 2.75 and 1.375, 3.125 and 1.5625
+/// (fractional; design §10.3.1 has what that does to the line). The USB
+/// PLL (48 MHz), the ADC and the timer do not change. The WS2812 PIO
+/// program and the I2C take their dividers from the clock at init. The
+/// flash: boot2 (RP2040) reads with command 03h at clk_sys ÷ 2 (the
+/// `rp2040-boot2` blob), so 66 MHz at 132 MHz.
+///
+/// The 144 MHz test build (`clk-144`, 2026-11-09): VCO 12 MHz × 120 =
+/// 1440 MHz, ÷ 5 ÷ 2, the core at 1.15 V (the RP2040 datasheet's voltage
+/// above 133 MHz), and boot2 at clk_sys ÷ 4, 36 MHz (`boot2.rs`). The
+/// driver's dividers are 3, 1.5 and 24 (EOP).
 pub fn hal_config() -> embassy_rp::config::Config {
     let mut config = embassy_rp::config::Config::default();
     config.clocks = ClockConfig::crystal(12_000_000);
-    #[cfg(feature = "rp2040")]
+    #[cfg(all(feature = "rp2040", not(feature = "clk-144")))]
     let pll = PllConfig { refdiv: 1, fbdiv: 132, post_div1: 6, post_div2: 2 };
+    #[cfg(all(feature = "rp2040", feature = "clk-144"))]
+    let pll = {
+        config.clocks.core_voltage = embassy_rp::clocks::CoreVoltage::V1_15;
+        PllConfig { refdiv: 1, fbdiv: 120, post_div1: 5, post_div2: 2 }
+    };
     #[cfg(feature = "rp235x")]
     let pll = PllConfig { refdiv: 1, fbdiv: 125, post_div1: 5, post_div2: 2 };
     if let Some(xosc) = config.clocks.xosc.as_mut() {

@@ -202,8 +202,8 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
     /// for 8 cycles, 1.33 µs, then J. The patch before drove SE0 and J with
     /// two `exec` writes, with a wait on the timer between them, in code
     /// from the flash. The J write was in an XIP cache line of its own,
-    /// which only this code uses: a miss there (about 3 µs with boot2 03h)
-    /// made the SE0 about 4 µs or more, over the 2.5 µs that a device may
+    /// which only this code uses: a miss there (about 1.5 µs with boot2 03h)
+    /// made the SE0 about 2.5 µs or more, over the 2.5 µs that a device may
     /// take as a reset (USB 2.0 §7.1.7.5). In RAM, with this core's
     /// interrupts off for about 2 µs: no flash fetch and no interrupt
     /// between the steps. The caller holds the bus lock, so the frame

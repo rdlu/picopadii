@@ -20,9 +20,15 @@
 #![warn(clippy::unwrap_used)]
 #![no_main]
 
+// The 144 MHz test build has the RP2040's PLL settings and boot2 only.
+#[cfg(all(feature = "clk-144", feature = "rp235x"))]
+compile_error!("clk-144 is for the RP2040 only (design §10.3.1)");
+
 mod about;
 mod adc;
 mod board;
+#[cfg(all(feature = "clk-144", feature = "rp2040"))]
+mod boot2;
 mod build_info;
 #[cfg(feature = "host-port")]
 mod carry;
@@ -115,7 +121,8 @@ static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 async fn main(spawner: Spawner) {
     // The host port's build runs the system clock at 132 MHz on the
     // RP2040 and 150 MHz on the RP2350 (`host_port.rs`, owner
-    // 2026-11-08); the default build at the HAL's default.
+    // 2026-11-08), the `clk-144` test build at 144 MHz on the RP2040;
+    // the default build at the HAL's default.
     #[cfg(feature = "host-port")]
     let p = embassy_rp::init(host_port::hal_config());
     #[cfg(not(feature = "host-port"))]

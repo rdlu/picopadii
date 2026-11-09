@@ -27,6 +27,8 @@ no-channel-interface = []
 core1-watch = []
 # build_info.rs: the chip of the target entry.
 rp235x = []
+# build_info.rs: the clock note of the 144 MHz test build.
+clk-144 = []
 
 [dependencies]
 pad-core.workspace = true
@@ -55,6 +57,8 @@ critical-section = { version = "1.2", features = ["std"] }
 # game_view.rs: a frame of the game screen, drawn as on the pad (the
 # label fonts are in these two themes).
 pad-screen = { workspace = true, features = ["modern-b", "tiny8"] }
+# boot2.rs: the generic 03h boot2 that the 144 MHz test build changes.
+rp2040-boot2 = "0.3.0"
 
 [lints]
 workspace = true

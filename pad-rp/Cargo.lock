@@ -1258,6 +1258,7 @@ dependencies = [
  "panic-probe",
  "portable-atomic",
  "rp-pio-usb-host",
+ "rp2040-boot2",
  "smart-leds",
  "static_cell",
  "xsm3",

@@ -110,8 +110,8 @@ pub enum EndStep {
 /// The PIO times the SE0: a `jmp` to the EOP slot that keeps K, then the
 /// start. No CPU step comes between the first cycle of SE0 and J. The
 /// patch before (2026-11-09) drove SE0 with one `exec` and J with another,
-/// in code from the flash: an XIP cache miss between them (about 3 µs with
-/// boot2 03h at 33 MHz) made the SE0 longer than 2.5 µs, which a device
+/// in code from the flash: an XIP cache miss between them (about 1.5 µs with
+/// boot2 03h at 66 MHz) made the SE0 longer than 2.5 µs, which a device
 /// may take as a reset (USB 2.0 §7.1.7.5).
 pub(crate) const fn resume_end(k: u8) -> [EndStep; 7] {
     [

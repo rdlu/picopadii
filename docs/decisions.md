@@ -20,6 +20,26 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **A 144 MHz test build of the host port** (owner's go: "yes" to a
+  144 MHz test build first; the final clock is the owner's decision
+  after the test). The suspect: the PIO dividers at 132 MHz are
+  fractional (send 2.75, receive 1.375), and a genuine Pro Controller
+  ignores the host's token-and-DATA pairs. The `clk-144` feature (RP2040
+  only; `mise run uf2:host-port-144`): 12 MHz × 120 = 1440 MHz VCO, ÷ 5
+  ÷ 2 (the highest valid VCO), the core at 1.15 V (the datasheet's
+  voltage above 133 MHz), the dividers 3, 1.5 and 24 (the EOP). The
+  flash: boot2 at `clk_sys` ÷ 4, 36 MHz; ÷ 2 would be 72 MHz, faster
+  than any build ran. The cost: an XIP cache miss takes about 2.7 µs,
+  not 1.5 µs; the driver's send and receive run from RAM. The default
+  and host-port builds do not change, and neither does the RP2350. Two
+  corrections of §10.3.1: boot2's divider is 2, not 4 (`rp2040-boot2`
+  assembles its blobs with 2), so the flash runs at 66 MHz at 132 MHz;
+  and "exact" dividers can be fractional. By the model of the divider,
+  a clock that is a multiple of 12 MHz gives each full-speed bit the
+  same whole number of clk_sys cycles, so 132 MHz puts no divider jitter
+  on the line. How sure that 144 MHz fixes the Pro Controller: low; the
+  round decides.
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
 - **The placeholder rule and the listen time are removed** (owner's go,
   2026-11-09; the desk test: a genuine wired Pro Controller sends an
   unprompted `81 01 00 03 <MAC>` at the attach, and the rule sent it

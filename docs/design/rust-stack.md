@@ -175,7 +175,8 @@ the USB PLL). What changes at 120 MHz:
   (from the 12 MHz crystal) do not change;
 - the WS2812 program and the I2C take their dividers from `clk_sys`
   when they start, so they keep their rates;
-- the flash's SPI clock (boot2's divider 4) is 30 MHz, not 31.25 MHz.
+- the flash's SPI clock (boot2's divider 2; see the correction below)
+  is 60 MHz, not 62.5 MHz.
 
 **Now (owner, 2026-11-07 and 2026-11-08):** 132 MHz on the RP2040
 (12 × 132 = 1584 MHz VCO, ÷ 6 ÷ 2; exact dividers 2.75 and 1.375;
@@ -183,23 +184,120 @@ inside the 133 MHz rating) and 150 MHz on the RP2350 (1500 MHz VCO, ÷ 5
 ÷ 2, the chip's default; exact dividers 3.125 and 1.5625). See
 [decisions](../decisions.md), 2026-11-07. The checks of 2026-11-08:
 
-- the driver's PIO dividers are exact at both clocks;
+- the driver's PIO dividers are exact at both clocks (see the
+  correction below: exact, but fractional);
 - the WS2812 program and the I2C (400 kHz) compute their dividers at
   init: the WS2812 from `clk_sys_freq`, the I2C from `clk_peri_freq`
   (`clk_peri` runs from `clk_sys` in `ClockConfig::crystal`);
 - the USB device, the ADC and the timer do not change;
 - **a risk: the flash.** On the RP2040, boot2 (`boot2-generic-03h`)
-  reads with command `03h` at `clk_sys` ÷ 4: 33 MHz at 132 MHz (31.25
-  MHz at 125 MHz). Many QSPI flash chips allow `03h` at 50 MHz or more;
-  some allow only 33 MHz. The S16's flash chip is not known. A failure
-  shows as a boot that does not come up, or a crash on an XIP read: the
-  relay round checks the boot and `pad:get` first.
+  reads with command `03h` at `clk_sys` ÷ 2 (corrected 2026-11-09; this
+  page said ÷ 4): 66 MHz at 132 MHz, 62.5 MHz at 125 MHz. The S16's
+  flash chip is not known. Many chips allow `03h` at 50 to 55 MHz only,
+  so every build of this pad runs its flash above that, with no fault
+  seen.
 - the RP2350's boot ROM sets its own flash clock; 150 MHz is the clock
   that its default build already runs.
 
 The default build stays at 125 MHz until the host port goes into it. 96 MHz (exact dividers 1 and 2)
 was not taken: the CPU would be 23 % slower. 192 MHz (also exact)
 needs 1.15 V on the RP2040.
+
+**The corrections of 2026-11-09.**
+
+1. **boot2's divider is 2, not 4.** The source of
+   `boot2_generic_03h.S` has `PICO_FLASH_SPI_CLKDIV` 4, but
+   `rp2040-boot2` 0.3.0 assembles its blobs with
+   `-DPICO_FLASH_SPI_CLKDIV=2` (its `build.rs`). The bytes of the
+   firmware's `.boot2` show it: `movs r1, #2` before the store to
+   `BAUDR`. A host test checks it (`pio_clock.rs`). So an XIP cache miss
+   at 132 MHz takes about 1.5 µs, not 2.9 µs (§10.3.4, point 4).
+2. **"Exact" is not "whole".** 2.75 and 1.375 are exact in the 16.8
+   divider (no rate error), but fractional: the PIO cycles are 3, 3, 3,
+   2 clk_sys cycles long, a jitter of one clk_sys cycle (7.6 ns) for
+   each PIO cycle. USB 2.0 Table 7-9 gives a full-speed source a jitter
+   of ±3.5 ns (TDJ1) and ±4 ns (TDJ2). But the send program changes the
+   line only at the start of a bit, and each bit is 4 PIO cycles. At a
+   clock that is a multiple of 12 MHz, four PIO cycles are always the
+   same whole number of clk_sys cycles (132 MHz: 11). So, by the model
+   of the divider (a first-order accumulator), the line has no jitter
+   from the divider at 132 MHz. The receive side is the same with 8
+   cycles a bit. The model is from the datasheet's "jitter of one
+   clk_sys cycle", not measured (how sure: medium). The genuine Pro
+   Controller's failures (below) gave the suspicion; the 144 MHz test
+   build decides it.
+
+**The candidates** (2026-11-09, for the owner's decision). The dividers
+(send 48 MHz, receive 96 MHz, the resume's EOP at 6 MHz) in 16.8 fixed
+point, and the length of each full-speed bit in clk_sys cycles by the
+accumulator model. "Worst edge" is the largest error of an edge 1 to 7
+bits after another, against the ideal 12 Mbit/s (TDJ1: ±3.5 ns).
+`pad-rp/host-tests/tests/pio_clock.rs` checks every value.
+
+| clk_sys | Send | Receive | EOP | Bit (clk_sys) | Worst edge | RP2040 | RP2350 |
+|---|---|---|---|---|---|---|---|
+| 96 MHz | 2 | 1 | 16 | 8 | 0 | 1.10 V; CPU 23 % slower | in rating |
+| 120 MHz | 2.5 | 1.25 | 20 | 10 | 0 | 1.10 V | in rating |
+| 125 MHz | 2.605 (rounded) | 1.301 (rounded) | 20.832 (rounded) | 10 or 11 | 7.3 ns | the default | — |
+| 132 MHz | 2.75 | 1.375 | 22 | 11 | 0 | 1.10 V; the host-port build | in rating |
+| 144 MHz | 3 | 1.5 | 24 | 12 | 0 | 1.15 V; the test build | in rating |
+| 150 MHz | 3.125 | 1.5625 | 25 | 12 or 13 | 3.3 ns | — | the default; the host-port build |
+| 192 MHz | 4 | 2 | 32 | 16 | 0 | 1.15 V | over the 150 MHz rating |
+
+Only 96 and 192 MHz make every divider a whole number. 144 MHz has a
+whole send divider and a receive divider of 1.5 (cycles of 1 and 2
+clk_sys). **The RP2350 at 150 MHz** has the bits of 12 and 13 cycles:
+3.3 ns, inside ±3.5 ns with no margin. Its options in its rating (150
+MHz; VCO 750 to 1600 MHz, the same PLL): 144 MHz (1440 MHz ÷ 5 ÷ 2), 132
+MHz (1584 MHz ÷ 6 ÷ 2) or 120 MHz. 192 MHz is over its rating. The
+RP2350 does not change now.
+
+**The 144 MHz test build** (`clk-144`, owner's go 2026-11-09: "yes" to
+a test build first; the final clock is the owner's decision after the
+test). `mise run uf2:host-port-144` makes
+`pad-rp-rp2040-m1-host-port-144.uf2`; its binary info description ends
+with `test build: clk_sys 144 MHz, flash SPI 36 MHz`. The default and
+the host-port builds do not change.
+
+- **The PLL:** 12 MHz × 120 = 1440 MHz VCO, ÷ 5 ÷ 2
+  (`host_port::hal_config`). 144 MHz needs a VCO of 144 × 5 × 2, 144 ×
+  3 × 3 (1296 MHz) or 144 × 6 (864 MHz) in 750 to 1600 MHz (RP2040
+  datasheet §2.18). The highest VCO gives the lowest jitter (pico-sdk's
+  `vcocalc.py` picks it the same way).
+- **The voltage: 1.15 V.** The RP2040 datasheet (§2.15.3.1, as
+  embassy-rp cites it) gives 1.10 V up to 133 MHz and 1.15 V for the
+  clocks above, to 200 MHz; embassy-rp's `ClockConfig::system_freq`
+  does the same. 144 MHz at 1.10 V is common, but not in the datasheet.
+  The 132 MHz build keeps 1.10 V.
+- **The flash: `clk_sys` ÷ 4 = 36 MHz.** ÷ 2 would give 72 MHz, faster
+  than any build ran. ÷ 4 is far below the 66 MHz that runs now, and
+  inside the `03h` rating of all common chips (50 MHz and more). The
+  divider must be even (the SSI ignores bit 0), so ÷ 3 cannot be used.
+  The cost: an XIP cache miss takes about 2.7 µs (96 SPI clocks), not
+  1.5 µs. Each send and receive of the driver runs from RAM
+  (`.data.ram_func`), and a token and its DATA packet go in one PIO
+  stream, so the line's timing does not change. Code from the flash on
+  both cores is slower after a miss (the input pass, the OLED, the
+  lights); the latency gate does not use this build.
+  `pad-rp/src/boot2.rs` takes the generic `03h` blob, writes 4 in place
+  of its divider and computes the CRC that the boot ROM checks again, at
+  compile time; `embassy-rp/boot2-none` leaves this boot2 the only one.
+  embassy-rp's flash driver runs the boot2 in flash again after an erase
+  or a program, so the divider holds then too.
+- **What else uses the clock:** the WS2812 program and the I2C compute
+  their dividers at init (as at 132 MHz); the timer, the USB device and
+  the ADC do not use `clk_sys`; the input loop's pace and the frame
+  clock use the timer; no code counts CPU cycles for a delay; the
+  resume's EOP is 24 cycles of the 6 MHz clock, 1.333 µs. The CPU is 9
+  % faster than at 132 MHz.
+- **If the test shows no change:** the divider is not the cause, as the
+  model says. The other suspects for the genuine Pro Controller stay:
+  the GPIO's drive strength and slew rate on D+ and D- (the edge rate),
+  its charging current at the plug-in, and a timing it needs. A logic
+  analyser on the line is the next step.
+
+The round: "The 144 MHz round (to do)" in the
+[M6 rounds](../m6-rounds.md).
 
 **The pins.** D+ on GPIO 23, D- on GPIO 24 (the board file's reserved
 pins, from GP2040-CE's S16 config: `USB_PERIPHERAL_PIN_DPLUS 23`,
@@ -1305,13 +1403,15 @@ last SOF of the old boot to the check on the old address.
    8-byte lines. The lines at `0x10018578` and `0x10018580` hold code
    that runs once in a boot, after 25 ms of K in which both cores run
    other code: a miss is near certain. A miss with boot2 03h (the SSI at
-   132 / 4 = 33 MHz) takes 8 + 24 + 64 = 96 clocks, about 2.9 µs, and
-   more when core 0 has a miss in progress. So the SE0 was the timer's
-   up to 1 µs and one or two misses: about 4 to 7 µs. More than 2.5 µs
-   of SE0 may be a reset (USB 2.0 §7.1.7.5). Also, at its best (1 µs) it
-   was shorter than the 1.25 µs of a low-speed EOP that a source drives
-   (T_LEOPT, table 7-8). How sure: high that the SE0 was longer than
-   2.5 µs (the binary and the datasheet; not measured). Medium-high that
+   132 / 2 = 66 MHz; corrected 2026-11-09, this point said ÷ 4, §10.3.1)
+   takes 8 + 24 + 64 = 96 clocks, about 1.5 µs, and more when core 0
+   has a miss in progress. So the SE0 was the timer's up to 1 µs and one
+   or two misses: about 2.5 to 4 µs (this point said 4 to 7 µs). More
+   than 2.5 µs of SE0 may be a reset (USB 2.0 §7.1.7.5). Also, at its
+   best (1 µs) it was shorter than the 1.25 µs of a low-speed EOP that a
+   source drives (T_LEOPT, table 7-8). How sure: medium that the SE0 was
+   longer than 2.5 µs (the binary and the datasheet; not measured; high
+   before the correction). Medium-high that
    it is the cause: the receiver's reset threshold is not known, but the
    result fits. At G1 of the relay improvements round the same long SE0
    came, and the port reset came after it anyway, so nothing showed.

@@ -42,8 +42,15 @@ pub const CHIP: &str = if cfg!(feature = "rp235x") { "rp2350" } else { "rp2040" 
 /// space between them, in this order. gamepadii reads it before a flash.
 pub const TARGET_PARTS: [&str; 6] = ["board=", BOARD.id, " model=", MODEL.id, " chip=", CHIP];
 
+/// The clock of a test build, at the end of the description (empty in
+/// the other builds): the 144 MHz test build (`clk-144`, design
+/// §10.3.1). `picotool info` shows it.
+pub const CLOCK_NOTE: &str =
+    if cfg!(feature = "clk-144") { "; test build: clk_sys 144 MHz, flash SPI 36 MHz" } else { "" };
+
 /// The binary info's program description: for people, not for tools.
-pub const DESCRIPTION_PARTS: [&str; 4] = ["The picopadii firmware for the ", BOARD.name, ", model ", MODEL.name];
+pub const DESCRIPTION_PARTS: [&str; 5] =
+    ["The picopadii firmware for the ", BOARD.name, ", model ", MODEL.name, CLOCK_NOTE];
 
 const TARGET_LEN: usize = len(&TARGET_PARTS) + 1;
 const DESCRIPTION_LEN: usize = len(&DESCRIPTION_PARTS) + 1;

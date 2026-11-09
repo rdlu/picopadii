@@ -18,7 +18,13 @@ fn each_entry_is_its_text() {
     assert_eq!(URL_C.to_str().unwrap(), "https://github.com/rdlu/picopadii");
     assert_eq!(DATE_C.to_str().unwrap(), COMMIT_DATE);
     assert_eq!(BOARD_C.to_str().unwrap(), BOARD.id);
-    assert_eq!(DESCRIPTION_C.to_str().unwrap(), "The picopadii firmware for the Haute42 COSMOX, model Haute42 S16");
+    let description = "The picopadii firmware for the Haute42 COSMOX, model Haute42 S16";
+    if cfg!(feature = "clk-144") {
+        let clocked = format!("{description}; test build: clk_sys 144 MHz, flash SPI 36 MHz");
+        assert_eq!(DESCRIPTION_C.to_str().unwrap(), clocked);
+    } else {
+        assert_eq!(DESCRIPTION_C.to_str().unwrap(), description);
+    }
 }
 
 /// The contract's example (design §10.11), written by hand: a change

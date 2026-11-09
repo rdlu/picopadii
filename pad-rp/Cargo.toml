@@ -94,9 +94,16 @@ xsm3 = ["dep:xsm3"]
 # The host port (M6, 2026-11-06; design §9.1, §10.3): a USB host on PIO0
 # (GPIO 23 D+, 24 D-) with rp-pio-usb-host and embassy-usb-host. A core 1
 # task enumerates what is plugged in and keeps a record that the channel
-# answers (`HostPort`, `padctl host`). The system clock is 120 MHz in
-# this build (125 MHz in the default). Not in the default build.
+# answers (`HostPort`, `padctl host`). The system clock is 132 MHz
+# (RP2040) and 150 MHz (RP2350) in this build (the HAL's 125 and 150 in
+# the default; design §10.3.1). Not in the default build.
 host-port = ["dep:rp-pio-usb-host", "dep:embassy-usb-host"]
+# The 144 MHz test build (2026-11-09; design §10.3.1): the host port
+# with the RP2040's system clock at 144 MHz (VCO 1440 MHz, ÷ 5 ÷ 2; the
+# core at 1.15 V), so that each PIO divider of the driver is a whole
+# number. boot2 is ours (src/boot2.rs): the flash's SPI clock is
+# clk_sys ÷ 4, 36 MHz. RP2040 only. `mise run uf2:host-port-144`.
+clk-144 = ["host-port", "dep:rp2040-boot2", "embassy-rp/boot2-none"]
 
 [dependencies]
 pad-core = { path = "../crates/pad-core" }
@@ -145,6 +152,9 @@ xsm3 = { version = "0.1.0", optional = true }
 # embassy host stack (enumeration). rp-pio-usb-host is patched (below).
 rp-pio-usb-host = { version = "0.1.0", optional = true }
 embassy-usb-host = { version = "0.1.0", optional = true }
+# The 144 MHz test build (`clk-144`): the generic 03h boot2, which
+# src/boot2.rs gives another SPI clock divider.
+rp2040-boot2 = { version = "0.3.0", optional = true }
 
 [profile.release]
 debug = 2
