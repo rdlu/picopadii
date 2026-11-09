@@ -420,7 +420,7 @@ fn the_controller_lists_fit_in_every_theme() {
 fn the_small_buttons_show_a_press() {
     let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
     let relay = screens().map(|s| (s.theme.id, s.relay_area()));
-    let test = theme_variants().into_iter().map(|t| (t.id, test_area(&t, &footer)));
+    let test = theme_variants().map(|t| (t.id, test_area(&t, &footer)));
     let small = [PadButton::Minus, PadButton::Plus, PadButton::Capture, PadButton::Home];
     for (who, area) in relay.chain(test) {
         for shape in PadShape::ALL {
