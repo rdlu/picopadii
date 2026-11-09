@@ -35,6 +35,8 @@ pub mod lights_input;
 pub mod menu;
 #[path = "../../src/mode.rs"]
 pub mod mode;
+#[path = "../../src/oled_flush.rs"]
+pub mod oled_flush;
 #[path = "../../src/pace.rs"]
 pub mod pace;
 #[path = "../../src/profile.rs"]

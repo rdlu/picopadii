@@ -47,6 +47,7 @@ mod link;
 mod measure;
 mod menu;
 mod mode;
+mod oled_flush;
 mod pace;
 mod profile;
 mod relay;

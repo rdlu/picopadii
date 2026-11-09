@@ -72,6 +72,8 @@ use crate::game_view::{self, Source};
 use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, Look, MenuPage};
 use crate::mode::Mode;
+use crate::oled_flush::{self, ONE_CMD, PAGES, Pages, TRANSFER_MAX};
+use crate::pace::Pace;
 use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
 use crate::suspend::{Sign, SuspendView};
@@ -83,7 +85,7 @@ use defmt::{info, warn};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::peripherals::{I2C0, PIN_0, PIN_1};
 use embassy_rp::{Peri, bind_interrupts};
-use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use pad_core::crash::Record;
@@ -117,11 +119,19 @@ const SPLASH_MS: u64 = 1000;
 /// The crash page at boot, in place of the splash, when the last reset
 /// was a crash (design §6.8.7).
 pub const CRASH_MS: u64 = 8000;
-/// Any one transfer; a page takes about 3 ms.
-const TIMEOUT: Duration = Duration::from_millis(20);
+/// Any one transfer; a page takes about 3 ms. 50 ms (was 20, 2026-11-09):
+/// the refills of the FIFO wait for core 1's executor, which the host
+/// port's transfers keep busy for up to about 1 ms at a time. A cut
+/// transfer costs a full resend (`oled_flush`).
+const TIMEOUT: Duration = Duration::from_millis(50);
+/// The longest wait for an abort of a cut transfer (a STOP at 400 kHz
+/// takes about 25 µs; a byte in flight about 23 µs more).
+const ABORT_WAIT_US: u64 = 2000;
 const MAX_ERRORS: u32 = 20;
 
-const WIDTH: usize = pad_screen::WIDTH as usize;
+// The flush's panel is pad-screen's frame buffer.
+const _: () =
+    assert!(oled_flush::WIDTH == pad_screen::WIDTH as usize && oled_flush::PAGES * 8 == pad_screen::HEIGHT as usize);
 
 /// The chip of this build, for the About page.
 const CHIP_NAME: &str = if cfg!(feature = "rp235x") { "RP2350" } else { "RP2040" };
@@ -137,7 +147,6 @@ const ABOUT_MODES: [&str; menu::MODES.len() + 1] = {
     }
     out
 };
-const PAGES: usize = pad_screen::HEIGHT as usize / 8;
 
 /// The theme of a style: the theme, with the settings' bar and sidebar
 /// over its own choices.
@@ -164,10 +173,9 @@ fn style_of(l: Look) -> ScreenStyle {
     }
 }
 
-/// The I2C control bytes: one command, a run of commands, a run of data.
-const ONE_CMD: u8 = 0x80;
+/// The I2C control bytes: a run of commands, one data byte (one command
+/// and a run of data: `oled_flush`).
 const CMDS: u8 = 0x00;
-const DATA: u8 = 0x40;
 const ONE_DATA: u8 = 0xC0;
 
 type Bus = I2c<'static, I2C0, i2c::Async>;
@@ -313,9 +321,9 @@ struct Display {
     bus: Bus,
     found: Found,
     /// The frame as the display has it, and which pages of it are known
-    /// (false: at boot, and after a failed transfer).
+    /// (none at boot, and none after a failed transfer: `oled_flush`).
     shown: FrameBuffer,
-    known: [bool; PAGES],
+    pages: Pages,
 }
 
 impl Display {
@@ -327,32 +335,34 @@ impl Display {
             // PAGES is 8: the page fits the marker's byte.
             OLED.at(oled::FLUSH, page as u8);
             let (new, old) = (&frame.pages()[page], &self.shown.pages()[page]);
-            let (first, last) = if self.known[page] {
-                let Some(first) = (0..WIDTH).find(|&x| new[x] != old[x]) else { continue };
-                let last = (first..WIDTH).rfind(|&x| new[x] != old[x]).unwrap_or(first);
-                (first, last)
-            } else {
-                (0, WIDTH - 1)
-            };
-            let col = self.found.controller.column() + first as u8;
-            let mut buf = [0u8; 7 + WIDTH];
-            buf[..7].copy_from_slice(&[
-                ONE_CMD,
-                0xB0 | page as u8,
-                ONE_CMD,
-                col & 0x0F,
-                ONE_CMD,
-                0x10 | col >> 4,
-                DATA,
-            ]);
-            let n = last + 1 - first;
-            buf[7..7 + n].copy_from_slice(&new[first..=last]);
-            self.known[page] = false;
-            write(&mut self.bus, self.found.address, &buf[..7 + n]).await?;
+            let Some((first, last)) = self.pages.span(page, new, old) else { continue };
+            let mut buf = [0u8; TRANSFER_MAX];
+            let n = oled_flush::transfer(self.found.controller.column(), page, first, &new[first..=last], &mut buf);
+            write(&mut self.bus, self.found.address, &buf[..n]).await?;
             self.shown.0[page][first..=last].copy_from_slice(&new[first..=last]);
-            self.known[page] = true;
+            self.pages.sent(page);
         }
         Ok(())
+    }
+
+    /// After a failed frame (2026-11-09, `oled_flush`): ends a transfer
+    /// that a timeout cut with an abort (a STOP, and the TX FIFO flushed),
+    /// clears the abort's flags, and forgets every page, so the next
+    /// flush sends each page in full in a new transaction.
+    async fn recover(&mut self) {
+        self.pages.lost();
+        let p = embassy_rp::pac::I2C0;
+        if p.ic_enable().read().enable() {
+            p.ic_enable().modify(|w| w.set_abort(true));
+            // ABORT clears itself when the abort is done.
+            let start = Instant::now();
+            while p.ic_enable().read().abort() && start.elapsed().as_micros() < ABORT_WAIT_US {
+                Timer::after_micros(50).await;
+            }
+        }
+        // Reads clear the flags: the next write must not see this abort.
+        let _ = p.ic_clr_tx_abrt().read();
+        let _ = p.ic_clr_stop_det().read();
     }
 }
 
@@ -1110,7 +1120,7 @@ pub async fn run(
     DETECTED.store(found.packed(), Ordering::Relaxed);
     info!("screen: {} at {=u8:#04x}, status byte {=?}", found.controller, found.address, found.status);
 
-    let mut display = Display { bus, found, shown: FrameBuffer::new(), known: [false; PAGES] };
+    let mut display = Display { bus, found, shown: FrameBuffer::new(), pages: Pages::new() };
     // Zen off turns the panel off (round 13); the init turns it on.
     let mut panel = Panel::new();
     let mut suspended = SuspendView::new();
@@ -1123,7 +1133,12 @@ pub async fn run(
     let mut frame = 0u32;
     #[cfg(feature = "probe")]
     let mut times = FrameTimes::default();
-    let mut ticker = Ticker::every(Duration::from_millis(FRAME_MS));
+    // A new timer at each frame, not a `Ticker` (2026-11-09, as core 0's
+    // input loop: `pace.rs`): a late `Ticker` returns at once, so frames
+    // that take longer than FRAME_MS (a menu page sends all 8 pages) ran
+    // back to back. A late frame now drops the ticks it missed and waits
+    // once, so the host port's task and the lights get core 1.
+    let mut pace = Pace::new(Instant::now().as_micros(), FRAME_MS * 1000);
     loop {
         OLED.next(oled::FRAME);
         let result = async {
@@ -1172,6 +1187,7 @@ pub async fn run(
             Ok(()) => errors = 0,
             Err(e) => {
                 warn!("screen: frame {}: {}", frame, e);
+                display.recover().await;
                 errors += 1;
                 if errors >= MAX_ERRORS {
                     DETECTED.store(found.packed() | 2 << 24, Ordering::Relaxed);
@@ -1183,6 +1199,6 @@ pub async fn run(
         }
         frame = frame.wrapping_add(1);
         OLED.at(oled::WAIT, 0);
-        ticker.next().await;
+        Timer::at(Instant::from_micros(pace.next(Instant::now().as_micros()))).await;
     }
 }
