@@ -1031,7 +1031,7 @@ test on the pad.
 | C2 | **Not a controller.** Plug the Sofle into the host port. Unplug it. | The mark `USB` in the last row. After the unplug, the LED value again. No banner. |
 | C3 | **The link.** Plug the Pro 3 receiver in, the Pro 3 on. | During the handshake the mark `Pad` blinks (about twice a second). Then the banner "Pro Controller linked" (or the product, cut) for about 1.5 s, and the mark `Pad` with the battery (text sidebar). |
 | C4 | **The menu.** Hold Fn 3 s. Go to Controller (after Rumble). Open it; open Device; Back; open Test. Move the sticks, press buttons, turn the Pro 3. Press A. Wait 10 s with no key. | The entry shows the gamepad icon and `Off`. Device: the product, `Linked`, the battery word, the firmware, the rate (about 60/s to 120/s). Test: the dots follow the sticks, the button marks grow when pressed, the gyro bar moves. A: the Pro 3 buzzes for about 0.3 s. The page stays open with no key. |
-| C5 | **Mode Relay** (owner's OK). Back to the submenu; Mode; Down to Relay; Start. | The unsaved mark shows. The pad restarts as a Pro Controller (`dmesg`: `057e:2009`). After the boot: the banner "Relay on", then the relay screen: `RELAY`, the battery, the dotted key map, the product and the rate. |
+| C5 | **Mode Relay** (owner's OK). Back to the submenu; Mode; Down to Relay; Start. | The unsaved mark shows. The pad restarts as a Pro Controller (`dmesg`: `057e:2009`). After the boot: the banner "Relay on", then the relay screen (2026-11-09): `RELAY`, the live view and the product, and the status column (`Live`, the battery, the rate). No key map. |
 | C6 | **The live view.** Move each stick, press each button, turn the Pro 3. Watch `evtest` too. | The dots, the button marks and the gyro bar follow the controller. `evtest` shows the same input. Write down any button mark that does not light. |
 | C7 | **The menu during the relay.** Hold Fn 3 s; Controller; Test; press A. Then Back to Mode: it shows Relay checked. Close the menu. | The Test page and the buzz work during the relay. The PC gets neutral reports while the menu is open. After it closes, the relay screen again. |
 | C8 | **The loss.** Turn the Pro 3 off (or unplug the receiver), then on again. | The banner "Controller lost", the mark blinks while it links again, then "... linked". The relay screen shows the live view again. |
@@ -1047,4 +1047,52 @@ test on the pad.
   sidebar style.
 - No restart at C5: `mise run pad:get` (`added`), and whether the
   unsaved mark showed.
+- A reset: `mise run pad:crash`.
+
+## The relay fixes round (to do)
+
+What it tests: the three fixes after the relay round (2026-11-09):
+
+1. The receiver after a software restart: the warm attach's resume
+   ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08),
+   "The receiver after a software restart").
+2. The OLED after a cut transfer: the abort and the full resend
+   ([§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02),
+   "A cut transfer").
+3. The new relay screen: no key map, the status column
+   ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)).
+
+**Writes need the owner's OK.** F2, F4, F5 and F7 change `added` in
+RAM only (`--no-save`); F6 changes the theme in RAM. No step saves.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before F1.
+- The 8BitDo Pro 3 receiver with the Pro 3. `evtest` on the PC.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| F1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same, with `added: off`. |
+| F2 | **The warm restart into the relay.** The receiver plugged in, the Pro 3 on, `streaming`. `mise run pad:set --no-save added=relay`. Watch for 30 s. Then `mise run pad:host`. | The pad restarts as a Pro Controller. The receiver enumerates at the first try (`failed 0`, `retries 0`), as `057e:2009` or as `2dc8:310b` and then `057e:2009`. The handshake, then `streaming` and the relay (`relay: relay, active, fresh`). Write down the time from the restart to `streaming`. |
+| F3 | **The new relay screen.** Move the sticks, press buttons, turn the Pro 3. Turn the Pro 3 off, then on. | No S16 key map. The circles, the button marks and the gyro bar follow the Pro 3. The column shows `Live`, the battery and the rate (about 80/s). With the Pro 3 off: `Wait` and `0/s`; then `Live` again. The product under the live view. |
+| F4 | **The warm restart out of the relay.** `mise run pad:set --no-save added=off`. Watch for 30 s. | The pad restarts in the mode of F1. The receiver enumerates at the first try and streams again (`Pad` mark). |
+| F5 | **The menu in the relay boot.** `added=relay` again (`--no-save`). Hold Fn 3 s. Move through every entry and page for 1 min: Controller, Mode, Device, Test, and the others. Close the menu. | No garbage on the title or elsewhere, on every page. Write down any page with garbage and the theme. |
+| F6 | **Every theme in the relay boot** (owner's OK). Menu, Theme; for each theme and both bars: keep it, open the Controller pages, close the menu, look at the relay screen. Then the theme of F1 again. | Each title and page is clean. The relay screen fits: the column's three rows, the product cut, no part on another. |
+| F7 | **Three warm restarts.** `added=off`, `added=relay`, `added=off` (`--no-save`), 20 s apart. | Each time the receiver enumerates at the first try and streams. |
+| F8 | Unplug the receiver. `mise run pad:crash`. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | No crash record. The settings are the same as at F1. |
+
+### When it fails: what to read
+
+- F2, F4, F7 with failures: `mise run pad:host`: `attaches`, `failed`,
+  `retries`, the last error and the attach times. Write down whether
+  the receiver ends at `2dc8:310b`. If the resume does not help, the
+  next step is a logic analyser on D+ and D- through the restart.
+- F5, F6 with garbage: the theme, the page, and whether it goes away
+  at the next page change (a resend) or stays. `mise run pad:host`
+  while it shows: the state of the host port.
 - A reset: `mise run pad:crash`.

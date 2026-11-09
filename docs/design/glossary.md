@@ -75,7 +75,10 @@ weight: 11
 | pace | The start times of core 0's input passes: one each 50 µs, with one wait before each pass also when the pass was late (`pace.rs`, §10.3.3). |
 | quiet channel | The control channel with no served request for 300 ms. The relay's restart waits for it, at most 2 s (§10.3.3). |
 | host mark | The word in the sidebar's last row that shows the host port's state: `USB`, `Pad`, `Pad+`, `RLY` or `Pad!`, with a battery while a controller streams. It blinks while a controller links (§6.8.9). |
-| relay screen | The OLED page in place of the main screen while the controller relay runs: `RELAY`, the dotted key map, the live view, the product and the report rate (§6.8.9). |
+| relay screen | The OLED page in place of the main screen while the controller relay runs: the bar `RELAY`, the live view and the product in the main part, and the status column (§6.8.9). No key map since 2026-11-09. |
+| status column | The relay screen's narrow column on the right: the link (`Live` or `Wait`), the battery and the report rate (§6.8.9). |
+| warm attach | A device on the host port that was there at the driver's first line sample after the boot: it kept its power through the pad's restart. Its attach starts with a resume before the reset (§10.3.3). |
+| cut transfer | An I2C write to the OLED that stopped before its end, with no STOP: a timeout dropped it. The screen task aborts it and sends every page again (§6.8.6). |
 | live view | Two stick circles with a dot each, a row of button marks and a gyro bar: the added controller's last full report. On the relay screen and the menu's Test page (§6.8.9). |
 | buzz | A short rumble (300 ms) of the added controller that the menu's Controller Test page sends when you press A (§6.8.9). |
 | listen time | The first 1 s after the enumeration of a `057e:2009` device: the Switch host sends nothing and waits for an unprompted `81 01` (§10.3.2). |

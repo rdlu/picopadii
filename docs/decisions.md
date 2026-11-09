@@ -20,6 +20,25 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The relay screen has no key map** (owner, after the relay round:
+  "we dont need the s16 button map, just use the main part to show the
+  relayed pad with some of the status on the right"). The main part
+  shows the live view, larger, with the product under it; a status
+  column of 27 px on the right shows the link (`Live`, `Wait`), the
+  battery and the report rate. The battery left the bar for the column
+  (builder). ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16))
+- **The relay fixes: the builder's choices.**
+  - **A warm attach gets a resume before its reset**: a device on the
+    host port at the driver's first line sample after the boot. The
+    port's 5 V cannot be switched (GP2040-CE's S16 config has no 5 V
+    pin), so a power cycle is not possible; a longer reset was not
+    taken (the 60 ms reset already did not wake the receiver). How
+    sure: low; the round decides.
+    ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
+  - **The OLED aborts a cut transfer and sends every page again**
+    after a failed frame; the write timeout is 50 ms (was 20 ms); the
+    screen task waits with a new timer at each frame, not a `Ticker`.
+    ([§6.8.6](design/screen.md#686-how-the-frame-buffer-is-drawn-2026-11-02))
 - **The relay boot's EP0 hang: the builder's choices** (design
   [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)).
   - **The input loop waits with a new timer at each pass, not with a

@@ -206,7 +206,8 @@ order D+ D-; not checked). `pad-rp/src/board.rs` checks at build time
 that the board reserves both. The driver uses the RP2040's internal
 pull-downs (about 50 kΩ): the S16's pull-downs on the port are not
 checked. Not checked either: whether the S16 switches the port's 5 V
-(GP2040-CE's config names no 5 V pin).
+(GP2040-CE's config names no 5 V pin, so its default is no switch;
+§10.3.3, "The receiver after a software restart").
 
 **What it does.** Step 1 (2026-11-06): it enumerates each device that
 is plugged in (the device descriptor, the configuration descriptor,
@@ -842,6 +843,58 @@ controller on the host port too.
 - **The tests.** `pad-rp/host-tests/tests/pace.rs` runs both waits on
   embassy-time's mock clock with a 60 µs pass: the ticker runs all the
   passes in one turn of the executor, the pace one pass in each turn.
+
+**The receiver after a software restart** (2026-11-09; the relay round,
+finding 1). The Pro 3 receiver stayed plugged in while the pad
+restarted (`added` on or off). Its enumeration timed out 4 times in
+about 8 s. Then it detached by itself, came back as `2dc8:310b`, and
+stayed there: no Switch mode. At a power-up and at a replug it
+enumerated at once.
+
+- **The port's power cannot be switched.** GP2040-CE's S16 config
+  (`configs/Haute42COSMOX/BoardConfig.h`) sets `USB_PERIPHERAL_PIN_DPLUS
+  23` and no `USB_PERIPHERAL_PIN_5V`, so its default `-1` applies: no
+  5 V switch. The board file reserves only GPIO 23 and 24. So the port's
+  VBUS is most likely the PC's VBUS, and a watchdog reset does not cut
+  it (not checked on the PCB). A VBUS cycle before the restart is not
+  possible.
+- **What the receiver sees.** It was a configured `057e:2009` that
+  streamed. The watchdog reset stops the frames at once. The line stays
+  idle for about 0.3 s (the boot and the 100 ms attach debounce), so
+  the receiver suspends (USB 2.0 §7.1.7.6: 3 ms of idle). Then the host
+  task's 60 ms reset and the first descriptor read come, as at a
+  plug-in. The reads time out.
+- **Why it stays at `310b`.** Not the serial read: the host task reads
+  no string of a `310b` device on any path (`SwitchHost` starts only for
+  `057e:2009`; `embassy-usb-host`'s `enumerate` reads no string), and at
+  a power-up the receiver switches anyway. The Ultimate dongle also
+  parked in `2dc8:3106` after a failed Switch session (the Switch host
+  round, W8). So the 8BitDo receivers park in their own identity after
+  a failed session, until they lose power. The fix must make the first
+  session after the restart work.
+- **The likely cause** (from the timeline; not measured): the receiver
+  in suspend does not take the reset as a wake. Its USB stops for about
+  8 s, then its firmware restarts its USB. A resume is the other way to
+  wake a suspended device (USB 2.0 §7.1.7.7).
+- **The fix: a resume first for a warm attach.** The patched driver
+  marks a device that is on the line at its first sample after the
+  boot, with no empty sample before the attach (a warm attach). That
+  attach starts with a resume: K for 25 ms (T_DRSMDN ≥ 20 ms), a
+  low-speed EOP (SE0 for about 1 µs, in a critical section: T_LEOPR ≥
+  670 ns, below T_DETRST 2.5 µs), then 100 frames with SOFs (T_RSMRCY ≥
+  10 ms). Then the usual 60 ms reset and the first read. A plug-in after
+  the boot gets no resume. `rp_pio_usb_host::warm_resumes()` counts
+  them; the attach's log line shows the count.
+- **Not taken:** a longer reset (the 60 ms reset already wakes a
+  device that follows the spec, and it did not); to keep the session
+  through the restart (the watchdog reset stops the PIO and both
+  cores); a reset of the port before the restart (the restart can come
+  from either core, and the host task owns the PIO).
+- **How sure: low.** The resume is the spec's wake, and a cheap test.
+  If the round still shows the timeouts, the next step is a
+  measurement: the line during the restart (a logic analyser on D+ and
+  D-), or a capture of a PC's warm reboot with the receiver plugged
+  in. The last way is a hardware change: a 5 V switch on a free GPIO.
 
 **The record.** `HostSwitchReply` field 27 (`HostRelay`): the setting,
 active, fresh, the age of the last report, the copies, the neutral

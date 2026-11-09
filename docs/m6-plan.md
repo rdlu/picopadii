@@ -30,7 +30,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
-| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2a, the relay, built 2026-11-08 (not tested on the S16); the merge and the screen come later | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates); [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08); the [relay round](m6-rounds.md#the-relay-round-to-do) |
+| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2a, the relay, built 2026-11-08 (not tested on the S16); the merge and the screen come later | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates); [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08); the [relay round](m6-rounds.md#the-relay-round-done-2026-11-09) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -188,11 +188,12 @@ as the owner accepted them (2026-11-08).
 |---|---|
 | The host mark in the sidebar's last row, in each state; the icon in the icon sidebar | Built; host tests of the mapping from the view, pad-screen tests of the fit (every theme, both bars, both sidebar styles) |
 | The banners: "<product> linked", "Controller lost", "Relay on", "Relay off" | Built; host tests of the events and of their time; pad-screen tests of the fit |
-| The relay screen: the dotted key map, the live view, the product, the battery, the rate | Built; pad-screen tests in every theme |
+| The relay screen: the dotted key map, the live view, the product, the battery, the rate | Built; pad-screen tests in every theme. Changed 2026-11-09 (owner): no key map; the live view and the product in the main part, a status column (link, battery, rate) on the right |
 | The Controller entry: Mode (one edit of `added`), Device, Test (the buzz). Merge's rows not yet. Not in the default build | Built; host tests of the edit, the buzz and the lists with and without the port |
 | `HostView` with the firmware and the live input | Built (`pad-rp/src/host_view.rs`) |
 | The images | `overview-host-mark.png`, `overview-relay.png`, `overview-controller.png` |
 | The round | To do: [the Controller screen round](m6-rounds.md#the-controller-screen-round-to-do) |
+| The relay fixes (2026-11-09, after the relay round): the warm attach's resume (finding 1), the OLED's abort of a cut transfer and the screen's pace (finding 2), the new relay screen (finding 3) | Built; host tests (`oled_flush.rs`, pad-screen's relay tests). Round: [the relay fixes round](m6-rounds.md#the-relay-fixes-round-to-do) |
 
 [§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)
 has the design. A pad-screen API change: gamepadii must know it.
@@ -216,7 +217,7 @@ off; no S16 keys in the copy; 132 MHz and 150 MHz.
 | The clock: 132 MHz (RP2040), 150 MHz (RP2350), in the host-port build | Built. The flash risk: [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) |
 | The record: `HostSwitchReply.relay` (field 27), the states `listen` and `placeholder`; `padctl host` prints it | Built. A wire change |
 | The snapshot's `HostView` for step 2b (the screen) | Built; the screen and the menu are step 2b (built 2026-11-08) |
-| The round | To do: [the relay round](m6-rounds.md#the-relay-round-to-do) |
+| The round | To do: [the relay round](m6-rounds.md#the-relay-round-done-2026-11-09) |
 
 [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08)
 has the design.

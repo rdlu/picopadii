@@ -790,6 +790,45 @@ the other tasks in these yields.
 
 The tables cost about 17 KB of flash in the RP2040 build.
 
+**A cut transfer** (2026-11-09; the relay round, finding 2: garbage
+characters on the OLED, mostly on the title, in the relay boot with
+the Fn menu). The firmware sends each changed page as one I2C write:
+the page and column commands, the data control byte `0x40`, then the
+columns. After `0x40` the panel takes every byte to the STOP as data.
+
+- **The cause** (from the code and a host model; not measured on the
+  S16). A write that takes longer than its timeout is dropped.
+  embassy-rp then sends no STOP: the controller holds the bus with its
+  FIFO empty. The next write's setup disables the controller and
+  enables it again at once, without the wait for IC_ENABLE_STATUS
+  that the RP2040 datasheet asks. So the next write can go on in the
+  same transaction: its commands and columns land as data at the old
+  column. The flush then marks those pages as known, so the garbage
+  stays until the columns change. The top pages (the title) go first
+  in each flush, so they get it first. A menu page changes all 8
+  pages (about 25 ms of I2C), and the FIFO refills wait for core 1's
+  executor, which the host port's transfers keep busy (up to about
+  1 ms each). That makes a timeout more likely in a host-port boot.
+- **The fix** (`pad-rp/src/oled_flush.rs`, pure). After a failed
+  frame, the screen task aborts the transfer (IC_ENABLE.ABORT: a STOP,
+  and the FIFO flushed), clears the abort's flags, and forgets every
+  page. The next flush sends each page in full, each in a new
+  transaction. The timeout of one write is now 50 ms (was 20 ms).
+- **The frame's pace.** The screen task waits for its next frame with
+  a new timer, not a `Ticker` (as core 0's input loop, `pace.rs`). A
+  frame longer than 20 ms (a menu page) ran the next frames back to
+  back; now it waits once and drops the ticks that it missed, so the
+  host port's task and the lights get core 1.
+- **Not the cause:** a title index (no code indexes `TITLES` by
+  number; the titles are static strings), a race on the product string
+  (the snapshot is a copy under a lock), or a glyph out of range (a
+  glyph that a font does not have draws as `?`).
+- **The test** (`pad-rp/host-tests/tests/oled_flush.rs`): a model of
+  the SSD1306's I2C parser. A transfer cut with no STOP, then the next
+  flush in the same transaction, leaves garbage on page 0 (the fault,
+  reproduced). After the abort and a full flush the panel has the
+  frame, for a cut at any page and any byte.
+
 ### 6.8.7 The crash page (2026-11-04)
 
 After a crash the pad resets, and the next boot finds the crash record
@@ -1188,28 +1227,36 @@ the row shows the gamepad-with-a-link icon and the word.
   the game screen's splash: one that comes during it shows after it
   (`BannerHold`).
 
-**The relay screen.** While the relay runs and zen is normal, it takes
+**The relay screen** (owner, 2026-11-09: "we dont need the s16 button
+map, just use the main part to show the relayed pad with some of the
+status on the right"). While the relay runs and zen is normal, it takes
 the place of the main screen and the game screen. Fn still opens the
 menu.
 
-- The bar: the gamepad-with-a-link icon, `RELAY`, and the battery at
-  the right end.
-- The key map, dotted: each key's outline with every other pixel off.
-  The S16's keys are not in the report.
-- The live view, in the sidebar's place: two circles with a dot for
-  each stick, a row of 18 button marks (a pressed one is 2 × 2 px, a
-  released one 1 px), and a gyro bar that fills with the gyro's size.
-  The marks are in the hands' order: ZL, L, minus, the D-pad, the left
-  stick's click, capture, then home, the right stick's click, plus, Y,
-  X, B, A, R, ZR.
-- The bottom line: the product (cut to fit) on the left, the report
-  rate on the right.
+- The bar: the gamepad-with-a-link icon and `RELAY`, as the main
+  screen's bar (both bar styles).
+- No key map: the S16's keys are not in the report.
+- The main part, left of the status column: the live view, as large as
+  it fits (circles of up to 31 px; at least 15 px in every theme): two
+  circles with a dot for each stick, a row of 18 button marks (a
+  pressed one is 2 × 2 px, a released one 1 px), and a gyro bar that
+  fills with the gyro's size. The marks are in the hands' order: ZL, L,
+  minus, the D-pad, the left stick's click, capture, then home, the
+  right stick's click, plus, Y, X, B, A, R, ZR. Under it, the product
+  (cut to fit; "Controller" before it is read).
+- The status column on the right, 27 px wide after a rule, three rows:
+  the link (`Live` while a fresh report comes, else `Wait`), the
+  battery (four cells, `-` when not known), and the report rate. Its
+  font is the theme's small font when `Live`, `Wait` and `999/s` fit,
+  else Tiny8 (DOS, Commodore and Mac; Tiny8 and Arcade have it as
+  their small font). The font depends on the
+  theme only, so it does not change with the values.
 
-The proposal put the relay's texts in the middle. The live view needs
-the height, so the texts go to the bar and the bottom line (builder,
-2026-11-08).
+A test checks every theme, both bars, both sidebar styles and three
+models: each part fits, and every lit pixel under the bar is in the
+live view's area, the product line or the column.
 
-![The relay screen in each theme: live, the other bar with a long product, before the first report](screen-images/overview-relay.png)
+![The relay screen in each theme (2026-11-09): live, the other bar with a long product, before the first report](screen-images/overview-relay.png)
 
 **The Controller entry** is after Rumble, with the same icon. It is a
 submenu in the Maintenance style, with three lines:
