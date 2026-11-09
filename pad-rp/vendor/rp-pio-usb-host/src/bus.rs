@@ -31,6 +31,22 @@ pub(crate) const RESET_SE0_US: u64 = 60_000;
 /// frames (was 15), about 50 ms, as Linux waits before its first request.
 pub(crate) const RESET_RECOVERY_FRAMES: u32 = 50;
 
+/// picopadii patch (2026-11-09): the resume's K before the first reset of a
+/// device that was on the line at the first sample (a warm attach: it kept
+/// its power through the pad's restart, and the restart's idle line
+/// suspended it). USB 2.0 §7.1.7.7: the host drives K for at least 20 ms
+/// (T_DRSMDN), then a low-speed EOP.
+pub(crate) const RESUME_K_US: u64 = 25_000;
+
+/// picopadii patch (2026-11-09): the frames with SOFs after the resume,
+/// before the reset. T_RSMRCY (USB 2.0 table 7-14) is at least 10 ms; the
+/// device's firmware gets time to wake.
+pub(crate) const RESUME_RECOVERY_FRAMES: u32 = 100;
+
+/// picopadii patch (2026-11-09): the warm attaches that got a resume
+/// since the boot.
+pub(crate) static RESUMES: AtomicU32 = AtomicU32::new(0);
+
 /// picopadii patch (2026-11-07): the frame clock.
 ///
 /// Before each transaction, the bus starts the next frame if its time is
@@ -225,8 +241,16 @@ pub struct Bus<'a, PIO: UsbPioInstance> {
     /// The number of the last frame started (11 bits, USB 2.0 §8.4.3.1).
     frame: u16,
 
-    /// A reset (SE0) is driven: no keep-alive goes out.
+    /// A reset (SE0) or a resume (K) is driven: no keep-alive goes out.
     resetting: bool,
+
+    /// picopadii patch (2026-11-09): no line sample yet since the boot.
+    first_sample: bool,
+
+    /// picopadii patch (2026-11-09): the device on the line was there at the
+    /// first sample, with no empty sample since: its attach starts with a
+    /// resume ([`Self::take_resume_first`]).
+    resume_first: bool,
 
     /// When the last frame started, in µs of [`now_us`] (`None`: none yet).
     last_frame_at: Option<u32>,
@@ -321,6 +345,8 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             next_frame,
             frame: 0,
             resetting: false,
+            first_sample: true,
+            resume_first: false,
             last_frame_at: None,
             longest_gap: 0,
             enc: [0u8; crate::encoding::MAX_ENCODED_PACKET_BYTES],
@@ -427,6 +453,27 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         self.resetting = false;
     }
 
+    /// picopadii patch (2026-11-09): starts a resume: K on the lines, and no
+    /// keep-alive until [`Self::end_resume`]. The caller times the K
+    /// ([`RESUME_K_US`]) without the bus lock.
+    pub(crate) fn begin_resume(&mut self) {
+        self.resetting = true;
+        self.tx.drive_resume_k();
+    }
+
+    /// picopadii patch (2026-11-09): ends the resume with a low-speed EOP,
+    /// then idle J; the frames carry keep-alives again.
+    pub(crate) fn end_resume(&mut self) {
+        self.tx.end_resume();
+        self.resetting = false;
+    }
+
+    /// picopadii patch (2026-11-09): the attach that just came is a warm
+    /// attach: the device was on the line from the first sample. Once.
+    pub(crate) fn take_resume_first(&mut self) -> bool {
+        core::mem::take(&mut self.resume_first)
+    }
+
     /// Low-speed keep-alive: send a single low-speed **EOP** via the TX player. Encoding
     /// an empty payload yields just `[SE0, COMP]`, so the player drives SE0 for its EOP
     /// slot — `irq 0 side 0b00 [7]` = 8 SM cycles = **1.33 µs at the LS clock = exactly 2
@@ -448,6 +495,15 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     /// it between ordinary debounce samples.
     pub(crate) fn poll_device_event(&mut self) -> Option<DeviceEvent> {
         let speed = self.detect_speed();
+        // picopadii patch (2026-11-09): a device at the first sample was on
+        // the line before the boot; an empty sample before its attach makes
+        // it a new plug-in.
+        if self.first_sample {
+            self.first_sample = false;
+            self.resume_first = speed.is_some();
+        } else if speed.is_none() && !self.attached {
+            self.resume_first = false;
+        }
         if speed.is_some() {
             self.debounce = (self.debounce + 1).min(DEBOUNCE_CAP);
         } else if self.attached {

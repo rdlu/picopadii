@@ -473,7 +473,7 @@ async fn events(bus: &'static Bus<'static, PIO0>) {
             continue;
         };
         record(|r| r.attach(s, now_ms()));
-        info!("host port: attach, {} speed", s.name());
+        info!("host port: attach, {} speed, {} warm resumes", s.name(), rp_pio_usb_host::warm_resumes());
         session(&mut ctrl, &handle, speed, config).await;
         free_addresses(&handle);
         info!("host port: detach");

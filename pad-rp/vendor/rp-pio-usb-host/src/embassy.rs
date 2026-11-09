@@ -17,8 +17,15 @@
 //!
 //! picopadii patch (2026-11-07, the send): `PioPipe::send_out` is one OUT
 //! transaction with no retry, for the same caller-side waits.
+//!
+//! picopadii patch (2026-11-09, the warm attach): a device that was on the
+//! line at the first sample after the boot gets a resume (K, a low-speed
+//! EOP, then frames) before its first reset.
 
-use crate::bus::{Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, Stage};
+use crate::bus::{
+    Bus as PioUsbBus, InStage, Pulldown, RESET_RECOVERY_FRAMES, RESET_SE0_US, RESUME_K_US, RESUME_RECOVERY_FRAMES,
+    RESUMES, Stage,
+};
 pub use crate::bus::Handshake;
 use crate::pio_instance::UsbPioInstance;
 use core::marker::PhantomData;
@@ -37,6 +44,12 @@ use embassy_usb_driver::host::{
 use embassy_usb_driver::{EndpointInfo, EndpointType};
 
 const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
+
+/// picopadii patch (2026-11-09): the warm attaches that got a resume before
+/// their reset, since the boot.
+pub fn warm_resumes() -> u32 {
+    RESUMES.load(Ordering::Relaxed)
+}
 
 /// picopadii patch (2026-11-07, the long-packet fix): the IN DATA packets
 /// that the host dropped since the boot: (a bad CRC16, the wrong data
@@ -143,6 +156,23 @@ impl<'d, PIO: UsbPioInstance> Bus<'d, PIO> {
     /// (`Held`).
     async fn lock(&self) -> Held<'_, 'd, PIO> {
         Held(self.bus.lock().await)
+    }
+
+    /// picopadii patch (2026-11-09): a resume of a suspended device (a warm
+    /// attach), as [`Self::reset_port`]: K without the bus lock, a low-speed
+    /// EOP, then frames with SOFs. The future must run to its end.
+    async fn resume_port(&self) {
+        self.lock().await.begin_resume();
+        Timer::after_micros(RESUME_K_US).await;
+        self.lock().await.end_resume();
+        RESUMES.store(RESUMES.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
+        // The frames with SOFs (USB 2.0 §7.1.7.7: within 3 ms of the EOP).
+        for _ in 0..RESUME_RECOVERY_FRAMES {
+            if let Ok(mut bus) = self.bus.try_lock() {
+                bus.frame_due(0);
+            }
+            PioUsbBus::<PIO>::wait_for_next_frame().await;
+        }
     }
 
     /// picopadii patch: a root-port reset that releases the bus lock while it
@@ -508,9 +538,19 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostController<'a> for PioUsbController
     /// attached (then only a detach can come, and it needs no reset).
     async fn wait_for_device_event(&mut self) -> DeviceEvent {
         loop {
-            let event = self.shared.lock().await.poll_device_event();
+            let (event, resume) = {
+                let mut bus = self.shared.lock().await;
+                let event = bus.poll_device_event();
+                let resume = matches!(event, Some(DeviceEvent::Connected(_))) && bus.take_resume_first();
+                (event, resume)
+            };
             if let Some(event) = event {
                 if matches!(event, DeviceEvent::Connected(_)) {
+                    // picopadii patch (2026-11-09): a warm attach wakes the
+                    // suspended device before its reset.
+                    if resume {
+                        self.shared.resume_port().await;
+                    }
                     self.shared.reset_port().await;
                 }
                 return event;

@@ -32,6 +32,12 @@ const TX_FIFO_DEPTH: usize = 8;
 const SET_PINDIRS_OUT: u16 = 0xE083; // set pindirs, 0b11 (both outputs)
 /// PIO `exec` instruction: drive SE0 (`D+ = D- = 0`).
 const SET_PINS_SE0: u16 = 0xE000; // set pins, 0b00     (both low = SE0)
+/// picopadii patch (2026-11-09): PIO `exec` instruction: the lower pin high,
+/// the higher low.
+const SET_PINS_LOWER: u16 = 0xE001; // set pins, 0b01
+/// picopadii patch (2026-11-09): PIO `exec` instruction: the higher pin high,
+/// the lower low.
+const SET_PINS_HIGHER: u16 = 0xE002; // set pins, 0b10
 /// PIO `exec` instruction: release D+/D- to inputs.
 const SET_PINDIRS_IN: u16 = 0xE080; // set pindirs, 0b00  (both inputs = release bus)
 
@@ -52,6 +58,9 @@ pub struct TxDriver<'a, PIO: UsbPioInstance> {
     tx_start_instr: u16,
     /// Whether logical D+ is the lower GPIO in the adjacent physical pair.
     dp_is_lower: bool,
+    /// picopadii patch (2026-11-09): idle J drives the lower GPIO high at the
+    /// current speed (set by [`Self::set_speed`]); K is the other way.
+    j_high_on_lower: bool,
     /// The pin mask to wait for after transmitting
     ///
     /// This is used to check if the pins are released after transmitting a frame.
@@ -95,6 +104,7 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             txcfg,
             tx_start_instr: TX_START_INSTR_J_HIGH_ON_LOWER,
             dp_is_lower,
+            j_high_on_lower: dp_is_lower,
             tx_pin_mask,
         };
         this.set_speed(Speed::Full);
@@ -113,6 +123,7 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             Speed::Low => !self.dp_is_lower,
             _ => self.dp_is_lower,
         };
+        self.j_high_on_lower = j_high_on_lower;
         let prog = if j_high_on_lower {
             usb_tx_j_high_on_lower_program()
         } else {
@@ -149,6 +160,37 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             self.tx_sm.exec_instr(SET_PINDIRS_OUT);
             self.tx_sm.exec_instr(SET_PINS_SE0);
         }
+    }
+
+    /// picopadii patch (2026-11-09): start driving resume K (USB 2.0
+    /// §7.1.7.7). The caller owns the duration (at least 20 ms).
+    pub fn drive_resume_k(&mut self) {
+        // `set pins` bit 0 is the lower GPIO. J has the J-high pin high; K
+        // has the other pin high.
+        let k = if self.j_high_on_lower { SET_PINS_HIGHER } else { SET_PINS_LOWER };
+        self.tx_sm.set_enable(false);
+        unsafe {
+            self.tx_sm.exec_instr(SET_PINDIRS_OUT);
+            self.tx_sm.exec_instr(k);
+        }
+    }
+
+    /// picopadii patch (2026-11-09): end resume K with a low-speed EOP (USB 2.0
+    /// §7.1.7.7): SE0 for about 1 µs (the receiver takes 670 ns or more as an
+    /// EOP, T_LEOPR; a device sees a reset only after 2.5 µs, T_DETRST),
+    /// then idle J, with the TX player enabled. No interrupt stretches it.
+    pub fn end_resume(&mut self) {
+        critical_section::with(|_| {
+            // Start on a timer tick, then hold SE0 to the next tick.
+            let t0 = ram::now_us();
+            while ram::now_us() == t0 {}
+            unsafe {
+                self.tx_sm.exec_instr(SET_PINS_SE0);
+            }
+            let t1 = ram::now_us();
+            while ram::now_us() == t1 {}
+            self.release_reset();
+        });
     }
 
     /// Release the bus after reset by driving idle J and re-enabling the TX player.
