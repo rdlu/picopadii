@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The RP2040 stays at 132 MHz** (owner, 2026-11-09: "keep 132").
+  The 144 MHz round did not change the genuine Pro Controller's failed
+  enumeration, and 132 MHz already gives whole bit times on the USB
+  lines. 144 MHz costs a higher core voltage (1.15 V), a slower flash
+  (36 MHz, not 66 MHz) and a patched boot2. The `clk-144` test build
+  stays. For the RP2350, 144 MHz is the choice to test if its host port
+  shows trouble: at 150 MHz its send bits are not whole.
+
 - **A 144 MHz test build of the host port** (owner's go: "yes" to a
   144 MHz test build first; the final clock is the owner's decision
   after the test). The suspect: the PIO dividers at 132 MHz are
