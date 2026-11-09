@@ -11,11 +11,11 @@
 //! - **The live view** ([`draw_live`]): two circles with a dot for the
 //!   sticks, a mark for each button (filled while pressed), one bar for
 //!   the gyro's size. The relay screen and the menu's Test page draw it.
-//! - **The relay screen** ([`MainScreen::draw_relay`]): the main screen's
-//!   key map dim (dotted outlines: the pad's keys are not in the report),
-//!   the bar `RELAY` with the battery at its right end, the live view in
-//!   the sidebar's place, and the product and the report rate on the
-//!   bottom line.
+//! - **The relay screen** ([`MainScreen::draw_relay`], owner 2026-11-09):
+//!   the bar `RELAY`; the relayed controller's live view, large, in the
+//!   main part, with the product under it; a narrow status column on the
+//!   right with the link, the battery and the report rate. No key map:
+//!   the pad's keys are not in the report.
 //!
 //! The caller gives plain values: no controller type is known here.
 
@@ -23,11 +23,11 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Circle, PrimitiveStyle, Rectangle};
 
-use crate::buffer::{Canvas, hline};
+use crate::buffer::Canvas;
 use crate::font::Font;
 use crate::icons::{self, BATTERY_H, BATTERY_W, PAD_LINK_BAR};
-use crate::keys::KeyState;
-use crate::screen::{KeyLook, MainScreen, Title, draw_bar_lead};
+use crate::screen::{MainScreen, Title, draw_bar_lead};
+use crate::system::font_for;
 use crate::{HEIGHT, WIDTH};
 
 /// What the host port's mark says (owner, 2026-11-08).
@@ -179,12 +179,17 @@ pub struct LiveLayout {
 /// The live view's layout in `area` for `count` buttons: the circles side
 /// by side, the buttons under them, then the gyro bar, centred.
 pub fn live_layout(area: Rectangle, count: u8) -> LiveLayout {
+    layout_with(area, count, MAX_D)
+}
+
+/// [`live_layout`] with circles of at most `max_d`.
+fn layout_with(area: Rectangle, count: u8, max_d: i32) -> LiveLayout {
     let (w, h) = (area.size.width as i32, area.size.height as i32);
     let n = i32::from(count.clamp(1, MAX_BUTTONS));
     let per_row = ((w + 1) / CELL).clamp(1, n);
     let rows = (n + per_row - 1) / per_row;
     let buttons_h = rows * CELL - 1;
-    let mut d = ((w - PAIR_GAP) / 2).min(h - buttons_h - GYRO_H - 2 * PART_GAP).min(MAX_D);
+    let mut d = ((w - PAIR_GAP) / 2).min(h - buttons_h - GYRO_H - 2 * PART_GAP).min(max_d);
     if d % 2 == 0 {
         d -= 1;
     }
@@ -223,7 +228,11 @@ fn in_circle(dx: i32, dy: i32, reach: i32) -> (i32, i32) {
 /// bar left out) with `count` buttons in `area`. Returns false if it does
 /// not fit.
 pub fn draw_live<D: Canvas>(target: &mut D, area: Rectangle, count: u8, live: Option<&Live>) -> Result<bool, D::Error> {
-    let l = live_layout(area, count);
+    draw_live_in(target, &live_layout(area, count), count, live)
+}
+
+/// Draws the live view on the layout `l`. Returns `l.fits`.
+fn draw_live_in<D: Canvas>(target: &mut D, l: &LiveLayout, count: u8, live: Option<&Live>) -> Result<bool, D::Error> {
     let r = l.d / 2;
     for (i, x) in [l.left.x, l.left.x + l.d + PAIR_GAP].into_iter().enumerate() {
         Circle::new(Point::new(x, l.left.y), l.d as u32)
@@ -282,59 +291,111 @@ pub struct RelayView<'a> {
 
 /// The relay screen's bar title.
 pub const RELAY: &str = "RELAY";
-/// The bottom line's text with no product string.
+/// The product line's text with no product string.
 pub const NO_PRODUCT: &str = "Controller";
+/// The status column's link word: a fresh report comes.
+pub const LINK_LIVE: &str = "Live";
+/// The status column's link word: no fresh report.
+pub const LINK_WAIT: &str = "Wait";
+/// The status column's width, right of its rule (owner, 2026-11-09: a
+/// narrow column).
+pub const STATUS_W: i32 = 27;
+/// The status column's text with no battery level.
+const NO_BATTERY: &str = "-";
+/// The widest report rate that the column's font is picked for. The
+/// font is the same for every value, so it never changes while the rate
+/// changes. A wider rate is cut.
+const RATE_SAMPLE: &str = "999/s";
+/// The relay's circles are at most this wide: larger than the Test
+/// page's, as the view has the main part.
+const RELAY_MAX_D: i32 = 31;
 
 impl MainScreen {
-    /// The live view's area on the relay screen: the sidebar's place,
-    /// between the bar and the bottom line.
+    /// The x of the status column's rule; the column is right of it.
+    pub fn relay_rule_x(&self) -> i32 {
+        WIDTH - STATUS_W - 1
+    }
+
+    /// The status column's font: the theme's small font if every value
+    /// fits the column, else a narrower one (DOS, Commodore: Tiny8).
+    pub fn relay_status_font(&self) -> &'static Font {
+        font_for(&self.theme, &[LINK_LIVE, LINK_WAIT, RATE_SAMPLE, NO_BATTERY], STATUS_W - 2)
+    }
+
+    /// The product line's baseline: the screen's last text row.
+    pub fn relay_product_baseline(&self) -> i32 {
+        HEIGHT - 1 - i32::from(self.theme.small.descent)
+    }
+
+    /// The live view's area on the relay screen: the main part, left of
+    /// the status column, between the bar and the product line.
     pub fn relay_area(&self) -> Rectangle {
-        let l = &self.layout;
+        let small = self.theme.small;
+        let top = self.layout.bar_h + 1;
+        let product_top = self.relay_product_baseline() - i32::from(small.ascent) - 1;
         Rectangle::new(
-            Point::new(l.sidebar_x, l.bar_h + 1),
-            Size::new((WIDTH - l.sidebar_x).max(0) as u32, (l.hist_top - l.bar_h - 1).max(0) as u32),
+            Point::new(1, top),
+            Size::new((self.relay_rule_x() - 2).max(0) as u32, (product_top - top).max(0) as u32),
         )
     }
 
-    /// The relay screen (owner, 2026-11-08): the bar `RELAY` and the
-    /// battery, the key map dim (the pad's keys are not in the report),
-    /// the live view where the sidebar was, the product and the rate on
-    /// the bottom line. Returns false if a part does not fit.
+    /// The live view's layout on the relay screen.
+    pub fn relay_live_layout(&self, count: u8) -> LiveLayout {
+        layout_with(self.relay_area(), count, RELAY_MAX_D)
+    }
+
+    /// The relay screen (owner, 2026-11-09): the bar `RELAY`; the live
+    /// view in the main part and the product under it; the status column
+    /// on the right with the link (`Live` or `Wait`), the battery and the
+    /// report rate. No key map. Returns false if a part does not fit.
     pub fn draw_relay<D: Canvas>(&self, target: &mut D, view: &RelayView) -> Result<bool, D::Error> {
         let l = &self.layout;
         target.clear(BinaryColor::Off)?;
         let title = Title::new(Some(&PAD_LINK_BAR), RELAY, view.unsaved);
         draw_bar_lead(target, &self.theme, (l.bar_h, l.bar_baseline), title)?;
-        if let Some(cells) = view.battery {
-            let color = if self.theme.inverted_bar { BinaryColor::Off } else { BinaryColor::On };
-            draw_battery_on_caps(target, self.theme.bar, cells, WIDTH - 2 - BATTERY_W, l.bar_baseline, color)?;
-        }
-        // The keys, released, then every other pixel cleared: a dotted
-        // outline. The keys keep a gap, so a key's box holds only it.
-        let set = l.shapes.set();
-        for (i, k) in self.model.keys.iter().enumerate().take(crate::MAX_KEYS).filter(|&(i, _)| l.drawn >> i & 1 == 1) {
-            let look = KeyLook::of(set, &l.pills, i, k);
-            let c = l.centres[i];
-            look.draw(target, c, KeyState { pressed: false, turbo: false })?;
-            let (rx, ry) = look.reach();
-            let dots = (-ry..=ry)
-                .flat_map(|y| (-rx..=rx).map(move |x| (x, y)))
-                .filter(|&(x, y)| (c.x + x + c.y + y) % 2 == 0)
-                .map(|(x, y)| Pixel(c + Point::new(x, y), BinaryColor::Off));
-            target.draw_iter(dots)?;
-        }
-        let live_fits = draw_live(target, self.relay_area(), view.count, view.live.as_ref())?;
-        // The bottom line: the rule, the product left, the rate right.
-        hline(target, 0, WIDTH - 1, l.hist_top, BinaryColor::On)?;
+        let live_fits = draw_live_in(target, &self.relay_live_layout(view.count), view.count, view.live.as_ref())?;
+        // The product, under the live view, cut to the main part.
         let small = self.theme.small;
-        let rate_w = small.width(view.rate);
         let product = if view.product.is_empty() { NO_PRODUCT } else { view.product };
-        let room = WIDTH - 2 - rate_w - 4;
-        let shown = cut_to(small, product, room);
-        small.draw(target, shown, Point::new(1, l.hist_baseline), BinaryColor::On)?;
-        small.draw(target, view.rate, Point::new(WIDTH - 1 - rate_w, l.hist_baseline), BinaryColor::On)?;
-        let bar_fits = self.theme.bar.width(RELAY) + 2 * PAD_LINK_BAR.max_w() + BATTERY_W + 12 <= WIDTH;
-        Ok(live_fits && bar_fits && l.hist_baseline < HEIGHT)
+        let shown = cut_to(small, product, self.relay_rule_x() - 2);
+        small.draw(target, shown, Point::new(1, self.relay_product_baseline()), BinaryColor::On)?;
+        let status_fits = self.draw_relay_status(target, view)?;
+        let bar_fits = self.theme.bar.width(RELAY) + 2 * PAD_LINK_BAR.max_w() + 8 <= WIDTH;
+        Ok(live_fits && status_fits && bar_fits)
+    }
+
+    /// The status column: its rule, then three rows spread over its
+    /// height: the link, the battery, the rate. Returns false if a row
+    /// does not fit.
+    fn draw_relay_status<D: Canvas>(&self, target: &mut D, view: &RelayView) -> Result<bool, D::Error> {
+        let rule = self.relay_rule_x();
+        let top = self.layout.bar_h + 1;
+        let h = HEIGHT - top;
+        Rectangle::new(Point::new(rule, top), Size::new(1, h.max(0) as u32))
+            .into_styled(PrimitiveStyle::with_fill(BinaryColor::On))
+            .draw(target)?;
+        let font = self.relay_status_font();
+        let cap = font.cap_height();
+        let pitch = h / 3;
+        let left = rule + 1;
+        // Row `i`'s baseline: the capitals centred in the row.
+        let baseline = |i: i32| top + i * pitch + (pitch + cap) / 2;
+        let centred = |text: &str| left + (STATUS_W - font.width(text)).max(0) / 2;
+        let link = if view.live.is_some() { LINK_LIVE } else { LINK_WAIT };
+        font.draw(target, link, Point::new(centred(link), baseline(0)), BinaryColor::On)?;
+        match view.battery {
+            Some(cells) => {
+                let x = left + (STATUS_W - BATTERY_W) / 2;
+                draw_battery_on_caps(target, font, cells, x, baseline(1), BinaryColor::On)?;
+            }
+            None => {
+                font.draw(target, NO_BATTERY, Point::new(centred(NO_BATTERY), baseline(1)), BinaryColor::On)?;
+            }
+        }
+        let rate = cut_to(font, view.rate, STATUS_W - 2);
+        font.draw(target, rate, Point::new(centred(rate), baseline(2)), BinaryColor::On)?;
+        let line = i32::from(font.ascent) + i32::from(font.descent);
+        Ok(pitch >= line && baseline(2) + i32::from(font.descent) < HEIGHT)
     }
 }
 

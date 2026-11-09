@@ -138,37 +138,66 @@ fn the_mark_fits_the_last_sidebar_row() {
     }
 }
 
-/// The relay screen fits in every theme, bar and sidebar style: the live
-/// view in the sidebar's place with circles of at least 9 px, the dotted
-/// keys left of it, the bottom line with a long product cut.
+/// The relay screen fits in every theme, bar and sidebar style (owner,
+/// 2026-11-09): the live view in the main part with circles of at least
+/// 15 px, the product under it, the status column on the right. No key
+/// map: under the bar, every lit pixel is the live view's, the product
+/// line's, or the column's.
 #[test]
 fn the_relay_screen_fits_in_every_theme() {
     let live = Live { sticks: [127, -128, -128, 127], buttons: 0b10_1010_1010_1010_1010, gyro: 255 };
     for s in screens() {
         let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
-        for (product, battery, live) in [
-            ("Pro Controller", Some(4), Some(live)),
-            ("", None, None),
-            ("8BitDo Ultimate 2 Wireless Controller", Some(0), Some(Live::default())),
+        for (product, battery, live, rate) in [
+            ("Pro Controller", Some(4), Some(live), "125/s"),
+            ("", None, None, "0/s"),
+            ("8BitDo Ultimate 2 Wireless Controller", Some(0), Some(Live::default()), "999/s"),
         ] {
-            let v = RelayView { product, battery, rate: "125/s", live, count: COUNT, unsaved: true };
+            let v = RelayView { product, battery, rate, live, count: COUNT, unsaved: true };
             let mut fb = FrameBuffer::new();
             assert!(s.draw_relay(&mut fb, &v).unwrap(), "{who:?} {product}");
-            let layout = live_layout(s.relay_area(), COUNT);
-            assert!(layout.fits && layout.d >= MIN_D, "{who:?}: {layout:?}");
-            // The view stays in its area.
+            let layout = s.relay_live_layout(COUNT);
+            assert!(layout.fits && layout.d >= 15, "{who:?}: {layout:?}");
             let a = s.relay_area();
-            assert!(
-                layout.left.x >= a.top_left.x && layout.gyro.bottom_right().unwrap().y < s.layout.hist_top,
-                "{who:?}"
-            );
-            // No key is filled: every key pixel of the map is dotted.
+            let rule = s.relay_rule_x();
+            assert!(a.top_left.x + a.size.width as i32 <= rule, "{who:?}: the area overlaps the column");
+            assert!(layout.gyro.bottom_right().unwrap().y < a.top_left.y + a.size.height as i32, "{who:?}");
+            // Every lit pixel under the bar has its place.
+            let product_top = s.relay_product_baseline() - i32::from(s.theme.small.ascent);
             for (x, y) in lit(&fb) {
-                if x < s.layout.sidebar_x - 1 && y > s.layout.bar_h && y < s.layout.hist_top {
-                    assert!(!(fb.get(x + 1, y) && fb.get(x, y + 1)), "{who:?}: a solid key at {x},{y}");
+                if y <= s.layout.bar_h {
+                    continue;
                 }
+                let in_area = a.contains(Point::new(x, y));
+                let in_product = y >= product_top && x < rule;
+                let in_column = x >= rule;
+                assert!(in_area || in_product || in_column, "{who:?}: a pixel at {x},{y} out of every part");
+            }
+            // The column's text fits it.
+            let f = s.relay_status_font();
+            for t in [LINK_LIVE, LINK_WAIT, "999/s"] {
+                assert!(f.width(t) <= STATUS_W - 2, "{who:?}: {t}");
             }
         }
+    }
+}
+
+/// The status column's link word follows the fresh report, and its rate
+/// row shows the rate: the column differs between a live and a waiting
+/// view, and the main part keeps no key map in either.
+#[test]
+fn the_status_column_follows_the_link() {
+    for s in screens() {
+        let wait = RelayView { product: "", battery: None, rate: "0/s", live: None, count: COUNT, unsaved: false };
+        let live = RelayView { rate: "83/s", live: Some(Live::default()), battery: Some(4), ..wait };
+        let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+        s.draw_relay(&mut a, &wait).unwrap();
+        s.draw_relay(&mut b, &live).unwrap();
+        let rule = s.relay_rule_x();
+        let column = |fb: &FrameBuffer| lit(fb).into_iter().filter(|&(x, y)| x > rule && y > s.layout.bar_h).count();
+        assert!(column(&a) > 0 && column(&b) > 0, "{}", s.theme.id);
+        let differs = (s.layout.bar_h + 1..HEIGHT).any(|y| (rule + 1..WIDTH).any(|x| a.get(x, y) != b.get(x, y)));
+        assert!(differs, "{}: the column does not change", s.theme.id);
     }
 }
 
