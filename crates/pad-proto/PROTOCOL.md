@@ -621,7 +621,7 @@ The host port's attach trace (2026-11-09): the first steps of the
 attaches since the boot, with the cause of each failed try. It is for a
 warm attach: a device that stayed on the port through the pad's restart.
 The log of `HostPortReply` keeps the last events; the trace keeps the
-first [`MAX_TRACE_STEPS`](src/host_trace.rs) (8) and then counts the
+first `MAX_TRACE_STEPS` (8) and then counts the
 others. It is here because `HostPortReply` is near the frame's limit.
 
 | Index | Field | Type | Meaning |

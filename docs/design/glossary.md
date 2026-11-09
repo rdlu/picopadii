@@ -78,8 +78,13 @@ weight: 11
 | relay screen | The OLED page in place of the main screen while the controller relay runs: the bar `RELAY`, the live view and the product in the main part, and the status column (§6.8.9). No key map since 2026-11-09. |
 | status column | The relay screen's narrow column on the right: the link (`Live` or `Wait`), the battery and the report rate (§6.8.9). |
 | warm attach | A device on the host port that was there at the driver's first line sample after the boot: it kept its power through the pad's restart. Its attach starts with a resume before the reset (§10.3.3). |
+| attach trace | The host port's record of the early boot: the first line sample, the resumes, and up to 8 steps (attach, failed read, enumerated, detach, old-address probe) with their times and the fault of each failed control transfer. `HostSwitchReply` field 28; `padctl host` shows it (§10.3.3). |
+| side-set | Bits of a PIO instruction that drive pins in the same cycle as the instruction. It takes priority over a `set pins` to the same pin (RP2040 datasheet §3.5.1; §10.3.3). |
+| old-address probe | One device-descriptor read at address 1 after a warm attach's first read gets no answer at address 0: it shows whether the device kept the address of the last boot (§10.3.3). |
 | cut transfer | An I2C write to the OLED that stopped before its end, with no STOP: a timeout dropped it. The screen task aborts it and sends every page again (§6.8.6). |
-| live view | Two stick circles with a dot each, a row of button marks and a gyro bar: the added controller's last full report. On the relay screen and the menu's Test page (§6.8.9). |
+| live view | The added controller drawn in its layout: the shoulders, the D-pad and face-button diamonds, two stick circles with a dot each, the small buttons and the gyro bar, from its last full report. On the relay screen and the menu's Test page (§6.8.9). |
+| pad shape | Where the live view puts the D-pad and the left stick: `Symmetric` (the D-pad top left, both sticks lower in the middle: the 8BitDo Pro 3) or `Offset` (the left stick top left, the D-pad lower: the Pro Controller). The firmware uses `Symmetric` (§6.8.9). |
+| peak hold | The gyro bar shows the largest rate since the last view, or its last level less a tenth, whichever is larger: a short peak stays visible for up to 0.5 s (§6.8.9). |
 | buzz | A short rumble (300 ms) of the added controller that the menu's Controller Test page sends when you press A (§6.8.9). |
 | listen time | The first 1 s after the enumeration of a `057e:2009` device: the Switch host sends nothing and waits for an unprompted `81 01` (§10.3.2). |
 | placeholder | The `057e:2009` device that the 8BitDo USB Adapter 2 shows while no controller is linked. It sends an unprompted `81 01` and detaches after about 0.6 s. The Switch host sends it nothing (§10.3.2). |

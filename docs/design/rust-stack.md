@@ -119,9 +119,10 @@ file and the line in the crash record. `[patch.crates-io]` in
 1.28, or `embedded-graphics` takes `az` 1.3.
 
 Since step 2 (2026-11-07) the vendored copy also has a source patch
-(`src/bus.rs`, `src/embassy.rs`, each change marked "picopadii
-patch"): the frame clock, the staged control transfers and the reset
-without the bus lock (below). So a new release does not replace it
+(`src/bus.rs`, `src/embassy.rs`, `src/tx_driver.rs`, each change marked
+"picopadii patch"; the new files `src/line.rs` and `src/fault.rs`): the
+frame clock, the staged control transfers, the reset without the bus
+lock, the warm attach's resume and the fault record (below). So a new release does not replace it
 until these changes are upstream; send them as a pull request after the
 owner's OK.
 
@@ -895,6 +896,67 @@ enumerated at once.
   measurement: the line during the restart (a logic analyser on D+ and
   D-), or a capture of a PC's warm reboot with the receiver plugged
   in. The last way is a hardware change: a 5 V switch on a free GPIO.
+
+**The resume drove SE0, not K (found 2026-11-09, after the relay fixes
+round).** The round still gave 4 failed enumerations after each
+restart, the last error a timeout, and the first `310b` at about 9 s
+(a power-up: under 1 s).
+
+- **The cause** (from the datasheet and the code; how sure: high that
+  the old resume drove SE0, not known whether a true K ends the 8 s).
+  The TX program has `.side_set 2` with no enable bit, so bits 12:11 of
+  each instruction are its side-set, also of an instruction that the
+  CPU runs with `exec`. "If side-set and an OUT or SET write to the same
+  pin simultaneously, the side-set data is used" (RP2040 datasheet
+  §3.5.1; the RP2350's PIO is the same). The resume ran `set pins,
+  K` (`0xE001`/`0xE002`) with side-set 0: the pins went to SE0, not K.
+  So the "resume" was a reset of 25 ms in front of the usual reset, and
+  the device saw no resume.
+- **The fix.** The pins are still inputs when the resume starts: `set
+  pins, K side K`, then `set pindirs, 0b11 side K`. Both write K, so the
+  first driven state is K. The end (`set pins, 0 side 0`) was correct.
+  The encodings are in `src/line.rs` (pure); a host test models the
+  priority of side-set and checks that the old words drove SE0 and the
+  new ones drive K, at both speeds.
+- **Other causes, and why the fix does not take them** (USB 2.0):
+  - The reset recovery: 50 ms after the reset (T_RSTRCY ≥ 10 ms,
+    §7.1.7.5), and each retry is a full reset. Not short.
+  - A device that kept its old address: possible if it did not see the
+    reset as a reset (§9.1.2: the default state after a reset). The
+    trace tests it (below).
+  - A long SE0 as a "disconnect": a device cannot see a disconnect on a
+    powered bus; SE0 over 2.5 µs is a reset (§7.1.7.5). Not a cause.
+  - The hub's part (§11.10): the S16 has no hub; the port is the root.
+  - The receiver's own timer: it drops its radio link and changes its
+    identity about 8 s after it loses the host. Possible, and not ours
+    to change. If the true K does not help, this is the likely cause.
+- **The attach trace** (`HostSwitchReply` field 28, `padctl host` shows
+  it). The log keeps only the last 8 events and the early boot fills
+  it, so the trace keeps its own record from the boot:
+  - the first line sample (`Empty`, `Full`, `Low`) and the empty samples
+    before the first attach;
+  - the resumes (`warm_resumes()`);
+  - each step, with its time from the boot: an attach (warm or not), a
+    failed first read or enumeration with its try's time, the
+    enumerated device (its `idProduct`), a detach, the old-address
+    probe;
+  - for a failed control transfer, the patched driver's fault record
+    (`src/fault.rs`): the address, the request, the descriptor type, the
+    stage (setup, data or status), the answer (no answer, NAK, STALL, a
+    bad PID with its byte, a bad CRC, a wrong toggle, an overflow) and
+    the SETUPs that the transfer sent.
+  - At most 8 steps; the steps after them only count (`dropped`). The
+    largest reply is 496 bytes of 504.
+- **The old-address probe.** When a warm attach's first read at
+  address 0 gets no answer at its SETUP, the host task reads the device
+  descriptor once at address 1 (the address that the last boot gave),
+  with a 50 ms timeout. An answer at address 1: the device did not take
+  the reset. NAKs at 0: the device is there and busy. No answer at
+  either: its USB is off; then the next step is the capture of D+ and
+  D-.
+- **Cost.** Host-port build: +5.8 KB of flash, +80 bytes of RAM
+  (against `75f96d9`). Nothing new on core 0's input path: the trace is
+  in the host task (core 1), behind a critical section.
 
 **The record.** `HostSwitchReply` field 27 (`HostRelay`): the setting,
 active, fresh, the age of the last report, the copies, the neutral

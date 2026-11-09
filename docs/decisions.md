@@ -20,6 +20,35 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The warm attach's resume drives K; an attach trace shows each
+  failed try** (after the relay fixes round). The resume of the relay
+  fixes drove SE0, not K: the TX program's side-set wins over `set
+  pins` (RP2040 datasheet §3.5.1). Now the resume writes K with both
+  the side-set and the `set`. The pad also keeps an attach trace from
+  the boot (`HostSwitchReply` field 28, `padctl host`), with each
+  failed control transfer's request, stage and answer, and probes
+  address 1 once when a warm attach gets no answer. No padctl or config
+  knob. How sure: high that the old resume was not a resume; not known
+  whether a true resume removes the 8 s (the receiver can have its own
+  timer). ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
+- **The gyro bar shows the rate's size, full at 360 dps, with a peak
+  hold** (owner: "the gyro bar moves only a little, even at a hard
+  shake"). The length of the gyro vector, not the sum of the axes /
+  128 (full at about 2300 dps). The scale is hid-nintendo's 14.247
+  LSB/dps; the Pro 3's calibration (`0x3be7`) agrees within 0.1 %. 360
+  dps puts a calm turn at a quarter to a half and fills at a hard
+  shake; the peak hold falls from full to empty in 0.5 s, so a short
+  shake shows. ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16))
+- **The live view draws the controller's real layout** (owner: "the
+  button marks should follow the pad's real layout"): the D-pad and
+  the face buttons (X top, A right, B bottom, Y left) as diamonds, the
+  sticks, the shoulders at the top corners, the small buttons in the
+  middle. pad-screen has two shapes, `Symmetric` and `Offset`. **The
+  firmware uses `Symmetric`, the owner's Pro 3, for every
+  controller:** no reliable mark tells the controllers apart (the Pro
+  3 and the Ultimate share the receiver, `057e:2009`, the strings, the
+  type, the firmware and the MAC prefix). Not taken: the row of 18
+  marks. ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16))
 - **The relay screen has no key map** (owner, after the relay round:
   "we dont need the s16 button map, just use the main part to show the
   relayed pad with some of the status on the right"). The main part

@@ -1236,14 +1236,9 @@ menu.
 - The bar: the gamepad-with-a-link icon and `RELAY`, as the main
   screen's bar (both bar styles).
 - No key map: the S16's keys are not in the report.
-- The main part, left of the status column: the live view, as large as
-  it fits (circles of up to 31 px; at least 15 px in every theme): two
-  circles with a dot for each stick, a row of 18 button marks (a
-  pressed one is 2 × 2 px, a released one 1 px), and a gyro bar that
-  fills with the gyro's size. The marks are in the hands' order: ZL, L,
-  minus, the D-pad, the left stick's click, capture, then home, the
-  right stick's click, plus, Y, X, B, A, R, ZR. Under it, the product
-  (cut to fit; "Controller" before it is read).
+- The main part, left of the status column: the live view (below),
+  as large as it fits. Under it, the product (cut to fit; "Controller"
+  before it is read).
 - The status column on the right, 27 px wide after a rule, three rows:
   the link (`Live` while a fresh report comes, else `Wait`), the
   battery (four cells, `-` when not known), and the report rate. Its
@@ -1256,7 +1251,61 @@ A test checks every theme, both bars, both sidebar styles and three
 models: each part fits, and every lit pixel under the bar is in the
 live view's area, the product line or the column.
 
-![The relay screen in each theme (2026-11-09): live, the other bar with a long product, before the first report](screen-images/overview-relay.png)
+**The live view** (owner, 2026-11-09: "the button marks should follow
+the pad's real layout"). The relay screen and the Test page draw it
+(pad-screen's `host::live`). It draws the controller in its layout:
+
+- **Four places** of one size (odd, 11 to 25 px; at least 15 px on
+  the relay screen and the Test page in every theme): two at the top,
+  at the outer sides, and two lower (by half a place) near the middle.
+- **The shape** (`PadShape`) puts the parts in the places:
+
+  | Shape | Top left | Top right | Lower left | Lower right |
+  |---|---|---|---|---|
+  | `Symmetric` (the 8BitDo Pro 3, a PlayStation layout) | D-pad | face buttons | left stick | right stick |
+  | `Offset` (the Nintendo Pro Controller) | left stick | face buttons | D-pad | right stick |
+
+- **The D-pad and the face buttons** are diamonds of four square
+  buttons (2 to 5 px). The face buttons are Nintendo's: X at the top,
+  A at the right, B at the bottom, Y at the left.
+- **The sticks**: a circle with a dot (a plus of 5 px) at the stick's
+  position, kept inside the ring. A pressed stick has a ring of 2 px.
+- **The shoulders**: bars of 3 px over the top places, ZL over L at the
+  left, R over ZR at the right.
+- **The middle**: the gyro bar at the top, between the shoulders; under
+  it −, + and Capture, Home as small squares (3 px), in two rows when
+  they fit above the lower places, else in one row.
+- A pressed button is filled; a released one is its frame (or one
+  pixel when it is under 3 px).
+- **The firmware draws every controller as `Symmetric`.** The pad
+  cannot tell the controllers apart: in Switch mode the Pro 3, the
+  Ultimate (an `Offset` layout) and a Pro Controller are all
+  `057e:2009`, type 3, with the same strings; the Pro 3 and the Ultimate
+  share the receiver and 8BitDo's MAC prefix. The owner's controller is
+  the Pro 3 (decisions 2026-11-09).
+
+**The gyro bar** (owner, 2026-11-09: "the gyro bar moves only a little,
+even at a hard shake"). It shows the size of the angular rate: the
+length of the gyro vector of each IMU sample, not the sum of the axes.
+
+- **The scale: full at 360 dps** (one turn a second), linear under it.
+  A calm turn of the hand is about 50 to 150 dps, so it fills a quarter
+  to a half; a hard shake fills it. The raw scale is hid-nintendo's
+  14.247 LSB/dps (the IMU at ±2000 dps), so full is 5128 LSB. The Pro
+  3's factory calibration (sensitivity `0x3be7`, origin −12, 0, −1)
+  changes the scale by under 0.1 %, and the noise at rest (a few LSB)
+  shows as 0.
+- **A peak hold.** Each view (50 ms) shows the largest rate of the
+  reports since the last view (three IMU samples in each report), or
+  the last level less a tenth, whichever is larger. A full bar falls to
+  empty in 0.5 s, so a short peak stays visible.
+- The old bar was the sum of the axes / 128, full at about 2300 dps for
+  a turn on one axis; a hard shake filled a fifth of it.
+
+The scale is the firmware's (`pad-rp/src/host_view.rs`); pad-screen
+draws the level (0 to 255) that it gets.
+
+![The relay screen in each theme (2026-11-09): live in the Pro 3's shape; the other bar with the Pro Controller's shape and a long product; before the first report](screen-images/overview-relay.png)
 
 **The Controller entry** is after Rumble, with the same icon. It is a
 submenu in the Maintenance style, with three lines:

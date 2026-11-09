@@ -193,7 +193,8 @@ as the owner accepted them (2026-11-08).
 | `HostView` with the firmware and the live input | Built (`pad-rp/src/host_view.rs`) |
 | The images | `overview-host-mark.png`, `overview-relay.png`, `overview-controller.png` |
 | The round | To do: [the Controller screen round](m6-rounds.md#the-controller-screen-round-to-do) |
-| The relay fixes (2026-11-09, after the relay round): the warm attach's resume (finding 1), the OLED's abort of a cut transfer and the screen's pace (finding 2), the new relay screen (finding 3) | Built; host tests (`oled_flush.rs`, pad-screen's relay tests). Round: [the relay fixes round](m6-rounds.md#the-relay-fixes-round-to-do) |
+| The relay fixes (2026-11-09, after the relay round): the warm attach's resume (finding 1), the OLED's abort of a cut transfer and the screen's pace (finding 2), the new relay screen (finding 3) | Built; host tests (`oled_flush.rs`, pad-screen's relay tests). Round: [the relay fixes round](m6-rounds.md#the-relay-fixes-round-done-2026-11-09) |
+| The relay improvements (2026-11-09, after the relay fixes round): the resume drives K and the attach trace (finding 1), the gyro bar at 360 dps with a peak hold and the live view in the controller's layout (finding 3) | Built; host tests (`pio_line.rs`, `host_trace.rs`, the gyro tests in `controller.rs`, pad-screen's live view tests). Round: [the relay improvements round](m6-rounds.md#the-relay-improvements-round-to-do) |
 
 [§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)
 has the design. A pad-screen API change: gamepadii must know it.

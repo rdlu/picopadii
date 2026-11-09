@@ -1125,3 +1125,63 @@ Findings:
 2. **The OLED garbage is gone** (F5, F6).
 3. **The relay screen, owner's requests:** a gyro bar scale that shows a
    normal movement; button marks in the pad's real layout.
+   Done in the next round's build: see "The relay improvements round".
+
+## The relay improvements round (to do)
+
+What it tests: the changes after the relay fixes round (2026-11-09):
+
+1. The warm attach's resume, which now drives K (it drove SE0), and the
+   attach trace that shows each failed try
+   ([§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08),
+   "The resume drove SE0, not K").
+2. The gyro bar: the rate's size, full at 360 dps, with a peak hold
+   ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16),
+   "The gyro bar").
+3. The live view in the controller's layout: the Pro 3's shape
+   ([§6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16),
+   "The live view").
+
+**Writes need the owner's OK.** G2 and G5 change `added` in RAM only
+(`--no-save`). No step saves.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before G1.
+- The 8BitDo Pro 3 receiver with the Pro 3. **Leave the Pro 3 on
+  through every restart**: do not turn it off and on.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| G1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same, with `added: off`. |
+| G2 | **The warm restart, the Pro 3 left on.** The receiver plugged in, the Pro 3 on, `streaming`. `mise run pad:set --no-save added=relay`. Do not touch the Pro 3. Watch for 30 s. Then `mise run pad:host` (keep the whole output). | The pad restarts as a Pro Controller. The trace shows `first sample: full`, `1 resumes` and `attach (warm: a resume first)`. Best: `enumerated` at the first try, under 2 s. Write down each trace line, the time to `streaming`, and whether the Pro 3 linked again by itself. |
+| G3 | **The gyro bar.** In the relay, on the relay screen: (a) put the Pro 3 on the table for 5 s; (b) turn it slowly, as to aim (about a quarter turn a second); (c) shake it hard. | (a) The bar is empty, or at most one pixel that flickers. (b) The bar is a quarter to a half full and follows the turn. (c) The bar fills, and falls to empty in about 0.5 s after the shake. |
+| G4 | **The layout against the real Pro 3.** Press each button once and hold it for 1 s: the D-pad's four, X, A, B, Y, L, ZL, R, ZR, −, +, Capture, Home, both stick clicks. Move each stick to its four sides. Then the menu's Controller, Test page: the same. | Each mark is where its button is on the Pro 3: the D-pad top left, the face buttons top right (X top, A right, B bottom, Y left), the sticks lower in the middle, ZL over L and R over ZR at the top corners, −/+ and Capture/Home in the middle. A pressed button fills; a stick click thickens its ring. The stick's dot goes the way of the stick. |
+| G5 | **The warm restart out of the relay, the Pro 3 left on.** `mise run pad:set --no-save added=off`. Watch for 30 s. `mise run pad:host`. | As G2: the trace with the resume. Write down each trace line. |
+| G6 | Unplug the receiver. `mise run pad:crash`. Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`, `mise run pad:get`. | No crash record. The settings are the same as at G1. |
+
+### When it fails: what to read
+
+- G2, G5 with failed tries: the trace lines of `mise run pad:host`.
+  - `0 resumes` or `attach (warm` missing: the boot did not see the
+    device on the line (read `first sample`).
+  - `first-read …: timeout; … address 0, setup stage, no-answer` and
+    `old-address: it answered`: the device kept its address through the
+    reset.
+    The fix is in the reset, not in the resume.
+  - `… nak` at address 0: the device is there and busy; it answers
+    later.
+  - `no-answer` at address 0 and `old-address: timeout`: the device's
+    USB is off. If the resume does not help, the cause is likely the
+    receiver's own timer; the next step is a logic analyser on D+ and
+    D- through the restart.
+  - Write down the time of each failed try and of `enumerated 310b`.
+- G3 with a bar that does not move or is always full: the gyro scale.
+  Write down the level at each of (a), (b), (c).
+- G4: write down each mark in the wrong place.
+- A reset: `mise run pad:crash`.
