@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The PIO times the resume's EOP** (the carried session round, C2:
+  the receiver lost its address in the restart; an audit with no logic
+  analyser). The old end drove SE0 and J with two `exec` writes from the
+  flash, with an XIP cache line of its own between them: the SE0 was
+  about 4 to 7 µs, over the 2.5 µs that a device may take as a reset
+  (USB 2.0 §7.1.7.5). Now the TX state machine runs its EOP slot at the
+  low-speed clock: SE0 for 8 cycles, 1.333 µs (T_LEOPT 1.25 to 1.5 µs),
+  then J, with no CPU step between them. The steps are in RAM with this
+  core's interrupts off for about 2 µs, and no spinlock (core 0 does not
+  wait). Not taken: a CPU loop timed by cycles in RAM (bus contention
+  can stretch it; the PIO cannot be late). Two hardenings: a warm attach
+  gets no SOF before its resume, and `set_speed` releases the pins
+  before `set_config`'s `jmp` with side-set 0. The audit found no other
+  SE0: the watchdog reset, the bootrom, boot2 and the init leave the
+  pins inputs with J from the device's pull-up. If the second try still
+  fails, the next step is a logic analyser, or a new USB identity with
+  no restart (a design note, not built). How sure: medium-high.
+  ([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09))
 - **The relay's restart carries the host port's USB session: no reset,
   no enumeration** (owner: "go with the no reset approach"; the session
   end round: a USB reset in a Switch session is the trigger of the

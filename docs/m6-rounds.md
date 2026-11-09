@@ -1414,3 +1414,60 @@ the PIO (an SE0 of 2.5 µs or more is a reset, USB 2.0 §7.1.7.5); the
 resume's end (the low-speed EOP must stay short); the receiver's own
 reaction to a long suspend. A logic analyser on D+/D- through the
 restart would settle it.
+
+## The carried session round, second try (to do)
+
+What it tests: the resume's EOP that the PIO times
+([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09),
+"The reset in the restart"). The audit after C2 found that the old EOP
+held SE0 for about 4 to 7 µs, which a device may take as a reset. Now
+the SE0 is 1.33 µs. The goal is the goal of the first try: the relay
+runs about 0.5 s after the restart, with no 8 s of NAKs and no new
+handshake.
+
+**Writes need the owner's OK.** As in the first try: C2 to C6 change
+`added` in RAM only (`--no-save`); C7 saves `added=relay` (owner's OK),
+and C8 sets it back.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before C1.
+- The 8BitDo Pro 3 receiver with the Pro 3. **Leave the Pro 3 on
+  through every restart**: do not turn it off and on.
+- Two terminals: one runs `mise run pad:host-watch`, the other runs the
+  commands.
+
+**For each restart, write down** what the first try asks: each trace
+line with its time, `in_toggle_drops`, and the time from the `set` to
+`streaming`.
+
+### Steps
+
+The steps of [the first try](#the-carried-session-round-stopped-2026-11-09),
+in this order: C1, then C2 and C3 (three times each, in turn), then C4
+to C8. The expected results are the same.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| C1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same, with `added: off`. |
+| C2 | Relay on (`--no-save`), the receiver streaming. Watch for 20 s; `mise run pad:host`. | `carry-saved 2009 on address 1`, `attach (warm: a resume first)`, `adopted 2009 on address 1`, `first-report`. No `first-read`, no `enumerated`. |
+| C3 | Relay off (`--no-save`). Watch for 20 s; `mise run pad:host`. | As C2. |
+| C4–C8 | As in the first try. | As in the first try. |
+
+### When it fails: what to read
+
+- `adopt-failed (check): … address 1, setup stage, no-answer`, as at
+  the first try: the EOP was not the cause, or not the only one. The
+  line's states that the code makes are now all checked
+  ([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09),
+  the audit's six moments). Stop the round. The next steps: a logic
+  analyser on D+ and D- through the restart, or the identity change with
+  no restart (the design note in §10.3.4).
+- `adopt-failed (check): … address 1, data stage, nak`, then `adopted`
+  on trial: the receiver kept its address, but is busy. Write down
+  whether `first-report` comes in 300 ms.
+- `adopted`, but no `first-report` and a new handshake: the receiver
+  kept the USB session, but not the Switch session. Write down whether
+  it streams after the handshake.
+- The rest: as in the first try.

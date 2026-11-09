@@ -105,6 +105,20 @@ pub(crate) fn pio_sm_exec_instr<PIO: UsbPioInstance, const SM: usize>(instr: u16
     PIO::REGS.sm(SM).instr().write(|w| w.set_instr(instr));
 }
 
+/// picopadii patch (2026-11-09): writes `SMx_CLKDIV` (the register value:
+/// 16.8 in bits 31:8), as `StateMachine::set_config` does.
+#[inline(always)]
+pub(crate) fn pio_sm_set_clkdiv<PIO: UsbPioInstance, const SM: usize>(value: u32) {
+    PIO::REGS.sm(SM).clkdiv().write_value(pac::pio::regs::SmClkdiv(value));
+}
+
+/// picopadii patch (2026-11-09): the address of the state machine's
+/// current instruction (`SMx_ADDR`).
+#[inline(always)]
+pub(crate) fn pio_sm_addr<PIO: UsbPioInstance, const SM: usize>() -> u8 {
+    PIO::REGS.sm(SM).addr().read().addr()
+}
+
 /// RAM-only replacement for `StateMachineTx::push`.
 #[inline(always)]
 pub(crate) fn pio_sm_push_tx<PIO: UsbPioInstance, const SM: usize>(value: u32) {

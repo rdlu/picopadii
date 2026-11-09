@@ -1174,6 +1174,148 @@ is gone from the build.
   answers at once after the resume, or NAKs as after the reset. The
   round ("The carried session round") shows it in the trace.
 
+**The reset in the restart (an audit, 2026-11-09, after the carried
+session round).** C2 failed: after the restart the receiver gave no
+answer on address 1, and on address 0 it NAKed the data stage as after a
+port reset. So it saw a reset (SE0 for more than 2.5 µs, USB 2.0
+§7.1.7.5) or a disconnect. No logic analyser was available. The audit
+reads the code, the binary and the datasheets, for each moment from the
+last SOF of the old boot to the check on the old address.
+
+1. **The old boot's last moments.** After the carry, no code drives the
+   pins: no `begin_reset`, no `release_bus`. The frame interrupt sends
+   SOFs until the watchdog reset. embassy-rp's `trigger_reset` sets the
+   PSM's WDSEL to all blocks but ROSC and XOSC. So the RESETS block
+   resets, and PIO0, IO_BANK0 and PADS_BANK0 go into reset together: the
+   output enable goes off, FUNCSEL goes to null, the pad pull-down comes
+   on (the reset values of the RP2040 datasheet). A SOF cut in the middle
+   ends in J from the device's 1.5 kΩ pull-up: a bad packet, not SE0. A
+   suspended device keeps its pull-up (USB 2.0 §7.1.7.6). The board's own
+   15 kΩ pull-downs are not known (the board file: not checked); with
+   them or with the internal ones (about 50 kΩ), D+ stays high. How sure:
+   high. Not a cause.
+2. **The bootrom and boot2.** The flash boot uses the QSPI bank only:
+   the QSPI pads and the SSI (`boot2_generic_03h.S` writes the SSI
+   registers only). GPIO 23 and 24 are in bank 0. How sure: high. Not a
+   cause.
+3. **The new boot's init.** embassy-rp's `clocks::init` resets all
+   blocks but the QSPI, the PLLs, USB and SYSCFG: IO_BANK0, PADS_BANK0
+   and PIO0 go to their reset state again (inputs, pull-down). The pins
+   stay inputs until the host task. `make_pio_pin` turns the pad's pulls
+   off for some instructions, then `Bus::new` turns the pull-down on
+   again. The TX `set_speed` runs `set_config`, whose `jmp` to the origin
+   has side-set 0, and starts the state machine at slot 0 (side-set 0):
+   the output levels are SE0, but the pins are inputs, so nothing drives
+   the line. Then `set pindirs, 0`. The RX state machines drive no pin.
+   The only write that makes the pins outputs before the resume is
+   `drive(K)`, after `set_pins(K)` (tested since 2026-11-09). How sure:
+   high (the code). Not a cause. A hardening: `set_speed` now releases
+   the pins first. A call with driven pins would hold SE0 until its last
+   instruction, through code from the flash.
+4. **The resume's end: the finding.** The EOP ran in
+   `TxDriver::end_resume`, from the flash, in an embassy-rp critical
+   section: the SE0 `exec`, a wait to the next tick of the 1 µs timer,
+   then the J `exec` (`release_reset`). In the binary of `588d96d`
+   (host-port, RP2040), the SE0 store is at `0x10018574`, the timer loop
+   at `0x10018578`, and the J store at `0x10018580`. The XIP cache has
+   8-byte lines. The lines at `0x10018578` and `0x10018580` hold code
+   that runs once in a boot, after 25 ms of K in which both cores run
+   other code: a miss is near certain. A miss with boot2 03h (the SSI at
+   132 / 4 = 33 MHz) takes 8 + 24 + 64 = 96 clocks, about 2.9 µs, and
+   more when core 0 has a miss in progress. So the SE0 was the timer's
+   up to 1 µs and one or two misses: about 4 to 7 µs. More than 2.5 µs
+   of SE0 may be a reset (USB 2.0 §7.1.7.5). Also, at its best (1 µs) it
+   was shorter than the 1.25 µs of a low-speed EOP that a source drives
+   (T_LEOPT, table 7-8). How sure: high that the SE0 was longer than
+   2.5 µs (the binary and the datasheet; not measured). Medium-high that
+   it is the cause: the receiver's reset threshold is not known, but the
+   result fits. At G1 of the relay improvements round the same long SE0
+   came, and the port reset came after it anyway, so nothing showed.
+5. **A SOF before the resume.** The attach marks the device attached;
+   the frame interrupt could send a SOF before the resume's K, while the
+   bus lock is free for some µs. A SOF is not a reset, but it wakes the
+   suspended device (any bus activity, §7.1.7.7) before its resume. How
+   sure: low that it matters. Now a warm attach gets no keep-alive until
+   the end of its resume.
+6. **The time between.** From the watchdog reset to the resume's K
+   (about 0.42 s), the pins are inputs with the pull-downs, and the
+   device's pull-up gives J. The device suspends after 3 ms of idle bus
+   (§7.1.7.6) and keeps its address and configuration (§9.1.1.6). No SE0
+   in this time. How sure: high.
+
+- **The fix: the PIO times the EOP** (`line::resume_end`, run by
+  `TxDriver::end_resume`). The steps: stop the TX state machine (the pins
+  keep K, driven), empty its FIFOs and restart it, set the low-speed
+  clock divider (6 MHz), `exec` a `jmp` to the EOP slot with the side-set
+  of K (the line stays K), start it. The state machine runs slot 0, `irq
+  0 side 0b00 [7]`: SE0 for 8 cycles, 1.333 µs at 6 MHz, 2 low-speed bit
+  times. Then slot 1, `out pc, 2 side J`, drives J and waits for a FIFO
+  word. The CPU waits until `SMx_ADDR` is 1 (at most 20 µs), then sets
+  the bus's divider again. No CPU step comes between SE0 and J, so a
+  flash fetch or an interrupt cannot make the SE0 longer. The function
+  is in RAM (`.data.ram_func`), with this core's interrupts off for about
+  2 µs and no spinlock: core 0 does not wait for it. The SE0 at 125 MHz
+  (divider 20.832) is 1333 ns ± 64 ns; at 132 MHz (22) and 150 MHz (25)
+  1333 ns. All are in T_LEOPT (1.25 to 1.5 µs) and below 2.5 µs.
+- **The tests** (`pad-rp/host-tests/tests/pio_line.rs`, a model from
+  the datasheet): each CPU step before the start keeps K; the PIO alone
+  drives SE0 for the EOP slot's 8 cycles, then J; no CPU write to the
+  pins after the start; the EOP's SE0 at 125, 132 and 150 MHz; the
+  dividers and the JMP encoding by hand.
+- **Not changed:** the resume's K start stays in the flash. A miss there
+  makes the K longer only (K for at least 20 ms, T_DRSMDN).
+- **Cost** (release, against `6db3493`): the RP2040 host-port build
+  548,156 bytes of flash (+220) and 122,188 bytes of RAM (+8: the two
+  dividers). The default build does not change.
+- **How sure: medium-high** that the second try adopts the session. If
+  it still fails with `setup stage, no-answer` on address 1, the cause
+  is not in the line's states that the code makes; then a logic analyser
+  on D+ and D- through the restart, or the identity change below.
+
+**If the reset cannot be avoided: a new identity with no restart (a
+design note, not built).** The restart exists because the USB device
+cannot change its identity in a boot. The other way: core 0 takes down
+the embassy-usb device and builds it again with the new identity. The
+pad's device pull-up goes off (the PC sees a detach), a pause of about
+100 ms follows, then the new device's pull-up comes on (the PC sees a new
+device, as at a replug). Core 1 does not restart, so the host task and
+its session on the host port never stop: no suspend, no resume, no
+carry.
+
+- **What assumes one identity in a boot now:**
+  - embassy-usb 0.6: `Builder` takes the descriptor and control buffers
+    from `StaticCell`s (`CONFIG_DESC`, `BOS_DESC`, `MSOS_DESC`,
+    `CONTROL_BUF`, `REQUESTS`); a `StaticCell` gives its value once.
+    `UsbDevice::run` never returns (`usb_task`).
+  - embassy-rp's USB driver: `Driver::new` takes the `USB` peripheral
+    for ever, and `Bus::disable` does nothing (`restart.rs`). The
+    pull-up off and a clean endpoint RAM need a reset of USBCTRL (the
+    RESETS block) and a driver that can be dropped: a patch to the
+    vendored embassy-rp.
+  - The class tasks own their endpoints and never end: `input_task`
+    (the IN endpoint, the pins and the ADC), `feedback_task`,
+    `link::vendor_in`/`vendor_out`, `switch2_pro::commands`. An embassy
+    task with a pool of one cannot be spawned again while it runs. They
+    must end on a signal and give their parts back, or run in one future
+    (a `select` with the device) that core 0 drops.
+  - The mode is set once (`mode::set_active`), with the identities' own
+    state: `switch_pro::init`, `switch2_pro::init`, the XSM3 responder.
+    The boot decides the mode (`relay::plug_in`, the boot keys, the
+    hand-off record); the relay's `back` mode goes through the hand-off
+    record.
+  - The wake and USB counters are "from power-on" (§5); a rebuild must
+    keep them or count the rebuild as a plug-in.
+- **What does not change:** the input pipeline, the config and its
+  storage (no hand-off record is needed: RAM keeps the profile and the
+  unsaved changes), core 1's tasks, the host port.
+- **Size: large.** Some hundred lines in `main.rs` (the device part
+  becomes a loop: build, run until a mode change, take down), the class
+  tasks (an end signal each), `mode.rs` and `relay.rs` (a mode change
+  without the hand-off), and a patch to embassy-rp's USB driver. A
+  hardware round for each mode (the PC, the Switch, a PS and an Xbox
+  must take the detach and the new device). The 1 ms input path stops
+  for the change (about 100 ms), as it does for a restart now.
+
 ### 10.4 Config transport
 
 - One framing for both transports, ours, in `pad-proto` (§8.2). On EP0

@@ -19,8 +19,9 @@ pub(crate) fn pio_clkdiv_for(target_hz: u32) -> FixedU32<U8> {
         "clk_sys must be at least the requested PIO state-machine clock"
     );
 
-    let bits = ((clk_sys_hz as u64) << 8) + (target_hz as u64 / 2);
-    let bits = bits / target_hz as u64;
+    // picopadii patch (2026-11-09): the arithmetic is in `line.rs` (pure,
+    // with host tests).
+    let bits = crate::line::clkdiv_bits(clk_sys_hz, target_hz);
     assert!(
         bits <= (65536u64 << 8),
         "PIO clock divider exceeds hardware range"

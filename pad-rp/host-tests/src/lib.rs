@@ -109,6 +109,26 @@ pub mod pio_usb {
     pub const fn k_levels(j_high_on_lower: bool) -> u8 {
         crate::line::k_levels(j_high_on_lower)
     }
+    /// The resume's end, timed by the PIO (`line.rs`, the carried
+    /// session's reset, 2026-11-09).
+    pub use crate::line::EndStep;
+    pub const EOP_ADDR: u8 = crate::line::EOP_ADDR;
+    pub const IDLE_ADDR: u8 = crate::line::IDLE_ADDR;
+    pub const EOP_CYCLES: u32 = crate::line::EOP_CYCLES;
+    pub const EOP_CLOCK_HZ: u32 = crate::line::EOP_CLOCK_HZ;
+    pub const EOP_WAIT_US: u32 = crate::line::EOP_WAIT_US;
+    pub const fn jmp(addr: u8, levels: u8) -> u16 {
+        crate::line::jmp(addr, levels)
+    }
+    pub const fn clkdiv_bits(clk_sys_hz: u32, target_hz: u32) -> u64 {
+        crate::line::clkdiv_bits(clk_sys_hz, target_hz)
+    }
+    pub const fn eop_ns(clk_sys_hz: u32, div_bits: u64) -> u64 {
+        crate::line::eop_ns(clk_sys_hz, div_bits)
+    }
+    pub const fn resume_end(k: u8) -> [EndStep; 7] {
+        crate::line::resume_end(k)
+    }
 
     /// The FIFO words of a token and its DATA packet in one stream, and
     /// their count.

@@ -87,6 +87,8 @@ weight: 11
 | adopt | To use a resumed device at its carried address, with the carried endpoints and data toggles, after a check of its device descriptor there (§10.3.4). |
 | data toggle | The DATA0 or DATA1 PID of a data packet, which changes after each ACKed transaction of an endpoint (USB 2.0 §8.6). The carried session keeps it (§10.3.4). |
 | side-set | Bits of a PIO instruction that drive pins in the same cycle as the instruction. It takes priority over a `set pins` to the same pin (RP2040 datasheet §3.5.1; §10.3.3). |
+| EOP | End of packet: SE0 for 2 bit times, then J (USB 2.0 §7.1.7.2). A low-speed EOP (about 1.33 µs of SE0) also ends a resume. SE0 for more than 2.5 µs may be a reset. On the host port the PIO times each EOP (§10.3.4). |
+| XIP cache miss | A fetch of code or data from the flash that is not in the RP2040's 16 KB cache. It reads an 8-byte line from the flash: about 3 µs with boot2 03h at 132 MHz. Code with a timing of µs runs from RAM (§10.3.4). |
 | old-address probe | One device-descriptor read at address 1 after a warm attach's first read gets no answer at address 0: it shows whether the device kept the address of the last boot (§10.3.3). |
 | cut transfer | An I2C write to the OLED that stopped before its end, with no STOP: a timeout dropped it. The screen task aborts it and sends every page again (§6.8.6). |
 | live view | The added controller drawn in its layout: the shoulders, the D-pad and face-button diamonds, two stick circles with a dot each, the small buttons and the gyro bar, from its last full report. On the relay screen and the menu's Test page (§6.8.9). |

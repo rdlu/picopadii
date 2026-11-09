@@ -574,6 +574,12 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
             self.set_speed(speed);
             self.attached = true;
             self.attached_once = true;
+            // picopadii patch (2026-11-09, the carried session's reset): a
+            // warm attach gets no keep-alive before its resume. A SOF would
+            // wake the suspended device before the resume's K.
+            if self.resume_first {
+                self.resetting = true;
+            }
 
             return Some(DeviceEvent::Connected(speed));
         }

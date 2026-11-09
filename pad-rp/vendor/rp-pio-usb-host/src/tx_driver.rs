@@ -1,6 +1,7 @@
 use crate::pio_instance::UsbPioInstance;
 use crate::tx_pio::{TX_START_INSTR_J_HIGH_ON_HIGHER, TX_START_INSTR_J_HIGH_ON_LOWER};
 use crate::tx_pio::{usb_tx_j_high_on_higher_program, usb_tx_j_high_on_lower_program};
+use crate::line::EndStep;
 use crate::{chip, ram};
 use embassy_rp::pio::{
     Common, Config, FifoJoin, LoadedProgram, Pin, ShiftConfig, ShiftDirection, StateMachine,
@@ -55,6 +56,12 @@ pub struct TxDriver<'a, PIO: UsbPioInstance> {
     /// picopadii patch (2026-11-09): idle J drives the lower GPIO high at the
     /// current speed (set by [`Self::set_speed`]); K is the other way.
     j_high_on_lower: bool,
+    /// picopadii patch (2026-11-09, the carried session's reset): the
+    /// `SMx_CLKDIV` value of the current speed, and of the resume's EOP
+    /// ([`crate::line::EOP_CLOCK_HZ`]). Set by [`Self::set_speed`].
+    bus_clkdiv: u32,
+    /// See [`Self::bus_clkdiv`].
+    eop_clkdiv: u32,
     /// The pin mask to wait for after transmitting
     ///
     /// This is used to check if the pins are released after transmitting a frame.
@@ -99,6 +106,8 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             tx_start_instr: TX_START_INSTR_J_HIGH_ON_LOWER,
             dp_is_lower,
             j_high_on_lower: dp_is_lower,
+            bus_clkdiv: 0,
+            eop_clkdiv: 0,
             tx_pin_mask,
         };
         this.set_speed(Speed::Full);
@@ -112,6 +121,14 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
     /// left enabled and parked with D+/D- released as inputs.
     pub fn set_speed(&mut self, speed: Speed) {
         self.tx_sm.set_enable(false);
+        // picopadii patch (2026-11-09): release the pins first. `set_config`
+        // below runs `jmp` to the origin with side-set 0: with the pins
+        // still driven, that is SE0 until the release at the end, through
+        // code from the flash. The callers release the pins already; this
+        // keeps it so.
+        unsafe {
+            self.tx_sm.exec_instr(SET_PINDIRS_IN);
+        }
 
         let j_high_on_lower = match speed {
             Speed::Low => !self.dp_is_lower,
@@ -137,6 +154,9 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
         } else {
             TX_CLOCK_HZ_FS
         });
+        // The register layout of `set_config` (16.8 in bits 31:8).
+        self.bus_clkdiv = self.txcfg.clock_divider.to_bits() << 8;
+        self.eop_clkdiv = crate::clock::pio_clkdiv_for(crate::line::EOP_CLOCK_HZ).to_bits() << 8;
         self.tx_sm.set_config(&self.txcfg);
         self.tx_sm.set_enable(true);
         unsafe {
@@ -173,22 +193,47 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
         }
     }
 
-    /// picopadii patch (2026-11-09): end resume K with a low-speed EOP (USB 2.0
-    /// §7.1.7.7): SE0 for about 1 µs (the receiver takes 670 ns or more as an
-    /// EOP, T_LEOPR; a device sees a reset only after 2.5 µs, T_DETRST),
-    /// then idle J, with the TX player enabled. No interrupt stretches it.
+    /// picopadii patch (2026-11-09): end resume K with a low-speed EOP (USB
+    /// 2.0 §7.1.7.7), then idle J; the TX player waits at its `out`.
+    ///
+    /// The second patch (2026-11-09, the carried session's reset): the PIO
+    /// times the SE0, not the CPU ([`crate::line::resume_end`]). The state
+    /// machine runs the EOP slot of its program at the low-speed clock: SE0
+    /// for 8 cycles, 1.33 µs, then J. The patch before drove SE0 and J with
+    /// two `exec` writes, with a wait on the timer between them, in code
+    /// from the flash. The J write was in an XIP cache line of its own,
+    /// which only this code uses: a miss there (about 3 µs with boot2 03h)
+    /// made the SE0 about 4 µs or more, over the 2.5 µs that a device may
+    /// take as a reset (USB 2.0 §7.1.7.5). In RAM, with this core's
+    /// interrupts off for about 2 µs: no flash fetch and no interrupt
+    /// between the steps. The caller holds the bus lock, so the frame
+    /// interrupt does not touch the state machine.
+    #[unsafe(link_section = ".data.ram_func")]
+    #[inline(never)]
     pub fn end_resume(&mut self) {
-        critical_section::with(|_| {
-            // Start on a timer tick, then hold SE0 to the next tick.
-            let t0 = ram::now_us();
-            while ram::now_us() == t0 {}
-            unsafe {
-                self.tx_sm.exec_instr(crate::line::set_pins(crate::line::SE0));
+        let k = crate::line::k_levels(self.j_high_on_lower);
+        let (eop_clkdiv, bus_clkdiv) = (self.eop_clkdiv, self.bus_clkdiv);
+        let primask = ram::irq_save();
+        for step in crate::line::resume_end(k) {
+            match step {
+                EndStep::Stop => ram::pio_sm_disable::<PIO, 0>(),
+                EndStep::Restart => {
+                    ram::pio_sm_clear_fifos::<PIO, 0>();
+                    ram::pio_sm_restart::<PIO, 0>();
+                }
+                EndStep::EopClock => ram::pio_sm_set_clkdiv::<PIO, 0>(eop_clkdiv),
+                EndStep::Exec(instr) => ram::pio_sm_exec_instr::<PIO, 0>(instr),
+                EndStep::Run => ram::pio_sm_enable::<PIO, 0>(),
+                EndStep::WaitEop => {
+                    let start = ram::now_us();
+                    while ram::pio_sm_addr::<PIO, 0>() != crate::line::IDLE_ADDR
+                        && ram::now_us().wrapping_sub(start) <= crate::line::EOP_WAIT_US
+                    {}
+                }
+                EndStep::BusClock => ram::pio_sm_set_clkdiv::<PIO, 0>(bus_clkdiv),
             }
-            let t1 = ram::now_us();
-            while ram::now_us() == t1 {}
-            self.release_reset();
-        });
+        }
+        ram::irq_restore(primask);
     }
 
     /// Release the bus after reset by driving idle J and re-enabling the TX player.
