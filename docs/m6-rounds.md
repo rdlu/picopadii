@@ -1328,7 +1328,7 @@ gets the NAK already. Next (owner, 2026-11-09): no reset at the relay
 restart. Keep the device's address and descriptors across the restart,
 resume the bus, and use the device at its old address.
 
-## The carried session round (to do)
+## The carried session round (stopped, 2026-11-09)
 
 What it tests: the carried session
 ([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09)).
@@ -1394,3 +1394,23 @@ toggle drops (`in_toggle_drops`), and the time from the `set` to
   missing in the log), or the record did not count.
 - A reset: `mise run pad:crash`. `h=0C` is the carry, `h=0D` the
   adopt's check.
+
+### Results (2026-11-09)
+
+Build `588d96d31df4` (host-port), the Pro 3 receiver, the Pro 3 on.
+
+| Step | Result |
+|---|---|
+| C1 | Pass. The settings are the same, `added: off`. |
+| C2 (1) | **Fail.** `carry-saved 2009 on address 1 (the boot before)`; after the restart `attach (warm: a resume first)` at 0.445 s, then `adopt-failed (check): timeout; GET_DESCRIPTOR device on address 1, setup stage, no-answer, 128 SETUPs`. The fallback: four first reads on address 0, data stage NAK; the receiver's own detach at 8.6 s. |
+| C3–C8 | Not run: C2 settled the question. `added=off` (RAM) again; no crash record. |
+
+Finding: **the receiver does not keep its address through the
+restart.** It answers nothing on address 1, and on address 0 it NAKs
+as after a reset. So the receiver sees a reset (or a disconnect) during
+the restart, although the S16 sends none on purpose. Places to look: the
+pins' state while the RP2040 restarts and while the new boot sets up
+the PIO (an SE0 of 2.5 µs or more is a reset, USB 2.0 §7.1.7.5); the
+resume's end (the low-speed EOP must stay short); the receiver's own
+reaction to a long suspend. A logic analyser on D+/D- through the
+restart would settle it.
