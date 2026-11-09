@@ -1632,3 +1632,23 @@ enumeration (as the builder expected from the divider model). The Pro
 Controller is parked. Suspects left: the pins' drive strength and slew
 rate, the charging current at the plug-in, a timing the controller
 needs. A logic analyser or a USB meter would split them.
+
+## The Ultimate after the placeholder rule (2026-11-09, no plan)
+
+Build `3c92655b2808` (host-port, 132 MHz; the placeholder rule removed).
+The 8BitDo Ultimate's dongle with its controller on.
+
+- The dongle cycles: `2dc8:3106`, then `057e:2009`; the strings read;
+  an `81 01` 18–25 ms after the serial read.
+- The handshake (hid-nintendo's order) ends in about 0.15 s: each
+  subcommand gets a `21` reply, up to `38`. Then no `0x30` report
+  comes: `stopped: no-stream, at the wait for the first full report`.
+  A second attempt (the strings again, the subcommands) ends the same.
+- The dongle detaches 3.2 s after the first serial read and comes back
+  as `2dc8:3106` (parked). The OLED shows "Pad!", then "USB".
+
+Finding: the Ultimate answers the whole handshake (canned replies) and
+never streams to the S16. Something in the first 3 s after the serial
+read tells it the host is not a Switch. Next: the capture proxy, stage
+1 (the Switch's enumeration of a Pro Controller), then stage 2 (the
+packets between a Switch and the Ultimate).
