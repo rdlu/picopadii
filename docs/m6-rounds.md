@@ -1415,7 +1415,7 @@ resume's end (the low-speed EOP must stay short); the receiver's own
 reaction to a long suspend. A logic analyser on D+/D- through the
 restart would settle it.
 
-## The carried session round, second try (to do)
+## The carried session round, second try (done, 2026-11-09)
 
 What it tests: the resume's EOP that the PIO times
 ([§10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09),
@@ -1471,3 +1471,34 @@ to C8. The expected results are the same.
   kept the USB session, but not the Switch session. Write down whether
   it streams after the handshake.
 - The rest: as in the first try.
+
+### Results (2026-11-09)
+
+Build `532f2cfab5ae` (host-port, the PIO-timed resume EOP).
+
+| Step | Result |
+|---|---|
+| C1 | Pass. The settings are the same, `added: off`. |
+| C2/C3 | **Pass, six of six.** The Pro 3 receiver and the Pro 3, left alone. Each restart (relay on, off, on, off, on, off): `carry-saved 2009 on address 1 (the boot before)`, `adopted 2009 on address 1: no reset, no enumeration` at 0.642–0.646 s, `first-report (0 toggle drops)` 2–3 ms later. The relay sent 4–5 neutral reports in the gap. The Pro 3 kept its link (owner). Before: about 8.5 s and a new link. |
+| C4 | Pass. The Pro 3 off, the receiver at `310b`: no carry; `enumerated 310b` at about 0.7 s, both directions. |
+| C5 | Pass. Nothing in the port: no carry lines; the restart at once. |
+| C6 | Part pass. A genuine wired Switch Pro Controller. Its first plug-in failed (enumeration on address 1 `setup stage, no-answer`, first read on address 0 `status stage, no-answer`), then a later plug-in enumerated in 0.13 s. The placeholder rule stopped its handshake; started by hand (`80 02`, `80 04`, then the automatic handshake). Relay on: `adopted 2009` at 0.448 s, `first-report` at 0.450 s, then at 10.4 s `adopt-failed (poll): bad-packet` and the fallback. Relay off: no carry (no session left), `enumerated 2009` at 0.69 s. |
+| C7 | Pass for the carry. `added=relay` saved (by the owner; the auto-mode classifier blocked the manager's save). A power-up with the Pro Controller in: `first sample: empty; 221 empty samples`, `0 resumes`, no carry. The Pro Controller's enumeration failed again as at C6. |
+| C8 | Pass. `added=off` saved (owner). No crash record; the settings are the same as at C1; nothing unsaved. The host-port build stays on the pad. |
+
+Findings:
+
+1. **The carried session works.** The resume's long SE0 was the reset.
+   A relay restart now takes about 0.65 s to the first relayed report,
+   and the controller keeps its radio link.
+2. **The genuine Pro Controller's plug-in enumeration is unreliable**
+   (C6, C7, and once in the afternoon): `setup stage, no-answer` on
+   address 1 and `status stage, no-answer` on address 0, for many
+   seconds. The receiver never does this. Suspects: its charging
+   current at the plug-in, or a timing it needs after SET_ADDRESS.
+3. **The genuine Pro Controller stops or sends a bad packet after
+   about 10–20 s of the automatic handshake** (C6, and twice in the
+   afternoon); a start with `80 02` and `80 04` alone streams for 90 s
+   and more. Something in the handshake's later steps.
+4. The placeholder rule (still in this build) blocks the genuine Pro
+   Controller.
