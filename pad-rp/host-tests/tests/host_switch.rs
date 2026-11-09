@@ -42,31 +42,46 @@ fn a_keyboard_is_idle() {
     assert_eq!(s.reply(0).state, Some(SwitchState::Idle));
 }
 
-/// A Switch Pro device: the listen time (1 s, nothing goes), then the
-/// handshake starts with the string reads; the record has the state, the
-/// step and the MAC.
+/// A Switch Pro device: the handshake starts at once with the string
+/// reads (no listen time since 2026-11-09); the record has the state, the
+/// step and the MAC. After the status reply: `80 02` (no `80 01`).
 #[test]
 fn a_switch_pro_device_starts_the_handshake() {
     let mut s = SwitchHost::new();
     s.enumerated(0x057E, 0x2009, 0);
-    assert_eq!(s.next(0), None);
-    assert_eq!(s.reply(0).state, Some(SwitchState::Listen));
-    assert_eq!(s.next(999), None);
-    assert_eq!(s.next(1000), Some(Out::ReadString(1)));
-    let r = s.reply(1000);
+    assert_eq!(s.next(0), Some(Out::ReadString(1)));
+    let r = s.reply(0);
     assert_eq!((r.state, r.step, r.attempts, r.auto), (Some(SwitchState::Strings), Some(0x0301), 1, true));
-    s.string_read(1, None, 1000);
-    assert_eq!(s.next(1000), Some(Out::ReadString(2)));
-    s.string_read(2, Some(&[0x06, 0x03, b'P', 0, b'r', 0]), 1000);
-    assert_eq!(s.next(1000), Some(Out::ReadString(3)));
-    s.string_read(3, Some(&[0x04, 0x03, b'0', 0]), 1000);
-    s.input(&r64(&STATUS), 1013);
-    let r = s.reply(1013);
+    s.string_read(1, None, 0);
+    assert_eq!(s.next(0), Some(Out::ReadString(2)));
+    s.string_read(2, Some(&[0x06, 0x03, b'P', 0, b'r', 0]), 0);
+    assert_eq!(s.next(0), Some(Out::ReadString(3)));
+    s.string_read(3, Some(&[0x04, 0x03, b'0', 0]), 0);
+    s.input(&r64(&STATUS), 13);
+    let r = s.reply(13);
     assert_eq!(r.mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
     assert_eq!(r.product.unwrap().as_slice(), b"Pr");
-    let Some(Out::Report(out)) = s.next(1016) else { panic!() };
-    assert_eq!(out[..2], [0x80, 0x01]);
-    assert_eq!(s.reply(1016).state, Some(SwitchState::Usb));
+    let Some(Out::Report(out)) = s.next(16) else { panic!() };
+    assert_eq!(out[..2], [0x80, 0x02]);
+    assert_eq!(s.reply(16).state, Some(SwitchState::Usb));
+}
+
+/// A genuine Pro Controller (2026-11-09): an unprompted status reply at
+/// the attach. Not a placeholder: the handshake runs, with the MAC of it.
+#[test]
+fn a_status_reply_at_the_attach_starts_no_placeholder() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    s.input(&r64(&STATUS), 3);
+    assert_eq!(s.reply(3).state, Some(SwitchState::Strings));
+    assert_eq!(s.reply(3).mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
+    for n in 1..=3 {
+        assert_eq!(s.next(4), Some(Out::ReadString(n)));
+        s.string_read(n, Some(&[0x02, 0x03]), 4);
+    }
+    // The status step is done: `80 02` at once.
+    let Some(Out::Report(out)) = s.next(5) else { panic!() };
+    assert_eq!(out[..2], [0x80, 0x02]);
 }
 
 /// A full report goes into the record: the buttons, the sticks, the IMU.
@@ -101,8 +116,7 @@ fn the_automatic_handshake() {
     assert_eq!(s.reply(10).state, Some(SwitchState::Off));
     let on = HostSwitch { rumble: None, auto: Some(true) };
     let r = s.request(&on, 20);
-    assert_eq!(r.state, Some(SwitchState::Listen));
-    assert_eq!(s.next(20), None);
+    assert_eq!(r.state, Some(SwitchState::Strings));
     assert_eq!(s.next(1020), Some(Out::ReadString(1)));
     // Off in the middle stops it.
     s.request(&off, 1030);
@@ -128,10 +142,7 @@ fn the_rumble_is_kept() {
 fn a_detach_and_a_new_enumeration() {
     let mut s = SwitchHost::new();
     s.enumerated(0x057E, 0x2009, 0);
-    // An unprompted status reply in the listen time: a placeholder.
     s.input(&r64(&STATUS), 5);
-    assert_eq!(s.reply(5).state, Some(SwitchState::Placeholder));
-    assert_eq!(s.next(2000), None);
     s.detach();
     let r = s.reply(10);
     assert_eq!((r.state, r.stop), (Some(SwitchState::Stopped), Some(SwitchStop::Detached)));
@@ -139,7 +150,7 @@ fn a_detach_and_a_new_enumeration() {
     assert_eq!(s.next(10), None);
     s.enumerated(0x057E, 0x2009, 20);
     let r = s.reply(20);
-    assert_eq!((r.state, r.mac, r.attempts), (Some(SwitchState::Listen), None, 1));
+    assert_eq!((r.state, r.mac, r.attempts), (Some(SwitchState::Strings), None, 1));
     // Another device after it: idle.
     s.detach();
     s.enumerated(0x2DC8, 0x3106, 30);

@@ -1502,3 +1502,55 @@ Findings:
    and more. Something in the handshake's later steps.
 4. The placeholder rule (still in this build) blocks the genuine Pro
    Controller.
+
+## The Pro Controller round (to do)
+
+What it tests: the wired genuine Switch Pro Controller on the host port
+(2026-11-09). The placeholder rule is gone
+([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)):
+the handshake runs for every `057e:2009` device, in the order of
+`hid-nintendo`. A bad packet on a poll no longer ends the polls
+(`in_bad_packets` counts them). The root port gives a slow device more
+time ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),
+"The genuine Pro Controller's plug-in"). The relay screen's small
+buttons are larger ([screen §6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)).
+
+**Writes need the owner's OK.** P8 changes `added` in RAM only
+(`--no-save`).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash` before P1.
+- The genuine Switch Pro Controller with its USB cable, and the 8BitDo
+  Pro 3 receiver with the Pro 3.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round, the other runs the commands.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| P1 | `mise run pad:get` (keep the output). Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same as before the flash. |
+| P2 | **Ten plug-ins.** Plug the Pro Controller in, wait for `streaming`, unplug it, wait 5 s. Ten times. Some with a low battery if you can. | Each time: `enumerated 2009`. Write down the time from the attach to `enumerated`, and any `failed` lines of the trace (`mise run pad:host`). A slow plug-in is a pass if it enumerates in the 6 s of tries. |
+| P3 | **The handshake by itself.** Plug it in; send nothing. `mise run pad:host`. | `handshake: streaming (automatic on)`, 1 attempt, the MAC of its unprompted `81 01`, about 60 to 125 reports a second. The home light is on, player light 1. No `80 01` in the steps. |
+| P4 | **5 minutes.** Leave it streaming for 5 minutes; move it and turn it now and then. Then `mise run pad:host`. | Still `streaming`, the report count goes on, the IMU moves when it turns. Write down `in_bad_packets`, `in_bad_crc` and `in_toggle_drops` ("IN dropped" line). Bad packets with no stop are a pass. |
+| P5 | **The input and the rumble.** Each button, both sticks to their ends. `mise run pad:host-rumble 50 50`, then `off`. | The watch shows each change. The controller buzzes and stops. |
+| P6 | **The relay.** Relay on (`--no-save`), the Pro Controller streaming. On the PC: a gamepad test (`jstest` or Steam). The buttons, the sticks, the gyro; a rumble from the PC. | The PC sees a Switch Pro with the controller's input and IMU. The rumble buzzes the controller. The relay screen: the small buttons −, +, Home and Capture are squares of 5 px, and a press fills each one clearly. |
+| P7 | **Relay on and off with the carry, three times.** Relay off, on, off, on, off, on (`--no-save`), 20 s each. | Each restart: `carry-saved`, `adopted 2009`, `first-report`, and the stream goes on past 20 s. No `adopt-failed (poll): bad-packet`. |
+| P8 | Relay off (`--no-save`). **The Pro 3 receiver.** Plug it in with the Pro 3 on. Leave it 5 minutes. `mise run pad:host`. | `streaming` with 1 attempt (the new order), the IMU, about 83 reports a second, no stop in 5 minutes. |
+| P9 | **The centre marks.** On the menu's Controller Test page, press −, +, Home and Capture in turn. | Each square fills; nothing overlaps. |
+| P10 | `mise run pad:crash`. Flash the default UF2 if the round ends there. `mise run pad:get`. | No crash record. The settings are the same as at P1. |
+
+### When it fails: what to read
+
+- A plug-in that does not enumerate in 6 s: the trace's `failed` lines
+  (the stage, the answer, the SETUPs). Write down whether the
+  controller's battery was low and whether it charged. Unplug and plug
+  it in again.
+- A stop while streaming: `mise run pad:host` (the `switch host:` part
+  and `IN dropped`). If `in_bad_packets` grows fast and the reports
+  stop: write down the counts before and after.
+- `stopped: no-reply` at a step: the step's code.
+- The Pro 3 receiver does not stream with the new order: the step where
+  it stopped. The old order is in the decisions of 2026-11-09.

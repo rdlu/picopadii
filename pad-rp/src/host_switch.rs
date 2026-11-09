@@ -188,13 +188,7 @@ impl SwitchHost {
         let h = self.host.as_ref()?;
         let past = match h.phase() {
             Phase::Streaming | Phase::Stopped(Stop::NoReply | Stop::NoStream) | Phase::WaitStream => true,
-            Phase::Listen
-            | Phase::Placeholder
-            | Phase::Strings
-            | Phase::Status
-            | Phase::Usb
-            | Phase::Subcommands
-            | Phase::Stopped(Stop::Detached) => false,
+            Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::Stopped(Stop::Detached) => false,
         };
         if self.cal_given || !past {
             return None;
@@ -216,13 +210,7 @@ impl SwitchHost {
             Phase::Streaming => HostState::Streaming,
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => HostState::Stopped,
             Phase::Stopped(Stop::Detached) => HostState::None,
-            Phase::Listen
-            | Phase::Placeholder
-            | Phase::Strings
-            | Phase::Status
-            | Phase::Usb
-            | Phase::Subcommands
-            | Phase::WaitStream => HostState::Linking,
+            Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => HostState::Linking,
         };
         let l = h.learned();
         let product = l.product.get(..usize::from(l.product_len)).unwrap_or(&[]);
@@ -250,9 +238,7 @@ impl SwitchHost {
         let h = self.host.as_ref().filter(|_| self.switch_device && self.attached)?;
         match h.phase() {
             Phase::Streaming => Some(SwitchCarry { learned: *h.learned(), counter: h.counter() }),
-            Phase::Listen
-            | Phase::Placeholder
-            | Phase::Strings
+            Phase::Strings
             | Phase::Status
             | Phase::Usb
             | Phase::Subcommands
@@ -428,8 +414,6 @@ impl SwitchHost {
 /// The wire's state and stop of a phase.
 fn state_of(p: Phase) -> (SwitchState, Option<SwitchStop>) {
     match p {
-        Phase::Listen => (SwitchState::Listen, None),
-        Phase::Placeholder => (SwitchState::Placeholder, None),
         Phase::Strings => (SwitchState::Strings, None),
         Phase::Status => (SwitchState::Status, None),
         Phase::Usb => (SwitchState::Usb, None),

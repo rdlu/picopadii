@@ -14,7 +14,8 @@ pub(crate) const MAX_DATA_PACKET_BYTES: usize = MAX_DATA_PAYLOAD_BYTES + 4;
 /// (USB 2.0 §7.1.9). The DATA packet: 68 bytes, 544 bits, at most 90 stuff
 /// bits and its SE0. The token: 32 bits, at most 5 stuff bits and its SE0.
 /// Then the idle J between them, COMP and the alignment: at most 680
-/// symbols, 170 bytes (picopadii patch: was 160, one DATA packet).
+/// symbols, 170 bytes (picopadii patch: was 160, one DATA packet); 2
+/// symbols more with 4 bits of idle J (2026-11-09), still below 176.
 pub(crate) const MAX_ENCODED_PACKET_BYTES: usize = 176;
 /// FIFO words required by [`MAX_ENCODED_PACKET_BYTES`].
 pub(crate) const MAX_DATA_PACKET_WORDS: usize = 44;
@@ -126,11 +127,14 @@ fn encode_tx_data(buffer: &[u8], out: &mut [u8]) -> Option<usize> {
 /// picopadii patch (2026-11-07, the long-packet fix): the idle J between the
 /// two packets of [`encode_tx_pair`], after the EOP's own bit of J.
 ///
-/// The inter-packet delay is then 1 + 2 = 3 bit times: at least the 2 that
-/// USB 2.0 §7.1.18.1 asks of a host, and far below the 16 bit times after
-/// which a device stops waiting for the next packet (the bus turn-around
-/// timeout, §7.1.19.1).
-pub(crate) const INTER_PACKET_IDLE_BITS: usize = 2;
+/// The inter-packet delay is 1 + 4 = 5 bit times: more than the 2 that USB
+/// 2.0 §7.1.18.1 asks of a host, and far below the 16 bit times after which
+/// a device stops waiting for the next packet (the bus turn-around timeout,
+/// §7.1.19.1). 2026-11-09: was 1 + 2 = 3, the least that a device must
+/// take. A genuine Pro Controller at a failed plug-in did not answer two
+/// token-and-DATA pairs (a SETUP, a status OUT) while it answered the IN
+/// tokens of the same transfer: 5 bit times give its receiver more time.
+pub(crate) const INTER_PACKET_IDLE_BITS: usize = 4;
 
 /// picopadii patch (2026-11-07, the long-packet fix): the two packets of one
 /// transaction (a token, then its DATA packet) in one symbol stream: the

@@ -20,6 +20,52 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The placeholder rule and the listen time are removed** (owner's go,
+  2026-11-09; the desk test: a genuine wired Pro Controller sends an
+  unprompted `81 01 00 03 <MAC>` at the attach, and the rule sent it
+  nothing). The Switch host starts the handshake at the enumeration. An
+  unprompted `81 01`, before or in the status step, is that step's
+  reply and gives the MAC. The Adapter 2's placeholder now gets the
+  handshake: it stops at `80 02` with no reply, or detaches. The wire
+  keeps the states `listen` and `placeholder` for older firmware.
+  ([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07))
+- **A bad packet on a poll no longer ends the polls** (the genuine Pro
+  Controller stopped after 10 to 20 s of the automatic handshake). A
+  reply to an IN poll that overflowed the receiver (no EOP after 68
+  bytes) was `Babble`, and one such poll error ended the polls for
+  good. Now the driver drops it as it drops a bad CRC16: it is not
+  ACKed, so the device sends the data again, and the polls go on. A
+  reply with a PID that does not belong there counts the same.
+  `HostPortReply` field 31, `in_bad_packets`, counts both since the
+  boot (a wire change). Likely the trigger: the IMU on (`40 01`) puts
+  data with fewer line transitions into each report; the start with
+  `80 02` and `80 04` only had zeros there and streamed for 90 s. Not
+  taken: a keepalive (the manual start streamed with and without one),
+  a pause between the subcommands (`hid-nintendo` sends each one at the
+  reply of the one before). How sure: high that one overflow stopped
+  the polls; medium that nothing else stops the controller.
+  ([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07))
+- **The Switch handshake follows `hid-nintendo`** (its source and the
+  usbmon capture of its bind). No `80 01`; the stick calibration before
+  the IMU's; `40 01`, then `03 30`, then `48 01`; the home light `38 01
+  F0 FF 11 11` (on, full brightness) in place of `38 01` (the start
+  intensity 0: off). A sequence proven with a wired Pro Controller and
+  the Pro 3 receiver on Linux. Not taken: leave out `80 03` (the 3
+  Mbit/s UART); `hid-nintendo` sends it to a wired Pro Controller, so
+  it stays.
+  ([§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07))
+- **The root port gives a slow device more time** (the genuine Pro
+  Controller's plug-in failed for seconds three times; cause not known,
+  how sure: low). The idle between a token and its DATA packet is 5 bit
+  times (was 3, the least allowed): the packets with no answer were the
+  token-and-DATA pairs. 10 ms after a SET_ADDRESS, as Linux (was 2 ms).
+  A status stage of a control read with no answer and no NAK sends the
+  SETUP again (was: OUT tries for the whole 500 ms). The enumeration
+  gets 6 tries, with back-offs up to 2 s (about 6 s; was 4 tries, 1.75
+  s). Not taken: a longer debounce before the first try (it delays every
+  device), and a change of the system clock (the PIO dividers are
+  fractional at 132 MHz; a change needs the owner).
+  ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
 - **The live view's small buttons are squares of 5 px** (owner: "make
   the plus/minus/home/capture a bit bigger. the pressed state is only
   1px wide"). −, +, Capture and Home were squares of 3 px: a press

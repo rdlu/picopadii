@@ -310,6 +310,7 @@ fn the_largest_messages_fit_a_frame() {
                 log: List::from_slice(&[largest_host_event(); pad_proto::host::MAX_HOST_EVENTS]),
                 in_bad_crc: u32::MAX,
                 in_toggle_drops: u32::MAX,
+                in_bad_packets: u32::MAX,
             })),
         ),
         ("HostSend", len_req(Request::HostSend(HostSend { bytes: &[u8::MAX; 64] }))),

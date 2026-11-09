@@ -112,10 +112,10 @@ pub fn show(r: &HostPortReply) -> String {
             None => s += &format!("  reports:   {}\n", r.reports),
         }
     }
-    if r.in_bad_crc > 0 || r.in_toggle_drops > 0 {
+    if r.in_bad_crc > 0 || r.in_toggle_drops > 0 || r.in_bad_packets > 0 {
         s += &format!(
-            "IN dropped:  {} with a bad CRC, {} of the wrong toggle (since the boot)\n",
-            r.in_bad_crc, r.in_toggle_drops
+            "IN dropped:  {} with a bad CRC, {} of the wrong toggle, {} bad packets (since the boot)\n",
+            r.in_bad_crc, r.in_toggle_drops, r.in_bad_packets
         );
     }
     show_send(r, &mut s);
@@ -299,11 +299,15 @@ pub fn changes(before: Option<&HostPortReply>, now: &HostPortReply) -> Vec<Strin
         let f = now.last_failure.map_or("(none)", HostFailure::name);
         out.push(format!("failure: {f} (failed tries since the boot: {})", now.failures));
     }
-    if now.in_bad_crc != b.in_bad_crc || now.in_toggle_drops != b.in_toggle_drops {
+    if now.in_bad_crc != b.in_bad_crc
+        || now.in_toggle_drops != b.in_toggle_drops
+        || now.in_bad_packets != b.in_bad_packets
+    {
         out.push(format!(
-            "IN dropped: +{} with a bad CRC, +{} of the wrong toggle",
+            "IN dropped: +{} with a bad CRC, +{} of the wrong toggle, +{} bad packets",
             now.in_bad_crc.wrapping_sub(b.in_bad_crc),
-            now.in_toggle_drops.wrapping_sub(b.in_toggle_drops)
+            now.in_toggle_drops.wrapping_sub(b.in_toggle_drops),
+            now.in_bad_packets.wrapping_sub(b.in_bad_packets)
         ));
     }
     if let Some(r) = &now.last_report

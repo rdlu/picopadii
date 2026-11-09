@@ -430,6 +430,7 @@ host-port-reply-body = {
   28: [0*8 host-event],       ; log: the last events, the oldest first
   29: u32,                    ; in_bad_crc: since the boot (2026-11-07)
   30: u32,                    ; in_toggle_drops: since the boot
+  31: u32,                    ; in_bad_packets: since the boot (2026-11-09)
   extra
 }
 ; The send (2026-11-07). The result and the event kind are open codes.

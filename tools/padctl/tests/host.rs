@@ -152,8 +152,11 @@ fn watch_changes() {
     let mut drops = now.clone();
     drops.in_bad_crc = 3;
     drops.in_toggle_drops = 1;
-    assert_eq!(changes(Some(&now), &drops), ["IN dropped: +3 with a bad CRC, +1 of the wrong toggle"]);
-    assert!(show(&drops).contains("IN dropped:  3 with a bad CRC, 1 of the wrong toggle (since the boot)\n"));
+    drops.in_bad_packets = 2;
+    assert_eq!(changes(Some(&now), &drops), ["IN dropped: +3 with a bad CRC, +1 of the wrong toggle, +2 bad packets"]);
+    assert!(
+        show(&drops).contains("IN dropped:  3 with a bad CRC, 1 of the wrong toggle, 2 bad packets (since the boot)\n")
+    );
 }
 
 #[test]

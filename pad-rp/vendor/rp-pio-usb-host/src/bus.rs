@@ -95,6 +95,14 @@ pub(crate) static NEXT_FRAME_US: AtomicU32 = AtomicU32::new(0);
 pub(crate) static IN_BAD_CRC: AtomicU32 = AtomicU32::new(0);
 /// See [`IN_BAD_CRC`].
 pub(crate) static IN_TOGGLE_DROPS: AtomicU32 = AtomicU32::new(0);
+/// picopadii patch (2026-11-09): the replies to an IN poll of
+/// [`Bus::in_once`] that the host dropped as bad packets: an overflow (more
+/// than a DATA packet of 64 bytes before the EOP: a lost EOP or a bad
+/// decode), or a PID that a device does not send there. Neither is ACKed,
+/// so the device sends its data again. Before, an overflow ended the polls
+/// of the device for good (`Babble`): a genuine Pro Controller stopped
+/// after 10 to 20 s. One bus per firmware, as [`NEXT_FRAME_US`].
+pub(crate) static IN_BAD_PACKETS: AtomicU32 = AtomicU32::new(0);
 
 /// picopadii patch (2026-11-08): the line shows a device, or the debounce
 /// counts, or a device is attached. [`Bus::poll_device_event`] writes it at
@@ -737,7 +745,17 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
         let in_tok = crate::encoding::build_token(crate::pid::USB_PID_IN, addr, ep);
 
         let mut pkt = [0u8; crate::encoding::MAX_DATA_PACKET_BYTES];
-        match self.in_reply(&in_tok, &mut pkt)? {
+        // picopadii patch (2026-11-09): an overflow is a bad packet that the
+        // host did not ACK, as a bad CRC16: the device sends it again. It
+        // does not end the polls ([`IN_BAD_PACKETS`]).
+        let reply = match self.in_reply(&in_tok, &mut pkt) {
+            Err(PipeError::Babble) => {
+                bump(&IN_BAD_PACKETS);
+                return Ok(None);
+            }
+            r => r?,
+        };
+        match reply {
             InReply::NoReply => Ok(None), // no reply caught
             InReply::Data {
                 pid,
@@ -764,7 +782,11 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 Ok(None)
             }
             InReply::Nak => Ok(None),
-            InReply::Other => Ok(None),
+            InReply::Other => {
+                // picopadii patch (2026-11-09): counted, see IN_BAD_PACKETS.
+                bump(&IN_BAD_PACKETS);
+                Ok(None)
+            }
         }
     }
 
@@ -924,17 +946,28 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
     }
 
     /// picopadii patch: one call of a control-IN transfer's STATUS stage (OUT,
-    /// a zero-length DATA1). [`Stage::Busy`] after [`DATA_STALL_BUDGET`] tries
-    /// with no ACK: the caller waits a frame and calls again.
+    /// a zero-length DATA1: USB 2.0 §8.5.3). [`Stage::Busy`] after
+    /// [`DATA_STALL_BUDGET`] tries with no ACK and a NAK among them: the
+    /// caller waits a frame and calls again. `Err(Timeout)` when no try got
+    /// a NAK (2026-11-09: no answer or a bad handshake each time, as the
+    /// genuine Pro Controller at a failed plug-in): the caller sends the
+    /// SETUP again, as for a data stage with no answer.
     pub(crate) fn control_in_status(&mut self, addr: u8, ep: u8) -> Result<Stage, PipeError> {
+        let mut naks = false;
         for _ in 0..DATA_STALL_BUDGET {
             let h = self.out_once(addr, ep, true, &[])?;
             self.note(h);
-            if h == Handshake::Ack {
-                return Ok(Stage::Done);
+            match h {
+                Handshake::Ack => return Ok(Stage::Done),
+                Handshake::Nak => naks = true,
+                Handshake::NoAnswer | Handshake::Bad(_) => {}
             }
         }
-        Ok(Stage::Busy)
+        if naks {
+            Ok(Stage::Busy)
+        } else {
+            Err(PipeError::Timeout)
+        }
     }
 
     /// One **control-OUT** transfer's SETUP and OUT **data stage**: SETUP(token +

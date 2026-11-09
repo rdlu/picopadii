@@ -8,29 +8,25 @@
 //!
 //! # The handshake ([`STEPS`])
 //!
-//! First the host listens for [`LISTEN_MS`] after the enumeration and
-//! sends nothing (2026-11-08, the USB Adapter 2's placeholder rule,
-//! `docs/m6-plan.md`). An unprompted status reply `81 01` in that time
-//! means a placeholder of the Adapter 2 (no controller linked): it drops
-//! by itself about 0.63 s after the attach, and an `80 02` makes it drop
-//! at once. The host then sends nothing until the detach
-//! ([`Phase::Placeholder`]). The 8BitDo receivers send nothing before the
-//! serial read, so they only wait the listen time.
-//!
-//! The order after it is the one that streams on the S16 with the 8BitDo
-//! Pro 3 receiver (`docs/m6-rounds.md`, "The new 8BitDo dongles at the
-//! desk"):
+//! The order of the Linux driver `hid-nintendo` (2026-11-09; a usbmon
+//! capture of its bind of the 8BitDo Pro 3 receiver, and its source:
+//! `joycon_init`, then the player and home lights of `joycon_leds_create`).
+//! The handshake starts at the enumeration: there is no listen time and
+//! no placeholder rule since 2026-11-09 (a genuine Pro Controller sends
+//! an unprompted `81 01` at the attach too, and the rule blocked it).
 //!
 //! 1. Read strings 1, 2 and 3. The 8BitDo receivers hold their replies
-//!    until the host reads string 3 (the serial number).
-//! 2. Wait for the status reply `81 01 00 03 <MAC>`.
-//! 3. The USB commands `80 01`, `80 02`, `80 03`, `80 02`, `80 04`. With no
-//!    status reply after the serial read (the Adapter 2 with a linked
-//!    controller is silent), `80 01` is left out: the handshake goes on
-//!    from `80 02`.
-//! 4. The subcommands: the device info, the IMU and the stick calibration,
-//!    the report mode `0x30`, the vibration, the IMU, the player light 1
-//!    and the home light.
+//!    until the host reads string 3 (the serial number). `hid-nintendo`
+//!    does not read them; Linux's USB core does, before the bind.
+//! 2. The status reply `81 01 00 03 <MAC>`. The receivers send it after
+//!    the serial read, a genuine Pro Controller at the attach; the USB
+//!    Adapter 2 with a linked controller sends none. A status reply that
+//!    came before this step ends it at once. The host does not send
+//!    `80 01`: `hid-nintendo` does not.
+//! 3. The USB commands `80 02`, `80 03`, `80 02`, `80 04`.
+//! 4. The subcommands: the device info, the stick and the IMU
+//!    calibration, the IMU on, the report mode `0x30`, the vibration on,
+//!    the player light 1 and the home light.
 //! 5. Wait for the first full report `0x30`.
 //!
 //! Each step waits for its reply with a timeout. A step with no reply is
@@ -128,10 +124,6 @@ const fn step(action: Action, expect: Expect, tries: u8, timeout_ms: u32, needed
     Step { action, expect, tries, timeout_ms, needed }
 }
 
-/// The time after the enumeration in which the host only listens (the
-/// Adapter 2's placeholder rule, 2026-11-08).
-pub const LISTEN_MS: u32 = 1000;
-
 /// The SPI address of the IMU factory calibration (24 bytes).
 pub const SPI_IMU_CAL: u32 = 0x6020;
 /// The SPI address of the left stick's factory calibration; the right
@@ -140,26 +132,26 @@ pub const SPI_STICK_CAL: u32 = 0x603D;
 const IMU_CAL_LEN: u8 = 0x18;
 const STICK_CAL_LEN: u8 = 0x19;
 
+/// The home light of `hid-nintendo` at full brightness
+/// (`joycon_set_home_led`, brightness `0xF`): no mini cycles, a base
+/// duration of 1; the start intensity 15, cycles 0 (for ever); then one
+/// mini cycle at 15. The light stays on.
+const HOME_LIGHT_ON: [u8; 5] = [0x01, 0xF0, 0xFF, 0x11, 0x11];
+
 /// The handshake, in order (module comment).
-pub const STEPS: [Step; 18] = [
+pub const STEPS: [Step; 17] = [
     step(Action::ReadString(1), Expect::String, 1, REPLY_MS, false),
     step(Action::ReadString(2), Expect::String, 1, REPLY_MS, false),
     step(Action::ReadString(SERIAL_STRING), Expect::String, 2, REPLY_MS, false),
     step(Action::WaitStatus, Expect::Usb(usb_cmd::STATUS), 1, STATUS_MS, false),
-    step(Action::Usb(usb_cmd::STATUS), Expect::Usb(usb_cmd::STATUS), 2, REPLY_MS, false),
     step(Action::Usb(usb_cmd::HANDSHAKE), Expect::Usb(usb_cmd::HANDSHAKE), 3, REPLY_MS, true),
     // The Adapter 2 is reported not to answer `80 03` on Linux.
     step(Action::Usb(usb_cmd::BAUD_3M), Expect::Usb(usb_cmd::BAUD_3M), 1, REPLY_MS, false),
     step(Action::Usb(usb_cmd::HANDSHAKE), Expect::Usb(usb_cmd::HANDSHAKE), 3, REPLY_MS, true),
     step(Action::Usb(usb_cmd::NO_TIMEOUT), Expect::Nothing, 1, NO_TIMEOUT_MS, false),
     step(Action::Subcommand(subcmd::DEVICE_INFO, &[]), Expect::Ack(subcmd::DEVICE_INFO), 3, REPLY_MS, true),
-    step(
-        Action::Subcommand(subcmd::SPI_READ, &[0x20, 0x60, 0x00, 0x00, IMU_CAL_LEN]),
-        Expect::Spi(SPI_IMU_CAL),
-        3,
-        REPLY_MS,
-        false,
-    ),
+    // One read for both sticks (`hid-nintendo` reads 9 bytes at `0x603D`
+    // and 9 at `0x6046`, after a check of the user calibration).
     step(
         Action::Subcommand(subcmd::SPI_READ, &[0x3D, 0x60, 0x00, 0x00, STICK_CAL_LEN]),
         Expect::Spi(SPI_STICK_CAL),
@@ -167,11 +159,18 @@ pub const STEPS: [Step; 18] = [
         REPLY_MS,
         false,
     ),
+    step(
+        Action::Subcommand(subcmd::SPI_READ, &[0x20, 0x60, 0x00, 0x00, IMU_CAL_LEN]),
+        Expect::Spi(SPI_IMU_CAL),
+        3,
+        REPLY_MS,
+        false,
+    ),
+    step(Action::Subcommand(subcmd::IMU, &[0x01]), Expect::Ack(subcmd::IMU), 3, REPLY_MS, false),
     step(Action::Subcommand(subcmd::REPORT_MODE, &[input::FULL]), Expect::Ack(subcmd::REPORT_MODE), 3, REPLY_MS, true),
     step(Action::Subcommand(subcmd::VIBRATION, &[0x01]), Expect::Ack(subcmd::VIBRATION), 3, REPLY_MS, false),
-    step(Action::Subcommand(subcmd::IMU, &[0x01]), Expect::Ack(subcmd::IMU), 3, REPLY_MS, false),
     step(Action::Subcommand(subcmd::PLAYER_LIGHTS, &[0x01]), Expect::Ack(subcmd::PLAYER_LIGHTS), 3, REPLY_MS, false),
-    step(Action::Subcommand(subcmd::HOME_LIGHT, &[0x01]), Expect::Ack(subcmd::HOME_LIGHT), 1, REPLY_MS, false),
+    step(Action::Subcommand(subcmd::HOME_LIGHT, &HOME_LIGHT_ON), Expect::Ack(subcmd::HOME_LIGHT), 1, REPLY_MS, false),
     step(Action::WaitStream, Expect::Full, 1, STREAM_MS, true),
 ];
 
@@ -195,11 +194,6 @@ impl Step {
 /// Where the host is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
-    /// The first [`LISTEN_MS`] after the enumeration: nothing is sent.
-    Listen,
-    /// An unprompted status reply came in the listen time: a placeholder
-    /// of the USB Adapter 2. Nothing is sent until the detach.
-    Placeholder,
     /// The string reads.
     Strings,
     /// The wait for the status reply.
@@ -304,8 +298,10 @@ pub struct Host {
     rumble: [u8; 8],
     /// A rumble report is due at this time; `None`: none due.
     rumble_due: Option<u32>,
-    /// The end of the listen time.
-    listen_until: u32,
+    /// A status reply `81 01` came since [`Host::new`] (2026-11-09: a
+    /// genuine Pro Controller sends it at the attach, before the string
+    /// reads).
+    status_seen: bool,
 }
 
 /// Wrapping "`a` is at or after `b`" on a ms clock.
@@ -332,10 +328,9 @@ impl Host {
             window_count: 0,
             rumble: NEUTRAL_RUMBLE,
             rumble_due: None,
-            listen_until: now.wrapping_add(LISTEN_MS),
+            status_seen: false,
         };
         h.restart();
-        h.phase = Phase::Listen;
         h
     }
 
@@ -381,10 +376,10 @@ impl Host {
     }
 
     /// The current step, or the one where the handshake stopped. `None`
-    /// while streaming, listening, or for a placeholder.
+    /// while streaming.
     pub fn step(&self) -> Option<&'static Step> {
         match self.phase {
-            Phase::Streaming | Phase::Listen | Phase::Placeholder => None,
+            Phase::Streaming => None,
             Phase::Strings
             | Phase::Status
             | Phase::Usb
@@ -450,7 +445,7 @@ impl Host {
     }
 
     /// The device went away: a handshake that runs stops, and the stream
-    /// ends. A placeholder too.
+    /// ends.
     pub fn detach(&mut self) {
         self.phase = Phase::Stopped(Stop::Detached);
         self.waiting = false;
@@ -493,13 +488,7 @@ impl Host {
     /// endpoint, and again after each [`Out`] it did.
     pub fn next(&mut self, now: u32) -> Option<Out> {
         match self.phase {
-            Phase::Stopped(Stop::Detached) | Phase::Placeholder => return None,
-            Phase::Listen => {
-                if !reached(now, self.listen_until) {
-                    return None;
-                }
-                self.phase = phase_of(&STEPS[0]);
-            }
+            Phase::Stopped(Stop::Detached) => return None,
             Phase::Stopped(_) => {
                 if self.counts.attempts >= MAX_ATTEMPTS || !reached(now, self.stopped_at.wrapping_add(BACK_OFF_MS)) {
                     return None;
@@ -513,10 +502,16 @@ impl Host {
         for _ in 0..=STEPS.len() {
             match self.phase {
                 Phase::Streaming => return self.next_rumble(now),
-                Phase::Stopped(_) | Phase::Listen | Phase::Placeholder => return None,
+                Phase::Stopped(_) => return None,
                 Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
             }
             let s = STEPS.get(self.at)?;
+            // The status reply came before its step (a genuine Pro
+            // Controller sends it at the attach): the step is done.
+            if s.action == Action::WaitStatus && self.status_seen {
+                self.advance(now);
+                continue;
+            }
             if self.waiting {
                 if !reached(now, self.deadline) {
                     return None;
@@ -533,14 +528,6 @@ impl Host {
                         return None;
                     }
                     self.advance(now);
-                    // No status reply after the serial read (the Adapter 2
-                    // with a linked controller): on from `80 02`, without
-                    // `80 01` (2026-11-08).
-                    if s.action == Action::WaitStatus
-                        && STEPS.get(self.at).is_some_and(|n| n.action == Action::Usb(usb_cmd::STATUS))
-                    {
-                        self.advance(now);
-                    }
                     continue;
                 }
                 self.counts.resends = self.counts.resends.saturating_add(1);
@@ -633,22 +620,15 @@ impl Host {
             self.full(report, now);
             return;
         }
-        if self.phase == Phase::Listen {
-            // An unprompted status reply in the listen time: the Adapter
-            // 2's placeholder (2026-11-08).
-            if let Some(mac) = decode::status_mac(report) {
-                self.learned.mac = Some(mac);
-                self.phase = Phase::Placeholder;
-            }
-            return;
-        }
-        if matches!(self.phase, Phase::Stopped(_) | Phase::Streaming | Phase::Placeholder) {
+        if matches!(self.phase, Phase::Stopped(_) | Phase::Streaming) {
             return;
         }
         let Some(s) = STEPS.get(self.at) else { return };
-        // A status reply at any time gives the MAC.
+        // A status reply at any time in the handshake gives the MAC, and
+        // counts as the status step's reply (also before that step).
         if let Some(mac) = decode::status_mac(report) {
             self.learned.mac = Some(mac);
+            self.status_seen = true;
         }
         let done = match s.expect {
             Expect::Usb(cmd) => decode::usb_reply(report) == Some(cmd),
@@ -719,8 +699,6 @@ impl Host {
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => self.stream(now),
             Phase::Stopped(Stop::Detached)
             | Phase::Streaming
-            | Phase::Listen
-            | Phase::Placeholder
             | Phase::Strings
             | Phase::Status
             | Phase::Usb

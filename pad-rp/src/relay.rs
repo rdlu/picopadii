@@ -56,8 +56,7 @@ pub enum HostState {
     /// A device that is not a controller (a keyboard), or the automatic
     /// handshake is off.
     Device,
-    /// The handshake runs (the mark blinks), or the Adapter 2's
-    /// placeholder waits for its controller.
+    /// The handshake runs (the mark blinks).
     Linking,
     /// A controller streams.
     Streaming,

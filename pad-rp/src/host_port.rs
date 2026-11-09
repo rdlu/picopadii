@@ -338,6 +338,7 @@ pub fn reply() -> HostPortReply {
         }
         let mut reply = r.reply().clone();
         (reply.in_bad_crc, reply.in_toggle_drops) = rp_pio_usb_host::in_drops();
+        reply.in_bad_packets = rp_pio_usb_host::in_bad_packets();
         reply
     })
 }

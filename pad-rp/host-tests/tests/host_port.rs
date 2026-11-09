@@ -234,16 +234,19 @@ fn no_input_endpoint() {
     assert_eq!(input_endpoint(&config), None);
 }
 
-/// The retries of one attach: four tries at most, the back-off doubles
-/// from 250 ms; a failure that a retry cannot fix gives up at once.
+/// The retries of one attach: six tries at most (2026-11-09), the
+/// back-off doubles from 250 ms up to 2 s; a failure that a retry cannot
+/// fix gives up at once.
 #[test]
 fn the_retries() {
     use pad_rp_host_tests::host_record::{MAX_TRIES, Next, Tries};
-    assert_eq!(MAX_TRIES, 4);
+    assert_eq!(MAX_TRIES, 6);
     let mut t = Tries::new();
     assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 250 });
     assert_eq!(t.failed(HostFailure::Stall), Next::Retry { after_ms: 500 });
     assert_eq!(t.failed(HostFailure::BadPacket), Next::Retry { after_ms: 1000 });
+    assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 2000 });
+    assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 2000 });
     assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp);
     assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp, "still given up");
     for f in HostFailure::ALL {
@@ -251,13 +254,13 @@ fn the_retries() {
         let want = if retry { Next::Retry { after_ms: 250 } } else { Next::GiveUp };
         assert_eq!(Tries::new().failed(f), want, "{f:?}");
     }
-    // The worst case of an attach: three back-offs, 1.75 s.
+    // The worst case of an attach: five back-offs, 5.75 s.
     let mut t = Tries::new();
     let mut waits = 0;
     while let Next::Retry { after_ms } = t.failed(HostFailure::Timeout) {
         waits += after_ms;
     }
-    assert_eq!(waits, 1750);
+    assert_eq!(waits, 5750);
 }
 
 /// The record through a step 2 session: a failed try and a retry, the

@@ -73,13 +73,16 @@ pub enum SwitchState {
     /// The handshake stopped: `stop` tells why, `step` where.
     #[n(8)]
     Stopped,
-    /// The first second after the enumeration: the host sends nothing and
-    /// listens (2026-11-08, the USB Adapter 2's placeholder rule).
+    /// The first second after the enumeration: the host sent nothing and
+    /// listened (2026-11-08, the USB Adapter 2's placeholder rule). Not
+    /// sent since 2026-11-09: the rule is gone, and the handshake starts at
+    /// the enumeration. The code stays for older firmware.
     #[n(9)]
     Listen,
     /// The device sent the status reply `81 01` in that second: a
-    /// placeholder of the USB Adapter 2 (no controller linked). The host
-    /// sends nothing and waits for its detach.
+    /// placeholder of the USB Adapter 2. Not sent since 2026-11-09 (a
+    /// genuine Pro Controller sends that reply too); the code stays for
+    /// older firmware.
     #[n(10)]
     Placeholder,
 }

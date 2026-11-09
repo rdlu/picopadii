@@ -446,6 +446,7 @@ device since the boot, or the enumeration stopped before it.
 | 28 | `log` | `[HostEvent]` | The last 8 events, the oldest first. |
 | 29 | `in_bad_crc` | `u32` | The IN DATA packets with a bad CRC16 since the boot: not ACKed, so the device sends them again (2026-11-07). |
 | 30 | `in_toggle_drops` | `u32` | The IN DATA packets of the wrong data toggle since the boot: ACKed and dropped as a repeat (2026-11-07). |
+| 31 | `in_bad_packets` | `u32` | The replies to an IN poll that were bad packets since the boot: longer than a DATA packet of 64 bytes (no end of packet in time), or a PID that does not belong there. Not ACKed, so the device sends its data again; the polls go on (2026-11-09). |
 
 ### HostEvent
 
@@ -736,8 +737,8 @@ An open code. A code is never used again.
 | 6 | `wait-stream` | The wait for the first full report. |
 | 7 | `streaming` | Full reports come. |
 | 8 | `stopped` | The handshake stopped. |
-| 9 | `listen` | The first second after the enumeration: the host sends nothing and listens. |
-| 10 | `placeholder` | A status reply `81 01` came in that second: a placeholder of the USB Adapter 2. The host sends nothing and waits for its detach. |
+| 9 | `listen` | The first second after the enumeration: the host sends nothing and listens. Not sent since 2026-11-09 (the placeholder rule is gone). |
+| 10 | `placeholder` | A status reply `81 01` came in that second: a placeholder of the USB Adapter 2. Not sent since 2026-11-09: a genuine Pro Controller sends that reply too. |
 
 ### Switch stops
 

@@ -278,9 +278,14 @@ pub const fn poll_wait_us(interval: u8) -> u32 {
 }
 
 /// The tries of one attach's enumeration (the first and the retries).
-pub const MAX_TRIES: u8 = 4;
-/// The wait before the first retry; it doubles for each next retry.
+/// 2026-11-09: was 4. A genuine Pro Controller failed its plug-in for
+/// seconds at times; the tries now cover about 6 s.
+pub const MAX_TRIES: u8 = 6;
+/// The wait before the first retry; it doubles for each next retry, up to
+/// [`MAX_BACK_OFF_MS`].
 pub const FIRST_BACK_OFF_MS: u64 = 250;
+/// The longest wait before a retry (2026-11-09).
+pub const MAX_BACK_OFF_MS: u64 = 2000;
 
 /// What the host task does after a failed enumeration try.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -293,8 +298,8 @@ pub enum Next {
 
 /// The retry policy of one attach (finding 3 of the host port round,
 /// 2026-11-07): at most [`MAX_TRIES`] tries, each retry after a back-off
-/// that doubles from [`FIRST_BACK_OFF_MS`] (250, 500, 1000 ms) and a bus
-/// reset. A failure that a retry cannot fix gives up at once.
+/// that doubles from [`FIRST_BACK_OFF_MS`] up to [`MAX_BACK_OFF_MS`] (250,
+/// 500, 1000, 2000, 2000 ms) and a bus reset. A failure that a retry cannot fix gives up at once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Tries {
     failed: u8,
@@ -321,7 +326,8 @@ impl Tries {
         if !retry || self.failed >= MAX_TRIES {
             return Next::GiveUp;
         }
-        Next::Retry { after_ms: FIRST_BACK_OFF_MS << (self.failed - 1) }
+        let after_ms = FIRST_BACK_OFF_MS.saturating_mul(1 << (self.failed - 1).min(8)).min(MAX_BACK_OFF_MS);
+        Next::Retry { after_ms }
     }
 }
 

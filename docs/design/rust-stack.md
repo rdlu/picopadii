@@ -610,6 +610,43 @@ receivers and on a keyboard descriptor). A failure there goes to the
 same retries as an enumeration failure. The detach debounce is now 100
 frames (was 60), so a detach shows after about 100 ms.
 
+**The genuine Pro Controller's plug-in** (2026-11-09). Three plug-ins of
+a wired Pro Controller failed for seconds (the carried session round's
+C6 and C7, and one more); a later plug-in enumerated in 0.13 s. The 8BitDo
+receivers enumerate each time. The trace: `enumeration 2641 ms into the
+try: timeout; GET_DESCRIPTOR device on address 1, setup stage,
+no-answer, 255 SETUPs` (after SET_ADDRESS), then `first-read 506 ms:
+timeout; GET_DESCRIPTOR device on address 0, status stage, no-answer`.
+The evidence:
+
+- The status stage of a control read is right: an OUT with a
+  zero-length DATA1 (USB 2.0 §8.5.3), from `bMaxPacketSize0` 64. No
+  wrong PID or toggle.
+- In both failures the IN tokens of the transfer got answers (the data
+  stage on address 0 worked), and the packets that got no answer were
+  the host's token-and-DATA pairs (a SETUP, a status OUT). The driver
+  sent the DATA packet 3 bit times after the token's EOP: the least that
+  USB 2.0 §7.1.18.1 allows.
+- `embassy-usb-host` waits 2 ms after SET_ADDRESS (§9.2.6.3); Linux
+  waits 10 ms ("some device hardware wants it", `hub_port_init`).
+- A status stage with no answer went on with OUT tries for the whole
+  500 ms of the transfer, with no new SETUP.
+
+The cause is not known (how sure: low). The Pro Controller's charging
+current at the plug-in (the port's 5 V is the PC's VBUS through the
+S16) can explain a device that does not answer for seconds; it cannot be
+tested without a meter. The changes, each safe for the receivers:
+
+| Change | Before | Now | Source |
+|---|---|---|---|
+| The idle between a token and its DATA packet | 1 + 2 = 3 bit times | 1 + 4 = 5 bit times | §7.1.18.1 (at least 2); a device waits 16 (§7.1.19.1) |
+| The wait after SET_ADDRESS | 2 ms | 10 ms (the driver) + 2 ms (the host stack) | Linux `hub_port_init` |
+| A status stage of a control read with no answer and no NAK | OUT tries until the transfer's time ends | a new SETUP, as for a data stage with no answer | §8.5.3: a device takes a SETUP at any time |
+| The enumeration tries of one attach | 4; back-off 250, 500, 1000 ms | 6; back-off 250, 500, 1000, 2000, 2000 ms (about 6 s) | the failures lasted seconds |
+
+The round "The Pro Controller round (to do)" in the
+[M6 rounds](../m6-rounds.md) plugs it in ten times.
+
 #### 10.3.2 The Switch host (M6 part 3 step 1, 2026-11-07)
 
 The S16 runs the Switch Pro USB handshake on its host port by itself
@@ -646,22 +683,33 @@ stays a plain HID device with polls only.
   as a control transfer), an OUT report goes on the OUT endpoint with
   the send's NAK retries.
 
-**The handshake** (the order of the Linux driver `hid-nintendo`, as the
-captures show it):
+**The handshake** (since 2026-11-09 the order of the Linux driver
+`hid-nintendo`: its `joycon_init`, then the lights of
+`joycon_leds_create`; the usbmon capture of its bind of the Pro 3
+receiver has the same order):
 
 1. The strings 1, 2 and 3. **The serial read is the receivers' gate**
    (the long-packet round): they hold their replies until string 3 is
-   read.
-2. The status reply `81 01` (the MAC). The receivers send it after the
-   serial read without a request.
-3. The USB commands `80 01` (optional), `80 02` (handshake, needed),
-   `80 03` (optional), `80 02` again, `80 04` (no reply expected; the
-   receivers send `81 02`).
-4. The subcommands: `02` (device info, needed), SPI reads `0x6020`
-   (IMU calibration) and `0x603D` (stick calibration), `03 30` (full
-   report mode, needed), `48 01` (rumble on), `40 01` (IMU on), `30 01`
-   (player light), `38 01` (home light, 1 try).
+   read. (Linux's USB core reads them before the bind.)
+2. The status reply `81 01` (the MAC), with no request. The receivers
+   send it after the serial read, a genuine Pro Controller at the
+   attach, the Adapter 2 with a linked controller never. A status reply
+   that came earlier ends the step at once; else it waits 200 ms.
+3. The USB commands `80 02` (handshake, needed), `80 03` (3 Mbit/s,
+   optional), `80 02` again, `80 04` (no timeout; no reply expected, the
+   receivers send `81 02`). No `80 01`: `hid-nintendo` does not send it.
+4. The subcommands: `02` (device info, needed), SPI reads `0x603D`
+   (both sticks' calibration, 25 bytes) and `0x6020` (IMU calibration),
+   `40 01` (IMU on), `03 30` (full report mode, needed), `48 01` (rumble
+   on), `30 01` (player light), `38 01 F0 FF 11 11` (home light on, at
+   full brightness as `hid-nintendo` sets it; 1 try).
 5. The wait for the first full report: 1 s.
+
+Before 2026-11-09 the order was `80 01` first, then the IMU calibration
+before the sticks', `03 30`, `48 01`, `40 01`, and the home light `38
+01` (no light: the start intensity 0). The changes match a sequence that
+works on Linux with a wired Pro Controller and with the Pro 3 receiver;
+they are not the cause of the Pro Controller's stop (below).
 
 A step that needs a reply waits 200 ms and has 3 tries (the Pro 3
 receiver's first bind on Linux had no reply to `03 30`). An optional
@@ -701,18 +749,54 @@ side, not changed here).
 on core 1; the channel reads it on the same core (a critical-section
 mutex). Step 2a's relay hands its reports to core 0 (§10.3.3).
 
-**The listen time and the Adapter 2's placeholder** (2026-11-08, step
-2a; from the 8BitDo session's Linux tests). After the enumeration the
-host sends nothing for 1 s (`host::LISTEN_MS`, the state `listen`). An
-unprompted `81 01` in that time is the USB Adapter 2's placeholder (no
-controller linked): the state is `placeholder`, and the host sends
-nothing to it until its detach. After the listen time, the handshake
-starts with the strings. A device that sends no `81 01` after the
-serial read (the Adapter 2 with its controller linked) gets the
-handshake from `80 02` on: the host skips `80 01`. The receivers keep
-their order: the serial read, `81 01`, `80 01`, `80 02`. A risk: the
-receivers have not been tested with the 1 s wait before the serial
-read.
+**No listen time and no placeholder rule** (2026-11-09; they came
+2026-11-08 from the 8BitDo session's Linux tests). The rule was: the
+host sends nothing for 1 s after the enumeration, and an unprompted `81
+01` in that time is the Adapter 2's placeholder, which then gets
+nothing until its detach. A genuine wired Pro Controller sends an
+unprompted `81 01 00 03 <MAC>` at the attach too (the owner's desk
+test), so the rule blocked it; the Ultimate too. Now the handshake
+starts at the enumeration, and an unprompted `81 01` is the status
+step's reply and gives the MAC. The Adapter 2's placeholder gets the
+handshake and stops at `80 02` (`no-reply`) or detaches; on Linux an
+`80 02` makes it detach at once. The wire keeps the states `listen` and
+`placeholder` (9 and 10) for older firmware; the pad does not send them.
+
+**The genuine Pro Controller's stop** (2026-11-09). With the automatic
+handshake, a wired Pro Controller streamed 1269 to 1597 full reports
+(about 18 to 23 s) and stopped; in a carried session it gave
+`adopt-failed (poll): bad-packet` at 10.4 s. The cause is on the S16's
+side (how sure: high for the mechanism, medium that it is the only
+cause):
+
+- A poll's reply that the driver's receiver ended with more than 68
+  bytes (SYNC, PID, 64 bytes, CRC16: no EOP in time) was `Babble`, and
+  **one** `Babble` ended the polls of the device for good (`host_port::poll`
+  returns at a poll error; the session waits for the detach). From
+  outside, the controller "stopped". A bad CRC16 or a wrong PID was
+  already dropped and polled again; an overflow was not.
+- Why the Pro Controller and with the automatic handshake: the
+  handshake turns the IMU on (`40 01`). The IMU bytes are then not zero.
+  Zero bytes are all transitions on the line (NRZI), which keeps the
+  receiver in step; data with long runs of ones has fewer transitions
+  and more stuff bits. The start with `80 02`, `80 04` alone sent zeros
+  in the IMU bytes and streamed for 90 s and more. The Pro 3 receiver
+  streams the IMU for minutes: its clock or its signal is likely better
+  than the Pro Controller's (the Pro Controller's failed plug-ins point
+  the same way).
+- The fix (driver patch): an overflow on a poll is a bad packet. The
+  host does not ACK it, so the device sends the same data again (USB 2.0
+  §8.6.4), and the polls go on. A reply with a PID that does not belong
+  there is counted the same way. `HostPortReply` field 31,
+  `in_bad_packets`, counts both since the boot; `padctl host` and the
+  watch show it next to `in_bad_crc` and `in_toggle_drops`.
+
+The rumble keepalive is not the cause: the manual start streamed for
+90 s with and without a neutral rumble once a second, and `hid-nintendo`
+sends a rumble only when one is queued. The subcommand pacing is not
+either: `hid-nintendo` sends each step as soon as the reply of the step
+before comes (the capture: 16 to 24 ms apart, one poll), as this host
+does; its rate limit applies only after the init.
 
 **Sizes** (RP2040, release, flash = text + rodata + data, against `main`
 `e9b1c15`): the host-port build has 517,596 bytes in the flash

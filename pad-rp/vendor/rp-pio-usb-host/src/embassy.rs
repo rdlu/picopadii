@@ -57,6 +57,12 @@ use embassy_usb_driver::{EndpointInfo, EndpointType};
 
 const FRAME_INTERVAL_US: u32 = 1000; // 1 ms
 
+/// picopadii patch (2026-11-09, the genuine Pro Controller): the wait after
+/// a SET_ADDRESS, before the next request. USB 2.0 §9.2.6.3 gives a device
+/// 2 ms; Linux waits 10 ms ("let SET_ADDRESS settle, some device hardware
+/// wants it", `hub_port_init`). The host stack's own 2 ms come after it.
+const SET_ADDRESS_SETTLE_MS: u64 = 10;
+
 /// picopadii patch (2026-11-09): the warm attaches that got a resume before
 /// their reset, since the boot.
 pub fn warm_resumes() -> u32 {
@@ -132,6 +138,15 @@ fn record_fault(e: PipeError, addr: u8, setup: &[u8; 8], step: Step, last: Answe
 /// toggle).
 pub fn in_drops() -> (u32, u32) {
     (crate::bus::IN_BAD_CRC.load(Ordering::Relaxed), crate::bus::IN_TOGGLE_DROPS.load(Ordering::Relaxed))
+}
+
+/// picopadii patch (2026-11-09, the genuine Pro Controller): the replies
+/// to an IN poll that the host dropped since the boot as bad packets:
+/// longer than a DATA packet of 64 bytes (no EOP in time), or with a PID
+/// that is not DATA0, DATA1, NAK or STALL. Not ACKed: the device sends
+/// its data again.
+pub fn in_bad_packets() -> u32 {
+    crate::bus::IN_BAD_PACKETS.load(Ordering::Relaxed)
 }
 
 /// picopadii patch: what one call of [`Bus::frame_interrupt`] did.
@@ -423,6 +438,14 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance>
                         PioUsbBus::<PIO>::wait_for_next_frame().await;
                     }
                     Ok(Stage::Busy) => return Err(PipeError::Timeout),
+                    // picopadii patch (2026-11-09): no answer at all to the
+                    // status OUT: the transfer starts again with a new SETUP
+                    // (a device takes a SETUP at any time, USB 2.0
+                    // §8.5.3), as a stage with no answer does above.
+                    Err(PipeError::Timeout) if Instant::now() < deadline => {
+                        PioUsbBus::<PIO>::wait_for_next_frame().await;
+                        continue 'transfer;
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -522,6 +545,10 @@ impl<'a, 'd: 'a, T: pipe::Type, D: pipe::Direction, PIO: UsbPioInstance> UsbPipe
         if let Err(e) = res {
             let last = self.shared.lock().await.answer;
             record_fault(e, self.addr, setup, at.0, last, at.1, start);
+        }
+        // picopadii patch (2026-11-09): a standard SET_ADDRESS settles.
+        if res.is_ok() && setup[0] == 0x00 && setup[1] == 0x05 {
+            Timer::after_millis(SET_ADDRESS_SETTLE_MS).await;
         }
         res
     }

@@ -347,6 +347,7 @@ fn host_port_reply() {
         log: pad_proto::List::new(),
         in_bad_crc: 0,
         in_toggle_drops: 0,
+        in_bad_packets: 0,
     };
     assert_eq!(index_names("## HostPortReply"), fields(&full));
     assert_eq!(index_names("### HostInterface"), fields(&HostInterface::default()));

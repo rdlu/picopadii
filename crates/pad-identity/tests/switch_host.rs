@@ -19,7 +19,7 @@
 
 use pad_identity::switch_pro::decode::{self, DEFAULT_STICK_CAL, ImuCal, ImuSample, StickCal};
 use pad_identity::switch_pro::host::{
-    BACK_OFF_MS, GAP_MS, Host, LISTEN_MS, MAX_ATTEMPTS, Out, Phase, RUMBLE_PERIOD_MS, STEPS, STREAM_MS, Stop,
+    BACK_OFF_MS, GAP_MS, Host, MAX_ATTEMPTS, Out, Phase, RUMBLE_PERIOD_MS, STEPS, STREAM_MS, Stop,
 };
 use pad_identity::switch_pro::{NEUTRAL_RUMBLE, REPORT_LEN, button, rumble_bytes};
 
@@ -198,9 +198,12 @@ struct Receiver {
     /// It sends its status reply after the serial read (both receivers;
     /// the Adapter 2 with a linked controller does not).
     status_on_serial: bool,
-    /// The USB Adapter 2's placeholder: an unprompted status reply at the
-    /// first poll, then nothing (the 8BitDo session's Linux tests).
+    /// It answers nothing: the USB Adapter 2's placeholder (the 8BitDo
+    /// session's Linux tests).
     placeholder: bool,
+    /// It sends an unprompted status reply at the first poll: the
+    /// Adapter 2's placeholder, and a genuine Pro Controller (2026-11-09).
+    status_at_attach: bool,
 }
 
 const PRO3: Receiver = Receiver {
@@ -211,14 +214,32 @@ const PRO3: Receiver = Receiver {
     gate_open: false,
     status_on_serial: true,
     placeholder: false,
+    status_at_attach: false,
 };
 const ULTIMATE: Receiver = Receiver { status: ULTIMATE_STATUS, info: ULTIMATE_INFO, streams: false, ..PRO3 };
 /// The status reply of the Adapter 2's placeholder: the adapter's own MAC
 /// (a made-up one: the session's notes do not give it).
 const ADAPTER2_STATUS: &str = "81 01 00 03 98 b6 e9 12 34 56";
 /// The Adapter 2's placeholder (no controller linked).
-const ADAPTER2_PLACEHOLDER: Receiver =
-    Receiver { status: ADAPTER2_STATUS, streams: false, gate_open: true, placeholder: true, ..PRO3 };
+const ADAPTER2_PLACEHOLDER: Receiver = Receiver {
+    status: ADAPTER2_STATUS,
+    streams: false,
+    gate_open: true,
+    placeholder: true,
+    status_at_attach: true,
+    ..PRO3
+};
+/// A genuine wired Pro Controller (2026-11-09, the owner's desk test):
+/// an unprompted status reply at the attach, no gate, no status reply
+/// after the serial read; it answers every step and streams. Its MAC is
+/// a made-up one (the round did not write it down).
+const GENUINE_PRO: Receiver = Receiver {
+    status: "81 01 00 03 98 b6 e9 ab cd ef",
+    gate_open: true,
+    status_on_serial: false,
+    status_at_attach: true,
+    ..PRO3
+};
 /// The Adapter 2 with the controller linked: silent, no gate; `80 02` gets
 /// `81 02`, and the whole handshake passes.
 const ADAPTER2_LINKED: Receiver =
@@ -295,8 +316,8 @@ impl Bench {
     /// Runs until `until` ms.
     fn run(&mut self, until: u32) {
         while self.now < until {
-            // The placeholder's unprompted status reply, at its first poll.
-            if self.dev.placeholder && self.now == 0 {
+            // The unprompted status reply, at the first poll.
+            if self.dev.status_at_attach && self.now == 0 {
                 self.queue.push_back(r64(&hex(self.dev.status)));
             }
             // One poll: a queued reply first, else a full report when due.
@@ -347,10 +368,6 @@ impl Bench {
 #[test]
 fn the_pro3_receiver_streams() {
     let mut b = Bench::new(PRO3);
-    // The listen time: nothing goes.
-    b.run(LISTEN_MS);
-    assert_eq!(b.host.phase(), Phase::Listen);
-    assert!(b.sent.is_empty() && b.strings.is_empty());
     b.run(3000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.strings, [1, 2, 3]);
@@ -361,20 +378,21 @@ fn the_pro3_receiver_streams() {
         v.extend(hex(rest));
         v
     };
+    // The order of hid-nintendo (the usbmon capture of its bind; its
+    // source for the lights): no `80 01`.
     let expected = [
-        hex("80 01"),
         hex("80 02"),
         hex("80 03"),
         hex("80 02"),
         hex("80 04"),
         sub(0, "02"),
-        sub(1, "10 20 60 00 00 18"),
-        sub(2, "10 3d 60 00 00 19"),
-        sub(3, "03 30"),
-        sub(4, "48 01"),
-        sub(5, "40 01"),
+        sub(1, "10 3d 60 00 00 19"),
+        sub(2, "10 20 60 00 00 18"),
+        sub(3, "40 01"),
+        sub(4, "03 30"),
+        sub(5, "48 01"),
         sub(6, "30 01"),
-        sub(7, "38 01"),
+        sub(7, "38 01 f0 ff 11 11"),
     ];
     assert_eq!(b.sent.len(), expected.len(), "{:02x?}", b.heads(12));
     for ((_, got), want) in b.sent.iter().zip(&expected) {
@@ -410,9 +428,9 @@ fn the_pro3_receiver_streams() {
 #[test]
 fn the_ultimate_receiver_never_streams() {
     let mut b = Bench::new(ULTIMATE);
-    b.run(2000);
+    b.run(1000);
     assert_eq!(b.host.phase(), Phase::WaitStream);
-    b.run(3000);
+    b.run(2000);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
     assert_eq!(b.host.step().unwrap().code(), 0x3000);
     assert_eq!(b.host.learned().mac, Some([0xE4, 0x17, 0xD8, 0x80, 0x3D, 0xFB]));
@@ -420,7 +438,7 @@ fn the_ultimate_receiver_never_streams() {
     assert_eq!(b.host.counts().attempts, MAX_ATTEMPTS);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
     let sends = b.sent.len();
-    assert_eq!(sends, 13 * usize::from(MAX_ATTEMPTS), "each attempt sends the whole handshake once");
+    assert_eq!(sends, 12 * usize::from(MAX_ATTEMPTS), "each attempt sends the whole handshake once");
     b.run(60_000);
     assert_eq!(b.sent.len(), sends, "no more tries");
     // On the S16 it detaches 3.1 s after the serial read.
@@ -435,7 +453,7 @@ fn the_ultimate_receiver_never_streams() {
 fn the_held_replies() {
     let mut b = Bench::new(PRO3);
     b.serial_fails = true;
-    b.run(2500);
+    b.run(1500);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     assert_eq!(b.host.step().unwrap().code(), 0x8002);
     assert_eq!(b.strings, [1, 2, 3, 3], "the serial read goes twice");
@@ -457,10 +475,10 @@ fn a_late_report_mode_reply() {
     assert_eq!(b.host.counts().resends, 2);
     // Each try has its own counter value.
     let counters: Vec<u8> = b.sent.iter().filter(|(_, r)| r[0] == 0x01 && r[10] == 0x03).map(|(_, r)| r[1]).collect();
-    assert_eq!(counters, [3, 4, 5]);
+    assert_eq!(counters, [4, 5, 6]);
     // Three ignored: the handshake stops at `03 30`.
     let mut b = Bench::new(Receiver { ignore_report_mode: 3, ..PRO3 });
-    b.run(2500);
+    b.run(1500);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     assert_eq!(b.host.step().unwrap().code(), 0x0103);
     // The next attempt, after the back-off, streams (its `03 30` is the
@@ -486,8 +504,8 @@ fn a_repeated_81_02_changes_nothing() {
     assert_eq!(b.host.step().unwrap().code(), step);
     b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
-    assert_eq!(b.sent.len(), 13, "the handshake once: {sends} before the 81 02s");
-    assert_eq!(b.heads(2).iter().filter(|h| h[0] == 0x80).count(), 5);
+    assert_eq!(b.sent.len(), 12, "the handshake once: {sends} before the 81 02s");
+    assert_eq!(b.heads(2).iter().filter(|h| h[0] == 0x80).count(), 4);
 }
 
 #[test]
@@ -526,7 +544,7 @@ fn the_rumble() {
 #[test]
 fn a_detach_in_the_handshake() {
     let mut b = Bench::new(PRO3);
-    b.run(LISTEN_MS + 40);
+    b.run(16);
     assert_eq!(b.host.phase(), Phase::Usb);
     b.host.detach();
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
@@ -557,7 +575,7 @@ fn gaps_and_the_rate() {
 #[test]
 fn a_stream_after_a_stop() {
     let mut b = Bench::new(Receiver { ignore_report_mode: 3, ..PRO3 });
-    b.run(2500);
+    b.run(1500);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     b.host.input(&r64(&hex(FULL_REST)), b.now);
     assert_eq!(b.host.phase(), Phase::Streaming);
@@ -569,68 +587,75 @@ fn the_step_codes() {
     assert_eq!(
         codes,
         [
-            0x0301, 0x0302, 0x0303, 0x8101, 0x8001, 0x8002, 0x8003, 0x8002, 0x8004, 0x0102, 0x0110, 0x0110, 0x0103,
-            0x0148, 0x0140, 0x0130, 0x0138, 0x3000
+            0x0301, 0x0302, 0x0303, 0x8101, 0x8002, 0x8003, 0x8002, 0x8004, 0x0102, 0x0110, 0x0110, 0x0140, 0x0103,
+            0x0148, 0x0130, 0x0138, 0x3000
         ]
     );
 }
 
-// --- the Adapter 2's placeholder rule (2026-11-08) -----------------------------
+// --- an unprompted status reply (2026-11-09) ----------------------------------
 
-/// The placeholder: an unprompted `81 01` about 3 ms after the setup, a
-/// detach about 0.63 s after the attach. The host sends nothing at all:
-/// no string read, no OUT report.
+/// A genuine wired Pro Controller: an unprompted `81 01` at the attach.
+/// It is no placeholder (the rule of 2026-11-08 is gone): the handshake
+/// runs, the status reply counts as the status step's, and it streams.
 #[test]
-fn the_adapter2_placeholder_gets_nothing() {
+fn a_genuine_pro_controller_streams() {
+    let mut b = Bench::new(GENUINE_PRO);
+    b.run(3000);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    assert_eq!(b.strings, [1, 2, 3]);
+    assert_eq!(b.host.learned().mac, Some([0x98, 0xB6, 0xE9, 0xAB, 0xCD, 0xEF]));
+    let usb: Vec<Vec<u8>> = b.heads(2).into_iter().filter(|h| h[0] == 0x80).collect();
+    assert_eq!(usb, [hex("80 02"), hex("80 03"), hex("80 02"), hex("80 04")]);
+    // No wait for a second status reply: `80 02` right after the strings.
+    assert!(b.sent[0].0 < 50, "{}", b.sent[0].0);
+    let c = b.host.counts();
+    assert_eq!((c.attempts, c.resends), (1, 0));
+}
+
+/// The Adapter 2's placeholder (no controller linked; it answers
+/// nothing): the handshake runs and stops at `80 02` with no reply. On
+/// Linux it drops at once after an `80 02`; the detach then ends it.
+#[test]
+fn the_adapter2_placeholder_gets_the_handshake() {
     let mut b = Bench::new(ADAPTER2_PLACEHOLDER);
-    b.run(624);
-    assert_eq!(b.host.phase(), Phase::Placeholder);
-    assert_eq!(b.host.step(), None);
+    b.run(1500);
+    assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
+    assert_eq!(b.host.step().unwrap().code(), 0x8002);
+    assert_eq!(b.strings, [1, 2, 3]);
     assert_eq!(b.host.learned().mac, Some([0x98, 0xB6, 0xE9, 0x12, 0x34, 0x56]), "the adapter's own MAC");
     b.host.detach();
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
-    b.run(5000);
-    assert!(b.sent.is_empty(), "{:02x?}", b.heads(2));
-    assert!(b.strings.is_empty());
-    // A placeholder that stays (not seen on Linux) still gets nothing.
-    let mut b = Bench::new(ADAPTER2_PLACEHOLDER);
-    b.run(10_000);
-    assert_eq!(b.host.phase(), Phase::Placeholder);
-    assert!(b.sent.is_empty() && b.strings.is_empty());
 }
 
-/// The Adapter 2 with a linked controller: silent in the listen time and
-/// after the serial read. The handshake goes on from `80 02` (no `80
-/// 01`) and streams.
+/// The Adapter 2 with a linked controller: silent after the serial read.
+/// The status step ends at its timeout; the handshake goes on from `80
+/// 02` and streams.
 #[test]
 fn the_adapter2_linked_streams_from_80_02() {
     let mut b = Bench::new(ADAPTER2_LINKED);
-    b.run(LISTEN_MS);
-    assert_eq!(b.host.phase(), Phase::Listen);
-    assert!(b.sent.is_empty() && b.strings.is_empty());
     b.run(3000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.strings, [1, 2, 3], "the serial read first, as for the receivers");
     let usb: Vec<Vec<u8>> = b.heads(2).into_iter().filter(|h| h[0] == 0x80).collect();
     assert_eq!(usb, [hex("80 02"), hex("80 03"), hex("80 02"), hex("80 04")]);
-    // `80 02` goes after the listen time and the status wait.
+    // `80 02` goes after the status wait.
     let (t, _) = b.sent[0];
-    assert!(t >= LISTEN_MS + 200, "{t}");
+    assert!(t >= 200, "{t}");
     assert_eq!(b.host.learned().mac, None, "no status reply");
     assert_eq!(b.host.counts().attempts, 1);
 }
 
-/// The receivers wait the listen time, then keep their tested order: the
-/// serial read, `81 01`, `80 01`, `80 02` (`the_pro3_receiver_streams`
-/// checks each report).
+/// The receivers: the serial read, `81 01`, then `80 02`, at once after
+/// the enumeration (`the_pro3_receiver_streams` checks each report).
 #[test]
-fn the_receivers_keep_their_order_after_the_listen() {
+fn the_receivers_keep_their_order() {
     for dev in [PRO3, ULTIMATE] {
         let mut b = Bench::new(dev);
-        b.run(3000);
+        b.run(1000);
         assert_eq!(b.strings, [1, 2, 3]);
-        assert_eq!(&b.heads(2)[..2], [hex("80 01"), hex("80 02")]);
-        assert!(b.sent[0].0 >= LISTEN_MS);
+        assert_eq!(&b.heads(2)[..2], [hex("80 02"), hex("80 03")]);
+        assert!(b.sent[0].0 < 50);
     }
 }
 

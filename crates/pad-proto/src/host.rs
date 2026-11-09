@@ -305,6 +305,13 @@ pub struct HostPortReply {
     #[n(30)]
     #[cbor(default)]
     pub in_toggle_drops: u32,
+    /// The replies to an IN poll that were bad packets since the boot:
+    /// longer than a DATA packet of 64 bytes, or a PID that does not
+    /// belong there. Not ACKed, so the device sends its data again; the
+    /// polls go on (2026-11-09).
+    #[n(31)]
+    #[cbor(default)]
+    pub in_bad_packets: u32,
 }
 
 impl HostPortReply {
@@ -342,6 +349,7 @@ impl HostPortReply {
             log: List::new(),
             in_bad_crc: 0,
             in_toggle_drops: 0,
+            in_bad_packets: 0,
         }
     }
 }
