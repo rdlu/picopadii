@@ -410,3 +410,38 @@ fn the_controller_lists_fit_in_every_theme() {
         }
     }
 }
+
+/// The small buttons (−, +, Capture, Home) are squares of 5 px, and a
+/// press fills at least 3 × 3 pixels (owner, 2026-11-09: the 3 px squares
+/// changed one pixel). On the relay screen and on the Test page, in every
+/// theme, bar and sidebar style, both shapes; two rows above the lower
+/// places, with no overlap.
+#[test]
+fn the_small_buttons_show_a_press() {
+    let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
+    let relay = screens().map(|s| (s.theme.id, s.relay_area()));
+    let test = theme_variants().into_iter().map(|t| (t.id, test_area(&t, &footer)));
+    let small = [PadButton::Minus, PadButton::Plus, PadButton::Capture, PadButton::Home];
+    for (who, area) in relay.chain(test) {
+        for shape in PadShape::ALL {
+            let l = live_layout(area, shape);
+            assert!(l.fits, "{who} {area:?}: {l:?}");
+            for r in l.small {
+                assert_eq!(r.size, Size::new(5, 5), "{who}");
+            }
+            // Two rows: − and + above Capture and Home, under the bar.
+            assert_eq!(l.small[0].top_left.y, l.small[1].top_left.y, "{who}");
+            assert!(l.small[2].top_left.y > l.small[0].top_left.y + 5, "{who}");
+            assert!(l.small[0].top_left.y > l.gyro.bottom_right().unwrap().y, "{who}");
+            let mut none = FrameBuffer::new();
+            draw_live(&mut none, area, shape, Some(&Live::default())).unwrap();
+            for (b, r) in small.into_iter().zip(l.small) {
+                let mut fb = FrameBuffer::new();
+                draw_live(&mut fb, area, shape, Some(&Live { buttons: b.bit(), ..Live::default() })).unwrap();
+                let new: Vec<_> = lit(&fb).into_iter().filter(|&(x, y)| !none.get(x, y)).collect();
+                assert_eq!(new.len(), 9, "{who} {b:?}: {new:?}");
+                assert!(new.iter().all(|&(x, y)| r.contains(Point::new(x, y))), "{who} {b:?}");
+            }
+        }
+    }
+}

@@ -129,8 +129,10 @@ const SIDE_GAP: i32 = 2;
 const MIDDLE_GAP: i32 = 3;
 /// The gyro bar's height: the frame and two rows of fill.
 const GYRO_H: i32 = 4;
-/// The small buttons in the middle: a square of this side.
-const SMALL: i32 = 3;
+/// The small buttons in the middle: a square of this side (owner,
+/// 2026-11-09: was 3, with a pressed state of one pixel). Released, its
+/// frame; pressed, filled: the 3 × 3 pixels in the frame change.
+const SMALL: i32 = 5;
 /// The gyro bar is at least this wide to read.
 const MIN_GYRO_W: i32 = 12;
 /// The places are at least this wide to read (a circle with its dot, a
@@ -190,8 +192,9 @@ pub fn layout_with(area: Rectangle, max_d: i32) -> LiveLayout {
     let gyro_w = mid_r - mid_l;
     let gyro = Rectangle::new(Point::new(mid_l, y0), Size::new(gyro_w.max(0) as u32, GYRO_H as u32));
     // − and + under the bar; Capture and Home under them if they fit above
-    // the lower places, else beside them in one row.
-    let row1 = y0 + GYRO_H + 2;
+    // the lower places, else beside them in one row. One free row under
+    // the bar (2026-11-09: two rows of the larger squares fit then).
+    let row1 = y0 + GYRO_H + 1;
     let two_rows = row1 + 2 * SMALL + 1 < low;
     let sq = |x: i32, y: i32| Rectangle::new(Point::new(x, y), Size::new(SMALL as u32, SMALL as u32));
     let small = if two_rows {

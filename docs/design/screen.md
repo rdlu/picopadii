@@ -1273,8 +1273,11 @@ the pad's real layout"). The relay screen and the Test page draw it
 - **The shoulders**: bars of 3 px over the top places, ZL over L at the
   left, R over ZR at the right.
 - **The middle**: the gyro bar at the top, between the shoulders; under
-  it −, + and Capture, Home as small squares (3 px), in two rows when
-  they fit above the lower places, else in one row.
+  it, after one free row, −, + and Capture, Home as small squares
+  (5 px), in two rows when they fit above the lower places, else in one
+  row. A press fills the 3 × 3 pixels in the frame (owner, 2026-11-09:
+  the squares were 3 px, and a press changed one pixel). Two rows fit on
+  the relay screen and on the Test page in every theme.
 - A pressed button is filled; a released one is its frame (or one
   pixel when it is under 3 px).
 - **The firmware draws every controller as `Symmetric`.** The pad

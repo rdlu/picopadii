@@ -20,6 +20,16 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-09
 
+- **The live view's small buttons are squares of 5 px** (owner: "make
+  the plus/minus/home/capture a bit bigger. the pressed state is only
+  1px wide"). −, +, Capture and Home were squares of 3 px: a press
+  filled only the centre pixel. Now a square of 5 px: released, its
+  frame; pressed, filled, so 3 × 3 pixels change. The row under the gyro
+  bar is now one free row (was two), so that two rows of the squares fit
+  above the lower places on the relay screen and on the Test page in
+  every theme. A test checks the size, the two rows and the 9 changed
+  pixels for each of the four buttons.
+  ([screen §6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16))
 - **The PIO times the resume's EOP** (the carried session round, C2:
   the receiver lost its address in the restart; an audit with no logic
   analyser). The old end drove SE0 and J with two `exec` writes from the
