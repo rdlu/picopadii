@@ -341,6 +341,7 @@ impl Pad {
             &now,
             random,
             &mut self.out,
+            channel::Publish { layer: self.layer.is_open(), hello: Some((&mut self.hello, &self.info)) },
         )) {
             if s.handled.runtime {
                 self.post();
@@ -354,8 +355,6 @@ impl Pad {
                 After::Bootsel => eprintln!("vpad: channel: BOOTSEL asked (not done)"),
                 After::Reboot => self.reboot(),
             }
-            self.hello.publish(&self.lock, &self.env, &self.info, &self.cfg);
-            channel::publish(&self.lock, &mut self.svc, &self.cfg, &self.env, self.layer.is_open());
         }
     }
 

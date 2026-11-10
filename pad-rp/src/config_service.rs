@@ -46,8 +46,10 @@
 //! it here, after the layer's keys, on the same config, and the reply
 //! goes back through the reply cache. Writes to other slots and to the
 //! LED presets wait in the channel's overlay until a save; the save key
-//! saves them too. After each wake the service publishes what the direct
-//! reads answer from, and the config events. A request that changed
+//! saves them too. Before each reply, [`channel::serve`] publishes what
+//! the direct reads answer from (2026-11-10): a `Status` read after the
+//! reply shows the change. After each wake the service publishes them
+//! again, and the config events. A request that changed
 //! something shows a banner (`PC / applied`, `PC / saved`, ...; owner,
 //! 2026-10-27, [`channel::pc_change`]) the same way as a key's message,
 //! in the zen states too; the zen state is core 0's and stays as it is.
@@ -681,8 +683,16 @@ impl State {
             };
             let random = || RoscRng.next_u32();
             let start = Instant::now();
+            // `serve` publishes what the direct reads answer from before
+            // the reply (2026-11-10): a `Status` read after the reply
+            // shows the change.
+            let publish = channel::Publish {
+                layer: self.layer.is_open(),
+                hello: self.running.has_channel().then_some((&mut self.hello, &self.hello_info)),
+            };
             let served =
-                channel::serve(&Shared, self.svc, cfg, &self.env, &mut self.storage, &now, random, self.out).await;
+                channel::serve(&Shared, self.svc, cfg, &self.env, &mut self.storage, &now, random, self.out, publish)
+                    .await;
             let Some(s) = served else { break };
             self.last_request_ms = Instant::now().as_millis();
             // A request that kept the host waiting (round 16b: a Revert
@@ -703,8 +713,6 @@ impl State {
             if s.handled.after != After::Nothing {
                 after = s.handled.after;
             }
-            self.publish_hello(cfg);
-            channel::publish(&Shared, self.svc, cfg, &self.env, self.layer.is_open());
         }
         // The relay on or off (2026-11-08): a restart once the channel
         // is quiet (2026-11-09): the client's write ends first (its

@@ -788,11 +788,35 @@ fn revert_is_pending_while_it_reads_then_answers() {
     let Pad { front, svc, cfg, flash, .. } = &mut pad;
     let mut watching = Watching { flash, front, seq, seen: Vec::new() };
     let mut out = [0u8; OUT_LEN];
-    let served = block_on(channel::serve(front, svc, cfg, &ENV, &mut watching, &NOW, || 2, &mut out)).unwrap();
+    let served = block_on(channel::serve(
+        front,
+        svc,
+        cfg,
+        &ENV,
+        &mut watching,
+        &NOW,
+        || 2,
+        &mut out,
+        channel::Publish { layer: false, hello: None },
+    ))
+    .unwrap();
     assert_eq!(served.handled.pc, Some(Pc::Reverted));
     assert_eq!(watching.seen.len(), 3 + 2, "the globals, the active slot, slot 5");
     assert!(watching.seen.iter().all(|h| h.is_pending() && h.token == t && h.seq == seq), "{:?}", watching.seen);
-    assert!(block_on(channel::serve(front, svc, cfg, &ENV, &mut watching, &NOW, || 2, &mut out)).is_none());
+    assert!(
+        block_on(channel::serve(
+            front,
+            svc,
+            cfg,
+            &ENV,
+            &mut watching,
+            &NOW,
+            || 2,
+            &mut out,
+            channel::Publish { layer: false, hello: None }
+        ))
+        .is_none()
+    );
     let f = pad.collect(seq);
     assert!(matches!(reply(&f), Reply::Done { to: 11, .. }), "{:?}", reply(&f));
 }

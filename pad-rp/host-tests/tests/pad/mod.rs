@@ -128,7 +128,10 @@ impl<'a> Pad<'a> {
         self.front.with(|f| f.control_out(&setup, frame)).unwrap()
     }
 
-    /// Core 1 serves the requests that wait.
+    /// Core 1 serves the requests that wait. Nothing is published after
+    /// a request: `serve` publishes the direct reads' data before the
+    /// reply (2026-11-10), so each test checks that a read after a
+    /// reply shows the write.
     pub fn step(&mut self) {
         let mut out = [0u8; OUT_LEN];
         while let Some(s) = block_on(channel::serve(
@@ -140,15 +143,14 @@ impl<'a> Pad<'a> {
             &NOW,
             || 0x5EED_0002,
             &mut out,
+            channel::Publish { layer: false, hello: Some((&mut self.hello_name, &HELLO_INFO)) },
         )) {
             if s.handled.runtime {
                 self.runtime_posts += 1;
             }
             self.after = s.handled.after;
             self.pcs.extend(s.handled.pc);
-            self.hello_name.publish(&self.front, &ENV, &HELLO_INFO, &self.cfg);
         }
-        self.publish();
     }
 
     pub fn collect(&mut self, seq: u16) -> Vec<u8> {

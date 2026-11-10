@@ -33,9 +33,24 @@ const fn op_of(r: &Request<'_>) -> Option<Ep0Op> {
     })
 }
 
+/// What [`serve`] publishes before a request's reply, besides what the
+/// [`Service`] and the [`Config`] give (design §8.10, "A read after a
+/// reply").
+pub struct Publish<'a, 'b> {
+    /// The system layer is open (`Status` flag `SYSTEM_LAYER`).
+    pub layer: bool,
+    /// The `Hello` reply's name, in a mode with the channel.
+    pub hello: Option<(&'a mut HelloName, &'a HelloInfo<'b>)>,
+}
+
 /// Core 1, at a safe point: takes one request from the inboxes, does
 /// it, and puts its reply in the reply cache (and for the vendor
 /// interface, in the outbox). `None` when no request waits.
+///
+/// Before the reply goes into the cache or the outbox, the data of the
+/// direct reads is published again ([`publish`], and `Hello`'s name).
+/// Core 0 answers an EP0 `Status` at any time, so a `Status` that the
+/// host reads after the reply shows the request's change (2026-11-10).
 ///
 /// A direct read that came on the vendor interface is answered from the
 /// same data as on EP0 ([`Front::direct`], [`Front::hello`]), with the
@@ -50,6 +65,7 @@ pub async fn serve<S: Storage, L: FrontLock>(
     now: &Now,
     random: impl FnOnce() -> u32,
     out: &mut [u8; OUT_LEN],
+    publish_with: Publish<'_, '_>,
 ) -> Option<Served> {
     let work = front.with(Front::take_work)?;
     let t = work.transport;
@@ -152,6 +168,11 @@ pub async fn serve<S: Storage, L: FrontLock>(
         }
         None => svc.handle(cfg, env, storage, reply_h, decoded, out).await,
     };
+    // Before the reply: a host reads `Status` once it has the reply.
+    publish(front, svc, cfg, env, publish_with.layer);
+    if let Some((hello, info)) = publish_with.hello {
+        hello.publish(front, env, info, cfg);
+    }
     let n = handled.len;
     front.with(|f| {
         f.finish(t, &out[..n]);

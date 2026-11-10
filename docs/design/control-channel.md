@@ -882,7 +882,7 @@ glue, and the host tests include the same files:
 | `pad-rp/src/channel/` | 1 | the work (`serve.rs`, `hello.rs`, `events.rs`, the rest in `mod.rs`): `serve` takes a request, `Service::handle` does it on the RAM config, the reply goes into the cache; the slot index, the overlay, the transaction, the game slot, the tokens; `publish`, the config events (`Watch`), the input events (`Actions`) |
 | `pad-rp/src/link.rs` | 0 and 1 | the shared `Front` (a `CriticalSectionRawMutex`, one RP2040 spinlock), the vendor endpoint tasks, the input edge queue, core 0's flash as core 1's `Storage` |
 | `pad-rp/src/usb.rs` | 0 | the BOS capability, the MS OS 2.0 set on `0x71`, the channel's vendor requests on EP0 |
-| `pad-rp/src/config_service.rs` | 1 | runs `serve` after the layer's keys, then publishes; carries out a restart after the reply has gone |
+| `pad-rp/src/config_service.rs` | 1 | runs `serve` after the layer's keys (`serve` publishes before each reply), then publishes again after the wake; carries out a restart after the reply has gone |
 
 **Non-blocking.** The USB handler (EP0) and the two endpoint tasks only
 copy: a frame into an inbox, a reply or a published read out of the
@@ -916,6 +916,19 @@ bit for core 1, nothing more.
   reply in the cache (also while core 1 has taken the request and not
   admitted it yet). The vendor interface's direct reads and
   its `Hello` are answered at once and not cached.
+- **A read after a reply shows the request** (2026-11-10). A direct
+  read that the host sends after it has a request's reply shows that
+  request's change: `Status` (the flags, the unsaved sections, the
+  generations, the game slot's hashes in fields 14 to 17, the storage
+  use in field 18), `ListProfiles`, `ListLedPresets` and `Hello`'s
+  name. Core 0 answers a direct read at any time, so `serve` publishes
+  the data of the direct reads before it puts the reply in the cache
+  or the outbox. Before, the config service published after the
+  reply: a `Status` read at once showed the state before the write
+  (S16: `padctl game clear` read the game slot flag back as on). The
+  storage use is current too: core 0's storage task writes it before
+  it wakes core 1 with the result of a flash step. A host needs no
+  wait and no second read.
 - **The vendor outbox holds one frame.** The IN task sends it, then the
   event batches (after a `Hello` on that interface). If a host does not
   read the IN endpoint and sends a second request, the first reply is

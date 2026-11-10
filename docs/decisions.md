@@ -20,6 +20,16 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **A read after a reply shows the request** (builder, 2026-11-10,
+  after the S16 showed the state from before a write). A direct read
+  (`Status`, `ListProfiles`, `ListLedPresets`, `Hello`) that a host
+  sends after it has a request's reply shows that request's change.
+  `channel::serve` publishes the data of the direct reads before it
+  puts the reply in the cache or the outbox; before, the config
+  service published after the reply, and core 0 answered an EP0
+  `Status` from the old data. No wire change. See
+  [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26).
+
 - **Stats and Credits in Maintenance** (owner, 2026-11-10: "can we
   move this about to the maintenance submenu and split into the stats
   and the credits?"). The main list has no About entry; Maintenance

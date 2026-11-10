@@ -90,7 +90,7 @@ pub use images::RamImages;
 pub use images::{GameImages, hash_of};
 pub use macros::RunningMacros;
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
-pub use serve::{FrontLock, Served, publish, serve};
+pub use serve::{FrontLock, Publish, Served, publish, serve};
 
 use crate::config::{self, Config, Loaded, Part, Runtime};
 use crate::front::{Admitted, ENTRY_BYTES, Entry, Front, Now, StatusFields, Transport, error_frame, frame_key};
