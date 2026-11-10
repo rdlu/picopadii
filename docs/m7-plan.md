@@ -187,7 +187,7 @@ of 20b20be). All steps pass.
 | B7 | Pass. Round M's M1 file is format 1 (made before format 3), hash 0xa33f67b7. The note printed with "format 1"; slot 5 kept 0x7d09f556. |
 | B8 | Pass. Slot 5: `macros -`; file *D*'s hash 0xa33f67b7, *A*'s. The owner's settings unchanged. |
 
-### The macro mark (2026-11-10, to check on the S16)
+### The macro mark (2026-11-10, checked on the S16)
 
 The history's dashed mark for a macro entry
 ([screen §6.8.1](design/screen.md#681-the-main-screen), "The macro
@@ -203,7 +203,18 @@ screen's P6), with Round M's files.
 | K5 | The owner picks dashes or dots from `overview-macro.png` and `overview-macro-dots.png`. | A decision line in [decisions](decisions.md#2026-11-10). |
 | K6 | **Owner's OK.** As Round M's M18: the K1 entries back on slot 5 (`key=r3:…`, `shift=b1:…`, or `shift=b1:default`), `padctl macros clear 5`, `padctl save`. | Slot 5 as before K1. |
 
-### Round K-fix: each macro step is an entry (2026-11-10, to check on the S16)
+Results (2026-11-10, S16, host-port build of `d2dacba`):
+
+| Step | Result |
+|---|---|
+| K1 | Pass. Slot 5 hash 0x6a23ba10 after the put and the save. |
+| K2 | Pass (owner). |
+| K3 | Pass (owner). |
+| K4 | Fail. The owner: "sometimes it shows diagonal X, sometimes the diagonal X right, sometimes is just right X". The entries changed at each press. Fixed in Round K-fix. |
+| K5 | Dashes (owner). |
+| K6 | Done after Round K-fix (KF6). |
+
+### Round K-fix: each macro step is an entry (2026-11-10, checked on the S16)
 
 K4 on the S16 (owner): the fireball showed "sometimes diagonal X,
 sometimes the diagonal X right, sometimes just right X". The screen
@@ -223,6 +234,14 @@ the frames). Build: the default UF2 of the fix commit. Test slot 5 only
 | KF4 | As K4: Fn + B1 (macro-3, the fireball). Do it five times, with a pause of 3 s or more between. | Each time three entries, in this order: ↓, ↘, →+X. Each has a dashed underline (the steps are too short for the held frame), and none has a solid mark. |
 | KF5 | Fn + B1, then at once press and hold a live LB. | The fireball's three dashed entries. LB is an entry with the solid frame while held, or, when it came within 50 ms of →+X, it joins that entry, which keeps its dashed mark. |
 | KF6 | **Owner's OK.** As K6: the K1 entries back on slot 5, `padctl macros clear 5`, `padctl save`. | Slot 5 as before K1. |
+
+Results (2026-11-10, S16, host-port build of `8458cb5`; the settings were the same after the flash):
+
+| Step | Result |
+|---|---|
+| KF1 | Pass. Slot 5 had K1's entries. |
+| KF2–KF5 | Pass. The owner: "now it looks great". |
+| KF6 | Pass. Slot 5 hash 0xee7ad894, `macros -`, nothing unsaved. |
 
 ## The game screen
 

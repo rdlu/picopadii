@@ -36,7 +36,7 @@ decision. Each line links to the section that has the details.
   `MacroStep`, `MacroSteps`, `STEP_CAPACITY`,
   `History::update_with_steps`. See
   [screen §6.8.1](design/screen.md#681-the-main-screen), "Each step is
-  an entry", and [round K-fix](m7-plan.md#round-k-fix-each-macro-step-is-an-entry-2026-11-10-to-check-on-the-s16).
+  an entry", and [round K-fix](m7-plan.md#round-k-fix-each-macro-step-is-an-entry-2026-11-10-checked-on-the-s16).
 
 - **The macro mark in the history** (owner, 2026-11-10: "Can it be a
   thicker line on the history status line around the command, or a
