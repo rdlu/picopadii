@@ -142,7 +142,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     Entries older than a time (proposal: 2 s) fade out; a new input
     after a pause starts with a gap.
   - **The macro mark** (owner, 2026-11-10: "a different one, like dots
-    or dashes"; dashes picked by the manager, the owner to confirm from
+    or dashes"; dashes picked by the manager, the owner chose them from
     the previews). The history marks a *macro entry*: an entry that a
     macro started. The mark is dashed, 2 px on and 1 px off, each side
     lit from its corner:

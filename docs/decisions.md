@@ -24,9 +24,9 @@ decision. Each line links to the section that has the details.
   thicker line on the history status line around the command, or a
   different one, like dots or dashes?"). Dashes, picked by the manager:
   a macro entry's held mark is dashed, 2 px on and 1 px off (a dashed
-  frame in every shipping theme). The owner confirms from the
-  previews, `overview-macro.png` against `overview-macro-dots.png`
-  (dots, 1 px on and 1 px off). A thicker frame needs a taller history
+  frame in every shipping theme). The owner chose dashes from the
+  previews (2026-11-10: "lets keep the dashes"), `overview-macro.png`
+  against `overview-macro-dots.png` (dots, 1 px on and 1 px off). A thicker frame needs a taller history
   band, and so a shorter key map. Builder's choices: a released macro entry
   keeps a dashed underline until it fades, as a macro step is often
   shorter than a screen frame; the filled marks (Tight, Padded) get a
