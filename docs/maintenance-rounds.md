@@ -784,7 +784,7 @@ The previews: `target/screen-preview/overview-menu-stats.png`,
 | S14 | On the Maintenance list, press Up until the cursor is on "Stats", then press Up once more. Press Start. | The cursor goes around to "Factory reset". The Factory reset page opens with an empty bar and "Hold Start 5 s · Back". | |
 | S15 | Hold Start for about 2 s, then release it. Press Back, then Home. | The bar fills part of the way, then empties. No reset. The Maintenance list on "Factory reset", then the main screen. The settings are the same. | |
 
-## Round 13: a `Status` read at once after a write (to do)
+## Round 13: a `Status` read at once after a write (passed 2026-11-10)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: core 1 publishes the data of the direct
@@ -802,7 +802,7 @@ bytes free.
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| S1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. | |
-| S2 | Run `padctl game put profile 0`, then `padctl game clear`. | The put prints `status: game-slot flag on`. The clear prints `status: game-slot flag off`. | |
-| S3 | Run `padctl game put profile 0`. Then run `padctl macros put game crates/pad-proto/tests/fixtures/macros-fireball.cbor; padctl status` (no wait between them). | The `game macros` line of `status` is the CRC-32 that `macros put` printed. | |
-| S4 | Run `padctl game clear; padctl status`. | The game-slot flag is off. The `game macros` line is none. | |
+| S1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. | Pass: build 20b20beb606b (host-port build), settings unchanged. |
+| S2 | Run `padctl game put profile 0`, then `padctl game clear`. | The put prints `status: game-slot flag on`. The clear prints `status: game-slot flag off`. | Pass: flag on after the put, off after the clear. |
+| S3 | Run `padctl game put profile 0`. Then run `padctl macros put game crates/pad-proto/tests/fixtures/macros-fireball.cbor; padctl status` (no wait between them). | The `game macros` line of `status` is the CRC-32 that `macros put` printed. | Pass (with `round.cbor`): `status` showed 0x7d09f556, the CRC-32 that the put printed. |
+| S4 | Run `padctl game clear; padctl status`. | The game-slot flag is off. The `game macros` line is none. | Pass: flags 0, `game macros: none`. |
