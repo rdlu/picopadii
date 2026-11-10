@@ -16,8 +16,8 @@ A key plays a list of steps (owner, 2026-11-10;
 
 | Phase | What | Status |
 |---|---|---|
-| 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10, not tested on the S16 |
-| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10, not tested on the S16 |
+| 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10. Passed on the S16 2026-11-10 (Round M) |
+| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10. Passed on the S16 2026-11-10 (Round M) |
 | 3 | The hardware round (Round M, below), and the macros in a config backup (format 3) | Round M passed 2026-11-10. Format 3 built and tested on the S16 2026-11-10 (Round B passed) |
 
 ### Phase 2 as built
@@ -250,15 +250,15 @@ the labels in boxes, the icon in the bar, the long labels in the
 input history, a zen logo and a splash. The owner approved it on
 2026-11-06 (option F, free positions;
 [decisions](decisions.md#2026-11-06)). The design is
-[screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
+[screen §6.8.8](design/screen.md#688-the-game-screen-2026-11-06).
 
 | Step | What | Status |
 |---|---|---|
 | 1 | pad-screen: the checks, the placement, the drawing, `render_game` for gamepadii's simulator | Built 2026-11-06 |
-| 2 | The image region: 64 KB below the settings, one 4 KB sector for each slot ([configuration §7.2.1](design/configuration.md#721-the-image-region-built-2026-11-06-not-tested-on-the-s16)) | Built 2026-11-06, not tested on the S16 |
-| 3 | The wire sections `labels[n]`, `screen[n]`, `splash[n]` and the game slot's, at `Apply` ([control channel §8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26)) | Built 2026-11-06, not tested on the S16 |
-| 4 | The firmware shows it: the game screen, the pressed boxes, the long labels in the history, the name scroll, the splash, the zen logo | Built 2026-11-06, not tested on the S16 |
-| 5 | The hardware round on the S16 (below) | To do |
+| 2 | The image region: 64 KB below the settings, one 4 KB sector for each slot ([configuration §7.2.1](design/configuration.md#721-the-image-region-2026-11-06)) | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |
+| 3 | The wire sections `labels[n]`, `screen[n]`, `splash[n]` and the game slot's, at `Apply` ([control channel §8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26)) | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |
+| 4 | The firmware shows it: the game screen, the pressed boxes, the long labels in the history, the name scroll, the splash, the zen logo | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |
+| 5 | The hardware round on the S16 (below) | Passed 2026-11-06 (rounds 1 and 2) |
 
 ### Step 4 as built
 
@@ -319,8 +319,6 @@ the name scrolls in G3: it holds 1.5 s, moves 1 px each frame, holds
 1.5 s at its end, then jumps back. One action on two keys (one box
 inverts for both) needs a key map with two keys on one button.
 
-**Results:** to do.
-
 #### Results (2026-11-06, build `124d26e026d0`, slot N = 5, the screen's P6)
 
 | Step | Result |
@@ -346,7 +344,7 @@ none). In both cases the "PC" banner shows at the same time. Not yet
 known why.
 
 
-### Round 2: the two findings of round 1 (to do)
+### Round 2: the two findings of round 1 (passed 2026-11-06)
 
 Build: the default UF2 of the fix commit (`mise run uf2:default`). The
 same slot *N* (5) and files as round 1. Before the round, make sure
@@ -383,8 +381,6 @@ splash during a write).
 | R6 | `padctl image put splash game tools/padctl/game-screen/needle-splash.bin`. Then `padctl game put profile N` again. | The splash put: no splash and no banner. The second `game put`: the banner, then the main screen: the new profile cleared the game slot's labels and splash. |
 | R7 (G11) | `padctl image put labels game tools/padctl/game-screen/fighter-labels.cbor`. Then `padctl game clear`. Do R4, R7 again (two tries). | At `game clear`: slot *N*'s `THREAD` splash for 1.5 s with no banner on it. Then its game screen with the fighter labels, and the "PC / game slot off" banner for 1.5 s. |
 | R8 | **Owner's OK.** As G12: `padctl image clear labels N`, then `screen` and `splash`. Then `mise run pad:config-backup` and `cmp` it with R1's file. | No banner at the clears; the main screen of slot *N*. The two backups differ only in the build ID. |
-
-**Results:** to do.
 
 #### Round 2 results (2026-11-06, build `1394dd5dc591`, slot N = 5, P6)
 

@@ -706,7 +706,7 @@ default is the compiled profile; host tests hold them equal).
 - Key `0xFFFE` stays reserved for the `storage-test` counter; the
   schema's keys are `u8`.
 
-#### 7.2.1 The image region (built 2026-11-06, not tested on the S16)
+#### 7.2.1 The image region (2026-11-06)
 
 The game screen's images (screen §6.8.8) are not in the settings map.
 Each profile slot has one 4 KB sector in a 64 KB region right below the

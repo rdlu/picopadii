@@ -296,8 +296,9 @@ the host-port builds do not change.
   its charging current at the plug-in, and a timing it needs. A logic
   analyser on the line is the next step.
 
-The round: "The 144 MHz round (to do)" in the
-[M6 rounds](../m6-rounds.md).
+The round: "The 144 MHz round" in the
+[M6 rounds](../m6-rounds.md). It stopped on 2026-11-09: the clock is
+not the cause.
 
 **The pins.** D+ on GPIO 23, D- on GPIO 24 (the board file's reserved
 pins, from GP2040-CE's S16 config: `USB_PERIPHERAL_PIN_DPLUS 23`,

@@ -966,12 +966,12 @@ for 8 s in place of the boot splash: the **crash page**.
 ![The crash page in each theme: a stall of core 1, and a hard fault](screen-images/overview-crash.png)
 
 
-### 6.8.8 The game screen (built 2026-11-06, not tested on the S16)
+### 6.8.8 The game screen (2026-11-06)
 
-**Built (step 4, 2026-11-06), not tested on the S16.** pad-screen
+**Built (step 4, 2026-11-06). Passed on the S16 2026-11-06 (step 5).** pad-screen
 has it (step 1), the image region (step 2) and the wire sections (step
 3) are built, and the firmware shows it (step 4, "The firmware" below).
-The hardware round is step 5 ([M7 plan](../m7-plan.md#the-game-screen)).
+The hardware rounds are step 5 ([M7 plan](../m7-plan.md#the-game-screen)).
 This is the design of gamepadii W1 and D16. The owner approved it on
 2026-11-06, in the joint session with gamepadii (W1.8, W1.9 and W1.12;
 [decisions](../decisions.md)). The points marked *W1.8*
@@ -1216,7 +1216,7 @@ the screen each frame. The drawing needs the three label fonts
 (the `modern-b` feature, and `tiny8` or `arcade`); the checks need no
 font. `InputSet` is a set of the input numbers 0 to 255.
 
-**The firmware** (step 4, built 2026-11-06, not tested on the S16;
+**The firmware** (step 4, built 2026-11-06, passed on the S16 2026-11-06;
 `pad-rp/src/screen/game.rs`, `pad-rp/src/game_view.rs`).
 
 - **The choice.** The active profile is the game slot when it is set,

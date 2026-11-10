@@ -692,7 +692,7 @@ decision. Each line links to the section that has the details.
   clears the game slot's labels, screen part and splash, except the
   parts in the same `Apply`. An `Apply` of images only keeps the other
   parts. So a new game does not show the old game's images.
-  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
+  ([§6.8.8](design/screen.md#688-the-game-screen-2026-11-06),
   [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26))
 
 - **Round 1's findings of the game screen** (builder; manager's rules).
@@ -701,8 +701,8 @@ decision. Each line links to the section that has the details.
     the game slot's profile, and a live preview puts only images.
   - No banner goes over the splash. A banner that comes during the
     splash shows for 1.5 s after it. The wake sign does not wait.
-  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
-  [M7 plan, round 2](m7-plan.md#round-2-the-two-findings-of-round-1-to-do))
+  ([§6.8.8](design/screen.md#688-the-game-screen-2026-11-06),
+  [M7 plan, round 2](m7-plan.md#round-2-the-two-findings-of-round-1-passed-2026-11-06))
 
 - **The firmware shows the game screen** (builder, step 4; builder
   choices, for the owner and gamepadii to check). Not tested on the
@@ -725,7 +725,7 @@ decision. Each line links to the section that has the details.
     designed. The game screen with 28 labels takes 2.7 times the main
     screen's draw on the host, so the firmware draws it in three parts.
     A new `buffer::Clip` cuts the name with the fast blits.
-  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16))
+  ([§6.8.8](design/screen.md#688-the-game-screen-2026-11-06))
 
 - **The game screen's wire sections are built** (builder, step 3;
   builder choices, for the owner and gamepadii to check). Not tested on
@@ -760,7 +760,7 @@ decision. Each line links to the section that has the details.
     `Save`, one transaction for each slot whose hashes differ, then a
     read-back; the config hash check leaves them out.
   - The menu's factory reset page names the images.
-  ([§6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16),
+  ([§6.8.8](design/screen.md#688-the-game-screen-2026-11-06),
   [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26),
   [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03))
 
@@ -776,7 +776,7 @@ decision. Each line links to the section that has the details.
   flash step at a time, the worst input pause one erase (about 45 ms).
   The factory reset erases the region too. No wire change: the
   sections come in step 3. Not tested on the S16: the hardware round
-  is step 5. ([§7.2.1](design/configuration.md#721-the-image-region-built-2026-11-06-not-tested-on-the-s16))
+  is step 5. ([§7.2.1](design/configuration.md#721-the-image-region-2026-11-06))
 
 - **The game screen is approved: option F** (owner, the joint session
   with gamepadii, W1.8 and W1.9). The owner: "yes, approved".
@@ -805,7 +805,7 @@ decision. Each line links to the section that has the details.
   The build order: pad-screen (the grid, the checks, the drawing), the
   image region, the wire sections, the firmware's game screen, then a
   hardware round.
-  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-2026-11-06).
 
 - **Free label positions in pixels** (owner, through gamepadii W1.12).
   The owner: "yes, approved". This replaces the cells of a grid.
@@ -833,7 +833,7 @@ decision. Each line links to the section that has the details.
     in Spleen 5x8 or Cozette (`TooTall`).
   - The Silksong example's long label "Tool / Silk Skill" has 17
     characters. It is now "Tool/Silk Skill".
-  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-built-2026-11-06-not-tested-on-the-s16).
+  The design: [screen §6.8.8](design/screen.md#688-the-game-screen-2026-11-06).
 
 - **The game screen (gamepadii W1): the owner's answers** (owner, through
   gamepadii D16). Not built: the layout comes first, then a joint

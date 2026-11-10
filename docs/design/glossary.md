@@ -235,7 +235,7 @@ weight: 11
 | mount (site) | A rule in `site/hugo.toml` that puts a file or a directory of the repository at a place on the docs site. The file stays where it is (M5 plan). |
 | stub page | A docs page that has only its title and one line, until a later part of M5 writes it (M5 plan). |
 | feature card | A box on the home page of the docs site with a title, an icon, one or two lines, and a link (M5 plan). |
-| game profile | A profile with action labels or a game icon. It shows the game screen in place of the main screen (screen §6.8.8; built 2026-11-06, not tested on the S16). |
+| game profile | A profile with action labels or a game icon. It shows the game screen in place of the main screen (screen §6.8.8; passed on the S16 2026-11-06). |
 | game screen | The main screen of a game profile: the icon and the name in the bar, the mode at the right, the label area, the history band; no sidebar and no key map (screen §6.8.8). |
 | action label | The name of a game action: a short label of 1 to 4 capitals (`JUMP`) on the game screen and a long label of at most 16 characters (`Dream Nail`) (screen §6.8.8). |
 | label area | The room for the label boxes on the game screen: 128 × 34 px, the same in every theme. Each theme centres it in its own free room. A position is relative to it (screen §6.8.8). |
