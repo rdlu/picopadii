@@ -29,7 +29,9 @@
 
 use super::*;
 use crate::channel::images::hash_of;
-use pad_config::{MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, encode_macros};
+use pad_config::{
+    MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, decode_macros_into, encode_macros,
+};
 
 /// The game slot's macros, in RAM: the canonical bytes (empty: none).
 pub type GameMacros = Vec<u8, MAX_MACROS_LEN>;
@@ -44,16 +46,14 @@ pub struct RunningMacros {
     pub hash: Option<u32>,
 }
 
-/// The macros of `bytes` (a section as the pad keeps it) for the
-/// player; `None` for no macros, or bytes that do not decode (the pad
-/// stored them checked: a newer firmware's record can do that). The
-/// record is about 1.7 KB: decode it outside a lock, then
-/// [`MacrosRecord::to_set`] in it.
-pub fn decode_running(bytes: &[u8]) -> Option<MacrosRecord> {
-    if bytes.is_empty() {
-        return None;
-    }
-    decode_section::<MacrosRecord>(bytes).ok().filter(|r| !r.is_empty())
+/// Decodes the macros of `bytes` (a section as the pad keeps it) for the
+/// player into `rec`; false for no macros, or bytes that do not decode
+/// (the pad stored them checked: a newer firmware's record can do
+/// that). The record is about 1.6 KB: decode it outside a lock, then
+/// [`MacrosRecord::to_set`] in it. `rec` lives in a static, never on
+/// core 1's stack (design §10.9.1).
+pub fn decode_running(bytes: &[u8], rec: &mut MacrosRecord) -> bool {
+    !bytes.is_empty() && decode_macros_into(bytes, rec).is_ok() && !rec.is_empty()
 }
 
 /// The error of a record that fails its check, with the path of the
@@ -80,15 +80,16 @@ fn macro_error(slot: Option<u8>, e: &MacroError) -> Error {
     Error { text: Some(WireText::Ok(text)), path: Some(WireText::Ok(path)), ..Error::new(code) }
 }
 
-/// Decodes and checks a staged macros section of `slot` (`None`: the
-/// game slot); `None` for one with no macro (an empty section too).
-fn checked(slot: Option<u8>, bytes: &[u8]) -> Result<Option<MacrosRecord>, Error> {
+/// Decodes a staged macros section of `slot` (`None`: the game slot)
+/// into `rec` and checks it; false for one with no macro (an empty
+/// section too).
+fn checked(slot: Option<u8>, bytes: &[u8], rec: &mut MacrosRecord) -> Result<bool, Error> {
     if bytes.is_empty() {
-        return Ok(None);
+        return Ok(false);
     }
-    let rec = decode_section::<MacrosRecord>(bytes).map_err(|e| Error::from_codec(&e))?;
+    decode_macros_into(bytes, rec).map_err(|e| Error::from_codec(&e))?;
     rec.check().map_err(|e| macro_error(slot, &e))?;
-    Ok((!rec.is_empty()).then_some(rec))
+    Ok(!rec.is_empty())
 }
 
 impl Service {
@@ -130,6 +131,12 @@ impl Service {
         self.fetch(storage, SectionId::Macros(cfg.slot), buf).await.ok().flatten().unwrap_or(0)
     }
 
+    /// The macros of `bytes` for the player ([`decode_running`]), decoded
+    /// into the service's record; `None` for no macros.
+    pub fn running_record(&mut self, bytes: &[u8]) -> Option<&MacrosRecord> {
+        decode_running(bytes, &mut self.macros_record).then_some(&self.macros_record)
+    }
+
     /// The hash of a slot's macros in RAM (`None`: none).
     pub(super) fn macros_hash(&self, slot: u8) -> Option<u32> {
         self.macros_hashes.get(usize::from(slot)).copied().flatten()
@@ -151,10 +158,11 @@ impl Service {
 
     /// Pass 1 of `Apply` for the macros sections: each one checks, and its
     /// slot holds a profile after the `Apply` (the game slot is set).
-    pub(super) fn check_macros(&self, cfg: &Config, sections: &[Staged]) -> Result<(), Error> {
+    pub(super) fn check_macros(&mut self, cfg: &Config, sections: &[Staged]) -> Result<(), Error> {
         for s in sections {
             let Some(slot) = s.section.macros() else { continue };
-            checked(slot, &self.staging[s.start as usize..(s.start + s.len) as usize])?;
+            let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
+            checked(slot, bytes, &mut self.macros_record)?;
             let staged = |want: SectionRef| sections.iter().any(|t| t.section == want);
             let present = match slot {
                 Some(n) => self.present(cfg, n) || staged(SectionRef::Profile(n)),
@@ -173,9 +181,10 @@ impl Service {
     /// slot's into RAM.
     pub(super) fn apply_macros(&mut self, slot: Option<u8>, bytes: &[u8]) -> Result<(), Error> {
         let mut buf = [0u8; MAX_MACROS_LEN];
-        let n = match checked(slot, bytes)? {
-            Some(rec) => encode_macros(&rec, &mut buf).map_err(|e| Error::from_codec(&e))?,
-            None => 0,
+        let n = if checked(slot, bytes, &mut self.macros_record)? {
+            encode_macros(&self.macros_record, &mut buf).map_err(|e| Error::from_codec(&e))?
+        } else {
+            0
         };
         let bytes = &buf[..n];
         match slot {

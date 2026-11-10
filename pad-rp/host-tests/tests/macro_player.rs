@@ -26,7 +26,9 @@ fn gpio(k: pad_boards::KeyId) -> usize {
 /// The set that core 1 hands to core 0 for `bytes`.
 fn set_of(bytes: &[u8]) -> MacroSet {
     let mut set = MacroSet::new();
-    match channel::decode_running(bytes) {
+    // The service's record, as core 1 decodes it (`running_record`).
+    let mut svc = Box::new(Service::new(1));
+    match svc.running_record(bytes) {
         Some(r) => r.to_set(&mut set),
         None => set.clear(),
     }

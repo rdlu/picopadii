@@ -16,7 +16,8 @@ change can break:
   the tests on those;
 - the no_std crates in that set, built for the RP2040;
 - the firmware (`pad-rp`) when a file in it, or in a crate it uses,
-  changed: clippy and the build for the RP2040, and the stack frames.
+  changed: clippy and the build for the RP2040, and the stack frames
+  and core 1's deepest chain of the default build and the host port's.
   The RP2350 build and the feature builds wait for the full gates.
   With the firmware, `tools/credits.py --check` (docs/credits.md and the
   About page's libraries match the build);
@@ -159,9 +160,14 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     if firmware:
         steps.append(("firmware rustfmt", ["cargo", "fmt", "--check"], FIRMWARE))
         steps.append(("firmware clippy", ["cargo", "clippy", "--release", "--", "-D", "warnings"], FIRMWARE))
-        steps.append(("firmware build", ["cargo", "build", "--release"], FIRMWARE))
         elf = "target/thumbv6m-none-eabi/release/pad-rp"
-        steps.append(("stack frames", ["python3", "-I", "../tools/stack-frames.py", elf, "--main", "src/main.rs"], FIRMWARE))
+        frames = ["python3", "-I", "../tools/stack-frames.py", elf, "--main", "src/main.rs"]
+        # Core 1's stack (round M): the host port's build adds a task and
+        # the relay on core 1, and it is the build of the rounds.
+        steps.append(("firmware build (host port)", ["cargo", "build", "--release", "--features", "host-port"], FIRMWARE))
+        steps.append(("stack frames (host port)", [*frames, "--top", "3"], FIRMWARE))
+        steps.append(("firmware build", ["cargo", "build", "--release"], FIRMWARE))
+        steps.append(("stack frames", frames, FIRMWARE))
         # docs/credits.md and the About page's libraries match the build.
         steps.append(("credits", ["python3", "-I", "tools/credits.py", "--check"], ROOT))
     if docs:

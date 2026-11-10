@@ -179,14 +179,15 @@ pub fn take_runtime() -> Option<Runtime> {
 static MACROS: Mutex<CriticalSectionRawMutex, RefCell<MacroSet>> = Mutex::new(RefCell::new(MacroSet::new()));
 static MACROS_FRESH: AtomicBool = AtomicBool::new(false);
 
-/// Hands the macros of `bytes` (a macros section; empty: none) to the
-/// input loop. The record is decoded here, outside the lock; the lock
-/// holds the copy into the set only (128 steps at most).
-fn post_macros(bytes: &[u8]) {
-    let rec = channel::decode_running(bytes);
+/// Hands the macros `rec` (`None`: none) to the input loop. The caller
+/// decodes the record outside the lock, into the channel service's
+/// record ([`channel::Service::running_record`]: never on this stack,
+/// design §10.9.1); the lock holds the copy into the set only (128 steps
+/// at most).
+fn post_macros(rec: Option<&pad_config::MacrosRecord>) {
     MACROS.lock(|m| {
         let mut set = m.borrow_mut();
-        match &rec {
+        match rec {
             Some(r) => r.to_set(&mut set),
             None => set.clear(),
         }
@@ -493,7 +494,7 @@ impl State {
         // before the runtime, so core 0 never runs the new keys with the
         // old macros.
         if self.macros.is_some_and(|m| m != self.svc.running_macros(cfg)) {
-            post_macros(&[]);
+            post_macros(None);
             self.macros = None;
         }
         post_runtime(rt);
@@ -559,7 +560,7 @@ impl State {
         }
         let mut buf = [0u8; pad_config::MAX_SECTION_LEN];
         let n = self.svc.running_macros_bytes(cfg, &mut self.storage, &mut buf).await;
-        post_macros(&buf[..n]);
+        post_macros(self.svc.running_record(&buf[..n]));
         self.macros = Some(want);
     }
 
@@ -786,10 +787,21 @@ async fn idle() {
     }
 }
 
+/// What the config service starts with: the config of the boot and a
+/// restart's game slot. `main` keeps it in a static and gives core 1 a
+/// reference. In core 1's closure, it was on core 1's stack three times
+/// while core 1 runs (round M, design §10.9.1).
+pub struct Boot {
+    pub cfg: Config,
+    pub game: Option<Profile>,
+}
+
 /// Core 1: owns the config after boot. `running` is the mode of this
 /// plug-in; `relay_back`, a relay boot's mode to go back to.
 #[embassy_executor::task]
-pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_back: Option<Mode>) {
+pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode>) {
+    let cfg = &mut boot.cfg;
+    let game = boot.game.take();
     CONFIG.at(at::BOOT, 0);
     let themes = theme_ids();
     // `present` follows the slot index: set again before each use.
@@ -806,7 +818,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
     // A restart's game slot runs again (decision 2026-10-29); core 0
     // already runs it (`main`).
     svc.restore_game(game);
-    let runtime = svc.runtime(&cfg, &env);
+    let runtime = svc.runtime(cfg, &env);
     let mut st = State {
         running,
         settings: runtime.settings,
@@ -829,7 +841,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.
-    st.lights(&cfg).await;
+    st.lights(cfg).await;
     // The channel: the slot index (32 reads on core 0), the Hello reply,
     // the model's keys for InputState.
     let start = Instant::now();
@@ -842,20 +854,20 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
     // `Apply`, a preset that is gone refuses it, so it stops.
     if let Err(e) = st.svc.check_game_presets() {
         warn!("config: game slot dropped after the restart: {}", Display2Format(&e.named(&board::BOARD)));
-        st.post(&cfg);
+        st.post(cfg);
     }
-    st.lights(&cfg).await;
-    st.macros(&cfg).await;
+    st.lights(cfg).await;
+    st.macros(cfg).await;
     // The Hello reply (again after a rename: `State::publish_hello`).
-    st.publish_hello(&cfg);
+    st.publish_hello(cfg);
     if running.has_channel() {
         Shared.with(|f| f.set_keys(board::MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
     }
-    link::set_actions(channel::Actions::of(st.svc.profile(&cfg), &board::MODEL, running));
-    channel::publish(&Shared, st.svc, &cfg, &env, false);
+    link::set_actions(channel::Actions::of(st.svc.profile(cfg), &board::MODEL, running));
+    channel::publish(&Shared, st.svc, cfg, &env, false);
     screen::game::publish(st.svc.game_active(), st.svc.game_images());
-    publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, None);
-    let mut watch = Watch::of(st.svc, &cfg, false);
+    publish(cfg, st.svc.unsaved(cfg), st.settings, running, None);
+    let mut watch = Watch::of(st.svc, cfg, false);
     loop {
         // Each 20 ms while Start is held on BOOTSEL or a menu key repeats;
         // until the idle close while a layer is open; else until a wake.
@@ -882,7 +894,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         if STOP_FOR_TEST.load(Ordering::Relaxed) {
             core::future::pending::<()>().await;
         }
-        ctx.present = st.svc.present_mask(&cfg);
+        ctx.present = st.svc.present_mask(cfg);
         ctx.zen = zen::wanted();
         ctx.about_last = ABOUT_LAST.load(Ordering::Relaxed);
         if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
@@ -899,8 +911,8 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
                 let gpio = presses.trailing_zeros();
                 presses &= presses - 1;
                 let Some(key) = key_at(gpio) else { continue };
-                let out = st.layer.key_down(key, Instant::now().as_millis(), is_held, &mut cfg, &ctx);
-                st.carry_out(&mut cfg, out).await;
+                let out = st.layer.key_down(key, Instant::now().as_millis(), is_held, cfg, &ctx);
+                st.carry_out(cfg, out).await;
             }
         }
         if st.layer.repeating() {
@@ -909,18 +921,18 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
             // Start: core 0 sends presses only.
             let held = snapshot::read().pins;
             let is_held = |k| board::MODEL.key(k).is_some_and(|k| held.is_pressed(usize::from(k.gpio)));
-            let out = st.layer.repeat_tick(Instant::now().as_millis(), is_held, &mut cfg, &ctx);
-            st.carry_out(&mut cfg, out).await;
+            let out = st.layer.repeat_tick(Instant::now().as_millis(), is_held, cfg, &ctx);
+            st.carry_out(cfg, out).await;
         }
         if st.layer.holding() {
             CONFIG.at(at::HOLD, 0);
             let start = snapshot::read().pins.is_pressed(usize::from(board::gpio(layer::OK)));
             let out = st.layer.menu_tick(Instant::now().as_millis(), start);
-            st.carry_out(&mut cfg, out).await;
+            st.carry_out(cfg, out).await;
         }
         CONFIG.at(at::IDLE, 0);
         let out = st.layer.idle(Instant::now().as_millis());
-        st.carry_out(&mut cfg, out).await;
+        st.carry_out(cfg, out).await;
         CONFIG.at(at::SHIFT, 0);
         let mut shifted = SHIFT_PRESSES.swap(0, Ordering::Acquire);
         while shifted != 0 {
@@ -928,19 +940,19 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
             shifted &= shifted - 1;
             let Some(key) = key_at(gpio) else { continue };
             let svc = &*st.svc;
-            let Some(out) = layer::shift_press(key, &mut cfg, &board::MODEL, |c, up| svc.cycle(c, up)) else {
+            let Some(out) = layer::shift_press(key, cfg, &board::MODEL, |c, up| svc.cycle(c, up)) else {
                 continue;
             };
-            st.carry_out(&mut cfg, out).await;
+            st.carry_out(cfg, out).await;
         }
         let slot = SWITCH_TO.swap(NO_SLOT, Ordering::Relaxed);
         if slot != NO_SLOT {
             CONFIG.at(at::SWITCH, 0);
-            st.switch(&mut cfg, slot).await;
+            st.switch(cfg, slot).await;
         }
         if let r @ 1.. = SAVE_REQUEST.swap(0, Ordering::Relaxed) {
             CONFIG.at(at::SAVE, 0);
-            st.save(&mut cfg, r == SAVE_FORCED).await;
+            st.save(cfg, r == SAVE_FORCED).await;
         }
         CONFIG.at(at::SERVE, 0);
         // The signer's counts for `SecretStatus` (M6).
@@ -949,20 +961,20 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         // The host port's record for `HostPort` (M6).
         #[cfg(feature = "host-port")]
         st.svc.set_host_port(&crate::host_port::reply());
-        st.serve(&mut cfg).await;
+        st.serve(cfg).await;
         CONFIG.at(at::LIGHTS, 0);
-        st.lights(&cfg).await;
-        st.macros(&cfg).await;
+        st.lights(cfg).await;
+        st.macros(cfg).await;
         CONFIG.at(at::PUBLISH, 0);
-        ctx.present = st.svc.present_mask(&cfg);
-        st.publish_layer(&cfg, &ctx);
+        ctx.present = st.svc.present_mask(cfg);
+        st.publish_layer(cfg, &ctx);
         // The game slot's images for the game screen, before the snapshot
         // names the slot: the screen sees both in the same frame.
         screen::game::publish(st.svc.game_active(), st.svc.game_images());
-        publish(&cfg, st.svc.unsaved(&cfg), st.settings, running, st.layer.preview_brightness());
-        st.publish_hello(&cfg);
-        channel::publish(&Shared, st.svc, &cfg, &env, st.layer.is_open());
-        let now = Watch::of(st.svc, &cfg, st.layer.is_open());
+        publish(cfg, st.svc.unsaved(cfg), st.settings, running, st.layer.preview_brightness());
+        st.publish_hello(cfg);
+        channel::publish(&Shared, st.svc, cfg, &env, st.layer.is_open());
+        let now = Watch::of(st.svc, cfg, st.layer.is_open());
         // The queued key edges first: the Fn press comes before the
         // `SystemLayer` it opened, and this time is after theirs.
         if now != watch {

@@ -220,6 +220,11 @@ async fn main(spawner: Spawner) {
     let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
     let program = PioWs2812Program::new(&mut common);
     let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
+    // The config and the game slot go to core 1 in a static: core 1's
+    // closure is on its stack three times while core 1 runs (round M,
+    // design §10.9.1). The closure holds only small values.
+    static CORE1_BOOT: StaticCell<config_service::Boot> = StaticCell::new();
+    let boot = CORE1_BOOT.init(config_service::Boot { cfg, game });
     let core1_stack = CORE1_STACK.init(Stack::new());
     // The stall watch counts the stack that core 1 never used.
     #[cfg(feature = "core1-watch")]
@@ -231,7 +236,7 @@ async fn main(spawner: Spawner) {
             spawner.spawn(
                 screen::run(p.I2C0, p.PIN_1, p.PIN_0, pad_name, crash_shown).expect("each task is spawned once"),
             );
-            spawner.spawn(config_service::run(cfg, mode, game, relay_back).expect("each task is spawned once"));
+            spawner.spawn(config_service::run(boot, mode, relay_back).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
             #[cfg(feature = "core1-watch")]
             spawner.spawn(watch::beat().expect("each task is spawned once"));

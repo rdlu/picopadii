@@ -20,6 +20,17 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **No large record by value on core 1** (builder, 2026-11-10, after
+  round M's HardFault). A macros `Put` overflowed core 1's 32 KB stack:
+  the record (1.6 KB) was decoded and returned by value, and core 1's
+  closure held the boot config (5.6 KB with its copies). A large record
+  is now written in place, into a static or a caller's `&mut`
+  (`pad_config::decode_macros_into`, `config_service::Boot`).
+  `tools/stack-frames.py` also checks core 1's deepest chain of direct
+  calls, with an interrupt and a margin of 1 KB, against its stack, in
+  the default and the host-port build. See
+  [§10.9.1](design/rust-stack.md#1091-core-1s-stack-2026-11-10).
+
 - **The storage use** (owner, 2026-11-10: "if space is starting to
   become a problem we should have a way to measure it (about screen, a
   channel for external apps like gamepadii to have this info as

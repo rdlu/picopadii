@@ -88,8 +88,13 @@ run = [
   "cargo clippy --release --features host-port -- -D warnings",
   # The 144 MHz test build: its own boot2 and PLL (design §10.3.1).
   "cargo clippy --release --features clk-144 -- -D warnings",
+  # Core 1's stack: no one frame past half of it (round 9), and its
+  # deepest call chain fits it (round M). The host port's build first: it
+  # adds a task and the relay on core 1. The default build last, for the
+  # binary info below.
+  "cargo build --release --features host-port",
+  "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs --top 3",
   "cargo build --release",
-  # No one function's frame past half of core 1's stack (round 9).
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "cargo clippy --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf -- -D warnings",
   "cargo build --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf",
@@ -162,6 +167,8 @@ description = "Build only the host-port RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2
 dir = "pad-rp"
 run = [
   "cargo build --release --features host-port",
+  # Core 1's frames and deepest chain fit its stack (round M).
+  "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs --top 3",
   "mkdir -p target/uf2",
   "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1-host-port.uf2",
   "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1-host-port.uf2 --chip rp2040",

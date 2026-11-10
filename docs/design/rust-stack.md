@@ -1594,6 +1594,55 @@ USB buffers, the 100-LED frame, the 1 KB OLED buffer, the config
 records, and the host stack. No `alloc` is needed for the plan; `rsa`
 would be the only exception.
 
+#### 10.9.1 Core 1's stack (2026-11-10)
+
+Core 1's stack is 32 KB, a static (`CORE1_STACK` in `main.rs`).
+embassy-rp puts a stack guard (an MPU region of 32 bytes) at its
+bottom. A store into the guard is a HardFault. A frame that jumps over
+the guard writes into the statics below it and gives no fault.
+
+**The rule.** A large record (a macros record of 1.6 KB, a profile
+record of 0.5 KB, a section buffer of 1 KB) is never a value that a
+function on core 1 returns or moves. A function writes it in place, into
+a static or a caller's `&mut`. Each move of a value through a `Result`,
+an `Option` or a closure capture can put one more copy on the stack.
+
+**Round M** (2026-11-10). A `padctl macros put` reset the S16 with a
+HardFault in `__aeabi_memcpy4`, in `decode_section::<MacrosRecord>`.
+The chain on core 1 was 33.7 KB of direct calls in the host-port build:
+
+| Part | Bytes |
+|---|---|
+| Core 1's entry and the executor: the closure with the boot config, moved three times | 5 600 |
+| The config service's task, `Service::run` | 13 464 |
+| `apply_macros`, `checked`, `decode_section`: the record copied by value | 14 160 |
+| minicbor | 464 |
+
+The 5 KB frame of `decode_section` started above the guard and ended
+about 460 bytes below it (by the frame sizes). Its second copy of the
+record (1 576 bytes, upward from sp + 216) wrote into the top of
+`.data` below the stack (the host port's CRC table, in RAM), then into
+the guard: the fault. Core 0 has no such guard, and its tasks do not
+decode macros.
+
+The fix: `pad_config::decode_macros_into` decodes into the channel
+service's record (in its static), `Service::change` writes the overlay
+entry in place (it moved a 1 KB `Change`), and core 1 gets the boot
+config by a reference to a static (`config_service::Boot`). The chain
+is now 24.6 KB.
+
+**The gate.** `tools/stack-frames.py` adds the frames of the deepest
+chain of direct calls (`bl`) from core 1's entry and from each task
+that `main.rs` spawns on core 1. It adds the deepest interrupt handler
+and a margin of 1 KB for calls through a pointer, which the graph does
+not see. The sum must fit core 1's stack. `mise run firmware`, `mise
+run uf2`, `mise run uf2:host-port` and `mise run check:changed` (the
+default and the host-port build) run it.
+
+Still by value, below the margin: `decode_section::<ProfileRecord>`
+(1.5 KB frame) in a profile switch and an `Apply`, and the `Apply`
+loop's buffers in `Service::run` (9 KB frame).
+
 ### 10.10 What we write ourselves
 
 1. Every identity (XInput, HID, keyboard, Switch, PS3, PS4/PS5, Xbox

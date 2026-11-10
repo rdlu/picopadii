@@ -94,6 +94,15 @@ Not in this round: the relay (it turns the macros off: the host-port
 build and a Pro Controller), and a late pass (host-tested: the time of
 a flash erase cannot be chosen by hand).
 
+**The first try** (2026-11-10, the host-port build of 1e91e2e). In M2,
+`padctl macros put` reset the pad: a HardFault in
+`decode_section::<MacrosRecord>`, uptime 92 s. Cause: core 1's stack
+overflowed into its stack guard. The decode copied the 1.6 KB record by
+value, on a chain of 33.7 KB. The fix decodes in place, and a gate
+checks core 1's deepest chain
+([§10.9.1](design/rust-stack.md#1091-core-1s-stack-2026-11-10)). Run
+the round again from M1 with the fixed build.
+
 ## The game screen
 
 A profile with action labels or a game icon gets its own main screen:

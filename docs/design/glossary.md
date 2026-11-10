@@ -64,6 +64,8 @@ weight: 11
 | frame clock | The part of the host port that starts each USB frame on a fixed 1 ms grid: an alarm of the hardware timer interrupts core 1 30 µs before each frame start, and a transfer starts the frame itself before a transaction that could run over it (§10.3.1, 2026-11-07). |
 | frame gap | The time between two USB frame starts on the host port. The host port record keeps the longest (`longest_gap_us`). |
 | core 1 wait | The time between two runs of a 1 ms task on core 1's executor. The host port record keeps the longest and the place markers at that time (`longest_wait_us`, `late_places`). |
+| stack guard | The 32 bytes at the bottom of core 1's stack that embassy-rp's MPU region protects. A store there is a HardFault (§10.9.1). |
+| deepest chain | The largest sum of stack frames along one chain of direct calls on core 1: from its entry and from each of its tasks. `tools/stack-frames.py` checks it against core 1's stack (§10.9.1). |
 | retry (host port) | A new enumeration try of the same attach, after a back-off and a bus reset. At most four tries for each attach (§10.3.1). |
 | back-off | The wait before a retry: 250 ms, then 500 ms, then 1000 ms. |
 | input endpoint | The interrupt IN endpoint that the host port polls for input reports: the first one of the first HID or Xbox 360 input interface (`ff/5d/01`) at alternate setting 0. |

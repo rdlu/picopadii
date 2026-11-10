@@ -88,7 +88,7 @@ pub use host_send::HostLink;
 #[cfg(not(target_os = "none"))]
 pub use images::RamImages;
 pub use images::{GameImages, hash_of};
-pub use macros::{RunningMacros, decode_running};
+pub use macros::RunningMacros;
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use serve::{FrontLock, Served, publish, serve};
 
@@ -318,6 +318,10 @@ pub struct Service {
     /// The CRC-32 of each slot's macros, the overlay's or the storage's
     /// (`None`: none).
     macros_hashes: [Option<u32>; MAX_PROFILES],
+    /// The record that every macros decode writes (about 1.6 KB): here,
+    /// in the service's static, and never on core 1's stack (round M:
+    /// the copies of a decode by value overflowed it, design §10.9.1).
+    macros_record: pad_config::MacrosRecord,
     /// The CRC-32 of each slot's labels, screen and splash in the image
     /// region (`None`: no such part).
     image_hashes: [[Option<u32>; 3]; MAX_PROFILES],
@@ -436,6 +440,7 @@ impl Service {
             game_images: GameImages::new(),
             game_macros: Vec::new(),
             macros_hashes: [None; MAX_PROFILES],
+            macros_record: pad_config::MacrosRecord::new(),
             image_hashes: [[None; 3]; MAX_PROFILES],
             storage_use: None,
             one_boot: None,
@@ -1079,19 +1084,33 @@ impl Service {
         }
     }
 
-    /// Writes a section into the overlay (`None`: removed).
+    /// Writes a section into the overlay (`None`: removed). The bytes go
+    /// into the overlay's entry in place: a `Change` (1 KB) by value cost
+    /// 4 KB of core 1's stack (design §10.9.1).
     fn change(&mut self, id: SectionId, bytes: Option<&[u8]>) -> Result<(), Error> {
-        let bytes = match bytes {
-            Some(b) => Some(Vec::from_slice(b).map_err(|_| Error::with_text(Code::BadLength))?),
-            None => None,
-        };
-        if let Some(c) = self.overlay.iter_mut().find(|c| c.id == id) {
-            c.bytes = bytes;
-            return Ok(());
+        if bytes.is_some_and(|b| b.len() > MAX_SECTION_LEN) {
+            return Err(Error::with_text(Code::BadLength));
         }
-        self.overlay
-            .push(Change { id, bytes })
-            .map_err(|_| err_text(Code::StagingFull, "too many unsaved sections: save first"))
+        let c = match self.overlay.iter().position(|c| c.id == id) {
+            Some(i) => &mut self.overlay[i],
+            None => {
+                self.overlay
+                    .push(Change { id, bytes: None })
+                    .map_err(|_| err_text(Code::StagingFull, "too many unsaved sections: save first"))?;
+                let last = self.overlay.len() - 1;
+                &mut self.overlay[last]
+            }
+        };
+        match bytes {
+            Some(b) => {
+                let v = c.bytes.get_or_insert_with(Vec::new);
+                v.clear();
+                // At most MAX_SECTION_LEN: checked above.
+                let _ = v.extend_from_slice(b);
+            }
+            None => c.bytes = None,
+        }
+        Ok(())
     }
 
     /// `216` when a profile or the globals name the preset slot.
