@@ -39,6 +39,7 @@ fn max_entry() -> ProfileEntry {
         labels_hash: Some(u32::MAX),
         screen_hash: Some(u32::MAX),
         splash_hash: Some(u32::MAX),
+        macros_hash: Some(u32::MAX),
     }
 }
 
@@ -54,7 +55,9 @@ fn the_longest_list_entries_fit_max_entry_len() {
     };
     let profile = n(&|c| minicbor::encode(max_entry(), c).unwrap());
     let preset = n(&|c| minicbor::encode(LedPresetEntry { slot: 15, name: text(), hash: u32::MAX }, c).unwrap());
-    assert_eq!(profile, 47);
+    // 47 with the image hashes (2026-11-06), 53 with the macros hash
+    // (2026-11-10).
+    assert_eq!(profile, 53);
     assert!(preset <= MAX_ENTRY_LEN && profile <= MAX_ENTRY_LEN, "{profile} {preset}");
 }
 
@@ -179,21 +182,28 @@ fn the_largest_messages_fit_a_frame() {
                 game_labels_hash: Some(u32::MAX),
                 game_screen_hash: Some(u32::MAX),
                 game_splash_hash: Some(u32::MAX),
+                game_macros_hash: Some(u32::MAX),
             })),
         ),
         (
             "ProfileList, no images",
             len_rep(Reply::ListProfiles(ProfileList {
-                entries: list(ProfileEntry { labels_hash: None, screen_hash: None, splash_hash: None, ..max_entry() }),
+                entries: list(ProfileEntry {
+                    labels_hash: None,
+                    screen_hash: None,
+                    splash_hash: None,
+                    macros_hash: None,
+                    ..max_entry()
+                }),
                 next: Some(u8::MAX),
             })),
         ),
         (
-            // With the image hashes (2026-11-06) the pad sends the entries
-            // that fit, and `next`.
-            "ProfileList, 10 entries with images",
+            // With the image hashes (2026-11-06) and the macros hash
+            // (2026-11-10) the pad sends the entries that fit, and `next`.
+            "ProfileList, 9 entries with every hash",
             len_rep(Reply::ListProfiles(ProfileList {
-                entries: List::from_slice(&vec![max_entry(); 10]),
+                entries: List::from_slice(&vec![max_entry(); 9]),
                 next: Some(u8::MAX),
             })),
         ),

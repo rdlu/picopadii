@@ -128,6 +128,17 @@ pub enum SectionRef {
     /// The game slot's splash: RAM only.
     #[n(0x61)]
     GameSplash,
+    // The macros (2026-11-10, capability `Macros`, configuration §7.1.1):
+    // config sections. A slot's go into the settings storage at `Save`,
+    // and `Revert` drops them, as a profile's content; the game slot's
+    // stay in RAM. Codes 0x70–0x71. Not the EP0 request `0x70`: that is
+    // `bRequest` of a control transfer, this is a code inside a frame.
+    /// A slot's macros (pad-config's `MacrosRecord`), 0-based.
+    #[n(0x70)]
+    Macros(#[n(0)] u8),
+    /// The game slot's macros: RAM only, never saved.
+    #[n(0x71)]
+    GameMacros,
 }
 
 impl SectionRef {
@@ -141,6 +152,8 @@ impl SectionRef {
             Self::GameSlot => Some(SectionId::GameSlot),
             Self::ModelId => Some(SectionId::Model),
             Self::LedPreset(n) => Some(SectionId::LedPreset(n)),
+            Self::Macros(n) => Some(SectionId::Macros(n)),
+            Self::GameMacros => Some(SectionId::GameMacros),
             Self::Model
             | Self::Labels(_)
             | Self::GameLabels
@@ -166,7 +179,31 @@ impl SectionRef {
             | Self::GameSlot
             | Self::Model
             | Self::ModelId
-            | Self::LedPreset(_) => None,
+            | Self::LedPreset(_)
+            | Self::Macros(_)
+            | Self::GameMacros => None,
+        }
+    }
+
+    /// A macros section (2026-11-10): `Some(slot)` (`None` in it: the
+    /// game slot).
+    pub const fn macros(self) -> Option<Option<u8>> {
+        match self {
+            Self::Macros(n) => Some(Some(n)),
+            Self::GameMacros => Some(None),
+            Self::Global
+            | Self::ProfileMeta(_)
+            | Self::Profile(_)
+            | Self::GameSlot
+            | Self::Model
+            | Self::ModelId
+            | Self::LedPreset(_)
+            | Self::Labels(_)
+            | Self::GameLabels
+            | Self::Screen(_)
+            | Self::GameScreen
+            | Self::Splash(_)
+            | Self::GameSplash => None,
         }
     }
 
@@ -200,6 +237,8 @@ impl SectionRef {
             SectionId::GameSlot => Self::GameSlot,
             SectionId::Model => Self::ModelId,
             SectionId::LedPreset(n) => Self::LedPreset(n),
+            SectionId::Macros(n) => Self::Macros(n),
+            SectionId::GameMacros => Self::GameMacros,
         }
     }
 
@@ -590,10 +629,14 @@ pub enum Cap {
     /// Switch handshake with a Switch Pro device on it and decodes its
     /// reports.
     HostSwitch = 20,
+    /// The macros (2026-11-10): the sections `[0x70, n]` and `[0x71]`,
+    /// their hashes in `ProfileEntry` and `StatusReply`, and the key
+    /// action `[11, i]`.
+    Macros = 21,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 21] = [
+    pub const ALL: [Cap; 22] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -615,6 +658,7 @@ impl Cap {
         Self::HostSend,
         Self::HostControl,
         Self::HostSwitch,
+        Self::Macros,
     ];
 }
 
@@ -724,6 +768,10 @@ pub struct StatusReply {
     pub game_screen_hash: Option<u32>,
     #[n(16)]
     pub game_splash_hash: Option<u32>,
+    /// The CRC-32 of the game slot's macros (section `[0x71]`;
+    /// 2026-11-10). Not set: no macro, or an older pad.
+    #[n(17)]
+    pub game_macros_hash: Option<u32>,
 }
 
 /// One slot in [`ProfileList`].
@@ -750,6 +798,11 @@ pub struct ProfileEntry {
     pub screen_hash: Option<u32>,
     #[n(6)]
     pub splash_hash: Option<u32>,
+    /// The CRC-32 of the slot's macros (section `[0x70, n]`; 2026-11-10):
+    /// the RAM's, saved or not. Not set: no macro, or an older pad. A
+    /// change moves `profiles_gen`.
+    #[n(7)]
+    pub macros_hash: Option<u32>,
 }
 
 impl ProfileEntry {
@@ -764,13 +817,15 @@ impl ProfileEntry {
 }
 
 /// The longest encoded [`ProfileEntry`] (a 16-byte name, every hash
-/// set: 47 bytes) or [`LedPresetEntry`] (a test checks both).
-pub const MAX_ENTRY_LEN: usize = 48;
+/// set: 53 bytes since the macros hash, 2026-11-10) or [`LedPresetEntry`]
+/// (a test checks both).
+pub const MAX_ENTRY_LEN: usize = 54;
 
 /// The reply to `ListProfiles`: the slots from `first` on that hold a
 /// profile, in slot order; empty slots are left out. The entries that
-/// fit one frame: with the image hashes (2026-11-06) all 16 may not, and
-/// `next` names the slot to ask from. At least 10 entries fit.
+/// fit one frame: with the image and macros hashes (2026-11-06,
+/// 2026-11-10) all 16 may not, and `next` names the slot to ask from. At
+/// least 9 entries fit.
 #[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct ProfileList {

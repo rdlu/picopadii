@@ -43,6 +43,7 @@ pub mod host_switch;
 pub mod images;
 pub mod key_colours;
 pub mod leds;
+pub mod macros;
 pub mod preset;
 pub mod profile;
 pub mod secret;

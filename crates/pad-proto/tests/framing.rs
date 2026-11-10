@@ -88,6 +88,7 @@ fn a_reader_that_starts_mid_frame_resyncs() {
         game_labels_hash: None,
         game_screen_hash: None,
         game_splash_hash: None,
+        game_macros_hash: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

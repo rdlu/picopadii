@@ -60,6 +60,8 @@ pub fn capabilities(env: &Env) -> CapSet {
         Cap::Choices,
         // The game screen's sections (2026-11-06).
         Cap::GameScreen,
+        // The macros' sections (2026-11-10).
+        Cap::Macros,
     ] {
         c = c.with_cap(cap);
     }

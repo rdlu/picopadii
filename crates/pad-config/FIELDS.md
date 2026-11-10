@@ -38,6 +38,8 @@ the code.
 | Game slot | `[3]` | none (RAM only) | `ProfileRecord` | 1024 B |
 | Model ID | `[5]` | `0x01` | `ModelRecord` | 40 B |
 | LED preset, slot *n* | `[6, n]` | `0x30 + n` | `LedPresetRecord` | 320 B |
+| Macros, slot *n* | `[0x70, n]` | `0x40 + n` | `MacrosRecord` | 512 B |
+| Macros, game slot | `[0x71]` | none (RAM only) | `MacrosRecord` | 512 B |
 
 Slots *n* are 0–15. Section `[4]` is the model data, not a config
 record (see pad-proto).
@@ -243,6 +245,103 @@ the global section.
 |---|---|---|---|---|---|
 | 0 | `schema` | `u16` | | `1` on a write | 2.0 |
 | 1 | `model_id` | text | ≤ 24 B, a model of the board | the board's default model | 2.0 |
+
+## Macros
+
+The macros of one profile slot (decision 2026-11-10, configuration
+§7.1.1, the `macros` module): a config section, so `Save` writes a
+slot's and `Revert` drops them, as a profile's content. The game slot's
+stay in RAM. The key action `[11, i]` starts macro *i*. An empty
+section: no macro. The hash is the CRC-32 of the section's bytes
+(`ProfileEntry` field 7, `StatusReply` field 17).
+
+Not a record of `Option` fields: the pad checks the section at `Apply`
+and keeps the canonical encoding of what it decoded.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2026-11-10 |
+| 1 | `macros` | `[macro / null]` | ≤ 16 | no macro | 2026-11-10 |
+
+- The index in the list is the macro's index (0–15). `null`: no macro
+  at that index. A writer leaves out the `null`s at the end.
+- The limits: at most 16 macros, 128 steps in all, and 512 bytes. The
+  bytes count first: 128 of the shortest steps take 521 bytes. A longer
+  section is refused with `209`.
+- `Apply` refuses a slot that holds no profile after the `Apply`
+  (`212`), and the game slot's macros with no game slot (`212`). A
+  write of the game slot's profile clears the game slot's macros,
+  unless the same transaction writes them.
+
+## A macro
+
+A CBOR map.
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `steps` | `[+ step]` | ≥ 1 | | 2026-11-10 |
+| 1 | `repeat` | `bool` | | `false` | 2026-11-10 |
+| 2 | `again` | Again | 0–1 | `0` | 2026-11-10 |
+
+- A macro plays one time. With `repeat`, it plays again while its key
+  stays down, and stops at the end of the step in which the key goes
+  up. With `repeat`, the pad ignores `again`.
+- A writer sends `repeat` only when it is `true`, and `again` only when
+  it is not `0`.
+- `Apply` refuses a macro with no step (`200`, path `macros[3][2]`) and
+  an `again` code that the pad does not know (`207`).
+- A reader skips an unknown field of a macro. The `ignored` list of
+  `Done` does not name it (as an action's later items).
+
+## A step
+
+A CBOR array, not a map: `[buttons, dpad, hold]`, or `[buttons, dpad,
+hold, wait]` when the wait is not 0. A reader skips the items after the
+fourth. The combo trainer (M10) will read the same step type
+(`pad_config::Step`).
+
+| Index | Name | Type | Meaning |
+|---|---|---|---|
+| 0 | `buttons` | `u32` | Bit *n*: input number *n*, the `Button` code *n*. |
+| 1 | `dpad` | `u8` | Bit *d*: input number 32 + *d*, the `Direction` code *d*. |
+| 2 | `hold` | `u16` | How long the inputs stay pressed, in ms: 1–65535. |
+| 3 | `wait` | `u16` | The time with no input after the hold, in ms. Not sent: 0. |
+
+- The input numbers are the game screen's (see "A label action"), and
+  the bits are those of pad-proto's `InputState` reply. No input is a
+  pause.
+- `Apply` refuses a bit that the pad does not know (`207`: a button
+  code 17–31, a direction bit 4–7) and a hold of 0 (`203`). The path is
+  the step: `macros[3][2].steps[5]`; the text names the field.
+- The pad presses the steps' inputs as logical inputs of the pad: an
+  added controller (merge or relay) never starts a macro and never gets
+  its inputs.
+
+Example (`macros-fireball.cbor` in pad-proto's `tests/fixtures/`):
+macro 0 is a quarter circle: Down, Down + Right, Right + West, 17 ms
+each.
+
+```text
+A2                      map, 2 pairs
+   00 01                schema: 1
+   01 81                macros: array of 1
+      A1 00 83          {0: array of 3 steps
+         83 00 02 11        [0, 0b0010 (down), 17]
+         83 00 0A 11        [0, 0b1010 (down + right), 17]
+         83 04 08 11        [0b100 (west), 0b1000 (right), 17]
+```
+
+### Again
+
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Ignore` | `ignore` |
+| 1 | `Queue` | `queue` |
+
+`Ignore`: a press of the key while its macro plays has no effect.
+`Queue`: the pad keeps one press, and the macro plays again at once
+when it ends; a further press while one waits is dropped. A code that
+the pad does not know plays as `Ignore`.
 
 ## Game screen sections
 
@@ -513,7 +612,9 @@ one of them sends nothing.
 
 `[code]` or `[code, arg]`. Codes 4–10 are system actions for the shift
 layer. The firmware runs them; in the map or as the Fn tap they do
-nothing.
+nothing. Code 11 starts a macro of the profile (2026-11-10), in the map
+or the shift layer; as the Fn tap it does nothing. A write with an
+index of 16 or more is refused (`203`).
 
 | Code | Name | Argument | Key |
 |---|---|---|---|
@@ -528,6 +629,7 @@ nothing.
 | 8 | `LedEffectCycle` | | `led-effect-cycle` |
 | 9 | `ProfilePrev` | | `profile-prev` |
 | 10 | `ProfileNext` | | `profile-next` |
+| 11 | `Macro` | index 0–15 | `macro-` and the index (`macro-0`) |
 
 ### QuickFn
 

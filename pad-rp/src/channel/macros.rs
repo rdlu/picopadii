@@ -1,0 +1,155 @@
+//! The macros on the channel (decision 2026-11-10, configuration
+//! §7.1.1): `macros[n]` of the 16 slots (`[0x70, n]`) and of the game
+//! slot (`[0x71]`). Phase 1 of M7: the pad stores, reads, writes, hashes
+//! and reverts them; nothing plays them yet.
+//!
+//! - **A stored slot's** are a config section: an `Apply` puts them into
+//!   the overlay, `Save` writes them (key `0x40 + n`), `Revert` drops
+//!   them. The active slot's stay in the overlay too: the [`Config`] has
+//!   no macros part, so a switch does not drop them (they are kept, not
+//!   lost). A slot must hold a profile after the `Apply`.
+//!   `ClearProfile` removes them with the slot.
+//! - **The game slot's** stay in RAM ([`Service`]'s static, 512 bytes).
+//!   Every clear of the game slot clears them, a write of the game
+//!   slot's profile too (unless the same transaction writes them), and
+//!   the restart hand-off does not carry them (as the game slot's
+//!   images).
+//! - **The check** (pass 1 of `Apply`): the bytes decode as pad-config's
+//!   `MacrosRecord` and pass its `check`. An empty section, or one with
+//!   no macro, removes the macros.
+//! - The pad keeps the canonical encoding of the decoded record, and the
+//!   hash is the CRC-32 of those bytes (`ProfileEntry`, `StatusReply`).
+
+use super::*;
+use crate::channel::images::hash_of;
+use pad_config::{MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, encode_macros};
+
+/// The game slot's macros, in RAM: the canonical bytes (empty: none).
+pub type GameMacros = Vec<u8, MAX_MACROS_LEN>;
+
+/// The error of a record that fails its check, with the path of the
+/// macro or the step: `macros[3][2].steps[5]`, `game.macros[0]`.
+fn macro_error(slot: Option<u8>, e: &MacroError) -> Error {
+    use core::fmt::Write as _;
+    let mut path = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
+    let _ = match slot {
+        Some(n) => write!(path, "macros[{n}]"),
+        None => path.write_str("game.macros"),
+    };
+    let _ = write!(path, "[{}]", e.index);
+    if let Some(s) = e.step {
+        let _ = write!(path, ".steps[{s}]");
+    }
+    let mut text = heapless::String::<{ pad_proto::error::TEXT_LEN }>::new();
+    let _ = write!(text, "{e}");
+    let code = match e.kind {
+        MacroErrorKind::NoSteps => Code::Invalid,
+        MacroErrorKind::UnknownAgain(_)
+        | MacroErrorKind::Step(StepError::UnknownButton | StepError::UnknownDirection) => Code::UnknownCode,
+        MacroErrorKind::Step(StepError::ZeroHold) => Code::OutOfRange,
+    };
+    Error { text: Some(WireText::Ok(text)), path: Some(WireText::Ok(path)), ..Error::new(code) }
+}
+
+/// Decodes and checks a staged macros section of `slot` (`None`: the
+/// game slot); `None` for one with no macro (an empty section too).
+fn checked(slot: Option<u8>, bytes: &[u8]) -> Result<Option<MacrosRecord>, Error> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let rec = decode_section::<MacrosRecord>(bytes).map_err(|e| Error::from_codec(&e))?;
+    rec.check().map_err(|e| macro_error(slot, &e))?;
+    Ok((!rec.is_empty()).then_some(rec))
+}
+
+impl Service {
+    /// The hash of a slot's macros, the overlay's or the storage's: at
+    /// boot and after a `Revert`.
+    pub(super) async fn refresh_macros<S: Storage>(&mut self, storage: &mut S, slot: u8) {
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let hash = match self.fetch(storage, SectionId::Macros(slot), &mut buf).await {
+            Ok(Some(n)) => hash_of(&buf[..n]),
+            _ => None,
+        };
+        if let Some(h) = self.macros_hashes.get_mut(usize::from(slot)) {
+            *h = hash;
+        }
+    }
+
+    /// The hash of a slot's macros in RAM (`None`: none).
+    pub(super) fn macros_hash(&self, slot: u8) -> Option<u32> {
+        self.macros_hashes.get(usize::from(slot)).copied().flatten()
+    }
+
+    /// The game slot's four hashes for `Status`: the images', then the
+    /// macros'.
+    pub(super) fn game_hashes(&self) -> [Option<u32>; 4] {
+        let [l, s, p] = self.game_images.hashes();
+        [l, s, p, hash_of(&self.game_macros)]
+    }
+
+    /// `GetSection` of the game slot's macros.
+    pub(super) fn get_game_macros(&self, buf: &mut [u8]) -> Result<usize, Error> {
+        let b = &self.game_macros;
+        buf.get_mut(..b.len()).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(b);
+        Ok(b.len())
+    }
+
+    /// Pass 1 of `Apply` for the macros sections: each one checks, and its
+    /// slot holds a profile after the `Apply` (the game slot is set).
+    pub(super) fn check_macros(&self, cfg: &Config, sections: &[Staged]) -> Result<(), Error> {
+        for s in sections {
+            let Some(slot) = s.section.macros() else { continue };
+            checked(slot, &self.staging[s.start as usize..(s.start + s.len) as usize])?;
+            let staged = |want: SectionRef| sections.iter().any(|t| t.section == want);
+            let present = match slot {
+                Some(n) => self.present(cfg, n) || staged(SectionRef::Profile(n)),
+                None => self.game.is_some() || staged(SectionRef::GameSlot),
+            };
+            if !present {
+                let text = if slot.is_some() { "empty slot: write its profile first" } else { "no game slot" };
+                return Err(err_text(Code::BadSlot, text));
+            }
+        }
+        Ok(())
+    }
+
+    /// Pass 2 of `Apply` for the macros section of `slot` (`None`: the
+    /// game slot; pass 1 checked it): a slot's into the overlay, the game
+    /// slot's into RAM.
+    pub(super) fn apply_macros(&mut self, slot: Option<u8>, bytes: &[u8]) -> Result<(), Error> {
+        let mut buf = [0u8; MAX_MACROS_LEN];
+        let n = match checked(slot, bytes)? {
+            Some(rec) => encode_macros(&rec, &mut buf).map_err(|e| Error::from_codec(&e))?,
+            None => 0,
+        };
+        let bytes = &buf[..n];
+        match slot {
+            Some(slot) => {
+                self.change(SectionId::Macros(slot), (n > 0).then_some(bytes))?;
+                if let Some(h) = self.macros_hashes.get_mut(usize::from(slot)) {
+                    *h = hash_of(bytes);
+                }
+            }
+            None => {
+                self.game_macros.clear();
+                // At most MAX_MACROS_LEN: the encoder refuses more.
+                let _ = self.game_macros.extend_from_slice(bytes);
+            }
+        }
+        Ok(())
+    }
+
+    /// `ClearProfile`: the slot's macros go too (an overlay entry only
+    /// when it has some).
+    pub(super) fn clear_macros(&mut self, slot: u8) -> Result<(), Error> {
+        if self.macros_hash(slot).is_none() {
+            return Ok(());
+        }
+        self.change(SectionId::Macros(slot), None)?;
+        if let Some(h) = self.macros_hashes.get_mut(usize::from(slot)) {
+            *h = None;
+        }
+        Ok(())
+    }
+}

@@ -703,8 +703,23 @@ impl Profile {
     /// channel's `Apply` refuses a write with a rumble effect or colour
     /// code that this build does not have. Loading a record does not
     /// check it, so a code from a newer firmware stays after a downgrade.
+    ///
+    /// A macro index of 16 or more in the key map or the shift layer is
+    /// refused the same way (decision 2026-11-10): no section holds it.
     pub fn check_codes(&self, section: SectionId) -> Result<(), ConfigError> {
-        self.rumble.check_codes(section)
+        self.rumble.check_codes(section)?;
+        // MAX_MACROS is 16: it always fits.
+        let max = u32::try_from(crate::MAX_MACROS).unwrap_or(u32::MAX) - 1;
+        let map = self.map.iter().map(|(k, a)| ("map", k, a));
+        let shift = self.shift.iter().map(|(k, a)| ("shift", k, a));
+        for (field, k, a) in map.chain(shift) {
+            if let KeyAction::Macro(n) = a
+                && usize::from(*n) >= crate::MAX_MACROS
+            {
+                return Err(ConfigError::at_key(section, field, k, ErrorKind::OutOfRange { min: 0, max }));
+            }
+        }
+        Ok(())
     }
 
     /// The old field, only for a preset's old effect.

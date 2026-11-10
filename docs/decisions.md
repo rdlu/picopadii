@@ -18,6 +18,46 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-10
+
+- **Macros in a game profile** (owner, 2026-11-10; M7, gamepadii
+  W3.6). A macro is a list of steps; a key with the action `Macro(n)`
+  (code 11, `macro-0` to `macro-15`) plays macro *n* of the active
+  profile. Each slot and the game slot have up to 16 macros. The
+  owner's rules for the player (phase 2):
+  - One macro plays at a time. A press of a macro key while a macro
+    plays is ignored (`again` = `ignore`, the default) or queues one
+    more play (`queue`). A `repeat` macro plays while its key is held;
+    it ignores `again`.
+  - The player ORs the step's inputs with the live keys, at pipeline
+    stage 2: before the direction modifiers and SOCD, with no turbo.
+    The steps count from the input pass timestamps.
+  - A profile switch stops the macro and drops a press that waits.
+  - Macros never play in the controller relay or the merge.
+  - The pad keeps no macro names: gamepadii keeps them.
+  - A tournament rule (M9) can turn macros off.
+- **Phase 1 is the wire and the storage only** (builder, 2026-11-10).
+  Sections `[0x70, n]` and `[0x71]`, `Cap::Macros` (21),
+  `ProfileEntry` field 7 and `Status` field 17 (the CRC-32 of the
+  section), storage keys `0x40 + n`. A step is `[buttons, dpad,
+  hold_ms]` or `[…, wait_ms]`; the inputs use the game screen's
+  numbers (bit *n* of `buttons` is input *n*, bit *d* of `dpad` is
+  input 32 + *d*). The pad keeps nothing to play yet: a macro key does
+  nothing. See [configuration §7.1.1](design/configuration.md#711-macros-2026-11-10).
+- **The limits** (builder, 2026-11-10): 16 macros in a section, 128
+  steps in all, 512 bytes encoded. 128 of the shortest steps take
+  521 bytes, so the bytes bind first. The settings map holds the worst
+  case (every section at its largest: about 31 KB of values) with
+  room for 18 more values of 1 KB (pad-store's `budget` test). 1 KB
+  for each slot's macros left only 9.
+- **A slot's macros are unsaved like its profile** (builder,
+  2026-11-10): they stay in the channel's overlay until `Save` or
+  `Revert`, the active slot's too, and a switch does not drop them. The
+  game slot's stay in RAM and go with the game slot; a new game slot
+  profile clears them unless the same `Apply` writes them. A config
+  backup (format 2) does not hold them yet: a restore leaves the pad's
+  macros as they are.
+
 ## 2026-11-09
 
 - **The RP2040 stays at 132 MHz** (owner, 2026-11-09: "keep 132").

@@ -89,9 +89,22 @@ fn system_actions_have_stable_codes() {
     for a in [KeyAction::None, KeyAction::Turbo, KeyAction::Button(Button::South), KeyAction::Dpad(Direction::Up)] {
         assert!(!a.is_system());
     }
+    // A macro (2026-11-10): code 11 and its index, `[11, 3]` by hand
+    // (RFC 8949: array head 0x82, then two small integers). Not a system
+    // action, and the pin map gets nothing.
+    let m = KeyAction::Macro(3);
+    assert_eq!(
+        cbor(|e| {
+            e.encode(m).unwrap();
+        }),
+        [0x82, 0x0B, 0x03]
+    );
+    assert_eq!(minicbor::decode::<KeyAction>(&[0x82, 0x0B, 0x03]).unwrap(), m);
+    assert!(!m.is_system());
+    assert_eq!(m.action(), pad_core::Action::None);
     // A code from a newer firmware still drops the key, as before.
     let bytes = cbor(|e| {
-        e.map(1).unwrap().u8(keys::B1.0).unwrap().array(1).unwrap().u8(11).unwrap();
+        e.map(1).unwrap().u8(keys::B1.0).unwrap().array(1).unwrap().u8(12).unwrap();
     });
     let m: KeyMap<KeyAction, MAX_SHIFT_KEYS> = minicbor::decode(&bytes).unwrap();
     assert!(m.is_empty());
@@ -224,7 +237,8 @@ fn section_keys() {
     let all = [SectionId::Model, SectionId::Global, SectionId::Profile(0), SectionId::Profile(15)]
         .into_iter()
         .chain([SectionId::ProfileMeta(0), SectionId::ProfileMeta(15)])
-        .chain([SectionId::LedPreset(0), SectionId::LedPreset(15)]);
+        .chain([SectionId::LedPreset(0), SectionId::LedPreset(15)])
+        .chain([SectionId::Macros(0), SectionId::Macros(15)]);
     for id in all {
         assert_eq!(SectionId::from_key(id.key().unwrap()), Some(id));
     }
@@ -235,12 +249,19 @@ fn section_keys() {
     assert_eq!(SectionId::LedPreset(3).key(), Some(0x33));
     assert_eq!(SectionId::LedPreset(16).key(), None);
     assert_eq!(SectionId::from_key(0x30), Some(SectionId::LedPreset(0)));
-    assert_eq!(SectionId::from_key(0x40), None);
-    // Every key of the schema is below 0x40, never the storage test's.
+    // The macros (2026-11-10).
+    assert_eq!(SectionId::Macros(3).key(), Some(0x43));
+    assert_eq!(SectionId::Macros(16).key(), None);
+    assert_eq!(SectionId::GameMacros.key(), None);
+    assert_eq!(SectionId::from_key(0x40), Some(SectionId::Macros(0)));
+    assert_eq!(SectionId::from_key(0x50), None);
+    assert_eq!(Slot::Stored(4).macros(), SectionId::Macros(4));
+    assert_eq!(Slot::Game.macros(), SectionId::GameMacros);
+    // Every key of the schema is below 0x50, never the storage test's.
     for k in 0..=u8::MAX {
         if let Some(id) = SectionId::from_key(k) {
             assert_eq!(id.key(), Some(k));
-            assert!(k < 0x40);
+            assert!(k < 0x50);
         }
     }
     assert_eq!(Slot::Game.meta(), None);

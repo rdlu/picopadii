@@ -38,6 +38,10 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
         SectionRef::Labels(_) | SectionRef::GameLabels => &[0, 1, 2],
         SectionRef::Screen(_) | SectionRef::GameScreen => &[0, 1, 2, 3],
         SectionRef::Splash(_) | SectionRef::GameSplash => &[],
+        // pad-config's `macros` (2026-11-10). A macro's map and a step's
+        // array are inside field 1: a later field there is skipped and not
+        // listed.
+        SectionRef::Macros(_) | SectionRef::GameMacros => &[0, 1],
     }
 }
 
@@ -103,7 +107,9 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
         | SectionRef::Screen(_)
         | SectionRef::GameScreen
         | SectionRef::Splash(_)
-        | SectionRef::GameSplash => &[],
+        | SectionRef::GameSplash
+        | SectionRef::Macros(_)
+        | SectionRef::GameMacros => &[],
     }
 }
 
@@ -124,6 +130,8 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
         SectionRef::GameLabels => s.write_str("game.labels"),
         SectionRef::GameScreen => s.write_str("game.screen"),
         SectionRef::GameSplash => s.write_str("game.splash"),
+        SectionRef::Macros(n) => write!(s, "macros[{n}]"),
+        SectionRef::GameMacros => s.write_str("game.macros"),
     };
 }
 

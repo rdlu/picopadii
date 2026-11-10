@@ -261,6 +261,7 @@ impl Sim {
             game_labels_hash: None,
             game_screen_hash: None,
             game_splash_hash: None,
+            game_macros_hash: None,
         };
         let mut b = [0u8; MAX_FRAME_LEN];
         let n = Reply::Status(s).to_frame(Header::reply(0, 0), &mut b).unwrap();

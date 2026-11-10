@@ -105,6 +105,7 @@ pub fn show(s: &StatusReply) -> String {
         ("last result", s.last_result.to_string()),
         ("event_seq", s.event_seq.to_string()),
         ("game images", crate::images::game_hashes(s)),
+        ("game macros", crate::macros::game_hash(s)),
     ];
     lines.iter().map(|(k, v)| format!("{:<13} {v}\n", format!("{k}:"))).collect()
 }

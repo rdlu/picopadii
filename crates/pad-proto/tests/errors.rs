@@ -321,3 +321,13 @@ fn a_key_colour_step_out_of_range() {
     assert_eq!(w.path, WireText::new("profile[15].key_colours.1.3[20]"));
     assert_eq!(w.text, WireText::new("out of range (-3 to 3)"));
 }
+
+/// The macros (2026-11-10): an unknown field of the section is listed
+/// with the section's path; a later field inside a macro is not.
+#[test]
+fn the_macros_unknown_fields() {
+    // {0: 1, 1: [{0: [[1, 0, 5]], 9: 0}], 5: 0}
+    let b = [0xA3, 0x00, 0x01, 0x01, 0x81, 0xA2, 0x00, 0x81, 0x83, 0x01, 0x00, 0x05, 0x09, 0x00, 0x05, 0x00];
+    assert_eq!(paths(SectionRef::Macros(2), &b), ["macros[2].#5"]);
+    assert_eq!(paths(SectionRef::GameMacros, &b), ["game.macros.#5"]);
+}

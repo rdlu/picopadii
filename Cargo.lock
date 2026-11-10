@@ -1296,6 +1296,7 @@ dependencies = [
  "defmt",
  "embassy-futures",
  "embedded-storage-async",
+ "pad-config",
  "sequential-storage",
 ]
 

@@ -98,6 +98,7 @@ impl Service {
         }
         self.game = None;
         self.game_images.clear();
+        self.game_macros.clear();
         // The slot left keeps its index entry from the flash (its unsaved
         // changes are gone).
         self.refresh_profile(storage, env, old).await;
@@ -107,6 +108,7 @@ impl Service {
     /// stops.
     pub fn clear_game(&mut self) -> bool {
         self.game_images.clear();
+        self.game_macros.clear();
         self.game.take().is_some()
     }
 }

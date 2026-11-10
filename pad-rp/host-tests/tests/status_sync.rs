@@ -36,7 +36,7 @@ fn the_status_bytes_are_the_fixture() {
         default_mode: InputMode::Hid as u8,
         presets_gen: 3,
         channel_gen: 40,
-        game_images: [None; 3],
+        game_hashes: [None; 4],
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -57,7 +57,7 @@ fn the_status_bytes_are_the_fixture() {
         default_mode: u8::MAX,
         presets_gen: u32::MAX,
         channel_gen: u32::MAX,
-        game_images: [Some(u32::MAX); 3],
+        game_hashes: [Some(u32::MAX); 4],
     });
     let now = Now { uptime_ms: u64::MAX, ..NOW };
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
@@ -82,12 +82,38 @@ fn the_status_bytes_with_game_images_are_the_fixture() {
         default_mode: InputMode::XInput as u8,
         presets_gen: 3,
         channel_gen: 50,
-        game_images: [Some(crc32(&fixture("labels-silksong.cbor"))), None, Some(crc32(&[0u8; 1024]))],
+        game_hashes: [Some(crc32(&fixture("labels-silksong.cbor"))), None, Some(crc32(&[0u8; 1024])), None],
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
     assert_eq!(&buf[8..n], &fixture("02-status-game-screen.rep.cbor")[..]);
+}
+
+/// The game slot's macros hash (2026-11-10): field 17, pad-proto's
+/// fixture.
+#[test]
+fn the_status_bytes_with_game_macros_are_the_fixture() {
+    let mut front = Front::new();
+    front.publish_status(StatusFields {
+        mode: InputMode::XInput as u8,
+        profile: 2,
+        flags: status_flags::GAME_SLOT,
+        config_gen: 7,
+        profiles_gen: 2,
+        last_result: 0,
+        unsaved_profiles: 0,
+        unsaved_presets: 0,
+        next_mode: InputMode::XInput as u8,
+        default_mode: InputMode::XInput as u8,
+        presets_gen: 0,
+        channel_gen: 7,
+        game_hashes: [None, None, None, Some(crc32(&fixture("macros-fireball.cbor")))],
+    });
+    let now = Now { uptime_ms: 60_000, ..NOW };
+    let mut buf = [0u8; 512];
+    let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
+    assert_eq!(&buf[8..n], &fixture("02-status-game-macros.rep.cbor")[..]);
 }
 
 /// A pad with profiles in slots 0, 1 and 2.

@@ -15,6 +15,9 @@ weight: 11
 | latch | To keep the held keys' actions over a change of the maps (§6.4). |
 | queued_us | The time, in µs, that an input edge waited in the pad: from the input pass that saw it to the encode of its event (§8.10). |
 | stage | One step of the input pipeline. It changes a frame and nothing else. |
+| macro | A list of steps that the pad plays for one key press (configuration §7.1.1). A profile has up to 16. Not a C macro. |
+| step | One part of a macro: the inputs that the pad presses, for how long (`hold_ms`), and the pause after them (`wait_ms`). A step with no inputs is a pause. |
+| again | A macro's rule for a press of its key while it plays: `ignore` (the default) or `queue` (one more play after it ends). |
 | intent | A small value a stage emits when the pad must do something outside the frame, for example load profile 3 or restart. |
 | feedback | Data the host sends to the pad: rumble, player number, light bar colour. |
 | snapshot | The frame plus the feedback plus the mode and the profile, published from core 0 to core 1. |

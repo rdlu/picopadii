@@ -155,3 +155,24 @@ fn a_removed_default_stays_removed_through_a_save() {
     assert_eq!(again, resolved);
     assert_eq!(again.boot_keys.get(keys::R3), Some(&None));
 }
+
+/// A macro key (2026-11-10): any index loads, so a stored record is kept;
+/// a write with an index of 16 or more is refused with its key's path.
+/// As the Fn tap a macro is kept and does nothing.
+#[test]
+fn a_macro_index_past_the_last_is_refused_on_a_write() {
+    let ok = ProfileRecord {
+        map: Some(map(&[(keys::B1, KeyAction::Macro(15))])),
+        fn_tap: Some(KeyAction::Macro(0)),
+        ..Default::default()
+    };
+    let p = ok.resolve(Slot::Stored(3), &S16).unwrap();
+    assert_eq!(p.check_codes(SectionId::Profile(3)), Ok(()));
+    assert_eq!(p.fn_tap.action(), pad_core::Action::None);
+    let shift = KeyMap([(keys::B2, KeyAction::Macro(16))].into_iter().collect());
+    let bad = ProfileRecord { shift: Some(shift), ..Default::default() };
+    let p = bad.resolve(Slot::Game, &S16).unwrap();
+    let err = p.check_codes(SectionId::GameSlot).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::OutOfRange { min: 0, max: 15 });
+    assert_eq!(err.named(&BOARD).to_string(), "game.shift[b2]: out of range (0–15)");
+}

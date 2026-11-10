@@ -245,6 +245,7 @@ fn status_reply() {
         game_labels_hash: Some(0),
         game_screen_hash: Some(0),
         game_splash_hash: Some(0),
+        game_macros_hash: Some(0),
     };
     assert_eq!(index_names("## StatusReply"), fields(&full));
 }
@@ -259,6 +260,7 @@ fn profile_entry() {
         labels_hash: Some(0),
         screen_hash: Some(0),
         splash_hash: Some(0),
+        macros_hash: Some(0),
     };
     assert_eq!(index_names("## ProfileEntry"), fields(&full));
 }

@@ -150,6 +150,9 @@ pub fn plan(
         SectionRef::ProfileMeta(n) => (2, n, 0),
         SectionRef::Profile(n) => (2, n, 1),
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => (3, 0, 0),
+        // Not in a backup (2026-11-10).
+        SectionRef::Macros(n) => (3, n, 1),
+        SectionRef::GameMacros => (3, 0, 1),
         // Not in the plan: written after the last Save.
         SectionRef::Labels(n) | SectionRef::Screen(n) | SectionRef::Splash(n) => (4, n, 0),
         SectionRef::GameLabels | SectionRef::GameScreen | SectionRef::GameSplash => (4, 0, 0),
@@ -163,6 +166,8 @@ pub fn plan(
         SectionRef::ProfileMeta(n) | SectionRef::Profile(n) => usize::from(n != pad.active),
         SectionRef::LedPreset(_) => 1,
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => 1,
+        SectionRef::Macros(n) => usize::from(n != pad.active),
+        SectionRef::GameMacros => 0,
         // Never in the overlay.
         SectionRef::Labels(_)
         | SectionRef::Screen(_)
@@ -180,6 +185,8 @@ pub fn plan(
             SectionRef::LedPreset(n) => n < preset_count,
             SectionRef::Global => true,
             SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => false,
+            // Not in a backup (2026-11-10).
+            SectionRef::Macros(_) | SectionRef::GameMacros => false,
             SectionRef::Labels(_)
             | SectionRef::Screen(_)
             | SectionRef::Splash(_)

@@ -127,6 +127,7 @@ fn the_longest_event_and_entry_fit() {
         labels_hash: None,
         screen_hash: None,
         splash_hash: None,
+        macros_hash: None,
     };
     let len = |p: &ProfileEntry| {
         let mut c = [0u8; 64];
@@ -135,12 +136,13 @@ fn the_longest_event_and_entry_fit() {
         cur.position()
     };
     let longest = len(&p);
-    let with_images = len(&ProfileEntry { labels_hash: all, screen_hash: all, splash_hash: all, ..p.clone() });
+    let with_images =
+        len(&ProfileEntry { labels_hash: all, screen_hash: all, splash_hash: all, macros_hash: all, ..p.clone() });
     assert!(with_images <= pad_rp_host_tests::front::ENTRY_BYTES);
     // A full list with no images and a full batch fit a frame; with the
-    // images, 10 entries and `next` (2026-11-06).
+    // images and the macros, 9 entries and `next` (2026-11-06, 2026-11-10).
     assert!(8 + 6 + 16 * longest <= MAX_FRAME_LEN);
-    assert!(8 + 8 + 10 * with_images <= MAX_FRAME_LEN);
+    assert!(8 + 8 + 9 * with_images <= MAX_FRAME_LEN);
     assert!(8 + 16 + 16 * longest_event <= MAX_FRAME_LEN);
 }
 
@@ -711,9 +713,11 @@ fn the_boot_index_and_revert_read_only_stored_keys() {
         let mut svc = Service::new(0xC0FFEE);
         block_on(svc.boot(&mut store, &ENV));
         let reads = store.0.flash().reads - r0;
-        // 3 loads, then 48; of them only the globals and slot 3's content
-        // and name are stored: one record each, a header and the data.
-        assert_eq!(store.1, 48);
+        // 3 loads, then 64 (each slot's meta, content and macros, each
+        // preset); of them only the globals and slot 3's content and name
+        // are stored: one record each, a header and the data. The other
+        // keys are not in the store's key set: no flash read.
+        assert_eq!(store.1, 64);
         assert!(reads <= 3 * 2, "{reads} flash reads for the boot");
     }
 

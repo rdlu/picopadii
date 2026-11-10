@@ -8,6 +8,18 @@ own test, and the order follows demand. The first item is the game
 screen. The other items of the roadmap's M7 row get a part here when
 they start.
 
+## Macros
+
+A key plays a list of steps (owner, 2026-11-10;
+[decisions](decisions.md#2026-11-10);
+[configuration §7.1.1](design/configuration.md#711-macros-2026-11-10)).
+
+| Phase | What | Status |
+|---|---|---|
+| 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10, not tested on the S16 |
+| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | To do |
+| 3 | The hardware round, and the macros in a config backup (format 3) | To do |
+
 ## The game screen
 
 A profile with action labels or a game icon gets its own main screen:

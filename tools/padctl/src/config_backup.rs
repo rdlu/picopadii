@@ -30,6 +30,8 @@ pub fn section_name(s: SectionRef) -> String {
         SectionRef::GameLabels => "game labels".into(),
         SectionRef::GameScreen => "game screen".into(),
         SectionRef::GameSplash => "game splash".into(),
+        SectionRef::Macros(n) => format!("macros {n}"),
+        SectionRef::GameMacros => "game macros".into(),
     }
 }
 

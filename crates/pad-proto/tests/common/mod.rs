@@ -29,6 +29,8 @@ pub enum Rule {
     Labels,
     /// pad-config's `ScreenRecord`: the bytes of `SectionRef::Screen`.
     Screen,
+    /// pad-config's `MacrosRecord`: the bytes of `SectionRef::Macros`.
+    Macros,
 }
 
 impl Rule {
@@ -40,6 +42,7 @@ impl Rule {
             Self::LedPreset => "led-preset",
             Self::Labels => "labels-section",
             Self::Screen => "screen-section",
+            Self::Macros => "macros-section",
         }
     }
 
@@ -343,8 +346,8 @@ pub fn hello_reply() -> HelloReply<'static> {
         capabilities: Cap::ALL
             .iter()
             // Not in the default build: no config identity, no signer, no
-            // host port (no host send). The game screen (2026-11-06) is
-            // newer than this fixture.
+            // host port (no host send). The game screen (2026-11-06) and
+            // the macros (2026-11-10) are newer than this fixture.
             .filter(|c| {
                 !matches!(
                     **c,
@@ -355,6 +358,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::HostSend
                         | Cap::HostControl
                         | Cap::HostSwitch
+                        | Cap::Macros
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -454,6 +458,7 @@ pub fn samples() -> Vec<Sample> {
                 labels_hash: None,
                 screen_hash: None,
                 splash_hash: None,
+                macros_hash: None,
             })
             .unwrap();
     }
@@ -524,6 +529,7 @@ pub fn samples() -> Vec<Sample> {
                 game_labels_hash: None,
                 game_screen_hash: None,
                 game_splash_hash: None,
+                game_macros_hash: None,
             }),
         ),
         // The fields of 2026-10-28: slots 1 and 2 and preset 0 unsaved,
@@ -551,6 +557,7 @@ pub fn samples() -> Vec<Sample> {
                 game_labels_hash: None,
                 game_screen_hash: None,
                 game_splash_hash: None,
+                game_macros_hash: None,
             }),
         ),
         rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
@@ -1254,8 +1261,16 @@ pub fn samples() -> Vec<Sample> {
     {
         let hash = factory_default(&S16).content_hash();
         let (labels_hash, screen_hash) = images.map_or((None, None), |(l, s)| (Some(l), Some(s)));
-        let e =
-            ProfileEntry { slot, name: text(name), enabled: true, hash, labels_hash, screen_hash, splash_hash: None };
+        let e = ProfileEntry {
+            slot,
+            name: text(name),
+            enabled: true,
+            hash,
+            labels_hash,
+            screen_hash,
+            splash_hash: None,
+            macros_hash: None,
+        };
         entries.push(e).unwrap();
     }
     v.extend([
@@ -1284,14 +1299,75 @@ pub fn samples() -> Vec<Sample> {
                 game_labels_hash: Some(crc::crc32(labels)),
                 game_screen_hash: None,
                 game_splash_hash: Some(crc::crc32(&[0u8; 1024])),
+                game_macros_hash: None,
             }),
         ),
     ]);
     v.push(Sample { name: "labels-silksong.cbor".into(), rule: Rule::Labels, bytes: labels.to_vec() });
     v.push(Sample { name: "labels-sf6-positions.cbor".into(), rule: Rule::Labels, bytes: labels_sf6_bytes() });
     v.push(Sample { name: "screen-images.cbor".into(), rule: Rule::Screen, bytes: screen });
+    // The macros (2026-11-10): the section by hand, and the messages that
+    // carry it or its hash.
+    let fireball: &'static [u8] = &MACROS_FIREBALL;
+    let mut entries = List::new();
+    let hash = factory_default(&S16).content_hash();
+    for (slot, name, macros_hash) in [(0u8, "Default", None), (2, "SF6", Some(crc::crc32(fireball)))] {
+        let e = ProfileEntry {
+            slot,
+            name: text(name),
+            enabled: true,
+            hash,
+            labels_hash: None,
+            screen_hash: None,
+            splash_hash: None,
+            macros_hash,
+        };
+        entries.push(e).unwrap();
+    }
+    v.extend([
+        req("put-macros", Request::Put(Put { section: SectionRef::Macros(2), offset: 0, bytes: fireball })),
+        req("get-section-game-macros", Request::GetSection(GetSection { section: SectionRef::GameMacros, offset: 0 })),
+        rep("list-profiles-macros", Reply::ListProfiles(ProfileList { entries, next: None })),
+        rep(
+            "status-game-macros",
+            Reply::Status(StatusReply {
+                mode: Some(InputMode::XInput),
+                profile: 2,
+                flags: status_flags::GAME_SLOT,
+                uptime_ms: 60_000,
+                config_gen: 7,
+                profiles_gen: 2,
+                last_result: 0,
+                event_seq: 0,
+                unsaved_profiles: Some(0),
+                unsaved_presets: Some(0),
+                next_mode: Some(InputMode::XInput),
+                default_mode: Some(InputMode::XInput),
+                presets_gen: Some(0),
+                channel_gen: Some(7),
+                game_labels_hash: None,
+                game_screen_hash: None,
+                game_splash_hash: None,
+                game_macros_hash: Some(crc::crc32(fireball)),
+            }),
+        ),
+    ]);
+    v.push(Sample { name: "macros-fireball.cbor".into(), rule: Rule::Macros, bytes: fireball.to_vec() });
     v
 }
+
+/// The macros of a slot (pad-config's FIELDS.md, "A step"), by hand from
+/// RFC 8949: macro 0 is Down, Down + Right, Right + West, 17 ms each.
+#[rustfmt::skip]
+pub const MACROS_FIREBALL: [u8; 20] = [
+    0xA2,                   // map, 2 pairs
+    0x00, 0x01,             // 0: schema 1
+    0x01, 0x81,             // 1: array of 1
+    0xA1, 0x00, 0x83,       // {0: array of 3 steps
+    0x83, 0x00, 0x02, 0x11, //   [0, 0b0010 down, 17]
+    0x83, 0x00, 0x0A, 0x11, //   [0, 0b1010 down + right, 17]
+    0x83, 0x04, 0x08, 0x11, //   [0b100 west, 0b1000 right, 17]
+];
 
 /// Whole frames: the header and a message.
 pub fn frames() -> Vec<(String, Vec<u8>)> {
@@ -1318,6 +1394,7 @@ pub fn frames() -> Vec<(String, Vec<u8>)> {
         game_labels_hash: None,
         game_screen_hash: None,
         game_splash_hash: None,
+        game_macros_hash: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

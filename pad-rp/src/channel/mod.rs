@@ -36,6 +36,9 @@
 //! - The **game screen's sections** (2026-11-06, [`images`]): a stored
 //!   slot's go to the image region at `Apply`, outside `Save` and
 //!   `Revert` and the overlay; the game slot's stay in RAM.
+//! - The **macros** (2026-11-10, [`macros`]): a slot's are config
+//!   sections in the overlay, the active slot's too; the game slot's
+//!   stay in RAM.
 //! - A **transaction** (`Begin`, `Put`, `Apply`): the `Put` bytes in a
 //!   staging buffer of [`STAGING_LEN`] bytes, with their running length
 //!   and CRC-32. `Apply` checks the length and the CRC, then decodes,
@@ -68,6 +71,7 @@ mod hello;
 #[cfg(feature = "host-port")]
 mod host_send;
 mod images;
+mod macros;
 #[cfg(feature = "xsm3")]
 pub mod secret;
 mod serve;
@@ -305,6 +309,11 @@ pub struct Service {
     game: Option<Profile>,
     /// The game slot's labels, icons and splash (2026-11-06).
     game_images: GameImages,
+    /// The game slot's macros (2026-11-10).
+    game_macros: macros::GameMacros,
+    /// The CRC-32 of each slot's macros, the overlay's or the storage's
+    /// (`None`: none).
+    macros_hashes: [Option<u32>; MAX_PROFILES],
     /// The CRC-32 of each slot's labels, screen and splash in the image
     /// region (`None`: no such part).
     image_hashes: [[Option<u32>; 3]; MAX_PROFILES],
@@ -418,6 +427,8 @@ impl Service {
             staging: [0; STAGING_LEN],
             game: None,
             game_images: GameImages::new(),
+            game_macros: Vec::new(),
+            macros_hashes: [None; MAX_PROFILES],
             image_hashes: [[None; 3]; MAX_PROFILES],
             one_boot: None,
             tokens: Tokens { newer: None, unsaved: None, reset: None },
@@ -490,6 +501,7 @@ impl Service {
         for slot in 0..MAX_PROFILES as u8 {
             self.refresh_profile(storage, env, slot).await;
             self.refresh_images(storage, slot);
+            self.refresh_macros(storage, slot).await;
         }
         for slot in 0..MAX_LED_PRESETS as u8 {
             self.refresh_preset(storage, slot, &mut buf).await;
@@ -671,6 +683,7 @@ impl Service {
         if r.is_err() {
             self.game = None;
             self.game_images.clear();
+            self.game_macros.clear();
         }
         r
     }
@@ -718,7 +731,7 @@ impl Service {
             default_mode: cfg.global.default_mode as u8,
             presets_gen: self.presets_gen,
             channel_gen: self.channel_gen,
-            game_images: self.game_images.hashes(),
+            game_hashes: self.game_hashes(),
         }
     }
 
@@ -732,12 +745,12 @@ impl Service {
         }
         for c in &self.overlay {
             match c.id {
-                SectionId::Profile(n) | SectionId::ProfileMeta(n) => u.profiles |= 1 << n,
+                SectionId::Profile(n) | SectionId::ProfileMeta(n) | SectionId::Macros(n) => u.profiles |= 1 << n,
                 SectionId::LedPreset(n) => u.presets |= 1 << n,
                 SectionId::Model => u.model = true,
                 SectionId::Global => u.global = true,
                 // RAM only: never saved.
-                SectionId::GameSlot => {}
+                SectionId::GameSlot | SectionId::GameMacros => {}
             }
         }
         u
@@ -760,7 +773,8 @@ impl Service {
                 (i.name.clone(), i.enabled, i.hash)
             };
             let name = WireText::Ok(name);
-            let e = ProfileEntry { slot, name, enabled, hash, labels_hash, screen_hash, splash_hash };
+            let macros_hash = self.macros_hash(slot);
+            let e = ProfileEntry { slot, name, enabled, hash, labels_hash, screen_hash, splash_hash, macros_hash };
             let mut b = [0u8; ENTRY_BYTES];
             if let Some(n) = encode_into(&e, &mut b) {
                 crc.update(&b[..n]);
@@ -918,6 +932,7 @@ impl Service {
                 }
                 self.change(SectionId::Profile(c.slot), None)?;
                 self.change(SectionId::ProfileMeta(c.slot), None)?;
+                self.clear_macros(c.slot)?;
                 self.profiles[c.slot as usize] = SlotInfo::default();
                 cfg.touch();
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
@@ -932,6 +947,7 @@ impl Service {
             }
             Request::ClearGameSlot(_) => {
                 self.game_images.clear();
+                self.game_macros.clear();
                 if self.game.take().is_some() {
                     cfg.touch();
                     h.runtime = true;
@@ -1105,6 +1121,7 @@ impl Service {
                 Some(p) => self.encode(&p.to_record(), buf)?,
                 None => 0,
             },
+            SectionRef::GameMacros => self.get_game_macros(buf)?,
             sec if sec.image().is_some() => {
                 let Some((part, slot)) = sec.image() else { return Err(Error::with_text(Code::BadSection)) };
                 self.get_image(storage, part, slot, buf).await?
@@ -1112,7 +1129,9 @@ impl Service {
             sec => {
                 let id = sec.section_id().ok_or_else(|| Error::with_text(Code::BadSection))?;
                 match id {
-                    SectionId::Profile(s) | SectionId::ProfileMeta(s) => slot_ok(s, MAX_PROFILES)?,
+                    SectionId::Profile(s) | SectionId::ProfileMeta(s) | SectionId::Macros(s) => {
+                        slot_ok(s, MAX_PROFILES)?
+                    }
                     SectionId::LedPreset(s) => slot_ok(s, MAX_LED_PRESETS)?,
                     _ => {}
                 }
@@ -1175,7 +1194,8 @@ impl Service {
             | SectionRef::ProfileMeta(s)
             | SectionRef::Labels(s)
             | SectionRef::Screen(s)
-            | SectionRef::Splash(s) => slot_ok(s, MAX_PROFILES)?,
+            | SectionRef::Splash(s)
+            | SectionRef::Macros(s) => slot_ok(s, MAX_PROFILES)?,
             SectionRef::LedPreset(s) => slot_ok(s, MAX_LED_PRESETS)?,
             _ => {}
         }
@@ -1241,6 +1261,7 @@ impl Service {
         // Pass 1: everything decodes, resolves and names presets that
         // will be there. Nothing changes yet.
         self.check_images(cfg, &sections)?;
+        self.check_macros(cfg, &sections)?;
         let mut ignored = Ignored::default();
         for s in &sections {
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
@@ -1257,6 +1278,11 @@ impl Service {
         // Pass 2: the images go to the flash first (outside Save and
         // Revert), then the config sections go live.
         self.apply_images(storage, &sections).await?;
+        // A new game slot profile drops the old game's macros; the ones
+        // that come with it are set below (as the images).
+        if sections.iter().any(|s| s.section == SectionRef::GameSlot) {
+            self.game_macros.clear();
+        }
         let mut hashes: List<SlotHash, MAX_PROFILES> = List::new();
         let mut game_hash = None;
         let mut buf = [0u8; MAX_SECTION_LEN];
@@ -1323,6 +1349,8 @@ impl Service {
                     let len = self.encode(&m, &mut buf)?;
                     self.change(SectionId::Model, Some(&buf[..len]))?;
                 }
+                SectionRef::Macros(n) => self.apply_macros(Some(n), bytes)?,
+                SectionRef::GameMacros => self.apply_macros(None, bytes)?,
                 SectionRef::Model => return Err(Error::with_text(Code::BadSection)),
                 // Written above.
                 SectionRef::Labels(_)
@@ -1444,11 +1472,12 @@ impl Service {
     /// wait for the reply. Now 3 reads, plus 2 per profile slot and 1 per
     /// preset that the overlay held.
     pub async fn revert<S: Storage>(&mut self, cfg: &mut Config, env: &Env, storage: &mut S) {
-        let (mut slots, mut presets) = (0u32, 0u32);
+        let (mut slots, mut presets, mut macros) = (0u32, 0u32, 0u32);
         for c in &self.overlay {
             match c.id {
                 SectionId::Profile(s) | SectionId::ProfileMeta(s) => slots |= 1 << s,
                 SectionId::LedPreset(s) => presets |= 1 << s,
+                SectionId::Macros(s) => macros |= 1 << s,
                 _ => {}
             }
         }
@@ -1456,6 +1485,7 @@ impl Service {
         self.txn = None;
         self.game = None;
         self.game_images.clear();
+        self.game_macros.clear();
         self.one_boot = None;
         let mut buf = [0u8; MAX_SECTION_LEN];
         let global = config::global_from(self.fetched(storage, SectionId::Global, &mut buf).await, env.model);
@@ -1475,6 +1505,9 @@ impl Service {
         }
         for s in (0..MAX_LED_PRESETS as u8).filter(|s| (presets & (1 << s)) != 0) {
             self.refresh_preset(storage, s, &mut buf).await;
+        }
+        for s in (0..MAX_PROFILES as u8).filter(|s| (macros & (1 << s)) != 0) {
+            self.refresh_macros(storage, s).await;
         }
     }
 }

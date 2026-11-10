@@ -51,7 +51,7 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, host, host_switch, images, preset, profile, secret, status};
+use padctl::{config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -116,6 +116,11 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               flash at once (no save; the slot must hold a profile), the game
                               slot's stay in RAM
   image clear PART SLOT|game  remove the part
+  macros get SLOT|game [FILE] the macros as text, and their CBOR into a new FILE
+  macros put SLOT|game FILE   write FILE (a MacrosRecord's CBOR) as the macros; the pad checks it.
+                              A slot's are unsaved until save (the slot must hold a profile), the
+                              game slot's stay in RAM. Nothing plays them yet (M7 phase 1)
+  macros clear SLOT|game      remove the macros
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)
   backup FILE                 config backup: the global settings, every profile slot (with its
@@ -535,6 +540,59 @@ fn image_put(sys: &Path, part: &str, target: &str, file: Option<&str>) -> Result
     Ok(())
 }
 
+/// `macros get SLOT|game [FILE]`.
+fn macros_get(sys: &Path, target: &str, file: Option<&str>) -> Result<(), String> {
+    let section = macros::section(target)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let bytes =
+        f.client.get_macros(&f.info, &mut seq, section).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if bytes.is_empty() {
+        println!("macros {target}: none");
+        return Ok(());
+    }
+    println!("macros {target}: {} bytes, CRC-32 {:#010x}", bytes.len(), pad_proto::crc32(&bytes));
+    for l in macros::lines(&bytes)? {
+        println!("  {l}");
+    }
+    let Some(file) = file else { return Ok(()) };
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+        .map_err(|e| format!("{file}: {e} (padctl never overwrites a file: give a new name)"))?;
+    std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("{file}: {e}"))?;
+    println!("into {file}");
+    Ok(())
+}
+
+/// `macros put SLOT|game FILE`, or `macros clear` (no file).
+fn macros_put(sys: &Path, target: &str, file: Option<&str>) -> Result<(), String> {
+    let section = macros::section(target)?;
+    let bytes = match file {
+        Some(p) => std::fs::read(p).map_err(|e| format!("{p}: {e}"))?,
+        None => Vec::new(),
+    };
+    let (mut f, mut seq) = open_config(sys)?;
+    f.client
+        .put_macros(&f.info, &mut seq, &[(section, &bytes)])
+        .map_err(|e| format!("macros {target}: {}", global::explain(&e)))?;
+    // The pad keeps its own encoding of the record: show what it holds.
+    let read =
+        f.client.get_macros(&f.info, &mut seq, section).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if read.is_empty() {
+        println!("macros {target}: none");
+    } else {
+        println!("macros {target}: {} bytes, CRC-32 {:#010x}", read.len(), pad_proto::crc32(&read));
+        for l in macros::lines(&read)? {
+            println!("  {l}");
+        }
+    }
+    if target != "game" {
+        println!("unsaved: padctl save writes them, padctl revert drops them");
+    }
+    Ok(())
+}
+
 fn save(sys: &Path, force: bool) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     match global::save(&mut f.client, &f.info, &mut seq, force, &mut |s| println!("{s}"))? {
@@ -927,6 +985,10 @@ fn run(args: &[String]) -> Result<(), String> {
         ["image", "get", part, target, file] => image_get(&sys, part, target, file),
         ["image", "put", part, target, file] => image_put(&sys, part, target, Some(file)),
         ["image", "clear", part, target] => image_put(&sys, part, target, None),
+        ["macros", "get", target] => macros_get(&sys, target, None),
+        ["macros", "get", target, file] => macros_get(&sys, target, Some(file)),
+        ["macros", "put", target, file] => macros_put(&sys, target, Some(file)),
+        ["macros", "clear", target] => macros_put(&sys, target, None),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
         ["backup", file] => backup(&sys, file),

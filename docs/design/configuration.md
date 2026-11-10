@@ -41,6 +41,8 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
 | Profile *n* meta | `0x20 + n` | `ProfileMetaRecord` | `name` (1, at most 16 bytes of UTF-8; longer is refused), `enabled` (2, in the cycle) | 32 B |
 | Profile *n* | `0x10 + n` | `ProfileRecord` | `map` (1, key → action), `socd` (2), `dpad_mode` (3), `four_way` (4), `invert_x` (5), `invert_y` (6), `fn_tap` (7), `shift` (8, Fn + key → action), `mode` (9, the input mode at plug-in; unset: the global default, §7.4), `leds` (10, old: the LED choice before round 18, read only), `turbo` (11, the turbo keys; unset: none), `rumble_leds` (12, old: the lights under rumble before 2026-10-29, read only, mapped to 16), `led_effect` (13, the effect and its speed; unset: the global fallback), `led_colours` (14, the colours; unset: the global fallback), `rumble_speed` (15, 0–100 %, how fast the rumble effects go; unset: 50), `rumble` (16, the rumble effect, its colour and `BlinkBy`, a record of numbered parts; unset: Blink, no colour, both), `key_colours` (17, the profile's own key colours over 14; unset: none) | 1024 B (600 B before field 17) |
 | Game slot | none (RAM only) | `ProfileRecord` | as a profile | 1024 B |
+| Macros *n* | `0x40 + n` | `MacrosRecord` | `macros` (1, a list of macros, `null` for an empty index; §7.1.1) | 512 B |
+| Game slot macros | none (RAM only) | `MacrosRecord` | as a slot's | 512 B |
 | LED preset *n* | `0x30 + n` | `LedPresetRecord` | `name` (1, as a profile name), `colours` (2, key → `0xRRGGBB`; a key not named is dark), `effect` (3, old: unused since round 18, read only), `speed` (4, old, read only), `pressed` (5, the colour under a pressed key; unset: a tint of the key's colour) | 320 B |
 
 - Slots *n* = 0–15. The name and the cycle flag are a section of their
@@ -164,8 +166,9 @@ it has the rules and the colours of each effect.
 - A preset's colours are checked against the model (each key on the
   model, once; at most 32; 24-bit colours); its effect must be an
   animation. Brightness stays global (`led_brightness`).
-- Storage keys `0x30`–`0x3F`: every schema key is below `0x40`, clear
-  of the storage test's `0xFFFE`. The largest preset measures 261 B
+- Storage keys `0x30`–`0x3F` (presets) and `0x40`–`0x4F` (macros,
+  2026-11-10): every schema key is below `0x50`, clear of the XSM3
+  secret's `0x0100` and the storage test's `0xFFFE`. The largest preset measures 261 B
   (32 keys with 32-bit numbers), so it fits one `Put`. 16 full presets
   add about 4 KB to the storage.
 - Fixtures: `led-preset-s16.cbor` and `profile-leds-s16.cbor` are new;
@@ -479,6 +482,31 @@ that is not saved is gone after a restart, and the game slot then drops
   step of -2, B2 off), written by hand.
 - padctl: `key_colours=default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off`
   (`tools/padctl/README.md`).
+
+#### 7.1.1 Macros (2026-11-10)
+
+A macro is a list of steps that the pad plays when a key with the
+action `Macro(n)` (code 11) is pressed. Phase 1 (2026-11-10) is the
+wire and the storage only: nothing plays a macro yet, and a macro key
+does nothing. The fields are in `crates/pad-config/FIELDS.md`.
+
+- **The section** `{0: schema, 1: [* macro / null]}`: index *n* of the
+  list is `macro-n`. The pad trims the `null`s at the end and leaves
+  out an empty list. A section with no macro removes the macros.
+- **A macro** `{0: [+ step], ?1: true, ?2: again}`: the steps, `repeat`
+  (play while the key is held) and `again` (0 `ignore`, the default; 1
+  `queue`: a press while it plays queues one more play).
+- **A step** `[buttons, dpad, hold_ms]` or `[buttons, dpad, hold_ms,
+  wait_ms]`: the inputs to press, how long, and the pause after them.
+  Bit *n* of `buttons` is input *n* (a button code), bit *d* of `dpad`
+  is input 32 + *d* (up, down, left, right): the game screen's input
+  numbers. No inputs is a pause. `hold_ms` is 1 or more. A reader
+  skips the items after the fourth.
+- **Limits:** 16 macros, 128 steps in a section, 512 bytes. A key map
+  or a shift layer refuses `Macro(n)` with *n* of 16 or more.
+- **The budget** (pad-store's `budget` test): every key of the schema at
+  its largest, with the secret, is about 31 KB of values. The map then
+  has room for 18 more values of 1 KB, after any number of saves.
 
 ### 7.2 Codec and storage
 

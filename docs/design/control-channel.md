@@ -717,8 +717,16 @@ ID of its request; `0` is `Error`.
   parts in the same `Apply`: a new game does not show the old game's
   images (2026-11-06, with gamepadii). An `Apply` of image sections
   only keeps the other parts. `ProfileEntry` fields 4–6 and
-  `Status` fields 14–16 give the CRC-32 of each part. With them, a
-  `ListProfiles` reply holds about 10 entries and sets `next`. The
+  `Status` fields 14–16 give the CRC-32 of each part. The macros
+  (2026-11-10, `Cap::Macros` = 21, configuration §7.1.1): `[0x70, n]`
+  of slot n and `[0x71]` of the game slot. A slot's are a config
+  section (unsaved until `Save`; `Revert` drops them); the game slot's
+  stay in RAM, and a new game slot profile clears them unless the same
+  `Apply` writes them. The slot must hold a profile after the `Apply`
+  (else `212`). The pad keeps its own encoding of the record.
+  `ProfileEntry` field 7 and `Status` field 17 give its CRC-32. With
+  them, a `ListProfiles` reply holds at least 9 entries and sets
+  `next`. The
   bytes of a config section are its pad-config record
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
   largest profile measures 268 B and the largest LED preset 261 B, so
@@ -1256,6 +1264,8 @@ full records, not the sparse ones in the flash):
 | `[0x40, n]`, `[0x50, n]`, `[0x60, n]` a slot's game screen | each listed slot's parts that are set (format 2, 2026-11-06) |
 | `[3]` the game slot | no: RAM only, a plug-out clears it |
 | `[0x41]`, `[0x51]`, `[0x61]` the game slot's game screen | no: RAM only |
+| `[0x70, n]` a slot's macros | not yet (2026-11-10): a restore leaves the pad's macros |
+| `[0x71]` the game slot's macros | no: RAM only |
 | `[4]` the model data | no: read only, part of the firmware build |
 | `[5]` the model ID | no: fixed by the build (a write of another model is `303`). The file records the model ID in its header |
 

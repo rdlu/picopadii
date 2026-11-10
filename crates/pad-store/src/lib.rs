@@ -87,9 +87,10 @@ fn header(version: u32) -> [u8; HEADER_LEN] {
 pub const PROBE: Key = Key::MAX;
 
 /// The keys that the cache remembers the place of: every key of the
-/// config schema (50) and the storage test's. More keys work, they are
-/// only found by a scan. 8 bytes each.
-pub const CACHED_KEYS: usize = 64;
+/// config schema (66 since the macros, 2026-11-10), the storage test's
+/// and the secrets'. More keys work, they are only found by a scan. 8
+/// bytes each.
+pub const CACHED_KEYS: usize = 80;
 // The open warms the cache with every key of the set: all must fit.
 const _: () = assert!(KNOWN_KEYS <= CACHED_KEYS);
 

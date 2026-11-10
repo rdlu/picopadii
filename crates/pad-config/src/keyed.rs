@@ -22,6 +22,7 @@
 
 use crate::codes::{Added, Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::leds::{BlinkBy, ColourSet, LedEffect, RumbleEffect, SolidColour};
+use crate::macros::Again;
 
 /// A settings enum with a stable key for each value (see the module).
 pub trait Keyed: Copy + PartialEq + 'static {
@@ -66,6 +67,7 @@ keyed!(
     BlinkBy,
     RumbleEffect,
     SolidColour,
+    Again,
 );
 
 #[cfg(test)]
@@ -134,13 +136,15 @@ mod tests {
         check_names::<BlinkBy>(&[]);
         check_names::<RumbleEffect>(&[]);
         check_names::<SolidColour>(&[]);
+        check_names::<crate::Again>(&[]);
     }
 
     /// The enums with an argument: the argument's key in the key.
     #[test]
     fn the_enums_with_an_argument() {
         let keys = check::<KeyAction>();
-        assert_eq!(keys.len(), 1 + Button::ALL.len() + Direction::ALL.len() + 1 + KeyAction::SYSTEM.len());
+        let macros = crate::MAX_MACROS;
+        assert_eq!(keys.len(), 1 + Button::ALL.len() + Direction::ALL.len() + 1 + KeyAction::SYSTEM.len() + macros);
         for b in Button::ALL {
             assert_eq!(KeyAction::Button(b).key(), b.key());
         }
@@ -150,6 +154,7 @@ mod tests {
         for a in KeyAction::ALL {
             match a {
                 KeyAction::Button(_) | KeyAction::Dpad(_) => {}
+                KeyAction::Macro(n) => assert_eq!(a.key(), format!("macro-{n}")),
                 KeyAction::None
                 | KeyAction::Turbo
                 | KeyAction::SocdCycle
@@ -180,6 +185,11 @@ mod tests {
                 | QuickFn::ZenCycle => assert_eq!(f.key(), kebab_of(&format!("{f:?}"))),
             }
         }
+        // A macro index that a write refuses has no key of its own.
+        assert_eq!(KeyAction::Macro(16).key(), "macro");
+        assert_eq!(KeyAction::from_key("macro"), None);
+        assert_eq!(KeyAction::from_key("macro-16"), None);
+        assert_eq!(KeyAction::from_key("macro-15"), Some(KeyAction::Macro(15)));
         // A favorite slot that validation refuses has no key of its own.
         assert_eq!(QuickFn::Favorite(16).key(), "favorite");
         assert_eq!(QuickFn::from_key("favorite"), None);
@@ -215,8 +225,10 @@ mod tests {
             keys(check::<KeyAction>()),
             "none south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 c gripl gripr dpad-up \
              dpad-down dpad-left dpad-right turbo socd-cycle dpad-cycle brightness-down brightness-up led-effect-cycle \
-             profile-prev profile-next"
+             profile-prev profile-next macro-0 macro-1 macro-2 macro-3 macro-4 macro-5 macro-6 macro-7 macro-8 \
+             macro-9 macro-10 macro-11 macro-12 macro-13 macro-14 macro-15"
         );
+        assert_eq!(keys(check::<crate::Again>()), "ignore queue");
         assert_eq!(
             keys(check::<QuickFn>()),
             "none favorite-0 favorite-1 favorite-2 favorite-3 favorite-4 favorite-5 favorite-6 favorite-7 \

@@ -63,7 +63,7 @@ fn every_fixture_validates() {
         let specific = match s.rule {
             Rule::Request => Some(request_rule(&Request::decode(&bytes).unwrap())),
             Rule::Reply => Some(reply_rule(&Reply::decode(&bytes).unwrap())),
-            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen => None,
+            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen | Rule::Macros => None,
         };
         for rule in [Some(s.rule.name()), specific, s.rule.is_message().then_some("message")].into_iter().flatten() {
             items.push((s.name.clone(), rule, bytes.clone()));
@@ -154,7 +154,7 @@ fn the_spec_names_every_type() {
         let rule = match s.rule {
             Rule::Request => request_rule(&Request::decode(&s.bytes).unwrap()),
             Rule::Reply => reply_rule(&Reply::decode(&s.bytes).unwrap()),
-            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen => s.rule.name(),
+            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen | Rule::Macros => s.rule.name(),
         };
         if !rules.contains(rule) {
             missing.push(rule.into());
@@ -174,7 +174,7 @@ fn the_spec_names_every_type() {
         match s.rule {
             Rule::Request => assert!(req.contains(request_rule(&Request::decode(&s.bytes).unwrap()))),
             Rule::Reply => assert!(rep.contains(reply_rule(&Reply::decode(&s.bytes).unwrap()))),
-            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen => {}
+            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen | Rule::Macros => {}
         }
     }
 }

@@ -206,7 +206,20 @@ pub enum KeyAction {
     /// The next profile in the cycle.
     #[n(10)]
     ProfileNext,
+    /// Starts the profile's macro of this index, 0–15 (decision
+    /// 2026-11-10, [`crate::macros`]). In the key map or the shift layer.
+    /// The host never sees it: the pin map gets nothing. As the Fn tap it
+    /// does nothing, as the system actions. An index with no macro does
+    /// nothing; a write with an index of 16 or more is refused.
+    #[n(11)]
+    Macro(#[n(0)] u8),
 }
+
+/// The keys of `Macro(0)` to `Macro(15)`.
+const MACRO_KEYS: [&str; crate::MAX_MACROS] = [
+    "macro-0", "macro-1", "macro-2", "macro-3", "macro-4", "macro-5", "macro-6", "macro-7", "macro-8", "macro-9",
+    "macro-10", "macro-11", "macro-12", "macro-13", "macro-14", "macro-15",
+];
 
 impl KeyAction {
     /// The system actions, in code order.
@@ -221,8 +234,8 @@ impl KeyAction {
     ];
 
     /// Every action, in code order: `None`, the buttons, the directions,
-    /// `Turbo`, the system actions.
-    pub const ALL: [KeyAction; 30] = [
+    /// `Turbo`, the system actions, a macro for each index.
+    pub const ALL: [KeyAction; 46] = [
         Self::None,
         Self::Button(Button::South),
         Self::Button(Button::East),
@@ -253,11 +266,29 @@ impl KeyAction {
         Self::LedEffectCycle,
         Self::ProfilePrev,
         Self::ProfileNext,
+        Self::Macro(0),
+        Self::Macro(1),
+        Self::Macro(2),
+        Self::Macro(3),
+        Self::Macro(4),
+        Self::Macro(5),
+        Self::Macro(6),
+        Self::Macro(7),
+        Self::Macro(8),
+        Self::Macro(9),
+        Self::Macro(10),
+        Self::Macro(11),
+        Self::Macro(12),
+        Self::Macro(13),
+        Self::Macro(14),
+        Self::Macro(15),
     ];
 
     /// The stable key ([`crate::keyed`]): a button's key (`south`),
     /// `dpad-` and a direction's key (`dpad-up`), or the action's own
-    /// (`turbo`, `socd-cycle`).
+    /// (`turbo`, `socd-cycle`), `macro-3` for a macro. An index of 16 or
+    /// more (a write refuses it) gives `macro`, which [`Self::from_key`]
+    /// does not take.
     pub const fn key(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -274,6 +305,10 @@ impl KeyAction {
             Self::LedEffectCycle => "led-effect-cycle",
             Self::ProfilePrev => "profile-prev",
             Self::ProfileNext => "profile-next",
+            Self::Macro(n) => {
+                let n = n as usize;
+                if n < MACRO_KEYS.len() { MACRO_KEYS[n] } else { "macro" }
+            }
         }
     }
 
@@ -296,7 +331,8 @@ impl KeyAction {
             | Self::BrightnessUp
             | Self::LedEffectCycle
             | Self::ProfilePrev
-            | Self::ProfileNext => Action::None,
+            | Self::ProfileNext
+            | Self::Macro(_) => Action::None,
         }
     }
 

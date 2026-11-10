@@ -20,6 +20,8 @@
 //! section into a caller's buffer; the storage layer sees only "section
 //! key + bytes". The game screen's sections of a slot (the labels, the
 //! icons and the splash) are not in the settings map: [`images`].
+//! The macros of a slot ([`macros`], decision 2026-11-10) are a section
+//! of their own in the settings map; the game slot's stay in RAM.
 //!
 //! No hardware, no flash, no allocator.
 
@@ -38,10 +40,12 @@ pub mod images;
 pub mod keyed;
 pub mod keymap;
 pub mod leds;
+pub mod macros;
 pub mod pad_name;
 pub mod record;
 pub mod resolve;
 pub mod section;
+pub mod step;
 pub mod text;
 
 pub use codes::{Added, Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
@@ -56,10 +60,12 @@ pub use leds::{
     OldLedCode, OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord,
     SolidColour, key_colours, resolve_leds,
 };
+pub use macros::{Again, Macro, MacroError, MacroErrorKind, MacrosRecord, encode_macros};
 pub use pad_name::{EFFECTIVE_NAME_LEN, effective_name};
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
+pub use step::{Step, StepError};
 pub use text::WireText;
 
 /// The schema version that this build writes into every record. Fields
@@ -98,6 +104,15 @@ pub const MAX_SHIFT_KEYS: usize = 16;
 /// Boot keys.
 pub const MAX_BOOT_KEYS: usize = 8;
 
+/// Macros in a profile: the indexes 0–15 of the key action `[11, i]`
+/// (decision 2026-11-10).
+pub const MAX_MACROS: usize = 16;
+
+/// Steps in one macros section, all its macros together. The bytes
+/// ([`MAX_MACROS_LEN`]) stop a section first: 128 of the shortest steps
+/// take 521 bytes.
+pub const MAX_MACRO_STEPS: usize = 128;
+
 /// The largest encoded section of each kind, with every field set and
 /// every list full (the `sizes` tests check them).
 /// A profile is 1024 bytes since field 17 (2026-10-29; 600 before): the
@@ -107,6 +122,11 @@ pub const MAX_GLOBAL_LEN: usize = 512;
 pub const MAX_META_LEN: usize = 32;
 pub const MAX_MODEL_LEN: usize = 40;
 pub const MAX_LED_PRESET_LEN: usize = 320;
+/// The macros of one slot (decision 2026-11-10, configuration §7.2):
+/// the limit that counts. 16 slots of 512 bytes keep the worst case of
+/// the settings storage under the map's room (pad-store's `budget`
+/// test).
+pub const MAX_MACROS_LEN: usize = 512;
 /// The largest section of any kind: a buffer this long holds any one.
 pub const MAX_SECTION_LEN: usize = MAX_PROFILE_LEN;
 

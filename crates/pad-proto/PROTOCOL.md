@@ -263,9 +263,31 @@ Notes on the requests:
   label font that the pad does not know is `207`. The `Save` of a
   cleared slot also clears its images; a factory reset erases them. A
   profile write never changes them.
+- **The macros** (2026-11-10, capability `Macros`, decision
+  2026-11-10): the macros of each slot (`[0x70, n]`) and of the game
+  slot (`[0x71]`), pad-config's `MacrosRecord` (`FIELDS.md`, "Macros").
+  They are config sections, not images: a stored slot's wait in RAM
+  until `Save` writes them, and `Revert` drops them, as a profile's
+  content. They make the slot unsaved (`unsaved_profiles`). A switch to
+  another slot does not drop them. The game slot's stay in RAM: a clear
+  of the game slot, a restart or a plug-out loses them, and a write of
+  the game slot's profile clears them unless the same transaction
+  writes them. An empty section (a `Put` of 0 bytes) or one with no
+  macro removes them. A slot must hold a profile after the `Apply`
+  (else `212`); the game slot must be set (else `212`). `ClearProfile`
+  also removes the slot's macros. `Apply` checks each macro: a macro
+  with no step is `200`, an unknown `again` code or input bit is `207`,
+  a hold of 0 is `203`; the path names the macro or the step
+  (`macros[3][2].steps[5]`). A section that does not decode is `213`;
+  one over 512 bytes is `209`. The pad keeps the canonical encoding of
+  what it decoded, so a `GetSection` may differ from the bytes written
+  (no `null`s at the end of the list). Not the EP0 request `0x70`: that
+  is a control transfer's `bRequest`, this a section code in a frame.
+  Tournament mode (M9, not built) will turn the macros off: a macro key
+  does nothing, and a macro that plays stops.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
-  A preset's hash and an image section's hash are the CRC-32 of the
-  section bytes. A host stores the pad's hash and never computes one
+  A preset's hash, an image section's hash and a macros section's hash
+  are the CRC-32 of the section bytes. A host stores the pad's hash and never computes one
   for a profile.
 
 **Sections** (`SectionRef`, `[code]` or `[code, slot]`, slot 0–15):
@@ -274,7 +296,8 @@ slot (RAM only), `[4]` model data (read only), `[5]` model ID, `[6, n]`
 custom LED preset; the game screen's (2026-11-06) `[0x40, n]` labels,
 `[0x41]` the game slot's labels, `[0x50, n]` the icons and zen logo,
 `[0x51]` the game slot's, `[0x60, n]` the splash, `[0x61]` the game
-slot's. An empty slot reads with `total` 0. A host joins the
+slot's; the macros (2026-11-10) `[0x70, n]`, `[0x71]` the game slot's.
+An empty slot reads with `total` 0. A host joins the
 parts of a `GetSection` with `SectionReader`: the same `total`, `crc`
 and `config_gen` in each part, else start again from offset 0.
 
@@ -325,6 +348,7 @@ and `config_gen` in each part, else start again from offset 0.
 | 14 | `game_labels_hash` | `u32`, optional | The CRC-32 of the game slot's labels (`[0x41]`). Not set: none. | 2026-11-06 |
 | 15 | `game_screen_hash` | `u32`, optional | The CRC-32 of the game slot's icons and zen logo (`[0x51]`). | 2026-11-06 |
 | 16 | `game_splash_hash` | `u32`, optional | The CRC-32 of the game slot's splash (`[0x61]`). | 2026-11-06 |
+| 17 | `game_macros_hash` | `u32`, optional | The CRC-32 of the game slot's macros (`[0x71]`). Not set: none. | 2026-11-10 |
 
 A pad built before 2026-10-28 sends no field 8–13 and no flag 64–256.
 A host then reads `None` and uses `UNSAVED` alone. `config_gen` above
@@ -344,6 +368,10 @@ One slot of `ProfileList`. A change of any field moves `profiles_gen`.
 | 4 | `labels_hash` | `u32`, optional | The CRC-32 of the slot's labels (`[0x40, n]`). Not set: none, or an older pad. | 2026-11-06 |
 | 5 | `screen_hash` | `u32`, optional | The CRC-32 of the slot's icons and zen logo (`[0x50, n]`). | 2026-11-06 |
 | 6 | `splash_hash` | `u32`, optional | The CRC-32 of the slot's splash (`[0x60, n]`). | 2026-11-06 |
+| 7 | `macros_hash` | `u32`, optional | The CRC-32 of the slot's macros (`[0x70, n]`) in RAM, saved or not. Not set: none, or an older pad. | 2026-11-10 |
+
+With every hash set an entry is at most 53 bytes, so a `ListProfiles`
+reply holds at least 9 entries and sets `next` for the rest.
 
 ## Status flags
 
@@ -849,6 +877,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 18 | `HostSend` | `HostSend`. |
 | 19 | `HostControl` | `HostControl`. |
 | 20 | `HostSwitch` | `HostSwitch`. |
+| 21 | `Macros` | Sections `[0x70, n]` and `[0x71]`, their hashes in `ProfileEntry` and `StatusReply`, the key action `[11, i]`. |
 
 ## Events
 

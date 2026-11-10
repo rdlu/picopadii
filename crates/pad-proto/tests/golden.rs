@@ -49,6 +49,10 @@ fn every_message() {
                 let r = pad_config::images::decode_screen(&s.bytes).unwrap();
                 pad_config::images::encode_screen(&r, &mut buf).unwrap()
             }
+            Rule::Macros => {
+                let r: pad_config::MacrosRecord = pad_config::decode_section(&s.bytes).unwrap();
+                pad_config::encode_macros(&r, &mut buf).unwrap()
+            }
         };
         assert_eq!(&buf[..n], &s.bytes[..], "{}: no round trip", s.name);
     }
@@ -67,7 +71,7 @@ fn every_message_id_has_a_sample() {
             Rule::Reply => {
                 reps.insert(Reply::decode(&x.bytes).unwrap().id());
             }
-            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen => {}
+            Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen | Rule::Macros => {}
         }
     }
     let all: std::collections::BTreeSet<u8> = (1..=28).collect();
@@ -217,4 +221,30 @@ fn choices_by_hand() {
     // A kind the pad does not have: [21, {0: 9, 1: 0, 2: []}]
     let b = std::fs::read(fixture("21-choice-list-unknown-kind.rep.cbor")).unwrap();
     assert_eq!(b, [0x82, 0x15, 0xA3, 0x00, 0x09, 0x01, 0x00, 0x02, 0x80]);
+}
+
+/// The macros (2026-11-10) by hand from RFC 8949: the section codes and
+/// the fixture's meaning, not from the encoder.
+#[test]
+fn macros_by_hand() {
+    use pad_config::{Macro, MacrosRecord, Step};
+    use pad_proto::msg::SectionRef;
+    let enc = |s: SectionRef| {
+        let mut buf = [0u8; 8];
+        let mut c = minicbor::encode::write::Cursor::new(&mut buf[..]);
+        minicbor::encode(s, &mut c).unwrap();
+        let n = c.position();
+        buf[..n].to_vec()
+    };
+    // [0x70, 2]: array of 2, 0x70 needs one more byte (0x18 0x70).
+    assert_eq!(enc(SectionRef::Macros(2)), [0x82, 0x18, 0x70, 0x02]);
+    assert_eq!(enc(SectionRef::GameMacros), [0x81, 0x18, 0x71]);
+    assert_eq!(SectionRef::Macros(2).section_id(), Some(pad_config::SectionId::Macros(2)));
+    assert_eq!(SectionRef::Macros(2).max_len(), 512);
+    let r: MacrosRecord = pad_config::decode_section(&MACROS_FIREBALL).unwrap();
+    // Input numbers: 33 down, 35 right, 2 west.
+    let s = |inputs: &[u8]| inputs.iter().fold(Step::pause(17), |s, &i| s.with_input(i).unwrap());
+    let want = [s(&[33]), s(&[33, 35]), s(&[35, 2])];
+    assert_eq!(r.get(0), Some(Macro::once(&want)));
+    assert_eq!(r.len(), 1);
 }

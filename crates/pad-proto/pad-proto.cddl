@@ -119,9 +119,11 @@ direction = &(up: 0, down: 1, left: 2, right: 3)
 ; turbo, then the system actions of the shift layer (M2 part C; the pad
 ; runs them on its config, the host never sees them): 4 SOCD cycle,
 ; 5 D-pad mode cycle, 6 LED brightness down, 7 up, 8 LED effect cycle,
-; 9 previous profile, 10 next profile.
+; 9 previous profile, 10 next profile; 11 a macro of the profile (index
+; 0-15, 2026-11-10: in the key map or the shift layer; the host never
+; sees it).
 key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
-             [7] / [8] / [9] / [10]
+             [7] / [8] / [9] / [10] / [11, 0..15]
 
 ; A section: [0] global, [1, n] a slot's name and flag, [2, n] a slot's
 ; content, [3] the game slot, [4] the model data (read only), [5] the
@@ -130,9 +132,11 @@ key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
 ; n] a slot's labels, [0x41] the game slot's, [0x50, n] a slot's icons and
 ; zen logo, [0x51] the game slot's, [0x60, n] a slot's splash, [0x61] the
 ; game slot's: not config records (labels-section, screen-section, 1024
-; raw bytes).
+; raw bytes). The macros (2026-11-10): [0x70, n] a slot's, [0x71] the
+; game slot's (macros-section, a config section).
 section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot] /
-              [0x40, slot] / [0x41] / [0x50, slot] / [0x51] / [0x60, slot] / [0x61]
+              [0x40, slot] / [0x41] / [0x50, slot] / [0x51] / [0x60, slot] / [0x61] /
+              [0x70, slot] / [0x71]
 
 ; --- the LED theme (pad-config, M2 part H; split in M3) -------------------
 ; The effect (how the lights move) and the colours (which colours) are two
@@ -335,6 +339,37 @@ screen-section = {
   ? 1: bstr .size 20,         ; icon_10: 10 x 10
   ? 2: bstr .size 8,          ; icon_8: 8 x 8
   ? 3: bstr .size 256,        ; zen_logo: 64 x 32
+  extra
+}
+
+; --- the macros (pad-config's macros, 2026-11-10) -------------------------
+; A step: [buttons, dpad, hold] or [buttons, dpad, hold, wait]. buttons:
+; bit n is input number n (a Button code); dpad: bit d is input 32 + d (a
+; Direction code); no bit is a pause. hold: ms, 1-65535; wait: ms with no
+; input after the hold, not sent when 0. A reader skips later items.
+step = [
+  buttons: u32,
+  dpad: u8,
+  hold: u16,
+  ? wait: u16,
+  * any
+]
+; again: 0 ignore (a press during play has no effect; not sent), 1 queue
+; (one press is kept: the macro plays again at its end).
+again = 0 / 1
+macro = {
+  0: [1* step],               ; steps
+  ? 1: true,                  ; repeat: plays again while the key stays down (not sent when false)
+  ? 2: again,
+  extra
+}
+; The bytes of section [0x70, n] or [0x71]: at most 512 bytes, at most
+; 128 steps in all. The index in the list is the macro's index; null: no
+; macro there. A writer leaves out the nulls at the end, and field 1 when
+; no index holds a macro.
+macros-section = {
+  ? 0: u16,                   ; schema
+  ? 1: [0*16 (macro / null)], ; macros
   extra
 }
 
@@ -640,6 +675,7 @@ status-reply-body = {
   ? 14: u32,                  ; game_labels_hash: CRC-32 of section [0x41]
   ? 15: u32,                  ; game_screen_hash: CRC-32 of section [0x51]
   ? 16: u32,                  ; game_splash_hash: CRC-32 of section [0x61]
+  ? 17: u32,                  ; game_macros_hash: CRC-32 of section [0x71] (2026-11-10, capability Macros)
   extra
 }
 
@@ -655,6 +691,7 @@ profile-entry = {
   ? 4: u32,                   ; labels_hash
   ? 5: u32,                   ; screen_hash
   ? 6: u32,                   ; splash_hash
+  ? 7: u32,                   ; macros_hash: CRC-32 of section [0x70, n] in RAM (2026-11-10)
   extra
 }
 profile-list-body = { 0: [0*16 profile-entry], ? 1: u8, extra }  ; entries, next

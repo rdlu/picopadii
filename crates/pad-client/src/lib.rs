@@ -48,6 +48,7 @@ pub mod backup;
 pub mod client;
 pub mod error;
 pub mod images;
+pub mod macros;
 pub mod probe;
 pub mod restore;
 pub mod secret;

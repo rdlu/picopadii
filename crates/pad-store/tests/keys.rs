@@ -203,5 +203,5 @@ fn the_boot_index_on_a_worn_store() {
     // The open reads the map once to find the keys, then scans for each
     // stored key: less than one scan per key.
     assert!(open_reads < old_missing * 7, "{open_reads} reads at the open");
-    const _: () = assert!(CACHED_KEYS >= 51);
+    const _: () = assert!(CACHED_KEYS >= 68);
 }

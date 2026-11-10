@@ -141,8 +141,11 @@ pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
         SectionRef::Labels(n) => Some((0x40, n)),
         SectionRef::Screen(n) => Some((0x50, n)),
         SectionRef::Splash(n) => Some((0x60, n)),
+        // Not in format 2 (2026-11-10): a later format adds them.
+        SectionRef::Macros(_) => None,
         // RAM only, read only, and fixed by the build (design §8.12).
         SectionRef::GameSlot
+        | SectionRef::GameMacros
         | SectionRef::Model
         | SectionRef::ModelId
         | SectionRef::GameLabels

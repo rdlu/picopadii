@@ -15,10 +15,11 @@
 
 use crate::Key;
 
-/// The most keys that the set holds. The config schema has 50 keys
-/// (`pad-config`'s `SectionId::key`), the storage test one more, and
-/// the firmware's secrets one for each kind (one now).
-pub const KNOWN_KEYS: usize = 64;
+/// The most keys that the set holds. The config schema has 66 keys
+/// (`pad-config`'s `SectionId::key`; 50 before the macros, 2026-11-10),
+/// the storage test one more, and the firmware's secrets one for each
+/// kind (one now).
+pub const KNOWN_KEYS: usize = 80;
 
 /// The set: the keys in ascending order.
 pub(crate) struct KeySet {

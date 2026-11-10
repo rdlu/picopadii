@@ -247,6 +247,54 @@ fn model_id() {
     check_record("## Model ID", fields(&full), &[(0, diag_of(&SCHEMA_VERSION))]);
 }
 
+/// The field indexes of a CBOR map, in order.
+fn keys_at(d: &mut Decoder<'_>) -> Vec<u64> {
+    let n = d.map().unwrap().unwrap();
+    (0..n)
+        .map(|_| {
+            let k = d.u64().unwrap();
+            d.skip().unwrap();
+            k
+        })
+        .collect()
+}
+
+/// The macros (2026-11-10): not a derived record, so the names come from
+/// this list and the indexes from a full record's bytes.
+#[test]
+fn macros() {
+    let steps = [Step { hold_ms: 1, wait_ms: 1, ..Step::default() }];
+    let mut r = MacrosRecord::new();
+    r.push(Some(Macro { steps: &steps, repeat: true, again: Again::Queue.code() })).unwrap();
+    let bytes = encode(&r);
+    let mut d = Decoder::new(&bytes);
+    assert_eq!(keys_at(&mut d), [0, 1]);
+    let page = page();
+    let rows = |h| table(&page, h).into_iter().map(|r| (r[0].clone(), r[1].clone())).collect::<Vec<_>>();
+    let want = |v: &[(&str, &str)]| v.iter().map(|(i, n)| (i.to_string(), format!("`{n}`"))).collect::<Vec<_>>();
+    assert_eq!(rows("## Macros"), want(&[("0", "schema"), ("1", "macros")]));
+    // The macro map: skip to it.
+    let mut d = Decoder::new(&bytes);
+    d.map().unwrap();
+    d.skip().unwrap();
+    d.skip().unwrap();
+    d.u64().unwrap();
+    d.array().unwrap();
+    assert_eq!(keys_at(&mut d), [0, 1, 2]);
+    assert_eq!(rows("## A macro"), want(&[("0", "steps"), ("1", "repeat"), ("2", "again")]));
+    // The step array: 4 items with a wait.
+    assert_eq!(rows("## A step"), want(&[("0", "buttons"), ("1", "dpad"), ("2", "hold"), ("3", "wait")]));
+    let mut buf = [0u8; 16];
+    let mut e = minicbor::Encoder::new(Cursor::new(&mut buf[..]));
+    steps[0].encode(&mut e).unwrap();
+    assert_eq!(buf[0], 0x84);
+    // The default of `again` and `repeat`.
+    let cells: Vec<String> = table(&page, "## A macro").into_iter().map(|r| r[4].clone()).collect();
+    assert_eq!(span(&cells[1]), Some("false"));
+    assert_eq!(span(&cells[2]), Some(diag_of(&Again::default().code()).as_str()));
+    assert_eq!(span(&table(&page, "## Macros")[0][4]), Some(diag_of(&SCHEMA_VERSION).as_str()));
+}
+
 /// The name of a value as `Debug` gives it, without its arguments.
 fn variant<T: Debug>(v: &T) -> String {
     let s = format!("{v:?}");
@@ -324,6 +372,7 @@ fn enums() {
     check_arrays::<RumbleLeds>("### RumbleLeds");
     check_codes::<RumbleEffect>("### RumbleEffect");
     check_codes::<SolidColour>("### SolidColour");
+    check_codes::<Again>("### Again");
 }
 
 /// The text of the last backtick span of a cell.
@@ -380,6 +429,7 @@ fn keys() {
     check_keys::<BlinkBy>("### BlinkBy");
     check_keys::<RumbleEffect>("### RumbleEffect");
     check_keys::<SolidColour>("### SolidColour");
+    check_keys::<Again>("### Again");
 }
 
 /// Every colour set is on the page (a gap in the codes would hide one

@@ -183,3 +183,44 @@ fn profile_with_system_shift_actions() {
         assert_eq!(shift.0[S16.key(k).unwrap().gpio as usize], pad_core::Action::None);
     }
 }
+
+/// The macros section (2026-11-10): the bytes worked out by hand from
+/// RFC 8949 (FIELDS.md, "A step"), not from the encoder. Macro 0 is a
+/// quarter circle (Down, Down + Right, Right + West, 17 ms each); index 1
+/// has no macro; macro 2 mashes South (2 ms hold, 30 ms wait) with
+/// `repeat`; macro 3 is a 1 s pause with `again` `queue`.
+#[test]
+fn macros_by_hand() {
+    use pad_core::{Buttons, Dpad};
+    let s = |b: u32, d: u8, hold_ms, wait_ms| Step { buttons: Buttons(b), dpad: Dpad(d), hold_ms, wait_ms };
+    let fireball = [s(0, 0b0010, 17, 0), s(0, 0b1010, 17, 0), s(0b100, 0b1000, 17, 0)];
+    let mash = [s(1, 0, 2, 30)];
+    let pause = [Step::pause(1000)];
+    let mut r = MacrosRecord::new();
+    r.push(Some(Macro::once(&fireball))).unwrap();
+    r.push(None).unwrap();
+    r.push(Some(Macro { repeat: true, ..Macro::once(&mash) })).unwrap();
+    r.push(Some(Macro { again: Again::Queue.code(), ..Macro::once(&pause) })).unwrap();
+    #[rustfmt::skip]
+    let want = [
+        0xA2,                               // map, 2 pairs
+        0x00, 0x01,                         // 0: schema 1
+        0x01, 0x84,                         // 1: array of 4
+        0xA1, 0x00, 0x83,                   // {0: 3 steps
+        0x83, 0x00, 0x02, 0x11,             //   [0, down, 17]
+        0x83, 0x00, 0x0A, 0x11,             //   [0, down + right, 17]
+        0x83, 0x04, 0x08, 0x11,             //   [west, right, 17]
+        0xF6,                               // null
+        0xA2, 0x00, 0x81,                   // {0: 1 step
+        0x84, 0x01, 0x00, 0x02, 0x18, 0x1E, //   [south, 0, 2, 30]
+        0x01, 0xF5,                         //  1: true}
+        0xA2, 0x00, 0x81,                   // {0: 1 step
+        0x83, 0x00, 0x00, 0x19, 0x03, 0xE8, //   [0, 0, 1000]
+        0x02, 0x01,                         //  2: queue}
+    ];
+    let mut buf = [0u8; MAX_MACROS_LEN];
+    let n = encode_macros(&r, &mut buf).unwrap();
+    assert_eq!(&buf[..n], &want[..]);
+    assert_eq!(decode_section::<MacrosRecord>(&want).unwrap(), r);
+    assert_eq!(r.check(), Ok(()));
+}
