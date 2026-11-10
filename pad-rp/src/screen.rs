@@ -96,8 +96,8 @@ use pad_screen::icons::{
     SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
 };
 use pad_screen::{
-    AboutPage, Credits, FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, Stats,
-    StrBuf, Theme, Title, ValueRow, View, WhichKey, key_mask, themes,
+    AboutPage, Credits, FrameBuffer, History, Item, Led, Level, MacroInputs, MainScreen, Names, Part, Row,
+    SidebarStyle, Stats, StrBuf, Theme, Title, ValueRow, View, WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -439,8 +439,13 @@ impl Main {
         let model = &board::MODEL;
         let now_ms = Instant::now().as_millis() as u32;
         match self.mode.platform() {
-            // With turbo's pulses, for the count (round 13).
-            Some(_) => self.history.update_counted(now_ms, dpad, Buttons(s.buttons.0 | s.buttons_seen.0), &s.presses),
+            // With turbo's pulses, for the count (round 13), and what only
+            // the macro gave, for the macro mark (design §6.8.1).
+            Some(_) => {
+                let from_macro = MacroInputs { buttons: s.macro_seen.0, dpad: s.macro_seen.1 };
+                let buttons = Buttons(s.buttons.0 | s.buttons_seen.0);
+                self.history.update_with_macro(now_ms, dpad, buttons, &s.presses, from_macro);
+            }
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }
         // The game screen's inputs: what the history takes (design

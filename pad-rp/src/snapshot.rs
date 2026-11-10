@@ -115,6 +115,10 @@ pub struct Snapshot {
     pub buttons_seen: Buttons,
     /// Sticky, the same way: every direction of [`Snapshot::dpad`].
     pub dpad_seen: Dpad,
+    /// Sticky, the same way: the inputs that only the macro gave
+    /// (`Pipeline::macro_only`): the history's macro mark (design
+    /// §6.8.1).
+    pub macro_seen: (Buttons, Dpad),
     /// Rumble from the host, left and right (XInput, the Switch Pro).
     pub rumble: (u8, u8),
     /// The player lights from the host (the Switch Pro, subcommand
@@ -141,9 +145,10 @@ pub use crate::host_view::HostView;
 
 impl Snapshot {
     /// The input loop's part, each pass: `held` the buttons and the D-pad
-    /// with turbo's off half put back, `out` what the host gets.
+    /// with turbo's off half put back, `out` what the host gets,
+    /// `from_macro` what only the macro gave.
     #[inline(always)]
-    pub fn input(&mut self, pins: PinSample, held: (Buttons, Dpad), out: (Buttons, Dpad)) {
+    pub fn input(&mut self, pins: PinSample, held: (Buttons, Dpad), out: (Buttons, Dpad), from_macro: (Buttons, Dpad)) {
         let (buttons, dpad) = held;
         // With no turbo key held, `out` is `held` and nothing counts.
         if out != held || (self.out_buttons, self.out_dpad) != (self.buttons, self.dpad) {
@@ -156,6 +161,8 @@ impl Snapshot {
         self.pins_seen |= pins.0 as u32;
         self.buttons_seen |= buttons;
         self.dpad_seen |= dpad;
+        self.macro_seen.0 |= from_macro.0;
+        self.macro_seen.1 |= from_macro.1;
     }
 }
 
@@ -169,6 +176,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     pins_seen: 0,
     buttons_seen: Buttons::NONE,
     dpad_seen: Dpad::NONE,
+    macro_seen: (Buttons::NONE, Dpad::NONE),
     rumble: (0, 0),
     player_lights: 0,
     host_leds: 0,
@@ -203,6 +211,7 @@ pub fn take() -> Snapshot {
         s.pins_seen = 0;
         s.buttons_seen = Buttons::NONE;
         s.dpad_seen = Dpad::NONE;
+        s.macro_seen = (Buttons::NONE, Dpad::NONE);
         v
     })
 }
