@@ -15,8 +15,8 @@ use pad_screen::icons::{
 };
 use pad_screen::keys::{KeyState, Pill, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11, pill::pill_length};
 use pad_screen::{
-    Canvas, HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MainScreen, Names, Part, Presses, Row, Theme, Title,
-    ValueRow, View, WIDTH, WhichKey,
+    Canvas, HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MacroInputs, MainScreen, Names, Part, Presses, Row,
+    Theme, Title, ValueRow, View, WIDTH, WhichKey,
 };
 
 /// The key of `model` with this board input name, as a mask bit.
@@ -65,6 +65,29 @@ pub fn turbo_history() -> History {
     h
 }
 
+/// The macro mark (2026-11-10, design §6.8.1): B pressed and released,
+/// a macro's ↓ ↘ → (released) and its A (held), and LB held with it.
+pub fn macro_history() -> History {
+    let mut h = History::default();
+    let p = Presses::NONE;
+    let (none, b, a, lb) = (Buttons::NONE, Buttons::EAST, Buttons::SOUTH, Buttons::TL);
+    let down_right = Dpad(Dpad::DOWN.0 | Dpad::RIGHT.0);
+    let from = |buttons, dpad| MacroInputs { buttons, dpad };
+    let steps = [
+        (0, Dpad::NONE, b, MacroInputs::NONE),
+        (60, Dpad::NONE, none, MacroInputs::NONE),
+        (300, Dpad::DOWN, none, from(none, Dpad::DOWN)),
+        (360, down_right, none, from(none, down_right)),
+        (420, Dpad::RIGHT, none, from(none, Dpad::RIGHT)),
+        (480, Dpad::NONE, a, from(a, Dpad::NONE)),
+        (600, Dpad::NONE, a | lb, from(a, Dpad::NONE)),
+    ];
+    for (t, d, buttons, m) in steps {
+        h.update_with_macro(t, d, buttons, &p, m);
+    }
+    h
+}
+
 /// The history names of each platform, one band each, with the name on
 /// the right: A, ↓+LB, Start, a pause, then Guide held; learn mode has
 /// no map, so it names the keys B1, L1, S2, A1 (and no D-pad).
@@ -107,6 +130,11 @@ pub fn draw_names<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Erro
 /// The screen of the mockup: P1 Tekken, unsaved; Down, LB and RT pressed.
 pub fn view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
     View { pressed: key(screen, "down") | key(screen, "l1") | key(screen, "r2"), ..view_base(history) }
+}
+
+/// The macro mockup: LB pressed (the macro's key gives no button).
+pub fn macro_view<'a>(screen: &MainScreen, history: &'a History) -> View<'a> {
+    View { pressed: key(screen, "l1"), ..view_base(history) }
 }
 
 /// [`view`] with no key pressed.

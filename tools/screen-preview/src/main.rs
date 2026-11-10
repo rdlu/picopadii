@@ -51,7 +51,10 @@
 //! without them. 2026-11-08 (M6 part 3 step 2b): the added controller,
 //! `overview-host-mark.png` (the sidebar mark in each state, the
 //! banner), `overview-relay.png` (the relay screen) and
-//! `overview-controller.png` (the menu's Controller pages).
+//! `overview-controller.png` (the menu's Controller pages). 2026-11-10:
+//! `overview-macro.png` and `overview-macro-dots.png`, the macro mark
+//! dashed and dotted (`<theme>-macro-<mark>[-dots]`), for the owner to
+//! pick.
 
 // The firmware's Credits data: its libraries and thanks.
 #[path = "../../../pad-rp/src/about.rs"]
@@ -71,7 +74,7 @@ use pad_boards::haute42_cosmox::{BOARD, S13, S16};
 use pad_boards::{Board, Model, Platform};
 use pad_screen::bdf::BdfFont;
 use pad_screen::themes::{self, Theme};
-use pad_screen::{Font, HEIGHT, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
+use pad_screen::{Dash, Font, HEIGHT, HeldMark, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
 
 use image::{LABEL, Mono, PAGE, Rgb};
 
@@ -613,6 +616,25 @@ fn run() -> Result<Vec<PathBuf>, String> {
         theme_tiles(&out, theme, &mut preview)?;
     }
 
+    // 2026-11-10: the macro mark, dashed and dotted, for the owner to
+    // pick: each shipping theme with its own held mark, and Modern B
+    // with the other three marks.
+    let mut macro_dash = Vec::new();
+    let mut macro_dots = Vec::new();
+    let history = screen::macro_history();
+    for (dash, suffix, tiles) in [(Dash::MACRO, "", &mut macro_dash), (Dash::DOTS, "-dots", &mut macro_dots)] {
+        let modern_b = themes::default_theme().ok_or("no theme in this build")?;
+        let others = HeldMark::ALL.into_iter().filter(|m| *m != modern_b.held).map(|held| Theme { held, ..*modern_b });
+        for theme in themes::THEMES.iter().map(|t| **t).chain(others) {
+            let mut s = MainScreen::new(&BOARD, &S16, theme, XBOX);
+            s.macro_dash = dash;
+            let m = render(|m| s.draw(m, &screen::macro_view(&s, &history)).unwrap());
+            let name = format!("{}-macro-{}{suffix}", theme.id, theme.held.name());
+            let big = save_pair(&out, &name, &m)?;
+            tiles.push((format!("{}, {}: macro A held", theme.id, theme.held.name()), big));
+        }
+    }
+
     // M4 part F: the first model with pill keys.
     let (board, c16_s) = find_model("c16-s").ok_or("no C16-S model")?;
     let mut written = vec![model_overview(&out, board, c16_s)?];
@@ -636,6 +658,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu_credits, "overview-menu-credits.png"),
         (crash, "overview-crash.png"),
         (turbo_zen, "overview-turbo-zen.png"),
+        (macro_dash, "overview-macro.png"),
+        (macro_dots, "overview-macro-dots.png"),
     ] {
         if tiles.is_empty() {
             continue;
