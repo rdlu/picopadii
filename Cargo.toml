@@ -47,7 +47,7 @@ libc = "0.2"
 minicbor = { version = "2.3.1", default-features = false, features = ["derive"] }
 heapless = "0.9.3"
 # pad-identity: the Switch 2 pairing answer (AES-128, design §5.2).
-aes = { version = "0.8.4", default-features = false }
+aes = { version = "0.9.4", default-features = false }
 
 # Lints for every member (`[lints] workspace = true`). pad-rp is its own
 # workspace and repeats this table. CI runs clippy with `-D warnings`, so

@@ -7,7 +7,7 @@
 //! the reply.
 
 use aes::Aes128;
-use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
 /// The controller's key B1, the reply to `15 04` (S1: "appears to be
 /// fixed as `5CF6EE792CDF05E1BA2B6325C41A5F10`").
@@ -32,8 +32,8 @@ pub fn confirm(ltk: &[u8; 16], challenge: &[u8; 16]) -> [u8; 16] {
     key.reverse();
     let mut block = *challenge;
     block.reverse();
-    let mut b = GenericArray::from(block);
-    Aes128::new(&GenericArray::from(key)).encrypt_block(&mut b);
+    let mut b = block.into();
+    Aes128::new(&key.into()).encrypt_block(&mut b);
     b.into()
 }
 

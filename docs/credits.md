@@ -99,7 +99,7 @@ this repository (MIT).
 <!-- credits:crates -->
 | Crate | Version | Licence | Builds | From |
 |---|---|---|---|---|
-| aes | 0.8.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| aes | 0.9.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | arrayvec | 0.7.8 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | az | 1.2.1 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
 | bare-metal | 0.2.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -109,12 +109,13 @@ this repository (MIT).
 | bytemuck | 1.25.2 | `Zlib OR Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
 | byteorder | 1.5.0 | `Unlicense OR MIT` | RP2040, RP2350 | crates.io |
 | cfg-if | 1.0.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| cipher | 0.4.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| cipher | 0.5.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | cordyceps | 0.3.5 | `MIT` | RP2040, RP2350 | crates.io |
 | cortex-m | 0.7.10 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | cortex-m-rt | 0.7.7 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| cpubits | 0.1.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | critical-section | 1.2.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| crypto-common | 0.1.7 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| crypto-common | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | defmt | 1.2.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | defmt-rtt | 1.3.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-embedded-hal | 0.6.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -149,12 +150,12 @@ this repository (MIT).
 | float-cmp | 0.9.0 | `MIT` | RP2040, RP2350 | crates.io |
 | futures-core | 0.3.34 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | futures-sink | 0.3.34 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| generic-array | 0.14.7 | `MIT` | RP2040, RP2350 | crates.io |
 | half | 2.7.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | hash32 | 0.3.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | heapless | 0.8.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | heapless | 0.9.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| inout | 0.1.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| hybrid-array | 0.4.15 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| inout | 0.2.6 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | micromath | 2.1.0 | `Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
 | minicbor | 2.3.1 | `BlueOak-1.0.0` | RP2040, RP2350 | crates.io |
 | nb | 0.1.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
