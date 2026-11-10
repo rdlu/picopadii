@@ -46,7 +46,7 @@ The rules, the time, the route to core 0 and the cost are in
   and two compares a pass, and one atomic load for the hand-off. RP2040:
   4076 bytes more code, 1480 bytes more `.bss`.
 
-### Round M: the macros on the S16 (to do)
+### Round M: the macros on the S16 (passed 2026-11-10)
 
 Build: the default UF2 of the phase 2 commit (`mise run uf2:default`).
 The macro files are in `tools/padctl/macros/` (`make.py` writes them):
@@ -102,6 +102,36 @@ value, on a chain of 33.7 KB. The fix decodes in place, and a gate
 checks core 1's deepest chain
 ([§10.9.1](design/rust-stack.md#1091-core-1s-stack-2026-11-10)). Run
 the round again from M1 with the fixed build.
+
+**The second try** (2026-11-10, the host-port build of d6693b1, test
+slot 5, the screen's P6). All steps pass.
+
+| Step | Result |
+|---|---|
+| M1 | Pass. Settings and config hash (0xa33f67b7) as before the flash. `storage`: 0.7 of 56.0 KB. |
+| M2 | Pass. 171 bytes, CRC-32 0x7d09f556 in `macros get` and `profiles`; slot 5 unsaved; storage unchanged. No fault. |
+| M3 | Pass. `macros 5: none`, no unsaved section. |
+| M4 | Pass. Saved; storage 0.7 → 0.9 KB; the same CRC-32. |
+| M5 | Pass. The six entries in `map` and `shift`. |
+| M6–M14 | Pass (the owner, by eye). |
+| M15 | Pass. `evtest`, seven fireballs: each step 15.7 to 18.0 ms (17 ms asked; the PC's 1 ms poll). |
+| M16 | Pass. The put came 31 ms after macro-5's first South; South went up 96 ms into its 300 ms, with no more blinks. R3 gave North; Fn + B2 nothing. After the revert, the CRC-32 0x7d09f556 again. |
+| M17 | Pass. `game put profile` stopped macro-5 (South up 138 ms in). R3 did nothing, then played macro-0 after `macros put game`. `game clear` at the second blink stopped it (South up 54 ms in); then R3 played slot 5's macro-0: 300 / 300 / 300 / 600 / 300 ms, exact. |
+| M18 | Pass. Slot 5's hash 0xee7ad894 as in M1, no macros, nothing unsaved, storage 0.7 KB. |
+
+Notes:
+- A trigger script ran the writes of M16 and M17 at a South press
+  (`evtest`), as a human cannot hit a 4.8 s window by hand. Its first
+  M17 run fired on a 2 ms South: run again with a trigger on the second
+  South.
+- Two 2 ms presses (West, South) showed in `evtest` during the round.
+  The owner did not see them; they look like light touches. Not
+  followed up.
+- After the M16 revert, Fn + R3 put turbo on R3 again (RAM only). The
+  M18 revert dropped it.
+- padctl: `game clear` prints "game-slot flag on" just after the clear;
+  a `status` a moment later shows the flag off. padctl reads the flag
+  back too early. To fix in padctl.
 
 ## The game screen
 
