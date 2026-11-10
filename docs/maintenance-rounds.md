@@ -747,7 +747,7 @@ M3 needed no flash):
 | M6 | Not needed (M2). |
 | M7 | Pass: the settings are the same as in M1. Only `config_gen` (3) and the identity of this boot differ: the pad runs the Xbox mode from the reset until the next plug-in, then XInput++ again. |
 
-## Round 12: Stats and Credits in the Maintenance submenu (to do)
+## Round 12: Stats and Credits in the Maintenance submenu (passed 2026-11-10)
 
 Build: the default UF2 of `main` with this change (`mise run
 uf2:default`). The change: the menu's main list has no About entry. The
@@ -768,21 +768,23 @@ The previews: `target/screen-preview/overview-menu-stats.png`,
 
 | Step | What to do | What to expect | Result |
 |---|---|---|---|
-| S1 | Hold Fn for 3 s. The menu opens. Press Up once. | The cursor goes around to "Maintenance", with the wrench, the last entry. The entry above it is "Save". No "About" entry is on the list. | |
+| S1 | Hold Fn for 3 s. The menu opens. Press Up once. | The cursor goes around to "Maintenance", with the wrench, the last entry. The entry above it is "Save". No "About" entry is on the list. | Pass. |
 | S2 | Press Start. | The page "Maintenance", with the wrench: "Stats", "Credits" (both with the information sign), "BOOTSEL", "Factory reset". The cursor is on "Stats". | |
-| S3 | Press Start. | The page "Stats", with the information sign: the group "Firmware" with `picopadii` and the version, then the build ID. No "unsaved" mark in the bar. | |
+| S3 | Press Start. | The page "Stats", with the information sign: the group "Firmware" with `picopadii` and the version, then the build ID. No "unsaved" mark in the bar. | Pass. |
 | S4 | Press Down until the page stops. Press L2, then R2. | The groups Device (Name, Model, Chip, UID, Storage) and Now (Mode, Host, Channel, Uptime, the wake rows). The uptime moves. The page stops at `Init`. L2 and R2 move five rows. | |
-| S5 | Wait 15 s with no key. | The page stays open. | |
+| S5 | Wait 15 s with no key. | The page stays open. | Pass. |
 | S6 | Press Back. | The Maintenance list, the cursor on "Stats". | |
-| S7 | Press Down, then Start. | The page "Credits", with the information sign: the group "Fonts" first. | |
+| S7 | Press Down, then Start. | The page "Credits", with the information sign: the group "Fonts" first. | Pass. |
 | S8 | Press Down until the page stops. | The groups Fonts, Code (the 14 libraries) and Thanks (`GP2040-CE, the inspiration`). No text is cut. | |
-| S9 | Press Back. | The Maintenance list, the cursor on "Credits". | |
+| S9 | Press Back. | The Maintenance list, the cursor on "Credits". | Pass. |
 | S10 | Press Start, then Home. | The Credits page, then the main screen. No "unsaved" mark. | |
-| S11 | Change the theme to DOS (menu, Theme, Start). Open Maintenance, Stats. Scroll to the end. Then open Credits and scroll to the end. | Stats: the small Tiny8 font; every row fits. Credits: the DOS font (bigger letters, more rows); every row fits. | |
+| S11 | Change the theme to DOS (menu, Theme, Start). Open Maintenance, Stats. Scroll to the end. Then open Credits and scroll to the end. | Stats: the small Tiny8 font; every row fits. Credits: the DOS font (bigger letters, more rows); every row fits. | Pass. |
 | S12 | Do S11 in Modern B (or set the theme back to your own). | Both pages in the theme's small font; every row fits. | |
-| S13 | Open Maintenance. Press Down twice, then Start. Press Back. | The BOOTSEL page, then the Maintenance list on "BOOTSEL". Do not hold Start. | |
+| S13 | Open Maintenance. Press Down twice, then Start. Press Back. | The BOOTSEL page, then the Maintenance list on "BOOTSEL". Do not hold Start. | Pass. |
 | S14 | On the Maintenance list, press Up until the cursor is on "Stats", then press Up once more. Press Start. | The cursor goes around to "Factory reset". The Factory reset page opens with an empty bar and "Hold Start 5 s · Back". | |
-| S15 | Hold Start for about 2 s, then release it. Press Back, then Home. | The bar fills part of the way, then empties. No reset. The Maintenance list on "Factory reset", then the main screen. The settings are the same. | |
+| S15 | Hold Start for about 2 s, then release it. Press Back, then Home. | The bar fills part of the way, then empties. No reset. The Maintenance list on "Factory reset", then the main screen. The settings are the same. | Pass. |
+
+Result (2026-11-10, the host-port build of 20b20be): S1 to S15 pass (the owner). After the round: theme modern-b, nothing unsaved, no crash record.
 
 ## Round 13: a `Status` read at once after a write (passed 2026-11-10)
 
