@@ -23,7 +23,8 @@
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
 //! `overview-menu-about.png` (2026-11-03: the About page of each theme
-//! at the top, Now, Fonts, Code and the end), `overview-crash.png`
+//! at the top, Device (with the storage row since 2026-11-10), Now,
+//! Fonts, Code and the end), `overview-crash.png`
 //! (2026-11-04: the crash page at boot of each theme, a stall and a hard
 //! fault),
 //! `overview-turbo-zen.png` (round 12: the main screen with turbo marks
@@ -359,6 +360,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let theme = **theme;
         for (name, group, label) in [
             ("about", 0, format!("{}: About, the top", theme.id)),
+            // The Device group with the storage row (2026-11-10).
+            ("about-device", 1, "About: Device, Storage".to_string()),
             ("about-now", 2, "About: Now".to_string()),
             ("about-fonts", 3, "About: Fonts".to_string()),
             ("about-code", 4, "About: Code".to_string()),

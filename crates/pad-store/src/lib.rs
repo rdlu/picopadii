@@ -30,6 +30,9 @@
 //! cache knows where its newest record is ([`CACHED_KEYS`]): a later load
 //! of a stored key reads that record only.
 //!
+//! **The storage use** ([`Store::usage`], 2026-11-10) comes from the key
+//! set and the length of each value: no flash read. See [`Usage`].
+//!
 //! The crate is generic over an `embedded-storage-async` NOR flash with
 //! multiwrite (a written bit may be cleared again, which a record's
 //! removal needs). The firmware passes the embassy-rp flash; the tests
@@ -123,6 +126,60 @@ type Map<F> = MapStorage<Key, F, StoreCache>;
 
 fn new_cache() -> StoreCache {
     Cache::new(ArrayPageStates::new(), ArrayPagePointers::new(), ArrayKeyPointers::new())
+}
+
+/// The bytes of one record in the map besides its value:
+/// `sequential-storage`'s item header (8 bytes) and the key (2 bytes),
+/// on a flash that writes single bytes (the RP2040's, the RP2350's and
+/// the tests' mock).
+pub const RECORD_OVERHEAD: usize = 8 + core::mem::size_of::<Key>();
+
+/// The bytes of a page that records can use: the page less its two
+/// state bytes (`sequential-storage` puts one word at each end).
+pub const PAGE_ROOM: usize = SECTOR as usize - 2;
+
+/// The live bytes that the map can hold: every page but the one that
+/// it keeps empty for the collection.
+pub const CAPACITY: usize = (PAGES - 1) * PAGE_ROOM;
+
+/// The use of the settings map (configuration §7.2.2): the records of the
+/// newest values, against [`CAPACITY`].
+///
+/// **The rule** (from `sequential-storage` 8's save): a save that does
+/// not fit the open page goes on to the next page. Each next page gets
+/// the newest records of the page after it (the oldest), then the save
+/// tries again; after all 14 pages it fails with `Full`. So the save of
+/// a record of `r` bytes fails only when every page has less than `r`
+/// bytes free after its live records. The page with the fewest live
+/// records has at most the average, `used / 14`. So a record fits when
+/// `r <= PAGE_ROOM - ceil(used / 14)`: that is [`Usage::largest`]. It
+/// can fit also above that, when the pages are not equal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Usage {
+    /// The bytes of the newest record of each key: its value and
+    /// [`RECORD_OVERHEAD`].
+    pub used: u32,
+    /// [`CAPACITY`].
+    pub capacity: u32,
+    /// The longest value (at most [`MAX_VALUE`]) that a save surely
+    /// stores now. 0: a save may fail with `Full`.
+    pub largest: u16,
+}
+
+impl Usage {
+    /// The use of a map whose newest values have these lengths.
+    pub fn of(lens: impl IntoIterator<Item = usize>) -> Self {
+        let used: usize = lens.into_iter().map(|n| n + RECORD_OVERHEAD).sum();
+        let busiest = used.div_ceil(PAGES - 1);
+        let largest = PAGE_ROOM.saturating_sub(busiest).saturating_sub(RECORD_OVERHEAD).min(MAX_VALUE);
+        Self {
+            // At most 80 keys of 1034 bytes: it fits.
+            used: u32::try_from(used).unwrap_or(u32::MAX),
+            capacity: CAPACITY as u32,
+            // At most MAX_VALUE (1024).
+            largest: u16::try_from(largest).unwrap_or(0),
+        }
+    }
 }
 
 /// What went wrong.
@@ -265,8 +322,13 @@ impl<F: MultiwriteNorFlash> Store<F> {
         keys[..n].copy_from_slice(stored);
         for key in &keys[..n] {
             let (map, buf) = self.parts();
-            if map.fetch_item::<&[u8]>(buf, key).await.is_err() {
-                return;
+            match map.fetch_item::<&[u8]>(buf, key).await {
+                Ok(Some(v)) => {
+                    let len = v.len();
+                    self.keys.set_len(*key, len, false);
+                }
+                Ok(None) => self.keys.remove(*key),
+                Err(_) => return,
             }
         }
     }
@@ -277,6 +339,13 @@ impl<F: MultiwriteNorFlash> Store<F> {
     /// map. After a failed save the key may be here with no value.
     pub fn keys(&self) -> Option<&[Key]> {
         self.keys.keys()
+    }
+
+    /// The use of the map ([`Usage`]), from the key set: no flash read.
+    /// `None` when the store does not know every key (see
+    /// [`Store::keys`]).
+    pub fn usage(&self) -> Option<Usage> {
+        self.keys.lens().map(|l| Usage::of(l.iter().map(|&n| usize::from(n))))
     }
 
     /// Erases the region and writes the header: every key is gone. The
@@ -316,7 +385,9 @@ impl<F: MultiwriteNorFlash> Store<F> {
         };
         let dst = out.get_mut(..v.len()).ok_or(Error::BufferTooSmall(v.len()))?;
         dst.copy_from_slice(v);
-        Ok(Some(v.len()))
+        let len = v.len();
+        self.keys.set_len(key, len, false);
+        Ok(Some(len))
     }
 
     /// Stores `bytes` as the value of `key`. A power cut leaves the old
@@ -331,7 +402,10 @@ impl<F: MultiwriteNorFlash> Store<F> {
         // In the set first: a save that fails may still leave the value.
         self.keys.insert(key);
         let (map, buf) = self.parts();
-        map.store_item(buf, &key, &bytes).await?;
+        let r = map.store_item(buf, &key, &bytes).await;
+        // A save that failed may have left the old value or the new one.
+        self.keys.set_len(key, bytes.len(), r.is_err());
+        r?;
         Ok(())
     }
 

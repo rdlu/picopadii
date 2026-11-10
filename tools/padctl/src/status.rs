@@ -79,6 +79,29 @@ pub fn next(s: &StatusReply) -> String {
     })
 }
 
+/// The storage's use (field 18): `31.2 of 56.0 KB (56 %), a section of
+/// up to 1024 bytes fits; images in 3 of 16 slots`.
+pub fn storage(storage: Option<pad_proto::StorageUse>) -> String {
+    let Some(u) = storage else {
+        return "not sent (not known now, or a pad built before 2026-11-10)".into();
+    };
+    {
+        let kb = |n: u32| f64::from(n) / 1024.0;
+        let pct = if u.capacity == 0 { 0 } else { u64::from(u.used) * 100 / u64::from(u.capacity) };
+        let fits = if u.largest == 0 {
+            "a save can fail".to_string()
+        } else {
+            format!("a section of up to {} bytes fits", u.largest)
+        };
+        format!(
+            "{:.1} of {:.1} KB ({pct} %), {fits}; images in {} of 16 slots",
+            kb(u.used),
+            kb(u.capacity),
+            u.image_slots
+        )
+    }
+}
+
 /// Every field, one per line.
 pub fn show(s: &StatusReply) -> String {
     let lines = [
@@ -106,6 +129,21 @@ pub fn show(s: &StatusReply) -> String {
         ("event_seq", s.event_seq.to_string()),
         ("game images", crate::images::game_hashes(s)),
         ("game macros", crate::macros::game_hash(s)),
+        ("storage", storage(s.storage)),
     ];
     lines.iter().map(|(k, v)| format!("{:<13} {v}\n", format!("{k}:"))).collect()
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn the_storage_line() {
+        let u = pad_proto::StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 };
+        assert_eq!(
+            storage(Some(u)),
+            "31.2 of 56.0 KB (55 %), a section of up to 1024 bytes fits; images in 3 of 16 slots"
+        );
+    }
 }

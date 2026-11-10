@@ -37,6 +37,7 @@ fn the_status_bytes_are_the_fixture() {
         presets_gen: 3,
         channel_gen: 40,
         game_hashes: [None; 4],
+        storage: None,
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -58,6 +59,7 @@ fn the_status_bytes_are_the_fixture() {
         presets_gen: u32::MAX,
         channel_gen: u32::MAX,
         game_hashes: [Some(u32::MAX); 4],
+        storage: Some(StorageUse { used: u32::MAX, capacity: u32::MAX, largest: u16::MAX, image_slots: u8::MAX }),
     });
     let now = Now { uptime_ms: u64::MAX, ..NOW };
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
@@ -83,6 +85,7 @@ fn the_status_bytes_with_game_images_are_the_fixture() {
         presets_gen: 3,
         channel_gen: 50,
         game_hashes: [Some(crc32(&fixture("labels-silksong.cbor"))), None, Some(crc32(&[0u8; 1024])), None],
+        storage: None,
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -109,6 +112,7 @@ fn the_status_bytes_with_game_macros_are_the_fixture() {
         presets_gen: 0,
         channel_gen: 7,
         game_hashes: [None, None, None, Some(crc32(&fixture("macros-fireball.cbor")))],
+        storage: None,
     });
     let now = Now { uptime_ms: 60_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -303,4 +307,56 @@ fn presets_gen_goes_up_when_a_preset_changes() {
     seq += 1;
     pad.done(t, seq, &Request::ClearLedPreset(ClearLedPreset { slot: 0 }));
     assert!(pad.status().presets_gen.unwrap() > gen1);
+}
+
+/// The storage's use (2026-11-10): field 18, pad-proto's fixture.
+#[test]
+fn the_status_bytes_with_the_storage_use_are_the_fixture() {
+    let mut front = Front::new();
+    front.publish_status(StatusFields {
+        mode: InputMode::XInput as u8,
+        profile: 0,
+        flags: 0,
+        config_gen: 3,
+        profiles_gen: 1,
+        last_result: 0,
+        unsaved_profiles: 0,
+        unsaved_presets: 0,
+        next_mode: InputMode::XInput as u8,
+        default_mode: InputMode::XInput as u8,
+        presets_gen: 0,
+        channel_gen: 3,
+        game_hashes: [None; 4],
+        storage: Some(StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 }),
+    });
+    let now = Now { uptime_ms: 60_000, ..NOW };
+    let mut buf = [0u8; 512];
+    let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
+    assert_eq!(&buf[8..n], &fixture("02-status-storage.rep.cbor")[..]);
+}
+
+/// The pad's own use: the boot takes it from the store, a save moves it,
+/// and the image slots count.
+#[test]
+fn the_storage_use_follows_the_store() {
+    let mut flash = MockFlash::new();
+    three_profiles(&mut flash);
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let u = pad.status().storage.expect("the store knows its keys");
+    assert_eq!(u.capacity, 14 * 4094);
+    assert_eq!(u.image_slots, 0);
+    assert_eq!(u.largest, 1024);
+    let before = u.used;
+    let mut seq = 0;
+    let p = record(&profile_rec(SocdCode::UpPriority));
+    pad.transaction(t, &mut seq, &[(SectionRef::Profile(5), &p)], false);
+    assert_eq!(pad.status().storage.unwrap().used, before, "not saved yet");
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    let after = pad.status().storage.unwrap().used;
+    assert!(after > before + 10, "{before} -> {after}");
+    let splash = [0u8; 1024];
+    pad.transaction(t, &mut seq, &[(SectionRef::Splash(1), &splash)], false);
+    assert_eq!(pad.status().storage.unwrap().image_slots, 1);
 }

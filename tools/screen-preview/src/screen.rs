@@ -662,6 +662,8 @@ pub fn about_page() -> pad_screen::About<'static> {
         model: "Haute42 COSMOX S16",
         chip: "RP2040",
         uid: "e6614103e7452d2f",
+        // pad-store's worst case of the schema (its budget test).
+        storage: "31.2/56 KB",
         mode: "Xbox",
         modes: &ABOUT_MODES,
         usb: true,

@@ -643,7 +643,13 @@ and inverted.
 
 ![The Theme page in each theme: its own look, the other bar, the other sidebar style, both](screen-images/overview-menu-theme.png)
 
-![The About page in each theme (2026-11-03): the top, Now, Fonts, Code, the end with the thanks](screen-images/overview-menu-about.png)
+The Device group's `Storage` row (2026-11-10) shows the settings
+map's use, `31.2/56 KB` (configuration §7.2.2). A save can change it
+while the page shows, so the font fits its widest value, `99.9/99 KB`.
+It changes the font of no theme: DOS and Commodore use Tiny8 here
+already.
+
+![The About page in each theme (2026-11-03): the top, Device with the storage row (2026-11-10), Now, Fonts, Code, the end with the thanks](screen-images/overview-menu-about.png)
 
 **Status marks** (owner, 2026-10-26). *Unsaved*: a floppy disk after
 the profile name in the bar (in the bar's colour, so it inverts with

@@ -726,7 +726,10 @@ ID of its request; `0` is `Error`.
   (else `212`). The pad keeps its own encoding of the record.
   `ProfileEntry` field 7 and `Status` field 17 give its CRC-32. With
   them, a `ListProfiles` reply holds at least 9 entries and sets
-  `next`. The
+  `next`. `Status` field 18 (2026-11-10) is the storage use
+  `[used, capacity, largest, image_slots]` (configuration §7.2.2):
+  a host warns before a `Save` of a section longer than `largest`.
+  The
   bytes of a config section are its pad-config record
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
   largest profile measures 268 B and the largest LED preset 261 B, so

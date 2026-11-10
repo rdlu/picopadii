@@ -94,6 +94,23 @@ pub fn wakeup_text(enabled: bool, enables: u32) -> String<8> {
     t
 }
 
+/// The settings storage's use (2026-11-10): the KB of the live records
+/// with one decimal and the KB that the map holds, `31.2/56 KB`; `?`
+/// when the store does not know it. `use_`: the used bytes and the
+/// capacity (`pad_store::Usage`).
+pub fn storage_text(use_: Option<(u32, u32)>) -> String<10> {
+    let mut t = String::new();
+    let Some((used, capacity)) = use_ else {
+        t.push_str(pad_screen::menu::about::STORAGE_UNKNOWN).unwrap_or_default();
+        return t;
+    };
+    // Tenths of a KB, rounded; the map holds at most 57 316 bytes.
+    let tenths = (used.min(99_999) * 10 + 512) / 1024;
+    let cap = (capacity.min(99_999) + 512) / 1024;
+    write!(t, "{}.{}/{cap} KB", tenths / 10, tenths % 10).unwrap_or_default();
+    t
+}
+
 /// The board's unique ID as 16 lower-case hex digits, as `padctl hello`
 /// prints `uid`.
 pub fn uid_text(uid: &[u8; 8]) -> String<16> {

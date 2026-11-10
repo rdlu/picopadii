@@ -21,9 +21,14 @@ use crate::Key;
 /// kind (one now).
 pub const KNOWN_KEYS: usize = 80;
 
-/// The set: the keys in ascending order.
+/// The set: the keys in ascending order, with the length of each value
+/// (the storage use, 2026-11-10).
 pub(crate) struct KeySet {
     keys: [Key; KNOWN_KEYS],
+    /// The value's length of each key in `keys`: the last one that the
+    /// store saved or loaded. After a failed save, the longer of the old
+    /// and the new (either may be in the map).
+    lens: [u16; KNOWN_KEYS],
     len: usize,
     /// Every key with a value is in `keys`.
     complete: bool,
@@ -32,12 +37,12 @@ pub(crate) struct KeySet {
 impl KeySet {
     /// No key: a formatted map.
     pub(crate) const fn empty() -> Self {
-        Self { keys: [0; KNOWN_KEYS], len: 0, complete: true }
+        Self { keys: [0; KNOWN_KEYS], lens: [0; KNOWN_KEYS], len: 0, complete: true }
     }
 
     /// Nothing known: every load scans.
     pub(crate) const fn unknown() -> Self {
-        Self { keys: [0; KNOWN_KEYS], len: 0, complete: false }
+        Self { keys: [0; KNOWN_KEYS], lens: [0; KNOWN_KEYS], len: 0, complete: false }
     }
 
     fn find(&self, key: Key) -> Result<usize, usize> {
@@ -57,19 +62,37 @@ impl KeySet {
             return;
         }
         self.keys.copy_within(at..self.len, at + 1);
+        self.lens.copy_within(at..self.len, at + 1);
         self.keys[at] = key;
+        self.lens[at] = 0;
         self.len += 1;
+    }
+
+    /// The value of `key` is `len` bytes long now (`at_least`: or the
+    /// length before, when that is longer).
+    pub(crate) fn set_len(&mut self, key: Key, len: usize, at_least: bool) {
+        let Ok(at) = self.find(key) else { return };
+        // A value is at most MAX_VALUE (1024) bytes.
+        let len = u16::try_from(len).unwrap_or(u16::MAX);
+        self.lens[at] = if at_least { self.lens[at].max(len) } else { len };
     }
 
     /// `key` has no value now (the map said so).
     pub(crate) fn remove(&mut self, key: Key) {
         let Ok(at) = self.find(key) else { return };
         self.keys.copy_within(at + 1..self.len, at);
+        self.lens.copy_within(at + 1..self.len, at);
         self.len -= 1;
     }
 
     /// The keys, when the set is complete.
     pub(crate) fn keys(&self) -> Option<&[Key]> {
         self.complete.then_some(&self.keys[..self.len])
+    }
+
+    /// The values' lengths, in the order of [`Self::keys`], when the set
+    /// is complete.
+    pub(crate) fn lens(&self) -> Option<&[u16]> {
+        self.complete.then_some(&self.lens[..self.len])
     }
 }

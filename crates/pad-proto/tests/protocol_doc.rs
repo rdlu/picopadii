@@ -246,6 +246,7 @@ fn status_reply() {
         game_screen_hash: Some(0),
         game_splash_hash: Some(0),
         game_macros_hash: Some(0),
+        storage: Some(StorageUse { used: 0, capacity: 0, largest: 0, image_slots: 0 }),
     };
     assert_eq!(index_names("## StatusReply"), fields(&full));
 }

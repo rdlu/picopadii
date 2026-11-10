@@ -248,3 +248,20 @@ fn macros_by_hand() {
     assert_eq!(r.get(0), Some(Macro::once(&want)));
     assert_eq!(r.len(), 1);
 }
+
+/// The storage use (2026-11-10), by hand from RFC 8949: `Status` field
+/// 18 is the last pair of the fixture.
+#[test]
+fn storage_use_by_hand() {
+    let f = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/02-status-storage.rep.cbor")).unwrap();
+    #[rustfmt::skip]
+    let tail = [
+        0x12,             // 18:
+        0x84,             // array of 4
+        0x19, 0x7C, 0xA0, // used 31 904
+        0x19, 0xDF, 0xE4, // capacity 57 316
+        0x19, 0x04, 0x00, // largest 1024
+        0x03,             // image_slots 3
+    ];
+    assert!(f.ends_with(&tail), "{f:02x?}");
+}

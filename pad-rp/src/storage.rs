@@ -366,12 +366,25 @@ pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
     store
 }
 
+/// The settings map's use after the last request (2026-11-10,
+/// `pad_store::Store::usage`): core 0 writes it after each request, any
+/// core reads it. `None` before the open, or when the store does not
+/// know every key.
+static USAGE: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<pad_store::Usage>>> =
+    Mutex::new(core::cell::Cell::new(None));
+
+/// The settings map's use (see [`USAGE`]). No flash read.
+pub fn usage() -> Option<pad_store::Usage> {
+    USAGE.lock(core::cell::Cell::get)
+}
+
 /// Core 0: does the requests that [`request_save`], [`save`] and
 /// [`load`] hand over.
 #[embassy_executor::task]
 pub async fn run(mut store: Store<StepFlash>) {
     #[cfg(feature = "storage-test")]
     test::read_back(&mut store).await;
+    USAGE.lock(|u| u.set(store.usage()));
     let mut bytes = [0u8; MAX_VALUE];
     loop {
         WAKE.wait().await;
@@ -418,6 +431,8 @@ pub async fn run(mut store: Store<StepFlash>) {
                 r.map(|()| None)
             }
         };
+        // Before the waiter wakes: a save's waiter reads the new use.
+        USAGE.lock(|u| u.set(store.usage()));
         SLOT.lock(|s| {
             let mut s = s.borrow_mut();
             s.result = r;

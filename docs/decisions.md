@@ -20,6 +20,22 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **The storage use** (owner, 2026-11-10: "if space is starting to
+  become a problem we should have a way to measure it (about screen, a
+  channel for external apps like gamepadii to have this info as
+  well)"). `Status` field 18 is `[used, capacity, largest,
+  image_slots]`; the About page's Device group has a `Storage` row
+  (`31.2/56 KB`); padctl's `status` prints it; pad-client has
+  `Client::storage_use`. The definition (builder, 2026-11-10):
+  `used` is the newest record of each key (the value and 10 bytes),
+  `capacity` is 14 pages of 4094 bytes (57 316), and `largest` is the
+  longest section that a `Save` surely stores. A longer one can still
+  fit, so "full" is `largest` below the section's length: a save *can*
+  fail, not *must* fail. An exact "must fail" needs the place of each
+  record in the pages, which costs a scan of the map. The store keeps
+  each key's length, so the use costs no flash read. See
+  [configuration §7.2.2](design/configuration.md#722-the-storage-use-2026-11-10).
+
 - **Macros in a game profile** (owner, 2026-11-10; M7, gamepadii
   W3.6). A macro is a list of steps; a key with the action `Macro(n)`
   (code 11, `macro-0` to `macro-15`) plays macro *n* of the active

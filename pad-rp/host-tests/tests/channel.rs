@@ -766,6 +766,9 @@ impl Storage for Watching<'_, '_> {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.flash.write_images(slot, parts).await
     }
+    fn usage(&mut self) -> Option<pad_store::Usage> {
+        self.flash.usage()
+    }
 }
 
 /// While core 1 reads the flash for a `Revert`, a Collect of its seq is

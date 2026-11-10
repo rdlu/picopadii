@@ -349,6 +349,23 @@ and `config_gen` in each part, else start again from offset 0.
 | 15 | `game_screen_hash` | `u32`, optional | The CRC-32 of the game slot's icons and zen logo (`[0x51]`). | 2026-11-06 |
 | 16 | `game_splash_hash` | `u32`, optional | The CRC-32 of the game slot's splash (`[0x61]`). | 2026-11-06 |
 | 17 | `game_macros_hash` | `u32`, optional | The CRC-32 of the game slot's macros (`[0x71]`). Not set: none. | 2026-11-10 |
+| 18 | `storage` | storage-use, optional | The use of the pad's storage (below). Not set: the pad does not know it now. | 2026-11-10 |
+
+**storage-use** (2026-11-10) is an array `[used, capacity, largest,
+image_slots]`:
+
+- `used` (`u32`): the bytes of the settings map's live records. Each
+  saved section counts its bytes and 10 bytes of record header.
+- `capacity` (`u32`): the bytes that the map can hold: 14 pages of 4094
+  bytes (57 316). The map keeps one more page free.
+- `largest` (`u16`): the longest section, at most 1024 bytes, that a
+  `Save` surely stores now. A longer one can also fit, but it can fail
+  with `400` (storage full). 0: any save can fail.
+- `image_slots` (`u8`): the slots, of 16, with game screen images. The
+  image region has one sector for each slot, so it never fills up.
+
+The pad computes it after each change of the storage, from its index of
+the stored keys: a `Status` reads no flash.
 
 A pad built before 2026-10-28 sends no field 8–13 and no flag 64–256.
 A host then reads `None` and uses `UNSAVED` alone. `config_gen` above

@@ -54,6 +54,9 @@ impl Storage for Flash<'_> {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.2.write(slot, parts)
     }
+    fn usage(&mut self) -> Option<pad_store::Usage> {
+        self.0.usage()
+    }
 }
 
 pub struct Lock(pub RefCell<Front>);

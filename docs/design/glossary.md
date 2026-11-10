@@ -15,6 +15,8 @@ weight: 11
 | latch | To keep the held keys' actions over a change of the maps (§6.4). |
 | queued_us | The time, in µs, that an input edge waited in the pad: from the input pass that saw it to the encode of its event (§8.10). |
 | stage | One step of the input pipeline. It changes a frame and nothing else. |
+| storage use | How much of the settings map the saved sections take, and the longest section that a save surely stores now (configuration §7.2.2). `Status` field 18 and the About page's `Storage` row show it. |
+| live record | The newest record of a key in the settings map. The older records of the key, and the removed ones, are dead: a collection frees them. |
 | macro | A list of steps that the pad plays for one key press (configuration §7.1.1). A profile has up to 16. Not a C macro. |
 | step | One part of a macro: the inputs that the pad presses, for how long (`hold_ms`), and the pause after them (`wait_ms`). A step with no inputs is a pause. |
 | again | A macro's rule for a press of its key while it plays: `ignore` (the default) or `queue` (one more play after it ends). |

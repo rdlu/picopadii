@@ -166,6 +166,9 @@ pub async fn vendor_in(mut ep: crate::usb::EpIn) {
 pub struct CoreZero;
 
 impl Storage for CoreZero {
+    fn usage(&mut self) -> Option<pad_store::Usage> {
+        storage::usage()
+    }
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
         storage::load(key, out).await
     }

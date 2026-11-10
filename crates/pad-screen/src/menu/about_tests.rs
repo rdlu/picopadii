@@ -41,6 +41,7 @@ fn longest() -> About<'static> {
         model: "Haute42 COSMOX S16",
         chip: "RP2350",
         uid: "e6614103e7452d2f",
+        storage: "88.8/56 KB",
         mode: "Switch 2 Pro",
         modes: &MODES,
         usb: false,

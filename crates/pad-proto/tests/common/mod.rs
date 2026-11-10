@@ -530,6 +530,7 @@ pub fn samples() -> Vec<Sample> {
                 game_screen_hash: None,
                 game_splash_hash: None,
                 game_macros_hash: None,
+                storage: None,
             }),
         ),
         // The fields of 2026-10-28: slots 1 and 2 and preset 0 unsaved,
@@ -558,6 +559,7 @@ pub fn samples() -> Vec<Sample> {
                 game_screen_hash: None,
                 game_splash_hash: None,
                 game_macros_hash: None,
+                storage: None,
             }),
         ),
         rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
@@ -1300,6 +1302,7 @@ pub fn samples() -> Vec<Sample> {
                 game_screen_hash: None,
                 game_splash_hash: Some(crc::crc32(&[0u8; 1024])),
                 game_macros_hash: None,
+                storage: None,
             }),
         ),
     ]);
@@ -1349,6 +1352,32 @@ pub fn samples() -> Vec<Sample> {
                 game_screen_hash: None,
                 game_splash_hash: None,
                 game_macros_hash: Some(crc::crc32(fireball)),
+                storage: None,
+            }),
+        ),
+        rep(
+            "status-storage",
+            Reply::Status(StatusReply {
+                mode: Some(InputMode::XInput),
+                profile: 0,
+                flags: 0,
+                uptime_ms: 60_000,
+                config_gen: 3,
+                profiles_gen: 1,
+                last_result: 0,
+                event_seq: 0,
+                unsaved_profiles: Some(0),
+                unsaved_presets: Some(0),
+                next_mode: Some(InputMode::XInput),
+                default_mode: Some(InputMode::XInput),
+                presets_gen: Some(0),
+                channel_gen: Some(3),
+                game_labels_hash: None,
+                game_screen_hash: None,
+                game_splash_hash: None,
+                game_macros_hash: None,
+                // pad-store's worst case of the schema (the budget test).
+                storage: Some(StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 }),
             }),
         ),
     ]);
@@ -1395,6 +1424,7 @@ pub fn frames() -> Vec<(String, Vec<u8>)> {
         game_screen_hash: None,
         game_splash_hash: None,
         game_macros_hash: None,
+        storage: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

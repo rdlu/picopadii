@@ -821,6 +821,47 @@ reads as its old images only when the erase did not start, else as
 none or the new ones; the other slots keep theirs); a clear; the
 factory reset (16 erases, every slot empty).
 
+#### 7.2.2 The storage use (2026-11-10)
+
+The owner asked for a measure of the storage (2026-11-10). pad-store
+gives it (`Store::usage`, `pad_store::Usage`) from its key set: the
+store keeps the length of each key's newest value (from the open, each
+save and each load). It reads no flash.
+
+- **used**: for each key, its value's length and 10 bytes (the record
+  header of 8 bytes and the key of 2). Old records and removed ones do
+  not count: a collection frees them.
+- **capacity**: 14 pages of 4094 bytes (a page less its two state
+  bytes): 57 316 bytes. The map keeps its 15th page empty for the
+  collection.
+- **largest**: the longest value, at most 1024 bytes, that a save
+  surely stores now. The rule comes from `sequential-storage` 8's save.
+  A save that does not fit the open page goes to the next page; each
+  next page first gets the live records of the page after it (the
+  oldest), and the save tries again. After 14 pages it fails with
+  `Full`. So a save of a record of *r* bytes fails only when every page
+  has fewer than *r* bytes free after its live records. The page with
+  the fewest live records has at most `used / 14`. So a record fits
+  when *r* ≤ 4094 − ⌈`used` / 14⌉, and `largest` is that less 10, at
+  most 1024. A longer value can fit too when the pages are not equal.
+  A test (`crates/pad-store/tests/budget.rs`) saves and removes values
+  at random until the map is full, again and again: no save of up to
+  `largest` bytes failed.
+- **image_slots**: the slots with images in the image region (§7.2.1).
+  The region has one sector for each slot, so it never fills up.
+
+At the schema's worst case (every section at its largest, the secret,
+the test key) `used` is 31 904 bytes (56 %) and `largest` is 1024. An
+empty map full of 1 KB values (42) has `used` 43 428 bytes (76 %) and
+`largest` 982: there `largest` is the useful number, not the percent.
+
+The firmware: core 0's storage task puts the use into a static after
+each request, before the waiter wakes (`storage::usage`). Core 1's
+config service takes it after each channel request, the boot, a save
+and a revert, and `Status` sends it as field 18 (control channel
+§8.10). The About page shows `used/capacity` in KB (`Storage
+31.2/56 KB`; `?` when the store does not know every key).
+
 ### 7.3 Import from GP2040-CE
 
 Decided 2026-10-25: **no import tool, and no protobuf in the firmware.**

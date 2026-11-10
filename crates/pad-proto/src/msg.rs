@@ -772,6 +772,38 @@ pub struct StatusReply {
     /// 2026-11-10). Not set: no macro, or an older pad.
     #[n(17)]
     pub game_macros_hash: Option<u32>,
+    /// The use of the pad's storage (2026-11-10): the settings map and
+    /// the image region. Not set: the pad does not know it now, or an
+    /// older pad.
+    #[n(18)]
+    pub storage: Option<StorageUse>,
+}
+
+/// The use of the pad's storage (`StatusReply` field 18, 2026-11-10). A
+/// CBOR array `[used, capacity, largest, image_slots]`.
+///
+/// The settings map holds the saved config sections. `used` counts the
+/// newest record of each key: its value and 10 bytes of record header.
+/// `capacity` is what the map can hold (every page but one, which it
+/// keeps free). A `Save` of a section of up to `largest` bytes surely
+/// fits; a longer one may fail with `400` (storage full). The image
+/// region has one sector for each slot; it cannot fill up.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(array)]
+pub struct StorageUse {
+    /// The bytes of the live records of the settings map.
+    #[n(0)]
+    pub used: u32,
+    /// The bytes that the settings map can hold.
+    #[n(1)]
+    pub capacity: u32,
+    /// The longest section (at most 1024 bytes) that a `Save` surely
+    /// stores now; 0: a save may fail.
+    #[n(2)]
+    pub largest: u16,
+    /// The slots (of 16) whose game screen images are in the image region.
+    #[n(3)]
+    pub image_slots: u8,
 }
 
 /// One slot in [`ProfileList`].

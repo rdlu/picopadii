@@ -904,6 +904,7 @@ impl Main {
     ) -> Result<bool, core::convert::Infallible> {
         let uptime = about::uptime_text(Instant::now().as_millis());
         let uid = about::uid_text(&storage::unique_id());
+        let store = about::storage_text(storage::usage().map(|u| (u.used, u.capacity)));
         let mut channel = StrBuf::<12>::new();
         let _ = write!(channel, "{}.{}", pad_proto::MAJOR, pad_proto::MINOR);
         let w = wake::counts();
@@ -922,6 +923,7 @@ impl Main {
             model: board::MODEL.name,
             chip: CHIP_NAME,
             uid: &uid,
+            storage: &store,
             mode: menu::mode_label(running),
             modes: &ABOUT_MODES,
             usb: usb::in_enabled(),

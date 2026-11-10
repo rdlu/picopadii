@@ -134,6 +134,9 @@ pub struct StatusFields {
     /// (2026-11-06) and of its macros (2026-11-10): `Status` fields 14 to
     /// 17. `None`: no such part.
     pub game_hashes: [Option<u32>; 4],
+    /// The storage's use (2026-11-10): `Status` field 18. `None`: not
+    /// known.
+    pub storage: Option<pad_proto::StorageUse>,
 }
 
 /// One pre-encoded list entry (a `ProfileEntry` or a `LedPresetEntry`),
@@ -323,6 +326,7 @@ impl Front {
                 presets_gen: 0,
                 channel_gen: 0,
                 game_hashes: [None; 4],
+                storage: None,
             },
             hello: HelloParts { ready: false, head: [0; 16], head_len: 0, tail: [0; MAX_FRAME_LEN], tail_len: 0 },
             profiles: [Entry::EMPTY; 16],
@@ -688,7 +692,8 @@ impl Front {
                 let s = &self.status;
                 let mut w = Cbor::frame(header, out);
                 let hashes = s.game_hashes.iter().filter(|h| h.is_some()).count();
-                w.raw(&[0x82, id::STATUS]).map(14 + hashes as u64);
+                let storage = usize::from(s.storage.is_some());
+                w.raw(&[0x82, id::STATUS]).map((14 + hashes + storage) as u64);
                 w.uint(0).uint(s.mode as u64);
                 w.uint(1).uint(s.profile as u64);
                 w.uint(2).uint(s.flags as u64);
@@ -707,6 +712,12 @@ impl Front {
                     if let Some(h) = h {
                         w.uint(i).uint(u64::from(h));
                     }
+                }
+                if let Some(u) = s.storage {
+                    // [used, capacity, largest, image_slots]: an array of 4.
+                    w.uint(18).raw(&[0x84]);
+                    w.uint(u64::from(u.used)).uint(u64::from(u.capacity));
+                    w.uint(u64::from(u.largest)).uint(u64::from(u.image_slots));
                 }
                 w.end()
             }

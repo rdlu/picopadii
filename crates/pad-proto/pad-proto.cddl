@@ -676,8 +676,14 @@ status-reply-body = {
   ? 15: u32,                  ; game_screen_hash: CRC-32 of section [0x51]
   ? 16: u32,                  ; game_splash_hash: CRC-32 of section [0x61]
   ? 17: u32,                  ; game_macros_hash: CRC-32 of section [0x71] (2026-11-10, capability Macros)
+  ? 18: storage-use,          ; the storage's use (2026-11-10); not set: not known now
   extra
 }
+
+; The storage's use (2026-11-10): the settings map's live record bytes
+; and what it can hold, the longest section that a Save surely stores
+; (0..1024), and the slots (of 16) with images in the image region.
+storage-use = [used: u32, capacity: u32, largest: u16, image_slots: u8]
 
 ; hash: the pad's content hash; the host stores it and never computes it.
 ; 4-6 (2026-11-06): the CRC-32 of the slot's labels, icons and splash

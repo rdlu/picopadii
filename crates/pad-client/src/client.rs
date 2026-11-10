@@ -299,6 +299,12 @@ impl<T: Ep0> Client<T> {
         parse_status(&f)
     }
 
+    /// The use of the pad's storage (`Status` field 18, 2026-11-10).
+    /// `None`: the pad does not know it now, or it is older.
+    pub fn storage_use(&mut self) -> Result<Option<pad_proto::StorageUse>, ClientError> {
+        Ok(self.status()?.storage)
+    }
+
     /// `Restart { into }` with the token of `info`, from seq `seq`.
     pub fn restart(&mut self, info: &PadInfo, into: RestartTarget, seq: &mut Seq) -> Result<Restarted, ClientError> {
         let cap = match into {

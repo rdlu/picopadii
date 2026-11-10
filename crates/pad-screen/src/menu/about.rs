@@ -6,7 +6,8 @@
 //!
 //! - **Firmware**: the firmware's name and version, the build ID.
 //! - **Device**: the pad's name, the model, the chip, the board's unique
-//!   ID (`UID`).
+//!   ID (`UID`), and the settings storage's use ([`STORAGE`],
+//!   2026-11-10).
 //! - **Now**: the input mode, the USB state, the control channel's
 //!   version, the uptime, and the wake rows since power-on ([`SLEEP`],
 //!   [`WAKEUP`], [`HOME`], [`SIGNAL`], [`RESET`], [`CONFIG`], [`INIT`]).
@@ -26,8 +27,8 @@
 //! first in which every heading fits, and every value that changes while
 //! the page shows fits on its label's row at its widest: the mode (each
 //! of [`About::modes`]), the USB state, the uptime up to
-//! [`UPTIME_MAX`], and the wake rows with each count up to
-//! [`COUNT_MAX`]. The other values (the build ID, the name, the UID)
+//! [`UPTIME_MAX`], the wake rows with each count up to
+//! [`COUNT_MAX`], and the storage's use ([`STORAGE_FIT`]). The other values (the build ID, the name, the UID)
 //! and the credits do not change while the page shows: they wrap where
 //! they do not fit, so they never change the font. The 8 px small fonts
 //! of DOS and Commodore do not fit `Mode` with `Switch 2 Pro` (nor
@@ -60,6 +61,14 @@ pub const MODEL: &str = "Model";
 pub const CHIP: &str = "Chip";
 /// The board's unique ID, 16 hex digits, as `padctl hello` prints `uid`.
 pub const UID: &str = "UID";
+/// The settings storage's use (2026-11-10): the KB of the live records
+/// and what the map holds, `31.2/56 KB`; [`STORAGE_UNKNOWN`] when the
+/// pad does not know it.
+pub const STORAGE: &str = "Storage";
+pub const STORAGE_UNKNOWN: &str = "?";
+/// The storage's value at its widest: a save changes it while the page
+/// shows.
+pub const STORAGE_FIT: [&str; 1] = ["99.9/99 KB"];
 pub const MODE: &str = "Mode";
 /// The USB state's label: `Host  USB` or `Host  no USB`.
 pub const HOST: &str = "Host";
@@ -145,6 +154,9 @@ pub struct About<'a> {
     pub chip: &'a str,
     /// The board's unique ID, 16 lower-case hex digits.
     pub uid: &'a str,
+    /// The settings storage's use, `31.2/56 KB` (at most
+    /// [`STORAGE_FIT`] wide), or [`STORAGE_UNKNOWN`].
+    pub storage: &'a str,
     /// The input mode now, and every mode name the page can show.
     pub mode: &'a str,
     pub modes: &'a [&'a str],
@@ -202,6 +214,7 @@ fn for_each_line<'a>(about: &About<'a>, mut f: impl FnMut(Line<'a>)) {
     f(Pair(MODEL, about.model, Fit::Wrap));
     f(Pair(CHIP, about.chip, Fit::Wrap));
     f(Pair(UID, about.uid, Fit::Wrap));
+    f(Pair(STORAGE, about.storage, Fit::Patterns(&STORAGE_FIT)));
     f(Heading(NOW));
     f(Pair(MODE, about.mode, Fit::Texts(about.modes)));
     f(Pair(HOST, USB_VALUES[usize::from(!about.usb)], Fit::Texts(&USB_VALUES)));

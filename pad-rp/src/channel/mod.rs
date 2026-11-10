@@ -146,6 +146,9 @@ pub trait Storage {
     /// Writes the parts of `slot` that are `Some` (an empty one: no part)
     /// and keeps the others; all empty is a clear. On the flash at once.
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code>;
+    /// The settings map's use after the last finished request
+    /// (`pad_store::Store::usage`, 2026-11-10): no flash read.
+    fn usage(&mut self) -> Option<pad_store::Usage>;
 }
 
 /// What the channel's work needs besides the config.
@@ -317,6 +320,9 @@ pub struct Service {
     /// The CRC-32 of each slot's labels, screen and splash in the image
     /// region (`None`: no such part).
     image_hashes: [[Option<u32>; 3]; MAX_PROFILES],
+    /// The settings map's use (2026-11-10): taken from the storage after
+    /// each request, the boot, a save and a revert.
+    storage_use: Option<pad_store::Usage>,
     /// `SetMode { one_boot }`: the mode of the next `Restart`.
     one_boot: Option<InputMode>,
     tokens: Tokens,
@@ -430,6 +436,7 @@ impl Service {
             game_macros: Vec::new(),
             macros_hashes: [None; MAX_PROFILES],
             image_hashes: [[None; 3]; MAX_PROFILES],
+            storage_use: None,
             one_boot: None,
             tokens: Tokens { newer: None, unsaved: None, reset: None },
             rng: seed | 1,
@@ -506,6 +513,7 @@ impl Service {
         for slot in 0..MAX_LED_PRESETS as u8 {
             self.refresh_preset(storage, slot, &mut buf).await;
         }
+        self.storage_use = storage.usage();
     }
 
     /// A section's bytes: the overlay's, else the store's.
@@ -732,7 +740,17 @@ impl Service {
             presets_gen: self.presets_gen,
             channel_gen: self.channel_gen,
             game_hashes: self.game_hashes(),
+            storage: self.storage_use(),
         }
+    }
+
+    /// The storage's use for `Status` field 18 (2026-11-10).
+    fn storage_use(&self) -> Option<StorageUse> {
+        let u = self.storage_use?;
+        let images = self.image_hashes.iter().filter(|h| h.iter().any(Option::is_some)).count();
+        // At most MAX_PROFILES (16).
+        let image_slots = u8::try_from(images).unwrap_or(u8::MAX);
+        Some(StorageUse { used: u.used, capacity: u.capacity, largest: u.largest, image_slots })
     }
 
     /// Which sections differ from the flash (`Status`, owner decision B
@@ -840,6 +858,7 @@ impl Service {
                     _ => pc_change(&req),
                 };
                 let r = self.run(cfg, env, storage, req, &mut h, out).await;
+                self.storage_use = storage.usage();
                 if r.is_ok() {
                     h.pc = pc;
                 }
@@ -1456,7 +1475,9 @@ impl Service {
         } else {
             None
         };
-        self.save(cfg, env, storage, token).await
+        let r = self.save(cfg, env, storage, token).await;
+        self.storage_use = storage.usage();
+        r
     }
 
     /// Drops every RAM change: the overlay, a transaction, the game slot;
@@ -1509,6 +1530,7 @@ impl Service {
         for s in (0..MAX_PROFILES as u8).filter(|s| (macros & (1 << s)) != 0) {
             self.refresh_macros(storage, s).await;
         }
+        self.storage_use = storage.usage();
     }
 }
 

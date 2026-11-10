@@ -62,3 +62,78 @@ fn the_worst_case_fits_and_keeps_working() {
     println!("room left at the worst case: {more} values of 1 KB");
     assert!(more >= 8, "only {more} KB of room left");
 }
+
+/// The storage use (2026-11-10): it counts the newest records, and a
+/// save of a value up to `largest` never fails with `Full`, in any state
+/// that random saves and removals reach.
+#[test]
+fn a_value_up_to_largest_always_fits() {
+    let mut f = MockFlash::new();
+    let (mut store, _) = open(&mut f);
+    assert_eq!(store.usage().map(|u| (u.used, u.largest)), Some((0, 1024)));
+    let mut x = 0x5701_u32;
+    let mut lens = std::collections::BTreeMap::new();
+    let (mut fits, mut full) = (0, 0);
+    for g in 0..6000u32 {
+        let r = next(&mut x);
+        let k = (r % 78) as u16;
+        if r.is_multiple_of(13) {
+            block_on(store.remove(k)).unwrap();
+            lens.remove(&k);
+            continue;
+        }
+        let n = 400 + (next(&mut x) % 625) as usize;
+        let u = store.usage().unwrap();
+        let want: u32 = lens.values().map(|&n: &usize| (n + pad_store::RECORD_OVERHEAD) as u32).sum();
+        assert_eq!(u.used, want, "save {g}");
+        match block_on(store.store(k, &sized(k, g, n))) {
+            Ok(()) => {
+                lens.insert(k, n);
+                fits += 1;
+            }
+            Err(Error::Full) => {
+                assert!(n > usize::from(u.largest), "save {g}: {n} bytes failed, largest {}", u.largest);
+                full += 1;
+                // Room again: remove this key and the biggest one.
+                let _ = block_on(store.remove(k));
+                lens.remove(&k);
+                if let Some((&big, _)) = lens.iter().max_by_key(|(_, n)| **n) {
+                    block_on(store.remove(big)).unwrap();
+                    lens.remove(&big);
+                }
+            }
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    println!("{fits} saves, {full} full");
+    assert!(full > 0, "the test never filled the map");
+}
+
+/// The use at the worst case of the schema, and when 1 KB values fill an
+/// empty map.
+#[test]
+fn the_use_at_the_worst_case_and_at_full() {
+    let mut f = MockFlash::new();
+    let (mut store, _) = open(&mut f);
+    for (k, n) in worst_case() {
+        block_on(store.store(k, &sized(k, 0, n))).unwrap();
+    }
+    let u = store.usage().unwrap();
+    println!("worst case: {u:?}");
+    assert_eq!(u.capacity, 14 * 4094);
+    assert_eq!(u.largest, 1024);
+    let mut f = MockFlash::new();
+    let (mut store, _) = open(&mut f);
+    let mut k = 0;
+    while block_on(store.store(k, &sized(k, 0, 1024))).is_ok() {
+        k += 1;
+    }
+    block_on(store.remove(k)).unwrap();
+    let u = store.usage().unwrap();
+    println!("full of 1 KB values ({k}): {u:?}");
+    assert!(u.largest < 1024);
+    // The use after a reopen: the open finds the same lengths.
+    let _ = store.into_flash();
+    let (store, _) = open(&mut f);
+    assert_eq!(store.usage(), Some(u));
+}

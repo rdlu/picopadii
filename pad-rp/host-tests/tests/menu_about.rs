@@ -140,6 +140,19 @@ fn the_uptime_and_the_uid_text() {
     assert_eq!(uid.as_str(), "e6614103e7452d2f", "as `padctl hello` prints `uid`");
 }
 
+/// The storage row (2026-11-10): `used/capacity KB`, never wider than the
+/// page's pattern `99.9/99 KB`.
+#[test]
+fn the_storage_text() {
+    let s = |u| about::storage_text(u).as_str().to_owned();
+    let cap = pad_store::CAPACITY as u32;
+    assert_eq!(s(None), "?");
+    assert_eq!(s(Some((0, cap))), "0.0/56 KB");
+    assert_eq!(s(Some((31_904, cap))), "31.2/56 KB");
+    assert_eq!(s(Some((cap, cap))), "56.0/56 KB");
+    assert_eq!(s(Some((u32::MAX, u32::MAX))), "97.7/98 KB", "clamped: fits the pattern");
+}
+
 /// The wake rows' text: each count up to 999, then `999+`, so the width
 /// stays inside the page's patterns.
 #[test]

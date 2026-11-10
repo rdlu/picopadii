@@ -183,6 +183,12 @@ fn the_largest_messages_fit_a_frame() {
                 game_screen_hash: Some(u32::MAX),
                 game_splash_hash: Some(u32::MAX),
                 game_macros_hash: Some(u32::MAX),
+                storage: Some(StorageUse {
+                    used: u32::MAX,
+                    capacity: u32::MAX,
+                    largest: u16::MAX,
+                    image_slots: u8::MAX,
+                }),
             })),
         ),
         (

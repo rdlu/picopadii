@@ -162,6 +162,9 @@ impl Storage for RamStore {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.1.write(slot, parts)
     }
+    fn usage(&mut self) -> Option<pad_store::Usage> {
+        self.0.usage()
+    }
 }
 
 /// The settings region of an RP2040's flash, in RAM: erased, NOR writes.
