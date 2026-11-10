@@ -1,6 +1,7 @@
-//! The About page (owner, 2026-11-03) in every theme: every row fits,
-//! nothing passes the right edge, the font and the row count do not
-//! change with the values that change, and every credit can be reached.
+//! The Stats and Credits pages (owner, 2026-11-03; split 2026-11-10) in
+//! every theme: every row fits, nothing passes the right edge, the font
+//! and the row count do not change with the values that change, and
+//! every credit can be reached.
 
 use super::*;
 use crate::buffer::FrameBuffer;
@@ -30,10 +31,10 @@ const CODE: [Credit<'static>; 3] = [
 
 const THANKS_LINES: [&str; 1] = ["GP2040-CE, the inspiration"];
 
-/// A page with the longest values: a 40-byte name with no space, the
-/// longest mode and uptime, a dirty build.
-fn longest() -> About<'static> {
-    About {
+/// A Stats page with the longest values: a 40-byte name with no space,
+/// the longest mode and uptime, a dirty build.
+fn longest() -> Stats<'static> {
+    Stats {
         firmware: "firmware",
         version: "2026.53.10",
         build: "0123456789ab+",
@@ -54,14 +55,12 @@ fn longest() -> About<'static> {
         reset: COUNT_MAX,
         config: "999+/999+",
         init: COUNT_MAX,
-        code: &CODE,
-        thanks: &THANKS_LINES,
     }
 }
 
 /// Short values of the same page.
-fn shortest() -> About<'static> {
-    About {
+fn shortest() -> Stats<'static> {
+    Stats {
         build: "0123456789ab",
         name: "S16",
         mode: "HID",
@@ -78,6 +77,22 @@ fn shortest() -> About<'static> {
     }
 }
 
+/// The Stats page with the values `s` (leaked: a test only).
+fn stats_of(s: Stats<'static>) -> AboutPage<'static> {
+    AboutPage::Stats(std::boxed::Box::leak(std::boxed::Box::new(s)))
+}
+
+/// The Credits page in the firmware's style.
+fn credits() -> AboutPage<'static> {
+    AboutPage::Credits(&Credits { code: &CODE, thanks: &THANKS_LINES })
+}
+
+/// Every page of the tests: the Stats page with long and short values,
+/// the Credits page.
+fn pages() -> [AboutPage<'static>; 3] {
+    [stats_of(longest()), stats_of(shortest()), credits()]
+}
+
 /// The wake rows' values: short, long, and in between. `8` and `0` are
 /// wide digits in most fonts, `1` a narrow one.
 const SLEEPS: [&str; 5] = ["0/0", "1/1", "888/880", "999+/999", "999+/999+"];
@@ -90,14 +105,14 @@ const HOMES: [&str; 4] = ["0", "8", "888", COUNT_MAX];
 fn the_wake_rows_keep_the_font_and_the_rows() {
     for theme in each_theme() {
         let base = longest();
-        let font = about_layout(&theme, &base).font;
-        let n = rows(font, &base).len();
+        let font = about_layout(&theme, &stats_of(base)).font;
+        let n = rows(font, &stats_of(base)).len();
         for sleep in SLEEPS {
             for wakeup in WAKEUPS {
                 for home in HOMES {
                     let (pair, reset, init) = (sleep, home, home);
                     let (home, signal, config) = (pair, pair, pair);
-                    let a = About { sleep, wakeup, home, signal, reset, config, init, ..base };
+                    let a = stats_of(Stats { sleep, wakeup, home, signal, reset, config, init, ..base });
                     let l = about_layout(&theme, &a);
                     assert!(core::ptr::eq(l.font, font) && l.fits, "{} {sleep} {wakeup} {home}", theme.id);
                     let all = rows(font, &a);
@@ -121,23 +136,28 @@ fn the_wake_rows_keep_the_font_and_the_rows() {
     }
 }
 
-fn rows<'a>(font: &Font, about: &About<'a>) -> Vec<AboutRow<'a>> {
+fn rows<'a>(font: &Font, page: &AboutPage<'a>) -> Vec<AboutRow<'a>> {
     let mut v = Vec::new();
-    for_each_row(font, about, |r| v.push(r));
+    for_each_row(font, page, |r| v.push(r));
     v
 }
 
-fn title() -> Title<'static> {
-    Title::new(Some(&INFO_BAR), "About", true)
+/// The page's title, as the firmware gives it.
+fn title(page: &AboutPage) -> Title<'static> {
+    let text = match page {
+        AboutPage::Stats(_) => "Stats",
+        AboutPage::Credits(_) => "Credits",
+    };
+    Title::new(Some(&INFO_BAR), text, true)
 }
 
 #[test]
 fn every_row_fits_in_every_theme() {
     for theme in each_theme() {
-        for about in [longest(), shortest()] {
-            let l = about_layout(&theme, &about);
+        for page in pages() {
+            let l = about_layout(&theme, &page);
             assert!(l.fits, "{}: {l:?}", theme.id);
-            for r in rows(l.font, &about) {
+            for r in rows(l.font, &page) {
                 let end = r.x + l.font.width(r.text);
                 assert!(end <= RIGHT, "{}: {:?} passes the edge", theme.id, r.text);
                 if !r.value.is_empty() {
@@ -146,10 +166,10 @@ fn every_row_fits_in_every_theme() {
             }
             // Every window: it fits, and no ink right of the text but the
             // scroll mark.
-            let last = draw_about_page(&mut FrameBuffer::new(), &theme, title(), &about, 0).unwrap().last_top;
+            let last = draw_about_page(&mut FrameBuffer::new(), &theme, title(&page), &page, 0).unwrap().last_top;
             for top in 0..=last {
                 let mut fb = FrameBuffer::new();
-                let shown = draw_about_page(&mut fb, &theme, title(), &about, top).unwrap();
+                let shown = draw_about_page(&mut fb, &theme, title(&page), &page, top).unwrap();
                 assert!(shown.fits && shown.top == top, "{} {top}", theme.id);
                 let bar_h = title_bar_h(&theme);
                 for y in bar_h..HEIGHT {
@@ -160,6 +180,22 @@ fn every_row_fits_in_every_theme() {
     }
 }
 
+/// Each page has its own groups: Firmware, Device and Now on the Stats
+/// page; Fonts, Code and Thanks on the Credits page.
+#[test]
+fn each_page_has_its_groups() {
+    let headings = |page: &AboutPage<'static>| -> Vec<&'static str> {
+        rows(narrow_font().unwrap(), page).iter().filter(|r| r.heading).map(|r| r.text).collect()
+    };
+    assert_eq!(headings(&stats_of(longest())), [FIRMWARE, DEVICE, NOW]);
+    assert_eq!(headings(&credits()), [FONTS, CODE_HEADING, THANKS]);
+    // No thanks: no Thanks heading.
+    assert_eq!(headings(&AboutPage::Credits(&Credits { code: &CODE, thanks: &[] })), [FONTS, CODE_HEADING]);
+}
+
+/// The heading `Code` (the tests' own `CODE` is the libraries).
+const CODE_HEADING: &str = super::CODE;
+
 /// N15: the font and the row count do not change with the values that
 /// change while the page shows (the mode, the USB state, the uptime), and
 /// the font does not change with the name or the build either.
@@ -167,18 +203,18 @@ fn every_row_fits_in_every_theme() {
 fn the_font_and_the_rows_stay_for_every_value() {
     for theme in each_theme() {
         let base = longest();
-        let font = about_layout(&theme, &base).font;
-        let n = rows(font, &base).len();
+        let font = about_layout(&theme, &stats_of(base)).font;
+        let n = rows(font, &stats_of(base)).len();
         for name in ["S16", "Haute42 COSMOX S16 9AB9", base.name] {
             for build in ["0123456789ab", "0123456789ab+", "unknown"] {
-                let a = About { name, build, ..base };
+                let a = stats_of(Stats { name, build, ..base });
                 assert!(core::ptr::eq(about_layout(&theme, &a).font, font), "{} {name} {build}", theme.id);
             }
         }
         for mode in MODES {
             for usb in [false, true] {
                 for uptime in ["0:00:00", "9:59:59", "123:45:06", UPTIME_MAX] {
-                    let a = About { mode, usb, uptime, ..base };
+                    let a = stats_of(Stats { mode, usb, uptime, ..base });
                     assert!(core::ptr::eq(about_layout(&theme, &a).font, font), "{} {mode} {uptime}", theme.id);
                     assert_eq!(rows(font, &a).len(), n, "{} {mode} {usb} {uptime}", theme.id);
                 }
@@ -188,30 +224,33 @@ fn the_font_and_the_rows_stay_for_every_value() {
 }
 
 /// The 8 px small fonts do not fit `Mode` with `Switch 2 Pro`: DOS and
-/// Commodore use Tiny8 on this page. The other themes keep their own.
+/// Commodore use Tiny8 on the Stats page. The other themes keep their
+/// own. On the Credits page every theme keeps its own small font: only
+/// the headings must fit there.
 #[test]
-fn dos_and_commodore_use_tiny8() {
+fn dos_and_commodore_use_tiny8_on_the_stats_page_only() {
     let narrow = narrow_font().unwrap();
     for t in crate::themes::THEMES {
-        let font = about_layout(t, &longest()).font;
+        let stats = about_layout(t, &stats_of(longest())).font;
         match t.id {
-            "dos" | "commodore" => assert!(core::ptr::eq(font, narrow), "{}", t.id),
-            _ => assert!(core::ptr::eq(font, t.small), "{}", t.id),
+            "dos" | "commodore" => assert!(core::ptr::eq(stats, narrow), "{}", t.id),
+            _ => assert!(core::ptr::eq(stats, t.small), "{}", t.id),
         }
+        assert!(core::ptr::eq(about_layout(t, &credits()).font, t.small), "{}", t.id);
     }
     assert!(by_id("dos").is_some() && by_id("commodore").is_some());
 }
 
 /// Every word of every font credit, licence, library and thanks is on a
-/// row, in order, with nothing cut; and every row can be scrolled to
-/// (the last window ends at the last row). The firmware keeps the
-/// window's first row in a byte.
+/// row of the Credits page, in order, with nothing cut; and every row
+/// can be scrolled to (the last window ends at the last row). The
+/// firmware keeps the window's first row in a byte.
 #[test]
 fn every_credit_can_be_reached() {
     for theme in each_theme() {
-        let about = longest();
-        let l = about_layout(&theme, &about);
-        let all = rows(l.font, &about);
+        let page = credits();
+        let l = about_layout(&theme, &page);
+        let all = rows(l.font, &page);
         let text: String = all.iter().flat_map(|r| [r.text, r.value]).collect::<Vec<_>>().concat();
         let squeeze = |s: &str| s.chars().filter(|c| *c != ' ').collect::<String>();
         let text = squeeze(&text);
@@ -228,9 +267,22 @@ fn every_credit_can_be_reached() {
             let found = text[at..].find(&squeeze(e)).unwrap_or_else(|| panic!("{}: {e:?} not on the page", theme.id));
             at += found;
         }
-        let shown = draw_about_page(&mut FrameBuffer::new(), &theme, title(), &about, usize::MAX).unwrap();
+        let shown = draw_about_page(&mut FrameBuffer::new(), &theme, title(&page), &page, usize::MAX).unwrap();
         assert_eq!((shown.rows, shown.top), (all.len(), shown.last_top), "{}", theme.id);
         assert_eq!(shown.last_top + l.visible, all.len(), "{}", theme.id);
+        assert!(shown.last_top <= usize::from(u8::MAX), "{}: {}", theme.id, shown.last_top);
+    }
+}
+
+/// The Stats page scrolls to its last row too, with a top in a byte.
+#[test]
+fn every_stat_can_be_reached() {
+    for theme in each_theme() {
+        let page = stats_of(longest());
+        let l = about_layout(&theme, &page);
+        let n = rows(l.font, &page).len();
+        let shown = draw_about_page(&mut FrameBuffer::new(), &theme, title(&page), &page, usize::MAX).unwrap();
+        assert_eq!((shown.rows, shown.top, shown.last_top + l.visible), (n, shown.last_top, n), "{}", theme.id);
         assert!(shown.last_top <= usize::from(u8::MAX), "{}: {}", theme.id, shown.last_top);
     }
 }
@@ -255,11 +307,12 @@ fn the_wrap_breaks_where_it_can() {
 #[test]
 fn a_top_past_the_end_shows_the_last_window() {
     let theme = **crate::themes::THEMES.first().unwrap();
-    let about = shortest();
-    let mut a = FrameBuffer::new();
-    let mut b = FrameBuffer::new();
-    let last = draw_about_page(&mut a, &theme, title(), &about, 1000).unwrap();
-    draw_about_page(&mut b, &theme, title(), &about, last.last_top).unwrap();
-    assert_eq!(last.top, last.last_top);
-    assert!(a == b);
+    for page in [stats_of(shortest()), credits()] {
+        let mut a = FrameBuffer::new();
+        let mut b = FrameBuffer::new();
+        let last = draw_about_page(&mut a, &theme, title(&page), &page, 1000).unwrap();
+        draw_about_page(&mut b, &theme, title(&page), &page, last.last_top).unwrap();
+        assert_eq!(last.top, last.last_top);
+        assert!(a == b);
+    }
 }

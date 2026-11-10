@@ -15,7 +15,7 @@ weight: 11
 | latch | To keep the held keys' actions over a change of the maps (§6.4). |
 | queued_us | The time, in µs, that an input edge waited in the pad: from the input pass that saw it to the encode of its event (§8.10). |
 | stage | One step of the input pipeline. It changes a frame and nothing else. |
-| storage use | How much of the settings map the saved sections take, and the longest section that a save surely stores now (configuration §7.2.2). `Status` field 18 and the About page's `Storage` row show it. |
+| storage use | How much of the settings map the saved sections take, and the longest section that a save surely stores now (configuration §7.2.2). `Status` field 18 and the Stats page's `Storage` row show it. |
 | live record | The newest record of a key in the settings map. The older records of the key, and the removed ones, are dead: a collection frees them. |
 | macro | A list of steps that the pad plays for one key press (configuration §7.1.1). A profile has up to 16. Not a C macro. |
 | step | One part of a macro: the inputs that the pad presses, for how long (`hold_ms`), and the pause after them (`wait_ms`). A step with no inputs is a pause. |
@@ -188,7 +188,7 @@ weight: 11
 | player lights | The four lights of a Switch pad that show the player number. The host sets them with subcommand `0x30` (§5). |
 | sticky Home | A Home (Guide) press stays in the reports until the host has taken one report with Home in it, so a short tap is never lost behind an older report. Not a latch: a latch keeps a held key's action over a change of the maps (§5). |
 | wake sign | What the pad shows for 1.5 s when it sends the resume signal, when the signal is refused, or when Home in a suspend cannot wake the host: a banner on the OLED and white blinks of the Home keys (§5). |
-| wake counters | Counts in RAM, from power-on, of what the host does at a sleep and a wake: suspends, resumes, enables, resume signals, bus resets, configurations, init starts. The About page shows them (§5). |
+| wake counters | Counts in RAM, from power-on, of what the host does at a sleep and a wake: suspends, resumes, enables, resume signals, bus resets, configurations, init starts. The Stats page shows them (§5). |
 | remote wakeup | A device that the host suspended sends the resume signal on the bus, so the host wakes. The host must enable it (SET_FEATURE DEVICE_REMOTE_WAKEUP), and the device descriptor must declare it. On the pad, only Home or Guide does it (§5). |
 | stateful identity | An identity whose next report depends on what the host sent before, not only on the frame: the Switch Pro (its handshake) and the Switch 2 Pro (its init). The input loop asks its state machine for each report. Only a power-on clears the state; a suspend, a resume and a bus reset keep it (§5). |
 | bus reset | The USB reset signal from the host. The device goes back to address 0 and is not configured. The host then enumerates it again, but the pad stays powered (§5). |
@@ -212,8 +212,10 @@ weight: 11
 | stall watch | The `core1-watch` test feature: core 0 checks core 1's heartbeat and the channel's inboxes, and panics when core 1 stops, so a hang ends in the crash record (§6.5.1). |
 | heartbeat | A counter that a core 1 task moves each 100 ms. When it stops, core 1's executor is stuck (§6.5.1). |
 | place marker | One `AtomicU32` for each core 1 task: the part of the task that runs now and the task's pass count. The stall watch puts the markers in the crash message (§6.5.1). |
-| About page | The menu's entry after Save, before Maintenance (owner, 2026-11-03): a read-only page with the firmware, the device, the state now (the mode, the USB state, the uptime) and the credits (§6.8.3). |
-| uptime | The time since the pad started, `h:mm:ss` on the About page; `Status.uptime_ms` on the control channel. |
+| About page | The menu's read-only page of the firmware, the device, the state now and the credits (owner, 2026-11-03). Since 2026-11-10 it is two pages in the Maintenance submenu: the Stats page and the Credits page (§6.8.3). |
+| Stats page | The first line of the menu's Maintenance submenu (owner, 2026-11-10): a read-only page with the groups Firmware, Device and Now (the mode, the USB state, the uptime, the wake counters) (§6.8.3). |
+| Credits page | The second line of the menu's Maintenance submenu (owner, 2026-11-10): a read-only page with the groups Fonts, Code and Thanks. The planned Konami code of the "Fun" games goes here (§6.8.3). |
+| uptime | The time since the pad started, `h:mm:ss` on the Stats page; `Status.uptime_ms` on the control channel. |
 | build ID | The git hash of a build (12 hex digits), with `+` when the tree had changes, or `unknown` without git. `Hello.build_id` and the binary info's version (§10.11). |
 | binary info | The Raspberry Pi metadata in an image, which `picotool info` reads from the pad or from a UF2 file: the name, the version, the date, the target entry (§10.11). |
 | target entry | The binary info entry that names the image's board, model and chip, as `board=… model=… chip=…` (§10.11). gamepadii reads it before a flash. |

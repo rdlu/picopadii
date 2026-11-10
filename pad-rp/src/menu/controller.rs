@@ -27,7 +27,7 @@
 //! the submenu to the list. L1/R1 do nothing on these pages, and the
 //! list's groups skip the entry, as for Maintenance. The Device and Test
 //! pages stay open with no key (the user holds the controller, not the
-//! pad), as the About page.
+//! pad), as the Stats and Credits pages.
 
 use super::{Dir, MenuPage, confirms, dir, goes_back, index_of, page, page_key, step};
 use crate::config::Config;
@@ -90,7 +90,8 @@ impl MenuPage {
             | MenuPage::Maintenance { .. }
             | MenuPage::FactoryReset { .. }
             | MenuPage::Bootsel { .. }
-            | MenuPage::About { .. } => false,
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. } => false,
         }
     }
 }
@@ -159,7 +160,8 @@ impl Layer {
             | MenuPage::Maintenance { .. }
             | MenuPage::FactoryReset { .. }
             | MenuPage::Bootsel { .. }
-            | MenuPage::About { .. } => {}
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. } => {}
         }
         Outcome::default()
     }

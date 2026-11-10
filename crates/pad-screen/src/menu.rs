@@ -10,7 +10,9 @@
 //!   font).
 //! - **A submenu** ([`draw_titled_menu_list`], owner, 2026-11-05): the
 //!   list's lines under the submenu's own icon and title: the
-//!   Maintenance entry's BOOTSEL and Factory reset.
+//!   Maintenance entry's Stats, Credits, BOOTSEL and Factory reset.
+//! - **The Stats and Credits pages** ([`about`], owner, 2026-11-10):
+//!   read-only rows under headings, which scroll.
 //! - **A list page** ([`draw_list_page`]): the default mode list, the
 //!   profiles, the input mode, SOCD and D-pad lists. The same bar and frame; a check before the
 //!   current choice, a tag at the right (`now`), an optional line of
@@ -59,7 +61,8 @@ use crate::{HEIGHT, WIDTH};
 // The level pages (the LEDs page, the Rumble page) and the dim warning.
 mod level;
 pub use level::*;
-// The About page (owner, 2026-11-03).
+// The Stats and Credits pages of the Maintenance submenu (owner,
+// 2026-11-03; split 2026-11-10).
 pub mod about;
 // The factory reset's page (owner, 2026-11-05).
 mod warning;
@@ -1116,7 +1119,6 @@ pub(crate) mod tests {
             Item { icon: &DISPLAY, label: "Theme", value: "Commodore" },
             Item { icon: &PAD, label: "Default mode", value: "Keyboard" },
             Item { icon: &SAVE, label: "Save", value: "" },
-            Item { icon: &crate::icons::INFO, label: "About", value: "" },
             Item { icon: &crate::icons::WRENCH, label: "Maintenance", value: "" },
         ]);
         v
@@ -1325,9 +1327,12 @@ pub(crate) mod tests {
     }
 
     /// The Maintenance submenu's lines (the firmware's
-    /// `menu::MAINTENANCE`, owner, 2026-11-05).
-    fn maintenance_items() -> [Item<'static>; 2] {
+    /// `menu::MAINTENANCE`, owner, 2026-11-05; Stats and Credits first,
+    /// owner, 2026-11-10).
+    fn maintenance_items() -> [Item<'static>; 4] {
         [
+            Item { icon: &crate::icons::INFO, label: "Stats", value: "" },
+            Item { icon: &crate::icons::INFO, label: "Credits", value: "" },
             Item { icon: &CHIP, label: "BOOTSEL", value: "" },
             Item { icon: &crate::icons::WARN, label: "Factory reset", value: "" },
         ]

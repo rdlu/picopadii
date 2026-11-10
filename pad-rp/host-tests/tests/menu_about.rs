@@ -1,6 +1,9 @@
-//! The menu's About page (owner, 2026-11-03; `pad-rp/src/menu.rs`,
-//! `pad-rp/src/about.rs`): before Maintenance at the end, read-only, the rows scroll
-//! and stop at the ends; the libraries on the page match Cargo.lock.
+//! The menu's Stats and Credits pages (owner, 2026-11-03 as one About
+//! page; owner, 2026-11-10: "can we move this about to the maintenance
+//! submenu and split into the stats and the credits?";
+//! `pad-rp/src/menu/maintenance.rs`, `pad-rp/src/about.rs`): the first
+//! two lines of the Maintenance submenu, read-only, the rows scroll and
+//! stop at the ends; the libraries on the Credits page match Cargo.lock.
 
 #[path = "../../src/about.rs"]
 mod about;
@@ -21,111 +24,184 @@ fn ctx(last: u8) -> Ctx<'static> {
     Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 0b1, zen: Calm::Normal, about_last: last }
 }
 
+/// The two pages.
+#[derive(Clone, Copy, Debug)]
+enum Which {
+    Stats,
+    Credits,
+}
+
+impl Which {
+    /// The page with its first row `top`.
+    fn page(self, top: u8) -> MenuPage {
+        match self {
+            Which::Stats => MenuPage::Stats { top },
+            Which::Credits => MenuPage::Credits { top },
+        }
+    }
+
+    /// The page's line in the submenu.
+    fn line(self) -> u8 {
+        match self {
+            Which::Stats => 0,
+            Which::Credits => 1,
+        }
+    }
+}
+
+const BOTH: [Which; 2] = [Which::Stats, Which::Credits];
+
 fn top(l: &Layer) -> u8 {
     match l.menu.page {
-        MenuPage::About { top } => top,
+        MenuPage::Stats { top } | MenuPage::Credits { top } => top,
         p => panic!("{p:?}"),
     }
 }
 
-/// The menu opened by the Fn hold, on About.
-fn about_page(cfg: &mut Config, c: &Ctx) -> Layer {
+/// The menu opened by the Fn hold, on the page `which`: Up (Maintenance,
+/// the last entry), Start (the submenu, on Stats), Down to its line,
+/// Start.
+fn open_page(which: Which, cfg: &mut Config, c: &Ctx) -> Layer {
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
-    // Up twice: past Maintenance, the last entry (2026-11-05).
     l.press(keys::UP, cfg, c);
-    l.press(keys::UP, cfg, c);
-    assert_eq!(l.menu.entry(&MODEL), Entry::About);
+    assert_eq!(l.menu.entry(&MODEL), Entry::Maintenance);
+    l.press(OK, cfg, c);
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 0 }, "the submenu opens on Stats");
+    for _ in 0..which.line() {
+        l.press(keys::DOWN, cfg, c);
+    }
     assert_eq!(l.press(OK, cfg, c), Outcome::default());
-    assert_eq!(l.menu.page, MenuPage::About { top: 0 });
+    assert_eq!(l.menu.page, which.page(0));
     l
 }
 
-/// About is after Save, before Maintenance (owner, 2026-11-05: the
-/// submenu at the end).
+/// The main list has no About entry any more (owner, 2026-11-10): it
+/// ends with Save, then Maintenance. Stats and Credits are the first
+/// lines of the submenu, with their labels.
 #[test]
-fn about_is_before_maintenance() {
+fn stats_and_credits_are_in_the_submenu() {
     for model in [&MODEL, &S13] {
         let list = entries(model);
-        assert_eq!(list[list.len() - 2], Entry::About, "{}", model.id);
-        assert_eq!(list[list.len() - 3], Entry::Save, "{}", model.id);
+        assert_eq!(list[list.len() - 2], Entry::Save, "{}", model.id);
         assert_eq!(list.last(), Some(&Entry::Maintenance), "{}", model.id);
+        assert!(!list.contains(&Entry::Stats) && !list.contains(&Entry::Credits), "{}", model.id);
     }
-    assert_eq!(Entry::About.label(), "About");
+    assert_eq!(MAINTENANCE[..2], [Entry::Stats, Entry::Credits]);
+    assert_eq!((Entry::Stats.label(), Entry::Credits.label()), ("Stats", "Credits"));
 }
 
 /// Up/Down a row, L2/R2 a page, both stop at the ends; no other key
-/// does a thing; Back goes back to the list on About. No config change,
-/// no unsaved mark.
+/// does a thing; Back goes back to the submenu on the page's line, then
+/// to the list on Maintenance. No config change, no unsaved mark.
 #[test]
-fn about_scrolls_and_changes_nothing() {
-    let mut cfg = Config::factory(&MODEL);
-    let c = ctx(12);
-    let generation = cfg.generation();
-    let mut l = about_page(&mut cfg, &c);
-    let mut press = |l: &mut Layer, k| assert_eq!(l.press(k, &mut cfg, &c), Outcome::default(), "{k:?}");
-    for (k, want) in [
-        (keys::UP, 0),
-        (keys::DOWN, 1),
-        (keys::DOWN, 2),
-        (keys::UP2, 1),
-        (keys::R2, 6),
-        (keys::R2, 11),
-        (keys::R2, 12),
-        (keys::DOWN, 12),
-        (keys::L2, 7),
-        (keys::UP, 6),
-        (keys::L2, 1),
-        (keys::L2, 0),
-    ] {
-        press(&mut l, k);
-        assert_eq!(top(&l), want, "{k:?}");
+fn each_page_scrolls_and_changes_nothing() {
+    for which in BOTH {
+        let mut cfg = Config::factory(&MODEL);
+        let c = ctx(12);
+        let generation = cfg.generation();
+        let mut l = open_page(which, &mut cfg, &c);
+        let mut press = |l: &mut Layer, k| assert_eq!(l.press(k, &mut cfg, &c), Outcome::default(), "{k:?}");
+        for (k, want) in [
+            (keys::UP, 0),
+            (keys::DOWN, 1),
+            (keys::DOWN, 2),
+            (keys::UP2, 1),
+            (keys::R2, 6),
+            (keys::R2, 11),
+            (keys::R2, 12),
+            (keys::DOWN, 12),
+            (keys::L2, 7),
+            (keys::UP, 6),
+            (keys::L2, 1),
+            (keys::L2, 0),
+        ] {
+            press(&mut l, k);
+            assert_eq!(top(&l), want, "{which:?} {k:?}");
+        }
+        // Read-only: confirm, A, Left, Right, Capture, L1, R1 do nothing.
+        for k in [OK, keys::B1, keys::LEFT, keys::RIGHT, SAVE, keys::L1, keys::R1] {
+            press(&mut l, k);
+            assert_eq!(l.menu.page, which.page(0), "{which:?} {k:?}");
+        }
+        press(&mut l, BACK);
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: which.line() }, "{which:?}");
+        press(&mut l, BACK);
+        assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Maintenance));
+        assert_eq!(l.page, Some(Page::Menu));
+        assert_eq!(l.press(EXIT, &mut cfg, &c), Outcome { close: true, ..Outcome::default() });
+        assert_eq!(cfg.generation(), generation);
+        assert!(!cfg.unsaved());
     }
-    // Read-only: confirm, A, Left, Right, Capture do nothing.
-    for k in [OK, keys::B1, keys::LEFT, keys::RIGHT, SAVE] {
-        press(&mut l, k);
-        assert_eq!(l.menu.page, MenuPage::About { top: 0 }, "{k:?}");
+}
+
+/// Home exits from each page, as everywhere in the menu.
+#[test]
+fn home_exits_from_each_page() {
+    for which in BOTH {
+        let mut cfg = Config::factory(&MODEL);
+        let c = ctx(12);
+        let mut l = open_page(which, &mut cfg, &c);
+        l.press(keys::DOWN, &mut cfg, &c);
+        assert!(l.press(EXIT, &mut cfg, &c).close, "{which:?}");
+        assert!(!cfg.unsaved());
     }
-    press(&mut l, BACK);
-    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::About));
-    assert_eq!(l.page, Some(Page::Menu));
-    assert_eq!(l.press(EXIT, &mut cfg, &c), Outcome { close: true, ..Outcome::default() });
-    assert_eq!(cfg.generation(), generation);
-    assert!(!cfg.unsaved());
 }
 
 /// Before the screen counted the rows (`u8::MAX`), the window moves; once
 /// it knows them, a window past the end comes back first.
 #[test]
 fn a_window_past_the_end_comes_back() {
-    let mut cfg = Config::factory(&MODEL);
-    let mut l = about_page(&mut cfg, &ctx(u8::MAX));
-    for _ in 0..10 {
-        l.press(keys::DOWN, &mut cfg, &ctx(u8::MAX));
+    for which in BOTH {
+        let mut cfg = Config::factory(&MODEL);
+        let mut l = open_page(which, &mut cfg, &ctx(u8::MAX));
+        for _ in 0..10 {
+            l.press(keys::DOWN, &mut cfg, &ctx(u8::MAX));
+        }
+        assert_eq!(top(&l), 10);
+        l.press(keys::DOWN, &mut cfg, &ctx(4));
+        assert_eq!(top(&l), 4);
+        l.press(keys::UP, &mut cfg, &ctx(4));
+        assert_eq!(l.menu.page, which.page(3));
     }
-    assert_eq!(top(&l), 10);
-    l.press(keys::DOWN, &mut cfg, &ctx(4));
-    assert_eq!(top(&l), 4);
-    l.press(keys::UP, &mut cfg, &ctx(4));
-    assert_eq!(top(&l), 3);
 }
 
 /// A held Down repeats (round 14) and stops at the last window.
 #[test]
 fn a_held_down_repeats_to_the_end() {
-    let mut cfg = Config::factory(&MODEL);
-    let c = ctx(5);
-    let mut l = about_page(&mut cfg, &c);
-    l.press(keys::DOWN, &mut cfg, &c);
-    assert!(l.repeating());
-    let mut t = 0;
-    while l.repeating() && t < 5000 {
-        t += 20;
-        l.repeat_tick(t, |k| k == keys::DOWN, &mut cfg, &c);
+    for which in BOTH {
+        let mut cfg = Config::factory(&MODEL);
+        let c = ctx(5);
+        let mut l = open_page(which, &mut cfg, &c);
+        l.press(keys::DOWN, &mut cfg, &c);
+        assert!(l.repeating());
+        let mut t = 0;
+        while l.repeating() && t < 5000 {
+            t += 20;
+            l.repeat_tick(t, |k| k == keys::DOWN, &mut cfg, &c);
+        }
+        assert_eq!(l.menu.page, which.page(5));
+        assert!(!l.repeating(), "it stops at the end");
+        assert!(!cfg.unsaved());
     }
-    assert_eq!(top(&l), 5);
-    assert!(!l.repeating(), "it stops at the end");
-    assert!(!cfg.unsaved());
+}
+
+/// Each page stays open until Back (owner, 2026-11-03): no idle close
+/// on it. Back to the submenu: the idle close counts again.
+#[test]
+fn each_page_stays_open_until_back() {
+    for which in BOTH {
+        let mut cfg = Config::factory(&MODEL);
+        let c = ctx(12);
+        let mut l = open_page(which, &mut cfg, &c);
+        assert_eq!(l.deadline(), None);
+        assert_eq!(l.idle(10 * IDLE_CLOSE_MS), Outcome::default());
+        assert!(l.is_open());
+        l.key_down(BACK, 10 * IDLE_CLOSE_MS, |_| false, &mut cfg, &c);
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: which.line() });
+        assert_eq!(l.deadline(), Some(11 * IDLE_CLOSE_MS));
+        assert!(l.idle(11 * IDLE_CLOSE_MS).close);
+    }
 }
 
 #[test]
@@ -170,9 +246,10 @@ fn the_wake_counter_text() {
     assert_eq!(about::wakeup_text(false, 5000).as_str(), "Off 999+");
 }
 
-/// Each library on the page, with its version, is in the firmware's
-/// Cargo.lock: the list cannot go stale. (`tools/credits.py --check`
-/// checks the licences against `cargo metadata`.)
+/// Each library on the Credits page, with its version, is in the
+/// firmware's Cargo.lock: the list cannot go stale.
+/// (`tools/credits.py --check` checks the licences against `cargo
+/// metadata`.)
 #[test]
 fn the_libraries_match_cargo_lock() {
     let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock")).unwrap();
@@ -194,20 +271,4 @@ fn the_libraries_match_cargo_lock() {
     // The thanks (owner, 2026-11-03): GP2040-CE as the inspiration, not
     // as code in the build.
     assert_eq!(about::THANKS, ["GP2040-CE, the inspiration"]);
-}
-
-/// About stays open until Back (owner, 2026-11-03): no idle close on it.
-/// Back to the list: the idle close counts again.
-#[test]
-fn about_stays_open_until_back() {
-    let mut cfg = Config::factory(&MODEL);
-    let c = ctx(12);
-    let mut l = about_page(&mut cfg, &c);
-    assert_eq!(l.deadline(), None);
-    assert_eq!(l.idle(10 * IDLE_CLOSE_MS), Outcome::default());
-    assert!(l.is_open());
-    l.key_down(BACK, 10 * IDLE_CLOSE_MS, |_| false, &mut cfg, &c);
-    assert_eq!(l.menu.entry(&MODEL), Entry::About);
-    assert_eq!(l.deadline(), Some(11 * IDLE_CLOSE_MS));
-    assert!(l.idle(11 * IDLE_CLOSE_MS).close);
 }

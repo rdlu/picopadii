@@ -40,8 +40,9 @@
 //!   settings layer has, for people who prefer menus): Profiles, Input
 //!   mode, SOCD, D-pad, Turbo (round 13), LEDs, Rumble (2026-10-29),
 //!   Zen, Theme, Default mode,
-//!   Save, About (owner, 2026-11-03), Maintenance (owner, 2026-11-05:
-//!   the submenu of BOOTSEL and Factory reset, at the end); on a
+//!   Save, Maintenance (owner, 2026-11-05: the submenu of the rare
+//!   entries, at the end; owner, 2026-11-10: with Stats and Credits,
+//!   which were the About entry); on a
 //!   model with no Fn key (only the fallback combo, which opens the menu)
 //!   first the Quick settings and User layer, which open those layers
 //!   ([`entries`]). Up/Down move (around the ends; the list scrolls past
@@ -107,8 +108,9 @@
 //!     back drops them. The lights preview them as if a rumble were on
 //!     ([`Layer::preview_rumble`]).
 //!   - *Maintenance* (owner, 2026-11-05; [`maintenance`]): a submenu
-//!     of the rare entries, BOOTSEL and Factory reset. A back key on an
-//!     entry's page goes back to the submenu, on the submenu to the list.
+//!     of the rare entries, Stats, Credits, BOOTSEL and Factory reset. A
+//!     back key on an entry's page goes back to the submenu, on the
+//!     submenu to the list.
 //!   - *BOOTSEL* (in Maintenance): a confirmation. Start held for
 //!     [`BOOTSEL_HOLD_MS`] restarts into the ROM's USB bootloader (the
 //!     BOOTSEL hotkey's path); a release before that does nothing.
@@ -119,10 +121,13 @@
 //!     ([`Outcome::factory_reset`]): the channel's `FactoryReset` path
 //!     (the storage formatted through core 0's storage task, then a reset
 //!     with no hand-off). A release before that does nothing.
-//!   - *About* (owner, 2026-11-03): the firmware, the device, the state
-//!     now and the credits, read-only (`pad_screen::menu::about`). Up/Down
+//!   - *Stats* and *Credits* (in Maintenance; owner, 2026-11-03 as one
+//!     About page, split 2026-11-10): the firmware, the device and the
+//!     state now; the fonts, the libraries and the thanks. Read-only
+//!     (`pad_screen::menu::about`). Up/Down
 //!     scroll a row (with the auto-repeat), L2/R2 [`VISIBLE`] rows; both
-//!     stop at the ends ([`Ctx::about_last`]). Back goes back to the list.
+//!     stop at the ends ([`Ctx::about_last`]). Back goes back to the
+//!     submenu.
 //!     No key changes a setting.
 //!
 //! **Auto-repeat** (round 14, owner: like a keyboard): a held Up/Down in
@@ -252,8 +257,12 @@ pub enum Entry {
     FactoryReset,
     /// In [`MAINTENANCE`].
     Bootsel,
-    /// The About page (owner, 2026-11-03): read-only.
-    About,
+    /// The Stats page (owner, 2026-11-10; was the About page's top): in
+    /// [`MAINTENANCE`], read-only.
+    Stats,
+    /// The Credits page (owner, 2026-11-10; was the About page's end): in
+    /// [`MAINTENANCE`], read-only.
+    Credits,
     /// The submenu of the rare entries (owner, 2026-11-05):
     /// [`MAINTENANCE`].
     Maintenance,
@@ -277,7 +286,8 @@ impl Entry {
             Entry::Save => "Save",
             Entry::FactoryReset => "Factory reset",
             Entry::Bootsel => "BOOTSEL",
-            Entry::About => "About",
+            Entry::Stats => "Stats",
+            Entry::Credits => "Credits",
             Entry::Maintenance => "Maintenance",
         }
     }
@@ -287,11 +297,11 @@ impl Entry {
 /// look, then the rare ones. Turbo (round 13) with the other game
 /// settings, after the D-pad. Zen (round 15) with the look, after the
 /// LEDs. Rumble (2026-10-29) after the LEDs: L1/R1 go between them.
-/// About (owner, 2026-11-03) after Save. Maintenance (owner,
-/// 2026-11-05) at the end: BOOTSEL and the factory reset are in its
-/// submenu, never on the list itself. Controller (owner, 2026-11-08)
+/// Maintenance (owner, 2026-11-05) at the end: Stats, Credits (owner,
+/// 2026-11-10: the About entry before), BOOTSEL and the factory reset
+/// are in its submenu, never on the list itself. Controller (owner, 2026-11-08)
 /// after Rumble, in a build with the host port.
-const SETTINGS: [Entry; 14] = [
+const SETTINGS: [Entry; 13] = [
     Entry::Profiles,
     Entry::InputMode,
     Entry::Socd,
@@ -304,12 +314,11 @@ const SETTINGS: [Entry; 14] = [
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
-    Entry::About,
     Entry::Maintenance,
 ];
 /// The menu's Profiles page does what the profiles layer does, so only
 /// the other two layers come first.
-const WITH_LAYERS: [Entry; 16] = [
+const WITH_LAYERS: [Entry; 15] = [
     Entry::Layer(Which::Quick),
     Entry::Layer(Which::User),
     Entry::Profiles,
@@ -324,14 +333,13 @@ const WITH_LAYERS: [Entry; 16] = [
     Entry::Theme,
     Entry::DefaultMode,
     Entry::Save,
-    Entry::About,
     Entry::Maintenance,
 ];
 /// The lists of a build with no host port (the default build, builder
 /// 2026-11-08): no Controller entry. Its port does not exist, so the
 /// entry could only say so.
-const SETTINGS_NO_PORT: [Entry; 13] = without_controller(SETTINGS);
-const WITH_LAYERS_NO_PORT: [Entry; 15] = without_controller(WITH_LAYERS);
+const SETTINGS_NO_PORT: [Entry; 12] = without_controller(SETTINGS);
+const WITH_LAYERS_NO_PORT: [Entry; 14] = without_controller(WITH_LAYERS);
 
 /// `list` without its Controller entry (`M` is one less than `N`).
 const fn without_controller<const N: usize, const M: usize>(list: [Entry; N]) -> [Entry; M] {
@@ -674,8 +682,13 @@ pub enum MenuPage {
     Bootsel {
         hold: Hold,
     },
-    /// `top`: the first row shown, at most [`Ctx::about_last`].
-    About {
+    /// The Stats page (owner, 2026-11-10); `top`: the first row shown,
+    /// at most [`Ctx::about_last`].
+    Stats {
+        top: u8,
+    },
+    /// The Credits page (owner, 2026-11-10); `top` as on the Stats page.
+    Credits {
         top: u8,
     },
 }
@@ -830,11 +843,12 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
         Entry::Rumble => rumble_page(&cfg.profile),
         // The submenu opens on its first line, Mode.
         Entry::Controller => MenuPage::Controller { at: 0 },
-        // The submenu opens on its first entry, BOOTSEL.
+        // The submenu opens on its first entry, Stats.
         Entry::Maintenance => MenuPage::Maintenance { at: 0 },
         Entry::FactoryReset => MenuPage::FactoryReset { hold: Hold::Idle },
         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
-        Entry::About => MenuPage::About { top: 0 },
+        Entry::Stats => MenuPage::Stats { top: 0 },
+        Entry::Credits => MenuPage::Credits { top: 0 },
     })
 }
 
@@ -1018,7 +1032,8 @@ impl Layer {
             | MenuPage::Maintenance { at }
             | MenuPage::Controller { at }
             | MenuPage::ControllerMode { at }
-            | MenuPage::About { top: at }
+            | MenuPage::Stats { top: at }
+            | MenuPage::Credits { top: at }
                 if vertical =>
             {
                 Some(at)
@@ -1152,7 +1167,11 @@ impl Layer {
                 }
             }
             // Its own back: to the submenu, then to the list.
-            MenuPage::Maintenance { .. } | MenuPage::Bootsel { .. } | MenuPage::FactoryReset { .. } => {
+            MenuPage::Maintenance { .. }
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. }
+            | MenuPage::Bootsel { .. }
+            | MenuPage::FactoryReset { .. } => {
                 return self.on_maintenance(key, cfg, ctx);
             }
             MenuPage::Controller { .. }
@@ -1367,19 +1386,6 @@ impl Layer {
                 None => {}
             },
             page @ MenuPage::Rumble { .. } => return self.on_rumble(page, d, ok, cfg),
-            // Read-only: the rows scroll and stop at the ends. A `top`
-            // past the end (the page was not drawn yet) comes back first.
-            MenuPage::About { top } => {
-                let (top, last) = (top.min(ctx.about_last), ctx.about_last);
-                let top = if vertical {
-                    if forward { top.saturating_add(1).min(last) } else { top.saturating_sub(1) }
-                } else if let Some(forward) = paged {
-                    if forward { top.saturating_add(VISIBLE).min(last) } else { top.saturating_sub(VISIBLE) }
-                } else {
-                    top
-                };
-                m.page = MenuPage::About { top };
-            }
         }
         Outcome::default()
     }
@@ -1409,10 +1415,10 @@ impl Layer {
         }
     }
 
-    /// The menu is open on the About page: it stays open until Back
-    /// (owner, 2026-11-03), so the idle close does not apply.
+    /// The menu is open on the Stats or the Credits page: it stays open
+    /// until Back (owner, 2026-11-03), so the idle close does not apply.
     pub fn on_about(&self) -> bool {
-        self.page == Some(Page::Menu) && matches!(self.menu.page, MenuPage::About { .. })
+        self.page == Some(Page::Menu) && matches!(self.menu.page, MenuPage::Stats { .. } | MenuPage::Credits { .. })
     }
 
     /// The brightness the lights show now: the LEDs entry's preview.

@@ -260,12 +260,13 @@ pub struct LayerView {
     pub settings: pad_core::Settings,
     /// The active profile's rumble (the menu list's Rumble value: the effect).
     pub rumble: Rumble,
-    /// The pad's effective name now (the About page; Hello's `name`).
+    /// The pad's effective name now (the Stats page; Hello's `name`).
     pub pad_name: Text<{ pad_config::EFFECTIVE_NAME_LEN }>,
 }
 
-/// The About page's last first row (`Ctx::about_last`): the screen
-/// counts the rows each time it draws the page; `u8::MAX` before that.
+/// The last first row of the Stats or the Credits page
+/// (`Ctx::about_last`): the screen counts the rows each time it draws
+/// the page; `u8::MAX` before that.
 pub static ABOUT_LAST: AtomicU8 = AtomicU8::new(u8::MAX);
 
 static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(Cell::new(LayerView {

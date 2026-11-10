@@ -20,6 +20,25 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **Stats and Credits in Maintenance** (owner, 2026-11-10: "can we
+  move this about to the maintenance submenu and split into the stats
+  and the credits?"). The main list has no About entry; Maintenance
+  stays its last entry. The Maintenance submenu is Stats, Credits,
+  BOOTSEL, Factory reset, and it opens on Stats. Up on Stats goes
+  around to Factory reset: its 5 s hold still protects it, and no two
+  key presses from the list reach it. The Stats page has the groups
+  Firmware, Device and Now; the Credits page has Fonts, Code and
+  Thanks. Each page has its own title bar with the information sign
+  (`INFO_BAR`) and picks its font only from its own rows (N15). So DOS
+  and Commodore keep Tiny8 on the Stats page (`Mode` and `Uptime` do
+  not fit their 8 px fonts) and use their own font on the Credits page.
+  Back from a page goes to the submenu, on its line; Home exits. The
+  planned Konami code of the "Fun" games (M7) goes on the Credits page.
+  pad-screen: `About` is now `Stats` and `Credits` in an `AboutPage`
+  (a change of its public API). See
+  [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks)
+  and [configuration §7.4](design/configuration.md#74-hotkeys-and-the-fn-key).
+
 - **No large record by value on core 1** (builder, 2026-11-10, after
   round M's HardFault). A macros `Put` overflowed core 1's 32 KB stack:
   the record (1.6 KB) was decoded and returned by value, and core 1's

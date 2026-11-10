@@ -18,7 +18,7 @@ game gets no input from the pad.
 | Close the menu | Press <kbd>A1</kbd> (Exit). |
 
 The menu closes by itself 10 seconds after the last key press. The
-About page stays open until you go back.
+Stats and Credits pages stay open until you go back.
 
 The time to hold <kbd>TURBO</kbd> is the **menu hold**. Change it on the
 menu's **Turbo** page, from 0.5 to 10 seconds.
@@ -80,8 +80,7 @@ the saved settings".
 | **Theme** | The look of the screen: the theme, the title bar and the sidebar. See [the OLED](oled.md#themes). | the global settings |
 | **Default mode** | The mode for a plug-in with no boot key. It applies at the next plug-in. | the global settings |
 | **Save** | Save the settings now. | |
-| **About** | The firmware version, the pad, the state now, and the credits. | |
-| **Maintenance** | The rare entries **BOOTSEL** and **Factory reset** (below). | |
+| **Maintenance** | The entries that you do not use frequently: **Stats**, **Credits**, **BOOTSEL** and **Factory reset** (below). | |
 
 ### SOCD
 
@@ -104,15 +103,18 @@ two opposite directions.
 ### Maintenance
 
 The Maintenance entry is the last entry of the menu. It opens a short
-list of two entries that you do not use frequently:
+list of four entries that you do not use frequently:
 
+- **Stats**: the firmware, the pad and its state now (below).
+- **Credits**: the fonts, the libraries and the thanks (below).
 - **BOOTSEL**: restart in BOOTSEL, for a firmware update.
 - **Factory reset**: erase all the settings and the game screens, and
   start again from the factory settings.
 
-The list opens on BOOTSEL. To get to the factory reset, press
-<kbd>DOWN</kbd>, then <kbd>S2</kbd>. Back goes back one level: from an
-entry's page to the Maintenance list, and from that list to the menu.
+The list opens on Stats. To get to the factory reset, press
+<kbd>UP</kbd> (the cursor goes around to the last entry), then
+<kbd>S2</kbd>. Back goes back one level: from an entry's page to the
+Maintenance list, on that entry, and from that list to the menu.
 <kbd>L1</kbd> and <kbd>R1</kbd> do nothing here, and they skip
 Maintenance on the other pages.
 
@@ -157,15 +159,24 @@ Maintenance list.
 
 ![The BOOTSEL page of the menu](images/oled/menu-bootsel.png)
 
-### About
+### Stats
 
-The About page shows the firmware version and build, the name of the
-pad, its model, its chip and its unique ID, the mode, the USB state and
-the time since the pad started. Then come the fonts and the libraries
-with their licences. Use <kbd>UP</kbd> and <kbd>DOWN</kbd> to scroll.
-The page changes nothing.
+The Stats page (in **Maintenance**) shows the firmware version and
+build, the name of the pad, its model, its chip, its unique ID and the
+use of the settings storage. Then come the mode, the USB state, the
+time since the pad started and the wake counts. Use <kbd>UP</kbd> and
+<kbd>DOWN</kbd> to scroll. The page changes nothing.
 
-![The About page, the state now](images/oled/menu-about-now.png)
+![The Stats page, the state now](images/oled/menu-stats-now.png)
+
+### Credits
+
+The Credits page (in **Maintenance**) shows the fonts and the main
+libraries of the firmware, with their licences, and the thanks. Use
+<kbd>UP</kbd> and <kbd>DOWN</kbd> to scroll. The page changes nothing.
+The [credits](../credits.md) page has the full list.
+
+![The Credits page, the fonts](images/oled/menu-credits.png)
 
 ## The quick settings layer
 

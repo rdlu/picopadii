@@ -101,7 +101,8 @@ impl MenuPage {
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
             | MenuPage::ControllerTest
-            | MenuPage::About { .. } => None,
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. } => None,
         }
     }
 
@@ -239,7 +240,8 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
         | MenuPage::ControllerMode { .. }
         | MenuPage::ControllerDevice
         | MenuPage::ControllerTest
-        | MenuPage::About { .. } => return false,
+        | MenuPage::Stats { .. }
+        | MenuPage::Credits { .. } => return false,
     }
     true
 }

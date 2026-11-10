@@ -501,8 +501,9 @@ pub struct Ctx<'a> {
     /// The zen state as asked ([`crate::zen::wanted`]): the Zen page opens
     /// on it, the ZEN key cycles from it.
     pub zen: Calm,
-    /// The About page's last first row: the screen counts the rows (they
-    /// depend on the theme's font), and the page scrolls no further.
+    /// The last first row of the Stats or the Credits page, the one
+    /// shown: the screen counts the rows (they depend on the theme's
+    /// font), and the page scrolls no further.
     /// `u8::MAX` before the page was drawn.
     pub about_last: u8,
 }
@@ -610,8 +611,8 @@ impl Layer {
 
     /// When the layer closes by itself if no key comes: `None` while
     /// closed, while Start is held on a hold page (BOOTSEL, the factory
-    /// reset), or on the About page and the Controller's live pages (they
-    /// stay open until Back).
+    /// reset), or on the Stats and Credits pages and the Controller's
+    /// live pages (they stay open until Back).
     pub fn deadline(&self) -> Option<u64> {
         let stays = self.holding() || self.on_about() || self.on_live_page();
         (self.is_open() && !stays).then(|| self.last_ms.saturating_add(IDLE_CLOSE_MS))

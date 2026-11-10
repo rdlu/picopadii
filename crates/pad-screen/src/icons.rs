@@ -295,10 +295,11 @@ pub const WARN: Icon =
     icon(["...#....", "..###...", "..#.#...", ".##.##..", ".#####..", "###.###.", "#######.", "........"]);
 
 /// Information, 7 × 7, drawn by hand (owner, 2026-11-03: the menu's
-/// About entry): a solid circle with an "i" cut out.
+/// About entry; since 2026-11-10 the Stats and Credits entries of the
+/// Maintenance submenu): a solid circle with an "i" cut out.
 pub const INFO: Icon =
     icon(["..###...", ".##.##..", "#######.", "##..###.", "###.###.", ".#...#..", "..###...", "........"]);
-/// The About page's bar: [`INFO`]'s 7 × 7, and a 5 × 5 redraw.
+/// The Stats and Credits pages' bar: [`INFO`]'s 7 × 7, and a 5 × 5 redraw.
 pub const INFO_BAR: BarIcon = BarIcon {
     marks: &[
         mark(7, &["..###..", ".##.##.", "#######", "##..###", "###.###", ".#...#.", "..###.."]),

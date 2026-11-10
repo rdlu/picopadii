@@ -309,7 +309,6 @@ fn l1_r1_change_the_group() {
             Entry::Zen,
             Entry::Theme,
             Entry::DefaultMode,
-            Entry::About,
             Entry::Profiles,
             Entry::InputMode,
             Entry::Socd,
@@ -350,8 +349,8 @@ fn l1_r1_drop_a_choice_not_kept() {
 }
 
 /// A model with no Fn key: the layers' entries have no page; L1 from
-/// Profiles goes around to About (past Maintenance, the last entry),
-/// then to Default mode (past Save).
+/// Profiles goes around to Default mode (past Maintenance, the last
+/// entry, and Save), then to Theme.
 #[test]
 fn l1_r1_skip_the_layers() {
     let ctx = Ctx { model: &S13, ..ctx() };
@@ -363,10 +362,10 @@ fn l1_r1_skip_the_layers() {
     }
     l.press(OK, &mut cfg, &ctx);
     l.press(keys::L1, &mut cfg, &ctx);
-    assert_eq!((l.page, l.menu.entry(&S13)), (Some(Page::Menu), Entry::About));
-    assert_eq!(l.menu.page, MenuPage::About { top: 0 });
+    assert_eq!((l.page, l.menu.entry(&S13)), (Some(Page::Menu), Entry::DefaultMode));
+    assert!(matches!(l.menu.page, MenuPage::DefaultMode { .. }), "{:?}", l.menu.page);
     l.press(keys::L1, &mut cfg, &ctx);
-    assert_eq!(l.menu.entry(&S13), Entry::DefaultMode);
+    assert_eq!(l.menu.entry(&S13), Entry::Theme);
     l.press(keys::R1, &mut cfg, &ctx);
     l.press(keys::R1, &mut cfg, &ctx);
     assert_eq!(l.menu.entry(&S13), Entry::Profiles);

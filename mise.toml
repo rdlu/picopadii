@@ -38,7 +38,7 @@ run = [
   # to a commit: no firmware name or local paths in them, and no other
   # workspace crates as dependencies.
   "bash tools/check-shared-crates.sh",
-  # docs/credits.md and the About page's libraries match the build.
+  # docs/credits.md and the Credits page's libraries match the build.
   "python3 -I tools/credits.py --check",
   # crash.py reads the USB identities from pad-proto: the parse holds.
   "python3 -I tools/crash.py --ids",
@@ -49,7 +49,7 @@ run = [
 ]
 
 [tasks.credits]
-description = "Write the generated tables of docs/credits.md (the fonts, the About page's libraries, every crate of the firmware)"
+description = "Write the generated tables of docs/credits.md (the fonts, the Credits page's libraries, every crate of the firmware)"
 run = "python3 -I tools/credits.py"
 
 [tasks."screen-preview:fonts"]
@@ -67,7 +67,7 @@ run = "cargo run -p screen-fonts"
 [tasks."screen-preview:docs"]
 description = "Render the OLED mockups and copy the ones the screen design page shows into docs/design/screen-images/"
 depends = ["screen-preview"]
-run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-about,overview-crash,overview-turbo-zen,overview-c16-s,overview-relay,overview-controller,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
+run = "cp target/screen-preview/{overview,overview-icons,overview-preview-only,overview-system,overview-system-pages,overview-status,overview-menu,overview-menu-pages,overview-menu-s13,overview-menu-theme,overview-menu-stats,overview-menu-credits,overview-crash,overview-turbo-zen,overview-c16-s,overview-relay,overview-controller,key-states-x4,modern-b-held-x4,modern-b-names-x4}.png docs/design/screen-images/"
 
 [tasks."screen-preview:game"]
 description = "Draw the game screen's examples (design §6.8.8) into docs/design/screen-images/game-screen-*.png"

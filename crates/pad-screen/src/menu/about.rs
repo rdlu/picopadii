@@ -1,21 +1,26 @@
-//! The About page of the menu (owner, 2026-11-03; design §6.8.3): the
-//! firmware, the device, the state now, and the credits, as one list of
-//! short rows that scrolls. The page is read-only.
+//! The two read-only pages of the menu's Maintenance submenu (owner,
+//! 2026-11-03; owner, 2026-11-10: "can we move this about to the
+//! maintenance submenu and split into the stats and the credits?";
+//! design §6.8.3): the Stats page and the Credits page. Each is a list of
+//! short rows that scrolls ([`AboutPage`]).
 //!
 //! The groups, each under a heading with a rule after it:
 //!
-//! - **Firmware**: the firmware's name and version, the build ID.
-//! - **Device**: the pad's name, the model, the chip, the board's unique
-//!   ID (`UID`), and the settings storage's use ([`STORAGE`],
-//!   2026-11-10).
-//! - **Now**: the input mode, the USB state, the control channel's
-//!   version, the uptime, and the wake rows since power-on ([`SLEEP`],
-//!   [`WAKEUP`], [`HOME`], [`SIGNAL`], [`RESET`], [`CONFIG`], [`INIT`]).
-//! - **Fonts**: each font of this build ([`crate::fonts::shipped`]): its
-//!   credit, then its licence (an SPDX ID).
-//! - **Code**: the main libraries that the firmware gives
-//!   ([`About::code`]): the name and version, the licence, a note.
-//! - **Thanks**: lines that the firmware gives ([`About::thanks`]).
+//! - The Stats page ([`Stats`]):
+//!   - **Firmware**: the firmware's name and version, the build ID.
+//!   - **Device**: the pad's name, the model, the chip, the board's
+//!     unique ID (`UID`), and the settings storage's use ([`STORAGE`],
+//!     2026-11-10).
+//!   - **Now**: the input mode, the USB state, the control channel's
+//!     version, the uptime, and the wake rows since power-on ([`SLEEP`],
+//!     [`WAKEUP`], [`HOME`], [`SIGNAL`], [`RESET`], [`CONFIG`],
+//!     [`INIT`]).
+//! - The Credits page ([`Credits`]):
+//!   - **Fonts**: each font of this build ([`crate::fonts::shipped`]):
+//!     its credit, then its licence (an SPDX ID).
+//!   - **Code**: the main libraries that the firmware gives
+//!     ([`Credits::code`]): the name and version, the licence, a note.
+//!   - **Thanks**: lines that the firmware gives ([`Credits::thanks`]).
 //!
 //! A row is `label … value` (the value at the right) where both fit on
 //! one row. Else the label has its own row and the value wraps on the
@@ -24,16 +29,19 @@
 //! fits. No text is cut.
 //!
 //! **The font** (N15) is the theme's small font, else Tiny8. It is the
-//! first in which every heading fits, and every value that changes while
-//! the page shows fits on its label's row at its widest: the mode (each
-//! of [`About::modes`]), the USB state, the uptime up to
-//! [`UPTIME_MAX`], the wake rows with each count up to
-//! [`COUNT_MAX`], and the storage's use ([`STORAGE_FIT`]). The other values (the build ID, the name, the UID)
-//! and the credits do not change while the page shows: they wrap where
-//! they do not fit, so they never change the font. The 8 px small fonts
-//! of DOS and Commodore do not fit `Mode` with `Switch 2 Pro` (nor
-//! `Uptime` with the longest uptime), so those themes use Tiny8 on this
-//! page.
+//! first in which every heading of the page fits, and every value of the
+//! page that changes while the page shows fits on its label's row at its
+//! widest. Only the Stats page has such values: the mode (each of
+//! [`Stats::modes`]), the USB state, the uptime up to [`UPTIME_MAX`],
+//! the wake rows with each count up to [`COUNT_MAX`], and the storage's
+//! use ([`STORAGE_FIT`]). The other values (the build ID, the name, the
+//! UID) and the credits do not change while the page shows: they wrap
+//! where they do not fit, so they never change the font.
+//!
+//! The 8 px small fonts of DOS and Commodore do not fit `Mode` with
+//! `Switch 2 Pro` (nor `Uptime` with the longest uptime), so those
+//! themes use Tiny8 on the Stats page. The Credits page has only its
+//! headings to fit: every theme uses its own small font there.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
@@ -138,10 +146,9 @@ pub struct Credit<'a> {
     pub note: &'a str,
 }
 
-/// What the About page shows. The firmware gathers the values; the page
-/// adds the font credits of this build.
+/// What the Stats page shows. The firmware gathers the values.
 #[derive(Clone, Copy, Debug)]
-pub struct About<'a> {
+pub struct Stats<'a> {
     /// The firmware's name and version (`2026.44.0`).
     pub firmware: &'a str,
     pub version: &'a str,
@@ -175,10 +182,23 @@ pub struct About<'a> {
     pub reset: &'a str,
     pub config: &'a str,
     pub init: &'a str,
+}
+
+/// What the Credits page shows. The firmware gives the libraries and the
+/// thanks; the page adds the font credits of this build.
+#[derive(Clone, Copy, Debug)]
+pub struct Credits<'a> {
     /// The main libraries of the firmware.
     pub code: &'a [Credit<'a>],
     /// The thanks, one line each.
     pub thanks: &'a [&'a str],
+}
+
+/// One of the two pages, with its values.
+#[derive(Clone, Copy, Debug)]
+pub enum AboutPage<'a> {
+    Stats(&'a Stats<'a>),
+    Credits(&'a Credits<'a>),
 }
 
 /// How the font must fit a pair's value on the label's row.
@@ -204,45 +224,58 @@ enum Line<'a> {
 }
 
 /// Calls `f` with each line of the page, in order.
-fn for_each_line<'a>(about: &About<'a>, mut f: impl FnMut(Line<'a>)) {
-    use Line::{Heading, Indented, Pair, Text};
+fn for_each_line<'a>(page: &AboutPage<'a>, f: impl FnMut(Line<'a>)) {
+    match page {
+        AboutPage::Stats(s) => stats_lines(s, f),
+        AboutPage::Credits(c) => credits_lines(c, f),
+    }
+}
+
+/// The lines of the Stats page.
+fn stats_lines<'a>(s: &Stats<'a>, mut f: impl FnMut(Line<'a>)) {
+    use Line::{Heading, Pair};
     f(Heading(FIRMWARE));
-    f(Pair(about.firmware, about.version, Fit::Wrap));
-    f(Pair(BUILD, about.build, Fit::Wrap));
+    f(Pair(s.firmware, s.version, Fit::Wrap));
+    f(Pair(BUILD, s.build, Fit::Wrap));
     f(Heading(DEVICE));
-    f(Pair(NAME, about.name, Fit::Wrap));
-    f(Pair(MODEL, about.model, Fit::Wrap));
-    f(Pair(CHIP, about.chip, Fit::Wrap));
-    f(Pair(UID, about.uid, Fit::Wrap));
-    f(Pair(STORAGE, about.storage, Fit::Patterns(&STORAGE_FIT)));
+    f(Pair(NAME, s.name, Fit::Wrap));
+    f(Pair(MODEL, s.model, Fit::Wrap));
+    f(Pair(CHIP, s.chip, Fit::Wrap));
+    f(Pair(UID, s.uid, Fit::Wrap));
+    f(Pair(STORAGE, s.storage, Fit::Patterns(&STORAGE_FIT)));
     f(Heading(NOW));
-    f(Pair(MODE, about.mode, Fit::Texts(about.modes)));
-    f(Pair(HOST, USB_VALUES[usize::from(!about.usb)], Fit::Texts(&USB_VALUES)));
-    f(Pair(CHANNEL, about.channel, Fit::Wrap));
-    f(Pair(UPTIME, about.uptime, Fit::Patterns(&UPTIME_FIT)));
-    f(Pair(SLEEP, about.sleep, Fit::Patterns(&PAIR_FIT)));
-    f(Pair(WAKEUP, about.wakeup, Fit::Patterns(&WAKEUP_FIT)));
-    f(Pair(HOME, about.home, Fit::Patterns(&PAIR_FIT)));
-    f(Pair(SIGNAL, about.signal, Fit::Patterns(&PAIR_FIT)));
-    f(Pair(RESET, about.reset, Fit::Patterns(&COUNT_FIT)));
-    f(Pair(CONFIG, about.config, Fit::Patterns(&PAIR_FIT)));
-    f(Pair(INIT, about.init, Fit::Patterns(&COUNT_FIT)));
+    f(Pair(MODE, s.mode, Fit::Texts(s.modes)));
+    f(Pair(HOST, USB_VALUES[usize::from(!s.usb)], Fit::Texts(&USB_VALUES)));
+    f(Pair(CHANNEL, s.channel, Fit::Wrap));
+    f(Pair(UPTIME, s.uptime, Fit::Patterns(&UPTIME_FIT)));
+    f(Pair(SLEEP, s.sleep, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(WAKEUP, s.wakeup, Fit::Patterns(&WAKEUP_FIT)));
+    f(Pair(HOME, s.home, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(SIGNAL, s.signal, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(RESET, s.reset, Fit::Patterns(&COUNT_FIT)));
+    f(Pair(CONFIG, s.config, Fit::Patterns(&PAIR_FIT)));
+    f(Pair(INIT, s.init, Fit::Patterns(&COUNT_FIT)));
+}
+
+/// The lines of the Credits page.
+fn credits_lines<'a>(c: &Credits<'a>, mut f: impl FnMut(Line<'a>)) {
+    use Line::{Heading, Indented, Pair, Text};
     f(Heading(FONTS));
     for font in crate::fonts::shipped() {
         f(Text(font.credit));
         f(Indented(font.licence));
     }
     f(Heading(CODE));
-    for c in about.code {
-        f(Pair(c.name, c.version, Fit::Wrap));
-        f(Indented(c.licence));
-        if !c.note.is_empty() {
-            f(Indented(c.note));
+    for lib in c.code {
+        f(Pair(lib.name, lib.version, Fit::Wrap));
+        f(Indented(lib.licence));
+        if !lib.note.is_empty() {
+            f(Indented(lib.note));
         }
     }
-    if !about.thanks.is_empty() {
+    if !c.thanks.is_empty() {
         f(Heading(THANKS));
-        for t in about.thanks {
+        for t in c.thanks {
             f(Text(t));
         }
     }
@@ -278,7 +311,7 @@ fn line_fits(font: &Font, line: Line) -> bool {
     }
 }
 
-/// Where the rows of the About page go.
+/// Where the rows of a page go.
 #[derive(Clone, Copy, Debug)]
 pub struct AboutLayout {
     pub font: &'static Font,
@@ -294,14 +327,14 @@ pub struct AboutLayout {
     pub fits: bool,
 }
 
-/// The layout of the About page in `theme`: the first font of the theme
-/// (its small one, then Tiny8) in which every heading and every value
-/// that changes fits on its row (see the module's text). It does not
-/// depend on the values shown, only on [`About::modes`].
-pub fn about_layout(theme: &Theme, about: &About) -> AboutLayout {
+/// The layout of `page` in `theme`: the first font of the theme (its
+/// small one, then Tiny8) in which every heading and every value that
+/// changes fits on its row (see the module's text). It does not depend
+/// on the values shown, only on the page and [`Stats::modes`].
+pub fn about_layout(theme: &Theme, page: &AboutPage) -> AboutLayout {
     let fits = |font: &Font| {
         let mut ok = true;
-        for_each_line(about, |l| ok &= line_fits(font, l));
+        for_each_line(page, |l| ok &= line_fits(font, l));
         ok
     };
     let mut font = theme.small;
@@ -373,8 +406,8 @@ pub struct AboutRow<'a> {
 }
 
 /// Calls `f` with each row of the page in `font`, in order.
-pub fn for_each_row<'a>(font: &Font, about: &About<'a>, mut f: impl FnMut(AboutRow<'a>)) {
-    for_each_line(about, |line| match line {
+pub fn for_each_row<'a>(font: &Font, page: &AboutPage<'a>, mut f: impl FnMut(AboutRow<'a>)) {
+    for_each_line(page, |line| match line {
         Line::Heading(h) => f(AboutRow { x: ICON_X, text: h, value: "", heading: true }),
         Line::Pair(label, value, _) => {
             if pair_fits(font, label, font.width(value)) {
@@ -402,28 +435,29 @@ pub struct AboutShown {
     pub last_top: usize,
 }
 
-/// The About page: the bar with `title`, the rows from `top` (no further
-/// than the last full window), the scroll mark at the right. One pass
-/// over the rows: the ones outside the window are only measured.
+/// The Stats page or the Credits page: the bar with `title`, the rows
+/// from `top` (no further than the last full window), the scroll mark at
+/// the right. One pass over the rows: the ones outside the window are
+/// only measured.
 pub fn draw_about_page<D: Canvas>(
     target: &mut D,
     theme: &Theme,
     title: Title,
-    about: &About,
+    page: &AboutPage,
     top: usize,
 ) -> Result<AboutShown, D::Error> {
     target.clear(BinaryColor::Off)?;
     draw_title_bar(target, theme, title)?;
-    let l = about_layout(theme, about);
+    let l = about_layout(theme, page);
     // The window before the row count is known: clamped after the pass,
     // and drawn again only when `top` was past the end.
-    let rows = draw_window(target, &l, about, top)?;
+    let rows = draw_window(target, &l, page, top)?;
     let last_top = rows.saturating_sub(l.visible);
     let shown = top.min(last_top);
     if shown != top {
         target.clear(BinaryColor::Off)?;
         draw_title_bar(target, theme, title)?;
-        draw_window(target, &l, about, shown)?;
+        draw_window(target, &l, page, shown)?;
     }
     let r = Rows { first: l.first, pitch: l.pitch, fits: l.fits };
     if rows > l.visible {
@@ -434,10 +468,10 @@ pub fn draw_about_page<D: Canvas>(
 
 /// Draws the rows from `from` that the window shows; returns the count of
 /// all the rows.
-fn draw_window<D: Canvas>(target: &mut D, l: &AboutLayout, about: &About, from: usize) -> Result<usize, D::Error> {
+fn draw_window<D: Canvas>(target: &mut D, l: &AboutLayout, page: &AboutPage, from: usize) -> Result<usize, D::Error> {
     let mut rows = 0;
     let mut drawn: Result<(), D::Error> = Ok(());
-    for_each_row(l.font, about, |r| {
+    for_each_row(l.font, page, |r| {
         let k = rows;
         rows += 1;
         if k < from || k >= from + l.visible || drawn.is_err() {

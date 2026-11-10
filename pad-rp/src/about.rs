@@ -1,8 +1,9 @@
-//! The data of the menu's About page (owner, 2026-11-03; design §6.8.3)
-//! that is not read from the pad: the main libraries of the firmware,
-//! the thanks, and the text of the uptime, the board's ID and the wake
-//! counters (`wake.rs`).
-//! `pad_screen::menu::about` draws the page; `screen.rs` gathers the
+//! The data of the menu's Stats and Credits pages (owner, 2026-11-03
+//! as one About page, split 2026-11-10; design §6.8.3) that is not read
+//! from the pad: the main libraries of the firmware and the thanks (the
+//! Credits page), and the text of the uptime, the board's ID and the
+//! wake counters (`wake.rs`; the Stats page).
+//! `pad_screen::menu::about` draws the pages; `screen.rs` gathers the
 //! values.
 //!
 //! [`CODE`] is the one list of the main libraries. A host test

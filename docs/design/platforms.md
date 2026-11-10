@@ -199,7 +199,8 @@ has taken one report with Home in it (`wake::StickyHome`):
   the next state report does.
 
 **The wake counters (2026-11-04).** In RAM, from power-on, for the next
-round. The menu's About page shows them in its Now group:
+round. The menu's Stats page (Maintenance; the About page before
+2026-11-10) shows them in its Now group:
 
 | Row | Value | What it counts |
 |---|---|---|

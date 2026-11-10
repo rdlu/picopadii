@@ -3,17 +3,24 @@
 //! reset under another menu?"; configuration §7.4, screen §6.8.3).
 //!
 //! The list's last entry, Maintenance, opens a submenu of the rare
-//! entries that restart or erase the pad ([`MAINTENANCE`]): BOOTSEL,
-//! then Factory reset. The submenu opens on BOOTSEL, so the factory
-//! reset is never one key press from the list.
+//! entries ([`MAINTENANCE`]): the two read-only pages Stats and Credits
+//! (owner, 2026-11-10: "can we move this about to the maintenance
+//! submenu and split into the stats and the credits?"), then the
+//! entries that restart or erase the pad, BOOTSEL and Factory reset. The
+//! submenu opens on Stats, so the factory reset is never one key press
+//! from the list. Up on Stats goes around to Factory reset: its 5 s hold
+//! still protects it.
 //!
 //! - **The submenu** ([`MenuPage::Maintenance`]): Up/Down move (around
 //!   the ends), L2/R2 go to an end, confirm or Right opens the entry, a
 //!   back key goes back to the list (its cursor stays on Maintenance).
-//! - **An entry's page** (BOOTSEL, Factory reset): each keeps its own
-//!   hold of Start ([`super::BOOTSEL_HOLD_MS`],
-//!   [`super::FACTORY_RESET_HOLD_MS`]). A back key goes back to the
-//!   submenu, its cursor on that entry.
+//! - **An entry's page**: a back key goes back to the submenu, its
+//!   cursor on that entry.
+//!   - Stats, Credits (`pad_screen::menu::about`): Up/Down scroll a row
+//!     (with the auto-repeat), L2/R2 [`super::VISIBLE`] rows; both stop
+//!     at the ends ([`Ctx::about_last`]). No key changes a setting.
+//!   - BOOTSEL, Factory reset: each keeps its own hold of Start
+//!     ([`super::BOOTSEL_HOLD_MS`], [`super::FACTORY_RESET_HOLD_MS`]).
 //! - L1/R1 (the group keys) do nothing here, and the list's groups skip
 //!   Maintenance: they go between the settings' pages only.
 //! - Home exits from every level, as everywhere in the menu.
@@ -21,7 +28,7 @@
 //! The holds ([`Hold`], [`Layer::menu_tick`]) are here too: only these
 //! two pages have one.
 
-use super::{Dir, Entry, MenuPage, Opens, confirms, dir, goes_back, index_of, opens, page, page_key, step};
+use super::{Dir, Entry, MenuPage, Opens, VISIBLE, confirms, dir, goes_back, index_of, opens, page, page_key, step};
 use crate::config::Config;
 use crate::layer::{Ctx, Layer, OK, Outcome, Page};
 use pad_boards::KeyId;
@@ -59,16 +66,21 @@ pub fn hold_progress(hold: Hold, hold_ms: u64, now_ms: u64) -> Option<u8> {
     }
 }
 
-/// The entries of the Maintenance submenu, in order: BOOTSEL first, so
-/// that the submenu opens on it, and the factory reset last.
-pub const MAINTENANCE: [Entry; 2] = [Entry::Bootsel, Entry::FactoryReset];
+/// The entries of the Maintenance submenu, in order (owner,
+/// 2026-11-10): Stats first, so that the submenu opens on it, then
+/// Credits, BOOTSEL, and the factory reset last.
+pub const MAINTENANCE: [Entry; 4] = [Entry::Stats, Entry::Credits, Entry::Bootsel, Entry::FactoryReset];
 
 impl MenuPage {
     /// A page of the Maintenance submenu: the submenu itself and its
     /// entries' pages.
     pub const fn in_maintenance(self) -> bool {
         match self {
-            MenuPage::Maintenance { .. } | MenuPage::Bootsel { .. } | MenuPage::FactoryReset { .. } => true,
+            MenuPage::Maintenance { .. }
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. }
+            | MenuPage::Bootsel { .. }
+            | MenuPage::FactoryReset { .. } => true,
             MenuPage::List
             | MenuPage::Profiles { .. }
             | MenuPage::InputMode { .. }
@@ -83,8 +95,7 @@ impl MenuPage {
             | MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
-            | MenuPage::ControllerTest
-            | MenuPage::About { .. } => false,
+            | MenuPage::ControllerTest => false,
         }
     }
 
@@ -95,6 +106,8 @@ impl MenuPage {
             MenuPage::Bootsel { hold } => Some((hold, BOOTSEL_HOLD_MS)),
             MenuPage::FactoryReset { hold } => Some((hold, FACTORY_RESET_HOLD_MS)),
             MenuPage::Maintenance { .. }
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. }
             | MenuPage::List
             | MenuPage::Profiles { .. }
             | MenuPage::InputMode { .. }
@@ -109,8 +122,7 @@ impl MenuPage {
             | MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
-            | MenuPage::ControllerTest
-            | MenuPage::About { .. } => None,
+            | MenuPage::ControllerTest => None,
         }
     }
 
@@ -120,6 +132,8 @@ impl MenuPage {
             MenuPage::Bootsel { .. } => MenuPage::Bootsel { hold },
             MenuPage::FactoryReset { .. } => MenuPage::FactoryReset { hold },
             MenuPage::Maintenance { .. }
+            | MenuPage::Stats { .. }
+            | MenuPage::Credits { .. }
             | MenuPage::List
             | MenuPage::Profiles { .. }
             | MenuPage::InputMode { .. }
@@ -134,18 +148,34 @@ impl MenuPage {
             | MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
-            | MenuPage::ControllerTest
-            | MenuPage::About { .. } => self,
+            | MenuPage::ControllerTest => self,
         }
+    }
+}
+
+/// A Stats or Credits page's first row after `key` (read-only: the rows
+/// scroll and stop at the ends). `last`: the last first row. A `top`
+/// past the end (the page was not drawn yet) comes back first.
+fn scroll_rows(top: u8, key: KeyId, last: u8) -> u8 {
+    let top = top.min(last);
+    if let Some(d @ (Dir::Up | Dir::Down)) = dir(key) {
+        if d == Dir::Down { top.saturating_add(1).min(last) } else { top.saturating_sub(1) }
+    } else if let Some(forward) = page_key(key) {
+        let n = VISIBLE;
+        if forward { top.saturating_add(n).min(last) } else { top.saturating_sub(n) }
+    } else {
+        top
     }
 }
 
 /// The submenu's line of a submenu entry's page.
 fn line_of(page: MenuPage) -> u8 {
     let entry = match page {
+        MenuPage::Stats { .. } => Entry::Stats,
+        MenuPage::Credits { .. } => Entry::Credits,
         MenuPage::FactoryReset { .. } => Entry::FactoryReset,
-        MenuPage::Bootsel { .. }
-        | MenuPage::Maintenance { .. }
+        MenuPage::Bootsel { .. } => Entry::Bootsel,
+        MenuPage::Maintenance { .. }
         | MenuPage::List
         | MenuPage::Profiles { .. }
         | MenuPage::InputMode { .. }
@@ -160,8 +190,7 @@ fn line_of(page: MenuPage) -> u8 {
         | MenuPage::Controller { .. }
         | MenuPage::ControllerMode { .. }
         | MenuPage::ControllerDevice
-        | MenuPage::ControllerTest
-        | MenuPage::About { .. } => Entry::Bootsel,
+        | MenuPage::ControllerTest => Entry::Stats,
     };
     index_of(&MAINTENANCE, &entry)
 }
@@ -188,6 +217,11 @@ impl Layer {
                     }
                 }
             }
+            page @ (MenuPage::Stats { .. } | MenuPage::Credits { .. }) if goes_back(key) => {
+                m.page = MenuPage::Maintenance { at: line_of(page) };
+            }
+            MenuPage::Stats { top } => m.page = MenuPage::Stats { top: scroll_rows(top, key, ctx.about_last) },
+            MenuPage::Credits { top } => m.page = MenuPage::Credits { top: scroll_rows(top, key, ctx.about_last) },
             page @ (MenuPage::Bootsel { .. } | MenuPage::FactoryReset { .. }) => {
                 if goes_back(key) {
                     m.page = MenuPage::Maintenance { at: line_of(page) };
@@ -210,8 +244,7 @@ impl Layer {
             | MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
-            | MenuPage::ControllerTest
-            | MenuPage::About { .. } => {}
+            | MenuPage::ControllerTest => {}
         }
         Outcome::default()
     }

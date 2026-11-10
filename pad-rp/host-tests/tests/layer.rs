@@ -512,9 +512,11 @@ fn the_idle_close() {
     let mut l = Layer::new();
     l.open(Open::Menu, 0);
     // Up once: Maintenance, the last entry (2026-11-05); its submenu
-    // opens on BOOTSEL.
+    // opens on Stats (2026-11-10), BOOTSEL is two lines down.
     press(&mut l, &mut cfg, keys::UP);
     press(&mut l, &mut cfg, OK);
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, keys::DOWN);
     press(&mut l, &mut cfg, OK);
     press(&mut l, &mut cfg, OK);
     assert!(l.holding());

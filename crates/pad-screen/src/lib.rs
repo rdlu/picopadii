@@ -73,7 +73,7 @@ pub use game::{GameData, GameFrame, GameIcon, GameLayout, GameScreen, render_gam
 pub use history::{History, Presses, Timing};
 pub use host::{HostKind, HostMark, Live, PadButton, PadShape, RelayView, draw_live};
 pub use keys::KeyState;
-pub use menu::about::{About, AboutShown, Credit, draw_about_page};
+pub use menu::about::{AboutPage, AboutShown, Credit, Credits, Stats, draw_about_page};
 pub use menu::controller::{InfoRow, draw_info_page, draw_test_page};
 pub use menu::{
     Item, Level, Part, Row, ValueRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list, draw_theme_page,

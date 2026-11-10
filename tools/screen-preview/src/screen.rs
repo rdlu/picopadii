@@ -396,7 +396,6 @@ fn menu_items(theme: Theme, layers: bool, controller: bool) -> Vec<Item<'static>
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
-        Item { icon: &pad_screen::icons::INFO, label: "About", value: "" },
         Item { icon: &pad_screen::icons::WRENCH, label: "Maintenance", value: "" },
     ]);
     items
@@ -639,7 +638,7 @@ pub fn draw_menu_input<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D:
     Ok(())
 }
 
-/// The modes of the About page's font (as the firmware's `ABOUT_MODES`):
+/// The modes of the Stats page's font (as the firmware's `ABOUT_MODES`):
 /// the menu order, then learn mode.
 const ABOUT_MODES: [&str; InputMode::MENU_ORDER.len() + 1] = {
     let mut out = [InputMode::Learn.name(); InputMode::MENU_ORDER.len() + 1];
@@ -651,10 +650,10 @@ const ABOUT_MODES: [&str; InputMode::MENU_ORDER.len() + 1] = {
     out
 };
 
-/// The About page (owner, 2026-11-03) with the firmware's libraries and
-/// thanks, and the values of a pad: a default name, Xbox, 1 h 2 min up.
-pub fn about_page() -> pad_screen::About<'static> {
-    pad_screen::About {
+/// The Stats page (owner, 2026-11-10; the About page's top before) with
+/// the values of a pad: a default name, Xbox, 1 h 2 min up.
+pub fn stats_page() -> pad_screen::AboutPage<'static> {
+    pad_screen::AboutPage::Stats(&pad_screen::Stats {
         firmware: "picopadii",
         version: "2026.44.0",
         build: "ff88db4a1b2c+",
@@ -677,28 +676,47 @@ pub fn about_page() -> pad_screen::About<'static> {
         reset: "1",
         config: "1/0",
         init: "0",
-        code: &crate::about::CODE,
-        thanks: &crate::about::THANKS,
-    }
+    })
 }
 
-/// The About page from the row of heading `group` (0 the top, 2 Now, 3
-/// Fonts, 4 Code, 5 Thanks: the last window).
-pub fn draw_menu_about<D: Canvas>(target: &mut D, theme: Theme, group: usize) -> Result<(), D::Error> {
+/// The Credits page (owner, 2026-11-10; the About page's end before)
+/// with the firmware's libraries and thanks.
+pub fn credits_page() -> pad_screen::AboutPage<'static> {
+    pad_screen::AboutPage::Credits(&pad_screen::Credits { code: &crate::about::CODE, thanks: &crate::about::THANKS })
+}
+
+/// The Stats page from the row of heading `group` (0 Firmware, the top;
+/// 1 Device; 2 Now); past the last heading, the last window.
+pub fn draw_menu_stats<D: Canvas>(target: &mut D, theme: Theme, group: usize) -> Result<(), D::Error> {
+    draw_about(target, theme, &stats_page(), "Stats", group)
+}
+
+/// The Credits page from the row of heading `group` (0 Fonts, the top;
+/// 1 Code; 2 Thanks); past the last heading, the last window.
+pub fn draw_menu_credits<D: Canvas>(target: &mut D, theme: Theme, group: usize) -> Result<(), D::Error> {
+    draw_about(target, theme, &credits_page(), "Credits", group)
+}
+
+fn draw_about<D: Canvas>(
+    target: &mut D,
+    theme: Theme,
+    page: &pad_screen::AboutPage,
+    name: &'static str,
+    group: usize,
+) -> Result<(), D::Error> {
     use pad_screen::menu::about::{about_layout, for_each_row};
-    let page = about_page();
-    let font = about_layout(&theme, &page).font;
+    let font = about_layout(&theme, page).font;
     let mut headings = Vec::new();
     let mut n = 0;
-    for_each_row(font, &page, |r| {
+    for_each_row(font, page, |r| {
         if r.heading {
             headings.push(n);
         }
         n += 1;
     });
-    let top = headings.get(group).copied().unwrap_or(0);
-    let shown = pad_screen::draw_about_page(target, &theme, title(&pad_screen::icons::INFO_BAR, "About"), &page, top)?;
-    assert!(shown.fits, "{}: the About page does not fit", theme.id);
+    let top = headings.get(group).copied().unwrap_or(usize::MAX);
+    let shown = pad_screen::draw_about_page(target, &theme, title(&pad_screen::icons::INFO_BAR, name), page, top)?;
+    assert!(shown.fits, "{}: the {name} page does not fit", theme.id);
     Ok(())
 }
 
@@ -723,9 +741,12 @@ pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> 
 }
 
 /// The Maintenance submenu (owner, 2026-11-05), `cursor` on its line
-/// (0 BOOTSEL, 1 Factory reset): pad-rp's `menu::MAINTENANCE`.
+/// (0 Stats, 1 Credits, 2 BOOTSEL, 3 Factory reset; owner, 2026-11-10):
+/// pad-rp's `menu::MAINTENANCE`.
 pub fn draw_menu_maintenance<D: Canvas>(target: &mut D, theme: Theme, cursor: usize) -> Result<(), D::Error> {
     let items = [
+        Item { icon: &pad_screen::icons::INFO, label: "Stats", value: "" },
+        Item { icon: &pad_screen::icons::INFO, label: "Credits", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
         Item { icon: &pad_screen::icons::WARN, label: "Factory reset", value: "" },
     ];

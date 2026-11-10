@@ -4,7 +4,8 @@ weight: 5
 ---
 
 The work of other people that picopadii is built on. The pad shows the
-short form of this page on its About page (the menu's last entry,
+short form of this page on its Credits page (in the menu's
+Maintenance list,
 [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks)):
 the fonts, the main libraries and the thanks. This page also lists
 every crate that the firmware links.
@@ -12,7 +13,7 @@ every crate that the firmware links.
 `tools/credits.py` makes the tables between the `credits:` marks
 (`mise run credits`). `mise run check:changed` runs `tools/credits.py
 --check` when the firmware changes: the check fails when a table is not
-current, or when a library of the About page has a different version or
+current, or when a library of the Credits page has a different version or
 licence in `cargo metadata`. Do not edit the tables by hand.
 
 ## Special thanks
@@ -37,7 +38,7 @@ code.
 The fonts of the screen themes. Each font file in
 `crates/pad-screen/src/fonts/` is under its own licence; the full texts
 are in `crates/pad-screen/fonts-licences/`, and `THIRD-PARTY-NOTICES.md`
-has a summary. CC-BY and CC-BY-SA ask for credit: the About page and
+has a summary. CC-BY and CC-BY-SA ask for credit: the Credits page and
 this page give it.
 
 <!-- credits:fonts -->
@@ -61,7 +62,7 @@ this page give it.
 
 ## Main libraries
 
-The libraries that the About page names (`pad-rp/src/about.rs`). The
+The libraries that the Credits page names (`pad-rp/src/about.rs`). The
 embassy crates are the base of the firmware. The firmware builds a
 patched copy of embassy-rp (`pad-rp/vendor/embassy-rp`, one fix in the
 USB control pipe; [decisions](decisions.md), 2026-11-02).

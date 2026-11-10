@@ -861,7 +861,7 @@ The firmware: core 0's storage task puts the use into a static after
 each request, before the waiter wakes (`storage::usage`). Core 1's
 config service takes it after each channel request, the boot, a save
 and a revert, and `Status` sends it as field 18 (control channel
-§8.10). The About page shows `used/capacity` in KB (`Storage
+§8.10). The menu's Stats page shows `used/capacity` in KB (`Storage
 31.2/56 KB`; `?` when the store does not know every key).
 
 ### 7.3 Import from GP2040-CE
@@ -991,15 +991,19 @@ says "Factory reset / failed" and the pad runs on with its RAM config.
 
 **Maintenance** (owner, 2026-11-05: "factory reset should not be so
 easy to access. Can we put bootsel and factory reset under another
-menu?"). The list's last entry, after About, opens a submenu, the
-Maintenance list: BOOTSEL, then Factory reset (`menu::MAINTENANCE`,
-`pad-rp/src/menu/maintenance.rs`). The list opens on BOOTSEL. Up/Down
-move, Start, A or Right opens an entry, a back key goes back one level:
-an entry's page → the Maintenance list (on that entry) → the list (on
+menu?"). The list's last entry, after Save, opens a submenu, the
+Maintenance list: Stats, Credits, BOOTSEL, then Factory reset
+(`menu::MAINTENANCE`, `pad-rp/src/menu/maintenance.rs`). Stats and
+Credits are the read-only pages of the About entry, which was on the
+list before (owner, 2026-11-10: "can we move this about to the
+maintenance submenu and split into the stats and the credits?"; screen
+§6.8.3). The list opens on Stats. Up/Down move (around the ends),
+Start, A or Right opens an entry, a back key goes back one level: an
+entry's page → the Maintenance list (on that entry) → the list (on
 Maintenance). L1/R1 do nothing on these pages, and the list's L1/R1
 groups skip Maintenance. So the factory reset page is at least four
-key presses from the list (Up, Start, Down, Start), then the 5 s hold.
-Each entry keeps its own hold.
+key presses from the list (Up, Start, Up, Start), then the 5 s hold.
+BOOTSEL and Factory reset keep their own holds.
 
 *Quick functions* (the large keys; global; gamepadii can change them;
 the defaults come from the model data). Decided 2026-10-25. They show

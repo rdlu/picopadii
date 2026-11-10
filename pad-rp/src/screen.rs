@@ -40,9 +40,9 @@
 //! page in the list's style (owner, round 8): the Theme page's three
 //! rows, drawn in the chosen theme with the chosen bar and sidebar
 //! (round 11); the default mode list; the LEDs page (the lights show its
-//! brightness); the BOOTSEL hold; the About page (owner, 2026-11-03:
-//! [`crate::about`] and the values read here, each frame, so the uptime
-//! moves).
+//! brightness); the BOOTSEL hold; the Stats and Credits pages (owner,
+//! 2026-11-03; split 2026-11-10: [`crate::about`] and the values read
+//! here, each frame, so the uptime moves).
 //!
 //! Zen off (round 13) turns the panel off with its display-off command
 //! and sends no frames; the next lit frame goes out first, then
@@ -96,8 +96,8 @@ use pad_screen::icons::{
     SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
 };
 use pad_screen::{
-    FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, StrBuf, Theme, Title, ValueRow,
-    View, WhichKey, key_mask, themes,
+    AboutPage, Credits, FrameBuffer, History, Item, Led, Level, MainScreen, Names, Part, Row, SidebarStyle, Stats,
+    StrBuf, Theme, Title, ValueRow, View, WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -133,10 +133,10 @@ const MAX_ERRORS: u32 = 20;
 const _: () =
     assert!(oled_flush::WIDTH == pad_screen::WIDTH as usize && oled_flush::PAGES * 8 == pad_screen::HEIGHT as usize);
 
-/// The chip of this build, for the About page.
+/// The chip of this build, for the Stats page.
 const CHIP_NAME: &str = if cfg!(feature = "rp235x") { "RP2350" } else { "RP2040" };
 
-/// Every mode name the About page can show (the menu's modes and learn
+/// Every mode name the Stats page can show (the menu's modes and learn
 /// mode): its font fits them all, so it does not change with the mode.
 const ABOUT_MODES: [&str; menu::MODES.len() + 1] = {
     let mut out = [menu::mode_label(Mode::Learn); menu::MODES.len() + 1];
@@ -676,7 +676,7 @@ impl Main {
                 Entry::Save => (&SAVE, ""),
                 Entry::FactoryReset => (&WARN, ""),
                 Entry::Bootsel => (&CHIP, ""),
-                Entry::About => (&INFO, ""),
+                Entry::Stats | Entry::Credits => (&INFO, ""),
                 Entry::Maintenance => (&WRENCH, ""),
             };
             Item { icon, label: e.label(), value }
@@ -687,7 +687,8 @@ impl Main {
                 let (cursor, top) = (usize::from(lv.menu.cursor), usize::from(lv.menu.top));
                 pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
             }
-            // The submenu (owner, 2026-11-05): two lines, no scroll.
+            // The submenu (owner, 2026-11-05; 2026-11-10: Stats and
+            // Credits first): four lines, no scroll.
             MenuPage::Maintenance { at } => {
                 let items = menu::MAINTENANCE.map(item);
                 let title = title(&WRENCH_BAR, "Maintenance");
@@ -885,16 +886,19 @@ impl Main {
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
             | MenuPage::ControllerTest => controller::draw_page(fb, theme, lv.menu.page, host, unsaved),
-            MenuPage::About { top } => Self::draw_about(fb, theme, title(&INFO_BAR, "About"), lv, self.mode, top),
+            MenuPage::Stats { top } => Self::draw_stats(fb, theme, title(&INFO_BAR, "Stats"), lv, self.mode, top),
+            MenuPage::Credits { top } => {
+                let page = AboutPage::Credits(&Credits { code: &about::CODE, thanks: &about::THANKS });
+                Self::draw_about(fb, theme, title(&INFO_BAR, "Credits"), &page, top)
+            }
         };
         // pad-screen's tests check that every page fits in every theme.
         let _ = ok;
     }
 
-    /// The About page (owner, 2026-11-03), from row `top`. It tells the
-    /// config service how far the rows go ([`config_service::ABOUT_LAST`]):
-    /// only the screen knows the font, so only it can count the rows.
-    fn draw_about(
+    /// The Stats page (owner, 2026-11-03 as the About page's top; split
+    /// 2026-11-10), from row `top`, with the values now.
+    fn draw_stats(
         fb: &mut FrameBuffer,
         theme: &Theme,
         title: Title,
@@ -915,7 +919,7 @@ impl Main {
         let reset = about::count_text(w.resets);
         let config = about::pair_text(w.configs, w.deconfigs);
         let init = about::count_text(w.inits);
-        let page = pad_screen::About {
+        let stats = Stats {
             firmware: "picopadii",
             version: env!("CARGO_PKG_VERSION"),
             build: build_info::BUILD_ID,
@@ -936,10 +940,21 @@ impl Main {
             reset: &reset,
             config: &config,
             init: &init,
-            code: &about::CODE,
-            thanks: &about::THANKS,
         };
-        let shown = pad_screen::draw_about_page(fb, theme, title, &page, usize::from(top))?;
+        Self::draw_about(fb, theme, title, &AboutPage::Stats(&stats), top)
+    }
+
+    /// The Stats or the Credits page, from row `top`. It tells the config
+    /// service how far the rows go ([`config_service::ABOUT_LAST`]): only
+    /// the screen knows the font, so only it can count the rows.
+    fn draw_about(
+        fb: &mut FrameBuffer,
+        theme: &Theme,
+        title: Title,
+        page: &AboutPage,
+        top: u8,
+    ) -> Result<bool, core::convert::Infallible> {
+        let shown = pad_screen::draw_about_page(fb, theme, title, page, usize::from(top))?;
         let last = u8::try_from(shown.last_top).unwrap_or(u8::MAX);
         config_service::ABOUT_LAST.store(last, Ordering::Relaxed);
         Ok(shown.fits)

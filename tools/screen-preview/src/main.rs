@@ -22,9 +22,11 @@
 //! Fn key, with the layers: it scrolls), `overview-menu-theme.png`
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
-//! `overview-menu-about.png` (2026-11-03: the About page of each theme
-//! at the top, Device (with the storage row since 2026-11-10), Now,
-//! Fonts, Code and the end), `overview-crash.png`
+//! `overview-menu-stats.png` and `overview-menu-credits.png`
+//! (2026-11-10: the Stats page of each theme at the top, Device with the
+//! storage row, Now and the end; the Credits page at the top with the
+//! fonts, Code and the end; one About page before, 2026-11-03),
+//! `overview-crash.png`
 //! (2026-11-04: the crash page at boot of each theme, a stall and a hard
 //! fault),
 //! `overview-turbo-zen.png` (round 12: the main screen with turbo marks
@@ -51,7 +53,7 @@
 //! banner), `overview-relay.png` (the relay screen) and
 //! `overview-controller.png` (the menu's Controller pages).
 
-// The firmware's About data: its libraries and thanks.
+// The firmware's Credits data: its libraries and thanks.
 #[path = "../../../pad-rp/src/about.rs"]
 #[allow(dead_code, reason = "the preview shows the lists, not the uptime or the UID")]
 mod about;
@@ -353,23 +355,30 @@ fn run() -> Result<Vec<PathBuf>, String> {
     // theme's own bar and with the other one; the list of a model with
     // no Fn key.
     let (mut menu, mut menu_pages, mut menu_s13, mut menu_theme) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    // The About page (owner, 2026-11-03) of each theme: the top, each
+    // The Stats and Credits pages of the Maintenance submenu (owner,
+    // 2026-11-10; one About page before) of each theme: the top, each
     // group, the end.
-    let mut menu_about = Vec::new();
+    let (mut menu_stats, mut menu_credits) = (Vec::new(), Vec::new());
     for theme in themes::THEMES.iter() {
         let theme = **theme;
         for (name, group, label) in [
-            ("about", 0, format!("{}: About, the top", theme.id)),
-            // The Device group with the storage row (2026-11-10).
-            ("about-device", 1, "About: Device, Storage".to_string()),
-            ("about-now", 2, "About: Now".to_string()),
-            ("about-fonts", 3, "About: Fonts".to_string()),
-            ("about-code", 4, "About: Code".to_string()),
-            ("about-end", 5, "About: the end, Thanks".to_string()),
+            ("stats", 0, format!("{}: Stats, the top", theme.id)),
+            ("stats-device", 1, "Stats: Device, Storage".to_string()),
+            ("stats-now", 2, "Stats: Now".to_string()),
+            ("stats-end", 3, "Stats: the end".to_string()),
         ] {
-            let m = render(|m| screen::draw_menu_about(m, theme, group).unwrap());
+            let m = render(|m| screen::draw_menu_stats(m, theme, group).unwrap());
             let big = save_pair(&out, &format!("{}-menu-{name}", theme.id), &m)?;
-            menu_about.push((label, big));
+            menu_stats.push((label, big));
+        }
+        for (name, group, label) in [
+            ("credits", 0, format!("{}: Credits, Fonts", theme.id)),
+            ("credits-code", 1, "Credits: Code".to_string()),
+            ("credits-end", 3, "Credits: the end, Thanks".to_string()),
+        ] {
+            let m = render(|m| screen::draw_menu_credits(m, theme, group).unwrap());
+            let big = save_pair(&out, &format!("{}-menu-{name}", theme.id), &m)?;
+            menu_credits.push((label, big));
         }
     }
     // The crash page at boot (2026-11-04) of each theme: a stall, and a
@@ -484,7 +493,12 @@ fn run() -> Result<Vec<PathBuf>, String> {
                     render(|m| screen::draw_menu_factory_reset(m, theme).unwrap()),
                     "Factory reset, Start held 2.5 s".into(),
                 ),
-                ("menu-about", render(|m| screen::draw_menu_about(m, theme, 0).unwrap()), "About: the top".into()),
+                ("menu-stats", render(|m| screen::draw_menu_stats(m, theme, 0).unwrap()), "Stats: the top".into()),
+                (
+                    "menu-credits",
+                    render(|m| screen::draw_menu_credits(m, theme, 0).unwrap()),
+                    "Credits: the top".into(),
+                ),
             ] {
                 let big = save_pair(&out, &format!("{}-{name}{suffix}", theme.id), &m)?;
                 tiles.push((label, big));
@@ -535,7 +549,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let other = Theme { inverted_bar: !theme.inverted_bar, ..theme };
         for (name, t, cursor, top, label) in [
             ("menu-s13", theme, 0, 0, format!("{}: menu with no Fn key", theme.id)),
-            ("menu-s13-scrolled", theme, 14, 10, "scrolled to the end".into()),
+            ("menu-s13-scrolled", theme, 13, 9, "scrolled to the end".into()),
             ("menu-s13-otherbar", other, 3, 0, "the other bar".into()),
         ] {
             let m = render(|m| screen::draw_menu(m, t, cursor, top, false, true).unwrap());
@@ -618,7 +632,8 @@ fn run() -> Result<Vec<PathBuf>, String> {
         (menu_pages, "overview-menu-pages.png"),
         (menu_s13, "overview-menu-s13.png"),
         (menu_theme, "overview-menu-theme.png"),
-        (menu_about, "overview-menu-about.png"),
+        (menu_stats, "overview-menu-stats.png"),
+        (menu_credits, "overview-menu-credits.png"),
         (crash, "overview-crash.png"),
         (turbo_zen, "overview-turbo-zen.png"),
     ] {

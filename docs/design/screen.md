@@ -331,8 +331,9 @@ part G is gone):
   bolt (Turbo), the sun (LEDs), the rumble sign (Rumble, 2026-10-29),
   the moon (Zen, round 15), the display (Theme), the warning sign
   (Factory reset, 2026-11-05: `WARN`, `WARN_BAR`), the chip (BOOTSEL),
-  the information sign (About, 2026-11-03: a solid circle with an "i"
-  cut out, 7 × 7 and 5 × 5; `INFO`, `INFO_BAR`), the wrench
+  the information sign (Stats and Credits; 2026-11-03 for the About
+  page: a solid circle with an "i" cut out, 7 × 7 and 5 × 5; `INFO`,
+  `INFO_BAR`), the wrench
   (Maintenance, 2026-11-05: an open jaw on a handle down to the left,
   drawn by hand, 6 × 7 and 5 × 5; `WRENCH`, `WRENCH_BAR`).
 - *The list*: one line per entry: the icon, the label, and the value at
@@ -346,8 +347,8 @@ part G is gone):
   where that and a blank row under the bar both fit: no theme has the
   room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
   Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
-  Default mode, Save, About (2026-11-03), Maintenance (2026-11-05);
-  fifteen entries with
+  Default mode, Save, Maintenance (2026-11-05; About before it from
+  2026-11-03 to 2026-11-10); fourteen entries with
   the quick settings and user layer first on a model with no Fn key)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
@@ -356,8 +357,7 @@ part G is gone):
   usual sign of a device that vibrates; value the style's kind, `Blink
   off`), a crescent moon
   (after Cozette U+F186; Zen, value the state now), the display, a
-  floppy disk (Save), the information sign (About), the wrench
-  (Maintenance).
+  floppy disk (Save), the wrench (Maintenance).
 - *Profiles* (round 9): sixteen lines `P3 Tekken`, an empty slot `P5`
   tagged `empty`, a check on the active one; it scrolls, five lines at
   a time (round 14). SOCD's five modes now show without scrolling.
@@ -443,9 +443,12 @@ part G is gone):
   speed as under a rumble of 75 %.
 - *Maintenance* (owner, 2026-11-05; pad-screen's
   `draw_titled_menu_list`): the list's lines under the wrench and the
-  title "Maintenance": BOOTSEL (the chip) and Factory reset (the
-  warning sign). Two lines, no scroll; the font as the list's, from
-  its labels. A test draws it in every theme, both bars, each cursor.
+  title "Maintenance": Stats and Credits (the information sign; owner,
+  2026-11-10), BOOTSEL (the chip) and Factory reset (the warning sign).
+  It opens on Stats. Up on Stats goes around to Factory reset; the 5 s
+  hold still protects the reset. Four lines, no scroll; the font as the
+  list's, from its labels. A test draws it in every theme, both bars,
+  each cursor.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
 - *Factory reset* (owner, 2026-11-05; pad-screen's
@@ -456,22 +459,31 @@ part G is gone):
   same bar as BOOTSEL, and "Hold Start 5 s · Back". The lines are in
   the small font where they fit, else in Tiny8 (DOS, Commodore and the
   other 8 px fonts), in one font for the three.
-- *About* (owner, 2026-11-03: "a new info page on the main menu will be
-  useful. it's like the About on several apps, with version and other
-  minimal information about the firmware and the device"; pad-screen's
-  `menu/about.rs`, pad-rp's `about.rs`): after Save, before
-  Maintenance (2026-11-05), on both lists. A read-only page of short rows that scrolls, in groups,
-  each under a heading with a rule after it:
+- *Stats* and *Credits* (owner, 2026-11-10: "can we move this about to
+  the maintenance submenu and split into the stats and the credits?";
+  before, one About page on the main list, owner, 2026-11-03: "a new
+  info page on the main menu will be useful. it's like the About on
+  several apps, with version and other minimal information about the
+  firmware and the device"; pad-screen's `menu/about.rs`, pad-rp's
+  `about.rs`): the first two lines of the Maintenance submenu. Each is
+  a read-only page of short rows that scrolls, in groups, each under a
+  heading with a rule after it. Its title bar has the information sign
+  and "Stats" or "Credits".
+
+  The Stats page (`AboutPage::Stats`):
   - *Firmware*: `picopadii` and the version (`CARGO_PKG_VERSION`), the
     build ID (`PAD_BUILD_ID`, `+` for a tree with changes).
   - *Device*: the name (the effective name: Hello's `name`, the
     splash's), the model, the chip (RP2040 or RP2350, from the build's
     feature), `UID` (the board's unique ID, 16 lower-case hex digits, as
-    `padctl hello` prints `uid`).
+    `padctl hello` prints `uid`), `Storage` (the storage use,
+    `31.2/56 KB`, 2026-11-10).
   - *Now*: the mode, `Host` `USB` or `no USB` (as the main screen), the
     channel's version (`2.0`, pad-proto's `MAJOR.MINOR`), the uptime
-    (`h:mm:ss`, to `9999:59:59`). The page is drawn each frame, so the
-    uptime moves.
+    (`h:mm:ss`, to `9999:59:59`), the wake rows (§5). The page is drawn
+    each frame, so the uptime moves.
+
+  The Credits page (`AboutPage::Credits`):
   - *Fonts*: each font of the build (`fonts::shipped`), its credit, then
     its licence (an SPDX ID), indented. CC-BY and CC-BY-SA ask for
     credit; the pad gives it here.
@@ -483,35 +495,41 @@ part G is gone):
     --check` each licence against `cargo metadata`.
   - *Thanks*: `GP2040-CE, the inspiration` (owner, 2026-11-03).
 
+  The planned "Fun" unlock (M7, the roadmap) takes the Konami code on
+  the Credits page.
+
   A row is `label … value`, the value at the right, where both fit;
   else the value wraps on the rows under its label, indented. Free text
   wraps at a space, else after `-`, `/` or `,`, else at the last
-  character that fits: no text is cut. One list of rows, not sub-pages:
-  the groups differ much in length (Now has 4 rows, Fonts many more),
-  and one list keeps the keys of the other list pages. A page with no
-  cursor: the frame would only cover a row of text.
+  character that fits: no text is cut. A page with no cursor: the frame
+  would only cover a row of text.
 
-  The font (N15): the theme's small font, else Tiny8, the first in which
-  every heading and each value that changes while the page shows fits on
-  its row at its widest: every mode name, `no USB`, the longest uptime.
-  The build ID, the name, the UID and the credits do not change while
-  the page shows; they wrap where they do not fit, so they never decide
-  the font. DOS and Commodore use Tiny8 (`Mode` with `Switch 2 Pro` and
-  `Uptime` with `9999:59:59` do not fit their 8 px fonts); the other
-  themes keep their small font. The rows are the font's ink apart, with
+  The font (N15), for each page alone: the theme's small font, else
+  Tiny8, the first in which every heading of the page and each value of
+  the page that changes while it shows fits on its row at its widest.
+  On the Stats page those are every mode name, `no USB`, the longest
+  uptime, the storage use and the wake counts. The build ID, the name,
+  the UID and the credits do not change while the page shows; they
+  wrap where they do not fit, so they never decide the font. On the
+  Stats page DOS and Commodore use Tiny8 (`Mode` with `Switch 2 Pro`
+  and `Uptime` with `9999:59:59` do not fit their 8 px fonts); the
+  other themes keep their small font. The Credits page has only its
+  headings to fit: every theme keeps its small font there, DOS and
+  Commodore too (2026-11-10). The rows are the font's ink apart, with
   one blank row (two in Tiny8): 4 to 7 rows show. The text ends before
   the scroll mark, which always shows.
 
   Keys: Up/Down a row (with the auto-repeat), L2/R2 five rows; both stop
-  at the ends. Back goes back to the list on About, Home exits; L1/R1 go
-  to the next page as on the other pages. Start, A, Left, Right and
-  Capture do nothing. No key changes a setting or writes the flash. Only
-  the screen knows the font, so only it can count the rows: each time
-  it draws the page it stores the last first row
-  (`config_service::ABOUT_LAST`, a byte), and the menu stops there
-  (`Ctx::about_last`). The idle close (10 s with no key) does not close
-  About (owner, 2026-11-03: "keep About open until Back"): the credits
-  take longer to read. Back to the list, the idle close counts again.
+  at the ends. Back goes back to the submenu, the cursor on the page's
+  line; Home exits. L1/R1 do nothing, as on the other pages of the
+  submenu. Start, A, Left, Right and Capture do nothing. No key changes
+  a setting or writes the flash. Only the screen knows the font, so
+  only it can count the rows: each time it draws a page it stores the
+  page's last first row (`config_service::ABOUT_LAST`, a byte), and the
+  menu stops there (`Ctx::about_last`). The idle close (10 s with no
+  key) does not close these pages (owner, 2026-11-03: "keep About open
+  until Back"): the credits take longer to read. Back to the submenu,
+  the idle close counts again.
 
 The other pages keep their rows (Theme 3, LEDs 3, Rumble 3, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the
@@ -601,16 +619,23 @@ screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
   list). The cursor and the window move by that many and stop at the ends (ES-DE's `IList::scroll`
   stops there too when it moves more than one line). No repeat.
 
-Tests of the About page: pad-screen's `menu/about_tests.rs` (every
-theme, both bars: every row fits, no ink at the right edge in every
-window, the font and the row count the same for every mode, USB state
-and uptime, the font the same for every name and build ID, DOS and
-Commodore in Tiny8, every word of every credit on a row in order, the
-last window ends at the last row, at most 255 windows) and
-`pad-rp/host-tests/tests/menu_about.rs` (About the last entry on both
-models, the scroll and its ends, no config change and no unsaved mark,
-a window past the end comes back, the repeat stops at the end, the
+Tests of the Stats and Credits pages: pad-screen's
+`menu/about_tests.rs` (every theme, both bars: every row of each page
+fits, no ink at the right edge in every window, each page's groups,
+the Stats page's font and row count the same for every mode, USB
+state, uptime and wake count, the font the same for every name and
+build ID, DOS and Commodore in Tiny8 on the Stats page only, every
+word of every credit on a row of the Credits page in order, the last
+window ends at the last row, at most 255 windows) and
+`pad-rp/host-tests/tests/menu_about.rs` (no About entry on the list
+of both models, Stats and Credits the first lines of the submenu, the
+scroll and its ends on each page, Back to the submenu on the page's
+line, Home exits, no config change and no unsaved mark, a window past
+the end comes back, the repeat stops at the end, no idle close, the
 uptime and UID texts, the libraries against `Cargo.lock`).
+`menu_reset.rs` checks the submenu's order, that it opens on Stats,
+the cursor after Back from each page, and that no two key presses
+from the list reach the reset.
 
 Tests: `pad-rp/host-tests/tests/menu_rumble.rs` (the Rumble page: the
 rows, keep and drop, one profile edit, the effect and colour lists, an
@@ -646,10 +671,12 @@ and inverted.
 The Device group's `Storage` row (2026-11-10) shows the settings
 map's use, `31.2/56 KB` (configuration §7.2.2). A save can change it
 while the page shows, so the font fits its widest value, `99.9/99 KB`.
-It changes the font of no theme: DOS and Commodore use Tiny8 here
-already.
+It changes the font of no theme: DOS and Commodore use Tiny8 on the
+Stats page already.
 
-![The About page in each theme (2026-11-03): the top, Device with the storage row (2026-11-10), Now, Fonts, Code, the end with the thanks](screen-images/overview-menu-about.png)
+![The Stats page in each theme (2026-11-10): the top, Device with the storage row, Now, the end](screen-images/overview-menu-stats.png)
+
+![The Credits page in each theme (2026-11-10): the top with the fonts, Code, the end with the thanks](screen-images/overview-menu-credits.png)
 
 **Status marks** (owner, 2026-10-26). *Unsaved*: a floppy disk after
 the profile name in the bar (in the bar's colour, so it inverts with
