@@ -140,6 +140,11 @@ fn ram() {
         ("LedPreset", size_of::<LedPreset>()),
         ("LedPresetRecord", size_of::<LedPresetRecord>()),
         ("Section", size_of::<Section>()),
+        ("MacrosRecord", size_of::<MacrosRecord>()),
+        ("LabelsRecord", size_of::<LabelsRecord>()),
+        ("ScreenRecord", size_of::<ScreenRecord>()),
+        ("ModelRecord", size_of::<ModelRecord>()),
+        ("ProfileMetaRecord", size_of::<ProfileMetaRecord>()),
         ("pad_core::PinMap", size_of::<pad_core::PinMap>()),
     ];
     for (name, n) in sizes {

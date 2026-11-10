@@ -337,30 +337,59 @@ fn decode_macro(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decod
     rec.entries.push(Some(e)).map_err(|_| decode::Error::message("more than 16 macros"))
 }
 
+/// Reads one record into `rec`. It clears `rec` first, and makes no copy
+/// of the record.
+fn decode_into(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decode::Error> {
+    rec.schema = None;
+    rec.entries.clear();
+    rec.steps.clear();
+    let mut seen_list = false;
+    for _ in 0..definite(d.map()?)? {
+        match d.u64()? {
+            0 => rec.schema = Some(d.u16()?),
+            1 if !seen_list => {
+                seen_list = true;
+                for _ in 0..definite(d.array()?)? {
+                    if d.datatype()? == Type::Null {
+                        d.null()?;
+                        rec.entries.push(None).map_err(|_| decode::Error::message("more than 16 macros"))?;
+                    } else {
+                        decode_macro(d, rec)?;
+                    }
+                }
+            }
+            1 => return Err(decode::Error::message("two macro lists")),
+            _ => d.skip()?,
+        }
+    }
+    Ok(())
+}
+
 impl<'b, C> Decode<'b, C> for MacrosRecord {
     fn decode(d: &mut Decoder<'b>, _: &mut C) -> Result<Self, decode::Error> {
         let mut rec = Self { schema: None, entries: heapless::Vec::new(), steps: heapless::Vec::new() };
-        let mut seen_list = false;
-        for _ in 0..definite(d.map()?)? {
-            match d.u64()? {
-                0 => rec.schema = Some(d.u16()?),
-                1 if !seen_list => {
-                    seen_list = true;
-                    for _ in 0..definite(d.array()?)? {
-                        if d.datatype()? == Type::Null {
-                            d.null()?;
-                            rec.entries.push(None).map_err(|_| decode::Error::message("more than 16 macros"))?;
-                        } else {
-                            decode_macro(d, &mut rec)?;
-                        }
-                    }
-                }
-                1 => return Err(decode::Error::message("two macro lists")),
-                _ => d.skip()?,
-            }
-        }
+        decode_into(d, &mut rec)?;
         Ok(rec)
     }
+}
+
+/// Decodes all of `bytes` into `rec`, with the checks of
+/// [`decode_section`], but in place. The record is about 1.6 KB: on a
+/// small stack, decode it into a record that lives in a static. Do not
+/// return it by value (design §10.9.1). After an error, `rec` holds a
+/// part of the bytes.
+///
+/// [`decode_section`]: crate::decode_section
+pub fn decode_macros_into(bytes: &[u8], rec: &mut MacrosRecord) -> Result<(), CodecError> {
+    if bytes.len() > MAX_MACROS_LEN {
+        return Err(CodecError::TooLarge);
+    }
+    let mut d = Decoder::new(bytes);
+    decode_into(&mut d, rec).map_err(CodecError::Decode)?;
+    if d.position() != bytes.len() {
+        return Err(CodecError::TrailingBytes);
+    }
+    Ok(())
 }
 
 /// The bytes of `rec` as the pad keeps them: the canonical encoding,
@@ -463,6 +492,34 @@ mod tests {
         // Two step lists in one macro: {1: [{0: [], 0: []}]}
         let b = [0xA1, 0x01, 0x81, 0xA2, 0x00, 0x80, 0x00, 0x80];
         assert!(decode_section::<MacrosRecord>(&b).is_err());
+    }
+
+    /// The decode in place gives the record of `decode_section`, with
+    /// nothing of the record that was there before, and the same errors.
+    #[test]
+    fn decode_into_is_decode_section_in_place() {
+        let mut old = MacrosRecord::new();
+        for _ in 0..MAX_MACROS {
+            old.push(Some(Macro::once(&[step(2, 0, 9, 0); 8]))).unwrap();
+        }
+        // {0: 1, 1: [{0: [[1, 0, 5]], 9: "x"}], 7: 0}
+        let b = [0xA3, 0x00, 0x01, 0x01, 0x81, 0xA2, 0x00, 0x81, 0x83, 0x01, 0x00, 0x05, 0x09, 0x61, b'x', 0x07, 0x00];
+        let mut r = old.clone();
+        decode_macros_into(&b, &mut r).unwrap();
+        assert_eq!(r, decode_section::<MacrosRecord>(&b).unwrap());
+        assert_eq!((r.len(), r.step_count()), (1, 1));
+        // A record with no schema field has none after the decode.
+        let mut r = old.clone();
+        decode_macros_into(&[0xA0], &mut r).unwrap();
+        assert_eq!(r, decode_section::<MacrosRecord>(&[0xA0]).unwrap());
+        assert_eq!(r.schema, None);
+        // The errors: bytes after the record, too many bytes, a bad shape.
+        let mut tail = b.to_vec();
+        tail.push(0x00);
+        assert!(matches!(decode_macros_into(&tail, &mut r), Err(CodecError::TrailingBytes)));
+        let long = std::vec![0u8; MAX_MACROS_LEN + 1];
+        assert!(matches!(decode_macros_into(&long, &mut r), Err(CodecError::TooLarge)));
+        assert!(matches!(decode_macros_into(&[0x01], &mut r), Err(CodecError::Decode(_))));
     }
 
     /// The bytes stop a section before the step count: a section of

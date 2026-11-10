@@ -60,7 +60,7 @@ pub use leds::{
     OldLedCode, OldLedRef, OldLedSetting, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, RumbleRecord,
     SolidColour, key_colours, resolve_leds,
 };
-pub use macros::{Again, Macro, MacroError, MacroErrorKind, MacrosRecord, encode_macros};
+pub use macros::{Again, Macro, MacroError, MacroErrorKind, MacrosRecord, decode_macros_into, encode_macros};
 pub use pad_name::{EFFECTIVE_NAME_LEN, effective_name};
 pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
