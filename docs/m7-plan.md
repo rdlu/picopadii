@@ -18,7 +18,7 @@ A key plays a list of steps (owner, 2026-11-10;
 |---|---|---|
 | 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10, not tested on the S16 |
 | 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10, not tested on the S16 |
-| 3 | The hardware round (Round M, below), and the macros in a config backup (format 3) | Round M passed 2026-11-10. Format 3 built 2026-11-10, not tested on the S16 (Round B, below) |
+| 3 | The hardware round (Round M, below), and the macros in a config backup (format 3) | Round M passed 2026-11-10. Format 3 built and tested on the S16 2026-11-10 (Round B passed) |
 
 ### Phase 2 as built
 
@@ -155,7 +155,7 @@ and in [decisions](decisions.md#2026-11-10). In short:
   plan; vpad (`tests/config_backup.rs`), backup, restore, backup gives
   the same file, and the format 2, older pad and cleared slot cases.
 
-### Round B: the macros in a config backup on the S16 (to do)
+### Round B: the macros in a config backup on the S16 (passed 2026-11-10)
 
 Test slot 5 only (the screen's P6). The owner's slots 0 to 4 keep their
 content: a restore writes them again with the bytes that they have.
@@ -172,6 +172,20 @@ CRC-32 0x7d09f556).
 | B6 | `padctl backup C.cbor` (read only). `cmp B.cbor C.cbor`. | The same bytes: backup, restore, backup gives the same file. |
 | B7 | **Owner's OK**, only when *A*'s config hash is Round M's M1 hash (0xa33f67b7); else skip this step. `padctl restore` of Round M's M1 file (format 2, in `~/.local/share/picopadii/backups/`). `padctl profiles`. | The summary says `macros: not in this file (format 1 or 2)`. The restore prints `note: the file has no macros (format 2): the pad's macros stay as they were`. Slot 5's macros hash is still 0x7d09f556. |
 | B8 | **Owner's OK.** `padctl macros clear 5`, then `padctl save`. `padctl profiles`. `padctl backup D.cbor` (read only). | Slot 5: `macros -`. *D*'s config hash is *A*'s. |
+
+**Result** (2026-11-10, padctl of 73baece, the pad on the host-port build
+of 20b20be). All steps pass.
+
+| Step | Result |
+|---|---|
+| B1 | Pass. File *A*: format 3, `macros: slots none`, config hash 0xa33f67b7 (Round M's M1 hash). |
+| B2 | Pass. Saved; slot 5's macros hash 0x7d09f556; nothing unsaved. |
+| B3 | Pass. `macros: slots 5`, format 3, config hash 0xf3573066. |
+| B4 | Pass. Slot 5: `macros -`. |
+| B5 | Pass. `wrote the macros of slots (or removed them): 5`; one transaction; hash 0xf3573066; slot 5's macros 0x7d09f556 again; nothing unsaved. |
+| B6 | Pass. `cmp` B and C: the same bytes. |
+| B7 | Pass. Round M's M1 file is format 1 (made before format 3), hash 0xa33f67b7. The note printed with "format 1"; slot 5 kept 0x7d09f556. |
+| B8 | Pass. Slot 5: `macros -`; file *D*'s hash 0xa33f67b7, *A*'s. The owner's settings unchanged. |
 
 ## The game screen
 
