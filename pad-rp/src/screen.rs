@@ -21,7 +21,9 @@
 //! a frame still counts: core 0 keeps the buttons, keys and directions
 //! pressed since the last frame ([`snapshot::take`]). The history's
 //! timing (the 50 ms combine window, the fades) has the resolution of a
-//! frame.
+//! frame. A macro's steps are the exception: core 0 logs the time that
+//! each step starts (`Snapshot::macro_steps`), so each step is an entry
+//! of its own, also when it is shorter than a frame (round K4).
 //!
 //! The driver is ours and covers both controllers: they take the same
 //! page writes, and differ in the init bytes and the column offset (the
@@ -439,12 +441,14 @@ impl Main {
         let model = &board::MODEL;
         let now_ms = Instant::now().as_millis() as u32;
         match self.mode.platform() {
-            // With turbo's pulses, for the count (round 13), and what only
-            // the macro gave, for the macro mark (design §6.8.1).
+            // With turbo's pulses, for the count (round 13), and the macro's
+            // step events and what only the macro gave, for the macro mark
+            // (design §6.8.1, round K4).
             Some(_) => {
                 let from_macro = MacroInputs { buttons: s.macro_seen.0, dpad: s.macro_seen.1 };
                 let buttons = Buttons(s.buttons.0 | s.buttons_seen.0);
-                self.history.update_with_macro(now_ms, dpad, buttons, &s.presses, from_macro);
+                let steps = s.macro_steps.steps();
+                self.history.update_with_steps(now_ms, dpad, buttons, &s.presses, from_macro, steps);
             }
             None => self.history.update_keys(now_ms, dpad, key_mask(model, pins)),
         }

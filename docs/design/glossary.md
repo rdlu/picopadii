@@ -22,6 +22,7 @@ weight: 11
 | again | A macro's rule for a press of its key while it plays: `ignore` (the default) or `queue` (one more play after it ends). |
 | macro key | A key whose action is `Macro(n)` in the key map or the shift layer. It starts macro *n*; the host gets no input from the key itself (§6.4). |
 | macro entry | A history entry that a macro started: every input that started it came from the macro player, and no live key gave it too. The OLED draws its mark dashed (§6.8.1). |
+| step event | Core 0's record of the time that a macro step starts: the macro's buttons and direction, in ms. Each step event is a macro entry of its own in the history (§6.8.1). |
 | play | One run of a macro's steps, from the first step to the last. A `repeat` macro plays again and again while its key is held (§6.4). |
 | intent | A small value a stage emits when the pad must do something outside the frame, for example load profile 3 or restart. |
 | feedback | Data the host sends to the pad: rumble, player number, light bar colour. |

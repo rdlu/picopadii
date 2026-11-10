@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **Each macro step is a history entry** (owner, 2026-11-10, round K4:
+  the fireball showed "sometimes diagonal X, sometimes the diagonal X
+  right, sometimes just right X"; the direction approved: "each step of
+  a macro gets its own entry, macro steps never join each other; core 0
+  logs when each step starts"). Core 0 logs a step event at the pass
+  where a macro step adds a button or a new direction of its own. Each
+  event is a macro entry with the step's state; no step or direction
+  joins it. The frame's state starts no entry for the macro's inputs.
+  Builder's choices: the log holds 8 events a frame, and a full log
+  puts a new event in place of the newest (the last entry shows the
+  macro's state now, and a pass never moves the queue); an event needs
+  a change of the host's state, so a live key let go under the macro's
+  same input gives no event. pad-screen's API changes (gamepadii):
+  `MacroStep`, `MacroSteps`, `STEP_CAPACITY`,
+  `History::update_with_steps`. See
+  [screen §6.8.1](design/screen.md#681-the-main-screen), "Each step is
+  an entry", and [round K-fix](m7-plan.md#round-k-fix-each-macro-step-is-an-entry-2026-11-10-to-check-on-the-s16).
+
 - **The macro mark in the history** (owner, 2026-11-10: "Can it be a
   thicker line on the history status line around the command, or a
   different one, like dots or dashes?"). Dashes, picked by the manager:

@@ -562,7 +562,7 @@ async fn input_task(
         let td = if pipeline.settings.dpad_mode == pad_core::DpadMode::Digital { td } else { pad_core::Dpad::NONE };
         let (held, out) = ((frame.buttons | tb, frame.dpad | td), (frame.buttons, frame.dpad));
         let from_macro = pipeline.macro_only();
-        snapshot::publish(|s| s.input(sample, held, out, from_macro));
+        snapshot::publish(|s| s.input(sample, held, out, from_macro, now));
         frame.buttons |= timing.sampled(sample);
         // Home (Guide) wakes a suspended host, and it stays in the
         // reports until the host has taken one with it (`wake.rs`).

@@ -203,6 +203,27 @@ screen's P6), with Round M's files.
 | K5 | The owner picks dashes or dots from `overview-macro.png` and `overview-macro-dots.png`. | A decision line in [decisions](decisions.md#2026-11-10). |
 | K6 | **Owner's OK.** As Round M's M18: the K1 entries back on slot 5 (`key=r3:…`, `shift=b1:…`, or `shift=b1:default`), `padctl macros clear 5`, `padctl save`. | Slot 5 as before K1. |
 
+### Round K-fix: each macro step is an entry (2026-11-10, to check on the S16)
+
+K4 on the S16 (owner): the fireball showed "sometimes diagonal X,
+sometimes the diagonal X right, sometimes just right X". The screen
+reads the snapshot each 20 ms and joins inputs within 50 ms, so the
+17 ms steps joined or went. The fix: core 0 logs a *step event* at the
+start of each step, and each event is a macro entry of its own
+([screen §6.8.1](design/screen.md#681-the-main-screen), "Each step is an
+entry"). Host-tested (`a_fireball_shows_each_step` at all 20 phases of
+the frames). Build: the default UF2 of the fix commit. Test slot 5 only
+(the screen's P6), with Round M's files.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| KF1 | `mise run pad:flash` with the default UF2. `padctl get profile 5` (read only). | The pad answers. Slot 5 has K1's entries (`r3` macro-0 in `map`, `b1` macro-3 in `shift`). If not, do K1 again (**Owner's OK**). |
+| KF2 | As K2: tap R3 (macro-0). | A, then →, then →+A: three entries, each with the dashed frame while held (0.3 s), then a dashed underline until it fades. |
+| KF3 | As K3: hold B1 (live A), then tap R3 while B1 stays down. | The live A keeps its solid frame while B1 is down. The macro gives two → entries with dashed marks, and no new A entry. |
+| KF4 | As K4: Fn + B1 (macro-3, the fireball). Do it five times, with a pause of 3 s or more between. | Each time three entries, in this order: ↓, ↘, →+X. Each has a dashed underline (the steps are too short for the held frame), and none has a solid mark. |
+| KF5 | Fn + B1, then at once press and hold a live LB. | The fireball's three dashed entries. LB is an entry with the solid frame while held, or, when it came within 50 ms of →+X, it joins that entry, which keeps its dashed mark. |
+| KF6 | **Owner's OK.** As K6: the K1 entries back on slot 5, `padctl macros clear 5`, `padctl save`. | Slot 5 as before K1. |
+
 ## The game screen
 
 A profile with action labels or a game icon gets its own main screen:

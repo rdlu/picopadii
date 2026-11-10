@@ -172,17 +172,42 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     macro's Right under last-wins give Right, a macro entry; a live
     Down and the macro's Right give ↘, a live entry.
 
+    *Each step is an entry* (round K4, owner, 2026-11-10: "each step of
+    a macro gets its own entry"). The screen reads the snapshot each
+    20 ms, and inputs within 50 ms join one entry: a fireball's 17 ms
+    steps (↓, ↘, →+X) showed as one or two entries, different each time.
+    So core 0 logs a *step event* at the pass where a macro step starts:
+    the macro adds a button that the host did not have, or changes the
+    host's direction to a new one of its own. The event holds the
+    macro's state (its buttons and its direction) and the time in ms.
+    Each event is a macro entry of its own with that state: it never
+    joins the entry before it, and a later step or direction never
+    joins it. A live button can join it, as above. The frame's state
+    then starts no entry for the macro's inputs, so its entries are live
+    entries. A fireball now shows ↓, ↘, →+X, in order, at every phase of
+    the frames. The log holds 8 events a frame (steps of 2.5 ms); when it
+    is full, a new event takes the place of the newest, so the last
+    entry shows the macro's state now.
+
     *The route.* `Pipeline::macro_only` (pad-core) is what only the
     macro gave in the pass: its buttons, and its directions after
     invert. Core 0 ORs it into the snapshot (`Snapshot::macro_seen`,
     sticky over a screen frame, as the buttons are): two ANDs, an
-    invert and two ORs a pass. The screen feeds it to
-    `History::update_with_macro` (`pad_screen::MacroInputs`); the entry
-    has `from_macro`. `MainScreen::macro_dash` is the pattern
+    invert and two ORs a pass. Core 0 also logs the step events
+    (`Snapshot::macro_steps`, a `pad_screen::MacroSteps`): one compare a
+    pass while the macro's inputs do not change. The screen feeds both
+    to `History::update_with_steps` and clears the log
+    (`snapshot::take`); the entry has `from_macro`.
+    `History::update_with_macro` (no events) keeps the rule above for a
+    frame's state. `MainScreen::macro_dash` is the pattern
     (`Dash::MACRO`; the previews also draw `Dash::DOTS`, 1 px on and
     1 px off). Learn mode has no macros. Tests: the rule
     (`macro_entries_are_the_ones_the_macro_starts`,
-    `macro_only_is_what_no_live_key_gives`), the dashed pixels in every
+    `macro_only_is_what_no_live_key_gives`), the steps
+    (`a_fireball_shows_each_step`, `a_slow_macro_shows_each_step`,
+    `a_live_key_under_a_macro_keeps_its_entry`,
+    `a_full_step_log_keeps_the_newest_event`,
+    `the_step_log_takes_what_the_macro_adds`), the dashed pixels in every
     theme and mark (`a_macro_entry_has_the_dashed_mark`), and golden
     frames (`macro <theme>`). `mise run screen-preview` writes
     `overview-macro.png` and `overview-macro-dots.png`.

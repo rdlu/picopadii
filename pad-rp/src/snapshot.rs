@@ -12,7 +12,7 @@ use crate::mode::Mode;
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_core::{Buttons, Dpad, PinSample, Settings};
-use pad_screen::Presses;
+use pad_screen::{MacroInputs, MacroSteps, Presses};
 
 /// A profile name, `Copy` for the snapshot: at most 16 bytes of UTF-8.
 pub type Name = Text<{ pad_config::NAME_LEN }>;
@@ -119,6 +119,10 @@ pub struct Snapshot {
     /// (`Pipeline::macro_only`): the history's macro mark (design
     /// §6.8.1).
     pub macro_seen: (Buttons, Dpad),
+    /// The step events since the screen's last [`take`]: when each macro
+    /// step started, so that steps shorter than a frame each show (round
+    /// K4, design §6.8.1).
+    pub macro_steps: MacroSteps,
     /// Rumble from the host, left and right (XInput, the Switch Pro).
     pub rumble: (u8, u8),
     /// The player lights from the host (the Switch Pro, subcommand
@@ -146,10 +150,21 @@ pub use crate::host_view::HostView;
 impl Snapshot {
     /// The input loop's part, each pass: `held` the buttons and the D-pad
     /// with turbo's off half put back, `out` what the host gets,
-    /// `from_macro` what only the macro gave.
+    /// `from_macro` what only the macro gave, `now_us` the pass's time.
     #[inline(always)]
-    pub fn input(&mut self, pins: PinSample, held: (Buttons, Dpad), out: (Buttons, Dpad), from_macro: (Buttons, Dpad)) {
+    pub fn input(
+        &mut self,
+        pins: PinSample,
+        held: (Buttons, Dpad),
+        out: (Buttons, Dpad),
+        from_macro: (Buttons, Dpad),
+        now_us: u64,
+    ) {
         let (buttons, dpad) = held;
+        // The history's clock: the screen's `as_millis() as u32`, which
+        // wraps the same way. The division runs only for an event.
+        let m = MacroInputs { buttons: from_macro.0, dpad: from_macro.1 };
+        self.macro_steps.pass(|| (now_us / 1000) as u32, (self.buttons, self.dpad), dpad, m);
         // With no turbo key held, `out` is `held` and nothing counts.
         if out != held || (self.out_buttons, self.out_dpad) != (self.buttons, self.dpad) {
             self.presses.count((self.buttons, self.dpad, self.out_buttons, self.out_dpad), held, out);
@@ -177,6 +192,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
     buttons_seen: Buttons::NONE,
     dpad_seen: Dpad::NONE,
     macro_seen: (Buttons::NONE, Dpad::NONE),
+    macro_steps: MacroSteps::NONE,
     rumble: (0, 0),
     player_lights: 0,
     host_leds: 0,
@@ -212,6 +228,7 @@ pub fn take() -> Snapshot {
         s.buttons_seen = Buttons::NONE;
         s.dpad_seen = Dpad::NONE;
         s.macro_seen = (Buttons::NONE, Dpad::NONE);
+        s.macro_steps.clear();
         v
     })
 }
