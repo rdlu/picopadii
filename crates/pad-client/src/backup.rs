@@ -17,7 +17,14 @@
 //! **Format 2** (2026-11-06) adds the game screen's sections of the
 //! stored slots (`labels[n]`, `screen[n]`, `splash[n]`). A file with
 //! none of them is format 1, as before, so an older reader reads it.
-//! This crate reads both.
+//!
+//! **Format 3** (2026-11-10) adds the macros of the stored slots
+//! (`macros[n]`). A format 3 file holds the macros of every slot that it
+//! holds: a slot with no `macros[n]` section has no macros, and a
+//! restore removes the pad's. A file of format 1 or 2 says nothing about
+//! the macros: a restore leaves the pad's. A pad with no `Cap::Macros`
+//! gives a file of format 1 or 2, as before. This crate reads the
+//! three formats.
 
 use pad_proto::crc32;
 use pad_proto::msg::SectionRef;
@@ -26,10 +33,12 @@ use std::fmt;
 /// The first field of the file: what it is.
 pub const MAGIC: &str = "PADP config";
 /// The newest format version that this crate writes and reads: a file
-/// with image sections. A file with none is [`FORMAT_V1`].
-pub const FORMAT: u16 = 2;
-/// The format of a file with no image sections (and of every file
-/// before 2026-11-06).
+/// that holds the macros of its slots (2026-11-10).
+pub const FORMAT: u16 = 3;
+/// The format of a file with image sections and no macros (2026-11-06).
+pub const FORMAT_V2: u16 = 2;
+/// The format of a file with no image sections and no macros (and of
+/// every file before 2026-11-06).
 pub const FORMAT_V1: u16 = 1;
 /// The CDDL spec of the file. Its `section-ref` rule is pad-proto's
 /// ([`pad_proto::CDDL`]): validate against both, joined.
@@ -62,6 +71,10 @@ pub struct Backup {
     pub config_hash: u32,
     /// The sections, in the canonical order.
     pub sections: Vec<Section>,
+    /// The file holds the macros of each slot that it holds (format 3,
+    /// 2026-11-10): a slot with no macros section has no macros. False:
+    /// the file says nothing about the macros (format 1 or 2).
+    pub holds_macros: bool,
 }
 
 /// Why a file is not a config backup that this crate can use.
@@ -77,7 +90,8 @@ pub enum FileError {
     /// A field that the format needs is not there: its index.
     Missing(u8),
     /// A section that a backup cannot hold (the game slot, the model
-    /// data, the model ID), or one that is there two times.
+    /// data, the model ID), one that is there two times, or a macros
+    /// section in a file of format 1 or 2.
     BadSection(SectionRef),
     /// The sections do not give the file's config hash: the file is
     /// damaged.
@@ -141,8 +155,8 @@ pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
         SectionRef::Labels(n) => Some((0x40, n)),
         SectionRef::Screen(n) => Some((0x50, n)),
         SectionRef::Splash(n) => Some((0x60, n)),
-        // Not in format 2 (2026-11-10): a later format adds them.
-        SectionRef::Macros(_) => None,
+        // Format 3 (2026-11-10): a stored slot's macros.
+        SectionRef::Macros(n) => Some((0x70, n)),
         // RAM only, read only, and fixed by the build (design §8.12).
         SectionRef::GameSlot
         | SectionRef::GameMacros
@@ -163,6 +177,12 @@ pub fn in_backup(s: SectionRef) -> bool {
 /// config, outside the config's `Save`.
 pub fn is_image(s: SectionRef) -> bool {
     s.image().is_some()
+}
+
+/// A stored slot's macros section (format 3): a config section, which
+/// the restore writes in its batches, before a `Save`.
+pub fn is_macros(s: SectionRef) -> bool {
+    matches!(s, SectionRef::Macros(_))
 }
 
 type Enc = minicbor::Encoder<Vec<u8>>;
@@ -200,9 +220,13 @@ pub fn sort_canonical(sections: &mut [Section]) {
 }
 
 impl Backup {
-    /// A backup of `sections` (sorted here) with their config hash.
+    /// A backup of `sections` (sorted here) with their config hash. It
+    /// holds the macros ([`Backup::holds_macros`]) when a section is a
+    /// macros section; [`crate::Client::backup`] sets it from the pad's
+    /// `Cap::Macros`.
     pub fn new(board: &str, model_id: &str, model_hash: u32, build_id: &str, mut sections: Vec<Section>) -> Self {
         sort_canonical(&mut sections);
+        let holds_macros = sections.iter().any(|s| is_macros(s.section));
         Self {
             board: board.into(),
             model_id: model_id.into(),
@@ -210,16 +234,25 @@ impl Backup {
             build_id: build_id.into(),
             config_hash: config_hash(&sections),
             sections,
+            holds_macros,
         }
     }
 
-    /// The format of the file: [`FORMAT`] with image sections, else
+    /// The format of the file: [`FORMAT`] when it holds the macros (or a
+    /// macros section), else [`FORMAT_V2`] with image sections, else
     /// [`FORMAT_V1`].
     pub fn format(&self) -> u16 {
-        if self.sections.iter().any(|s| is_image(s.section)) { FORMAT } else { FORMAT_V1 }
+        if self.holds_macros || self.sections.iter().any(|s| is_macros(s.section)) {
+            FORMAT
+        } else if self.sections.iter().any(|s| is_image(s.section)) {
+            FORMAT_V2
+        } else {
+            FORMAT_V1
+        }
     }
 
-    /// The sections that are not images: the config that `Save` writes.
+    /// The sections that are not images: the config that `Save` writes
+    /// (the macros too).
     pub fn config_sections(&self) -> Vec<Section> {
         self.sections.iter().filter(|s| !is_image(s.section)).cloned().collect()
     }
@@ -291,10 +324,14 @@ impl Backup {
             None => return Err(FileError::Missing(field::MAGIC)),
         }
         let format = format.ok_or(FileError::Missing(field::FORMAT))?;
-        if format != u64::from(FORMAT) && format != u64::from(FORMAT_V1) {
+        if !(u64::from(FORMAT_V1)..=u64::from(FORMAT)).contains(&format) {
             return Err(FileError::Format(format));
         }
+        let holds_macros = format == u64::from(FORMAT);
         let mut sections = sections.ok_or(FileError::Missing(field::SECTIONS))?;
+        if let Some(s) = sections.iter().find(|s| !holds_macros && is_macros(s.section)) {
+            return Err(FileError::BadSection(s.section));
+        }
         sort_canonical(&mut sections);
         for w in sections.windows(2) {
             if w[0].section == w[1].section {
@@ -313,12 +350,27 @@ impl Backup {
             build_id: build_id.ok_or(FileError::Missing(field::BUILD_ID))?,
             config_hash: file,
             sections,
+            holds_macros,
         })
     }
 
     /// The section `s`, if the backup holds it.
     pub fn section(&self, s: SectionRef) -> Option<&[u8]> {
         self.sections.iter().find(|x| x.section == s).map(|x| x.bytes.as_slice())
+    }
+
+    /// The profile slots that the backup holds, in order, once each.
+    pub fn profile_slots(&self) -> Vec<u8> {
+        let mut out: Vec<u8> = self
+            .sections
+            .iter()
+            .filter_map(|s| {
+                if let SectionRef::ProfileMeta(n) | SectionRef::Profile(n) = s.section { Some(n) } else { None }
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 }
 
@@ -404,7 +456,7 @@ mod tests {
             order,
             [SectionRef::Profile(1), SectionRef::Labels(1), SectionRef::Screen(0), SectionRef::Splash(0)]
         );
-        assert_eq!(b.format(), FORMAT);
+        assert_eq!(b.format(), FORMAT_V2);
         assert_eq!(Backup::from_bytes(&b.to_bytes()).unwrap(), b);
         assert_eq!(b.config_sections().len(), 1);
         assert_eq!(Backup::new("b", "m", 0, "x", mk(&[SectionRef::Global])).format(), FORMAT_V1);

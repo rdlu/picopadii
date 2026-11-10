@@ -737,6 +737,12 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
     if !r.image_slots.is_empty() {
         println!("wrote the images of slots: {}", names(&r.image_slots));
     }
+    if !r.macros_slots.is_empty() {
+        println!("wrote the macros of slots (or removed them): {}", names(&r.macros_slots));
+    }
+    if r.macros_left {
+        println!("note: the file has no macros (format {}): the pad's macros stay as they were", b.format());
+    }
     println!(
         "restored and saved in {} {}: the config hash reads back as {:#010x}, the file's",
         r.batches,

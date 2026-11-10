@@ -15,6 +15,16 @@
 //!    section, all or nothing), the clears, a read-back, then `Save`.
 //!    Before the last `Save`, the read-back is of the whole config: its
 //!    config hash must be the file's.
+//!
+//!    **The macros** (format 3, 2026-11-10) are config sections: they go
+//!    in the batches, after their slot's profile (the same transaction
+//!    when it fits). Each slot of the backup whose macros hash on the pad
+//!    (`ListProfiles`) is not the file's gets the file's section; a slot
+//!    with no macros in the file gets an empty one, which removes the
+//!    pad's. A slot that the backup does not have loses its macros with
+//!    its `ClearProfile`. A file of format 1 or 2 holds no macros: the
+//!    restore leaves the macros of the slots that it writes
+//!    ([`Restored::macros_left`]), and the read-back leaves them out.
 //! 4. A failure before a `Save` sends `Revert`: RAM is the flash's config
 //!    again.
 //! 5. After the last `Save`, the images (format 2, 2026-11-06): each
@@ -29,7 +39,7 @@
 //! With more batches the flash has the earlier batches when a later one
 //! fails, so [`RestoreOptions::batches`] must allow it.
 
-use crate::backup::{Backup, Section, config_hash, is_image};
+use crate::backup::{Backup, Section, config_hash, is_image, is_macros};
 use crate::client::{Client, PadInfo};
 use crate::error::{ClientError, ProtocolError};
 use crate::images::ImageFailure;
@@ -112,6 +122,17 @@ pub struct PadSlots {
     pub profiles: Vec<u8>,
     /// The slots that hold an LED preset.
     pub presets: Vec<u8>,
+    /// The slots that hold macros, with the hash of their macros
+    /// (`ProfileEntry::macros_hash`; 2026-11-10). Empty on a pad with no
+    /// `Cap::Macros`.
+    pub macros: Vec<(u8, u32)>,
+}
+
+impl PadSlots {
+    /// The hash of slot `n`'s macros; `None`: no macros.
+    pub fn macros_hash(&self, n: u8) -> Option<u32> {
+        self.macros.iter().find(|(m, _)| *m == n).map(|(_, h)| *h)
+    }
 }
 
 /// Why a plan is not possible.
@@ -131,6 +152,28 @@ fn holds_preset(b: &Backup, slot: u8) -> bool {
     b.sections.iter().any(|s| s.section == SectionRef::LedPreset(slot))
 }
 
+/// The bytes that the restore writes for `s`: the backup's. A slot's
+/// macros that the backup lacks are empty (no macros): the plan writes
+/// them only for a backup that holds the macros.
+fn bytes_of(b: &Backup, s: SectionRef) -> Option<&[u8]> {
+    match b.section(s) {
+        Some(bytes) => Some(bytes),
+        None if is_macros(s) => Some(&[]),
+        None => None,
+    }
+}
+
+/// The macros sections that the restore writes (format 3): each slot of
+/// the backup whose macros on the pad are not the file's. Empty for a
+/// backup that does not hold the macros.
+fn macros_writes(b: &Backup, pad: &PadSlots) -> Vec<SectionRef> {
+    if !b.holds_macros {
+        return Vec::new();
+    }
+    let want = |n: u8| b.section(SectionRef::Macros(n)).and_then(crate::images::image_hash);
+    b.profile_slots().into_iter().filter(|&n| want(n) != pad.macros_hash(n)).map(SectionRef::Macros).collect()
+}
+
 /// The batches that restore `b` on a pad that holds `pad`, within
 /// `limits`, and with `slot_count` profile and `preset_count` preset
 /// slots. Pure: the tests check it with no pad.
@@ -143,30 +186,44 @@ pub fn plan(
 ) -> Result<Vec<Batch>, PlanError> {
     // The write order: the presets first (a profile or the globals can
     // name one; `Apply` checks the names against the presets after it),
-    // then the globals, then the profile slots.
+    // then the globals, then the profile slots, each with its macros
+    // after its profile (the pad takes a slot's macros only when the slot
+    // holds a profile, or the same transaction writes it).
     let rank = |s: SectionRef| match s {
         SectionRef::LedPreset(n) => (0, n, 0),
         SectionRef::Global => (1, 0, 0),
         SectionRef::ProfileMeta(n) => (2, n, 0),
         SectionRef::Profile(n) => (2, n, 1),
+        SectionRef::Macros(n) => (2, n, 2),
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => (3, 0, 0),
-        // Not in a backup (2026-11-10).
-        SectionRef::Macros(n) => (3, n, 1),
         SectionRef::GameMacros => (3, 0, 1),
         // Not in the plan: written after the last Save.
         SectionRef::Labels(n) | SectionRef::Screen(n) | SectionRef::Splash(n) => (4, n, 0),
         SectionRef::GameLabels | SectionRef::GameScreen | SectionRef::GameSplash => (4, 0, 0),
     };
-    let mut writes: Vec<&Section> = b.sections.iter().filter(|s| !is_image(s.section)).collect();
-    writes.sort_by_key(|s| rank(s.section));
+    // A slot's macros need the slot's profile in the file.
+    for s in &b.sections {
+        if let SectionRef::Macros(n) = s.section
+            && !holds_profile(b, n)
+        {
+            return Err(PlanError::BadSlot(s.section));
+        }
+    }
+    let config = b.sections.iter().filter(|s| !is_image(s.section) && !is_macros(s.section));
+    let mut writes: Vec<(SectionRef, usize)> = config.map(|s| (s.section, s.bytes.len())).collect();
+    for m in macros_writes(b, pad) {
+        writes.push((m, bytes_of(b, m).map_or(0, <[u8]>::len)));
+    }
+    writes.sort_by_key(|(s, _)| rank(*s));
     // What a section costs in RAM until the save: the active slot and
     // the globals are the running config, the rest goes to the overlay.
+    // A slot's macros always go to the overlay, the active slot's too.
     let cost = |s: SectionRef| match s {
         SectionRef::Global => 0,
         SectionRef::ProfileMeta(n) | SectionRef::Profile(n) => usize::from(n != pad.active),
         SectionRef::LedPreset(_) => 1,
         SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => 1,
-        SectionRef::Macros(n) => usize::from(n != pad.active),
+        SectionRef::Macros(_) => 1,
         SectionRef::GameMacros => 0,
         // Never in the overlay.
         SectionRef::Labels(_)
@@ -179,14 +236,13 @@ pub fn plan(
     let mut out = Vec::new();
     let mut cur = Batch::default();
     let (mut bytes, mut unsaved) = (0usize, 0usize);
-    for s in writes {
-        let ok = match s.section {
-            SectionRef::ProfileMeta(n) | SectionRef::Profile(n) => n < slot_count,
+    for (section, len) in writes {
+        let ok = match section {
+            SectionRef::ProfileMeta(n) | SectionRef::Profile(n) | SectionRef::Macros(n) => n < slot_count,
             SectionRef::LedPreset(n) => n < preset_count,
             SectionRef::Global => true,
             SectionRef::GameSlot | SectionRef::Model | SectionRef::ModelId => false,
-            // Not in a backup (2026-11-10).
-            SectionRef::Macros(_) | SectionRef::GameMacros => false,
+            SectionRef::GameMacros => false,
             SectionRef::Labels(_)
             | SectionRef::Screen(_)
             | SectionRef::Splash(_)
@@ -195,11 +251,11 @@ pub fn plan(
             | SectionRef::GameSplash => false,
         };
         if !ok {
-            return Err(PlanError::BadSlot(s.section));
+            return Err(PlanError::BadSlot(section));
         }
-        let (len, c) = (s.bytes.len(), cost(s.section));
+        let c = cost(section);
         if len > limits.staging_len || c > limits.unsaved_sections {
-            return Err(PlanError::TooLarge(s.section));
+            return Err(PlanError::TooLarge(section));
         }
         if cur.writes.len() + 1 > limits.staged_sections
             || bytes + len > limits.staging_len
@@ -208,20 +264,22 @@ pub fn plan(
             out.push(std::mem::take(&mut cur));
             (bytes, unsaved) = (0, 0);
         }
-        cur.writes.push(s.section);
+        cur.writes.push(section);
         bytes += len;
         unsaved += c;
     }
-    // The clears: two overlay entries for a profile slot, one for a
-    // preset. The active slot is never cleared (the caller switched).
+    // The clears: two overlay entries for a profile slot (three when it
+    // has macros: `ClearProfile` removes them too), one for a preset. The
+    // active slot is never cleared (the caller switched).
     let profiles = pad.profiles.iter().copied().filter(|&n| n != pad.active && !holds_profile(b, n));
     for n in profiles {
-        if unsaved + 2 > limits.unsaved_sections {
+        let c = 2 + usize::from(pad.macros_hash(n).is_some());
+        if unsaved + c > limits.unsaved_sections {
             out.push(std::mem::take(&mut cur));
             unsaved = 0;
         }
         cur.clear_profiles.push(n);
-        unsaved += 2;
+        unsaved += c;
     }
     for n in pad.presets.iter().copied().filter(|&n| !holds_preset(b, n)) {
         if unsaved + 1 > limits.unsaved_sections {
@@ -275,6 +333,10 @@ pub enum RestoreError {
     /// The backup holds image sections and the pad does not list
     /// `Cap::GameScreen`. Nothing was sent.
     NoGameScreen,
+    /// The backup holds a macros section and the pad does not list
+    /// `Cap::Macros` (2026-11-10). Nothing was sent: a restore without
+    /// the macros would leave the profiles' macro keys with no macros.
+    NoMacros,
     /// A request failed.
     Failed { error: ClientError, flash: FlashState, reverted: bool },
     /// What the pad holds after the write is not the file's: the section
@@ -291,6 +353,7 @@ impl RestoreError {
             Self::NeedsBatches(_) => "needs_batches",
             Self::Plan(_) => "plan",
             Self::NoGameScreen => "no_game_screen",
+            Self::NoMacros => "no_macros",
             Self::Failed { .. } => "failed",
             Self::Verify { .. } => "verify",
         }
@@ -299,9 +362,12 @@ impl RestoreError {
     /// What the flash holds now.
     pub fn flash(&self) -> FlashState {
         match self {
-            Self::OtherModel { .. } | Self::Unsaved | Self::NeedsBatches(_) | Self::Plan(_) | Self::NoGameScreen => {
-                FlashState::Old
-            }
+            Self::OtherModel { .. }
+            | Self::Unsaved
+            | Self::NeedsBatches(_)
+            | Self::Plan(_)
+            | Self::NoGameScreen
+            | Self::NoMacros => FlashState::Old,
             Self::Failed { flash, .. } | Self::Verify { flash, .. } => *flash,
         }
     }
@@ -337,6 +403,7 @@ impl fmt::Display for RestoreError {
             Self::Plan(PlanError::TooLarge(s)) => write!(f, "{s:?} is larger than one transaction of the pad"),
             Self::Plan(PlanError::BadSlot(s)) => write!(f, "{s:?}: the pad does not have this slot"),
             Self::NoGameScreen => f.write_str("the backup holds images and the pad has no game screen: refused"),
+            Self::NoMacros => f.write_str("the backup holds macros and the pad has no macros: refused"),
             Self::Failed { error, flash, reverted } => write!(f, "{error} ({flash}; {})", ram(reverted)),
             Self::Verify { section: Some(s), file, read, flash, reverted } => {
                 write!(f, "{s:?} reads back as {read:#010x}, the file has {file:#010x} ({flash}; {})", ram(reverted))
@@ -373,6 +440,13 @@ pub struct Restored {
     /// The slots whose images the restore wrote (a slot whose images
     /// were already the file's is not written).
     pub image_slots: Vec<u8>,
+    /// The slots whose macros the restore wrote or removed (format 3; a
+    /// slot whose macros were already the file's is not written).
+    pub macros_slots: Vec<u8>,
+    /// The backup holds no macros (format 1 or 2) and the pad has
+    /// `Cap::Macros`: the macros of the slots that the restore wrote are
+    /// the pad's, as before the restore.
+    pub macros_left: bool,
 }
 
 /// A step of the restore, for a progress display.
@@ -428,14 +502,18 @@ impl<T: Ep0> Client<T> {
     }
 
     /// The config sections once: the globals, each slot that holds a
-    /// profile (its name and flag, its content, and with
-    /// `Cap::GameScreen` its images), each LED preset.
+    /// profile (its name and flag, its content, with `Cap::GameScreen`
+    /// its images, with `Cap::Macros` its macros), each LED preset. An
+    /// empty section (no part, no macros) is not in the list.
     fn read_sections(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Vec<Section>, ClientError> {
         let mut refs = vec![SectionRef::Global];
         for n in self.profile_slots(info)? {
             refs.extend([SectionRef::ProfileMeta(n), SectionRef::Profile(n)]);
             if info.has(Cap::GameScreen) {
                 refs.extend(crate::images::slot_sections(n));
+            }
+            if info.has(Cap::Macros) {
+                refs.push(SectionRef::Macros(n));
             }
         }
         refs.extend(self.preset_slots(info)?.into_iter().map(SectionRef::LedPreset));
@@ -466,10 +544,13 @@ impl<T: Ep0> Client<T> {
     }
 
     /// A config backup of the pad: [`Client::read_config`] with the pad's
-    /// board, model and build.
+    /// board, model and build. With `Cap::Macros` it holds the macros
+    /// (format 3), else it is format 1 or 2.
     pub fn backup(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Backup, ClientError> {
         let sections = self.read_config(info, seq)?;
-        Ok(Backup::new(&info.board, &info.model_id, info.model_hash, &info.build_id, sections))
+        let mut b = Backup::new(&info.board, &info.model_id, info.model_hash, &info.build_id, sections);
+        b.holds_macros = info.has(Cap::Macros);
+        Ok(b)
     }
 
     /// Writes `b` to the pad and checks it (the module doc has the
@@ -491,17 +572,22 @@ impl<T: Ep0> Client<T> {
             });
         }
         let failed = |error| RestoreError::Failed { error, flash: FlashState::Old, reverted: false };
-        if b.format() > crate::backup::FORMAT_V1 && !info.has(Cap::GameScreen) {
+        if b.sections.iter().any(|s| is_image(s.section)) && !info.has(Cap::GameScreen) {
             return Err(RestoreError::NoGameScreen);
+        }
+        if b.sections.iter().any(|s| is_macros(s.section)) && !info.has(Cap::Macros) {
+            return Err(RestoreError::NoMacros);
         }
         let status = self.status().map_err(failed)?;
         if status.flags & status_flags::UNSAVED != 0 {
             return Err(RestoreError::Unsaved);
         }
+        let entries = self.profile_entries(info).map_err(failed)?;
         let mut pad = PadSlots {
             active: status.profile,
-            profiles: self.profile_slots(info).map_err(failed)?,
+            profiles: entries.iter().map(|e| e.slot).collect(),
             presets: self.preset_slots(info).map_err(failed)?,
+            macros: entries.iter().filter_map(|e| Some((e.slot, e.macros_hash?))).collect(),
         };
         let switch = !holds_profile(b, pad.active) && pad.active != SAFE_SLOT;
         let target = if switch { SAFE_SLOT } else { pad.active };
@@ -563,6 +649,11 @@ impl<T: Ep0> Client<T> {
             })?;
         }
         let clears = |f: fn(&Batch) -> &Vec<u8>| batches.iter().flat_map(|x| f(x).iter().copied()).collect();
+        let macros_slots = batches
+            .iter()
+            .flat_map(|x| &x.writes)
+            .filter_map(|s| if let SectionRef::Macros(n) = s { Some(*n) } else { None })
+            .collect();
         Ok(Restored {
             config_hash: b.config_hash,
             batches: batches.len(),
@@ -573,6 +664,8 @@ impl<T: Ep0> Client<T> {
             other_model,
             forced: run.forced,
             image_slots,
+            macros_slots,
+            macros_left: !b.holds_macros && info.has(Cap::Macros),
         })
     }
 
@@ -583,7 +676,7 @@ impl<T: Ep0> Client<T> {
             let mut sections = Vec::new();
             for s in &batch.writes {
                 // The plan took each write from the backup.
-                let bytes = b.section(*s).ok_or(Failure::Missing(*s))?;
+                let bytes = bytes_of(b, *s).ok_or(Failure::Missing(*s))?;
                 sections.push((*s, bytes));
             }
             self.write(info, seq, gen_now, &sections)?;
@@ -601,14 +694,17 @@ impl<T: Ep0> Client<T> {
     /// cleared slots empty.
     fn check_batch(&mut self, info: &PadInfo, seq: &mut Seq, b: &Backup, batch: &Batch) -> Result<(), Failure> {
         for &s in &batch.writes {
-            let file = b.section(s).ok_or(Failure::Missing(s))?;
+            let file = bytes_of(b, s).ok_or(Failure::Missing(s))?;
             let read = self.get_section(info, seq, s)?.bytes;
             if read != file {
                 return Err(Failure::Differs { section: Some(s), file: crc32(file), read: crc32(&read) });
             }
         }
         let cleared = batch.clear_profiles.iter().flat_map(|&n| [SectionRef::ProfileMeta(n), SectionRef::Profile(n)]);
-        for s in cleared.chain(batch.clear_presets.iter().map(|&n| SectionRef::LedPreset(n))) {
+        let macros = info.has(Cap::Macros);
+        let cleared_macros = batch.clear_profiles.iter().filter(|_| macros).map(|&n| SectionRef::Macros(n));
+        let presets = batch.clear_presets.iter().map(|&n| SectionRef::LedPreset(n));
+        for s in cleared.chain(cleared_macros).chain(presets) {
             let read = self.get_section(info, seq, s)?.bytes;
             if !read.is_empty() {
                 return Err(Failure::Differs { section: Some(s), file: crc32(&[]), read: crc32(&read) });
@@ -620,9 +716,10 @@ impl<T: Ep0> Client<T> {
     /// The whole config read back gives the file's config hash. The
     /// image sections are not in this check: they are written after the
     /// last `Save` (a file with images: the hash of its other sections).
+    /// Nor are the pad's macros when the file holds none (format 1 or 2).
     fn check_all(&mut self, info: &PadInfo, seq: &mut Seq, b: &Backup) -> Result<(), Failure> {
         let mut read = self.read_config(info, seq)?;
-        read.retain(|s| !is_image(s.section));
+        read.retain(|s| !is_image(s.section) && (b.holds_macros || !is_macros(s.section)));
         let read = config_hash(&read);
         let file = config_hash(&b.config_sections());
         if read != file {

@@ -5,7 +5,7 @@
 //! sections array's bytes. Then the file checks (a damaged file, another
 //! format, the sections a backup cannot hold) and the restore's plan.
 
-use pad_client::backup::{self, CDDL, FORMAT, FORMAT_V1, MAGIC};
+use pad_client::backup::{self, CDDL, FORMAT, FORMAT_V1, FORMAT_V2, MAGIC};
 use pad_client::restore::{Batch, Limits, PadSlots, PlanError, plan};
 use pad_client::{Backup, FileError, Section};
 use pad_proto::msg::SectionRef;
@@ -58,6 +58,7 @@ fn golden() -> Backup {
             sec(SectionRef::ProfileMeta(0), &[0xA1, 0x00, 0x01]),
             sec(SectionRef::LedPreset(2), &[0xA0]),
         ],
+        holds_macros: false,
     }
 }
 
@@ -79,7 +80,7 @@ fn the_config_hash_is_the_crc_of_the_sections_array() {
 fn a_backup_encodes_as_the_fixture() {
     assert_eq!(golden().to_bytes(), fixture());
     assert_eq!(MAGIC, "PADP config");
-    assert_eq!((FORMAT_V1, FORMAT), (1, 2));
+    assert_eq!((FORMAT_V1, FORMAT_V2, FORMAT), (1, 2, 3));
 }
 
 /// Format 2 (2026-11-06): a file with an image section. Written by hand
@@ -111,6 +112,7 @@ fn golden_v2() -> Backup {
             sec(SectionRef::ProfileMeta(0), &[0xA1, 0x00, 0x01]),
             sec(SectionRef::Labels(0), &[0xA0]),
         ],
+        holds_macros: false,
     }
 }
 
@@ -182,10 +184,12 @@ fn a_cut_file_does_not_decode() {
 #[test]
 fn another_format_is_refused() {
     let mut f = fixture();
-    // `01 01` → `01 03`.
+    // `01 01` → `01 04`.
     let at = f.windows(2).position(|w| w == [0x01, 0x01]).unwrap();
-    f[at + 1] = 0x03;
-    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(3)));
+    f[at + 1] = 0x04;
+    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(4)));
+    f[at + 1] = 0x00;
+    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(0)));
 }
 
 #[test]
@@ -217,6 +221,106 @@ fn a_backup_cannot_hold_the_runtime_sections_or_one_twice() {
     assert_eq!(Backup::from_bytes(&b.to_bytes()), Err(FileError::BadSection(SectionRef::Global)));
 }
 
+// --- format 3: the macros (2026-11-10) -----------------------------------
+
+/// Format 3: a file that holds the macros of its slots. Written by hand
+/// as the other fixtures; the macros are pad-proto's fixture
+/// `macros-fireball.cbor` (20 bytes); the hash is zlib's CRC-32 of the
+/// array.
+const GOLDEN_V3_HEX: &str = "
+    A8                                  # map(8)
+    00 6B 50414450 20 636F6E666967      # 0: \"PADP config\"
+    01 03                               # 1: format 3
+    02 6E 686175746534322D636F736D6F78  # 2: \"haute42-cosmox\"
+    03 6B 686175746534322D733136        # 3: \"haute42-s16\"
+    04 1A 12345678                      # 4: model hash
+    05 67 61626331323334                # 5: \"abc1234\"
+    06 1A 17175009                      # 6: config hash
+    07 83                               # 7: array(3)
+       A2 00 8100     01 41 A0          #   {0: [0],       1: h'A0'}
+       A2 00 820100   01 43 A10001      #   {0: [1, 0],    1: h'A10001'}
+       A2 00 82187000 01 54             #   {0: [0x70, 0], 1: h'…' (20 bytes)
+          A200010181A100838300021183000A1183040811
+";
+
+fn golden_v3() -> Backup {
+    let fireball = hex("A200010181A100838300021183000A1183040811");
+    Backup {
+        board: "haute42-cosmox".into(),
+        model_id: "haute42-s16".into(),
+        model_hash: 0x1234_5678,
+        build_id: "abc1234".into(),
+        config_hash: 0x1717_5009,
+        sections: vec![
+            sec(SectionRef::Global, &[0xA0]),
+            sec(SectionRef::ProfileMeta(0), &[0xA1, 0x00, 0x01]),
+            sec(SectionRef::Macros(0), &fireball),
+        ],
+        holds_macros: true,
+    }
+}
+
+fn fixture_v3() -> Vec<u8> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config-backup-v3.cbor");
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+#[test]
+fn a_backup_with_macros_is_format_3() {
+    let f = fixture_v3();
+    assert_eq!(f, hex(GOLDEN_V3_HEX));
+    assert_eq!(pad_proto::crc32(&f[SECTIONS_AT..]), 0x1717_5009);
+    assert_eq!(golden_v3().to_bytes(), f);
+    assert_eq!(Backup::from_bytes(&f).unwrap(), golden_v3());
+    let spec = format!("{CDDL}\n{}", pad_proto::CDDL);
+    cddl::validate_cbor_from_slice(&spec, &f, None).unwrap();
+    // `new` finds the macros section.
+    let b = Backup::new("haute42-cosmox", "haute42-s16", 0x1234_5678, "abc1234", golden_v3().sections);
+    assert_eq!(b, golden_v3());
+}
+
+#[test]
+fn a_format_3_file_with_no_macros_still_holds_them() {
+    // A pad with no macros at all: format 3 and no macros section. The
+    // file says "no macros" for its slots, so it stays format 3.
+    let mut b = golden();
+    b.holds_macros = true;
+    assert_eq!(b.format(), FORMAT);
+    let f = b.to_bytes();
+    assert_eq!(f[f.windows(2).position(|w| w == [0x01, 0x03]).unwrap() + 1], 3);
+    assert_eq!(Backup::from_bytes(&f).unwrap(), b);
+    // The same sections without it: format 1, which says nothing about
+    // the macros.
+    assert!(!Backup::from_bytes(&golden().to_bytes()).unwrap().holds_macros);
+    assert!(!Backup::from_bytes(&hex(GOLDEN_V2_HEX)).unwrap().holds_macros);
+}
+
+#[test]
+fn a_macros_section_in_format_1_or_2_or_of_the_game_slot_is_refused() {
+    let f = fixture_v3();
+    for v in [1, 2] {
+        let mut g = f.clone();
+        let at = g.windows(2).position(|w| w == [0x01, 0x03]).unwrap();
+        g[at + 1] = v;
+        assert_eq!(Backup::from_bytes(&g), Err(FileError::BadSection(SectionRef::Macros(0))), "format {v}");
+    }
+    let mut g = golden_v3();
+    g.sections[2].section = SectionRef::GameMacros;
+    g.config_hash = backup::config_hash(&g.sections);
+    assert_eq!(Backup::from_bytes(&g.to_bytes()), Err(FileError::BadSection(SectionRef::GameMacros)));
+}
+
+#[test]
+fn the_macros_sort_after_the_images() {
+    let mk = |s: &[SectionRef]| -> Vec<Section> { s.iter().map(|&section| sec(section, &[0xA0])).collect() };
+    use SectionRef::*;
+    let b = Backup::new("b", "m", 0, "x", mk(&[Macros(0), Splash(1), Macros(1), Profile(1), Global]));
+    let order: Vec<_> = b.sections.iter().map(|s| s.section).collect();
+    assert_eq!(order, [Global, Profile(1), Splash(1), Macros(0), Macros(1)]);
+    assert_eq!(b.profile_slots(), [1]);
+    assert_eq!(b.config_sections().len(), 4, "the macros are config");
+}
+
 // --- the plan -------------------------------------------------------------
 
 const S16: Limits = Limits { staged_sections: 40, staging_len: 4096, unsaved_sections: 16 };
@@ -236,7 +340,7 @@ fn config(slots: &[u8], presets: &[u8]) -> Backup {
 }
 
 fn pad(active: u8, profiles: &[u8], presets: &[u8]) -> PadSlots {
-    PadSlots { active, profiles: profiles.to_vec(), presets: presets.to_vec() }
+    PadSlots { active, profiles: profiles.to_vec(), presets: presets.to_vec(), macros: Vec::new() }
 }
 
 #[test]
@@ -324,4 +428,92 @@ fn a_slot_the_pad_does_not_have_or_a_section_too_large_has_no_plan() {
     assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 8, 16), Err(PlanError::BadSlot(SectionRef::ProfileMeta(9))));
     let tiny = Limits { staging_len: 100, ..S16 };
     assert_eq!(plan(&b, &pad(0, &[0], &[]), tiny, 16, 16), Err(PlanError::TooLarge(SectionRef::Profile(0))));
+}
+
+// --- the plan of the macros (format 3, 2026-11-10) -----------------------
+
+/// `config(slots, [])` with the macros `macros` (slot, bytes), as format 3.
+fn with_macros(slots: &[u8], macros: &[(u8, &[u8])]) -> Backup {
+    let mut s = config(slots, &[]).sections;
+    s.extend(macros.iter().map(|(n, b)| sec(SectionRef::Macros(*n), b)));
+    let mut b = Backup::new("b", "m", 0, "x", s);
+    b.holds_macros = true;
+    b
+}
+
+#[test]
+fn a_slots_macros_follow_its_profile_and_only_when_they_differ() {
+    use SectionRef::*;
+    let fireball: &[u8] = &[0xA1; 20];
+    let b = with_macros(&[0, 1, 2], &[(1, fireball), (2, fireball)]);
+    // Slot 0: the pad has macros, the file none (removed). Slot 1: the
+    // pad has the file's (not written). Slot 2: the pad has none.
+    let mut p = pad(0, &[0, 1], &[]);
+    p.macros = vec![(0, 0x1111_1111), (1, pad_proto::crc32(fireball))];
+    let batches = plan(&b, &p, S16, 16, 16).unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].writes,
+        [
+            Global,
+            ProfileMeta(0),
+            Profile(0),
+            Macros(0),
+            ProfileMeta(1),
+            Profile(1),
+            ProfileMeta(2),
+            Profile(2),
+            Macros(2)
+        ]
+    );
+}
+
+#[test]
+fn a_file_of_format_2_writes_no_macros() {
+    let mut b = with_macros(&[0, 1], &[]);
+    b.holds_macros = false;
+    let mut p = pad(0, &[0, 1], &[]);
+    p.macros = vec![(0, 1), (1, 2)];
+    let batches = plan(&b, &p, S16, 16, 16).unwrap();
+    assert!(!batches[0].writes.iter().any(|s| matches!(s, SectionRef::Macros(_))), "{batches:?}");
+}
+
+#[test]
+fn the_macros_count_in_the_unsaved_sections_and_a_clear_with_macros_costs_three() {
+    // Slots 0..=4 with macros: the profiles of slots 1..=4 cost 8, the
+    // macros 5 (the active slot's too): 13 of 16.
+    let m: &[u8] = &[0xA1; 20];
+    let five: Vec<(u8, &[u8])> = (0..5).map(|n| (n, m)).collect();
+    let b = with_macros(&[0, 1, 2, 3, 4], &five);
+    assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 16, 16).unwrap().len(), 1);
+    // Six slots: 10 + 6 = 16, still one batch; and a clear of a slot with
+    // macros (3) needs a second one.
+    let six: Vec<(u8, &[u8])> = (0..6).map(|n| (n, m)).collect();
+    let b = with_macros(&[0, 1, 2, 3, 4, 5], &six);
+    assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 16, 16).unwrap().len(), 1);
+    let mut p = pad(0, &[0, 9], &[]);
+    p.macros = vec![(9, 7)];
+    let batches = plan(&b, &p, S16, 16, 16).unwrap();
+    assert_eq!(batches.len(), 2, "{batches:?}");
+    assert_eq!(batches[1].clear_profiles, [9]);
+    // Four slots' macros: 10 + 4 = 14. The clear of slot 9 with macros
+    // (3) needs a second batch; without macros (2) it fits.
+    let b = with_macros(&[0, 1, 2, 3, 4, 5], &six[..4]);
+    assert_eq!(plan(&b, &p, S16, 16, 16).unwrap().len(), 2);
+    p.macros.clear();
+    assert_eq!(plan(&b, &p, S16, 16, 16).unwrap().len(), 1);
+}
+
+#[test]
+fn macros_of_a_slot_the_pad_does_not_have_have_no_plan() {
+    // The pad has 8 slots; the file has slot 9's macros only (no profile:
+    // `Backup::new` keeps it, the plan refuses the slot).
+    let mut s = config(&[0], &[]).sections;
+    s.push(sec(SectionRef::Macros(9), &[0xA1]));
+    let mut b = Backup::new("b", "m", 0, "x", s);
+    b.sections.push(sec(SectionRef::ProfileMeta(9), &[0xA1]));
+    assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 8, 16), Err(PlanError::BadSlot(SectionRef::ProfileMeta(9))));
+    // A slot's macros with no profile of the slot in the file: no plan.
+    b.sections.pop();
+    assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 16, 16), Err(PlanError::BadSlot(SectionRef::Macros(9))));
 }

@@ -53,6 +53,7 @@ sections and 1118 bytes. The backup took 0.6 s.
 | the global settings | the [game slot](game-slot.md) (RAM only) |
 | each profile slot that holds a profile: its name, its cycle flag, its content | the model data: it is part of the firmware |
 | each profile slot's game screen: its labels, its icons and zen logo, its splash (2026-11-06) | the game slot's game screen (RAM only) |
+| each profile slot's macros (format 3, 2026-11-10) | the game slot's macros (RAM only) |
 | each custom LED preset | the model ID: the file records it in its header |
 | | the runtime state: the active slot, the mode of this boot, a one-boot mode, the unsaved marks |
 | | the XSM3 key material, the crash record, the firmware |
@@ -95,10 +96,15 @@ changes: run `padctl save` or `padctl revert` first.
 All the sections go in one transaction. The pad checks each value and
 changes nothing if it refuses one.
 
+The macros go in the same transaction, after the profile of their
+slot. A slot that the file holds with no macros loses the pad's macros.
+A slot whose macros are already the file's is not written.
+
 ### It clears what the backup does not have
 
 The profile slots and the presets that are not in the file are cleared.
-If the active slot is one of them, the restore switches to slot 0 first.
+A cleared slot loses its macros too. If the active slot is one of them,
+the restore switches to slot 0 first.
 
 ### It reads the config back, then saves
 
@@ -116,6 +122,16 @@ read back. If this step fails, the settings are saved and only some
 slots have their game screen: restore again.
 
 {{% /steps %}}
+
+### An older file and an older firmware
+
+- **A file of format 1 or 2** (before 2026-11-10) has no macros. The
+  restore writes the rest and leaves the pad's macros as they are.
+  padctl prints a note.
+- **A firmware with no macros** gives a file with no macros (format 1
+  or 2). A restore of a file with macros to such a pad is refused, and
+  nothing is written: without the macros, a key set to `macro-N` would
+  do nothing. Update the firmware, then restore again.
 
 In the owner's round, the restore took 1.3 s, in one batch. After a
 plug-out and a plug-in, a new backup had the same config hash.
@@ -164,7 +180,7 @@ The config backup is a CBOR file. Its first field is the text
 | Key | Value |
 |---|---|
 | `0` | `"PADP config"`: what the file is |
-| `1` | the format: `2` if the file has game screens, else `1` |
+| `1` | the format: `3` if the file holds the macros (a pad with macros), else `2` if it has game screens, else `1` |
 | `2` | the board's ID |
 | `3` | the model's ID |
 | `4` | the CRC-32 of the model data (information only) |

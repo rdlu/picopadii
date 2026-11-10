@@ -14,7 +14,8 @@ Every host tool uses it, so the EP0 flow is written one time.
 - `Backup` (`backup.rs`): the config backup file. A CBOR map with the
   board, the model, the firmware build, the config hash and the config
   sections as `GetSection` gives them. The spec is `config-backup.cddl`;
-  the golden fixture is `tests/fixtures/config-backup-v1.cbor`.
+  the golden fixtures are `tests/fixtures/config-backup-v1.cbor` and
+  `config-backup-v3.cbor` (format 3: the macros).
   `Backup::from_bytes` checks the magic, the format and the hash.
 - `Client::backup`, `Client::restore` (`restore.rs`): read the config
   into a `Backup`; write one back in one transaction (batches only when

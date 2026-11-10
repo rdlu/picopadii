@@ -20,6 +20,30 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **The macros in the config backup: format 3** (builder, 2026-11-10,
+  M7 phase 3). A pad with `Cap::Macros` gives a file of format 3, with
+  each stored slot's `[0x70, n]` that has macros. Not the game slot's
+  (RAM only, as its images). A format 3 file holds the macros of every
+  slot that it holds: a restore writes the file's macros of a slot
+  whose hash on the pad differs, and an empty section (the pad removes
+  its macros) for a slot with none in the file. This is the rule of the
+  images: a slot of the file gets exactly the file's parts. A slot that
+  the file lacks loses its macros with its `ClearProfile`. The macros
+  are config: they go in the restore's batches, after their slot's
+  profile, before the `Save`, and the read-back hash covers them.
+  **Format 1 and 2** say nothing about the macros: a restore leaves the
+  pad's, leaves them out of the read-back, and padctl prints a note.
+  **A pad with no `Cap::Macros`** gives format 1 or 2, as before (the
+  file cannot say what it does not know). A file with macros to such a
+  pad is refused before anything is sent (`RestoreError::NoMacros`),
+  not skipped: a skip leaves the `macro-N` keys with nothing to play,
+  a half restore. The plan counts a macros write as one unsaved
+  section (the active slot's too) and a clear of a slot with macros as
+  three. pad-client's API changes (gamepadii): `Backup::holds_macros`,
+  `PadSlots::macros`, `Restored::macros_slots` and `macros_left`,
+  `RestoreError::NoMacros`, `FORMAT` = 3 and `FORMAT_V2`. See
+  [§8.12](design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03).
+
 - **A read after a reply shows the request** (builder, 2026-11-10,
   after the S16 showed the state from before a write). A direct read
   (`Status`, `ListProfiles`, `ListLedPresets`, `Hello`) that a host

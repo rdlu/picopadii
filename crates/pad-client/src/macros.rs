@@ -7,8 +7,10 @@
 //! the `Apply` (else `212`). The game slot's macros stay in the pad's RAM
 //! until the game slot is cleared or gets a new profile.
 //!
-//! A config backup (format 2) does not hold the macros: a restore leaves
-//! the pad's macros as they are.
+//! A config backup of format 3 holds the stored slots' macros, and a
+//! restore of it writes them (`restore.rs`). A file of format 1 or 2
+//! holds none: a restore of it leaves the pad's macros as they are. The
+//! game slot's macros are never in a backup.
 
 use crate::client::{Client, PadInfo};
 use crate::error::ClientError;

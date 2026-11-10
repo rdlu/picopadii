@@ -35,6 +35,9 @@ pub fn section_name(s: SectionRef) -> String {
     }
 }
 
+/// The summary's macros line for a file of format 1 or 2.
+pub const MACROS_NOT_HELD: &str = "not in this file (format 1 or 2): a restore leaves the pad's macros";
+
 /// What a backup holds, for a person.
 pub fn summary(b: &Backup) -> String {
     let profiles: Vec<String> = slots(&b.sections, |s| match s {
@@ -49,6 +52,10 @@ pub fn summary(b: &Backup) -> String {
         Some((pad_proto::ImagePart::Labels, n)) => n,
         Some(_) | None => None,
     });
+    let macros: Vec<String> = slots(&b.sections, |s| match s {
+        SectionRef::Macros(n) => Some(n),
+        _ => None,
+    });
     let bytes: usize = b.sections.iter().map(|s| s.bytes.len()).sum();
     let none = |v: Vec<String>| if v.is_empty() { "none".into() } else { v.join(" ") };
     format!(
@@ -56,7 +63,9 @@ pub fn summary(b: &Backup) -> String {
          firmware:    build {}\n\
          config hash: {:#010x}\n\
          sections:    {} ({bytes} bytes): global; profile slots {}; LED presets {}\n\
-         images:      labels of slots {} (format {})\n",
+         images:      labels of slots {}\n\
+         macros:      {}\n\
+         format:      {}\n",
         b.model_id,
         b.board,
         b.model_hash,
@@ -66,6 +75,7 @@ pub fn summary(b: &Backup) -> String {
         none(profiles),
         none(presets),
         none(images),
+        if b.holds_macros { format!("slots {}", none(macros)) } else { MACROS_NOT_HELD.into() },
         b.format(),
     )
 }
@@ -100,6 +110,7 @@ pub fn advice(e: &RestoreError) -> &'static str {
         }
         RestoreError::Plan(_) => "the backup does not fit this pad",
         RestoreError::NoGameScreen => "this firmware has no game screen: update it, then restore again",
+        RestoreError::NoMacros => "this firmware has no macros: update it, then restore again (nothing was written)",
         RestoreError::Failed { .. } | RestoreError::Verify { .. } => match e.flash() {
             FlashState::Old => "nothing was saved: the pad keeps its config",
             FlashState::Partial { .. } | FlashState::Unknown => {
@@ -133,6 +144,10 @@ mod tests {
         let t = summary(&b);
         assert!(t.contains("profile slots 2; LED presets 3"), "{t}");
         assert!(t.contains("4 (4 bytes)"), "{t}");
+        assert!(t.contains(MACROS_NOT_HELD), "{t}");
+        let mut b = b;
+        b.holds_macros = true;
+        assert!(summary(&b).contains("macros:      slots none\nformat:      3"), "{}", summary(&b));
     }
 
     #[test]

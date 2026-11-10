@@ -299,7 +299,8 @@ padctl choices rumble-effects
 
 A **config backup** is a file with every config section that the
 channel gives: the global settings, each profile slot (its name and
-cycle flag, its content), and each custom LED preset. It is **not** the
+cycle flag, its content, its game screen, its macros), and each custom
+LED preset. It is **not** the
 flash backup of `mise run pad:backup` (picotool, the whole 2 MB flash,
 in BOOTSEL). pad-client does the work (`Client::backup`,
 `Client::restore`; design §8.12); padctl keeps the file and the text.
@@ -312,6 +313,12 @@ in BOOTSEL). pad-client does the work (`Client::backup`,
 | `restore FILE --batches` | allows a config too large for one transaction (more than about 8 profile slots, or many presets): in parts, with a save after each. Not all or nothing |
 | `restore FILE --force` | saves over a record from a newer firmware (a `302`) |
 | `factory-reset --yes` | `FactoryReset` with the pad's confirm token: the config storage is erased, and the pad restarts with the factory config. The XSM3 key material is erased too |
+
+The macros are in a file of format 3 (2026-11-10). A restore of it
+writes each slot's macros, and removes the macros of a slot that the
+file holds with none. A restore of a format 1 or 2 file leaves the
+pad's macros and prints a note. A pad with no macros refuses a file
+with macros: nothing is written.
 
 Not in the file: the game slot (RAM only), the model data and the
 model ID (part of the firmware build; the file records the model ID),
@@ -513,7 +520,8 @@ padctl preset clear 0
 
 The config backup and restore are tested in pad-client (the file, the
 plan) and in vpad (`tests/config_backup.rs`: the firmware's channel
-code, a backup, a factory reset, a restore, the same hash).
+code, a backup, a factory reset, a restore, the same hash; the images
+and the macros).
 
 The host tests (`cargo test -p padctl`, part of `mise run check`) run
 the client on a scripted EP0 against pad-proto's golden fixtures, and

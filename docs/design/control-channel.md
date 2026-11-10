@@ -1280,7 +1280,7 @@ full records, not the sparse ones in the flash):
 | `[0x40, n]`, `[0x50, n]`, `[0x60, n]` a slot's game screen | each listed slot's parts that are set (format 2, 2026-11-06) |
 | `[3]` the game slot | no: RAM only, a plug-out clears it |
 | `[0x41]`, `[0x51]`, `[0x61]` the game slot's game screen | no: RAM only |
-| `[0x70, n]` a slot's macros | not yet (2026-11-10): a restore leaves the pad's macros |
+| `[0x70, n]` a slot's macros | each listed slot's macros, when it has some (format 3, 2026-11-10; a pad with `Cap::Macros`) |
 | `[0x71]` the game slot's macros | no: RAM only |
 | `[4]` the model data | no: read only, part of the firmware build |
 | `[5]` the model ID | no: fixed by the build (a write of another model is `303`). The file records the model ID in its header |
@@ -1290,9 +1290,11 @@ of this boot, a one-boot mode, the unsaved marks, the events), the
 crash record, and the firmware. The active slot at the next boot comes
 from the global `default_profile`, which is in the file.
 
-**The file** (format 1, or format 2 when it holds image sections; the
-spec is `crates/pad-client/config-backup.cddl`, the golden fixture
-`crates/pad-client/tests/fixtures/config-backup-v1.cbor`):
+**The file** (format 1, format 2 when it holds image sections, format
+3 when it holds the macros; the spec is
+`crates/pad-client/config-backup.cddl`, the golden fixtures
+`crates/pad-client/tests/fixtures/config-backup-v1.cbor` and
+`config-backup-v3.cbor`):
 a CBOR map with `0` the magic `"PADP config"`, `1` the format, `2` the
 board, `3` the model ID, `4` the model data's CRC-32, `5` the firmware
 build (information only), `6` the config hash, and `7` the sections
@@ -1300,6 +1302,15 @@ build (information only), `6` the config hash, and `7` the sections
 hash** is the CRC-32 of the preferred CBOR encoding of field 7. A
 reader encodes the sections again to check it, so a damaged file is
 refused before anything goes to the pad.
+
+**The formats.** A pad with `Cap::Macros` gives format 3. A format 3
+file holds the macros of every slot that it holds: a slot with no
+`[0x70, n]` has no macros. A file of format 1 or 2 has no `[0x70, n]`
+and says nothing about the macros. A pad with no `Cap::Macros` (an
+older firmware) gives format 1 or 2, as before: it cannot say what the
+macros are. A reader refuses a `[0x70, n]` in a file of format 1 or 2.
+An older reader refuses format 3 (`format 3; this tool reads formats 1
+to 2`): it cannot write the macros back.
 
 **The restore** (`Client::restore`):
 
@@ -1327,7 +1338,21 @@ refused before anything goes to the pad.
    Before the last `Save`, the read-back is of the whole config: its
    config hash must be the file's (without the image sections). A
    failure before a `Save` sends `Revert`.
-6. The images (format 2, 2026-11-06): after the last `Save`, each slot
+6. The macros (format 3, 2026-11-10) are config sections, so they go
+   in the batches, before the `Save`. Each slot of the file whose
+   macros hash on the pad (`ListProfiles`) is not the file's gets the
+   file's `[0x70, n]` after its profile (the same transaction when it
+   fits). A slot that the file holds with no macros gets an empty
+   section: the pad removes its macros. A slot that the file does not
+   hold loses its macros with its `ClearProfile`. Each macros write
+   costs one unsaved section, the active slot's too; a clear of a slot
+   with macros costs three. A format 1 or 2 file writes no macros: the
+   slots that it writes keep the pad's macros, the read-back leaves the
+   macros out, and padctl prints a note (`Restored::macros_left`). A
+   file with macros on a pad with no `Cap::Macros` is refused before
+   anything is sent (`RestoreError::NoMacros`): a restore without them
+   would leave the profiles' `macro-N` keys with nothing to play.
+7. The images (format 2, 2026-11-06): after the last `Save`, each slot
    of the backup whose image hashes differ from the file's gets its
    three sections in one transaction (an absent one is empty, so the
    pad clears it), then a read-back. The pad writes them to its flash
@@ -1362,7 +1387,10 @@ again after `Revert`, from the flash); the clears; another model;
 unsaved changes; a restore in two batches; a restore cut off at a
 `Put`, at the `Apply` and at the `Save`; the images of a backup back
 after a factory reset, and a second restore that clears the images
-the backup lacks. After a factory reset vpad
+the backup lacks; the macros of a backup back (a slot written, a slot
+removed, a slot skipped), backup, restore, backup gives the same file;
+a format 2 file leaves the macros; a pad with no `Cap::Macros` refuses
+a file with macros; a cleared slot loses its macros. After a factory reset vpad
 now boots its config again from the empty store.
 
 ### 8.8 The plan by milestone

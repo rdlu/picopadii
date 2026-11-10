@@ -320,3 +320,114 @@ fn a_restore_brings_back_the_images() {
     assert_eq!(r.image_slots, [0]);
     assert!(s.c.get_image(&s.info, &mut s.seq, Splash(0)).unwrap().is_empty());
 }
+
+impl Session {
+    fn macros(&mut self, n: u8) -> Vec<u8> {
+        self.c.get_macros(&self.info, &mut self.seq, SectionRef::Macros(n)).unwrap()
+    }
+
+    /// Writes slot `n`'s macros (empty: none) and saves.
+    fn put_macros_save(&mut self, n: u8, bytes: &[u8]) {
+        self.c.put_macros(&self.info, &mut self.seq, &[(SectionRef::Macros(n), bytes)]).unwrap();
+        self.c.save(&self.info, &mut self.seq, None).unwrap();
+    }
+}
+
+/// The macros (format 3, 2026-11-10): a backup holds each slot's macros;
+/// a restore writes them in its batches, removes the macros of a slot
+/// that the file holds with none, and skips a slot whose macros are
+/// already the file's. Backup, restore, backup: the same file.
+#[test]
+fn a_restore_brings_back_the_macros() {
+    use SectionRef::*;
+    let ch = boot();
+    let mut s = session(&ch);
+    s.configure(); // slots 0, 2, 5; slot 2 active
+    let fireball = fixture("macros-fireball.cbor");
+    s.put_macros_save(2, &fireball);
+    s.put_macros_save(5, &fireball);
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+    assert!(b.holds_macros);
+    assert_eq!(b.format(), pad_client::backup::FORMAT);
+    let macros: Vec<SectionRef> = b.sections.iter().map(|x| x.section).filter(|x| matches!(x, Macros(_))).collect();
+    assert_eq!(macros, [Macros(2), Macros(5)]);
+    let file = b.to_bytes();
+    let b = Backup::from_bytes(&file).unwrap();
+
+    // Other macros: slot 0 gets some, slot 5 loses its own.
+    s.put_macros_save(0, &fireball);
+    s.put_macros_save(5, &[]);
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert_eq!(r.batches, 1, "all or nothing");
+    assert_eq!(r.macros_slots, [0, 5], "slot 2 is already the file's");
+    assert!(!r.macros_left);
+    assert!(!s.unsaved(), "saved");
+    assert!(s.macros(0).is_empty(), "the file holds slot 0 with no macros");
+    assert_eq!(s.macros(2), fireball);
+    assert_eq!(s.macros(5), fireball);
+    s.c.revert(&s.info, &mut s.seq).unwrap();
+    assert_eq!(s.hash(), b.config_hash, "the flash holds the restored config");
+    let again = s.c.backup(&s.info, &mut s.seq).unwrap();
+    assert_eq!(again.to_bytes(), file, "backup, restore, backup: the same file");
+
+    // After a factory reset: the macros come back with their slots.
+    let mut s = s.factory_reset(&ch);
+    assert!(s.macros(2).is_empty());
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert_eq!(r.macros_slots, [2, 5]);
+    assert_eq!(s.c.backup(&s.info, &mut s.seq).unwrap().to_bytes(), file);
+}
+
+/// A file of format 2 (no macros): the restore leaves the pad's macros,
+/// and says so. A pad with no `Cap::Macros` refuses a file with macros
+/// before it sends anything.
+#[test]
+fn a_file_with_no_macros_leaves_them_and_a_pad_with_no_macros_refuses_them() {
+    let ch = boot();
+    let mut s = session(&ch);
+    s.configure();
+    let fireball = fixture("macros-fireball.cbor");
+    s.put_macros_save(2, &fireball);
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap();
+
+    // The same config as format 1 or 2: no macros sections, and the file
+    // says nothing about the macros.
+    let old: Vec<_> = b.sections.iter().filter(|x| !matches!(x.section, SectionRef::Macros(_))).cloned().collect();
+    let mut old = Backup::new(&b.board, &b.model_id, b.model_hash, &b.build_id, old);
+    old.holds_macros = false;
+    let old = Backup::from_bytes(&old.to_bytes()).unwrap();
+    assert!(old.format() < pad_client::backup::FORMAT);
+    s.put_macros_save(5, &fireball);
+    let r = s.c.restore(&s.info, &mut s.seq, &old, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert!(r.macros_left);
+    assert!(r.macros_slots.is_empty());
+    assert_eq!(s.macros(2), fireball);
+    assert_eq!(s.macros(5), fireball, "kept, not removed");
+
+    // A pad with no macros (an older firmware): refused, nothing sent.
+    let mut info = s.info.clone();
+    info.caps.retain(|&c| c != pad_proto::msg::Cap::Macros as u16);
+    let before = s.hash();
+    let e = s.c.restore(&info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
+    assert!(matches!(e, RestoreError::NoMacros), "{e}");
+    assert_eq!(e.flash(), FlashState::Old);
+    assert_eq!(s.hash(), before, "nothing was written");
+}
+
+/// A slot that the file does not hold loses its macros with its
+/// `ClearProfile` (a third unsaved section in the plan).
+#[test]
+fn a_cleared_slot_loses_its_macros() {
+    let ch = boot();
+    let mut s = session(&ch);
+    let b = s.c.backup(&s.info, &mut s.seq).unwrap(); // the factory config
+    s.configure();
+    let fireball = fixture("macros-fireball.cbor");
+    s.put_macros_save(5, &fireball);
+    let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap();
+    assert_eq!(r.cleared_profiles, [2, 5]);
+    assert!(s.macros(5).is_empty());
+    s.c.revert(&s.info, &mut s.seq).unwrap();
+    assert!(s.macros(5).is_empty(), "from the flash");
+    assert_eq!(s.hash(), b.config_hash);
+}
