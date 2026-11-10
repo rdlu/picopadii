@@ -141,6 +141,51 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
 
     Entries older than a time (proposal: 2 s) fade out; a new input
     after a pause starts with a gap.
+  - **The macro mark** (owner, 2026-11-10: "a different one, like dots
+    or dashes"; dashes picked by the manager, the owner to confirm from
+    the previews). The history marks a *macro entry*: an entry that a
+    macro started. The mark is dashed, 2 px on and 1 px off, each side
+    lit from its corner:
+
+    | Held mark | Live entry, held | Macro entry, held | Macro entry, released |
+    |---|---|---|---|
+    | Framed (every shipping theme) | 1 px frame | dashed frame | dashed underline |
+    | Underlined | 1 px underline | dashed underline | dashed underline |
+    | Tight, Padded | inverted box | dashed frame 1 px from the ink, text lit (a fill cannot be dashed) | dashed underline |
+
+    A released live entry has no mark, as before. A released macro
+    entry keeps a dashed underline until it fades: a macro step is
+    often shorter than a screen frame (a fireball's steps are 17 ms),
+    so a mark only while held is seldom seen. In Underlined, a held and
+    a released macro entry look the same. In Tight, the dashed frame's
+    top is the row under the rule (the band has no row above the ink).
+    No shipping theme uses Tight, Padded or Underlined.
+
+    *The rule.* An entry is a macro entry when every input that started
+    it came from the macro: each bit of its new direction, and each
+    newly pressed button. The entry keeps this from its start: a live
+    key that joins it later (within 50 ms) leaves it a macro entry, and
+    a macro input that joins a live entry leaves that a live entry. An
+    input that a live key (or the Fn tap) also gives in the same pass
+    is not a macro input, so a live input never becomes a macro entry.
+    The directions are the host's, after SOCD: a live Left and the
+    macro's Right under last-wins give Right, a macro entry; a live
+    Down and the macro's Right give ↘, a live entry.
+
+    *The route.* `Pipeline::macro_only` (pad-core) is what only the
+    macro gave in the pass: its buttons, and its directions after
+    invert. Core 0 ORs it into the snapshot (`Snapshot::macro_seen`,
+    sticky over a screen frame, as the buttons are): two ANDs, an
+    invert and two ORs a pass. The screen feeds it to
+    `History::update_with_macro` (`pad_screen::MacroInputs`); the entry
+    has `from_macro`. `MainScreen::macro_dash` is the pattern
+    (`Dash::MACRO`; the previews also draw `Dash::DOTS`, 1 px on and
+    1 px off). Learn mode has no macros. Tests: the rule
+    (`macro_entries_are_the_ones_the_macro_starts`,
+    `macro_only_is_what_no_live_key_gives`), the dashed pixels in every
+    theme and mark (`a_macro_entry_has_the_dashed_mark`), and golden
+    frames (`macro <theme>`). `mise run screen-preview` writes
+    `overview-macro.png` and `overview-macro-dots.png`.
 - **Later, as an option:** fighting-game numpad notation for the history
   (`236A`: 2 = down, 3 = down-right, 6 = right; 5 = neutral).
 

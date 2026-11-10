@@ -187,6 +187,22 @@ of 20b20be). All steps pass.
 | B7 | Pass. Round M's M1 file is format 1 (made before format 3), hash 0xa33f67b7. The note printed with "format 1"; slot 5 kept 0x7d09f556. |
 | B8 | Pass. Slot 5: `macros -`; file *D*'s hash 0xa33f67b7, *A*'s. The owner's settings unchanged. |
 
+### The macro mark (2026-11-10, to check on the S16)
+
+The history's dashed mark for a macro entry
+([screen §6.8.1](design/screen.md#681-the-main-screen), "The macro
+mark"). Host-tested; one short check on the pad. Test slot 5 only (the
+screen's P6), with Round M's files.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| K1 | `padctl get profile 5` (read only). **Owner's OK.** As Round M's M2 and M5 on slot 5: `padctl macros put 5 tools/padctl/macros/round.cbor`, `padctl set profile 5 key=r3:macro-0 shift=b1:macro-3` (it saves). | Write down the r3 entry of `map` and the b1 entry of `shift`. The read back shows the two new entries. |
+| K2 | Tap R3 (macro-0) and watch the history. | A, then →, then →+A, each in a dashed frame while it is held (0.3 s), then with a dashed underline until it fades. |
+| K3 | Hold B1 (live A), then tap R3 while B1 stays down. | The live A has the solid frame. The macro's first A shows no new entry (B1 holds A); its → has the dashed frame. |
+| K4 | Fn + B1 (macro-3, the fireball, 17 ms steps). | The fireball's entries have dashed underlines and no solid mark. Its steps are shorter than a screen frame, and inputs within 50 ms join one entry. |
+| K5 | The owner picks dashes or dots from `overview-macro.png` and `overview-macro-dots.png`. | A decision line in [decisions](decisions.md#2026-11-10). |
+| K6 | **Owner's OK.** As Round M's M18: the K1 entries back on slot 5 (`key=r3:…`, `shift=b1:…`, or `shift=b1:default`), `padctl macros clear 5`, `padctl save`. | Slot 5 as before K1. |
+
 ## The game screen
 
 A profile with action labels or a game icon gets its own main screen:

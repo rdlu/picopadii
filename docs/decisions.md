@@ -20,6 +20,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-10
 
+- **The macro mark in the history** (owner, 2026-11-10: "Can it be a
+  thicker line on the history status line around the command, or a
+  different one, like dots or dashes?"). Dashes, picked by the manager:
+  a macro entry's held mark is dashed, 2 px on and 1 px off (a dashed
+  frame in every shipping theme). The owner confirms from the
+  previews, `overview-macro.png` against `overview-macro-dots.png`
+  (dots, 1 px on and 1 px off). A thicker frame needs a taller history
+  band, and so a shorter key map. Builder's choices: a released macro entry
+  keeps a dashed underline until it fades, as a macro step is often
+  shorter than a screen frame; the filled marks (Tight, Padded) get a
+  dashed frame. The rule: an entry is a macro entry when every input
+  that started it came from the macro and from no live key in that
+  pass; it keeps this from its start. pad-screen's API changes
+  (gamepadii): `MacroInputs`, `History::update_with_macro`,
+  `Entry::from_macro`, `Dash`, `MainScreen::macro_dash`. pad-core's:
+  `Pipeline::macro_only`. See
+  [screen §6.8.1](design/screen.md#681-the-main-screen).
+
 - **The macros in the config backup: format 3** (builder, 2026-11-10,
   M7 phase 3). A pad with `Cap::Macros` gives a file of format 3, with
   each stored slot's `[0x70, n]` that has macros. Not the game slot's

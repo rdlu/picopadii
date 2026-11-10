@@ -232,7 +232,10 @@ the frame that turbo keeps.
 - **What shows.** The input history, the game screen's boxes and
   `InputState` read the frame after the pipeline, so they show the
   macro's inputs with no extra work. Turbo never drops a macro input,
-  so the history counts no turbo pulses for it.
+  so the history counts no turbo pulses for it. The history also marks
+  the entries that a macro starts (2026-11-10): `Pipeline::macro_only`
+  gives what only the macro gave in the pass, and the snapshot takes
+  it to the screen (screen §6.8.1, "The macro mark").
 - **The cost.** With no macro playing and no macro key held, the player
   costs two ANDs, two ORs and two compares a pass; the hand-off one
   atomic load. While a macro plays: a compare with the step's end, and
