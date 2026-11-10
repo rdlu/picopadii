@@ -7,7 +7,8 @@
 //! to the D-pad mode's stick.
 //! [`fnkey`] is the Fn key's tap-hold engine and the gate of its layers
 //! (configuration §7.4), between the debounce and `map`; [`turbo`] the
-//! turbo keys' phases, after SOCD.
+//! turbo keys' phases, after SOCD; [`macros`] the macro player, after
+//! the map.
 //! [`latency`] holds the statistics of the self-timing test builds, and
 //! [`crash`] the record a panic leaves for the next boot.
 
@@ -26,6 +27,7 @@ pub mod directions;
 pub mod fnkey;
 pub mod frame;
 pub mod latency;
+pub mod macros;
 pub mod map;
 pub mod pipeline;
 pub mod socd;
@@ -39,6 +41,7 @@ pub use debounce::Debouncer;
 pub use directions::{DpadMode, FourWay};
 pub use fnkey::{FnSetup, KeyPass, Opened, SystemKeys};
 pub use frame::Frame;
+pub use macros::{MacroKeys, MacroPlayer, MacroSet, MacroStep};
 pub use map::{Action, PinMap, PinSample, map, map_layered};
 pub use pipeline::{Pipeline, Settings};
 pub use socd::{Socd, SocdMode};

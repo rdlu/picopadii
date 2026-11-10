@@ -105,13 +105,13 @@ pub const MAX_SHIFT_KEYS: usize = 16;
 pub const MAX_BOOT_KEYS: usize = 8;
 
 /// Macros in a profile: the indexes 0–15 of the key action `[11, i]`
-/// (decision 2026-11-10).
-pub const MAX_MACROS: usize = 16;
+/// (decision 2026-11-10). The player's limit too.
+pub const MAX_MACROS: usize = pad_core::macros::MAX_MACROS;
 
 /// Steps in one macros section, all its macros together. The bytes
 /// ([`MAX_MACROS_LEN`]) stop a section first: 128 of the shortest steps
-/// take 521 bytes.
-pub const MAX_MACRO_STEPS: usize = 128;
+/// take 521 bytes. The player's limit too.
+pub const MAX_MACRO_STEPS: usize = pad_core::macros::MAX_MACRO_STEPS;
 
 /// The largest encoded section of each kind, with every field set and
 /// every list full (the `sizes` tests check them).

@@ -152,7 +152,8 @@ These commands only read. They change nothing on the pad.
 | `status` | Every field of the pad's status: the flags, the unsaved sections (`global`, `model`, the profile and preset slots, 0-based), the next restart's mode and where it comes from, the default mode, and the counters (`config_gen` and the others). |
 | `events [--seconds N]` | Reads the input events for N seconds (10 by default) and prints each one. Then it gives the count, the median, the 95th percentile and the maximum of `queued_us` for the down and the up edges. |
 | `get global` | Every global setting, with `set` or `default`. |
-| `get profile SLOT` | Every field of a profile slot, with `set` or `default`. |
+| `profiles` | The slots that hold a profile: the name, the cycle flag, the content hash, and the hashes of the game screen's images and of the macros (`-`: none). |
+| `get profile SLOT` | Every field of a profile slot, with `set` or `default`, and the entries of its key map and shift layer. |
 | `choices KIND` | The choices the pad has, with their codes and keys. KIND is `rumble-effects` or `rumble-colours`. |
 | `preset list` | The custom LED presets: slot, name, hash. |
 | `preset get SLOT` | A preset's fields and the colour of each key. |
@@ -229,6 +230,14 @@ a profile, saves, and reads them back. The fields are `led_effect`,
 `rumble_speed` and `key_colours`. The [key colours](key-colours.md) page
 gives their values.
 
+Two more fields change one key: `key=KEY:ACTION` in the key map, and
+`shift=KEY:ACTION` in the shift layer (Fn + the key). KEY is a key name
+(`b1`, `r3`, `l3b`, …). ACTION is an action key: `south`, `dpad-up`,
+`none`, `turbo`, `socd-cycle`, `macro-0` to `macro-15`, …
+`shift=KEY:default` removes the key's entry: Fn + the key then toggles
+its turbo again. A key with `macro-N` plays macro N of the profile
+(`padctl macros put`).
+
 An empty slot is refused. Add `--new` to put the model's factory profile
 with your changes into an empty slot. From then on, the slot holds a
 profile: the menu and the profile cycle show it.
@@ -236,6 +245,7 @@ profile: the menu and the profile cycle show it.
 ```sh
 padctl set profile 0 led_effect=rainbow
 padctl set profile 1 led_colours=four-colours --new
+padctl set profile 3 key=r3:macro-0 shift=b1:macro-1
 ```
 
 padctl shows a profile's key map, but it cannot change it.

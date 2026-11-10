@@ -88,6 +88,7 @@ pub use host_send::HostLink;
 #[cfg(not(target_os = "none"))]
 pub use images::RamImages;
 pub use images::{GameImages, hash_of};
+pub use macros::{RunningMacros, decode_running};
 #[allow(unused_imports, reason = "the host tests and vpad use them")]
 pub use serve::{FrontLock, Served, publish, serve};
 

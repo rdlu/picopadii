@@ -385,6 +385,14 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// it); while the layer is open the report is neutral and the presses go
 /// to core 1 (`config_service::layer_pass`). A Fn tap alone cycles the
 /// zen mode ([`zen`]). Turbo runs in the pipeline, after SOCD.
+///
+/// The macros (M7, design §6.4) play in the pipeline, after the map
+/// (`pad_core::macros`): the macro keys come with the runtime, the
+/// macros on their own route (`config_service::take_macros`). The relay
+/// turns them off: the host gets the added controller's reports, never
+/// the pad's frame, so a macro there would show only on the pad's
+/// screen. The history gets the frame after the macro, so it shows the
+/// macro's inputs; turbo never drops them, so they get no turbo count.
 #[embassy_executor::task]
 async fn input_task(
     // Held to keep the pins configured; `read_pins` reads the bank.
@@ -411,6 +419,8 @@ async fn input_task(
     let mut shift_system = runtime.shift_system | runtime.shift_turbo;
     let mut zen_tap = runtime.zen_tap;
     pipeline.turbo.set(runtime.turbo_pins, runtime.turbo_rate);
+    pipeline.macros.set_keys(runtime.macro_keys);
+    pipeline.macros.set_enabled(!switch_pro::relay_runs(mode));
     snapshot::publish(|s| s.turbo = runtime.turbo_pins);
     let mut layer_open = false;
     let mut last = (PinSample(0), PinSample(0), PinSample(0));
@@ -458,7 +468,10 @@ async fn input_task(
             shift_system = rt.shift_system | rt.shift_turbo;
             zen_tap = rt.zen_tap;
             snapshot::publish(|s| s.turbo = rt.turbo_pins);
+            pipeline.macros.set_enabled(!switch_pro::relay_runs(mode));
         }
+        // The running profile's macros, between two passes.
+        config_service::take_macros(&mut pipeline.macros);
         let now = embassy_time::Instant::now().as_micros();
         timing.start(now);
         for s in &mut stick_passes {

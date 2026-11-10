@@ -487,8 +487,10 @@ that is not saved is gone after a restart, and the game slot then drops
 
 A macro is a list of steps that the pad plays when a key with the
 action `Macro(n)` (code 11) is pressed. Phase 1 (2026-11-10) is the
-wire and the storage only: nothing plays a macro yet, and a macro key
-does nothing. The fields are in `crates/pad-config/FIELDS.md`.
+wire and the storage. Phase 2 (2026-11-10) is the player: the rules,
+the time, the route to core 0 and the cost are in
+[architecture §6.4](architecture.md#64-the-pipeline-pad-core)
+("Macros"). The fields are in `crates/pad-config/FIELDS.md`.
 
 - **The section** `{0: schema, 1: [* macro / null]}`: index *n* of the
   list is `macro-n`. The pad trims the `null`s at the end and leaves

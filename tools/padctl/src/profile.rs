@@ -17,7 +17,10 @@
 //! (M3 round 18), `rumble_speed` (round 20), and the rumble's effect,
 //! colour and blink by (field 16, 2026-10-29: each part an edit), and
 //! the key colours (field 17, 2026-10-29: the text form of
-//! [`crate::key_colours`]); it shows every field.
+//! [`crate::key_colours`]), and one key of the map or of the shift
+//! layer (`key=b1:macro-0`, `shift=b2:south`, `shift=b2:default`; M7
+//! phase 2, for the macro round); it shows every field, and the map's and
+//! the shift layer's entries.
 
 use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
 use crate::leds;
@@ -32,8 +35,17 @@ use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 7] =
-    ["led_effect", "led_colours", "rumble_effect", "rumble_colour", "rumble_blink_by", "rumble_speed", "key_colours"];
+pub const FIELDS: [&str; 9] = [
+    "led_effect",
+    "led_colours",
+    "rumble_effect",
+    "rumble_colour",
+    "rumble_blink_by",
+    "rumble_speed",
+    "key_colours",
+    "key",
+    "shift",
+];
 
 /// A profile slot, 0-based.
 pub fn slot(v: &str) -> Result<u8, String> {
@@ -162,9 +174,71 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
         "key_colours" => {
             rec.key_colours = if clear { None } else { Some(crate::key_colours::parse(value).map_err(bad)?) };
         }
+        "key" | "shift" => {
+            let (name, action) =
+                value.split_once(':').ok_or_else(|| bad(format!("{value:?}: not KEY:ACTION (b1:macro-0)")))?;
+            let id = crate::key_colours::key_id(name.trim()).map_err(bad)?;
+            let action = action.trim();
+            let full = || bad(format!("{name}: the map is full"));
+            if field == "key" {
+                let a = KeyAction::from_key(action).ok_or_else(|| bad(format!("{action:?}: not an action key")))?;
+                rec.map.get_or_insert_with(Default::default).set(id, a).map_err(|_| full())?;
+            } else if action == "default" {
+                // No entry: the key toggles its turbo (or keeps its map
+                // action, for a key without turbo).
+                if let Some(m) = rec.shift.as_mut() {
+                    m.0.retain(|(k, _)| *k != id);
+                }
+            } else {
+                let a = KeyAction::from_key(action).ok_or_else(|| bad(format!("{action:?}: not an action key")))?;
+                rec.shift.get_or_insert_with(Default::default).set(id, a).map_err(|_| full())?;
+            }
+        }
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
+}
+
+/// `ListProfiles`' entries, one line each: the slot, the name, the
+/// cycle flag, the content hash and the hashes of the images and the
+/// macros (`-`: none).
+pub fn show_list(entries: &[pad_proto::msg::ProfileEntry]) -> String {
+    use pad_proto::pad_config::WireText;
+    let mut out = String::new();
+    let h = |v: Option<u32>| v.map_or_else(|| "-".to_string(), |h| format!("{h:#010x}"));
+    for e in entries {
+        let name = match &e.name {
+            WireText::Ok(n) if !n.is_empty() => n.as_str().to_string(),
+            WireText::Ok(_) => "(no name)".into(),
+            WireText::TooLong(n) => format!("(a name of {n} bytes: too long)"),
+        };
+        let cycle = if e.enabled { "in cycle" } else { "not in cycle" };
+        out.push_str(&format!(
+            "slot {:>2}  {name:<16}  {cycle:<12}  hash {:#010x}  labels {}  screen {}  splash {}  macros {}\n",
+            e.slot,
+            e.hash,
+            h(e.labels_hash),
+            h(e.screen_hash),
+            h(e.splash_hash),
+            h(e.macros_hash)
+        ));
+    }
+    if entries.is_empty() {
+        out.push_str("no profiles\n");
+    }
+    out
+}
+
+/// The map's and the shift layer's entries, one line each:
+/// `map: b1=south b2=east ...`.
+pub fn key_lines(rec: &ProfileRecord) -> Vec<String> {
+    let entries = |m: &mut dyn Iterator<Item = (pad_boards::KeyId, &KeyAction)>| {
+        let v: Vec<String> = m.map(|(k, a)| format!("{}={}", crate::key_colours::key_name(k), a.key())).collect();
+        if v.is_empty() { "none".to_string() } else { v.join(" ") }
+    };
+    let map = rec.map.as_ref().map_or_else(|| "none".to_string(), |m| entries(&mut m.iter()));
+    let shift = rec.shift.as_ref().map_or_else(|| "none".to_string(), |m| entries(&mut m.iter()));
+    vec![format!("map: {map}"), format!("shift: {shift}")]
 }
 
 /// The record's rumble, as the pad resolves it: field 16, else the old

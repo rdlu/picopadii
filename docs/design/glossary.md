@@ -20,6 +20,8 @@ weight: 11
 | macro | A list of steps that the pad plays for one key press (configuration §7.1.1). A profile has up to 16. Not a C macro. |
 | step | One part of a macro: the inputs that the pad presses, for how long (`hold_ms`), and the pause after them (`wait_ms`). A step with no inputs is a pause. |
 | again | A macro's rule for a press of its key while it plays: `ignore` (the default) or `queue` (one more play after it ends). |
+| macro key | A key whose action is `Macro(n)` in the key map or the shift layer. It starts macro *n*; the host gets no input from the key itself (§6.4). |
+| play | One run of a macro's steps, from the first step to the last. A `repeat` macro plays again and again while its key is held (§6.4). |
 | intent | A small value a stage emits when the pad must do something outside the frame, for example load profile 3 or restart. |
 | feedback | Data the host sends to the pad: rumble, player number, light bar colour. |
 | snapshot | The frame plus the feedback plus the mode and the profile, published from core 0 to core 1. |

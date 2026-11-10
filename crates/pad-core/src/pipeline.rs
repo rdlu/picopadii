@@ -3,7 +3,9 @@
 //! One pass, in this order:
 //!
 //! 1. debounce: raw reads → [`PinSample`] ([`Debouncer`]);
-//! 2. `map`: [`PinSample`] × [`PinMap`] → buttons, D-pad (and `raw_dpad`);
+//! 2. `map`: [`PinSample`] × [`PinMap`] → buttons, D-pad (and `raw_dpad`),
+//!    then the macro's inputs ORed in ([`MacroPlayer`], in
+//!    [`map_keys`](Pipeline::map_keys) only);
 //! 3. direction modifiers: invert X/Y, then 4-way ([`FourWay`]);
 //! 4. SOCD ([`Socd`]);
 //! 5. turbo: the turbo keys in their off half lose their buttons, and
@@ -25,6 +27,14 @@
 //! as it changes what a direction is: a latched direction keeps the
 //! invert it went down with.
 //!
+//! **Macros** (design §6.4, owner 2026-11-10): the inputs of the macro
+//! that plays are added after the map, as the Fn tap's action is. So the
+//! direction modifiers, SOCD and the D-pad mode act on them as on a key,
+//! and turbo does not: a macro input is never in turbo's off half. A
+//! latched pin never starts a macro. [`latch`](Pipeline::latch) does not
+//! stop the macro: the caller stops it when the maps or the macros
+//! change ([`MacroPlayer::stop`], [`MacroPlayer::set_keys`]).
+//!
 //! Cost of one pass: the debounce and `map` are bit operations on the
 //! whole sample plus one step per pressed or releasing pin; the
 //! direction stages work on one byte (4-way walks at most four entries).
@@ -33,6 +43,7 @@
 
 use crate::directions::{DpadMode, FourWay, invert};
 use crate::fnkey::KeyPass;
+use crate::macros::MacroPlayer;
 use crate::map::PINS;
 use crate::map::{Action, map_layered};
 use crate::socd::{Socd, SocdMode};
@@ -74,6 +85,9 @@ pub struct Pipeline {
     pub settings: Settings,
     /// The turbo keys and their phases ([`Turbo::set`] between passes).
     pub turbo: Turbo,
+    /// The macros of the running profile and the one that plays
+    /// ([`MacroPlayer::load`], [`MacroPlayer::set_keys`] between passes).
+    pub macros: MacroPlayer,
     debouncer: Debouncer,
     four_way: FourWay,
     socd: Socd,
@@ -95,6 +109,7 @@ impl Pipeline {
         Self {
             settings,
             turbo: Turbo::new(),
+            macros: MacroPlayer::new(),
             debouncer: Debouncer::new(debounce_us),
             four_way: FourWay::new(),
             socd: Socd::new(),
@@ -196,7 +211,8 @@ impl Pipeline {
 
     /// Step 1 alone: the debounced sample of `raw` read at `now_us`. With
     /// [`map_keys`](Self::map_keys) it is [`run`](Self::run) with the Fn
-    /// key and the system layer between the two ([`crate::fnkey`]).
+    /// key and the system layer between the two ([`crate::fnkey`]), and
+    /// with turbo and the macros.
     pub fn debounce(&mut self, raw: PinSample, now_us: u64) -> PinSample {
         self.debouncer.update(raw, now_us)
     }
@@ -209,14 +225,19 @@ impl Pipeline {
     /// press orders see the keys go.
     ///
     /// A latched key ([`latch`](Self::latch)) gives its kept action.
+    ///
+    /// The macro's inputs ([`Self::macros`]) are added with the tap
+    /// action: after the map, before the direction stages, and outside
+    /// turbo.
     pub fn map_keys(&mut self, pass: &KeyPass, now_us: u64, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
         self.track(pass.game.0, pass.shifted.0);
         self.map_pass(pass.game.0, pass.shifted.0, pins, shift, frame);
-        let (mut tap_buttons, mut tap_dpad) = (Buttons::NONE, Dpad::NONE);
+        let l = self.latched;
+        let (mut tap_buttons, mut tap_dpad) = self.macros.update(pass.game.0 & !l, pass.shifted.0 & !l, now_us);
         match pass.tap {
             Action::None => {}
-            Action::Button(b) => tap_buttons = b,
-            Action::Dpad(d) => tap_dpad = d,
+            Action::Button(b) => tap_buttons |= b,
+            Action::Dpad(d) => tap_dpad |= d,
         }
         frame.buttons |= tap_buttons;
         frame.dpad |= tap_dpad;
@@ -225,7 +246,8 @@ impl Pipeline {
         let mut drop = Dpad::NONE;
         self.dropped = (Buttons::NONE, Dpad::NONE);
         if off != 0 {
-            // What the other held keys give: that stays.
+            // What the other held keys, the tap and the macro give: that
+            // stays.
             let mut keep = Frame::default();
             self.map_pass(pass.game.0 & !off, pass.shifted.0, pins, shift, &mut keep);
             let buttons = keep.buttons | tap_buttons;

@@ -57,8 +57,16 @@
 //! the service runs it on the RAM config ([`layer::shift_press`]).
 //! A press of Fn + a key with no shift entry (or `turbo`) comes the same
 //! way and toggles the key's turbo (round 12, [`layer::toggle_turbo`]).
+//!
+//! **The macros** (M7, design §6.4): after each wake the service
+//! compares the running profile's macros ([`channel::RunningMacros`])
+//! with the ones core 0 has, and hands new ones over ([`post_macros`],
+//! [`take_macros`]). The macro keys go with the runtime. A runtime whose
+//! macros differ from core 0's first posts no macros, so that the new
+//! profile's keys never play the old profile's macros while the new ones
+//! load (a flash read on core 0).
 
-use crate::channel::{self, After, Env, FrontLock, Service, Watch};
+use crate::channel::{self, After, Env, FrontLock, RunningMacros, Service, Watch};
 use crate::config::{self, Config, Issue, Runtime};
 use crate::front::Now;
 use crate::handoff::Handoff;
@@ -78,7 +86,7 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use pad_config::{Added, KeyColours, LedChoice, Profile, Rumble, Sidebar};
-use pad_core::{KeyPass, PinMap};
+use pad_core::{KeyPass, MacroPlayer, MacroSet, PinMap};
 use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
@@ -161,6 +169,42 @@ pub fn take_runtime() -> Option<Runtime> {
         FRESH.store(false, Ordering::Relaxed);
         r.borrow_mut().take()
     })
+}
+
+// --- the macros ---------------------------------------------------------
+
+/// The running profile's macros for the input loop (about 1.1 KB, in
+/// `.bss`). Core 1 writes them in the lock; core 0 copies them into its
+/// player when [`MACROS_FRESH`] is set.
+static MACROS: Mutex<CriticalSectionRawMutex, RefCell<MacroSet>> = Mutex::new(RefCell::new(MacroSet::new()));
+static MACROS_FRESH: AtomicBool = AtomicBool::new(false);
+
+/// Hands the macros of `bytes` (a macros section; empty: none) to the
+/// input loop. The record is decoded here, outside the lock; the lock
+/// holds the copy into the set only (128 steps at most).
+fn post_macros(bytes: &[u8]) {
+    let rec = channel::decode_running(bytes);
+    MACROS.lock(|m| {
+        let mut set = m.borrow_mut();
+        match &rec {
+            Some(r) => r.to_set(&mut set),
+            None => set.clear(),
+        }
+        MACROS_FRESH.store(true, Ordering::Release);
+    });
+}
+
+/// The input loop, each pass: new macros go into `player` (which stops
+/// the macro that plays). One atomic load when there are none.
+#[inline(always)]
+pub fn take_macros(player: &mut MacroPlayer) {
+    if !MACROS_FRESH.load(Ordering::Acquire) {
+        return;
+    }
+    MACROS.lock(|m| {
+        MACROS_FRESH.store(false, Ordering::Relaxed);
+        player.load(&m.borrow());
+    });
 }
 
 // --- the Fn key's layers -------------------------------------------------
@@ -371,6 +415,9 @@ struct State {
     relay_carry: relay::CarryState,
     /// When the channel served its last request (ms).
     last_request_ms: u64,
+    /// The macros that core 0 has (`None`: none posted yet, or a post of
+    /// no macros that waits for the real ones).
+    macros: Option<RunningMacros>,
 }
 
 impl State {
@@ -393,6 +440,9 @@ impl State {
             return;
         }
         self.added_seen = added;
+        // Core 0 reads `added` when it takes a runtime: the relay turns
+        // the macros off (2026-11-10).
+        self.post(cfg);
         // Once the carry is asked, the host task has stopped: a change
         // back still restarts (2026-11-09).
         let next = relay::restart_for(added, self.running, self.relay_back);
@@ -439,6 +489,13 @@ impl State {
         let rt = self.svc.runtime(cfg, &self.env);
         self.settings = rt.settings;
         self.pin_map = rt.pin_map;
+        // Other macros: none until [`Self::macros`] loads them, posted
+        // before the runtime, so core 0 never runs the new keys with the
+        // old macros.
+        if self.macros.is_some_and(|m| m != self.svc.running_macros(cfg)) {
+            post_macros(&[]);
+            self.macros = None;
+        }
         post_runtime(rt);
         link::set_actions(channel::Actions::of(self.svc.profile(cfg), &board::MODEL, self.running));
     }
@@ -490,6 +547,20 @@ impl State {
             rumble_preview: key.rumble_preview,
         });
         self.lights = Some(key);
+    }
+
+    /// Hands core 0 the running profile's macros when they are not the
+    /// ones it has: after each wake, as [`Self::lights`]. A stored slot's
+    /// are a flash read (on core 0) when the overlay does not hold them.
+    async fn macros(&mut self, cfg: &Config) {
+        let want = self.svc.running_macros(cfg);
+        if self.macros == Some(want) {
+            return;
+        }
+        let mut buf = [0u8; pad_config::MAX_SECTION_LEN];
+        let n = self.svc.running_macros_bytes(cfg, &mut self.storage, &mut buf).await;
+        post_macros(&buf[..n]);
+        self.macros = Some(want);
     }
 
     async fn switch(&mut self, cfg: &mut Config, slot: u8) {
@@ -754,6 +825,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         relay_restart: None,
         relay_carry: relay::CarryState::NotAsked,
         last_request_ms: 0,
+        macros: None,
     };
     // The lights at once, before the index: a custom preset is not known
     // yet, so its profile shows the fallback until the index is built.
@@ -773,6 +845,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         st.post(&cfg);
     }
     st.lights(&cfg).await;
+    st.macros(&cfg).await;
     // The Hello reply (again after a rename: `State::publish_hello`).
     st.publish_hello(&cfg);
     if running.has_channel() {
@@ -879,6 +952,7 @@ pub async fn run(mut cfg: Config, running: Mode, game: Option<Profile>, relay_ba
         st.serve(&mut cfg).await;
         CONFIG.at(at::LIGHTS, 0);
         st.lights(&cfg).await;
+        st.macros(&cfg).await;
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(&cfg);
         st.publish_layer(&cfg, &ctx);

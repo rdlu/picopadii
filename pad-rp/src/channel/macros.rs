@@ -1,7 +1,8 @@
 //! The macros on the channel (decision 2026-11-10, configuration
 //! §7.1.1): `macros[n]` of the 16 slots (`[0x70, n]`) and of the game
 //! slot (`[0x71]`). Phase 1 of M7: the pad stores, reads, writes, hashes
-//! and reverts them; nothing plays them yet.
+//! and reverts them. Phase 2: the running profile's macros go to core 0,
+//! which plays them (design §6.4).
 //!
 //! - **A stored slot's** are a config section: an `Apply` puts them into
 //!   the overlay, `Save` writes them (key `0x40 + n`), `Revert` drops
@@ -19,6 +20,12 @@
 //!   no macro, removes the macros.
 //! - The pad keeps the canonical encoding of the decoded record, and the
 //!   hash is the CRC-32 of those bytes (`ProfileEntry`, `StatusReply`).
+//! - **The player's macros** ([`Service::running_macros`]): the game
+//!   slot's when it is set, else the active slot's (the overlay's, else
+//!   the storage's). The config service compares their
+//!   [`RunningMacros`] after each wake and hands new ones to core 0
+//!   (`config_service::post_macros`): a switch, an `Apply` or a `Revert`
+//!   that changes them stops the macro that plays.
 
 use super::*;
 use crate::channel::images::hash_of;
@@ -26,6 +33,28 @@ use pad_config::{MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepE
 
 /// The game slot's macros, in RAM: the canonical bytes (empty: none).
 pub type GameMacros = Vec<u8, MAX_MACROS_LEN>;
+
+/// Which macros the input loop plays: the slot they come from (`None`:
+/// the game slot) and the CRC-32 of their bytes (`None`: no macros). Two
+/// slots with the same macros differ, so a switch between them stops
+/// the macro.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct RunningMacros {
+    pub slot: Option<u8>,
+    pub hash: Option<u32>,
+}
+
+/// The macros of `bytes` (a section as the pad keeps it) for the
+/// player; `None` for no macros, or bytes that do not decode (the pad
+/// stored them checked: a newer firmware's record can do that). The
+/// record is about 1.7 KB: decode it outside a lock, then
+/// [`MacrosRecord::to_set`] in it.
+pub fn decode_running(bytes: &[u8]) -> Option<MacrosRecord> {
+    if bytes.is_empty() {
+        return None;
+    }
+    decode_section::<MacrosRecord>(bytes).ok().filter(|r| !r.is_empty())
+}
 
 /// The error of a record that fails its check, with the path of the
 /// macro or the step: `macros[3][2].steps[5]`, `game.macros[0]`.
@@ -74,6 +103,31 @@ impl Service {
         if let Some(h) = self.macros_hashes.get_mut(usize::from(slot)) {
             *h = hash;
         }
+    }
+
+    /// The macros that the input loop plays now ([`RunningMacros`]):
+    /// no flash read.
+    pub fn running_macros(&self, cfg: &Config) -> RunningMacros {
+        match self.game {
+            Some(_) => RunningMacros { slot: None, hash: hash_of(&self.game_macros) },
+            None => RunningMacros { slot: Some(cfg.slot), hash: self.macros_hash(cfg.slot) },
+        }
+    }
+
+    /// The bytes of [`Self::running_macros`] into `buf`: their length (0:
+    /// none, or a read that failed).
+    pub async fn running_macros_bytes<S: Storage>(
+        &self,
+        cfg: &Config,
+        storage: &mut S,
+        buf: &mut [u8; MAX_SECTION_LEN],
+    ) -> usize {
+        if self.game.is_some() {
+            let b = &self.game_macros;
+            buf[..b.len()].copy_from_slice(b);
+            return b.len();
+        }
+        self.fetch(storage, SectionId::Macros(cfg.slot), buf).await.ok().flatten().unwrap_or(0)
     }
 
     /// The hash of a slot's macros in RAM (`None`: none).

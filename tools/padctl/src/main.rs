@@ -81,6 +81,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                                                 SPEED: 0-100, 50 if not given
       led_colours=COLOURS|from-profile          COLOURS: default-colours, a colour set (lavender,
                                                 four-colours) or its code (18), custom:PRESET
+  profiles                    the slots that hold a profile: name, cycle flag, the content hash, the
+                              hashes of the images and of the macros (ListProfiles; only reads)
   get profile SLOT            a profile's fields, and which are set (SLOT 0-15: the screen shows SLOT+1)
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
@@ -96,6 +98,9 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                                      NAME:REST[,PRESSED]; NAME default or a key (b1 l3b ...); a
                                      part [#RRGGBB|off|-][/STEP], STEP -3..3 brightness steps:
                                      default:#203040/0,#FFFFFF/-1;b1:#FF2020,-/-2;b2:off
+      key=KEY:ACTION                 one key of the map: ACTION is an action key (south, dpad-up,
+                                     none, turbo, macro-0 ... macro-15)
+      shift=KEY:ACTION|KEY:default   one key of the shift layer (Fn + KEY); default removes the entry
   choices KIND                the choices the pad has, with their codes and keys: rumble-effects,
                               rumble-colours
   preset list                the custom LED presets: slot, name, hash
@@ -119,7 +124,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   macros get SLOT|game [FILE] the macros as text, and their CBOR into a new FILE
   macros put SLOT|game FILE   write FILE (a MacrosRecord's CBOR) as the macros; the pad checks it.
                               A slot's are unsaved until save (the slot must hold a profile), the
-                              game slot's stay in RAM. Nothing plays them yet (M7 phase 1)
+                              game slot's stay in RAM. A key with the action macro-N plays them
+                              (set profile SLOT key=b1:macro-0)
   macros clear SLOT|game      remove the macros
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)
@@ -377,6 +383,23 @@ fn print_changes(before: &[global::Line], after: &[global::Line]) {
     }
 }
 
+/// `ListProfiles` (direct reads, from slot 0 on, until no `next`).
+fn profiles(sys: &Path) -> Result<(), String> {
+    let mut f = find_pad(sys)?;
+    let mut entries = Vec::new();
+    let mut first = 0;
+    loop {
+        let l = f.client.list_profiles(&f.info, first).map_err(|e| format!("ListProfiles: {}", global::explain(&e)))?;
+        entries.extend(l.entries.iter().cloned());
+        match l.next {
+            Some(n) if n > first => first = n,
+            Some(_) | None => break,
+        }
+    }
+    print!("{}", profile::show_list(&entries));
+    Ok(())
+}
+
 fn get_profile(sys: &Path, slot: &str) -> Result<(), String> {
     let n = profile::slot(slot)?;
     let (mut f, mut seq) = open_config(sys)?;
@@ -392,6 +415,9 @@ fn get_profile(sys: &Path, slot: &str) -> Result<(), String> {
         n + 1
     );
     print!("{}", global::show(&profile::lines(&rec, n, board, model)?));
+    for l in profile::key_lines(&rec) {
+        println!("  {l}");
+    }
     unsaved_note(&mut f);
     Ok(())
 }
@@ -406,6 +432,11 @@ fn set_profile(sys: &Path, slot: &str, edits: &[String], opts: global::SetOption
     let after = profile::lines(&out.after, n, board, model)?;
     println!("profile slot {n}, read back:");
     print_changes(&before, &after);
+    for (b, a) in profile::key_lines(&out.before).iter().zip(profile::key_lines(&out.after)) {
+        if *b != a {
+            println!("  {a}");
+        }
+    }
     unsaved_note(&mut f);
     Ok(())
 }
@@ -973,6 +1004,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["get", "global"] => get_global(&sys),
         ["set", "global", edits @ ..] => set_global(&sys, &owned(edits), opts),
         ["get", "profile", slot] => get_profile(&sys, slot),
+        ["profiles"] => profiles(&sys),
         ["set", "profile", slot, edits @ ..] => set_profile(&sys, slot, &owned(edits), opts, create),
         ["preset", "list"] => preset_list(&sys),
         ["choices", kind] => choices(&sys, kind),

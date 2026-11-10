@@ -80,6 +80,13 @@ fn relaying() -> bool {
     cfg!(feature = "host-port") && relay::added() == Added::Relay
 }
 
+/// The relay runs in a boot of `mode`: the reports carry the added
+/// controller, not the pad's frame (the input loop turns the macros off
+/// then).
+pub fn relay_runs(mode: crate::mode::Mode) -> bool {
+    mode == crate::mode::Mode::SwitchPro && relaying()
+}
+
 /// The time for the relay: ms since the boot (the same timer as core 1's
 /// host task).
 #[allow(clippy::cast_possible_truncation, reason = "wraps after 49 days; the relay compares ages of 100 ms")]

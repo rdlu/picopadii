@@ -994,3 +994,48 @@ fn global_effect_colours_and_fallbacks() {
         assert!(global::set(&mut r, bad).is_err(), "{bad}");
     }
 }
+
+/// `key=` and `shift=` (M7 phase 2, the macro round): one entry each,
+/// in key order; `shift=KEY:default` removes the entry; `key_lines`
+/// names them.
+#[test]
+fn key_and_shift_edits() {
+    use pad_proto::pad_config::{Button, KeyAction};
+    let (_, model) = s16();
+    let mut r = factory_default(model).to_record();
+    profile::set(&mut r, "key=r3:macro-0").unwrap();
+    profile::set(&mut r, "shift=l3:macro-15").unwrap();
+    profile::set(&mut r, "shift=b2:south").unwrap();
+    assert_eq!(r.map.as_ref().unwrap().get(keys::R3), Some(&KeyAction::Macro(0)));
+    let shift = r.shift.as_ref().unwrap();
+    assert_eq!(shift.get(keys::L3), Some(&KeyAction::Macro(15)));
+    assert_eq!(shift.get(keys::B2), Some(&KeyAction::Button(Button::South)));
+    profile::set(&mut r, "shift=b2:default").unwrap();
+    assert_eq!(r.shift.as_ref().unwrap().get(keys::B2), None);
+    let lines = profile::key_lines(&r);
+    assert!(lines[0].contains("r3=macro-0"), "{lines:?}");
+    assert_eq!(lines[1], "shift: l3=macro-15");
+    for bad in ["key=r3", "key=zz:south", "key=r3:macro-16", "shift=r3:what"] {
+        assert!(profile::set(&mut r, bad).is_err(), "{bad}");
+    }
+}
+
+/// `profiles`: one line per slot, with the macros hash (field 7).
+#[test]
+fn the_profiles_list() {
+    use pad_proto::pad_config::WireText;
+    let e = ProfileEntry {
+        slot: 3,
+        name: WireText::Ok("Fighter".try_into().unwrap()),
+        enabled: true,
+        hash: 0x1234_5678,
+        labels_hash: None,
+        screen_hash: None,
+        splash_hash: None,
+        macros_hash: Some(0xCAFE_F00D),
+    };
+    let out = profile::show_list(&[e]);
+    assert!(out.starts_with("slot  3  Fighter "), "{out}");
+    assert!(out.contains("hash 0x12345678") && out.contains("labels -") && out.contains("macros 0xcafef00d"), "{out}");
+    assert_eq!(profile::show_list(&[]), "no profiles\n");
+}

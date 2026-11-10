@@ -18,7 +18,9 @@
 //!   encodes the changed sections from it ([`Config::encode`]).
 //! - **What the input loop runs** ([`Runtime`]): the `PinMap` and the
 //!   `Settings` (SOCD adapted to the host), the turbo keys and rate, the
-//!   Fn key's setup, swapped in between passes.
+//!   Fn key's setup, the macro keys, swapped in between passes. The
+//!   macros themselves go to core 0 on their own route
+//!   (`config_service::post_macros`).
 //!
 //! Pure: no hardware types. The host tests in `pad-rp/host-tests`
 //! include this file.
@@ -33,7 +35,7 @@ use pad_config::{
     ProfileMeta, ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section,
     encode_section, factory_default, factory_global, factory_meta,
 };
-use pad_core::{FnSetup, PinMap, PinSample, Pipeline, Settings, SystemKeys};
+use pad_core::{FnSetup, MacroKeys, PinMap, PinSample, Pipeline, Settings, SystemKeys};
 use pad_store::Store;
 
 /// The schema's input mode of a firmware mode.
@@ -100,6 +102,9 @@ pub struct Runtime {
     /// A Fn tap cycles the zen mode (the profile's tap is `turbo`, the
     /// factory one, and the global `zen_tap` is on, round 15).
     pub zen_tap: bool,
+    /// The keys that start a macro (decision 2026-11-10), in the map and
+    /// in the shift layer.
+    pub macro_keys: MacroKeys,
 }
 
 impl Runtime {
@@ -122,6 +127,7 @@ impl Runtime {
                 turbo_pins: 0,
                 turbo_rate: global.turbo_rate,
                 zen_tap: false,
+                macro_keys: MacroKeys::NONE,
             };
         }
         let shift_map = profile.shift_map(model, &pin_map);
@@ -141,6 +147,7 @@ impl Runtime {
             turbo_pins: profile.turbo_pins(model),
             turbo_rate: global.turbo_rate,
             zen_tap: profile.fn_tap == KeyAction::Turbo && global.zen_tap,
+            macro_keys: profile.macro_keys(model),
         }
     }
 
@@ -151,7 +158,16 @@ impl Runtime {
     /// layer stay too. Each key held now keeps its action and its turbo
     /// until it is released (a latched key, design §6.4, owner
     /// 2026-11-02).
+    ///
+    /// A change of the maps or of the macro keys stops the macro that
+    /// plays and drops a kept press (owner, 2026-11-10). Another change
+    /// (SOCD, a global setting) lets it play on. New macros stop it too,
+    /// when core 0 takes them.
     pub fn apply(&self, pipeline: &mut Pipeline, pin_map: &mut PinMap, shift_map: &mut PinMap, keys: &mut SystemKeys) {
+        if self.pin_map != *pin_map || self.shift_map != *shift_map {
+            pipeline.macros.stop();
+        }
+        pipeline.macros.set_keys(self.macro_keys);
         pipeline.latch(pin_map, shift_map);
         *pin_map = self.pin_map;
         *shift_map = self.shift_map;

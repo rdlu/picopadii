@@ -1,6 +1,6 @@
 //! The macros on the channel (decision 2026-11-10, configuration
 //! §7.1.1), phase 1: the pad stores, reads, writes, hashes and reverts
-//! the sections; nothing plays them yet. The section bytes are pad-proto's
+//! the sections (the player: `macro_player.rs`). The section bytes are pad-proto's
 //! golden fixture.
 mod pad;
 

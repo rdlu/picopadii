@@ -17,8 +17,82 @@ A key plays a list of steps (owner, 2026-11-10;
 | Phase | What | Status |
 |---|---|---|
 | 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10, not tested on the S16 |
-| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | To do |
-| 3 | The hardware round, and the macros in a config backup (format 3) | To do |
+| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10, not tested on the S16 |
+| 3 | The hardware round (below), and the macros in a config backup (format 3) | To do |
+
+### Phase 2 as built
+
+The rules, the time, the route to core 0 and the cost are in
+[architecture §6.4](design/architecture.md#64-the-pipeline-pad-core)
+("Macros"). In short:
+
+- **The player** is `pad_core::macros`, in the pipeline: its inputs go
+  in after the map, so invert, 4-way, SOCD and the D-pad mode act on
+  them, and turbo does not. Golden tests by hand from the owner's rules
+  (`crates/pad-core/src/macros/tests.rs`).
+- **The time.** A play keeps the schedule of its first pass. A late pass
+  moves to the step that its time is in: no step plays again, and the
+  macro does not get longer.
+- **A stop**: a change of the maps or the macro keys, or other macros
+  (a switch, the game slot, an `Apply` or a `Revert` of the running
+  macros). Not a change of SOCD or of a global setting.
+- **Off in the relay**: the host gets the added controller there, not
+  the pad's frame. `MacroPlayer::set_enabled` is the one call for M9's
+  tournament rule.
+- **padctl** has `profiles` (`ListProfiles`, with the macros hash) and
+  `set profile SLOT key=KEY:ACTION shift=KEY:ACTION|KEY:default` (a key
+  of the map or of the shift layer), for the round.
+- **The cost**: with no macro and no macro key held, two ANDs, two ORs
+  and two compares a pass, and one atomic load for the hand-off. RP2040:
+  4076 bytes more code, 1480 bytes more `.bss`.
+
+### Round M: the macros on the S16 (to do)
+
+Build: the default UF2 of the phase 2 commit (`mise run uf2:default`).
+The macro files are in `tools/padctl/macros/` (`make.py` writes them):
+`round.cbor` has six macros, `other.cbor` one.
+
+| Macro | Key | Steps | Mode |
+|---|---|---|---|
+| macro-0, slow | R3 | South 300 ms, wait 300; Right 300, wait 300; pause 300; South + Right 300 (1.8 s) | once |
+| macro-1 | L3 | Up 300 ms, wait 300 | repeat |
+| macro-2 | L3b | South 300 ms, wait 300; Down 300 (0.9 s) | once, queue |
+| macro-3, fireball | Fn + B1 | Down, Down + Right, Right + West (X), 17 ms each | once |
+| macro-4 | Up2 | Right 1000 ms | once |
+| macro-5, long | Fn + B2 | South 300 ms, wait 300, eight times (4.8 s) | once |
+
+**Before the round.** Make sure that the gamepadii session is not in a
+live test on the pad. The owner names a test slot *N*: a slot that
+holds a profile, is not the active one and is not one the owner plays
+with. The steps that write the pad's flash say **Owner's OK**. Open an
+input viewer on the PC (XInput mode): `evtest` on the pad's event
+device shows the times. Build padctl once: `cargo build -q -p padctl`;
+the steps write `padctl` for `target/debug/padctl`.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| M1 | `mise run pad:config-backup` (read only). Flash the default UF2 (`mise run pad:flash`). `mise run pad:hello`. `padctl status`, `padctl profiles`, `padctl get profile N`. Open the menu's About page. | The pad answers. `status` has no unsaved section (else stop: `revert` in M3 drops every unsaved change). Write down the `storage` line, slot *N*'s `profiles` line (`macros -`) and its `map` and `shift` lines (the entries of r3, l3, l3b, up2, b1, b2). The About page's `Storage` row has the same numbers as the `storage` line. |
+| M2 | `padctl macros put N tools/padctl/macros/round.cbor`. `padctl macros get N`. `padctl profiles`. `padctl status`. | Both print `171 bytes, CRC-32 0x…` and six lines, macro-0 to macro-5, as in the table. Slot *N*'s `macros` hash is that CRC-32. `status` names slot *N* as unsaved, and the OLED shows the unsaved mark. The `storage` line has not changed. |
+| M3 | `padctl revert`. `padctl macros get N`. `padctl profiles`. | `macros N: none`. Slot *N*'s `macros -`. No unsaved section and no unsaved mark. |
+| M4 | **Owner's OK.** `padctl macros put N tools/padctl/macros/round.cbor`, then `padctl save`. `padctl status`. Open the About page again. | No unsaved mark after the save. The `storage` line's used bytes are up by about 181 (the 171 bytes and a record head of 10). The About page's `Storage` row shows the new value. `padctl profiles`: the same CRC-32 as in M2. |
+| M5 | **Owner's OK.** `padctl set profile N key=r3:macro-0 key=l3:macro-1 key=l3b:macro-2 key=up2:macro-4 shift=b1:macro-3 shift=b2:macro-5` (it saves). | The read back shows the six entries in its `map` and `shift` lines. |
+| M6 | On the pad: the menu, Profiles, P*N+1*. | The main screen shows P*N+1*. |
+| M7 | Tap R3 (macro-0). | South 0.3 s, nothing 0.3 s, Right 0.3 s, nothing 0.6 s, South + Right 0.3 s: 1.8 s in all, also with the key up early. The OLED history shows South, Right and South + Right, with no turbo count. |
+| M8 | Hold R3 for 3 s, then release it and tap it again. | One play while it is held, then nothing. The tap plays it again. |
+| M9 | Tap R3, then tap it again 0.5 s later (`ignore`). | One play only. |
+| M10 | Tap R3; 0.5 s later hold L3 for 3 s. | Macro-0 alone: no Up while it plays, and no Up after its end while L3 stays down. Release L3 and press it: Up starts. |
+| M11 | Hold L3 for 2 s (repeat). Do it again and release L3 while Up shows; again and release it in a gap. | Up 0.3 s, nothing 0.3 s, again and again while held. Released while Up shows: that Up ends at its 0.3 s, then nothing. Released in a gap: no more Up. |
+| M12 | Tap L3b three times, 0.3 s apart (`queue`). Then tap it once. | Two plays back to back (South, gap, Down, South, gap, Down: 1.8 s), not three. The single tap: one play. |
+| M13 | `padctl get profile N`: note `socd`. Hold Left; tap Up2 (Right 1 s); keep Left 2 s. | For 1 s, what the SOCD mode gives for Left + Right: `neutral` or `up-priority` nothing on the X axis, `last-wins` Right, `first-wins` Left. Then Left. |
+| M14 | Fn + R3 (turbo on R3: its turbo ring shows). Tap R3. Fn + R3 again. | The South and Right steps hold 0.3 s each, with no pulses; the history shows no turbo count. Turbo off again; no unsaved mark. |
+| M15 | `evtest` on the pad's event device. Hold Fn, tap B1, five times. | Each time: Down, then Down + Right after 17 ms (16 to 18 ms), then Right + X (West) after 17 ms more, then all up 17 ms later. B1's turbo does not change (B1 has a shift entry now). |
+| M16 | Hold Fn, tap B2 (macro-5: South blinks for 4.8 s). While it blinks: `padctl macros put N tools/padctl/macros/other.cbor`. Then tap R3, and Fn + B2. Then `padctl revert`, and tap R3. | The blinks stop at once. `padctl profiles`: slot *N*'s macros hash is new; the unsaved mark shows. R3 gives North 0.3 s; Fn + B2 nothing. After the revert: R3 plays macro-0 again; no unsaved mark. |
+| M17 | Fn + B2; while it blinks: `padctl game put profile N`. Tap R3. `padctl macros put game tools/padctl/macros/round.cbor`; `padctl status`; tap R3. Fn + B2; while it blinks: `padctl game clear`. Tap R3. | The game slot stops the blinks at once. R3 then does nothing: the game slot has no macros yet. `status` shows the game macros hash (the CRC-32 of M2), and R3 plays macro-0. `game clear` stops the blinks at once, and R3 plays slot *N*'s macro-0. |
+| M18 | **Owner's OK.** `padctl set profile N` with the M1 entries back (`key=r3:… key=l3:… key=l3b:… key=up2:…`, and `shift=b1:…`, `shift=b2:…`, or `shift=KEY:default` for no entry). `padctl macros clear N`; `padctl save`. On the pad, switch back to the owner's profile. `padctl status`, `padctl profiles`, `padctl get profile N`, the About page. | Slot *N*'s `profiles` line, `map` and `shift` lines are as in M1. The `storage` line and the About page are back to about the M1 values. No unsaved section. |
+
+Not in this round: the relay (it turns the macros off: the host-port
+build and a Pro Controller), and a late pass (host-tested: the time of
+a flash erase cannot be chosen by hand).
 
 ## The game screen
 

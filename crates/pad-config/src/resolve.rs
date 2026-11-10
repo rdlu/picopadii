@@ -37,7 +37,7 @@ use crate::{
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
 use pad_boards::{Board, KeyId, Model};
-use pad_core::{Action, PinMap, Settings};
+use pad_core::{Action, MacroKeys, PinMap, Settings};
 
 /// The global settings, resolved.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -594,6 +594,34 @@ impl Profile {
             }
         }
         pins
+    }
+
+    /// The macro keys as the player runs them (decision 2026-11-10): the
+    /// keys with `Macro(n)` in the map, and in the shift layer as
+    /// [`Self::shift_map`] lays it: a shift entry, else the map's action
+    /// on a key that keeps it there (a special key, the Fn key). An index
+    /// of 16 or more is no macro key.
+    pub fn macro_keys(&self, model: &Model) -> MacroKeys {
+        let index = |a: &KeyAction| match a {
+            KeyAction::Macro(n) => Some(*n),
+            _ => None,
+        };
+        let mut keys = MacroKeys::NONE;
+        for (k, a) in self.map.iter() {
+            if let Some(key) = model.key(k) {
+                let (pin, n) = (usize::from(key.gpio), index(a));
+                keys = keys.with_game(pin, n);
+                if !turbo_able(model, k) && self.shift.get(k).is_none() {
+                    keys = keys.with_shift(pin, n);
+                }
+            }
+        }
+        for (k, a) in self.shift.iter() {
+            if let Some(key) = model.key(k) {
+                keys = keys.with_shift(usize::from(key.gpio), index(a));
+            }
+        }
+        keys
     }
 
     /// Whether Fn + `key` toggles the key's turbo (round 12): a key that

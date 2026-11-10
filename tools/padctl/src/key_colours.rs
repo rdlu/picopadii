@@ -113,7 +113,7 @@ fn part(text: &str) -> Result<(Option<Rgb>, Option<i8>), String> {
 }
 
 /// A key's ID by its name in `KEY_NAMES`.
-fn key_id(name: &str) -> Result<KeyId, String> {
+pub fn key_id(name: &str) -> Result<KeyId, String> {
     let at = KEY_NAMES
         .iter()
         .position(|n| *n == name)
@@ -121,7 +121,7 @@ fn key_id(name: &str) -> Result<KeyId, String> {
     u8::try_from(at).map(KeyId).map_err(|_| format!("{name:?}: a key ID over 255"))
 }
 
-fn key_name(id: KeyId) -> String {
+pub fn key_name(id: KeyId) -> String {
     KEY_NAMES.get(usize::from(id.0)).map_or_else(|| id.0.to_string(), |n| (*n).to_string())
 }
 

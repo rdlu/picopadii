@@ -250,6 +250,19 @@ impl MacrosRecord {
         Ok(())
     }
 
+    /// The macros as the player plays them (design §6.4): `set` is
+    /// cleared, then holds each macro of this record. An unknown `again`
+    /// code plays as `ignore`. A record that the player cannot hold (it
+    /// has the same limits) leaves out what does not fit.
+    pub fn to_set(&self, set: &mut pad_core::MacroSet) {
+        set.clear();
+        for (i, m) in self.iter().enumerate() {
+            let Some(m) = m else { continue };
+            let steps = m.steps.iter().map(|s| pad_core::MacroStep::new(s.buttons, s.dpad, s.hold_ms, s.wait_ms));
+            let _ = set.add(i, steps, m.repeat, m.again() == Again::Queue);
+        }
+    }
+
     /// The indexes to write: the list without the `None`s at its end.
     fn written(&self) -> usize {
         self.entries.iter().rposition(Option::is_some).map_or(0, |i| i + 1)
@@ -467,5 +480,25 @@ mod tests {
         assert!(encoded(&r).len() > MAX_MACROS_LEN);
         let mut buf = [0u8; 1024];
         assert!(matches!(encode_macros(&r, &mut buf), Err(CodecError::TooLarge)));
+    }
+    /// The player's set holds the record's macros at their indexes, with
+    /// `repeat` and `again`, and an unknown `again` code as `ignore`.
+    #[test]
+    fn to_set_gives_the_player_the_macros() {
+        let a = [step(1, 0, 10, 5), step(0, 8, 20, 0)];
+        let b = [Step::pause(7)];
+        let mut r = MacrosRecord::new();
+        r.push(None).unwrap();
+        r.push(Some(Macro { steps: &a, repeat: false, again: Again::Queue.code() })).unwrap();
+        r.push(Some(Macro { steps: &b, repeat: true, again: 9 })).unwrap();
+        let mut set = pad_core::MacroSet::new();
+        set.add(5, [pad_core::MacroStep::new(Buttons(4), Dpad(0), 1, 0)], false, false).unwrap();
+        r.to_set(&mut set);
+        assert!(set.steps(0).is_empty());
+        assert!(set.steps(5).is_empty(), "cleared first");
+        let want = |s: &Step| pad_core::MacroStep::new(s.buttons, s.dpad, s.hold_ms, s.wait_ms);
+        assert_eq!(set.steps(1), &[want(&a[0]), want(&a[1])]);
+        assert_eq!(set.steps(2), &[want(&b[0])]);
+        assert_eq!((set.steps(1)[1].dpad(), set.steps(1)[1].hold_ms()), (Dpad::RIGHT, 20));
     }
 }

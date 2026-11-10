@@ -162,6 +162,84 @@ the pipeline (384 bytes). `InputState` and the input events agree with
 the report: `InputState.buttons` is the pass's buttons, and the up edge
 of a key names the action of its down edge (§8.10).
 
+**Macros** (M7 phase 2, owner's rules of 2026-11-10;
+[configuration §7.1.1](configuration.md#711-macros-2026-11-10)). A key
+with the action `Macro(n)` plays macro *n* of the running profile.
+`pad_core::macros::MacroPlayer` is in the pipeline
+(`Pipeline::macros`), and `Pipeline::map_keys` runs it right after
+the map (stage 2 of `pipeline.rs`): its inputs are an OR with the live keys and the Fn
+tap's action. So invert, 4-way, SOCD and the D-pad mode act on them as
+on a key: a macro's Right with a live Left gives what the profile's
+SOCD mode gives. Turbo does not act on them: they are in the part of
+the frame that turbo keeps.
+
+- **The rules.** A key down starts its macro; an index with no macro
+  does nothing. A macro plays one time, to its end, also if its key
+  goes up. With `repeat` it plays again while its key stays down, and
+  stops at the end of the step (hold and wait) in which the key goes
+  up. `again` = `queue` keeps one press made while the macro plays,
+  and plays the macro again at once at its end; a further press is
+  dropped (two plays in a row at most). `ignore` and `repeat` drop
+  such a press. One macro plays at a time: another macro key has no
+  effect and is not kept.
+- **"The key"** of a play is the pin that started it. A press of
+  another key with the same macro index counts as a press of the
+  macro's key (for `queue`). The key is up when its pin is in neither
+  the game pins nor the shifted pins. A step with no input is a pause;
+  two steps with the same inputs and no wait between them show as one
+  press: a step needs a wait for a new press of the same input.
+- **The time** (builder's choice). A play has a fixed schedule from the
+  pass of its key's press: step *k* starts when step *k* − 1 ends, from
+  the pass timestamps, with no timer. A late pass (a flash step stops
+  core 0 for about 45 ms) moves the player to the step that the pass's
+  time is in. The steps in the gap are not played again and the macro
+  does not get longer; only the step that the late pass lands in shows
+  for a shorter time. Replaying the missed steps would move every later
+  step, and a fireball that comes late is a wrong input in a game. A
+  `repeat` macro more than one play behind skips the whole plays at
+  once (one division), so the catch-up is at most one play's steps.
+- **The macro stops** (and a kept press is dropped) when the maps or the
+  macro keys change (`config::Runtime::apply` compares them), and when
+  core 0 takes new macros. Core 1 hands new macros over when the
+  running profile's macros are not the ones core 0 has: their slot or
+  the game slot, and their CRC-32 (`channel::RunningMacros`). So a
+  profile switch, a game slot that starts or ends, and an `Apply` or a
+  `Revert` that changes the running macros stop it. A change of SOCD or
+  of a global setting does not.
+- **The latch.** A key held over a switch is latched with the action it
+  had; a macro key's action in the pin map is "nothing", so the trigger
+  key gives no host input. A latched pin never starts a macro: the
+  pipeline leaves the latched pins out of the player's keys. A key that
+  is a macro key in the new profile starts its macro at its next press.
+- **The route to core 0.** The macro keys go in the runtime
+  (`Runtime::macro_keys`, from `Profile::macro_keys`: the map's
+  `Macro(n)` keys, and the shift layer as `shift_map` lays it). The
+  macros go on their own route: core 1 decodes the section and fills a
+  static `MacroSet` (1.1 KB) in a lock
+  (`config_service::post_macros`); core 0 copies it into the player
+  between two passes (`take_macros`: one atomic load a pass). A runtime
+  whose macros differ from core 0's first posts "no macros", so the new
+  profile's keys never play the old profile's macros while the new ones
+  load (a stored slot's are a flash read on core 0).
+- **Off.** `MacroPlayer::set_enabled(false)` stops the macro, and a
+  macro key does nothing until it is on again. The controller relay
+  turns the macros off: the host gets the added controller's reports,
+  never the pad's frame, so a macro would only show on the pad's
+  screen. An added controller never starts a macro (the player reads
+  the pad's pins only). The merge, when it comes, must add the
+  controller's inputs after the pad's pipeline. A tournament rule (M9)
+  can turn all macros off with this one call.
+- **What shows.** The input history, the game screen's boxes and
+  `InputState` read the frame after the pipeline, so they show the
+  macro's inputs with no extra work. Turbo never drops a macro input,
+  so the history counts no turbo pulses for it.
+- **The cost.** With no macro playing and no macro key held, the player
+  costs two ANDs, two ORs and two compares a pass; the hand-off one
+  atomic load. While a macro plays: a compare with the step's end, and
+  one step for each step that ends in the pass. The player is 1.2 KB
+  in the input loop's state. The RP2040 build: 4076 bytes more code,
+  1480 bytes more `.bss` (2026-11-10).
+
 **The analog sticks** (M4 part F, 2026-11-03; builder's choices that
 wait for the owner). Step 2 is `pad_core::analog`. It runs after the
 D-pad mode, not before it, because it must know which axes the D-pad
