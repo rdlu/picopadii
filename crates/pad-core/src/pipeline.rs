@@ -93,6 +93,9 @@ pub struct Pipeline {
     socd: Socd,
     /// What turbo took from the last pass's output (its off half).
     dropped: (Buttons, Dpad),
+    /// The inputs that only the macro gave in the last pass
+    /// ([`macro_only`](Self::macro_only)).
+    macro_only: (Buttons, Dpad),
     /// The pins of the last pass that took the pin map and the shift
     /// layer: the keys that [`latch`](Self::latch) latches.
     mapped: (u64, u64),
@@ -114,6 +117,7 @@ impl Pipeline {
             four_way: FourWay::new(),
             socd: Socd::new(),
             dropped: (Buttons::NONE, Dpad::NONE),
+            macro_only: (Buttons::NONE, Dpad::NONE),
             mapped: (0, 0),
             latched: 0,
             latched_actions: [Action::None; PINS],
@@ -233,12 +237,22 @@ impl Pipeline {
         self.track(pass.game.0, pass.shifted.0);
         self.map_pass(pass.game.0, pass.shifted.0, pins, shift, frame);
         let l = self.latched;
-        let (mut tap_buttons, mut tap_dpad) = self.macros.update(pass.game.0 & !l, pass.shifted.0 & !l, now_us);
+        let (macro_buttons, macro_dpad) = self.macros.update(pass.game.0 & !l, pass.shifted.0 & !l, now_us);
+        let (mut tap_buttons, mut tap_dpad) = (Buttons::NONE, Dpad::NONE);
         match pass.tap {
             Action::None => {}
-            Action::Button(b) => tap_buttons |= b,
-            Action::Dpad(d) => tap_dpad |= d,
+            Action::Button(b) => tap_buttons = b,
+            Action::Dpad(d) => tap_dpad = d,
         }
+        // What only the macro gives: no live key and not the tap (the
+        // screen's macro mark, design §6.8.1). The directions inverted as
+        // the direction stages do.
+        let s = self.settings;
+        let only_dpad = macro_dpad & !(frame.raw_dpad | tap_dpad);
+        self.macro_only =
+            (Buttons(macro_buttons.0 & !(frame.buttons.0 | tap_buttons.0)), invert(only_dpad, s.invert_x, s.invert_y));
+        tap_buttons |= macro_buttons;
+        tap_dpad |= macro_dpad;
         frame.buttons |= tap_buttons;
         frame.dpad |= tap_dpad;
         frame.raw_dpad |= tap_dpad;
@@ -253,13 +267,22 @@ impl Pipeline {
             let buttons = keep.buttons | tap_buttons;
             self.dropped.0 = Buttons(frame.buttons.0 & !buttons.0);
             frame.buttons = buttons;
-            let s = self.settings;
             drop = invert(frame.raw_dpad & !(keep.raw_dpad | tap_dpad), s.invert_x, s.invert_y);
         }
         self.directions_dropping(frame, drop);
         if pass.neutral {
             *frame = Frame { counter: frame.counter, ..Frame::default() };
+            self.macro_only = (Buttons::NONE, Dpad::NONE);
         }
+    }
+
+    /// The inputs that only the macro gave in the last
+    /// [`map_keys`](Self::map_keys) pass: the buttons, and the directions
+    /// after invert (before 4-way, SOCD and the D-pad mode). An input
+    /// that a live key or the tap also gives is not in it. The screen's
+    /// history marks the entries that these inputs start (design §6.8.1).
+    pub const fn macro_only(&self) -> (Buttons, Dpad) {
+        self.macro_only
     }
 
     /// What turbo took from the last [`map_keys`](Self::map_keys) pass:

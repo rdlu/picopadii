@@ -247,6 +247,47 @@ fn socd_acts_on_a_macro_direction_and_a_live_one() {
     assert_eq!(ms(&mut p, &[LEFT], 30), (NB, Dpad::LEFT));
 }
 
+/// The screen's macro mark (design §6.8.1): `macro_only` is what the
+/// macro gives and no live key gives. Expected values from the rule.
+#[test]
+fn macro_only_is_what_no_live_key_gives() {
+    let mut p = with_macro(false, false, Settings::new());
+    assert_eq!(ms(&mut p, &[M], 0), SOUTH);
+    assert_eq!(p.macro_only(), SOUTH);
+    // The wait: nothing.
+    assert_eq!(ms(&mut p, &[M], 12), NOTHING);
+    assert_eq!(p.macro_only(), NOTHING);
+    // A live South with the macro's South: South is not the macro's only.
+    let mut p = with_macro(false, false, Settings::new());
+    assert_eq!(ms(&mut p, &[M, A], 0), SOUTH);
+    assert_eq!(p.macro_only(), NOTHING);
+    // The macro's Right with a live Up: only Right is the macro's.
+    assert_eq!(ms(&mut p, &[UP], 15), (NB, Dpad(Dpad::UP.0 | Dpad::RIGHT.0)));
+    assert_eq!(p.macro_only(), RIGHT_);
+    // The same direction live and from the macro: not the macro's only.
+    let mut p = with_macro(false, false, Settings::new());
+    ms(&mut p, &[M], 0);
+    assert_eq!(ms(&mut p, &[RIGHT], 15), RIGHT_);
+    assert_eq!(p.macro_only(), NOTHING);
+    // SOCD last wins: a live Left, then the macro's Right wins. The host
+    // gets Right, and Right is the macro's only.
+    let mut p = with_macro(false, false, Settings { socd: SocdMode::LastWins, ..Settings::new() });
+    ms(&mut p, &[LEFT, M], 0);
+    assert_eq!(ms(&mut p, &[LEFT], 20), RIGHT_);
+    assert_eq!(p.macro_only(), RIGHT_);
+    // Invert: the macro's Right is Left after invert, as the host sees it.
+    let mut p = with_macro(false, false, Settings { invert_x: true, ..Settings::new() });
+    ms(&mut p, &[M], 0);
+    assert_eq!(ms(&mut p, &[M], 15), (NB, Dpad::LEFT));
+    assert_eq!(p.macro_only(), (NB, Dpad::LEFT));
+    // A neutral pass (a layer is open): nothing.
+    let mut p = with_macro(false, false, Settings::new());
+    let mut f = Frame::default();
+    let pass = KeyPass { game: PinSample(1 << M), neutral: true, ..KeyPass::default() };
+    p.map_keys(&pass, 0, &MAP, &MAP, &mut f);
+    assert_eq!(p.macro_only(), NOTHING);
+}
+
 #[test]
 fn invert_acts_on_a_macro_direction() {
     let mut p = with_macro(false, false, Settings { invert_x: true, ..Settings::new() });
