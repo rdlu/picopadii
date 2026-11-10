@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::buffer::FrameBuffer;
+use crate::history::MacroInputs;
 use crate::themes::THEMES;
 use pad_boards::Platform;
 use pad_boards::haute42_cosmox::{BOARD, S13, S16};
@@ -668,4 +669,85 @@ fn helpers() {
     assert_eq!(arrow(Dpad(Dpad::UP.0 | Dpad::DOWN.0 | Dpad::LEFT.0)), Some('←'));
     assert_eq!(arrow(Dpad::NONE), None);
     assert_eq!(key_mask(&S16, 1 << S16.keys[2].gpio | 1 << 40), 0b100);
+}
+
+/// The macro mark (2026-11-10, design §6.8.1), by the rule: a held macro
+/// entry has its held mark dashed (a dashed frame 1 px from the ink for
+/// the filled marks), a released one a dashed underline, a released live
+/// entry no mark. In every theme and mark, with dashes and dots. The
+/// expected pixels come from the pattern (on, off from the corner), not
+/// from the drawing.
+#[test]
+fn a_macro_entry_has_the_dashed_mark() {
+    let h = crate::golden::macro_history();
+    let e = h.entries();
+    let summary: Vec<_> = e.iter().map(|e| (e.held, e.from_macro)).collect();
+    assert_eq!(summary, [(false, false), (false, true), (true, true), (true, false)]);
+    for t in THEMES {
+        for mark in HeldMark::ALL {
+            for dash in [Dash::MACRO, Dash::DOTS] {
+                let mut s = MainScreen::new(&BOARD, &S16, **t, Names::Platform(Platform::Xbox));
+                s.macro_dash = dash;
+                let who = (t.id, mark, dash);
+                let mut fb = FrameBuffer::new();
+                s.draw_history(&mut fb, &h, mark, HEIGHT).unwrap();
+                let (up, down) = s.layout.hist_ink;
+                let (top, baseline) = s.history_band(mark, HEIGHT);
+                let (ink_top, ink_bottom) = (baseline - up, baseline + down - 1);
+                let times = times(s.theme.small);
+                // Each entry's ink columns.
+                let mut x = 2;
+                let mut ink = Vec::new();
+                for e in e {
+                    let m = s.measure(e, &[], times);
+                    let (a, b) = m.ink.unwrap();
+                    ink.push((x + a, x + b - 1));
+                    x += m.width + ENTRY_GAP;
+                }
+                assert!(x - ENTRY_GAP + 2 <= WIDTH, "{who:?}: all four fit");
+                let row = |y: i32, l: i32, r: i32| (l..=r).map(|x| fb.get(x, y)).collect::<Vec<_>>();
+                let period = i32::from(dash.on + dash.off);
+                let want = |n: i32| (0..n).map(|i| i % period < i32::from(dash.on)).collect::<Vec<_>>();
+                let line_y = (ink_bottom + 2).min(HEIGHT - 1);
+                // B: released, live: nothing under it.
+                let (l, r) = ink[0];
+                assert!(row(line_y, l, r).iter().all(|p| !p), "{who:?}: B");
+                // ↓: released, the macro's: a dashed underline.
+                let (l, r) = ink[1];
+                assert_eq!(row(line_y, l, r), want(r - l + 1), "{who:?}: ↓");
+                // A: held, the macro's.
+                let (l, r) = ink[2];
+                let pad = match mark {
+                    HeldMark::Underlined => {
+                        assert_eq!(row(line_y, l, r), want(r - l + 1), "{who:?}: A");
+                        continue;
+                    }
+                    HeldMark::Tight | HeldMark::Padded => 1,
+                    HeldMark::Framed => 2,
+                };
+                let (x0, x1, y0, y1) = (l - pad, r + pad, ink_top - pad, ink_bottom + pad);
+                assert!(y0 > top && y1 < HEIGHT, "{who:?}: the frame in the band");
+                // The top side from the top-left corner, the bottom side
+                // from the bottom-right corner, the left side from the
+                // bottom-left corner.
+                assert_eq!(row(y0, x0, x1 - 1), want(x1 - x0), "{who:?}: top");
+                let mut bottom = row(y1, x0 + 1, x1);
+                bottom.reverse();
+                assert_eq!(bottom, want(x1 - x0), "{who:?}: bottom");
+                let left: Vec<_> = (y0 + 1..=y1).rev().map(|y| fb.get(x0, y)).collect();
+                assert_eq!(left, want(y1 - y0), "{who:?}: left");
+                // The text is lit, not inverted: inside the frame, the
+                // pixels of A released.
+                let mut released = h.clone();
+                released.update_with_macro(520, Dpad::NONE, Buttons::TL, &crate::Presses::NONE, MacroInputs::NONE);
+                let mut fr = FrameBuffer::new();
+                s.draw_history(&mut fr, &released, mark, HEIGHT).unwrap();
+                for y in y0 + 1..y1 {
+                    for x in x0 + 1..x1 {
+                        assert_eq!(fb.get(x, y), fr.get(x, y), "{who:?}: no fill at {x}, {y}");
+                    }
+                }
+            }
+        }
+    }
 }

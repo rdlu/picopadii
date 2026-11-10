@@ -20,6 +20,22 @@
 //! a wrapping count of the times its output went on again while it was
 //! held, and [`History::update_counted`] adds what each held entry's
 //! inputs gained since the last frame ([`Entry::count`]).
+//!
+//! **Macro entries** (owner, 2026-11-10): the screen marks the entries
+//! that the macro player gives. [`History::update_with_macro`] takes,
+//! with the state, the inputs that only the macro gave
+//! ([`MacroInputs`]). The rule:
+//!
+//! - An entry is a *macro entry* ([`Entry::from_macro`]) when every input
+//!   that started it is a macro input: its new direction (each of its
+//!   bits) and its newly pressed buttons.
+//! - The entry keeps that at its start. A live key that joins it later
+//!   (within [`Timing::combine_ms`]) does not change it, and a macro
+//!   input that joins a live entry does not either.
+//! - An input that a live key also gives in that pass is not a macro
+//!   input (core 0 leaves it out of the mask). So a live input is never
+//!   a macro entry because the macro gives it too; with SOCD, the
+//!   direction that the host gets decides.
 
 use pad_core::{Buttons, Dpad};
 
@@ -67,6 +83,9 @@ pub struct Entry {
     /// Turbo: its pulses so far, the first press included (at least 2);
     /// 0 for a normal press.
     pub count: u16,
+    /// The macro player gave the inputs that started it (the module's
+    /// rule): drawn with the dashed mark.
+    pub from_macro: bool,
     /// Its direction is still the current one.
     dpad_held: bool,
     /// Its inputs that are still down.
@@ -82,6 +101,7 @@ impl Entry {
         start: 0,
         last: 0,
         count: 0,
+        from_macro: false,
         dpad_held: false,
         inputs_held: 0,
     };
@@ -123,6 +143,20 @@ impl Presses {
             }
         }
     }
+}
+
+/// The inputs that only the macro player gave, as the history sees
+/// them: the buttons after the map, the directions after invert (the
+/// host's directions are a part of them after 4-way and SOCD). Sticky
+/// over a screen frame, as the buttons are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MacroInputs {
+    pub buttons: Buttons,
+    pub dpad: Dpad,
+}
+
+impl MacroInputs {
+    pub const NONE: MacroInputs = MacroInputs { buttons: Buttons::NONE, dpad: Dpad::NONE };
 }
 
 /// The history: at most [`CAPACITY`] entries, oldest first.
@@ -176,7 +210,7 @@ impl History {
     /// Takes the state at `now` (milliseconds, wrapping): the direction
     /// and the buttons as the host sees them.
     pub fn update(&mut self, now: u32, dpad: Dpad, buttons: Buttons) {
-        self.feed(now, dpad, buttons.0, None);
+        self.feed(now, dpad, buttons.0, None, MacroInputs::NONE);
     }
 
     /// [`update`](Self::update) with the re-press counts: each held
@@ -184,16 +218,30 @@ impl History {
     /// most of them, for an entry of two turbo keys). The first call
     /// only takes the counts.
     pub fn update_counted(&mut self, now: u32, dpad: Dpad, buttons: Buttons, presses: &Presses) {
-        self.feed(now, dpad, buttons.0, Some(presses));
+        self.feed(now, dpad, buttons.0, Some(presses), MacroInputs::NONE);
+    }
+
+    /// [`update_counted`](Self::update_counted) with the inputs that only
+    /// the macro player gave: the entries that they start are macro
+    /// entries ([`Entry::from_macro`]).
+    pub fn update_with_macro(
+        &mut self,
+        now: u32,
+        dpad: Dpad,
+        buttons: Buttons,
+        presses: &Presses,
+        from_macro: MacroInputs,
+    ) {
+        self.feed(now, dpad, buttons.0, Some(presses), from_macro);
     }
 
     /// Learn mode: the direction (none, with no map) and the pressed
     /// keys, a mask over the model's keys.
     pub fn update_keys(&mut self, now: u32, dpad: Dpad, keys: u32) {
-        self.feed(now, dpad, keys, None);
+        self.feed(now, dpad, keys, None, MacroInputs::NONE);
     }
 
-    fn feed(&mut self, now: u32, dpad: Dpad, inputs: u32, presses: Option<&Presses>) {
+    fn feed(&mut self, now: u32, dpad: Dpad, inputs: u32, presses: Option<&Presses>, from_macro: MacroInputs) {
         let dpad = dpad & Dpad::ALL;
         // 1. What is still held.
         for e in &mut self.entries[..self.len] {
@@ -223,6 +271,9 @@ impl History {
                 e.last = now;
             } else {
                 let after_pause = self.idle_since.is_some_and(|t| elapsed(now, t) >= self.timing.pause_ms);
+                // Every input that starts it is the macro's.
+                let macro_dpad = !new_dpad || from_macro.dpad.contains(dpad);
+                let macro_inputs = new_inputs & !from_macro.buttons.0 == 0;
                 let e = Entry {
                     dpad: if new_dpad { dpad } else { Dpad::NONE },
                     inputs: new_inputs,
@@ -231,6 +282,7 @@ impl History {
                     start: now,
                     last: now,
                     count: 0,
+                    from_macro: macro_dpad && macro_inputs,
                     dpad_held: new_dpad,
                     inputs_held: new_inputs,
                 };
@@ -493,6 +545,60 @@ mod tests {
         assert_eq!(h.entries()[0].count, 5);
         h.update(40, DOWN, NO);
         assert_eq!(h.entries()[0].count, 5);
+    }
+
+    /// The macro-entry rule (module doc), by hand: each entry's
+    /// `from_macro` from what started it.
+    #[test]
+    fn macro_entries_are_the_ones_the_macro_starts() {
+        let p = Presses::NONE;
+        let m = |buttons, dpad| MacroInputs { buttons, dpad };
+        let none = MacroInputs::NONE;
+        let macros = |h: &History| h.entries().iter().map(|e| e.from_macro).collect::<std::vec::Vec<_>>();
+        // A macro's A, then its Right: two macro entries.
+        let mut h = History::default();
+        h.update_with_macro(0, Dpad::NONE, A, &p, m(A, Dpad::NONE));
+        h.update_with_macro(100, Dpad::NONE, NO, &p, none);
+        h.update_with_macro(200, RIGHT, NO, &p, m(NO, RIGHT));
+        assert_eq!(macros(&h), [true, true]);
+        // A live key that joins the macro entry keeps it a macro entry,
+        // and it stays held while the live key is down.
+        h.update_with_macro(220, RIGHT, LB, &p, m(NO, RIGHT));
+        h.update_with_macro(400, Dpad::NONE, LB, &p, none);
+        assert_eq!(summary(&h)[1], (RIGHT.0, LB, true, false));
+        assert_eq!(macros(&h), [true, true]);
+        // A live entry that the macro joins stays a live entry.
+        let mut h = History::default();
+        h.update_with_macro(0, Dpad::NONE, LB, &p, none);
+        h.update_with_macro(20, Dpad::NONE, LB | A, &p, m(A, Dpad::NONE));
+        assert_eq!(summary(&h), [(0, LB | A, true, false)]);
+        assert_eq!(macros(&h), [false]);
+        // A live key and a macro input start one entry: a live entry.
+        let mut h = History::default();
+        h.update_with_macro(0, Dpad::NONE, LB | A, &p, m(A, Dpad::NONE));
+        assert_eq!(macros(&h), [false]);
+        // The same input, live and from the macro: core 0 leaves it out
+        // of the mask, so it is a live entry.
+        let mut h = History::default();
+        h.update_with_macro(0, Dpad::NONE, A, &p, none);
+        assert_eq!(macros(&h), [false]);
+        // A diagonal of a live Down and the macro's Right: a live entry.
+        let mut h = History::default();
+        h.update_with_macro(0, DOWN_RIGHT, NO, &p, m(NO, RIGHT));
+        assert_eq!(macros(&h), [false]);
+        // SOCD gave the host the macro's Right of a live Left and the
+        // macro's Right: a macro entry; the live Left back is a live one.
+        let mut h = History::default();
+        h.update_with_macro(0, Dpad::LEFT, NO, &p, none);
+        h.update_with_macro(100, RIGHT, NO, &p, m(NO, RIGHT));
+        h.update_with_macro(200, Dpad::LEFT, NO, &p, none);
+        assert_eq!(macros(&h), [false, true, false]);
+        // The other updates never make a macro entry.
+        let mut h = History::default();
+        h.update(0, Dpad::NONE, A);
+        h.update_counted(100, Dpad::NONE, LB, &p);
+        h.update_keys(200, Dpad::NONE, 1);
+        assert_eq!(macros(&h), [false, false, false]);
     }
 
     #[test]

@@ -312,6 +312,47 @@ pub struct MainScreen {
     /// (the history takes buttons), or the keys (learn mode).
     pub names: Names,
     pub layout: Layout,
+    /// The dashes of the macro mark ([`Dash::MACRO`]; the previews also
+    /// draw [`Dash::DOTS`]).
+    pub macro_dash: Dash,
+}
+
+/// A dashed line: `on` lit pixels, then `off` dark ones. The history
+/// marks a macro entry with its held mark dashed (design §6.8.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dash {
+    pub on: u8,
+    pub off: u8,
+}
+
+impl Dash {
+    /// The macro mark: 2 px on, 1 px off (2026-11-10).
+    pub const MACRO: Dash = Dash { on: 2, off: 1 };
+    /// Dots, 1 px on, 1 px off: the other form the owner compares.
+    pub const DOTS: Dash = Dash { on: 1, off: 1 };
+
+    /// Pixel `i` of a line is lit (pixel 0 is, with `on` > 0).
+    fn lit(self, i: i32) -> bool {
+        let period = (i32::from(self.on) + i32::from(self.off)).max(1);
+        i.rem_euclid(period) < i32::from(self.on)
+    }
+}
+
+/// A dashed row from `x0` to `x1` (both included), lit from `x0`.
+fn dashed_hline<D: Canvas>(target: &mut D, x0: i32, x1: i32, y: i32, dash: Dash) -> Result<(), D::Error> {
+    target.draw_iter((x0..=x1).filter(|x| dash.lit(x - x0)).map(|x| Pixel(Point::new(x, y), BinaryColor::On)))
+}
+
+/// The dashed outline of `r`. Each side starts lit at its corner,
+/// clockwise from the top left, so the four corners are lit.
+fn dashed_frame<D: Canvas>(target: &mut D, r: Rectangle, dash: Dash) -> Result<(), D::Error> {
+    let Some(br) = r.bottom_right() else { return Ok(()) };
+    let (x0, y0, x1, y1) = (r.top_left.x, r.top_left.y, br.x, br.y);
+    let lit = |(i, p): (i32, Point)| dash.lit(i).then_some(Pixel(p, BinaryColor::On));
+    target.draw_iter((0..).zip((x0..x1).map(|x| Point::new(x, y0))).filter_map(lit))?;
+    target.draw_iter((0..).zip((y0..y1).map(|y| Point::new(x1, y))).filter_map(lit))?;
+    target.draw_iter((0..).zip((x0 + 1..=x1).rev().map(|x| Point::new(x, y1))).filter_map(lit))?;
+    target.draw_iter((0..).zip((y0 + 1..=y1).rev().map(|y| Point::new(x0, y))).filter_map(lit))
 }
 
 /// The union of two ink extents.
@@ -331,6 +372,7 @@ impl MainScreen {
             model,
             theme,
             names,
+            macro_dash: Dash::MACRO,
             layout: Layout {
                 icon_text: None,
                 bar_h: 0,
@@ -917,24 +959,41 @@ impl MainScreen {
             };
             let around =
                 |m: i32| Rectangle::with_corners(Point::new(l - m, ink_top - m), Point::new(r + m, ink_bottom + m));
-            let color = match (e.held, mark) {
-                (false, _) => BinaryColor::On,
-                (true, HeldMark::Tight) => {
+            // A macro entry (design §6.8.1): its held mark dashed, and a
+            // dashed underline once released. The fill cannot be dashed:
+            // the filled marks get a dashed frame 1 px from the ink.
+            let dash = self.macro_dash;
+            let line_y = (ink_bottom + 2).min(bottom - 1);
+            let color = match (e.held, e.from_macro, mark) {
+                (false, false, _) => BinaryColor::On,
+                (false, true, _) | (true, true, HeldMark::Underlined) => {
+                    dashed_hline(target, l, r, line_y, dash)?;
+                    BinaryColor::On
+                }
+                (true, true, HeldMark::Tight | HeldMark::Padded) => {
+                    dashed_frame(target, around(1), dash)?;
+                    BinaryColor::On
+                }
+                (true, true, HeldMark::Framed) => {
+                    dashed_frame(target, around(2), dash)?;
+                    BinaryColor::On
+                }
+                (true, false, HeldMark::Tight) => {
                     let t = top + 2;
                     Rectangle::new(Point::new(x - 1, t), Size::new((w + 1) as u32, (bottom - t) as u32))
                         .into_styled(on)
                         .draw(target)?;
                     BinaryColor::Off
                 }
-                (true, HeldMark::Padded) => {
+                (true, false, HeldMark::Padded) => {
                     around(1).into_styled(on).draw(target)?;
                     BinaryColor::Off
                 }
-                (true, HeldMark::Framed) => {
+                (true, false, HeldMark::Framed) => {
                     around(2).into_styled(rule).draw(target)?;
                     BinaryColor::On
                 }
-                (true, HeldMark::Underlined) => {
+                (true, false, HeldMark::Underlined) => {
                     let y = ink_bottom + 2;
                     hline(target, l, r, y, BinaryColor::On)?;
                     BinaryColor::On

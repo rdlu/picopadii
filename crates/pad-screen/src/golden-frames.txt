@@ -142,6 +142,7 @@ main mac haute42-c16-s Keys false Icons 4ca82038aa95e098
 history mac haute42-c16-s Keys false Icons 2246b1ae78439280
 main mac haute42-c16-s Keys true Icons 261fa6f5165f4d70
 history mac haute42-c16-s Keys true Icons 2246b1ae78439280
+macro mac a9d01f1b823f544e
 pages mac false Text 004886609ab8cfea
 pages mac true Text e69de1643160a8b6
 pages mac false Icons 586b0f571d0b0932
@@ -290,6 +291,7 @@ main dos haute42-c16-s Keys false Icons d7238ff071be2db2
 history dos haute42-c16-s Keys false Icons ce9cc0b0b1d290c2
 main dos haute42-c16-s Keys true Icons afb9ecf6fbbea552
 history dos haute42-c16-s Keys true Icons ce9cc0b0b1d290c2
+macro dos 0b25c307b4ef13b2
 pages dos false Text 3b7ddd4f78a851eb
 pages dos true Text bf7b5aa74de785db
 pages dos false Icons b55b73aae64335a7
@@ -438,6 +440,7 @@ main unix haute42-c16-s Keys false Icons 9acad5577e19af56
 history unix haute42-c16-s Keys false Icons 59dd261d5e83e9fb
 main unix haute42-c16-s Keys true Icons ac8b3418b9ebe7d6
 history unix haute42-c16-s Keys true Icons 59dd261d5e83e9fb
+macro unix afb60954b62fdb0c
 pages unix false Text 72fdd80bbf2176fa
 pages unix true Text 907102d0fa7d2e02
 pages unix false Icons ab8ec83b7e9b951a
@@ -586,6 +589,7 @@ main modern-a haute42-c16-s Keys false Icons 18d38bc574efa3ee
 history modern-a haute42-c16-s Keys false Icons db31d4a355781a4f
 main modern-a haute42-c16-s Keys true Icons 0ab35c6955503d8e
 history modern-a haute42-c16-s Keys true Icons db31d4a355781a4f
+macro modern-a 600a4d55fcffa048
 pages modern-a false Text 8a31edcd852ac98a
 pages modern-a true Text 1b38239ec7b73d7a
 pages modern-a false Icons d54c94b36f663964
@@ -734,6 +738,7 @@ main modern-b haute42-c16-s Keys false Icons e30e3fcc09654aa6
 history modern-b haute42-c16-s Keys false Icons 8024331d3fcad270
 main modern-b haute42-c16-s Keys true Icons c0f5f87ab7534226
 history modern-b haute42-c16-s Keys true Icons 8024331d3fcad270
+macro modern-b 47afb47c9e21f956
 pages modern-b false Text 4b6202ec3da3ddc0
 pages modern-b true Text de5d8c287f914220
 pages modern-b false Icons 5818d5ec94264826
@@ -882,6 +887,7 @@ main commodore haute42-c16-s Keys false Icons 51a96cf572e3fa5a
 history commodore haute42-c16-s Keys false Icons a846ab8f9153af8a
 main commodore haute42-c16-s Keys true Icons 5807c91d298f1cca
 history commodore haute42-c16-s Keys true Icons a846ab8f9153af8a
+macro commodore 254ae6ada6413b14
 pages commodore false Text c810a9535ccc594a
 pages commodore true Text e04d2d69da3ed44a
 pages commodore false Icons cf57a6831ecbc0d5
@@ -1030,6 +1036,7 @@ main tiny8 haute42-c16-s Keys false Icons 606844b4c9c973a8
 history tiny8 haute42-c16-s Keys false Icons d6e579f5f0f5e91f
 main tiny8 haute42-c16-s Keys true Icons 5ee66ca04063c240
 history tiny8 haute42-c16-s Keys true Icons d6e579f5f0f5e91f
+macro tiny8 130fa8d665dee636
 pages tiny8 false Text 35d50580abce440e
 pages tiny8 true Text 47aff6c63ee1c3be
 pages tiny8 false Icons 1c74c4230605f172
@@ -1178,6 +1185,7 @@ main arcade haute42-c16-s Keys false Icons 6348bd789af45ad0
 history arcade haute42-c16-s Keys false Icons d6e579f5f0f5e91f
 main arcade haute42-c16-s Keys true Icons 6cc1f4e9d258d0a8
 history arcade haute42-c16-s Keys true Icons d6e579f5f0f5e91f
+macro arcade 8067b8c517104140
 pages arcade false Text 950a396df0c74677
 pages arcade true Text 1ce59c2ad174b6b7
 pages arcade false Icons 3e8ece4f734f8f45

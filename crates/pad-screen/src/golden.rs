@@ -19,9 +19,9 @@ use pad_boards::haute42_cosmox_m_ultra::{BOARD as M_ULTRA, C16_S};
 use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
 
 use crate::buffer::FrameBuffer;
-use crate::history::{History, Presses};
+use crate::history::{History, MacroInputs, Presses};
 use crate::icons::{QUICK_BAR, WARN_BAR};
-use crate::screen::{Led, MAX_KEYS, MainScreen, View};
+use crate::screen::{Dash, Led, MAX_KEYS, MainScreen, View};
 use crate::system::WhichKey;
 use crate::themes::{HeldMark, SidebarStyle, THEMES, Theme};
 use crate::{HEIGHT, Names, WIDTH};
@@ -83,6 +83,22 @@ fn turbo() -> History {
     h.update_counted(1400, Dpad::DOWN, Buttons::TR, &p);
     p.buttons[Buttons::TR.0.trailing_zeros() as usize] = 149;
     h.update_counted(1500, Dpad::DOWN, Buttons::TR, &p);
+    h
+}
+
+/// B released, the macro's ↓ released, the macro's A held, LB held
+/// (design §6.8.1, the macro mark).
+pub(crate) fn macro_history() -> History {
+    let mut h = History::default();
+    let p = Presses::NONE;
+    let (none, m) = (MacroInputs::NONE, |buttons, dpad| MacroInputs { buttons, dpad });
+    let (a, lb) = (Buttons::SOUTH, Buttons::TL);
+    h.update_with_macro(0, Dpad::NONE, Buttons::EAST, &p, none);
+    h.update_with_macro(60, Dpad::NONE, Buttons::NONE, &p, none);
+    h.update_with_macro(200, Dpad::DOWN, Buttons::NONE, &p, m(Buttons::NONE, Dpad::DOWN));
+    h.update_with_macro(260, Dpad::NONE, Buttons::NONE, &p, none);
+    h.update_with_macro(400, Dpad::NONE, a, &p, m(a, Dpad::NONE));
+    h.update_with_macro(500, Dpad::NONE, a | lb, &p, m(a, Dpad::NONE));
     h
 }
 
@@ -244,6 +260,18 @@ pub(crate) fn cases(mut each: impl FnMut(&str, &dyn Fn(&mut FrameBuffer))) {
                         }
                     }
                 }
+            }
+        }
+        // The macro mark (2026-11-10): each held mark, dashed and dotted,
+        // and the main screen.
+        let macros = macro_history();
+        for dash in [Dash::MACRO, Dash::DOTS] {
+            for mark in HeldMark::ALL {
+                let mut s = MainScreen::new(&BOARD, &S16, Theme { held: mark, ..**t }, Names::Platform(Platform::Xbox));
+                s.macro_dash = dash;
+                name.clear();
+                let _ = write!(name, "macro {} / {mark:?} {dash:?}", t.id);
+                each(&name, &|fb| s.draw(fb, &view(&macros, 1)).expect("infallible"));
             }
         }
         for (inv, sidebar) in STYLES {

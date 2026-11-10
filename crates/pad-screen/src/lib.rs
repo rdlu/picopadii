@@ -70,7 +70,7 @@ pub use game::{
 };
 #[cfg(all(feature = "modern-b", any(feature = "tiny8", feature = "arcade")))]
 pub use game::{GameData, GameFrame, GameIcon, GameLayout, GameScreen, render_game};
-pub use history::{History, Presses, Timing};
+pub use history::{History, MacroInputs, Presses, Timing};
 pub use host::{HostKind, HostMark, Live, PadButton, PadShape, RelayView, draw_live};
 pub use keys::KeyState;
 pub use menu::about::{AboutPage, AboutShown, Credit, Credits, Stats, draw_about_page};
@@ -80,7 +80,7 @@ pub use menu::{
     draw_titled_menu_list, draw_value_page, draw_warning_hold_page, value_page_font,
 };
 pub use names::Names;
-pub use screen::{IconText, KeyLook, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};
+pub use screen::{Dash, IconText, KeyLook, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};
 pub use system::{WhichKey, banner_title, draw_banner, draw_banner_marked, draw_text_page};
 pub use themes::{HeldMark, SidebarStyle, Theme};
 pub use zen::{LOGO_BYTES, draw_zen, draw_zen_logo};
