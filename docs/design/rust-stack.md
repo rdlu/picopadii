@@ -1727,6 +1727,27 @@ Still by value, below the margin: `decode_section::<ProfileRecord>`
 (1.5 KB frame) in a profile switch and an `Apply`, and the `Apply`
 loop's buffers in `Service::run` (9 KB frame).
 
+**Room for the variants** (2026-11-11). Before the variants' channel
+work, core 1 had 185 bytes free in the host-port build (857 in the
+default build). The deepest chain was a profile switch from the
+channel: the config service's task (7 KB), `Service::run` (12 KB),
+`Service::switch` (3.2 KB), `refresh_profile`, `read_slot`,
+`profile_from` and the profile decode. An async function's poll gets
+the temporaries of every async function that it inlines, also of the
+branches that do not run. So the sync work with large values is now in
+functions that are not inlined (`#[inline(never)]`), and these frames
+are on the stack only during their call:
+
+- `Apply`: `apply_check` (pass 1) and `apply_sections` (pass 2).
+- A switch: `switch_to`; the index: `slot_info_of`; `Revert`:
+  `revert_to`; `Save`: `over_newer`; `SetProfileMeta`: `set_meta` (no
+  longer async: it does not read the flash).
+- The reply frame of a request (`reply_frame`), the menu's view
+  (`publish_layer`) and the snapshot's config view (`publish`).
+
+Now core 1 has 6625 bytes free in the host-port build and 8729 in the
+default build. The behaviour does not change.
+
 ### 10.10 What we write ourselves
 
 1. Every identity (XInput, HID, keyboard, Switch, PS3, PS4/PS5, Xbox

@@ -544,46 +544,56 @@ impl Service {
         if cfg.generation() != before {
             self.channel_gen = cfg.generation();
         }
-        match r {
-            Ok(Reply2::Done(to, done)) => {
-                h.len = Reply::Done { to, done }.to_frame(header, out).unwrap_or(0);
-            }
-            #[cfg(feature = "xsm3")]
-            Ok(Reply2::Secret(s)) => {
-                h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
-            }
-            #[cfg(feature = "host-port")]
-            Ok(Reply2::HostPort(r)) => h.len = Reply::HostPort(r).to_frame(header, out).unwrap_or(0),
-            #[cfg(feature = "host-port")]
-            Ok(Reply2::HostSend(r)) => h.len = Reply::HostSend(r).to_frame(header, out).unwrap_or(0),
-            #[cfg(feature = "host-port")]
-            Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
-            #[cfg(feature = "host-port")]
-            Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
-            Ok(Reply2::Capture(total, offset, start, n, armed, recording)) => {
-                // As a section's part: out of `out` first.
-                let mut part = [0u8; CHUNK_LEN];
-                part[..n].copy_from_slice(&out[start..start + n]);
-                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed, recording };
-                h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
-            }
-            Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
-                // The bytes sit in `out` past the frame's room: copy them
-                // out first (a 448-byte part, on the stack).
-                let mut part = [0u8; CHUNK_LEN];
-                part[..n].copy_from_slice(&out[start..start + n]);
-                let data =
-                    SectionData { section: sec, offset, total, bytes: &part[..n], crc, config_gen: cfg.generation() };
-                h.len = Reply::GetSection(data).to_frame(header, out).unwrap_or(0);
-            }
-            Err(e) => {
-                h.code = e.code;
-                h.len = Reply::Error(e).to_frame(header, out).unwrap_or(0);
-            }
-        }
+        reply_frame(cfg.generation(), header, r, out, &mut h);
         h
     }
+}
 
+/// The reply frame of a request's result, with `header`, into `out`.
+/// Not inlined: the reply and its part's copy stay out of the config
+/// service's frame on core 1's stack (2026-11-11, the stack-frames
+/// check).
+#[inline(never)]
+fn reply_frame(config_gen: u32, header: Header, r: Result<Reply2, Error>, out: &mut [u8], h: &mut Handled) {
+    match r {
+        Ok(Reply2::Done(to, done)) => {
+            h.len = Reply::Done { to, done }.to_frame(header, out).unwrap_or(0);
+        }
+        #[cfg(feature = "xsm3")]
+        Ok(Reply2::Secret(s)) => {
+            h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
+        }
+        #[cfg(feature = "host-port")]
+        Ok(Reply2::HostPort(r)) => h.len = Reply::HostPort(r).to_frame(header, out).unwrap_or(0),
+        #[cfg(feature = "host-port")]
+        Ok(Reply2::HostSend(r)) => h.len = Reply::HostSend(r).to_frame(header, out).unwrap_or(0),
+        #[cfg(feature = "host-port")]
+        Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
+        #[cfg(feature = "host-port")]
+        Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
+        Ok(Reply2::Capture(total, offset, start, n, armed, recording)) => {
+            // As a section's part: out of `out` first.
+            let mut part = [0u8; CHUNK_LEN];
+            part[..n].copy_from_slice(&out[start..start + n]);
+            let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed, recording };
+            h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
+        }
+        Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
+            // The bytes sit in `out` past the frame's room: copy them
+            // out first (a 448-byte part, on the stack).
+            let mut part = [0u8; CHUNK_LEN];
+            part[..n].copy_from_slice(&out[start..start + n]);
+            let data = SectionData { section: sec, offset, total, bytes: &part[..n], crc, config_gen };
+            h.len = Reply::GetSection(data).to_frame(header, out).unwrap_or(0);
+        }
+        Err(e) => {
+            h.code = e.code;
+            h.len = Reply::Error(e).to_frame(header, out).unwrap_or(0);
+        }
+    }
+}
+
+impl Service {
     async fn run<S: Storage>(
         &mut self,
         cfg: &mut Config,
@@ -640,7 +650,7 @@ impl Service {
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
             }
             Request::SetProfileMeta(m) => {
-                self.set_meta(cfg, storage, m).await?;
+                self.set_meta(cfg, m)?;
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
             }
             Request::SetProfile(s) => {

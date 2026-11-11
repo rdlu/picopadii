@@ -33,6 +33,19 @@ impl Service {
         Ok(())
     }
 
+    /// A save would write over a newer firmware's record. Not inlined:
+    /// its encode buffer stays out of the async callers' frames on core
+    /// 1's stack (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    fn over_newer(&self, cfg: &Config, env: &Env) -> bool {
+        cfg.unsaved_parts().any(|p| cfg.encode(env.model, p, &mut [0; MAX_SECTION_LEN], false).is_err())
+            || self.overlay.iter().any(|c| match c.id {
+                SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.profiles[s as usize].newer,
+                SectionId::LedPreset(s) => self.presets[s as usize].newer,
+                _ => false,
+            })
+    }
+
     /// Writes the RAM config: the [`Config`]'s unsaved parts and the
     /// overlay. Over a newer firmware's record, `302` with a token,
     /// unless `force` is that token; then nothing is written.
@@ -44,14 +57,7 @@ impl Service {
         force: Option<u32>,
     ) -> Result<(), Error> {
         let forced = force.is_some() && force == self.tokens.newer;
-        let over_newer =
-            cfg.unsaved_parts().any(|p| cfg.encode(env.model, p, &mut [0; MAX_SECTION_LEN], false).is_err())
-                || self.overlay.iter().any(|c| match c.id {
-                    SectionId::Profile(s) | SectionId::ProfileMeta(s) => self.profiles[s as usize].newer,
-                    SectionId::LedPreset(s) => self.presets[s as usize].newer,
-                    _ => false,
-                });
-        if over_newer && !forced {
+        if self.over_newer(cfg, env) && !forced {
             let t = self.token();
             self.tokens.newer = Some(t);
             return Err(with_token(Code::NewerConfig, t));
@@ -126,6 +132,26 @@ impl Service {
     /// whole map each): on the S16's store, longer than padctl's 10 s
     /// wait for the reply. Now 3 reads, plus 2 per profile slot and 1 per
     /// preset that the overlay held.
+    /// The sync part of [`Self::revert`]: the active slot's content
+    /// resolves, and the globals and the slot go live as the flash has
+    /// them. Not inlined: the resolved profile stays out of the frame of
+    /// `run` on core 1's stack (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    fn revert_to(
+        &mut self,
+        cfg: &mut Config,
+        env: &Env,
+        global: Loaded<pad_config::Global>,
+        meta: Loaded<ProfileMeta>,
+        fetched: config::Fetched<'_>,
+    ) {
+        let slot = cfg.slot;
+        let has_content = matches!(fetched, Ok(Some(_)));
+        let profile = config::profile_from(fetched, slot, env.model);
+        self.profiles[slot as usize] = Self::slot_info(slot, &meta, &profile, has_content);
+        cfg.revert(global, meta, profile);
+    }
+
     pub async fn revert<S: Storage>(&mut self, cfg: &mut Config, env: &Env, storage: &mut S) {
         let (mut slots, mut presets, mut macros) = (0u32, 0u32, 0u32);
         for c in &self.overlay {
@@ -145,9 +171,9 @@ impl Service {
         let mut buf = [0u8; MAX_SECTION_LEN];
         let global = config::global_from(self.fetched(storage, SectionId::Global, &mut buf).await, env.model);
         let slot = cfg.slot;
-        let (meta, profile, has_content) = self.read_slot(storage, env, slot).await;
-        self.profiles[slot as usize] = Self::slot_info(slot, &meta, &profile, has_content);
-        cfg.revert(global, meta, profile);
+        let meta = config::meta_from(self.fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
+        let fetched = self.fetched(storage, SectionId::Profile(slot), &mut buf).await;
+        self.revert_to(cfg, env, global, meta, fetched);
         slots &= !(1 << slot);
         for s in (0..MAX_PROFILES as u8).filter(|s| (slots & (1 << s)) != 0) {
             self.refresh_profile(storage, env, s).await;

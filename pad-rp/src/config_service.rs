@@ -332,6 +332,7 @@ fn screen_style(cfg: &Config) -> ScreenStyle {
 
 /// Publishes the config part of the snapshot; `brightness`: the menu's
 /// preview, shown in place of the setting.
+#[inline(never)]
 fn publish(cfg: &Config, unsaved: bool, settings: pad_core::Settings, running: Mode, brightness: Option<u8>) {
     let view = ConfigView {
         slot: cfg.slot,
@@ -660,6 +661,9 @@ impl State {
         restart::reboot();
     }
 
+    /// Not inlined: the view (about 2 KB) stays out of the task's frame on
+    /// core 1's stack, under the channel's calls (2026-11-11).
+    #[inline(never)]
     fn publish_layer(&self, cfg: &Config, ctx: &Ctx) {
         let view = LayerView {
             page: self.layer.page,

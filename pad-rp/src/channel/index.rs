@@ -104,9 +104,26 @@ impl Service {
         }
     }
 
+    /// A slot's index entry from its meta and its fetched content. Not
+    /// inlined: the resolved profile stays out of the async callers'
+    /// frames on core 1's stack (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    pub(super) fn slot_info_of(
+        slot: u8,
+        meta: &Loaded<ProfileMeta>,
+        fetched: config::Fetched<'_>,
+        model: &Model,
+    ) -> SlotInfo {
+        let has_content = matches!(fetched, Ok(Some(_)));
+        let profile = config::profile_from(fetched, slot, model);
+        Self::slot_info(slot, meta, &profile, has_content)
+    }
+
     pub(super) async fn refresh_profile<S: Storage>(&mut self, storage: &mut S, env: &Env, slot: u8) {
-        let (meta, profile, has_content) = self.read_slot(storage, env, slot).await;
-        self.profiles[slot as usize] = Self::slot_info(slot, &meta, &profile, has_content);
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let meta = config::meta_from(self.fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
+        let fetched = self.fetched(storage, SectionId::Profile(slot), &mut buf).await;
+        self.profiles[slot as usize] = Self::slot_info_of(slot, &meta, fetched, env.model);
     }
 
     pub(super) async fn refresh_preset<S: Storage>(

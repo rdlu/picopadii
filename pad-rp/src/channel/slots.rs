@@ -5,12 +5,11 @@
 use super::*;
 
 impl Service {
-    pub(super) async fn set_meta<S: Storage>(
-        &mut self,
-        cfg: &mut Config,
-        storage: &mut S,
-        m: SetProfileMeta,
-    ) -> Result<(), Error> {
+    /// `SetProfileMeta`: a RAM edit or an overlay write, no flash read.
+    /// Not inlined: its encode buffer stays out of the frame of `run` on
+    /// core 1's stack (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    pub(super) fn set_meta(&mut self, cfg: &mut Config, m: SetProfileMeta) -> Result<(), Error> {
         slot_ok(m.slot, MAX_PROFILES)?;
         let mut rec = ProfileMetaRecord { schema: Some(SCHEMA_VERSION), name: m.name, enabled: m.enabled };
         // A name that came in too long is refused, never cut.
@@ -42,7 +41,6 @@ impl Service {
         }
         i.enabled = rec.enabled.unwrap_or(true);
         cfg.touch();
-        let _ = storage;
         Ok(())
     }
 
@@ -84,7 +82,26 @@ impl Service {
         let mut buf = [0u8; MAX_SECTION_LEN];
         let meta = config::meta_from(flash_fetched(storage, SectionId::ProfileMeta(slot), &mut buf).await, slot);
         let profile = flash_fetched(storage, SectionId::Profile(slot), &mut buf).await;
-        let profile = config::profile_from(profile, slot, env.model);
+        self.switch_to(cfg, env, slot, meta, profile);
+        // The slot left keeps its index entry from the flash (its unsaved
+        // changes are gone).
+        self.refresh_profile(storage, env, old).await;
+    }
+
+    /// The sync part of [`Self::switch`]: the slot's content resolves and
+    /// goes live, with its overlay. Not inlined: the resolved profile
+    /// stays out of the async callers' frames on core 1's stack
+    /// (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    fn switch_to(
+        &mut self,
+        cfg: &mut Config,
+        env: &Env,
+        slot: u8,
+        meta: Loaded<ProfileMeta>,
+        fetched: config::Fetched<'_>,
+    ) {
+        let profile = config::profile_from(fetched, slot, env.model);
         cfg.switch(slot, meta, profile);
         if let Some(i) = self.overlay.iter().position(|c| c.id == SectionId::ProfileMeta(slot)) {
             let c = self.overlay.remove(i);
@@ -99,9 +116,6 @@ impl Service {
         self.game = None;
         self.game_images.clear();
         self.game_macros.clear();
-        // The slot left keeps its index entry from the flash (its unsaved
-        // changes are gone).
-        self.refresh_profile(storage, env, old).await;
     }
 
     /// A system layer or shift-layer change took control: the game slot

@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// What pass 2 of `Apply` did, for its reply and the index.
+struct Applied {
+    hashes: List<SlotHash, MAX_PROFILES>,
+    game_hash: Option<u32>,
+    refresh: Vec<u8, MAX_PROFILES>,
+    refresh_presets: Vec<u8, MAX_LED_PRESETS>,
+}
+
 impl Service {
     pub(super) fn put(&mut self, p: Put<'_>) -> Result<u16, Error> {
         let txn = self.txn.as_mut().ok_or_else(|| Error::with_text(Code::NoTransaction))?;
@@ -66,6 +74,38 @@ impl Service {
             return Err(Error::with_text(Code::ConfigChanged));
         }
         let sections: Vec<Staged, STAGED_SECTIONS> = txn.sections.clone();
+        // Pass 1: everything decodes, resolves and names presets that
+        // will be there. Nothing changes yet.
+        let ignored = self.apply_check(cfg, env, &sections)?;
+        // Pass 2: the images go to the flash first (outside Save and
+        // Revert), then the config sections go live.
+        self.apply_images(storage, &sections).await?;
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let Applied { hashes, game_hash, refresh, refresh_presets } =
+            self.apply_sections(cfg, env, &sections, h, &mut buf)?;
+        for n in refresh {
+            self.refresh_profile(storage, env, n).await;
+        }
+        for n in refresh_presets {
+            self.refresh_preset(storage, n, &mut buf).await;
+        }
+        cfg.touch();
+        let mut done = Done {
+            effect: Some(Effect::Live),
+            hashes: (!hashes.is_empty()).then_some(hashes),
+            game_hash,
+            ..Done::default()
+        };
+        done.set_ignored(ignored);
+        Ok(self.gens(cfg, done))
+    }
+
+    /// Pass 1 of `Apply`: every staged section decodes, resolves and
+    /// names presets that will be there. Nothing changes. Not inlined:
+    /// its decodes stay out of the frame of `run` on core 1's stack
+    /// (2026-11-11, the stack-frames check).
+    #[inline(never)]
+    fn apply_check(&mut self, cfg: &Config, env: &Env, sections: &[Staged]) -> Result<Ignored, Error> {
         // The presets after the Apply.
         let mut presets = 0u32;
         for i in 0..MAX_LED_PRESETS as u8 {
@@ -73,18 +113,16 @@ impl Service {
                 presets |= 1 << i;
             }
         }
-        for s in &sections {
+        for s in sections {
             if let SectionRef::LedPreset(n) = s.section {
                 presets |= 1 << n;
             }
         }
         let has = |n: u8| presets & (1 << n) != 0;
-        // Pass 1: everything decodes, resolves and names presets that
-        // will be there. Nothing changes yet.
-        self.check_images(cfg, &sections)?;
-        self.check_macros(cfg, &sections)?;
+        self.check_images(cfg, sections)?;
+        self.check_macros(cfg, sections)?;
         let mut ignored = Ignored::default();
-        for s in &sections {
+        for s in sections {
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
             check(s.section, bytes, env, &has)?;
             if let Ok(i) = ignored_fields(s.section, bytes) {
@@ -96,20 +134,28 @@ impl Service {
                 ignored.more |= i.more;
             }
         }
-        // Pass 2: the images go to the flash first (outside Save and
-        // Revert), then the config sections go live.
-        self.apply_images(storage, &sections).await?;
+        Ok(ignored)
+    }
+
+    /// Pass 2 of `Apply` after the images: the config sections go live
+    /// (the active slot's in `cfg`, the others' into the overlay). Not
+    /// inlined, as [`Self::apply_check`]: a resolved profile is large.
+    #[inline(never)]
+    fn apply_sections(
+        &mut self,
+        cfg: &mut Config,
+        env: &Env,
+        sections: &[Staged],
+        h: &mut Handled,
+        buf: &mut [u8; MAX_SECTION_LEN],
+    ) -> Result<Applied, Error> {
         // A new game slot profile drops the old game's macros; the ones
         // that come with it are set below (as the images).
         if sections.iter().any(|s| s.section == SectionRef::GameSlot) {
             self.game_macros.clear();
         }
-        let mut hashes: List<SlotHash, MAX_PROFILES> = List::new();
-        let mut game_hash = None;
-        let mut buf = [0u8; MAX_SECTION_LEN];
-        let mut refresh: Vec<u8, MAX_PROFILES> = Vec::new();
-        let mut refresh_presets: Vec<u8, MAX_LED_PRESETS> = Vec::new();
-        for s in &sections {
+        let mut a = Applied { hashes: List::new(), game_hash: None, refresh: Vec::new(), refresh_presets: Vec::new() };
+        for s in sections {
             // Each record decodes from the staging buffer before the
             // service changes: no copy of the bytes on core 1's stack
             // (2026-11-11, the stack-frames check).
@@ -130,37 +176,37 @@ impl Service {
                         cfg.edit_meta(|x| *x = m);
                     } else {
                         // Sparse, as a save from the pad (round 9).
-                        let len = self.encode(&m.to_sparse_record(), &mut buf)?;
+                        let len = self.encode(&m.to_sparse_record(), buf)?;
                         self.change(SectionId::ProfileMeta(n), Some(&buf[..len]))?;
-                        let _ = refresh.push(n);
+                        let _ = a.refresh.push(n);
                     }
                 }
                 SectionRef::Profile(n) => {
                     let p = decode_section::<ProfileRecord>(bytes).map_err(|_| bad(()))?;
                     let p = p.resolve(Slot::Stored(n), env.model).map_err(|e| Error::from_config(&e))?;
-                    let _ = hashes.push(SlotHash { slot: n, hash: p.content_hash() });
+                    let _ = a.hashes.push(SlotHash { slot: n, hash: p.content_hash() });
                     if n == cfg.slot {
                         cfg.edit_profile(|x| *x = p);
                         h.runtime = true;
                     } else {
-                        let len = self.encode(&p.to_sparse_record(env.model), &mut buf)?;
+                        let len = self.encode(&p.to_sparse_record(env.model), buf)?;
                         self.change(SectionId::Profile(n), Some(&buf[..len]))?;
-                        let _ = refresh.push(n);
+                        let _ = a.refresh.push(n);
                     }
                 }
                 SectionRef::GameSlot => {
                     let p = decode_section::<ProfileRecord>(bytes).map_err(|_| bad(()))?;
                     let p = p.resolve(Slot::Game, env.model).map_err(|e| Error::from_config(&e))?;
-                    game_hash = Some(p.content_hash());
+                    a.game_hash = Some(p.content_hash());
                     self.game = Some(p);
                     h.runtime = true;
                 }
                 SectionRef::LedPreset(n) => {
                     let p = decode_section::<LedPresetRecord>(bytes).map_err(|_| bad(()))?;
                     let p = p.resolve(n, env.model).map_err(|e| Error::from_config(&e))?;
-                    let len = self.encode(&p.to_record(), &mut buf)?;
+                    let len = self.encode(&p.to_record(), buf)?;
                     self.change(SectionId::LedPreset(n), Some(&buf[..len]))?;
-                    let _ = refresh_presets.push(n);
+                    let _ = a.refresh_presets.push(n);
                 }
                 SectionRef::ModelId => {
                     let m = decode_section::<ModelRecord>(bytes).map_err(|_| bad(()))?;
@@ -168,13 +214,13 @@ impl Service {
                     if model.id != env.model.id {
                         return Err(err_text(Code::NeedsRestart, "another model: not in this build"));
                     }
-                    let len = self.encode(&m, &mut buf)?;
+                    let len = self.encode(&m, buf)?;
                     self.change(SectionId::Model, Some(&buf[..len]))?;
                 }
                 SectionRef::Macros(n) => self.apply_macros(Some(n), range)?,
                 SectionRef::GameMacros => self.apply_macros(None, range)?,
                 SectionRef::Model => return Err(Error::with_text(Code::BadSection)),
-                // Written above.
+                // Written before, by `apply_images`.
                 SectionRef::Labels(_)
                 | SectionRef::GameLabels
                 | SectionRef::Screen(_)
@@ -183,20 +229,6 @@ impl Service {
                 | SectionRef::GameSplash => {}
             }
         }
-        for n in refresh {
-            self.refresh_profile(storage, env, n).await;
-        }
-        for n in refresh_presets {
-            self.refresh_preset(storage, n, &mut buf).await;
-        }
-        cfg.touch();
-        let mut done = Done {
-            effect: Some(Effect::Live),
-            hashes: (!hashes.is_empty()).then_some(hashes),
-            game_hash,
-            ..Done::default()
-        };
-        done.set_ignored(ignored);
-        Ok(self.gens(cfg, done))
+        Ok(a)
     }
 }
