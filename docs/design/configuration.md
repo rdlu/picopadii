@@ -587,8 +587,10 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
 
 - **The menu:** a page **Macro set**. It lists the profile's sets by
   name. A press selects one.
-- **A key combo** for the next set and the previous set during play.
-  (Open question 2.)
+- **A key combo** for the next set and the previous set during play
+  (owner, 2026-11-11): Fn + Right for the next, Fn + Left for the
+  previous. These two combos are then not free for the shift layer
+  in a profile with a set list.
 - **The screen** (owner, 2026-11-11): the profile's name and the set's
   name share the name's place in the bar. They take turns: the
   profile's name, then the set's name, and again. A long name scrolls
@@ -604,7 +606,7 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
 **The wire** (a wire change; the checklist in
 `.claude/skills/wire-change/SKILL.md`).
 
-- The section `MacroSet(id)`, `[0x72, id]`: get, put (with `Apply`) and
+- The section `Set(id)`, `[0x72, id]`: get, put (with `Apply`) and
   delete. It is saved at once, as an image part, not with `Save`: a
   library is not a setting that the user tries before keeping it.
   `revert` and `Save` do not touch the sets.
@@ -630,6 +632,23 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
 the edit of the steps. It sends sets to the pad and puts a list into a
 profile. On a console with no PC, the sets on the pad work alone.
 
+**Later: layouts in a set** (owner, 2026-11-11). A profile is a game
+or a class of similar games, and its sets are the variants in it. So a
+set can later hold more than moves: a part of the key map. Proposal for
+that step:
+
+- Key 4 of the set: a key map *overlay*, `{key: action}`, with the
+  actions of a profile's map. It changes only the keys that it names;
+  the other keys keep the profile's map. A key 5 can do the same for
+  the shift layer.
+- The rules of the profile's map apply (the Fn key cannot move; SOCD
+  and the D-pad mode stay the profile's).
+- The labels (the game screen) can follow, as a later key.
+- So the first version holds macros only, and the format keeps keys 2,
+  4 and 5 free for this. The wire name is general from the start:
+  the section `Set(id)`, not `MacroSet(id)`, so no rename is
+  necessary later.
+
 **The combo trainer (M10).** A combo is a macro with a time window for
 each step. The trainer can read its combos from the same sets, so one
 library serves both. The window format comes with M10, in the free
@@ -649,10 +668,7 @@ flash write during play (gamepadii's select request covers "play as");
 **Open questions** (for the owner):
 
 1. Answered (above).
-2. The key combo for the next and previous set. Fn with a key is
-   already the shift layer, where macros live too. Proposal: Fn held
-   with Left or Right of the D-pad keys, if the owner does not use them
-   in the shift layer. The owner chooses the keys.
+2. Answered: Fn + Right and Fn + Left (owner, 2026-11-11).
 3. Answered: the two names take turns in the name's place (owner,
    2026-11-11).
 4. Answered (above).
