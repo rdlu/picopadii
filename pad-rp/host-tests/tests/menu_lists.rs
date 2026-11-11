@@ -310,6 +310,7 @@ fn l1_r1_change_the_group() {
             Entry::Theme,
             Entry::DefaultMode,
             Entry::Profiles,
+            Entry::Variants,
             Entry::InputMode,
             Entry::Socd,
             Entry::Dpad,

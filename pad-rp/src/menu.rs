@@ -176,6 +176,9 @@ pub use maintenance::*;
 #[path = "menu/controller.rs"]
 pub mod controller;
 pub use controller::*;
+#[path = "menu/variants.rs"]
+mod variants;
+pub use variants::*;
 
 /// A confirm key of the menu: Start, or A (B1).
 pub fn confirms(key: KeyId) -> bool {
@@ -238,6 +241,8 @@ pub enum Entry {
     /// A layer (on a model with no Fn key: the menu is its only way in).
     Layer(Which),
     Profiles,
+    /// The running profile's variants (2026-11-11): the Variant page.
+    Variants,
     InputMode,
     Socd,
     Dpad,
@@ -276,6 +281,7 @@ impl Entry {
         match self {
             Entry::Layer(w) => w.title(),
             Entry::Profiles => "Profiles",
+            Entry::Variants => "Variants",
             Entry::InputMode => "Input mode",
             Entry::Socd => "SOCD",
             Entry::Dpad => "D-pad",
@@ -304,9 +310,11 @@ impl Entry {
 /// Maintenance (owner, 2026-11-05) at the end: Stats, Credits (owner,
 /// 2026-11-10: the About entry before), BOOTSEL and the factory reset
 /// are in its submenu, never on the list itself. Controller (owner, 2026-11-08)
-/// after Rumble, in a build with the host port.
-const SETTINGS: [Entry; 13] = [
+/// after Rumble, in a build with the host port. Variants (2026-11-11)
+/// after Profiles: a profile's variants are its characters.
+const SETTINGS: [Entry; 14] = [
     Entry::Profiles,
+    Entry::Variants,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
@@ -320,12 +328,14 @@ const SETTINGS: [Entry; 13] = [
     Entry::Save,
     Entry::Maintenance,
 ];
-/// The menu's Profiles page does what the profiles layer does, so only
-/// the other two layers come first.
+/// The menu's Profiles page does what the profiles layer does, and its
+/// Variant page what the variant layer does (2026-11-11: the variant
+/// layer replaced the user layer), so only the quick settings layer
+/// comes first.
 const WITH_LAYERS: [Entry; 15] = [
     Entry::Layer(Which::Quick),
-    Entry::Layer(Which::User),
     Entry::Profiles,
+    Entry::Variants,
     Entry::InputMode,
     Entry::Socd,
     Entry::Dpad,
@@ -342,7 +352,7 @@ const WITH_LAYERS: [Entry; 15] = [
 /// The lists of a build with no host port (the default build, builder
 /// 2026-11-08): no Controller entry. Its port does not exist, so the
 /// entry could only say so.
-const SETTINGS_NO_PORT: [Entry; 12] = without_controller(SETTINGS);
+const SETTINGS_NO_PORT: [Entry; 13] = without_controller(SETTINGS);
 const WITH_LAYERS_NO_PORT: [Entry; 14] = without_controller(WITH_LAYERS);
 
 /// `list` without its Controller entry (`M` is one less than `N`).
@@ -600,6 +610,12 @@ pub enum MenuPage {
         at: u8,
         top: u8,
     },
+    /// The Variant page (2026-11-11, [`variants`]): `at`, the index in
+    /// the profile's `variants` list; `top`, the first one shown.
+    Variants {
+        at: u8,
+        top: u8,
+    },
     /// `at`: the index in [`MODES`].
     InputMode {
         at: u8,
@@ -809,9 +825,11 @@ enum Opens {
     Save,
 }
 
-/// What `entry` opens on `cfg`: its page starts on the settings now.
-fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
+/// What `entry` opens on `cfg`: its page starts on the settings now
+/// (the Variant page on `variants`, the running profile's).
+fn opens(entry: Entry, cfg: &Config, ctx: &Ctx, variants: &crate::layer::VariantKeys) -> Opens {
     Opens::Page(match entry {
+        Entry::Variants => variant_page(variants),
         Entry::Layer(w) => return Opens::Layer(w),
         Entry::Save => return Opens::Save,
         Entry::Profiles => {
@@ -1032,6 +1050,7 @@ impl Layer {
         match self.menu.page {
             MenuPage::List if vertical => Some(self.menu.cursor),
             MenuPage::Profiles { at, .. }
+            | MenuPage::Variants { at, .. }
             | MenuPage::InputMode { at }
             | MenuPage::Socd { at }
             | MenuPage::Dpad { at }
@@ -1162,7 +1181,7 @@ impl Layer {
                 } else if let Some(forward) = paged {
                     (m.cursor, m.top) = page(m.cursor, m.top, list.len(), forward);
                 } else if ok || d == Some(Dir::Right) {
-                    match opens(m.entry(ctx.model), cfg, ctx) {
+                    match opens(m.entry(ctx.model), cfg, ctx, &self.variants) {
                         Opens::Page(page) => m.page = page,
                         Opens::Layer(w) => {
                             self.page = Some(Page::Keys(w));
@@ -1186,6 +1205,7 @@ impl Layer {
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
             | MenuPage::ControllerTest => return self.on_controller(key, cfg),
+            MenuPage::Variants { at, top } => return self.on_variants(key, at, top, cfg),
             _ if back => m.back_to_list(),
             MenuPage::Profiles { at, top } => {
                 if vertical {
@@ -1414,7 +1434,7 @@ impl Layer {
             if matches!(entry, Entry::Maintenance | Entry::Controller) {
                 continue;
             }
-            if let Opens::Page(page) = opens(*entry, cfg, ctx) {
+            if let Opens::Page(page) = opens(*entry, cfg, ctx, &self.variants) {
                 m.cursor = at;
                 m.top = scroll(m.top, at, list.len());
                 m.page = page;

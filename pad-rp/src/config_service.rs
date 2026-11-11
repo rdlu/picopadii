@@ -18,13 +18,14 @@
 //! C), and any core may call them.
 //!
 //! **The Fn key's layers** (configuration §7.4, [`crate::layer`]: the
-//! menu, the quick settings, the user layer, the profiles): core 0's
+//! menu, the quick settings, the variant layer, the profiles): core 0's
 //! `SystemKeys` opens one and sends the neutral report; each pass that
 //! opens it or presses a key in it calls [`layer_pass`] (an atomic and
 //! the wake signal, only on those passes). The service runs
 //! [`Layer::press`] on the RAM config and carries out the outcome: a
 //! save, a profile switch, a restart in another mode ([`crate::restart`]),
-//! the close (core 0 reads [`layer_close`] while the layer is open). It
+//! the close (core 0 reads [`layer_close`] while the layer is open), a
+//! variant pick (2026-11-11). It
 //! drops a press that is the BOOTSEL hotkey on its way
 //! ([`Layer::key_down`]), and closes the layer [`layer::IDLE_CLOSE_MS`]
 //! after the last key. The screen reads the layer's page, labels and
@@ -264,6 +265,9 @@ pub struct LayerView {
     pub rumble: Rumble,
     /// The pad's effective name now (the Stats page; Hello's `name`).
     pub pad_name: Text<{ pad_config::EFFECTIVE_NAME_LEN }>,
+    /// The running profile's variants (2026-11-11): the variant layer
+    /// and the Variant page.
+    pub variants: layer::VariantKeys,
 }
 
 /// The last first row of the Stats or the Credits page
@@ -284,6 +288,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     settings: pad_core::Settings::new(),
     rumble: Rumble::DEFAULT,
     pad_name: Text::EMPTY,
+    variants: layer::VariantKeys::NONE,
 }));
 
 /// The screen's read, each frame.
@@ -615,6 +620,13 @@ impl State {
         if let Some(m) = out.message {
             self.show(m);
         }
+        // The variant layer and the Variant page (2026-11-11): a pick in
+        // RAM, as `SelectVariant`. The macros follow after this wake.
+        if let Some(id) = out.variant
+            && !self.svc.pick_variant(cfg, id)
+        {
+            warn!("config: variant {} is not in the running profile's list", id);
+        }
         // The menu's Capture page (2026-11-11): the arm marker, through
         // core 0's storage task. The page shows the result
         // (`capture::armed_next`).
@@ -684,6 +696,7 @@ impl State {
             settings: cfg.profile.settings,
             rumble: cfg.profile.rumble,
             pad_name: Text::new(&pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())),
+            variants: self.layer.variants,
         };
         LAYER_VIEW.lock(|v| v.set(view));
     }
@@ -933,6 +946,8 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         ctx.present = st.svc.present_mask(cfg);
         ctx.zen = zen::wanted();
         ctx.about_last = ABOUT_LAST.load(Ordering::Relaxed);
+        // The running profile's variants for the variant layer's keys.
+        st.layer.variants = st.svc.variant_keys(cfg);
         if let Some(to) = Open::from_code(LAYER_OPENED.swap(0, Ordering::Acquire)) {
             st.layer.open(to, Instant::now().as_millis());
         }
@@ -1005,6 +1020,7 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         st.svc.refresh_variants(cfg, &mut st.storage).await;
         st.macros(cfg).await;
         st.svc.note_active_variant(cfg);
+        st.layer.variants = st.svc.variant_keys(cfg);
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(cfg);
         st.publish_layer(cfg, &ctx);

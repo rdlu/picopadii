@@ -78,6 +78,7 @@ impl MenuPage {
             | MenuPage::ControllerTest => true,
             MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }
@@ -149,6 +150,7 @@ impl Layer {
             }
             MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }

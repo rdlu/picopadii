@@ -674,7 +674,7 @@ impl Main {
         let item = |e: Entry| -> Item {
             let (icon, value): (&'static Icon, &str) = match e {
                 Entry::Layer(Which::Quick) => (&QUICK, ""),
-                Entry::Layer(Which::User) => (&USER, ""),
+                Entry::Layer(Which::Variants) | Entry::Variants => (&USER, ""),
                 Entry::Layer(Which::Profiles) | Entry::Profiles => (&PROFILES, layer::slot_label(lv.slot)),
                 Entry::InputMode => (&PAD, self.mode.name()),
                 Entry::Socd => (&SOCD, menu::socd_label(lv.settings.socd)),
@@ -906,6 +906,20 @@ impl Main {
                 let footer = [Part::Text("For the next plug-in")];
                 pad_screen::draw_hold_page(fb, theme, title(&PAD_BAR, "Capture"), line, progress, &footer)
             }
+            MenuPage::Variants { at, top } => {
+                // The IDs of the lines shown (stage D3 draws the names).
+                let ids = lv.variants.list();
+                let mut texts: [StrBuf<8>; menu::VISIBLE as usize] = core::array::from_fn(|_| StrBuf::new());
+                let shown = ids.iter().skip(usize::from(top)).take(texts.len());
+                for (t, id) in texts.iter_mut().zip(shown) {
+                    let _ = write!(t, "#{id}");
+                }
+                let n = ids.len().saturating_sub(usize::from(top)).min(texts.len());
+                let rows: heapless::Vec<Row, { menu::VISIBLE as usize }> =
+                    texts[..n].iter().map(|t| Row { text: t.as_str(), font: None, tag: "", checked: false }).collect();
+                let cursor = usize::from(at.saturating_sub(top));
+                pad_screen::draw_list_page(fb, theme, title(&USER_BAR, "Variants"), &rows, cursor, 0, &[])
+            }
             MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
@@ -1048,7 +1062,7 @@ impl Main {
         // The layer's icon left of the title (owner, round 9).
         let lead: &BarIcon = match which {
             Which::Quick => &QUICK_BAR,
-            Which::User => &USER_BAR,
+            Which::Variants => &USER_BAR,
             Which::Profiles => &PROFILES_BAR,
         };
         let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
@@ -1063,8 +1077,8 @@ impl Main {
             Some(wk) => {
                 let l = &lv.labels;
                 let _ = wk.draw(fb, theme, Some(lead), title, unsaved, &l.text, l.marked, l.dim);
-                if which == Which::User {
-                    let _ = wk.draw_note(fb, "to be defined");
+                if which == Which::Variants && lv.page == Some(Page::Keys(Which::Variants)) && lv.variants.count == 0 {
+                    let _ = wk.draw_note(fb, "no variants");
                 }
             }
             None => {

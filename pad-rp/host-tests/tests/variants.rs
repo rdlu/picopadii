@@ -295,6 +295,40 @@ fn a_restart_keeps_the_pick() {
     assert_eq!(svc.active_variant(&pad.cfg), Some(4));
 }
 
+/// The recent variants (the variant layer's R2 and L2): the last two
+/// active ones before the active one; a switch of the profile clears
+/// them.
+#[test]
+fn the_recent_variants() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = profile_with(&[1, 2, 3, 4]);
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &p), (SectionRef::Profile(1), &p)], false));
+    pad.svc.note_active_variant(&pad.cfg);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [None, None]);
+    let pick = |pad: &mut Pad<'_>, id| {
+        assert!(pad.svc.pick_variant(&pad.cfg, id));
+        pad.svc.note_active_variant(&pad.cfg);
+    };
+    pick(&mut pad, 2);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [Some(1), None]);
+    pick(&mut pad, 3);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [Some(2), Some(1)]);
+    pick(&mut pad, 2);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [Some(3), Some(1)], "the active one is not recent");
+    pick(&mut pad, 4);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [Some(2), Some(3)]);
+    assert!(!pad.svc.pick_variant(&pad.cfg, 9), "not in the list");
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    seq += 1;
+    pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 1, persist: false, confirm: None }));
+    pad.svc.note_active_variant(&pad.cfg);
+    assert_eq!(pad.svc.recent_variants(&pad.cfg), [None, None]);
+}
+
 /// Tournament mode (M9) turns off every macro, the variants' too (owner,
 /// 2026-11-11). A variant's macros go into core 0's one player, so the
 /// player's off switch (`MacroPlayer::set_enabled`, which the relay uses

@@ -21,6 +21,29 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **The variant layer** (builder, 2026-11-11, the variants plan, stage
+  D2; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  - **Fn + Select** opens it. It replaces the user layer, which had the
+    fixed keys only ("to be defined"). No other combo changes: Fn +
+    Left and Fn + Right keep their turbo toggle, and the BOOTSEL hotkey
+    (S1 + S2 + A1) is as before.
+  - **The keys:** favourites 1–6 on B3, B4, R1, L1, B1, B2 (the
+    profiles layer's reading order: the top row, then the bottom row);
+    the recent variants on R2 (the last) and L2 (the one before); Up
+    (the big thumb Up) opens the menu's Variant page; Start, Home,
+    Back and Capture are the fixed keys. A pick is a go key: RAM only,
+    as `SelectVariant`, with a banner.
+  - **The Variant page:** the profile's list, the cursor on the active
+    variant. Confirm picks; Y (B4) adds the variant to the favourites
+    or takes it out (a profile setting: unsaved until a save; not for
+    the game slot). The menu list has a Variants entry after Profiles.
+    On a model with no Fn key, the list has the Quick settings layer
+    first, then Profiles and Variants: the page does what the layer
+    does.
+  - **The recent variants:** core 1 keeps the last two active variants
+    before the active one, in RAM since the plug-in. A change of the
+    running profile clears them.
+  - **`SelectVariant`** now shows a banner (`Pc::Variant`).
 - **The active variant's macros run** (builder, 2026-11-11, the
   variants plan, stage D1;
   [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).

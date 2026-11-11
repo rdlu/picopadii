@@ -13,7 +13,7 @@
 //! |---|---|
 //! | Fn held alone ([`pad_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
 //! | Fn + Start | the **quick settings** layer: LEDs, SOCD, D-pad, the input mode, the theme |
-//! | Fn + Select (S1) | the **user layer**: a function per key, the user's pick (to be defined; the fixed keys only) |
+//! | Fn + Select (S1) | the **variant layer** (2026-11-11, configuration §7.1.2; it replaced the user layer): the favourite and recent variants, the Variant page |
 //! | Fn + Capture (A2) | the **profiles** layer: P1–P16, one slot per key ([`PROFILE_KEYS`]) |
 //!
 //! Pages:
@@ -24,7 +24,10 @@
 //!   Capture (A2) saves. In the quick settings layer the other keys are
 //!   the quick functions of the global settings; in the profiles layer
 //!   the 16 keys of [`PROFILE_KEYS`] are the slots P1–P16 (round 9; the
-//!   quick table's favourites are ignored since). The *adjust* keys
+//!   quick table's favourites are ignored since); in the variant layer
+//!   the keys of [`FAVOURITE_KEYS`] pick the profile's favourite
+//!   variants, the keys of [`RECENT_KEYS`] the two recent ones, and
+//!   [`VARIANT_PAGE_KEY`] opens the menu's Variant page. The *adjust* keys
 //!   (brightness, colour, the SOCD, D-pad, LED effect and theme cycles,
 //!   the LEDs on/off) keep the layer open, the banner showing the new
 //!   value; the *go* keys (a profile, a mode in the picker, save) close
@@ -133,6 +136,60 @@ pub const PROFILE_KEYS: [KeyId; MAX_PROFILES] = [
     keys::L3B,
 ];
 
+/// The variant layer's favourite keys (2026-11-11, configuration
+/// §7.1.2: the face buttons and R1, L1), favourite 1 first, in the
+/// profiles layer's reading order: the right hand's top row (B3, B4,
+/// R1, L1), then B1, B2.
+pub const FAVOURITE_KEYS: [KeyId; pad_config::MAX_FAVOURITES] =
+    [keys::B3, keys::B4, keys::R1, keys::L1, keys::B1, keys::B2];
+
+/// The variant layer's recent keys: R2 the last variant before the
+/// active one, L2 the one before it.
+pub const RECENT_KEYS: [KeyId; 2] = [keys::R2, keys::L2];
+
+/// The variant layer's key for the menu's Variant page: the big thumb
+/// Up.
+pub const VARIANT_PAGE_KEY: KeyId = keys::UP;
+
+/// The running profile's variants, as the variant layer and the
+/// Variant page use them (2026-11-11). The config service sets them
+/// from the channel's service before each key ([`Layer::variants`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct VariantKeys {
+    /// The profile's `variants` list, in its order: `ids[..count]`.
+    pub ids: [u8; pad_config::MAX_PROFILE_VARIANTS],
+    pub count: u8,
+    pub favourites: [Option<u8>; pad_config::MAX_FAVOURITES],
+    /// The recent variants, the last one first.
+    pub recent: [Option<u8>; 2],
+    pub active: Option<u8>,
+    /// The game slot runs: its favourites are not the menu's to change.
+    pub game: bool,
+}
+
+impl VariantKeys {
+    pub const NONE: Self = Self {
+        ids: [0; pad_config::MAX_PROFILE_VARIANTS],
+        count: 0,
+        favourites: [None; pad_config::MAX_FAVOURITES],
+        recent: [None; 2],
+        active: None,
+        game: false,
+    };
+
+    /// The profile's list.
+    pub fn list(&self) -> &[u8] {
+        &self.ids[..usize::from(self.count).min(self.ids.len())]
+    }
+
+    /// The variant on `key` in the variant layer: a favourite or a
+    /// recent one.
+    pub fn on_key(&self, key: KeyId) -> Option<u8> {
+        let fav = FAVOURITE_KEYS.iter().position(|k| *k == key).and_then(|i| self.favourites[i]);
+        fav.or_else(|| RECENT_KEYS.iter().position(|k| *k == key).and_then(|i| self.recent[i]))
+    }
+}
+
 /// The slot of a key in the profiles layer, on `model`.
 pub fn profile_slot(model: &Model, key: KeyId) -> Option<u8> {
     model.key(key)?;
@@ -165,9 +222,10 @@ pub enum Which {
     /// Fn + Start: the quick functions but the favourites (LEDs, SOCD,
     /// D-pad, the mode picker, the theme).
     Quick,
-    /// Fn + Select: a function per key, which the user picks (in
-    /// gamepadii); to be defined, the fixed keys only for now.
-    User,
+    /// Fn + Select: the variant layer (2026-11-11, configuration
+    /// §7.1.2; it replaced the user layer, "to be defined"): the
+    /// favourite and recent variants, and the Variant page.
+    Variants,
     /// Fn + Capture: P1–P16, a profile switch per key.
     Profiles,
 }
@@ -177,7 +235,7 @@ impl Which {
     pub const fn title(self) -> &'static str {
         match self {
             Which::Quick => "Quick settings",
-            Which::User => "User layer",
+            Which::Variants => "Variants",
             Which::Profiles => "Profiles",
         }
     }
@@ -197,7 +255,7 @@ impl Open {
         match how {
             O::LongHold | O::FnHome | O::Combo => Open::Menu,
             O::FnStart => Open::Layer(Which::Quick),
-            O::FnSelect => Open::Layer(Which::User),
+            O::FnSelect => Open::Layer(Which::Variants),
             O::FnCapture => Open::Layer(Which::Profiles),
         }
     }
@@ -206,7 +264,7 @@ impl Open {
         match self {
             Open::Menu => 1,
             Open::Layer(Which::Quick) => 2,
-            Open::Layer(Which::User) => 3,
+            Open::Layer(Which::Variants) => 3,
             Open::Layer(Which::Profiles) => 4,
         }
     }
@@ -215,7 +273,7 @@ impl Open {
         match c {
             1 => Some(Open::Menu),
             2 => Some(Open::Layer(Which::Quick)),
-            3 => Some(Open::Layer(Which::User)),
+            3 => Some(Open::Layer(Which::Variants)),
             4 => Some(Open::Layer(Which::Profiles)),
             _ => None,
         }
@@ -243,6 +301,8 @@ pub enum Pc {
     Cleared(u8),
     PresetCleared,
     GameSlotOff,
+    /// `SelectVariant` (2026-11-11): the screen shows the variant's name.
+    Variant(Option<u8>),
 }
 
 /// What the OLED shows for a moment after a key, or after a host's
@@ -285,6 +345,12 @@ pub enum Message {
     FactoryReset {
         failed: bool,
     },
+    /// A variant pick on the pad (2026-11-11): "Variant / Scorpion". The
+    /// screen shows the active variant's name; the text here is the ID.
+    Variant(Option<u8>),
+    /// The favourite mark of a variant changed on the Variant page
+    /// (`None`: no change, the list has 6 already).
+    Favourite(Option<bool>),
 }
 
 impl Message {
@@ -308,7 +374,9 @@ impl Message {
             | Message::Zen(_)
             | Message::Pc(_)
             | Message::Wake(_)
-            | Message::FactoryReset { .. } => false,
+            | Message::FactoryReset { .. }
+            | Message::Variant(_)
+            | Message::Favourite(_) => false,
         }
     }
 
@@ -399,6 +467,8 @@ impl Message {
                     Pc::Cleared(slot) => write!(v, "{} cleared", slot_label(slot)),
                     Pc::PresetCleared => write!(v, "preset cleared"),
                     Pc::GameSlotOff => write!(v, "game slot off"),
+                    Pc::Variant(Some(id)) => write!(v, "variant {id}"),
+                    Pc::Variant(None) => write!(v, "no variant"),
                 };
                 "PC"
             }
@@ -413,6 +483,21 @@ impl Message {
             Message::FactoryReset { failed } => {
                 let _ = v.push_str(if failed { "failed" } else { "erasing" });
                 "Factory reset"
+            }
+            Message::Variant(id) => {
+                let _ = match id {
+                    Some(id) => write!(v, "{id}"),
+                    None => write!(v, "none"),
+                };
+                "Variant"
+            }
+            Message::Favourite(on) => {
+                let _ = v.push_str(match on {
+                    Some(true) => "added",
+                    Some(false) => "removed",
+                    None => "6 already",
+                });
+                "Favourite"
             }
         };
         (title, v)
@@ -487,6 +572,9 @@ pub struct Outcome {
     /// Write the capture's arm marker (the menu's Capture page,
     /// 2026-11-11): the next plug-in records a capture.
     pub arm_capture: bool,
+    /// Pick this variant of the running profile (the variant layer and
+    /// the Variant page, 2026-11-11): RAM only, as `SelectVariant`.
+    pub variant: Option<u8>,
 }
 
 /// What the layer needs besides the config.
@@ -550,6 +638,9 @@ pub struct Layer {
     pub(crate) from_menu: bool,
     /// The menu key that repeats while held ([`crate::menu::Repeat`]).
     pub(crate) repeat: Option<crate::menu::Repeat>,
+    /// The running profile's variants (2026-11-11): the config service
+    /// sets them before each key.
+    pub variants: VariantKeys,
 }
 
 impl Default for Layer {
@@ -568,6 +659,7 @@ impl Layer {
             menu_from: None,
             from_menu: false,
             repeat: None,
+            variants: VariantKeys::NONE,
         }
     }
 
@@ -706,10 +798,11 @@ impl Layer {
             SAVE => return self.go(cfg, Outcome { save: true, ..Outcome::default() }),
             _ => {}
         }
-        // The profiles layer: a slot per key; the quick settings layer:
-        // the quick functions; the user layer is to be defined.
+        // The profiles layer: a slot per key; the variant layer: a
+        // variant per key and the Variant page; the quick settings layer:
+        // the quick functions.
         match which {
-            Which::User => return Outcome::default(),
+            Which::Variants => return self.on_variant_key(key, cfg),
             Which::Profiles => {
                 return match profile_slot(ctx.model, key) {
                     Some(slot) => self.switch_to(slot, false, cfg, ctx),
@@ -852,7 +945,22 @@ impl Layer {
                 set(&mut l, ctx.model, OK, "Menu");
                 set(&mut l, ctx.model, SAVE, "Save");
             }
-            Some(Page::Keys(_)) => {
+            Some(Page::Keys(Which::Variants)) => {
+                // The screen shows each variant's short name in place of
+                // these labels when it has it.
+                let v = &self.variants;
+                let keys = FAVOURITE_KEYS.iter().zip(v.favourites).chain(RECENT_KEYS.iter().zip(v.recent));
+                for (i, (k, id)) in keys.enumerate() {
+                    if let Some(id) = id {
+                        set(&mut l, ctx.model, *k, VARIANT_KEY_LABELS[i]);
+                        if Some(id) == v.active {
+                            mark(&mut l, ctx.model, *k);
+                        }
+                    }
+                }
+                if v.count > 0 {
+                    set(&mut l, ctx.model, VARIANT_PAGE_KEY, "List");
+                }
                 fixed(&mut l, "Back");
                 set(&mut l, ctx.model, OK, "Menu");
                 set(&mut l, ctx.model, SAVE, "Save");
@@ -878,6 +986,36 @@ impl Layer {
             Some(Page::Menu) | Some(Page::Prompt { .. }) | None => {}
         }
         l
+    }
+}
+
+/// The variant layer's labels before the screen has the names: the
+/// favourites F1–F6, then the two recent ones.
+pub const VARIANT_KEY_LABELS: [&str; 8] = ["F1", "F2", "F3", "F4", "F5", "F6", "Last", "Prev"];
+
+impl Layer {
+    /// A key of the variant layer (2026-11-11): a favourite or a recent
+    /// variant is a pick (a go key), [`VARIANT_PAGE_KEY`] opens the
+    /// menu's Variant page. Other keys, and keys with no variant, do
+    /// nothing.
+    fn on_variant_key(&mut self, key: KeyId, cfg: &Config) -> Outcome {
+        if key == VARIANT_PAGE_KEY && self.variants.count > 0 {
+            self.page = Some(Page::Menu);
+            self.menu.page = crate::menu::variant_page(&self.variants);
+            self.menu.pick = None;
+            self.menu_from = Some(Which::Variants);
+            self.from_menu = false;
+            return Outcome::default();
+        }
+        match self.variants.on_key(key) {
+            Some(id) => self.pick_variant(id, cfg),
+            None => Outcome::default(),
+        }
+    }
+
+    /// A pick of the variant `id`: a go key, with its banner.
+    pub(crate) fn pick_variant(&mut self, id: u8, cfg: &Config) -> Outcome {
+        self.go(cfg, Outcome { variant: Some(id), message: Some(Message::Variant(Some(id))), ..Outcome::default() })
     }
 }
 

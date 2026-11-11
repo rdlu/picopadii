@@ -166,7 +166,7 @@ pub fn fn_layer() -> Figure {
     let entries = [
         (setup.start_pin, Which::Quick.title()),
         (setup.home_pin, "Menu"),
-        (setup.select_pin, Which::User.title()),
+        (setup.select_pin, Which::Variants.title()),
         (setup.capture_pin, Which::Profiles.title()),
     ];
     let mut marks = Vec::new();

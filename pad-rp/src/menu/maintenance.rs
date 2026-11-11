@@ -91,6 +91,7 @@ impl MenuPage {
             | MenuPage::FactoryReset { .. } => true,
             MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }
@@ -119,6 +120,7 @@ impl MenuPage {
             | MenuPage::Credits { .. }
             | MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }
@@ -146,6 +148,7 @@ impl MenuPage {
             | MenuPage::Credits { .. }
             | MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }
@@ -189,6 +192,7 @@ fn line_of(page: MenuPage) -> u8 {
         MenuPage::Maintenance { .. }
         | MenuPage::List
         | MenuPage::Profiles { .. }
+        | MenuPage::Variants { .. }
         | MenuPage::InputMode { .. }
         | MenuPage::Socd { .. }
         | MenuPage::Dpad { .. }
@@ -223,7 +227,7 @@ impl Layer {
                     m.page = MenuPage::Maintenance { at: page(at, 0, n, forward).0 };
                 } else if confirms(key) || d == Some(Dir::Right) {
                     let entry = MAINTENANCE[usize::from(at) % n];
-                    if let Opens::Page(page) = opens(entry, cfg, ctx) {
+                    if let Opens::Page(page) = opens(entry, cfg, ctx, &self.variants) {
                         m.page = page;
                     }
                 }
@@ -251,6 +255,7 @@ impl Layer {
             }
             MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }

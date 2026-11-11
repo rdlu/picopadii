@@ -261,6 +261,44 @@ impl Service {
         self.variant_pick = pick;
     }
 
+    /// The variant layer's pick (stage D): the same as `SelectVariant`,
+    /// in RAM. False for an ID that is not in the running profile's list.
+    pub fn pick_variant(&mut self, cfg: &Config, id: u8) -> bool {
+        self.select_variant(cfg, Some(id)).is_ok()
+    }
+
+    /// The two recent variants of the running profile, the last one
+    /// first: each one in the profile's list and not the active one.
+    pub fn recent_variants(&self, cfg: &Config) -> [Option<u8>; 2] {
+        let p = self.profile(cfg);
+        let active = self.active_variant(cfg);
+        let mut out = [None; 2];
+        let shown = self.variant_recent.iter().flatten().filter(|id| p.variants.contains(id) && Some(**id) != active);
+        for (o, id) in out.iter_mut().zip(shown) {
+            *o = Some(*id);
+        }
+        out
+    }
+
+    /// The running profile's variants for the variant layer and the
+    /// Variant page ([`crate::layer::VariantKeys`]). No flash read.
+    pub fn variant_keys(&self, cfg: &Config) -> crate::layer::VariantKeys {
+        let p = self.profile(cfg);
+        let mut v = crate::layer::VariantKeys::NONE;
+        for (o, id) in v.ids.iter_mut().zip(&p.variants) {
+            *o = *id;
+        }
+        // At most 128 IDs.
+        v.count = u8::try_from(p.variants.len()).unwrap_or(u8::MAX);
+        for (o, id) in v.favourites.iter_mut().zip(&p.favourites) {
+            *o = Some(*id);
+        }
+        v.recent = self.recent_variants(cfg);
+        v.active = self.active_variant(cfg);
+        v.game = self.game.is_some();
+        v
+    }
+
     /// After each wake: a change of the active variant puts the one
     /// before it first in the recent list. A change of the running
     /// profile (the slot, the game slot) clears the list. No flash read.

@@ -72,7 +72,7 @@ fn the_entry_points() {
         (Opened::FnHome, Some(Page::Menu)),
         (Opened::Combo, Some(Page::Menu)),
         (Opened::FnStart, Some(QUICK)),
-        (Opened::FnSelect, Some(Page::Keys(Which::User))),
+        (Opened::FnSelect, Some(Page::Keys(Which::Variants))),
         (Opened::FnCapture, Some(Page::Keys(Which::Profiles))),
     ];
     for (how, page) in cases {
@@ -84,8 +84,8 @@ fn the_entry_points() {
         assert_eq!(l.menu.page, MenuPage::List);
     }
     assert_eq!(Open::from_code(0), None);
-    let all = [Which::Quick, Which::User, Which::Profiles];
-    assert_eq!(all.map(Which::title), ["Quick settings", "User layer", "Profiles"]);
+    let all = [Which::Quick, Which::Variants, Which::Profiles];
+    assert_eq!(all.map(Which::title), ["Quick settings", "Variants", "Profiles"]);
 }
 
 /// Start (S2) opens the menu, Home (A1) exits, Back (S1) goes back a
@@ -113,39 +113,125 @@ fn the_fixed_keys() {
     assert_eq!((OK, EXIT, BACK, SAVE), (keys::S2, keys::A1, keys::S1, keys::A2));
 }
 
-/// The user layer: the fixed keys only, for now.
-#[test]
-fn the_user_layer_is_to_be_defined() {
-    for w in [Which::User] {
-        let mut l = Layer::new();
-        let mut cfg = Config::factory(&MODEL);
-        l.open(Open::Layer(w), 0);
-        // The quick function keys do nothing here.
-        let keys: &[KeyId] = match w {
-            Which::User => &[keys::LEFT, keys::B3, keys::L2, keys::UP2],
-            _ => &[keys::LEFT, keys::L2, keys::UP2, keys::B1],
-        };
-        for &k in keys {
-            assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{w:?} {k:?}");
-            assert_eq!(l.page, Some(Page::Keys(w)));
-        }
-        assert!(!cfg.unsaved());
-        assert_eq!(label(&l, &cfg, Mode::XInput, keys::LEFT), ("", false));
-        assert_eq!(
-            [OK, EXIT, BACK, SAVE].map(|k| label(&l, &cfg, Mode::XInput, k).0),
-            ["Menu", "Exit", "Back", "Save"]
-        );
-        // Start: the menu; Back there: back to this layer.
-        press(&mut l, &mut cfg, OK);
-        assert_eq!(l.page, Some(Page::Menu));
-        press(&mut l, &mut cfg, BACK);
-        assert_eq!(l.page, Some(Page::Keys(w)));
-        // Capture saves, and the layer stays with keep-open.
-        cfg.global.keep_layer_open = true;
-        assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, ..Outcome::default() });
-        assert_eq!(l.page, Some(Page::Keys(w)));
-        assert_eq!(press(&mut l, &mut cfg, BACK), close());
+/// The variant layer's view of a profile with the variants 10–17:
+/// favourites 11, 12 and 15; the recent ones 13 and 14; 10 active.
+fn variant_keys() -> VariantKeys {
+    let mut v = VariantKeys::NONE;
+    for (i, id) in (10..18).enumerate() {
+        v.ids[i] = id;
     }
+    v.count = 8;
+    v.favourites = [Some(11), Some(12), Some(15), None, None, None];
+    v.recent = [Some(13), Some(14)];
+    v.active = Some(10);
+    v
+}
+
+/// The variant layer open (Fn + Select) on `v`.
+fn variants(v: VariantKeys) -> (Layer, Config) {
+    let mut l = Layer::new();
+    l.variants = v;
+    l.open(Open::Layer(Which::Variants), 0);
+    (l, Config::factory(&MODEL))
+}
+
+fn pick(id: u8) -> Outcome {
+    Outcome { variant: Some(id), message: Some(Message::Variant(Some(id))), close: true, ..Outcome::default() }
+}
+
+/// The variant layer (2026-11-11, configuration §7.1.2; it replaced the
+/// user layer): the favourites on B3, B4, R1, L1, B1, B2, the recent ones
+/// on R2 and L2, Up opens the Variant page; the fixed keys as in every
+/// layer.
+#[test]
+fn the_variant_layer() {
+    assert_eq!(FAVOURITE_KEYS, [keys::B3, keys::B4, keys::R1, keys::L1, keys::B1, keys::B2]);
+    assert_eq!((RECENT_KEYS, VARIANT_PAGE_KEY), ([keys::R2, keys::L2], keys::UP));
+    for (k, id) in [(keys::B3, 11), (keys::B4, 12), (keys::R1, 15), (keys::R2, 13), (keys::L2, 14)] {
+        let (mut l, mut cfg) = variants(variant_keys());
+        assert_eq!(press(&mut l, &mut cfg, k), pick(id), "{k:?}");
+        assert!(!l.is_open());
+        assert!(!cfg.unsaved(), "a pick is no setting");
+    }
+    // Keys with no variant, and the other keys: nothing.
+    let (mut l, mut cfg) = variants(variant_keys());
+    for k in [keys::L1, keys::B1, keys::B2, keys::LEFT, keys::RIGHT, keys::DOWN, keys::UP2, keys::L3] {
+        assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{k:?}");
+        assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+    }
+    // The labels: F1.. for the favourites, Last and Prev, the active one
+    // marked (none of these here), List on Up; the fixed keys.
+    let at = |l: &Layer, cfg: &Config, k| label(l, cfg, Mode::XInput, k);
+    assert_eq!(at(&l, &cfg, keys::B3), ("F1", false));
+    assert_eq!(at(&l, &cfg, keys::R1), ("F3", false));
+    assert_eq!(at(&l, &cfg, keys::L1), ("", false));
+    assert_eq!(at(&l, &cfg, keys::R2), ("Last", false));
+    assert_eq!(at(&l, &cfg, keys::L2), ("Prev", false));
+    assert_eq!(at(&l, &cfg, keys::UP), ("List", false));
+    assert_eq!([OK, EXIT, BACK, SAVE].map(|k| at(&l, &cfg, k).0), ["Menu", "Exit", "Back", "Save"]);
+    l.variants.active = Some(12);
+    assert_eq!(at(&l, &cfg, keys::B4), ("F2", true));
+    // A keep-open layer stays after a pick.
+    cfg.global.keep_layer_open = true;
+    assert_eq!(press(&mut l, &mut cfg, keys::B3), Outcome { close: false, ..pick(11) });
+    assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+    // Up: the Variant page, on the active variant.
+    press(&mut l, &mut cfg, keys::UP);
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::Variants { at: 2, top: 0 }));
+    // A profile with no list: no pick, no page; the fixed keys only.
+    let (mut l, mut cfg) = variants(VariantKeys::NONE);
+    for k in [keys::B3, keys::R2, keys::UP] {
+        assert_eq!(press(&mut l, &mut cfg, k), Outcome::default(), "{k:?}");
+        assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+    }
+    assert_eq!(at(&l, &cfg, keys::UP), ("", false));
+    // Start: the menu; Back there: back to this layer. Capture saves.
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(l.page, Some(Page::Menu));
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+    assert_eq!(press(&mut l, &mut cfg, SAVE), Outcome { save: true, close: true, ..Outcome::default() });
+}
+
+/// The Variant page (2026-11-11): Up/Down move around the ends, L2/R2 a
+/// page, confirm picks, Y (B4) marks a favourite in the profile, back
+/// goes to the list.
+#[test]
+fn the_variant_page() {
+    let mut v = variant_keys();
+    v.favourites = [None; 6];
+    let (mut l, mut cfg) = variants(v);
+    cfg.edit_profile(|p| {
+        p.variants = (10..18).collect();
+    });
+    let saved = cfg.clone();
+    press(&mut l, &mut cfg, keys::UP);
+    assert_eq!(l.menu.page, MenuPage::Variants { at: 0, top: 0 });
+    press(&mut l, &mut cfg, keys::UP);
+    assert_eq!(l.menu.page, MenuPage::Variants { at: 7, top: 3 }, "around the end");
+    press(&mut l, &mut cfg, keys::L2);
+    assert_eq!(l.menu.page, MenuPage::Variants { at: 2, top: 0 });
+    press(&mut l, &mut cfg, keys::DOWN);
+    // Y: a favourite (a setting: unsaved), again: none.
+    let out = press(&mut l, &mut cfg, pad_rp_host_tests::menu::FAVOURITE_KEY);
+    assert_eq!(out, Outcome { changed: true, message: Some(Message::Favourite(Some(true))), ..Outcome::default() });
+    assert_eq!(cfg.profile.favourites.as_slice(), [13]);
+    assert_eq!(l.variants.favourites[0], Some(13));
+    let out = press(&mut l, &mut cfg, keys::B4);
+    assert_eq!(out.message, Some(Message::Favourite(Some(false))));
+    assert!(cfg.profile.favourites.is_empty());
+    let _ = saved;
+    // Start picks the variant under the cursor.
+    assert_eq!(press(&mut l, &mut cfg, OK), pick(13));
+    // The game slot's favourites are not the menu's.
+    let mut v = variant_keys();
+    v.game = true;
+    let (mut l, mut cfg) = variants(v);
+    press(&mut l, &mut cfg, keys::UP);
+    assert_eq!(press(&mut l, &mut cfg, keys::B4), Outcome::default());
+    // Back: the list.
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
 }
 
 /// The adjust keys leave the layer open, the banner showing the new
@@ -728,7 +814,7 @@ fn each_entry_point_through_the_input_loop() {
     for (key, page) in [
         (keys::S2, Some(QUICK)),
         (keys::A1, Some(Page::Menu)),
-        (keys::S1, Some(Page::Keys(Which::User))),
+        (keys::S1, Some(Page::Keys(Which::Variants))),
         (keys::A2, Some(Page::Keys(Which::Profiles))),
     ] {
         let mut cfg = cfg0.clone();
@@ -845,7 +931,7 @@ fn fn_with_the_bootsel_hotkey() {
         assert_eq!(layer.key_down(k, at, is_held, &mut cfg, &ctx(Mode::XInput)), Outcome::default());
         assert_eq!(layer.deadline(), Some(at + IDLE_CLOSE_MS));
     }
-    assert_eq!(layer.page, Some(Page::Keys(Which::User)));
+    assert_eq!(layer.page, Some(Page::Keys(Which::Variants)));
     // Start alone (no other hotkey key held) acts: the menu.
     let mut cfg = Config::factory(&MODEL);
     assert_eq!(layer.key_down(OK, 9, |_| false, &mut cfg, &ctx(Mode::XInput)), Outcome::default());

@@ -145,12 +145,11 @@ svg.pad-layout { font-family: "0xProto", ui-monospace, "DejaVu Sans Mono", "Noto
 <text class="sub" x="412.9" y="91.4" font-size="8.5">A1</text>
 <text class="cap" x="412.9" y="103.4" font-size="10.4">Menu</text>
 </g>
-<g class="key combo" data-key="s1" data-tint="combo" data-text="User layer">
+<g class="key combo" data-key="s1" data-tint="combo" data-text="Variants">
 <circle class="side" cx="462.9" cy="121.4" r="11.9"/>
 <circle class="top" cx="462.9" cy="120" r="10"/>
-<text class="sub" x="462.9" y="78.9" font-size="8.5">S1</text>
-<text class="cap" x="462.9" y="90.8" font-size="10.4">User</text>
-<text class="cap" x="462.9" y="103.4" font-size="10.4">layer</text>
+<text class="sub" x="462.9" y="91.4" font-size="8.5">S1</text>
+<text class="cap" x="462.9" y="103.4" font-size="10.4">Variants</text>
 </g>
 <g class="key combo" data-key="s2" data-tint="combo" data-text="Quick settings">
 <circle class="side" cx="512.9" cy="121.4" r="11.9"/>

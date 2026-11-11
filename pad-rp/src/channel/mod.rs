@@ -275,8 +275,8 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::ClearCapture(_)
         | Request::ArmCapture(_)
         | Request::ListVariants(_) => None,
-        // The pick shows on the OLED as the variant's name (stage D).
-        Request::SelectVariant(_) => None,
+        // The pick shows on the OLED with the variant's name (stage D).
+        Request::SelectVariant(ref v) => Some(Pc::Variant(v.id)),
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),

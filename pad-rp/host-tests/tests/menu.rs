@@ -81,6 +81,7 @@ fn the_list() {
         entries(&MODEL),
         [
             Entry::Profiles,
+            Entry::Variants,
             Entry::InputMode,
             Entry::Socd,
             Entry::Dpad,
@@ -97,10 +98,10 @@ fn the_list() {
     );
     // Down, Up and the S16's second Up; around the ends.
     presses(&mut l, &mut cfg, &[keys::DOWN]);
-    assert_eq!(l.menu.entry(&MODEL), Entry::InputMode);
+    assert_eq!(l.menu.entry(&MODEL), Entry::Variants);
     presses(&mut l, &mut cfg, &[keys::UP, keys::UP2]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Maintenance, "the last entry (2026-11-05)");
-    assert_eq!((l.menu.cursor, l.menu.top), (12, 8), "the list scrolls");
+    assert_eq!((l.menu.cursor, l.menu.top), (13, 9), "the list scrolls");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
     // Other keys: nothing (Capture saves only on a layer's keys page).
@@ -110,7 +111,7 @@ fn the_list() {
     presses(&mut l, &mut cfg, &[keys::DOWN, BACK]);
     assert_eq!(l.page, Some(Page::Keys(Which::Quick)));
     presses(&mut l, &mut cfg, &[OK]);
-    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::InputMode));
+    assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Variants));
     // Home: closed.
     assert_eq!(press(&mut l, &mut cfg, EXIT), close());
     assert!(!l.is_open());
@@ -144,7 +145,7 @@ fn the_list_of_a_model_with_no_fn_key() {
     let list = entries(&S13);
     assert_eq!(list.len(), 15);
     assert_eq!(list.last(), Some(&Entry::Maintenance));
-    assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Layer(Which::User), Entry::Profiles]);
+    assert_eq!(&list[..3], [Entry::Layer(Which::Quick), Entry::Profiles, Entry::Variants]);
     let mut l = Layer::new();
     let mut cfg = Config::factory(&MODEL);
     l.open(Open::Menu, 0);
@@ -184,12 +185,13 @@ fn the_list_of_a_model_with_no_fn_key() {
     );
     l.press(keys::UP, &mut cfg, &ctx);
     assert_eq!((l.menu.cursor, l.menu.top), (14, 10));
-    // Start on "User layer": that layer, which Back leaves for the menu.
+    // Start on "Quick settings": that layer, which Back leaves for the
+    // menu.
     l.open(Open::Menu, 0);
-    open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::User));
-    assert_eq!(l.page, Some(Page::Keys(Which::User)));
+    open_entry(&mut l, &mut cfg, &ctx, Entry::Layer(Which::Quick));
+    assert_eq!(l.page, Some(Page::Keys(Which::Quick)));
     l.press(keys::B2, &mut cfg, &ctx);
-    assert_eq!(l.page, Some(Page::Keys(Which::User)), "B2 is not back in a layer");
+    assert_eq!(l.page, Some(Page::Keys(Which::Quick)), "B2 is not back in a layer");
     l.press(BACK, &mut cfg, &ctx);
     assert_eq!(l.page, Some(Page::Menu));
 }

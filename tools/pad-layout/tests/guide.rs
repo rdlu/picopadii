@@ -107,7 +107,7 @@ fn the_fn_layer_opens_the_pages_from_their_keys() {
     let svg = s16("s16-fn-layer.svg");
     let combo = marks(&svg, "combo");
     let want: BTreeMap<String, String> =
-        [("s2", "Quick settings"), ("a1", "Menu"), ("s1", "User layer"), ("a2", "Profiles")]
+        [("s2", "Quick settings"), ("a1", "Menu"), ("s1", "Variants"), ("a2", "Profiles")]
             .into_iter()
             .map(|(k, t)| (k.to_string(), t.to_string()))
             .collect();

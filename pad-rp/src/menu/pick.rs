@@ -88,6 +88,7 @@ impl MenuPage {
             },
             MenuPage::List
             | MenuPage::Profiles { .. }
+            | MenuPage::Variants { .. }
             | MenuPage::InputMode { .. }
             | MenuPage::Socd { .. }
             | MenuPage::Dpad { .. }
@@ -228,6 +229,7 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
         }
         MenuPage::List
         | MenuPage::Profiles { .. }
+        | MenuPage::Variants { .. }
         | MenuPage::InputMode { .. }
         | MenuPage::Socd { .. }
         | MenuPage::Dpad { .. }

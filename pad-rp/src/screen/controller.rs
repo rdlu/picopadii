@@ -107,6 +107,7 @@ pub(super) fn draw_page(
         }
         MenuPage::List
         | MenuPage::Profiles { .. }
+        | MenuPage::Variants { .. }
         | MenuPage::InputMode { .. }
         | MenuPage::Socd { .. }
         | MenuPage::Dpad { .. }
