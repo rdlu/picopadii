@@ -326,19 +326,29 @@ The [game slot](game-slot.md) page tells how it works.
 
 ### The capture log
 
-The pad can log what a USB host (a Switch) does to it, for developers
-(2026-11-11). Hold <kbd>B1</kbd> + <kbd>L3</kbd> at plug-in: the pad
-starts in Switch Pro mode and the screen shows `REC` with a count. About
-30 s after the host connects, the pad saves the log (`REC saved`). Then
-connect the pad to the PC.
+The pad can log what a USB host (a console or a PC) does to it, for
+developers (2026-11-11), in every mode but learn mode. Hold
+<kbd>L3</kbd> (the key above X, B3) at plug-in, with a boot key for
+that key's mode or alone for the mode at plug-in
+([the boot keys](../guide/boot-keys.md#a-capture-of-the-usb-host)).
+For a mode with no boot key (Switch 2 Pro, PS3), arm the next plug-in
+with `capture arm` or the menu's Maintenance → Capture. The screen
+shows `REC` with a count. About 30 s after the host connects, the pad
+saves the log (`REC saved`). Then connect the pad to the PC.
 
 | Command | What it does |
 |---|---|
-| `capture get` | prints the log: one line for each entry, `t_us dir ep len hex` |
+| `capture get` | prints the log: one line for each entry, `t_us dir ep len hex`; says when a capture is armed for the next plug-in |
 | `capture get --out FILE` | writes the text to FILE and the raw log to FILE.bin (new files only) |
-| `capture clear` | erases the log |
+| `capture clear` | erases the log and the arm marker |
+| `capture arm` | the next plug-in makes a capture, in the mode of that boot (the screen shows `REC next`) |
 
-A new capture erases the last one.
+A new capture erases the last one. The log keeps the first 4 input
+reports after each bus reset in full and counts the rest (`skipped`);
+an OUT packet that is the same as the last one on its endpoint is
+counted too (`repeated`). A log of the Xbox 360 (`xsm3`) build can hold
+the console's challenges: padctl prints `made with the xsm3 build: keep
+it private`.
 
 ### The XSM3 key material
 

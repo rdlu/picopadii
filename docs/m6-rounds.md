@@ -1816,3 +1816,56 @@ sends it).
 | O7 | Pass. The relay with the Pro 3 and with the Ultimate: a carried session (`adopted 2009`, no new handshake), the PC's rumble forwarded, the button presses on the OLED (the owner: "working great"). |
 | O8 | Pass. No crash record; the settings are the same as at O1; `added` off (it was set in RAM only). |
 
+
+
+## The capture round, every mode (2026-11-11, to do)
+
+What it tests: the capture in every device mode, its filters, and its
+two ways to arm ([configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11);
+decisions 2026-11-11). The build is the default UF2.
+
+**Writes need the owner's OK.** The capture writes its own flash area
+only, not the settings. `padctl capture clear` and `padctl capture
+arm` are writes; so is the menu's Capture entry.
+
+**The key:** L3 is the key above X (B3). It is not L3b, the thumb key
+at the left of Up.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:default`.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- A Switch 1 or 2 with "Pro Controller Wired Communication" on, and a
+  Switch 2 for step K6.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| K1 | Flash the default UF2. `mise run pad:hello`, `mise run pad:get`. `padctl capture get`. | The pad answers; the settings are the same. The old log of stage 1 (or `no capture on the pad`). No `armed` line. |
+| K2 | **XInput on the PC.** Unplug the pad. Hold B2 + L3, plug it into the PC. Release the keys when the screen shows. Press a few keys. Wait for `REC saved N` (about 30 s after the connection). | The sidebar shows `Xbox`; the OLED shows `REC` and a count that goes up slowly, then `REC saved N`. The pad plays as before. |
+| K3 | `padctl capture get --out k2.txt`. | The header: `# stopped: time`, `stream reports not in full` in the thousands. The lines: `attach`, `reset`, the enumeration (the XInput descriptors and the security strings), then the first 4 `in 81 20 0014…` reports in full, then `skipped count=…` events between the other entries (the LED report `in 81 3 01…`, the rumble OUT reports on `02`). A rumble packet that the PC sends again is a `repeated ep=02 count=…` event. No `full` stop. |
+| K4 | **HID on the PC.** Unplug. Hold B3 + L3, plug it in. Press a few keys. Wait for `REC saved N`. `padctl capture get --out k4.txt`. | The sidebar shows `HID`. The first 4 `in 81 …` reports in full after each `reset`, then `skipped` counts. The `stopped` is `time`. |
+| K5 | **The menu arm.** On the PC: hold Turbo 3 s; Default mode, Switch 2 Pro; Save (a settings write: the owner's OK). Then Maintenance, Capture. Press Start. Back, Home. | The Capture line shows `Armed`; the page shows `Armed` with a full bar. The main screen shows `REC next` in place of the profile name. `padctl capture get` says `a capture is armed for the next plug-in` and still prints the log of K4. |
+| K6 | **Switch 2 Pro on the Switch 2.** Unplug. Plug the pad into the Switch 2 with no key held: the default mode of K5. Play about 30 s. | The OLED shows `REC` and a count, then `REC saved N`. The Switch 2 takes the pad. |
+| K7 | Plug the pad into the PC (no key held). `padctl capture get --out k6.txt`. | No `armed` line (the arm erased the marker). The enumeration of the Switch 2, the bulk commands on `02` and their replies on `82` in full, the first 4 `in 81 64 09…` reports, then `skipped` counts. |
+| K8 | **`padctl capture arm`.** `padctl capture arm`, then `padctl capture get`. Then `padctl capture clear` and `padctl capture get`. | `a capture is armed for the next plug-in`, and the log of K6 still prints. The OLED shows `REC next`. After the clear: `no capture on the pad`, no `armed` line, the OLED shows the profile name. |
+| K9 | **The Switch Pro, as before.** Unplug. Hold B1 + L3, plug the pad into the Switch. Play about 30 s. Then `padctl capture get --out k9.txt` on the PC. | As stage 1 (C2 to C4): the enumeration, `80 0x`, the subcommands with their `0x21` replies in full, 4 `0x30` reports after each reset, then `skipped` counts. The `21 21` subcommands are each in full (their counters differ). |
+| K10 | **Learn never arms.** `padctl capture arm`. Unplug. Hold R3 + L3, plug it in. Then plug in again with no key held, into the PC. | Learn mode: no `REC`. The next plug-in in a game mode: `REC`, the marker is gone after it. `padctl capture clear` at the end. |
+| K11 | Set the default mode back as at K1 (menu, Default mode, Save). `mise run pad:crash`. `mise run pad:get`. | No crash record. The settings are the same as at K1. |
+
+### When it fails: what to read
+
+- **`REC` does not show with a boot key:** L3b was held, not L3; or two
+  boot keys were held (then the default mode, with a capture).
+- **`# stopped: full` in a few seconds:** a stream that the filter does
+  not know. Write down the `in` lines that repeat (the endpoint and the
+  first byte).
+- **`REC next` stays after a plug-in:** that boot was a restart, a
+  crash or learn mode; the marker waits for the next plug-in.
+- **`made with the xsm3 build: keep it private`:** the log is of the
+  `xsm3` build. Do not share it.
+
+### Results
+
+Not yet run.

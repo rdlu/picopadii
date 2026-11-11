@@ -499,7 +499,12 @@ len hex` (pad-proto's `capture::Entry`). An event is `t event - -
 name [args]`; an EP0 IN data stage has its length and `-`. With
 `--out FILE`, the text goes to FILE and the raw log to FILE.bin; both
 must be new files. `padctl capture clear` erases the log
-(`ClearCapture`, request 30). Hold B1 + L3 at plug-in to arm a capture
+(`ClearCapture`, request 30), and the arm marker with it. `padctl
+capture arm` writes the arm marker (`ArmCapture`, request 31): the next
+plug-in makes a capture in its mode. `capture get` says when the marker
+waits (`CaptureData.armed`), and warns when the log is of the `xsm3`
+build (header byte 6). Hold L3 (the key above X) with a boot key, or
+alone, at plug-in to arm a capture
 (docs/m6-plan.md, "Stage 1, as built"). The test fixture
 `tests/fixtures/capture.bin` is made by hand from the format, and
 `capture.txt` is its text.

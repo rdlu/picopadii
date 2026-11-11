@@ -27,6 +27,31 @@ decision. Each line links to the section that has the details.
   boot key, and a one-shot flag from the menu or gamepadii (for the
   modes with no boot key and for user bug reports).
   ([§7.2.3](design/configuration.md#723-the-capture-log-2026-11-11))
+  - **Built (builder, 2026-11-11):** the capture runs in every device
+    mode but learn mode.
+  - **The filter rule:** each mode names its stream reports (an
+    endpoint, and a report ID or every report there): the Switch Pro
+    `0x30`, the Switch 2 Pro `0x09`, the PS3 `0x01`, XInput and
+    XInput++ the input report (type `0x00`), HID, keyboard and HORI
+    every report on IN 1. The first 4 after each bus reset are in full,
+    then a `skipped` count. An OUT packet on an endpoint other than EP0
+    that is the same as the last one there is counted (a `repeated`
+    event, code 14); the first is in full. The other IN packets (the
+    Switch Pro's `0x21` and `0x81` replies) stay in full.
+  - **The keys:** L3 (the key above X, B3; not L3b) held at plug-in
+    arms a capture: with a boot key, in that key's mode (B1 + L3, B2 +
+    L3, B3 + L3, L2 + L3, R1 + L3, R2 + L3); alone, in the mode at
+    plug-in. Not with R3 (learn), not after a restart or a crash. No
+    boot key or combo uses L3.
+  - **The marker:** a 16-byte arm marker at the start of the capture
+    area's last page, not a setting. `ArmCapture` (request 31,
+    capability `CaptureArm` 23) and the menu's Maintenance → Capture
+    write it; the next plug-in arms in the mode of that boot, and the
+    arming's erase removes it. `ClearCapture` removes it too;
+    `CaptureData.armed` (field 3) shows it; the OLED shows `REC next`.
+    The log ends before that page, so the last log stays readable.
+  - **The XSM3 build:** header byte 6, bit 0. `padctl capture get`
+    warns "made with the xsm3 build: keep it private".
 - **The settings area keeps its size** (owner's question, 2026-11-11).
   Every key at its limit is about 30 KB of 56 KB. Many moves go into
   variants, a proposal

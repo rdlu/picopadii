@@ -457,6 +457,14 @@ Code: `pad-rp/src/capture/` (the driver wrapper and the save),
 parser), `tools/padctl/src/capture.rs`. Flash: configuration
 §7.2.3. The round: [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass).
 
+**The second step (built 2026-11-11, not tested on the S16):** the
+capture runs in every device mode but learn mode. L3 with any boot key
+arms it in that key's mode, L3 alone in the mode at plug-in, and the
+arm marker (`padctl capture arm`, the menu's Maintenance → Capture)
+arms the next plug-in. Each mode names its stream reports; a repeated
+OUT packet is counted. Details: configuration §7.2.3 and decisions
+2026-11-11. The round: [the capture round, every mode](m6-rounds.md#the-capture-round-every-mode-2026-11-11-to-do).
+
 ### The Adapter 2's placeholder (input for the next step, 2026-11-07)
 
 **Replaced.** The placeholder rule below was built on 2026-11-08 and

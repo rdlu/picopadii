@@ -23,7 +23,7 @@ key held, the pad starts in the default mode.
 | <kbd>R2</kbd> | Keyboard | `Kbd` | [the PC, as a keyboard](modes/keyboard.md) |
 | <kbd>R3</kbd> | Learn | `Learn` | a tool for developers (below) |
 | <kbd>S1</kbd> + <kbd>S2</kbd> | BOOTSEL | (dark) | [a firmware update](set-up.md#a-firmware-update-bootsel) |
-| <kbd>B1</kbd> + <kbd>L3</kbd> (the key above X, B3) | Switch Pro and a capture | `REC` | [a log of the USB host, for developers](../advanced/padctl.md#the-capture-log) |
+| a boot key + <kbd>L3</kbd> | that key's mode and a capture | `REC` | [a log of the USB host, for developers](#a-capture-of-the-usb-host) |
 
 {{% steps %}}
 
@@ -52,6 +52,32 @@ sidebar shows the mode.
 - **Learn** mode is for the learn tool, which makes a model file of a
   new pad. It has no Fn key and no menu. To leave it, disconnect the pad
   and connect it again. See [a new board or model](../developers/new-board.md).
+
+## A capture of the USB host
+
+A capture is a log of what the console or the PC does to the pad's USB
+side. A developer reads it to find a problem. The pad keeps it on its
+flash. Read it on the PC with `padctl capture get`
+([the capture log](../advanced/padctl.md#the-capture-log)).
+
+<kbd>L3</kbd> is the key above X (B3). It is not <kbd>L3b</kbd>, the
+thumb key at the left of Up.
+
+- **With a boot key:** hold the boot key and <kbd>L3</kbd> while you
+  connect the pad. For example, <kbd>B2</kbd> + <kbd>L3</kbd> is Xbox
+  with a capture.
+- **Alone:** hold <kbd>L3</kbd> only. The pad starts in the mode that it
+  starts in with no key, with a capture.
+- **For the next connection:** in the menu, select **Maintenance**,
+  then **Capture**, then press <kbd>S2</kbd>. The page shows `Armed`.
+  The next connection makes a capture in its mode. Use this for the
+  Switch 2 Pro and PS3 modes, which have no boot key. `padctl capture
+  arm` does the same from the PC.
+
+The screen shows `REC` and a count in place of the profile name. About
+30 seconds after the host connects, the pad saves the log: `REC saved`.
+`REC next` shows that the next connection makes a capture. Learn mode
+never makes a capture. A new capture erases the last one.
 
 ## The default mode
 

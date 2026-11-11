@@ -1082,23 +1082,81 @@ checks the region against its constant at build time.
 | `0x101D8000`–`0x101E0000` | `0x103D8000`–`0x103E0000` | 32 KB: 8 sectors |
 
 **The format** is pad-proto's (`crates/pad-proto/src/capture.rs`): a
-32-byte header (magic `"USBL"`, version 1, the stop, the length, the
-counts, a CRC-32) and the entries. A log with no magic, another
-version or a bad CRC is no log: the erased flash and the GP2040-CE
-leftovers in this area too.
+32-byte header (magic `"USBL"`, version 1, the stop, the flags, the
+length, the counts, a CRC-32) and the entries. A log with no magic,
+another version or a bad CRC is no log: the erased flash and the
+GP2040-CE leftovers in this area too. Header byte 6 is the flags: bit 0
+is set in a log of the `xsm3` build (below).
+
+**Every device mode** (the second step, 2026-11-11). The driver
+wrapper records each mode. Each mode names its *stream reports*
+(`Mode::streams` in `pad-rp/src/mode.rs`, a host test checks them
+against the identity's encoder):
+
+| Mode | Stream reports (on IN 1, `0x81`) | In full |
+|---|---|---|
+| Switch Pro | report ID `0x30` | the `0x21` and `0x81` replies |
+| Switch 2 Pro | report ID `0x09` | the command replies (bulk IN 2) |
+| PS3 | report ID `0x01` | the feature reports (EP0) |
+| XInput, XInput++ | the input report (type `0x00`) | the LED report (type `0x01`) |
+| HID, keyboard, Switch (HORI), learn | every report on IN 1 | the channel's vendor IN |
+
+**The filters.** They keep the order of the first requests and the
+rare packets, and the log does not fill in one second at 1000 reports
+a second:
+
+- *Stream reports*: the first 4 after each bus reset in full, then a
+  count; a `skipped` event (code 13) gives the count of the run before
+  the next entry.
+- *Repeated OUT packets*: an OUT packet on an endpoint other than EP0
+  that is the same as the last one on that endpoint (its length and its
+  bytes) is counted, not kept. The first of a run is in full. A
+  `repeated` event (code 14: the endpoint, the count, the first time)
+  comes before the next entry. A bus reset starts again. EP0's data
+  stages are always in full. The Switch's `21 21` subcommands stay in
+  full: each has a new counter byte.
+
+**The arming** (decisions 2026-11-11), at a plug-in only (not after a
+restart or a crash) and never in learn mode:
+
+- *L3*, the key above X (B3), held at plug-in: with a boot key, a
+  capture in that key's mode (B1 + L3 Switch Pro, B2 + L3 XInput, B3 +
+  L3 HID, L2 + L3 HORI, R1 + L3 XInput++, R2 + L3 keyboard). L3 alone:
+  the mode at plug-in. L3 is no factory boot key and in no combo (a
+  host test).
+- *The arm marker*: 16 bytes (`"USBA"`, 1, `arm-next`) at the start of
+  the area's last page (`0x101DFF00` on the RP2040). The channel's
+  `ArmCapture` (31) and the menu's Maintenance → Capture write it. At
+  boot a marker arms a capture in the mode of that boot; the arming's
+  erase removes it. It is for the modes with no boot key (Switch 2 Pro,
+  PS3) and for a user's bug report. `ClearCapture` erases it too.
+  `CaptureData.armed` shows it, and the OLED shows `REC next` in place
+  of the profile name while it waits. The log ends before that page
+  (the RAM log is 32 512 bytes), so a marker does not touch the last
+  log; a log of the first firmware that reaches the page is erased by
+  the arm.
+
+**The XSM3 build.** A capture of the `xsm3` build in XInput can hold
+the console's XSM3 challenges (EP0 OUT data stages; the pad's answers
+are EP0 IN data stages, which the log keeps as a length only). No key
+material is in the log. The flag bit tells `padctl capture get` to
+print `made with the xsm3 build: keep it private`.
 
 **The writes** go through core 0's storage task, as a settings save
 (§7.2, design §9.4): one flash step at a time, the input loop between
 two steps.
 
-- **The arming** (B1 + L3 at plug-in): `main` erases the 8 sectors
-  before core 1 and the USB start (about 0.4 s; at most 3.2 s on the
-  W25Q16JV). A new capture overwrites the last one.
-- **The save**: up to 128 page programs, page 0 (the header) last, so
+- **The arming** (L3 at plug-in, or the arm marker): `main` erases the
+  8 sectors before core 1 and the USB start (about 0.4 s; at most 3.2 s
+  on the W25Q16JV). A new capture overwrites the last one.
+- **The arm marker** (`ArmCapture`, the menu): one page program. When
+  the page is not erased (a log of the first firmware), the 8 sector
+  erases come first.
+- **The save**: up to 127 page programs, page 0 (the header) last, so
   a power cut before the end leaves no magic. Each is under 1 ms: no
   erase during the session with the host.
 - **The clear** (the channel's `ClearCapture`): 8 sector erases, one
-  step each.
+  step each. The marker goes too.
 
 A UF2 update keeps the log (nothing links there). The full-flash backup
 (`pad:backup`) includes it and `pad:restore` writes it back. The
