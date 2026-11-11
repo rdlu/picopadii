@@ -1652,3 +1652,48 @@ never streams to the S16. Something in the first 3 s after the serial
 read tells it the host is not a Switch. Next: the capture proxy, stage
 1 (the Switch's enumeration of a Pro Controller), then stage 2 (the
 packets between a Switch and the Ultimate).
+
+## The capture round, stage 1 (2026-11-11, planned)
+
+What it tests: whether the S16 logs a Switch 1's enumeration and
+handshake of a Switch Pro Controller, and keeps the log for the PC
+([M6 plan](m6-plan.md#stage-1-as-built-2026-11-11)). The build is the
+default UF2.
+
+**Writes need the owner's OK.** The capture writes its own flash area
+only (configuration §7.2.3), not the settings. `padctl capture clear`
+is a write.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:default`.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- A Switch 1 on its Home screen, with "Pro Controller Wired
+  Communication" on (System Settings, Controllers and Sensors).
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| C1 | Flash the default UF2. `mise run pad:hello`, `mise run pad:get`. `padctl capture get`. | The pad answers; the settings are the same. `no capture on the pad` (or an old log). |
+| C2 | Unplug the pad. Hold B1 + L3, plug the pad into the Switch (the dock or a USB-C cable). Release the keys when the screen shows. | The OLED shows `REC` and a count that goes up. The Switch shows the pad as a Pro Controller. |
+| C3 | Play for about 30 s: press keys, open and close a game or the controller menu (rumble). | At about 30 s after the connection: `REC save N`, then `REC saved N`. The pad still plays. |
+| C4 | Unplug the pad and plug it into the PC (no key held). `padctl capture get --out c1.txt`. | `c1.txt` and `c1.txt.bin`. The header: `# stopped: time`. No CRC error (padctl checks it). The lines start with `attach`, `reset`, the `GET_DESCRIPTOR` SETUPs, `address`, `SET_CONFIGURATION`, then the class requests and the `80 0x` and `01 …` OUT reports. |
+| C5 | Optional, the second capture: plug the pad into the Switch with B1 + L3 while the Switch is in sleep mode, then wake it. Then C4 again with `c2.txt`. | As in C3 and C4. |
+| C6 | `mise run pad:crash`. `mise run pad:get`. | No crash record. The settings are the same as at C1. |
+
+### When it fails: what to read
+
+- **`REC` does not show:** a key was not held at plug-in, or the
+  mode is not the Switch Pro (the sidebar). Hold both keys before the
+  cable goes in.
+- **`REC fail`:** the flash write failed. `mise run pad:crash`, then
+  write down the defmt log if a probe is on.
+- **`# stopped: no-configuration`:** the Switch never configured the pad.
+  The log shows how far the enumeration went.
+- **`# stopped: full`** before 30 s: the OUT reports fill the log. Write
+  down the time of the last entry; the owner decides a larger log or a
+  filter for repeated OUT reports.
+- **`no capture on the pad`** after `REC saved`, or **`the capture
+  fails its CRC-32`:** the save did not end (a power cut before the
+  header page), or the flash changed. Capture again.

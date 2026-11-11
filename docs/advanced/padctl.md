@@ -308,6 +308,22 @@ The [backup and restore](profile-files.md) page tells how they work.
 
 The [game slot](game-slot.md) page tells how it works.
 
+### The capture log
+
+The pad can log what a USB host (a Switch) does to it, for developers
+(2026-11-11). Hold <kbd>B1</kbd> + <kbd>L3</kbd> at plug-in: the pad
+starts in Switch Pro mode and the screen shows `REC` with a count. About
+30 s after the host connects, the pad saves the log (`REC saved`). Then
+connect the pad to the PC.
+
+| Command | What it does |
+|---|---|
+| `capture get` | prints the log: one line for each entry, `t_us dir ep len hex` |
+| `capture get --out FILE` | writes the text to FILE and the raw log to FILE.bin (new files only) |
+| `capture clear` | erases the log |
+
+A new capture erases the last one.
+
 ### The XSM3 key material
 
 `xsm3 load FILE`, `xsm3 status [FILE]` and `xsm3 erase` are for the Xbox
@@ -325,6 +341,7 @@ The [game slot](game-slot.md) page tells how it works.
 | `--seconds N` | `events` | how long padctl reads the events |
 | `--other-model`, `--batches` | `restore` | see [backup and restore](profile-files.md#restore-a-config-backup) |
 | `--yes` | `factory-reset` | confirms the reset |
+| `--out FILE` | `capture get` | writes the log to new files |
 | `--sys DIR` | all | looks for the pad in DIR, not in `/sys/bus/usb/devices` (for tests) |
 
 ## When the pad refuses

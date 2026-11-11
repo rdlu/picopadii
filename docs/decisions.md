@@ -18,6 +18,49 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-11
+
+- **The capture proxy, stage 1: built** (builder, for the owner's
+  check; the task of 2026-11-07, "The S16 as a capture proxy"). The S16
+  in Switch Pro mode records what a USB host does to its device side,
+  keeps it on the flash, and `padctl capture get` prints it on the PC.
+  The builder's choices:
+  - **The keys: B1 + L3 held at plug-in.** B1 gives the Switch Pro; L3
+    is no factory boot key, is in no combo, is a common key of every
+    model and is not one of the eight keys that GP2040-CE reads at boot
+    (B4 and L1 stay free for platform modes). A boot key catches the
+    first plug-in into the Switch, which a menu entry cannot. The two
+    keys wait for their release, as after a restart: the host's first
+    requests see no press.
+  - **The log: 32 KB of RAM, in µs since the boot.** Every SETUP
+    packet (the standard requests too), each EP0 data stage (OUT in
+    full, IN its length), each packet on the other endpoints, and the
+    bus events. The first 4 stream reports (`0x30`) after each bus
+    reset are in full, the rest only counted. A full log stops and
+    counts the drops: the start is the point. RAM: bss 119 KB before.
+  - **The recording: a wrapper of the USB driver**, not a patch of
+    embassy. embassy-usb answers the standard requests inside the
+    stack, so its `Handler` never sees them; the driver sees each one.
+    With no capture, each call costs one atomic load.
+  - **The stop: 30 s after the first `SET_CONFIGURATION`**, or a full
+    log, or 60 s after the boot with no configuration. Then core 1
+    seals the log and core 0's storage task programs it, one page a
+    step, as a settings save; the OLED shows `REC saved N`.
+  - **The flash: 32 KB right below the image region**
+    (`0x101D8000`–`0x101E0000` on the RP2040, `0x103D8000`–`0x103E0000`
+    on the RP2350), the memory layout's `CAPTURE`. The firmware image
+    ends below it (the linker and `build.rs` check). It is erased at
+    each arming (8 sector erases, about 0.4 s before the USB starts),
+    so the save programs only. The settings storage and the image
+    region do not move; `pad:backup` and `pad:restore` take it as any
+    other byte of the flash. `FactoryReset` does not erase it.
+  - **The wire: requests 29 `GetCapture` and 30 `ClearCapture`**,
+    capability 22 `Capture`, in every build. The log's format is in
+    pad-proto (`capture.rs`), so gamepadii can read it too.
+  See [the capture proxy](m6-plan.md#the-capture-proxy-owner-2026-11-07-after-the-long-packet-fix),
+  [configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11)
+  and [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-planned).
+
 ## 2026-11-10
 
 - **Each macro step is a history entry** (owner, 2026-11-10, round K4:

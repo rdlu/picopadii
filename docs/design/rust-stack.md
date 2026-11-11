@@ -67,6 +67,21 @@ microcontroller. We write them from the wire facts (descriptors, report
 layouts, timing rules) with captures from a GP2040-CE pad as the test
 values.
 
+**The capture's driver wrapper** (2026-11-11, `pad-rp/src/capture/`).
+embassy-usb answers the standard requests (`GET_DESCRIPTOR`,
+`SET_ADDRESS`, `SET_CONFIGURATION`) inside the stack, so a `Handler`
+never sees them. The capture log needs each one, so `main` builds the
+USB device on `capture::driver::Driver`, a thin wrapper of the
+embassy-rp driver (`usb::UsbDriver`). It implements the
+`embassy_usb_driver` traits: the control pipe tells the log each SETUP
+packet, each data stage and each status (`ack`, `stall`, the address),
+the bus each event and the attach, the endpoints each packet. It
+changes nothing that passes. With no capture armed, each call costs
+one atomic load; with one, a short lock and a copy of at most 72 bytes
+into the RAM log. No patch of embassy: the third patch would have been
+in the vendored embassy-rp, and the wrapper also works with another
+driver (stage 2).
+
 ### 10.3 USB host (the risk of §9.1)
 
 Three ways, in order of preference for this plan:

@@ -419,6 +419,44 @@ device side shows the dongle's own descriptors and strings (read
 before it attaches) and passes the class requests to the dongle. The
 log survives the move from the Switch to the PC.
 
+#### Stage 1, as built (2026-11-11)
+
+Stage 1 is the S16 alone in Switch Pro mode, plugged into a Switch 1:
+the log of what the Switch does to a Switch Pro Controller's device
+side (decisions 2026-11-11). Stage 2 adds the dongle on the host port,
+on the same clock.
+
+- **Arm:** hold B1 + L3 at plug-in. B1 gives the Switch Pro; L3 arms
+  the capture. Both keys wait for their release. A restart or a crash
+  does not arm. `main` erases the log's flash before the USB starts.
+- **The OLED:** `REC N` in place of the profile name (N entries), then
+  `REC save N`, `REC saved N` or `REC fail`; `REC full N` when the log
+  is full.
+- **What goes in** (items 2 and 3 of the list above): each SETUP
+  packet, each EP0 OUT data stage in full, each EP0 IN data stage's
+  length, the status (`ack`, `stall`, `address`), a stopped data stage
+  (`abort`); each packet on the other endpoints, its trailing zeros
+  trimmed; the attach, the detach, the bus reset, suspend and resume.
+  The first 4 `0x30` reports after each bus reset are in full; then a
+  `skipped` event counts the run before the next entry. The clock is
+  µs since the boot; `attach` marks the device side on the bus
+  (item 1).
+- **The stop:** 30 s after the first `SET_CONFIGURATION`, a full log
+  (32 KB), or 60 s after the boot with no configuration. Then the save
+  (about 0.2 s of page programs).
+- **On the PC:** `padctl capture get` prints the header and one line a
+  entry, `t_us dir ep len hex`; `--out FILE` writes the text and the
+  raw log (`FILE.bin`). `padctl capture clear` erases it.
+- **Not in stage 1:** the frame gaps (the SOF count), the host's take
+  of an IN packet (the time is when the pad arms it), the EP0 status
+  stage's own packet. Item 5 (two captures) is two plug-ins: the second
+  overwrites the first, so read it between them.
+
+Code: `pad-rp/src/capture/` (the driver wrapper and the save),
+`crates/pad-proto/src/capture.rs` (the format, the recorder, the
+parser), `tools/padctl/src/capture.rs`. Flash: configuration
+§7.2.3. The round: [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-planned).
+
 ### The Adapter 2's placeholder (input for the next step, 2026-11-07)
 
 From the 8BitDo session's Linux tests (not yet checked on the S16).

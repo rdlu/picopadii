@@ -718,12 +718,14 @@ The flash map:
 
 | Range (RP2040, 2 MB) | Range (RP2350, 4 MB assumed) | Contents |
 |---|---|---|
-| `0x10000000`–`0x101E0000` | `0x10000000`–`0x103E0000` | the firmware image (the memory layout's `FLASH`) |
+| `0x10000000`–`0x101D8000` | `0x10000000`–`0x103D8000` | the firmware image (the memory layout's `FLASH`) |
+| `0x101D8000`–`0x101E0000` | `0x103D8000`–`0x103E0000` | the capture log (`CAPTURE`, §7.2.3, 2026-11-11) |
 | `0x101E0000`–`0x101F0000` | `0x103E0000`–`0x103F0000` | the image region (`IMAGES`): slot *n* at `+ n × 4 KB` |
 | `0x101F0000`–`0x10200000` | `0x103F0000`–`0x10400000` | the settings storage (`STORAGE`, §7.2) |
 
-Nothing links into `IMAGES` or `STORAGE`. The linker stops an image that
-reaches `IMAGES`, and `build.rs` checks both regions against the code's
+Nothing links into `CAPTURE`, `IMAGES` or `STORAGE`. The linker stops
+an image that reaches `CAPTURE` (since 2026-11-11; `IMAGES` before),
+and `build.rs` checks the regions against the code's
 constants. So a UF2 (made from the image's loaded sections only) never
 writes them, and a UF2 update keeps the images. The full-flash backup
 (`mise run pad:backup`, `picotool save -a`) includes the region, and
@@ -863,6 +865,42 @@ config service takes it after each channel request, the boot, a save
 and a revert, and `Status` sends it as field 18 (control channel
 §8.10). The menu's Stats page shows `used/capacity` in KB (`Storage
 31.2/56 KB`; `?` when the store does not know every key).
+
+#### 7.2.3 The capture log (2026-11-11)
+
+The capture proxy's log (stage 1, [M6 plan](../m6-plan.md#the-capture-proxy-owner-2026-11-07-after-the-long-packet-fix);
+decisions 2026-11-11): what a USB host did to the pad's device side,
+kept on the flash so that it stays after a power cut. It is not in the
+settings map. It has 32 KB right below the image region (the table
+above), the memory layout's `CAPTURE`; `pad-rp/src/capture/mod.rs`
+checks the region against its constant at build time.
+
+| Range (RP2040) | Range (RP2350) | Size |
+|---|---|---|
+| `0x101D8000`–`0x101E0000` | `0x103D8000`–`0x103E0000` | 32 KB: 8 sectors |
+
+**The format** is pad-proto's (`crates/pad-proto/src/capture.rs`): a
+32-byte header (magic `"USBL"`, version 1, the stop, the length, the
+counts, a CRC-32) and the entries. A log with no magic, another
+version or a bad CRC is no log: the erased flash and the GP2040-CE
+leftovers in this area too.
+
+**The writes** go through core 0's storage task, as a settings save
+(§7.2, design §9.4): one flash step at a time, the input loop between
+two steps.
+
+- **The arming** (B1 + L3 at plug-in): `main` erases the 8 sectors
+  before core 1 and the USB start (about 0.4 s; at most 3.2 s on the
+  W25Q16JV). A new capture overwrites the last one.
+- **The save**: up to 128 page programs, page 0 (the header) last, so
+  a power cut before the end leaves no magic. Each is under 1 ms: no
+  erase during the session with the host.
+- **The clear** (the channel's `ClearCapture`): 8 sector erases, one
+  step each.
+
+A UF2 update keeps the log (nothing links there). The full-flash backup
+(`pad:backup`) includes it and `pad:restore` writes it back. The
+factory reset does not erase it.
 
 ### 7.3 Import from GP2040-CE
 

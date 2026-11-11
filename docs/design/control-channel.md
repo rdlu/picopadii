@@ -734,6 +734,15 @@ ID of its request; `0` is `Error`.
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
   largest profile measures 268 B and the largest LED preset 261 B, so
   one `Put` holds either. An empty preset slot reads with total 0.
+- **The capture log** (2026-11-11, `Cap::Capture` = 22, in every
+  build; configuration §7.2.3): `GetCapture { offset }` (29) reads the
+  log on the flash in parts of at most 448 bytes, `CaptureData { total,
+  offset, bytes }`; `total` 0 is no log, an `offset` past `total` is
+  `210`. `ClearCapture {}` (30) erases it and answers `Done`. Not a
+  section: the log is up to 32 KB (a section's `offset` and `total`
+  are `u16`, and its CRC would be computed over the whole log at each
+  part), and it is not config. The log has its own CRC; the host
+  checks it after the join (`capture::Capture::parse`).
 - `Put` offsets are contiguous for each section. `Apply`'s CRC-32 covers
   every `Put`'s bytes in the order the pad took them.
 - **Model data** (`ModelData`, section 4): the model's ID, name, source
