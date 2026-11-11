@@ -1910,3 +1910,13 @@ the owner's OK.
 | M1 | `padctl capture arm`. Unplug, plug into the PC (no key held). Before `REC saved` shows: `padctl capture get`. After it: `padctl capture get` again. `padctl capture clear`. | First: `a capture is recording: N entries; it is not saved yet …`, no `no capture` line. Then the log prints, with no `recording` line. |
 | M2 | Menu: Default mode, Switch 2 Pro, Start. Then Save, and read the banner. At once: `padctl status`. | The banner says `Save` / `done`. `padctl status` shows no `unsaved` flag. If the banner says `failed`, or no banner shows, write it down: that is the K5 cause. |
 | M3 | Menu: Maintenance, Capture, Start. Back, Home. `padctl status`. Then Default mode, XInput++, Save. `padctl capture clear`. | No `unsaved` flag after the arm. The default mode is XInput++ again, saved. |
+
+Results (2026-11-11, build `ec78056`):
+
+| Step | Result |
+|---|---|
+| M1 | Pass. While the capture records: `a capture is recording: 55 entries; it is not saved yet …`. After the save: the log (161 entries, `stopped: time`), no `recording` line. |
+| M2 | Pass. The banner said `Save` / `done`; `padctl status` at once: no `unsaved` flag; the default mode Switch 2 Pro, saved. |
+| M3 | Pass. After the arm: no `unsaved` flag. The default mode is XInput++ again, saved; the settings are the same as before the round. |
+
+The K5 finding did not occur again. gamepadii sent no write during K5. The cause stays unknown; the likely cause is a Save press that did not reach the save. If it occurs again: read the banner and run `padctl status` at once.
