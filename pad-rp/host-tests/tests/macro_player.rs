@@ -28,7 +28,8 @@ fn set_of(bytes: &[u8]) -> MacroSet {
     let mut set = MacroSet::new();
     // The service's record, as core 1 decodes it (`running_record`).
     let mut svc = Box::new(Service::new(1));
-    match svc.running_record(bytes) {
+    let own = channel::RunningMacros { slot: Some(0), variant: None, hash: None };
+    match svc.running_record(own, bytes) {
         Some(r) => r.to_set(&mut set),
         None => set.clear(),
     }
@@ -118,9 +119,10 @@ fn the_running_profiles_macros_reach_the_player() {
         false,
     ));
     let running = pad.svc.running_macros(&pad.cfg);
-    assert_eq!(running, channel::RunningMacros { slot: Some(0), hash: Some(crc32(&fireball)) });
+    assert_eq!(running, channel::RunningMacros { slot: Some(0), variant: None, hash: Some(crc32(&fireball)) });
     let mut buf = [0u8; MAX_SECTION_LEN];
-    let n = block_on(pad.svc.running_macros_bytes(&pad.cfg, &mut pad.flash, &mut buf));
+    let n =
+        block_on(pad.svc.running_macros_bytes(&pad.cfg, pad.svc.running_macros(&pad.cfg), &mut pad.flash, &mut buf));
     assert_eq!(&buf[..n], &fireball[..]);
 
     // Core 0 plays it from B1: the fixture's steps on the report.
@@ -137,25 +139,30 @@ fn the_running_profiles_macros_reach_the_player() {
     seq += 1;
     pad.done(t, seq, &Request::Save(Save { force: None }));
     assert_eq!(pad.svc.running_macros(&pad.cfg), running);
-    let n = block_on(pad.svc.running_macros_bytes(&pad.cfg, &mut pad.flash, &mut buf));
+    let n =
+        block_on(pad.svc.running_macros_bytes(&pad.cfg, pad.svc.running_macros(&pad.cfg), &mut pad.flash, &mut buf));
     assert_eq!(&buf[..n], &fireball[..]);
 
     // The game slot: its macros run in place of the slot's.
     let p = record(&profile_rec(SocdCode::FirstWins));
     ok(&pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p)], false));
-    assert_eq!(pad.svc.running_macros(&pad.cfg), channel::RunningMacros { slot: None, hash: None });
-    let n = block_on(pad.svc.running_macros_bytes(&pad.cfg, &mut pad.flash, &mut buf));
+    assert_eq!(pad.svc.running_macros(&pad.cfg), channel::RunningMacros { slot: None, variant: None, hash: None });
+    let n =
+        block_on(pad.svc.running_macros_bytes(&pad.cfg, pad.svc.running_macros(&pad.cfg), &mut pad.flash, &mut buf));
     assert_eq!(n, 0);
     assert!(set_of(&buf[..n]).is_empty());
     ok(&pad.transaction(t, &mut seq, &[(SectionRef::GameMacros, &fireball)], false));
-    assert_eq!(pad.svc.running_macros(&pad.cfg), channel::RunningMacros { slot: None, hash: Some(crc32(&fireball)) });
+    assert_eq!(
+        pad.svc.running_macros(&pad.cfg),
+        channel::RunningMacros { slot: None, variant: None, hash: Some(crc32(&fireball)) }
+    );
 
     // A switch to slot 1 (it has none): other running macros.
     let p1 = record(&profile_rec(SocdCode::FirstWins));
     ok(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(1), &p1)], false));
     seq += 1;
     pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 1, persist: false, confirm: None }));
-    assert_eq!(pad.svc.running_macros(&pad.cfg), channel::RunningMacros { slot: Some(1), hash: None });
+    assert_eq!(pad.svc.running_macros(&pad.cfg), channel::RunningMacros { slot: Some(1), variant: None, hash: None });
 }
 
 /// `Runtime::apply` stops the macro when the maps change, not for

@@ -209,13 +209,13 @@ fn the_handoff_carries_the_back_mode() {
     let cfg = Config::factory(&MODEL);
     for m in Mode::ALL {
         for picked in [false, true] {
-            let h = Handoff { mode: Mode::SwitchPro, slot: 2, picked, back: Some(m) };
+            let h = Handoff { mode: Mode::SwitchPro, slot: 2, picked, back: Some(m), variant_pick: None };
             let mut rec = [0xA5u8; LEN];
             handoff::write(&cfg, None, h, &mut rec);
             assert_eq!(handoff::read(&rec).unwrap().handoff, h);
         }
     }
-    let h = Handoff { mode: Mode::XInput, slot: 0, picked: true, back: None };
+    let h = Handoff { mode: Mode::XInput, slot: 0, picked: true, back: None, variant_pick: None };
     let mut rec = [0u8; LEN];
     handoff::write(&cfg, None, h, &mut rec);
     assert_eq!(rec[7], 1, "no back mode: the old flags byte");

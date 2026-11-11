@@ -403,6 +403,13 @@ pub struct Service {
     /// `SelectVariant`'s pick for the running profile; `None`: the
     /// profile's default variant.
     variant_pick: Option<Option<u8>>,
+    /// The recent variants, the last one first (the variant layer's R2
+    /// and L2; RAM since the plug-in).
+    variant_recent: [Option<u8>; 2],
+    /// The active variant at the last [`Service::note_active_variant`].
+    variant_last: Option<u8>,
+    /// The running profile of the recent list: (the game slot, the slot).
+    variant_source: Option<(bool, u8)>,
     /// The variants area's use: taken after each request and each wake.
     variant_use: Option<pad_proto::VariantUse>,
     tokens: Tokens,
@@ -502,6 +509,9 @@ impl Service {
             variant_hashes: variants::Hashes::new(),
             variant_record: pad_config::VariantRecord::new(),
             variant_pick: None,
+            variant_recent: [None; 2],
+            variant_last: None,
+            variant_source: None,
             variant_use: None,
             tokens: Tokens { newer: None, unsaved: None, reset: None },
             rng: seed | 1,

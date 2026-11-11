@@ -21,6 +21,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **The active variant's macros run** (builder, 2026-11-11, the
+  variants plan, stage D1;
+  [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  - **`RunningMacros`** has the variant ID. For a running profile with
+    a `variants` list, the macros come from the active variant only;
+    the profile's own macros section is not used. A missing variant
+    gives no macros.
+  - **The order after each wake:** `refresh_variants` learns the active
+    variant's hash, then the macros post. The storage task wakes core
+    1 after it opens the variants area, so the first boot (the area's
+    format) posts the macros when the area is ready.
+  - **The hand-off** is version 3: bytes 20–21 hold the variant pick.
+    A restart in another mode keeps the pick; a plug-in starts with
+    the profile's default. A version-2 record is refused (as version 1).
+  - **Tournament mode** (M9) is not built. Core 0 has one macro player
+    for every source, so `MacroPlayer::set_enabled(false)` (the relay
+    uses it now) also stops a variant's macros. M9 calls the same
+    switch. A host test checks it.
 - **The variants on the channel** (builder, 2026-11-11, the variants
   plan, stage C;
   [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).

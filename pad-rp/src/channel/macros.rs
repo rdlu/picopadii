@@ -22,7 +22,9 @@
 //!   hash is the CRC-32 of those bytes (`ProfileEntry`, `StatusReply`).
 //! - **The player's macros** ([`Service::running_macros`]): the game
 //!   slot's when it is set, else the active slot's (the overlay's, else
-//!   the storage's). The config service compares their
+//!   the storage's). A running profile with a `variants` list takes them
+//!   from its active variant only (2026-11-11, configuration §7.1.2;
+//!   none for a missing variant). The config service compares their
 //!   [`RunningMacros`] after each wake and hands new ones to core 0
 //!   (`config_service::post_macros`): a switch, an `Apply` or a `Revert`
 //!   that changes them stops the macro that plays.
@@ -30,19 +32,24 @@
 use super::*;
 use crate::channel::images::hash_of;
 use pad_config::{
-    MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, decode_macros_into, encode_macros,
+    MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, decode_macros_into, decode_variant_into,
+    encode_macros,
 };
 
 /// The game slot's macros, in RAM: the canonical bytes (empty: none).
 pub type GameMacros = Vec<u8, MAX_MACROS_LEN>;
 
 /// Which macros the input loop plays: the slot they come from (`None`:
-/// the game slot) and the CRC-32 of their bytes (`None`: no macros). Two
-/// slots with the same macros differ, so a switch between them stops
-/// the macro.
+/// the game slot), the active variant when the running profile has a
+/// `variants` list, and the CRC-32 of their bytes (`None`: no macros).
+/// Two slots or two variants with the same macros differ, so a switch
+/// between them stops the macro.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RunningMacros {
     pub slot: Option<u8>,
+    /// The variant ID (2026-11-11). `None`: the profile's own macros, or
+    /// a profile with a list and no active variant (no macros).
+    pub variant: Option<u8>,
     pub hash: Option<u32>,
 }
 
@@ -113,22 +120,39 @@ impl Service {
     }
 
     /// The macros that the input loop plays now ([`RunningMacros`]):
-    /// no flash read.
+    /// no flash read. A profile with a `variants` list: the active
+    /// variant's, with the hash that core 1 knows
+    /// ([`Service::refresh_variants`] learns it first).
     pub fn running_macros(&self, cfg: &Config) -> RunningMacros {
-        match self.game {
-            Some(_) => RunningMacros { slot: None, hash: hash_of(&self.game_macros) },
-            None => RunningMacros { slot: Some(cfg.slot), hash: self.macros_hash(cfg.slot) },
+        let slot = match self.game {
+            Some(_) => None,
+            None => Some(cfg.slot),
+        };
+        if self.profile(cfg).uses_variants() {
+            let variant = self.active_variant(cfg);
+            return RunningMacros { slot, variant, hash: self.active_variant_hash(cfg) };
         }
+        let hash = match slot {
+            None => hash_of(&self.game_macros),
+            Some(s) => self.macros_hash(s),
+        };
+        RunningMacros { slot, variant: None, hash }
     }
 
-    /// The bytes of [`Self::running_macros`] into `buf`: their length (0:
-    /// none, or a read that failed).
+    /// The bytes of `want` ([`Self::running_macros`]) into `buf`: their
+    /// length (0: none, or a read that failed). A variant's bytes come
+    /// from the variants area.
     pub async fn running_macros_bytes<S: Storage>(
         &self,
         cfg: &Config,
+        want: RunningMacros,
         storage: &mut S,
         buf: &mut [u8; MAX_SECTION_LEN],
     ) -> usize {
+        if self.profile(cfg).uses_variants() {
+            let (Some(id), Some(_)) = (want.variant, want.hash) else { return 0 };
+            return storage.load_variant(id, buf).await.ok().flatten().unwrap_or(0);
+        }
         if self.game.is_some() {
             let b = &self.game_macros;
             buf[..b.len()].copy_from_slice(b);
@@ -138,8 +162,14 @@ impl Service {
     }
 
     /// The macros of `bytes` for the player ([`decode_running`]), decoded
-    /// into the service's record; `None` for no macros.
-    pub fn running_record(&mut self, bytes: &[u8]) -> Option<&MacrosRecord> {
+    /// into the service's record; `None` for no macros. `want` tells a
+    /// variant's bytes (a `VariantRecord`) from a macros section.
+    pub fn running_record(&mut self, want: RunningMacros, bytes: &[u8]) -> Option<&MacrosRecord> {
+        if want.variant.is_some() {
+            let rec = &mut self.variant_record;
+            let ok = !bytes.is_empty() && decode_variant_into(bytes, rec).is_ok() && !rec.macros.is_empty();
+            return ok.then_some(&self.variant_record.macros);
+        }
         decode_running(bytes, &mut self.macros_record).then_some(&self.macros_record)
     }
 

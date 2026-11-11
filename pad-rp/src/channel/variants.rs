@@ -18,7 +18,12 @@
 //!   the profile's default (the first of the list). A switch, a new or
 //!   cleared game slot and `Revert` drop the pick. Core 1 holds it (the
 //!   config service, decision 2026-11-11); the macros of the variant go
-//!   to core 0 through the macros hand-off (stage D, not built yet).
+//!   to core 0 through the macros hand-off (stage D: `RunningMacros`
+//!   names the variant, `config_service::post_macros` posts it). A
+//!   restart in another mode keeps the pick (the hand-off record).
+//! - **The recent variants** (stage D, the variant layer's R2 and L2):
+//!   the last two variants that were active before the active one, in
+//!   RAM since the plug-in. A change of the running profile clears them.
 
 use super::*;
 use crate::channel::macros::macro_error_at;
@@ -245,10 +250,44 @@ impl Service {
         self.variant_pick = None;
     }
 
+    /// The pick for the restart's hand-off: `None` for the profile's
+    /// default, `Some(None)` for "no variant".
+    pub fn variant_pick(&self) -> Option<Option<u8>> {
+        self.variant_pick
+    }
+
+    /// The boot after a restart: the pick of the boot before.
+    pub fn restore_variant_pick(&mut self, pick: Option<Option<u8>>) {
+        self.variant_pick = pick;
+    }
+
+    /// After each wake: a change of the active variant puts the one
+    /// before it first in the recent list. A change of the running
+    /// profile (the slot, the game slot) clears the list. No flash read.
+    pub fn note_active_variant(&mut self, cfg: &Config) {
+        let source = (self.game.is_some(), cfg.slot);
+        let active = self.active_variant(cfg);
+        if self.variant_source != Some(source) {
+            self.variant_source = Some(source);
+            self.variant_recent = [None; 2];
+            self.variant_last = active;
+            return;
+        }
+        if active == self.variant_last {
+            return;
+        }
+        if let Some(before) = self.variant_last {
+            let keep = |id: &&u8| **id != before && Some(**id) != active;
+            let second = self.variant_recent.iter().flatten().find(keep).copied();
+            self.variant_recent = [Some(before), second];
+        }
+        self.variant_last = active;
+    }
+
     /// After each wake of the config service: the variants area's use,
     /// and the active variant's hash when core 1 does not know it (one
-    /// flash read). Stage D hands the active variant's macros to core 0
-    /// from here.
+    /// flash read). Call it before the config service compares the
+    /// running macros: the hash names the variant's macros.
     pub async fn refresh_variants<S: Storage>(&mut self, cfg: &Config, storage: &mut S) {
         self.variant_use = variant_use(storage);
         let Some(id) = self.active_variant(cfg) else { return };

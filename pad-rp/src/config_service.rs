@@ -431,7 +431,7 @@ impl State {
     /// relay goes on.
     fn handoff(&self, cfg: &Config, mode: Mode, picked: bool) -> Handoff {
         let back = relay::carry_back(cfg.global.added, self.running, self.relay_back, mode);
-        Handoff { mode, slot: cfg.slot, picked, back }
+        Handoff { mode, slot: cfg.slot, picked, back, variant_pick: self.svc.variant_pick() }
     }
 
     /// After a change (the channel, the menu): hands `added` to the other
@@ -452,7 +452,7 @@ impl State {
         // back still restarts (2026-11-09).
         let next = relay::restart_for(added, self.running, self.relay_back);
         self.relay_restart = relay::restart_after_change(next, self.relay_carry, self.running, self.relay_back)
-            .map(|(mode, back)| (Handoff { mode, slot: cfg.slot, picked: false, back }, now_ms));
+            .map(|(mode, back)| (Handoff { picked: false, back, ..self.handoff(cfg, mode, false) }, now_ms));
     }
 
     /// What the relay's restart does now, if one waits: the quiet channel,
@@ -557,14 +557,20 @@ impl State {
     /// Hands core 0 the running profile's macros when they are not the
     /// ones it has: after each wake, as [`Self::lights`]. A stored slot's
     /// are a flash read (on core 0) when the overlay does not hold them.
+    ///
+    /// A profile with a `variants` list (2026-11-11, configuration
+    /// §7.1.2): the active variant's macros, read from the variants area.
+    /// A pick, a write or a delete of the variant, a switch and a restart
+    /// change [`RunningMacros`], so they post again. Call
+    /// [`Service::refresh_variants`] first: it learns the variant's hash.
     async fn macros(&mut self, cfg: &Config) {
         let want = self.svc.running_macros(cfg);
         if self.macros == Some(want) {
             return;
         }
         let mut buf = [0u8; pad_config::MAX_SECTION_LEN];
-        let n = self.svc.running_macros_bytes(cfg, &mut self.storage, &mut buf).await;
-        post_macros(self.svc.running_record(&buf[..n]));
+        let n = self.svc.running_macros_bytes(cfg, want, &mut self.storage, &mut buf).await;
+        post_macros(self.svc.running_record(want, &buf[..n]));
         self.macros = Some(want);
     }
 
@@ -816,6 +822,8 @@ async fn idle() {
 pub struct Boot {
     pub cfg: Config,
     pub game: Option<Profile>,
+    /// The restart's variant pick (2026-11-11; `None`: the default).
+    pub variant_pick: Option<Option<u8>>,
 }
 
 /// Core 1: owns the config after boot. `running` is the mode of this
@@ -840,6 +848,7 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
     // A restart's game slot runs again (decision 2026-10-29); core 0
     // already runs it (`main`).
     svc.restore_game(game);
+    svc.restore_variant_pick(boot.variant_pick);
     let runtime = svc.runtime(cfg, &env);
     let mut st = State {
         running,
@@ -879,7 +888,12 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         st.post(cfg);
     }
     st.lights(cfg).await;
+    // The active variant's hash before its macros. The variants area
+    // can still be in its open (core 0): the storage task wakes the
+    // service after the open, and the next wake posts them.
+    st.svc.refresh_variants(cfg, &mut st.storage).await;
     st.macros(cfg).await;
+    st.svc.note_active_variant(cfg);
     // The Hello reply (again after a rename: `State::publish_hello`).
     st.publish_hello(cfg);
     if running.has_channel() {
@@ -986,9 +1000,11 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         st.serve(cfg).await;
         CONFIG.at(at::LIGHTS, 0);
         st.lights(cfg).await;
-        st.macros(cfg).await;
-        // The variants area's use and the active variant's hash (2026-11-11).
+        // The variants area's use and the active variant's hash
+        // (2026-11-11), then the running macros: the hash names them.
         st.svc.refresh_variants(cfg, &mut st.storage).await;
+        st.macros(cfg).await;
+        st.svc.note_active_variant(cfg);
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(cfg);
         st.publish_layer(cfg, &ctx);

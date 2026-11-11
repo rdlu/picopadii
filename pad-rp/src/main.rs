@@ -238,7 +238,7 @@ async fn main(spawner: Spawner) {
     // closure is on its stack three times while core 1 runs (round M,
     // design §10.9.1). The closure holds only small values.
     static CORE1_BOOT: StaticCell<config_service::Boot> = StaticCell::new();
-    let boot = CORE1_BOOT.init(config_service::Boot { cfg, game });
+    let boot = CORE1_BOOT.init(config_service::Boot { cfg, game, variant_pick: handoff.and_then(|h| h.variant_pick) });
     let core1_stack = CORE1_STACK.init(Stack::new());
     // The stall watch counts the stack that core 1 never used.
     #[cfg(feature = "core1-watch")]

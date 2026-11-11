@@ -24,7 +24,7 @@ fn with_game(cfg: &Config, game: Option<&Profile>, h: Handoff) -> [u8; LEN] {
 }
 
 /// The record's CRC, computed here as the layout says: bytes 0–15, then
-/// the data from byte 20 to `end`.
+/// the variant pick and the data from byte 20 to `end`.
 fn seal(rec: &mut [u8; LEN], end: usize) {
     let mut c = pad_config::crc::Crc32::new();
     c.update(&rec[0..16]);
@@ -58,7 +58,7 @@ fn large_game() -> Profile {
     p
 }
 
-const H: Handoff = Handoff { mode: Mode::Switch, slot: 0, picked: true, back: None };
+const H: Handoff = Handoff { mode: Mode::Switch, slot: 0, picked: true, back: None, variant_pick: None };
 
 #[test]
 fn a_clean_config_carries_only_the_mode_and_the_slot() {
@@ -245,7 +245,7 @@ fn the_largest_sections_fit() {
 fn the_size_rule() {
     assert_eq!(handoff::DATA_LEN, MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN + MAX_PROFILE_LEN);
     assert_eq!(handoff::GAME_LEN, MAX_PROFILE_LEN);
-    assert_eq!(LEN, 20 + 512 + 112 + 1024 + 1024);
+    assert_eq!(LEN, 22 + 512 + 112 + 1024 + 1024);
     for (file, origin) in [("memory-rp2040.x", "0x20040100"), ("memory-rp235x.x", "0x20080100")] {
         let x = std::fs::read_to_string(format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let want = format!("HANDOFF : ORIGIN = {origin}, LENGTH = {}", handoff::REGION_LEN);
@@ -261,12 +261,27 @@ fn an_old_version_is_refused() {
     let mut rec = record(&cfg, H);
     assert!(handoff::read(&rec).is_some());
     rec[4] = 1;
-    seal(&mut rec, 20);
+    seal(&mut rec, 22);
     assert!(handoff::read(&rec).is_none());
     // The same bytes with this version and the CRC made again: read.
     rec[4] = handoff::VERSION;
-    seal(&mut rec, 20);
+    seal(&mut rec, 22);
     assert!(handoff::read(&rec).is_some());
+}
+
+/// The variant pick (2026-11-11): a restart keeps the default, "no
+/// variant" and a picked ID; an unknown pick tag is no record.
+#[test]
+fn the_variant_pick_comes_back() {
+    let cfg = Config::factory(&MODEL);
+    for pick in [None, Some(None), Some(Some(0)), Some(Some(7)), Some(Some(255))] {
+        let h = Handoff { variant_pick: pick, ..H };
+        assert_eq!(handoff::read(&record(&cfg, h)).unwrap().handoff, h);
+    }
+    let mut rec = record(&cfg, H);
+    rec[20] = 3;
+    seal(&mut rec, 22);
+    assert!(handoff::read(&rec).is_none());
 }
 
 /// A power cut or a plug-out: the RAM holds other bytes, so the CRC
@@ -278,7 +293,7 @@ fn a_bad_crc_drops_the_game_slot() {
     let good = with_game(&cfg, Some(&game), H);
     assert!(handoff::read(&good).is_some());
     let n = u16::from_le_bytes([good[14], good[15]]) as usize;
-    for at in [14, 15, 20, 20 + n / 2, 20 + n - 1] {
+    for at in [14, 15, 20, 21, 22, 22 + n / 2, 22 + n - 1] {
         let mut bad = good;
         bad[at] ^= 0x01;
         assert!(handoff::read(&bad).is_none(), "byte {at}");

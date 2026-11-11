@@ -583,6 +583,9 @@ pub async fn run(mut store: Store<StepFlash>) {
     USAGE.lock(|u| u.set(store.usage()));
     let mut variants = open_variants().await;
     publish_variants(variants.as_deref());
+    // Core 1 waits for the area to post the active variant's macros
+    // (2026-11-11): the first boot formats it for a time.
+    crate::config_service::wake();
     let mut bytes = [0u8; MAX_VALUE];
     loop {
         WAKE.wait().await;

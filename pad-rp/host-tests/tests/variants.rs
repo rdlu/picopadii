@@ -193,3 +193,127 @@ fn hello_has_the_name_limits() {
     assert_eq!(h.variant_name, Some(NameLimit { chars: 20, bytes: 80 }));
     assert_eq!((h.macro_name_len, h.variant_short_len), (Some(12), Some(6)));
 }
+
+/// A variant whose macro 0 is the fireball fixture's (Down, Down +
+/// Right, Right + West).
+fn fireball_variant(name: &str) -> Vec<u8> {
+    let macros: MacrosRecord = decode_section(&fixture("macros-fireball.cbor")).unwrap();
+    let mut r = VariantRecord::new();
+    r.name = WireText::new(name).unwrap();
+    r.macros = macros;
+    r.macros.schema = None;
+    let mut buf = [0u8; 2048];
+    let n = encode_variant(&r, &mut buf).unwrap();
+    buf[..n].to_vec()
+}
+
+/// What the config service does after a wake (stage D): the hash of the
+/// active variant, then the running macros, as core 0 gets them.
+fn posted(pad: &mut Pad<'_>) -> (channel::RunningMacros, pad_core::MacroSet) {
+    block_on(pad.svc.refresh_variants(&pad.cfg, &mut pad.flash));
+    let want = pad.svc.running_macros(&pad.cfg);
+    let mut buf = [0u8; MAX_SECTION_LEN];
+    let n = block_on(pad.svc.running_macros_bytes(&pad.cfg, want, &mut pad.flash, &mut buf));
+    let mut set = pad_core::MacroSet::new();
+    match pad.svc.running_record(want, &buf[..n]) {
+        Some(r) => r.to_set(&mut set),
+        None => set.clear(),
+    }
+    pad.svc.note_active_variant(&pad.cfg);
+    (want, set)
+}
+
+/// Stage D: a profile with a `variants` list plays the active variant's
+/// macros, not its own. A pick, a write and a delete of the variant
+/// change what core 0 gets; a missing variant gives no macros.
+#[test]
+fn the_active_variants_macros_run() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let fire = fireball_variant("Liu Kang");
+    let plain = variant("Sonya");
+    let own = fixture("macros-fireball.cbor");
+    // The profile's own macros are there too: the list wins.
+    let p = profile_with(&[3, 4, 5]);
+    let parts: &[(SectionRef, &[u8])] = &[
+        (SectionRef::Variant(3), &fire),
+        (SectionRef::Variant(4), &plain),
+        (SectionRef::Profile(0), &p),
+        (SectionRef::Macros(0), &own),
+    ];
+    ok(&pad.transaction(t, &mut seq, parts, false));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want, channel::RunningMacros { slot: Some(0), variant: Some(3), hash: Some(crc32(&fire)) });
+    assert!(!set.is_empty(), "the default variant's macros");
+    // A pick of a variant with no macros: none for core 0.
+    seq += 1;
+    pad.done(t, seq, &Request::SelectVariant(SelectVariant { id: Some(4) }));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want.variant, Some(4));
+    assert!(set.is_empty());
+    // ID 5 is in the list and not on the pad: no macros, no error.
+    seq += 1;
+    pad.done(t, seq, &Request::SelectVariant(SelectVariant { id: Some(5) }));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want, channel::RunningMacros { slot: Some(0), variant: Some(5), hash: None });
+    assert!(set.is_empty());
+    // The variant comes: its macros run at the next wake.
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Variant(5), &fire)], false));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want.hash, Some(crc32(&fire)));
+    assert!(!set.is_empty());
+    // A delete: no macros again.
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Variant(5), &[])], false));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want.hash, None);
+    assert!(set.is_empty());
+    // A profile with no list: its own macros, as before.
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &profile_with(&[]))], false));
+    let (want, set) = posted(&mut pad);
+    assert_eq!(want, channel::RunningMacros { slot: Some(0), variant: None, hash: Some(crc32(&own)) });
+    assert!(!set.is_empty());
+}
+
+/// The variant pick goes into the restart's hand-off and comes back:
+/// a restart in another mode keeps the character.
+#[test]
+fn a_restart_keeps_the_pick() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let p = profile_with(&[3, 4]);
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &p)], false));
+    seq += 1;
+    pad.done(t, seq, &Request::SelectVariant(SelectVariant { id: Some(4) }));
+    let pick = pad.svc.variant_pick();
+    assert_eq!(pick, Some(Some(4)));
+    let mut svc = Box::new(Service::new(1));
+    svc.restore_variant_pick(pick);
+    assert_eq!(svc.active_variant(&pad.cfg), Some(4));
+}
+
+/// Tournament mode (M9) turns off every macro, the variants' too (owner,
+/// 2026-11-11). A variant's macros go into core 0's one player, so the
+/// player's off switch (`MacroPlayer::set_enabled`, which the relay uses
+/// now) stops them as it stops a profile's own.
+#[test]
+fn the_players_off_switch_stops_a_variants_macros() {
+    let fire = fireball_variant("Liu Kang");
+    let mut rec = Box::new(VariantRecord::new());
+    decode_variant_into(&fire, &mut rec).unwrap();
+    let mut set = pad_core::MacroSet::new();
+    rec.macros.to_set(&mut set);
+    let mut player = pad_core::MacroPlayer::new();
+    player.load(&set);
+    let gpio = usize::from(MODEL.key(keys::B1).unwrap().gpio);
+    player.set_keys(pad_core::MacroKeys::NONE.with_game(gpio, Some(0)));
+    let pin = 1u64 << gpio;
+    assert_ne!(player.update(pin, 0, 0).1, pad_core::Dpad::NONE, "on: it plays");
+    player.update(0, 0, 1_000_000);
+    player.set_enabled(false);
+    assert_eq!(player.update(pin, 0, 2_000_000), (pad_core::Buttons::NONE, pad_core::Dpad::NONE));
+    assert_eq!(player.playing(), None);
+}
