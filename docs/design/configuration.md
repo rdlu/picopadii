@@ -510,6 +510,125 @@ the time, the route to core 0 and the cost are in
   its largest, with the secret, is about 31 KB of values. The map then
   has room for 18 more values of 1 KB, after any number of saves.
 
+#### 7.1.2 Macro sets (proposal, 2026-11-11)
+
+**Status: a proposal.** Not built. The owner and gamepadii agree on it
+first. Then it goes into a plan and its rounds.
+
+**The problem** (owner, 2026-11-11). One game can need many moves: all
+the special moves of Ultimate Mortal Kombat 3 are about 23 characters
+× 8 moves. A player can also want one set of moves for each character.
+Today a profile holds its own macros (§7.1.1): 16 macros and 512 bytes
+in each profile, and 16 profiles. A profile mixes two things: the
+set-up of the pad (the mode, the key map, the LEDs, the screen) and
+the moves. To change the character, the player must change the whole
+profile, and 16 profiles are not enough for a large cast.
+
+**The idea.** Keep the moves apart from the profile.
+
+- A **macro set** is a named list of up to 16 macros, for example
+  "UMK3 Scorpion". Its macros use the format of §7.1.1 with no change.
+- The **profile** keeps the key map: a key has the action `Macro(n)` as
+  now (`Fn+B1 = macro-0`). The profile also names the sets that it can
+  use.
+- The **active set** gives `macro-n`. A change of the set changes the
+  moves and keeps the keys: `Fn+B1` stays "special move 1" for each
+  character.
+- So a profile is a *set-up* (UMK3, SF6, Silksong), and a set is a
+  *character*. 16 set-ups are enough for most players.
+
+**The data.**
+
+- **A set** `{0: schema, 1: name, ?2: game, 3: [* macro / null]}`. The
+  name is up to 16 bytes of UTF-8, for the screen. `game` is a free text
+  for gamepadii's library (up to 16 bytes); the pad only shows it. The
+  limits of a set: 16 macros, 128 steps, **1024 bytes** (twice a
+  profile's macros of today: about 120 steps).
+- **A set ID** is a number from 0 to 127. gamepadii gives the IDs.
+- **The profile** gets one new optional field: `macro_sets`, a list of
+  up to 32 set IDs, in the order of the cycle. The first one is the
+  default. With no list, the profile uses its own macros (§7.1.1), as
+  now. So the profiles of today do not change.
+- **One source at a time.** When the profile has a list, `macro-n`
+  comes from the active set only. Its own macros section is not used.
+  (Open question 1.)
+
+**The storage: a new flash area.** The sets get their own area,
+`MACROSETS`, 128 KB from the free flash, right below `CAPTURE`. It is a
+key-value map of the same kind as the settings storage (§7.2), with
+the set ID as the key. Its capacity is 31 pages × 4094 bytes, about
+124 KB: for example 120 sets of 1 KB at the limit, or about 400 sets of
+300 bytes. The full UMK3 cast is about 15 KB. The settings area does
+not move and does not change. The free flash goes from about 1.33 MB to
+about 1.2 MB. A UF2 update keeps the sets, as it keeps the images.
+`pad:backup` includes the area.
+
+**RAM.** Only the active set is in RAM: one decoded set, as the player
+has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
+512 bytes). The decode stays in a static (the core 1 stack lesson of
+2026-11-10).
+
+**On the pad.**
+
+- **The menu:** a page **Macro set**. It lists the profile's sets by
+  name. A press selects one.
+- **A key combo** for the next set and the previous set during play.
+  (Open question 2.)
+- **The screen:** the set's name shows in the bar for 1.5 s after a
+  change, then the profile's name comes back. A mark in the bar shows
+  that a set is active. (Open question 3.)
+- **The active set** stays in RAM. A restart keeps it (the hand-off
+  region). A plug-in starts with the profile's default set. (Open
+  question 4.)
+- **Tournament mode** (M9) turns off every macro, the sets too.
+
+**The wire** (a wire change; the checklist in
+`.claude/skills/wire-change/SKILL.md`).
+
+- The section `MacroSet(id)`, `[0x72, id]`: get, put (with `Apply`) and
+  delete. It is saved at once, as an image part, not with `Save`: a
+  library is not a setting that the user tries before keeping it.
+  (Open question 5.)
+- A read of the set list: for each set, its ID, its name, its game,
+  its size and its CRC-32 (as `ProfileEntry`).
+- `Status`: the active set ID and its hash.
+- A request to select a set (RAM only), for gamepadii's "play as".
+- `Cap::MacroSets`.
+- The config backup gets format 4: the sets as `[0x72, id]`.
+- The game slot (RAM, `GameMacros`) stays as it is, for tests from the
+  PC with no flash write.
+
+**gamepadii's part.** The library on the PC: import, names, the game,
+the edit of the steps. It sends sets to the pad and puts a list into a
+profile. On a console with no PC, the sets on the pad work alone.
+
+**The combo trainer (M10).** A combo is a macro with a time window for
+each step. The trainer can read its combos from the same sets, so one
+library serves both. The window format comes with M10.
+
+**Stats** (Maintenance → Stats). The storage line becomes one line for
+each area: the settings (used of 56 KB), the images (slots used of
+16), the macro sets (sets, used of 124 KB), the capture (empty or
+saved) and the free flash.
+
+**Open questions** (for the owner and gamepadii):
+
+1. With a set list, does the profile's own macros section stay as a
+   fallback, or does the set replace it fully? Proposal: the set
+   replaces it; gamepadii offers "make a set from this profile's
+   macros".
+2. The key combo for the next and previous set. Fn with a key is
+   already the shift layer, where macros live too. Proposal: Fn held
+   with Left or Right of the D-pad keys, if the owner does not use them
+   in the shift layer. The owner chooses the keys.
+3. The screen: the set's name for 1.5 s, or the set's name in place of
+   the profile's name all the time?
+4. Does the pad save the last active set (a flash write at each
+   change), or start with the default at each plug-in? Proposal: the
+   default; no flash write during play.
+5. Sets saved at once (as images), or with `Save` (as the settings)?
+6. Are 128 set IDs and 32 sets in a profile's list enough?
+
 ### 7.2 Codec and storage
 
 - Encoding: CBOR with `minicbor` (decided 2026-10-25, see §8.4). Each

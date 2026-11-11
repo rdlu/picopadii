@@ -15,11 +15,22 @@ decision. Each line links to the section that has the details.
 | Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
+| Macro sets (owner's request, 2026-11-11) | Named sets of up to 16 macros in their own 128 KB flash area; a profile lists the sets it can use and the player changes the set (the character) during play. Six open questions. Sent to gamepadii. | [§7.1.2](design/configuration.md#712-macro-sets-proposal-2026-11-11) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-11
 
+- **The capture log stays** (owner, 2026-11-11, after gamepadii's
+  question). Next: a filter for repeated input reports (every device
+  mode), and two ways to arm it: L3 (the key above X) with each mode's
+  boot key, and a one-shot flag from the menu or gamepadii (for the
+  modes with no boot key and for user bug reports).
+  ([§7.2.3](design/configuration.md#723-the-capture-log-2026-11-11))
+- **The settings area keeps its size** (owner's question, 2026-11-11).
+  Every key at its limit is about 30 KB of 56 KB. Many moves go into
+  macro sets, a proposal
+  ([§7.1.2](design/configuration.md#712-macro-sets-proposal-2026-11-11)).
 - **The capture proxy, stage 1: built** (builder, for the owner's
   check; the task of 2026-11-07, "The S16 as a capture proxy"). The S16
   in Switch Pro mode records what a USB host does to its device side,
