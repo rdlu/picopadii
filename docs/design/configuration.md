@@ -540,8 +540,9 @@ profile, and 16 profiles are not enough for a large cast.
 
 **The data.**
 
-- **A variant** `{0: schema, 1: name, 3: [* macro / null]}`. The name is
-  up to 16 bytes of UTF-8, for the screen. Key 2 stays free. The game,
+- **A variant** `{0: schema, 1: name, ?2: short, 3: [* macro / null]}`.
+  The name is up to 16 bytes of UTF-8, for the screen. `short` is up to
+  6 bytes, for the variant layer's labels (below). The game,
   longer names, a description and notes stay in gamepadii's library
   (gamepadii's review: "Ultimate Mortal Kombat 3" is 24 bytes). The
   limits of a variant: 16 macros, 128 steps, **1024 bytes** (twice a
@@ -564,8 +565,8 @@ profile, and 16 profiles are not enough for a large cast.
 - **The profile** gets two new optional fields. `variants`: a list of
   up to 128 variant IDs, in the menu's order (a full cast fits: Smash
   Ultimate has 89 fighters; a list of 128 IDs is about 130 bytes of the
-  profile's 1024). The first one is the default. `favourites`: up to 8
-  IDs from that list, for the quick switch (below). With no list, the profile uses its own macros (§7.1.1), as
+  profile's 1024). The first one is the default. `favourites`: up to 6
+  IDs from that list, for the variant layer (below). With no list, the profile uses its own macros (§7.1.1), as
   now. So the profiles of today do not change.
 - **One source at a time.** When the profile has a list, `macro-n`
   comes from the active variant only. Its own macros section is not used.
@@ -588,17 +589,30 @@ has now. A 1 KB variant needs about 3 KB of statics (now about 1.6 KB for
 
 **On the pad.**
 
-- **The menu:** a page **Variant**, the main way to choose. It lists the
-  profile's variants by name, in a list that scrolls. A press selects
-  one. A second key on an item adds it to the favourites or removes it.
-- **The quick switch** (owner, 2026-11-11): Fn + Right for the next,
-  Fn + Left for the previous, through the **favourites** only. A
-  player uses the same 4 or 5 characters for a time. With no
-  favourites, the quick switch goes through the variants used since
-  the plug-in (the recent ones, RAM only). These two combos are then
-  not free for the shift layer in a profile with a variant list.
+- **The variant layer** (owner, 2026-11-11): Fn + Select (S1) opens
+  it. It takes the place of the user layer (§7.4, "to be defined"). No
+  Fn + key combo changes: Fn + Left and Fn + Right keep their turbo
+  toggle. A player uses the same 4 or 5 characters for a time, so the
+  layer puts them under the fingers, as the profiles layer does for
+  profiles:
+  - **The face buttons** B1, B2, B3, B4, and R1, L1: the
+    **favourites**, up to 6. A press selects that variant and closes
+    the layer.
+  - **The triggers** R2 and L2: the two **recent** variants, the last
+    two used before the active one (RAM only, since the plug-in).
+  - **Up** (the big thumb key): the **Variant** page of the menu.
+  - Each key shows its variant's name as a label, as the quick
+    settings layer does. The active variant is underlined. A profile
+    with no variant list shows "no variants".
+- **The Variant page** is the main way to choose from a full cast. It
+  lists the profile's variants by name in a list that scrolls, with the
+  navigation of the main menu. A press selects one. A second key on an
+  item adds it to the favourites or removes it.
 - **The favourites** are a profile setting: the menu or gamepadii
   changes them, and `Save` keeps them, as the other settings.
+- **A short name** for the layer's labels: key 2 of the variant,
+  `?2: short`, up to 6 bytes (for example "Scorp"). With no short
+  name, the label is the start of the name.
 - **The screen** (owner, 2026-11-11): the profile's name and the variant's
   name share the name's place in the bar. They take turns: the
   profile's name, then the variant's name, and again. A long name scrolls
@@ -652,8 +666,8 @@ that step:
 - The rules of the profile's map apply (the Fn key cannot move; SOCD
   and the D-pad mode stay the profile's).
 - The labels (the game screen) can follow, as a later key.
-- So the first version holds macros only, and the format keeps keys 2,
-  4 and 5 free for this. The wire name is general from the start:
+- So the first version holds macros only, and the format keeps keys 4
+  and 5 free for this. The wire name is general from the start:
   the section `Variant(id)`, not a name with "macro" in it, so no
   rename is necessary later.
 
@@ -671,12 +685,14 @@ saved) and the free flash.
 replaces the profile's own macros fully, and gamepadii offers "make a
 variant from this profile's macros"; 4, the default variant at each plug-in, no
 flash write during play (gamepadii's select request covers "play as");
-5, saved at once; 6, the counts: 256 IDs, 128 in a list and 8 favourites (owner, 2026-11-11; gamepadii first said 128 and 32 were enough).
+5, saved at once; 6, the counts: 256 IDs, 128 in a list and 6 favourites (owner, 2026-11-11; gamepadii first said 128 and 32 were enough).
 
 **Open questions** (for the owner):
 
 1. Answered (above).
-2. Answered: Fn + Right and Fn + Left (owner, 2026-11-11).
+2. Answered (owner, 2026-11-11): no Fn + key combo; the variant layer
+   (Fn + Select) has the favourites, the recent ones and the Variant
+   page.
 3. Answered: the two names take turns in the name's place (owner,
    2026-11-11).
 4. Answered (above).
@@ -1596,7 +1612,8 @@ pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
   the layer: the Start that opened the quick settings does not open
   the menu too.
 - *The user layer* is to be defined: its page shows the fixed keys and
-  "to be defined". *The schema* is unchanged: a second quick-function
+  "to be defined". The variants proposal (§7.1.2, 2026-11-11) makes it
+  the variant layer. *The schema* is unchanged: a second quick-function
   table for it (and a page for each layer) can come later as new
   global fields, because field indexes are append-only (§7.1); this
   round needed none.
