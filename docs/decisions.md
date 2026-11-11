@@ -15,14 +15,22 @@ decision. Each line links to the section that has the details.
 | Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
-| Variants (owner's request, 2026-11-11) | Named variants of up to 16 macros in their own 128 KB flash area; a profile lists the variants it can use and the player changes the variant (the character) during play. The word is "variant" (owner, 2026-11-11): "set" is gamepadii's pad set. gamepadii reviewed it (2026-11-11): no `game` field, a macro name, missing sets allowed, one `Apply` for a profile and its sets. The screen (owner, 2026-11-11): the profile's name and the set's name take turns in the name's place, long names scroll. The switch (owner, 2026-11-11): the variant layer on Fn + Select (in place of the user layer): the favourites (up to 6) on B1–B4, R1, L1, the two recent ones on R2 and L2, Up opens the Variant page; Fn + Left and Right keep their turbo toggle. Names (owner, 2026-11-11): a variant's name up to 20 characters, a profile's name up to 24 characters (now 16 bytes), both counted in characters. The owner's idea: a profile is a game or a class of games, and a variant can later hold a key map overlay too (the wire name is `Variant(id)`). Every question is answered; it waits for the plan. | [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11) |
+| Variants (owner's request, 2026-11-11) | Named variants of up to 16 macros in their own 128 KB flash area; a profile lists the variants it can use and the player changes the variant (the character) during play. The word is "variant" (owner, 2026-11-11): "set" is gamepadii's pad set. gamepadii reviewed it (2026-11-11): no `game` field, a macro name, missing sets allowed, one `Apply` for a profile and its sets. The screen (owner, 2026-11-11): the profile's name and the set's name take turns in the name's place, long names scroll. The switch (owner, 2026-11-11): the variant layer on Fn + Select (in place of the user layer): the favourites (up to 6) on B1–B4, R1, L1, the two recent ones on R2 and L2, Up opens the Variant page; Fn + Left and Right keep their turbo toggle. Names (owner, 2026-11-11): a variant's name up to 20 characters, a profile's name up to 24 characters (now 16 bytes), both counted in characters. The owner's idea: a profile is a game or a class of games, and a variant can later hold a key map overlay too (the wire name is `Variant(id)`). Every question is answered; it waits for the plan. | [§7.1.2](design/configuration.md#712-variants-2026-11-11) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-11
 
+- **The variants as built** (builder, 2026-11-11, the variants plan,
+  stage E). §7.1.2 is no longer a proposal: its anchor is now
+  `#712-variants-2026-11-11`, with a list of the points where the build
+  differs. The player guide has a Variants page. `padctl variant make
+  FILE NAME [short=S] [macros=MFILE]` writes a variant file with no
+  pad, so a player (and the hardware round) can make variants without
+  gamepadii. The user layer is gone from the design pages and the
+  guide.
 - **The variants on the OLED** (builder, 2026-11-11, the variants plan,
-  stage D3; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  stage D3; [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
   - **The bar:** the profile's name and the active variant's name take
     turns after `P3 `. A name that fits stays 3 s. A long name scrolls
     once (the game screen's scroll), and its turn lasts that scroll. A
@@ -49,7 +57,7 @@ decision. Each line links to the section that has the details.
     it. In the `Service`, the table cost 1.5 KB of core 1's stack: the
     service's value is partly built there.
 - **The variant layer** (builder, 2026-11-11, the variants plan, stage
-  D2; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  D2; [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
   - **Fn + Select** opens it. It replaces the user layer, which had the
     fixed keys only ("to be defined"). No other combo changes: Fn +
     Left and Fn + Right keep their turbo toggle, and the BOOTSEL hotkey
@@ -73,7 +81,7 @@ decision. Each line links to the section that has the details.
   - **`SelectVariant`** now shows a banner (`Pc::Variant`).
 - **The active variant's macros run** (builder, 2026-11-11, the
   variants plan, stage D1;
-  [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
   - **`RunningMacros`** has the variant ID. For a running profile with
     a `variants` list, the macros come from the active variant only;
     the profile's own macros section is not used. A missing variant
@@ -91,7 +99,7 @@ decision. Each line links to the section that has the details.
     switch. A host test checks it.
 - **The variants on the channel** (builder, 2026-11-11, the variants
   plan, stage C;
-  [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
   - **The section** `[0x72, id]` is not a config section. Pass 1 of
     `Apply` decodes and checks it; pass 2 writes its canonical bytes to
     the variants area at once, after the images and before the config
@@ -122,7 +130,7 @@ decision. Each line links to the section that has the details.
   switch, `config_service::post_macros` posts them. Core 1's config
   service holds the selection; core 0 has no variant state.
 - **The variants area** (builder, 2026-11-11, the variants plan, stage
-  B; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  B; [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
   - **The place:** 128 KB right below the capture log (RP2040
     `0x101B8000`, RP2350 `0x103B8000`). The image area (`FLASH`) is
     128 KB smaller. A UF2 never writes there.
@@ -178,7 +186,7 @@ decision. Each line links to the section that has the details.
 - **The settings area keeps its size** (owner's question, 2026-11-11).
   Every key at its limit is about 30 KB of 56 KB. Many moves go into
   variants, a proposal
-  ([§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  ([§7.1.2](design/configuration.md#712-variants-2026-11-11)).
 - **The host port talks to a Switch Pro device as a Switch 1** (builder,
   for the owner's check; the task after the capture round, stage 1).
   The order of `hid-nintendo` (2026-11-09) streamed with the Pro 3

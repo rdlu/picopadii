@@ -172,7 +172,11 @@ weight: 11
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 | perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |
 | unsaved section | A config section in RAM that differs from the flash: the globals, the model ID, a profile slot (name, cycle flag or content) or an LED preset slot. `Status` names each one (§8.10). |
-| variant | A named list of up to 16 macros that a profile can use; the player changes the variant (for example the character) during play. A proposal (§7.1.2). The **favourites** are up to 6 of a profile's variants on the variant layer's keys (Fn + Select). Not a "pad set" (gamepadii: the profiles of a pad's slots). |
+| variant | A named list of up to 16 macros that a profile can use; the player changes the variant (for example the character) during play (configuration §7.1.2). The **favourites** are up to 6 of a profile's variants on the variant layer's keys (Fn + Select). Not a "pad set" (gamepadii: the profiles of a pad's slots). |
+| favourite (variant) | One of up to 6 of a profile's variants on the variant layer's keys B3, B4, R1, L1, B1, B2. A profile setting: the Variant page's Y key or `favourites=` changes it (configuration §7.1.2). |
+| recent variant | One of the two variants that were active before the active one, in RAM since the plug-in: R2 and L2 in the variant layer. A change of the running profile clears them (configuration §7.1.2). |
+| Variant page | The menu's page with the running profile's variants by name: Start picks one, Y adds a favourite or takes it out. Up in the variant layer and the menu's Variants entry open it (configuration §7.1.2). |
+| variant layer | The layer that Fn + S1 opens (2026-11-11): the favourite and the recent variants on their keys, and Up for the Variant page (configuration §7.1.2). |
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
 | menu order | The order in which a list shows the input modes to the user: the best supported and recommended first (`InputMode::MENU_ORDER`, §7.4). Learn mode is not in it. The codes do not follow it. |
 | one-boot mode | A mode that a `SetMode { one_boot: true }` sets for the next boot only. The boot after that uses the mode at plug-in again. |
@@ -312,7 +316,7 @@ alphabetic order.
 | theme (OLED) | The look of the screen: its fonts and its style. There are 8 (Mac, DOS, Unix, Modern A, Modern B, Commodore, Tiny8, Arcade); the factory theme is Modern B (§6.8.2). |
 | udev rule | A file in `/etc/udev/rules.d/` that gives the user at the seat access to the pad's device nodes (`TAG+="uaccess"`). The pad's rule is `tools/udev/70-picopadii.rules`. |
 | unsaved | Different from the copy of the settings in the flash. The OLED shows a floppy disk; a save or a revert clears it (§8.10). |
-| user layer | The layer that Fn + S1 opens. It has no functions yet (§6.8.3). |
+| user layer | The layer that Fn + S1 opened before 2026-11-11. The variant layer replaced it. |
 | virtual pad (vpad) | A USB pad made of software: the firmware's identities on the Linux PC through `dummy_hcd` and `raw_gadget`, for tests with the kernel's own drivers and no pad. |
 | web-config mode | GP2040-CE's mode for its configuration web page: the pad restarts as a USB network device, not as a controller. picopadii has no such mode. |
 | which-key view | The OLED page while a layer is open: the pad, with the label of each key's function at the key's place (§6.8.3). |

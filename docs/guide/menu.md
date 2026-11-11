@@ -70,6 +70,7 @@ the saved settings".
 | Entry | What it does | Saved in |
 |---|---|---|
 | **Profiles** | Switch to another profile, P1 to P16. See [profiles](profiles.md). | |
+| **Variants** | Pick the running profile's variant, and its favourites. See [variants](variants.md#the-variant-page). | the profile (the favourites) |
 | **Input mode** | Restart the pad in another mode now. That mode also becomes the default mode. See [the boot keys](boot-keys.md). | the global settings |
 | **SOCD** | What the pad sends when you hold two opposite directions (below). | the profile |
 | **D-pad** | The D-pad keys as the D-pad, the left stick, or the right stick. | the profile |

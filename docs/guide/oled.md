@@ -21,7 +21,7 @@ first.
 
 | Part | What it shows |
 |---|---|
-| The top line | The profile number and name: `P1 Tekken`. A floppy disk after it: some settings are unsaved. At the right end: `USB` when the host reads the pad, `no USB` when it does not. |
+| The top line | The profile number and name: `P1 Tekken`. With a [variant](variants.md), the variant's name takes turns with the profile's name; a long name scrolls. A floppy disk after it: some settings are unsaved. At the right end: `USB` when the host reads the pad, `no USB` when it does not. |
 | The keys (left) | A circle for each key, at its place on the pad. A pressed key is filled. A key with turbo has a ring inside. |
 | The sidebar (right) | The mode (`Xbox`, `SwPro`, `XIn++`, `Kbd`…), the SOCD mode (`SOCD:L`), the D-pad mode (`DPAD`, `LS` or `RS`), the LED brightness (`LED 60%` or `LED off`). |
 | The history (bottom) | Your last inputs, the newest at the right. |

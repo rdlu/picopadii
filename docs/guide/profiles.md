@@ -91,7 +91,7 @@ game. It does these things:
 | Fn + <kbd>A1</kbd> | Opens the menu at once. |
 | Fn + <kbd>S2</kbd> | Opens the [quick settings](menu.md#the-quick-settings-layer). |
 | Fn + <kbd>A2</kbd> | Opens the profiles layer (above). |
-| Fn + <kbd>S1</kbd> | Opens the user layer. It has no functions yet. |
+| Fn + <kbd>S1</kbd> | Opens the variant layer. See [variants](variants.md). |
 | Fn + another key | Turbo on that key, on or off. See [turbo](turbo-and-zen.md). |
 | Tap Fn alone | The next zen state. See [the zen mode](turbo-and-zen.md#the-zen-mode). |
 

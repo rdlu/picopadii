@@ -510,11 +510,27 @@ the time, the route to core 0 and the cost are in
   its largest, with the secret, is about 31 KB of values. The map then
   has room for 18 more values of 1 KB, after any number of saves.
 
-#### 7.1.2 Variants (proposal, 2026-11-11)
+#### 7.1.2 Variants (2026-11-11)
 
-**Status: a proposal**, changed after gamepadii's review (2026-11-11).
-Not built. The owner agrees on it first. Then it goes into a plan and
-its rounds.
+**Status: built** (2026-11-11, the variants plan, stages A to E), after
+gamepadii's review and the owner's answers. The text below is the
+design. **As built**, it differs in these points (`docs/decisions.md`,
+2026-11-11):
+
+- **The favourite keys** in order: B3, B4, R1, L1, B1, B2 (the profiles
+  layer's reading order: the top row, then the bottom row).
+- **The Variant page:** Start or A picks; Y (B4) adds the variant to
+  the favourites or takes it out; Back goes to the menu's list.
+- **The recent variants** are in RAM since the plug-in. A restart in
+  another mode keeps the pick (the hand-off, version 3) but not the
+  recent list.
+- **The screen:** the bar takes turns between the two names; the game
+  screen keeps the profile's name only.
+- **Tournament mode** (M9) is not built. Core 0 has one macro player,
+  so its off switch (`MacroPlayer::set_enabled`) stops a variant's
+  macros too. M9 uses that switch.
+- **The backup:** format 4 holds every variant of the pad (§7.1.2,
+  the wire, below; `docs/advanced/profile-files.md`).
 
 **The problem** (owner, 2026-11-11). One game can need many moves: all
 the special moves of Ultimate Mortal Kombat 3 are about 23 characters
@@ -1218,7 +1234,7 @@ The Fn key is a tap-hold key:
 | Hold alone for the long-hold time | the **main menu** (OLED): theme, default mode, LEDs, BOOTSEL | global, never in a profile |
 | Fn + Home (A1) | the main menu, at once | global |
 | Fn + Start (S2) | the **quick settings** layer, at once: LEDs, SOCD, D-pad, the input mode | global |
-| Fn + Select (S1) | the **user layer**, at once: a function per key that the user picks (to be defined) | global |
+| Fn + Select (S1) | the **variant layer**, at once: the running profile's favourite and recent variants, and the Variant page (§7.1.2; it replaced the user layer, 2026-11-11) | global |
 | Fn + Capture (A2) | the **profiles** layer, at once: P1–P16, one slot per key (round 9) | global |
 | Hold for less, with other keys | **Fn + key**: turbo on that key, on or off (since round 12); a key with a shift entry keeps it (SOCD, LEDs, a button…) | each profile |
 | Tap alone (within about 300 ms) | the **zen mode** cycle by default (round 12); a button or a direction if the profile sets one | each profile |
@@ -1669,7 +1685,7 @@ pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
 | Fn held alone 3 s (`fn_hold_ms`) | the menu | ≡ Menu |
 | Fn + Home (A1) | the menu | ≡ Menu |
 | Fn + Start (S2) | the quick settings layer | Quick settings |
-| Fn + Select (S1) | the user layer | User layer |
+| Fn + Select (S1) | the variant layer | Variants |
 | Fn + Capture (A2) | the profiles layer | Profiles |
 | the fallback combo (no Fn key: S1 + S2 for 1 s) | the menu, with the three layers as its first entries | ≡ Menu |
 | Fn + any other key | that key's Fn + key action (the profile's `shift` map; unchanged) | – |
@@ -1682,9 +1698,8 @@ pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
 - The key that opened a layer waits for its release before it acts in
   the layer: the Start that opened the quick settings does not open
   the menu too.
-- *The user layer* is to be defined: its page shows the fixed keys and
-  "to be defined". The variants proposal (§7.1.2, 2026-11-11) makes it
-  the variant layer. *The schema* is unchanged: a second quick-function
+- *The variant layer* (2026-11-11, §7.1.2) replaced the user layer,
+  which had the fixed keys only. *The schema* is unchanged: a second quick-function
   table for it (and a page for each layer) can come later as new
   global fields, because field indexes are append-only (§7.1); this
   round needed none.
@@ -1762,9 +1777,10 @@ the next round). Owner feedback from the round 9 hardware round.
   hotkey (Fn + key, profile next or previous).
 - *The menu has everything the quick settings layer has* (owner):
   Profiles, Input mode, SOCD, D-pad, LEDs, Theme, Default mode, Save,
-  BOOTSEL, in that order (what a player changes most first); on a model
-  with no Fn key the quick settings and the user layer come first (the
-  menu's Profiles page replaces the profiles layer entry there). The
+  BOOTSEL, in that order (what a player changes most first); Variants
+  (the Variant page, §7.1.2) comes after Profiles; on a model with no Fn
+  key the quick settings layer comes first (the menu's Profiles and
+  Variants pages replace the other two layers' entries there). The
   list scrolls.
   - *Profiles*: the 16 slots with their names (`P3 Tekken`), the empty
     ones tagged `empty`, the active one checked. Confirm switches (a go

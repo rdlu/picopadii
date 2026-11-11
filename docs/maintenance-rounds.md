@@ -822,3 +822,45 @@ pairing tests pass (FIPS-197 and the notes' example). The RP2040 text is
 |---|---|---|---|
 | D1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build; the settings are the same. | Pass: build f34f997cc717 (host-port build), settings unchanged. |
 | D2 | On the Switch 2: the menu, **Input mode**, **Switch 2 Pro**, S2 (no save). | The console takes the pad (the pairing exchange), and the buttons work. | Pass (owner). |
+
+## Round 15: the variants (not run yet)
+
+Build: the host-port UF2 of `main` with the variants plan's stages D1
+to D4 (`mise run uf2`). The change: a profile with a `variants` list
+plays the active variant's macros; Fn + Select opens the variant
+layer; the menu has the Variant page; the bar shows the variant's name;
+a config backup is format 4 and holds the variants
+([§7.1.2](design/configuration.md#712-variants-2026-11-11),
+[decisions](decisions.md), 2026-11-11). The first boot formats the
+variants area (128 KB below the capture area); the settings do not
+change.
+
+The owner's choice (2026-11-11): use any profile slot but the first five
+(P1 to P5). The steps use slot 5 (P6 on the screen). Tournament mode
+(M9) is not built, so no step tests it: a host test checks that the
+macro player's off switch also stops a variant's macros.
+
+Core 1's deepest chain fits its stack with 8241 bytes free (the default
+build) and 6145 bytes free (the host-port build).
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| V0 | Before the flash: `padctl profiles > before.txt` and `padctl backup before.cbor` (both only read). | The slots and their hashes; a backup file of format 3 or 4. | |
+| V1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. `padctl profiles` gives the same lines as `before.txt`. | |
+| V2 | `padctl variant list`. | No variants; the area's use: `0 variants, 0 of 122820 bytes used`. | |
+| V3 | `padctl variant make /tmp/v1.cbor "Scorpion" short=Scorp macros=crates/pad-proto/tests/fixtures/macros-fireball.cbor`, then `padctl variant make /tmp/v2.cbor "Sub-Zero" short=SubZ`, then `padctl variant make /tmp/v3.cbor "Kitana the Princess"`. | Each prints the name, the short name and the macros (v1: the fireball; v2 and v3: none). v3's short name is `Kitana`. No pad is necessary. | |
+| V4 | `padctl variant put 1 /tmp/v1.cbor`, `padctl variant put 2 /tmp/v2.cbor`, `padctl variant put 3 /tmp/v3.cbor`. | Each prints the variant `(on the flash)`. `padctl variant list` shows 1, 2 and 3. | |
+| V5 | `padctl profiles`: if slot 5 is empty, `padctl set profile 5 --new variants=1,2,3 favourites=1,2 shift=b1:macro-0`; else the same with no `--new`. | The read-back shows the list `1, 2, 3` and the favourites `1, 2`. The change is saved. | |
+| V6 | Fn + Capture, then the P6 key. Look at the top line for 10 s. | `P6` and the profile's name, then `P6 Scorpion` after about 3 s, then the profile's name again. | |
+| V7 | Hold Fn and press B1 in a game or a pad tester. | The fireball macro plays (the history shows it). | |
+| V8 | Hold Fn and press Select. | The variant layer, title "Variants": `Scorp` on B3 (underlined), `SubZ` on B4, `List` on Up; R2 and L2 have no label. | |
+| V9 | Press B4. | The layer closes. The banner "Variant / Sub-Zero". The top line shows `P6 Sub-Zero` at once. Fn + B1 plays nothing. | |
+| V10 | Fn + Select again. Press Up. | The layer shows `Scorp` on R2 (the last variant). Up opens the Variant page: `Scorpion` with a star, `Sub-Zero` with a check and a star, `Kitana the Princess`. The cursor is on Sub-Zero. | |
+| V11 | Press Down, then Y (B4). | The banner "Favourite / added". Kitana gets a star. The unsaved mark shows. | |
+| V12 | Press B1 (OK). | The menu closes. The banner names Kitana. The top line shows `Kitana the Princess`: it scrolls if it does not fit, then the profile's name comes after the scroll. | |
+| V13 | Open the menu (hold Fn 3 s), Save. Then `padctl get profile 5`. | The favourites are `1, 2, 3`. No unsaved mark. | |
+| V14 | Fn + Capture, the P1 key; then Fn + Capture, the P6 key. | P1: its own name only, no variant. P6: `Scorpion` again (the default variant: the pick is in RAM only). Fn + Select on P1 shows "no variants". | |
+| V15 | Change the theme to DOS (menu, Theme). Open the variant layer and the Variant page. Set the theme back. | Every label and every name fits; long names are cut, the font does not change while the cursor moves. | |
+| V16 | `padctl backup after.cbor`. | The summary says format 4 and lists the variants 1, 2 and 3. | |
+| V17 | Needs the owner's OK (a restore writes the config): `padctl variant delete 2`, then `padctl restore after.cbor`. | The restore writes variant 2 back (`wrote the variants: 2`), and the settings stay the same. `padctl variant list` shows 1, 2 and 3. | |
+| V18 | `padctl profiles`. | The lines of P1 to P5 are the same as in `before.txt`. | |

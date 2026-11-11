@@ -290,8 +290,8 @@ to the menu's keys ("As built (round 14)").
 
 *The title bars* (round 14, owner on the panel: the User layer's and
 the menu's titles were big, the other layers' small). Every bar of a
-layer (the quick settings and its input mode picker, the user layer,
-the profiles) and of the menu (the list and every entry's page) is in
+layer (the quick settings and its input mode picker, the variant
+layer, the profiles) and of the menu (the list and every entry's page) is in
 one title font per theme (`screen::title_font`): the theme's small
 font where every title (`screen::TITLES`, the longest `Quick
 settings`) fits in it with the widest bar icon and the floppy, else
@@ -312,7 +312,7 @@ page draw their rule at the title bar's height) and the which-key test
 test checks each title in the font its bar uses.
 
 **The which-key view.** While a layer is open (the quick settings, the
-user layer, the profiles) the whole screen is the pad under a bar with
+variant layer, the profiles) the whole screen is the pad under a bar with
 the layer's icon and name (and the unsaved icon): each key with a function shows its label (at most six
 letters: `P1`, `Bri+`, `SOCD`, `XInput`) at the key's place, scaled from
 the model's positions to 128 × 64. The main screen's key circles are too
@@ -332,8 +332,11 @@ and the S13 in every shipping theme, with the bar normal and inverted.
 *The layer's icon* (owner, round 9; it replaces the badge at the bottom
 right of round 8): left of the title in the bar, as the menu's ≡ before
 "Menu": a gauge (quick settings and its input mode picker), a person
-(user layer), a list (profiles); Cozette U+F0E4, U+F007, U+F03A. The
-user layer also shows "to be defined" in its largest free band.
+(variant layer), a list (profiles); Cozette U+F0E4, U+F007, U+F03A.
+The variant layer shows "no variants" in its largest free band when the
+profile has no variant list. Its keys show the variants' short names in
+boxes placed for six wide letters, so the layout does not change with
+the names (2026-11-11, configuration §7.1.2).
 
 *The bar icons line up* (round 13, owner on the panel: the lead icon
 and the floppy sat a row low, and in Tiny8 the gauge touched the bar's
