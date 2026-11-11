@@ -874,7 +874,9 @@ fn get_profile_shows_every_field() {
             "rumble_colour",
             "rumble_blink_by",
             "rumble_speed",
-            "key_colours"
+            "key_colours",
+            "variants",
+            "favourites"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");

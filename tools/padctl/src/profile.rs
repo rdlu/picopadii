@@ -148,7 +148,17 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
             sparse.key_colours.is_some(),
             "not set".to_string(),
         ),
+        line("variants", ids(&p.variants), sparse.variants.is_some(), ids(&d.variants)),
+        line("favourites", ids(&p.favourites), sparse.favourites.is_some(), ids(&d.favourites)),
     ])
+}
+
+/// A list of variant IDs as `get profile` shows it: `1, 2, 3`, or `none`.
+fn ids(list: &[u8]) -> String {
+    if list.is_empty() {
+        return "none".to_string();
+    }
+    list.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")
 }
 
 /// A `variants` or `favourites` list: `7,9`; `none` or `default`: no
