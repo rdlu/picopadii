@@ -541,7 +541,9 @@ profile, and 16 profiles are not enough for a large cast.
 **The data.**
 
 - **A variant** `{0: schema, 1: name, ?2: short, 3: [* macro / null]}`.
-  The name is up to 16 bytes of UTF-8, for the screen. `short` is up to
+  The name is up to 20 characters (owner, 2026-11-11), for the screen
+  and the Variant page: at most 20 Unicode characters and 80 bytes of
+  UTF-8. A long name scrolls in the bar. `short` is up to
   6 bytes, for the variant layer's labels (below). The game,
   longer names, a description and notes stay in gamepadii's library
   (gamepadii's review: "Ultimate Mortal Kombat 3" is 24 bytes). The
