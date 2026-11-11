@@ -812,7 +812,6 @@ async fn enumerate(
                 let n = control_in_tries(&mut p, &setup, &mut dev[..8], step.tries()).await?;
                 max_packet0 = first_descriptor(dev.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)?;
                 // EP0 with the device's packet size, still on address 0.
-                drop(p);
                 p = ep0_pipe(handle, 0, u16::from(max_packet0))?;
                 Ok(())
             }
@@ -824,7 +823,6 @@ async fn enumerate(
             EnumStep::SetAddress => {
                 // The driver waits 10 ms after it.
                 p.control_out(&setup, &[]).await.map_err(pipe_failure)?;
-                drop(p);
                 p = ep0_pipe(handle, ADDRESS, u16::from(max_packet0))?;
                 Ok(())
             }
