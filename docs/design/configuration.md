@@ -562,6 +562,10 @@ profile, and 16 profiles are not enough for a large cast.
   readable; the build step decides how the longer name is stored (a new
   meta field, append-only, §7.1). Both limits count characters, not
   bytes.
+- **`Hello` gives the name limits** (gamepadii's request, 2026-11-11):
+  for the profile name and the variant name, the characters and the
+  bytes. `name_len` is bytes only now. So gamepadii checks a name
+  against the pad, not against a fixed number.
 - **A variant ID** is a number from 0 to 255 (owner, 2026-11-11: the
   storage, not the IDs, sets the limit). gamepadii gives the IDs and
   keeps them in its library file, so every pad of a pad set gets the
