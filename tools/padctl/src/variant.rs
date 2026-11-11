@@ -1,9 +1,11 @@
-//! `variant list|get|put|delete|select` (2026-11-11): the variants as
-//! files. The file holds pad-config's `VariantRecord` as CBOR. The pad
+//! `variant list|get|put|delete|select|make` (2026-11-11): the variants
+//! as files. The file holds pad-config's `VariantRecord` as CBOR. The pad
 //! checks a write at `Apply` and writes it to its flash at once: no
 //! `padctl save`, and `padctl revert` does not undo it.
 
-use pad_proto::pad_config::{VariantRecord, decode_variant_into, encode_section};
+use pad_proto::pad_config::{
+    MacrosRecord, VariantRecord, WireText, decode_macros_into, decode_variant_into, encode_section, encode_variant,
+};
 use pad_proto::{StatusReply, VariantList, VariantUse};
 
 /// A variant ID, 0-255.
@@ -54,4 +56,70 @@ pub fn lines(bytes: &[u8]) -> Result<Vec<String>, String> {
     let n = encode_section(&rec.macros, &mut buf).map_err(|e| format!("its macros: {e}"))?;
     out.extend(crate::macros::lines(&buf[..n])?);
     Ok(out)
+}
+
+/// `variant make FILE NAME [short=S] [macros=FILE]`: a variant's bytes
+/// from a name, a short name and the CBOR of a macros section (`padctl
+/// macros get SLOT FILE` writes one). With no macros, the variant has
+/// none. pad-config's checks apply, as on the pad.
+pub fn make(name: &str, short: Option<&str>, macros: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let mut rec = VariantRecord::new();
+    rec.name = WireText::new(name).ok_or_else(|| format!("{name:?}: a name is at most 80 bytes"))?;
+    if let Some(s) = short {
+        rec.short = Some(WireText::new(s).ok_or_else(|| format!("{s:?}: a short name is at most 6 bytes"))?);
+    }
+    if let Some(bytes) = macros {
+        let mut m = MacrosRecord::default();
+        decode_macros_into(bytes, &mut m).map_err(|e| format!("not a macros section: {e}"))?;
+        rec.macros = m;
+        // A variant's macros have no schema of their own: the variant's.
+        rec.macros.schema = None;
+    }
+    rec.check().map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 4096];
+    let n = encode_variant(&rec, &mut buf).map_err(|e| e.to_string())?;
+    buf.truncate(n);
+    Ok(buf)
+}
+
+/// The options of `variant make`: `short=S` and `macros=FILE`.
+pub fn make_options(words: &[&str]) -> Result<(Option<String>, Option<String>), String> {
+    let (mut short, mut macros) = (None, None);
+    for w in words {
+        match w.split_once('=') {
+            Some(("short", v)) => short = Some(v.to_string()),
+            Some(("macros", v)) => macros = Some(v.to_string()),
+            _ => return Err(format!("{w:?}: give short=S or macros=FILE")),
+        }
+    }
+    Ok((short, macros))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A made variant reads back with its name, its short name and its
+    /// macros (the golden fireball macros of pad-proto's fixtures).
+    #[test]
+    fn a_made_variant_reads_back() {
+        let fireball = include_bytes!("../../../crates/pad-proto/tests/fixtures/macros-fireball.cbor");
+        let bytes = make("Ultimate Scorpion", Some("Scorp"), Some(fireball)).unwrap();
+        let mut rec = VariantRecord::new();
+        decode_variant_into(&bytes, &mut rec).unwrap();
+        assert_eq!((rec.name(), rec.label()), ("Ultimate Scorpion", "Scorp"));
+        assert!(!rec.macros.is_empty());
+        let plain = make("Jax", None, None).unwrap();
+        assert_eq!(lines(&plain).unwrap()[0], "name \"Jax\", short \"Jax\"");
+    }
+
+    /// pad-config's checks: a name of more than 20 characters, a short
+    /// name of more than 6 bytes, an option with no `=`.
+    #[test]
+    fn a_bad_variant_is_refused() {
+        assert!(make("A name of twenty-one!", None, None).is_err());
+        assert!(make("Jax", Some("Jaxxxxx"), None).is_err());
+        assert!(make_options(&["short"]).is_err());
+        assert_eq!(make_options(&["short=Sc", "macros=m.cbor"]).unwrap(), (Some("Sc".into()), Some("m.cbor".into())));
+    }
 }

@@ -336,6 +336,7 @@ The [game slot](game-slot.md) page tells how it works.
 | `variant put ID FILE` | writes FILE (a variant record, CBOR) as the variant. The pad checks it |
 | `variant delete ID` | removes the variant |
 | `variant select ID` | the running profile's variant, in RAM. ID must be in the profile's list; `none`: no variant |
+| `variant make FILE NAME [short=S] [macros=MFILE]` | a new FILE with a variant, with no pad: NAME (at most 20 characters), the layer's short name S (at most 6 bytes), the macros of MFILE (`macros get`). Then `variant put` |
 
 A variant (2026-11-11) is a named list of up to 16 macros, for
 example the moves of one fighting game character. The pad keeps up to
