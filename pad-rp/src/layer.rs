@@ -182,6 +182,11 @@ impl VariantKeys {
         &self.ids[..usize::from(self.count).min(self.ids.len())]
     }
 
+    /// `id` is one of the profile's favourites.
+    pub fn is_favourite(&self, id: u8) -> bool {
+        self.favourites.contains(&Some(id))
+    }
+
     /// The variant on `key` in the variant layer: a favourite or a
     /// recent one.
     pub fn on_key(&self, key: KeyId) -> Option<u8> {

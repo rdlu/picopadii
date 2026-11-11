@@ -278,3 +278,68 @@ impl<M: Copy + PartialEq> BannerHold<M> {
         banner
     }
 }
+
+/// Which name the bar shows: the profile's or the active variant's
+/// (2026-11-11, configuration §7.1.2). The two take turns in the name's
+/// place. Each name stays for its turn (the screen's
+/// `MainScreen::bar_name_ms`: about 3 s, or one whole scroll of a long
+/// name), then the other one shows. A new variant shows at once; a new
+/// profile shows its name first. With no variant, the profile's name
+/// stays.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NameTurns {
+    /// The variant's name shows now.
+    variant: bool,
+    /// When the name that shows now started (ms).
+    since: u64,
+    /// A hash of each name at the last frame: a change starts a turn.
+    /// `None` before the first frame.
+    names: Option<(u32, u32)>,
+}
+
+impl Default for NameTurns {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// FNV-1a: a name's hash, to see a change with no copy of the name.
+fn name_hash(s: &str) -> u32 {
+    s.bytes().fold(0x811C_9DC5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+impl NameTurns {
+    pub const fn new() -> Self {
+        Self { variant: false, since: 0, names: None }
+    }
+
+    /// One frame at `now` (ms): the name to show and the time since it
+    /// showed (for its scroll). `turn_ms` gives a name's turn.
+    pub fn frame<'a>(
+        &mut self,
+        now: u64,
+        profile: &'a str,
+        variant: &'a str,
+        turn_ms: impl Fn(&str) -> u32,
+    ) -> (&'a str, u32) {
+        let names = (name_hash(profile), name_hash(variant));
+        if Some(names) != self.names {
+            // A new variant shows at once; else (a new profile, the first
+            // frame) the profile's name first.
+            self.variant = self.names.is_some_and(|n| n.1 != names.1) && !variant.is_empty();
+            self.since = now;
+            self.names = Some(names);
+        }
+        if variant.is_empty() {
+            self.variant = false;
+        }
+        let shown = |v: bool| if v { variant } else { profile };
+        let elapsed = now.saturating_sub(self.since);
+        if !variant.is_empty() && elapsed >= u64::from(turn_ms(shown(self.variant))) {
+            self.variant = !self.variant;
+            self.since = now;
+        }
+        let ms = u32::try_from(now.saturating_sub(self.since)).unwrap_or(u32::MAX);
+        (shown(self.variant), ms)
+    }
+}

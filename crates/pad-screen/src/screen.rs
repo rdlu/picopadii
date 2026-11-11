@@ -44,6 +44,13 @@ const DPAD_TEXT: [&str; 3] = ["DPAD", "LS", "RS"];
 const LED_TEXT: [&str; 2] = ["LED off", "LED max"];
 /// The gap before the unsaved icon and before the pending mark.
 const MARK_GAP: i32 = 3;
+
+/// The gap between the bar's name and its right text.
+const BAR_RIGHT_GAP: i32 = 4;
+
+/// How long a name that fits stays in the bar before the other name
+/// takes its turn (configuration §7.1.2: about 3 s).
+pub const NAME_STILL_MS: u32 = 3000;
 const PENDING_GAP: i32 = 2;
 /// The icon rows are at least this far apart (8 px icons and a gap).
 const ICON_PITCH: i32 = 9;
@@ -110,6 +117,13 @@ pub struct View<'a> {
     /// the sidebar's last row (the LED row when four fit) while a device
     /// is on the port. `None`: no device, the row as before.
     pub host: Option<HostMark>,
+    /// The time since `profile_name` showed (ms): a name too long for
+    /// the bar scrolls ([`crate::name_scroll`]; 2026-11-11, the variant's
+    /// name takes turns with the profile's, [`MainScreen::bar_name_ms`]).
+    pub name_ms: u32,
+    /// A short text at the right end of the bar in the small font (the
+    /// firmware's USB state); "" for none. The name stops before it.
+    pub bar_right: &'a str,
 }
 
 /// The sidebar text of a SOCD mode.
@@ -791,18 +805,9 @@ impl MainScreen {
         let l = &self.layout;
         target.clear(BinaryColor::Off)?;
 
-        // Top: the profile.
-        let mut profile = StrBuf::<48>::new();
-        profile.push('P');
-        push_number(&mut profile, view.profile);
-        profile.push(' ');
-        profile.push_str(view.profile_name);
-        draw_bar_lead(
-            target,
-            &self.theme,
-            (l.bar_h, l.bar_baseline),
-            Title::new(None, profile.as_str(), view.unsaved),
-        )?;
+        // Top: the profile, its name cut before the right text; a long
+        // name scrolls (2026-11-11).
+        self.draw_bar(target, view)?;
 
         // Middle left: the keys.
         let set = l.shapes.set();
@@ -813,6 +818,63 @@ impl MainScreen {
 
         // Middle right: the sidebar.
         self.draw_sidebar(target, view)
+    }
+
+    /// The bar's lead (`P3 `), and where the name has room: from its
+    /// start to its cut (before the unsaved icon and the right text).
+    fn bar_room(&self, profile: u8, unsaved: bool, bar_right: &str) -> (StrBuf<8>, i32, i32) {
+        let mut lead = StrBuf::<8>::new();
+        lead.push('P');
+        push_number(&mut lead, profile);
+        lead.push(' ');
+        let start = 2 + self.theme.bar.width(lead.as_str());
+        let right = if bar_right.is_empty() { 0 } else { self.theme.small.width(bar_right) + BAR_RIGHT_GAP };
+        let icon = if unsaved { MARK_GAP + UNSAVED_BAR.max_w() } else { 0 };
+        (lead, start, WIDTH - 1 - right - icon)
+    }
+
+    /// How long `name` shows in the bar before the next name takes its
+    /// turn (2026-11-11, configuration §7.1.2): [`NAME_STILL_MS`] for a
+    /// name that fits; one whole scroll for a long one (the hold at its
+    /// start, the move, the hold at its end).
+    pub fn bar_name_ms(&self, profile: u8, name: &str, unsaved: bool, bar_right: &str) -> u32 {
+        let (_, start, cut) = self.bar_room(profile, unsaved, bar_right);
+        let end = self.theme.bar.ink_x(name).map_or(0, |(_, b)| b);
+        match u32::try_from(start + end - cut) {
+            Ok(over) if over > 0 => {
+                over.saturating_mul(crate::game::SCROLL_PX_MS).saturating_add(2 * crate::game::SCROLL_HOLD_MS)
+            }
+            _ => NAME_STILL_MS,
+        }
+    }
+
+    /// The bar: `P3 ` and the name, the unsaved icon, the right text.
+    fn draw_bar<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {
+        let l = &self.layout;
+        let theme = &self.theme;
+        let (lead, start, cut) = self.bar_room(view.profile, view.unsaved, view.bar_right);
+        draw_bar_lead(target, theme, (l.bar_h, l.bar_baseline), Title::new(None, lead.as_str(), false))?;
+        let color = if theme.inverted_bar { BinaryColor::Off } else { BinaryColor::On };
+        let end = if cut > start {
+            let ink = theme.bar.ink_x(view.profile_name).map_or(0, |(_, b)| b);
+            let shift = crate::game::name_scroll(view.name_ms, start + ink - cut);
+            let room = Rectangle::with_corners(Point::new(start, 0), Point::new(cut - 1, l.bar_h - 2));
+            let mut clipped = crate::buffer::Clip::new(target, room);
+            let pen_end =
+                theme.bar.draw(&mut clipped, view.profile_name, Point::new(start - shift, l.bar_baseline), color)?;
+            pen_end.min(cut)
+        } else {
+            start
+        };
+        if view.unsaved {
+            let (m, bottom) = bar_icon(theme.bar, l.bar_baseline, &UNSAVED_BAR);
+            icons::draw_mark(target, m, Point::new(end + MARK_GAP, bottom), color)?;
+        }
+        if !view.bar_right.is_empty() {
+            let x = WIDTH - 1 - theme.small.width(view.bar_right);
+            theme.small.draw(target, view.bar_right, Point::new(x, l.bar_baseline), color)?;
+        }
+        Ok(())
     }
 
     fn draw_sidebar<D: Canvas>(&self, target: &mut D, view: &View) -> Result<(), D::Error> {

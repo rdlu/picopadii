@@ -69,7 +69,7 @@
 mod controller;
 pub mod game;
 
-use crate::config_service::{self, LayerView};
+use crate::config_service::{self, LayerView, VariantNames};
 use crate::game_view::{self, Source};
 use crate::layer::{self, Labels, Page, Which};
 use crate::menu::{self, Entry, Look, MenuPage};
@@ -99,7 +99,7 @@ use pad_screen::icons::{
 };
 use pad_screen::{
     AboutPage, Credits, FrameBuffer, History, Item, Led, Level, MacroInputs, MainScreen, Names, Part, Row,
-    SidebarStyle, Stats, StrBuf, Theme, Title, ValueRow, View, WhichKey, key_mask, themes,
+    SidebarStyle, Stats, StrBuf, Theme, Title, ValueRow, VariantRow, View, WhichKey, key_mask, themes,
 };
 
 bind_interrupts!(struct Irqs {
@@ -399,6 +399,9 @@ struct Main {
     game: game::Game,
     /// A message that came during the splash: it shows after it.
     banner_hold: game_view::BannerHold<controller::Shown>,
+    /// The bar's two names: the profile's and the active variant's
+    /// (2026-11-11).
+    name_turns: game_view::NameTurns,
     /// The host port's banners (design §6.8.9).
     host_banners: host_view::Banners,
 }
@@ -413,6 +416,7 @@ impl Main {
             placed: None,
             game: game::Game::new(game::Game::source(slot)),
             banner_hold: game_view::BannerHold::new(u64::from(layer::MESSAGE_MS)),
+            name_turns: game_view::NameTurns::new(),
             host_banners: host_view::Banners::new(u64::from(layer::MESSAGE_MS)),
         }
     }
@@ -429,6 +433,7 @@ impl Main {
         OLED.at(oled::SNAPSHOT, 0);
         let s = snapshot::take();
         let lv = config_service::layer_view();
+        let vnames = config_service::variant_names();
         let style = s.config.style;
         if style != self.style {
             self.style = style;
@@ -516,9 +521,19 @@ impl Main {
             0 => Led::Off,
             p => Led::Level(p),
         };
+        // The USB state, at the right end of the profile bar: the main
+        // screen has no slot for it, and the rounds check it.
+        OLED.at(oled::USB, 0);
+        let usb = if usb::in_enabled() { "USB" } else { "no USB" };
+        // The profile's name and the active variant's take turns in the
+        // bar (2026-11-11, configuration §7.1.2).
+        let profile = s.config.slot + 1;
+        let screen = &self.screen;
+        let turn = |n: &str| screen.bar_name_ms(profile, n, unsaved, usb);
+        let (bar_name, name_ms) = self.name_turns.frame(game_ms, profile_name, vnames.active.as_str(), turn);
         let view = View {
-            profile: s.config.slot + 1,
-            profile_name,
+            profile,
+            profile_name: bar_name,
             unsaved,
             mode: self.mode.name(),
             pending: s.config.pending_mode.is_some(),
@@ -529,6 +544,8 @@ impl Main {
             turbo: key_mask(model, s.turbo),
             history: &self.history,
             host: host_view::mark(&s.host, game_ms),
+            name_ms,
+            bar_right: usb,
         };
         // The relay screen replaces the main and the game screens while
         // the relay runs (design §6.8.9).
@@ -581,7 +598,7 @@ impl Main {
             // over the name and the mode (design §6.8.8).
             None if zen::shown() == Calm::Zen => {
                 OLED.at(oled::ZEN, 0);
-                let zen_view = View { profile_name: game_name, ..view };
+                let zen_view = View { profile_name: game_name, bar_right: "", ..view };
                 if !self.game.draw(fb, source, &game::Look::Zen(&zen_view), &theme, self.mode) {
                     let _ = pad_screen::draw_zen(fb, &theme, &view);
                 }
@@ -605,17 +622,10 @@ impl Main {
                 embassy_futures::yield_now().await;
                 OLED.at(oled::HISTORY, 0);
                 let _ = self.screen.draw_history(fb, view.history, theme.held, pad_screen::HEIGHT);
-
-                // The USB state, at the right end of the profile bar: the
-                // main screen has no slot for it, and the rounds check it.
-                OLED.at(oled::USB, 0);
-                let usb = if usb::in_enabled() { "USB" } else { "no USB" };
-                let x = pad_screen::WIDTH - 1 - theme.small.width(usb);
-                let _ = theme.small.draw(fb, usb, Point::new(x, self.screen.layout.bar_baseline), BinaryColor::On);
             }
             Some(Page::Menu) => {
                 OLED.at(oled::MENU, 0);
-                self.draw_menu(fb, &lv, &s.host, unsaved, s.config.led_brightness)
+                self.draw_menu(fb, (&lv, &vnames), &s.host, unsaved, s.config.led_brightness)
             }
             Some(Page::Prompt { slot, from_menu }) => {
                 OLED.at(oled::PROMPT, 0);
@@ -624,7 +634,7 @@ impl Main {
             }
             Some(Page::Keys(_)) | Some(Page::Picker) => {
                 OLED.at(oled::KEYS, 0);
-                Self::draw_which_key(&mut self.placed, self.style, fb, &lv, &theme, unsaved)
+                Self::draw_which_key(&mut self.placed, self.style, fb, (&lv, &vnames), &theme, unsaved)
             }
         }
         if !game_shown {
@@ -635,7 +645,7 @@ impl Main {
         let held = self.banner_hold.frame(game_ms, splash_shown, banner);
         if let Some(m) = sign.map(|w| controller::Shown::Layer(layer::Message::Wake(w))).or(held) {
             OLED.at(oled::BANNER, 0);
-            m.draw(fb, &theme, &s.host, zen::shown());
+            m.draw(fb, &theme, &s.host, zen::shown(), (lv.variants.active, vnames.active.as_str()));
         }
         false
     }
@@ -644,7 +654,7 @@ impl Main {
     fn draw_menu(
         &self,
         fb: &mut FrameBuffer,
-        lv: &LayerView,
+        (lv, vnames): (&LayerView, &VariantNames),
         host: &host_view::HostView,
         unsaved: bool,
         brightness: u8,
@@ -907,18 +917,21 @@ impl Main {
                 pad_screen::draw_hold_page(fb, theme, title(&PAD_BAR, "Capture"), line, progress, &footer)
             }
             MenuPage::Variants { at, top } => {
-                // The IDs of the lines shown (stage D3 draws the names).
-                let ids = lv.variants.list();
-                let mut texts: [StrBuf<8>; menu::VISIBLE as usize] = core::array::from_fn(|_| StrBuf::new());
-                let shown = ids.iter().skip(usize::from(top)).take(texts.len());
-                for (t, id) in texts.iter_mut().zip(shown) {
+                // The names of the lines shown (the config service reads
+                // them); `#7` for a name it has not read yet.
+                let v = &lv.variants;
+                let mut ids: [StrBuf<8>; menu::VISIBLE as usize] = core::array::from_fn(|_| StrBuf::new());
+                let shown = v.list().iter().skip(usize::from(top)).take(ids.len());
+                let mut rows: heapless::Vec<VariantRow, { menu::VISIBLE as usize }> = heapless::Vec::new();
+                for ((t, &id), name) in ids.iter_mut().zip(shown).zip(vnames.rows.iter()) {
                     let _ = write!(t, "#{id}");
+                    let name = if name.as_str().is_empty() { t.as_str() } else { name.as_str() };
+                    let row = VariantRow { name, favourite: v.is_favourite(id), active: v.active == Some(id) };
+                    // At most VISIBLE lines: they fit.
+                    let _ = rows.push(row);
                 }
-                let n = ids.len().saturating_sub(usize::from(top)).min(texts.len());
-                let rows: heapless::Vec<Row, { menu::VISIBLE as usize }> =
-                    texts[..n].iter().map(|t| Row { text: t.as_str(), font: None, tag: "", checked: false }).collect();
-                let cursor = usize::from(at.saturating_sub(top));
-                pad_screen::draw_list_page(fb, theme, title(&USER_BAR, "Variants"), &rows, cursor, 0, &[])
+                let (total, title) = (v.list().len(), title(&USER_BAR, "Variants"));
+                pad_screen::draw_variant_page(fb, theme, title, &rows, total, usize::from(at), usize::from(top))
             }
             MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
@@ -1050,7 +1063,7 @@ impl Main {
         placed: &mut Option<Placed>,
         style: ScreenStyle,
         fb: &mut FrameBuffer,
-        lv: &LayerView,
+        (lv, vnames): (&LayerView, &VariantNames),
         theme: &Theme,
         unsaved: bool,
     ) {
@@ -1065,9 +1078,32 @@ impl Main {
             Which::Variants => &USER_BAR,
             Which::Profiles => &PROFILES_BAR,
         };
+        // The variant layer (2026-11-11): the variants' short names on
+        // their keys, in boxes placed for the longest name, so the
+        // layout does not change with the names.
+        let variant_keys = lv.page == Some(Page::Keys(Which::Variants));
+        let mut text = lv.labels.text;
+        let mut probe_keys = 0u32;
+        if variant_keys {
+            let keys = layer::FAVOURITE_KEYS.iter().chain(layer::RECENT_KEYS.iter());
+            for (key, name) in keys.zip(vnames.keys.iter()) {
+                let Some(i) = board::MODEL.keys.iter().position(|k| k.id == *key) else { continue };
+                if text[i].is_empty() {
+                    continue;
+                }
+                probe_keys |= 1 << i;
+                if !name.as_str().is_empty() {
+                    text[i] = name.as_str();
+                }
+            }
+        }
         let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
         if stale {
-            let which_key = WhichKey::new(&board::MODEL, theme, &lv.labels.text, Some(lead), title);
+            let which_key = if variant_keys {
+                pad_screen::variant_layer(&board::MODEL, theme, &lv.labels.text, probe_keys, Some(lead), title)
+            } else {
+                WhichKey::new(&board::MODEL, theme, &lv.labels.text, Some(lead), title)
+            };
             if which_key.is_none() {
                 warn!("screen: the layer's labels do not fit");
             }
@@ -1076,7 +1112,7 @@ impl Main {
         match placed.as_ref().and_then(|p| p.which_key.as_ref()) {
             Some(wk) => {
                 let l = &lv.labels;
-                let _ = wk.draw(fb, theme, Some(lead), title, unsaved, &l.text, l.marked, l.dim);
+                let _ = wk.draw(fb, theme, Some(lead), title, unsaved, &text, l.marked, l.dim);
                 if which == Which::Variants && lv.page == Some(Page::Keys(Which::Variants)) && lv.variants.count == 0 {
                     let _ = wk.draw_note(fb, "no variants");
                 }

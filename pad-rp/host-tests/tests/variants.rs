@@ -351,3 +351,42 @@ fn the_players_off_switch_stops_a_variants_macros() {
     assert_eq!(player.update(pin, 0, 2_000_000), (pad_core::Buttons::NONE, pad_core::Dpad::NONE));
     assert_eq!(player.playing(), None);
 }
+
+/// The screen's names (stage D3): read from the variants area for the IDs
+/// that a page needs, the short label from the name when the variant has
+/// no short name. A write of a variant clears the table: the new name
+/// shows. More IDs than the table holds: the ones asked for last stay.
+#[test]
+fn the_screen_learns_the_names() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let mut short = VariantRecord::new();
+    short.name = WireText::new("Ultimate Scorpion").unwrap();
+    short.short = Some(WireText::new("Scorp").unwrap());
+    let mut buf = [0u8; 2048];
+    let n = encode_variant(&short, &mut buf).unwrap();
+    let names: Vec<Vec<u8>> = (0..20).map(|i| variant(&format!("Fighter {i}"))).collect();
+    let mut sections: Vec<(SectionRef, &[u8])> = vec![(SectionRef::Variant(1), &buf[..n])];
+    sections.extend(names.iter().enumerate().map(|(i, b)| (SectionRef::Variant(10 + i as u8), &b[..])));
+    ok(&pad.transaction(t, &mut seq, &sections, false));
+    let mut table = channel::Names::new();
+    block_on(pad.svc.learn_variant_names(&mut pad.flash, &[1, 10, 99], &mut table));
+    assert_eq!(table.get(1), Some(("Ultimate Scorpion", "Scorp")));
+    assert_eq!(table.get(10), Some(("Fighter 0", "Fighte")));
+    assert_eq!(table.get(99), None, "not on the pad");
+    // A new name for variant 10: the table learns it again.
+    let renamed = variant("Kitana");
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Variant(10), &renamed)], false));
+    block_on(pad.svc.learn_variant_names(&mut pad.flash, &[10], &mut table));
+    assert_eq!(table.get(10), Some(("Kitana", "Kitana")));
+    // Twenty IDs, sixteen at a time: the last sixteen asked for are there.
+    let all: Vec<u8> = (10..30).collect();
+    block_on(pad.svc.learn_variant_names(&mut pad.flash, &all[..channel::NAMES], &mut table));
+    let tail = &all[all.len() - channel::NAMES..];
+    block_on(pad.svc.learn_variant_names(&mut pad.flash, tail, &mut table));
+    for id in tail {
+        assert!(table.get(*id).is_some(), "{id}");
+    }
+}

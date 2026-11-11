@@ -117,6 +117,8 @@ mod tests {
             turbo: u32::MAX,
             history: h,
             host: None,
+            name_ms: 0,
+            bar_right: "",
         }
     }
 

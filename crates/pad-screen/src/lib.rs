@@ -76,12 +76,13 @@ pub use keys::KeyState;
 pub use menu::about::{AboutPage, AboutShown, Credit, Credits, Stats, draw_about_page};
 pub use menu::controller::{InfoRow, draw_info_page, draw_test_page};
 pub use menu::{
-    Item, Level, Part, Row, ValueRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list, draw_theme_page,
-    draw_titled_menu_list, draw_value_page, draw_warning_hold_page, value_page_font,
+    Item, Level, Part, Row, ValueRow, VariantRow, draw_hold_page, draw_level_page, draw_list_page, draw_menu_list,
+    draw_theme_page, draw_titled_menu_list, draw_value_page, draw_variant_page, draw_warning_hold_page,
+    value_page_font, variant_layer,
 };
 pub use names::Names;
 pub use screen::{Dash, IconText, KeyLook, Layout, Led, MAX_KEYS, MainScreen, ShapeKind, Title, View, key_mask};
-pub use system::{WhichKey, banner_title, draw_banner, draw_banner_marked, draw_text_page};
+pub use system::{WhichKey, banner_cut, banner_title, draw_banner, draw_banner_marked, draw_text_page};
 pub use themes::{HeldMark, SidebarStyle, Theme};
 pub use zen::{LOGO_BYTES, draw_zen, draw_zen_logo};
 

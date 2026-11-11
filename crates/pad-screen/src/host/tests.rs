@@ -54,6 +54,8 @@ fn view<'a>(h: &'a History, host: Option<HostMark>) -> View<'a> {
         turbo: 0,
         history: h,
         host,
+        name_ms: 0,
+        bar_right: "",
     }
 }
 

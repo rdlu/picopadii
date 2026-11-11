@@ -138,7 +138,13 @@ impl WhichKey {
                 let (cx, cy) = (r.top_left.x + r.size.width as i32 / 2, r.top_left.y + r.size.height as i32 / 2);
                 hline(target, cx - 1, cx + 1, cy, BinaryColor::On)?;
             } else {
-                self.font.draw(target, labels[i], p.pen, BinaryColor::On)?;
+                // Cut to the box and centred in it: a label drawn in a box
+                // placed for another text (the variant layer's probe,
+                // 2026-11-11). A label placed for itself fills its box.
+                let w = p.rect.size.width as i32;
+                let text = crate::host::cut_to(self.font, labels[i], w - 2);
+                let x = p.rect.top_left.x + (w - self.font.width(text)) / 2;
+                self.font.draw(target, text, Point::new(x, p.pen.y), BinaryColor::On)?;
             }
         }
         Ok(())
@@ -318,6 +324,14 @@ pub fn draw_banner_marked<D: Canvas>(
     }
     big.draw(target, value, Point::new(vx + mark_w(big), baseline), BinaryColor::On)?;
     Ok(w <= WIDTH && h <= HEIGHT)
+}
+
+/// The start of `value` that a banner has room for in `theme` (a
+/// variant's name of 20 characters, 2026-11-11): cut on a character's
+/// boundary to the banner's width in the theme's last font.
+pub fn banner_cut<'a>(theme: &Theme, value: &'a str) -> &'a str {
+    let font = fonts(theme).last().unwrap_or(theme.small);
+    crate::host::cut_to(font, value, WIDTH - 6)
 }
 
 /// A page of text: the screen cleared, the lines centred. Returns false

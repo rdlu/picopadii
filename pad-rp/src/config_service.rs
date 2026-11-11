@@ -76,7 +76,7 @@ use crate::handoff::Handoff;
 use crate::layer::{self, Banner, Ctx, Labels, Layer, Message, Open, Outcome, Page};
 use crate::lights::{self, LightsConfig};
 use crate::link::{self, CoreZero, Shared};
-use crate::menu::Menu;
+use crate::menu::{self, Menu, MenuPage};
 use crate::mode::Mode;
 use crate::snapshot::{self, ConfigView, Name, ScreenStyle, Text};
 use crate::stall::{CONFIG, config as at};
@@ -94,7 +94,7 @@ use pad_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
-use static_cell::StaticCell;
+use static_cell::{ConstStaticCell, StaticCell};
 
 const NO_SLOT: u8 = u8::MAX;
 const SAVE: u8 = 1;
@@ -270,6 +270,46 @@ pub struct LayerView {
     pub variants: layer::VariantKeys,
 }
 
+/// The variants' names that the screen shows (2026-11-11, configuration
+/// §7.1.2): "" for a name the service has not read (or no variant). Not
+/// in [`LayerView`]: the service fills them in place in their own static
+/// ([`variant_names`]), so no 500 B copy is on core 1's stack.
+#[derive(Clone, Copy)]
+pub struct VariantNames {
+    /// The active variant's name: the main screen's bar and the pick's
+    /// banner.
+    pub active: Text<{ pad_config::VARIANT_NAME_LEN }>,
+    /// The short labels of the variant layer's keys: the favourites,
+    /// then the recent ones (`layer::FAVOURITE_KEYS`, `RECENT_KEYS`).
+    pub keys: [Text<{ pad_config::VARIANT_SHORT_LEN }>; KEY_NAMES],
+    /// The Variant page's lines, from its first one shown.
+    pub rows: [Text<{ pad_config::VARIANT_NAME_LEN }>; menu::VISIBLE as usize],
+}
+
+/// The variant layer's keys with a name: six favourites, two recent.
+pub const KEY_NAMES: usize = pad_config::MAX_FAVOURITES + 2;
+
+impl VariantNames {
+    pub const NONE: Self =
+        Self { active: Text::EMPTY, keys: [Text::EMPTY; KEY_NAMES], rows: [Text::EMPTY; menu::VISIBLE as usize] };
+}
+
+/// The IDs whose names the screen needs now: the active variant, the
+/// layer's keys, the Variant page's lines from `top` (`None`: the page
+/// is closed).
+fn wanted_names(v: &layer::VariantKeys, top: Option<u8>) -> heapless::Vec<u8, { channel::NAMES }> {
+    let mut ids = heapless::Vec::new();
+    let keys = v.favourites.iter().chain(v.recent.iter()).flatten();
+    let rows = top.map(|t| v.list().iter().skip(usize::from(t)).take(usize::from(menu::VISIBLE)));
+    for &id in v.active.iter().chain(keys).chain(rows.into_iter().flatten()) {
+        if !ids.contains(&id) {
+            // 1 + 8 + 5 IDs at most: they fit.
+            let _ = ids.push(id);
+        }
+    }
+    ids
+}
+
 /// The last first row of the Stats or the Credits page
 /// (`Ctx::about_last`): the screen counts the rows each time it draws
 /// the page; `u8::MAX` before that.
@@ -290,6 +330,14 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     pad_name: Text::EMPTY,
     variants: layer::VariantKeys::NONE,
 }));
+
+static VARIANT_NAMES: Mutex<CriticalSectionRawMutex, RefCell<VariantNames>> =
+    Mutex::new(RefCell::new(VariantNames::NONE));
+
+/// The screen's read of the variants' names, each frame.
+pub fn variant_names() -> VariantNames {
+    VARIANT_NAMES.lock(|n| *n.borrow())
+}
 
 /// The screen's read, each frame.
 pub fn layer_view() -> LayerView {
@@ -375,6 +423,10 @@ struct Channel {
 
 static CHANNEL: StaticCell<Channel> = StaticCell::new();
 
+/// The variants' names (about 1.5 KB): a const value, taken once by
+/// [`run`], with no copy on the stack.
+static NAMES: ConstStaticCell<channel::Names> = ConstStaticCell::new(channel::Names::new());
+
 /// What the lights' theme comes from (M3 part C): a change of one of
 /// these makes a new [`LightsConfig`].
 #[derive(Clone, PartialEq, Eq)]
@@ -404,6 +456,8 @@ struct State {
     layer: Layer,
     banner: Banner,
     svc: &'static mut Service,
+    /// The variants' names that the screen needs (stage D3).
+    names: &'static mut channel::Names,
     /// The channel's reply buffer.
     out: &'static mut [u8; channel::OUT_LEN],
     env: Env,
@@ -701,6 +755,46 @@ impl State {
         LAYER_VIEW.lock(|v| v.set(view));
     }
 
+    /// The Variant page's first line shown, while it shows.
+    fn variant_page_top(&self) -> Option<u8> {
+        match (self.layer.page, self.layer.menu.page) {
+            (Some(Page::Menu), MenuPage::Variants { top, .. }) => Some(top),
+            _ => None,
+        }
+    }
+
+    /// Reads the names that the screen needs now (stage D3).
+    async fn learn_names(&mut self) {
+        let ids = wanted_names(&self.layer.variants, self.variant_page_top());
+        self.svc.learn_variant_names(&mut self.storage, &ids, self.names).await;
+    }
+
+    /// Publishes the names that the screen shows, written in place in
+    /// their static. Not inlined: its frame is not under the task's.
+    #[inline(never)]
+    fn publish_names(&self) {
+        VARIANT_NAMES.lock(|n| self.fill_names(&mut n.borrow_mut()));
+    }
+
+    /// The names of [`VariantNames`] from the service's names.
+    fn fill_names(&self, out: &mut VariantNames) {
+        let v = &self.layer.variants;
+        let name = |id: Option<u8>| id.and_then(|i| self.names.get(i)).map_or("", |n| n.0);
+        let label = |id: Option<u8>| id.and_then(|i| self.names.get(i)).map_or("", |n| n.1);
+        let keys = v.favourites.iter().chain(v.recent.iter());
+        *out = VariantNames::NONE;
+        out.active = Text::new(name(v.active));
+        for (t, id) in out.keys.iter_mut().zip(keys) {
+            *t = Text::new(label(*id));
+        }
+        if let Some(top) = self.variant_page_top() {
+            let rows = v.list().iter().skip(usize::from(top));
+            for (t, id) in out.rows.iter_mut().zip(rows) {
+                *t = Text::new(name(Some(*id)));
+            }
+        }
+    }
+
     /// The channel's requests that wait, one at a time; then what a
     /// request asked for after its reply (a restart).
     async fn serve(&mut self, cfg: &mut Config) {
@@ -871,6 +965,7 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         layer: Layer::new(),
         banner: Banner::NONE,
         svc,
+        names: NAMES.take(),
         out,
         env,
         storage: CoreZero,
@@ -1021,9 +1116,11 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         st.macros(cfg).await;
         st.svc.note_active_variant(cfg);
         st.layer.variants = st.svc.variant_keys(cfg);
+        st.learn_names().await;
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(cfg);
         st.publish_layer(cfg, &ctx);
+        st.publish_names();
         // The game slot's images for the game screen, before the snapshot
         // names the slot: the screen sees both in the same frame.
         screen::game::publish(st.svc.game_active(), st.svc.game_images());

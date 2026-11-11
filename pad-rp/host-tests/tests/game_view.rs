@@ -330,3 +330,27 @@ fn the_rounds_example_files_pass_the_checks() {
     }
     assert_ne!(read("needle-splash.bin"), read("thread-splash.bin"));
 }
+
+/// The bar's two names (2026-11-11, configuration §7.1.2): each one for
+/// its turn, then the other one; a new variant at once; a new profile
+/// first; no variant, the profile's name only.
+#[test]
+fn the_names_take_turns() {
+    // A name's turn: 3 s, or 5 s for a long one.
+    let turn = |n: &str| if n.len() > 10 { 5000 } else { 3000 };
+    let mut t = NameTurns::new();
+    assert_eq!(t.frame(0, "UMK3", "Scorpion", turn), ("UMK3", 0), "the profile first");
+    assert_eq!(t.frame(2999, "UMK3", "Scorpion", turn), ("UMK3", 2999));
+    assert_eq!(t.frame(3000, "UMK3", "Scorpion", turn), ("Scorpion", 0));
+    assert_eq!(t.frame(6000, "UMK3", "Scorpion", turn), ("UMK3", 0));
+    // A new variant: its name at once.
+    assert_eq!(t.frame(7000, "UMK3", "Sub-Zero", turn), ("Sub-Zero", 0));
+    assert_eq!(t.frame(9999, "UMK3", "Sub-Zero", turn), ("Sub-Zero", 2999));
+    // A long name's turn lasts its scroll.
+    assert_eq!(t.frame(10_000, "Ultimate Mortal Kombat 3", "Sub-Zero", turn), ("Ultimate Mortal Kombat 3", 0));
+    assert_eq!(t.frame(14_999, "Ultimate Mortal Kombat 3", "Sub-Zero", turn).0, "Ultimate Mortal Kombat 3");
+    assert_eq!(t.frame(15_000, "Ultimate Mortal Kombat 3", "Sub-Zero", turn), ("Sub-Zero", 0));
+    // No variant: the profile's name stays, its time goes on (a scroll).
+    assert_eq!(t.frame(16_000, "SF6", "", turn), ("SF6", 0));
+    assert_eq!(t.frame(30_000, "SF6", "", turn), ("SF6", 14_000));
+}

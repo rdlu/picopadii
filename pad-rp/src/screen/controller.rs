@@ -22,9 +22,20 @@ pub(super) enum Shown {
 
 impl Shown {
     /// Draws the banner; a host's banner names the product of `host`, cut
-    /// to fit.
-    pub(super) fn draw(self, fb: &mut FrameBuffer, theme: &Theme, host: &HostView, calm: Calm) {
+    /// to fit. A pick's banner names the variant: `variant` is the active
+    /// variant's ID and name (2026-11-11).
+    pub(super) fn draw(
+        self,
+        fb: &mut FrameBuffer,
+        theme: &Theme,
+        host: &HostView,
+        calm: Calm,
+        variant: (Option<u8>, &str),
+    ) {
         match self {
+            Shown::Layer(Message::Variant(Some(id))) if variant.0 == Some(id) && !variant.1.is_empty() => {
+                let _ = pad_screen::draw_banner(fb, theme, "Variant", pad_screen::banner_cut(theme, variant.1));
+            }
             Shown::Layer(m) => {
                 let (title, value) = m.text();
                 // The dim warning before a brightness below 20 % (owner,

@@ -40,6 +40,8 @@ fn main() {
                 turbo: 0,
                 history: &h,
                 host: None,
+                name_ms: 0,
+                bar_right: "",
             };
             let mut fb = FrameBuffer::new();
             let start = Instant::now();

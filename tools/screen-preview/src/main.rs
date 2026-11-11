@@ -12,7 +12,7 @@
 //! for the Fn key's layers (M2 part E), `overview-system.png` (the pad
 //! layer's which-key page on the S16 and the S13, the mode picker),
 //! `overview-system-pages.png` (the message banner, the unsaved-changes
-//! prompt, the user layer "to be defined") and `overview-status.png`
+//! prompt, the variant layer and the Variant page) and `overview-status.png`
 //! (the unsaved icon and the pending-mode mark); for the menu (M2 part
 //! G), `overview-menu.png` (each page with the theme's own bar: the
 //! list, the Theme page, the default mode list, the LEDs page with each
@@ -320,20 +320,16 @@ fn run() -> Result<Vec<PathBuf>, String> {
             ("banner", render(|m| screen::draw_banner(m, &s, &history).unwrap())),
             ("banner-dim", render(|m| screen::draw_banner_dim(m, &s, &history).unwrap())),
             ("prompt", render(|m| screen::draw_prompt(m, theme).unwrap())),
-            (
-                "user",
-                render(|m| {
-                    let page = &screen::FIXED_PAGE[..];
-                    screen::draw_which_key(m, &S16, theme, page, &[], "User layer", Some("to be defined")).unwrap();
-                }),
-            ),
+            ("variants", render(|m| screen::draw_variant_layer(m, &S16, theme).unwrap())),
+            ("variant-page", render(|m| screen::draw_variant_page(m, theme).unwrap())),
         ] {
             let big = save_pair(&out, &format!("{}-layer-{name}", theme.id), &m)?;
             let label = match name {
                 "banner" => format!("{}: after an adjust key", theme.id),
                 "banner-dim" => "Bright- to 15 %: the warning".into(),
                 "prompt" => "switch with unsaved changes".into(),
-                _ => "Fn + Select, the user layer".into(),
+                "variants" => "Fn + Select, the variant layer".into(),
+                _ => "Up: the Variant page".into(),
             };
             pages.push((label, big));
         }

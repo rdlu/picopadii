@@ -69,6 +69,9 @@ mod warning;
 pub use warning::*;
 // The Controller pages (owner, 2026-11-08).
 pub mod controller;
+// The Variant page and the variant layer's labels (2026-11-11).
+mod variants;
+pub use variants::*;
 
 /// ◀ and ▶, 3 × 5.
 pub const LEFT: Mark = mark(3, &["..#", ".##", "###", ".##", "..#"]);

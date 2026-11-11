@@ -152,6 +152,8 @@ fn view_base(history: &History) -> View<'_> {
         turbo: 0,
         history,
         host: None,
+        name_ms: 0,
+        bar_right: "",
     }
 }
 
@@ -292,8 +294,53 @@ pub const PROFILES_PAGE: [(&str, &str); 20] = [
 /// P3 and P9.
 pub const EMPTY_SLOTS: [&str; 12] = ["l1", "b1", "b2", "r2", "l2", "down", "right", "up", "l3", "r3", "up2", "l3b"];
 
-/// The user layer: the fixed keys only, for now.
-pub const FIXED_PAGE: [(&str, &str); 4] = [("a2", "Save"), ("a1", "Exit"), ("s1", "Back"), ("s2", "Menu")];
+/// The variant layer (2026-11-11): four favourites, the two recent
+/// variants, the Variant page's key, the fixed keys. The active one is
+/// marked.
+pub const VARIANT_PAGE: [(&str, &str); 11] = [
+    ("b3", "Scorp"),
+    ("b4", "SubZ"),
+    ("r1", "Kitana"),
+    ("l1", "Liu"),
+    ("r2", "Jax"),
+    ("l2", "Sonya"),
+    ("up", "List"),
+    ("a2", "Save"),
+    ("a1", "Exit"),
+    ("s1", "Back"),
+    ("s2", "Menu"),
+];
+
+/// The variant layer's keys that hold a variant.
+const VARIANT_KEYS: [&str; 8] = ["b1", "b2", "b3", "b4", "r1", "l1", "r2", "l2"];
+
+/// The variant layer: the short names in boxes placed for the longest
+/// name, as pad-rp's screen.rs draws it.
+pub fn draw_variant_layer<D: Canvas>(target: &mut D, model: &'static Model, theme: Theme) -> Result<(), D::Error> {
+    let (l, mask, _) = labels(model, &VARIANT_PAGE, &["b4"], &[]);
+    let probe = labels(model, &VARIANT_KEYS.map(|k| (k, "x")), &[], &[]).0;
+    let probe_keys =
+        probe.iter().enumerate().filter(|(i, t)| !t.is_empty() && !l[*i].is_empty()).fold(0, |m, (i, _)| m | 1 << i);
+    let wk = pad_screen::variant_layer(model, &theme, &l, probe_keys, Some(&USER_BAR), "Variants")
+        .expect("the layer fits (pad-screen's tests)");
+    wk.draw(target, &theme, Some(&USER_BAR), "Variants", false, &l, mask, 0)
+}
+
+/// The Variant page: a cast of 24, the cursor on the active one.
+pub fn draw_variant_page<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
+    let row = |name, favourite, active| pad_screen::VariantRow { name, favourite, active };
+    let rows = [
+        row("Liu Kang", true, false),
+        row("Sub-Zero", true, true),
+        row("Ultimate Scorpion 12", false, false),
+        row("Kitana", true, false),
+        row("Jax", false, false),
+    ];
+    let title = Title::new(Some(&USER_BAR), "Variants", false);
+    let fits = pad_screen::draw_variant_page(target, &theme, title, &rows, 24, 4, 3)?;
+    assert!(fits, "{}: the Variant page does not fit", theme.id);
+    Ok(())
+}
 
 /// Labels by key name on `model`, and the masks of the `marked` and
 /// the `dim` keys.
@@ -336,7 +383,7 @@ pub fn draw_which_key<D: Canvas>(
     // The layer's icon left of the title, as pad-rp's screen.rs picks it.
     let lead: &BarIcon = match title {
         "Profiles" => &PROFILES_BAR,
-        "User layer" => &USER_BAR,
+        "Variants" => &USER_BAR,
         _ => &QUICK_BAR,
     };
     let wk = WhichKey::new(model, &theme, &l, Some(lead), title).expect("the page fits (pad-screen's tests)");
@@ -403,7 +450,7 @@ fn menu_items(theme: Theme, layers: bool, controller: bool) -> Vec<Item<'static>
     if layers {
         items.extend([
             Item { icon: &QUICK, label: "Quick settings", value: "" },
-            Item { icon: &USER, label: "User layer", value: "" },
+            Item { icon: &USER, label: "Variants", value: "" },
         ]);
     }
     // Round 9: everything the quick settings layer has, too.

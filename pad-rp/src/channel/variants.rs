@@ -65,6 +65,87 @@ impl Hashes {
     }
 }
 
+/// The names that the screen shows (stage D3): at most [`NAMES`]
+/// variants, by ID, read from the variants area when a page needs them.
+/// About 1.5 KB. The config service keeps the table in its own static,
+/// not in the [`Service`]: the service's value is partly built on core
+/// 1's stack, and the table there cost 1.5 KB of it. A write or a delete
+/// of any variant clears the table ([`Service::variant_writes`]).
+pub struct Names {
+    entries: [Name; NAMES],
+    /// The last entry that a name took when no entry was free.
+    next: usize,
+    /// The service's count of variant writes when the table learned its
+    /// names.
+    writes: u32,
+}
+
+/// The names that the service keeps: the active variant, the variant
+/// layer's eight keys and the Variant page's five lines fit.
+pub const NAMES: usize = 16;
+
+struct Name {
+    id: Option<u8>,
+    name: heapless::String<{ pad_config::VARIANT_NAME_LEN }>,
+    label: heapless::String<{ pad_config::VARIANT_SHORT_LEN }>,
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Names {
+    pub const fn new() -> Self {
+        const EMPTY: Name = Name { id: None, name: heapless::String::new(), label: heapless::String::new() };
+        Self { entries: [EMPTY; NAMES], next: 0, writes: 0 }
+    }
+
+    /// The name and the short label of the variant `id`, when the table
+    /// has them.
+    pub fn get(&self, id: u8) -> Option<(&str, &str)> {
+        let e = self.entries.iter().find(|e| e.id == Some(id))?;
+        Some((e.name.as_str(), e.label.as_str()))
+    }
+
+    fn forget(&mut self, id: u8) {
+        for e in self.entries.iter_mut().filter(|e| e.id == Some(id)) {
+            e.id = None;
+        }
+    }
+
+    /// Clears the table when a variant changed after it learned its
+    /// names: `writes` is the service's count now.
+    fn sync(&mut self, writes: u32) {
+        if self.writes != writes {
+            for e in self.entries.iter_mut() {
+                e.id = None;
+            }
+            self.writes = writes;
+        }
+    }
+
+    /// Keeps the name and the label of `rec` for `id`: in a free entry,
+    /// else over one that `keep` does not name, else over the next one in
+    /// turn.
+    fn put(&mut self, id: u8, rec: &pad_config::VariantRecord, keep: &[u8]) {
+        self.forget(id);
+        let free = self.entries.iter().position(|e| e.id.is_none_or(|i| !keep.contains(&i)));
+        let at = free.unwrap_or_else(|| {
+            self.next = (self.next + 1) % NAMES;
+            self.next
+        });
+        let Some(e) = self.entries.get_mut(at) else { return };
+        e.id = Some(id);
+        e.name.clear();
+        // Both fit: the record's name and label have these limits.
+        let _ = e.name.push_str(rec.name());
+        e.label.clear();
+        let _ = e.label.push_str(rec.label());
+    }
+}
+
 /// The bytes that the encoder writes, with no buffer.
 struct Count(usize);
 
@@ -144,12 +225,14 @@ impl Service {
             if s.len == 0 {
                 storage.remove_variant(id).await.map_err(Error::with_text)?;
                 self.variant_hashes.set(id, None);
+                self.variant_writes = self.variant_writes.wrapping_add(1);
                 continue;
             }
             let n = self.variant_bytes(s.start as usize..(s.start + s.len) as usize, buf)?;
             let bytes = &buf[..n];
             // A failed save leaves the old bytes or none: learn them again.
             self.variant_hashes.set(id, None);
+            self.variant_writes = self.variant_writes.wrapping_add(1);
             storage.save_variant(id, bytes).await.map_err(Error::with_text)?;
             self.variant_hashes.set(id, Some(crc32(bytes)));
         }
@@ -297,6 +380,31 @@ impl Service {
         v.active = self.active_variant(cfg);
         v.game = self.game.is_some();
         v
+    }
+
+    /// Reads into `names` the names of the variants of `ids` that it
+    /// does not have yet (a flash read each): the screen's pages need
+    /// them. A variant that is not on the pad has no name. A variant
+    /// write since the last call clears `names` first.
+    pub async fn learn_variant_names<S: Storage>(&mut self, storage: &mut S, ids: &[u8], names: &mut Names) {
+        names.sync(self.variant_writes);
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        for &id in ids.iter().take(NAMES) {
+            if names.get(id).is_some() || storage.variant_len(id).is_none_or(|n| n == 0) {
+                continue;
+            }
+            let Ok(Some(n)) = storage.load_variant(id, &mut buf).await else { continue };
+            self.learn_name(id, buf.get(..n).unwrap_or(&[]), ids, names);
+        }
+    }
+
+    /// Decodes a variant's bytes into the service's record and keeps its
+    /// name. Not inlined: the decode stays out of the async frame.
+    #[inline(never)]
+    fn learn_name(&mut self, id: u8, bytes: &[u8], keep: &[u8], names: &mut Names) {
+        if decode_variant_into(bytes, &mut self.variant_record).is_ok() {
+            names.put(id, &self.variant_record, keep);
+        }
     }
 
     /// After each wake: a change of the active variant puts the one

@@ -21,6 +21,33 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **The variants on the OLED** (builder, 2026-11-11, the variants plan,
+  stage D3; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  - **The bar:** the profile's name and the active variant's name take
+    turns after `P3 `. A name that fits stays 3 s. A long name scrolls
+    once (the game screen's scroll), and its turn lasts that scroll. A
+    new variant shows at once; a new profile shows its own name first.
+    With no variant, the profile's name stays. The game screen keeps
+    the profile's name only.
+  - **The bar's right end:** the firmware's USB state is now a field of
+    pad-screen's `View` (`bar_right`). The name stops before it and
+    before the unsaved icon. A name that fits draws as before.
+  - **The Variant page:** the names, five lines, the active one checked,
+    a favourite starred. The font comes from a probe of ten wide
+    letters, never from the names. A longer name is cut. The hint is
+    "Start pick · Y fav".
+  - **The variant layer:** the short names on their keys. The boxes are
+    placed for a probe of six wide letters (or fewer, when the theme
+    has no room), so the layout does not change with the names. A
+    label is cut and centred in its box.
+  - **The pick's banner** shows "Variant" and the name, cut to the
+    banner's width.
+  - **The names:** core 1 reads them from the variants area, only for
+    the IDs that the screen needs now (the active one, the layer's
+    eight keys, the page's five lines). A table of 16 names (about
+    1.5 KB) in its own static. A write or a delete of a variant clears
+    it. In the `Service`, the table cost 1.5 KB of core 1's stack: the
+    service's value is partly built there.
 - **The variant layer** (builder, 2026-11-11, the variants plan, stage
   D2; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
   - **Fn + Select** opens it. It replaces the user layer, which had the

@@ -85,6 +85,7 @@ mod slots;
 mod status;
 mod txn;
 mod variants;
+pub use variants::{NAMES, Names};
 
 // The same paths as before the split. The firmware does not name all
 // of them; the host tests and vpad do.
@@ -397,6 +398,9 @@ pub struct Service {
     /// The CRC-32 of each variant that core 1 knows (2026-11-11,
     /// `variants.rs`).
     variant_hashes: variants::Hashes,
+    /// The count of variant writes and deletes: a change clears the
+    /// screen's names ([`variants::Names`]).
+    variant_writes: u32,
     /// The record that every variant decode writes (about 1.8 KB): in the
     /// service's static, never on core 1's stack (design §10.9.1).
     variant_record: pad_config::VariantRecord,
@@ -507,6 +511,7 @@ impl Service {
             storage_use: None,
             one_boot: None,
             variant_hashes: variants::Hashes::new(),
+            variant_writes: 0,
             variant_record: pad_config::VariantRecord::new(),
             variant_pick: None,
             variant_recent: [None; 2],

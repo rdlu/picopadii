@@ -318,6 +318,8 @@ fn view(h: &History) -> View<'_> {
         turbo: 0b110,
         history: h,
         host: None,
+        name_ms: 0,
+        bar_right: "",
     }
 }
 
@@ -749,5 +751,49 @@ fn a_macro_entry_has_the_dashed_mark() {
                 }
             }
         }
+    }
+}
+
+/// The bar's rows of `fb` (the rule too).
+fn bar_rows(fb: &FrameBuffer, bar_h: i32) -> Vec<bool> {
+    (0..bar_h).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).map(|(x, y)| fb.get(x, y)).collect()
+}
+
+/// A name that fits draws as before the turns (2026-11-11): `P1 Tekken`
+/// and the unsaved icon after it, in every theme and both bars.
+#[test]
+fn a_name_that_fits_draws_as_before() {
+    let h = History::default();
+    for s in screens() {
+        for unsaved in [false, true] {
+            let v = View { unsaved, ..view(&h) };
+            let mut new = FrameBuffer::new();
+            s.draw_bar(&mut new, &v).unwrap();
+            let mut old = FrameBuffer::new();
+            let l = &s.layout;
+            let title = Title::new(None, "P1 Tekken", unsaved);
+            draw_bar_lead(&mut old, &s.theme, (l.bar_h, l.bar_baseline), title).unwrap();
+            assert_eq!(bar_rows(&new, l.bar_h), bar_rows(&old, l.bar_h), "{} {unsaved}", s.theme.id);
+        }
+    }
+}
+
+/// A long name (24 characters) is cut before the right text and
+/// scrolls; its turn lasts one whole scroll. A name that fits stays
+/// 3 s.
+#[test]
+fn a_long_name_scrolls_and_its_turn_lasts_one_scroll() {
+    let h = History::default();
+    let long = "Ultimate Mortal Kombat 3";
+    for s in screens() {
+        let still = s.bar_name_ms(1, "Tekken", true, "USB");
+        assert_eq!(still, NAME_STILL_MS, "{}", s.theme.id);
+        let turn = s.bar_name_ms(1, long, true, "USB");
+        assert!(turn > 2 * crate::game::SCROLL_HOLD_MS, "{}: {turn}", s.theme.id);
+        let v = View { profile_name: long, bar_right: "USB", ..view(&h) };
+        let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
+        s.draw_bar(&mut a, &v).unwrap();
+        s.draw_bar(&mut b, &View { name_ms: turn - crate::game::SCROLL_HOLD_MS, ..v }).unwrap();
+        assert_ne!(bar_rows(&a, s.layout.bar_h), bar_rows(&b, s.layout.bar_h), "{}: it moved", s.theme.id);
     }
 }
