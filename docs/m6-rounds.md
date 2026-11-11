@@ -1883,3 +1883,30 @@ Not yet run.
 | K9 | Pass, as stage 1. Switch Pro on the Switch 1 (B1 + L3): the `0x21` replies in full, 686 `0x30` reports counted. The log is full at 12 s: the Switch sent `21 21` 489 times (each with a new counter, so each in full). The fix is a real `21 21` reply (stage 2). |
 | K10 | Pass. Learn mode (R3 + L3) does not arm and shows `REC next`; the next plug-in records (78 entries) and removes the marker. Finding: while a capture records, `padctl capture get` says `no capture on the pad`; it must say that a capture is recording. |
 | K11 | Pass. The default mode is XInput++ again, saved; the settings are the same as at K1; no crash record. |
+
+**After the round (builder, 2026-11-11):**
+
+- **K10, fixed in `9ca3594`.** `CaptureData` has field 4,
+  `recording`: the entries of this boot's capture while it is not
+  saved yet. `padctl capture get` then says `a capture is recording: N
+  entries; it is not saved yet`.
+- **K5, not found in the code.** A host test runs the owner's keys
+  (Default mode, Switch 2 Pro, Save; Maintenance, Capture, Start; Back,
+  Home) through the menu and the save: nothing stays unsaved. After a
+  save that writes, `Config::saved` makes the RAM globals the copy of
+  the flash, and none of these keys edits the globals after the Save.
+  So the first Save did not write: its press did not reach the save, or
+  the write failed (the banner then says `Save` / `failed`). The mini
+  round below finds which.
+
+### Mini round: the capture state and the menu's Save (build after `9ca3594`)
+
+The default UF2. The gamepadii session must not be on the pad (a
+host's `Apply` also edits the globals). M2 and M3 write the settings:
+the owner's OK.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| M1 | `padctl capture arm`. Unplug, plug into the PC (no key held). Before `REC saved` shows: `padctl capture get`. After it: `padctl capture get` again. `padctl capture clear`. | First: `a capture is recording: N entries; it is not saved yet …`, no `no capture` line. Then the log prints, with no `recording` line. |
+| M2 | Menu: Default mode, Switch 2 Pro, Start. Then Save, and read the banner. At once: `padctl status`. | The banner says `Save` / `done`. `padctl status` shows no `unsaved` flag. If the banner says `failed`, or no banner shows, write it down: that is the K5 cause. |
+| M3 | Menu: Maintenance, Capture, Start. Back, Home. `padctl status`. Then Default mode, XInput++, Save. `padctl capture clear`. | No `unsaved` flag after the arm. The default mode is XInput++ again, saved. |
