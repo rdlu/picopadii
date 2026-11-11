@@ -589,9 +589,13 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
   name. A press selects one.
 - **A key combo** for the next set and the previous set during play.
   (Open question 2.)
-- **The screen:** the set's name shows in the bar for 1.5 s after a
-  change, then the profile's name comes back. A mark in the bar shows
-  that a set is active. (Open question 3.)
+- **The screen** (owner, 2026-11-11): the profile's name and the set's
+  name share the name's place in the bar. They take turns: the
+  profile's name, then the set's name, and again. A long name scrolls
+  as a profile's long name does now (screen §6.8.8: a hold of 1.5 s,
+  1 px each frame, a hold at its end), and the turn changes after the
+  scroll ends. A short name stays about 3 s. After a change of the set,
+  the set's name shows at once.
 - **The active set** stays in RAM. A restart keeps it (the hand-off
   region). A plug-in starts with the profile's default set. (Open
   question 4.)
@@ -649,8 +653,8 @@ flash write during play (gamepadii's select request covers "play as");
    already the shift layer, where macros live too. Proposal: Fn held
    with Left or Right of the D-pad keys, if the owner does not use them
    in the shift layer. The owner chooses the keys.
-3. The screen: the set's name for 1.5 s, or the set's name in place of
-   the profile's name all the time?
+3. Answered: the two names take turns in the name's place (owner,
+   2026-11-11).
 4. Answered (above).
 5. Answered (above).
 6. Answered (above).
