@@ -44,7 +44,8 @@ fn a_keyboard_is_idle() {
 
 /// A Switch Pro device: the handshake starts at once with the string
 /// reads (no listen time since 2026-11-09); the record has the state, the
-/// step and the MAC. After the status reply: `80 02` (no `80 01`).
+/// step and the MAC. Then the pause of a Switch 1 (2026-11-11): the first
+/// report, `00 00`, goes 1524 ms after the serial read.
 #[test]
 fn a_switch_pro_device_starts_the_handshake() {
     let mut s = SwitchHost::new();
@@ -61,13 +62,17 @@ fn a_switch_pro_device_starts_the_handshake() {
     let r = s.reply(13);
     assert_eq!(r.mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
     assert_eq!(r.product.unwrap().as_slice(), b"Pr");
-    let Some(Out::Report(out)) = s.next(16) else { panic!() };
-    assert_eq!(out[..2], [0x80, 0x02]);
-    assert_eq!(s.reply(16).state, Some(SwitchState::Usb));
+    assert_eq!(s.next(16), None, "the pause");
+    let r = s.reply(16);
+    assert_eq!((r.state, r.step), (Some(SwitchState::Usb), Some(0x0000)));
+    assert_eq!(s.next(1523), None);
+    let Some(Out::Report(out)) = s.next(1524) else { panic!() };
+    assert_eq!(out.as_slice(), [0x00, 0x00]);
 }
 
 /// A genuine Pro Controller (2026-11-09): an unprompted status reply at
-/// the attach. Not a placeholder: the handshake runs, with the MAC of it.
+/// the attach. Not a placeholder: the handshake runs, with the MAC of it,
+/// in the order of a Switch 1 (the pause, then `00 00`).
 #[test]
 fn a_status_reply_at_the_attach_starts_no_placeholder() {
     let mut s = SwitchHost::new();
@@ -79,9 +84,9 @@ fn a_status_reply_at_the_attach_starts_no_placeholder() {
         assert_eq!(s.next(4), Some(Out::ReadString(n)));
         s.string_read(n, Some(&[0x02, 0x03]), 4);
     }
-    // The status step is done: `80 02` at once.
-    let Some(Out::Report(out)) = s.next(5) else { panic!() };
-    assert_eq!(out[..2], [0x80, 0x02]);
+    assert_eq!(s.next(5), None);
+    let Some(Out::Report(out)) = s.next(1528) else { panic!() };
+    assert_eq!(out.as_slice(), [0x00, 0x00]);
 }
 
 /// A full report goes into the record: the buttons, the sticks, the IMU.
@@ -185,15 +190,15 @@ fn the_relays_rumble_goes_forward() {
     let mut s = SwitchHost::new();
     s.enumerated(0x057E, 0x2009, 0);
     let buzz = [0x28, 0x88, 0x60, 0x61, 0x28, 0x88, 0x60, 0x61];
-    s.relay_rumble(buzz, 10);
-    s.relay_rumble(buzz, 20);
+    s.relay_rumble(buzz);
+    s.relay_rumble(buzz);
     assert_eq!(s.relay_rumbles(), (buzz, 1), "the same bytes again change nothing");
     let facts = RelayFacts { added: Added::Relay, switch_pro: true, handed: None, sent: (5, 2) };
     let rl = s.relay_record(&facts, 30);
     assert_eq!((rl.active, rl.fresh, rl.relayed, rl.neutral, rl.rumbles), (true, false, 5, 2, 1));
     assert_eq!(rl.rumble, Some(buzz));
     let neutral = pad_proto::host_switch::NEUTRAL_RUMBLE;
-    s.relay_rumble(neutral, 40);
+    s.relay_rumble(neutral);
     assert_eq!(s.relay_record(&facts, 40).rumble, None);
 }
 
@@ -208,4 +213,59 @@ fn the_relay_record_of_a_handed_report() {
     assert_eq!((rl.added, rl.active, rl.fresh, rl.age_ms), (Some(Added::Relay), false, true, Some(50)));
     let rl = s.relay_record(&facts, 1100);
     assert!(!rl.fresh, "100 ms old: not fresh");
+}
+
+/// The relay gets the calibration once both SPI reads came, before the
+/// end of the handshake (2026-11-11: the order of a Switch 1 has 0.6 s
+/// and four steps after them). The replies are a model's: an ack for
+/// each subcommand, erased flash for each SPI read but the two
+/// calibrations.
+#[test]
+fn the_calibration_goes_before_the_end() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    let mut queue: Vec<Vec<u8>> = Vec::new();
+    let mut cal_at = None;
+    for now in (0..4000).step_by(8) {
+        for r in queue.drain(..) {
+            s.input(&r, now);
+        }
+        while let Some(out) = s.next(now) {
+            match out {
+                Out::ReadString(n) => s.string_read(n, Some(&[0x02, 0x03]), now),
+                Out::Report(r) => {
+                    s.sent(true);
+                    let reply = match (r[0], r[1]) {
+                        (0x80, 0x01) => Some(STATUS.to_vec()),
+                        (0x80, 0x02) => Some(vec![0x81, 0x02]),
+                        (0x01, _) if r[10] == 0x10 => {
+                            let mut v = vec![0x21, 0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x09, 0x90, 0x10];
+                            v.extend(&r[11..16]);
+                            let fill = if r[11..13] == [0x20, 0x60] || r[11..13] == [0x3D, 0x60] { 0x40 } else { 0xFF };
+                            v.extend(std::iter::repeat_n(fill, usize::from(r[15])));
+                            Some(v)
+                        }
+                        (0x01, _) => Some(vec![0x21, 0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x09, 0x80, r[10]]),
+                        _ => None,
+                    };
+                    if let Some(v) = reply {
+                        queue.push(r64(&v));
+                    }
+                }
+            }
+        }
+        if cal_at.is_none()
+            && let Some(c) = s.take_cal()
+        {
+            assert_eq!(c.imu, Some([0x40; 24]));
+            assert_eq!(c.sticks, Some([0x40; 18]));
+            cal_at = Some((now, s.reply(now).state, s.reply(now).step));
+        }
+    }
+    let (t, state, step) = cal_at.unwrap();
+    assert_eq!(state, Some(SwitchState::Subcommands));
+    assert_eq!(step, Some(0x0140), "at `40 01`, before the pause");
+    // The capture: the reply of `0x6020` 1829 ms after the serial read.
+    assert!((1820..1900).contains(&t), "{t}");
+    assert_eq!(s.take_cal(), None, "once for each attach");
 }

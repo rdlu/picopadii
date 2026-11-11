@@ -816,15 +816,17 @@ fn the_log_has_the_control_transfers() {
     assert_eq!(r.reply().sends, 0, "a control transfer is not a send");
 }
 
-/// The root port's first read (2026-11-07): 64 bytes asked on address 0;
-/// the 18-byte reply of each device, and a first packet of 8 bytes, give
+/// The root port's first read (2026-11-11, as a Switch 1: 18 bytes asked
+/// on address 0; 64 before, as Linux): the 18-byte reply of each device,
+/// and a first packet of 8 bytes, give
 /// `bMaxPacketSize0`. The bytes of the receivers are the usbmon captures
 /// of the Linux binds (`docs/m6-rounds.md`, 2026-11-07); the keyboard's
 /// are the pad's own keyboard identity (`keyboard-channel.bin`).
 #[test]
 fn the_first_read() {
-    use pad_rp_host_tests::host_record::{FIRST_READ_LEN, first_descriptor};
-    assert_eq!(FIRST_READ_LEN, 64);
+    use pad_rp_host_tests::host_enum::FIRST_READ_LEN;
+    use pad_rp_host_tests::host_record::first_descriptor;
+    assert_eq!(FIRST_READ_LEN, 18);
     let ultimate =
         [0x12, 0x01, 0x00, 0x02, 0xFF, 0xFF, 0xFF, 0x40, 0xC8, 0x2D, 0x06, 0x31, 0x14, 0x01, 0x01, 0x02, 0x03, 0x01];
     let ultimate_switch =

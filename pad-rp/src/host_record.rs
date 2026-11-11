@@ -38,8 +38,7 @@ const ENDPOINT_LEN: usize = 7;
 const DESCRIPTOR_LEN: usize = 9;
 
 /// The fields of a device descriptor that the record keeps (USB 2.0
-/// §9.6.1). The host stack parses the 18 bytes; the host tests make one
-/// from a capture with [`Device::parse`].
+/// §9.6.1), from its 18 bytes ([`Device::parse`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Device {
     pub bcd_usb: u16,
@@ -54,7 +53,6 @@ pub struct Device {
 impl Device {
     /// The fields of a device descriptor's 18 bytes; `None` when the
     /// bytes are not one (a short length or another type).
-    #[allow(dead_code, reason = "the host tests read captures with it; the firmware has the host stack's parse")]
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let d: &[u8; 18] = bytes.get(..18)?.try_into().ok()?;
         if usize::from(d[0]) < 18 || d[1] != 1 {
@@ -71,12 +69,6 @@ impl Device {
         })
     }
 }
-
-/// The `wLength` of the root port's first request (2026-11-07): Linux
-/// asks for 64 bytes of the device descriptor on address 0, and the
-/// 8BitDo USB Adapter 2 enumerates on Linux. A device sends its 18 bytes
-/// (a short packet ends the data stage) or one packet of 8 to 64 bytes.
-pub const FIRST_READ_LEN: usize = 64;
 
 /// `bMaxPacketSize0` of the first read's reply (USB 2.0 §9.6.1: byte 7 of
 /// the device descriptor; 8, 16, 32 or 64), or `None` when the reply is

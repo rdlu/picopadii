@@ -1742,3 +1742,77 @@ is a write.
    genuine Pro Controller's reply is the fix; stage 2, with the genuine
    wired Pro Controller on the host port, can capture it.
 
+
+## The Switch 1 order round (2026-11-11: pass, the Ultimate streams; the Adapter 2 does not)
+
+What it tests: the host port with the enumeration and the handshake of
+a Switch 1 ([M6 plan](m6-plan.md#the-switch-1-order-built-2026-11-11-not-tested-on-the-s16),
+[§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)).
+The key question: do the 8BitDo Ultimate and the USB Adapter 2 stream
+now? With the order of `hid-nintendo` the Ultimate answered and
+dropped about 3 s after the serial read; the Adapter 2 left at
+`SET_CONFIGURATION`, or (linked) did not answer `80 02`.
+
+**Writes need the owner's OK.** O7 changes `added` in RAM only
+(`--no-save`).
+
+**A dongle step (O4 to O6) needs the heads-up** to the
+8bitdo-switch-investigation session before the round (the manager
+sends it).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- The genuine wired Switch Pro Controller and its USB cable; the 8BitDo
+  Pro 3 with its receiver; the 8BitDo Ultimate with its dongle; the
+  8BitDo USB Adapter 2 with a controller to link.
+- Two terminals: one runs `mise run pad:host-watch` for the whole
+  round, the other runs the commands.
+- The attach trace keeps the first 8 steps since the boot. Before each
+  device of O4 to O6, flash the same UF2 again (`mise run pad:flash`),
+  so that the trace of that device is in full.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| O1 | Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same as before the flash. |
+| O2 | **The genuine Pro Controller.** Plug it in. Send nothing. After 5 s: `mise run pad:host` (keep the whole output: the record and the attach trace). | The watch: `attach`, `enumerated 057e:2009`, then `first-report`. Player light 1, then a buzz that a player feels (the right actuator). `padctl host`: `handshake: streaming (automatic on)`, 1 attempt, 0 resends, the MAC, about 60 to 125 reports a second, `stick cal` and `imu cal` set. The trace: `enumerated` with no `failed` line. Write down the time from `enumerated` to `streaming`. |
+| O3 | **5 minutes and the rumble.** Leave the Pro Controller streaming for 5 minutes; move it now and then. `mise run pad:host`. Then `mise run pad:host-rumble 50 50`, then `mise run pad:host-rumble off`. | Still `streaming`; the reports go on; the IMU moves. The rumble count goes up about 15 a second (one each 64 ms) with no rumble set. The controller buzzes and stops. Write down `in_bad_packets`, `in_bad_crc` and `IN dropped`. |
+| O4 | Unplug the Pro Controller. **The Pro 3 receiver** (`2dc8:310b`), the Pro 3 on. Plug it in. After 10 s: `mise run pad:host`. | `enumerated 2dc8:310b`, then a detach and `enumerated 057e:2009` (Switch mode), then `first-report` and `streaming`, 1 attempt, about 83 reports a second. Keep the trace. |
+| O5 | Unplug it. **The Ultimate dongle**, its controller on. Plug it in. Wait 30 s. `mise run pad:host`. | The new result we want: `057e:2009`, then `streaming`, and no detach after 3 s. If it does not stream: the state, the stop, the step, and the time of the detach after `enumerated` (the watch). Keep the trace. |
+| O6 | Unplug it. **The USB Adapter 2.** Link a controller to it (its sync), then plug it in. Wait 30 s. `mise run pad:host`. | The new result we want: no detach at `SET_CONFIGURATION` (the trace has no `failed … SET_CONFIGURATION` line), `enumerated 057e:2009`, then `streaming`. If not: the trace's `failed` lines (the request, the stage, the answer), or the step where the handshake stopped. Keep the trace. |
+| O7 | Plug the genuine Pro Controller in again, `streaming`. `mise run pad:set --no-save added=relay`. On the PC: a gamepad test (`jstest` or Steam) for 1 minute. Then `mise run pad:set --no-save added=off`. | The relay boot: `carry-saved`, `adopted 2009`, `first-report`, the stream goes on (no new handshake). The PC sees the controller's input; a rumble from the PC buzzes it. After `added=off`: the mode before. |
+| O8 | `mise run pad:crash`. Flash the default UF2 if the round ends there. `mise run pad:get`. | No crash record. The settings are the same as at O1. |
+
+### When it fails: what to read
+
+- **No `enumerated` line:** the trace's `failed` lines. A failure at
+  string 0 or at the HID report descriptor does not stop the
+  enumeration (they are optional); a failure there is logged on the
+  defmt log only.
+- **`stopped: no-reply`:** the step's code (`at …` in `padctl host`).
+  `80 02` and `03 30` and `02` are the needed steps.
+- **`stopped: no-stream` at `3000`:** the device answered every step
+  and sent no full report in the last second after `30 01`.
+- **A detach during the handshake:** the time from `enumerated` to the
+  detach (the watch), and the step in `padctl host` before it.
+- **Something new in the order is wrong for a device that streamed
+  before** (the Pro 3): the order of `hid-nintendo` is in the git
+  history (`crates/pad-identity/src/switch_pro/host.rs` before
+  2026-11-11).
+
+### Results (2026-11-11, host-port build `9182545`, then `9182545+` with the second buzz)
+
+| Step | Result |
+|---|---|
+| O1 | Pass. The settings are the same after the flash; no crash record. |
+| O2 | Pass. The genuine Pro Controller: `streaming`, 1 attempt, 5 resends, 63 reports a second, its own stick calibration, firmware 03.49. Finding: no buzz with only the left pulse (`00 01 40 72`); the capture also has a strong right pulse (`81 00 63 ad`) 56 ms after `30 01`. With it added (`9182545+`), the owner: "buzzed now, feels like the switch". |
+| O3 | Part. The rumble report each 64 ms runs (263 in about 17 s). The genuine Pro Controller's link has bad CRCs: 29 in about 20 s, then 31 after the next boot, with 5 to 10 gaps over 50 ms and 5 to 9 resends. The Pro 3 and the Ultimate had no gap over 50 ms. To find: the controller or its cable, or the host. The 5 minutes and the rumble test were not done. |
+| O4 | Pass. The Pro 3 receiver: `057e:2009`, MAC `e4:17:d8:…`, firmware 03.48, 60 reports a second, 0 gaps over 50 ms. Tested in the relay. |
+| O5 | **Pass: the Ultimate streams, for the first time.** `2dc8:3109`, a detach, `057e:2009`; `first-report` 24 ms after the enumeration; `streaming` at 1 attempt, no resend; 57 reports a second, 0 gaps over 50 ms; no detach (before: a detach about 3 s after the serial read). |
+| O6 | **Fail at `80 02`.** The Adapter 2 enumerates as `057e:2009` (no detach at `SET_CONFIGURATION` now) and sends `81 01` (MAC `4b:c5:…`). It answers no string read (each times out after 500 ms) and no `80 02`: `stopped: no-reply, at USB command 80 02`, 3 attempts. The same with the adapter blinking (no controller) and after a sync and a new plug-in. Next: stage 2 of the capture proxy, the Adapter 2 on a real Switch. |
+| O7 | Pass. The relay with the Pro 3 and with the Ultimate: a carried session (`adopted 2009`, no new handshake), the PC's rumble forwarded, the button presses on the OLED (the owner: "working great"). |
+| O8 | Pass. No crash record; the settings are the same as at O1; `added` off (it was set in RAM only). |
+

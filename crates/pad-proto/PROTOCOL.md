@@ -627,7 +627,7 @@ The counts are since the device's attach.
 |---|---|---|---|
 | 0 | `state` | switch-state | Where the Switch host is. |
 | 1 | `stop` | switch-stop, optional | Why the handshake stopped (`stopped` only). |
-| 2 | `step` | `u16`, optional | The step that the handshake is at, or where it stopped: `0x80cc` a USB command, `0x01ii` a subcommand, `0x03nn` the read of string `nn`, `0x8101` the wait for the status reply, `0x3000` the wait for the first full report. Not set: streaming, or no handshake. |
+| 2 | `step` | `u16`, optional | The step that the handshake is at, or where it stopped: `0x03nn` the read of string `nn`, `0x0000` the empty report `00 00`, `0x80cc` a USB command, `0x01ii` a subcommand, `0x1000` the rumble report, `0x3000` the wait for the first full report; `0x8101` the wait for the status reply (not sent since 2026-11-11). Not set: streaming, or no handshake. |
 | 3 | `attempts` | `u8` | The handshakes that started. A stopped one starts again after 1 s, 3 at most. |
 | 4 | `auto` | `bool` | The automatic handshake is on. |
 | 5 | `mac` | `bstr`, optional | The MAC address of the status reply `81 01`, 6 bytes in the order of the reply. |
@@ -789,8 +789,8 @@ An open code. A code is never used again.
 | 0 | `idle` | No Switch Pro device since the attach. |
 | 1 | `off` | A Switch Pro device; the automatic handshake is off. |
 | 2 | `strings` | The reads of strings 1, 2 and 3. |
-| 3 | `status` | The wait for the status reply `81 01`. |
-| 4 | `usb` | The USB commands `80 xx`. |
+| 3 | `status` | The wait for the status reply `81 01`. Not sent since 2026-11-11: the order of a Switch 1 has no such wait. |
+| 4 | `usb` | The pause after the string reads, and the USB commands `80 xx`. |
 | 5 | `subcommands` | The subcommands. |
 | 6 | `wait-stream` | The wait for the first full report. |
 | 7 | `streaming` | Full reports come. |

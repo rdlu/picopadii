@@ -55,10 +55,11 @@ pub enum SwitchState {
     /// The string reads (the 8BitDo receivers wait for the serial read).
     #[n(2)]
     Strings,
-    /// The wait for the status reply `81 01`.
+    /// The wait for the status reply `81 01`. Not sent since 2026-11-11
+    /// (the order of a Switch 1 has no such wait).
     #[n(3)]
     Status,
-    /// The USB commands `80 xx`.
+    /// The pause after the string reads and the USB commands `80 xx`.
     #[n(4)]
     Usb,
     /// The subcommands.
@@ -159,10 +160,12 @@ pub struct HostSwitchReply {
     #[n(1)]
     #[cbor(decode_with = "lenient")]
     pub stop: Option<SwitchStop>,
-    /// The step that the handshake is at, or where it stopped: `80 cc` a
-    /// USB command, `01 ii` a subcommand, `03 nn` the read of string `nn`,
-    /// `81 01` the wait for the status reply, `30 00` the wait for the
-    /// first full report. Not set: streaming, or no handshake.
+    /// The step that the handshake is at, or where it stopped: `03 nn` the
+    /// read of string `nn`, `00 00` the empty report, `80 cc` a USB
+    /// command, `01 ii` a subcommand, `10 00` the rumble report, `30 00`
+    /// the wait for the first full report; `81 01` the wait for the status
+    /// reply (not sent since 2026-11-11). Not set: streaming, or no
+    /// handshake.
     #[n(2)]
     pub step: Option<u16>,
     /// The handshakes that started since the attach (a stopped one starts

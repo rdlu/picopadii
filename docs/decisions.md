@@ -31,6 +31,50 @@ decision. Each line links to the section that has the details.
   Every key at its limit is about 30 KB of 56 KB. Many moves go into
   variants, a proposal
   ([§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+- **The host port talks to a Switch Pro device as a Switch 1** (builder,
+  for the owner's check; the task after the capture round, stage 1).
+  The order of `hid-nintendo` (2026-11-09) streamed with the Pro 3
+  receiver only: the Ultimate answered it and dropped, the Adapter 2
+  left at `SET_CONFIGURATION` or (linked) did not answer `80 02`.
+  The capture gives the order of the real console, so the host copies
+  it:
+  - **The enumeration** is the S16's own code (`pad-rp/src/host_enum.rs`)
+    in place of `embassy-usb-host`'s `enumerate`, for every device: the
+    first read of 18 bytes, the device descriptor 8 then 18 bytes on
+    address 0, `SET_ADDRESS`, the configuration 9 then all, string 0
+    (`wLength` 0x82), `SET_CONFIGURATION`, the configuration again, the
+    HID report descriptor, string 0 (`wLength` 0xFF). The strings 1 to 3
+    (`wLength` 0x40) stay the handshake's first steps. Not copied: the
+    Switch's suspend between its two resets, its 200 ms after the second
+    reset, and its address 3.
+  - **The handshake** is one table of steps with the capture's gaps:
+    the pause of 1.5 s, `00 00` ×2, `80 05`, `00 00`, `80 01`, `80 02`,
+    the subcommands from `03 30` to `40 01` (with the SPI reads that the
+    host does not use, and `01 04` with the owner's Switch's pairing
+    data), a pause of 0.6 s, `48 01`, `21 21`, a rumble report, `30 01`.
+    Each report has the capture's length (2, 49, 10 bytes), rumble bytes
+    and counter. The order of `hid-nintendo` is replaced, not kept as an
+    option: one table is simpler, and the git history keeps the old one.
+  - **Ready** after `30 01`, with a full report in the last second. Then
+    a rumble report each 64 ms (the Switch's rate in the capture),
+    neutral too; a change goes at once.
+  - **`21 21` once, no reply needed.** The Switch repeats it because the
+    S16's device side answers zeros; that is a device side finding for
+    stage 2.
+  - **The two rumble reports of the handshake** are the capture's: a
+    weak pulse of the left actuator after `21 21` (`00 01 40 72`), and
+    56 ms after `30 01` a strong pulse of the right actuator
+    (`81 00 63 ad`). The second is the buzz that a player feels at a
+    connection (the owner: with only the first, no buzz; with both, it
+    "feels like the switch"). The next rumble report ends each one.
+  - **`01 04` has a made-up console address** (`60:6B:FF:00:00:01`),
+    not the owner's Switch's (owner, 2026-11-11: the repository will be
+    public). The round ran with the capture's address; the unit tests
+    run with the made-up one.
+  - No wire format change. The step codes `0x0000` and `0x1000` are new;
+    `0x8101`, `0x8003` and `0x0138` and the state `status` are no longer
+    sent. gamepadii must know the codes.
+
 - **The capture proxy, stage 1: built** (builder, for the owner's
   check; the task of 2026-11-07, "The S16 as a capture proxy"). The S16
   in Switch Pro mode records what a USB host does to its device side,

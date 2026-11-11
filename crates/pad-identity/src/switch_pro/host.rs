@@ -3,39 +3,49 @@
 //! handshake and the stream as a pure state machine, as [`super::SwitchPro`]
 //! is for the device side. It has no USB calls and no clock: the caller
 //! gives the time (ms) to each call, does what [`Host::next`] asks (a
-//! string read on EP0, or a 64-byte OUT report), and gives each input
-//! report to [`Host::input`].
+//! string read on EP0, or an OUT report), and gives each input report to
+//! [`Host::input`].
 //!
 //! # The handshake ([`STEPS`])
 //!
-//! The order of the Linux driver `hid-nintendo` (2026-11-09; a usbmon
-//! capture of its bind of the 8BitDo Pro 3 receiver, and its source:
-//! `joycon_init`, then the player and home lights of `joycon_leds_create`).
-//! The handshake starts at the enumeration: there is no listen time and
-//! no placeholder rule since 2026-11-09 (a genuine Pro Controller sends
-//! an unprompted `81 01` at the attach too, and the rule blocked it).
+//! The order and the times of a Switch 1 (2026-11-11, the capture round,
+//! stage 1: the log of a Switch 1 that connects to a Switch Pro device
+//! side). Before 2026-11-11 the order was the one of the Linux driver
+//! `hid-nintendo`: the 8BitDo Ultimate answered it and never streamed,
+//! and the USB Adapter 2 left at the enumeration or did not answer
+//! `80 02`.
 //!
-//! 1. Read strings 1, 2 and 3. The 8BitDo receivers hold their replies
-//!    until the host reads string 3 (the serial number). `hid-nintendo`
-//!    does not read them; Linux's USB core does, before the bind.
-//! 2. The status reply `81 01 00 03 <MAC>`. The receivers send it after
-//!    the serial read, a genuine Pro Controller at the attach; the USB
-//!    Adapter 2 with a linked controller sends none. A status reply that
-//!    came before this step ends it at once. The host does not send
-//!    `80 01`: `hid-nintendo` does not.
-//! 3. The USB commands `80 02`, `80 03`, `80 02`, `80 04`.
-//! 4. The subcommands: the device info, the stick and the IMU
-//!    calibration, the IMU on, the report mode `0x30`, the vibration on,
-//!    the player light 1 and the home light.
-//! 5. Wait for the first full report `0x30`.
+//! 1. Read strings 1, 2 and 3 (`wLength` 0x40). The Switch reads them
+//!    right after the configuration; the 8BitDo receivers hold their
+//!    replies until the host reads string 3 (the serial number).
+//! 2. A pause of about 1.5 s. Then `00 00` twice, `80 05`, `00 00`,
+//!    `80 01` (the status reply `81 01` gives the MAC), `80 02` (needed).
+//!    No `80 03` and no second `80 02`.
+//! 3. The subcommands, about 16 ms apart: `03 30` (needed), the USB
+//!    command `80 04`, `48 00`, `02` (needed), `08 00`, the SPI reads
+//!    `0x6000` and `0x6050`, `01 04` (the console's pairing data), `03 30`
+//!    again, `04`, the SPI reads `0x6080`, `0x6098`, `0x8010`, `0x603D`
+//!    and `0x6020`, then `40 01`.
+//! 4. A pause of about 0.6 s, then `48 01`, `21 21`, one rumble report
+//!    `0x10`, and `30 01` (player light 1).
+//! 5. The controller is ready at the end of the handshake, when a full
+//!    report `0x30` came in the last [`STREAM_MS`]; else the host waits
+//!    for one ([`Phase::WaitStream`]).
+//!
+//! Each step has the bytes of the capture: the length of the report
+//! (2, 49 or 10 bytes), the rumble bytes 2 to 9 of a subcommand, the
+//! 4-bit counter (it jumps from 0 to 6 after the first `03 30`; the
+//! capture does not show why) and the time from the step before
+//! ([`Step::gap_ms`]). The Switch keeps sending `21 21` because the
+//! S16's own device side answers it with zeros; the host sends it once
+//! and needs no reply.
 //!
 //! Each step waits for its reply with a timeout. A step with no reply is
 //! sent again ([`Step::tries`] at most); then an optional step is skipped
-//! and a needed step stops the handshake. On Linux the Pro 3 receiver did
-//! not answer `03 30` once just after the plug-in (the controller was
-//! still linking), so the subcommands get 3 tries, 200 ms apart. A reply
-//! that no step waits for (a repeated `81 02`) changes nothing: the
-//! handshake never starts the burst again because of it.
+//! and a needed step stops the handshake. A reply that no step waits for
+//! (an unprompted `81 01` at the attach of a genuine Pro Controller, an
+//! `81 02` after `80 04`) changes nothing; a status reply gives the MAC
+//! at any time.
 //!
 //! A stopped handshake starts again after [`BACK_OFF_MS`], at most
 //! [`MAX_ATTEMPTS`] times for one attach. A new attach makes a new
@@ -45,48 +55,66 @@
 //!
 //! Each full report is decoded ([`super::decode::full`]); the sticks get
 //! the controller's SPI stick calibration when it is valid, else
-//! [`DEFAULT_STICK_CAL`]. While streaming, a rumble that is not neutral
-//! goes out as report `0x10` each [`RUMBLE_PERIOD_MS`]; a neutral rumble
-//! goes once, then nothing.
+//! [`DEFAULT_STICK_CAL`]. While streaming, the host sends report `0x10`
+//! with the rumble each [`RUMBLE_PERIOD_MS`] (the Switch sends one each
+//! 64 ms), and at once when the rumble changes.
 
 use super::decode::{self, DEFAULT_STICK_CAL, Full, StickCal};
 use super::{NEUTRAL_RUMBLE, REPORT_LEN, input, output, subcmd, usb_cmd};
 
 /// The string that the 8BitDo receivers wait for: the serial number.
 pub const SERIAL_STRING: u8 = 3;
+/// The `wLength` of the string reads (the capture).
+pub const STRING_LEN: u16 = 0x40;
 /// The wait for a reply to a USB command or a subcommand, for each try.
 pub const REPLY_MS: u32 = 200;
-/// The wait for the unprompted status reply after the serial read (it
-/// came 13 ms after the read on the S16).
-pub const STATUS_MS: u32 = 200;
-/// The wait for the first full report after the last subcommand.
+/// The wait for the first full report after the last step.
 pub const STREAM_MS: u32 = 1000;
-/// The wait after `80 04`: no reply is due (the 8BitDo answers `81 02`).
-pub const NO_TIMEOUT_MS: u32 = 50;
 /// The handshakes of one attach: the first and the restarts.
 pub const MAX_ATTEMPTS: u8 = 3;
 /// The wait before a stopped handshake starts again.
 pub const BACK_OFF_MS: u32 = 1000;
-/// A rumble that is not neutral goes again after this many ms.
-pub const RUMBLE_PERIOD_MS: u32 = 50;
+/// While streaming, a rumble report goes after this many ms (the capture:
+/// the Switch sends one each 64 ms).
+pub const RUMBLE_PERIOD_MS: u32 = 64;
 /// A time between two full reports above this counts as a gap. The Pro 3
 /// receiver sends one each 12 ms (83 a second).
 pub const GAP_MS: u32 = 50;
+/// The length of a USB command report (`80 cc`), as the Switch sends it.
+pub const USB_CMD_LEN: usize = 2;
+/// The length of a subcommand report `0x01`, as the Switch sends it.
+pub const SUBCMD_LEN: usize = 49;
+/// The length of a rumble report `0x10`, as the Switch sends it.
+pub const RUMBLE_LEN: usize = 10;
 
 /// What a step does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     /// Read string descriptor `n` (GET_DESCRIPTOR `0x03nn`, language
-    /// `0x0409`, `wLength` 255).
+    /// `0x0409`, `wLength` [`STRING_LEN`]).
     ReadString(u8),
-    /// Wait for the status reply `81 01`; send nothing.
-    WaitStatus,
-    /// The USB command `80 cmd`.
+    /// The two bytes `00 00` (the Switch sends them before its USB
+    /// commands).
+    Empty,
+    /// The USB command `80 cmd`, two bytes.
     Usb(u8),
-    /// The subcommand `id` with its arguments, in report `0x01`.
-    Subcommand(u8, &'static [u8]),
+    /// A subcommand in report `0x01` of [`SUBCMD_LEN`] bytes.
+    Subcommand(Subcommand),
+    /// Report `0x10` of [`RUMBLE_LEN`] bytes with these rumble bytes.
+    Rumble([u8; 8]),
     /// Wait for the first full report; send nothing.
     WaitStream,
+}
+
+/// A subcommand report as the capture has it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Subcommand {
+    pub id: u8,
+    pub args: &'static [u8],
+    /// Bytes 2 to 9.
+    pub rumble: [u8; 8],
+    /// The counter values that the Switch skips before this report.
+    pub skip: u8,
 }
 
 /// The reply that ends a step.
@@ -100,8 +128,7 @@ pub enum Expect {
     Ack(u8),
     /// A `0x21` reply to an SPI read of this address.
     Spi(u32),
-    /// None due: the step ends at its timeout. An `81 02` ends it early
-    /// (the 8BitDo's reply to `80 04`).
+    /// None due: the step ends when it goes.
     Nothing,
     /// A full report.
     Full,
@@ -118,10 +145,10 @@ pub struct Step {
     pub timeout_ms: u32,
     /// Without its reply the handshake stops; else it goes on.
     pub needed: bool,
-}
-
-const fn step(action: Action, expect: Expect, tries: u8, timeout_ms: u32, needed: bool) -> Step {
-    Step { action, expect, tries, timeout_ms, needed }
+    /// The least time from the first send of the step before (from the
+    /// start of the handshake, for the first step) to the first send of
+    /// this step: the Switch's time in the capture, to the ms.
+    pub gap_ms: u32,
 }
 
 /// The SPI address of the IMU factory calibration (24 bytes).
@@ -129,62 +156,144 @@ pub const SPI_IMU_CAL: u32 = 0x6020;
 /// The SPI address of the left stick's factory calibration; the right
 /// stick's follows at `0x6046`.
 pub const SPI_STICK_CAL: u32 = 0x603D;
-const IMU_CAL_LEN: u8 = 0x18;
-const STICK_CAL_LEN: u8 = 0x19;
 
-/// The home light of `hid-nintendo` at full brightness
-/// (`joycon_set_home_led`, brightness `0xF`): no mini cycles, a base
-/// duration of 1; the start intensity 15, cycles 0 (for ever); then one
-/// mini cycle at 15. The light stays on.
-const HOME_LIGHT_ON: [u8; 5] = [0x01, 0xF0, 0xFF, 0x11, 0x11];
+/// The rumble bytes of the subcommands before `48 01`: zeros (the
+/// capture).
+const ZERO: [u8; 8] = [0; 8];
+/// The rumble bytes of `30 01`: the left actuator neutral, the right
+/// zeros (the capture).
+const LEFT_NEUTRAL: [u8; 8] = [0x00, 0x01, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00];
+/// The rumble report after `21 21`: a short buzz of the left actuator
+/// (the capture: the Switch's buzz at a connection). The next rumble
+/// report, [`RUMBLE_PERIOD_MS`] after the stream starts, ends it.
+pub const CONNECT_BUZZ: [u8; 8] = [0x00, 0x01, 0x40, 0x72, 0x00, 0x00, 0x00, 0x00];
+/// The rumble report after `30 01`: a strong pulse of the right
+/// actuator, 56 ms after `30 01` (the capture: this is the buzz that a
+/// player feels when a Switch takes a controller; the owner, 2026-11-11).
+/// The next periodic rumble report ends it, as the Switch's neutral
+/// report did 55 ms later.
+pub const CONNECT_BUZZ_RIGHT: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x81, 0x00, 0x63, 0xAD];
+/// The arguments of `01 04` (the form of the capture): a console's
+/// Bluetooth address, its class `00 04 3C`, its name "Nintendo Switch",
+/// then `00 00 00 00 00 68`. The address is made up: `60:6B:FF:00:00:01`
+/// (Nintendo's prefix), low byte first. It is not a real console's
+/// address (owner, 2026-11-11: no console's address in the repository).
+const PAIRING_ARGS: [u8; 31] = [
+    0x04, 0x01, 0x00, 0x00, 0xFF, 0x6B, 0x60, 0x00, 0x04, 0x3C, 0x4E, 0x69, 0x6E, 0x74, 0x65, 0x6E, 0x64, 0x6F, 0x20,
+    0x53, 0x77, 0x69, 0x74, 0x63, 0x68, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68,
+];
 
-/// The handshake, in order (module comment).
-pub const STEPS: [Step; 17] = [
-    step(Action::ReadString(1), Expect::String, 1, REPLY_MS, false),
-    step(Action::ReadString(2), Expect::String, 1, REPLY_MS, false),
-    step(Action::ReadString(SERIAL_STRING), Expect::String, 2, REPLY_MS, false),
-    step(Action::WaitStatus, Expect::Usb(usb_cmd::STATUS), 1, STATUS_MS, false),
-    step(Action::Usb(usb_cmd::HANDSHAKE), Expect::Usb(usb_cmd::HANDSHAKE), 3, REPLY_MS, true),
-    // The Adapter 2 is reported not to answer `80 03` on Linux.
-    step(Action::Usb(usb_cmd::BAUD_3M), Expect::Usb(usb_cmd::BAUD_3M), 1, REPLY_MS, false),
-    step(Action::Usb(usb_cmd::HANDSHAKE), Expect::Usb(usb_cmd::HANDSHAKE), 3, REPLY_MS, true),
-    step(Action::Usb(usb_cmd::NO_TIMEOUT), Expect::Nothing, 1, NO_TIMEOUT_MS, false),
-    step(Action::Subcommand(subcmd::DEVICE_INFO, &[]), Expect::Ack(subcmd::DEVICE_INFO), 3, REPLY_MS, true),
-    // One read for both sticks (`hid-nintendo` reads 9 bytes at `0x603D`
-    // and 9 at `0x6046`, after a check of the user calibration).
-    step(
-        Action::Subcommand(subcmd::SPI_READ, &[0x3D, 0x60, 0x00, 0x00, STICK_CAL_LEN]),
-        Expect::Spi(SPI_STICK_CAL),
-        3,
-        REPLY_MS,
-        false,
-    ),
-    step(
-        Action::Subcommand(subcmd::SPI_READ, &[0x20, 0x60, 0x00, 0x00, IMU_CAL_LEN]),
-        Expect::Spi(SPI_IMU_CAL),
-        3,
-        REPLY_MS,
-        false,
-    ),
-    step(Action::Subcommand(subcmd::IMU, &[0x01]), Expect::Ack(subcmd::IMU), 3, REPLY_MS, false),
-    step(Action::Subcommand(subcmd::REPORT_MODE, &[input::FULL]), Expect::Ack(subcmd::REPORT_MODE), 3, REPLY_MS, true),
-    step(Action::Subcommand(subcmd::VIBRATION, &[0x01]), Expect::Ack(subcmd::VIBRATION), 3, REPLY_MS, false),
-    step(Action::Subcommand(subcmd::PLAYER_LIGHTS, &[0x01]), Expect::Ack(subcmd::PLAYER_LIGHTS), 3, REPLY_MS, false),
-    step(Action::Subcommand(subcmd::HOME_LIGHT, &HOME_LIGHT_ON), Expect::Ack(subcmd::HOME_LIGHT), 1, REPLY_MS, false),
-    step(Action::WaitStream, Expect::Full, 1, STREAM_MS, true),
+/// A string read, at once after the step before.
+const fn string(n: u8, tries: u8) -> Step {
+    Step {
+        action: Action::ReadString(n),
+        expect: Expect::String,
+        tries,
+        timeout_ms: REPLY_MS,
+        needed: false,
+        gap_ms: 0,
+    }
+}
+
+/// A report with no reply due.
+const fn no_reply(action: Action, gap_ms: u32) -> Step {
+    Step { action, expect: Expect::Nothing, tries: 1, timeout_ms: 0, needed: false, gap_ms }
+}
+
+/// A USB command and its reply `81 cmd`.
+const fn usb(cmd: u8, needed: bool, gap_ms: u32) -> Step {
+    Step { action: Action::Usb(cmd), expect: Expect::Usb(cmd), tries: 3, timeout_ms: REPLY_MS, needed, gap_ms }
+}
+
+/// A subcommand and its ack, 3 tries.
+const fn sub(id: u8, args: &'static [u8], rumble: [u8; 8], needed: bool, gap_ms: u32) -> Step {
+    let action = Action::Subcommand(Subcommand { id, args, rumble, skip: 0 });
+    Step { action, expect: Expect::Ack(id), tries: 3, timeout_ms: REPLY_MS, needed, gap_ms }
+}
+
+/// An SPI read (`args`: the address, little-endian, and the length) and
+/// its reply, 3 tries.
+const fn spi(args: &'static [u8; 5], gap_ms: u32) -> Step {
+    let addr = u32::from_le_bytes([args[0], args[1], args[2], args[3]]);
+    let action = Action::Subcommand(Subcommand { id: subcmd::SPI_READ, args, rumble: ZERO, skip: 0 });
+    Step { action, expect: Expect::Spi(addr), tries: 3, timeout_ms: REPLY_MS, needed: false, gap_ms }
+}
+
+/// The handshake of a Switch 1, in order (module comment). The gaps are
+/// the capture's times from one send to the next, to the ms.
+pub const STEPS: [Step; 31] = [
+    string(1, 1),
+    string(2, 1),
+    string(SERIAL_STRING, 2),
+    // The pause after the string reads: 1524 ms in the capture.
+    no_reply(Action::Empty, 1524),
+    no_reply(Action::Empty, 8),
+    no_reply(Action::Usb(usb_cmd::TIMEOUT), 9),
+    no_reply(Action::Empty, 8),
+    usb(usb_cmd::STATUS, false, 8),
+    usb(usb_cmd::HANDSHAKE, true, 31),
+    sub(subcmd::REPORT_MODE, &[input::FULL], ZERO, true, 16),
+    no_reply(Action::Usb(usb_cmd::NO_TIMEOUT), 16),
+    // The counter jumps here: `03 30` has 0, `48 00` has 6.
+    Step {
+        action: Action::Subcommand(Subcommand { id: subcmd::VIBRATION, args: &[0x00], rumble: ZERO, skip: 5 }),
+        expect: Expect::Ack(subcmd::VIBRATION),
+        tries: 3,
+        timeout_ms: REPLY_MS,
+        needed: false,
+        gap_ms: 24,
+    },
+    sub(subcmd::DEVICE_INFO, &[], ZERO, true, 8),
+    sub(subcmd::LOW_POWER, &[0x00], ZERO, false, 16),
+    // The serial number (16 bytes), then the colours (13 bytes).
+    spi(&[0x00, 0x60, 0x00, 0x00, 0x10], 16),
+    spi(&[0x50, 0x60, 0x00, 0x00, 0x0D], 16),
+    sub(subcmd::PAIRING, &PAIRING_ARGS, ZERO, false, 17),
+    sub(subcmd::REPORT_MODE, &[input::FULL], ZERO, false, 15),
+    sub(subcmd::TRIGGER_TIME, &[], ZERO, false, 16),
+    // The stick parameters (both sticks), the user stick calibration, the
+    // factory stick calibration (both sticks), the IMU factory
+    // calibration.
+    spi(&[0x80, 0x60, 0x00, 0x00, 0x18], 16),
+    spi(&[0x98, 0x60, 0x00, 0x00, 0x12], 16),
+    spi(&[0x10, 0x80, 0x00, 0x00, 0x18], 16),
+    spi(&[0x3D, 0x60, 0x00, 0x00, 0x19], 15),
+    spi(&[0x20, 0x60, 0x00, 0x00, 0x18], 16),
+    sub(subcmd::IMU, &[0x01], ZERO, false, 24),
+    // The pause, while the controller streams: 585 ms in the capture.
+    sub(subcmd::VIBRATION, &[0x01], NEUTRAL_RUMBLE, false, 585),
+    // One try, and its reply is not needed (module comment).
+    Step {
+        action: Action::Subcommand(Subcommand {
+            id: subcmd::MCU_CONFIG,
+            args: &[0x21],
+            rumble: NEUTRAL_RUMBLE,
+            skip: 0,
+        }),
+        expect: Expect::Ack(subcmd::MCU_CONFIG),
+        tries: 1,
+        timeout_ms: REPLY_MS,
+        needed: false,
+        gap_ms: 15,
+    },
+    no_reply(Action::Rumble(CONNECT_BUZZ), 8),
+    sub(subcmd::PLAYER_LIGHTS, &[0x01], LEFT_NEUTRAL, false, 8),
+    no_reply(Action::Rumble(CONNECT_BUZZ_RIGHT), 56),
+    Step { action: Action::WaitStream, expect: Expect::Full, tries: 1, timeout_ms: STREAM_MS, needed: true, gap_ms: 0 },
 ];
 
 impl Step {
-    /// The step as two bytes, for the record: `80 cc` a USB command,
-    /// `01 ii` a subcommand, `03 nn` the read of string `nn`, `81 01` the
-    /// wait for the status reply, `30 00` the wait for the first full
-    /// report.
+    /// The step as two bytes, for the record: `03 nn` the read of string
+    /// `nn`, `00 00` the empty report, `80 cc` a USB command, `01 ii` a
+    /// subcommand, `10 00` the rumble report, `30 00` the wait for the
+    /// first full report.
     pub const fn code(&self) -> u16 {
         let (hi, lo) = match self.action {
             Action::ReadString(n) => (0x03, n),
-            Action::WaitStatus => (input::USB_REPLY, usb_cmd::STATUS),
+            Action::Empty => (0x00, 0x00),
             Action::Usb(c) => (output::USB_CMD, c),
-            Action::Subcommand(id, _) => (output::RUMBLE_AND_SUBCMD, id),
+            Action::Subcommand(s) => (output::RUMBLE_AND_SUBCMD, s.id),
+            Action::Rumble(_) => (output::RUMBLE, 0),
             Action::WaitStream => (input::FULL, 0),
         };
         u16::from_be_bytes([hi, lo])
@@ -196,11 +305,9 @@ impl Step {
 pub enum Phase {
     /// The string reads.
     Strings,
-    /// The wait for the status reply.
-    Status,
-    /// The USB commands.
+    /// The pause and the USB commands.
     Usb,
-    /// The subcommands.
+    /// The subcommands and the rumble report.
     Subcommands,
     /// The wait for the first full report.
     WaitStream,
@@ -216,10 +323,36 @@ pub enum Stop {
     /// A needed step got no reply after its tries ([`Host::step`] has it).
     NoReply,
     /// The handshake ended, but no full report came in [`STREAM_MS`]
-    /// (the 8BitDo Ultimate receiver: its replies come, its stream never).
+    /// (the 8BitDo Ultimate receiver with the order of `hid-nintendo`: its
+    /// replies came, its stream never).
     NoStream,
     /// The device went away.
     Detached,
+}
+
+/// An OUT report: its bytes, as long as the Switch sends it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Report {
+    bytes: [u8; REPORT_LEN],
+    len: usize,
+}
+
+impl Report {
+    const fn new(len: usize) -> Self {
+        Self { bytes: [0; REPORT_LEN], len }
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        self.bytes.get(..self.len).unwrap_or(&self.bytes)
+    }
+}
+
+impl core::ops::Deref for Report {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
 }
 
 /// What the caller does now for the host.
@@ -228,9 +361,9 @@ pub enum Out {
     /// Read string descriptor `n` on EP0, then call
     /// [`Host::string_read`].
     ReadString(u8),
-    /// Send these 64 bytes on the interrupt OUT endpoint, then call
+    /// Send this report on the interrupt OUT endpoint, then call
     /// [`Host::sent`].
-    Report([u8; REPORT_LEN]),
+    Report(Report),
 }
 
 /// The counts of the stream and the sends.
@@ -285,6 +418,9 @@ pub struct Host {
     deadline: u32,
     /// The sends of the current step so far.
     sent: u8,
+    /// The first send of the last step that went (the start of the
+    /// handshake before the first): the gaps count from it.
+    last_send: u32,
     /// The 4-bit counter of reports `0x01` and `0x10`.
     counter: u8,
     /// When the handshake stopped (for the back-off).
@@ -296,12 +432,11 @@ pub struct Host {
     window_start: u32,
     window_count: u16,
     rumble: [u8; 8],
-    /// A rumble report is due at this time; `None`: none due.
-    rumble_due: Option<u32>,
-    /// A status reply `81 01` came since [`Host::new`] (2026-11-09: a
-    /// genuine Pro Controller sends it at the attach, before the string
-    /// reads).
-    status_seen: bool,
+    /// The rumble changed (or a carried session starts): a rumble report
+    /// goes at once while streaming.
+    rumble_now: bool,
+    /// The next periodic rumble report while streaming.
+    rumble_next: u32,
 }
 
 /// Wrapping "`a` is at or after `b`" on a ms clock.
@@ -318,6 +453,7 @@ impl Host {
             waiting: false,
             deadline: now,
             sent: 0,
+            last_send: now,
             counter: 0,
             stopped_at: now,
             learned: Learned::default(),
@@ -327,10 +463,10 @@ impl Host {
             window_start: now,
             window_count: 0,
             rumble: NEUTRAL_RUMBLE,
-            rumble_due: None,
-            status_seen: false,
+            rumble_now: false,
+            rumble_next: now,
         };
-        h.restart();
+        h.restart(now);
         h
     }
 
@@ -341,9 +477,8 @@ impl Host {
     /// goes on from `counter`. It waits for the first full report as the
     /// last step of a handshake ([`Phase::WaitStream`]): with none in
     /// [`STREAM_MS`] it stops, and the handshake starts again after
-    /// [`BACK_OFF_MS`], on the same USB session. A neutral rumble goes
-    /// once when the stream comes: it stops a rumble that ran at the
-    /// restart.
+    /// [`BACK_OFF_MS`], on the same USB session. A rumble report goes
+    /// when the stream comes: it stops a rumble that ran at the restart.
     pub fn resume(now: u32, learned: Learned, counter: u8) -> Self {
         let mut h = Self::new(now);
         h.learned = learned;
@@ -354,7 +489,7 @@ impl Host {
         h.sent = 1;
         h.waiting = true;
         h.deadline = now.wrapping_add(STREAM_MS);
-        h.rumble_due = Some(now);
+        h.rumble_now = true;
         h
     }
 
@@ -363,11 +498,12 @@ impl Host {
         self.counter
     }
 
-    fn restart(&mut self) {
+    fn restart(&mut self, now: u32) {
         self.counts.attempts = self.counts.attempts.saturating_add(1);
         self.at = 0;
         self.waiting = false;
         self.sent = 0;
+        self.last_send = now;
         self.phase = phase_of(&STEPS[0]);
     }
 
@@ -380,12 +516,9 @@ impl Host {
     pub fn step(&self) -> Option<&'static Step> {
         match self.phase {
             Phase::Streaming => None,
-            Phase::Strings
-            | Phase::Status
-            | Phase::Usb
-            | Phase::Subcommands
-            | Phase::WaitStream
-            | Phase::Stopped(_) => STEPS.get(self.at),
+            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream | Phase::Stopped(_) => {
+                STEPS.get(self.at)
+            }
         }
     }
 
@@ -433,15 +566,15 @@ impl Host {
         self.rumble
     }
 
-    /// Sets the rumble (8 bytes, as in report `0x10`). While streaming, it
-    /// goes at once and then each [`RUMBLE_PERIOD_MS`] while it is not
-    /// neutral; a neutral one goes once.
-    pub fn set_rumble(&mut self, bytes: [u8; 8], now: u32) {
-        if bytes == self.rumble && bytes == NEUTRAL_RUMBLE {
+    /// Sets the rumble (8 bytes, as in report `0x10`). While streaming, a
+    /// change goes at once; each [`RUMBLE_PERIOD_MS`] the rumble goes
+    /// again.
+    pub fn set_rumble(&mut self, bytes: [u8; 8]) {
+        if bytes == self.rumble {
             return;
         }
         self.rumble = bytes;
-        self.rumble_due = Some(now);
+        self.rumble_now = true;
     }
 
     /// The device went away: a handshake that runs stops, and the stream
@@ -449,13 +582,18 @@ impl Host {
     pub fn detach(&mut self) {
         self.phase = Phase::Stopped(Stop::Detached);
         self.waiting = false;
-        self.rumble_due = None;
+        self.rumble_now = false;
     }
 
     fn stop(&mut self, why: Stop, now: u32) {
         self.phase = Phase::Stopped(why);
         self.waiting = false;
         self.stopped_at = now;
+    }
+
+    /// A full report came in the last [`STREAM_MS`].
+    fn fresh(&self, now: u32) -> bool {
+        self.last_ms.is_some_and(|t| now.wrapping_sub(t) <= STREAM_MS)
     }
 
     /// Goes to the next step, or to the stream after the last.
@@ -466,8 +604,8 @@ impl Host {
         match STEPS.get(self.at) {
             Some(s) => {
                 self.phase = phase_of(s);
-                // A full report before the wait for it: streaming already.
-                if s.expect == Expect::Full && self.last_ms.is_some() {
+                // The controller streams already (since `03 30`).
+                if s.expect == Expect::Full && self.fresh(now) {
                     self.stream(now);
                 }
             }
@@ -478,14 +616,15 @@ impl Host {
     fn stream(&mut self, now: u32) {
         self.phase = Phase::Streaming;
         self.waiting = false;
+        self.rumble_next = now.wrapping_add(RUMBLE_PERIOD_MS);
         if self.rumble != NEUTRAL_RUMBLE {
-            self.rumble_due = Some(now);
+            self.rumble_now = true;
         }
     }
 
-    /// What the caller does now; `None`: nothing (a reply is due, or the
-    /// back-off runs). The caller calls it after each poll of the input
-    /// endpoint, and again after each [`Out`] it did.
+    /// What the caller does now; `None`: nothing (a reply or a gap is
+    /// due, or the back-off runs). The caller calls it after each poll of
+    /// the input endpoint, and again after each [`Out`] it did.
     pub fn next(&mut self, now: u32) -> Option<Out> {
         match self.phase {
             Phase::Stopped(Stop::Detached) => return None,
@@ -493,34 +632,24 @@ impl Host {
                 if self.counts.attempts >= MAX_ATTEMPTS || !reached(now, self.stopped_at.wrapping_add(BACK_OFF_MS)) {
                     return None;
                 }
-                self.restart();
+                self.restart(now);
             }
             Phase::Streaming => return self.next_rumble(now),
-            Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
+            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
         }
-        // The handshake: the steps that end without a reply go at once.
+        // The steps whose try ended with no reply go on at once.
         for _ in 0..=STEPS.len() {
             match self.phase {
                 Phase::Streaming => return self.next_rumble(now),
                 Phase::Stopped(_) => return None,
-                Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
+                Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
             }
-            let s = STEPS.get(self.at)?;
-            // The status reply came before its step (a genuine Pro
-            // Controller sends it at the attach): the step is done.
-            if s.action == Action::WaitStatus && self.status_seen {
-                self.advance(now);
-                continue;
-            }
+            let s = *STEPS.get(self.at)?;
             if self.waiting {
                 if !reached(now, self.deadline) {
                     return None;
                 }
                 self.waiting = false;
-                if s.expect == Expect::Nothing {
-                    self.advance(now);
-                    continue;
-                }
                 if self.sent >= s.tries {
                     if s.needed {
                         let why = if s.expect == Expect::Full { Stop::NoStream } else { Stop::NoReply };
@@ -531,50 +660,72 @@ impl Host {
                     continue;
                 }
                 self.counts.resends = self.counts.resends.saturating_add(1);
+            } else if self.sent == 0 {
+                // The first send waits for the step's gap.
+                if !reached(now, self.last_send.wrapping_add(s.gap_ms)) {
+                    return None;
+                }
+                self.last_send = now;
             }
             self.sent = self.sent.saturating_add(1);
             self.waiting = true;
             self.deadline = now.wrapping_add(s.timeout_ms);
-            return match s.action {
-                Action::ReadString(n) => Some(Out::ReadString(n)),
-                Action::WaitStatus | Action::WaitStream => None,
-                Action::Usb(cmd) => {
-                    let mut r = [0u8; REPORT_LEN];
-                    r[0] = output::USB_CMD;
-                    r[1] = cmd;
-                    Some(Out::Report(r))
-                }
-                Action::Subcommand(id, args) => {
-                    let mut r = self.numbered(output::RUMBLE_AND_SUBCMD, NEUTRAL_RUMBLE);
-                    r[10] = id;
-                    for (o, a) in r[11..].iter_mut().zip(args) {
-                        *o = *a;
-                    }
-                    Some(Out::Report(r))
-                }
-            };
+            let out = self.out(&s);
+            if s.expect == Expect::Nothing {
+                self.advance(now);
+            }
+            return out;
         }
         None
     }
 
-    /// A report with `id`, the next counter value and the rumble bytes.
-    fn numbered(&mut self, id: u8, rumble: [u8; 8]) -> [u8; REPORT_LEN] {
-        let mut r = [0u8; REPORT_LEN];
-        r[0] = id;
-        r[1] = self.counter;
+    /// What step `s` sends now.
+    fn out(&mut self, s: &Step) -> Option<Out> {
+        let report = match s.action {
+            Action::ReadString(n) => return Some(Out::ReadString(n)),
+            Action::WaitStream => return None,
+            Action::Empty => Report::new(USB_CMD_LEN),
+            Action::Usb(cmd) => {
+                let mut r = Report::new(USB_CMD_LEN);
+                r.bytes[0] = output::USB_CMD;
+                r.bytes[1] = cmd;
+                r
+            }
+            Action::Subcommand(c) => {
+                if self.sent == 1 {
+                    self.counter = (self.counter + c.skip) & 0x0F;
+                }
+                let mut r = self.numbered(output::RUMBLE_AND_SUBCMD, c.rumble, SUBCMD_LEN);
+                r.bytes[10] = c.id;
+                for (o, a) in r.bytes[11..].iter_mut().zip(c.args) {
+                    *o = *a;
+                }
+                r
+            }
+            Action::Rumble(bytes) => self.numbered(output::RUMBLE, bytes, RUMBLE_LEN),
+        };
+        Some(Out::Report(report))
+    }
+
+    /// A report of `len` bytes with `id`, the next counter value and the
+    /// rumble bytes.
+    fn numbered(&mut self, id: u8, rumble: [u8; 8], len: usize) -> Report {
+        let mut r = Report::new(len);
+        r.bytes[0] = id;
+        r.bytes[1] = self.counter;
         self.counter = (self.counter + 1) & 0x0F;
-        r[2..10].copy_from_slice(&rumble);
+        r.bytes[2..10].copy_from_slice(&rumble);
         r
     }
 
     fn next_rumble(&mut self, now: u32) -> Option<Out> {
-        let due = self.rumble_due?;
-        if !reached(now, due) {
+        if !self.rumble_now && !reached(now, self.rumble_next) {
             return None;
         }
-        self.rumble_due = (self.rumble != NEUTRAL_RUMBLE).then(|| now.wrapping_add(RUMBLE_PERIOD_MS));
+        self.rumble_now = false;
+        self.rumble_next = now.wrapping_add(RUMBLE_PERIOD_MS);
         self.counts.rumbles = self.counts.rumbles.saturating_add(1);
-        Some(Out::Report(self.numbered(output::RUMBLE, self.rumble)))
+        Some(Out::Report(self.numbered(output::RUMBLE, self.rumble, RUMBLE_LEN)))
     }
 
     /// The string read of [`Out::ReadString`] ended: its descriptor's
@@ -605,7 +756,8 @@ impl Host {
 
     /// The OUT report of [`Out::Report`] went (`true`) or the device did
     /// not take it. A report that did not go waits for its timeout, then
-    /// goes again as any try.
+    /// goes again as any try (a report with no reply due does not go
+    /// again).
     pub fn sent(&mut self, ok: bool) {
         if !ok {
             self.counts.send_failures = self.counts.send_failures.saturating_add(1);
@@ -624,25 +776,23 @@ impl Host {
             return;
         }
         let Some(s) = STEPS.get(self.at) else { return };
-        // A status reply at any time in the handshake gives the MAC, and
-        // counts as the status step's reply (also before that step).
+        // A status reply at any time in the handshake gives the MAC (a
+        // genuine Pro Controller sends one at the attach).
         if let Some(mac) = decode::status_mac(report) {
             self.learned.mac = Some(mac);
-            self.status_seen = true;
         }
         let done = match s.expect {
             Expect::Usb(cmd) => decode::usb_reply(report) == Some(cmd),
-            Expect::Nothing => decode::usb_reply(report) == Some(usb_cmd::HANDSHAKE),
             Expect::Ack(id) => decode::subcmd_reply(report).is_some_and(|r| r.id == id && r.ack & 0x80 != 0),
             Expect::Spi(addr) => decode::subcmd_reply(report)
                 .filter(|r| r.id == subcmd::SPI_READ)
                 .and_then(|r| decode::spi_data(r.data))
                 .is_some_and(|d| d.addr == addr),
-            Expect::String | Expect::Full => false,
+            Expect::String | Expect::Nothing | Expect::Full => false,
         };
         // A reply that came before its request went does not count: only
         // a step that waits ends.
-        if !done || (!self.waiting && s.action != Action::WaitStatus) {
+        if !done || !self.waiting {
             return;
         }
         if let Some(r) = decode::subcmd_reply(report) {
@@ -694,15 +844,10 @@ impl Host {
         self.last_ms = Some(now);
         match self.phase {
             Phase::WaitStream => self.stream(now),
-            // A stopped handshake whose device streams after all (the
-            // `03 30` reply lost): it streams.
+            // A stopped handshake whose device streams after all (a lost
+            // reply): it streams.
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => self.stream(now),
-            Phase::Stopped(Stop::Detached)
-            | Phase::Streaming
-            | Phase::Strings
-            | Phase::Status
-            | Phase::Usb
-            | Phase::Subcommands => {}
+            Phase::Stopped(Stop::Detached) | Phase::Streaming | Phase::Strings | Phase::Usb | Phase::Subcommands => {}
         }
     }
 }
@@ -719,9 +864,8 @@ fn stick_cal_of(raw: &[u8; 18]) -> Option<[StickCal; 2]> {
 const fn phase_of(s: &Step) -> Phase {
     match s.action {
         Action::ReadString(_) => Phase::Strings,
-        Action::WaitStatus => Phase::Status,
-        Action::Usb(_) => Phase::Usb,
-        Action::Subcommand(..) => Phase::Subcommands,
+        Action::Empty | Action::Usb(_) => Phase::Usb,
+        Action::Subcommand(_) | Action::Rumble(_) => Phase::Subcommands,
         Action::WaitStream => Phase::WaitStream,
     }
 }

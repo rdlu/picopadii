@@ -1,8 +1,14 @@
 //! The Switch Pro host (M6 part 3, 2026-11-07): the decoder and the
-//! handshake against the bytes of the 8BitDo receivers.
+//! handshake against the bytes of a Switch 1 and of the 8BitDo receivers.
 //!
 //! The sources of the golden bytes:
 //!
+//! - **The capture round, stage 1** (`docs/m6-rounds.md`, 2026-11-11): a
+//!   Switch 1's reports to the S16's Switch Pro device side, and the
+//!   S16's replies. The order, the bytes and the times of the handshake
+//!   ([`SWITCH_1`]). One change: the console's Bluetooth address in
+//!   `01 04` is the made-up `60:6B:FF:00:00:01` of the host's table, not
+//!   the address in the capture.
 //! - **The S16 rounds** (`docs/m6-rounds.md`, the long-packet round and
 //!   "The new 8BitDo dongles at the desk"): the status replies of the Pro 3
 //!   receiver (`81 01 00 03 e4 17 d8 a5 95 d3`) and of the Ultimate
@@ -19,7 +25,8 @@
 
 use pad_identity::switch_pro::decode::{self, DEFAULT_STICK_CAL, ImuCal, ImuSample, StickCal};
 use pad_identity::switch_pro::host::{
-    BACK_OFF_MS, GAP_MS, Host, MAX_ATTEMPTS, Out, Phase, RUMBLE_PERIOD_MS, STEPS, STREAM_MS, Stop,
+    BACK_OFF_MS, CONNECT_BUZZ, CONNECT_BUZZ_RIGHT, GAP_MS, Host, MAX_ATTEMPTS, Out, Phase, RUMBLE_PERIOD_MS, STEPS,
+    STREAM_MS, Stop,
 };
 use pad_identity::switch_pro::{NEUTRAL_RUMBLE, REPORT_LEN, button, rumble_bytes};
 
@@ -45,13 +52,12 @@ const ULTIMATE_INFO: &str =
     "21 02 40 00 00 00 e6 27 78 ab d7 76 00 82 02 03 48 03 02 fb 3d 80 d8 17 e4 03 01 00 00 00 00 00";
 /// The IMU calibration (the notes; the capture has its first 12 bytes).
 const IMU_CAL: &str = "99 00 49 00 27 01 00 40 00 40 00 40 f4 ff 00 00 ff ff e7 3b e7 3b e7 3b";
-/// The subcommand acks of the capture: `03 30`, `48 01`, `40 01`, `30 01`,
-/// `38 01` (the last one after the home light: byte 2 `71`).
+/// The subcommand acks of the usbmon capture: `03 30`, `48 01`, `40 01`,
+/// `30 01`.
 const ACK_03: &str = "21 22 40 00 00 00 df 67 79 c0 27 75 09 80 03";
 const ACK_48: &str = "21 26 40 00 00 00 ee 07 79 aa f7 74 09 80 48";
 const ACK_40: &str = "21 20 40 00 00 00 dd e7 78 aa 07 75 0b 80 40";
 const ACK_30: &str = "21 2a 40 00 00 00 e2 47 78 a6 17 75 0a 80 30";
-const ACK_38: &str = "21 2e 71 00 80 00 9d 57 73 54 28 7c 09 80 38";
 /// A full report at rest, flat on the desk (the capture, first 32 bytes).
 const FULL_REST: &str =
     "30 30 60 00 00 00 fa e7 80 e6 37 83 0b 4d fc fc ff 9b 0f fe ff ed ff ed ff 4c fc f7 ff 99 0f fe";
@@ -179,7 +185,201 @@ fn the_calibrations() {
     assert_eq!(cal.gyro_sensitivity, [0x3BE7; 3]);
 }
 
-// --- the handshake -----------------------------------------------------------
+// --- the order of a Switch 1 (2026-11-11) --------------------------------------
+
+/// The capture round, stage 1 (`docs/m6-rounds.md`, 2026-11-11): a Switch
+/// 1 and the S16 in Switch Pro mode, from the first `00 00` to the reply
+/// to `30 01`. `(t_us, dir, len, hex)`: `out` the Switch's report on EP 1
+/// OUT, `in` the S16's reply; the trailing zeros are cut, `len` is the
+/// packet's length. The `0x30` reports between them are not here.
+const SWITCH_1: [(u32, &str, usize, &str); 46] = [
+    (2323082, "out", 2, ""),
+    (2330748, "out", 2, ""),
+    (2339399, "out", 2, "80 05"),
+    (2347295, "out", 2, ""),
+    (2355437, "out", 2, "80 01"),
+    (2356385, "in", 64, "81 01 00 03 2e 36 35 38 08 72"),
+    (2386856, "out", 2, "80 02"),
+    (2387429, "in", 64, "81 02"),
+    (2403246, "out", 49, "01 00 00 00 00 00 00 00 00 00 03 30"),
+    (2404215, "in", 64, "21 00 81 00 00 00 00 08 80 00 08 80 70 80 03"),
+    (2419013, "out", 2, "80 04"),
+    (2442873, "out", 49, "01 06 00 00 00 00 00 00 00 00 48"),
+    (2443888, "in", 64, "21 05 81 00 00 00 00 08 80 00 08 80 70 80 48"),
+    (2450798, "out", 49, "01 07 00 00 00 00 00 00 00 00 02"),
+    (2451707, "in", 64, "21 06 81 00 00 00 00 08 80 00 08 80 70 82 02 03 48 03 02 72 08 38 35 36 2e 01 01"),
+    (2466845, "out", 49, "01 08 00 00 00 00 00 00 00 00 08"),
+    (2467764, "in", 64, "21 08 81 00 00 00 00 08 80 00 08 80 70 80 08"),
+    (2483096, "out", 49, "01 09 00 00 00 00 00 00 00 00 10 00 60 00 00 10"),
+    (
+        2484488,
+        "in",
+        64,
+        "21 0a 81 00 00 00 00 08 80 00 08 80 70 90 10 00 60 00 00 10 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    ),
+    (2498910, "out", 49, "01 0a 00 00 00 00 00 00 00 00 10 50 60 00 00 0d"),
+    (
+        2500325,
+        "in",
+        64,
+        "21 0c 81 00 00 00 00 08 80 00 08 80 70 90 10 50 60 00 00 0d 32 32 32 ff ff ff 32 32 32 32 32 32 ff",
+    ),
+    (
+        2515500,
+        "out",
+        49,
+        "01 0b 00 00 00 00 00 00 00 00 01 04 01 00 00 ff 6b 60 00 04 3c 4e 69 6e 74 65 6e 64 6f 20 53 77 69 74 63 68 00 00 00 00 00 68",
+    ),
+    (2517062, "in", 64, "21 0e 81 00 00 00 00 08 80 00 08 80 70 81 01 04"),
+    (2530880, "out", 49, "01 0c 00 00 00 00 00 00 00 00 03 30"),
+    (2531752, "in", 64, "21 10 81 00 00 00 00 08 80 00 08 80 70 80 03"),
+    (2546901, "out", 49, "01 0d 00 00 00 00 00 00 00 00 04"),
+    (2548260, "in", 64, "21 12 81 00 00 00 00 08 80 00 08 80 70 83 04"),
+    (2563086, "out", 49, "01 0e 00 00 00 00 00 00 00 00 10 80 60 00 00 18"),
+    (
+        2564270,
+        "in",
+        64,
+        "21 14 81 00 00 00 00 08 80 00 08 80 70 90 10 80 60 00 00 18 50 fd 00 00 c6 0f 19 d0 4c ae 40 e1 ee e2 2e ee e2 2e b4 4a ab 96 64 49",
+    ),
+    (2579072, "out", 49, "01 0f 00 00 00 00 00 00 00 00 10 98 60 00 00 12"),
+    (
+        2580624,
+        "in",
+        64,
+        "21 16 81 00 00 00 00 08 80 00 08 80 70 90 10 98 60 00 00 12 19 d0 4c ae 40 e1 ee e2 2e ee e2 2e b4 4a ab 96 64 49",
+    ),
+    (2595487, "out", 49, "01 00 00 00 00 00 00 00 00 00 10 10 80 00 00 18"),
+    (
+        2597556,
+        "in",
+        64,
+        "21 18 81 00 00 00 00 08 80 00 08 80 70 90 10 10 80 00 00 18 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    ),
+    (2610850, "out", 49, "01 01 00 00 00 00 00 00 00 00 10 3d 60 00 00 19"),
+    (
+        2612031,
+        "in",
+        64,
+        "21 1a 81 00 00 00 00 08 80 00 08 80 70 90 10 3d 60 00 00 19 00 06 60 00 08 80 00 06 60 00 08 80 00 06 60 00 06 60 ff 32 32 32 ff ff ff",
+    ),
+    (2626849, "out", 49, "01 02 00 00 00 00 00 00 00 00 10 20 60 00 00 18"),
+    (
+        2628084,
+        "in",
+        64,
+        "21 1c 81 00 00 00 00 08 80 00 08 80 70 90 10 20 60 00 00 18 00 00 00 00 00 00 00 40 00 40 00 40 00 00 00 00 00 00 3b 34 3b 34 3b 34",
+    ),
+    (2650960, "out", 49, "01 03 00 00 00 00 00 00 00 00 40 01"),
+    (2651945, "in", 64, "21 1f 81 00 00 00 00 08 80 00 08 80 70 80 40"),
+    (3235584, "out", 49, "01 04 00 01 40 40 00 01 40 40 48 01"),
+    (3237214, "in", 64, "21 68 81 08 00 00 00 08 80 00 08 80 70 80 48"),
+    (3250908, "out", 49, "01 05 00 01 40 40 00 01 40 40 21 21"),
+    (3251838, "in", 64, "21 6a 81 08 00 00 00 08 80 00 08 80 70 a0 21"),
+    (3259317, "out", 10, "10 06 00 01 40 72"),
+    (3266869, "out", 49, "01 07 00 01 40 40 00 00 00 00 30 01"),
+    (3267777, "in", 64, "21 6c 81 08 00 00 00 08 80 00 08 80 70 80 30"),
+];
+/// The capture's SETUP of the string 3 read: the Switch's pause counts
+/// from it.
+const SWITCH_1_SERIAL_US: u32 = 798_915;
+/// The S16's first full report in the capture (after `03 30`).
+const S16_FULL: &str = "30 01 81 00 00 00 00 08 80 00 08 80 70";
+
+/// `hex`, then zeros up to `len`.
+fn padded(s: &str, len: usize) -> Vec<u8> {
+    let mut v = hex(s);
+    v.resize(len, 0);
+    v
+}
+
+/// The host against the S16's device side of the capture: each OUT report
+/// the host sends is the capture's next one, byte for byte and with its
+/// length; the device answers with the capture's reply. The time from
+/// one send to the next is the capture's, to one poll (8 ms). Then the
+/// controller is ready, and the host sends a rumble report each 64 ms.
+#[test]
+fn the_switch_1_order() {
+    // The capture as (time, report, reply).
+    let mut want: Vec<(u32, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
+    for (t, dir, len, h) in SWITCH_1 {
+        match dir {
+            "out" => want.push((t, padded(h, len), None)),
+            _ => want.last_mut().unwrap().2 = Some(padded(h, len)),
+        }
+    }
+    let mut host = Host::new(0);
+    let mut queue: std::collections::VecDeque<Vec<u8>> = Default::default();
+    let mut got: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut strings = Vec::new();
+    let mut serial_at = None;
+    let mut streams = false;
+    let mut now = 0;
+    while now < 4000 {
+        if let Some(r) = queue.pop_front() {
+            host.input(&r, now);
+        } else if streams {
+            host.input(&r64(&hex(S16_FULL)), now);
+        }
+        while let Some(out) = host.next(now) {
+            match out {
+                Out::ReadString(n) => {
+                    strings.push(n);
+                    if n == 3 {
+                        serial_at = Some(now);
+                    }
+                    host.string_read(n, Some(&product_string()), now);
+                }
+                Out::Report(r) => {
+                    host.sent(true);
+                    let k = got.len();
+                    got.push((now, r.to_vec()));
+                    if let Some((_, w, reply)) = want.get(k) {
+                        assert_eq!(r.as_slice(), w.as_slice(), "report {k}");
+                        if let Some(reply) = reply {
+                            queue.push_back(reply.clone());
+                        }
+                        // The S16 streams after the first `03 30`.
+                        streams |= w[0] == 0x01 && w[10] == 0x03;
+                    }
+                }
+            }
+        }
+        now += 8;
+    }
+    assert_eq!(strings, [1, 2, 3]);
+    assert_eq!(host.phase(), Phase::Streaming);
+    assert!(got.len() > want.len(), "{} reports", got.len());
+    // The times: each gap is the capture's, to one poll.
+    let serial_at = serial_at.unwrap();
+    let mut before = (serial_at, SWITCH_1_SERIAL_US);
+    for (k, ((t, _), (tc, _, _))) in got.iter().zip(&want).enumerate() {
+        let gap = t - before.0;
+        let capture = (tc - before.1) / 1000;
+        assert!(
+            gap >= capture.saturating_sub(1) && gap <= capture + 8,
+            "report {k}: {gap} ms, the capture {capture} ms"
+        );
+        before = (*t, *tc);
+    }
+    // After `30 01`: the right actuator's buzz 56 ms later (the capture's
+    // `10 0b`, counter 8 here), then a neutral rumble each 64 ms.
+    let buzz = &got[want.len()];
+    assert_eq!(buzz.1, [&[0x10, 8][..], &CONNECT_BUZZ_RIGHT[..]].concat());
+    assert_eq!(buzz.0 - got[want.len() - 1].0, 56);
+    let after: Vec<&(u32, Vec<u8>)> = got[want.len() + 1..].iter().collect();
+    assert!(after.iter().all(|(_, r)| r.len() == 10 && r[0] == 0x10 && r[2..10] == NEUTRAL_RUMBLE));
+    assert_eq!(after[0].1[1], 9);
+    assert!(after.windows(2).all(|w| w[1].0 - w[0].0 == RUMBLE_PERIOD_MS || w[1].0 - w[0].0 == RUMBLE_PERIOD_MS + 8));
+    // What the host learned from the S16.
+    let l = host.learned();
+    assert_eq!(l.mac, Some([0x2E, 0x36, 0x35, 0x38, 0x08, 0x72]));
+    assert_eq!(l.info.map(|i| (i.firmware, i.kind)), Some(([0x03, 0x48], 3)));
+    assert_eq!(host.counts().resends, 0);
+    assert_eq!(host.counts().attempts, 1);
+}
+
+// --- the handshake with models of the receivers ---------------------------------
 
 /// What a model of a receiver does.
 #[derive(Clone, Copy)]
@@ -188,7 +388,7 @@ struct Receiver {
     status: &'static str,
     info: &'static str,
     /// It streams full reports after `03 30` (the Pro 3), or never (the
-    /// Ultimate).
+    /// Ultimate with the order of hid-nintendo).
     streams: bool,
     /// It ignores this many `03 30` before it answers (the Linux bind just
     /// after the plug-in).
@@ -240,10 +440,26 @@ const GENUINE_PRO: Receiver = Receiver {
     status_at_attach: true,
     ..PRO3
 };
-/// The Adapter 2 with the controller linked: silent, no gate; `80 02` gets
-/// `81 02`, and the whole handshake passes.
+/// The Adapter 2 with the controller linked: silent, no gate; each step
+/// gets its reply.
 const ADAPTER2_LINKED: Receiver =
     Receiver { status: ADAPTER2_STATUS, gate_open: true, status_on_serial: false, ..PRO3 };
+
+/// A subcommand's ack with no data: `21`, a timer, the battery, then the
+/// ack byte and the ID at bytes 13 and 14.
+fn ack(id: u8) -> Vec<u8> {
+    let mut v = hex("21 00 40 00 00 00 00 00 00 00 00 00 09");
+    v.extend([0x80, id]);
+    v
+}
+
+/// The reply to an SPI read that is not a calibration: erased flash.
+fn spi_erased(report: &[u8]) -> Vec<u8> {
+    let mut v = hex("21 00 40 00 00 00 00 00 00 00 00 00 09 90 10");
+    v.extend(&report[11..16]);
+    v.extend(std::iter::repeat_n(0xFF, usize::from(report[15])));
+    v
+}
 
 /// The host and the receiver on one clock, the IN endpoint polled each 8
 /// ms (its bInterval).
@@ -257,7 +473,9 @@ struct Bench {
     timer: u8,
     /// Each OUT report that went, with its time.
     sent: Vec<(u32, Vec<u8>)>,
+    /// Each string read, with its time.
     strings: Vec<u8>,
+    serial_at: Option<u32>,
     /// The serial read fails (the gate never opens).
     serial_fails: bool,
 }
@@ -274,6 +492,7 @@ impl Bench {
             timer: 0,
             sent: Vec::new(),
             strings: Vec::new(),
+            serial_at: None,
             serial_fails: false,
         }
     }
@@ -284,27 +503,30 @@ impl Bench {
         }
         let r = match (report[0], report[1]) {
             (0x80, 0x01) => Some(hex(self.dev.status)),
-            // `80 04` gets `81 02` too (the capture).
+            // `80 04` gets `81 02` too (the 8BitDo capture on Linux).
             (0x80, 0x02 | 0x04) => Some(hex("81 02")),
-            (0x80, 0x03) => Some(hex("81 03")),
             (0x01, _) => match report[10] {
                 0x02 => Some(hex(self.dev.info)),
-                0x10 if report[11] == 0x20 => Some(imu_cal_reply()),
-                0x10 => Some(stick_cal_reply()),
+                0x10 if report[11..13] == [0x20, 0x60] => Some(imu_cal_reply()),
+                0x10 if report[11..13] == [0x3D, 0x60] => Some(stick_cal_reply()),
+                0x10 => Some(spi_erased(report)),
                 0x03 if self.dev.ignore_report_mode > 0 => {
                     self.dev.ignore_report_mode -= 1;
                     None
                 }
                 0x03 => {
-                    self.streaming = self.dev.streams;
-                    self.next_full = self.now + 8;
+                    if !self.streaming {
+                        self.streaming = self.dev.streams;
+                        self.next_full = self.now + 8;
+                    }
                     Some(hex(ACK_03))
                 }
                 0x48 => Some(hex(ACK_48)),
                 0x40 => Some(hex(ACK_40)),
                 0x30 => Some(hex(ACK_30)),
-                0x38 => Some(hex(ACK_38)),
-                _ => None,
+                // No model answers the MCU configuration.
+                0x21 => None,
+                id => Some(ack(id)),
             },
             _ => None,
         };
@@ -338,6 +560,9 @@ impl Bench {
                             self.host.string_read(n, None, self.now);
                             continue;
                         }
+                        if n == 3 {
+                            self.serial_at = Some(self.now);
+                        }
                         if n == 3 && self.dev.status_on_serial {
                             // The gate opens: the status reply 13 ms later.
                             self.dev.gate_open = true;
@@ -357,49 +582,58 @@ impl Bench {
         }
     }
 
-    /// The OUT reports that went, as their first `n` bytes.
+    /// The OUT reports that went, as their first `n` bytes at most.
     fn heads(&self, n: usize) -> Vec<Vec<u8>> {
-        self.sent.iter().map(|(_, r)| r[..n].to_vec()).collect()
+        self.sent.iter().map(|(_, r)| r[..n.min(r.len())].to_vec()).collect()
+    }
+
+    /// The reports of the handshake: not the rumble reports `10` of the
+    /// stream (the one rumble report of the handshake has counter 6 and
+    /// the connection buzz).
+    fn handshake(&self) -> Vec<Vec<u8>> {
+        self.sent
+            .iter()
+            .filter(|(_, r)| r[0] != 0x10 || r[2..10] == CONNECT_BUZZ || r[2..10] == CONNECT_BUZZ_RIGHT)
+            .map(|(_, r)| r.clone())
+            .collect()
     }
 }
 
-/// The OUT reports of the handshake, in order: the task's sequence, each
-/// subcommand with the neutral rumble and the 4-bit counter.
+/// The OUT reports of one handshake (no reply lost) as their heads: the
+/// report ID, then the USB command or the subcommand.
+fn handshake_heads() -> Vec<Vec<u8>> {
+    [
+        "00 00", "00 00", "80 05", "00 00", "80 01", "80 02", "01 03", "80 04", "01 48", "01 02", "01 08", "01 10",
+        "01 10", "01 01", "01 03", "01 04", "01 10", "01 10", "01 10", "01 10", "01 10", "01 40", "01 48", "01 21",
+        "10 00", "01 30", "10 00",
+    ]
+    .iter()
+    .map(|h| hex(h))
+    .collect()
+}
+
+/// The head of a report: its ID, then byte 1 for a USB command, byte 10
+/// for a subcommand, `00` for a rumble report.
+fn head(r: &[u8]) -> Vec<u8> {
+    match r[0] {
+        0x01 => vec![0x01, r[10]],
+        0x10 => vec![0x10, 0x00],
+        _ => r[..2].to_vec(),
+    }
+}
+
+/// The Pro 3 receiver: the order of the Switch, and it streams.
 #[test]
 fn the_pro3_receiver_streams() {
     let mut b = Bench::new(PRO3);
-    b.run(3000);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.strings, [1, 2, 3]);
-    let rumble = "00 01 40 40 00 01 40 40";
-    let sub = |n: u8, rest: &str| {
-        let mut v = vec![0x01, n];
-        v.extend(hex(rumble));
-        v.extend(hex(rest));
-        v
-    };
-    // The order of hid-nintendo (the usbmon capture of its bind; its
-    // source for the lights): no `80 01`.
-    let expected = [
-        hex("80 02"),
-        hex("80 03"),
-        hex("80 02"),
-        hex("80 04"),
-        sub(0, "02"),
-        sub(1, "10 3d 60 00 00 19"),
-        sub(2, "10 20 60 00 00 18"),
-        sub(3, "40 01"),
-        sub(4, "03 30"),
-        sub(5, "48 01"),
-        sub(6, "30 01"),
-        sub(7, "38 01 f0 ff 11 11"),
-    ];
-    assert_eq!(b.sent.len(), expected.len(), "{:02x?}", b.heads(12));
-    for ((_, got), want) in b.sent.iter().zip(&expected) {
-        assert_eq!(got.len(), REPORT_LEN, "64 bytes, zero-padded");
-        assert_eq!(&got[..want.len()], want.as_slice());
-        assert!(got[want.len()..].iter().all(|&x| x == 0));
-    }
+    let heads: Vec<Vec<u8>> = b.handshake().iter().map(|r| head(r)).collect();
+    assert_eq!(heads, handshake_heads());
+    // The pause: the first report 1.5 s after the serial read.
+    let first = b.sent[0].0 - b.serial_at.unwrap();
+    assert!((1524..=1532).contains(&first), "{first}");
     let l = b.host.learned();
     assert_eq!(l.mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
     let info = l.info.unwrap();
@@ -407,12 +641,10 @@ fn the_pro3_receiver_streams() {
     assert_eq!(l.imu_cal.unwrap().as_slice(), hex(IMU_CAL));
     assert!(l.stick_cal.is_some(), "the 8BitDo's calibration is valid");
     assert_eq!(&l.product[..usize::from(l.product_len)], b"Pro Controller");
-    // The stream: one full report each 12 ms, about 83 a second.
     let c = *b.host.counts();
     assert_eq!(c.attempts, 1);
+    // `21 21` has one try and no reply: no resend.
     assert_eq!(c.resends, 0);
-    // The model catches up the reports that the replies delayed: a little
-    // more than 83 in the first second.
     assert!((80..=90).contains(&b.host.rate(b.now)), "{}", c.rate);
     assert_eq!(c.gaps, 0);
     let (f, _) = b.host.last().unwrap();
@@ -422,43 +654,50 @@ fn the_pro3_receiver_streams() {
     assert_eq!(b.host.step(), None);
 }
 
-/// The Ultimate receiver answers every step but never streams: the
-/// handshake stops with `no-stream`, starts again after the back-off, and
-/// gives up after [`MAX_ATTEMPTS`].
+/// A receiver that answers every step but never streams: the handshake
+/// stops with `no-stream`, starts again after the back-off, and gives up
+/// after [`MAX_ATTEMPTS`].
 #[test]
-fn the_ultimate_receiver_never_streams() {
+fn a_receiver_that_never_streams() {
     let mut b = Bench::new(ULTIMATE);
-    b.run(1000);
+    b.run(3000);
     assert_eq!(b.host.phase(), Phase::WaitStream);
-    b.run(2000);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
     assert_eq!(b.host.step().unwrap().code(), 0x3000);
     assert_eq!(b.host.learned().mac, Some([0xE4, 0x17, 0xD8, 0x80, 0x3D, 0xFB]));
-    b.run(20_000);
+    b.run(30_000);
     assert_eq!(b.host.counts().attempts, MAX_ATTEMPTS);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
     let sends = b.sent.len();
-    assert_eq!(sends, 12 * usize::from(MAX_ATTEMPTS), "each attempt sends the whole handshake once");
+    assert_eq!(
+        sends,
+        handshake_heads().len() * usize::from(MAX_ATTEMPTS),
+        "each attempt sends the whole handshake once"
+    );
     b.run(60_000);
     assert_eq!(b.sent.len(), sends, "no more tries");
-    // On the S16 it detaches 3.1 s after the serial read.
     b.host.detach();
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
     assert_eq!(b.host.next(70_000), None);
 }
 
-/// No serial read, no replies (both receivers hold them): `80 02` goes 3
-/// times, then the handshake stops at it.
+/// No serial read, no replies (both receivers hold them): `80 01` goes 3
+/// times and is skipped, `80 02` goes 3 times, then the handshake stops
+/// at it.
 #[test]
 fn the_held_replies() {
     let mut b = Bench::new(PRO3);
     b.serial_fails = true;
-    b.run(1500);
+    b.run(3500);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     assert_eq!(b.host.step().unwrap().code(), 0x8002);
     assert_eq!(b.strings, [1, 2, 3, 3], "the serial read goes twice");
-    // No status reply after the serial read: on from `80 02` (2026-11-08).
-    assert_eq!(b.heads(2), [hex("80 02"), hex("80 02"), hex("80 02")]);
+    let want: Vec<Vec<u8>> = ["00 00", "00 00", "80 05", "00 00", "80 01", "80 01", "80 01", "80 02", "80 02", "80 02"]
+        .iter()
+        .map(|h| hex(h))
+        .collect();
+    assert_eq!(b.heads(2), want);
     assert_eq!(b.host.learned().mac, None);
 }
 
@@ -467,84 +706,94 @@ fn the_held_replies() {
 #[test]
 fn a_late_report_mode_reply() {
     let mut b = Bench::new(Receiver { ignore_report_mode: 2, ..PRO3 });
-    b.run(4000);
+    b.run(5000);
     assert_eq!(b.host.phase(), Phase::Streaming);
-    let modes: Vec<u32> = b.sent.iter().filter(|(_, r)| r[0] == 0x01 && r[10] == 0x03).map(|(t, _)| *t).collect();
-    assert_eq!(modes.len(), 3);
-    assert!(modes.windows(2).all(|w| (200..=216).contains(&(w[1] - w[0]))), "{modes:?}");
+    let modes: Vec<(u32, u8)> =
+        b.sent.iter().filter(|(_, r)| r[0] == 0x01 && r[10] == 0x03).map(|(t, r)| (*t, r[1])).collect();
+    // Three tries of the first, then the second `03 30` of the order.
+    assert_eq!(modes.len(), 4);
+    assert!(modes[..3].windows(2).all(|w| (200..=208).contains(&(w[1].0 - w[0].0))), "{modes:?}");
     assert_eq!(b.host.counts().resends, 2);
-    // Each try has its own counter value.
-    let counters: Vec<u8> = b.sent.iter().filter(|(_, r)| r[0] == 0x01 && r[10] == 0x03).map(|(_, r)| r[1]).collect();
-    assert_eq!(counters, [4, 5, 6]);
+    // Each try has its own counter value; `48 00` skips 5 after them.
+    assert_eq!(modes[..3].iter().map(|m| m.1).collect::<Vec<_>>(), [0, 1, 2]);
+    let vib = b.sent.iter().find(|(_, r)| r[0] == 0x01 && r[10] == 0x48).unwrap();
+    assert_eq!(vib.1[1], 8);
     // Three ignored: the handshake stops at `03 30`.
     let mut b = Bench::new(Receiver { ignore_report_mode: 3, ..PRO3 });
-    b.run(1500);
+    b.run(3000);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     assert_eq!(b.host.step().unwrap().code(), 0x0103);
     // The next attempt, after the back-off, streams (its `03 30` is the
     // fourth).
-    b.run(5000);
+    b.run(9000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.host.counts().attempts, 2);
 }
 
-/// A repeated `81 02` (a loop on Linux) does not start the burst again.
+/// A repeated `81 02` does not move the handshake.
 #[test]
 fn a_repeated_81_02_changes_nothing() {
     let mut b = Bench::new(PRO3);
     // Until the device info went.
-    while !b.sent.iter().any(|(_, r)| r[0] == 0x01) {
+    while !b.sent.iter().any(|(_, r)| r[0] == 0x01 && r[10] == 0x02) {
         b.run(b.now + 8);
     }
     let step = b.host.step().unwrap().code();
-    let sends = b.sent.len();
     for _ in 0..5 {
         b.host.input(&r64(&hex("81 02")), b.now);
     }
     assert_eq!(b.host.step().unwrap().code(), step);
-    b.run(4000);
+    b.run(5000);
     assert_eq!(b.host.phase(), Phase::Streaming);
-    assert_eq!(b.sent.len(), 12, "the handshake once: {sends} before the 81 02s");
-    assert_eq!(b.heads(2).iter().filter(|h| h[0] == 0x80).count(), 4);
+    assert_eq!(b.handshake().len(), handshake_heads().len(), "the handshake once");
 }
 
+/// The rumble while streaming: a report each 64 ms (neutral too), and a
+/// change at once.
 #[test]
 fn the_rumble() {
     let mut b = Bench::new(PRO3);
     // A rumble before the stream waits for it.
     let buzz = rumble_bytes(68, 68);
-    b.host.set_rumble(buzz, 0);
-    b.run(2000);
+    b.host.set_rumble(buzz);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
-    let rumbles = |b: &Bench| b.sent.iter().filter(|(_, r)| r[0] == 0x10).cloned().collect::<Vec<_>>();
+    let rumbles = |b: &Bench| {
+        b.sent
+            .iter()
+            .filter(|(_, r)| r[0] == 0x10 && r[2..10] != CONNECT_BUZZ && r[2..10] != CONNECT_BUZZ_RIGHT)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let first = rumbles(&b);
     assert!(!first.is_empty());
     assert_eq!(&first[0].1[2..10], &buzz);
-    assert_eq!(first[0].1[1], 8, "the counter goes on after the subcommands");
-    // While not neutral: one each 50 ms (the polls are 8 ms apart).
+    assert_eq!(first[0].1.len(), 10);
+    assert_eq!(first[0].1[1], 9, "the counter goes on after the handshake");
+    // One each 64 ms (the polls are 8 ms apart).
     let start = b.now;
     let before = rumbles(&b).len();
-    b.run(start + 1000);
+    b.run(start + 1024);
     let n = rumbles(&b).len() - before;
-    assert!((17..=21).contains(&n), "{n} in 1 s at {RUMBLE_PERIOD_MS} ms");
-    // Neutral: once, then nothing.
-    b.host.set_rumble(NEUTRAL_RUMBLE, b.now);
+    assert_eq!(n, 16, "{n} in 1024 ms at {RUMBLE_PERIOD_MS} ms");
+    // A change goes at once.
+    b.host.set_rumble(NEUTRAL_RUMBLE);
     let before = rumbles(&b).len();
-    b.run(b.now + 1000);
+    b.run(b.now + 8);
     let after = rumbles(&b);
     assert_eq!(after.len(), before + 1);
     assert_eq!(&after[before].1[2..10], &NEUTRAL_RUMBLE);
-    assert_eq!(b.host.counts().rumbles as usize, after.len());
-    // Neutral again: nothing more.
-    b.host.set_rumble(NEUTRAL_RUMBLE, b.now);
-    b.run(b.now + 200);
-    assert_eq!(rumbles(&b).len(), after.len());
+    // Neutral goes on each 64 ms too (the Switch's keepalive).
+    b.run(b.now + 1024);
+    assert_eq!(rumbles(&b).len(), before + 1 + 16);
+    assert!(rumbles(&b)[before..].iter().all(|(_, r)| r[2..10] == NEUTRAL_RUMBLE));
+    assert_eq!(b.host.counts().rumbles as usize, rumbles(&b).len());
 }
 
 #[test]
 fn a_detach_in_the_handshake() {
     let mut b = Bench::new(PRO3);
-    b.run(16);
+    b.run(1600);
     assert_eq!(b.host.phase(), Phase::Usb);
     b.host.detach();
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
@@ -554,7 +803,7 @@ fn a_detach_in_the_handshake() {
 #[test]
 fn gaps_and_the_rate() {
     let mut b = Bench::new(PRO3);
-    b.run(3000);
+    b.run(4000);
     let gaps = b.host.counts().gaps;
     // The stream stops for 100 ms, then goes on.
     b.streaming = false;
@@ -570,12 +819,12 @@ fn gaps_and_the_rate() {
     const { assert!(GAP_MS < 100 && STREAM_MS > 0 && BACK_OFF_MS > 0) };
 }
 
-/// A full report while the handshake stopped (a lost `03 30` reply):
-/// streaming after all.
+/// A full report while the handshake stopped (a lost reply): streaming
+/// after all.
 #[test]
 fn a_stream_after_a_stop() {
     let mut b = Bench::new(Receiver { ignore_report_mode: 3, ..PRO3 });
-    b.run(1500);
+    b.run(3000);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     b.host.input(&r64(&hex(FULL_REST)), b.now);
     assert_eq!(b.host.phase(), Phase::Streaming);
@@ -587,28 +836,26 @@ fn the_step_codes() {
     assert_eq!(
         codes,
         [
-            0x0301, 0x0302, 0x0303, 0x8101, 0x8002, 0x8003, 0x8002, 0x8004, 0x0102, 0x0110, 0x0110, 0x0140, 0x0103,
-            0x0148, 0x0130, 0x0138, 0x3000
+            0x0301, 0x0302, 0x0303, 0x0000, 0x0000, 0x8005, 0x0000, 0x8001, 0x8002, 0x0103, 0x8004, 0x0148, 0x0102,
+            0x0108, 0x0110, 0x0110, 0x0101, 0x0103, 0x0104, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0140, 0x0148,
+            0x0121, 0x1000, 0x0130, 0x1000, 0x3000
         ]
     );
 }
 
 // --- an unprompted status reply (2026-11-09) ----------------------------------
 
-/// A genuine wired Pro Controller: an unprompted `81 01` at the attach.
-/// It is no placeholder (the rule of 2026-11-08 is gone): the handshake
-/// runs, the status reply counts as the status step's, and it streams.
+/// A genuine wired Pro Controller: an unprompted `81 01` at the attach
+/// gives the MAC; the handshake runs in full (`80 01` too) and streams.
 #[test]
 fn a_genuine_pro_controller_streams() {
     let mut b = Bench::new(GENUINE_PRO);
-    b.run(3000);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.strings, [1, 2, 3]);
     assert_eq!(b.host.learned().mac, Some([0x98, 0xB6, 0xE9, 0xAB, 0xCD, 0xEF]));
-    let usb: Vec<Vec<u8>> = b.heads(2).into_iter().filter(|h| h[0] == 0x80).collect();
-    assert_eq!(usb, [hex("80 02"), hex("80 03"), hex("80 02"), hex("80 04")]);
-    // No wait for a second status reply: `80 02` right after the strings.
-    assert!(b.sent[0].0 < 50, "{}", b.sent[0].0);
+    let heads: Vec<Vec<u8>> = b.handshake().iter().map(|r| head(r)).collect();
+    assert_eq!(heads, handshake_heads());
     let c = b.host.counts();
     assert_eq!((c.attempts, c.resends), (1, 0));
 }
@@ -619,7 +866,7 @@ fn a_genuine_pro_controller_streams() {
 #[test]
 fn the_adapter2_placeholder_gets_the_handshake() {
     let mut b = Bench::new(ADAPTER2_PLACEHOLDER);
-    b.run(1500);
+    b.run(3500);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
     assert_eq!(b.host.step().unwrap().code(), 0x8002);
     assert_eq!(b.strings, [1, 2, 3]);
@@ -628,48 +875,30 @@ fn the_adapter2_placeholder_gets_the_handshake() {
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
 }
 
-/// The Adapter 2 with a linked controller: silent after the serial read.
-/// The status step ends at its timeout; the handshake goes on from `80
-/// 02` and streams.
+/// The Adapter 2 with a linked controller: silent after the serial read;
+/// `80 01` gets the status reply, and it streams.
 #[test]
-fn the_adapter2_linked_streams_from_80_02() {
+fn the_adapter2_linked_streams() {
     let mut b = Bench::new(ADAPTER2_LINKED);
-    b.run(3000);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.strings, [1, 2, 3], "the serial read first, as for the receivers");
-    let usb: Vec<Vec<u8>> = b.heads(2).into_iter().filter(|h| h[0] == 0x80).collect();
-    assert_eq!(usb, [hex("80 02"), hex("80 03"), hex("80 02"), hex("80 04")]);
-    // `80 02` goes after the status wait.
-    let (t, _) = b.sent[0];
-    assert!(t >= 200, "{t}");
-    assert_eq!(b.host.learned().mac, None, "no status reply");
+    let heads: Vec<Vec<u8>> = b.handshake().iter().map(|r| head(r)).collect();
+    assert_eq!(heads, handshake_heads());
+    assert_eq!(b.host.learned().mac, Some([0x98, 0xB6, 0xE9, 0x12, 0x34, 0x56]), "the reply to 80 01");
     assert_eq!(b.host.counts().attempts, 1);
-}
-
-/// The receivers: the serial read, `81 01`, then `80 02`, at once after
-/// the enumeration (`the_pro3_receiver_streams` checks each report).
-#[test]
-fn the_receivers_keep_their_order() {
-    for dev in [PRO3, ULTIMATE] {
-        let mut b = Bench::new(dev);
-        b.run(1000);
-        assert_eq!(b.strings, [1, 2, 3]);
-        assert_eq!(&b.heads(2)[..2], [hex("80 02"), hex("80 03")]);
-        assert!(b.sent[0].0 < 50);
-    }
 }
 
 /// The carried session (2026-11-09): a host after the pad's restart goes
 /// on with what the host before it learned. No handshake report goes: the
-/// first full report makes it stream, and one neutral rumble goes with the
-/// counter that the host before left.
+/// first full report makes it stream, and one rumble report goes at once
+/// with the counter that the host before left.
 #[test]
 fn a_carried_session_streams_with_no_handshake() {
     let mut b = Bench::new(PRO3);
-    b.run(3000);
+    b.run(4000);
     assert_eq!(b.host.phase(), Phase::Streaming);
     let (learned, counter) = (*b.host.learned(), b.host.counter());
-    assert_eq!(counter, 8, "eight subcommands went");
     // The restart: a new host, the receiver streams on.
     let start = b.now + 500;
     b.host = Host::resume(start, learned, counter);
@@ -682,10 +911,10 @@ fn a_carried_session_streams_with_no_handshake() {
     let l = b.host.learned();
     assert_eq!(l.mac, Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
     assert!(l.stick_cal.is_some(), "made again from the raw bytes");
-    b.run(start + 100);
+    b.run(start + 40);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert!(b.strings.is_empty());
-    assert_eq!(b.heads(2), [vec![0x10, 8]], "one neutral rumble, the counter goes on");
+    assert_eq!(b.heads(2), [vec![0x10, counter]], "one neutral rumble, the counter goes on");
     assert_eq!(&b.sent[0].1[2..10], &NEUTRAL_RUMBLE);
     assert_eq!(b.host.sticks(), Some([161, 483, -161, 1080]));
     assert_eq!(b.host.counts().attempts, 1);
@@ -700,7 +929,7 @@ fn a_carried_session_with_no_stream_starts_the_handshake_again() {
     b.host = Host::resume(0, pad_identity::switch_pro::host::Learned::default(), 3);
     b.run(STREAM_MS + 8);
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoStream));
-    b.run(STREAM_MS + BACK_OFF_MS + 2500);
+    b.run(STREAM_MS + BACK_OFF_MS + 3500);
     assert_eq!(b.strings, [1, 2, 3]);
     assert_eq!(b.host.phase(), Phase::Streaming);
     assert_eq!(b.host.counts().attempts, 2);

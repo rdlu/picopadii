@@ -715,7 +715,7 @@ on a root port:
 | A stable attach before the reset (T_ATTDB) | 15 frames | 100 frames; a frame with no device before the attach starts the count again | USB 2.0 §7.1.7.3, table 7-14 |
 | The reset (SE0) | 15 ms | 60 ms (a root port: at least 50 ms, T_DRSTR) | USB 2.0 §7.1.7.5 |
 | The recovery after the reset | 15 frames | 50 frames | T_RSTRCY is at least 10 ms; Linux waits about 50 ms |
-| The first request | `embassy-usb-host` reads 8 bytes of the device descriptor | a 64-byte read of the device descriptor on address 0, then a second reset, then the enumeration | Linux; USB 2.0 §9.1.2 |
+| The first request | `embassy-usb-host` reads 8 bytes of the device descriptor | a 64-byte read of the device descriptor on address 0, then a second reset, then the enumeration (since 2026-11-11: an 18-byte read, as a Switch 1) | Linux; USB 2.0 §9.1.2 |
 
 The first read (`host_port::first_read`) takes the short reply of 18
 bytes or the first packet; `host_record::first_descriptor` checks it
@@ -761,6 +761,44 @@ tested without a meter. The changes, each safe for the receivers:
 The round "The Pro Controller round (to do)" in the
 [M6 rounds](../m6-rounds.md) plugs it in ten times.
 
+**The enumeration of a Switch 1** (2026-11-11). The capture round,
+stage 1 ([M6 rounds](../m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass))
+logged what a Switch 1 does to the S16 in Switch Pro mode. The 8BitDo
+USB Adapter 2 left at the S16's `SET_CONFIGURATION` (2026-11-09): the
+S16 read no string and no HID report descriptor before it. The root
+port now does its own enumeration (`pad-rp/src/host_enum.rs`, the table
+`ENUMERATION`; `host_port::enumerate` runs it on EP0) in place of
+`embassy-usb-host`'s `enumerate`:
+
+| Step | The Switch 1 (capture) | The S16 before | The S16 now |
+|---|---|---|---|
+| The first read, address 0 | device, `wLength` 18 | device, `wLength` 64 | device, `wLength` 18 |
+| Between | a suspend of about 150 ms, a reset | a reset | a reset |
+| The device descriptor, address 0 | 8 bytes, then 18 | 8 bytes | 8 bytes, then 18 |
+| `SET_ADDRESS` | address 3, then 10.8 ms | address 1, then 10 + 2 ms | address 1, then 10 ms (the driver) |
+| The device descriptor, new address | none | 18 bytes | none |
+| The configuration | 9 bytes, then 41 | 9 bytes, then all | 9 bytes, then all |
+| String 0 | `wLength` 0x82 | none | `wLength` 0x82 |
+| `SET_CONFIGURATION` | 1 | the value | the value |
+| After it | the configuration again, the HID report descriptor (`wLength` 0xCB), string 0 (`wLength` 0xFF) | none | the same; the HID report descriptor's `wLength` comes from the HID descriptor |
+| Strings 1, 2, 3 | language 0x0409, `wLength` 0x40 | `wLength` 0xFF, Switch Pro devices only | `wLength` 0x40, Switch Pro devices only (the handshake's first steps) |
+
+Every device gets this order, not only `057e:2009`: the device ID is
+known only after the device descriptor. String 0, the second
+configuration read and the HID report descriptor are optional: a
+failure is logged and the enumeration goes on (a device with no strings
+stalls string 0). A device with no HID interface gets no HID report
+read. A HID report descriptor longer than 256 bytes is read in part.
+Host tests: `pad-rp/host-tests/tests/host_enum.rs`, with the SETUP
+packets of the capture as the golden bytes.
+
+What the S16 cannot copy: the Switch's suspend between the two resets
+(the frame clock does not stop for it), its wait of about 200 ms after
+the second reset (the driver's recovery is 50 frames), and its address
+(3; the S16 gives 1, the address that the carried session expects).
+The S16 also polls the IN endpoint from the end of the enumeration;
+the capture cannot show when the Switch starts its polls.
+
 #### 10.3.2 The Switch host (M6 part 3 step 1, 2026-11-07)
 
 The S16 runs the Switch Pro USB handshake on its host port by itself
@@ -778,10 +816,11 @@ stays a plain HID device with polls only.
 - **The state machine** (`pad_identity::switch_pro::host::Host`, in a
   shared crate, pure). The caller gives the time and the bytes; it
   makes no USB call. It says what to do next (`Host::next`): a string
-  read on EP0, or a 64-byte OUT report. It reads each input report
-  (`Host::input`). Tested on the host with a model of each 8BitDo
-  receiver, from the round records and the usbmon capture of a Linux
-  bind (`crates/pad-identity/tests/switch_host.rs`).
+  read on EP0, or an OUT report as long as the Switch sends it (2, 49
+  or 10 bytes). It reads each input report (`Host::input`). Tested on
+  the host against the capture of a Switch 1 (each report byte for
+  byte, each time to one poll), and with a model of each 8BitDo
+  receiver (`crates/pad-identity/tests/switch_host.rs`).
 - **The decoder** (`switch_pro::decode`). A full report (`0x30`) gives
   the timer byte, the battery and connection byte, the buttons (bytes 3
   to 5), the two sticks (12 bits for each axis), and three IMU samples
@@ -797,48 +836,73 @@ stays a plain HID device with polls only.
   as a control transfer), an OUT report goes on the OUT endpoint with
   the send's NAK retries.
 
-**The handshake** (since 2026-11-09 the order of the Linux driver
-`hid-nintendo`: its `joycon_init`, then the lights of
-`joycon_leds_create`; the usbmon capture of its bind of the Pro 3
-receiver has the same order):
+**The handshake** (since 2026-11-11 the order and the times of a
+Switch 1: the capture round, stage 1,
+[M6 rounds](../m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass)).
+Each step is a row of the table `STEPS`: the action, the reply it waits
+for, the tries, whether it is needed, and the gap: the least time from
+the step before's first send, the capture's time to the ms.
 
-1. The strings 1, 2 and 3. **The serial read is the receivers' gate**
-   (the long-packet round): they hold their replies until string 3 is
-   read. (Linux's USB core reads them before the bind.)
-2. The status reply `81 01` (the MAC), with no request. The receivers
-   send it after the serial read, a genuine Pro Controller at the
-   attach, the Adapter 2 with a linked controller never. A status reply
-   that came earlier ends the step at once; else it waits 200 ms.
-3. The USB commands `80 02` (handshake, needed), `80 03` (3 Mbit/s,
-   optional), `80 02` again, `80 04` (no timeout; no reply expected, the
-   receivers send `81 02`). No `80 01`: `hid-nintendo` does not send it.
-4. The subcommands: `02` (device info, needed), SPI reads `0x603D`
-   (both sticks' calibration, 25 bytes) and `0x6020` (IMU calibration),
-   `40 01` (IMU on), `03 30` (full report mode, needed), `48 01` (rumble
-   on), `30 01` (player light), `38 01 F0 FF 11 11` (home light on, at
-   full brightness as `hid-nintendo` sets it; 1 try).
-5. The wait for the first full report: 1 s.
+| # | Step | Gap (ms) | Reply | Needed |
+|---|---|---|---|---|
+| 1 | Strings 1, 2, 3 (`wLength` 0x40; the serial read is the 8BitDo receivers' gate) | 0 | the string | no |
+| 2 | `00 00`, `00 00`, `80 05`, `00 00` (2 bytes each) | 1524, 8, 9, 8 | none | no |
+| 3 | `80 01` (status: the MAC) | 8 | `81 01` | no |
+| 4 | `80 02` (handshake) | 31 | `81 02` | yes |
+| 5 | `03 30` (full report mode) | 16 | ack | yes |
+| 6 | `80 04` (no timeout) | 16 | none | no |
+| 7 | `48 00` (counter 6: the Switch skips 5 values here) | 24 | ack | no |
+| 8 | `02` (device info) | 8 | ack | yes |
+| 9 | `08 00`, SPI `0x6000` (16), SPI `0x6050` (13) | 16 each | ack, data | no |
+| 10 | `01 04` with a console's pairing data (a made-up Bluetooth address, the class, "Nintendo Switch") | 17 | ack | no |
+| 11 | `03 30`, `04` | 15, 16 | ack | no |
+| 12 | SPI `0x6080` (24), `0x6098` (18), `0x8010` (24), `0x603D` (25), `0x6020` (24) | 16, 16, 16, 15, 16 | data | no |
+| 13 | `40 01` (IMU on) | 24 | ack | no |
+| 14 | `48 01` (vibration on), after the pause with the stream | 585 | ack | no |
+| 15 | `21 21` (MCU configuration), 1 try | 15 | ack | no |
+| 16 | Rumble report `0x10` (10 bytes; a weak pulse of the left actuator, `00 01 40 72`) | 8 | none | no |
+| 17 | `30 01` (player light 1) | 8 | ack | no |
+| 17b | Rumble report `0x10`: the right actuator's strong pulse (`81 00 63 ad`), the buzz a player feels | 56 | none | no |
+| 18 | The wait for a full report | 0 | `0x30` in the last 1 s | yes |
 
-Before 2026-11-09 the order was `80 01` first, then the IMU calibration
-before the sticks', `03 30`, `48 01`, `40 01`, and the home light `38
-01` (no light: the start intensity 0). The changes match a sequence that
-works on Linux with a wired Pro Controller and with the Pro 3 receiver;
-they are not the cause of the Pro Controller's stop (below).
+The subcommand reports are 49 bytes, with the capture's rumble bytes
+(zeros up to `40 01`, neutral for `48 01` and `21 21`, the left
+actuator neutral for `30 01`) and the capture's counter. The
+controller streams from step 5 on; the host is ready (`streaming`, and
+the relay gets the reports) after step 17, when a full report came in
+the last second. The host learns the stick calibration (`0x603D`), the
+IMU calibration (`0x6020`) and the device info as before; it does not
+use the other reads. Not in the order: `80 03` (3 Mbit/s) and the
+second `80 02` of `hid-nintendo`, and the home light `38`.
 
-A step that needs a reply waits 200 ms and has 3 tries (the Pro 3
-receiver's first bind on Linux had no reply to `03 30`). An optional
-step that fails is skipped. A needed step that fails stops the attempt
-(`no-reply`); no full report in 1 s stops it with `no-stream`. After a
-stop, the host tries again after 1 s, at most 3 attempts for each
-enumeration. A full report that comes later still starts the stream.
-A re-enumeration starts a new handshake from step 1.
+The Switch sends `21 21` again and again in the capture, because the
+S16's own device side answers it with zeros (a device side finding).
+The host sends it once and needs no reply.
+
+A step that needs a reply waits 200 ms and has 3 tries (except `21
+21`). An optional step that fails is skipped. A needed step that fails
+stops the attempt (`no-reply`); no full report in 1 s stops it with
+`no-stream`. After a stop, the host tries again after 1 s, at most 3
+attempts for each enumeration. A full report that comes later still
+starts the stream. A re-enumeration starts a new handshake from step 1.
+
+**The order of `hid-nintendo`** (2026-11-09 to 2026-11-11). The strings,
+then a wait of up to 200 ms for the unprompted `81 01`, `80 02`, `80
+03`, `80 02`, `80 04`, `02`, SPI `0x603D` and `0x6020`, `40 01`, `03
+30`, `48 01`, `30 01`, `38 01`, with no pause. The Pro 3 receiver
+streamed with it. The Ultimate answered and never streamed, and
+dropped about 3 s after the serial read; the Adapter 2 left at
+`SET_CONFIGURATION`, or (linked) did not answer `80 02`. The Switch 1's
+order replaced it (one table; the old one is in the git history and in
+the decisions of 2026-11-09).
 
 **The rumble.** The channel's `HostSwitch` sets 8 rumble bytes. While
-the controller streams and the rumble is not neutral, the host sends it
-as report `0x10` each 50 ms; a change to neutral sends one neutral
-report. `padctl host rumble LEFT RIGHT` makes the bytes from amplitude
-steps 0 to 100 (`switch_pro::rumble_bytes`: one fixed frequency for
-each actuator, and the step in the amplitude bits).
+the controller streams, the host sends them as report `0x10` (10 bytes)
+each 64 ms, neutral too, as the Switch does in the capture; a change
+goes at once. (Before 2026-11-11: each 50 ms while not neutral, and one
+neutral report.) `padctl host rumble LEFT RIGHT` makes the bytes from
+amplitude steps 0 to 100 (`switch_pro::rumble_bytes`: one fixed
+frequency for each actuator, and the step in the amplitude bits).
 
 **The record and the channel.** `HostSwitch` (request 28, capability
 20) reads the record and can set the rumble and turn the automatic
@@ -849,10 +913,13 @@ rate and the gaps over 50 ms, the decoded input, both calibrations,
 and the rumble counts ([PROTOCOL.md](../../crates/pad-proto/PROTOCOL.md)).
 A separate request, because `HostPortReply` is already 466 bytes.
 
-**The Ultimate receiver** stops at its gate: it never streams, and it
-detaches about 3.1 s after the serial read. The record then says
-`stopped: no-stream` at step `3000`, then `detached`. The attempts are
-bounded; nothing crashes.
+**The Ultimate receiver** with the order of `hid-nintendo` stopped at
+its gate: it never streamed, and it detached about 3.1 s after the
+serial read. The record then said `stopped: no-stream` at step `3000`,
+then `detached`. The attempts are bounded; nothing crashes. With the
+Switch's order, the first report goes 1.5 s after the serial read and
+`03 30` about 1.6 s after it: inside those 3 s. Whether it streams now
+is for the round.
 
 **The MAC order.** The receivers send the MAC in display order in `81
 01` and reversed in the device info. Our device side does the
@@ -870,9 +937,10 @@ host sends nothing for 1 s after the enumeration, and an unprompted `81
 nothing until its detach. A genuine wired Pro Controller sends an
 unprompted `81 01 00 03 <MAC>` at the attach too (the owner's desk
 test), so the rule blocked it; the Ultimate too. Now the handshake
-starts at the enumeration, and an unprompted `81 01` is the status
-step's reply and gives the MAC. The Adapter 2's placeholder gets the
-handshake and stops at `80 02` (`no-reply`) or detaches; on Linux an
+starts at the enumeration, and an unprompted `81 01` gives the MAC
+(since 2026-11-11 the host also sends `80 01`, as the Switch does). The
+Adapter 2's placeholder gets the handshake and stops at `80 02`
+(`no-reply`) or detaches; on Linux an
 `80 02` makes it detach at once. The wire keeps the states `listen` and
 `placeholder` (9 and 10) for older firmware; the pad does not send them.
 

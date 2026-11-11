@@ -23,6 +23,8 @@ pub mod front;
 pub mod game_view;
 #[path = "../../src/handoff.rs"]
 pub mod handoff;
+#[path = "../../src/host_enum.rs"]
+pub mod host_enum;
 #[path = "../../src/host_record.rs"]
 pub mod host_record;
 #[path = "../../src/host_switch.rs"]

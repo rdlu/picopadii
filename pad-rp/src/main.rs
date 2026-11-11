@@ -41,6 +41,8 @@ mod front;
 mod game_view;
 mod handoff;
 #[cfg(feature = "host-port")]
+mod host_enum;
+#[cfg(feature = "host-port")]
 mod host_port;
 #[cfg(feature = "host-port")]
 mod host_record;

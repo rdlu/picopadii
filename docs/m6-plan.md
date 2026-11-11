@@ -169,9 +169,9 @@ S16's own keys stay the fast path.
 
 | Part | Status |
 |---|---|
-| The handshake's state machine (`pad_identity::switch_pro::host`, pure, the caller gives the time): strings 1 to 3 (the serial read is the receivers' gate), `81 01`, `80 01`–`80 04`, the subcommands `02`, SPI `0x6020` and `0x603D`, `03 30`, `48 01`, `40 01`, `30 01`, `38 01`, the wait for the stream. 3 tries 200 ms apart for each needed step; at most 3 attempts for each enumeration | Built; host tests with a model of each 8BitDo receiver (`crates/pad-identity/tests/switch_host.rs`) |
+| The handshake's state machine (`pad_identity::switch_pro::host`, pure, the caller gives the time): strings 1 to 3 (the serial read is the receivers' gate), `81 01`, `80 01`–`80 04`, the subcommands `02`, SPI `0x6020` and `0x603D`, `03 30`, `48 01`, `40 01`, `30 01`, `38 01`, the wait for the stream. 3 tries 200 ms apart for each needed step; at most 3 attempts for each enumeration | Built; host tests with a model of each 8BitDo receiver (`crates/pad-identity/tests/switch_host.rs`). The order replaced on 2026-11-09 (`hid-nintendo`) and on 2026-11-11 ([the Switch 1 order](#the-switch-1-order-built-2026-11-11-not-tested-on-the-s16)) |
 | The decoder of the full report (`switch_pro::decode`): buttons, two 12-bit sticks with the SPI calibration or a default, three raw IMU samples, the battery and timer bytes; the IMU calibration recorded, not applied | Built; tests on the usbmon capture's bytes |
-| The host task drives it after a `057e:2009` enumeration (`pad-rp/src/host_switch.rs`, `host_port.rs`); the rumble as report `0x10` each 50 ms while not neutral | Built; host tests (`pad-rp/host-tests/tests/host_switch.rs`) |
+| The host task drives it after a `057e:2009` enumeration (`pad-rp/src/host_switch.rs`, `host_port.rs`); the rumble as report `0x10` each 50 ms while not neutral (since 2026-11-11: each 64 ms, neutral too) | Built; host tests (`pad-rp/host-tests/tests/host_switch.rs`) |
 | The channel: `HostSwitch` (28), capability 20: the record, the rumble, the automatic handshake on or off; `padctl host`, `padctl host --watch`, `padctl host rumble`, `padctl host handshake`, `mise run pad:host-rumble` | Built. A wire change ([PROTOCOL.md](../crates/pad-proto/PROTOCOL.md)) |
 | The root port's timing (for the Adapter 2): 100 ms of a stable attach, a 60 ms reset, 50 ms of recovery, a first 64-byte read of the device descriptor | Built; host tests of the first read. [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06), "The root port's timing" |
 | The round | To do: [the Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates) |
@@ -216,7 +216,7 @@ off; no S16 keys in the copy; 132 MHz and 150 MHz.
 | The device side (`pad_identity::switch_pro`): the copy with the S16's timer, the neutral report, the replies with the controller's state, the SPI reads with the controller's calibration; the S16's own MAC | Built; golden tests on the Pro 3's capture (`crates/pad-identity/tests/switch_relay.rs`) |
 | Core 0 (`pad-rp/src/switch_pro.rs`): each report once, neutral after 100 ms, the calibration reads wait up to 800 ms, the rumble to core 1, a pause while a layer is open | Built |
 | The mode: the one-boot restart, back through the hand-off (flags bits 4 to 7), the plug-in with relay saved | Built; host tests of the rules and of the hand-off |
-| The Adapter 2's placeholder rule: a listen time of 1 s; an unprompted `81 01` is a placeholder, sent nothing; with no `81 01` after the serial read, from `80 02` on | Built; host tests with the 8BitDo session's sequences (`crates/pad-identity/tests/switch_host.rs`) |
+| The Adapter 2's placeholder rule: a listen time of 1 s; an unprompted `81 01` is a placeholder, sent nothing; with no `81 01` after the serial read, from `80 02` on | Removed 2026-11-09 (a genuine Pro Controller sends an unprompted `81 01` too). Since 2026-11-11 the order of a Switch 1 ([below](#the-switch-1-order-built-2026-11-11-not-tested-on-the-s16)) |
 | The frame clock only while the line shows a device | Built (a driver patch, `LINE_BUSY`) |
 | The clock: 132 MHz (RP2040), 150 MHz (RP2350), in the host-port build | Built. The flash risk: [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) |
 | The record: `HostSwitchReply.relay` (field 27), the states `listen` and `placeholder`; `padctl host` prints it | Built. A wire change |
@@ -459,6 +459,15 @@ parser), `tools/padctl/src/capture.rs`. Flash: configuration
 
 ### The Adapter 2's placeholder (input for the next step, 2026-11-07)
 
+**Replaced.** The placeholder rule below was built on 2026-11-08 and
+removed on 2026-11-09: a genuine wired Pro Controller sends the same
+unprompted `81 01`, and the rule blocked it. Since 2026-11-11 every
+`057e:2009` device gets the order of a Switch 1
+([below](#the-switch-1-order-built-2026-11-11-not-tested-on-the-s16)).
+Nothing here conflicts with it: the order does not depend on an
+unprompted `81 01`, and the Switch sends `80 01` itself. The notes stay
+as the record of the Linux tests.
+
 From the 8BitDo session's Linux tests (not yet checked on the S16).
 In forced Switch mode the Adapter 2 shows two kinds of `057e:2009`:
 
@@ -481,3 +490,26 @@ controller may link
 only after a few placeholder cycles that the host lets die. The Pro 3
 receiver and the Ultimate dongle keep the current order: the serial
 read, then `81 01`, then the handshake.
+
+### The Switch 1 order (built 2026-11-11, not tested on the S16)
+
+The host port talks to a Switch Pro device in the order and with the
+times of a real Switch 1: the capture round, stage 1
+([M6 rounds](m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass)).
+The order of `hid-nintendo` (2026-11-09) streamed with the Pro 3
+receiver only. The Ultimate answered it and dropped about 3 s after
+the serial read; the Adapter 2 left at `SET_CONFIGURATION`, or (linked)
+did not answer `80 02`.
+
+| Part | Status |
+|---|---|
+| The enumeration (every device): the first read of 18 bytes, the device descriptor 8 then 18 bytes on address 0, `SET_ADDRESS`, the configuration 9 then all, string 0 (`wLength` 0x82), `SET_CONFIGURATION`, the configuration again, the HID report descriptor, string 0 (`wLength` 0xFF). The S16's own code in place of `embassy-usb-host`'s `enumerate` (`pad-rp/src/host_enum.rs`, `host_port::enumerate`) | Built; host tests with the capture's SETUP packets (`pad-rp/host-tests/tests/host_enum.rs`) |
+| The handshake (`057e:2009`): strings 1 to 3 (`wLength` 0x40), a pause of 1.5 s, `00 00` ×2, `80 05`, `00 00`, `80 01`, `80 02`, then the subcommands about 16 ms apart from `03 30` to `40 01`, a pause of 0.6 s, `48 01`, `21 21`, a rumble report, `30 01`. Each report has the capture's length, rumble bytes and counter. One table of steps with the gaps (`pad_identity::switch_pro::host::STEPS`). It replaces the order of `hid-nintendo` | Built; host tests: the host against the S16's replies of the capture, each report byte for byte and each gap to one poll (`the_switch_1_order` in `crates/pad-identity/tests/switch_host.rs`), and the models of the receivers |
+| Ready: after `30 01`, with a full report in the last second (the controller streams from `03 30` on). Then a rumble report `0x10` each 64 ms, neutral too (the Switch's rate in the capture) | Built; host tests |
+| The record: new step codes `0x0000` (the empty report) and `0x1000` (the rumble report); `0x8101`, `0x8003` and `0x0138` are gone; the state `status` (3) is not sent. padctl prints the new codes | Built. No wire format change |
+| The round | Passed 2026-11-11, but not with the Adapter 2: [the Switch 1 order round](m6-rounds.md#the-switch-1-order-round-2026-11-11-pass-the-ultimate-streams-the-adapter-2-does-not) |
+
+[§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06) ("The
+enumeration of a Switch 1") and
+[§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)
+have the design.

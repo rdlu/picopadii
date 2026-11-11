@@ -140,6 +140,31 @@ console showed "Synchronized" in both modes. The owner's 8BitDo in
 Switch mode did not show it. Whether the old reset caused the message
 is not known: the round decides ([M4 rounds](../m4-rounds.md)).
 
+### What a Switch 1 does to a Pro Controller (2026-11-11)
+
+The capture round, stage 1 ([M6 rounds](../m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass))
+logged a Switch 1 with the S16 in Switch Pro mode. The order is the
+console's, so both sides of the pad use it:
+
+- **The enumeration:** the device descriptor (18 bytes), a suspend and
+  a second reset; the device descriptor (8, then 18 bytes), the address,
+  the configuration (9, then 41 bytes), string 0, the configuration
+  value 1, the configuration again, the HID report descriptor, string 0
+  again, strings 1 to 3. No `SET_IDLE`, no `SET_REPORT`, no
+  `GET_STATUS`.
+- **The handshake,** 1.5 s later: `00 00` twice, `80 05`, `00 00`,
+  `80 01`, `80 02`, then the subcommands about 16 ms apart, from `03
+  30` to `40 01` (with seven SPI reads and `01 04`, the console's
+  pairing data); 0.6 s later `48 01`, `21 21`, a rumble report and
+  `30 01`. No `80 03`. Then a rumble report each 64 ms.
+- **A device side finding:** the Switch repeats `21 21` (the MCU
+  configuration) each 16 ms, because the S16 answers it with zeros. A
+  genuine controller's reply is the fix (stage 2).
+
+The host port copies the order toward a real controller
+([§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06),
+[§10.3.2](rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)).
+
 ### Remote wakeup (2026-11-03)
 
 A press of Home (the Switch Pro) or Guide (XInput, XInput++) wakes a

@@ -50,11 +50,16 @@
 //! waits a frame after a NAK; a stage ends in 500 ms (50 ms with no data
 //! stage). The polls wait while it runs.
 //!
+//! **The enumeration** (2026-11-11; §10.3.1). The task enumerates a
+//! device in the order of a Switch 1 ([`enumerate`], the table of
+//! `host_enum.rs`), not with `embassy-usb-host`'s `enumerate`: the 8BitDo
+//! USB Adapter 2 left at that one's `SET_CONFIGURATION`.
+//!
 //! **The Switch host** (2026-11-07, M6 part 3; §10.3.2). After the
 //! enumeration of a Switch Pro device (`057e:2009`), the task runs the
 //! Switch handshake by itself: [`SWITCH`] (a [`SwitchHost`], with the
 //! pure state machine of `pad-identity`) says what to do after each poll:
-//! a string read on EP0 or a 64-byte OUT report. It decodes each full
+//! a string read on EP0 or an OUT report. It decodes each full
 //! report into the record that the channel's `HostSwitch` reads. The
 //! channel sets the rumble there; the task sends it as report `0x10`.
 //!
@@ -89,9 +94,10 @@
 //! the RP2040 (dividers 3 and 1.5), 2026-11-09.
 
 use crate::carry::{self, Adopt, Carry, Watch, Watched};
+use crate::host_enum::{ADDRESS, ENUMERATION, EnumFacts, EnumStep, FIRST_READ_LEN, hid_report};
 use crate::host_record::{
-    ControlBox, ControlRequest, Device, Endpoint, FIRST_READ_LEN, LEAD_US, Next, Record, SendBox, SendTally, Tries,
-    TryAnswer, control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
+    ControlBox, ControlRequest, Device, Endpoint, LEAD_US, Next, Record, SendBox, SendTally, Tries, TryAnswer,
+    control_reply, first_descriptor, frame_alarm, input_endpoint, output_endpoint, poll_wait_us, send_tries,
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
 use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace, carry_saved};
@@ -114,8 +120,8 @@ use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Instant, Timer};
 use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
-use embassy_usb_host::{BusController, BusHandle, BusRoute, BusState, EnumerationError};
-use pad_identity::switch_pro::host::Out as SwitchOut;
+use embassy_usb_host::{BusController, BusHandle, BusState};
+use pad_identity::switch_pro::host::{Out as SwitchOut, STRING_LEN};
 use pad_proto::host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostFailure, HostPortReply, HostSendReply,
     HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT, MAX_LATE_PLACES,
@@ -668,8 +674,8 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
         // The try starts after its reset; no fault of an earlier transfer.
         let start = now_ms();
         let _ = rp_pio_usb_host::take_control_fault();
-        // The root port's first request (2026-11-07, as Linux): 64 bytes of
-        // the device descriptor on address 0, then a second reset.
+        // The root port's first request (2026-11-11, as a Switch 1): 18
+        // bytes of the device descriptor on address 0, then a second reset.
         if let Err(f) = first_read(handle, speed).await {
             warn!("host port: the first descriptor read failed: {}", f.name());
             record(|r| r.failed(f));
@@ -688,18 +694,8 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
         stall::HOST.at(stall::host::RESET, 0);
         ctrl.controller_mut().bus_reset().await;
         stall::HOST.at(stall::host::ENUM, 0);
-        let failure = match handle.enumerate(BusRoute::Direct(speed), config).await {
-            Ok((e, n)) => {
-                let d = &e.device_desc;
-                let device = Device {
-                    bcd_usb: d.bcd_usb,
-                    class: d.device_class,
-                    subclass: d.device_subclass,
-                    protocol: d.device_protocol,
-                    max_packet0: d.max_packet_size0,
-                    vid: d.vendor_id,
-                    pid: d.product_id,
-                };
+        let failure = match enumerate(handle, speed, config).await {
+            Ok((device, n)) => {
                 info!("host port: {:04x}:{:04x}, class {:02x}", device.vid, device.pid, device.class);
                 trace(|t| t.enumerated(now_ms(), device.pid));
                 let bytes = config.get(..n).unwrap_or(&[]);
@@ -708,7 +704,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
                         switch(|sw| sw.enumerated(device.vid, device.pid, now_ms()));
-                        let target = Target { addr: e.device_address, speed: s, device, config: bytes };
+                        let target = Target { addr: ADDRESS, speed: s, device, config: bytes };
                         match serve(ctrl, handle, &target, None).await {
                             Served::Stopped(_) | Served::NoData => {
                                 stall::HOST.at(stall::host::DETACH, 0);
@@ -721,8 +717,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
                     Err(f) => f,
                 }
             }
-            Err(e) => {
-                let f = failure(&e);
+            Err(f) => {
                 record(|r| r.failed(f));
                 f
             }
@@ -762,11 +757,12 @@ async fn retry(ctrl: &mut Ctrl, tries: &mut Tries, failure: HostFailure) -> bool
     }
 }
 
-/// The root port's first request (2026-11-07; USB 2.0 §9.1.2, as Linux):
-/// GET_DESCRIPTOR of the device descriptor with `wLength` 64 on address 0,
-/// on an EP0 of the speed's largest packet. A device sends 18 bytes (a
-/// short packet ends the stage) or its first packet; [`first_descriptor`]
-/// checks it. The enumeration then starts after a second reset.
+/// The root port's first request (USB 2.0 §9.1.2; 2026-11-11, as a
+/// Switch 1, `host_enum.rs`): GET_DESCRIPTOR of the device descriptor with
+/// `wLength` 18 on address 0, on an EP0 of the speed's largest packet. A
+/// device sends 18 bytes or its first packet (a short packet ends the
+/// stage); [`first_descriptor`] checks it. The enumeration then starts
+/// after a second reset.
 async fn first_read(handle: &Handle, speed: Speed) -> Result<u8, HostFailure> {
     use embassy_usb::driver::host::UsbPipe;
     let ep0 = EndpointInfo {
@@ -777,11 +773,135 @@ async fn first_read(handle: &Handle, speed: Speed) -> Result<u8, HostFailure> {
     };
     let mut p = handle.alloc_pipe::<pipe::Control, pipe::InOut>(0, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
     let mut buf = [0u8; FIRST_READ_LEN];
-    // wLength 64: `FIRST_READ_LEN`.
-    const _: () = assert!(FIRST_READ_LEN == 0x40);
-    let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00];
+    // wLength 18: `FIRST_READ_LEN`.
+    const _: () = assert!(FIRST_READ_LEN == 0x12);
+    let setup = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00];
     let n = p.control_in(&setup, &mut buf).await.map_err(pipe_failure)?;
     first_descriptor(buf.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)
+}
+
+/// The length of the buffer for the optional reads of the enumeration
+/// (string 0, the HID report descriptor). A longer HID report descriptor
+/// is read in part.
+const SCRATCH_LEN: usize = 256;
+
+/// The enumeration after the second reset, in the order of a Switch 1
+/// (2026-11-11; `host_enum.rs`, design §10.3.1): the steps of
+/// [`ENUMERATION`] on EP0. A needed step that fails ends the try; an
+/// optional one is logged and skipped. Returns the device and the
+/// configuration descriptor's length in `config`; the device has
+/// [`ADDRESS`] and is configured.
+async fn enumerate(
+    handle: &Handle,
+    speed: Speed,
+    config: &mut [u8; CONFIG_LEN],
+) -> Result<(Device, usize), HostFailure> {
+    use embassy_usb::driver::host::UsbPipe;
+    const _: () = assert!(ADDRESS == OLD_ADDRESS);
+    let mut facts = EnumFacts { address: ADDRESS, ..EnumFacts::default() };
+    let mut p = ep0_pipe(handle, 0, speed.max_packet_size())?;
+    let mut max_packet0 = 8;
+    let mut device = None;
+    let mut dev = [0u8; 18];
+    // In the task's future (a static), not on core 1's stack.
+    let mut scratch = [0u8; SCRATCH_LEN];
+    for step in ENUMERATION {
+        let Some(setup) = step.setup(&facts) else { continue };
+        let done: Result<(), HostFailure> = match step {
+            EnumStep::Device8 => {
+                let n = control_in_tries(&mut p, &setup, &mut dev[..8], step.tries()).await?;
+                max_packet0 = first_descriptor(dev.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)?;
+                // EP0 with the device's packet size, still on address 0.
+                drop(p);
+                p = ep0_pipe(handle, 0, u16::from(max_packet0))?;
+                Ok(())
+            }
+            EnumStep::Device18 => {
+                let n = control_in_tries(&mut p, &setup, &mut dev, step.tries()).await?;
+                device = Some(Device::parse(dev.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)?);
+                Ok(())
+            }
+            EnumStep::SetAddress => {
+                // The driver waits 10 ms after it.
+                p.control_out(&setup, &[]).await.map_err(pipe_failure)?;
+                drop(p);
+                p = ep0_pipe(handle, ADDRESS, u16::from(max_packet0))?;
+                Ok(())
+            }
+            EnumStep::Config9 => {
+                let n = control_in_tries(&mut p, &setup, &mut config[..9], step.tries()).await?;
+                if n < 9 || !facts.header(&config[..9]) {
+                    return Err(HostFailure::BadDescriptor);
+                }
+                if usize::from(facts.total_len) > CONFIG_LEN {
+                    return Err(HostFailure::TooLarge);
+                }
+                Ok(())
+            }
+            EnumStep::Config => {
+                let total = usize::from(facts.total_len);
+                let n = control_in_tries(&mut p, &setup, &mut config[..total], step.tries()).await?;
+                // USB 2.0 §9.4.3: all `wTotalLength` bytes.
+                if n != total {
+                    return Err(HostFailure::BadDescriptor);
+                }
+                let cap = u16::try_from(SCRATCH_LEN).unwrap_or(u16::MAX);
+                facts.hid = hid_report(&config[..n]).map(|(i, len)| (i, len.min(cap)));
+                Ok(())
+            }
+            EnumStep::SetConfiguration => p.control_out(&setup, &[]).await.map_err(pipe_failure),
+            // The same bytes again.
+            EnumStep::ConfigAgain => {
+                let total = usize::from(facts.total_len);
+                p.control_in(&setup, &mut config[..total]).await.map(|_| ()).map_err(pipe_failure)
+            }
+            EnumStep::Languages(_) | EnumStep::HidReport => {
+                let want = usize::from(u16::from_le_bytes([setup[6], setup[7]])).min(SCRATCH_LEN);
+                p.control_in(&setup, &mut scratch[..want]).await.map(|_| ()).map_err(pipe_failure)
+            }
+        };
+        if let Err(f) = done {
+            if step.needed() {
+                return Err(f);
+            }
+            info!("host port: the optional request {=[u8]:02x} failed: {}", setup, f.name());
+        }
+    }
+    let device = device.ok_or(HostFailure::BadDescriptor)?;
+    Ok((device, usize::from(facts.total_len)))
+}
+
+/// EP0 of the device on `addr`, packets of `max_packet` bytes.
+fn ep0_pipe(handle: &Handle, addr: u8, max_packet: u16) -> Result<ControlPipe, HostFailure> {
+    let ep0 = EndpointInfo {
+        addr: EndpointAddress::from_parts(0, Direction::In),
+        ep_type: EndpointType::Control,
+        max_packet_size: max_packet,
+        interval_ms: 0,
+    };
+    handle.alloc_pipe::<pipe::Control, pipe::InOut>(addr, &ep0, None).map_err(|_| HostFailure::NoPipe)
+}
+
+/// A control read, tried `tries` times 1 ms apart (as embassy-usb-host's
+/// enumeration did for the device descriptor). The bytes' count.
+async fn control_in_tries(
+    p: &mut ControlPipe,
+    setup: &[u8; 8],
+    buf: &mut [u8],
+    tries: u8,
+) -> Result<usize, HostFailure> {
+    use embassy_usb::driver::host::UsbPipe;
+    let mut last = HostFailure::Other;
+    for t in 0..tries {
+        if t > 0 {
+            Timer::after_millis(1).await;
+        }
+        match p.control_in(setup, buf).await {
+            Ok(n) => return Ok(n),
+            Err(e) => last = pipe_failure(e),
+        }
+    }
+    Err(last)
 }
 
 /// The warm attach diagnosis (2026-11-09): a read of the device
@@ -1154,7 +1274,7 @@ enum Polled {
 const SWITCH_STEPS_AT_ONCE: usize = 4;
 
 /// Does what the Switch host asks now (2026-11-07): a string read on EP0
-/// (logged as a control transfer), or a 64-byte OUT report on `out` (not
+/// (logged as a control transfer), or an OUT report on `out` (not
 /// logged: the Switch record counts them). A device with no OUT endpoint
 /// or no EP0 pipe: the step fails, and the handshake's timeout handles it.
 async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option<&mut ControlPipe>) {
@@ -1163,7 +1283,7 @@ async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option
     let rumble = relay::RUMBLE.get();
     let cal = switch(|s| {
         if let Some((bytes, _)) = rumble {
-            s.relay_rumble(bytes, now_ms());
+            s.relay_rumble(bytes);
         }
         s.take_cal()
     });
@@ -1205,10 +1325,11 @@ async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option
     }
 }
 
-/// GET_DESCRIPTOR of string `n` in US English, 255 bytes at most (USB 2.0
-/// §9.4.3; the rounds' string reads).
+/// GET_DESCRIPTOR of string `n` in US English (USB 2.0 §9.4.3), `wLength`
+/// 0x40 as a Switch 1 (2026-11-11, the capture round, stage 1).
 fn string_request(n: u8) -> ControlRequest {
-    ControlRequest { setup: [0x80, 0x06, n, 0x03, 0x09, 0x04, 0xFF, 0x00], data: pad_proto::HostReport::new() }
+    let [l, h] = STRING_LEN.to_le_bytes();
+    ControlRequest { setup: [0x80, 0x06, n, 0x03, 0x09, 0x04, l, h], data: pad_proto::HostReport::new() }
 }
 
 /// Sends `bytes` on the OUT endpoint `o`: one try each `bInterval` while
@@ -1326,15 +1447,5 @@ fn pipe_failure(p: PipeError) -> HostFailure {
         PipeError::BufferOverflow => HostFailure::TooLarge,
         // Canceled, and the codes of a later embassy-usb-driver.
         _ => HostFailure::Other,
-    }
-}
-
-fn failure(e: &EnumerationError) -> HostFailure {
-    match e {
-        EnumerationError::Transfer(p) => pipe_failure(*p),
-        EnumerationError::InvalidDescriptor => HostFailure::BadDescriptor,
-        EnumerationError::ConfigBufferTooSmall(_) => HostFailure::TooLarge,
-        EnumerationError::NoPipe => HostFailure::NoPipe,
-        EnumerationError::RequestFailed => HostFailure::Timeout,
     }
 }

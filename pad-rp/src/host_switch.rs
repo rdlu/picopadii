@@ -125,7 +125,7 @@ impl SwitchHost {
 
     fn start(&mut self, now: u32) {
         let mut h = Host::new(now);
-        h.set_rumble(self.wanted_rumble(), now);
+        h.set_rumble(self.wanted_rumble());
         self.host = Some(h);
     }
 
@@ -145,7 +145,7 @@ impl SwitchHost {
     /// [`BUZZ_MS`] from `now`, then the rumble goes back to what it was.
     pub fn buzz(&mut self, now: u32) {
         self.buzz_until = Some(now.wrapping_add(BUZZ_MS));
-        self.apply_rumble(now);
+        self.apply_rumble();
     }
 
     /// The Test page's buzz runs.
@@ -154,17 +154,17 @@ impl SwitchHost {
         self.buzz_until.is_some()
     }
 
-    fn apply_rumble(&mut self, now: u32) {
+    fn apply_rumble(&mut self) {
         let r = self.wanted_rumble();
         if let Some(h) = self.host.as_mut() {
-            h.set_rumble(r, now);
+            h.set_rumble(r);
         }
     }
 
-    /// The host's rumble through the relay at `now` (core 0's last bytes).
+    /// The host's rumble through the relay (core 0's last bytes).
     /// A change goes to the controller; the same bytes again change
     /// nothing.
-    pub fn relay_rumble(&mut self, bytes: [u8; 8], now: u32) {
+    pub fn relay_rumble(&mut self, bytes: [u8; 8]) {
         if bytes == self.relay_rumble {
             return;
         }
@@ -172,7 +172,7 @@ impl SwitchHost {
         self.relay_rumbles = self.relay_rumbles.wrapping_add(1);
         let r = self.wanted_rumble();
         if let Some(h) = self.host.as_mut() {
-            h.set_rumble(r, now);
+            h.set_rumble(r);
         }
     }
 
@@ -182,19 +182,22 @@ impl SwitchHost {
     }
 
     /// The controller's calibration for the relay, once for each attach:
-    /// when the handshake is past its SPI reads (streaming, or stopped).
-    /// `None`: not yet, or already given.
+    /// when the handshake is past its SPI reads (streaming, or stopped),
+    /// or in the subcommands once both calibrations came (2026-11-11: the
+    /// order of a Switch 1 reads them 0.65 s before its end). `None`:
+    /// not yet, or already given.
     pub fn take_cal(&mut self) -> Option<Calibration> {
         let h = self.host.as_ref()?;
+        let l = h.learned();
         let past = match h.phase() {
             Phase::Streaming | Phase::Stopped(Stop::NoReply | Stop::NoStream) | Phase::WaitStream => true,
-            Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::Stopped(Stop::Detached) => false,
+            Phase::Subcommands => l.imu_cal.is_some() && l.stick_cal_raw.is_some(),
+            Phase::Strings | Phase::Usb | Phase::Stopped(Stop::Detached) => false,
         };
         if self.cal_given || !past {
             return None;
         }
         self.cal_given = true;
-        let l = h.learned();
         Some(Calibration { imu: l.imu_cal, sticks: l.stick_cal_raw })
     }
 
@@ -210,7 +213,7 @@ impl SwitchHost {
             Phase::Streaming => HostState::Streaming,
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => HostState::Stopped,
             Phase::Stopped(Stop::Detached) => HostState::None,
-            Phase::Strings | Phase::Status | Phase::Usb | Phase::Subcommands | Phase::WaitStream => HostState::Linking,
+            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => HostState::Linking,
         };
         let l = h.learned();
         let product = l.product.get(..usize::from(l.product_len)).unwrap_or(&[]);
@@ -238,12 +241,7 @@ impl SwitchHost {
         let h = self.host.as_ref().filter(|_| self.switch_device && self.attached)?;
         match h.phase() {
             Phase::Streaming => Some(SwitchCarry { learned: *h.learned(), counter: h.counter() }),
-            Phase::Strings
-            | Phase::Status
-            | Phase::Usb
-            | Phase::Subcommands
-            | Phase::WaitStream
-            | Phase::Stopped(_) => None,
+            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream | Phase::Stopped(_) => None,
         }
     }
 
@@ -258,7 +256,7 @@ impl SwitchHost {
         self.cal_given = false;
         if self.switch_device && self.auto {
             let mut h = Host::resume(now, carry.learned, carry.counter);
-            h.set_rumble(self.wanted_rumble(), now);
+            h.set_rumble(self.wanted_rumble());
             self.host = Some(h);
         }
     }
@@ -270,7 +268,7 @@ impl SwitchHost {
             && now.wrapping_sub(t) < u32::MAX / 2
         {
             self.buzz_until = None;
-            self.apply_rumble(now);
+            self.apply_rumble();
         }
         if !self.attached {
             return None;
@@ -330,7 +328,7 @@ impl SwitchHost {
             self.rumble = r;
             let want = self.wanted_rumble();
             if let Some(h) = self.host.as_mut() {
-                h.set_rumble(want, now);
+                h.set_rumble(want);
             }
         }
         self.reply(now)
@@ -415,7 +413,6 @@ impl SwitchHost {
 fn state_of(p: Phase) -> (SwitchState, Option<SwitchStop>) {
     match p {
         Phase::Strings => (SwitchState::Strings, None),
-        Phase::Status => (SwitchState::Status, None),
         Phase::Usb => (SwitchState::Usb, None),
         Phase::Subcommands => (SwitchState::Subcommands, None),
         Phase::WaitStream => (SwitchState::WaitStream, None),

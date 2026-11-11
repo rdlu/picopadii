@@ -19,8 +19,10 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn step_text(code: u16) -> String {
     let [hi, lo] = code.to_be_bytes();
     match hi {
+        0x00 => "the empty report 00 00".into(),
         0x80 => format!("USB command 80 {lo:02x}"),
         0x01 => format!("subcommand {lo:02x}"),
+        0x10 => "the rumble report 10".into(),
         0x03 => format!("string {lo} read"),
         0x81 => "the wait for the status reply 81 01".into(),
         0x30 => "the wait for the first full report".into(),
