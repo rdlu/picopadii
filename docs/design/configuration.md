@@ -512,8 +512,9 @@ the time, the route to core 0 and the cost are in
 
 #### 7.1.2 Macro sets (proposal, 2026-11-11)
 
-**Status: a proposal.** Not built. The owner and gamepadii agree on it
-first. Then it goes into a plan and its rounds.
+**Status: a proposal**, changed after gamepadii's review (2026-11-11).
+Not built. The owner agrees on it first. Then it goes into a plan and
+its rounds.
 
 **The problem** (owner, 2026-11-11). One game can need many moves: all
 the special moves of Ultimate Mortal Kombat 3 are about 23 characters
@@ -539,12 +540,26 @@ profile, and 16 profiles are not enough for a large cast.
 
 **The data.**
 
-- **A set** `{0: schema, 1: name, ?2: game, 3: [* macro / null]}`. The
-  name is up to 16 bytes of UTF-8, for the screen. `game` is a free text
-  for gamepadii's library (up to 16 bytes); the pad only shows it. The
+- **A set** `{0: schema, 1: name, 3: [* macro / null]}`. The name is
+  up to 16 bytes of UTF-8, for the screen. Key 2 stays free. The game,
+  longer names, a description and notes stay in gamepadii's library
+  (gamepadii's review: "Ultimate Mortal Kombat 3" is 24 bytes). The
   limits of a set: 16 macros, 128 steps, **1024 bytes** (twice a
   profile's macros of today: about 120 steps).
-- **A set ID** is a number from 0 to 127. gamepadii gives the IDs.
+- **A macro's name** (new, optional, also in a profile's own macros):
+  `?3: name`, up to 12 bytes. The pad shows it where it shows a macro:
+  the history and the game screen's labels. So after a change of the
+  set, "macro-0" shows as "Spear". RAM: 16 × 12 bytes for the active
+  set. Room stays in the step and the macro maps for the trainer's
+  time windows (M10).
+- **A set ID** is a number from 0 to 127. gamepadii gives the IDs and
+  keeps them in its library file, so every pad of a pad set gets the
+  same IDs and the same profile bytes.
+- **A missing set is no error.** A profile can name a set that is not
+  on the pad, and a set can be deleted while a profile names it. The
+  pad accepts both: a missing set gives no macros. So a restore or a
+  sync can put the sets and the profiles in any order. The set list
+  read lets gamepadii warn.
 - **The profile** gets one new optional field: `macro_sets`, a list of
   up to 32 set IDs, in the order of the cycle. The first one is the
   default. With no list, the profile uses its own macros (§7.1.1), as
@@ -588,15 +603,24 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
 - The section `MacroSet(id)`, `[0x72, id]`: get, put (with `Apply`) and
   delete. It is saved at once, as an image part, not with `Save`: a
   library is not a setting that the user tries before keeping it.
-  (Open question 5.)
-- A read of the set list: for each set, its ID, its name, its game,
-  its size and its CRC-32 (as `ProfileEntry`).
-- `Status`: the active set ID and its hash.
+  `revert` and `Save` do not touch the sets.
+- **One `Apply`** can hold sets and a profile together, so a push of a
+  profile with its sets is one change. The staging buffer is 4 KB: a
+  profile and two full sets, or more small ones. A larger push sends
+  the sets first, then the profile (a missing set is no error, above).
+- A read of the set list: for each set, its ID, its name, its size and
+  its CRC-32. The CRC-32 is over the exact section bytes of pad-config's
+  encoder, so gamepadii compares with no read (as for profiles). A
+  profile's hash covers its `macro_sets` list.
+- `Status`: the active set ID and its hash, and the macro set area in
+  the storage use (used, capacity, the largest set that fits), so
+  gamepadii shows the same lines as the Stats page.
 - A request to select a set (RAM only), for gamepadii's "play as".
 - `Cap::MacroSets`.
 - The config backup gets format 4: the sets as `[0x72, id]`.
 - The game slot (RAM, `GameMacros`) stays as it is, for tests from the
-  PC with no flash write.
+  PC with no flash write. A game slot profile with a `macro_sets` list
+  uses the sets on the pad, with the same rules.
 
 **gamepadii's part.** The library on the PC: import, names, the game,
 the edit of the steps. It sends sets to the pad and puts a list into a
@@ -604,30 +628,32 @@ profile. On a console with no PC, the sets on the pad work alone.
 
 **The combo trainer (M10).** A combo is a macro with a time window for
 each step. The trainer can read its combos from the same sets, so one
-library serves both. The window format comes with M10.
+library serves both. The window format comes with M10, in the free
+keys of the step and the macro.
 
 **Stats** (Maintenance → Stats). The storage line becomes one line for
 each area: the settings (used of 56 KB), the images (slots used of
 16), the macro sets (sets, used of 124 KB), the capture (empty or
 saved) and the free flash.
 
-**Open questions** (for the owner and gamepadii):
+**Answered in gamepadii's review** (the owner confirms): 1, the set
+replaces the profile's own macros fully, and gamepadii offers "make a
+set from this profile's macros"; 4, the default set at each plug-in, no
+flash write during play (gamepadii's select request covers "play as");
+5, saved at once; 6, 128 IDs and 32 in a list are enough.
 
-1. With a set list, does the profile's own macros section stay as a
-   fallback, or does the set replace it fully? Proposal: the set
-   replaces it; gamepadii offers "make a set from this profile's
-   macros".
+**Open questions** (for the owner):
+
+1. Answered (above).
 2. The key combo for the next and previous set. Fn with a key is
    already the shift layer, where macros live too. Proposal: Fn held
    with Left or Right of the D-pad keys, if the owner does not use them
    in the shift layer. The owner chooses the keys.
 3. The screen: the set's name for 1.5 s, or the set's name in place of
    the profile's name all the time?
-4. Does the pad save the last active set (a flash write at each
-   change), or start with the default at each plug-in? Proposal: the
-   default; no flash write during play.
-5. Sets saved at once (as images), or with `Save` (as the settings)?
-6. Are 128 set IDs and 32 sets in a profile's list enough?
+4. Answered (above).
+5. Answered (above).
+6. Answered (above).
 
 ### 7.2 Codec and storage
 
