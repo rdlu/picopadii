@@ -552,7 +552,8 @@ profile, and 16 profiles are not enough for a large cast.
   variant, "macro-0" shows as "Spear". RAM: 16 × 12 bytes for the active
   variant. Room stays in the step and the macro maps for the trainer's
   time windows (M10).
-- **A variant ID** is a number from 0 to 127. gamepadii gives the IDs and
+- **A variant ID** is a number from 0 to 255 (owner, 2026-11-11: the
+  storage, not the IDs, sets the limit). gamepadii gives the IDs and
   keeps them in its library file, so every pad of a pad set gets the
   same IDs and the same profile bytes.
 - **A missing variant is no error.** A profile can name a variant that is not
@@ -560,9 +561,11 @@ profile, and 16 profiles are not enough for a large cast.
   pad accepts both: a missing variant gives no macros. So a restore or a
   sync can put the variants and the profiles in any order. The variant list
   read lets gamepadii warn.
-- **The profile** gets one new optional field: `variants`, a list of
-  up to 32 variant IDs, in the order of the cycle. The first one is the
-  default. With no list, the profile uses its own macros (§7.1.1), as
+- **The profile** gets two new optional fields. `variants`: a list of
+  up to 128 variant IDs, in the menu's order (a full cast fits: Smash
+  Ultimate has 89 fighters; a list of 128 IDs is about 130 bytes of the
+  profile's 1024). The first one is the default. `favourites`: up to 8
+  IDs from that list, for the quick switch (below). With no list, the profile uses its own macros (§7.1.1), as
   now. So the profiles of today do not change.
 - **One source at a time.** When the profile has a list, `macro-n`
   comes from the active variant only. Its own macros section is not used.
@@ -585,12 +588,17 @@ has now. A 1 KB variant needs about 3 KB of statics (now about 1.6 KB for
 
 **On the pad.**
 
-- **The menu:** a page **Variant**. It lists the profile's variants by
-  name. A press selects one.
-- **A key combo** for the next variant and the previous variant during play
-  (owner, 2026-11-11): Fn + Right for the next, Fn + Left for the
-  previous. These two combos are then not free for the shift layer
-  in a profile with a variant list.
+- **The menu:** a page **Variant**, the main way to choose. It lists the
+  profile's variants by name, in a list that scrolls. A press selects
+  one. A second key on an item adds it to the favourites or removes it.
+- **The quick switch** (owner, 2026-11-11): Fn + Right for the next,
+  Fn + Left for the previous, through the **favourites** only. A
+  player uses the same 4 or 5 characters for a time. With no
+  favourites, the quick switch goes through the variants used since
+  the plug-in (the recent ones, RAM only). These two combos are then
+  not free for the shift layer in a profile with a variant list.
+- **The favourites** are a profile setting: the menu or gamepadii
+  changes them, and `Save` keeps them, as the other settings.
 - **The screen** (owner, 2026-11-11): the profile's name and the variant's
   name share the name's place in the bar. They take turns: the
   profile's name, then the variant's name, and again. A long name scrolls
@@ -663,7 +671,7 @@ saved) and the free flash.
 replaces the profile's own macros fully, and gamepadii offers "make a
 variant from this profile's macros"; 4, the default variant at each plug-in, no
 flash write during play (gamepadii's select request covers "play as");
-5, saved at once; 6, 128 IDs and 32 in a list are enough.
+5, saved at once; 6, the counts: 256 IDs, 128 in a list and 8 favourites (owner, 2026-11-11; gamepadii first said 128 and 32 were enough).
 
 **Open questions** (for the owner):
 
