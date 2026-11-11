@@ -150,6 +150,8 @@ fn full_profile() -> ProfileRecord {
         rumble_speed: Some(50),
         rumble: Some(RumbleRecord::default()),
         key_colours: Some(KeyColours::default()),
+        variants: Some(IdList::new()),
+        favourites: Some(IdList::new()),
     }
 }
 
@@ -265,7 +267,7 @@ fn keys_at(d: &mut Decoder<'_>) -> Vec<u64> {
 fn macros() {
     let steps = [Step { hold_ms: 1, wait_ms: 1, ..Step::default() }];
     let mut r = MacrosRecord::new();
-    r.push(Some(Macro { steps: &steps, repeat: true, again: Again::Queue.code() })).unwrap();
+    r.push(Some(Macro { repeat: true, again: Again::Queue.code(), name: "x", ..Macro::once(&steps) })).unwrap();
     let bytes = encode(&r);
     let mut d = Decoder::new(&bytes);
     assert_eq!(keys_at(&mut d), [0, 1]);
@@ -280,8 +282,8 @@ fn macros() {
     d.skip().unwrap();
     d.u64().unwrap();
     d.array().unwrap();
-    assert_eq!(keys_at(&mut d), [0, 1, 2]);
-    assert_eq!(rows("## A macro"), want(&[("0", "steps"), ("1", "repeat"), ("2", "again")]));
+    assert_eq!(keys_at(&mut d), [0, 1, 2, 3]);
+    assert_eq!(rows("## A macro"), want(&[("0", "steps"), ("1", "repeat"), ("2", "again"), ("3", "name")]));
     // The step array: 4 items with a wait.
     assert_eq!(rows("## A step"), want(&[("0", "buttons"), ("1", "dpad"), ("2", "hold"), ("3", "wait")]));
     let mut buf = [0u8; 16];
@@ -293,6 +295,22 @@ fn macros() {
     assert_eq!(span(&cells[1]), Some("false"));
     assert_eq!(span(&cells[2]), Some(diag_of(&Again::default().code()).as_str()));
     assert_eq!(span(&table(&page, "## Macros")[0][4]), Some(diag_of(&SCHEMA_VERSION).as_str()));
+}
+
+/// A variant (2026-11-11): not a derived record, as the macros.
+#[test]
+fn variant_record() {
+    let rec = VariantRecord { name: WireText::new("x").unwrap(), short: WireText::new("x"), ..VariantRecord::new() };
+    let bytes = encode(&rec);
+    assert_eq!(keys_at(&mut Decoder::new(&bytes)), [0, 1, 2, 3]);
+    let page = page();
+    let rows: Vec<(String, String)> =
+        table(&page, "## Variant").into_iter().map(|r| (r[0].clone(), r[1].clone())).collect();
+    let want: Vec<(String, String)> = [("0", "schema"), ("1", "name"), ("2", "short"), ("3", "macros")]
+        .iter()
+        .map(|(i, n)| (i.to_string(), format!("`{n}`")))
+        .collect();
+    assert_eq!(rows, want);
 }
 
 /// The name of a value as `Debug` gives it, without its arguments.

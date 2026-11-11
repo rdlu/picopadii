@@ -176,3 +176,33 @@ fn a_macro_index_past_the_last_is_refused_on_a_write() {
     assert_eq!(err.kind, ErrorKind::OutOfRange { min: 0, max: 15 });
     assert_eq!(err.named(&BOARD).to_string(), "game.shift[b2]: out of range (0–15)");
 }
+
+/// A profile's variant list and favourites (2026-11-11): no ID twice, and
+/// each favourite in the list.
+#[test]
+fn the_variant_lists() {
+    let rec = |v: &[u8], f: &[u8]| ProfileRecord {
+        variants: Some(IdList::of(v).unwrap()),
+        favourites: Some(IdList::of(f).unwrap()),
+        ..Default::default()
+    };
+    let p = rec(&[9, 4, 255], &[255, 9]).resolve(Slot::Stored(5), &S16).unwrap();
+    assert_eq!((p.variants.as_slice(), p.favourites.as_slice()), (&[9, 4, 255][..], &[255, 9][..]));
+    assert_eq!(p.default_variant(), Some(9));
+    let err = |r: ProfileRecord| r.resolve(Slot::Stored(5), &S16).unwrap_err().to_string();
+    assert_eq!(err(rec(&[1, 2, 1], &[])), "profile[5].variants: in the list twice");
+    assert_eq!(err(rec(&[1, 2], &[2, 2])), "profile[5].favourites: in the list twice");
+    assert_eq!(err(rec(&[1, 2], &[3])), "profile[5].favourites: not in the profile's variants");
+    // The toggle keeps the rule.
+    let mut p = rec(&[1, 2, 3, 4, 5, 6, 7], &[]).resolve(Slot::Stored(5), &S16).unwrap();
+    assert_eq!(p.toggle_favourite(8), None);
+    for id in 1..=6 {
+        assert_eq!(p.toggle_favourite(id), Some(true));
+    }
+    assert_eq!(p.toggle_favourite(7), None, "six at most");
+    assert_eq!(p.toggle_favourite(3), Some(false));
+    assert_eq!(p.favourites.as_slice(), &[1, 2, 4, 5, 6]);
+    // No list: the profile's own macros.
+    let p = ProfileRecord::default().resolve(Slot::Stored(5), &S16).unwrap();
+    assert!(!p.uses_variants());
+}

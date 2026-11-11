@@ -14,8 +14,9 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_core::{Buttons, Dpad, PinSample, Settings};
 use pad_screen::{MacroInputs, MacroSteps, Presses};
 
-/// A profile name, `Copy` for the snapshot: at most 16 bytes of UTF-8.
-pub type Name = Text<{ pad_config::NAME_LEN }>;
+/// A profile name, `Copy` for the snapshot: at most 96 bytes of UTF-8
+/// (24 characters, 2026-11-11).
+pub type Name = Text<{ pad_config::PROFILE_NAME_LEN }>;
 
 /// A short text, `Copy` for the snapshot and the layer's view: at most
 /// `N` bytes of UTF-8.
@@ -30,7 +31,7 @@ impl<const N: usize> Text<N> {
 
     pub fn new(s: &str) -> Self {
         let mut n = Self::EMPTY;
-        // A resolved profile name is at most NAME_LEN bytes (`resolve`
+        // A resolved profile name is at most PROFILE_NAME_LEN bytes (`resolve`
         // refuses longer ones), and an effective pad name at most
         // EFFECTIVE_NAME_LEN, so nothing is cut. Else the cut is on a
         // character's boundary.
@@ -39,7 +40,7 @@ impl<const N: usize> Text<N> {
             len -= 1;
         }
         n.bytes[..len].copy_from_slice(&s.as_bytes()[..len]);
-        // N is at most 255 (the names are 16 and 40 bytes).
+        // N is at most 255 (the names are 96 and 40 bytes).
         n.len = len as u8;
         n
     }

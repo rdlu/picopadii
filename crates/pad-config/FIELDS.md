@@ -33,16 +33,18 @@ the code.
 | Section | `SectionRef` | Storage key | Record | Largest |
 |---|---|---|---|---|
 | Global | `[0]` | `0x02` | `GlobalRecord` | 512 B |
-| Profile meta, slot *n* | `[1, n]` | `0x20 + n` | `ProfileMetaRecord` | 32 B |
+| Profile meta, slot *n* | `[1, n]` | `0x20 + n` | `ProfileMetaRecord` | 112 B |
 | Profile, slot *n* | `[2, n]` | `0x10 + n` | `ProfileRecord` | 1024 B |
 | Game slot | `[3]` | none (RAM only) | `ProfileRecord` | 1024 B |
 | Model ID | `[5]` | `0x01` | `ModelRecord` | 40 B |
 | LED preset, slot *n* | `[6, n]` | `0x30 + n` | `LedPresetRecord` | 320 B |
 | Macros, slot *n* | `[0x70, n]` | `0x40 + n` | `MacrosRecord` | 512 B |
 | Macros, game slot | `[0x71]` | none (RAM only) | `MacrosRecord` | 512 B |
+| Variant *id* | `[0x72, id]` | the variants area, key *id* | `VariantRecord` | 1024 B |
 
 Slots *n* are 0–15. Section `[4]` is the model data, not a config
-record (see pad-proto).
+record (see pad-proto). A variant ID *id* is 0–255; a variant is not in
+the settings map, but in a flash area of its own (see "Variant").
 
 ## Global
 
@@ -123,6 +125,8 @@ The same record for a stored slot and for the game slot.
 | 15 | `rumble_speed` | `u8` | 0–100 % | `50` | 2026-10-28 |
 | 16 | `rumble` | the parts below | known codes on a write | Blink, no colour, Both | 2026-10-29 |
 | 17 | `key_colours` | the parts below | ≤ 24 keys | field 14's colours only | 2026-10-29 |
+| 18 | `variants` | bytes: variant IDs | ≤ 128, each once | no list: the profile's own macros | 2026-11-11 |
+| 19 | `favourites` | bytes: variant IDs | ≤ 6, each in field 18 | no favourites | 2026-11-11 |
 
 - `mode` is read only at plug-in, when no boot key is held.
 - `shift`: Fn + a key with no entry, or with `[3]`, toggles that key's
@@ -131,6 +135,16 @@ The same record for a stored slot and for the game slot.
   at 50, 10–30 at 100), the fast effects' speed (100 + 1.5 × speed)
   and the speed of Lightning, Fire and Glacier melt.
 - The profile hash is the CRC-32 of the full record with no field 0.
+  It covers fields 18 and 19.
+- `variants` (2026-11-11): the variants that the profile can use, in
+  the order of the Variant page; the first is the default variant at
+  each plug-in. A CBOR byte string, one byte for each ID (128 IDs are
+  130 bytes). With a list, `macro-n` comes from the active variant
+  only; the profile's own macros section is not used. A missing
+  variant is no error: it gives no macros. An ID twice is `202`.
+- `favourites` (2026-11-11): up to 6 IDs of `variants`, on the variant
+  layer's keys B1, B2, B3, B4, R1 and L1 (Fn + Select). An ID that is
+  not in `variants` is `200`; an ID twice is `202`.
 
 ## Profile field 16: rumble
 
@@ -219,11 +233,13 @@ Each part is optional.
 | Index | Name | Type | Range | Default | Since |
 |---|---|---|---|---|---|
 | 0 | `schema` | `u16` | | `1` on a write | 2.0 |
-| 1 | `name` | text | ≤ 16 B of UTF-8 | no name (the factory slot 0: `Default`) | 2.0 |
+| 1 | `name` | text | ≤ 24 characters, ≤ 96 B of UTF-8 | no name (the factory slot 0: `Default`) | 2.0 |
 | 2 | `enabled` | `bool` | | `true` | 2.0 |
 
-A longer name is refused (`TooLong`), never cut. `enabled`: the slot is
-in the profile cycle.
+A longer name is refused (`204 TooLong`), never cut. The limit was 16
+bytes until 2026-11-11: a name that was valid stays valid. `Hello` gives
+the limits (pad-proto, fields 21 and 22). `enabled`: the slot is in the
+profile cycle.
 
 ## LED preset
 
@@ -282,12 +298,16 @@ A CBOR map.
 | 0 | `steps` | `[+ step]` | ≥ 1 | | 2026-11-10 |
 | 1 | `repeat` | `bool` | | `false` | 2026-11-10 |
 | 2 | `again` | Again | 0–1 | `0` | 2026-11-10 |
+| 3 | `name` | text | ≤ 12 B of UTF-8 | no name | 2026-11-11 |
 
 - A macro plays one time. With `repeat`, it plays again while its key
   stays down, and stops at the end of the step in which the key goes
   up. With `repeat`, the pad ignores `again`.
-- A writer sends `repeat` only when it is `true`, and `again` only when
-  it is not `0`.
+- A writer sends `repeat` only when it is `true`, `again` only when
+  it is not `0`, and `name` only when it is not empty.
+- `name` (2026-11-11): the pad shows it where it shows the macro (the
+  history, the game screen's labels). A longer name does not decode
+  (`213`).
 - `Apply` refuses a macro with no step (`200`, path `macros[3][2]`) and
   an `again` code that the pad does not know (`207`).
 - A reader skips an unknown field of a macro. The `ignored` list of
@@ -342,6 +362,49 @@ A2                      map, 2 pairs
 `Queue`: the pad keeps one press, and the macro plays again at once
 when it ends; a further press while one waits is dropped. A code that
 the pad does not know plays as `Ignore`.
+
+## Variant
+
+A named list of up to 16 macros (2026-11-11, configuration §7.1.2),
+for example the moves of one character. A variant has an ID (0–255),
+which the host gives. It is section `[0x72, id]`, in a flash area of
+its own (128 KB): an `Apply` saves it at once, and `Save` and `Revert`
+do not touch it. A profile names the variants that it can use (field
+18). An empty `Put` deletes the variant. The hash is the CRC-32 of the
+section's bytes, as the pad keeps them (its canonical encoding).
+
+| Index | Name | Type | Range | Default | Since |
+|---|---|---|---|---|---|
+| 0 | `schema` | `u16` | | `1` on a write | 2026-11-11 |
+| 1 | `name` | text | 1–20 characters, ≤ 80 B | | 2026-11-11 |
+| 2 | `short` | text | ≤ 6 B | the start of the name | 2026-11-11 |
+| 3 | `macros` | `[macro / null]` | ≤ 16 | | 2026-11-11 |
+
+- Field 3 has the format of the macros section's field 1, with no
+  change ("A macro", "A step"). The limits: 16 macros, 128 steps in
+  all, and 1024 bytes.
+- `short`: the label of the variant layer's key. Not set: the first 6
+  bytes of the name (cut at a character).
+- `Apply` refuses a variant with no name (`200`), a longer name or
+  short name (`204`), and a macro or a step as for the macros section
+  (path `variant[7][2].steps[5]`).
+- Keys 4 and 5 are kept for a key map overlay (later).
+
+Example (`variant-scorpion.cbor` in pad-proto's `tests/fixtures/`):
+variant "UMK3 Scorpion", short "Scorp", macro 0 "Spear": Back, Back +
+Low Punch (west), 17 ms each.
+
+```text
+A4                        map, 4 pairs
+   00 01                  schema: 1
+   01 6D "UMK3 Scorpion"  name: 13 bytes
+   02 65 "Scorp"          short: 5 bytes
+   03 81                  macros: array of 1
+      A2 00 82            {0: array of 2 steps
+         83 00 04 11          [0, 0b0100 (left), 17]
+         83 04 04 11          [0b100 (west), 0b0100 (left), 17]
+         03 65 "Spear"     3: name, 5 bytes}
+```
 
 ## Game screen sections
 

@@ -21,10 +21,12 @@
 //! (`Service::check_game_presets`).
 //!
 //! **The size rule.** Each part has its own room at its maximum length
-//! (global 512 B, meta 32 B, profile 1024 B, game slot 1024 B), so all
+//! (global 512 B, meta 112 B, profile 1024 B, game slot 1024 B), so all
 //! of them always fit together: no part ever pushes out another one. The
-//! `.handoff` region is 2816 B (`memory-rp2040.x`, `memory-rp235x.x`;
-//! 1792 B before the profile's field 17, 2026-10-29); [`LEN`] is 2612 B,
+//! `.handoff` region is 3072 B (`memory-rp2040.x`, `memory-rp235x.x`;
+//! 2816 B before the profile name of 96 bytes, 2026-11-11;
+//! 1792 B before the profile's field 17, 2026-10-29); [`LEN`] is 2692 B
+//! (2612 B before the profile name of 96 bytes, 2026-11-11),
 //! and a check below stops the build if it grows over [`REGION_LEN`].
 //!
 //! **No restart loop.** The boot after a restart takes the mode of the
@@ -75,7 +77,7 @@ pub const DATA_LEN: usize = MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN + GA
 pub const LEN: usize = HEADER + DATA_LEN;
 /// The `.handoff` region of the linker scripts (`memory-rp2040.x`,
 /// `memory-rp235x.x`): change them together.
-pub const REGION_LEN: usize = 2816;
+pub const REGION_LEN: usize = 3072;
 const _: () = assert!(LEN <= REGION_LEN, "the hand-off record does not fit its region");
 /// Where the game slot's length is.
 const GAME_AT: usize = 14;

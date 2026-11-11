@@ -287,7 +287,7 @@ pub struct Unsaved {
 struct SlotInfo {
     /// The slot holds a profile (slot 0 always: the factory profile).
     present: bool,
-    name: heapless::String<{ pad_config::NAME_LEN }>,
+    name: heapless::String<{ pad_config::PROFILE_NAME_LEN }>,
     enabled: bool,
     hash: u32,
     /// A stored record of the slot is from a newer firmware.

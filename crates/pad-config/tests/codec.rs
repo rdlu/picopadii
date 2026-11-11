@@ -198,16 +198,23 @@ fn an_unknown_action_in_a_map_drops_that_key() {
 
 #[test]
 fn a_long_name_decodes_and_validation_refuses_it() {
+    // 2026-11-11: 24 characters and 96 bytes (16 bytes before).
     let bytes = cbor(|e| {
-        e.map(1).unwrap().u8(1).unwrap().str("Seventeen bytes!!").unwrap();
+        e.map(1).unwrap().u8(1).unwrap().str(&"x".repeat(97)).unwrap();
     });
     let r: ProfileMetaRecord = decode_section(&bytes).unwrap();
-    assert_eq!(r.name, Some(WireText::TooLong(17)));
+    assert_eq!(r.name, Some(WireText::TooLong(97)));
     let err = r.resolve(3).unwrap_err();
-    assert_eq!(err.to_string(), "profile[3].name: longer than 16 bytes");
-    // 16 bytes of UTF-8 (8 two-byte characters) fit.
-    let r = ProfileMetaRecord { name: WireText::new("ÁÉÍÓÚÀÈÌ"), ..Default::default() };
-    assert_eq!(r.resolve(0).unwrap().name.as_str(), "ÁÉÍÓÚÀÈÌ");
+    assert_eq!(err.to_string(), "profile[3].name: longer than 96 bytes");
+    // 25 characters: refused by the count of characters.
+    let r = ProfileMetaRecord { name: WireText::new("Ultimate Mortal Kombat 3!"), ..Default::default() };
+    assert_eq!(r.resolve(3).unwrap_err().to_string(), "profile[3].name: longer than 24 characters");
+    // 24 characters fit: a game's title.
+    let r = ProfileMetaRecord { name: WireText::new("Ultimate Mortal Kombat 3"), ..Default::default() };
+    assert_eq!(r.resolve(0).unwrap().name.as_str(), "Ultimate Mortal Kombat 3");
+    // 24 characters of 4 bytes: 96 bytes, valid.
+    let r = ProfileMetaRecord { name: WireText::new(&"😀".repeat(24)), ..Default::default() };
+    assert!(r.resolve(0).is_ok());
 }
 
 #[test]

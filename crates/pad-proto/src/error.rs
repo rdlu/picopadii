@@ -251,14 +251,14 @@ impl Group {
 pub const fn config_code(kind: ErrorKind) -> Code {
     match kind {
         ErrorKind::KeyNotOnModel => Code::KeyNotOnModel,
-        ErrorKind::KeySetTwice => Code::KeySetTwice,
+        ErrorKind::KeySetTwice | ErrorKind::Twice => Code::KeySetTwice,
         ErrorKind::OutOfRange { .. } | ErrorKind::OutOfRangeSigned { .. } => Code::OutOfRange,
-        ErrorKind::TooLong { .. } => Code::TooLong,
+        ErrorKind::TooLong { .. } | ErrorKind::TooManyChars { .. } => Code::TooLong,
         ErrorKind::TooMany { .. } => Code::TooMany,
         ErrorKind::UnknownModel => Code::UnknownModel,
         ErrorKind::UnknownCode => Code::UnknownCode,
         ErrorKind::NoPreset => Code::NoPreset,
-        ErrorKind::LearnAtPlugIn => Code::Invalid,
+        ErrorKind::LearnAtPlugIn | ErrorKind::NotInList => Code::Invalid,
     }
 }
 

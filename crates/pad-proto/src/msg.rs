@@ -12,8 +12,13 @@ use minicbor::{Decode, Encode};
 use pad_config::codes::lenient;
 use pad_config::{ImagePart, InputMode, KeyAction, SectionId, WireText};
 
-/// A profile name on the wire: at most 16 bytes of UTF-8 (§8.10).
+/// A short name on the wire: an LED preset's, a choice's: at most 16
+/// bytes of UTF-8 (§8.10).
 pub type Name = WireText<{ pad_config::NAME_LEN }>;
+
+/// A profile name on the wire (2026-11-11): at most 24 characters and 96
+/// bytes of UTF-8 (16 bytes before).
+pub type ProfileName = WireText<{ pad_config::PROFILE_NAME_LEN }>;
 
 // --- direct reads ---------------------------------------------------------
 
@@ -344,8 +349,9 @@ pub struct ClearProfile {
 pub struct SetProfileMeta {
     #[n(0)]
     pub slot: u8,
+    /// At most 24 characters and 96 bytes (2026-11-11).
     #[n(1)]
-    pub name: Option<Name>,
+    pub name: Option<ProfileName>,
     #[n(2)]
     pub enabled: Option<bool>,
 }
@@ -819,8 +825,9 @@ pub struct StorageUse {
 pub struct ProfileEntry {
     #[n(0)]
     pub slot: u8,
+    /// At most 24 characters and 96 bytes (2026-11-11).
     #[n(1)]
-    pub name: Name,
+    pub name: ProfileName,
     /// In the profile cycle.
     #[n(2)]
     pub enabled: bool,
@@ -855,16 +862,16 @@ impl ProfileEntry {
     }
 }
 
-/// The longest encoded [`ProfileEntry`] (a 16-byte name, every hash
-/// set: 53 bytes since the macros hash, 2026-11-10) or [`LedPresetEntry`]
-/// (a test checks both).
-pub const MAX_ENTRY_LEN: usize = 54;
+/// The longest encoded [`ProfileEntry`] (a 96-byte name, every hash
+/// set: 134 bytes since the profile name of 96 bytes, 2026-11-11; 53
+/// before) or [`LedPresetEntry`] (a test checks both).
+pub const MAX_ENTRY_LEN: usize = 134;
 
 /// The reply to `ListProfiles`: the slots from `first` on that hold a
 /// profile, in slot order; empty slots are left out. The entries that
 /// fit one frame: with the image and macros hashes (2026-11-06,
 /// 2026-11-10) all 16 may not, and `next` names the slot to ask from. At
-/// least 9 entries fit.
+/// least 3 entries fit (9 with names of 16 bytes).
 #[derive(Clone, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct ProfileList {

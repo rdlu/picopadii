@@ -108,6 +108,8 @@ pub fn factory_default(model: &Model) -> Profile {
         rumble: Rumble::DEFAULT,
         rumble_speed: DEFAULT_RUMBLE_SPEED,
         key_colours: None,
+        variants: heapless::Vec::new(),
+        favourites: heapless::Vec::new(),
     }
 }
 

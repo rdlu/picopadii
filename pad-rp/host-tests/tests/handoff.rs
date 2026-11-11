@@ -245,7 +245,7 @@ fn the_largest_sections_fit() {
 fn the_size_rule() {
     assert_eq!(handoff::DATA_LEN, MAX_GLOBAL_LEN + MAX_META_LEN + MAX_PROFILE_LEN + MAX_PROFILE_LEN);
     assert_eq!(handoff::GAME_LEN, MAX_PROFILE_LEN);
-    assert_eq!(LEN, 20 + 512 + 32 + 1024 + 1024);
+    assert_eq!(LEN, 20 + 512 + 112 + 1024 + 1024);
     for (file, origin) in [("memory-rp2040.x", "0x20040100"), ("memory-rp235x.x", "0x20080100")] {
         let x = std::fs::read_to_string(format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let want = format!("HANDOFF : ORIGIN = {origin}, LENGTH = {}", handoff::REGION_LEN);

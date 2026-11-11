@@ -31,6 +31,9 @@ pub enum Rule {
     Screen,
     /// pad-config's `MacrosRecord`: the bytes of `SectionRef::Macros`.
     Macros,
+    /// pad-config's `VariantRecord`: the bytes of `SectionRef::Variant`
+    /// (2026-11-11).
+    Variant,
 }
 
 impl Rule {
@@ -43,6 +46,7 @@ impl Rule {
             Self::Labels => "labels-section",
             Self::Screen => "screen-section",
             Self::Macros => "macros-section",
+            Self::Variant => "variant-section",
         }
     }
 
@@ -1440,6 +1444,27 @@ pub fn samples() -> Vec<Sample> {
         ),
     ]);
     v.push(Sample { name: "macros-fireball.cbor".into(), rule: Rule::Macros, bytes: fireball.to_vec() });
+    v.push(Sample { name: "variant-scorpion.cbor".into(), rule: Rule::Variant, bytes: variant_scorpion() });
+    v
+}
+
+/// A variant (pad-config's FIELDS.md, "Variant", 2026-11-11), by hand
+/// from RFC 8949: "UMK3 Scorpion", short "Scorp", macro 0 "Spear" (Back,
+/// Back + West, 17 ms each).
+pub fn variant_scorpion() -> Vec<u8> {
+    let mut v = vec![0xA4, 0x00, 0x01, 0x01, 0x6D];
+    v.extend_from_slice(b"UMK3 Scorpion");
+    v.extend_from_slice(&[0x02, 0x65]);
+    v.extend_from_slice(b"Scorp");
+    #[rustfmt::skip]
+    v.extend_from_slice(&[
+        0x03, 0x81,             // 3: array of 1
+        0xA2, 0x00, 0x82,       // {0: array of 2 steps
+        0x83, 0x00, 0x04, 0x11, //   [0, left, 17]
+        0x83, 0x04, 0x04, 0x11, //   [west, left, 17]
+        0x03, 0x65,             //  3: name, 5 bytes}
+    ]);
+    v.extend_from_slice(b"Spear");
     v
 }
 

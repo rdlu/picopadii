@@ -18,6 +18,16 @@ pub enum ErrorKind {
     OutOfRangeSigned { min: i32, max: i32 },
     /// A text longer than its limit, in bytes.
     TooLong { max: u16 },
+    /// A name longer than its limit in characters (2026-11-11: a profile
+    /// name of 24, a variant name of 20). The same wire code as
+    /// [`Self::TooLong`].
+    TooManyChars { max: u16 },
+    /// A value twice in a list (a variant ID in a profile's `variants`
+    /// or `favourites`, 2026-11-11). The same wire code as
+    /// [`Self::KeySetTwice`].
+    Twice,
+    /// A favourite that is not in the profile's `variants` (2026-11-11).
+    NotInList,
     /// A map with more keys than it can hold after the defaults.
     TooMany { max: u16 },
     /// The model ID is not a model of this board.
@@ -42,6 +52,9 @@ impl fmt::Display for ErrorKind {
             Self::OutOfRange { min, max } => write!(f, "out of range ({min}–{max})"),
             Self::OutOfRangeSigned { min, max } => write!(f, "out of range ({min} to {max})"),
             Self::TooLong { max } => write!(f, "longer than {max} bytes"),
+            Self::TooManyChars { max } => write!(f, "longer than {max} characters"),
+            Self::Twice => f.write_str("in the list twice"),
+            Self::NotInList => f.write_str("not in the profile's variants"),
             Self::TooMany { max } => write!(f, "more than {max} keys"),
             Self::UnknownModel => f.write_str("not a model of this board"),
             Self::UnknownCode => f.write_str("not a code this firmware knows"),

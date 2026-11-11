@@ -177,11 +177,11 @@ impl Service {
     }
 
     /// Pass 2 of `Apply` for the macros section of `slot` (`None`: the
-    /// game slot; pass 1 checked it): a slot's into the overlay, the game
-    /// slot's into RAM.
-    pub(super) fn apply_macros(&mut self, slot: Option<u8>, bytes: &[u8]) -> Result<(), Error> {
+    /// game slot; pass 1 checked it), staged at `range`: a slot's into the
+    /// overlay, the game slot's into RAM.
+    pub(super) fn apply_macros(&mut self, slot: Option<u8>, range: core::ops::Range<usize>) -> Result<(), Error> {
         let mut buf = [0u8; MAX_MACROS_LEN];
-        let n = if checked(slot, bytes, &mut self.macros_record)? {
+        let n = if checked(slot, &self.staging[range], &mut self.macros_record)? {
             encode_macros(&self.macros_record, &mut buf).map_err(|e| Error::from_codec(&e))?
         } else {
             0

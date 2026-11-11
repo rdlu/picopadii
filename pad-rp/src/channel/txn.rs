@@ -110,10 +110,11 @@ impl Service {
         let mut refresh: Vec<u8, MAX_PROFILES> = Vec::new();
         let mut refresh_presets: Vec<u8, MAX_LED_PRESETS> = Vec::new();
         for s in &sections {
-            let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
-            let mut tmp = [0u8; MAX_SECTION_LEN];
-            tmp[..bytes.len()].copy_from_slice(bytes);
-            let bytes = &tmp[..s.len as usize];
+            // Each record decodes from the staging buffer before the
+            // service changes: no copy of the bytes on core 1's stack
+            // (2026-11-11, the stack-frames check).
+            let range = s.start as usize..(s.start + s.len) as usize;
+            let bytes = &self.staging[range.clone()];
             let bad = |_| Error::with_text(Code::Invalid);
             match s.section {
                 SectionRef::Global => {
@@ -170,8 +171,8 @@ impl Service {
                     let len = self.encode(&m, &mut buf)?;
                     self.change(SectionId::Model, Some(&buf[..len]))?;
                 }
-                SectionRef::Macros(n) => self.apply_macros(Some(n), bytes)?,
-                SectionRef::GameMacros => self.apply_macros(None, bytes)?,
+                SectionRef::Macros(n) => self.apply_macros(Some(n), range)?,
+                SectionRef::GameMacros => self.apply_macros(None, range)?,
                 SectionRef::Model => return Err(Error::with_text(Code::BadSection)),
                 // Written above.
                 SectionRef::Labels(_)

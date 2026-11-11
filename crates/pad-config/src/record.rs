@@ -18,7 +18,11 @@ use crate::leds::{
     EffectSpeed, KeyColours, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord,
 };
 use crate::text::WireText;
-use crate::{ID_LEN, MAX_BOOT_KEYS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, NAME_LEN, PAD_NAME_LEN};
+use crate::variant::IdList;
+use crate::{
+    ID_LEN, MAX_BOOT_KEYS, MAX_FAVOURITES, MAX_MAP_KEYS, MAX_PROFILE_VARIANTS, MAX_SHIFT_KEYS, NAME_LEN, PAD_NAME_LEN,
+    PROFILE_NAME_LEN,
+};
 use minicbor::{Decode, Encode};
 
 /// Sets each field of `$to` that is set in `$from`.
@@ -138,9 +142,10 @@ pub struct GlobalRecord {
 pub struct ProfileMetaRecord {
     #[n(0)]
     pub schema: Option<u16>,
-    /// At most 16 bytes of UTF-8.
+    /// At most 24 characters and 96 bytes of UTF-8 (2026-11-11; 16 bytes
+    /// before).
     #[n(1)]
-    pub name: Option<WireText<NAME_LEN>>,
+    pub name: Option<WireText<PROFILE_NAME_LEN>>,
     /// In the profile cycle.
     #[n(2)]
     pub enabled: Option<bool>,
@@ -222,6 +227,15 @@ pub struct ProfileRecord {
     /// field 14 (`leds::keys`). Not set: field 14's colours only.
     #[n(17)]
     pub key_colours: Option<KeyColours>,
+    /// The variants that the profile can use (2026-11-11, configuration
+    /// §7.1.2): IDs, in the menu's order; the first is the default. Not
+    /// set (or empty): the profile plays its own macros section.
+    #[n(18)]
+    pub variants: Option<IdList<MAX_PROFILE_VARIANTS>>,
+    /// The variant layer's favourites (2026-11-11): up to 6 IDs of
+    /// `variants`, on B1, B2, B3, B4, R1 and L1.
+    #[n(19)]
+    pub favourites: Option<IdList<MAX_FAVOURITES>>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). Since
@@ -284,7 +298,7 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble, key_colours);
+            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble, key_colours, variants, favourites);
     }
 }
 

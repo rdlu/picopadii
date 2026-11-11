@@ -372,7 +372,7 @@ fn a_failed_apply_changes_nothing() {
         (Put { section: SectionRef::Profile(1), offset: 4, bytes: &[1] }, Code::BadOffset),
         (Put { section: SectionRef::Model, offset: 0, bytes: &[1] }, Code::BadSection),
         (Put { section: SectionRef::Profile(16), offset: 0, bytes: &[1] }, Code::BadSlot),
-        (Put { section: SectionRef::ProfileMeta(1), offset: 0, bytes: &[0; 33] }, Code::BadLength),
+        (Put { section: SectionRef::ProfileMeta(1), offset: 0, bytes: &[0; 113] }, Code::BadLength),
     ] {
         seq += 1;
         assert_eq!(code(&pad.error(t, seq, &Request::Put(put))), want, "{put:?}");

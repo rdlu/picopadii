@@ -224,3 +224,54 @@ fn macros_by_hand() {
     assert_eq!(decode_section::<MacrosRecord>(&want).unwrap(), r);
     assert_eq!(r.check(), Ok(()));
 }
+
+/// A variant (2026-11-11): the bytes worked out by hand from RFC 8949
+/// (FIELDS.md, "Variant"), not from the encoder. "UMK3 Scorpion", short
+/// "Scorp", macro 0 "Spear": Back, Back + Low Punch (west), 17 ms each.
+#[test]
+fn variant_by_hand() {
+    use pad_core::{Buttons, Dpad};
+    let s = |b: u32, d: u8| Step { buttons: Buttons(b), dpad: Dpad(d), hold_ms: 17, wait_ms: 0 };
+    let spear = [s(0, 0b0100), s(0b100, 0b0100)];
+    let mut v = VariantRecord {
+        name: WireText::new("UMK3 Scorpion").unwrap(),
+        short: WireText::new("Scorp"),
+        ..VariantRecord::new()
+    };
+    v.macros.push(Some(Macro { name: "Spear", ..Macro::once(&spear) })).unwrap();
+    let mut want = vec![0xA4, 0x00, 0x01, 0x01, 0x6D];
+    want.extend_from_slice(b"UMK3 Scorpion");
+    want.extend_from_slice(&[0x02, 0x65]);
+    want.extend_from_slice(b"Scorp");
+    #[rustfmt::skip]
+    want.extend_from_slice(&[
+        0x03, 0x81,                 // 3: array of 1
+        0xA2, 0x00, 0x82,           // {0: 2 steps
+        0x83, 0x00, 0x04, 0x11,     //   [0, left, 17]
+        0x83, 0x04, 0x04, 0x11,     //   [west, left, 17]
+        0x03, 0x65,                 //  3: name, 5 bytes}
+    ]);
+    want.extend_from_slice(b"Spear");
+    let mut buf = [0u8; MAX_VARIANT_LEN];
+    let n = encode_variant(&v, &mut buf).unwrap();
+    assert_eq!(&buf[..n], &want[..]);
+    assert_eq!(decode_section::<VariantRecord>(&want).unwrap(), v);
+    assert_eq!(v.check(), Ok(()));
+}
+
+/// A profile with a variant list and favourites (2026-11-11): fields 18
+/// and 19 as byte strings, over the factory profile.
+#[test]
+fn profile_with_variants() {
+    let mut p = factory_default(&S16);
+    p.variants = heapless::Vec::from_slice(&[7, 3, 200]).unwrap();
+    p.favourites = heapless::Vec::from_slice(&[3]).unwrap();
+    let rec = p.to_sparse_record(&S16);
+    check("profile-variants-s16.cbor", &rec);
+    let bytes = std::fs::read(fixture("profile-variants-s16.cbor")).unwrap();
+    // {0: 1, 18: h'0703C8', 19: h'03'}
+    assert_eq!(bytes, [0xA3, 0x00, 0x01, 0x12, 0x43, 0x07, 0x03, 0xC8, 0x13, 0x41, 0x03]);
+    assert_eq!(rec.resolve(Slot::Stored(5), &S16).unwrap(), p);
+    // The hash covers the list.
+    assert_ne!(p.content_hash(), factory_default(&S16).content_hash());
+}

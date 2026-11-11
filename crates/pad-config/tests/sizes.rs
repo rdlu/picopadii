@@ -35,10 +35,16 @@ fn max_profile() -> ProfileRecord {
         fn_tap: Some(ACTION),
         shift: keys(ACTION),
         mode: Some(InputMode::Learn),
-        leds: Some(OldLedRef::Builtin(OldLedCode::Set(ColourSet::Jewels))),
+        // Not with field 13: a profile's record has the old field only in
+        // place of the new one (`to_record`, `leds::old`). Field 13 is
+        // longer.
+        leds: None,
         turbo: Some(KeySet((0..MAX_MAP_KEYS).map(|i| KeyId(255 - i as u8)).collect())),
-        // A colour of 32 bits: the longest CBOR number.
-        rumble_leds: Some(RumbleLeds::BlinkColour(BlinkBy::Depth, Rgb(u32::MAX))),
+        // Read only: a record that the pad writes never has it
+        // (2026-11-11: with the variants, the room is for what the pad
+        // writes; a host's record is checked against the limit on its way
+        // in).
+        rumble_leds: None,
         led_effect: Some(EffectSpeed { effect: LedEffect::Ripple, speed: u8::MAX }),
         led_colours: Some(LedColours::Set(ColourSet::Jewels)),
         rumble_speed: Some(u8::MAX),
@@ -49,13 +55,17 @@ fn max_profile() -> ProfileRecord {
             rgb: Some(Rgb(u32::MAX)),
             blink_by: Some(BlinkBy::Depth),
         }),
-        // Every key with all four parts, and the default entry: colours of
-        // 32 bits, steps of two bytes (validation refuses both).
+        // Every key with all four parts, and the default entry, at the
+        // widest values that validation passes (2026-11-11; before, colours
+        // of 32 bits and steps of two bytes).
         key_colours: Some(KeyColours { default: Some(MAX_KEY_LED), keys: keys(MAX_KEY_LED) }),
+        // Every ID: a byte each in the byte string.
+        variants: Some(IdList((0..MAX_PROFILE_VARIANTS).map(|i| 255 - i as u8).collect())),
+        favourites: Some(IdList((0..MAX_FAVOURITES).map(|i| 255 - i as u8).collect())),
     }
 }
 
-const MAX_KEY_LED: KeyLed = KeyLed::new(Some(Rgb(u32::MAX)), Some(i8::MIN), Some(Rgb(u32::MAX)), Some(i8::MIN));
+const MAX_KEY_LED: KeyLed = KeyLed::new(Some(Rgb(0xFF_FFFF)), Some(-3), Some(Rgb(0xFF_FFFF)), Some(-3));
 
 fn max_global() -> GlobalRecord {
     GlobalRecord {

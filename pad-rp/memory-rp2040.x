@@ -28,8 +28,8 @@ MEMORY {
        mode, the slot, the unsaved sections and the game slot across the
        watchdog reset of a mode change. Kept by the reset like the crash
        record. The length is handoff::REGION_LEN. */
-    HANDOFF : ORIGIN = 0x20040100, LENGTH = 2816
-    SRAM4 : ORIGIN = 0x20040C00, LENGTH = 4K - 256 - 2816
+    HANDOFF : ORIGIN = 0x20040100, LENGTH = 3072
+    SRAM4 : ORIGIN = 0x20040D00, LENGTH = 4K - 256 - 3072
     SRAM5 : ORIGIN = 0x20041000, LENGTH = 4K
 }
 

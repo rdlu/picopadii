@@ -28,11 +28,12 @@ use crate::leds::{
 };
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
-use crate::text::WireText;
+use crate::text::{WireText, char_count};
+use crate::variant::IdList;
 use crate::{
-    DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP, ID_LEN, MAX_BOOT_KEYS, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS, MAX_MAP_KEYS,
-    MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, NAME_LEN, PAD_NAME_LEN,
-    SCHEMA_VERSION,
+    DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP, ID_LEN, MAX_BOOT_KEYS, MAX_FAVOURITES, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS,
+    MAX_MAP_KEYS, MAX_PROFILE_VARIANTS, MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE,
+    PAD_NAME_LEN, PROFILE_NAME_CHARS, PROFILE_NAME_LEN, SCHEMA_VERSION,
 };
 use heapless::String;
 use pad_boards::haute42_cosmox::keys;
@@ -86,7 +87,8 @@ pub struct Global {
 /// A slot's name and cycle flag, resolved.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ProfileMeta {
-    pub name: String<NAME_LEN>,
+    /// At most 24 characters (2026-11-11).
+    pub name: String<PROFILE_NAME_LEN>,
     /// In the profile cycle.
     pub enabled: bool,
 }
@@ -121,6 +123,13 @@ pub struct Profile {
     /// The profile's own key colours (field 17), over `led_colours`;
     /// `None`: not set. See [`crate::leds::keys`].
     pub key_colours: Option<KeyColours>,
+    /// The variants that the profile can use (field 18, 2026-11-11), in
+    /// the menu's order; the first is the default. Empty: the profile
+    /// plays its own macros.
+    pub variants: heapless::Vec<u8, MAX_PROFILE_VARIANTS>,
+    /// The variant layer's favourites (field 19), each one in
+    /// `variants`.
+    pub favourites: heapless::Vec<u8, MAX_FAVOURITES>,
 }
 
 /// The four special keys (round 12, owner 2026-10-26): Start, Select
@@ -457,6 +466,11 @@ impl ProfileMetaRecord {
         let mut m = ProfileMeta::default();
         if let Some(t) = &self.name {
             m.name = text(t, s, "name")?;
+            if char_count(&m.name) > PROFILE_NAME_CHARS {
+                #[allow(clippy::cast_possible_truncation, reason = "PROFILE_NAME_CHARS is 24")]
+                let max = PROFILE_NAME_CHARS as u16;
+                return Err(ConfigError::new(s, "name", ErrorKind::TooManyChars { max }));
+            }
         }
         if let Some(e) = self.enabled {
             m.enabled = e;
@@ -557,6 +571,21 @@ impl ProfileRecord {
         }
         if let Some(k) = &self.key_colours {
             p.key_colours = k.resolve(s, model)?;
+        }
+        if let Some(v) = &self.variants {
+            if v.duplicate().is_some() {
+                return Err(ConfigError::new(s, "variants", ErrorKind::Twice));
+            }
+            p.variants = v.0.clone();
+        }
+        if let Some(f) = &self.favourites {
+            if f.duplicate().is_some() {
+                return Err(ConfigError::new(s, "favourites", ErrorKind::Twice));
+            }
+            if f.0.iter().any(|id| !p.variants.contains(id)) {
+                return Err(ConfigError::new(s, "favourites", ErrorKind::NotInList));
+            }
+            p.favourites = f.0.clone();
         }
         Ok(p)
     }
@@ -693,7 +722,45 @@ impl Profile {
             // Unset stays unset: the factory record and its hash are as
             // before the field.
             key_colours: self.key_colours.clone(),
+            // Empty is unset (2026-11-11): the factory record and its
+            // hash are as before the fields.
+            variants: self.variants_field(),
+            favourites: self.favourites_field(),
         }
+    }
+
+    /// Field 18: set only when the list has an ID.
+    fn variants_field(&self) -> Option<IdList<MAX_PROFILE_VARIANTS>> {
+        (!self.variants.is_empty()).then(|| IdList(self.variants.clone()))
+    }
+
+    /// Field 19: set only when the list has an ID.
+    fn favourites_field(&self) -> Option<IdList<MAX_FAVOURITES>> {
+        (!self.favourites.is_empty()).then(|| IdList(self.favourites.clone()))
+    }
+
+    /// The profile takes its macros from a variant (2026-11-11): it has a
+    /// `variants` list.
+    pub fn uses_variants(&self) -> bool {
+        !self.variants.is_empty()
+    }
+
+    /// The default variant: the first of the list.
+    pub fn default_variant(&self) -> Option<u8> {
+        self.variants.first().copied()
+    }
+
+    /// Adds `id` to the favourites, or takes it out; the new state (`None`:
+    /// no change, an ID not in `variants` or a full list).
+    pub fn toggle_favourite(&mut self, id: u8) -> Option<bool> {
+        if let Some(i) = self.favourites.iter().position(|f| *f == id) {
+            self.favourites.remove(i);
+            return Some(false);
+        }
+        if !self.variants.contains(&id) {
+            return None;
+        }
+        self.favourites.push(id).ok().map(|()| true)
     }
 
     /// The record a save writes: only what differs from the model's
@@ -724,6 +791,8 @@ impl Profile {
             rumble: differs(self.rumble, d.rumble).map(Rumble::to_record),
             // The factory profile has none.
             key_colours: self.key_colours.clone(),
+            variants: self.variants_field(),
+            favourites: self.favourites_field(),
         }
     }
 

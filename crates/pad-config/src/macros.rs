@@ -16,9 +16,10 @@
 //!
 //! **CBOR**: `{0: schema, 1: [* macro / null]}`. The index in the list is
 //! the macro's index; `null` is an index with no macro. A macro is a map
-//! `{0: [+ step], ? 1: true, ? 2: again}`: `repeat` is written only when
-//! it is on, `again` only when it is not `ignore`. A reader skips an
-//! unknown field of either map. An encoder leaves out the `null`s at the
+//! `{0: [+ step], ? 1: true, ? 2: again, ? 3: name}`: `repeat` is written
+//! only when it is on, `again` only when it is not `ignore`, `name`
+//! (2026-11-11, at most [`MACRO_NAME_LEN`] bytes) only when it is not
+//! empty. A reader skips an unknown field of either map. An encoder leaves out the `null`s at the
 //! end of the list, and the list when it has no macro.
 //!
 //! **The limits** ([`MAX_MACROS_LEN`] is the one that counts): at most
@@ -32,7 +33,7 @@
 
 use crate::section::CodecError;
 use crate::step::{Step, StepError};
-use crate::{MAX_MACRO_STEPS, MAX_MACROS, MAX_MACROS_LEN, SCHEMA_VERSION};
+use crate::{MACRO_NAME_LEN, MAX_MACRO_STEPS, MAX_MACROS, MAX_MACROS_LEN, SCHEMA_VERSION};
 use core::fmt;
 use minicbor::data::Type;
 use minicbor::decode::{self, Decoder};
@@ -87,12 +88,16 @@ pub struct Macro<'a> {
     /// An [`Again`] code. A code that this build does not know is kept,
     /// refused by the check of a write, and plays as `ignore`.
     pub again: u8,
+    /// The macro's name (field 3, 2026-11-11): at most
+    /// [`MACRO_NAME_LEN`] bytes; empty: no name. The pad shows it where
+    /// it shows the macro (the history, the game screen's labels).
+    pub name: &'a str,
 }
 
 impl<'a> Macro<'a> {
     /// A macro that plays `steps` one time, with the defaults.
     pub const fn once(steps: &'a [Step]) -> Self {
-        Self { steps, repeat: false, again: Again::Ignore.code() }
+        Self { steps, repeat: false, again: Again::Ignore.code(), name: "" }
     }
 
     /// The `again` setting as the pad plays it: an unknown code is
@@ -106,12 +111,13 @@ impl<'a> Macro<'a> {
 }
 
 /// A macro's place in the record's step list.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct Entry {
     first: u8,
     len: u8,
     repeat: bool,
     again: u8,
+    name: heapless::String<MACRO_NAME_LEN>,
 }
 
 /// The record is full.
@@ -121,6 +127,8 @@ pub enum Full {
     Macros,
     /// More than [`MAX_MACRO_STEPS`] steps in all.
     Steps,
+    /// A name longer than [`MACRO_NAME_LEN`] bytes (2026-11-11).
+    Name,
 }
 
 /// Why a record does not pass the check of a write.
@@ -188,10 +196,16 @@ impl MacrosRecord {
                 if self.steps.len() + m.steps.len() > MAX_MACRO_STEPS {
                     return Err(Full::Steps);
                 }
+                let name = heapless::String::try_from(m.name).map_err(|_| Full::Name)?;
                 // Both below MAX_MACRO_STEPS (128): they fit a u8.
                 #[allow(clippy::cast_possible_truncation, reason = "at most MAX_MACRO_STEPS, 128")]
-                let e =
-                    Entry { first: self.steps.len() as u8, len: m.steps.len() as u8, repeat: m.repeat, again: m.again };
+                let e = Entry {
+                    first: self.steps.len() as u8,
+                    len: m.steps.len() as u8,
+                    repeat: m.repeat,
+                    again: m.again,
+                    name,
+                };
                 let _ = self.steps.extend_from_slice(m.steps);
                 Some(e)
             }
@@ -202,9 +216,9 @@ impl MacrosRecord {
 
     /// The macro at `index`; `None` for an index with no macro.
     pub fn get(&self, index: usize) -> Option<Macro<'_>> {
-        let e = (*self.entries.get(index)?)?;
+        let e = self.entries.get(index)?.as_ref()?;
         let steps = self.steps.get(usize::from(e.first)..usize::from(e.first) + usize::from(e.len))?;
-        Some(Macro { steps, repeat: e.repeat, again: e.again })
+        Some(Macro { steps, repeat: e.repeat, again: e.again, name: e.name.as_str() })
     }
 
     /// The number of indexes in the list (with the ones that hold no
@@ -270,7 +284,7 @@ impl MacrosRecord {
 }
 
 fn encode_macro<W: Write>(m: &Macro<'_>, e: &mut Encoder<W>) -> Result<(), encode::Error<W::Error>> {
-    let n = 1 + u64::from(m.repeat) + u64::from(m.again != Again::Ignore.code());
+    let n = 1 + u64::from(m.repeat) + u64::from(m.again != Again::Ignore.code()) + u64::from(!m.name.is_empty());
     e.map(n)?;
     e.u8(0)?.array(m.steps.len() as u64)?;
     for s in m.steps {
@@ -282,7 +296,35 @@ fn encode_macro<W: Write>(m: &Macro<'_>, e: &mut Encoder<W>) -> Result<(), encod
     if m.again != Again::Ignore.code() {
         e.u8(2)?.u8(m.again)?;
     }
+    if !m.name.is_empty() {
+        e.u8(3)?.str(m.name)?;
+    }
     Ok(())
+}
+
+impl MacrosRecord {
+    /// The macro list (a section's field 1, a variant's field 3): the
+    /// indexes up to the last macro, `null` where none is.
+    pub(crate) fn encode_list<W: Write>(&self, e: &mut Encoder<W>) -> Result<(), encode::Error<W::Error>> {
+        let written = self.written();
+        e.array(written as u64)?;
+        for m in self.iter().take(written) {
+            match m {
+                Some(m) => encode_macro(&m, e)?,
+                None => {
+                    e.null()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// No macro and no schema: the state before a decode.
+    pub(crate) fn clear(&mut self) {
+        self.schema = None;
+        self.entries.clear();
+        self.steps.clear();
+    }
 }
 
 impl<C> Encode<C> for MacrosRecord {
@@ -293,21 +335,14 @@ impl<C> Encode<C> for MacrosRecord {
             e.u8(0)?.u16(s)?;
         }
         if written > 0 {
-            e.u8(1)?.array(written as u64)?;
-            for m in self.iter().take(written) {
-                match m {
-                    Some(m) => encode_macro(&m, e)?,
-                    None => {
-                        e.null()?;
-                    }
-                }
-            }
+            e.u8(1)?;
+            self.encode_list(e)?;
         }
         Ok(())
     }
 }
 
-fn definite(n: Option<u64>) -> Result<u64, decode::Error> {
+pub(crate) fn definite(n: Option<u64>) -> Result<u64, decode::Error> {
     n.ok_or_else(|| decode::Error::message("a length that is not definite"))
 }
 
@@ -316,6 +351,7 @@ fn decode_macro(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decod
     let too_many = || decode::Error::message("more than 128 steps");
     let first = rec.steps.len();
     let (mut repeat, mut again) = (false, Again::Ignore.code());
+    let mut name = heapless::String::new();
     let mut seen_steps = false;
     for _ in 0..definite(d.map()?)? {
         match d.u64()? {
@@ -328,35 +364,45 @@ fn decode_macro(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decod
             0 => return Err(decode::Error::message("a macro with two step lists")),
             1 => repeat = d.bool()?,
             2 => again = d.u8()?,
+            3 => {
+                let at = d.position();
+                name = heapless::String::try_from(d.str()?)
+                    .map_err(|_| decode::Error::message("a macro name longer than 12 bytes").at(at))?;
+            }
             _ => d.skip()?,
         }
     }
     // Below MAX_MACRO_STEPS (128): a u8.
     #[allow(clippy::cast_possible_truncation, reason = "at most MAX_MACRO_STEPS, 128")]
-    let e = Entry { first: first as u8, len: (rec.steps.len() - first) as u8, repeat, again };
+    let e = Entry { first: first as u8, len: (rec.steps.len() - first) as u8, repeat, again, name };
     rec.entries.push(Some(e)).map_err(|_| decode::Error::message("more than 16 macros"))
+}
+
+/// Reads a macro list (a section's field 1, a variant's field 3) into
+/// `rec`, after the macros that it holds.
+pub(crate) fn decode_list(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decode::Error> {
+    for _ in 0..definite(d.array()?)? {
+        if d.datatype()? == Type::Null {
+            d.null()?;
+            rec.entries.push(None).map_err(|_| decode::Error::message("more than 16 macros"))?;
+        } else {
+            decode_macro(d, rec)?;
+        }
+    }
+    Ok(())
 }
 
 /// Reads one record into `rec`. It clears `rec` first, and makes no copy
 /// of the record.
 fn decode_into(d: &mut Decoder<'_>, rec: &mut MacrosRecord) -> Result<(), decode::Error> {
-    rec.schema = None;
-    rec.entries.clear();
-    rec.steps.clear();
+    rec.clear();
     let mut seen_list = false;
     for _ in 0..definite(d.map()?)? {
         match d.u64()? {
             0 => rec.schema = Some(d.u16()?),
             1 if !seen_list => {
                 seen_list = true;
-                for _ in 0..definite(d.array()?)? {
-                    if d.datatype()? == Type::Null {
-                        d.null()?;
-                        rec.entries.push(None).map_err(|_| decode::Error::message("more than 16 macros"))?;
-                    } else {
-                        decode_macro(d, rec)?;
-                    }
-                }
+                decode_list(d, rec)?;
             }
             1 => return Err(decode::Error::message("two macro lists")),
             _ => d.skip()?,
@@ -426,11 +472,11 @@ mod tests {
         let a = [step(1, 0, 10, 0), step(0, 2, 20, 5)];
         let mut r = MacrosRecord::new();
         r.push(None).unwrap();
-        r.push(Some(Macro { steps: &a, repeat: true, again: 0 })).unwrap();
+        r.push(Some(Macro { repeat: true, ..Macro::once(&a) })).unwrap();
         r.push(None).unwrap();
         assert_eq!(r.len(), 3);
         assert_eq!(r.get(0), None);
-        assert_eq!(r.get(1), Some(Macro { steps: &a, repeat: true, again: 0 }));
+        assert_eq!(r.get(1), Some(Macro { repeat: true, ..Macro::once(&a) }));
         assert_eq!(r.get(9), None);
         assert!(!r.is_empty());
         // The None at the end is not written: it reads back as 2 indexes.
@@ -546,8 +592,8 @@ mod tests {
         let b = [Step::pause(7)];
         let mut r = MacrosRecord::new();
         r.push(None).unwrap();
-        r.push(Some(Macro { steps: &a, repeat: false, again: Again::Queue.code() })).unwrap();
-        r.push(Some(Macro { steps: &b, repeat: true, again: 9 })).unwrap();
+        r.push(Some(Macro { again: Again::Queue.code(), ..Macro::once(&a) })).unwrap();
+        r.push(Some(Macro { repeat: true, again: 9, ..Macro::once(&b) })).unwrap();
         let mut set = pad_core::MacroSet::new();
         set.add(5, [pad_core::MacroStep::new(Buttons(4), Dpad(0), 1, 0)], false, false).unwrap();
         r.to_set(&mut set);

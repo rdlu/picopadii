@@ -47,7 +47,7 @@ fn max_entry() -> ProfileEntry {
 /// one encoded in that room).
 #[test]
 fn the_longest_list_entries_fit_max_entry_len() {
-    let mut buf = [0u8; 128];
+    let mut buf = [0u8; 256];
     let mut n = |v: &dyn Fn(&mut minicbor::encode::write::Cursor<&mut [u8]>)| {
         let mut c = minicbor::encode::write::Cursor::new(&mut buf[..]);
         v(&mut c);
@@ -56,8 +56,8 @@ fn the_longest_list_entries_fit_max_entry_len() {
     let profile = n(&|c| minicbor::encode(max_entry(), c).unwrap());
     let preset = n(&|c| minicbor::encode(LedPresetEntry { slot: 15, name: text(), hash: u32::MAX }, c).unwrap());
     // 47 with the image hashes (2026-11-06), 53 with the macros hash
-    // (2026-11-10).
-    assert_eq!(profile, 53);
+    // (2026-11-10), 134 with a profile name of 96 bytes (2026-11-11).
+    assert_eq!(profile, 134);
     assert!(preset <= MAX_ENTRY_LEN && profile <= MAX_ENTRY_LEN, "{profile} {preset}");
 }
 
@@ -192,9 +192,12 @@ fn the_largest_messages_fit_a_frame() {
             })),
         ),
         (
-            "ProfileList, no images",
+            // Names of 16 bytes (the limit before 2026-11-11): all 16 with
+            // no hash.
+            "ProfileList, names of 16 bytes, no images",
             len_rep(Reply::ListProfiles(ProfileList {
                 entries: list(ProfileEntry {
+                    name: WireText::new("0123456789abcdef").unwrap(),
                     labels_hash: None,
                     screen_hash: None,
                     splash_hash: None,
@@ -205,11 +208,12 @@ fn the_largest_messages_fit_a_frame() {
             })),
         ),
         (
-            // With the image hashes (2026-11-06) and the macros hash
-            // (2026-11-10) the pad sends the entries that fit, and `next`.
-            "ProfileList, 9 entries with every hash",
+            // With the image hashes (2026-11-06), the macros hash
+            // (2026-11-10) and names of 96 bytes (2026-11-11) the pad sends
+            // the entries that fit, and `next`.
+            "ProfileList, 3 entries with every hash",
             len_rep(Reply::ListProfiles(ProfileList {
-                entries: List::from_slice(&vec![max_entry(); 9]),
+                entries: List::from_slice(&vec![max_entry(); 3]),
                 next: Some(u8::MAX),
             })),
         ),

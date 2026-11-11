@@ -37,3 +37,19 @@ impl<'b, C, const N: usize> Decode<'b, C> for WireText<N> {
         Ok(String::try_from(s).map(Self::Ok).unwrap_or(Self::TooLong(s.len())))
     }
 }
+
+/// The Unicode characters of `s` (a name's limit counts them, owner
+/// 2026-11-11: a profile name of 24, a variant name of 20).
+pub fn char_count(s: &str) -> usize {
+    s.chars().count()
+}
+
+impl<const N: usize> WireText<N> {
+    /// The text; `None` when it came in too long.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Ok(s) => Some(s.as_str()),
+            Self::TooLong(_) => None,
+        }
+    }
+}

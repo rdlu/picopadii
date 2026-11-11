@@ -128,6 +128,8 @@ fn known_fields_match_the_records() {
         rumble_speed: Some(80),
         rumble: Some(RumbleRecord::default()),
         key_colours: Some(KeyColours::default()),
+        variants: Some(pad_proto::pad_config::IdList::new()),
+        favourites: Some(pad_proto::pad_config::IdList::new()),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));
@@ -138,9 +140,9 @@ fn known_fields_match_the_records() {
 
 #[test]
 fn unknown_fields_are_listed() {
-    // {0: 1, 4: true, 18: 1, 19: "x", "k": 0}: 18 and 19 are not profile
+    // {0: 1, 4: true, 30: 1, 31: "x", "k": 0}: 30 and 31 are not profile
     // fields; "k" is not even a number.
-    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x12, 0x01, 0x13, 0x61, b'x', 0x61, b'k', 0x00];
+    let b = [0xA5, 0x00, 0x01, 0x04, 0xF5, 0x18, 0x1E, 0x01, 0x18, 0x1F, 0x61, b'x', 0x61, b'k', 0x00];
     let got = ignored_fields(SectionRef::Profile(3), &b).unwrap();
     assert!(!got.more);
     let paths: Vec<&str> = got
@@ -151,7 +153,7 @@ fn unknown_fields_are_listed() {
             WireText::TooLong(_) => "",
         })
         .collect();
-    assert_eq!(paths, ["profile[3].#18", "profile[3].#19", "profile[3].#?"]);
+    assert_eq!(paths, ["profile[3].#30", "profile[3].#31", "profile[3].#?"]);
     // The factory sections have none.
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = encode_section(&factory_default(&S16).to_record(), &mut buf).unwrap();

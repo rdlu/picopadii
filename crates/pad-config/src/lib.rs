@@ -22,6 +22,8 @@
 //! icons and the splash) are not in the settings map: [`images`].
 //! The macros of a slot ([`macros`], decision 2026-11-10) are a section
 //! of their own in the settings map; the game slot's stay in RAM.
+//! A variant ([`variant`], 2026-11-11) is a named list of macros with its
+//! own ID, in a flash area of its own: not a section of the settings map.
 //!
 //! No hardware, no flash, no allocator.
 
@@ -47,6 +49,7 @@ pub mod resolve;
 pub mod section;
 pub mod step;
 pub mod text;
+pub mod variant;
 
 pub use codes::{Added, Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 pub use error::{ConfigError, ErrorKind};
@@ -66,7 +69,8 @@ pub use record::{GlobalRecord, LedPresetRecord, ModelRecord, ProfileMetaRecord, 
 pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, turbo_able};
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
 pub use step::{Step, StepError};
-pub use text::WireText;
+pub use text::{WireText, char_count};
+pub use variant::{IdList, VariantError, VariantRecord, decode_variant_into, encode_variant};
 
 /// The schema version that this build writes into every record. Fields
 /// are added without a new version (§8.4); the version changes only if
@@ -76,9 +80,34 @@ pub const SCHEMA_VERSION: u16 = 1;
 /// Profile slots in storage (decided 2026-10-25). The game slot is extra.
 pub const MAX_PROFILES: usize = 16;
 
-/// A profile name: at most 16 bytes of UTF-8 (§8.10). A longer name is
-/// refused by validation, never truncated.
+/// A short name: an LED preset's, a choice's (§8.10). At most 16 bytes
+/// of UTF-8. A longer name is refused by validation, never truncated.
+/// A profile name was this short until 2026-11-11.
 pub const NAME_LEN: usize = 16;
+
+/// A profile name (owner, 2026-11-11; configuration §7.1.2): at most
+/// [`PROFILE_NAME_CHARS`] Unicode characters and this many bytes of
+/// UTF-8. A name of 16 bytes or fewer (the limit before) stays valid.
+pub const PROFILE_NAME_LEN: usize = 96;
+/// A profile name's limit in characters.
+pub const PROFILE_NAME_CHARS: usize = 24;
+
+/// A variant's name (owner, 2026-11-11): at most
+/// [`VARIANT_NAME_CHARS`] Unicode characters and this many bytes.
+pub const VARIANT_NAME_LEN: usize = 80;
+/// A variant name's limit in characters.
+pub const VARIANT_NAME_CHARS: usize = 20;
+/// A variant's short name, for the variant layer's labels: bytes.
+pub const VARIANT_SHORT_LEN: usize = 6;
+/// A macro's name (`?3`, 2026-11-11): bytes.
+pub const MACRO_NAME_LEN: usize = 12;
+/// The variant IDs: 0 to 255 (owner, 2026-11-11).
+pub const MAX_VARIANTS: usize = 256;
+/// The variant IDs in a profile's `variants` list.
+pub const MAX_PROFILE_VARIANTS: usize = 128;
+/// The variant IDs in a profile's `favourites` list: the variant
+/// layer's six keys.
+pub const MAX_FAVOURITES: usize = 6;
 
 /// The pad's name (global field 19, owner 2026-11-02): at most 24 bytes
 /// of UTF-8. A longer name is refused by validation, never truncated.
@@ -119,7 +148,8 @@ pub const MAX_MACRO_STEPS: usize = pad_core::macros::MAX_MACRO_STEPS;
 /// largest value of the settings storage.
 pub const MAX_PROFILE_LEN: usize = 1024;
 pub const MAX_GLOBAL_LEN: usize = 512;
-pub const MAX_META_LEN: usize = 32;
+/// 112 since the profile name of 96 bytes (2026-11-11; 32 before).
+pub const MAX_META_LEN: usize = 112;
 pub const MAX_MODEL_LEN: usize = 40;
 pub const MAX_LED_PRESET_LEN: usize = 320;
 /// The macros of one slot (decision 2026-11-10, configuration §7.2):
@@ -127,8 +157,13 @@ pub const MAX_LED_PRESET_LEN: usize = 320;
 /// the settings storage under the map's room (pad-store's `budget`
 /// test).
 pub const MAX_MACROS_LEN: usize = 512;
+/// A variant (2026-11-11, configuration §7.1.2): its name and its
+/// macros, twice a profile's macros. The limit that counts, as for the
+/// macros. Not a section of the settings map: the variants area.
+pub const MAX_VARIANT_LEN: usize = 1024;
 /// The largest section of any kind: a buffer this long holds any one.
 pub const MAX_SECTION_LEN: usize = MAX_PROFILE_LEN;
+const _: () = assert!(MAX_VARIANT_LEN <= MAX_SECTION_LEN);
 
 /// The default theme (owner, 2026-10-25).
 pub const DEFAULT_THEME: &str = "modern-b";
