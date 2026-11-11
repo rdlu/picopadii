@@ -864,3 +864,19 @@ build) and 6145 bytes free (the host-port build).
 | V16 | `padctl backup after.cbor`. | The summary says format 4 and lists the variants 1, 2 and 3. | |
 | V17 | Needs the owner's OK (a restore writes the config): `padctl variant delete 2`, then `padctl restore after.cbor`. | The restore writes variant 2 back (`wrote the variants: 2`), and the settings stay the same. `padctl variant list` shows 1, 2 and 3. | |
 | V18 | `padctl profiles`. | The lines of P1 to P5 are the same as in `before.txt`. | |
+
+Results (2026-11-11, host-port build `8001dd4`):
+
+| Step | Result |
+|---|---|
+| V0, V1 | Pass. Backup of format 3 before the flash; after it, the profiles and the settings are the same. |
+| V2 | Pass. `0 variants, 0 of 122820 bytes used`. |
+| V3, V4 | Pass. Three variants, 114 bytes in all. |
+| V5 | Pass, on slot 6 (P7, a new empty slot) in place of slot 5: slot 5 holds the owner's profile "Switch 2". Finding: `get profile` did not show `variants` and `favourites`; fixed in the next commit. |
+| V6 to V12 | Pass (owner). |
+| V13 | Pass. The favourites are `1, 2, 3`, saved. |
+| V14 | Pass (owner). |
+| V15 | Pass (owner). The theme stayed DOS in RAM (not saved); `padctl revert` set it back before V16. |
+| V16 | Pass. Format 4, variants 1 2 3. |
+| V17 | Pass. Variant 2 deleted; the restore wrote it back (`wrote the variants: 2`), the config hash is the same, nothing unsaved. |
+| V18 | Pass. P1 to P6 are the same as before the round. No crash record. Slot 6 and the three variants stay on the pad as test data. |
