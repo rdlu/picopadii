@@ -30,12 +30,13 @@ request = hello / status / list-profiles / events / input-state /
           clear-game-slot / set-mode / restart / factory-reset /
           clear-led-preset / list-led-presets / list-choices /
           put-secret / erase-secret / secret-status / host-port /
-          host-send / host-control / host-switch
+          host-send / host-control / host-switch / get-capture /
+          clear-capture
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
         secret-status-reply / host-port-reply / host-send-reply /
-        host-control-reply / host-switch-reply / done
+        host-control-reply / host-switch-reply / capture-data / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -75,6 +76,9 @@ host-send = [26, host-send-body]
 host-control = [27, host-control-body]
 ; The Switch host (2026-11-07): submit, then collect.
 host-switch = [28, host-switch-body]
+; The capture log (2026-11-11): submit, then collect.
+get-capture = [29, get-capture-body]
+clear-capture = [30, clear-capture-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -90,9 +94,10 @@ host-port-reply = [25, host-port-reply-body]
 host-send-reply = [26, host-send-reply-body]
 host-control-reply = [27, host-control-reply-body]
 host-switch-reply = [28, host-switch-reply-body]
-; The reply to each request from 7 (begin) to 19 (clear-led-preset), and
-; to 22 (put-secret) and 23 (erase-secret).
-done = [7..19 / 22..23, done-body]
+capture-data = [29, capture-data-body]
+; The reply to each request from 7 (begin) to 19 (clear-led-preset), to
+; 22 (put-secret) and 23 (erase-secret), and to 30 (clear-capture).
+done = [7..19 / 22..23 / 30, done-body]
 
 ; --- common types ---------------------------------------------------------
 
@@ -557,6 +562,16 @@ host-switch-reply-body = {
   ? 28: host-trace,           ; trace: the attach trace (2026-11-09)
   extra
 }
+; The capture log (2026-11-11): the log on the pad's flash, in parts of
+; at most 448 bytes. The log's own format is in pad-proto's capture.rs.
+get-capture-body = { 0: u32, extra }              ; offset
+capture-data-body = {
+  0: u32,                     ; total: the log's length; 0: no log
+  1: u32,                     ; offset
+  2: bstr .size (0..448),     ; bytes
+  extra
+}
+clear-capture-body = { extra }
 ; The attach trace (2026-11-09): the first steps since the boot. The
 ; codes are open.
 host-line = &(empty: 0, full: 1, low: 2)

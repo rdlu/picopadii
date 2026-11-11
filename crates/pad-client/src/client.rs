@@ -29,6 +29,7 @@
 
 use crate::error::{ClientError, NotOurs, ProtocolError};
 use crate::transport::{Ep0, TransportError};
+use pad_proto::capture::{ClearCapture, GetCapture};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
@@ -712,6 +713,56 @@ impl<T: Ep0> Client<T> {
             Ok(Incoming::Reply(_, Reply::HostSwitch(r))) => Ok(r),
             other => Err(unexpected("HostSwitch", &other)),
         }
+    }
+
+    /// `GetCapture` in parts (2026-11-11): the whole capture log on the
+    /// pad's flash, empty when the pad has none. A log that changes while
+    /// it is read (a new capture) is read again from the start. The caller
+    /// checks it with pad-proto's `capture::Capture::parse`.
+    pub fn read_capture(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Vec<u8>, ClientError> {
+        if !info.has(Cap::Capture) {
+            return Err(ClientError::NoCap(Cap::Capture));
+        }
+        let mut again = 0;
+        let mut log = Vec::new();
+        let mut total = None;
+        loop {
+            let offset = u32::try_from(log.len()).map_err(|_| unexpected("GetCapture", &log.len()))?;
+            let f = self.call(info.token, seq, &Request::GetCapture(GetCapture { offset }))?;
+            let d = match decode_reply_frame(&f) {
+                Ok(Incoming::Reply(_, Reply::GetCapture(d))) => d,
+                other => return Err(unexpected("GetCapture", &other)),
+            };
+            let n = d.total as usize;
+            if total.is_some_and(|t| t != n) && again < READ_AGAIN {
+                // A new log: from the start.
+                again += 1;
+                log.clear();
+                total = None;
+                continue;
+            }
+            if d.offset != offset || total.is_some_and(|t| t != n) || log.len() + d.bytes.len() > n {
+                return Err(unexpected("GetCapture", &d));
+            }
+            total = Some(n);
+            log.extend_from_slice(d.bytes);
+            if log.len() == n {
+                return Ok(log);
+            }
+            if d.bytes.is_empty() {
+                return Err(unexpected("GetCapture", &d));
+            }
+        }
+    }
+
+    /// `ClearCapture` (2026-11-11): erases the capture log on the pad's
+    /// flash.
+    pub fn clear_capture(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Done, ClientError> {
+        if !info.has(Cap::Capture) {
+            return Err(ClientError::NoCap(Cap::Capture));
+        }
+        let f = self.call(info.token, seq, &Request::ClearCapture(ClearCapture {}))?;
+        done_of(&f, id::CLEAR_CAPTURE)
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.

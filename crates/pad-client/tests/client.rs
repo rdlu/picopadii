@@ -646,3 +646,24 @@ fn host_switch_uses_the_golden_messages() {
     let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
     assert!(matches!(c.host_switch(&old, &mut seq, &req), Err(ClientError::NoCap(Cap::HostSwitch))));
 }
+
+/// The capture log (2026-11-11): `GetCapture` and `ClearCapture` send the
+/// golden requests and read the golden replies; no log is an empty log;
+/// no request without the capability.
+#[test]
+fn capture_uses_the_golden_messages() {
+    let i = PadInfo { caps: [info().caps, vec![Cap::Capture as u16]].concat(), ..info() };
+    let pad = Pad {
+        collect: [Step::Reply("29-get-capture-none.rep.cbor"), Step::Pending, Step::Reply("30-clear-capture.rep.cbor")]
+            .into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(90);
+    assert_eq!(c.read_capture(&i, &mut seq).unwrap(), Vec::<u8>::new());
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 90), &fixture("29-get-capture.req.cbor")));
+    c.clear_capture(&i, &mut seq).unwrap();
+    assert_eq!(c.dev.submitted[1], frame(Header::request(TOKEN, 91), &fixture("30-clear-capture.req.cbor")));
+    assert!(matches!(c.read_capture(&info(), &mut seq), Err(ClientError::NoCap(Cap::Capture))));
+    assert!(matches!(c.clear_capture(&info(), &mut seq), Err(ClientError::NoCap(Cap::Capture))));
+}

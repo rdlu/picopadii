@@ -17,6 +17,7 @@
 //! - [`reader`]: a host joins the parts of a section.
 //! - [`secret`]: the secrets that a local signer needs (write only).
 //! - [`host`]: the host port's record (read only).
+//! - [`capture`]: the capture log of the device side (read only).
 //!
 //! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
 //! code enums that messages carry, so a host needs one dependency.
@@ -34,6 +35,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod capture;
 pub mod choices;
 pub mod envelope;
 pub mod ep0;
@@ -51,6 +53,7 @@ pub mod secret;
 pub mod session;
 pub mod usb;
 
+pub use capture::{CaptureData, ClearCapture, GetCapture};
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};

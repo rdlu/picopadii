@@ -84,6 +84,8 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::HostSend(_) => "host-send",
         Request::HostControl(_) => "host-control",
         Request::HostSwitch(_) => "host-switch",
+        Request::GetCapture(_) => "get-capture",
+        Request::ClearCapture(_) => "clear-capture",
     }
 }
 
@@ -103,6 +105,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::HostSend(_) => "host-send-reply",
         Reply::HostControl(_) => "host-control-reply",
         Reply::HostSwitch(_) => "host-switch-reply",
+        Reply::GetCapture(_) => "capture-data",
         Reply::Done { .. } => "done",
     }
 }
@@ -151,6 +154,9 @@ pub const TYPES: &[(&str, &str)] = &[
     ("HostSwitchReply", "host-switch-reply-body"),
     ("SwitchState", "switch-state"),
     ("SwitchStop", "switch-stop"),
+    ("GetCapture", "get-capture-body"),
+    ("CaptureData", "capture-data-body"),
+    ("ClearCapture", "clear-capture-body"),
     ("HostRelay", "host-relay"),
     ("HostTrace", "host-trace"),
     ("HostStep", "host-step"),
@@ -359,6 +365,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::HostControl
                         | Cap::HostSwitch
                         | Cap::Macros
+                        | Cap::Capture
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -999,6 +1006,32 @@ pub fn samples() -> Vec<Sample> {
             }),
         ),
         rep("host-switch-idle", Reply::HostSwitch(HostSwitchReply::new(true))),
+        // The capture log (2026-11-11): the first part of a log, from the
+        // header to the attach and the first bus reset (the log's format in
+        // capture.rs); no log; the clear.
+        req("get-capture", Request::GetCapture(GetCapture { offset: 0 })),
+        req("get-capture-part", Request::GetCapture(GetCapture { offset: 448 })),
+        rep(
+            "get-capture",
+            Reply::GetCapture(CaptureData {
+                total: 1234,
+                offset: 0,
+                bytes: &[
+                    0x55, 0x53, 0x42, 0x4C, 0x01, 0x02, 0x00, 0x00, 0xB2, 0x04, 0x00, 0x00, 0x2E, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC3, 0xC9, 0x01, 0x11, 0x22, 0x33, 0x44,
+                    0x00, 0x01, 0x10, 0x27, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x40, 0x9C, 0x00, 0x00, 0x02,
+                ],
+            }),
+        ),
+        rep("get-capture-none", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[] })),
+        req("clear-capture", Request::ClearCapture(ClearCapture {})),
+        rep(
+            "clear-capture",
+            Reply::Done {
+                to: envelope::id::CLEAR_CAPTURE,
+                done: Done { effect: Some(Effect::Live), ..Done::default() },
+            },
+        ),
         // The relay (2026-11-08): the Pro 3 receiver streaming, relayed to
         // the PC; the PC rumbles.
         rep(

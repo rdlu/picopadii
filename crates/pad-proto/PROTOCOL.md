@@ -150,6 +150,8 @@ token of the error in brackets.
 | 26 | `HostSend { bytes }` | `HostSendReply` | submit | |
 | 27 | `HostControl { request_type, request, value, index, length, data }` | `HostControlReply` | submit | |
 | 28 | `HostSwitch { rumble, auto }` | `HostSwitchReply` | submit | |
+| 29 | `GetCapture { offset }` | `CaptureData` | submit | |
+| 30 | `ClearCapture {}` | `Done` | submit | |
 
 Notes on the requests:
 
@@ -245,6 +247,17 @@ Notes on the requests:
   off (on at the boot); off stops a handshake that runs, and the polls go
   on for `HostSend` and `HostControl` by hand. The reply comes at once.
   Since 2026-11-08 the reply also has the relay's part (`relay`).
+- **The capture log** (2026-11-11, capability `Capture`): what a USB
+  host did to the pad's device side, from the boot on, when the user
+  armed a capture at plug-in. The pad keeps the log on its flash, so it
+  stays after a power cut. `GetCapture` reads it in parts of at most
+  `CHUNK_LEN` bytes from `offset`; `total` is the log's length, 0 when
+  the pad has no log. `offset` past `total` is `210`. A host joins the
+  parts and checks the whole log (its magic, version and CRC-32,
+  pad-proto's `capture::Capture::parse`); the format is in pad-proto's
+  `capture.rs`. A new capture overwrites the log. `ClearCapture` erases
+  it (a flash write, about 0.4 s); `GetCapture` then gives `total` 0.
+  The config, `Save` and `FactoryReset` do not touch the log.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game
@@ -795,9 +808,17 @@ An open code. A code is never used again.
 | 1 | `no-stream` | Every step was answered, but no full report came in 1 s. |
 | 2 | `detached` | The device went away. |
 
+## CaptureData
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `total` | `u32` | The log's length with its header, in bytes; 0: no log on the pad. |
+| 1 | `offset` | `u32` | Where `bytes` start in the log. |
+| 2 | `bytes` | `bstr` | At most `CHUNK_LEN` bytes of the log. |
+
 ## Done
 
-The reply to IDs 7–19, 22 and 23. A field is set only when it means something.
+The reply to IDs 7–19, 22, 23 and 30. A field is set only when it means something.
 
 | Index | Field | Type | Set by |
 |---|---|---|---|
@@ -895,6 +916,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 19 | `HostControl` | `HostControl`. |
 | 20 | `HostSwitch` | `HostSwitch`. |
 | 21 | `Macros` | Sections `[0x70, n]` and `[0x71]`, their hashes in `ProfileEntry` and `StatusReply`, the key action `[11, i]`. |
+| 22 | `Capture` | `GetCapture`, `ClearCapture`. |
 
 ## Events
 

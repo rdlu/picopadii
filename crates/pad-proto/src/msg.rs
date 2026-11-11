@@ -633,10 +633,12 @@ pub enum Cap {
     /// their hashes in `ProfileEntry` and `StatusReply`, and the key
     /// action `[11, i]`.
     Macros = 21,
+    /// The capture log (2026-11-11): `GetCapture`, `ClearCapture`.
+    Capture = 22,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 22] = [
+    pub const ALL: [Cap; 23] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -659,6 +661,7 @@ impl Cap {
         Self::HostControl,
         Self::HostSwitch,
         Self::Macros,
+        Self::Capture,
     ];
 }
 

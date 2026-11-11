@@ -3,6 +3,7 @@
 //! request, or 0 for an [`Error`]. A Pending reply has no message at all
 //! (the header's `FLAG_PENDING`).
 
+use crate::capture::{CaptureData, ClearCapture, GetCapture};
 use crate::error::{Code, Error};
 use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
 use crate::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
@@ -44,6 +45,8 @@ pub mod id {
     pub const HOST_SEND: u8 = 26;
     pub const HOST_CONTROL: u8 = 27;
     pub const HOST_SWITCH: u8 = 28;
+    pub const GET_CAPTURE: u8 = 29;
+    pub const CLEAR_CAPTURE: u8 = 30;
 }
 
 /// A request, host to pad.
@@ -77,6 +80,8 @@ pub enum Request<'a> {
     HostSend(HostSend<'a>),
     HostControl(HostControl<'a>),
     HostSwitch(HostSwitch),
+    GetCapture(GetCapture),
+    ClearCapture(ClearCapture),
 }
 
 /// A reply, pad to host.
@@ -100,6 +105,7 @@ pub enum Reply<'a> {
     HostSend(HostSendReply),
     HostControl(HostControlReply),
     HostSwitch(HostSwitchReply),
+    GetCapture(CaptureData<'a>),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -183,6 +189,8 @@ impl<'a> Request<'a> {
             Self::HostSend(_) => id::HOST_SEND,
             Self::HostControl(_) => id::HOST_CONTROL,
             Self::HostSwitch(_) => id::HOST_SWITCH,
+            Self::GetCapture(_) => id::GET_CAPTURE,
+            Self::ClearCapture(_) => id::CLEAR_CAPTURE,
         }
     }
 
@@ -232,6 +240,8 @@ impl<'a> Request<'a> {
             Self::HostSend(b) => write(self.id(), b, buf),
             Self::HostControl(b) => write(self.id(), b, buf),
             Self::HostSwitch(b) => write(self.id(), b, buf),
+            Self::GetCapture(b) => write(self.id(), b, buf),
+            Self::ClearCapture(b) => write(self.id(), b, buf),
         }
     }
 
@@ -269,6 +279,8 @@ impl<'a> Request<'a> {
             id::HOST_SEND => Self::HostSend(body(d)?),
             id::HOST_CONTROL => Self::HostControl(body(d)?),
             id::HOST_SWITCH => Self::HostSwitch(body(d)?),
+            id::GET_CAPTURE => Self::GetCapture(body(d)?),
+            id::CLEAR_CAPTURE => Self::ClearCapture(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -308,13 +320,14 @@ impl<'a> Reply<'a> {
             Self::HostSend(_) => id::HOST_SEND,
             Self::HostControl(_) => id::HOST_CONTROL,
             Self::HostSwitch(_) => id::HOST_SWITCH,
+            Self::GetCapture(_) => id::GET_CAPTURE,
             Self::Done { to, .. } => *to,
         }
     }
 
     /// The requests whose reply is a [`Done`].
     pub const fn takes_done(id: u8) -> bool {
-        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET)
+        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET | id::CLEAR_CAPTURE)
     }
 
     pub fn encode(&self, buf: &mut [u8]) -> Result<usize, EncodeError> {
@@ -333,6 +346,7 @@ impl<'a> Reply<'a> {
             Self::HostSend(b) => write(self.id(), b, buf),
             Self::HostControl(b) => write(self.id(), b, buf),
             Self::HostSwitch(b) => write(self.id(), b, buf),
+            Self::GetCapture(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -357,6 +371,7 @@ impl<'a> Reply<'a> {
             id::HOST_SEND => Self::HostSend(body(d)?),
             id::HOST_CONTROL => Self::HostControl(body(d)?),
             id::HOST_SWITCH => Self::HostSwitch(body(d)?),
+            id::GET_CAPTURE => Self::GetCapture(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

@@ -135,6 +135,8 @@ fn requests() -> Vec<Request<'static>> {
         Request::HostSend(HostSend { bytes: &[] }),
         Request::HostControl(HostControl { request_type: 0, request: 0, value: 0, index: 0, length: 0, data: &[] }),
         Request::HostSwitch(HostSwitch::default()),
+        Request::GetCapture(GetCapture::default()),
+        Request::ClearCapture(ClearCapture {}),
     ]
 }
 
@@ -515,6 +517,12 @@ fn full_relay() -> pad_proto::HostRelay {
         rumbles: 0,
         rumble: Some([0; 8]),
     }
+}
+
+#[test]
+fn capture_data() {
+    let full = CaptureData { total: 0, offset: 0, bytes: &[] };
+    assert_eq!(index_names("## CaptureData"), fields(&full));
 }
 
 /// The Switch host's open codes (2026-11-07). The next code does not
