@@ -1025,12 +1025,25 @@ pub fn samples() -> Vec<Sample> {
                     0x00, 0x01, 0x10, 0x27, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x40, 0x9C, 0x00, 0x00, 0x02,
                 ],
                 armed: false,
+                recording: None,
             }),
         ),
-        rep("get-capture-none", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: false })),
+        rep(
+            "get-capture-none",
+            Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: false, recording: None }),
+        ),
         // The arm marker (2026-11-11): no log, armed for the next plug-in;
         // the arm.
-        rep("get-capture-armed", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: true })),
+        rep(
+            "get-capture-armed",
+            Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: true, recording: None }),
+        ),
+        // A capture of this boot that records (2026-11-11): no log on the
+        // flash yet, 78 entries in RAM.
+        rep(
+            "get-capture-recording",
+            Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: false, recording: Some(78) }),
+        ),
         req("arm-capture", Request::ArmCapture(ArmCapture {})),
         rep(
             "arm-capture",

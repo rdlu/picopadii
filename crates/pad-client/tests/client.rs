@@ -695,3 +695,29 @@ fn capture_arm_uses_the_golden_messages() {
     assert!(!c.capture_armed(&old, &mut seq).unwrap());
     assert_eq!(c.dev.submitted.len(), 3);
 }
+
+/// A capture of this boot that records (2026-11-11): `capture_state`
+/// reads `recording` (its entries) and `armed` from the golden
+/// `CaptureData`; a pad without the capability is not asked.
+#[test]
+fn capture_state_reads_the_recording() {
+    use pad_client::CaptureState;
+    let i = PadInfo { caps: [info().caps, vec![Cap::Capture as u16]].concat(), ..info() };
+    let pad = Pad {
+        collect: [
+            Step::Reply("29-get-capture-recording.rep.cbor"),
+            Step::Reply("29-get-capture-armed.rep.cbor"),
+            Step::Reply("29-get-capture-none.rep.cbor"),
+        ]
+        .into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(100);
+    assert_eq!(c.capture_state(&i, &mut seq).unwrap(), CaptureState { armed: false, recording: Some(78) });
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 100), &fixture("29-get-capture.req.cbor")));
+    assert_eq!(c.capture_state(&i, &mut seq).unwrap(), CaptureState { armed: true, recording: None });
+    assert_eq!(c.capture_state(&i, &mut seq).unwrap(), CaptureState::default());
+    assert_eq!(c.capture_state(&info(), &mut seq).unwrap(), CaptureState::default());
+    assert_eq!(c.dev.submitted.len(), 3);
+}

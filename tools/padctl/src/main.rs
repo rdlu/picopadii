@@ -194,7 +194,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               `capture arm` (GetCapture; only reads). One line for each entry: t_us
                               dir ep len hex (t_us since the pad's boot; dir setup, out, in or
                               event). --out: the text into a new FILE, and the log's bytes into
-                              FILE.bin. Says when a capture is armed for the next plug-in
+                              FILE.bin. Says when a capture is armed for the next plug-in, and
+                              when a capture of this boot records and is not saved yet
   capture clear               erase the capture log and the arm marker on the pad's flash
                               (ClearCapture)
   capture arm                 arm a capture for the next plug-in, in the mode of that boot (ArmCapture):
@@ -1084,13 +1085,16 @@ fn run(args: &[String]) -> Result<(), String> {
 fn capture_get(sys: &Path, out: Option<&Path>) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     let bytes = f.client.read_capture(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
-    let armed =
-        f.client.capture_armed(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
-    if armed {
+    let state =
+        f.client.capture_state(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
+    if state.armed {
         println!("a capture is armed for the next plug-in");
     }
+    if let Some(n) = state.recording {
+        println!("{}", recording_line(n));
+    }
     if bytes.is_empty() {
-        if !armed {
+        if !state.armed && state.recording.is_none() {
             println!("no capture on the pad: plug it in with L3 (the key above X) held, or use `padctl capture arm`");
         }
         return Ok(());
@@ -1109,6 +1113,14 @@ fn capture_get(sys: &Path, out: Option<&Path>) -> Result<(), String> {
     write_new(Path::new(&raw), &bytes)?;
     println!("the capture is in {} ({} bytes of log in {})", out.display(), bytes.len(), Path::new(&raw).display());
     Ok(())
+}
+
+/// The line of a capture of this boot that is not saved yet
+/// (`CaptureData.recording`, 2026-11-11).
+fn recording_line(entries: u32) -> String {
+    format!(
+        "a capture is recording: {entries} entries; it is not saved yet (the pad saves it about 30 s after the connection)"
+    )
 }
 
 /// Writes a new file: never over one that is there.
@@ -1163,5 +1175,14 @@ mod tests {
     fn the_help_lists_the_modes_in_the_menu_order() {
         let help = USAGE.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(help.contains(&format!("MODE is {} or learn", global::mode_keys())), "{help}");
+    }
+
+    /// A capture that records says so, with its entries (round K, K10).
+    #[test]
+    fn a_recording_capture_says_so() {
+        assert_eq!(
+            recording_line(78),
+            "a capture is recording: 78 entries; it is not saved yet (the pad saves it about 30 s after the connection)"
+        );
     }
 }

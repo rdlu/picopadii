@@ -103,6 +103,11 @@ pub struct CaptureData<'a> {
     #[n(3)]
     #[cbor(default)]
     pub armed: bool,
+    /// A capture of this boot is not on the flash yet (2026-11-11): it
+    /// records, or its save runs. The entries in its log now. `None`: no
+    /// capture in this boot, or it is saved (or an older pad).
+    #[n(4)]
+    pub recording: Option<u32>,
 }
 
 /// Erases the capture log on the pad's flash, and the arm marker. The

@@ -267,6 +267,9 @@ Notes on the requests:
   marker is on the flash. The last log stays readable until then, but
   a log that reaches the marker's page (a log of a firmware before
   2026-11-11) is erased by the arm.
+  While the capture of this boot records (and while its save runs),
+  `total` is 0 and `CaptureData.recording` gives its entries so far.
+  The pad saves it about 30 s after the host configures it.
   The config, `Save` and `FactoryReset` do not touch the log.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
@@ -826,6 +829,7 @@ An open code. A code is never used again.
 | 1 | `offset` | `u32` | Where `bytes` start in the log. |
 | 2 | `bytes` | `bstr` | At most `CHUNK_LEN` bytes of the log. |
 | 3 | `armed` | `bool` | The arm marker is on the flash: the next plug-in records a capture (2026-11-11). Not set: false. |
+| 4 | `recording` | `u32` | A capture of this boot is not on the flash yet: it records, or its save runs. The entries in its log now (2026-11-11). Not set: no such capture. |
 
 ## Done
 

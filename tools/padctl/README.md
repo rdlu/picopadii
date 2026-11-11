@@ -502,8 +502,10 @@ must be new files. `padctl capture clear` erases the log
 (`ClearCapture`, request 30), and the arm marker with it. `padctl
 capture arm` writes the arm marker (`ArmCapture`, request 31): the next
 plug-in makes a capture in its mode. `capture get` says when the marker
-waits (`CaptureData.armed`), and warns when the log is of the `xsm3`
-build (header byte 6). Hold L3 (the key above X) with a boot key, or
+waits (`CaptureData.armed`), and when a capture of this boot records
+and is not saved yet (`CaptureData.recording`: its entries; the pad
+saves it about 30 s after the connection). It warns when the log is of
+the `xsm3` build (header byte 6). Hold L3 (the key above X) with a boot key, or
 alone, at plug-in to arm a capture
 (docs/m6-plan.md, "Stage 1, as built"). The test fixture
 `tests/fixtures/capture.bin` is made by hand from the format, and

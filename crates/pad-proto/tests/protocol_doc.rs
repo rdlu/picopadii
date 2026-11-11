@@ -522,7 +522,7 @@ fn full_relay() -> pad_proto::HostRelay {
 
 #[test]
 fn capture_data() {
-    let full = CaptureData { total: 0, offset: 0, bytes: &[], armed: true };
+    let full = CaptureData { total: 0, offset: 0, bytes: &[], armed: true, recording: Some(0) };
     assert_eq!(index_names("## CaptureData"), fields(&full));
 }
 

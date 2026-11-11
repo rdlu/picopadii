@@ -573,6 +573,7 @@ capture-data-body = {
   1: u32,                     ; offset
   2: bstr .size (0..448),     ; bytes
   ? 3: bool,                  ; armed: the arm marker is on the flash (2026-11-11)
+  ? 4: u32,                   ; recording: this boot's capture is not saved yet; its entries
   extra
 }
 clear-capture-body = { extra }

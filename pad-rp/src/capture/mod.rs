@@ -30,6 +30,9 @@
 //!
 //! **Reading** ([`saved`]): the channel's `GetCapture` reads the log from
 //! the memory-mapped flash; `ClearCapture` erases it ([`run_erase`]).
+//! While the capture of this boot is not saved yet, the flash has no
+//! log, and `CaptureData.recording` gives its entries
+//! ([`unsaved_entries`]).
 //!
 //! **The arm marker** ([`MARKER_AT`]): the last flash page of the area.
 //! The log never reaches it, so the marker and the last log stay side by
@@ -291,6 +294,17 @@ pub async fn run() {
             warn!("capture: save: {}", e);
             set_state(State::Failed);
         }
+    }
+}
+
+/// The entries of this boot's capture while it is not on the flash yet
+/// (recording, or its save runs): the channel's `CaptureData.recording`
+/// (2026-11-11). `None` with no capture in this boot, or once it is
+/// saved or its save failed.
+pub fn unsaved_entries() -> Option<u32> {
+    match state() {
+        State::Recording | State::Saving => Some(LOG.lock(|l| l.borrow().entries())),
+        State::Off | State::Saved | State::Failed => None,
     }
 }
 

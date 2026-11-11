@@ -244,6 +244,17 @@ pub fn done_of(frame: &[u8], id: u8) -> Result<Done, ClientError> {
 
 /// A section read whole: its bytes and the `config_gen` they were read
 /// at (the `expect_config_gen` of a `Begin` that writes it back).
+/// The capture's state from `GetCapture` ([`Client::capture_state`],
+/// 2026-11-11).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CaptureState {
+    /// The arm marker is on the flash: the next plug-in records.
+    pub armed: bool,
+    /// A capture of this boot is not on the flash yet (it records, or
+    /// its save runs): its entries now.
+    pub recording: Option<u32>,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SectionBytes {
     pub bytes: Vec<u8>,
@@ -785,6 +796,20 @@ impl<T: Ep0> Client<T> {
         let f = self.call(info.token, seq, &Request::GetCapture(GetCapture { offset: 0 }))?;
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::GetCapture(d))) => Ok(d.armed),
+            other => Err(unexpected("GetCapture", &other)),
+        }
+    }
+
+    /// What the pad says of its capture besides the log (2026-11-11): one
+    /// `GetCapture` of the log's start. A pad with no `Capture`
+    /// capability: nothing armed, nothing recording, and no request.
+    pub fn capture_state(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<CaptureState, ClientError> {
+        if !info.has(Cap::Capture) {
+            return Ok(CaptureState::default());
+        }
+        let f = self.call(info.token, seq, &Request::GetCapture(GetCapture { offset: 0 }))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::GetCapture(d))) => Ok(CaptureState { armed: d.armed, recording: d.recording }),
             other => Err(unexpected("GetCapture", &other)),
         }
     }

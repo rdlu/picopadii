@@ -50,6 +50,11 @@ decision. Each line links to the section that has the details.
     arming's erase removes it. `ClearCapture` removes it too;
     `CaptureData.armed` (field 3) shows it; the OLED shows `REC next`.
     The log ends before that page, so the last log stays readable.
+  - **A capture that is not saved yet** (round K, K10; builder,
+    2026-11-11): while the capture of this boot records or its save
+    runs, `CaptureData.recording` (field 4) gives its entries.
+    `padctl capture get` then says that a capture is recording, not
+    `no capture on the pad`.
   - **The XSM3 build:** header byte 6, bit 0. `padctl capture get`
     warns "made with the xsm3 build: keep it private".
 - **The settings area keeps its size** (owner's question, 2026-11-11).

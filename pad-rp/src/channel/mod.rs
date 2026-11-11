@@ -169,6 +169,11 @@ pub trait Storage {
     fn capture_armed(&mut self) -> bool {
         false
     }
+    /// A capture of this boot is not on the flash yet (2026-11-11): it
+    /// records, or its save runs. Its entries now.
+    fn capture_recording(&mut self) -> Option<u32> {
+        None
+    }
     /// Writes the arm marker.
     async fn arm_capture(&mut self) -> Result<(), Code> {
         Err(Code::NotSupported)
@@ -555,11 +560,11 @@ impl Service {
             Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
             #[cfg(feature = "host-port")]
             Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
-            Ok(Reply2::Capture(total, offset, start, n, armed)) => {
+            Ok(Reply2::Capture(total, offset, start, n, armed, recording)) => {
                 // As a section's part: out of `out` first.
                 let mut part = [0u8; CHUNK_LEN];
                 part[..n].copy_from_slice(&out[start..start + n]);
-                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed };
+                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed, recording };
                 h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
             }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
@@ -785,7 +790,7 @@ fn get_capture<S: Storage>(storage: &mut S, offset: u32, out: &mut [u8]) -> Resu
     out.get_mut(AT..AT + n).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(&log[off..off + n]);
     // The log is at most the capture's flash area (32 KB).
     let total = u32::try_from(log.len()).unwrap_or(u32::MAX);
-    Ok(Reply2::Capture(total, offset, AT, n, storage.capture_armed()))
+    Ok(Reply2::Capture(total, offset, AT, n, storage.capture_armed(), storage.capture_recording()))
 }
 
 /// What `run` answers, before it is a frame.
@@ -796,8 +801,9 @@ enum Reply2 {
     /// where the part is in `out` and its length.
     Section(SectionRef, u16, u16, u32, usize, usize),
     /// A `CaptureData` (2026-11-11): the total, the offset, where the
-    /// part is in `out` and its length, and the arm marker.
-    Capture(u32, u32, usize, usize, bool),
+    /// part is in `out` and its length, the arm marker, and the entries
+    /// of this boot's capture that is not saved yet.
+    Capture(u32, u32, usize, usize, bool, Option<u32>),
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),

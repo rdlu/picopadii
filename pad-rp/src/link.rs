@@ -178,6 +178,9 @@ impl Storage for CoreZero {
     fn capture_armed(&mut self) -> bool {
         crate::capture::armed_next()
     }
+    fn capture_recording(&mut self) -> Option<u32> {
+        crate::capture::unsaved_entries()
+    }
     async fn arm_capture(&mut self) -> Result<(), Code> {
         storage::arm_capture().await.map_err(|_| Code::WriteFailed)
     }

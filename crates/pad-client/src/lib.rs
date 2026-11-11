@@ -59,8 +59,8 @@ pub use backup::{Backup, FileError, Section, config_hash};
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::random_u16;
 pub use client::{
-    COLLECT_TRIES, Client, Collected, PadInfo, Restarted, SectionBytes, TRIES, done_of, mode_name, parse_collected,
-    parse_hello, parse_status, restart_frame, setup_in, setup_submit,
+    COLLECT_TRIES, CaptureState, Client, Collected, PadInfo, Restarted, SectionBytes, TRIES, done_of, mode_name,
+    parse_collected, parse_hello, parse_status, restart_frame, setup_in, setup_submit,
 };
 pub use error::{ClientError, NotOurs, ProtocolError};
 pub use probe::{Identity, LeaveAlone, Verdict, verdict};
