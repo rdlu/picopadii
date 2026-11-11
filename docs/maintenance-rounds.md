@@ -808,3 +808,17 @@ bytes free.
 | S2 | Run `padctl game put profile 0`, then `padctl game clear`. | The put prints `status: game-slot flag on`. The clear prints `status: game-slot flag off`. | Pass: flag on after the put, off after the clear. |
 | S3 | Run `padctl game put profile 0`. Then run `padctl macros put game crates/pad-proto/tests/fixtures/macros-fireball.cbor; padctl status` (no wait between them). | The `game macros` line of `status` is the CRC-32 that `macros put` printed. | Pass (with `round.cbor`): `status` showed 0x7d09f556, the CRC-32 that the put printed. |
 | S4 | Run `padctl game clear; padctl status`. | The game-slot flag is off. The `game macros` line is none. | Pass: flags 0, `game macros: none`. |
+
+## Round 14: the dependency updates and aes 0.9 (passed 2026-11-11)
+
+Two changes on `main`. `9ee4892` takes the semver-compatible updates in
+both lock files (33 crates in the main workspace, 19 in the firmware's).
+`f34f997` moves `pad-identity` to `aes` 0.9 (`cipher` 0.5,
+`hybrid-array`): only the Switch 2 pairing answer uses AES. The two
+pairing tests pass (FIPS-197 and the notes' example). The RP2040 text is
+1.2 KB smaller. `generic-array` leaves the main workspace.
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| D1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build; the settings are the same. | Pass: build f34f997cc717 (host-port build), settings unchanged. |
+| D2 | On the Switch 2: the menu, **Input mode**, **Switch 2 Pro**, S2 (no save). | The console takes the pad (the pairing exchange), and the buttons work. | Pass (owner). |
