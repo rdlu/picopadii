@@ -10,7 +10,7 @@
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
 //! padctl get profile N      profile slot N's fields (0-based), set or default
-//! padctl set profile N F=V  change slot N's LED and rumble fields, then save; --new: an
+//! padctl set profile N F=V  change slot N's settings (V `default` clears one), then save; --new: an
 //!                           empty slot gets the factory profile with the changes
 //! padctl choices KIND       the choices the pad has: rumble-effects, rumble-colours
 //! padctl preset list        the custom LED presets: slot, name, hash
@@ -90,6 +90,18 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   get profile SLOT            a profile's fields, and which are set (SLOT 0-15: the screen shows SLOT+1)
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
+      fields: socd dpad_mode four_way invert_x invert_y fn_tap mode turbo led_effect led_colours
+              rumble_effect rumble_colour rumble_blink_by rumble_speed key_colours key shift;
+              VALUE `default` clears one (the factory value)
+      socd=neutral|last-wins|up-priority|first-wins|off|default  (default: last-wins)
+      dpad_mode=digital|left-stick|right-stick|default  the D-pad as a D-pad or a stick (default:
+                                     digital)
+      four_way=true|false  invert_x=true|false  invert_y=true|false   (default: false)
+      fn_tap=ACTION|default          the Fn key's tap: an action key (default: turbo, the zen cycle)
+      mode=MODE|default              the profile's input mode at plug-in: xinput-plus switch-pro
+                                     switch2-pro xinput hid keyboard switch ps3 (default: the
+                                     global default_mode)
+      turbo=KEY,...|none|default     the keys with turbo on (b1 b2 ...); none: no keys
       led_effect=EFFECT[:SPEED]|default led_colours=COLOURS|default   default: the global fallback
       rumble_effect=EFFECT|default   off dim colour blink blink-dim fast-rainbow fast-chase earthquake
                                      lightning fire glacier-melt, or a code (default: blink)

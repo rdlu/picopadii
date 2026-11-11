@@ -17,9 +17,9 @@ use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
 use pad_proto::pad_config::{
-    BlinkBy, ColourSet, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord, OldLedRef, OldLedSetting,
-    ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId, Slot, SolidColour, decode_section,
-    encode_section, factory_default,
+    BlinkBy, ColourSet, DpadModeCode, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord, OldLedRef,
+    OldLedSetting, ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId, Slot, SocdCode,
+    SolidColour, decode_section, encode_section, factory_default,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
@@ -275,7 +275,7 @@ fn profile_slots_and_edits() {
     profile::set(&mut r, "rumble_speed=default").unwrap();
     assert_eq!(r.rumble_speed, None);
     for bad in [
-        "socd=neutral",
+        "socd=neutrals",
         "leds=rainbow",
         "led_effect",
         "led_effect=nope",
@@ -750,6 +750,29 @@ fn set_profile_over_an_old_preset_field() {
     );
 }
 
+/// The owner's case (2026-11-11): the D-pad as the left stick for one
+/// profile. The pad stores it, and `get profile` shows it as set.
+#[test]
+fn set_profile_dpad_mode_to_the_left_stick_and_back() {
+    let (sim, r, _) = set_profile(Sim::new(), 0, &["dpad_mode=left-stick", "socd=neutral"]);
+    let out = r.unwrap();
+    assert!(out.written);
+    let p = sim.profile(0);
+    assert_eq!((p.dpad_mode, p.socd), (Some(DpadModeCode::LeftStick), Some(SocdCode::Neutral)));
+    let (board, model) = s16();
+    let lines = profile::lines(&out.after, 0, board, model).unwrap();
+    let line = |f| lines.iter().find(|l| l.field == f).unwrap().clone();
+    assert_eq!((line("dpad_mode").value, line("dpad_mode").set), ("left-stick".into(), Some("digital".into())));
+    let (sim, r, _) = set_profile(sim, 0, &["dpad_mode=default", "socd=default"]);
+    let out = r.unwrap();
+    // The pad gives the full record: the factory values, not set.
+    let p = sim.profile(0);
+    assert_eq!((p.dpad_mode, p.socd), (Some(DpadModeCode::Digital), Some(SocdCode::LastWins)));
+    let lines = profile::lines(&out.after, 0, board, model).unwrap();
+    let line = |f| lines.iter().find(|l| l.field == f).unwrap().clone();
+    assert_eq!((line("dpad_mode").value, line("dpad_mode").set), ("digital".into(), None));
+}
+
 #[test]
 fn set_profile_leds_to_an_effect_and_back() {
     let (sim, r, _) = set_profile(Sim::new(), 0, &["led_effect=static"]);
@@ -797,7 +820,9 @@ fn set_profile_new_fills_an_empty_slot() {
 
 #[test]
 fn set_profile_bad_edits_send_nothing() {
-    for bad in ["led_effect=nope", "rumble_leds=loud", "socd=off", "led_colours=custom:16", "leds=rainbow"] {
+    for bad in
+        ["led_effect=nope", "rumble_leds=loud", "socd=offf", "dpad_mode=left", "led_colours=custom:16", "leds=rainbow"]
+    {
         let (sim, r, _) = set_profile(Sim::new(), 0, &[bad]);
         assert!(r.is_err(), "{bad}");
         assert!(sim.requests.is_empty(), "{bad}: {:?}", sim.requests);

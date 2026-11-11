@@ -196,7 +196,27 @@ pub fn show(lines: &[Line]) -> String {
     out
 }
 
-fn bool_of(v: &str) -> Result<bool, String> {
+/// A mode that a setting can store: every input mode except learn.
+/// Learn mode has no control channel: the PC could not set it back.
+pub fn stored_mode(value: &str) -> Result<InputMode, String> {
+    match InputMode::from_key(value) {
+        Some(InputMode::Learn) => Err("learn is not a stored mode (it has no control channel)".into()),
+        Some(
+            m @ (InputMode::XInputPlus
+            | InputMode::SwitchPro
+            | InputMode::Switch2Pro
+            | InputMode::XInput
+            | InputMode::Hid
+            | InputMode::Keyboard
+            | InputMode::Switch
+            | InputMode::Ps3),
+        ) => Ok(m),
+        None => Err(format!("{value:?}: {} or default", mode_keys())),
+    }
+}
+
+/// A `bool` value: true, on, yes, 1 or false, off, no, 0.
+pub fn bool_of(v: &str) -> Result<bool, String> {
     match v {
         "true" | "on" | "yes" | "1" => Ok(true),
         "false" | "off" | "no" | "0" => Ok(false),
@@ -237,30 +257,7 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         "led_brightness" => rec.led_brightness = if clear { None } else { Some(num(value).map_err(bad)?) },
         "fn_hold_ms" => rec.fn_hold_ms = if clear { None } else { Some(num(value).map_err(bad)?) },
         "keep_layer_open" => rec.keep_layer_open = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
-        "default_mode" => {
-            rec.default_mode = match value {
-                "default" => None,
-                _ => match InputMode::from_key(value) {
-                    // Learn mode has no channel: the PC could not set it back.
-                    Some(InputMode::Learn) => {
-                        return Err(bad("learn is not a default mode (it has no control channel)".into()));
-                    }
-                    Some(
-                        m @ (InputMode::XInputPlus
-                        | InputMode::SwitchPro
-                        | InputMode::Switch2Pro
-                        | InputMode::XInput
-                        | InputMode::Hid
-                        | InputMode::Keyboard
-                        | InputMode::Switch
-                        | InputMode::Ps3),
-                    ) => Some(m),
-                    None => {
-                        return Err(bad(format!("{value:?}: {} or default", mode_keys())));
-                    }
-                },
-            }
-        }
+        "default_mode" => rec.default_mode = if clear { None } else { Some(stored_mode(value).map_err(bad)?) },
         "turbo_rate" => rec.turbo_rate = if clear { None } else { Some(num(value).map_err(bad)?) },
         "zen_tap" => rec.zen_tap = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
         // Round 18: the effect and the colours are two settings. Not set

@@ -224,11 +224,26 @@ goes to the pad. The pad checks every value again.
 
 ### Change a profile
 
-`set profile SLOT FIELD=VALUE ...` changes the LED and rumble fields of
-a profile, saves, and reads them back. The fields are `led_effect`,
-`led_colours`, `rumble_effect`, `rumble_colour`, `rumble_blink_by`,
-`rumble_speed` and `key_colours`. The [key colours](key-colours.md) page
-gives their values.
+`set profile SLOT FIELD=VALUE ...` changes the settings of a profile,
+saves, and reads them back. `FIELD=default` clears a field: the factory
+value applies again. A bad value is refused, and nothing goes to the
+pad.
+
+| Field | Values (the factory value is first or named) |
+|---|---|
+| `socd` | `last-wins`, `neutral`, `up-priority`, `first-wins`, `off` |
+| `dpad_mode` | `digital`, `left-stick`, `right-stick`: the D-pad keys as the D-pad or as a stick |
+| `four_way` | `false`, `true`: no diagonals; the newest direction wins |
+| `invert_x` | `false`, `true`: swap left and right |
+| `invert_y` | `false`, `true`: swap up and down |
+| `fn_tap` | the Fn key's tap, an action key (below). Factory: `turbo`, the zen cycle |
+| `mode` | the input mode at plug-in: `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch`, `ps3`. Factory: not set, the global `default_mode` |
+| `turbo` | the keys with turbo on, with spaces or commas between them (`b1,b2`), or `none`. Factory: `none` |
+
+The LED and rumble fields are `led_effect`, `led_colours`,
+`rumble_effect`, `rumble_colour`, `rumble_blink_by`, `rumble_speed` and
+`key_colours`. The [key colours](key-colours.md) page gives their
+values.
 
 Two more fields change one key: `key=KEY:ACTION` in the key map, and
 `shift=KEY:ACTION` in the shift layer (Fn + the key). KEY is a key name
@@ -244,11 +259,12 @@ profile: the menu and the profile cycle show it.
 
 ```sh
 padctl set profile 0 led_effect=rainbow
+padctl set profile 2 dpad_mode=left-stick
 padctl set profile 1 led_colours=four-colours --new
 padctl set profile 3 key=r3:macro-0 shift=b1:macro-1
 ```
 
-padctl shows a profile's key map, but it cannot change it.
+`get profile SLOT` shows each field, the key map and the shift layer.
 
 ### The custom LED presets
 

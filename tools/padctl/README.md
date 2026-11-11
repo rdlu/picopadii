@@ -173,17 +173,17 @@ restarts once the reply is collected, so a failed Collect after the
 Submit only means "look for the new device"; `bootsel` waits for
 `2e8a:0003`.
 
-## A profile's LED and rumble fields
+## A profile's fields
 
 `get profile SLOT` reads `Profile(SLOT)` and prints every field, set or
 default, as `get global` does. "Set" is a difference from the model's
 factory profile. An empty slot says so.
 
-`set profile SLOT FIELD=VALUE ...` changes `led_effect`, `led_colours`,
-`rumble_effect`, `rumble_colour`, `rumble_blink_by`, `rumble_speed` and
-`key_colours`,
-with the same steps as `set global` (one `Apply`, then `Save`, then the
-read back; `--no-save` and `--force` as there). An empty slot is
+`set profile SLOT FIELD=VALUE ...` changes every profile field that is
+not read only (the table below). It uses the same steps as `set global`
+(one `Apply`, then `Save`, then the read back; `--no-save` and `--force`
+as there). `FIELD=default` clears a field: the factory value applies
+again. An empty slot is
 refused before anything is written, unless `--new`: then the model's
 factory profile with the changes goes into the slot, and the slot holds
 a profile from then on (the menu's list and the profile switch show
@@ -192,8 +192,23 @@ it).
 **The slot is 0-based**, as on the wire and in `default_profile`: the
 screen's "profile 1" is slot 0. padctl prints both.
 
+The values of `socd`, `dpad_mode`, `fn_tap` and `mode` are the stable
+keys of pad-config (`crates/pad-config/FIELDS.md`), the same text that
+`get profile` shows. A bad value is refused with the list of the good
+ones, and nothing goes to the pad.
+
 | Field | Values |
 |---|---|
+| `socd` | `neutral`, `last-wins`, `up-priority`, `first-wins`, `off`, or `default` (`last-wins`) |
+| `dpad_mode` | `digital`, `left-stick`, `right-stick`, or `default` (`digital`) |
+| `four_way` | no diagonals (the newest direction wins): `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`), or `default` (`false`) |
+| `invert_x` | swap left and right: `true`, `false`, or `default` (`false`) |
+| `invert_y` | swap up and down: `true`, `false`, or `default` (`false`) |
+| `fn_tap` | the Fn key's tap: an action key (`turbo`, `south`, `dpad-up`, `profile-next`, …), or `default` (`turbo`: the zen cycle) |
+| `mode` | the input mode at plug-in: `xinput-plus`, `switch-pro`, `switch2-pro`, `xinput`, `hid`, `keyboard`, `switch`, `ps3`, or `default` (not set: the global `default_mode`). Not `learn` |
+| `turbo` | the keys with turbo on: key names with spaces or commas (`b1,b2`), `none`, or `default` (no keys) |
+| `key` | one key of the map: `KEY:ACTION` (`b1:macro-0`) |
+| `shift` | one key of the shift layer (Fn + KEY): `KEY:ACTION`, or `KEY:default` to remove the entry |
 | `led_effect` | an effect with its speed, or `default` (not set: the global `effect_fallback`) |
 | `led_colours` | colours, or `default` (not set: the global `colours_fallback`) |
 | `rumble_effect` | what the lights do while the host rumbles (below), or `default` (`blink`) |
@@ -284,6 +299,8 @@ at `profile[N].led_colours`): write the preset first.
 ```sh
 padctl get profile 0
 padctl set profile 0 led_effect=rainbow
+padctl set profile 2 dpad_mode=left-stick socd=neutral   # P3: the D-pad as the left stick
+padctl set profile 2 four_way=true "turbo=b1 b2" fn_tap=default
 padctl set profile 1 led_effect=chase:80 led_colours=custom:0 rumble_effect=blink rumble_colour=teal
 padctl set profile 1 rumble_effect=lightning rumble_colour=red
 padctl set profile 1 rumble_effect=fire rumble_speed=80

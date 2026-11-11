@@ -150,3 +150,85 @@ fn effects_colours_and_blink_by() {
         assert_eq!(leds::blink_by(&want.to_uppercase()), Ok(b));
     }
 }
+
+/// `set profile` takes every profile setting by the same key that `get
+/// profile` shows (2026-11-11), and `default` clears it.
+#[test]
+fn set_profile_settings_by_their_keys() {
+    let socd = ["neutral", "last-wins", "up-priority", "first-wins", "off"];
+    let dpad = ["digital", "left-stick", "right-stick"];
+    let modes = ["xinput-plus", "switch-pro", "switch2-pro", "xinput", "hid", "keyboard", "switch", "ps3"];
+    let mut edits: Vec<(&str, &str)> = vec![("fn_tap", "south"), ("fn_tap", "dpad-up"), ("fn_tap", "profile-next")];
+    edits.extend(socd.iter().map(|v| ("socd", *v)));
+    edits.extend(dpad.iter().map(|v| ("dpad_mode", *v)));
+    edits.extend(modes.iter().map(|v| ("mode", *v)));
+    for (field, want) in edits {
+        let mut rec = ProfileRecord::default();
+        profile::set(&mut rec, &format!("{field}={want}")).unwrap();
+        assert_eq!(profile_value(&rec, field), want, "{field}");
+        profile::set(&mut rec, &format!("{field}=default")).unwrap();
+        assert_eq!(rec, ProfileRecord::default(), "{field}=default clears it");
+    }
+    for field in ["four_way", "invert_x", "invert_y"] {
+        let mut rec = ProfileRecord::default();
+        profile::set(&mut rec, &format!("{field}=true")).unwrap();
+        assert_eq!(profile_value(&rec, field), "true");
+        profile::set(&mut rec, &format!("{field}=off")).unwrap();
+        assert_eq!(profile_value(&rec, field), "false");
+        profile::set(&mut rec, &format!("{field}=default")).unwrap();
+        assert_eq!(rec, ProfileRecord::default(), "{field}=default clears it");
+    }
+    let mut rec = ProfileRecord::default();
+    profile::set(&mut rec, "turbo=b2,b1 l1").unwrap();
+    assert_eq!(profile_value(&rec, "turbo"), "b1 b2 l1");
+    profile::set(&mut rec, "turbo=none").unwrap();
+    assert_eq!(rec.turbo, None);
+    for bad in [
+        "socd=neutrals",
+        "socd=LastWins",
+        "dpad_mode=left",
+        "dpad_mode=1",
+        "four_way=maybe",
+        "invert_x=",
+        "fn_tap=jump",
+        "mode=learn",
+        "mode=x-input",
+        "turbo=b1,x9",
+    ] {
+        assert!(profile::set(&mut ProfileRecord::default(), bad).is_err(), "{bad}");
+    }
+    let e = profile::set(&mut ProfileRecord::default(), "dpad_mode=left").unwrap_err();
+    assert!(e.contains("digital, left-stick, right-stick"), "{e}");
+}
+
+/// The edited profile's CBOR, from FIELDS.md (the Profile table and the
+/// codes), written by hand.
+#[test]
+fn set_profile_settings_golden_cbor() {
+    let mut rec = ProfileRecord::default();
+    for e in [
+        "socd=first-wins",
+        "dpad_mode=left-stick",
+        "four_way=true",
+        "invert_x=false",
+        "invert_y=true",
+        "fn_tap=turbo",
+        "mode=switch-pro",
+        "turbo=b2 b1",
+    ] {
+        profile::set(&mut rec, e).unwrap();
+    }
+    #[rustfmt::skip]
+    let want = [
+        0xA8,
+        0x02, 0x03,             // socd: FirstWins
+        0x03, 0x01,             // dpad_mode: LeftStick
+        0x04, 0xF5,             // four_way: true
+        0x05, 0xF4,             // invert_x: false
+        0x06, 0xF5,             // invert_y: true
+        0x07, 0x81, 0x03,       // fn_tap: [3] Turbo
+        0x09, 0x05,             // mode: SwitchPro
+        0x0B, 0x82, 0x04, 0x05, // turbo: b1 (4), b2 (5), sorted
+    ];
+    assert_eq!(profile::encode(&rec).unwrap(), want);
+}

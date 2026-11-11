@@ -100,6 +100,11 @@ example <kbd>LEFT</kbd> and <kbd>RIGHT</kbd>.
 In the Switch modes "Off" works as "Neutral": the Switch must not get
 two opposite directions.
 
+To set the SOCD and the D-pad of a profile from the computer, use
+padctl. For example, `padctl set profile 2 dpad_mode=left-stick
+socd=neutral` sets P3 (padctl counts from 0). See
+[padctl](../advanced/padctl.md#change-a-profile).
+
 ### Maintenance
 
 The Maintenance entry is the last entry of the menu. It opens a short

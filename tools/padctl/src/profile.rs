@@ -13,7 +13,10 @@
 //! global default mode".
 //!
 //! **An edit** changes one field of the record read from the pad;
-//! `field=default` clears it. padctl sets `led_effect`, `led_colours`
+//! `field=default` clears it. padctl sets every field that is not read
+//! only (2026-11-11): `socd`, `dpad_mode`, `four_way`, `invert_x`,
+//! `invert_y`, `fn_tap`, `mode` and `turbo` by their wire keys, and
+//! `led_effect`, `led_colours`
 //! (M3 round 18), `rumble_speed` (round 20), and the rumble's effect,
 //! colour and blink by (field 16, 2026-10-29: each part an edit), and
 //! the key colours (field 17, 2026-10-29: the text form of
@@ -22,7 +25,7 @@
 //! phase 2, for the macro round); it shows every field, and the map's and
 //! the shift layer's entries.
 
-use crate::global::{Saved, SetOptions, explain, model_of, write_and_save};
+use crate::global::{Saved, SetOptions, bool_of, explain, model_of, stored_mode, write_and_save};
 use crate::leds;
 use pad_boards::{Board, Model};
 use pad_client::{Client, Ep0, PadInfo};
@@ -31,11 +34,20 @@ use pad_proto::pad_config::{
     DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, Rumble, SocdCode,
     decode_section, encode_section, factory_default,
 };
+use pad_proto::pad_config::{KeySet, MAX_MAP_KEYS};
 use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 9] = [
+pub const FIELDS: [&str; 17] = [
+    "socd",
+    "dpad_mode",
+    "four_way",
+    "invert_x",
+    "invert_y",
+    "fn_tap",
+    "mode",
+    "turbo",
     "led_effect",
     "led_colours",
     "rumble_effect",
@@ -145,6 +157,22 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
     let clear = value == "default";
     let bad = |e: String| format!("{field}: {e}");
     match field {
+        "socd" => rec.socd = if clear { None } else { Some(socd(value).map_err(bad)?) },
+        "dpad_mode" => rec.dpad_mode = if clear { None } else { Some(dpad_mode(value).map_err(bad)?) },
+        "four_way" => rec.four_way = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "invert_x" => rec.invert_x = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "invert_y" => rec.invert_y = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "fn_tap" => {
+            rec.fn_tap = if clear {
+                None
+            } else {
+                Some(KeyAction::from_key(value).ok_or_else(|| bad(format!("{value:?}: not an action key")))?)
+            }
+        }
+        // Not set: the global default mode.
+        "mode" => rec.mode = if clear { None } else { Some(stored_mode(value).map_err(bad)?) },
+        // `none` and `default` are the same: no field is no turbo keys.
+        "turbo" => rec.turbo = if clear || value == "none" { None } else { Some(turbo(value).map_err(bad)?) },
         "led_effect" => {
             let old_colours = |o: OldLedRef| o.split(SectionId::Profile(0), "leds").ok().map(|(_, c)| c);
             leds::edit_effect(&mut rec.leds, &mut rec.led_colours, old_colours);
@@ -253,6 +281,29 @@ fn rumble_of(rec: &ProfileRecord) -> Result<Rumble, String> {
         Some(old) => Ok(old.to_rumble()),
         None => Ok(Rumble::DEFAULT),
     }
+}
+
+/// A SOCD mode by its wire key.
+fn socd(v: &str) -> Result<SocdCode, String> {
+    SocdCode::from_key(v).ok_or_else(|| format!("{v:?}: {} or default", SocdCode::ALL.map(SocdCode::key).join(", ")))
+}
+
+/// A D-pad mode by its wire key.
+fn dpad_mode(v: &str) -> Result<DpadModeCode, String> {
+    DpadModeCode::from_key(v)
+        .ok_or_else(|| format!("{v:?}: {} or default", DpadModeCode::ALL.map(DpadModeCode::key).join(", ")))
+}
+
+/// The turbo keys: key names with spaces or commas between them, in any
+/// order (the set sorts them). The validation checks the keys against
+/// the model.
+fn turbo(v: &str) -> Result<KeySet<MAX_MAP_KEYS>, String> {
+    let mut set = KeySet::new();
+    for name in v.split([' ', ',']).filter(|n| !n.is_empty()) {
+        let id = crate::key_colours::key_id(name)?;
+        set.insert(id).map_err(|_| format!("more than {MAX_MAP_KEYS} keys"))?;
+    }
+    Ok(set)
 }
 
 /// A rumble speed: 0 to 100 percent.
