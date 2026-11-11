@@ -1067,7 +1067,7 @@ fn capture_get(sys: &Path, out: Option<&Path>) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     let bytes = f.client.read_capture(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
     if bytes.is_empty() {
-        println!("no capture on the pad: plug it in with B1 + L3 held to arm one");
+        println!("no capture on the pad: plug it in with B1 + L3 (the key above X) held to arm one");
         return Ok(());
     }
     let text = capture::text(&bytes)?;

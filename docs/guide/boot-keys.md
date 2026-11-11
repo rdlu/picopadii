@@ -23,7 +23,7 @@ key held, the pad starts in the default mode.
 | <kbd>R2</kbd> | Keyboard | `Kbd` | [the PC, as a keyboard](modes/keyboard.md) |
 | <kbd>R3</kbd> | Learn | `Learn` | a tool for developers (below) |
 | <kbd>S1</kbd> + <kbd>S2</kbd> | BOOTSEL | (dark) | [a firmware update](set-up.md#a-firmware-update-bootsel) |
-| <kbd>B1</kbd> + <kbd>L3</kbd> | Switch Pro and a capture | `REC` | [a log of the USB host, for developers](../advanced/padctl.md#the-capture-log) |
+| <kbd>B1</kbd> + <kbd>L3</kbd> (the key above X, B3) | Switch Pro and a capture | `REC` | [a log of the USB host, for developers](../advanced/padctl.md#the-capture-log) |
 
 {{% steps %}}
 

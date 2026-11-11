@@ -1653,7 +1653,7 @@ read tells it the host is not a Switch. Next: the capture proxy, stage
 1 (the Switch's enumeration of a Pro Controller), then stage 2 (the
 packets between a Switch and the Ultimate).
 
-## The capture round, stage 1 (2026-11-11, planned)
+## The capture round, stage 1 (2026-11-11, pass)
 
 What it tests: whether the S16 logs a Switch 1's enumeration and
 handshake of a Switch Pro Controller, and keeps the log for the PC
@@ -1676,7 +1676,7 @@ is a write.
 | Step | What to do | What to expect |
 |---|---|---|
 | C1 | Flash the default UF2. `mise run pad:hello`, `mise run pad:get`. `padctl capture get`. | The pad answers; the settings are the same. `no capture on the pad` (or an old log). |
-| C2 | Unplug the pad. Hold B1 + L3, plug the pad into the Switch (the dock or a USB-C cable). Release the keys when the screen shows. | The OLED shows `REC` and a count that goes up. The Switch shows the pad as a Pro Controller. |
+| C2 | Unplug the pad. Hold B1 + L3 (the key above X, B3; not L3b, the thumb key at the left of Up), plug the pad into the Switch (the dock or a USB-C cable). Release the keys when the screen shows. | The OLED shows `REC` and a count that goes up. The Switch shows the pad as a Pro Controller. |
 | C3 | Play for about 30 s: press keys, open and close a game or the controller menu (rumble). | At about 30 s after the connection: `REC save N`, then `REC saved N`. The pad still plays. |
 | C4 | Unplug the pad and plug it into the PC (no key held). `padctl capture get --out c1.txt`. | `c1.txt` and `c1.txt.bin`. The header: `# stopped: time`. No CRC error (padctl checks it). The lines start with `attach`, `reset`, the `GET_DESCRIPTOR` SETUPs, `address`, `SET_CONFIGURATION`, then the class requests and the `80 0x` and `01 …` OUT reports. |
 | C5 | Optional, the second capture: plug the pad into the Switch with B1 + L3 while the Switch is in sleep mode, then wake it. Then C4 again with `c2.txt`. | As in C3 and C4. |
@@ -1697,3 +1697,48 @@ is a write.
 - **`no capture on the pad`** after `REC saved`, or **`the capture
   fails its CRC-32`:** the save did not end (a power cut before the
   header page), or the flash changed. Capture again.
+
+### Results (2026-11-11, host-port build `7d11f1c`, a Switch 1)
+
+| Step | Result |
+|---|---|
+| C1 | Pass. The settings are the same after the flash; `no capture on the pad`. |
+| C2 | Pass at the second try. The first try held L3b (the thumb key at the left of Up), because the round said only "L3": no `REC`, no capture. With the key above X: `REC`, and the Switch took the pad. The steps now name the key. |
+| C3 | Pass. The log was full at 11.36 s, before the 30 s stop, and the save ended. |
+| C4 | Pass. `c1.txt`: 1710 entries, 32756 bytes, 7 dropped, 592 stream reports not in full, CRC good. Kept in `~/.local/share/picopadii/captures/` (not in the repository). |
+| C5 | Not done. |
+| C6 | Pass. No crash record; the settings are the same. |
+
+**What the Switch 1 does** (times from the pad's boot):
+
+1. **The enumeration.** A bus reset, a GET_DESCRIPTOR of the device
+   (18 bytes), a suspend and a second reset. Then the device descriptor
+   (8 bytes, then 18), SET_ADDRESS 3, the configuration (9, then 41
+   bytes), string 0 (wLength 0x82), SET_CONFIGURATION 1, the
+   configuration again (41), the HID report descriptor (203 bytes),
+   string 0 (wLength 0xff) and strings 1, 2 and 3 (language 0x0409,
+   wLength 0x40). No SET_IDLE, no SET_REPORT and no GET_STATUS. It ends
+   0.80 s after the boot.
+2. **A pause of 1.5 s.** Then the USB commands on EP 1 OUT: `00 00`
+   twice, `80 05`, `00 00`, `80 01` (reply `81 01`), `80 02` (reply
+   `81 02`). No `80 03` (the baud rate) and no second `80 02`, unlike
+   hid-nintendo.
+3. **The subcommands**, about 16 ms apart, each answered by a `0x21`
+   reply: `03 30` (the report mode), then `80 04` (USB only), then
+   `48 00`, `02` (the device info), `08 00`, the SPI reads 0x6000 (16),
+   0x6050 (13), `01 04` (with the name "Nintendo Switch"), `03 30`
+   again, `04`, the SPI reads 0x6080 (24), 0x6098 (18), 0x8010 (24),
+   0x603D (25), 0x6020 (24), then `40 01` (the IMU on). A pause of
+   0.6 s with `0x30` reports. Then `48 01` (the vibration on),
+   `21 21`, the first rumble report (`0x10`), `30 01` (the player
+   lights).
+4. **`21 21` again and again.** From 3.3 s to the end (11.4 s) the
+   Switch sends the subcommand `21 21` (the MCU configuration) about
+   each 16 ms, with rumble data, and the pad answers each one. This
+   filled the log. The pad answers `A0 21` with 34 zero bytes: its own
+   code says "Zeros until a capture"
+   (`crates/pad-identity/src/switch_pro.rs`). The Switch does not accept
+   that answer, so it asks again. The pad still plays. The data of a
+   genuine Pro Controller's reply is the fix; stage 2, with the genuine
+   wired Pro Controller on the host port, can capture it.
+

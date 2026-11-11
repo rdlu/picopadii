@@ -59,7 +59,7 @@ decision. Each line links to the section that has the details.
     pad-proto (`capture.rs`), so gamepadii can read it too.
   See [the capture proxy](m6-plan.md#the-capture-proxy-owner-2026-11-07-after-the-long-packet-fix),
   [configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11)
-  and [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-planned).
+  and [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass).
 
 ## 2026-11-10
 

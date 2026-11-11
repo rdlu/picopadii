@@ -455,7 +455,7 @@ on the same clock.
 Code: `pad-rp/src/capture/` (the driver wrapper and the save),
 `crates/pad-proto/src/capture.rs` (the format, the recorder, the
 parser), `tools/padctl/src/capture.rs`. Flash: configuration
-§7.2.3. The round: [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-planned).
+§7.2.3. The round: [the capture round](m6-rounds.md#the-capture-round-stage-1-2026-11-11-pass).
 
 ### The Adapter 2's placeholder (input for the next step, 2026-11-07)
 
