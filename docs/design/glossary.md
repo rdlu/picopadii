@@ -167,6 +167,7 @@ weight: 11
 | stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 | perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |
 | unsaved section | A config section in RAM that differs from the flash: the globals, the model ID, a profile slot (name, cycle flag or content) or an LED preset slot. `Status` names each one (§8.10). |
+| variant | A named list of up to 16 macros that a profile can use; the player changes the variant (for example the character) during play. A proposal (§7.1.2). Not a "pad set" (gamepadii: the profiles of a pad's slots). |
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
 | menu order | The order in which a list shows the input modes to the user: the best supported and recommended first (`InputMode::MENU_ORDER`, §7.4). Learn mode is not in it. The codes do not follow it. |
 | one-boot mode | A mode that a `SetMode { one_boot: true }` sets for the next boot only. The boot after that uses the mode at plug-in again. |
