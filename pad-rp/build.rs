@@ -1,7 +1,8 @@
 //! Puts the memory layout of the chosen chip where the linker finds it,
 //! and hands the layout's settings storage region to `src/storage.rs`,
-//! its image region to `src/images.rs` and its capture log to
-//! `src/capture/mod.rs`, which check them against `pad-store`,
+//! its image region to `src/images.rs`, its capture log to
+//! `src/capture/mod.rs` and its variants area to `src/storage.rs`, which
+//! check them against `pad-store`,
 //! `src/image_sector.rs` and the capture's size at build time.
 
 use std::{env, fs, path::PathBuf};
@@ -17,6 +18,7 @@ fn main() {
         ("STORAGE", "storage_region.rs", "LINKER_STORAGE"),
         ("IMAGES", "images_region.rs", "LINKER_IMAGES"),
         ("CAPTURE", "capture_region.rs", "LINKER_CAPTURE"),
+        ("VARIANTS", "variants_region.rs", "LINKER_VARIANTS"),
     ] {
         let (origin, length) =
             region(&layout, name).unwrap_or_else(|| panic!("{memory}: no `{name} : ORIGIN = 0x…, LENGTH = …K` line"));

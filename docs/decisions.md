@@ -21,6 +21,24 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **The variants area** (builder, 2026-11-11, the variants plan, stage
+  B; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  - **The place:** 128 KB right below the capture log (RP2040
+    `0x101B8000`, RP2350 `0x103B8000`). The image area (`FLASH`) is
+    128 KB smaller. A UF2 never writes there.
+  - **The map:** a second `pad-store` map, with its own header magic
+    (`picovar`), 31 pages and a key for each variant ID (0–255). A
+    page holds 3 variants of 1 KB, so the area holds about 87 at the
+    maximum size and more when they are smaller.
+  - **The flash:** both maps share one driver in core 0's storage task.
+    The driver has no lock: a critical section around a flash step
+    could stop both cores, because the step pauses core 1 through its
+    FIFO interrupt.
+  - **The open:** the storage task opens the area at its start. The
+    first boot formats it: 32 erases, each one flash step between two
+    input passes. A factory reset erases the area too.
+  - **The hand-off region** is 3072 B (2816 B before): the profile
+    name of 96 bytes made the meta record 112 B.
 - **The capture log stays** (owner, 2026-11-11, after gamepadii's
   question). Next: a filter for repeated input reports (every device
   mode), and two ways to arm it: L3 (the key above X) with each mode's

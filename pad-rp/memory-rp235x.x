@@ -1,6 +1,10 @@
 MEMORY {
-    /* The image ends below the capture log. */
-    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K - 64K - 64K - 32K
+    /* The image ends below the variants area. */
+    FLASH : ORIGIN = 0x10000000, LENGTH = 4096K - 64K - 64K - 32K - 128K
+    /* The variants area (src/storage.rs, 2026-11-11): right below the
+       capture log. Nothing links here; build.rs checks it against
+       storage::VARIANT_REGION. */
+    VARIANTS : ORIGIN = 0x103B8000, LENGTH = 128K
     /* The capture log (src/capture/mod.rs, 2026-11-11): right below the
        image region. Nothing links here; build.rs checks it against
        capture::REGION. */
@@ -81,13 +85,14 @@ ASSERT(__crash_record == 0x20080000, "the crash record moved: update docs/spike-
 PROVIDE(start_to_end = __end_block_addr - __start_block_addr);
 PROVIDE(end_to_start = __start_block_addr - __end_block_addr);
 
-/* No code or data lands in the capture log, the image region or the
-   storage (see memory-rp2040.x). */
-ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(CAPTURE), "FLASH must end where the capture log starts");
+/* No code or data lands in the variants area, the capture log, the
+   image region or the storage (see memory-rp2040.x). */
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(VARIANTS), "FLASH must end where the variants area starts");
+ASSERT(ORIGIN(VARIANTS) + LENGTH(VARIANTS) == ORIGIN(CAPTURE), "the variants area must end where the capture log starts");
 ASSERT(ORIGIN(CAPTURE) + LENGTH(CAPTURE) == ORIGIN(IMAGES), "the capture log must end where the image region starts");
 ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region must end where the storage starts");
-ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(CAPTURE), "the image reaches into the capture log");
-ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(CAPTURE), "the image reaches into the capture log");
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
+ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
 
 /* The end of the image: the binary info's binary end. */
 __flash_binary_end = __end_block_addr + SIZEOF(.end_block);

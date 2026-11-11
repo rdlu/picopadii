@@ -42,6 +42,15 @@
 //! too: its save is up to 128 page programs, its clear 8 sector erases,
 //! each one flash step, through the same slot and task.
 //!
+//! The variants area (2026-11-11, configuration §7.1.2) is a second
+//! `pad-store` map, 128 KB right below the capture log, with its own
+//! header and a key for each variant ID. Its requests go through the
+//! same slot and task. Both maps use one flash driver: [`StepFlash`] is
+//! a handle to it (see [`Driver`]). The task opens the variants map at
+//! its start (the first boot formats it: 32 erases, each one flash
+//! step), and publishes the size of each variant ([`variant_len`]) and
+//! the area's use ([`variant_usage`]) after each request.
+//!
 //! Key `0xFFFE` ([`TEST_KEY`]) is the `storage-test` build's counter,
 //! never a schema key: the schema's keys are `u8` (`config::key`). The
 //! secrets are from `0x0100` (`channel::secret::store_key`, the `xsm3`
@@ -59,7 +68,7 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
-use pad_store::{Key, MAX_VALUE, Store};
+use pad_store::{Key, MAX_VALUE, Store, VariantStore};
 // `fetch_max` and `fetch_add` on the M0+: portable-atomic, over the
 // critical section.
 use portable_atomic::AtomicU32;
@@ -94,14 +103,64 @@ const _: () = assert!(TEST_KEY > u8::MAX as Key);
 /// since field 17, 2026-10-29).
 const _: () = assert!(pad_config::MAX_SECTION_LEN <= MAX_VALUE);
 
+/// The variants area, as offsets from the flash start: 128 KB right
+/// below the capture log.
+pub const VARIANT_REGION: Range<u32> = {
+    let end = capture::REGION.start;
+    end - pad_store::VARIANT_REGION_LEN..end
+};
+
+// The VARIANTS region of the memory layout (build.rs reads it).
+include!(concat!(env!("OUT_DIR"), "/variants_region.rs"));
+
+const _: () = assert!(
+    LINKER_VARIANTS.0 == XIP_BASE + VARIANT_REGION.start
+        && LINKER_VARIANTS.1 == VARIANT_REGION.end - VARIANT_REGION.start,
+    "memory-*.x VARIANTS is not storage::VARIANT_REGION"
+);
+#[cfg(not(feature = "rp235x"))]
+const _: () = assert!(VARIANT_REGION.start == 0x1B_8000);
+/// A variant is one value of the variants map.
+const _: () = assert!(pad_config::MAX_VARIANT_LEN <= MAX_VALUE);
+
 /// The flash program unit: one step programs at most this, inside one
 /// flash page.
 const PROGRAM_PAGE: usize = 256;
 
+type Driver = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
+
+/// The one flash driver of both maps (the settings and the variants).
+///
+/// Not a mutex: a critical section around a flash step would deadlock.
+/// The step pauses core 1 through its FIFO interrupt, and core 1 can
+/// wait for the same critical section with its interrupts off. The
+/// driver needs no lock: only core 0's storage task ([`run`]) and the
+/// boot ([`open`]) on core 0 use it, and each use ends before the next
+/// await, so two uses never overlap.
+struct Shared(core::cell::UnsafeCell<Option<Driver>>);
+
+// SAFETY: core 0 only, one use at a time (see `Shared`).
+unsafe impl Sync for Shared {}
+
+static DRIVER: Shared = Shared(core::cell::UnsafeCell::new(None));
+
 /// The embassy-rp flash, one step per call, with a yield after each (see
 /// the module docs). It also times the longest step: the longest input
-/// pause.
-pub struct StepFlash(Flash<'static, FLASH, Blocking, FLASH_SIZE>);
+/// pause. A handle to the shared driver ([`Shared`]): only [`open`] makes
+/// one, for each map.
+pub struct StepFlash(());
+
+/// Runs `f` on the driver. No await inside, so no other use overlaps.
+fn with_driver<T>(f: impl FnOnce(&mut Driver) -> T) -> T {
+    // SAFETY: see `Shared`: core 0 only, and this borrow ends before the
+    // caller's next await.
+    let d = unsafe { &mut *DRIVER.0.get() };
+    match d {
+        Some(d) => f(d),
+        // `open` sets the driver before it makes the first handle.
+        None => defmt::panic!("storage: no flash driver"),
+    }
+}
 
 /// The longest flash step so far, in µs.
 pub static LONGEST_STEP_US: AtomicU32 = AtomicU32::new(0);
@@ -132,7 +191,7 @@ impl ReadNorFlash for StepFlash {
     const READ_SIZE: usize = 1;
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
-        let r = self.0.blocking_read(offset, bytes);
+        let r = with_driver(|d| d.blocking_read(offset, bytes));
         // A scan of the map is many small XIP reads: the open's pass over
         // the keys (before the input runs), or a load when the store does
         // not know all its keys (`pad_store::Store::keys`). A yield after
@@ -155,7 +214,7 @@ impl NorFlash for StepFlash {
         let mut sector = from;
         while sector < to {
             let end = sector + pad_store::SECTOR;
-            Self::timed(|| self.0.blocking_erase(sector, end))?;
+            Self::timed(|| with_driver(|d| d.blocking_erase(sector, end)))?;
             embassy_futures::yield_now().await;
             sector = end;
         }
@@ -167,7 +226,7 @@ impl NorFlash for StepFlash {
         let mut rest = bytes;
         while !rest.is_empty() {
             let n = rest.len().min(PROGRAM_PAGE - at % PROGRAM_PAGE);
-            Self::timed(|| self.0.blocking_write(at as u32, &rest[..n]))?;
+            Self::timed(|| with_driver(|d| d.blocking_write(at as u32, &rest[..n])))?;
             embassy_futures::yield_now().await;
             at += n;
             rest = &rest[n..];
@@ -201,6 +260,15 @@ enum Op {
     CaptureErase,
     /// Writes the capture's arm marker (`ArmCapture`, the menu).
     CaptureArm,
+    /// Reads the variant `key` (configuration §7.1.2).
+    #[expect(dead_code, reason = "the channel uses it from the next change on")]
+    VariantLoad,
+    /// Saves the variant `key`.
+    #[expect(dead_code, reason = "the channel uses it from the next change on")]
+    VariantSave,
+    /// Removes the variant `key`.
+    #[expect(dead_code, reason = "the channel uses it from the next change on")]
+    VariantRemove,
 }
 
 /// The one-request slot. Free when `pending` is false.
@@ -307,8 +375,8 @@ pub async fn remove(key: Key) -> Result<(), pad_store::Error> {
     awaited(Op::Remove, key, &[], &mut []).await.map(|_| ())
 }
 
-/// Erases the whole region and the image region (32 sector erases, each
-/// one flash step) and waits for the result.
+/// Erases the whole region, the image region and the variants area (64
+/// sector erases, each one flash step) and waits for the result.
 pub async fn format() -> Result<(), pad_store::Error> {
     awaited(Op::Format, 0, &[], &mut []).await.map(|_| ())
 }
@@ -342,6 +410,103 @@ pub async fn arm_capture() -> Result<(), pad_store::Error> {
     awaited(Op::CaptureArm, 0, &[], &mut []).await.map(|_| ())
 }
 
+/// Reads the variant `id` into `out` (on core 0, at the end of a pass).
+/// `Ok(None)`: no such variant.
+#[expect(dead_code, reason = "the channel uses it from the next change on")]
+pub async fn load_variant(id: u8, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    awaited(Op::VariantLoad, Key::from(id), &[], out).await
+}
+
+/// Saves `bytes` as the variant `id` and waits for the result.
+#[expect(dead_code, reason = "the channel uses it from the next change on")]
+pub async fn save_variant(id: u8, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    awaited(Op::VariantSave, Key::from(id), bytes, &mut []).await.map(|_| ())
+}
+
+/// Removes the variant `id` and waits for the result.
+#[expect(dead_code, reason = "the channel uses it from the next change on")]
+pub async fn remove_variant(id: u8) -> Result<(), pad_store::Error> {
+    awaited(Op::VariantRemove, Key::from(id), &[], &mut []).await.map(|_| ())
+}
+
+/// The variants that the area holds: the length of each ID's bytes (0:
+/// none). Core 0 writes it after each request; any core reads it.
+struct VariantIndex {
+    /// The area is open and its store knows every key.
+    known: bool,
+    lens: [u16; 256],
+    usage: Option<pad_store::Usage>,
+}
+
+static VARIANTS: Mutex<CriticalSectionRawMutex, RefCell<VariantIndex>> =
+    Mutex::new(RefCell::new(VariantIndex { known: false, lens: [0; 256], usage: None }));
+
+/// The length of the variant `id` (`Some(0)`: none). `None` before the
+/// area is open, or when its store does not know every key. No flash
+/// read.
+#[expect(dead_code, reason = "the channel uses it from the next change on")]
+pub fn variant_len(id: u8) -> Option<u16> {
+    VARIANTS.lock(|v| {
+        let v = v.borrow();
+        v.known.then(|| v.lens[usize::from(id)])
+    })
+}
+
+/// The variants area's use (`pad_store::Store::usage`). No flash read.
+#[expect(dead_code, reason = "the channel uses it from the next change on")]
+pub fn variant_usage() -> Option<pad_store::Usage> {
+    VARIANTS.lock(|v| v.borrow().usage)
+}
+
+/// Publishes the variants store's keys and use.
+fn publish_variants(store: Option<&VariantStore<StepFlash>>) {
+    let keys = store.and_then(|s| s.keys().zip(s.lens()));
+    let usage = store.and_then(VariantStore::usage);
+    VARIANTS.lock(|v| {
+        let mut v = v.borrow_mut();
+        v.lens = [0; 256];
+        v.known = keys.is_some();
+        v.usage = usage;
+        for (&k, &n) in keys.into_iter().flat_map(|(k, n)| k.iter().zip(n)) {
+            if let Some(l) = v.lens.get_mut(usize::from(k)) {
+                *l = n;
+            }
+        }
+    });
+}
+
+/// Opens the variants area (at the start of [`run`]): `None` after an
+/// error of the driver (a bug). Its requests then fail. The store (about
+/// 4 KB) is made in a static and mounted there: an async open would move
+/// it through the task's frame (the stack-frames check).
+async fn open_variants() -> Option<&'static mut VariantStore<StepFlash>> {
+    static STORE: static_cell::StaticCell<VariantStore<StepFlash>> = static_cell::StaticCell::new();
+    let start = Instant::now();
+    let store = match VariantStore::new_area(StepFlash(()), VARIANT_REGION, pad_store::VARIANTS) {
+        // `run` is spawned once, so the cell is free.
+        Ok(s) => STORE.try_init(s)?,
+        Err(e) => {
+            warn!("variants: open: {}", e);
+            return None;
+        }
+    };
+    match store.mount().await {
+        Ok(opened) => {
+            info!(
+                "variants: {} in {} ms, {} keys",
+                opened,
+                start.elapsed().as_millis(),
+                store.keys().map(<[Key]>::len)
+            );
+            Some(store)
+        }
+        Err(e) => {
+            warn!("variants: open: {}", e);
+            None
+        }
+    }
+}
+
 /// The slot in the request's key (not a storage key).
 fn image_key(slot: usize) -> Key {
     // `images` checks the slot against image_sector::SLOTS (16) first.
@@ -372,16 +537,17 @@ pub fn busy() -> bool {
 /// the map to find the stored keys (`pad_store::Store::open`): plain XIP
 /// reads, before the input task runs.
 pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
-    #[cfg_attr(feature = "rp235x", allow(unused_mut, reason = "only the RP2040 reads the unique ID"))]
-    let mut flash = StepFlash(Flash::new_blocking(flash));
+    // SAFETY: see `Shared`: the boot, on core 0, before any handle.
+    unsafe { *DRIVER.0.get() = Some(Flash::new_blocking(flash)) };
     // The RP2350's flash driver has no unique-ID read: zeros there.
     #[cfg(not(feature = "rp235x"))]
     {
         let mut uid = [0u8; 8];
-        if flash.0.blocking_unique_id(&mut uid).is_ok() {
+        if with_driver(|d| d.blocking_unique_id(&mut uid)).is_ok() {
             UID.lock(|u| u.set(uid));
         }
     }
+    let flash = StepFlash(());
     let start = Instant::now();
     let (store, opened) = match Store::open(flash, REGION).await {
         Ok(s) => s,
@@ -414,6 +580,8 @@ pub async fn run(mut store: Store<StepFlash>) {
     #[cfg(feature = "storage-test")]
     test::read_back(&mut store).await;
     USAGE.lock(|u| u.set(store.usage()));
+    let mut variants = open_variants().await;
+    publish_variants(variants.as_deref());
     let mut bytes = [0u8; MAX_VALUE];
     loop {
         WAKE.wait().await;
@@ -430,11 +598,27 @@ pub async fn run(mut store: Store<StepFlash>) {
             Op::Load => store.load(key, &mut bytes).await,
             Op::Remove => store.remove(key).await.map(|()| None),
             Op::Format => {
-                // Both regions, also when the first fails.
+                // Every region, also when one fails.
                 let settings = store.format().await;
                 let images = images::run_erase_all(store.flash()).await;
-                settings.and(image_result(images).map(|_| ())).map(|()| None)
+                let vars = match variants.as_mut() {
+                    Some(v) => v.format().await,
+                    None => Err(pad_store::Error::Flash),
+                };
+                settings.and(image_result(images).map(|_| ())).and(vars).map(|()| None)
             }
+            Op::VariantLoad => match variants.as_mut() {
+                Some(v) => v.load(key, &mut bytes).await,
+                None => Err(pad_store::Error::Flash),
+            },
+            Op::VariantSave => match variants.as_mut() {
+                Some(v) => v.store(key, &bytes[..len]).await.map(|()| None),
+                None => Err(pad_store::Error::Flash),
+            },
+            Op::VariantRemove => match variants.as_mut() {
+                Some(v) => v.remove(key).await.map(|()| None),
+                None => Err(pad_store::Error::Flash),
+            },
             Op::ImageWrite => image_result(images::run_write(store.flash(), usize::from(key)).await),
             Op::ImageClear => image_result(images::run_clear(store.flash(), usize::from(key)).await),
             Op::CaptureWrite => image_result(capture::run_write(store.flash(), usize::from(key)).await),
@@ -465,6 +649,9 @@ pub async fn run(mut store: Store<StepFlash>) {
         };
         // Before the waiter wakes: a save's waiter reads the new use.
         USAGE.lock(|u| u.set(store.usage()));
+        if matches!(op, Op::Format | Op::VariantSave | Op::VariantRemove) {
+            publish_variants(variants.as_deref());
+        }
         SLOT.lock(|s| {
             let mut s = s.borrow_mut();
             s.result = r;

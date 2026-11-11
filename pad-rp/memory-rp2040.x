@@ -1,7 +1,12 @@
 MEMORY {
     BOOT2 : ORIGIN = 0x10000000, LENGTH = 0x100
-    /* The image ends below the capture log. */
-    FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100 - 64K - 64K - 32K
+    /* The image ends below the variants area. */
+    FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100 - 64K - 64K - 32K - 128K
+    /* The variants area (src/storage.rs, crates/pad-store, 2026-11-11;
+       configuration §7.1.2): the named macro sets, right below the
+       capture log. Nothing links here, so a UF2 never writes it;
+       build.rs checks it against storage::VARIANT_REGION. */
+    VARIANTS : ORIGIN = 0x101B8000, LENGTH = 128K
     /* The capture log (src/capture/mod.rs, 2026-11-11): what a USB host
        did to the device side, kept for the PC. Right below the image
        region. Nothing links here, so a UF2 never writes it; build.rs
@@ -76,15 +81,18 @@ SECTIONS {
 
 ASSERT(__crash_record == 0x20040000, "the crash record moved: update docs/spike-m0.md and tools/crash.py");
 
-/* No code or data lands in the capture log, the image region or the
-   storage: FLASH ends where the capture log starts, the capture log ends
+/* No code or data lands in the variants area, the capture log, the
+   image region or the storage: FLASH ends where the variants area
+   starts, the variants area ends where the capture log starts, the
+   capture log ends
    where the image region starts, the image region ends where the storage
    starts (the linker stops an image that overflows FLASH), and the
    image's last section, the .data copy, ends below them. */
-ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(CAPTURE), "FLASH must end where the capture log starts");
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(VARIANTS), "FLASH must end where the variants area starts");
+ASSERT(ORIGIN(VARIANTS) + LENGTH(VARIANTS) == ORIGIN(CAPTURE), "the variants area must end where the capture log starts");
 ASSERT(ORIGIN(CAPTURE) + LENGTH(CAPTURE) == ORIGIN(IMAGES), "the capture log must end where the image region starts");
 ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region must end where the storage starts");
-ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(CAPTURE), "the image reaches into the capture log");
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
 
 /* The end of the image: the binary info's binary end. */
 __flash_binary_end = LOADADDR(.data) + SIZEOF(.data);

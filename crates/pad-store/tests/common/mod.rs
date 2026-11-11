@@ -51,6 +51,8 @@ impl NorFlashError for Off {
 #[derive(Clone)]
 pub struct MockFlash {
     pub data: Vec<u8>,
+    /// The region's length: [`REGION_LEN`], or the variants area's.
+    pub len: u32,
     /// Steps done so far (the next step's index).
     pub steps: usize,
     pub cut_at: Option<(usize, Cut)>,
@@ -73,12 +75,19 @@ impl Default for MockFlash {
 
 impl MockFlash {
     pub fn new() -> Self {
+        Self::with_len(REGION_LEN)
+    }
+
+    /// A blank region of `len` bytes at [`BASE`] (the variants area's
+    /// 128 KB, 2026-11-11).
+    pub fn with_len(len: u32) -> Self {
         Self {
-            data: vec![0xFF; REGION_LEN as usize],
+            data: vec![0xFF; len as usize],
+            len,
             steps: 0,
             cut_at: None,
             dead: false,
-            erases: vec![0; REGION_LEN as usize / SECTOR as usize],
+            erases: vec![0; len as usize / SECTOR as usize],
             bytes_written: 0,
             reads: 0,
             bytes_read: 0,
@@ -97,7 +106,7 @@ impl MockFlash {
 
     fn index(&self, offset: u32, len: usize) -> Range<usize> {
         assert!(
-            offset >= BASE && offset as usize + len <= (BASE + REGION_LEN) as usize,
+            offset >= BASE && offset as usize + len <= (BASE + self.len) as usize,
             "access outside the region: {offset:#x} + {len}"
         );
         let start = (offset - BASE) as usize;
@@ -174,7 +183,7 @@ impl ReadNorFlash for MockFlash {
     }
 
     fn capacity(&self) -> usize {
-        (BASE + REGION_LEN) as usize
+        (BASE + self.len) as usize
     }
 }
 

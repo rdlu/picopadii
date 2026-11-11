@@ -8,7 +8,8 @@
 //! added before its save starts, and removed only after its removal or a
 //! load that found nothing.
 //!
-//! The set holds at most [`KNOWN_KEYS`] keys. When a key does not fit,
+//! The set holds at most `K` keys ([`KNOWN_KEYS`] in the settings
+//! storage, 256 in the variants area). When a key does not fit,
 //! the set is no longer complete: every key that it does not hold is
 //! loaded with a scan of the map (the behaviour without the set), until
 //! the next format or open.
@@ -23,26 +24,26 @@ pub const KNOWN_KEYS: usize = 80;
 
 /// The set: the keys in ascending order, with the length of each value
 /// (the storage use, 2026-11-10).
-pub(crate) struct KeySet {
-    keys: [Key; KNOWN_KEYS],
+pub(crate) struct KeySet<const K: usize = KNOWN_KEYS> {
+    keys: [Key; K],
     /// The value's length of each key in `keys`: the last one that the
     /// store saved or loaded. After a failed save, the longer of the old
     /// and the new (either may be in the map).
-    lens: [u16; KNOWN_KEYS],
+    lens: [u16; K],
     len: usize,
     /// Every key with a value is in `keys`.
     complete: bool,
 }
 
-impl KeySet {
+impl<const K: usize> KeySet<K> {
     /// No key: a formatted map.
     pub(crate) const fn empty() -> Self {
-        Self { keys: [0; KNOWN_KEYS], lens: [0; KNOWN_KEYS], len: 0, complete: true }
+        Self { keys: [0; K], lens: [0; K], len: 0, complete: true }
     }
 
     /// Nothing known: every load scans.
     pub(crate) const fn unknown() -> Self {
-        Self { keys: [0; KNOWN_KEYS], lens: [0; KNOWN_KEYS], len: 0, complete: false }
+        Self { keys: [0; K], lens: [0; K], len: 0, complete: false }
     }
 
     fn find(&self, key: Key) -> Result<usize, usize> {
@@ -57,7 +58,7 @@ impl KeySet {
     /// `key` may have a value now.
     pub(crate) fn insert(&mut self, key: Key) {
         let Err(at) = self.find(key) else { return };
-        if self.len == KNOWN_KEYS {
+        if self.len == K {
             self.complete = false;
             return;
         }

@@ -33,6 +33,12 @@
 //! **The storage use** ([`Store::usage`], 2026-11-10) comes from the key
 //! set and the length of each value: no flash read. See [`Usage`].
 //!
+//! **Two areas** (2026-11-11): the same map serves the variants area
+//! (configuration §7.1.2), 128 KB with its own header ([`Area`]) and up
+//! to 256 keys (one for each variant ID). [`Store`] takes the count of
+//! pages and of keys as const parameters; the defaults are the settings
+//! storage's. [`VariantStore`] is the variants area's.
+//!
 //! The crate is generic over an `embedded-storage-async` NOR flash with
 //! multiwrite (a written bit may be cleared again, which a record's
 //! removal needs). The firmware passes the embassy-rp flash; the tests
@@ -76,12 +82,50 @@ const MAGIC: [u8; 8] = *b"picopad\x00";
 pub const LAYOUT_VERSION: u32 = 1;
 const HEADER_LEN: usize = 16;
 
-fn header(version: u32) -> [u8; HEADER_LEN] {
+/// What the header of an area says: its magic and its layout version.
+/// Two areas have two magics, so one area's header never passes as the
+/// other's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Area {
+    pub magic: [u8; 8],
+    pub version: u32,
+}
+
+/// The settings storage.
+pub const SETTINGS: Area = Area { magic: MAGIC, version: LAYOUT_VERSION };
+/// The variants area (2026-11-11).
+pub const VARIANTS: Area = Area { magic: *b"picovar\x00", version: 1 };
+
+fn header(area: Area, version: u32) -> [u8; HEADER_LEN] {
     let mut h = [0u8; HEADER_LEN];
-    h[..8].copy_from_slice(&MAGIC);
+    h[..8].copy_from_slice(&area.magic);
     h[8..12].copy_from_slice(&version.to_le_bytes());
     h[12..].copy_from_slice(&(!version).to_le_bytes());
     h
+}
+
+/// The variants area's map pages: 128 KB less the header sector
+/// (configuration §7.1.2).
+pub const VARIANT_PAGES: usize = 31;
+/// The variants area's keys: one for each variant ID (0–255).
+pub const VARIANT_KEYS: usize = 256;
+/// The variants area: 128 KB.
+pub const VARIANT_REGION_LEN: u32 = region_len(VARIANT_PAGES);
+/// The live bytes that the variants map can hold.
+pub const VARIANT_CAPACITY: usize = capacity(VARIANT_PAGES);
+
+/// The region of a map of `pages` pages: the pages and the header sector.
+pub const fn region_len(pages: usize) -> u32 {
+    // At most a few dozen pages.
+    #[allow(clippy::cast_possible_truncation, reason = "a few dozen pages")]
+    let n = (pages as u32 + 1) * SECTOR;
+    n
+}
+
+/// The live bytes that a map of `pages` pages can hold: every page but
+/// the one that it keeps empty for the collection.
+pub const fn capacity(pages: usize) -> usize {
+    (pages - 1) * PAGE_ROOM
 }
 
 /// The key that the open loads to repair the map before it scans the
@@ -89,10 +133,11 @@ fn header(version: u32) -> [u8; HEADER_LEN] {
 /// whole map. Storing it is not an error, only slower at the open.
 pub const PROBE: Key = Key::MAX;
 
-/// The keys that the cache remembers the place of: every key of the
-/// config schema (66 since the macros, 2026-11-10), the storage test's
-/// and the secrets'. More keys work, they are only found by a scan. 8
-/// bytes each.
+/// The keys that the settings cache remembers the place of: every key of
+/// the config schema (66 since the macros, 2026-11-10), the storage
+/// test's and the secrets'. More keys work, they are only found by a
+/// scan. 8 bytes each. A store's cache holds as many keys as its key
+/// set (`K`).
 pub const CACHED_KEYS: usize = 80;
 // The open warms the cache with every key of the set: all must fit.
 const _: () = assert!(KNOWN_KEYS <= CACHED_KEYS);
@@ -121,10 +166,11 @@ pub const GP2040_CONFIG: Range<u32> = 0x1F_8000..0x20_0000;
 const _: () = assert!(RP2040_REGION.start == 0x1F_0000 && RP2040_REGION.end == 0x20_0000);
 const _: () = assert!(RP2040_REGION.start <= GP2040_CONFIG.start && GP2040_CONFIG.end <= RP2040_REGION.end);
 
-type StoreCache = Cache<ArrayPageStates<PAGES>, ArrayPagePointers<PAGES>, ArrayKeyPointers<Key, CACHED_KEYS>, Key>;
-type Map<F> = MapStorage<Key, F, StoreCache>;
+type StoreCache<const P: usize, const K: usize> =
+    Cache<ArrayPageStates<P>, ArrayPagePointers<P>, ArrayKeyPointers<Key, K>, Key>;
+type Map<F, const P: usize, const K: usize> = MapStorage<Key, F, StoreCache<P, K>>;
 
-fn new_cache() -> StoreCache {
+fn new_cache<const P: usize, const K: usize>() -> StoreCache<P, K> {
     Cache::new(ArrayPageStates::new(), ArrayPagePointers::new(), ArrayKeyPointers::new())
 }
 
@@ -140,7 +186,7 @@ pub const PAGE_ROOM: usize = SECTOR as usize - 2;
 
 /// The live bytes that the map can hold: every page but the one that
 /// it keeps empty for the collection.
-pub const CAPACITY: usize = (PAGES - 1) * PAGE_ROOM;
+pub const CAPACITY: usize = capacity(PAGES);
 
 /// The use of the settings map (configuration §7.2.2): the records of the
 /// newest values, against [`CAPACITY`].
@@ -167,15 +213,21 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// The use of a map whose newest values have these lengths.
+    /// The use of the settings map whose newest values have these
+    /// lengths.
     pub fn of(lens: impl IntoIterator<Item = usize>) -> Self {
+        Self::of_pages(PAGES, lens)
+    }
+
+    /// The use of a map of `pages` pages (the variants area's too).
+    pub fn of_pages(pages: usize, lens: impl IntoIterator<Item = usize>) -> Self {
         let used: usize = lens.into_iter().map(|n| n + RECORD_OVERHEAD).sum();
-        let busiest = used.div_ceil(PAGES - 1);
+        let busiest = used.div_ceil(pages - 1);
         let largest = PAGE_ROOM.saturating_sub(busiest).saturating_sub(RECORD_OVERHEAD).min(MAX_VALUE);
         Self {
-            // At most 80 keys of 1034 bytes: it fits.
+            // At most 256 keys of 1034 bytes: it fits.
             used: u32::try_from(used).unwrap_or(u32::MAX),
-            capacity: CAPACITY as u32,
+            capacity: u32::try_from(capacity(pages)).unwrap_or(u32::MAX),
             // At most MAX_VALUE (1024).
             largest: u16::try_from(largest).unwrap_or(0),
         }
@@ -235,14 +287,19 @@ pub enum Opened {
     FormattedOtherVersion(u32),
 }
 
-/// The map over the region.
-pub struct Store<F: MultiwriteNorFlash> {
+/// The map over the region: `P` pages and at most `K` keys known (the
+/// defaults: the settings storage's).
+pub struct Store<F: MultiwriteNorFlash, const P: usize = PAGES, const K: usize = KNOWN_KEYS> {
     // Always `Some`: `format` takes the map apart to give it a new cache.
-    map: Option<Map<F>>,
+    map: Option<Map<F, P, K>>,
     region: Range<u32>,
+    area: Area,
     buf: [u8; BUF_LEN],
-    keys: KeySet,
+    keys: KeySet<K>,
 }
+
+/// The variants area's store (2026-11-11): the key is the variant ID.
+pub type VariantStore<F> = Store<F, VARIANT_PAGES, VARIANT_KEYS>;
 
 impl<F: MultiwriteNorFlash> Store<F> {
     /// Opens the map in `region` (offsets in `flash`), and formats the
@@ -254,27 +311,52 @@ impl<F: MultiwriteNorFlash> Store<F> {
     /// may repair the map first, so the open may write. A failure there
     /// is not an error of the open: the store then scans the map at each
     /// load of a key, as it did without the set.
-    pub async fn open(mut flash: F, region: Range<u32>) -> Result<(Self, Opened), Error> {
-        if region.end.wrapping_sub(region.start) != REGION_LEN
+    pub async fn open(flash: F, region: Range<u32>) -> Result<(Self, Opened), Error> {
+        Self::open_area(flash, region, SETTINGS).await
+    }
+}
+
+impl<F: MultiwriteNorFlash, const P: usize, const K: usize> Store<F, P, K> {
+    /// [`Store::open`] for an area with its own header ([`VARIANTS`]).
+    pub async fn open_area(flash: F, region: Range<u32>, area: Area) -> Result<(Self, Opened), Error> {
+        let mut store = Self::new_area(flash, region, area)?;
+        let opened = store.mount().await?;
+        Ok((store, opened))
+    }
+
+    /// The first half of [`Store::open_area`], with no flash access: the
+    /// store over `region`, with no keys known. [`Store::mount`] must
+    /// follow before any other call. The firmware puts the store in a
+    /// static between the two, so the async part does not move it (the
+    /// variants store is about 4 KB).
+    pub fn new_area(flash: F, region: Range<u32>, area: Area) -> Result<Self, Error> {
+        if region.end.wrapping_sub(region.start) != region_len(P)
             || !region.start.is_multiple_of(SECTOR)
             || F::ERASE_SIZE as u32 != SECTOR
         {
             return Err(Error::Region);
         }
-        let mut h = [0u8; HEADER_LEN];
-        flash.read(region.start, &mut h).await.map_err(|_| Error::Flash)?;
         let map = MapStorage::new(flash, map_config(&region)?, new_cache());
-        let mut store = Store { map: Some(map), region, buf: [0; BUF_LEN], keys: KeySet::unknown() };
-        let found = if h == header(LAYOUT_VERSION) {
-            store.keys = store.scan_keys().await;
-            store.warm_cache().await;
-            return Ok((store, Opened::Valid));
+        Ok(Store { map: Some(map), region, area, buf: [0; BUF_LEN], keys: KeySet::unknown() })
+    }
+
+    /// The second half of [`Store::open_area`]: reads the header, then
+    /// finds the keys, or formats the region.
+    pub async fn mount(&mut self) -> Result<Opened, Error> {
+        let mut h = [0u8; HEADER_LEN];
+        let start = self.region.start;
+        self.flash().read(start, &mut h).await.map_err(|_| Error::Flash)?;
+        let area = self.area;
+        let found = if h == header(area, area.version) {
+            self.scan_keys().await;
+            self.warm_cache().await;
+            return Ok(Opened::Valid);
         } else {
             let version = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
-            if h == header(version) { Opened::FormattedOtherVersion(version) } else { Opened::FormattedForeign }
+            if h == header(area, version) { Opened::FormattedOtherVersion(version) } else { Opened::FormattedForeign }
         };
-        store.format().await?;
-        Ok((store, found))
+        self.format().await?;
+        Ok(found)
     }
 
     /// The keys that have a value: one pass over every record of the map
@@ -287,26 +369,32 @@ impl<F: MultiwriteNorFlash> Store<F> {
     /// the pass fails, a load of [`PROBE`] (a full scan, as no caller
     /// stores that key) repairs the map, and the pass runs once more. A
     /// second failure gives the unknown set: every load then scans the
-    /// map and meets the failure itself.
-    async fn scan_keys(&mut self) -> KeySet {
-        if let Some(keys) = self.try_scan_keys().await {
-            return keys;
+    /// map and meets the failure itself. The set is built in place
+    /// (`self.keys`), never moved: a set of 256 keys is 1 KB.
+    async fn scan_keys(&mut self) {
+        if self.try_scan_keys().await {
+            return;
         }
         let (map, buf) = self.parts();
-        if map.fetch_item::<&[u8]>(buf, &PROBE).await.is_err() {
-            return KeySet::unknown();
+        let probed = map.fetch_item::<&[u8]>(buf, &PROBE).await.is_ok();
+        if !probed || !self.try_scan_keys().await {
+            self.keys = KeySet::unknown();
         }
-        self.try_scan_keys().await.unwrap_or(KeySet::unknown())
     }
 
-    async fn try_scan_keys(&mut self) -> Option<KeySet> {
-        let (map, buf) = self.parts();
-        let mut keys = KeySet::empty();
-        let mut items = map.fetch_all_items(buf).await.ok()?;
-        while let Some((key, _)) = items.next::<&[u8]>(buf).await.ok()? {
-            keys.insert(key);
+    /// Fills `self.keys`; false when the pass fails.
+    async fn try_scan_keys(&mut self) -> bool {
+        self.keys = KeySet::empty();
+        let Some(map) = self.map.as_mut() else { return false };
+        let buf = &mut self.buf[..];
+        let Ok(mut items) = map.fetch_all_items(buf).await else { return false };
+        loop {
+            match items.next::<&[u8]>(buf).await {
+                Ok(Some((key, _))) => self.keys.insert(key),
+                Ok(None) => return true,
+                Err(_) => return false,
+            }
         }
-        Some(keys)
     }
 
     /// Loads each stored key once, so the map's cache knows where its
@@ -317,7 +405,7 @@ impl<F: MultiwriteNorFlash> Store<F> {
     /// later load of that key to meet.
     async fn warm_cache(&mut self) {
         let Some(stored) = self.keys.keys() else { return };
-        let mut keys = [0; KNOWN_KEYS];
+        let mut keys = [0; K];
         let n = stored.len();
         keys[..n].copy_from_slice(stored);
         for key in &keys[..n] {
@@ -341,11 +429,17 @@ impl<F: MultiwriteNorFlash> Store<F> {
         self.keys.keys()
     }
 
+    /// The newest value's length of each key, in the order of
+    /// [`Store::keys`] (`None` as there). No flash read.
+    pub fn lens(&self) -> Option<&[u16]> {
+        self.keys.lens()
+    }
+
     /// The use of the map ([`Usage`]), from the key set: no flash read.
     /// `None` when the store does not know every key (see
     /// [`Store::keys`]).
     pub fn usage(&self) -> Option<Usage> {
-        self.keys.lens().map(|l| Usage::of(l.iter().map(|&n| usize::from(n))))
+        self.keys.lens().map(|l| Usage::of_pages(P, l.iter().map(|&n| usize::from(n))))
     }
 
     /// Erases the region and writes the header: every key is gone. The
@@ -353,6 +447,7 @@ impl<F: MultiwriteNorFlash> Store<F> {
     /// region without a header, which the next open formats again.
     pub async fn format(&mut self) -> Result<(), Error> {
         let region = self.region.clone();
+        let head = header(self.area, self.area.version);
         let (map, _) = self.parts();
         let flash = map.flash();
         // One sector per call: the firmware's flash lets the input loop
@@ -362,7 +457,7 @@ impl<F: MultiwriteNorFlash> Store<F> {
             flash.erase(sector, sector + SECTOR).await.map_err(|_| Error::Flash)?;
             sector += SECTOR;
         }
-        flash.write(region.start, &header(LAYOUT_VERSION)).await.map_err(|_| Error::Flash)?;
+        flash.write(region.start, &head).await.map_err(|_| Error::Flash)?;
         // A new cache: the old one describes the erased map.
         let (flash, _) = self.map.take().expect("only format takes the map, and it puts it back").destroy();
         self.map = Some(MapStorage::new(flash, map_config(&region)?, new_cache()));
@@ -429,7 +524,7 @@ impl<F: MultiwriteNorFlash> Store<F> {
         self.map.expect("only format takes the map, and it puts it back").destroy().0
     }
 
-    fn parts(&mut self) -> (&mut Map<F>, &mut [u8]) {
+    fn parts(&mut self) -> (&mut Map<F, P, K>, &mut [u8]) {
         (self.map.as_mut().expect("only format takes the map, and it puts it back"), &mut self.buf)
     }
 }
