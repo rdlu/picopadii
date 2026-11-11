@@ -1,7 +1,8 @@
 //! Puts the memory layout of the chosen chip where the linker finds it,
-//! and hands the layout's settings storage region to `src/storage.rs`
-//! and its image region to `src/images.rs`, which check them against
-//! `pad-store` and `src/image_sector.rs` at build time.
+//! and hands the layout's settings storage region to `src/storage.rs`,
+//! its image region to `src/images.rs` and its capture log to
+//! `src/capture/mod.rs`, which check them against `pad-store`,
+//! `src/image_sector.rs` and the capture's size at build time.
 
 use std::{env, fs, path::PathBuf};
 
@@ -12,9 +13,11 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
 
     let layout = fs::read_to_string(memory).unwrap();
-    for (name, file, constant) in
-        [("STORAGE", "storage_region.rs", "LINKER_STORAGE"), ("IMAGES", "images_region.rs", "LINKER_IMAGES")]
-    {
+    for (name, file, constant) in [
+        ("STORAGE", "storage_region.rs", "LINKER_STORAGE"),
+        ("IMAGES", "images_region.rs", "LINKER_IMAGES"),
+        ("CAPTURE", "capture_region.rs", "LINKER_CAPTURE"),
+    ] {
         let (origin, length) =
             region(&layout, name).unwrap_or_else(|| panic!("{memory}: no `{name} : ORIGIN = 0x…, LENGTH = …K` line"));
         fs::write(

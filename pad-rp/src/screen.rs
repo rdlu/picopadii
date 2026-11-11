@@ -499,6 +499,10 @@ impl Main {
         let (profile_name, unsaved) = (lights_line.as_str(), s.config.unsaved);
         #[cfg(not(any(feature = "storage-test", feature = "lights-time")))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
+        // The capture (2026-11-11): its state in place of the profile
+        // name, while a capture runs in this boot (`capture::line`).
+        let capture_line = crate::capture::line();
+        let profile_name = capture_line.as_deref().unwrap_or(profile_name);
         let theme = self.screen.theme;
         // The wake sign goes over any other message. A banner waits while
         // the splash shows (below).

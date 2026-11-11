@@ -137,6 +137,24 @@ pub fn boot_mode(held: PinSample) -> Mode {
     chosen.unwrap_or(DEFAULT_MODE)
 }
 
+/// The capture key (2026-11-11, `capture/mod.rs`): held at plug-in with
+/// the Switch Pro's boot key (B1), it arms a capture of what the host
+/// does to the device side. L3: not a factory boot key, in no combo
+/// (BOOTSEL, the test builds'), a common key of every model, and on the
+/// S16 next to B1's column, so one hand holds both.
+pub const CAPTURE_KEY: KeyId = keys::L3;
+pub const CAPTURE_AT_BOOT: u64 = board::BOARD.mask(&[CAPTURE_KEY]);
+
+/// A capture for this boot: the capture key held at plug-in, the boot's
+/// mode is the Switch Pro, and the boot is a plug-in (not a restart, not
+/// after a crash: the keys there are not boot keys).
+pub const fn capture_armed(held: PinSample, mode: Mode, after_reset: bool) -> bool {
+    !after_reset
+        && matches!(mode, Mode::SwitchPro)
+        && CAPTURE_AT_BOOT != 0
+        && held.0 & CAPTURE_AT_BOOT == CAPTURE_AT_BOOT
+}
+
 /// `panic-test` builds: held for [`PANIC_TEST_HOLD_MS`], panics, to try
 /// the crash record. S1 + S2 + A2.
 pub const PANIC_TEST_KEYS: u64 = board::BOARD.mask(&[keys::S1, keys::S2, keys::A2]);

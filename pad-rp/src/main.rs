@@ -30,6 +30,7 @@ mod board;
 #[cfg(all(feature = "clk-144", feature = "rp2040"))]
 mod boot2;
 mod build_info;
+mod capture;
 #[cfg(feature = "host-port")]
 mod carry;
 mod channel;
@@ -202,6 +203,13 @@ async fn main(spawner: Spawner) {
         ),
     };
     mode::set_active(mode);
+    // The capture proxy (2026-11-11, `capture/mod.rs`): B1 + L3 at
+    // plug-in. The erase runs before core 1 and the USB start.
+    let capturing = profile::capture_armed(held, mode, after_reset);
+    if capturing {
+        capture::erase_at_boot(store.flash()).await;
+        capture::arm();
+    }
     switch_pro::init(storage::unique_id());
     let [r0, r1, r2, r3] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
     let [r4, r5, _, _] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
@@ -238,6 +246,8 @@ async fn main(spawner: Spawner) {
             );
             spawner.spawn(config_service::run(boot, mode, relay_back).expect("each task is spawned once"));
             spawner.spawn(link::events().expect("each task is spawned once"));
+            // The capture's stop and save: it ends at once with no capture.
+            spawner.spawn(capture::run().expect("each task is spawned once"));
             #[cfg(feature = "core1-watch")]
             spawner.spawn(watch::beat().expect("each task is spawned once"));
             #[cfg(feature = "xsm3")]
@@ -266,7 +276,8 @@ async fn main(spawner: Spawner) {
     static REQUESTS: StaticCell<usb::Requests> = StaticCell::new();
 
     let descriptors = mode.descriptors();
-    let driver = embassy_rp::usb::Driver::new(p.USB, Irqs);
+    // The capture's wrapper: one atomic load per call with no capture.
+    let driver = capture::driver::Driver(embassy_rp::usb::Driver::new(p.USB, Irqs));
     let mut builder = Builder::new(
         driver,
         usb::config(mode, pad_name),
@@ -304,8 +315,9 @@ async fn main(spawner: Spawner) {
         spawner.spawn(feedback_task(ep_out, mode).expect("each task is spawned once"));
     }
     // The keys held through a restart wait for release, as at a close of
-    // the layer.
-    let held_back = if handoff.is_some() { held } else { PinSample(0) };
+    // the layer; so do the capture's keys (B1 + L3), so that the host's
+    // first requests see no press.
+    let held_back = if handoff.is_some() || capturing { held } else { PinSample(0) };
     spawner.spawn(
         input_task(pins, mode, runtime, held_back, ep_in, measure_pin, p.ADC).expect("each task is spawned once"),
     );

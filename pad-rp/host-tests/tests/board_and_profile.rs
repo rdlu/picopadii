@@ -188,6 +188,42 @@ fn the_learn_key_is_outside_the_gp2040_boot_keys() {
     assert!(!gp2040.contains(learn));
 }
 
+/// The capture key (2026-11-11): L3, a common key that is no factory boot
+/// key and in no combo, and not one of the keys that GP2040-CE reads at
+/// boot (they stay free for platform modes).
+#[test]
+fn the_capture_key_is_free() {
+    let key = profile::CAPTURE_KEY;
+    assert_eq!(key, keys::L3);
+    assert!(BOOT_KEYS.iter().all(|(k, _)| *k != key));
+    let combos = board::BOOTSEL_AT_BOOT
+        | board::BOOTSEL_HOTKEY
+        | profile::PANIC_TEST_KEYS
+        | profile::STORAGE_TEST_KEYS
+        | profile::STALL_TEST_KEYS
+        | profile::STALL_TEST_CHANNEL_KEYS;
+    assert_eq!(profile::CAPTURE_AT_BOOT & combos, 0);
+    assert!(board::BOARD.common_keys.contains(&key));
+    let gp2040 = [keys::B1, keys::B2, keys::B3, keys::B4, keys::L1, keys::L2, keys::R1, keys::R2];
+    assert!(!gp2040.contains(&key));
+}
+
+/// B1 + L3 at plug-in arms a capture: B1 gives the Switch Pro, L3 is not
+/// a boot key, so the mode stays the Switch Pro. L3 alone, another mode,
+/// or a restart (the keys are the layer's) arms nothing.
+#[test]
+fn b1_and_l3_at_plug_in_arm_a_capture() {
+    let both = held(&[keys::B1, keys::L3]);
+    let mode = boot_mode(both);
+    assert_eq!(mode, Mode::SwitchPro);
+    assert!(profile::capture_armed(both, mode, false));
+    assert!(!profile::capture_armed(both, mode, true));
+    assert!(!profile::capture_armed(held(&[keys::B1]), Mode::SwitchPro, false));
+    let l3 = held(&[keys::L3]);
+    assert!(!profile::capture_armed(l3, boot_mode(l3), false));
+    assert!(!profile::capture_armed(held(&[keys::B2, keys::L3]), Mode::XInput, false));
+}
+
 /// Learn mode runs no map: the frame stays neutral whatever is pressed,
 /// and the report is the debounced pins. The other modes keep the
 /// profile's map.

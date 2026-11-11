@@ -1,0 +1,322 @@
+//! The capture proxy, stage 1 (2026-11-11; docs/m6-plan.md, "The capture
+//! proxy"): the pad records what a USB host does to its device side, so
+//! the owner can plug it into a Switch, then into the PC, and read the
+//! log (`padctl capture get`).
+//!
+//! **Arming.** B1 + L3 held at plug-in ([`crate::profile::capture_armed`]):
+//! the Switch Pro mode and a capture for this boot. `main` erases the
+//! capture log's flash before the USB starts ([`erase_at_boot`]), so a
+//! new capture overwrites the last one and the save later needs no
+//! erase. Then [`arm`].
+//!
+//! **Recording** (core 0, in the USB path): [`driver`] wraps the
+//! embassy-rp USB driver. Each SETUP packet, each EP0 data stage, each
+//! packet on the other endpoints and each bus event goes into the RAM log
+//! ([`LOG`], pad-proto's `capture::Recorder`): an atomic load when no
+//! capture is armed; else a short lock and a copy of at most 72 bytes.
+//! No flash, no wait, no allocation. The clock is µs since the boot.
+//!
+//! **The stop and the save** ([`run`], core 1): the recording stops when
+//! the log is full, [`STOP_AFTER_CONFIGURED_MS`] after the host's first
+//! `SET_CONFIGURATION`, or [`STOP_UNCONFIGURED_MS`] after the boot with
+//! no configuration. Core 1 then computes the CRC in steps and asks core
+//! 0's storage task to program the log ([`run_write`], one flash page a
+//! step, page 0 with the header last), as every settings save does: the
+//! input loop runs between two steps. The OLED shows the state
+//! ([`line`]).
+//!
+//! **Reading** ([`saved`]): the channel's `GetCapture` reads the log from
+//! the memory-mapped flash; `ClearCapture` erases it ([`run_erase`]).
+
+pub mod driver;
+
+use crate::storage::{self, StepFlash};
+use core::cell::RefCell;
+use core::ops::Range;
+use core::sync::atomic::Ordering;
+use defmt::{info, warn};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_time::{Instant, Timer};
+use embedded_storage_async::nor_flash::NorFlash;
+use pad_proto::capture::{self as log, Event, HEADER_LEN, Recorder, Stop};
+use portable_atomic::{AtomicBool, AtomicU8, AtomicU64};
+
+/// The RAM log and its flash area: 32 KB. The enumeration and the Switch
+/// Pro handshake take about 4 KB; each later OUT report (a rumble) about
+/// 30 bytes with the count of the stream reports before it. The RP2040's
+/// RAM has room (bss about 119 KB of 256 KB before it).
+pub const LOG_LEN: usize = 32 * 1024;
+
+/// The recording stops this long after the host's first
+/// `SET_CONFIGURATION` (owner's round: connect, then play about 30 s).
+pub const STOP_AFTER_CONFIGURED_MS: u64 = 30_000;
+/// The recording stops this long after the boot when the host never
+/// configures the pad.
+pub const STOP_UNCONFIGURED_MS: u64 = 60_000;
+
+/// The flash page: one program step.
+const PAGE: usize = 256;
+const XIP_BASE: u32 = 0x1000_0000;
+
+/// The capture log's flash, as offsets from the flash start: the
+/// [`LOG_LEN`] bytes right below the image region.
+pub const REGION: Range<u32> = {
+    let end = crate::images::REGION.start;
+    end - LOG_LEN as u32..end
+};
+
+// The CAPTURE region of the memory layout (build.rs reads it).
+include!(concat!(env!("OUT_DIR"), "/capture_region.rs"));
+
+const _: () = assert!(
+    LINKER_CAPTURE.0 == XIP_BASE + REGION.start && LINKER_CAPTURE.1 == REGION.end - REGION.start,
+    "memory-*.x CAPTURE is not capture::REGION"
+);
+#[cfg(not(feature = "rp235x"))]
+const _: () = assert!(REGION.start == 0x1D_8000);
+const _: () = assert!(REGION.start.is_multiple_of(pad_store::SECTOR) && LOG_LEN.is_multiple_of(PAGE));
+
+/// The RAM log. Core 0 writes it in the USB path; core 1 reads its
+/// counts for the OLED and seals it; core 0's storage task programs it.
+/// Each lock is short: one entry, or one page's copy.
+static LOG: Mutex<CriticalSectionRawMutex, RefCell<Recorder<LOG_LEN>>> = Mutex::new(RefCell::new(Recorder::new()));
+
+/// What the capture does now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
+#[repr(u8)]
+pub enum State {
+    /// No capture in this boot.
+    Off,
+    Recording,
+    /// Stopped: the save runs.
+    Saving,
+    Saved,
+    /// The save failed.
+    Failed,
+}
+
+static STATE: AtomicU8 = AtomicU8::new(State::Off as u8);
+/// When the host first configured the pad: ms since the boot, plus 1.
+/// 0: not yet.
+static CONFIGURED_AT: AtomicU64 = AtomicU64::new(0);
+/// The capture area is erased (at the arming, or by a clear).
+static ERASED: AtomicBool = AtomicBool::new(false);
+
+pub fn state() -> State {
+    match STATE.load(Ordering::Relaxed) {
+        1 => State::Recording,
+        2 => State::Saving,
+        3 => State::Saved,
+        4 => State::Failed,
+        _ => State::Off,
+    }
+}
+
+fn set_state(s: State) {
+    STATE.store(s as u8, Ordering::Relaxed);
+}
+
+/// A capture is recording: the one check in the USB path.
+#[inline(always)]
+fn recording() -> bool {
+    STATE.load(Ordering::Relaxed) == State::Recording as u8
+}
+
+/// The time of an entry: µs since the boot, as the log keeps it (it
+/// wraps after about 71 minutes).
+fn now_us() -> u32 {
+    Instant::now().as_micros() as u32
+}
+
+/// Starts the recording (core 0, before the USB starts).
+pub fn arm() {
+    info!("capture: armed");
+    set_state(State::Recording);
+}
+
+/// Core 0, at boot before the USB and core 1 start: erases the capture
+/// area (8 sector erases, about 0.4 s). The save then programs only.
+pub async fn erase_at_boot(flash: &mut StepFlash) {
+    if let Err(e) = run_erase(flash).await {
+        warn!("capture: erase at boot: {}", defmt::Debug2Format(&e));
+    }
+}
+
+// --- the USB path (core 0) ----------------------------------------------------
+
+pub fn event(e: Event) {
+    if !recording() {
+        return;
+    }
+    if e == Event::Configured {
+        let _ = CONFIGURED_AT.compare_exchange(0, Instant::now().as_millis() + 1, Ordering::Relaxed, Ordering::Relaxed);
+    }
+    let t = now_us();
+    LOG.lock(|l| l.borrow_mut().event(t, e));
+}
+
+pub fn setup(packet: &[u8; 8]) {
+    if recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().setup(t, packet));
+    }
+}
+
+pub fn out(ep: u8, data: &[u8]) {
+    if recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().out(t, ep, data));
+    }
+}
+
+pub fn input(ep: u8, data: &[u8]) {
+    if recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().input(t, ep, data));
+    }
+}
+
+pub fn input_len(ep: u8, len: usize) {
+    if recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().input_len(t, ep, len));
+    }
+}
+
+// --- the stop and the save (core 1) -------------------------------------------
+
+/// Why the recording stops now, if it does.
+fn stop_now(full: bool, now_ms: u64) -> Option<Stop> {
+    let configured = CONFIGURED_AT.load(Ordering::Relaxed);
+    if full {
+        Some(Stop::Full)
+    } else if configured != 0 && now_ms + 1 >= configured + STOP_AFTER_CONFIGURED_MS {
+        Some(Stop::Time)
+    } else if configured == 0 && now_ms >= STOP_UNCONFIGURED_MS {
+        Some(Stop::NoConfiguration)
+    } else {
+        None
+    }
+}
+
+/// Core 1: waits for the stop, seals the log and saves it. Ends at once
+/// when no capture is armed.
+#[embassy_executor::task]
+pub async fn run() {
+    if state() != State::Recording {
+        return;
+    }
+    let stop = loop {
+        Timer::after_millis(100).await;
+        let full = LOG.lock(|l| l.borrow().is_full());
+        if let Some(s) = stop_now(full, Instant::now().as_millis()) {
+            break s;
+        }
+    };
+    let stop_us = now_us();
+    // After this lock core 0 writes nothing more: the steps below read a
+    // log that stays the same.
+    let (head, used) = LOG.lock(|l| {
+        let mut l = l.borrow_mut();
+        l.stop();
+        (l.head(stop, stop_us), l.bytes().len())
+    });
+    set_state(State::Saving);
+    info!("capture: stopped ({}), {} bytes", stop.name(), used);
+    // The CRC in steps of one page, each copy in its own short lock.
+    let mut crc = log::crc_start(&head);
+    let mut page = [0u8; PAGE];
+    let mut at = HEADER_LEN;
+    while at < used {
+        let n = (used - at).min(PAGE);
+        LOG.lock(|l| page[..n].copy_from_slice(&l.borrow().bytes()[at..at + n]));
+        crc.update(&page[..n]);
+        at += n;
+        embassy_futures::yield_now().await;
+    }
+    LOG.lock(|l| l.borrow_mut().seal(&head, crc.finish()));
+    match storage::write_capture(used).await {
+        Ok(()) => {
+            info!("capture: saved");
+            set_state(State::Saved);
+        }
+        Err(e) => {
+            warn!("capture: save: {}", e);
+            set_state(State::Failed);
+        }
+    }
+}
+
+/// The OLED's mark while a capture runs, in place of the profile name:
+/// `REC 123` (recording, entries), `REC full 123`, `REC save 123`,
+/// `REC saved 123`, `REC fail`. `None`: no capture in this boot.
+pub fn line() -> Option<heapless::String<24>> {
+    use core::fmt::Write;
+    let state = state();
+    if state == State::Off {
+        return None;
+    }
+    let (entries, full) = LOG.lock(|l| {
+        let l = l.borrow();
+        (l.entries(), l.is_full())
+    });
+    let mut s = heapless::String::new();
+    let _ = match state {
+        State::Off => Ok(()),
+        State::Recording if full => write!(s, "REC full {entries}"),
+        State::Recording => write!(s, "REC {entries}"),
+        State::Saving => write!(s, "REC save {entries}"),
+        State::Saved => write!(s, "REC saved {entries}"),
+        State::Failed => write!(s, "REC fail"),
+    };
+    Some(s)
+}
+
+// --- the flash (core 0's storage task) ----------------------------------------
+
+/// Core 0 (the storage task): programs the first `used` bytes of the
+/// sealed log, one flash page a step, page 0 (the header) last: a power
+/// cut before the end leaves no magic. The area was erased at the
+/// arming; else it is erased first.
+pub async fn run_write(flash: &mut StepFlash, used: usize) -> Result<(), embassy_rp::flash::Error> {
+    if !ERASED.load(Ordering::Relaxed) {
+        run_erase(flash).await?;
+    }
+    ERASED.store(false, Ordering::Relaxed);
+    let used = used.min(LOG_LEN);
+    let mut page = [0u8; PAGE];
+    for p in (1..used.div_ceil(PAGE)).chain(core::iter::once(0)) {
+        let at = p * PAGE;
+        let n = (used - at).min(PAGE);
+        LOG.lock(|l| page[..n].copy_from_slice(&l.borrow().bytes()[at..at + n]));
+        // `at` is below LOG_LEN (32 KB).
+        flash.write(REGION.start + at as u32, &page[..n]).await?;
+    }
+    Ok(())
+}
+
+/// Core 0 (the storage task, or `main` at boot): erases the capture area.
+pub async fn run_erase(flash: &mut StepFlash) -> Result<(), embassy_rp::flash::Error> {
+    ERASED.store(false, Ordering::Relaxed);
+    flash.erase(REGION.start, REGION.end).await?;
+    ERASED.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// The capture log on the flash: its bytes, header too, as far as its
+/// header's length says; empty when there is none (no magic, another
+/// version, a length past the area). The host checks the CRC. Any core,
+/// no flash step: core 0's flash steps stop core 1, and the channel
+/// copies the bytes before an await.
+pub fn saved() -> &'static [u8] {
+    // SAFETY: the address is the CAPTURE region of the memory layout (the
+    // checks above), which the XIP maps read-only for the whole run.
+    // Nothing links there. Core 0's flash steps change the bytes; a reader
+    // copies what it needs between two steps.
+    let area: &'static [u8] = unsafe { core::slice::from_raw_parts((XIP_BASE + REGION.start) as *const u8, LOG_LEN) };
+    if area[..4] != log::MAGIC || area[4] != log::VERSION {
+        return &[];
+    }
+    let len = u32::from_le_bytes([area[8], area[9], area[10], area[11]]) as usize;
+    area.get(..HEADER_LEN.saturating_add(len)).unwrap_or(&[])
+}

@@ -25,7 +25,8 @@ use embassy_usb::{Builder, Config, FunctionBuilder, UsbVersion};
 use pad_identity::descriptors::{Descriptors, EndpointKind, Interface};
 use pad_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
 
-pub type UsbDriver = Driver<'static, USB>;
+/// The embassy-rp driver in the capture's wrapper (`capture::driver`).
+pub type UsbDriver = crate::capture::driver::Driver<Driver<'static, USB>>;
 
 /// The input task asks the USB task for a remote wakeup (`wake.rs`).
 pub static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -363,6 +364,11 @@ impl embassy_usb::Handler for Requests {
 
     fn configured(&mut self, configured: bool) {
         crate::wake::count_configured(configured);
+        crate::capture::event(if configured {
+            pad_proto::capture::Event::Configured
+        } else {
+            pad_proto::capture::Event::Deconfigured
+        });
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
             self.bus_reset_identity();

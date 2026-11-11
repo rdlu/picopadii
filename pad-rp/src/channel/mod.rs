@@ -155,6 +155,15 @@ pub trait Storage {
     /// The settings map's use after the last finished request
     /// (`pad_store::Store::usage`, 2026-11-10): no flash read.
     fn usage(&mut self) -> Option<pad_store::Usage>;
+    /// The capture log on the flash (2026-11-11): its bytes with its
+    /// header, empty when there is none. Read before any await.
+    fn capture(&mut self) -> &[u8] {
+        &[]
+    }
+    /// Erases the capture log.
+    async fn clear_capture(&mut self) -> Result<(), Code> {
+        Err(Code::NotSupported)
+    }
 }
 
 /// What the channel's work needs besides the config.
@@ -217,7 +226,9 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::HostPort(_)
         | Request::HostSend(_)
         | Request::HostControl(_)
-        | Request::HostSwitch(_) => None,
+        | Request::HostSwitch(_)
+        | Request::GetCapture(_)
+        | Request::ClearCapture(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -534,6 +545,13 @@ impl Service {
             Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
             #[cfg(feature = "host-port")]
             Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
+            Ok(Reply2::Capture(total, offset, start, n)) => {
+                // As a section's part: out of `out` first.
+                let mut part = [0u8; CHUNK_LEN];
+                part[..n].copy_from_slice(&out[start..start + n]);
+                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n] };
+                h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
+            }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
                 // The bytes sit in `out` past the frame's room: copy them
                 // out first (a 448-byte part, on the stack).
@@ -701,6 +719,12 @@ impl Service {
             Request::HostPort(_) | Request::HostSend(_) | Request::HostControl(_) | Request::HostSwitch(_) => {
                 Err(Error::with_text(Code::NotSupported))
             }
+            // The capture log (2026-11-11): the flash only, not the config.
+            Request::GetCapture(g) => get_capture(storage, g.offset, out),
+            Request::ClearCapture(_) => {
+                storage.clear_capture().await.map_err(Error::with_text)?;
+                Ok(Reply2::Done(id, live()))
+            }
         }
     }
 
@@ -733,6 +757,22 @@ impl Service {
     }
 }
 
+/// A `GetCapture`: the part from `offset` goes into `out` after the room
+/// of a frame, as a section's part.
+fn get_capture<S: Storage>(storage: &mut S, offset: u32, out: &mut [u8]) -> Result<Reply2, Error> {
+    const AT: usize = pad_proto::MAX_FRAME_LEN;
+    let log = storage.capture();
+    let off = usize::try_from(offset).map_err(|_| Error::with_text(Code::BadOffset))?;
+    if off > log.len() {
+        return Err(Error::with_text(Code::BadOffset));
+    }
+    let n = (log.len() - off).min(CHUNK_LEN);
+    out.get_mut(AT..AT + n).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(&log[off..off + n]);
+    // The log is at most the capture's flash area (32 KB).
+    let total = u32::try_from(log.len()).unwrap_or(u32::MAX);
+    Ok(Reply2::Capture(total, offset, AT, n))
+}
+
 /// What `run` answers, before it is a frame.
 #[allow(clippy::large_enum_variant, reason = "one per request, on the stack: the size difference does not matter")]
 enum Reply2 {
@@ -740,6 +780,9 @@ enum Reply2 {
     /// A `SectionData`: the section, the offset, the total, the CRC, and
     /// where the part is in `out` and its length.
     Section(SectionRef, u16, u16, u32, usize, usize),
+    /// A `CaptureData` (2026-11-11): the total, the offset, and where the
+    /// part is in `out` and its length.
+    Capture(u32, u32, usize, usize),
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),

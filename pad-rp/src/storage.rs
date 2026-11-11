@@ -38,12 +38,16 @@
 //! one erase and up to 10 page programs, each one flash step. A
 //! [`format`] (the factory reset) erases it too.
 //!
+//! The capture log (`capture/mod.rs`, 2026-11-11) is on the same flash
+//! too: its save is up to 128 page programs, its clear 8 sector erases,
+//! each one flash step, through the same slot and task.
+//!
 //! Key `0xFFFE` ([`TEST_KEY`]) is the `storage-test` build's counter,
 //! never a schema key: the schema's keys are `u8` (`config::key`). The
 //! secrets are from `0x0100` (`channel::secret::store_key`, the `xsm3`
 //! build), out of the schema's keys too.
 
-use crate::images;
+use crate::{capture, images};
 use core::cell::RefCell;
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -190,6 +194,11 @@ enum Op {
     ImageWrite,
     /// Erases the slot `key`'s images (`images::clear`).
     ImageClear,
+    /// Programs the first `key` bytes of the sealed capture log
+    /// (`capture::run`).
+    CaptureWrite,
+    /// Erases the capture log (the channel's `ClearCapture`).
+    CaptureErase,
 }
 
 /// The one-request slot. Free when `pending` is false.
@@ -313,6 +322,19 @@ pub async fn clear_images(slot: usize) -> Result<(), pad_store::Error> {
     awaited(Op::ImageClear, image_key(slot), &[], &mut []).await.map(|_| ())
 }
 
+/// Programs the first `used` bytes of the sealed capture log to its
+/// flash area and waits for the result (core 1, `capture::run`).
+pub async fn write_capture(used: usize) -> Result<(), pad_store::Error> {
+    // The log is at most capture::LOG_LEN (32 KB): it fits.
+    let key = Key::try_from(used).unwrap_or(Key::MAX);
+    awaited(Op::CaptureWrite, key, &[], &mut []).await.map(|_| ())
+}
+
+/// Erases the capture log's flash area and waits for the result.
+pub async fn clear_capture() -> Result<(), pad_store::Error> {
+    awaited(Op::CaptureErase, 0, &[], &mut []).await.map(|_| ())
+}
+
 /// The slot in the request's key (not a storage key).
 fn image_key(slot: usize) -> Key {
     // `images` checks the slot against image_sector::SLOTS (16) first.
@@ -408,6 +430,8 @@ pub async fn run(mut store: Store<StepFlash>) {
             }
             Op::ImageWrite => image_result(images::run_write(store.flash(), usize::from(key)).await),
             Op::ImageClear => image_result(images::run_clear(store.flash(), usize::from(key)).await),
+            Op::CaptureWrite => image_result(capture::run_write(store.flash(), usize::from(key)).await),
+            Op::CaptureErase => image_result(capture::run_erase(store.flash()).await),
             Op::Save => {
                 let start = Instant::now();
                 let r = store.store(key, &bytes[..len]).await;
