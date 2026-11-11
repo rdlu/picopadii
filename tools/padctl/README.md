@@ -473,6 +473,20 @@ control` by hand); `on` turns it on again. It is on at the boot.
 changes, and a line when the controller's input moves (the buttons, the
 sticks, the gyro; the IMU's noise alone prints nothing).
 
+## The capture log
+
+`padctl capture get [--out FILE]` reads the pad's capture log
+(`GetCapture`, request 29) in parts, checks its CRC and prints it:
+the header as `#` lines, then one line for each entry, `t_us dir ep
+len hex` (pad-proto's `capture::Entry`). An event is `t event - -
+name [args]`; an EP0 IN data stage has its length and `-`. With
+`--out FILE`, the text goes to FILE and the raw log to FILE.bin; both
+must be new files. `padctl capture clear` erases the log
+(`ClearCapture`, request 30). Hold B1 + L3 at plug-in to arm a capture
+(docs/m6-plan.md, "Stage 1, as built"). The test fixture
+`tests/fixtures/capture.bin` is made by hand from the format, and
+`capture.txt` is its text.
+
 ## The custom LED presets
 
 A preset is a section of its own per slot (0–15): a name, a colour per

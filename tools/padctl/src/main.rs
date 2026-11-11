@@ -32,6 +32,8 @@
 //! padctl host send BYTES     send hex BYTES to the device on the host port (one interrupt OUT transaction)
 //! padctl host control T R V I L [DATA]  one control transfer to the device on the host port, on EP0
 //! padctl host --watch [S]    read the record each 200 ms for S seconds; print only what changed
+//! padctl capture get [--out FILE]  the capture log of the device side, one line for each entry
+//! padctl capture clear       erase the capture log on the pad's flash
 //! ```
 //!
 //! `backup` and `restore` are the config backup over the channel, not the
@@ -51,7 +53,9 @@ use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
-use padctl::{config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status};
+use padctl::{
+    capture, config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status,
+};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -171,7 +175,13 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               the changes, with the pad's times: attaches, detaches, the first report,
                               sends, failures, and each new report's bytes; with a Switch Pro
                               controller, its handshake state and a line when its input moves
-                              (buttons, sticks, gyro, accel)";
+                              (buttons, sticks, gyro, accel)
+  capture get [--out FILE]    the capture log on the pad's flash: what a USB host (a Switch) did to the
+                              pad's device side after a plug-in with B1 + L3 held (GetCapture; only
+                              reads). One line for each entry: t_us dir ep len hex (t_us since the
+                              pad's boot; dir setup, out, in or event). --out: the text into a new
+                              FILE, and the log's bytes into FILE.bin
+  capture clear               erase the capture log on the pad's flash (ClearCapture)";
 
 struct Found {
     candidate: Candidate,
@@ -970,6 +980,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut yes = false;
     let mut watch = false;
     let mut seconds = 10.0;
+    let mut out: Option<PathBuf> = None;
     let mut words: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -980,6 +991,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 wait = Duration::from_secs_f64(s.max(0.0));
             }
             "--seconds" => seconds = it.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?,
+            "--out" => out = Some(it.next().ok_or(USAGE)?.into()),
             "--force" => {
                 opts.force = true;
                 restore_opts.force = true;
@@ -1043,8 +1055,51 @@ fn run(args: &[String]) -> Result<(), String> {
         ["host", "control", words @ ..] => host_control(&sys, words),
         ["host", "rumble", words @ ..] => host_rumble(&sys, words),
         ["host", "handshake", word] => host_handshake(&sys, word),
+        ["capture", "get"] => capture_get(&sys, out.as_deref()),
+        ["capture", "clear"] => capture_clear(&sys),
         _ => Err(USAGE.into()),
     }
+}
+
+/// `capture get [--out FILE]`: the capture log as text (the `Capture`
+/// capability, 2026-11-11).
+fn capture_get(sys: &Path, out: Option<&Path>) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    let bytes = f.client.read_capture(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
+    if bytes.is_empty() {
+        println!("no capture on the pad: plug it in with B1 + L3 held to arm one");
+        return Ok(());
+    }
+    let text = capture::text(&bytes)?;
+    let Some(out) = out else {
+        print!("{text}");
+        return Ok(());
+    };
+    let mut raw = out.as_os_str().to_owned();
+    raw.push(".bin");
+    write_new(out, text.as_bytes())?;
+    write_new(Path::new(&raw), &bytes)?;
+    println!("the capture is in {} ({} bytes of log in {})", out.display(), bytes.len(), Path::new(&raw).display());
+    Ok(())
+}
+
+/// Writes a new file: never over one that is there.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    file.write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// `capture clear`: erases the capture log (the `Capture` capability).
+fn capture_clear(sys: &Path) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    f.client.clear_capture(&f.info, &mut seq).map_err(|e| format!("ClearCapture: {}", global::explain(&e)))?;
+    println!("the capture log is erased from the pad's flash");
+    Ok(())
 }
 
 fn owned(words: &[&str]) -> Vec<String> {

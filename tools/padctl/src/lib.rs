@@ -23,6 +23,7 @@
 //!   (`padctl xsm3`, 2026-11-04).
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
 //! - [`host`]: the host port's record as text (`padctl host`, 2026-11-06).
+//! - [`capture`]: the capture log as text (`padctl capture`, 2026-11-11).
 //! - [`find`]: the candidates in sysfs by VID:PID, and the inputs of the
 //!   probe policy (the vendor interface; in XInput the serial number
 //!   mark).
@@ -33,6 +34,7 @@
 //! command line and the text. All the encoding is pad-proto's, the
 //! validation pad-config's.
 
+pub mod capture;
 pub mod config_backup;
 pub mod events;
 pub mod find;
