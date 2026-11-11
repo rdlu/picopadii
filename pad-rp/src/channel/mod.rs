@@ -39,6 +39,9 @@
 //! - The **macros** (2026-11-10, [`macros`]): a slot's are config
 //!   sections in the overlay, the active slot's too; the game slot's
 //!   stay in RAM.
+//! - The **variants** (2026-11-11, [`variants`]): saved at once in their
+//!   own flash area at `Apply`, outside `Save` and `Revert` and the
+//!   overlay; the active one is a RAM pick of the running profile.
 //! - A **transaction** (`Begin`, `Put`, `Apply`): the `Put` bytes in a
 //!   staging buffer of [`STAGING_LEN`] bytes, with their running length
 //!   and CRC-32. `Apply` checks the length and the CRC, then decodes,
@@ -81,6 +84,7 @@ mod serve;
 mod slots;
 mod status;
 mod txn;
+mod variants;
 
 // The same paths as before the split. The firmware does not name all
 // of them; the host tests and vpad do.
@@ -178,6 +182,32 @@ pub trait Storage {
     async fn arm_capture(&mut self) -> Result<(), Code> {
         Err(Code::NotSupported)
     }
+    /// The variants area (2026-11-11, configuration §7.1.2): the variant
+    /// `id` into `out`. `Ok(None)`: no such variant.
+    async fn load_variant(&mut self, id: u8, out: &mut [u8]) -> Result<Option<usize>, Code> {
+        let _ = (id, out);
+        Ok(None)
+    }
+    /// Saves `bytes` as the variant `id`, on the flash at once.
+    async fn save_variant(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
+        let _ = (id, bytes);
+        Err(Code::NotSupported)
+    }
+    /// Deletes the variant `id`; no error when there is none.
+    async fn remove_variant(&mut self, id: u8) -> Result<(), Code> {
+        let _ = id;
+        Err(Code::NotSupported)
+    }
+    /// The length of the variant `id` (`Some(0)`: none), with no flash
+    /// read. `None`: the area is not open.
+    fn variant_len(&mut self, id: u8) -> Option<u16> {
+        let _ = id;
+        None
+    }
+    /// The variants area's use and its variant count, with no flash read.
+    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+        None
+    }
 }
 
 /// What the channel's work needs besides the config.
@@ -243,7 +273,10 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::HostSwitch(_)
         | Request::GetCapture(_)
         | Request::ClearCapture(_)
-        | Request::ArmCapture(_) => None,
+        | Request::ArmCapture(_)
+        | Request::ListVariants(_) => None,
+        // The pick shows on the OLED as the variant's name (stage D).
+        Request::SelectVariant(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -361,6 +394,17 @@ pub struct Service {
     storage_use: Option<pad_store::Usage>,
     /// `SetMode { one_boot }`: the mode of the next `Restart`.
     one_boot: Option<InputMode>,
+    /// The CRC-32 of each variant that core 1 knows (2026-11-11,
+    /// `variants.rs`).
+    variant_hashes: variants::Hashes,
+    /// The record that every variant decode writes (about 1.8 KB): in the
+    /// service's static, never on core 1's stack (design §10.9.1).
+    variant_record: pad_config::VariantRecord,
+    /// `SelectVariant`'s pick for the running profile; `None`: the
+    /// profile's default variant.
+    variant_pick: Option<Option<u8>>,
+    /// The variants area's use: taken after each request and each wake.
+    variant_use: Option<pad_proto::VariantUse>,
     tokens: Tokens,
     /// xorshift32 state for the tokens; seeded from the ROSC.
     rng: u32,
@@ -455,6 +499,10 @@ impl Service {
             image_hashes: [[None; 3]; MAX_PROFILES],
             storage_use: None,
             one_boot: None,
+            variant_hashes: variants::Hashes::new(),
+            variant_record: pad_config::VariantRecord::new(),
+            variant_pick: None,
+            variant_use: None,
             tokens: Tokens { newer: None, unsaved: None, reset: None },
             rng: seed | 1,
             profiles_gen: 0,
@@ -535,6 +583,7 @@ impl Service {
                 };
                 let r = self.run(cfg, env, storage, req, &mut h, out).await;
                 self.storage_use = storage.usage();
+                self.variant_use = variants::variant_use(storage);
                 if r.is_ok() {
                     h.pc = pc;
                 }
@@ -559,6 +608,7 @@ fn reply_frame(config_gen: u32, header: Header, r: Result<Reply2, Error>, out: &
         Ok(Reply2::Done(to, done)) => {
             h.len = Reply::Done { to, done }.to_frame(header, out).unwrap_or(0);
         }
+        Ok(Reply2::Variants(l)) => h.len = Reply::ListVariants(l).to_frame(header, out).unwrap_or(0),
         #[cfg(feature = "xsm3")]
         Ok(Reply2::Secret(s)) => {
             h.len = Reply::SecretStatus(s).to_frame(header, out).unwrap_or(0);
@@ -658,9 +708,7 @@ impl Service {
                 Ok(Reply2::Done(id, self.gens(cfg, live())))
             }
             Request::ClearGameSlot(_) => {
-                self.game_images.clear();
-                self.game_macros.clear();
-                if self.game.take().is_some() {
+                if self.clear_game() {
                     cfg.touch();
                     h.runtime = true;
                 }
@@ -755,6 +803,16 @@ impl Service {
                 storage.arm_capture().await.map_err(Error::with_text)?;
                 Ok(Reply2::Done(id, live()))
             }
+            // The variants (2026-11-11, variants.rs).
+            Request::ListVariants(l) => self.list_variants(storage, l.first).await.map(Reply2::Variants),
+            Request::SelectVariant(s) => {
+                self.select_variant(cfg, s.id)?;
+                if let Some(v) = s.id {
+                    let mut buf = [0u8; MAX_SECTION_LEN];
+                    let _ = self.learn_hash(storage, v, &mut buf).await;
+                }
+                Ok(Reply2::Done(id, live()))
+            }
         }
     }
 
@@ -814,6 +872,8 @@ enum Reply2 {
     /// part is in `out` and its length, the arm marker, and the entries
     /// of this boot's capture that is not saved yet.
     Capture(u32, u32, usize, usize, bool, Option<u32>),
+    /// A `VariantList` (2026-11-11).
+    Variants(pad_proto::VariantList),
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),

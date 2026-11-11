@@ -116,6 +116,7 @@ impl Service {
         self.game = None;
         self.game_images.clear();
         self.game_macros.clear();
+        self.drop_variant_pick();
     }
 
     /// A system layer or shift-layer change took control: the game slot
@@ -123,6 +124,10 @@ impl Service {
     pub fn clear_game(&mut self) -> bool {
         self.game_images.clear();
         self.game_macros.clear();
-        self.game.take().is_some()
+        let cleared = self.game.take().is_some();
+        if cleared {
+            self.drop_variant_pick();
+        }
+        cleared
     }
 }

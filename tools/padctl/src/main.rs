@@ -55,7 +55,7 @@ use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
 use padctl::{
-    capture, config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status,
+    capture, config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status, variant,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -92,8 +92,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
       fields: socd dpad_mode four_way invert_x invert_y fn_tap mode turbo led_effect led_colours
-              rumble_effect rumble_colour rumble_blink_by rumble_speed key_colours key shift;
-              VALUE `default` clears one (the factory value)
+              rumble_effect rumble_colour rumble_blink_by rumble_speed key_colours key shift
+              variants favourites; VALUE `default` clears one (the factory value)
       socd=neutral|last-wins|up-priority|first-wins|off|default  (default: last-wins)
       dpad_mode=digital|left-stick|right-stick|default  the D-pad as a D-pad or a stick (default:
                                      digital)
@@ -118,6 +118,9 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       key=KEY:ACTION                 one key of the map: ACTION is an action key (south, dpad-up,
                                      none, turbo, macro-0 ... macro-15)
       shift=KEY:ACTION|KEY:default   one key of the shift layer (Fn + KEY); default removes the entry
+      variants=ID,...|none           the profile's variants (at most 128); the first is the
+                                     default. With a list, the variant's macros replace the slot's
+      favourites=ID,...|none         the menu's favourite variants (at most 6, from the list)
   choices KIND                the choices the pad has, with their codes and keys: rumble-effects,
                               rumble-colours
   preset list                the custom LED presets: slot, name, hash
@@ -144,6 +147,14 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               game slot's stay in RAM. A key with the action macro-N plays them
                               (set profile SLOT key=b1:macro-0)
   macros clear SLOT|game      remove the macros
+  variant list                the variants on the pad (ID, length, CRC-32), the area's use and the
+                              active variant
+  variant get ID [FILE]       a variant as text (ID 0-255), and its CBOR into a new FILE
+  variant put ID FILE         write FILE (a VariantRecord's CBOR) as the variant; the pad checks
+                              it and writes it to its flash at once (no save; revert keeps it)
+  variant delete ID           remove the variant from the pad's flash
+  variant select ID|none      the running profile's variant, in RAM: ID must be in the profile's
+                              variants list (set profile SLOT variants=7,9); none: no variant
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)
   backup FILE                 config backup: the global settings, every profile slot (with its
@@ -652,6 +663,98 @@ fn macros_put(sys: &Path, target: &str, file: Option<&str>) -> Result<(), String
     Ok(())
 }
 
+/// `variant list` (2026-11-11).
+fn variant_list(sys: &Path) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    let mut first = 0;
+    loop {
+        let l = f
+            .client
+            .list_variants(&f.info, &mut seq, first)
+            .map_err(|e| format!("ListVariants: {}", global::explain(&e)))?;
+        if first == 0 {
+            match &l.storage {
+                Some(u) => println!("{}", variant::show_use(u)),
+                None => println!("the variants area is not open"),
+            }
+        }
+        for line in variant::list_lines(&l) {
+            println!("{line}");
+        }
+        match l.next {
+            Some(n) if n > first => first = n,
+            _ => break,
+        }
+    }
+    let s = f.client.status().map_err(|e| format!("Status: {}", global::explain(&e)))?;
+    println!("active variant: {}", variant::active(&s));
+    Ok(())
+}
+
+/// `variant get ID [FILE]` (2026-11-11).
+fn variant_get(sys: &Path, n: &str, file: Option<&str>) -> Result<(), String> {
+    let id = variant::id(n)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    let bytes =
+        f.client.get_variant(&f.info, &mut seq, id).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if bytes.is_empty() {
+        println!("variant {id}: none");
+        return Ok(());
+    }
+    println!("variant {id}: {} bytes, CRC-32 {:#010x}", bytes.len(), pad_proto::crc32(&bytes));
+    for l in variant::lines(&bytes)? {
+        println!("  {l}");
+    }
+    let Some(file) = file else { return Ok(()) };
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+        .map_err(|e| format!("{file}: {e} (padctl never overwrites a file: give a new name)"))?;
+    std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("{file}: {e}"))?;
+    println!("into {file}");
+    Ok(())
+}
+
+/// `variant put ID FILE`, or `variant delete ID` (no file).
+fn variant_put(sys: &Path, n: &str, file: Option<&str>) -> Result<(), String> {
+    let id = variant::id(n)?;
+    let bytes = match file {
+        Some(p) => std::fs::read(p).map_err(|e| format!("{p}: {e}"))?,
+        None => Vec::new(),
+    };
+    let (mut f, mut seq) = open_config(sys)?;
+    let config_gen = f.client.status().map_err(|e| format!("Status: {}", global::explain(&e)))?.config_gen;
+    f.client
+        .put_variants(&f.info, &mut seq, config_gen, &[(id, &bytes)])
+        .map_err(|e| format!("variant {id}: {}", global::explain(&e)))?;
+    // The pad keeps its own encoding of the record: show what it holds.
+    let read =
+        f.client.get_variant(&f.info, &mut seq, id).map_err(|e| format!("GetSection: {}", global::explain(&e)))?;
+    if read.is_empty() {
+        println!("variant {id}: none (on the flash)");
+        return Ok(());
+    }
+    println!("variant {id}: {} bytes, CRC-32 {:#010x} (on the flash)", read.len(), pad_proto::crc32(&read));
+    for l in variant::lines(&read)? {
+        println!("  {l}");
+    }
+    Ok(())
+}
+
+/// `variant select ID|none` (2026-11-11).
+fn variant_select(sys: &Path, n: &str) -> Result<(), String> {
+    let pick = variant::pick(n)?;
+    let (mut f, mut seq) = open_config(sys)?;
+    f.client.select_variant(&f.info, &mut seq, pick).map_err(|e| format!("SelectVariant: {}", global::explain(&e)))?;
+    let s = f.client.status().map_err(|e| format!("Status: {}", global::explain(&e)))?;
+    println!(
+        "active variant: {} (RAM only: a profile switch or a plug-in sets the default again)",
+        variant::active(&s)
+    );
+    Ok(())
+}
+
 fn save(sys: &Path, force: bool) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     match global::save(&mut f.client, &f.info, &mut seq, force, &mut |s| println!("{s}"))? {
@@ -1057,6 +1160,12 @@ fn run(args: &[String]) -> Result<(), String> {
         ["macros", "get", target, file] => macros_get(&sys, target, Some(file)),
         ["macros", "put", target, file] => macros_put(&sys, target, Some(file)),
         ["macros", "clear", target] => macros_put(&sys, target, None),
+        ["variant", "list"] => variant_list(&sys),
+        ["variant", "get", n] => variant_get(&sys, n, None),
+        ["variant", "get", n, file] => variant_get(&sys, n, Some(file)),
+        ["variant", "put", n, file] => variant_put(&sys, n, Some(file)),
+        ["variant", "delete", n] => variant_put(&sys, n, None),
+        ["variant", "select", n] => variant_select(&sys, n),
         ["save"] => save(&sys, opts.force),
         ["revert"] => revert(&sys),
         ["backup", file] => backup(&sys, file),

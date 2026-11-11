@@ -248,6 +248,7 @@ weight: 11
 | game profile | A profile with action labels or a game icon. It shows the game screen in place of the main screen (screen §6.8.8; passed on the S16 2026-11-06). |
 | game screen | The main screen of a game profile: the icon and the name in the bar, the mode at the right, the label area, the history band; no sidebar and no key map (screen §6.8.8). |
 | action label | The name of a game action: a short label of 1 to 4 capitals (`JUMP`) on the game screen and a long label of at most 16 characters (`Dream Nail`) (screen §6.8.8). |
+| active variant | The variant whose macros the running profile plays: the pick of `SelectVariant` while it is in the profile's `variants` list, else the profile's default (the first ID). A switch, the game slot, `Revert` and a plug-in drop the pick (configuration §7.1.2). |
 | label area | The room for the label boxes on the game screen: 128 × 34 px, the same in every theme. Each theme centres it in its own free room. A position is relative to it (screen §6.8.8). |
 | label box | The box of one action label: the ink of 4 characters, a 1 px pressed box and a 1 px gap. Its size comes from the label font (screen §6.8.8). |
 | flow (labels) | The rule that places action labels with no positions: the largest label font whose flow grid has a box for each action, then the boxes in list order, row by row (screen §6.8.8). |

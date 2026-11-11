@@ -42,9 +42,7 @@ impl Service {
         let Some(g) = &self.game else { return Ok(()) };
         let r = g.check_presets(SectionId::GameSlot, |n| self.has_preset(n));
         if r.is_err() {
-            self.game = None;
-            self.game_images.clear();
-            self.game_macros.clear();
+            self.clear_game();
         }
         r
     }
@@ -94,6 +92,9 @@ impl Service {
             channel_gen: self.channel_gen,
             game_hashes: self.game_hashes(),
             storage: self.storage_use(),
+            variant: self.active_variant(cfg),
+            variant_hash: self.active_variant_hash(cfg),
+            variants: self.variant_use,
         }
     }
 

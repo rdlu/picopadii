@@ -165,6 +165,7 @@ impl Service {
         self.overlay.clear();
         self.txn = None;
         self.game = None;
+        self.drop_variant_pick();
         self.game_images.clear();
         self.game_macros.clear();
         self.one_boot = None;

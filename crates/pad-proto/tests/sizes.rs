@@ -137,6 +137,10 @@ fn the_largest_messages_fit_a_frame() {
                 unsaved_sections: Some(u8::MAX),
                 staged_sections: Some(u8::MAX),
                 name: Some(s(pad_config::EFFECTIVE_NAME_LEN)),
+                profile_name: Some(NameLimit { chars: u8::MAX, bytes: u8::MAX }),
+                variant_name: Some(NameLimit { chars: u8::MAX, bytes: u8::MAX }),
+                macro_name_len: Some(u8::MAX),
+                variant_short_len: Some(u8::MAX),
             })),
         ),
         (
@@ -189,6 +193,9 @@ fn the_largest_messages_fit_a_frame() {
                     largest: u16::MAX,
                     image_slots: u8::MAX,
                 }),
+                variant: Some(u8::MAX),
+                variant_hash: Some(u32::MAX),
+                variants: Some(VariantUse { used: u32::MAX, capacity: u32::MAX, largest: u16::MAX, count: u16::MAX }),
             })),
         ),
         (
@@ -256,6 +263,21 @@ fn the_largest_messages_fit_a_frame() {
             })),
         ),
         ("GetCapture", len_req(Request::GetCapture(GetCapture { offset: u32::MAX }))),
+        (
+            // 32 entries at their longest (2026-11-11).
+            "VariantList",
+            len_rep(Reply::ListVariants(VariantList {
+                entries: {
+                    let mut l = List::new();
+                    while l.push(VariantEntry { id: u8::MAX, len: u16::MAX, hash: u32::MAX }).is_ok() {}
+                    l
+                },
+                next: Some(u8::MAX),
+                storage: Some(VariantUse { used: u32::MAX, capacity: u32::MAX, largest: u16::MAX, count: u16::MAX }),
+            })),
+        ),
+        ("ListVariants", len_req(Request::ListVariants(ListVariants { first: u8::MAX }))),
+        ("SelectVariant", len_req(Request::SelectVariant(SelectVariant { id: Some(u8::MAX) }))),
         (
             "Done",
             len_rep(Reply::Done {

@@ -153,6 +153,8 @@ token of the error in brackets.
 | 29 | `GetCapture { offset }` | `CaptureData` | submit | |
 | 30 | `ClearCapture {}` | `Done` | submit | |
 | 31 | `ArmCapture {}` | `Done` | submit | |
+| 32 | `ListVariants { first }` | `VariantList { entries: [[id, len, hash]], next, storage }` | submit | |
+| 33 | `SelectVariant { id }` | `Done` | submit | |
 
 Notes on the requests:
 
@@ -311,9 +313,43 @@ Notes on the requests:
   is a control transfer's `bRequest`, this a section code in a frame.
   Tournament mode (M9, not built) will turn the macros off: a macro key
   does nothing, and a macro that plays stops.
+- **The variants** (2026-11-11, capability `Variants`, configuration
+  §7.1.2): a variant is a named list of up to 16 macros with an ID
+  (0–255) that the host gives: section `[0x72, id]`, pad-config's
+  `VariantRecord` (`FIELDS.md`, "Variant"). It is not a config section.
+  `Apply` saves it at once in the variants' flash area (128 KB, about
+  124 KB of records), outside `Save` and `Revert`; it never makes the
+  config unsaved. An empty section (a `Put` of 0 bytes) deletes the
+  variant; the delete of a variant that the pad does not have is no
+  error. A `GetSection` of a variant that is not there gives `total` 0.
+  `Apply` checks each variant: no name is `200`, a name or a short name
+  that is too long is `204`, a macro or a step as for the macros
+  section, with the path `variant[7][2].steps[5]`. One that does not
+  decode is `213`; one over 1024 bytes is `209`. The pad keeps the
+  canonical encoding of what it decoded. One `Apply` can hold a profile
+  and its variants (the staging buffer is 4096 bytes); the variants go
+  to the flash first, then the config sections go live. A full area is
+  `400`; the variants before it in the `Apply` are saved.
+  A profile names the variants that it can use (its field 18) and its
+  favourites (field 19). A profile can name a variant that is not on
+  the pad, and a variant can be deleted while a profile names it: that
+  variant gives no macros.
+- **`ListVariants { first }`** (2026-11-11): the variants on the pad from
+  the ID `first` on, in ID order, at most 32 in a reply; `next` is the ID
+  to ask from for the rest. Each entry is `[id, len, hash]`: the length
+  and the CRC-32 of the section bytes as the pad keeps them, so a host
+  compares them with its library and reads no bytes. `storage` is the
+  area's use (`variant-use`, below). The first list after a boot can
+  take longer: the pad reads each variant once for its hash.
+- **`SelectVariant { id }`** (2026-11-11): picks the active variant of
+  the running profile (the game slot's, when it is set), in RAM: no
+  flash write. `id` must be in the profile's `variants` list (else
+  `200`); not set: no variant. A profile switch, a new game slot,
+  `Revert` and a plug-in start with the profile's default variant: the
+  first of its list. `Status` fields 19 and 20 show the pick.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
-  A preset's hash, an image section's hash and a macros section's hash
-  are the CRC-32 of the section bytes. A host stores the pad's hash and never computes one
+  A preset's hash, an image section's hash, a macros section's hash and
+  a variant's hash are the CRC-32 of the section bytes. A host stores the pad's hash and never computes one
   for a profile.
 
 **Sections** (`SectionRef`, `[code]` or `[code, slot]`, slot 0–15):
@@ -322,7 +358,8 @@ slot (RAM only), `[4]` model data (read only), `[5]` model ID, `[6, n]`
 custom LED preset; the game screen's (2026-11-06) `[0x40, n]` labels,
 `[0x41]` the game slot's labels, `[0x50, n]` the icons and zen logo,
 `[0x51]` the game slot's, `[0x60, n]` the splash, `[0x61]` the game
-slot's; the macros (2026-11-10) `[0x70, n]`, `[0x71]` the game slot's.
+slot's; the macros (2026-11-10) `[0x70, n]`, `[0x71]` the game slot's;
+the variants (2026-11-11) `[0x72, id]`, `id` 0–255.
 An empty slot reads with `total` 0. A host joins the
 parts of a `GetSection` with `SectionReader`: the same `total`, `crc`
 and `config_gen` in each part, else start again from offset 0.
@@ -346,12 +383,19 @@ and `config_gen` in each part, else start again from offset 0.
 | 12 | `key_count` | `u8` | The model's key count. |
 | 13 | `modes` | `[input-mode]` | The input modes of this build. |
 | 14 | `slot_count` | `u8` | Profile slots: 16. |
-| 15 | `name_len` | `u8` | The longest name in bytes: 16. |
+| 15 | `name_len` | `u8` | The longest profile name in bytes: 96 (16 before 2026-11-11). |
 | 16 | `staging_len` | `u16` | The most bytes one transaction can stage. |
 | 17 | `led_preset_count` | `u8` | Custom LED preset slots: 16. |
 | 18 | `unsaved_sections` | `u8`, optional | The most changed sections that the RAM config holds unsaved: 16. Not set: an older pad. |
 | 19 | `staged_sections` | `u8`, optional | The most sections in one transaction: 40. Not set: an older pad. |
 | 20 | `name` | text, ≤ 40 B, optional | The pad's effective name: the global `name` (field 19), or the default name, the model's name, a space and the short serial (`Haute42 S16 9AB9`). A rename shows here after its `Apply`, with no restart. Not set: an older pad. |
+| 21 | `profile_name` | name-limit, optional | The longest profile name: `[24, 96]`, 24 characters and 96 bytes of UTF-8 (2026-11-11). Not set: an older pad (16 bytes). |
+| 22 | `variant_name` | name-limit, optional | The longest variant name: `[20, 80]` (2026-11-11). Not set: a pad with no variants. |
+| 23 | `macro_name_len` | `u8`, optional | The longest macro name in bytes: 12 (2026-11-11). |
+| 24 | `variant_short_len` | `u8`, optional | The longest short name of a variant in bytes: 6 (2026-11-11). |
+
+**name-limit** (2026-11-11) is an array `[chars, bytes]`: at most `chars`
+Unicode characters and `bytes` bytes of UTF-8. A name must keep both.
 
 ## StatusReply
 
@@ -376,6 +420,9 @@ and `config_gen` in each part, else start again from offset 0.
 | 16 | `game_splash_hash` | `u32`, optional | The CRC-32 of the game slot's splash (`[0x61]`). | 2026-11-06 |
 | 17 | `game_macros_hash` | `u32`, optional | The CRC-32 of the game slot's macros (`[0x71]`). Not set: none. | 2026-11-10 |
 | 18 | `storage` | storage-use, optional | The use of the pad's storage (below). Not set: the pad does not know it now. | 2026-11-10 |
+| 19 | `variant` | `u8`, optional | The active variant of the running profile. Not set: the profile has no `variants` list, or no variant is picked. | 2026-11-11 |
+| 20 | `variant_hash` | `u32`, optional | The CRC-32 of the active variant's section. Not set: no active variant, it is not on the pad, or the pad has not read it yet. | 2026-11-11 |
+| 21 | `variants` | variant-use, optional | The use of the variants area (below). Not set: the pad does not know it now. | 2026-11-11 |
 
 **storage-use** (2026-11-10) is an array `[used, capacity, largest,
 image_slots]`:
@@ -393,6 +440,14 @@ image_slots]`:
 The pad computes it after each change of the storage, from its index of
 the stored keys: a `Status` reads no flash.
 
+**variant-use** (2026-11-11) is an array `[used, capacity, largest,
+count]` for the variants area, as `storage-use` for the settings map:
+`used` (`u32`) the bytes of its live records (each variant's bytes and
+10 bytes of record header), `capacity` (`u32`) what it can hold (30
+pages of 4094 bytes: 122 820), `largest` (`u16`) the longest variant
+(at most 1024 bytes) that a write surely stores now, and `count`
+(`u16`) the variants on the pad.
+
 A pad built before 2026-10-28 sends no field 8–13 and no flag 64–256.
 A host then reads `None` and uses `UNSAVED` alone. `config_gen` above
 `channel_gen` means that the pad itself changed the config since the
@@ -405,7 +460,7 @@ One slot of `ProfileList`. A change of any field moves `profiles_gen`.
 | Index | Field | Type | Meaning | Since |
 |---|---|---|---|---|
 | 0 | `slot` | `u8` | The slot, 0–15. | 2.0 |
-| 1 | `name` | text, ≤ 16 B | The slot's name. | 2.0 |
+| 1 | `name` | text, ≤ 24 characters, ≤ 96 B | The slot's name (16 B before 2026-11-11). | 2.0 |
 | 2 | `enabled` | `bool` | In the profile cycle. | 2.0 |
 | 3 | `hash` | `u32` | `Profile::content_hash` of the content. | 2.0 |
 | 4 | `labels_hash` | `u32`, optional | The CRC-32 of the slot's labels (`[0x40, n]`). Not set: none, or an older pad. | 2026-11-06 |
@@ -413,8 +468,9 @@ One slot of `ProfileList`. A change of any field moves `profiles_gen`.
 | 6 | `splash_hash` | `u32`, optional | The CRC-32 of the slot's splash (`[0x60, n]`). | 2026-11-06 |
 | 7 | `macros_hash` | `u32`, optional | The CRC-32 of the slot's macros (`[0x70, n]`) in RAM, saved or not. Not set: none, or an older pad. | 2026-11-10 |
 
-With every hash set an entry is at most 53 bytes, so a `ListProfiles`
-reply holds at least 9 entries and sets `next` for the rest.
+With every hash set and a name of 96 bytes an entry is at most 134
+bytes, so a `ListProfiles` reply holds at least 3 entries (9 with names
+of 16 bytes) and sets `next` for the rest.
 
 ## Status flags
 
@@ -831,9 +887,19 @@ An open code. A code is never used again.
 | 3 | `armed` | `bool` | The arm marker is on the flash: the next plug-in records a capture (2026-11-11). Not set: false. |
 | 4 | `recording` | `u32` | A capture of this boot is not on the flash yet: it records, or its save runs. The entries in its log now (2026-11-11). Not set: no such capture. |
 
+## VariantList
+
+The reply to `ListVariants` (2026-11-11).
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `entries` | `[[id, len, hash]]` | At most 32 variants from `first` on, in ID order: the ID (`u8`), the length of the section bytes (`u16`) and their CRC-32 (`u32`). |
+| 1 | `next` | `u8`, optional | The ID to ask from for the rest. Not set: no more. |
+| 2 | `storage` | variant-use, optional | The use of the variants area (`StatusReply`). Not set: the pad does not know it now. |
+
 ## Done
 
-The reply to IDs 7–19, 22, 23, 30 and 31. A field is set only when it means something.
+The reply to IDs 7–19, 22, 23, 30, 31 and 33. A field is set only when it means something.
 
 | Index | Field | Type | Set by |
 |---|---|---|---|
@@ -933,6 +999,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 21 | `Macros` | Sections `[0x70, n]` and `[0x71]`, their hashes in `ProfileEntry` and `StatusReply`, the key action `[11, i]`. |
 | 22 | `Capture` | `GetCapture`, `ClearCapture`. |
 | 23 | `CaptureArm` | `ArmCapture`, `CaptureData.armed`. |
+| 24 | `Variants` | Section `[0x72, id]`, `ListVariants`, `SelectVariant`, `StatusReply` fields 19 to 21, `HelloReply` fields 22 to 24, a profile's fields 18 and 19. |
 
 ## Events
 

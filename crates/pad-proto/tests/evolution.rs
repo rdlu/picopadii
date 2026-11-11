@@ -28,13 +28,13 @@ fn an_unknown_field_is_skipped() {
     });
     assert_eq!(Request::decode(&b).unwrap(), Request::Begin(Begin { expect_config_gen: 41 }));
 
-    // A Status reply with a field 20 from a newer pad.
+    // A Status reply with a field 40 from a newer pad.
     let b = cbor(|e| {
         e.array(2).unwrap().u8(2).unwrap().map(9).unwrap();
         for (k, v) in [(0u8, 1u64), (1, 2), (2, 0), (3, 99), (4, 5), (5, 6), (6, 0), (7, 8)] {
             e.u8(k).unwrap().u64(v).unwrap();
         }
-        e.u8(20).unwrap().map(1).unwrap().u8(0).unwrap().bool(true).unwrap();
+        e.u8(40).unwrap().map(1).unwrap().u8(0).unwrap().bool(true).unwrap();
     });
     let Reply::Status(s) = Reply::decode(&b).unwrap() else { panic!() };
     assert_eq!((s.mode, s.profile, s.uptime_ms, s.event_seq), (Some(InputMode::Hid), 2, 99, 8));

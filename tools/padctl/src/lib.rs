@@ -51,3 +51,4 @@ pub mod profile;
 pub mod secret;
 pub mod status;
 pub mod usbfs;
+pub mod variant;

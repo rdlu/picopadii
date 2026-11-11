@@ -59,12 +59,18 @@ pub fn decode_running(bytes: &[u8], rec: &mut MacrosRecord) -> bool {
 /// The error of a record that fails its check, with the path of the
 /// macro or the step: `macros[3][2].steps[5]`, `game.macros[0]`.
 fn macro_error(slot: Option<u8>, e: &MacroError) -> Error {
+    match slot {
+        Some(n) => macro_error_at(format_args!("macros[{n}]"), e),
+        None => macro_error_at(format_args!("game.macros"), e),
+    }
+}
+
+/// [`macro_error`] with the path's start: `macros[3]`, `variant[7]`
+/// (2026-11-11).
+pub(super) fn macro_error_at(at: core::fmt::Arguments<'_>, e: &MacroError) -> Error {
     use core::fmt::Write as _;
     let mut path = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
-    let _ = match slot {
-        Some(n) => write!(path, "macros[{n}]"),
-        None => path.write_str("game.macros"),
-    };
+    let _ = path.write_fmt(at);
     let _ = write!(path, "[{}]", e.index);
     if let Some(s) = e.step {
         let _ = write!(path, ".steps[{s}]");

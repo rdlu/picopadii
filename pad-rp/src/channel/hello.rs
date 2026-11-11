@@ -66,6 +66,8 @@ pub fn capabilities(env: &Env) -> CapSet {
         // marker.
         Cap::Capture,
         Cap::CaptureArm,
+        // The variants (2026-11-11).
+        Cap::Variants,
     ] {
         c = c.with_cap(cap);
     }
@@ -110,12 +112,23 @@ pub fn hello_message(env: &Env, info: &HelloInfo<'_>, name: &str, out: &mut [u8]
         key_count: env.model.keys.len() as u8,
         modes,
         slot_count: MAX_PROFILES as u8,
-        name_len: pad_config::NAME_LEN as u8,
+        name_len: pad_config::PROFILE_NAME_LEN as u8,
         staging_len: STAGING_LEN as u16,
         led_preset_count: MAX_LED_PRESETS as u8,
         unsaved_sections: Some(super::OVERLAY as u8),
         staged_sections: Some(super::STAGED_SECTIONS as u8),
         name: Some(name),
+        // The name limits (2026-11-11): each one fits a u8.
+        profile_name: Some(NameLimit {
+            chars: pad_config::PROFILE_NAME_CHARS as u8,
+            bytes: pad_config::PROFILE_NAME_LEN as u8,
+        }),
+        variant_name: Some(NameLimit {
+            chars: pad_config::VARIANT_NAME_CHARS as u8,
+            bytes: pad_config::VARIANT_NAME_LEN as u8,
+        }),
+        macro_name_len: Some(pad_config::MACRO_NAME_LEN as u8),
+        variant_short_len: Some(pad_config::VARIANT_SHORT_LEN as u8),
     };
     Reply::Hello(r).encode(out).ok()
 }

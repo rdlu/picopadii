@@ -6,6 +6,7 @@ mod pad;
 
 use pad::*;
 use pad_config::crc::crc32;
+use pad_proto::VariantUse;
 use pad_rp_host_tests::front::StatusFields;
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -38,13 +39,16 @@ fn the_status_bytes_are_the_fixture() {
         channel_gen: 40,
         game_hashes: [None; 4],
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
     assert_eq!(&buf[8..n], &fixture("02-status-sync.rep.cbor")[..]);
-    // The longest: every field at its most. One frame; two 64-byte
-    // packets at most.
+    // The longest: every field at its most. One frame; three 64-byte
+    // packets at most since the variants (2026-11-11: 145 bytes).
     front.publish_status(StatusFields {
         mode: u8::MAX,
         profile: u8::MAX,
@@ -60,10 +64,13 @@ fn the_status_bytes_are_the_fixture() {
         channel_gen: u32::MAX,
         game_hashes: [Some(u32::MAX); 4],
         storage: Some(StorageUse { used: u32::MAX, capacity: u32::MAX, largest: u16::MAX, image_slots: u8::MAX }),
+        variant: Some(u8::MAX),
+        variant_hash: Some(u32::MAX),
+        variants: Some(VariantUse { used: u32::MAX, capacity: u32::MAX, largest: u16::MAX, count: u16::MAX }),
     });
     let now = Now { uptime_ms: u64::MAX, ..NOW };
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
-    assert!(n <= 128, "{n} bytes");
+    assert!(n <= 192, "{n} bytes");
 }
 
 /// The game slot's image hashes (2026-11-06): the firmware's encoder
@@ -86,6 +93,9 @@ fn the_status_bytes_with_game_images_are_the_fixture() {
         channel_gen: 50,
         game_hashes: [Some(crc32(&fixture("labels-silksong.cbor"))), None, Some(crc32(&[0u8; 1024])), None],
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     });
     let now = Now { uptime_ms: 3_600_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -113,6 +123,9 @@ fn the_status_bytes_with_game_macros_are_the_fixture() {
         channel_gen: 7,
         game_hashes: [None, None, None, Some(crc32(&fixture("macros-fireball.cbor")))],
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     });
     let now = Now { uptime_ms: 60_000, ..NOW };
     let mut buf = [0u8; 512];
@@ -328,11 +341,43 @@ fn the_status_bytes_with_the_storage_use_are_the_fixture() {
         channel_gen: 3,
         game_hashes: [None; 4],
         storage: Some(StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 }),
+        variant: None,
+        variant_hash: None,
+        variants: None,
     });
     let now = Now { uptime_ms: 60_000, ..NOW };
     let mut buf = [0u8; 512];
     let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
     assert_eq!(&buf[8..n], &fixture("02-status-storage.rep.cbor")[..]);
+}
+
+/// The variants (2026-11-11): fields 19 to 21, pad-proto's fixture.
+#[test]
+fn the_status_bytes_with_the_variants_are_the_fixture() {
+    let mut front = Front::new();
+    front.publish_status(StatusFields {
+        mode: InputMode::XInput as u8,
+        profile: 2,
+        flags: 0,
+        config_gen: 9,
+        profiles_gen: 3,
+        last_result: 0,
+        unsaved_profiles: 0,
+        unsaved_presets: 0,
+        next_mode: InputMode::XInput as u8,
+        default_mode: InputMode::XInput as u8,
+        presets_gen: 0,
+        channel_gen: 9,
+        game_hashes: [None; 4],
+        storage: None,
+        variant: Some(7),
+        variant_hash: Some(crc32(&fixture("variant-scorpion.cbor"))),
+        variants: Some(VariantUse { used: 2_150, capacity: 122_820, largest: 1024, count: 2 }),
+    });
+    let now = Now { uptime_ms: 60_000, ..NOW };
+    let mut buf = [0u8; 512];
+    let n = front.control_in(&Ep0Op::Status.setup(512), &now, || 1, &mut buf).unwrap();
+    assert_eq!(&buf[8..n], &fixture("02-status-variants.rep.cbor")[..]);
 }
 
 /// The pad's own use: the boot takes it from the store, a save moves it,

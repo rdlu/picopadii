@@ -987,6 +987,8 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
         CONFIG.at(at::LIGHTS, 0);
         st.lights(cfg).await;
         st.macros(cfg).await;
+        // The variants area's use and the active variant's hash (2026-11-11).
+        st.svc.refresh_variants(cfg, &mut st.storage).await;
         CONFIG.at(at::PUBLISH, 0);
         ctx.present = st.svc.present_mask(cfg);
         st.publish_layer(cfg, &ctx);

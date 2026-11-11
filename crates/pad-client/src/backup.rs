@@ -165,6 +165,9 @@ pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
         | SectionRef::GameLabels
         | SectionRef::GameScreen
         | SectionRef::GameSplash => None,
+        // The variants (2026-11-11): not in a backup yet. They are not
+        // config sections; a later format adds them.
+        SectionRef::Variant(_) => None,
     }
 }
 

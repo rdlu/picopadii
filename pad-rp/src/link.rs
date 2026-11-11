@@ -184,6 +184,25 @@ impl Storage for CoreZero {
     async fn arm_capture(&mut self) -> Result<(), Code> {
         storage::arm_capture().await.map_err(|_| Code::WriteFailed)
     }
+    // The variants area (2026-11-11): core 0's storage task.
+    async fn load_variant(&mut self, id: u8, out: &mut [u8]) -> Result<Option<usize>, Code> {
+        storage::load_variant(id, out).await.map_err(|_| Code::ReadFailed)
+    }
+    async fn save_variant(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
+        storage::save_variant(id, bytes).await.map_err(|e| match e {
+            pad_store::Error::Full => Code::StorageFull,
+            _ => Code::WriteFailed,
+        })
+    }
+    async fn remove_variant(&mut self, id: u8) -> Result<(), Code> {
+        storage::remove_variant(id).await.map_err(|_| Code::WriteFailed)
+    }
+    fn variant_len(&mut self, id: u8) -> Option<u16> {
+        storage::variant_len(id)
+    }
+    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+        storage::variant_usage().map(|u| (u, storage::variant_count()))
+    }
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
         storage::load(key, out).await
     }

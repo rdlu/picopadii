@@ -53,6 +53,7 @@ pub mod probe;
 pub mod restore;
 pub mod secret;
 pub mod transport;
+pub mod variants;
 
 pub use backup::{Backup, FileError, Section, config_hash};
 

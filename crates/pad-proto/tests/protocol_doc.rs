@@ -138,6 +138,8 @@ fn requests() -> Vec<Request<'static>> {
         Request::GetCapture(GetCapture::default()),
         Request::ClearCapture(ClearCapture {}),
         Request::ArmCapture(ArmCapture {}),
+        Request::ListVariants(ListVariants::default()),
+        Request::SelectVariant(SelectVariant::default()),
     ]
 }
 
@@ -225,7 +227,20 @@ fn ep0_requests() {
 
 #[test]
 fn hello_reply() {
-    assert_eq!(index_names("## HelloReply"), fields(&common::hello_reply()));
+    let full = HelloReply {
+        profile_name: Some(NameLimit { chars: 24, bytes: 96 }),
+        variant_name: Some(NameLimit { chars: 20, bytes: 80 }),
+        macro_name_len: Some(12),
+        variant_short_len: Some(6),
+        ..common::hello_reply()
+    };
+    assert_eq!(index_names("## HelloReply"), fields(&full));
+}
+
+#[test]
+fn variant_list() {
+    let full = VariantList { entries: List::new(), next: Some(0), storage: Some(VariantUse::default()) };
+    assert_eq!(index_names("## VariantList"), fields(&full));
 }
 
 #[test]
@@ -250,6 +265,9 @@ fn status_reply() {
         game_splash_hash: Some(0),
         game_macros_hash: Some(0),
         storage: Some(StorageUse { used: 0, capacity: 0, largest: 0, image_slots: 0 }),
+        variant: Some(0),
+        variant_hash: Some(0),
+        variants: Some(VariantUse { used: 0, capacity: 0, largest: 0, count: 0 }),
     };
     assert_eq!(index_names("## StatusReply"), fields(&full));
 }

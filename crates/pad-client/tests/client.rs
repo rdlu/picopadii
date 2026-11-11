@@ -53,6 +53,9 @@ fn status_frame(last_result: u16) -> Vec<u8> {
         game_splash_hash: None,
         game_macros_hash: None,
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     };
     let mut b = [0u8; MAX_FRAME_LEN];
     let n = Reply::Status(s).to_frame(Header::reply(0, 0), &mut b).unwrap();
@@ -720,4 +723,28 @@ fn capture_state_reads_the_recording() {
     assert_eq!(c.capture_state(&i, &mut seq).unwrap(), CaptureState::default());
     assert_eq!(c.capture_state(&info(), &mut seq).unwrap(), CaptureState::default());
     assert_eq!(c.dev.submitted.len(), 3);
+}
+
+/// The variants (2026-11-11): `ListVariants` and `SelectVariant` send
+/// the golden requests and read the golden replies; a pad without the
+/// capability is not asked.
+#[test]
+fn variants_use_the_golden_messages() {
+    let i = PadInfo { caps: [info().caps, vec![Cap::Variants as u16]].concat(), ..info() };
+    let pad = Pad {
+        collect: [Step::Reply("32-list-variants.rep.cbor"), Step::Reply("33-select-variant.rep.cbor")].into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(110);
+    let l = c.list_variants(&i, &mut seq, 0).unwrap();
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 110), &fixture("32-list-variants.req.cbor")));
+    let ids: Vec<u8> = l.entries.iter().map(|e| e.id).collect();
+    assert_eq!(ids, [7, 200]);
+    assert_eq!(l.storage.map(|u| u.capacity), Some(122_820));
+    c.select_variant(&i, &mut seq, Some(7)).unwrap();
+    assert_eq!(c.dev.submitted[1], frame(Header::request(TOKEN, 111), &fixture("33-select-variant.req.cbor")));
+    assert!(matches!(c.list_variants(&info(), &mut seq, 0), Err(ClientError::NoCap(Cap::Variants))));
+    assert!(matches!(c.select_variant(&info(), &mut seq, None), Err(ClientError::NoCap(Cap::Variants))));
+    assert_eq!(c.dev.submitted.len(), 2);
 }

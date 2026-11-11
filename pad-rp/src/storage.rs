@@ -261,13 +261,10 @@ enum Op {
     /// Writes the capture's arm marker (`ArmCapture`, the menu).
     CaptureArm,
     /// Reads the variant `key` (configuration §7.1.2).
-    #[expect(dead_code, reason = "the channel uses it from the next change on")]
     VariantLoad,
     /// Saves the variant `key`.
-    #[expect(dead_code, reason = "the channel uses it from the next change on")]
     VariantSave,
     /// Removes the variant `key`.
-    #[expect(dead_code, reason = "the channel uses it from the next change on")]
     VariantRemove,
 }
 
@@ -412,19 +409,16 @@ pub async fn arm_capture() -> Result<(), pad_store::Error> {
 
 /// Reads the variant `id` into `out` (on core 0, at the end of a pass).
 /// `Ok(None)`: no such variant.
-#[expect(dead_code, reason = "the channel uses it from the next change on")]
 pub async fn load_variant(id: u8, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
     awaited(Op::VariantLoad, Key::from(id), &[], out).await
 }
 
 /// Saves `bytes` as the variant `id` and waits for the result.
-#[expect(dead_code, reason = "the channel uses it from the next change on")]
 pub async fn save_variant(id: u8, bytes: &[u8]) -> Result<(), pad_store::Error> {
     awaited(Op::VariantSave, Key::from(id), bytes, &mut []).await.map(|_| ())
 }
 
 /// Removes the variant `id` and waits for the result.
-#[expect(dead_code, reason = "the channel uses it from the next change on")]
 pub async fn remove_variant(id: u8) -> Result<(), pad_store::Error> {
     awaited(Op::VariantRemove, Key::from(id), &[], &mut []).await.map(|_| ())
 }
@@ -436,15 +430,16 @@ struct VariantIndex {
     known: bool,
     lens: [u16; 256],
     usage: Option<pad_store::Usage>,
+    /// The variants in the area (the lengths that are not 0).
+    count: u16,
 }
 
 static VARIANTS: Mutex<CriticalSectionRawMutex, RefCell<VariantIndex>> =
-    Mutex::new(RefCell::new(VariantIndex { known: false, lens: [0; 256], usage: None }));
+    Mutex::new(RefCell::new(VariantIndex { known: false, lens: [0; 256], usage: None, count: 0 }));
 
 /// The length of the variant `id` (`Some(0)`: none). `None` before the
 /// area is open, or when its store does not know every key. No flash
 /// read.
-#[expect(dead_code, reason = "the channel uses it from the next change on")]
 pub fn variant_len(id: u8) -> Option<u16> {
     VARIANTS.lock(|v| {
         let v = v.borrow();
@@ -453,9 +448,13 @@ pub fn variant_len(id: u8) -> Option<u16> {
 }
 
 /// The variants area's use (`pad_store::Store::usage`). No flash read.
-#[expect(dead_code, reason = "the channel uses it from the next change on")]
 pub fn variant_usage() -> Option<pad_store::Usage> {
     VARIANTS.lock(|v| v.borrow().usage)
+}
+
+/// The variants in the area. No flash read.
+pub fn variant_count() -> u16 {
+    VARIANTS.lock(|v| v.borrow().count)
 }
 
 /// Publishes the variants store's keys and use.
@@ -472,6 +471,8 @@ fn publish_variants(store: Option<&VariantStore<StepFlash>>) {
                 *l = n;
             }
         }
+        // At most 256 keys.
+        v.count = u16::try_from(v.lens.iter().filter(|n| **n != 0).count()).unwrap_or(u16::MAX);
     });
 }
 

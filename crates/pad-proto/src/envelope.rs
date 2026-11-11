@@ -10,6 +10,7 @@ use crate::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSe
 use crate::host_switch::{HostSwitch, HostSwitchReply};
 use crate::msg::*;
 use crate::secret::{EraseSecret, PutSecret, SecretStatus, SecretStatusReply};
+use crate::variant::{ListVariants, SelectVariant, VariantList};
 use minicbor::decode::Decoder;
 use minicbor::encode::write::{Cursor, EndOfSlice};
 use minicbor::{Decode, Encode, Encoder};
@@ -48,6 +49,8 @@ pub mod id {
     pub const GET_CAPTURE: u8 = 29;
     pub const CLEAR_CAPTURE: u8 = 30;
     pub const ARM_CAPTURE: u8 = 31;
+    pub const LIST_VARIANTS: u8 = 32;
+    pub const SELECT_VARIANT: u8 = 33;
 }
 
 /// A request, host to pad.
@@ -84,6 +87,8 @@ pub enum Request<'a> {
     GetCapture(GetCapture),
     ClearCapture(ClearCapture),
     ArmCapture(ArmCapture),
+    ListVariants(ListVariants),
+    SelectVariant(SelectVariant),
 }
 
 /// A reply, pad to host.
@@ -108,6 +113,7 @@ pub enum Reply<'a> {
     HostControl(HostControlReply),
     HostSwitch(HostSwitchReply),
     GetCapture(CaptureData<'a>),
+    ListVariants(VariantList),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -194,6 +200,8 @@ impl<'a> Request<'a> {
             Self::GetCapture(_) => id::GET_CAPTURE,
             Self::ClearCapture(_) => id::CLEAR_CAPTURE,
             Self::ArmCapture(_) => id::ARM_CAPTURE,
+            Self::ListVariants(_) => id::LIST_VARIANTS,
+            Self::SelectVariant(_) => id::SELECT_VARIANT,
         }
     }
 
@@ -246,6 +254,8 @@ impl<'a> Request<'a> {
             Self::GetCapture(b) => write(self.id(), b, buf),
             Self::ClearCapture(b) => write(self.id(), b, buf),
             Self::ArmCapture(b) => write(self.id(), b, buf),
+            Self::ListVariants(b) => write(self.id(), b, buf),
+            Self::SelectVariant(b) => write(self.id(), b, buf),
         }
     }
 
@@ -286,6 +296,8 @@ impl<'a> Request<'a> {
             id::GET_CAPTURE => Self::GetCapture(body(d)?),
             id::CLEAR_CAPTURE => Self::ClearCapture(body(d)?),
             id::ARM_CAPTURE => Self::ArmCapture(body(d)?),
+            id::LIST_VARIANTS => Self::ListVariants(body(d)?),
+            id::SELECT_VARIANT => Self::SelectVariant(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -326,6 +338,7 @@ impl<'a> Reply<'a> {
             Self::HostControl(_) => id::HOST_CONTROL,
             Self::HostSwitch(_) => id::HOST_SWITCH,
             Self::GetCapture(_) => id::GET_CAPTURE,
+            Self::ListVariants(_) => id::LIST_VARIANTS,
             Self::Done { to, .. } => *to,
         }
     }
@@ -334,7 +347,13 @@ impl<'a> Reply<'a> {
     pub const fn takes_done(id: u8) -> bool {
         matches!(
             id,
-            id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET | id::CLEAR_CAPTURE | id::ARM_CAPTURE
+            id::BEGIN
+                ..=id::CLEAR_LED_PRESET
+                    | id::PUT_SECRET
+                    | id::ERASE_SECRET
+                    | id::CLEAR_CAPTURE
+                    | id::ARM_CAPTURE
+                    | id::SELECT_VARIANT
         )
     }
 
@@ -355,6 +374,7 @@ impl<'a> Reply<'a> {
             Self::HostControl(b) => write(self.id(), b, buf),
             Self::HostSwitch(b) => write(self.id(), b, buf),
             Self::GetCapture(b) => write(self.id(), b, buf),
+            Self::ListVariants(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -380,6 +400,7 @@ impl<'a> Reply<'a> {
             id::HOST_CONTROL => Self::HostControl(body(d)?),
             id::HOST_SWITCH => Self::HostSwitch(body(d)?),
             id::GET_CAPTURE => Self::GetCapture(body(d)?),
+            id::LIST_VARIANTS => Self::ListVariants(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

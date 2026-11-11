@@ -21,6 +21,38 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **The variants on the channel** (builder, 2026-11-11, the variants
+  plan, stage C;
+  [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
+  - **The section** `[0x72, id]` is not a config section. Pass 1 of
+    `Apply` decodes and checks it; pass 2 writes its canonical bytes to
+    the variants area at once, after the images and before the config
+    sections. `Save` and `Revert` do not touch it. An empty `Put`
+    deletes the variant.
+  - **Two requests:** `ListVariants { first }` (32) gives at most 32
+    entries `[id, len, hash]`, `next` and the area's use;
+    `SelectVariant { id }` (33) picks the running profile's variant in
+    RAM. The ID must be in the profile's `variants` list (else `200`);
+    `None` is no variant. Capability `Variants` (24).
+  - **The active variant:** the pick while it is in the running
+    profile's list, else the profile's default (the first ID). A
+    profile switch, a new or cleared game slot, `Revert` and a
+    plug-in drop the pick.
+  - **`Status`** has the active variant (19), its CRC-32 (20) and the
+    area's use (21). The longest `Status` is now 145 bytes with the
+    header: three 64-byte packets on the vendor interface.
+  - **`Hello`** has the name limits: a profile name (21) and a
+    variant name (22) in characters and bytes, the macro name (23)
+    and the variant short name (24) in bytes. `name_len` (15) is now
+    96, the profile name's bytes.
+  - **The hashes:** core 1 learns a variant's CRC-32 when it writes,
+    reads or lists it, and reads the active variant once after a wake
+    when it does not know its hash. The boot reads none.
+  - **Not yet:** a config backup does not hold the variants.
+- **The active variant's macros reach core 0 through the macros
+  hand-off** (manager, 2026-11-11, for stage D): as at a profile
+  switch, `config_service::post_macros` posts them. Core 1's config
+  service holds the selection; core 0 has no variant state.
 - **The variants area** (builder, 2026-11-11, the variants plan, stage
   B; [§7.1.2](design/configuration.md#712-variants-proposal-2026-11-11)).
   - **The place:** 128 KB right below the capture log (RP2040

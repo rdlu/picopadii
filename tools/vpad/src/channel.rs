@@ -165,6 +165,23 @@ impl Storage for RamStore {
     fn usage(&mut self) -> Option<pad_store::Usage> {
         self.0.usage()
     }
+    // The variants area (2026-11-11), in RAM.
+    async fn load_variant(&mut self, id: u8, out: &mut [u8]) -> Result<Option<usize>, Code> {
+        self.1.variants.load(id, out)
+    }
+    async fn save_variant(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
+        self.1.variants.save(id, bytes)
+    }
+    async fn remove_variant(&mut self, id: u8) -> Result<(), Code> {
+        self.1.variants.remove(id);
+        Ok(())
+    }
+    fn variant_len(&mut self, id: u8) -> Option<u16> {
+        Some(self.1.variants.len(id))
+    }
+    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+        Some(self.1.variants.usage())
+    }
 }
 
 /// The settings region of an RP2040's flash, in RAM: erased, NOR writes.

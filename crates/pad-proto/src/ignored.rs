@@ -42,6 +42,9 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
         // array are inside field 1: a later field there is skipped and not
         // listed.
         SectionRef::Macros(_) | SectionRef::GameMacros => &[0, 1],
+        // pad-config's `variant` (2026-11-11): keys 4 and 5 are kept for a
+        // key map overlay, later.
+        SectionRef::Variant(_) => &[0, 1, 2, 3],
     }
 }
 
@@ -109,7 +112,8 @@ fn coded_fields(section: SectionRef) -> &'static [(u64, &'static str, Kind)] {
         | SectionRef::Splash(_)
         | SectionRef::GameSplash
         | SectionRef::Macros(_)
-        | SectionRef::GameMacros => &[],
+        | SectionRef::GameMacros
+        | SectionRef::Variant(_) => &[],
     }
 }
 
@@ -132,6 +136,7 @@ fn prefix(section: SectionRef, s: &mut heapless::String<{ crate::error::PATH_LEN
         SectionRef::GameSplash => s.write_str("game.splash"),
         SectionRef::Macros(n) => write!(s, "macros[{n}]"),
         SectionRef::GameMacros => s.write_str("game.macros"),
+        SectionRef::Variant(n) => write!(s, "variant[{n}]"),
     };
 }
 

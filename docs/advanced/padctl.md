@@ -251,7 +251,10 @@ Two more fields change one key: `key=KEY:ACTION` in the key map, and
 `none`, `turbo`, `socd-cycle`, `macro-0` to `macro-15`, …
 `shift=KEY:default` removes the key's entry: Fn + the key then toggles
 its turbo again. A key with `macro-N` plays macro N of the profile
-(`padctl macros put`).
+(`padctl macros put`). `variants=ID,...` names the profile's
+[variants](#the-variants) (at most 128; the first is the default), and
+`favourites=ID,...` the menu's favourites (at most 6). `none` clears a
+list.
 
 An empty slot is refused. Add `--new` to put the model's factory profile
 with your changes into an empty slot. From then on, the slot holds a
@@ -323,6 +326,27 @@ The [backup and restore](profile-files.md) page tells how they work.
 | `game clear` | clears the game slot: the active profile runs again |
 
 The [game slot](game-slot.md) page tells how it works.
+
+### The variants
+
+| Command | What it does |
+|---|---|
+| `variant list` | the variants on the pad (ID, length, CRC-32), the area's use and the active variant |
+| `variant get ID [FILE]` | a variant as text (ID 0 to 255), and its CBOR into a new FILE |
+| `variant put ID FILE` | writes FILE (a variant record, CBOR) as the variant. The pad checks it |
+| `variant delete ID` | removes the variant |
+| `variant select ID` | the running profile's variant, in RAM. ID must be in the profile's list; `none`: no variant |
+
+A variant (2026-11-11) is a named list of up to 16 macros, for
+example the moves of one fighting game character. The pad keeps up to
+256 variants in their own flash area. `variant put` and `variant
+delete` write that area at once: `save` is not necessary, and `revert`
+does not undo them. A config backup does not hold the variants yet.
+
+A profile names its variants with `set profile SLOT variants=7,9`. The
+first ID is the profile's default variant. With a list, the active
+variant's macros replace the slot's macros. `favourites=9` names up to
+6 variants for the menu.
 
 ### The capture log
 

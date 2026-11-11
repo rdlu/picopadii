@@ -103,6 +103,14 @@ pub struct PadInfo {
     /// name and the short serial (pad-config's `pad_name`). `None`: an
     /// older pad (`pad_name::default_name` gives the same default).
     pub name: Option<String>,
+    /// The limits of a profile name and of a variant name (2026-11-11):
+    /// characters and bytes. `None`: an older pad.
+    pub profile_name: Option<pad_proto::NameLimit>,
+    pub variant_name: Option<pad_proto::NameLimit>,
+    /// The longest macro name and variant short name, in bytes
+    /// (2026-11-11). `None`: an older pad.
+    pub macro_name_len: Option<u8>,
+    pub variant_short_len: Option<u8>,
 }
 
 impl PadInfo {
@@ -161,6 +169,10 @@ pub fn parse_hello(frame: &[u8], nonce: u16) -> Result<PadInfo, ClientError> {
         unsaved_sections: h.unsaved_sections,
         staged_sections: h.staged_sections,
         name: h.name.map(Into::into),
+        profile_name: h.profile_name,
+        variant_name: h.variant_name,
+        macro_name_len: h.macro_name_len,
+        variant_short_len: h.variant_short_len,
     })
 }
 
@@ -848,7 +860,7 @@ fn is_final_refusal(c: Code) -> bool {
 }
 
 /// A reply of another kind than `to` expects.
-fn unexpected(to: &str, got: &impl core::fmt::Debug) -> ClientError {
+pub(crate) fn unexpected(to: &str, got: &impl core::fmt::Debug) -> ClientError {
     ProtocolError::Unexpected { to: to.into(), got: format!("{got:?}") }.into()
 }
 

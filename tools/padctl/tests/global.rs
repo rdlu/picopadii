@@ -46,6 +46,10 @@ fn info() -> PadInfo {
         unsaved_sections: Some(16),
         staged_sections: Some(40),
         name: Some("Haute42 S16 313E".into()),
+        profile_name: None,
+        variant_name: None,
+        macro_name_len: None,
+        variant_short_len: None,
     }
 }
 
@@ -263,6 +267,9 @@ impl Sim {
             game_splash_hash: None,
             game_macros_hash: None,
             storage: None,
+            variant: None,
+            variant_hash: None,
+            variants: None,
         };
         let mut b = [0u8; MAX_FRAME_LEN];
         let n = Reply::Status(s).to_frame(Header::reply(0, 0), &mut b).unwrap();

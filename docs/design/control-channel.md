@@ -689,9 +689,10 @@ ID of its request; `0` is `Error`.
   read the sections again. `config_gen` keeps its meaning and can still
   jump by more than one.
 
-  Size: the largest `StatusReply` is 68 bytes (76 with the header; it
-  was 44 and 52). One frame on both transports; on the vendor
-  interface it is two 64-byte packets at most. A typical one (small
+  Size: the largest `StatusReply` is 137 bytes (145 with the header,
+  since the variants of 2026-11-11; it was 68 and 76). One frame on
+  both transports; on the vendor interface it is three 64-byte
+  packets at most. A typical one (small
   counters) is about 40 bytes, one packet. On EP0 the host reads with
   `wLength` 512, as for every direct read.
 - **Proposals for syncing, not built** (for the owner; decisions page):

@@ -34,12 +34,12 @@ use pad_proto::pad_config::{
     DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, Rumble, SocdCode,
     decode_section, encode_section, factory_default,
 };
-use pad_proto::pad_config::{KeySet, MAX_MAP_KEYS};
+use pad_proto::pad_config::{IdList, KeySet, MAX_MAP_KEYS};
 use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
 use pad_proto::session::Seq;
 
 /// The fields `set profile` changes.
-pub const FIELDS: [&str; 17] = [
+pub const FIELDS: [&str; 19] = [
     "socd",
     "dpad_mode",
     "four_way",
@@ -57,6 +57,8 @@ pub const FIELDS: [&str; 17] = [
     "key_colours",
     "key",
     "shift",
+    "variants",
+    "favourites",
 ];
 
 /// A profile slot, 0-based.
@@ -149,6 +151,16 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
     ])
 }
 
+/// A `variants` or `favourites` list: `7,9`; `none` or `default`: no
+/// list (2026-11-11).
+fn id_list<const N: usize>(value: &str, clear: bool) -> Result<Option<IdList<N>>, String> {
+    let ids = if clear { Vec::new() } else { crate::variant::ids(value)? };
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    IdList::of(&ids).map(Some).ok_or_else(|| format!("{} IDs: at most {N}", ids.len()))
+}
+
 /// Applies one `field=value` edit to `rec`. `value` `default` clears the
 /// field.
 pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
@@ -222,6 +234,10 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
                 rec.shift.get_or_insert_with(Default::default).set(id, a).map_err(|_| full())?;
             }
         }
+        // The variants (2026-11-11): `none` and `default` are the same, no
+        // list.
+        "variants" => rec.variants = id_list(value, clear).map_err(bad)?,
+        "favourites" => rec.favourites = id_list(value, clear).map_err(bad)?,
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())

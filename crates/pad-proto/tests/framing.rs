@@ -90,6 +90,9 @@ fn a_reader_that_starts_mid_frame_resyncs() {
         game_splash_hash: None,
         game_macros_hash: None,
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

@@ -27,6 +27,7 @@ impl Service {
             self.refresh_preset(storage, slot, &mut buf).await;
         }
         self.storage_use = storage.usage();
+        self.variant_use = variants::variant_use(storage);
     }
 
     /// A section's bytes: the overlay's, else the store's.

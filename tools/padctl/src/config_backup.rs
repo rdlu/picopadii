@@ -32,6 +32,7 @@ pub fn section_name(s: SectionRef) -> String {
         SectionRef::GameSplash => "game splash".into(),
         SectionRef::Macros(n) => format!("macros {n}"),
         SectionRef::GameMacros => "game macros".into(),
+        SectionRef::Variant(n) => format!("variant {n}"),
     }
 }
 

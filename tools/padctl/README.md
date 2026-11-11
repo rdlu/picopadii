@@ -490,6 +490,27 @@ control` by hand); `on` turns it on again. It is on at the boot.
 changes, and a line when the controller's input moves (the buttons, the
 sticks, the gyro; the IMU's noise alone prints nothing).
 
+## The variants
+
+| Command | What it does |
+|---|---|
+| `variant list` | the variants on the pad (ID, length, CRC-32), the area's use and the active variant |
+| `variant get ID [FILE]` | a variant as text (ID 0 to 255), and its CBOR into a new FILE |
+| `variant put ID FILE` | writes FILE (a variant record, CBOR) as the variant. The pad checks it |
+| `variant delete ID` | removes the variant |
+| `variant select ID` | the running profile's variant, in RAM. ID must be in the profile's list; `none`: no variant |
+
+A variant (2026-11-11) is a named list of up to 16 macros, for
+example the moves of one fighting game character. The pad keeps up to
+256 variants in their own flash area. `variant put` and `variant
+delete` write that area at once: `save` is not necessary, and `revert`
+does not undo them. A config backup does not hold the variants yet.
+
+A profile names its variants with `set profile SLOT variants=7,9`. The
+first ID is the profile's default variant. With a list, the active
+variant's macros replace the slot's macros. `favourites=9` names up to
+6 variants for the menu.
+
 ## The capture log
 
 `padctl capture get [--out FILE]` reads the pad's capture log

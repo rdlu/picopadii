@@ -1,0 +1,261 @@
+//! The variants on the channel (2026-11-11, configuration §7.1.2): the
+//! section `[0x72, id]`, `ListVariants` and `SelectVariant`.
+//!
+//! - **The storage**: a variant is not a config section. Its bytes live in
+//!   the variants' flash area (core 0's storage task, `storage.rs`): pass 2
+//!   of `Apply` saves or deletes it at once, after the images and before
+//!   the config sections. `Save` and `Revert` do not touch it.
+//! - **The check** (pass 1 of `Apply`): the bytes decode as pad-config's
+//!   `VariantRecord` and pass its `check`, and the canonical encoding fits
+//!   1024 bytes. An empty section deletes the variant. The record (about
+//!   1.8 KB) is the service's, in its static: never on core 1's stack
+//!   (design §10.9.1).
+//! - **The hashes**: the CRC-32 of each variant's bytes, as the pad keeps
+//!   them. Core 1 learns one when it writes, reads or lists the variant;
+//!   the boot reads none ([`Hashes`]).
+//! - **The active variant** of the running profile: the pick of
+//!   `SelectVariant` while it is in the profile's `variants` list, else
+//!   the profile's default (the first of the list). A switch, a new or
+//!   cleared game slot and `Revert` drop the pick. Core 1 holds it (the
+//!   config service, decision 2026-11-11); the macros of the variant go
+//!   to core 0 through the macros hand-off (stage D, not built yet).
+
+use super::*;
+use crate::channel::macros::macro_error_at;
+use pad_config::{MAX_VARIANT_LEN, VariantError, decode_variant_into, encode_variant};
+use pad_proto::variant::LIST_ENTRIES;
+use pad_proto::{VariantEntry, VariantList, VariantUse};
+
+/// The variant IDs: 0–255.
+const IDS: usize = 256;
+
+/// The CRC-32 of each variant that core 1 knows, by ID: a write, a read
+/// or a list learns it. 1 KB, in the service's static.
+pub(super) struct Hashes {
+    crcs: [u32; IDS],
+    /// Bit `id`: `crcs[id]` holds the variant's CRC-32.
+    known: [u32; IDS / 32],
+}
+
+impl Hashes {
+    pub(super) const fn new() -> Self {
+        Self { crcs: [0; IDS], known: [0; IDS / 32] }
+    }
+
+    pub(super) fn get(&self, id: u8) -> Option<u32> {
+        let i = usize::from(id);
+        (self.known[i / 32] & (1 << (i % 32)) != 0).then_some(self.crcs[i])
+    }
+
+    /// `None`: not known (a deleted variant too).
+    pub(super) fn set(&mut self, id: u8, crc: Option<u32>) {
+        let i = usize::from(id);
+        match crc {
+            Some(c) => {
+                self.crcs[i] = c;
+                self.known[i / 32] |= 1 << (i % 32);
+            }
+            None => self.known[i / 32] &= !(1 << (i % 32)),
+        }
+    }
+}
+
+/// The bytes that the encoder writes, with no buffer.
+struct Count(usize);
+
+impl minicbor::encode::Write for Count {
+    type Error = core::convert::Infallible;
+
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error> {
+        self.0 += buf.len();
+        Ok(())
+    }
+}
+
+/// The error of a variant that fails its check, with its path:
+/// `variant[7].name`, `variant[7][2].steps[5]`.
+fn variant_error(id: u8, e: &VariantError) -> Error {
+    use core::fmt::Write as _;
+    let (code, field) = match e {
+        VariantError::Macro(m) => return macro_error_at(format_args!("variant[{id}]"), m),
+        VariantError::NoName => (Code::Invalid, "name"),
+        VariantError::NameTooLong => (Code::TooLong, "name"),
+        VariantError::ShortTooLong => (Code::TooLong, "short"),
+    };
+    let mut path = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
+    let _ = write!(path, "variant[{id}].{field}");
+    let mut text = heapless::String::<{ pad_proto::error::TEXT_LEN }>::new();
+    let _ = write!(text, "{e}");
+    Error { text: Some(WireText::Ok(text)), path: Some(WireText::Ok(path)), ..Error::new(code) }
+}
+
+/// The variants area's use for `Status` and `ListVariants`.
+pub(super) fn variant_use<S: Storage>(storage: &mut S) -> Option<VariantUse> {
+    let (u, count) = storage.variant_usage()?;
+    Some(VariantUse { used: u.used, capacity: u.capacity, largest: u.largest, count })
+}
+
+impl Service {
+    /// Pass 1 of `Apply` for the variant sections: each one that is not
+    /// empty decodes, checks, and fits 1024 bytes in its canonical
+    /// encoding.
+    pub(super) fn check_variants(&mut self, sections: &[Staged]) -> Result<(), Error> {
+        for s in sections {
+            let Some(id) = s.section.variant() else { continue };
+            let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
+            if bytes.is_empty() {
+                continue;
+            }
+            decode_variant_into(bytes, &mut self.variant_record).map_err(|e| Error::from_codec(&e))?;
+            self.variant_record.check().map_err(|e| variant_error(id, &e))?;
+            let mut n = Count(0);
+            if minicbor::encode(&self.variant_record, &mut n).is_err() || n.0 > MAX_VARIANT_LEN {
+                return Err(Error::with_text(Code::BadLength));
+            }
+        }
+        Ok(())
+    }
+
+    /// The canonical bytes of the staged variant at `range` into `buf`
+    /// (pass 1 checked it). Not inlined: its decode stays out of the
+    /// frame of `run` on core 1's stack.
+    #[inline(never)]
+    fn variant_bytes(&mut self, range: core::ops::Range<usize>, buf: &mut [u8]) -> Result<usize, Error> {
+        decode_variant_into(&self.staging[range], &mut self.variant_record).map_err(|e| Error::from_codec(&e))?;
+        encode_variant(&self.variant_record, buf).map_err(|e| Error::from_codec(&e))
+    }
+
+    /// Pass 2 of `Apply` for the variant sections, after the images: each
+    /// one goes to the flash at once (an empty one deletes the variant).
+    /// A flash failure stops here: the variants before it are written.
+    pub(super) async fn apply_variants<S: Storage>(
+        &mut self,
+        storage: &mut S,
+        sections: &[Staged],
+        buf: &mut [u8; MAX_SECTION_LEN],
+    ) -> Result<(), Error> {
+        for s in sections {
+            let Some(id) = s.section.variant() else { continue };
+            if s.len == 0 {
+                storage.remove_variant(id).await.map_err(Error::with_text)?;
+                self.variant_hashes.set(id, None);
+                continue;
+            }
+            let n = self.variant_bytes(s.start as usize..(s.start + s.len) as usize, buf)?;
+            let bytes = &buf[..n];
+            // A failed save leaves the old bytes or none: learn them again.
+            self.variant_hashes.set(id, None);
+            storage.save_variant(id, bytes).await.map_err(Error::with_text)?;
+            self.variant_hashes.set(id, Some(crc32(bytes)));
+        }
+        Ok(())
+    }
+
+    /// `GetSection` of a variant: its bytes into `buf`; 0 for none.
+    pub(super) async fn get_variant<S: Storage>(
+        &mut self,
+        storage: &mut S,
+        id: u8,
+        buf: &mut [u8],
+    ) -> Result<usize, Error> {
+        let n = storage.load_variant(id, buf).await.map_err(Error::with_text)?.unwrap_or(0);
+        if let Some(b) = buf.get(..n).filter(|b| !b.is_empty()) {
+            self.variant_hashes.set(id, Some(crc32(b)));
+        }
+        Ok(n)
+    }
+
+    /// The CRC-32 of the variant `id`, read from the flash if core 1 does
+    /// not know it yet. `None`: no such variant, or a read that failed.
+    pub(super) async fn learn_hash<S: Storage>(
+        &mut self,
+        storage: &mut S,
+        id: u8,
+        buf: &mut [u8; MAX_SECTION_LEN],
+    ) -> Option<u32> {
+        if let Some(h) = self.variant_hashes.get(id) {
+            return Some(h);
+        }
+        let n = storage.load_variant(id, buf).await.ok()??;
+        let h = crc32(buf.get(..n)?);
+        self.variant_hashes.set(id, Some(h));
+        Some(h)
+    }
+
+    /// `ListVariants { first }`: at most [`LIST_ENTRIES`] variants from
+    /// `first` on. A variant that core 1 has no hash for is read once.
+    pub(super) async fn list_variants<S: Storage>(&mut self, storage: &mut S, first: u8) -> Result<VariantList, Error> {
+        let mut list = VariantList { entries: pad_proto::List::new(), next: None, storage: variant_use(storage) };
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        for id in first..=u8::MAX {
+            let Some(len) = storage.variant_len(id) else {
+                return Err(err_text(Code::Busy, "the variants area is not open"));
+            };
+            if len == 0 {
+                continue;
+            }
+            if list.entries.len() == LIST_ENTRIES {
+                list.next = Some(id);
+                break;
+            }
+            let hash =
+                self.learn_hash(storage, id, &mut buf).await.ok_or_else(|| Error::with_text(Code::ReadFailed))?;
+            let _ = list.entries.push(VariantEntry { id, len, hash });
+        }
+        self.variant_use = list.storage;
+        Ok(list)
+    }
+
+    /// The active variant of the running profile (the game slot's when
+    /// it is set): the pick while it is in the profile's list, else the
+    /// default. `None`: a profile with no `variants` list, or the pick
+    /// "no variant".
+    pub fn active_variant(&self, cfg: &Config) -> Option<u8> {
+        let p = self.profile(cfg);
+        if !p.uses_variants() {
+            return None;
+        }
+        match self.variant_pick {
+            Some(Some(id)) if p.variants.contains(&id) => Some(id),
+            Some(None) => None,
+            Some(Some(_)) | None => p.default_variant(),
+        }
+    }
+
+    /// The CRC-32 of the active variant, when core 1 knows it.
+    pub fn active_variant_hash(&self, cfg: &Config) -> Option<u32> {
+        self.active_variant(cfg).and_then(|id| self.variant_hashes.get(id))
+    }
+
+    /// `SelectVariant`: the pick of the running profile, in RAM. `id`
+    /// must be in its `variants` list; `None`: no variant.
+    pub(super) fn select_variant(&mut self, cfg: &Config, id: Option<u8>) -> Result<(), Error> {
+        if let Some(id) = id
+            && !self.profile(cfg).variants.contains(&id)
+        {
+            return Err(err_text(Code::Invalid, "not in the profile's variants"));
+        }
+        self.variant_pick = Some(id);
+        Ok(())
+    }
+
+    /// The running profile changed (a switch, the game slot, `Revert`):
+    /// its default variant is active again.
+    pub(super) fn drop_variant_pick(&mut self) {
+        self.variant_pick = None;
+    }
+
+    /// After each wake of the config service: the variants area's use,
+    /// and the active variant's hash when core 1 does not know it (one
+    /// flash read). Stage D hands the active variant's macros to core 0
+    /// from here.
+    pub async fn refresh_variants<S: Storage>(&mut self, cfg: &Config, storage: &mut S) {
+        self.variant_use = variant_use(storage);
+        let Some(id) = self.active_variant(cfg) else { return };
+        if self.variant_hashes.get(id).is_some() || storage.variant_len(id).is_none_or(|n| n == 0) {
+            return;
+        }
+        let mut buf = [0u8; MAX_SECTION_LEN];
+        let _ = self.learn_hash(storage, id, &mut buf).await;
+    }
+}

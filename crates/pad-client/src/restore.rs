@@ -200,6 +200,8 @@ pub fn plan(
         // Not in the plan: written after the last Save.
         SectionRef::Labels(n) | SectionRef::Screen(n) | SectionRef::Splash(n) => (4, n, 0),
         SectionRef::GameLabels | SectionRef::GameScreen | SectionRef::GameSplash => (4, 0, 0),
+        // Not in a backup (2026-11-11).
+        SectionRef::Variant(n) => (5, n, 0),
     };
     // A slot's macros need the slot's profile in the file.
     for s in &b.sections {
@@ -231,7 +233,8 @@ pub fn plan(
         | SectionRef::Splash(_)
         | SectionRef::GameLabels
         | SectionRef::GameScreen
-        | SectionRef::GameSplash => 0,
+        | SectionRef::GameSplash
+        | SectionRef::Variant(_) => 0,
     };
     let mut out = Vec::new();
     let mut cur = Batch::default();
@@ -248,7 +251,8 @@ pub fn plan(
             | SectionRef::Splash(_)
             | SectionRef::GameLabels
             | SectionRef::GameScreen
-            | SectionRef::GameSplash => false,
+            | SectionRef::GameSplash
+            | SectionRef::Variant(_) => false,
         };
         if !ok {
             return Err(PlanError::BadSlot(section));

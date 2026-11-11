@@ -137,6 +137,11 @@ pub struct StatusFields {
     /// The storage's use (2026-11-10): `Status` field 18. `None`: not
     /// known.
     pub storage: Option<pad_proto::StorageUse>,
+    /// The active variant, its CRC-32 and the variants area's use
+    /// (2026-11-11): `Status` fields 19 to 21.
+    pub variant: Option<u8>,
+    pub variant_hash: Option<u32>,
+    pub variants: Option<pad_proto::VariantUse>,
 }
 
 /// One pre-encoded list entry (a `ProfileEntry` or a `LedPresetEntry`),
@@ -327,6 +332,9 @@ impl Front {
                 channel_gen: 0,
                 game_hashes: [None; 4],
                 storage: None,
+                variant: None,
+                variant_hash: None,
+                variants: None,
             },
             hello: HelloParts { ready: false, head: [0; 16], head_len: 0, tail: [0; MAX_FRAME_LEN], tail_len: 0 },
             profiles: [Entry::EMPTY; 16],
@@ -693,7 +701,9 @@ impl Front {
                 let mut w = Cbor::frame(header, out);
                 let hashes = s.game_hashes.iter().filter(|h| h.is_some()).count();
                 let storage = usize::from(s.storage.is_some());
-                w.raw(&[0x82, id::STATUS]).map((14 + hashes + storage) as u64);
+                let variants = [s.variant.is_some(), s.variant_hash.is_some(), s.variants.is_some()];
+                let variants = variants.iter().filter(|v| **v).count();
+                w.raw(&[0x82, id::STATUS]).map((14 + hashes + storage + variants) as u64);
                 w.uint(0).uint(s.mode as u64);
                 w.uint(1).uint(s.profile as u64);
                 w.uint(2).uint(s.flags as u64);
@@ -718,6 +728,18 @@ impl Front {
                     w.uint(18).raw(&[0x84]);
                     w.uint(u64::from(u.used)).uint(u64::from(u.capacity));
                     w.uint(u64::from(u.largest)).uint(u64::from(u.image_slots));
+                }
+                if let Some(v) = s.variant {
+                    w.uint(19).uint(u64::from(v));
+                }
+                if let Some(h) = s.variant_hash {
+                    w.uint(20).uint(u64::from(h));
+                }
+                if let Some(u) = s.variants {
+                    // [used, capacity, largest, count]: an array of 4.
+                    w.uint(21).raw(&[0x84]);
+                    w.uint(u64::from(u.used)).uint(u64::from(u.capacity));
+                    w.uint(u64::from(u.largest)).uint(u64::from(u.count));
                 }
                 w.end()
             }

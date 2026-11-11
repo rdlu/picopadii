@@ -9,6 +9,10 @@ use pad_proto::frame::Header;
 use pad_proto::*;
 use std::path::PathBuf;
 
+mod variants;
+use variants::variant_samples;
+pub use variants::variant_scorpion;
+
 pub fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
@@ -91,6 +95,8 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::GetCapture(_) => "get-capture",
         Request::ClearCapture(_) => "clear-capture",
         Request::ArmCapture(_) => "arm-capture",
+        Request::ListVariants(_) => "list-variants",
+        Request::SelectVariant(_) => "select-variant",
     }
 }
 
@@ -111,6 +117,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::HostControl(_) => "host-control-reply",
         Reply::HostSwitch(_) => "host-switch-reply",
         Reply::GetCapture(_) => "capture-data",
+        Reply::ListVariants(_) => "variant-list",
         Reply::Done { .. } => "done",
     }
 }
@@ -163,6 +170,12 @@ pub const TYPES: &[(&str, &str)] = &[
     ("CaptureData", "capture-data-body"),
     ("ClearCapture", "clear-capture-body"),
     ("ArmCapture", "arm-capture-body"),
+    ("ListVariants", "list-variants-body"),
+    ("VariantList", "variant-list-body"),
+    ("VariantEntry", "variant-entry"),
+    ("VariantUse", "variant-use"),
+    ("SelectVariant", "select-variant-body"),
+    ("NameLimit", "name-limit"),
     ("HostRelay", "host-relay"),
     ("HostTrace", "host-trace"),
     ("HostStep", "host-step"),
@@ -373,6 +386,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::Macros
                         | Cap::Capture
                         | Cap::CaptureArm
+                        | Cap::Variants
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -399,6 +413,10 @@ pub fn hello_reply() -> HelloReply<'static> {
         // The default name of this uid: CRC-16/CCITT-FALSE 0x2C6A
         // (pad-config's tests/pad_name.rs).
         name: Some("Haute42 S16 2C6A"),
+        profile_name: None,
+        variant_name: None,
+        macro_name_len: None,
+        variant_short_len: None,
     }
 }
 
@@ -545,6 +563,9 @@ pub fn samples() -> Vec<Sample> {
                 game_splash_hash: None,
                 game_macros_hash: None,
                 storage: None,
+                variant: None,
+                variant_hash: None,
+                variants: None,
             }),
         ),
         // The fields of 2026-10-28: slots 1 and 2 and preset 0 unsaved,
@@ -574,6 +595,9 @@ pub fn samples() -> Vec<Sample> {
                 game_splash_hash: None,
                 game_macros_hash: None,
                 storage: None,
+                variant: None,
+                variant_hash: None,
+                variants: None,
             }),
         ),
         rep("list-profiles", Reply::ListProfiles(ProfileList { entries, next: None })),
@@ -1365,6 +1389,9 @@ pub fn samples() -> Vec<Sample> {
                 game_splash_hash: Some(crc::crc32(&[0u8; 1024])),
                 game_macros_hash: None,
                 storage: None,
+                variant: None,
+                variant_hash: None,
+                variants: None,
             }),
         ),
     ]);
@@ -1415,6 +1442,9 @@ pub fn samples() -> Vec<Sample> {
                 game_splash_hash: None,
                 game_macros_hash: Some(crc::crc32(fireball)),
                 storage: None,
+                variant: None,
+                variant_hash: None,
+                variants: None,
             }),
         ),
         rep(
@@ -1440,31 +1470,15 @@ pub fn samples() -> Vec<Sample> {
                 game_macros_hash: None,
                 // pad-store's worst case of the schema (the budget test).
                 storage: Some(StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 }),
+                variant: None,
+                variant_hash: None,
+                variants: None,
             }),
         ),
     ]);
     v.push(Sample { name: "macros-fireball.cbor".into(), rule: Rule::Macros, bytes: fireball.to_vec() });
     v.push(Sample { name: "variant-scorpion.cbor".into(), rule: Rule::Variant, bytes: variant_scorpion() });
-    v
-}
-
-/// A variant (pad-config's FIELDS.md, "Variant", 2026-11-11), by hand
-/// from RFC 8949: "UMK3 Scorpion", short "Scorp", macro 0 "Spear" (Back,
-/// Back + West, 17 ms each).
-pub fn variant_scorpion() -> Vec<u8> {
-    let mut v = vec![0xA4, 0x00, 0x01, 0x01, 0x6D];
-    v.extend_from_slice(b"UMK3 Scorpion");
-    v.extend_from_slice(&[0x02, 0x65]);
-    v.extend_from_slice(b"Scorp");
-    #[rustfmt::skip]
-    v.extend_from_slice(&[
-        0x03, 0x81,             // 3: array of 1
-        0xA2, 0x00, 0x82,       // {0: array of 2 steps
-        0x83, 0x00, 0x04, 0x11, //   [0, left, 17]
-        0x83, 0x04, 0x04, 0x11, //   [west, left, 17]
-        0x03, 0x65,             //  3: name, 5 bytes}
-    ]);
-    v.extend_from_slice(b"Spear");
+    v.extend(variant_samples());
     v
 }
 
@@ -1508,6 +1522,9 @@ pub fn frames() -> Vec<(String, Vec<u8>)> {
         game_splash_hash: None,
         game_macros_hash: None,
         storage: None,
+        variant: None,
+        variant_hash: None,
+        variants: None,
     })
     .to_frame(Header::reply(0, 0), &mut buf)
     .unwrap();

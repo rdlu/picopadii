@@ -52,6 +52,7 @@ pub mod reader;
 pub mod secret;
 pub mod session;
 pub mod usb;
+pub mod variant;
 
 pub use capture::{ArmCapture, CaptureData, ClearCapture, GetCapture};
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
@@ -69,6 +70,7 @@ pub use msg::*;
 pub use reader::{ReadError, SectionReader};
 pub use secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply};
 pub use session::Seq;
+pub use variant::{ListVariants, SelectVariant, VariantEntry, VariantList, VariantUse};
 
 pub use pad_config;
 pub use pad_config::crc::crc32;

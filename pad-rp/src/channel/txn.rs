@@ -77,10 +77,11 @@ impl Service {
         // Pass 1: everything decodes, resolves and names presets that
         // will be there. Nothing changes yet.
         let ignored = self.apply_check(cfg, env, &sections)?;
-        // Pass 2: the images go to the flash first (outside Save and
-        // Revert), then the config sections go live.
+        // Pass 2: the images and the variants go to the flash first
+        // (outside Save and Revert), then the config sections go live.
         self.apply_images(storage, &sections).await?;
         let mut buf = [0u8; MAX_SECTION_LEN];
+        self.apply_variants(storage, &sections, &mut buf).await?;
         let Applied { hashes, game_hash, refresh, refresh_presets } =
             self.apply_sections(cfg, env, &sections, h, &mut buf)?;
         for n in refresh {
@@ -121,6 +122,7 @@ impl Service {
         let has = |n: u8| presets & (1 << n) != 0;
         self.check_images(cfg, sections)?;
         self.check_macros(cfg, sections)?;
+        self.check_variants(sections)?;
         let mut ignored = Ignored::default();
         for s in sections {
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
@@ -199,6 +201,7 @@ impl Service {
                     let p = p.resolve(Slot::Game, env.model).map_err(|e| Error::from_config(&e))?;
                     a.game_hash = Some(p.content_hash());
                     self.game = Some(p);
+                    self.drop_variant_pick();
                     h.runtime = true;
                 }
                 SectionRef::LedPreset(n) => {
@@ -220,13 +223,14 @@ impl Service {
                 SectionRef::Macros(n) => self.apply_macros(Some(n), range)?,
                 SectionRef::GameMacros => self.apply_macros(None, range)?,
                 SectionRef::Model => return Err(Error::with_text(Code::BadSection)),
-                // Written before, by `apply_images`.
+                // Written before, by `apply_images` and `apply_variants`.
                 SectionRef::Labels(_)
                 | SectionRef::GameLabels
                 | SectionRef::Screen(_)
                 | SectionRef::GameScreen
                 | SectionRef::Splash(_)
-                | SectionRef::GameSplash => {}
+                | SectionRef::GameSplash
+                | SectionRef::Variant(_) => {}
             }
         }
         Ok(a)

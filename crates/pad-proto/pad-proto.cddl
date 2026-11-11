@@ -31,12 +31,13 @@ request = hello / status / list-profiles / events / input-state /
           clear-led-preset / list-led-presets / list-choices /
           put-secret / erase-secret / secret-status / host-port /
           host-send / host-control / host-switch / get-capture /
-          clear-capture / arm-capture
+          clear-capture / arm-capture / list-variants / select-variant
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
         secret-status-reply / host-port-reply / host-send-reply /
-        host-control-reply / host-switch-reply / capture-data / done
+        host-control-reply / host-switch-reply / capture-data /
+        variant-list / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -81,6 +82,9 @@ get-capture = [29, get-capture-body]
 clear-capture = [30, clear-capture-body]
 ; The arm marker (2026-11-11): submit, then collect.
 arm-capture = [31, arm-capture-body]
+; The variants (2026-11-11): submit, then collect.
+list-variants = [32, list-variants-body]
+select-variant = [33, select-variant-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -97,10 +101,11 @@ host-send-reply = [26, host-send-reply-body]
 host-control-reply = [27, host-control-reply-body]
 host-switch-reply = [28, host-switch-reply-body]
 capture-data = [29, capture-data-body]
+variant-list = [32, variant-list-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), to
-; 22 (put-secret) and 23 (erase-secret), and to 30 (clear-capture) and
-; 31 (arm-capture).
-done = [7..19 / 22..23 / 30..31, done-body]
+; 22 (put-secret) and 23 (erase-secret), to 30 (clear-capture) and
+; 31 (arm-capture), and to 33 (select-variant).
+done = [7..19 / 22..23 / 30..31 / 33, done-body]
 
 ; --- common types ---------------------------------------------------------
 
@@ -145,10 +150,12 @@ key-action = [0] / [1, button] / [2, direction] / [3] / [4] / [5] / [6] /
 ; zen logo, [0x51] the game slot's, [0x60, n] a slot's splash, [0x61] the
 ; game slot's: not config records (labels-section, screen-section, 1024
 ; raw bytes). The macros (2026-11-10): [0x70, n] a slot's, [0x71] the
-; game slot's (macros-section, a config section).
+; game slot's (macros-section, a config section). The variants
+; (2026-11-11): [0x72, id] (variant-section, id 0-255; not a config
+; section: an Apply saves it at once).
 section-ref = [0] / [1, slot] / [2, slot] / [3] / [4] / [5] / [6, slot] /
               [0x40, slot] / [0x41] / [0x50, slot] / [0x51] / [0x60, slot] / [0x61] /
-              [0x70, slot] / [0x71]
+              [0x70, slot] / [0x71] / [0x72, u8]
 
 ; --- the LED theme (pad-config, M2 part H; split in M3) -------------------
 ; The effect (how the lights move) and the colours (which colours) are two
@@ -604,6 +611,18 @@ capture-data-body = {
 }
 clear-capture-body = { extra }
 arm-capture-body = { extra }
+; The variants (2026-11-11). A list reply has at most 32 entries from
+; first on, in ID order; next: the ID to ask from; not set: no more.
+list-variants-body = { 0: u8, extra }               ; first
+variant-entry = [id: u8, len: u16, hash: u32]
+variant-list-body = {
+  0: [0*32 variant-entry],    ; entries
+  ? 1: u8,                    ; next
+  ? 2: variant-use,           ; storage; not set: not known now
+  extra
+}
+; id not set: no variant (no macros).
+select-variant-body = { ? 0: u8, extra }            ; id
 ; The attach trace (2026-11-09): the first steps since the boot. The
 ; codes are open.
 host-line = &(empty: 0, full: 1, low: 2)
@@ -687,8 +706,16 @@ hello-reply-body = {
   ? 18: u8,                   ; unsaved_sections: the most changed sections held unsaved
   ? 19: u8,                   ; staged_sections: the most sections in one transaction
   ? 20: tstr .size (0..40),   ; name: the pad's effective name (2026-11-02)
+  ? 21: name-limit,           ; profile_name: [24, 96] (2026-11-11)
+  ? 22: name-limit,           ; variant_name: [20, 80] (2026-11-11, capability Variants)
+  ? 23: u8,                   ; macro_name_len: 12 bytes (2026-11-11)
+  ? 24: u8,                   ; variant_short_len: 6 bytes (2026-11-11)
   extra
 }
+
+; The limits of a name (2026-11-11): at most chars Unicode characters and
+; bytes bytes of UTF-8.
+name-limit = [chars: u8, bytes: u8]
 
 ; The head of hello-reply-body: indexes 0-3 keep their place and meaning
 ; in every major version, so a host reads them from any pad (a newer
@@ -724,8 +751,17 @@ status-reply-body = {
   ? 16: u32,                  ; game_splash_hash: CRC-32 of section [0x61]
   ? 17: u32,                  ; game_macros_hash: CRC-32 of section [0x71] (2026-11-10, capability Macros)
   ? 18: storage-use,          ; the storage's use (2026-11-10); not set: not known now
+  ; 19-21 came on 2026-11-11 (capability Variants).
+  ? 19: u8,                   ; variant: the running profile's active variant; not set: none
+  ? 20: u32,                  ; variant_hash: CRC-32 of section [0x72, variant]; not set: not known
+  ? 21: variant-use,          ; the variants area's use; not set: not known now
   extra
 }
+
+; The variants area's use (2026-11-11): its live record bytes and what it
+; can hold, the longest variant that a write surely stores (0..1024), and
+; the variants on the pad.
+variant-use = [used: u32, capacity: u32, largest: u16, count: u16]
 
 ; The storage's use (2026-11-10): the settings map's live record bytes
 ; and what it can hold, the longest section that a Save surely stores

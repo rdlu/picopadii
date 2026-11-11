@@ -211,12 +211,85 @@ pub struct RamImages {
     slots: [[heapless::Vec<u8, { images::MAX_LABELS_LEN }>; 3]; pad_config::MAX_PROFILES],
     /// The writes and clears so far: a test sees the flash work.
     pub writes: u32,
+    /// The variants area (2026-11-11), in RAM too.
+    pub variants: RamVariants,
+}
+
+/// The variants area of the host tests and vpad, in RAM: at most
+/// [`RAM_VARIANTS`] variants, with the use of the pad's area
+/// (`pad_store::VARIANT_PAGES`).
+#[cfg(not(target_os = "none"))]
+pub struct RamVariants {
+    variants: heapless::Vec<(u8, heapless::Vec<u8, { pad_store::MAX_VALUE }>), RAM_VARIANTS>,
+    /// The saves and deletes so far.
+    pub writes: u32,
+}
+
+/// The variants that [`RamVariants`] holds: more than one page of
+/// `ListVariants`.
+#[cfg(not(target_os = "none"))]
+pub const RAM_VARIANTS: usize = 64;
+
+#[cfg(not(target_os = "none"))]
+impl RamVariants {
+    pub const fn new() -> Self {
+        Self { variants: heapless::Vec::new(), writes: 0 }
+    }
+
+    pub fn get(&self, id: u8) -> Option<&[u8]> {
+        self.variants.iter().find(|(k, _)| *k == id).map(|(_, v)| v.as_slice())
+    }
+
+    pub fn load(&self, id: u8, out: &mut [u8]) -> Result<Option<usize>, Code> {
+        let Some(b) = self.get(id) else { return Ok(None) };
+        out.get_mut(..b.len()).ok_or(Code::ReadFailed)?.copy_from_slice(b);
+        Ok(Some(b.len()))
+    }
+
+    pub fn save(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
+        let v = heapless::Vec::from_slice(bytes).map_err(|_| Code::BadLength)?;
+        let others = self.variants.iter().filter(|(k, _)| *k != id).map(|(_, v)| v.len());
+        let u = pad_store::Usage::of_pages(pad_store::VARIANT_PAGES, others.chain([bytes.len()]));
+        if u.used > u.capacity {
+            return Err(Code::StorageFull);
+        }
+        self.remove(id);
+        self.variants.push((id, v)).map_err(|_| Code::StorageFull)?;
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: u8) {
+        self.variants.retain(|(k, _)| *k != id);
+        self.writes += 1;
+    }
+
+    pub fn len(&self, id: u8) -> u16 {
+        // At most MAX_VALUE (1024).
+        self.get(id).map_or(0, |b| u16::try_from(b.len()).unwrap_or(u16::MAX))
+    }
+
+    pub fn usage(&self) -> (pad_store::Usage, u16) {
+        let u = pad_store::Usage::of_pages(pad_store::VARIANT_PAGES, self.variants.iter().map(|(_, v)| v.len()));
+        // At most RAM_VARIANTS.
+        (u, u16::try_from(self.variants.len()).unwrap_or(u16::MAX))
+    }
+}
+
+#[cfg(not(target_os = "none"))]
+impl Default for RamVariants {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(not(target_os = "none"))]
 impl RamImages {
     pub const fn new() -> Self {
-        Self { slots: [const { [const { heapless::Vec::new() }; 3] }; pad_config::MAX_PROFILES], writes: 0 }
+        Self {
+            slots: [const { [const { heapless::Vec::new() }; 3] }; pad_config::MAX_PROFILES],
+            writes: 0,
+            variants: RamVariants::new(),
+        }
     }
 
     pub fn part(&self, slot: u8, part: ImagePart) -> Option<&[u8]> {
@@ -254,6 +327,7 @@ impl RamImages {
                 p.clear();
             }
         }
+        self.variants = RamVariants::new();
     }
 }
 

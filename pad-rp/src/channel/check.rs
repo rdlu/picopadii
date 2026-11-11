@@ -46,6 +46,8 @@ pub(super) fn check(section: SectionRef, bytes: &[u8], env: &Env, has: &impl Fn(
         SectionRef::Model => Err(Error::with_text(Code::BadSection)),
         // `Service::check_macros` checks them (`macros.rs`).
         SectionRef::Macros(_) | SectionRef::GameMacros => Ok(()),
+        // `Service::check_variants` checks them (`variants.rs`).
+        SectionRef::Variant(_) => Ok(()),
         // `Service::check_images` checks them (`images.rs`).
         SectionRef::Labels(_)
         | SectionRef::GameLabels

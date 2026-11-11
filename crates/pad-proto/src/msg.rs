@@ -144,6 +144,12 @@ pub enum SectionRef {
     /// The game slot's macros: RAM only, never saved.
     #[n(0x71)]
     GameMacros,
+    /// A variant (2026-11-11, capability `Variants`, configuration
+    /// §7.1.2): pad-config's `VariantRecord`, by its ID (0–255). Not a
+    /// config section: an `Apply` saves it at once in the variants' flash
+    /// area, outside `Save` and `Revert`. An empty `Put` deletes it.
+    #[n(0x72)]
+    Variant(#[n(0)] u8),
 }
 
 impl SectionRef {
@@ -165,7 +171,8 @@ impl SectionRef {
             | Self::Screen(_)
             | Self::GameScreen
             | Self::Splash(_)
-            | Self::GameSplash => None,
+            | Self::GameSplash
+            | Self::Variant(_) => None,
         }
     }
 
@@ -186,7 +193,8 @@ impl SectionRef {
             | Self::ModelId
             | Self::LedPreset(_)
             | Self::Macros(_)
-            | Self::GameMacros => None,
+            | Self::GameMacros
+            | Self::Variant(_) => None,
         }
     }
 
@@ -208,7 +216,30 @@ impl SectionRef {
             | Self::Screen(_)
             | Self::GameScreen
             | Self::Splash(_)
-            | Self::GameSplash => None,
+            | Self::GameSplash
+            | Self::Variant(_) => None,
+        }
+    }
+
+    /// A variant (2026-11-11): its ID.
+    pub const fn variant(self) -> Option<u8> {
+        match self {
+            Self::Variant(id) => Some(id),
+            Self::Global
+            | Self::ProfileMeta(_)
+            | Self::Profile(_)
+            | Self::GameSlot
+            | Self::Model
+            | Self::ModelId
+            | Self::LedPreset(_)
+            | Self::Labels(_)
+            | Self::GameLabels
+            | Self::Screen(_)
+            | Self::GameScreen
+            | Self::Splash(_)
+            | Self::GameSplash
+            | Self::Macros(_)
+            | Self::GameMacros => None,
         }
     }
 
@@ -227,6 +258,9 @@ impl SectionRef {
     /// The longest bytes of the section that a `Put` may stage (0 for the
     /// model data, which is read only).
     pub const fn max_len(self) -> usize {
+        if self.variant().is_some() {
+            return pad_config::MAX_VARIANT_LEN;
+        }
         match (self.section_id(), self.image()) {
             (Some(id), _) => id.max_len(),
             (None, Some((part, _))) => part.max_len(),
@@ -506,7 +540,8 @@ pub struct HelloReply<'a> {
     /// Profile slots: 16.
     #[n(14)]
     pub slot_count: u8,
-    /// The longest profile name, in bytes: 16.
+    /// The longest profile name, in bytes: 96 (16 before 2026-11-11).
+    /// Field 21 also gives the characters.
     #[n(15)]
     pub name_len: u8,
     /// The most bytes one transaction can stage.
@@ -529,6 +564,32 @@ pub struct HelloReply<'a> {
     /// bytes. Not set: an older pad.
     #[b(20)]
     pub name: Option<&'a str>,
+    /// The longest profile name (2026-11-11): 24 characters and 96 bytes
+    /// of UTF-8. Not set: an older pad (16 bytes, `name_len`).
+    #[n(21)]
+    pub profile_name: Option<NameLimit>,
+    /// The longest variant name (2026-11-11): 20 characters and 80 bytes.
+    /// Not set: a pad with no variants.
+    #[n(22)]
+    pub variant_name: Option<NameLimit>,
+    /// The longest macro name, in bytes (2026-11-11): 12.
+    #[n(23)]
+    pub macro_name_len: Option<u8>,
+    /// The longest short name of a variant, in bytes (2026-11-11): 6.
+    #[n(24)]
+    pub variant_short_len: Option<u8>,
+}
+
+/// The limits of a name (`HelloReply` fields 21 and 22, 2026-11-11): at
+/// most `chars` Unicode characters and `bytes` bytes of UTF-8. A CBOR
+/// array `[chars, bytes]`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(array)]
+pub struct NameLimit {
+    #[n(0)]
+    pub chars: u8,
+    #[n(1)]
+    pub bytes: u8,
 }
 
 /// The first four fields of `HelloReply`, which every major version keeps
@@ -644,10 +705,14 @@ pub enum Cap {
     /// The arm marker (2026-11-11): `ArmCapture`, and `armed` in
     /// `CaptureData`.
     CaptureArm = 23,
+    /// The variants (2026-11-11): the section `[0x72, id]`, `ListVariants`,
+    /// `SelectVariant`, the variant fields of `StatusReply` (19 to 21),
+    /// and a profile's fields 18 and 19.
+    Variants = 24,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 24] = [
+    pub const ALL: [Cap; 25] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -672,6 +737,7 @@ impl Cap {
         Self::Macros,
         Self::Capture,
         Self::CaptureArm,
+        Self::Variants,
     ];
 }
 
@@ -790,6 +856,20 @@ pub struct StatusReply {
     /// older pad.
     #[n(18)]
     pub storage: Option<StorageUse>,
+    /// The active variant of the running profile (2026-11-11): the ID.
+    /// Not set: the profile has no `variants` list, no variant is
+    /// picked, or an older pad.
+    #[n(19)]
+    pub variant: Option<u8>,
+    /// The CRC-32 of the active variant's bytes (section `[0x72, id]`).
+    /// Not set: no active variant, it is not on the pad, or the pad has
+    /// not read it yet.
+    #[n(20)]
+    pub variant_hash: Option<u32>,
+    /// The variants area's use (2026-11-11). Not set: the pad does not
+    /// know it now.
+    #[n(21)]
+    pub variants: Option<crate::variant::VariantUse>,
 }
 
 /// The use of the pad's storage (`StatusReply` field 18, 2026-11-10). A

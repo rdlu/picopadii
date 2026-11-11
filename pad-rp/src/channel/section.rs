@@ -54,6 +54,7 @@ impl Service {
                 None => 0,
             },
             SectionRef::GameMacros => self.get_game_macros(buf)?,
+            SectionRef::Variant(id) => self.get_variant(storage, id, buf).await?,
             sec if sec.image().is_some() => {
                 let Some((part, slot)) = sec.image() else { return Err(Error::with_text(Code::BadSection)) };
                 self.get_image(storage, part, slot, buf).await?
