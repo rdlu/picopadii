@@ -5,8 +5,8 @@
 //! sections array's bytes. Then the file checks (a damaged file, another
 //! format, the sections a backup cannot hold) and the restore's plan.
 
-use pad_client::backup::{self, CDDL, FORMAT, FORMAT_V1, FORMAT_V2, MAGIC};
-use pad_client::restore::{Batch, Limits, PadSlots, PlanError, plan};
+use pad_client::backup::{self, CDDL, FORMAT, FORMAT_V1, FORMAT_V2, FORMAT_V3, MAGIC};
+use pad_client::restore::{Batch, Limits, PadSlots, PlanError, plan, variant_plan};
 use pad_client::{Backup, FileError, Section};
 use pad_proto::msg::SectionRef;
 
@@ -59,6 +59,7 @@ fn golden() -> Backup {
             sec(SectionRef::LedPreset(2), &[0xA0]),
         ],
         holds_macros: false,
+        holds_variants: false,
     }
 }
 
@@ -80,7 +81,7 @@ fn the_config_hash_is_the_crc_of_the_sections_array() {
 fn a_backup_encodes_as_the_fixture() {
     assert_eq!(golden().to_bytes(), fixture());
     assert_eq!(MAGIC, "PADP config");
-    assert_eq!((FORMAT_V1, FORMAT_V2, FORMAT), (1, 2, 3));
+    assert_eq!((FORMAT_V1, FORMAT_V2, FORMAT_V3, FORMAT), (1, 2, 3, 4));
 }
 
 /// Format 2 (2026-11-06): a file with an image section. Written by hand
@@ -113,6 +114,7 @@ fn golden_v2() -> Backup {
             sec(SectionRef::Labels(0), &[0xA0]),
         ],
         holds_macros: false,
+        holds_variants: false,
     }
 }
 
@@ -184,10 +186,10 @@ fn a_cut_file_does_not_decode() {
 #[test]
 fn another_format_is_refused() {
     let mut f = fixture();
-    // `01 01` → `01 04`.
+    // `01 01` → `01 05`.
     let at = f.windows(2).position(|w| w == [0x01, 0x01]).unwrap();
-    f[at + 1] = 0x04;
-    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(4)));
+    f[at + 1] = 0x05;
+    assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(5)));
     f[at + 1] = 0x00;
     assert_eq!(Backup::from_bytes(&f), Err(FileError::Format(0)));
 }
@@ -257,6 +259,7 @@ fn golden_v3() -> Backup {
             sec(SectionRef::Macros(0), &fireball),
         ],
         holds_macros: true,
+        holds_variants: false,
     }
 }
 
@@ -285,7 +288,7 @@ fn a_format_3_file_with_no_macros_still_holds_them() {
     // file says "no macros" for its slots, so it stays format 3.
     let mut b = golden();
     b.holds_macros = true;
-    assert_eq!(b.format(), FORMAT);
+    assert_eq!(b.format(), FORMAT_V3);
     let f = b.to_bytes();
     assert_eq!(f[f.windows(2).position(|w| w == [0x01, 0x03]).unwrap() + 1], 3);
     assert_eq!(Backup::from_bytes(&f).unwrap(), b);
@@ -516,4 +519,156 @@ fn macros_of_a_slot_the_pad_does_not_have_have_no_plan() {
     // A slot's macros with no profile of the slot in the file: no plan.
     b.sections.pop();
     assert_eq!(plan(&b, &pad(0, &[0], &[]), S16, 16, 16), Err(PlanError::BadSlot(SectionRef::Macros(9))));
+}
+
+// --- format 4: the variants (2026-11-11) ---------------------------------
+
+/// Format 4: a file that holds the variants. Written by hand as the other
+/// fixtures; the variant is pad-proto's fixture `variant-scorpion.cbor`
+/// (45 bytes), the macros the format 3 fixture's; the hash is zlib's
+/// CRC-32 of the array.
+const GOLDEN_V4_HEX: &str = "
+    A8                                  # map(8)
+    00 6B 50414450 20 636F6E666967      # 0: \"PADP config\"
+    01 04                               # 1: format 4
+    02 6E 686175746534322D636F736D6F78  # 2: \"haute42-cosmox\"
+    03 6B 686175746534322D733136        # 3: \"haute42-s16\"
+    04 1A 12345678                      # 4: model hash
+    05 67 61626331323334                # 5: \"abc1234\"
+    06 1A 5503AC4B                      # 6: config hash
+    07 84                               # 7: array(4)
+       A2 00 8100     01 41 A0          #   {0: [0],       1: h'A0'}
+       A2 00 820100   01 43 A10001      #   {0: [1, 0],    1: h'A10001'}
+       A2 00 82187000 01 54             #   {0: [0x70, 0], 1: h'…' (20 bytes)
+          A200010181A100838300021183000A1183040811
+       A2 00 82187207 01 58 2D          #   {0: [0x72, 7], 1: h'…' (45 bytes)
+          A40001016D554D4B332053636F7270696F6E026553636F7270
+          0381A20082830004118304041103655370656172
+";
+
+const SCORPION_HEX: &str = "A40001016D554D4B332053636F7270696F6E026553636F72700381A20082830004118304041103655370656172";
+
+fn golden_v4() -> Backup {
+    let mut b = golden_v3();
+    b.sections.push(sec(SectionRef::Variant(7), &hex(SCORPION_HEX)));
+    b.config_hash = 0x5503_AC4B;
+    b.holds_variants = true;
+    b
+}
+
+fn fixture_v4() -> Vec<u8> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config-backup-v4.cbor");
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+#[test]
+fn a_backup_with_variants_is_format_4() {
+    let f = fixture_v4();
+    assert_eq!(f, hex(GOLDEN_V4_HEX));
+    assert_eq!(pad_proto::crc32(&f[SECTIONS_AT..]), 0x5503_AC4B);
+    assert_eq!(golden_v4().to_bytes(), f);
+    let b = Backup::from_bytes(&f).unwrap();
+    assert_eq!(b, golden_v4());
+    assert!(b.holds_macros, "format 4 holds the macros too");
+    assert_eq!(b.variants().collect::<Vec<_>>(), [(7, &hex(SCORPION_HEX)[..])]);
+    let spec = format!("{CDDL}\n{}", pad_proto::CDDL);
+    cddl::validate_cbor_from_slice(&spec, &f, None).unwrap();
+    // `new` finds the variant and sorts it last.
+    let mut s = golden_v4().sections;
+    s.reverse();
+    assert_eq!(Backup::new("haute42-cosmox", "haute42-s16", 0x1234_5678, "abc1234", s), golden_v4());
+    // The variants are not config: `Save` does not write them.
+    assert_eq!(b.config_sections().len(), 3);
+}
+
+#[test]
+fn a_format_4_file_with_no_variants_still_holds_them() {
+    let mut b = golden_v3();
+    b.holds_variants = true;
+    assert_eq!(b.format(), FORMAT);
+    let read = Backup::from_bytes(&b.to_bytes()).unwrap();
+    assert!(read.holds_variants && read.holds_macros);
+    assert_eq!(read, b);
+}
+
+#[test]
+fn a_format_3_file_is_still_read_and_holds_no_variants() {
+    let b = Backup::from_bytes(&fixture_v3()).unwrap();
+    assert_eq!(b, golden_v3());
+    assert!(b.holds_macros && !b.holds_variants);
+    assert_eq!(b.format(), FORMAT_V3);
+    assert_eq!(b.to_bytes(), fixture_v3(), "written again as format 3");
+}
+
+#[test]
+fn a_variant_in_format_1_to_3_is_refused() {
+    let f = fixture_v4();
+    for v in [1, 2, 3] {
+        let mut g = f.clone();
+        let at = g.windows(2).position(|w| w == [0x01, 0x04]).unwrap();
+        g[at + 1] = v;
+        let want = if v == 3 { SectionRef::Variant(7) } else { SectionRef::Macros(0) };
+        assert_eq!(Backup::from_bytes(&g), Err(FileError::BadSection(want)), "format {v}");
+    }
+}
+
+#[test]
+fn the_variants_sort_last_by_id() {
+    use SectionRef::*;
+    let mk = |s: &[SectionRef]| -> Vec<Section> { s.iter().map(|&section| sec(section, &[0xA0])).collect() };
+    let b = Backup::new("b", "m", 0, "x", mk(&[Variant(9), Macros(0), Variant(2), Splash(0), Profile(0)]));
+    let order: Vec<_> = b.sections.iter().map(|s| s.section).collect();
+    assert_eq!(order, [Profile(0), Splash(0), Macros(0), Variant(2), Variant(9)]);
+    assert_eq!(b.format(), FORMAT);
+}
+
+/// A backup with variants `ids`, each of `len` bytes.
+fn with_variants(ids: &[(u8, usize)]) -> Backup {
+    let s = ids.iter().map(|&(id, len)| sec(SectionRef::Variant(id), &vec![0xA0 + id % 16; len])).collect();
+    let mut b = Backup::new("b", "m", 0, "x", s);
+    b.holds_variants = true;
+    b
+}
+
+#[test]
+fn the_variant_plan_writes_what_differs_and_deletes_what_the_file_lacks() {
+    let b = with_variants(&[(1, 100), (2, 100), (5, 100)]);
+    let same = pad_proto::crc32(b.section(SectionRef::Variant(2)).unwrap());
+    // The pad: 2 is the file's, 5 differs, 3 and 200 are not in the file.
+    let pad = [(2, same), (3, 0x1234), (5, 0x5678), (200, 0x9ABC)];
+    assert_eq!(variant_plan(&b, &pad, S16).unwrap(), [vec![1, 3, 5, 200]]);
+    // Nothing to do when the pad has the file's variants.
+    let all: Vec<(u8, u32)> = b.variants().map(|(id, x)| (id, pad_proto::crc32(x))).collect();
+    assert_eq!(variant_plan(&b, &all, S16).unwrap(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_file_of_format_3_has_no_variant_plan() {
+    let mut b = with_variants(&[]);
+    b.holds_variants = false;
+    assert_eq!(variant_plan(&b, &[(3, 1)], S16).unwrap(), Vec::<Vec<u8>>::new());
+    // Format 4 with no variants deletes the pad's.
+    b.holds_variants = true;
+    assert_eq!(variant_plan(&b, &[(3, 1)], S16).unwrap(), [vec![3]]);
+}
+
+#[test]
+fn the_staging_bytes_and_sections_split_the_variants() {
+    // Five variants of 1024 bytes: four fit 4096 staging bytes.
+    let ids: Vec<(u8, usize)> = (0..5).map(|id| (id, 1024)).collect();
+    let b = with_variants(&ids);
+    assert_eq!(variant_plan(&b, &[], S16).unwrap(), [vec![0, 1, 2, 3], vec![4]]);
+    let few = Limits { staged_sections: 2, ..S16 };
+    assert_eq!(variant_plan(&b, &[], few).unwrap(), [vec![0, 1], vec![2, 3], vec![4]]);
+    let small = Limits { staging_len: 1000, ..S16 };
+    assert_eq!(variant_plan(&b, &[], small), Err(PlanError::TooLarge(SectionRef::Variant(0))));
+}
+
+#[test]
+fn the_config_plan_leaves_the_variants_out() {
+    let mut s = config(&[0], &[]).sections;
+    s.push(sec(SectionRef::Variant(4), &[0xA0; 10]));
+    let b = Backup::new("b", "m", 0, "x", s);
+    let p = plan(&b, &pad(0, &[0], &[]), S16, 16, 16).unwrap();
+    assert!(p.iter().flat_map(|x| &x.writes).all(|s| !matches!(s, SectionRef::Variant(_))), "{p:?}");
 }

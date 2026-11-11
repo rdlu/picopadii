@@ -34,12 +34,26 @@
 //!    step 3 leaves the image sections out. A failure here leaves the
 //!    config saved: [`FlashState::Images`].
 //!
+//!    **The variants** (format 4, 2026-11-11) come before the images,
+//!    also after the last `Save`. They are not config: `Apply` writes
+//!    them to the flash at once, and `Revert` does not undo them. A
+//!    variant plan ([`variant_plan`]) writes each variant of the file
+//!    whose hash on the pad (`ListVariants`) is not the file's, and
+//!    deletes each variant of the pad that the file does not hold (an
+//!    empty section), in transactions that fit the pad's limits. Then
+//!    the pad's variant list must be the file's. The plan is made before
+//!    the first write, so a plan error writes nothing. A variant may go
+//!    before or after the profiles that name it: a missing variant is no
+//!    error on the pad. A file of format 1 to 3 holds no variants: the
+//!    restore leaves the pad's ([`Restored::variants_left`]). A failure
+//!    here leaves the config saved: [`FlashState::Variants`].
+//!
 //! With one batch (most configs) the restore is all or nothing: the
 //! flash keeps the old config until the one `Save`, after the check.
 //! With more batches the flash has the earlier batches when a later one
 //! fails, so [`RestoreOptions::batches`] must allow it.
 
-use crate::backup::{Backup, Section, config_hash, is_image, is_macros};
+use crate::backup::{Backup, Section, config_hash, is_image, is_macros, is_variant};
 use crate::client::{Client, PadInfo};
 use crate::error::{ClientError, ProtocolError};
 use crate::images::ImageFailure;
@@ -200,7 +214,7 @@ pub fn plan(
         // Not in the plan: written after the last Save.
         SectionRef::Labels(n) | SectionRef::Screen(n) | SectionRef::Splash(n) => (4, n, 0),
         SectionRef::GameLabels | SectionRef::GameScreen | SectionRef::GameSplash => (4, 0, 0),
-        // Not in a backup (2026-11-11).
+        // Not in the plan: written after the last Save (format 4).
         SectionRef::Variant(n) => (5, n, 0),
     };
     // A slot's macros need the slot's profile in the file.
@@ -211,7 +225,7 @@ pub fn plan(
             return Err(PlanError::BadSlot(s.section));
         }
     }
-    let config = b.sections.iter().filter(|s| !is_image(s.section) && !is_macros(s.section));
+    let config = b.sections.iter().filter(|s| !is_image(s.section) && !is_macros(s.section) && !is_variant(s.section));
     let mut writes: Vec<(SectionRef, usize)> = config.map(|s| (s.section, s.bytes.len())).collect();
     for m in macros_writes(b, pad) {
         writes.push((m, bytes_of(b, m).map_or(0, <[u8]>::len)));
@@ -299,6 +313,44 @@ pub fn plan(
     Ok(out)
 }
 
+/// The transactions that restore the variants of `b` (format 4) on a pad
+/// whose variants are `pad` (`(id, hash)`, as `ListVariants` gives them),
+/// within `limits`: each one a list of IDs, by ID. An ID that the file
+/// holds gets the file's bytes; an ID that it does not hold gets an
+/// empty section, which deletes the pad's variant. A variant whose hash
+/// on the pad is the file's is not written. Empty for a file that does
+/// not hold the variants (format 1 to 3). Pure: the tests check it with
+/// no pad.
+pub fn variant_plan(b: &Backup, pad: &[(u8, u32)], limits: Limits) -> Result<Vec<Vec<u8>>, PlanError> {
+    if !b.holds_variants {
+        return Ok(Vec::new());
+    }
+    let on_pad = |id: u8| pad.iter().find(|(n, _)| *n == id).map(|(_, h)| *h);
+    let mut ids: Vec<(u8, usize)> =
+        b.variants().filter(|(id, bytes)| on_pad(*id) != Some(crc32(bytes))).map(|(id, x)| (id, x.len())).collect();
+    ids.extend(pad.iter().filter(|(id, _)| !b.variants().any(|(n, _)| n == *id)).map(|(id, _)| (*id, 0)));
+    ids.sort_unstable();
+    ids.dedup_by_key(|(id, _)| *id);
+    let mut out = Vec::new();
+    let mut cur: Vec<u8> = Vec::new();
+    let mut bytes = 0usize;
+    for (id, len) in ids {
+        if len > limits.staging_len {
+            return Err(PlanError::TooLarge(SectionRef::Variant(id)));
+        }
+        if !cur.is_empty() && (cur.len() + 1 > limits.staged_sections || bytes + len > limits.staging_len) {
+            out.push(std::mem::take(&mut cur));
+            bytes = 0;
+        }
+        cur.push(id);
+        bytes += len;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
 /// What the flash holds after a restore that failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FlashState {
@@ -315,6 +367,10 @@ pub enum FlashState {
     /// were written: the slot after them can have its old images, or
     /// none (2026-11-06).
     Images { written: usize, of: usize },
+    /// Every batch was saved, and `written` of `of` variant writes and
+    /// deletes were done (2026-11-11). The variants after them are the
+    /// pad's old ones; the images are not written.
+    Variants { written: usize, of: usize },
 }
 
 /// Why a restore failed. The pad's flash is in `flash`; `reverted`:
@@ -341,6 +397,9 @@ pub enum RestoreError {
     /// `Cap::Macros` (2026-11-10). Nothing was sent: a restore without
     /// the macros would leave the profiles' macro keys with no macros.
     NoMacros,
+    /// The backup holds a variant and the pad does not list
+    /// `Cap::Variants` (2026-11-11). Nothing was sent.
+    NoVariants,
     /// A request failed.
     Failed { error: ClientError, flash: FlashState, reverted: bool },
     /// What the pad holds after the write is not the file's: the section
@@ -358,6 +417,7 @@ impl RestoreError {
             Self::Plan(_) => "plan",
             Self::NoGameScreen => "no_game_screen",
             Self::NoMacros => "no_macros",
+            Self::NoVariants => "no_variants",
             Self::Failed { .. } => "failed",
             Self::Verify { .. } => "verify",
         }
@@ -371,7 +431,8 @@ impl RestoreError {
             | Self::NeedsBatches(_)
             | Self::Plan(_)
             | Self::NoGameScreen
-            | Self::NoMacros => FlashState::Old,
+            | Self::NoMacros
+            | Self::NoVariants => FlashState::Old,
             Self::Failed { flash, .. } | Self::Verify { flash, .. } => *flash,
         }
     }
@@ -386,6 +447,9 @@ impl fmt::Display for FlashState {
             Self::New => f.write_str("the flash holds the restored config"),
             Self::Images { written, of } => {
                 write!(f, "the config is saved; the images of {written} of {of} slots are written")
+            }
+            Self::Variants { written, of } => {
+                write!(f, "the config is saved; {written} of {of} variant writes are done; no images are written")
             }
         }
     }
@@ -408,6 +472,7 @@ impl fmt::Display for RestoreError {
             Self::Plan(PlanError::BadSlot(s)) => write!(f, "{s:?}: the pad does not have this slot"),
             Self::NoGameScreen => f.write_str("the backup holds images and the pad has no game screen: refused"),
             Self::NoMacros => f.write_str("the backup holds macros and the pad has no macros: refused"),
+            Self::NoVariants => f.write_str("the backup holds variants and the pad has no variants: refused"),
             Self::Failed { error, flash, reverted } => write!(f, "{error} ({flash}; {})", ram(reverted)),
             Self::Verify { section: Some(s), file, read, flash, reverted } => {
                 write!(f, "{s:?} reads back as {read:#010x}, the file has {file:#010x} ({flash}; {})", ram(reverted))
@@ -451,6 +516,14 @@ pub struct Restored {
     /// `Cap::Macros`: the macros of the slots that the restore wrote are
     /// the pad's, as before the restore.
     pub macros_left: bool,
+    /// The variants that the restore wrote (format 4; a variant that was
+    /// already the file's is not written).
+    pub variants_written: Vec<u8>,
+    /// The variants of the pad that the file does not hold: deleted.
+    pub variants_deleted: Vec<u8>,
+    /// The backup holds no variants (format 1 to 3) and the pad has
+    /// `Cap::Variants`: the pad's variants stay as they were.
+    pub variants_left: bool,
 }
 
 /// A step of the restore, for a progress display.
@@ -464,6 +537,8 @@ pub enum Progress {
     Saved { batch: usize, of: usize },
     /// A slot's images are in the flash.
     Images { slot: u8 },
+    /// `done` of `of` variant writes and deletes are in the flash.
+    Variants { done: usize, of: usize },
 }
 
 /// The board and model that a backup and a pad name: the same pair, or
@@ -548,12 +623,25 @@ impl<T: Ep0> Client<T> {
     }
 
     /// A config backup of the pad: [`Client::read_config`] with the pad's
-    /// board, model and build. With `Cap::Macros` it holds the macros
-    /// (format 3), else it is format 1 or 2.
+    /// board, model and build. With `Cap::Variants` it holds the variants
+    /// too (format 4), else with `Cap::Macros` the macros (format 3),
+    /// else it is format 1 or 2.
     pub fn backup(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Backup, ClientError> {
         let sections = self.read_config(info, seq)?;
+        let mut sections = sections;
+        let variants = info.has(Cap::Variants);
+        if variants {
+            // Not config: read after the config, each one by its ID.
+            for e in self.all_variants(info, seq)? {
+                let bytes = self.get_variant(info, seq, e.id)?;
+                if !bytes.is_empty() {
+                    sections.push(Section { section: SectionRef::Variant(e.id), bytes });
+                }
+            }
+        }
         let mut b = Backup::new(&info.board, &info.model_id, info.model_hash, &info.build_id, sections);
-        b.holds_macros = info.has(Cap::Macros);
+        b.holds_macros = info.has(Cap::Macros) || variants;
+        b.holds_variants = variants;
         Ok(b)
     }
 
@@ -582,6 +670,10 @@ impl<T: Ep0> Client<T> {
         if b.sections.iter().any(|s| is_macros(s.section)) && !info.has(Cap::Macros) {
             return Err(RestoreError::NoMacros);
         }
+        let has_variants = info.has(Cap::Variants);
+        if b.variants().next().is_some() && !has_variants {
+            return Err(RestoreError::NoVariants);
+        }
         let status = self.status().map_err(failed)?;
         if status.flags & status_flags::UNSAVED != 0 {
             return Err(RestoreError::Unsaved);
@@ -601,6 +693,14 @@ impl<T: Ep0> Client<T> {
         if batches.len() > 1 && !opts.batches {
             return Err(RestoreError::NeedsBatches(batches.len()));
         }
+        // The variants' plan before any write: a plan error writes nothing.
+        let check_variants = b.holds_variants && has_variants;
+        let pad_variants: Vec<(u8, u32)> = if check_variants {
+            self.all_variants(info, seq).map_err(failed)?.iter().map(|e| (e.id, e.hash)).collect()
+        } else {
+            Vec::new()
+        };
+        let variant_batches = variant_plan(b, &pad_variants, Limits::of(info)).map_err(RestoreError::Plan)?;
         let mut switched_from = None;
         if switch {
             let req = Request::SetProfile(SetProfile { slot: SAFE_SLOT, persist: false, confirm: None });
@@ -635,6 +735,11 @@ impl<T: Ep0> Client<T> {
             run.saved += 1;
             progress(Progress::Saved { batch: i + 1, of: run.of });
         }
+        if check_variants {
+            self.restore_variants(info, seq, b, &variant_batches, progress)?;
+        }
+        let (variants_written, variants_deleted): (Vec<u8>, Vec<u8>) =
+            variant_batches.iter().flatten().partition(|&&id| b.section(SectionRef::Variant(id)).is_some());
         let mut image_slots = Vec::new();
         if info.has(Cap::GameScreen) {
             let of = b.sections.iter().filter(|s| matches!(s.section, SectionRef::Profile(_))).count();
@@ -670,7 +775,50 @@ impl<T: Ep0> Client<T> {
             image_slots,
             macros_slots,
             macros_left: !b.holds_macros && info.has(Cap::Macros),
+            variants_written,
+            variants_deleted,
+            variants_left: !b.holds_variants && has_variants,
         })
+    }
+
+    /// The variants' transactions of [`variant_plan`], each one saved at
+    /// once by the pad; then the pad's variant list must be the file's.
+    fn restore_variants(
+        &mut self,
+        info: &PadInfo,
+        seq: &mut Seq,
+        b: &Backup,
+        batches: &[Vec<u8>],
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), RestoreError> {
+        let of = batches.iter().map(Vec::len).sum();
+        let mut written = 0;
+        let failed = |error, written| RestoreError::Failed {
+            error,
+            flash: FlashState::Variants { written, of },
+            reverted: false,
+        };
+        for batch in batches {
+            let gen_now = self.status().map_err(|e| failed(e, written))?.config_gen;
+            let list: Vec<(u8, &[u8])> =
+                batch.iter().map(|&id| (id, b.section(SectionRef::Variant(id)).unwrap_or(&[]))).collect();
+            self.put_variants(info, seq, gen_now, &list).map_err(|e| failed(e, written))?;
+            written += batch.len();
+            progress(Progress::Variants { done: written, of });
+        }
+        let read = self.all_variants(info, seq).map_err(|e| failed(e, written))?;
+        let file_of = |id: u8| b.section(SectionRef::Variant(id)).map(crc32);
+        let pad_of = |id: u8| read.iter().find(|e| e.id == id).map(|e| e.hash);
+        if let Some(id) = (0..=u8::MAX).find(|&id| file_of(id) != pad_of(id)) {
+            return Err(RestoreError::Verify {
+                section: Some(SectionRef::Variant(id)),
+                file: file_of(id).unwrap_or_else(|| crc32(&[])),
+                read: pad_of(id).unwrap_or_else(|| crc32(&[])),
+                flash: FlashState::Variants { written, of },
+                reverted: false,
+            });
+        }
+        Ok(())
     }
 
     /// One batch live in RAM: its transaction, then its clears.

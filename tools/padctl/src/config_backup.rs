@@ -38,6 +38,8 @@ pub fn section_name(s: SectionRef) -> String {
 
 /// The summary's macros line for a file of format 1 or 2.
 pub const MACROS_NOT_HELD: &str = "not in this file (format 1 or 2): a restore leaves the pad's macros";
+/// The summary's variants line for a file of format 1 to 3.
+pub const VARIANTS_NOT_HELD: &str = "not in this file (format 1 to 3): a restore leaves the pad's variants";
 
 /// What a backup holds, for a person.
 pub fn summary(b: &Backup) -> String {
@@ -57,6 +59,7 @@ pub fn summary(b: &Backup) -> String {
         SectionRef::Macros(n) => Some(n),
         _ => None,
     });
+    let variants: Vec<String> = b.variants().map(|(id, _)| id.to_string()).collect();
     let bytes: usize = b.sections.iter().map(|s| s.bytes.len()).sum();
     let none = |v: Vec<String>| if v.is_empty() { "none".into() } else { v.join(" ") };
     format!(
@@ -66,6 +69,7 @@ pub fn summary(b: &Backup) -> String {
          sections:    {} ({bytes} bytes): global; profile slots {}; LED presets {}\n\
          images:      labels of slots {}\n\
          macros:      {}\n\
+         variants:    {}\n\
          format:      {}\n",
         b.model_id,
         b.board,
@@ -77,6 +81,7 @@ pub fn summary(b: &Backup) -> String {
         none(presets),
         none(images),
         if b.holds_macros { format!("slots {}", none(macros)) } else { MACROS_NOT_HELD.into() },
+        if b.holds_variants { format!("IDs {}", none(variants)) } else { VARIANTS_NOT_HELD.into() },
         b.format(),
     )
 }
@@ -112,6 +117,9 @@ pub fn advice(e: &RestoreError) -> &'static str {
         RestoreError::Plan(_) => "the backup does not fit this pad",
         RestoreError::NoGameScreen => "this firmware has no game screen: update it, then restore again",
         RestoreError::NoMacros => "this firmware has no macros: update it, then restore again (nothing was written)",
+        RestoreError::NoVariants => {
+            "this firmware has no variants: update it, then restore again (nothing was written)"
+        }
         RestoreError::Failed { .. } | RestoreError::Verify { .. } => match e.flash() {
             FlashState::Old => "nothing was saved: the pad keeps its config",
             FlashState::Partial { .. } | FlashState::Unknown => {
@@ -119,6 +127,9 @@ pub fn advice(e: &RestoreError) -> &'static str {
             }
             FlashState::New => "the flash holds the restored sections, but they read back otherwise",
             FlashState::Images { .. } => "the config is saved; restore again to write the other slots' images",
+            FlashState::Variants { .. } => {
+                "the config is saved; restore again to write the other variants and the images"
+            }
         },
     }
 }
@@ -148,7 +159,24 @@ mod tests {
         assert!(t.contains(MACROS_NOT_HELD), "{t}");
         let mut b = b;
         b.holds_macros = true;
-        assert!(summary(&b).contains("macros:      slots none\nformat:      3"), "{}", summary(&b));
+        assert!(summary(&b).contains("macros:      slots none\n"), "{}", summary(&b));
+        assert!(summary(&b).contains(&format!("{VARIANTS_NOT_HELD}\nformat:      3")), "{}", summary(&b));
+    }
+
+    #[test]
+    fn the_summary_lists_the_variants() {
+        let s = |section| Section { section, bytes: vec![0xA0] };
+        let b = Backup::new(
+            "b",
+            "m",
+            1,
+            "abc",
+            vec![s(SectionRef::Global), s(SectionRef::Variant(9)), s(SectionRef::Variant(2))],
+        );
+        let t = summary(&b);
+        assert!(t.contains("variants:    IDs 2 9\nformat:      4"), "{t}");
+        assert!(t.contains("macros:      slots none"), "{t}");
+        assert_eq!(section_name(SectionRef::Variant(9)), "variant 9");
     }
 
     #[test]

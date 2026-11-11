@@ -9,7 +9,8 @@
 //! profile's variant in RAM until a switch, a new game slot, `Revert` or
 //! a plug-in.
 //!
-//! A config backup does not hold the variants yet.
+//! A config backup of format 4 holds the variants (`backup.rs`), and its
+//! restore writes them (`restore.rs`).
 
 use crate::client::{Client, PadInfo, done_of, unexpected};
 use crate::error::ClientError;

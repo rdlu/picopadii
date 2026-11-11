@@ -341,7 +341,8 @@ A variant (2026-11-11) is a named list of up to 16 macros, for
 example the moves of one fighting game character. The pad keeps up to
 256 variants in their own flash area. `variant put` and `variant
 delete` write that area at once: `save` is not necessary, and `revert`
-does not undo them. A config backup does not hold the variants yet.
+does not undo them. A config backup holds every variant (format 4),
+and a restore writes them back ([backup and restore](profile-files.md)).
 
 A profile names its variants with `set profile SLOT variants=7,9`. The
 first ID is the profile's default variant. With a list, the active

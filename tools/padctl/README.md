@@ -316,8 +316,8 @@ padctl choices rumble-effects
 
 A **config backup** is a file with every config section that the
 channel gives: the global settings, each profile slot (its name and
-cycle flag, its content, its game screen, its macros), and each custom
-LED preset. It is **not** the
+cycle flag, its content, its game screen, its macros), each custom
+LED preset, and each variant. It is **not** the
 flash backup of `mise run pad:backup` (picotool, the whole 2 MB flash,
 in BOOTSEL). pad-client does the work (`Client::backup`,
 `Client::restore`; design §8.12); padctl keeps the file and the text.
@@ -336,6 +336,13 @@ writes each slot's macros, and removes the macros of a slot that the
 file holds with none. A restore of a format 1 or 2 file leaves the
 pad's macros and prints a note. A pad with no macros refuses a file
 with macros: nothing is written.
+
+The variants are in a file of format 4 (2026-11-11), as `[0x72, id]`
+after the macros. A restore of it writes each variant that is not the
+file's after the last save, deletes each variant of the pad that the
+file does not hold, and reads the variant list back. A restore of a
+format 1 to 3 file leaves the pad's variants and prints a note. A pad
+with no variants refuses a file with variants: nothing is written.
 
 Not in the file: the game slot (RAM only), the model data and the
 model ID (part of the firmware build; the file records the model ID),

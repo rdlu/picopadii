@@ -23,8 +23,15 @@
 //! holds: a slot with no `macros[n]` section has no macros, and a
 //! restore removes the pad's. A file of format 1 or 2 says nothing about
 //! the macros: a restore leaves the pad's. A pad with no `Cap::Macros`
-//! gives a file of format 1 or 2, as before. This crate reads the
-//! three formats.
+//! gives a file of format 1 or 2, as before.
+//!
+//! **Format 4** (2026-11-11) adds the variants (`[0x72, id]`). A format 4
+//! file holds every variant of the pad: a restore writes each variant
+//! that is not the file's, and deletes each variant of the pad that the
+//! file does not hold. A file of format 1 to 3 says nothing about the
+//! variants: a restore leaves the pad's. A format 4 file holds the macros
+//! too, as format 3. A pad with no `Cap::Variants` gives a file of format
+//! 1 to 3, as before. This crate reads the four formats.
 
 use pad_proto::crc32;
 use pad_proto::msg::SectionRef;
@@ -33,8 +40,11 @@ use std::fmt;
 /// The first field of the file: what it is.
 pub const MAGIC: &str = "PADP config";
 /// The newest format version that this crate writes and reads: a file
-/// that holds the macros of its slots (2026-11-10).
-pub const FORMAT: u16 = 3;
+/// that holds the variants of the pad (2026-11-11).
+pub const FORMAT: u16 = 4;
+/// The format of a file that holds the macros of its slots and no
+/// variants (2026-11-10).
+pub const FORMAT_V3: u16 = 3;
 /// The format of a file with image sections and no macros (2026-11-06).
 pub const FORMAT_V2: u16 = 2;
 /// The format of a file with no image sections and no macros (and of
@@ -75,6 +85,10 @@ pub struct Backup {
     /// 2026-11-10): a slot with no macros section has no macros. False:
     /// the file says nothing about the macros (format 1 or 2).
     pub holds_macros: bool,
+    /// The file holds every variant of the pad (format 4, 2026-11-11): a
+    /// variant that it does not hold is not on the pad. False: the file
+    /// says nothing about the variants (format 1 to 3).
+    pub holds_variants: bool,
 }
 
 /// Why a file is not a config backup that this crate can use.
@@ -90,8 +104,9 @@ pub enum FileError {
     /// A field that the format needs is not there: its index.
     Missing(u8),
     /// A section that a backup cannot hold (the game slot, the model
-    /// data, the model ID), one that is there two times, or a macros
-    /// section in a file of format 1 or 2.
+    /// data, the model ID), one that is there two times, a macros
+    /// section in a file of format 1 or 2, or a variant in a file of
+    /// format 1 to 3.
     BadSection(SectionRef),
     /// The sections do not give the file's config hash: the file is
     /// damaged.
@@ -165,9 +180,8 @@ pub fn canonical_order(s: SectionRef) -> Option<(u8, u8)> {
         | SectionRef::GameLabels
         | SectionRef::GameScreen
         | SectionRef::GameSplash => None,
-        // The variants (2026-11-11): not in a backup yet. They are not
-        // config sections; a later format adds them.
-        SectionRef::Variant(_) => None,
+        // Format 4 (2026-11-11): the variants, by ID.
+        SectionRef::Variant(n) => Some((0x72, n)),
     }
 }
 
@@ -186,6 +200,12 @@ pub fn is_image(s: SectionRef) -> bool {
 /// the restore writes in its batches, before a `Save`.
 pub fn is_macros(s: SectionRef) -> bool {
     matches!(s, SectionRef::Macros(_))
+}
+
+/// A variant (format 4): not a config section. The restore writes it
+/// after the config's last `Save`, and the pad saves it at once.
+pub fn is_variant(s: SectionRef) -> bool {
+    matches!(s, SectionRef::Variant(_))
 }
 
 type Enc = minicbor::Encoder<Vec<u8>>;
@@ -225,11 +245,13 @@ pub fn sort_canonical(sections: &mut [Section]) {
 impl Backup {
     /// A backup of `sections` (sorted here) with their config hash. It
     /// holds the macros ([`Backup::holds_macros`]) when a section is a
-    /// macros section; [`crate::Client::backup`] sets it from the pad's
-    /// `Cap::Macros`.
+    /// macros section, and the variants ([`Backup::holds_variants`]) when
+    /// a section is a variant; [`crate::Client::backup`] sets both from
+    /// the pad's `Cap::Macros` and `Cap::Variants`.
     pub fn new(board: &str, model_id: &str, model_hash: u32, build_id: &str, mut sections: Vec<Section>) -> Self {
         sort_canonical(&mut sections);
-        let holds_macros = sections.iter().any(|s| is_macros(s.section));
+        let holds_variants = sections.iter().any(|s| is_variant(s.section));
+        let holds_macros = holds_variants || sections.iter().any(|s| is_macros(s.section));
         Self {
             board: board.into(),
             model_id: model_id.into(),
@@ -238,15 +260,19 @@ impl Backup {
             config_hash: config_hash(&sections),
             sections,
             holds_macros,
+            holds_variants,
         }
     }
 
-    /// The format of the file: [`FORMAT`] when it holds the macros (or a
+    /// The format of the file: [`FORMAT`] when it holds the variants (or
+    /// a variant), else [`FORMAT_V3`] when it holds the macros (or a
     /// macros section), else [`FORMAT_V2`] with image sections, else
     /// [`FORMAT_V1`].
     pub fn format(&self) -> u16 {
-        if self.holds_macros || self.sections.iter().any(|s| is_macros(s.section)) {
+        if self.holds_variants || self.sections.iter().any(|s| is_variant(s.section)) {
             FORMAT
+        } else if self.holds_macros || self.sections.iter().any(|s| is_macros(s.section)) {
+            FORMAT_V3
         } else if self.sections.iter().any(|s| is_image(s.section)) {
             FORMAT_V2
         } else {
@@ -254,10 +280,18 @@ impl Backup {
         }
     }
 
-    /// The sections that are not images: the config that `Save` writes
-    /// (the macros too).
+    /// The sections that are not images or variants: the config that
+    /// `Save` writes (the macros too).
     pub fn config_sections(&self) -> Vec<Section> {
-        self.sections.iter().filter(|s| !is_image(s.section)).cloned().collect()
+        self.sections.iter().filter(|s| !is_image(s.section) && !is_variant(s.section)).cloned().collect()
+    }
+
+    /// The variants that the file holds (format 4): each ID and its bytes,
+    /// by ID.
+    pub fn variants(&self) -> impl Iterator<Item = (u8, &[u8])> {
+        self.sections
+            .iter()
+            .filter_map(|s| if let SectionRef::Variant(id) = s.section { Some((id, s.bytes.as_slice())) } else { None })
     }
 
     /// The backup holds slot `n`'s profile (its name or its content).
@@ -330,9 +364,12 @@ impl Backup {
         if !(u64::from(FORMAT_V1)..=u64::from(FORMAT)).contains(&format) {
             return Err(FileError::Format(format));
         }
-        let holds_macros = format == u64::from(FORMAT);
+        let holds_macros = format >= u64::from(FORMAT_V3);
+        let holds_variants = format >= u64::from(FORMAT);
         let mut sections = sections.ok_or(FileError::Missing(field::SECTIONS))?;
-        if let Some(s) = sections.iter().find(|s| !holds_macros && is_macros(s.section)) {
+        let refused =
+            |s: &Section| (!holds_macros && is_macros(s.section)) || (!holds_variants && is_variant(s.section));
+        if let Some(s) = sections.iter().find(|s| refused(s)) {
             return Err(FileError::BadSection(s.section));
         }
         sort_canonical(&mut sections);
@@ -354,6 +391,7 @@ impl Backup {
             config_hash: file,
             sections,
             holds_macros,
+            holds_variants,
         })
     }
 

@@ -54,6 +54,7 @@ sections and 1118 bytes. The backup took 0.6 s.
 | each profile slot that holds a profile: its name, its cycle flag, its content | the model data: it is part of the firmware |
 | each profile slot's game screen: its labels, its icons and zen logo, its splash (2026-11-06) | the game slot's game screen (RAM only) |
 | each profile slot's macros (format 3, 2026-11-10) | the game slot's macros (RAM only) |
+| every variant of the pad (format 4, 2026-11-11) | the active variant (RAM only) |
 | each custom LED preset | the model ID: the file records it in its header |
 | | the runtime state: the active slot, the mode of this boot, a one-boot mode, the unsaved marks |
 | | the XSM3 key material, the crash record, the firmware |
@@ -112,9 +113,19 @@ The whole config is read back. Its config hash must be the file's. Then
 the restore saves to the flash. If a step fails before the save,
 padctl sends `revert`: the flash keeps the old config.
 
+### It writes the variants
+
+After the save, the restore writes each variant of the file that is
+not the same on the pad, and deletes each variant of the pad that the
+file does not have. The pad saves a variant at once. A profile can
+name a variant that is not on the pad: that is no error, so the order
+does not matter. Then the restore reads the pad's variant list: it must
+be the file's. If this step fails, the settings are saved and only some
+variants are written: restore again.
+
 ### It writes the game screens
 
-After the save, each profile slot gets its game screen from the file:
+After the variants, each profile slot gets its game screen from the file:
 the labels, the screen part and the splash. The pad writes them to its
 flash at once. A slot whose game screen is already the file's is not
 written. A part that the file does not have is cleared. Each slot is
@@ -128,6 +139,12 @@ slots have their game screen: restore again.
 - **A file of format 1 or 2** (before 2026-11-10) has no macros. The
   restore writes the rest and leaves the pad's macros as they are.
   padctl prints a note.
+- **A file of format 3** (before 2026-11-11) has no variants. The
+  restore writes the rest and leaves the pad's variants as they are.
+  padctl prints a note.
+- **A firmware with no variants** gives a file of format 3 or lower. A
+  restore of a file with variants to such a pad is refused, and nothing
+  is written.
 - **A firmware with no macros** gives a file with no macros (format 1
   or 2). A restore of a file with macros to such a pad is refused, and
   nothing is written: without the macros, a key set to `macro-N` would
@@ -180,7 +197,7 @@ The config backup is a CBOR file. Its first field is the text
 | Key | Value |
 |---|---|
 | `0` | `"PADP config"`: what the file is |
-| `1` | the format: `3` if the file holds the macros (a pad with macros), else `2` if it has game screens, else `1` |
+| `1` | the format: `4` if the file holds the variants (a pad with variants), else `3` if it holds the macros (a pad with macros), else `2` if it has game screens, else `1` |
 | `2` | the board's ID |
 | `3` | the model's ID |
 | `4` | the CRC-32 of the model data (information only) |
@@ -190,7 +207,9 @@ The config backup is a CBOR file. Its first field is the text
 
 **The config hash** is the CRC-32 of the sections (field 7). The
 sections are in the preferred CBOR encoding and in the canonical order:
-by the section code, then by the slot. The restore encodes the sections again and
+by the section code, then by the slot (a variant: by its ID). The
+variants are in the hash, but not in the read-back check of the
+config: the restore checks them with the variant list. The restore encodes the sections again and
 compares. A host that encodes the file in another way gets the same
 hash.
 

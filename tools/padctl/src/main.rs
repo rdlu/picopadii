@@ -844,6 +844,7 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
         Progress::Applied { batch, of } => println!("batch {batch} of {of}: live in RAM, checked"),
         Progress::Saved { batch, of } => println!("batch {batch} of {of}: saved to flash"),
         Progress::Images { slot } => println!("slot {slot}: images written to flash, read back"),
+        Progress::Variants { done, of } => println!("variants: {done} of {of} written or deleted"),
     };
     let r = f
         .client
@@ -873,6 +874,15 @@ fn restore(sys: &Path, file: &str, opts: RestoreOptions) -> Result<(), String> {
     }
     if r.macros_left {
         println!("note: the file has no macros (format {}): the pad's macros stay as they were", b.format());
+    }
+    if !r.variants_written.is_empty() {
+        println!("wrote the variants: {}", names(&r.variants_written));
+    }
+    if !r.variants_deleted.is_empty() {
+        println!("deleted the variants not in the backup: {}", names(&r.variants_deleted));
+    }
+    if r.variants_left {
+        println!("note: the file has no variants (format {}): the pad's variants stay as they were", b.format());
     }
     println!(
         "restored and saved in {} {}: the config hash reads back as {:#010x}, the file's",

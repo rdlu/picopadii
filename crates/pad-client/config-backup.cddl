@@ -1,7 +1,7 @@
-; The config backup file, formats 1 to 3 (design §8.12). CDDL, RFC 8610.
+; The config backup file, formats 1 to 4 (design §8.12). CDDL, RFC 8610.
 ; The Rust code in src/backup.rs is the source of truth; the tests check
 ; the golden fixtures tests/fixtures/config-backup-v1.cbor and
-; config-backup-v3.cbor against this file. `section-ref`, `u16`, `u32` and `extra` are the rules of
+; config-backup-v3.cbor and config-backup-v4.cbor against this file. `section-ref`, `u16`, `u32` and `extra` are the rules of
 ; pad-proto's CDDL: validate against both files, joined.
 ;
 ; A config backup holds the config sections that the channel reads and
@@ -18,7 +18,7 @@
 
 config-backup = {
   0: "PADP config",        ; what the file is
-  1: 1 / 2 / 3,            ; the format: 3 holds the macros, else 2 with image sections, else 1
+  1: 1 / 2 / 3 / 4,        ; the format: 4 holds the variants, else 3 the macros, else 2 with image sections, else 1
   2: tstr,                 ; the board's ID (Hello's board)
   3: tstr,                 ; the model's ID (Hello's model_id)
   4: u32,                  ; the model data's CRC-32 (Hello's model_hash): information
@@ -31,7 +31,8 @@ config-backup = {
 ; Only [0] global, [1, n] a slot's name and flag, [2, n] a slot's
 ; content and [6, n] a custom LED preset; in format 2 also a slot's game
 ; screen (2026-11-06): [0x40, n] labels, [0x50, n] screen, [0x60, n]
-; splash; in format 3 also a slot's macros (2026-11-10): [0x70, n]. Not
+; splash; in format 3 also a slot's macros (2026-11-10): [0x70, n]; in
+; format 4 also the variants (2026-11-11): [0x72, id]. Not
 ; the game slot, its images or its macros (RAM only), the model data
 ; (read only) or the model ID (fixed by the build). The canonical order
 ; puts the images and then the macros last (their codes are the
@@ -43,6 +44,14 @@ config-backup = {
 ; [0x70, n] has no macros, and a restore removes the pad's. A file of
 ; format 1 or 2 has no [0x70, n] and says nothing about the macros: a
 ; restore leaves the pad's.
+;
+; Format 4 holds every variant of the pad, and the macros as format 3. A
+; restore writes each variant that is not the file's and deletes each
+; variant of the pad that the file does not hold. The variants are not
+; config: the restore writes them after its last Save (the pad saves
+; them at once) and before the images, and the config hash check leaves
+; them out. A file of format 1 to 3 has no [0x72, id] and says nothing
+; about the variants: a restore leaves the pad's.
 backup-section = {
   0: section-ref,
   1: bstr,                 ; pad-config's record, as GetSection gives it
