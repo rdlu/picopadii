@@ -208,20 +208,41 @@ fn the_capture_key_is_free() {
     assert!(!gp2040.contains(&key));
 }
 
-/// B1 + L3 at plug-in arms a capture: B1 gives the Switch Pro, L3 is not
-/// a boot key, so the mode stays the Switch Pro. L3 alone, another mode,
-/// or a restart (the keys are the layer's) arms nothing.
+/// L3 with each mode's boot key arms a capture in that mode (2026-11-11):
+/// L3 is not a boot key, so the boot key alone picks the mode. L3 alone:
+/// the mode at plug-in. Learn mode (R3 + L3) and a restart or a crash
+/// (the keys are the layer's) arm nothing.
 #[test]
-fn b1_and_l3_at_plug_in_arm_a_capture() {
-    let both = held(&[keys::B1, keys::L3]);
-    let mode = boot_mode(both);
-    assert_eq!(mode, Mode::SwitchPro);
-    assert!(profile::capture_armed(both, mode, false));
-    assert!(!profile::capture_armed(both, mode, true));
-    assert!(!profile::capture_armed(held(&[keys::B1]), Mode::SwitchPro, false));
+fn l3_with_a_boot_key_arms_a_capture_in_its_mode() {
+    use profile::CaptureArm::{Key, Off};
+    for (key, mode) in BOOT_KEYS {
+        let both = held(&[key, keys::L3]);
+        assert_eq!(boot_mode(both), mode, "{key:?}");
+        let want = if mode == Mode::Learn { Off } else { Key };
+        assert_eq!(profile::capture_armed(both, mode, false, false), want, "{mode:?}");
+        assert_eq!(profile::capture_armed(both, mode, true, false), Off, "{mode:?} after a restart");
+        assert_eq!(profile::capture_armed(held(&[key]), mode, false, false), Off, "{mode:?} with no L3");
+    }
     let l3 = held(&[keys::L3]);
-    assert!(!profile::capture_armed(l3, boot_mode(l3), false));
-    assert!(!profile::capture_armed(held(&[keys::B2, keys::L3]), Mode::XInput, false));
+    assert_eq!(boot_mode(l3), DEFAULT_MODE);
+    assert_eq!(profile::capture_armed(l3, DEFAULT_MODE, false, false), Key);
+    // L3b (the thumb key at the left of Up) is not the capture key.
+    assert_eq!(profile::capture_armed(held(&[keys::L3B]), DEFAULT_MODE, false, false), Off);
+}
+
+/// The arm marker (2026-11-11) arms a capture at a plug-in in any mode
+/// but learn mode; after a restart or a crash it waits.
+#[test]
+fn the_arm_marker_arms_the_next_plug_in() {
+    use profile::CaptureArm::{Key, Marker, Off};
+    let none = PinSample(0);
+    for mode in Mode::ALL {
+        let want = if mode == Mode::Learn { Off } else { Marker };
+        assert_eq!(profile::capture_armed(none, mode, false, true), want, "{mode:?}");
+        assert_eq!(profile::capture_armed(none, mode, true, true), Off, "{mode:?}");
+    }
+    // The key and the marker: the key (the marker is erased all the same).
+    assert_eq!(profile::capture_armed(held(&[keys::L3]), Mode::Ps3, false, true), Key);
 }
 
 /// Learn mode runs no map: the frame stays neutral whatever is pressed,

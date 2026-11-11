@@ -62,8 +62,10 @@ pub fn capabilities(env: &Env) -> CapSet {
         Cap::GameScreen,
         // The macros' sections (2026-11-10).
         Cap::Macros,
-        // The capture log (2026-11-11): every build has it.
+        // The capture log (2026-11-11): every build has it, and its arm
+        // marker.
         Cap::Capture,
+        Cap::CaptureArm,
     ] {
         c = c.with_cap(cap);
     }

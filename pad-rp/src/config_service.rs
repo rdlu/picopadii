@@ -608,6 +608,15 @@ impl State {
         if let Some(m) = out.message {
             self.show(m);
         }
+        // The menu's Capture page (2026-11-11): the arm marker, through
+        // core 0's storage task. The page shows the result
+        // (`capture::armed_next`).
+        if out.arm_capture {
+            match storage::arm_capture().await {
+                Ok(()) => info!("config: capture armed for the next plug-in"),
+                Err(e) => warn!("config: capture arm: {}", e),
+            }
+        }
         if out.save {
             let ok = self.save(cfg, false).await;
             self.show(if ok { Message::Saved } else { Message::NotSaved });

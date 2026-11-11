@@ -257,6 +257,9 @@ pub enum Entry {
     FactoryReset,
     /// In [`MAINTENANCE`].
     Bootsel,
+    /// A capture of the next plug-in (2026-11-11): the arm marker. In
+    /// [`MAINTENANCE`].
+    Capture,
     /// The Stats page (owner, 2026-11-10; was the About page's top): in
     /// [`MAINTENANCE`], read-only.
     Stats,
@@ -286,6 +289,7 @@ impl Entry {
             Entry::Save => "Save",
             Entry::FactoryReset => "Factory reset",
             Entry::Bootsel => "BOOTSEL",
+            Entry::Capture => "Capture",
             Entry::Stats => "Stats",
             Entry::Credits => "Credits",
             Entry::Maintenance => "Maintenance",
@@ -682,6 +686,8 @@ pub enum MenuPage {
     Bootsel {
         hold: Hold,
     },
+    /// The capture's page (2026-11-11): Start writes the arm marker.
+    Capture,
     /// The Stats page (owner, 2026-11-10); `top`: the first row shown,
     /// at most [`Ctx::about_last`].
     Stats {
@@ -847,6 +853,7 @@ fn opens(entry: Entry, cfg: &Config, ctx: &Ctx) -> Opens {
         Entry::Maintenance => MenuPage::Maintenance { at: 0 },
         Entry::FactoryReset => MenuPage::FactoryReset { hold: Hold::Idle },
         Entry::Bootsel => MenuPage::Bootsel { hold: Hold::Idle },
+        Entry::Capture => MenuPage::Capture,
         Entry::Stats => MenuPage::Stats { top: 0 },
         Entry::Credits => MenuPage::Credits { top: 0 },
     })
@@ -1171,6 +1178,7 @@ impl Layer {
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. }
             | MenuPage::Bootsel { .. }
+            | MenuPage::Capture
             | MenuPage::FactoryReset { .. } => {
                 return self.on_maintenance(key, cfg, ctx);
             }

@@ -1328,11 +1328,12 @@ pub(crate) mod tests {
 
     /// The Maintenance submenu's lines (the firmware's
     /// `menu::MAINTENANCE`, owner, 2026-11-05; Stats and Credits first,
-    /// owner, 2026-11-10).
-    fn maintenance_items() -> [Item<'static>; 4] {
+    /// owner, 2026-11-10; Capture with its longest value, 2026-11-11).
+    fn maintenance_items() -> [Item<'static>; 5] {
         [
             Item { icon: &crate::icons::INFO, label: "Stats", value: "" },
             Item { icon: &crate::icons::INFO, label: "Credits", value: "" },
+            Item { icon: &PAD, label: "Capture", value: "Armed" },
             Item { icon: &CHIP, label: "BOOTSEL", value: "" },
             Item { icon: &crate::icons::WARN, label: "Factory reset", value: "" },
         ]
@@ -1352,6 +1353,22 @@ pub(crate) mod tests {
                 assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, cursor, 0).unwrap(), "{who}");
                 let l = list_layout(&theme, &items);
                 assert_frame(&fb, &theme, l.first + cursor as i32 * l.pitch, l.content, WIDTH, &who);
+            }
+        }
+    }
+
+    /// The firmware's Capture page (2026-11-11, `screen.rs`): a hold
+    /// page with no hold, both states, in every theme.
+    #[test]
+    fn the_capture_page_fits_in_every_theme() {
+        let footer = [Part::Text("For the next plug-in")];
+        for theme in each_theme() {
+            for (line, progress) in [("Start: arm", None), ("Armed", Some(100))] {
+                let mut fb = FrameBuffer::new();
+                let who = std::format!("{} {} {line}", theme.id, theme.inverted_bar);
+                let t = Title::new(Some(&crate::icons::PAD_BAR), "Capture", false);
+                assert!(draw_hold_page(&mut fb, &theme, t, line, progress, &footer).unwrap(), "{who}");
+                assert_footer(&fb, footer_height(&theme, &footer), &who);
             }
         }
     }

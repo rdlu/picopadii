@@ -39,7 +39,7 @@ fn submenu() -> (Layer, Config) {
 fn reset_page() -> (Layer, Config) {
     let (mut l, mut cfg) = submenu();
     assert_eq!(l.press(keys::UP, &mut cfg, &ctx()), Outcome::default());
-    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 3 });
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 4 });
     assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
     assert_eq!(l.menu.page, MenuPage::FactoryReset { hold: Hold::Idle });
     (l, cfg)
@@ -50,8 +50,8 @@ fn reset() -> Outcome {
 }
 
 /// The list ends with Maintenance, with or without the layers'
-/// entries; Stats, Credits, BOOTSEL and Factory reset are only in its
-/// submenu, in that order (owner, 2026-11-10). The reset's hold is
+/// entries; Stats, Credits, Capture (2026-11-11), BOOTSEL and Factory
+/// reset are only in its submenu, in that order (owner, 2026-11-10). The reset's hold is
 /// longer than BOOTSEL's.
 #[test]
 fn the_entries_are_in_the_submenu() {
@@ -62,8 +62,8 @@ fn the_entries_are_in_the_submenu() {
             assert!(!list.contains(&e), "{} {e:?}", model.id);
         }
     }
-    assert_eq!(MAINTENANCE, [Entry::Stats, Entry::Credits, Entry::Bootsel, Entry::FactoryReset]);
-    assert_eq!(MAINTENANCE.map(Entry::label), ["Stats", "Credits", "BOOTSEL", "Factory reset"]);
+    assert_eq!(MAINTENANCE, [Entry::Stats, Entry::Credits, Entry::Capture, Entry::Bootsel, Entry::FactoryReset]);
+    assert_eq!(MAINTENANCE.map(Entry::label), ["Stats", "Credits", "Capture", "BOOTSEL", "Factory reset"]);
     assert_eq!(Entry::Maintenance.label(), "Maintenance");
     assert_eq!(Entry::FactoryReset.label(), "Factory reset");
     assert_eq!(FACTORY_RESET_HOLD_MS, 5000);
@@ -72,7 +72,7 @@ fn the_entries_are_in_the_submenu() {
 }
 
 /// The submenu opens with Start, A or Right, on Stats (2026-11-10).
-/// Up/Down move around its four lines, L2/R2 go to the ends; Start, A
+/// Up/Down move around its five lines, L2/R2 go to the ends; Start, A
 /// or Right opens the line's page. Nothing changes the config.
 #[test]
 fn the_submenu_opens_and_moves() {
@@ -86,13 +86,14 @@ fn the_submenu_opens_and_moves() {
     }
     let (mut l, mut cfg) = submenu();
     let mut at = vec![];
-    let moves = [keys::DOWN, keys::DOWN, keys::DOWN, keys::DOWN, keys::UP, keys::UP2, keys::R2, keys::R2, keys::L2];
+    let moves =
+        [keys::DOWN, keys::DOWN, keys::DOWN, keys::DOWN, keys::DOWN, keys::UP, keys::UP2, keys::R2, keys::R2, keys::L2];
     for k in moves {
         assert_eq!(l.press(k, &mut cfg, &ctx()), Outcome::default(), "{k:?}");
         let MenuPage::Maintenance { at: a } = l.menu.page else { panic!("{:?}", l.menu.page) };
         at.push(a);
     }
-    assert_eq!(at, [1, 2, 3, 0, 3, 2, 3, 3, 0]);
+    assert_eq!(at, [1, 2, 3, 4, 0, 4, 3, 4, 4, 0]);
     // L1/R1, Left, Save: nothing.
     for k in [keys::L1, keys::R1, keys::LEFT, SAVE] {
         assert_eq!(l.press(k, &mut cfg, &ctx()), Outcome::default(), "{k:?}");
@@ -101,9 +102,10 @@ fn the_submenu_opens_and_moves() {
     for (open, downs, page) in [
         (OK, 0, MenuPage::Stats { top: 0 }),
         (keys::B1, 1, MenuPage::Credits { top: 0 }),
-        (keys::RIGHT, 2, MenuPage::Bootsel { hold: Hold::Idle }),
-        (OK, 3, MenuPage::FactoryReset { hold: Hold::Idle }),
-        (keys::B1, 3, MenuPage::FactoryReset { hold: Hold::Idle }),
+        (keys::RIGHT, 2, MenuPage::Capture),
+        (keys::RIGHT, 3, MenuPage::Bootsel { hold: Hold::Idle }),
+        (OK, 4, MenuPage::FactoryReset { hold: Hold::Idle }),
+        (keys::B1, 4, MenuPage::FactoryReset { hold: Hold::Idle }),
     ] {
         let (mut l, mut cfg) = submenu();
         for _ in 0..downs {
@@ -123,13 +125,14 @@ fn back_walks_out_level_by_level() {
     for back in [BACK, keys::B2, keys::L3, keys::R3, keys::L3B] {
         let (mut l, mut cfg) = reset_page();
         assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
-        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 3 }, "{back:?}");
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 4 }, "{back:?}");
         assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
         assert_eq!((l.menu.page, l.menu.entry(&MODEL)), (MenuPage::List, Entry::Maintenance), "{back:?}");
         assert!(l.press(back, &mut cfg, &ctx()).close, "{back:?}");
         assert!(!l.is_open());
-        // From Stats, Credits and BOOTSEL: the submenu on its line.
-        for line in 0..3 {
+        // From Stats, Credits, Capture and BOOTSEL: the submenu on its
+        // line.
+        for line in 0..4 {
             let (mut l, mut cfg) = submenu();
             for _ in 0..line {
                 l.press(keys::DOWN, &mut cfg, &ctx());
@@ -217,7 +220,7 @@ fn back_and_home_end_the_hold() {
         assert!(l.holding());
         assert_eq!(l.press(back, &mut cfg, &ctx()), Outcome::default());
         assert!(!l.holding());
-        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 3 });
+        assert_eq!(l.menu.page, MenuPage::Maintenance { at: 4 });
         assert_eq!(l.menu_tick(FACTORY_RESET_HOLD_MS * 2, true), Outcome::default());
         assert!(!cfg.unsaved());
     }
@@ -306,4 +309,27 @@ fn the_banners() {
     assert_eq!((title, value.as_str()), ("Factory reset", "erasing"));
     let (title, value) = Message::FactoryReset { failed: true }.text();
     assert_eq!((title, value.as_str()), ("Factory reset", "failed"));
+}
+
+/// The Capture page (2026-11-11): Start asks for the arm marker, each
+/// time; the page stays. A and the other keys do nothing; back goes to
+/// the submenu on its line. The config does not change.
+#[test]
+fn start_on_the_capture_page_arms_the_next_plug_in() {
+    let (mut l, mut cfg) = submenu();
+    l.press(keys::DOWN, &mut cfg, &ctx());
+    l.press(keys::DOWN, &mut cfg, &ctx());
+    assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Capture);
+    for k in [keys::B1, keys::LEFT, keys::RIGHT, keys::UP, keys::DOWN, SAVE, keys::L1, keys::R1] {
+        assert_eq!(l.press(k, &mut cfg, &ctx()), Outcome::default(), "{k:?}");
+        assert_eq!(l.menu.page, MenuPage::Capture, "{k:?}");
+    }
+    for _ in 0..2 {
+        assert_eq!(l.press(OK, &mut cfg, &ctx()), Outcome { arm_capture: true, ..Outcome::default() });
+        assert_eq!(l.menu.page, MenuPage::Capture);
+    }
+    assert_eq!(l.press(BACK, &mut cfg, &ctx()), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 2 });
+    assert!(!cfg.unsaved());
 }

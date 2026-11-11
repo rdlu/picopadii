@@ -137,22 +137,42 @@ pub fn boot_mode(held: PinSample) -> Mode {
     chosen.unwrap_or(DEFAULT_MODE)
 }
 
-/// The capture key (2026-11-11, `capture/mod.rs`): held at plug-in with
-/// the Switch Pro's boot key (B1), it arms a capture of what the host
-/// does to the device side. L3: not a factory boot key, in no combo
+/// The capture key (2026-11-11, `capture/mod.rs`): held at plug-in, it
+/// arms a capture of what the host does to the device side, in the mode
+/// of that boot. With a boot key it is that key's mode (B1 + L3 the
+/// Switch Pro, B2 + L3 XInput, …); alone, the mode at plug-in. L3 (the
+/// key above X, B3; not L3b): not a factory boot key, in no combo
 /// (BOOTSEL, the test builds'), a common key of every model, and on the
-/// S16 next to B1's column, so one hand holds both.
+/// S16 next to the boot keys' columns, so one hand holds both.
 pub const CAPTURE_KEY: KeyId = keys::L3;
 pub const CAPTURE_AT_BOOT: u64 = board::BOARD.mask(&[CAPTURE_KEY]);
 
-/// A capture for this boot: the capture key held at plug-in, the boot's
-/// mode is the Switch Pro, and the boot is a plug-in (not a restart, not
-/// after a crash: the keys there are not boot keys).
-pub const fn capture_armed(held: PinSample, mode: Mode, after_reset: bool) -> bool {
-    !after_reset
-        && matches!(mode, Mode::SwitchPro)
-        && CAPTURE_AT_BOOT != 0
-        && held.0 & CAPTURE_AT_BOOT == CAPTURE_AT_BOOT
+/// What arms a capture for this boot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CaptureArm {
+    /// No capture.
+    Off,
+    /// The capture key held at plug-in.
+    Key,
+    /// The arm marker on the flash (`ArmCapture`, the menu): the arming
+    /// erases it.
+    Marker,
+}
+
+/// A capture for this boot: the capture key held at plug-in or the arm
+/// marker on the flash (`marker`). Never in learn mode, and only at a
+/// plug-in: not after a restart or a crash (the keys there are not boot
+/// keys, and the marker waits for the next plug-in).
+pub const fn capture_armed(held: PinSample, mode: Mode, after_reset: bool, marker: bool) -> CaptureArm {
+    if after_reset || matches!(mode, Mode::Learn) {
+        CaptureArm::Off
+    } else if CAPTURE_AT_BOOT != 0 && held.0 & CAPTURE_AT_BOOT == CAPTURE_AT_BOOT {
+        CaptureArm::Key
+    } else if marker {
+        CaptureArm::Marker
+    } else {
+        CaptureArm::Off
+    }
 }
 
 /// `panic-test` builds: held for [`PANIC_TEST_HOLD_MS`], panics, to try

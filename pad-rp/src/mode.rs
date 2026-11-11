@@ -13,6 +13,11 @@ use pad_core::{Frame, PinSample};
 use pad_identity::{
     Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput, xinput_plus,
 };
+use pad_proto::capture::Stream;
+
+/// The endpoint of the input reports: IN 1 in every identity (a host
+/// test checks it; `usb::REPORT_IN`).
+pub const REPORT_EP: u8 = 0x81;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -167,6 +172,23 @@ impl Mode {
             Mode::SwitchPro => put(switch_pro_full(f), out),
             Mode::Switch2Pro => put(switch2_pro_report(f), out),
             Mode::Ps3 => put(ps3::encode(f), out),
+        }
+    }
+
+    /// The stream reports of the identity (the capture log, 2026-11-11):
+    /// the input report that it sends at each poll, on the report
+    /// endpoint (IN 1). The log keeps the first few after each bus reset
+    /// and counts the rest. The other IN packets stay in full: the Switch
+    /// Pro's `0x21` and `0x81` replies, XInput's LED report (`0x01`), the
+    /// Switch 2 Pro's command replies (bulk IN 2), the channel's vendor IN.
+    pub const fn streams(self) -> &'static [Stream] {
+        match self {
+            Mode::XInput | Mode::XInputPlus => &[Stream { ep: REPORT_EP, id: Some(xinput::INPUT_REPORT) }],
+            // No report ID: every report on the endpoint.
+            Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn => &[Stream { ep: REPORT_EP, id: None }],
+            Mode::SwitchPro => &[Stream { ep: REPORT_EP, id: Some(switch_pro::input::FULL) }],
+            Mode::Switch2Pro => &[Stream { ep: REPORT_EP, id: Some(switch2_pro::INPUT_REPORT) }],
+            Mode::Ps3 => &[Stream { ep: REPORT_EP, id: Some(ps3::REPORT_ID) }],
         }
     }
 

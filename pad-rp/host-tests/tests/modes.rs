@@ -110,6 +110,33 @@ fn the_reports_go_out_on_in_1() {
     }
 }
 
+/// The capture log's stream reports (2026-11-11): each mode's are on its
+/// report endpoint, and the report it sends at each poll is one of them.
+/// The Switch Pro's replies (`0x21`, `0x81`) and XInput's LED report
+/// (`0x01`) are not: they stay in full.
+#[test]
+fn each_mode_names_its_stream_reports() {
+    for mode in Mode::ALL {
+        let streams = mode.streams();
+        assert_eq!(streams.len(), 1, "{mode:?}");
+        let first = mode.descriptors().interfaces[0].endpoints.iter().find(|e| e.is_in()).unwrap();
+        assert_eq!(streams[0].ep, first.address, "{mode:?}");
+        assert_eq!(streams[0].ep, pad_rp_host_tests::mode::REPORT_EP);
+        let mut out = [0; MAX_REPORT];
+        let n = mode.encode(&Frame::default(), PinSample(0), &mut out);
+        assert!(streams[0].matches(first.address, &out[..n]), "{mode:?}");
+    }
+    let pro = Mode::SwitchPro.streams()[0];
+    assert!(pro.matches(0x81, &[0x30, 0x01]));
+    assert!(!pro.matches(0x81, &[0x21, 0x01]));
+    assert!(!pro.matches(0x81, &[0x81, 0x02]));
+    let x = Mode::XInput.streams()[0];
+    assert!(!x.matches(0x81, &[0x01, 0x03, 0x06]));
+    assert_eq!(Mode::Switch2Pro.streams()[0].id, Some(0x09));
+    assert_eq!(Mode::Ps3.streams()[0].id, Some(0x01));
+    assert_eq!(Mode::Hid.streams()[0].id, None);
+}
+
 /// The mode's encoder is its identity's, and the report fits MAX_REPORT.
 #[test]
 fn each_mode_encodes_with_its_identity() {

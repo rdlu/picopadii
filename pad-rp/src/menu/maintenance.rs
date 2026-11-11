@@ -5,8 +5,9 @@
 //! The list's last entry, Maintenance, opens a submenu of the rare
 //! entries ([`MAINTENANCE`]): the two read-only pages Stats and Credits
 //! (owner, 2026-11-10: "can we move this about to the maintenance
-//! submenu and split into the stats and the credits?"), then the
-//! entries that restart or erase the pad, BOOTSEL and Factory reset. The
+//! submenu and split into the stats and the credits?"), Capture (the
+//! arm marker for the next plug-in, 2026-11-11), then the entries that
+//! restart or erase the pad, BOOTSEL and Factory reset. The
 //! submenu opens on Stats, so the factory reset is never one key press
 //! from the list. Up on Stats goes around to Factory reset: its 5 s hold
 //! still protects it.
@@ -19,6 +20,10 @@
 //!   - Stats, Credits (`pad_screen::menu::about`): Up/Down scroll a row
 //!     (with the auto-repeat), L2/R2 [`super::VISIBLE`] rows; both stop
 //!     at the ends ([`Ctx::about_last`]). No key changes a setting.
+//!   - Capture: Start arms a capture of the next plug-in (the arm
+//!     marker on the flash, `capture::run_arm`). The page shows whether
+//!     the marker is there. No hold: the marker changes no setting, and
+//!     `padctl capture clear` removes it.
 //!   - BOOTSEL, Factory reset: each keeps its own hold of Start
 //!     ([`super::BOOTSEL_HOLD_MS`], [`super::FACTORY_RESET_HOLD_MS`]).
 //! - L1/R1 (the group keys) do nothing here, and the list's groups skip
@@ -68,8 +73,10 @@ pub fn hold_progress(hold: Hold, hold_ms: u64, now_ms: u64) -> Option<u8> {
 
 /// The entries of the Maintenance submenu, in order (owner,
 /// 2026-11-10): Stats first, so that the submenu opens on it, then
-/// Credits, BOOTSEL, and the factory reset last.
-pub const MAINTENANCE: [Entry; 4] = [Entry::Stats, Entry::Credits, Entry::Bootsel, Entry::FactoryReset];
+/// Credits, Capture (2026-11-11), BOOTSEL, and the factory reset last.
+/// Five lines: [`super::VISIBLE`], no scroll.
+pub const MAINTENANCE: [Entry; 5] = [Entry::Stats, Entry::Credits, Entry::Capture, Entry::Bootsel, Entry::FactoryReset];
+const _: () = assert!(MAINTENANCE.len() <= VISIBLE as usize);
 
 impl MenuPage {
     /// A page of the Maintenance submenu: the submenu itself and its
@@ -79,6 +86,7 @@ impl MenuPage {
             MenuPage::Maintenance { .. }
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. }
+            | MenuPage::Capture
             | MenuPage::Bootsel { .. }
             | MenuPage::FactoryReset { .. } => true,
             MenuPage::List
@@ -106,6 +114,7 @@ impl MenuPage {
             MenuPage::Bootsel { hold } => Some((hold, BOOTSEL_HOLD_MS)),
             MenuPage::FactoryReset { hold } => Some((hold, FACTORY_RESET_HOLD_MS)),
             MenuPage::Maintenance { .. }
+            | MenuPage::Capture
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. }
             | MenuPage::List
@@ -132,6 +141,7 @@ impl MenuPage {
             MenuPage::Bootsel { .. } => MenuPage::Bootsel { hold },
             MenuPage::FactoryReset { .. } => MenuPage::FactoryReset { hold },
             MenuPage::Maintenance { .. }
+            | MenuPage::Capture
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. }
             | MenuPage::List
@@ -175,6 +185,7 @@ fn line_of(page: MenuPage) -> u8 {
         MenuPage::Credits { .. } => Entry::Credits,
         MenuPage::FactoryReset { .. } => Entry::FactoryReset,
         MenuPage::Bootsel { .. } => Entry::Bootsel,
+        MenuPage::Capture => Entry::Capture,
         MenuPage::Maintenance { .. }
         | MenuPage::List
         | MenuPage::Profiles { .. }
@@ -215,6 +226,14 @@ impl Layer {
                     if let Opens::Page(page) = opens(entry, cfg, ctx) {
                         m.page = page;
                     }
+                }
+            }
+            MenuPage::Capture => {
+                if goes_back(key) {
+                    m.page = MenuPage::Maintenance { at: line_of(MenuPage::Capture) };
+                } else if key == OK {
+                    // Start (not A) arms, as on the hold pages.
+                    return Outcome { arm_capture: true, ..Outcome::default() };
                 }
             }
             page @ (MenuPage::Stats { .. } | MenuPage::Credits { .. }) if goes_back(key) => {

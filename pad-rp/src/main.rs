@@ -205,12 +205,16 @@ async fn main(spawner: Spawner) {
         ),
     };
     mode::set_active(mode);
-    // The capture proxy (2026-11-11, `capture/mod.rs`): B1 + L3 at
-    // plug-in. The erase runs before core 1 and the USB start.
-    let capturing = profile::capture_armed(held, mode, after_reset);
+    // The capture proxy (2026-11-11, `capture/mod.rs`): L3 at plug-in
+    // (with a boot key or alone), or the arm marker on the flash. The
+    // erase (the marker too) runs before core 1 and the USB start.
+    let marker = capture::marker_at_boot();
+    let arming = profile::capture_armed(held, mode, after_reset, marker);
+    let capturing = arming != profile::CaptureArm::Off;
     if capturing {
+        info!("capture: armed by {}", if arming == profile::CaptureArm::Key { "the key" } else { "the marker" });
         capture::erase_at_boot(store.flash()).await;
-        capture::arm();
+        capture::arm(mode);
     }
     switch_pro::init(storage::unique_id());
     let [r0, r1, r2, r3] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
@@ -317,7 +321,7 @@ async fn main(spawner: Spawner) {
         spawner.spawn(feedback_task(ep_out, mode).expect("each task is spawned once"));
     }
     // The keys held through a restart wait for release, as at a close of
-    // the layer; so do the capture's keys (B1 + L3), so that the host's
+    // the layer; so do the capture's keys (L3 and a boot key), so that the host's
     // first requests see no press.
     let held_back = if handoff.is_some() || capturing { held } else { PinSample(0) };
     spawner.spawn(

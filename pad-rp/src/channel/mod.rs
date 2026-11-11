@@ -160,8 +160,17 @@ pub trait Storage {
     fn capture(&mut self) -> &[u8] {
         &[]
     }
-    /// Erases the capture log.
+    /// Erases the capture log and the arm marker.
     async fn clear_capture(&mut self) -> Result<(), Code> {
+        Err(Code::NotSupported)
+    }
+    /// The arm marker is on the flash (2026-11-11): the next plug-in
+    /// records a capture.
+    fn capture_armed(&mut self) -> bool {
+        false
+    }
+    /// Writes the arm marker.
+    async fn arm_capture(&mut self) -> Result<(), Code> {
         Err(Code::NotSupported)
     }
 }
@@ -228,7 +237,8 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::HostControl(_)
         | Request::HostSwitch(_)
         | Request::GetCapture(_)
-        | Request::ClearCapture(_) => None,
+        | Request::ClearCapture(_)
+        | Request::ArmCapture(_) => None,
         Request::Apply(_) => Some(Pc::Applied),
         Request::Save(_) => Some(Pc::Saved),
         Request::Revert(_) => Some(Pc::Reverted),
@@ -545,11 +555,11 @@ impl Service {
             Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
             #[cfg(feature = "host-port")]
             Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
-            Ok(Reply2::Capture(total, offset, start, n)) => {
+            Ok(Reply2::Capture(total, offset, start, n, armed)) => {
                 // As a section's part: out of `out` first.
                 let mut part = [0u8; CHUNK_LEN];
                 part[..n].copy_from_slice(&out[start..start + n]);
-                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n] };
+                let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed };
                 h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
             }
             Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
@@ -725,6 +735,11 @@ impl Service {
                 storage.clear_capture().await.map_err(Error::with_text)?;
                 Ok(Reply2::Done(id, live()))
             }
+            // The arm marker (2026-11-11): the next plug-in records.
+            Request::ArmCapture(_) => {
+                storage.arm_capture().await.map_err(Error::with_text)?;
+                Ok(Reply2::Done(id, live()))
+            }
         }
     }
 
@@ -770,7 +785,7 @@ fn get_capture<S: Storage>(storage: &mut S, offset: u32, out: &mut [u8]) -> Resu
     out.get_mut(AT..AT + n).ok_or_else(|| Error::with_text(Code::TooLarge))?.copy_from_slice(&log[off..off + n]);
     // The log is at most the capture's flash area (32 KB).
     let total = u32::try_from(log.len()).unwrap_or(u32::MAX);
-    Ok(Reply2::Capture(total, offset, AT, n))
+    Ok(Reply2::Capture(total, offset, AT, n, storage.capture_armed()))
 }
 
 /// What `run` answers, before it is a frame.
@@ -780,9 +795,9 @@ enum Reply2 {
     /// A `SectionData`: the section, the offset, the total, the CRC, and
     /// where the part is in `out` and its length.
     Section(SectionRef, u16, u16, u32, usize, usize),
-    /// A `CaptureData` (2026-11-11): the total, the offset, and where the
-    /// part is in `out` and its length.
-    Capture(u32, u32, usize, usize),
+    /// A `CaptureData` (2026-11-11): the total, the offset, where the
+    /// part is in `out` and its length, and the arm marker.
+    Capture(u32, u32, usize, usize, bool),
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
     Secret(pad_proto::SecretStatusReply),

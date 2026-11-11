@@ -736,8 +736,8 @@ fn a_preset_setting_is_kept() {
 fn bootsel_is_a_hold_of_start() {
     let (mut l, mut cfg) = menu();
     // Up: Maintenance (the last entry); its submenu opens on Stats
-    // (2026-11-10), BOOTSEL is two lines down.
-    presses(&mut l, &mut cfg, &[keys::UP, OK, keys::DOWN, keys::DOWN, OK]);
+    // (2026-11-10), BOOTSEL is three lines down (after Capture, 2026-11-11).
+    presses(&mut l, &mut cfg, &[keys::UP, OK, keys::DOWN, keys::DOWN, keys::DOWN, OK]);
     assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });
     assert!(!l.holding());
     assert_eq!(l.menu_tick(0, true), Outcome::default());
@@ -765,8 +765,8 @@ fn bootsel_is_a_hold_of_start() {
     assert!(!cfg.unsaved());
     // Back goes back to the submenu (also while held), Home exits.
     let (mut l, mut cfg) = menu();
-    presses(&mut l, &mut cfg, &[keys::UP, OK, keys::DOWN, keys::DOWN, OK, OK, BACK]);
-    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 2 });
+    presses(&mut l, &mut cfg, &[keys::UP, OK, keys::DOWN, keys::DOWN, keys::DOWN, OK, OK, BACK]);
+    assert_eq!(l.menu.page, MenuPage::Maintenance { at: 3 });
     assert_eq!(l.menu_tick(10_000, true), Outcome::default());
     presses(&mut l, &mut cfg, &[OK]);
     assert_eq!(l.menu.page, MenuPage::Bootsel { hold: Hold::Idle });

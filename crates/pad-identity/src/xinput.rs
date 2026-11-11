@@ -18,6 +18,8 @@ use pad_core::{Buttons, Dpad, Frame};
 
 /// The input report length.
 pub const REPORT_LEN: usize = 20;
+/// The input report's type (its first byte); the LED report is `0x01`.
+pub const INPUT_REPORT: u8 = 0x00;
 
 /// The device descriptor fields of the capture.
 const DEVICE: Device = Device {
@@ -142,7 +144,7 @@ pub fn encode(f: &Frame) -> [u8; REPORT_LEN] {
     let [rx0, rx1] = axis(f.right.0).to_le_bytes();
     let [ry0, ry1] = axis_inverted(f.right.1).to_le_bytes();
 
-    [0x00, REPORT_LEN as u8, byte2, byte3, lt, rt, lx0, lx1, ly0, ly1, rx0, rx1, ry0, ry1, 0, 0, 0, 0, 0, 0]
+    [INPUT_REPORT, REPORT_LEN as u8, byte2, byte3, lt, rt, lx0, lx1, ly0, ly1, rx0, rx1, ry0, ry1, 0, 0, 0, 0, 0, 0]
 }
 
 /// `u16` (0 = left) to XInput `i16` (negative = left), centre exact.

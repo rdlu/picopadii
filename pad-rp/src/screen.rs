@@ -689,6 +689,8 @@ impl Main {
                 Entry::Save => (&SAVE, ""),
                 Entry::FactoryReset => (&WARN, ""),
                 Entry::Bootsel => (&CHIP, ""),
+                // The arm marker (2026-11-11): the next plug-in records.
+                Entry::Capture => (&PAD, if crate::capture::armed_next() { "Armed" } else { "" }),
                 Entry::Stats | Entry::Credits => (&INFO, ""),
                 Entry::Maintenance => (&WRENCH, ""),
             };
@@ -701,7 +703,7 @@ impl Main {
                 pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
             }
             // The submenu (owner, 2026-11-05; 2026-11-10: Stats and
-            // Credits first): four lines, no scroll.
+            // Credits first; 2026-11-11: Capture): five lines, no scroll.
             MenuPage::Maintenance { at } => {
                 let items = menu::MAINTENANCE.map(item);
                 let title = title(&WRENCH_BAR, "Maintenance");
@@ -894,6 +896,15 @@ impl Main {
                 let progress = menu::hold_progress(hold, menu::BOOTSEL_HOLD_MS, Instant::now().as_millis());
                 let back = [Part::Text("Back to leave")];
                 pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
+            }
+            // The capture's page (2026-11-11): the hold page's look with no
+            // hold, its bar full while the marker is on the flash. The
+            // texts are in pad-screen's test of every theme.
+            MenuPage::Capture => {
+                let (line, progress) =
+                    if crate::capture::armed_next() { ("Armed", Some(100)) } else { ("Start: arm", None) };
+                let footer = [Part::Text("For the next plug-in")];
+                pad_screen::draw_hold_page(fb, theme, title(&PAD_BAR, "Capture"), line, progress, &footer)
             }
             MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }

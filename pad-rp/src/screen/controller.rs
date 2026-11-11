@@ -119,6 +119,7 @@ pub(super) fn draw_page(
         | MenuPage::Maintenance { .. }
         | MenuPage::FactoryReset { .. }
         | MenuPage::Bootsel { .. }
+        | MenuPage::Capture
         | MenuPage::Stats { .. }
         | MenuPage::Credits { .. } => Ok(false),
     }

@@ -175,6 +175,12 @@ impl Storage for CoreZero {
     async fn clear_capture(&mut self) -> Result<(), Code> {
         storage::clear_capture().await.map_err(|_| Code::WriteFailed)
     }
+    fn capture_armed(&mut self) -> bool {
+        crate::capture::armed_next()
+    }
+    async fn arm_capture(&mut self) -> Result<(), Code> {
+        storage::arm_capture().await.map_err(|_| Code::WriteFailed)
+    }
     async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
         storage::load(key, out).await
     }

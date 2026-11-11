@@ -199,6 +199,8 @@ enum Op {
     CaptureWrite,
     /// Erases the capture log (the channel's `ClearCapture`).
     CaptureErase,
+    /// Writes the capture's arm marker (`ArmCapture`, the menu).
+    CaptureArm,
 }
 
 /// The one-request slot. Free when `pending` is false.
@@ -335,6 +337,11 @@ pub async fn clear_capture() -> Result<(), pad_store::Error> {
     awaited(Op::CaptureErase, 0, &[], &mut []).await.map(|_| ())
 }
 
+/// Writes the capture's arm marker and waits for the result.
+pub async fn arm_capture() -> Result<(), pad_store::Error> {
+    awaited(Op::CaptureArm, 0, &[], &mut []).await.map(|_| ())
+}
+
 /// The slot in the request's key (not a storage key).
 fn image_key(slot: usize) -> Key {
     // `images` checks the slot against image_sector::SLOTS (16) first.
@@ -432,6 +439,7 @@ pub async fn run(mut store: Store<StepFlash>) {
             Op::ImageClear => image_result(images::run_clear(store.flash(), usize::from(key)).await),
             Op::CaptureWrite => image_result(capture::run_write(store.flash(), usize::from(key)).await),
             Op::CaptureErase => image_result(capture::run_erase(store.flash()).await),
+            Op::CaptureArm => image_result(capture::run_arm(store.flash()).await),
             Op::Save => {
                 let start = Instant::now();
                 let r = store.store(key, &bytes[..len]).await;

@@ -484,6 +484,9 @@ pub struct Outcome {
     /// Buzz the added controller (the menu's Controller Test page, owner
     /// 2026-11-08): the host task's `SwitchHost::buzz`, on core 1.
     pub buzz: bool,
+    /// Write the capture's arm marker (the menu's Capture page,
+    /// 2026-11-11): the next plug-in records a capture.
+    pub arm_capture: bool,
 }
 
 /// What the layer needs besides the config.

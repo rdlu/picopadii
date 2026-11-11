@@ -90,6 +90,7 @@ impl MenuPage {
             | MenuPage::Maintenance { .. }
             | MenuPage::FactoryReset { .. }
             | MenuPage::Bootsel { .. }
+            | MenuPage::Capture
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. } => false,
         }
@@ -160,6 +161,7 @@ impl Layer {
             | MenuPage::Maintenance { .. }
             | MenuPage::FactoryReset { .. }
             | MenuPage::Bootsel { .. }
+            | MenuPage::Capture
             | MenuPage::Stats { .. }
             | MenuPage::Credits { .. } => {}
         }

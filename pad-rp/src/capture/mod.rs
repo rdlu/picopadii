@@ -1,13 +1,16 @@
 //! The capture proxy, stage 1 (2026-11-11; docs/m6-plan.md, "The capture
 //! proxy"): the pad records what a USB host does to its device side, so
 //! the owner can plug it into a Switch, then into the PC, and read the
-//! log (`padctl capture get`).
+//! log (`padctl capture get`). In every device mode since the second
+//! step (2026-11-11, configuration §7.2.3).
 //!
-//! **Arming.** B1 + L3 held at plug-in ([`crate::profile::capture_armed`]):
-//! the Switch Pro mode and a capture for this boot. `main` erases the
-//! capture log's flash before the USB starts ([`erase_at_boot`]), so a
-//! new capture overwrites the last one and the save later needs no
-//! erase. Then [`arm`].
+//! **Arming** ([`crate::profile::capture_armed`]), at a plug-in only and
+//! never in learn mode: L3 (the key above X) held, with a boot key or
+//! alone; or the arm marker on the flash ([`run_arm`]: `ArmCapture`, the
+//! menu's Maintenance → Capture). `main` erases the capture log's flash
+//! before the USB starts ([`erase_at_boot`]), so a new capture overwrites
+//! the last one, the marker goes, and the save later needs no erase. Then
+//! [`arm`] gives the recorder the mode's stream reports.
 //!
 //! **Recording** (core 0, in the USB path): [`driver`] wraps the
 //! embassy-rp USB driver. Each SETUP packet, each EP0 data stage, each
@@ -27,6 +30,10 @@
 //!
 //! **Reading** ([`saved`]): the channel's `GetCapture` reads the log from
 //! the memory-mapped flash; `ClearCapture` erases it ([`run_erase`]).
+//!
+//! **The arm marker** ([`MARKER_AT`]): the last flash page of the area.
+//! The log never reaches it, so the marker and the last log stay side by
+//! side until the next plug-in.
 
 pub mod driver;
 
@@ -38,7 +45,7 @@ use defmt::{info, warn};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Instant, Timer};
 use embedded_storage_async::nor_flash::NorFlash;
-use pad_proto::capture::{self as log, Event, HEADER_LEN, Recorder, Stop};
+use pad_proto::capture::{self as log, Event, HEADER_LEN, MARKER_PAGE_LEN, Recorder, Stop};
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU64};
 
 /// The RAM log and its flash area: 32 KB. The enumeration and the Switch
@@ -57,6 +64,10 @@ pub const STOP_UNCONFIGURED_MS: u64 = 60_000;
 /// The flash page: one program step.
 const PAGE: usize = 256;
 const XIP_BASE: u32 = 0x1000_0000;
+const _: () = assert!(PAGE == MARKER_PAGE_LEN);
+
+/// The RAM log: the area less the marker's page (32 512 bytes).
+const RAM_LEN: usize = LOG_LEN - MARKER_PAGE_LEN;
 
 /// The capture log's flash, as offsets from the flash start: the
 /// [`LOG_LEN`] bytes right below the image region.
@@ -74,12 +85,15 @@ const _: () = assert!(
 );
 #[cfg(not(feature = "rp235x"))]
 const _: () = assert!(REGION.start == 0x1D_8000);
+
+/// The arm marker's page, the area's last.
+pub const MARKER_AT: u32 = REGION.end - PAGE as u32;
 const _: () = assert!(REGION.start.is_multiple_of(pad_store::SECTOR) && LOG_LEN.is_multiple_of(PAGE));
 
 /// The RAM log. Core 0 writes it in the USB path; core 1 reads its
 /// counts for the OLED and seals it; core 0's storage task programs it.
 /// Each lock is short: one entry, or one page's copy.
-static LOG: Mutex<CriticalSectionRawMutex, RefCell<Recorder<LOG_LEN>>> = Mutex::new(RefCell::new(Recorder::new()));
+static LOG: Mutex<CriticalSectionRawMutex, RefCell<Recorder<RAM_LEN>>> = Mutex::new(RefCell::new(Recorder::new()));
 
 /// What the capture does now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
@@ -99,8 +113,33 @@ static STATE: AtomicU8 = AtomicU8::new(State::Off as u8);
 /// When the host first configured the pad: ms since the boot, plus 1.
 /// 0: not yet.
 static CONFIGURED_AT: AtomicU64 = AtomicU64::new(0);
-/// The capture area is erased (at the arming, or by a clear).
+/// The capture area is erased (at the arming, or by a clear). The
+/// marker's page may hold the marker.
 static ERASED: AtomicBool = AtomicBool::new(false);
+/// The arm marker is on the flash: the next plug-in records.
+static ARMED_NEXT: AtomicBool = AtomicBool::new(false);
+
+/// The arm marker is on the flash (the channel's `CaptureData.armed`,
+/// the menu, the OLED).
+pub fn armed_next() -> bool {
+    ARMED_NEXT.load(Ordering::Relaxed)
+}
+
+/// The marker page's bytes, from the memory-mapped flash.
+fn marker_page() -> &'static [u8] {
+    // SAFETY: the address is the last page of the CAPTURE region of the
+    // memory layout (the checks above), which the XIP maps read-only for
+    // the whole run. Nothing links there.
+    unsafe { core::slice::from_raw_parts((XIP_BASE + MARKER_AT) as *const u8, PAGE) }
+}
+
+/// Core 0, at boot before the USB and core 1 start: the arm marker is on
+/// the flash. Notes it for [`armed_next`]; the arming erases it.
+pub fn marker_at_boot() -> bool {
+    let on = log::is_arm_marker(marker_page());
+    ARMED_NEXT.store(on, Ordering::Relaxed);
+    on
+}
 
 pub fn state() -> State {
     match STATE.load(Ordering::Relaxed) {
@@ -128,9 +167,17 @@ fn now_us() -> u32 {
     Instant::now().as_micros() as u32
 }
 
-/// Starts the recording (core 0, before the USB starts).
-pub fn arm() {
-    info!("capture: armed");
+/// Starts the recording (core 0, before the USB starts), with `mode`'s
+/// stream reports. The log of the `xsm3` build has its flag: it can hold
+/// the console's XSM3 challenges.
+pub fn arm(mode: crate::mode::Mode) {
+    info!("capture: armed in {}", mode.name());
+    let flags = if cfg!(feature = "xsm3") { log::FLAG_XSM3 } else { 0 };
+    LOG.lock(|l| {
+        let mut l = l.borrow_mut();
+        l.set_streams(mode.streams());
+        l.set_flags(flags);
+    });
     set_state(State::Recording);
 }
 
@@ -247,14 +294,23 @@ pub async fn run() {
     }
 }
 
+/// The OLED's mark when the next plug-in records.
+pub const NEXT_MARK: &str = "REC next";
+
 /// The OLED's mark while a capture runs, in place of the profile name:
 /// `REC 123` (recording, entries), `REC full 123`, `REC save 123`,
-/// `REC saved 123`, `REC fail`. `None`: no capture in this boot.
+/// `REC saved 123`, `REC fail`. With no capture in this boot and the arm
+/// marker on the flash: `REC next` (the next plug-in records). `None`:
+/// neither.
 pub fn line() -> Option<heapless::String<24>> {
     use core::fmt::Write;
     let state = state();
     if state == State::Off {
-        return None;
+        let mut s = heapless::String::new();
+        return armed_next().then(|| {
+            let _ = s.push_str(NEXT_MARK);
+            s
+        });
     }
     let (entries, full) = LOG.lock(|l| {
         let l = l.borrow();
@@ -283,7 +339,7 @@ pub async fn run_write(flash: &mut StepFlash, used: usize) -> Result<(), embassy
         run_erase(flash).await?;
     }
     ERASED.store(false, Ordering::Relaxed);
-    let used = used.min(LOG_LEN);
+    let used = used.min(RAM_LEN);
     let mut page = [0u8; PAGE];
     for p in (1..used.div_ceil(PAGE)).chain(core::iter::once(0)) {
         let at = p * PAGE;
@@ -295,11 +351,31 @@ pub async fn run_write(flash: &mut StepFlash, used: usize) -> Result<(), embassy
     Ok(())
 }
 
-/// Core 0 (the storage task, or `main` at boot): erases the capture area.
+/// Core 0 (the storage task, or `main` at boot): erases the capture area,
+/// the arm marker too.
 pub async fn run_erase(flash: &mut StepFlash) -> Result<(), embassy_rp::flash::Error> {
     ERASED.store(false, Ordering::Relaxed);
+    ARMED_NEXT.store(false, Ordering::Relaxed);
     flash.erase(REGION.start, REGION.end).await?;
     ERASED.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Core 0 (the storage task): writes the arm marker to the area's last
+/// page. A page that is not erased (a log of the first firmware, which
+/// used the whole area) is erased first, with the whole area. A marker
+/// already there stays. The last log stays, and the capture of this boot
+/// too: its save never reaches the page.
+pub async fn run_arm(flash: &mut StepFlash) -> Result<(), embassy_rp::flash::Error> {
+    if log::is_arm_marker(marker_page()) {
+        ARMED_NEXT.store(true, Ordering::Relaxed);
+        return Ok(());
+    }
+    if marker_page().iter().any(|&b| b != 0xFF) {
+        run_erase(flash).await?;
+    }
+    flash.write(MARKER_AT, &log::ARM_MARKER).await?;
+    ARMED_NEXT.store(log::is_arm_marker(marker_page()), Ordering::Relaxed);
     Ok(())
 }
 

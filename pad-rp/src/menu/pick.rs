@@ -97,6 +97,7 @@ impl MenuPage {
             | MenuPage::Maintenance { .. }
             | MenuPage::FactoryReset { .. }
             | MenuPage::Bootsel { .. }
+            | MenuPage::Capture
             | MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
@@ -236,6 +237,7 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
         | MenuPage::Maintenance { .. }
         | MenuPage::FactoryReset { .. }
         | MenuPage::Bootsel { .. }
+        | MenuPage::Capture
         | MenuPage::Controller { .. }
         | MenuPage::ControllerMode { .. }
         | MenuPage::ControllerDevice
