@@ -622,7 +622,7 @@ has now. A 1 KB set needs about 3 KB of statics (now about 1.6 KB for
   the storage use (used, capacity, the largest set that fits), so
   gamepadii shows the same lines as the Stats page.
 - A request to select a set (RAM only), for gamepadii's "play as".
-- `Cap::MacroSets`.
+- `Cap::Sets`.
 - The config backup gets format 4: the sets as `[0x72, id]`.
 - The game slot (RAM, `GameMacros`) stays as it is, for tests from the
   PC with no flash write. A game slot profile with a `macro_sets` list
