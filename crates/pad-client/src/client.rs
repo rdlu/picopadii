@@ -29,7 +29,7 @@
 
 use crate::error::{ClientError, NotOurs, ProtocolError};
 use crate::transport::{Ep0, TransportError};
-use pad_proto::capture::{ClearCapture, GetCapture};
+use pad_proto::capture::{ArmCapture, ClearCapture, GetCapture};
 use pad_proto::envelope::id;
 use pad_proto::ep0::{Ep0Op, Setup};
 use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
@@ -763,6 +763,30 @@ impl<T: Ep0> Client<T> {
         }
         let f = self.call(info.token, seq, &Request::ClearCapture(ClearCapture {}))?;
         done_of(&f, id::CLEAR_CAPTURE)
+    }
+
+    /// `ArmCapture` (2026-11-11): the pad writes the arm marker, and the
+    /// next plug-in records a capture in the mode of that boot.
+    pub fn arm_capture(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<Done, ClientError> {
+        if !info.has(Cap::CaptureArm) {
+            return Err(ClientError::NoCap(Cap::CaptureArm));
+        }
+        let f = self.call(info.token, seq, &Request::ArmCapture(ArmCapture {}))?;
+        done_of(&f, id::ARM_CAPTURE)
+    }
+
+    /// The arm marker is on the pad's flash (2026-11-11): one
+    /// `GetCapture` of the log's start, its `armed`. A pad with no
+    /// `CaptureArm` capability: false.
+    pub fn capture_armed(&mut self, info: &PadInfo, seq: &mut Seq) -> Result<bool, ClientError> {
+        if !info.has(Cap::CaptureArm) {
+            return Ok(false);
+        }
+        let f = self.call(info.token, seq, &Request::GetCapture(GetCapture { offset: 0 }))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::GetCapture(d))) => Ok(d.armed),
+            other => Err(unexpected("GetCapture", &other)),
+        }
     }
 
     /// Submits `frame`; while the pad stalls it with `300 Busy`, again.

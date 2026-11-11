@@ -2,7 +2,8 @@
 //! side, in the order it came. A pad records it in RAM while a capture
 //! is armed, keeps it on its flash, and a host reads it with
 //! [`GetCapture`](crate::GetCapture). The first use: the requests of a
-//! Nintendo Switch to a Switch Pro Controller.
+//! Nintendo Switch to a Switch Pro Controller. Since the second step
+//! (2026-11-11) a capture runs in every device mode.
 //!
 //! [`Recorder`] writes the log (no allocator, a bounded copy for each
 //! entry); [`Capture`] reads it; [`Entry`] shows one entry as a text line
@@ -19,7 +20,8 @@
 //! | 0–3 | magic `"USBL"` |
 //! | 4 | version (1) |
 //! | 5 | why the recording stopped: a [`Stop`] code |
-//! | 6–7 | 0 |
+//! | 6 | the flags: bit 0 [`FLAG_XSM3`]; the other bits are 0 |
+//! | 7 | 0 |
 //! | 8–11 | the length of the entries, in bytes |
 //! | 12–15 | the entries |
 //! | 16–19 | the entries that did not fit: dropped |
@@ -43,14 +45,29 @@
 //! not zero: the zeros after it are not in the log, and the length says
 //! how many there were. An EP0 IN data stage has its length only.
 //!
-//! **The stream reports.** A Switch Pro Controller sends a `0x30` report
-//! at each poll. The log keeps the first [`STREAM_KEPT`] of them in full
+//! **The stream reports.** Each identity sends an input report at each
+//! poll, about 1000 a second: its *stream reports*. The device mode gives
+//! the recorder its [`Stream`]s (an endpoint, and a report ID or every
+//! report there). The log keeps the first [`STREAM_KEPT`] of them in full
 //! after each bus reset, then only counts them: before the next entry, a
-//! `skipped` event gives the count and the time of the first one.
+//! `skipped` event gives the count and the time of the first one. The
+//! other IN packets (the Switch Pro's `0x21` and `0x81` replies) are
+//! always in full.
+//!
+//! **The repeated OUT packets.** An OUT packet on an endpoint other than
+//! EP0 that is the same as the last one on that endpoint (its length and
+//! its bytes) is only counted: before the next entry, a `repeated` event
+//! gives the endpoint, the count and the time of the first one. The first
+//! packet of a run is in full. A bus reset starts again.
 //!
 //! **A full log** stops: an entry that does not fit is dropped and
 //! counted, and so is each one after it. The start of the log is the
 //! point (the order of the first requests).
+//!
+//! **The arm marker** ([`ARM_MARKER`], 2026-11-11): 16 bytes at the start
+//! of the last flash page of the capture area. A pad that finds it at a
+//! plug-in arms a capture for that boot; the arming erases the area and
+//! the marker with it. The log never reaches that page.
 
 use core::fmt;
 use minicbor::{Decode, Encode};
@@ -81,12 +98,25 @@ pub struct CaptureData<'a> {
     #[b(2)]
     #[cbor(with = "minicbor::bytes")]
     pub bytes: &'a [u8],
+    /// The arm marker is on the flash (2026-11-11, [`ArmCapture`]): the
+    /// next plug-in records a capture. Not there: false (an older pad).
+    #[n(3)]
+    #[cbor(default)]
+    pub armed: bool,
 }
 
-/// Erases the capture log on the pad's flash. The reply is a `Done`.
+/// Erases the capture log on the pad's flash, and the arm marker. The
+/// reply is a `Done`.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
 #[cbor(map)]
 pub struct ClearCapture {}
+
+/// Arms a capture for the next plug-in (2026-11-11): the pad writes the
+/// arm marker ([`ARM_MARKER`]) to the capture's flash area. The reply is
+/// a `Done`. The last log stays, unless it reaches the marker's page.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(map)]
+pub struct ArmCapture {}
 
 // --- the log -----------------------------------------------------------------
 
@@ -102,10 +132,83 @@ pub const HEAD_LEN: usize = 28;
 pub const ENTRY_HEAD: usize = 6;
 /// The longest packet in a log: a full-speed interrupt or EP0 packet.
 pub const MAX_PACKET: usize = 64;
-/// The report ID of the stream reports that the log counts.
-pub const STREAM_REPORT: u8 = 0x30;
 /// The stream reports in full after each bus reset.
 pub const STREAM_KEPT: u8 = 4;
+/// The most [`Stream`]s that a recorder takes.
+pub const MAX_STREAMS: usize = 2;
+/// The OUT endpoints whose last packet the recorder keeps, to count the
+/// repeated ones. An identity has at most two OUT endpoints besides EP0.
+pub const OUT_SLOTS: usize = 4;
+
+/// Header byte 6, bit 0: the firmware had the XSM3 responder (the `xsm3`
+/// build). The log can hold the console's XSM3 challenges: keep it
+/// private.
+pub const FLAG_XSM3: u8 = 0x01;
+
+/// The arm marker: at the start of the capture area's last flash page.
+pub const ARM_MARKER: [u8; 16] = *b"USBA\x01\0\0\0arm-next";
+/// The flash page of the arm marker, the last one of the area: the log
+/// ends before it.
+pub const MARKER_PAGE_LEN: usize = 256;
+
+/// `page` starts with the arm marker.
+pub fn is_arm_marker(page: &[u8]) -> bool {
+    page.get(..ARM_MARKER.len()) == Some(&ARM_MARKER[..])
+}
+
+/// The stream reports of an identity: the IN packets on `ep` that start
+/// with the report ID `id`, or every IN packet on `ep` (`id` `None`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stream {
+    pub ep: u8,
+    pub id: Option<u8>,
+}
+
+impl Stream {
+    /// `data` on `ep` is one of these stream reports. EP0 never is.
+    pub fn matches(&self, ep: u8, data: &[u8]) -> bool {
+        ep == self.ep && ep != EP0_IN && self.id.is_none_or(|id| data.first() == Some(&id))
+    }
+}
+
+/// A [`Stream`] in the recorder: all zeros when not used (`ep` 0), so a
+/// static recorder stays in `.bss`.
+#[derive(Clone, Copy)]
+struct StreamSlot {
+    ep: u8,
+    id: u8,
+    every: bool,
+}
+
+impl StreamSlot {
+    const NONE: Self = Self { ep: 0, id: 0, every: false };
+
+    fn matches(&self, ep: u8, data: &[u8]) -> bool {
+        self.ep != 0 && Stream { ep: self.ep, id: if self.every { None } else { Some(self.id) } }.matches(ep, data)
+    }
+}
+
+/// The last OUT packet on one endpoint, and the run of the same packet
+/// after it. All zeros when free (`ep` 0: EP0 is never here).
+#[derive(Clone, Copy)]
+struct OutSlot {
+    ep: u8,
+    len: u8,
+    data: [u8; MAX_PACKET],
+    /// The packets the same as `data` since the last entry: the count,
+    /// the first's time, the last's time.
+    count: u32,
+    first_us: u32,
+    last_us: u32,
+}
+
+impl OutSlot {
+    const FREE: Self = Self { ep: 0, len: 0, data: [0; MAX_PACKET], count: 0, first_us: 0, last_us: 0 };
+
+    fn same(&self, data: &[u8]) -> bool {
+        usize::from(self.len) == data.len() && self.data[..data.len()] == *data
+    }
+}
 
 /// The endpoint address of EP0's OUT data stage and of a SETUP packet.
 pub const EP0_OUT: u8 = 0x00;
@@ -187,6 +290,10 @@ pub enum Event {
     /// Stream reports that are not in the log: `count`, the first at
     /// `first_us`, the last at the entry's time.
     Skipped { count: u32, first_us: u32 },
+    /// OUT packets on `ep` that are not in the log: each the same as the
+    /// last one in the log on `ep`. `count`, the first at `first_us`, the
+    /// last at the entry's time.
+    Repeated { ep: u8, count: u32, first_us: u32 },
 }
 
 impl Event {
@@ -206,6 +313,7 @@ impl Event {
             Self::Stall => 11,
             Self::Abort => 12,
             Self::Skipped { .. } => 13,
+            Self::Repeated { .. } => 14,
         }
     }
 
@@ -225,11 +333,12 @@ impl Event {
             Self::Stall => "stall",
             Self::Abort => "abort",
             Self::Skipped { .. } => "skipped",
+            Self::Repeated { .. } => "repeated",
         }
     }
 
     /// The payload: the code and the arguments. Returns the length.
-    fn encode(self, out: &mut [u8; 9]) -> usize {
+    fn encode(self, out: &mut [u8; EVENT_LEN]) -> usize {
         out[0] = self.code();
         match self {
             Self::Address(a) => {
@@ -240,6 +349,12 @@ impl Event {
                 out[1..5].copy_from_slice(&count.to_le_bytes());
                 out[5..9].copy_from_slice(&first_us.to_le_bytes());
                 9
+            }
+            Self::Repeated { ep, count, first_us } => {
+                out[1] = ep;
+                out[2..6].copy_from_slice(&count.to_le_bytes());
+                out[6..10].copy_from_slice(&first_us.to_le_bytes());
+                10
             }
             Self::Attach
             | Self::Detach
@@ -274,10 +389,14 @@ impl Event {
             11 => Self::Stall,
             12 => Self::Abort,
             13 => Self::Skipped { count: u32_at(1)?, first_us: u32_at(5)? },
+            14 => Self::Repeated { ep: *p.get(1)?, count: u32_at(2)?, first_us: u32_at(6)? },
             _ => return None,
         })
     }
 }
+
+/// The longest event payload: `repeated`.
+const EVENT_LEN: usize = 10;
 
 /// The bytes of `data` up to its last byte that is not zero.
 fn trimmed(data: &[u8]) -> &[u8] {
@@ -302,6 +421,14 @@ pub struct Recorder<const N: usize> {
     run: Option<(u32, u32, u32)>,
     full: bool,
     stopped: bool,
+    /// The identity's stream reports ([`Self::set_streams`]).
+    streams: [StreamSlot; MAX_STREAMS],
+    /// The last OUT packet of each endpoint, and its run.
+    outs: [OutSlot; OUT_SLOTS],
+    /// The OUT packets counted, not in full.
+    repeated: u32,
+    /// Header byte 6 ([`FLAG_XSM3`]).
+    flags: u8,
 }
 
 impl<const N: usize> Default for Recorder<N> {
@@ -325,10 +452,29 @@ impl<const N: usize> Recorder<N> {
             run: None,
             full: false,
             stopped: false,
+            streams: [StreamSlot::NONE; MAX_STREAMS],
+            outs: [OutSlot::FREE; OUT_SLOTS],
+            repeated: 0,
+            flags: 0,
         }
     }
 
-    /// Empties the log. The buffer stays in place (no copy of it).
+    /// The identity's stream reports: at most [`MAX_STREAMS`] (the rest
+    /// do not count). None: every IN packet is in full.
+    pub fn set_streams(&mut self, streams: &[Stream]) {
+        self.streams = [StreamSlot::NONE; MAX_STREAMS];
+        for (slot, s) in self.streams.iter_mut().zip(streams) {
+            *slot = StreamSlot { ep: s.ep, id: s.id.unwrap_or(0), every: s.id.is_none() };
+        }
+    }
+
+    /// Header byte 6: [`FLAG_XSM3`].
+    pub fn set_flags(&mut self, flags: u8) {
+        self.flags = flags;
+    }
+
+    /// Empties the log. The buffer stays in place (no copy of it). The
+    /// streams and the flags stay.
     pub fn clear(&mut self) {
         self.len = 0;
         self.entries = 0;
@@ -338,6 +484,8 @@ impl<const N: usize> Recorder<N> {
         self.run = None;
         self.full = false;
         self.stopped = false;
+        self.outs = [OutSlot::FREE; OUT_SLOTS];
+        self.repeated = 0;
     }
 
     /// An entry did not fit: the log keeps only what came before it.
@@ -356,6 +504,11 @@ impl<const N: usize> Recorder<N> {
     /// The stream reports not in full.
     pub fn skipped(&self) -> u32 {
         self.skipped
+    }
+
+    /// The repeated OUT packets not in full.
+    pub fn repeated(&self) -> u32 {
+        self.repeated
     }
 
     /// The log's bytes: the header's room (or the header after
@@ -391,16 +544,29 @@ impl<const N: usize> Recorder<N> {
         self.entries += 1;
     }
 
-    /// The `skipped` event of the stream reports since the last entry.
+    fn put_event(&mut self, t_us: u32, e: Event) {
+        let mut p = [0u8; EVENT_LEN];
+        let n = e.encode(&mut p);
+        self.put(KIND_EVENT, t_us, [&p[..n], &[]]);
+    }
+
+    /// The `skipped` event of the stream reports since the last entry,
+    /// then a `repeated` event for each endpoint with a run.
     fn flush_run(&mut self) {
         if let Some((count, first_us, last_us)) = self.run.take() {
-            let mut p = [0u8; 9];
-            let n = Event::Skipped { count, first_us }.encode(&mut p);
-            self.put(KIND_EVENT, last_us, [&p[..n], &[]]);
+            self.put_event(last_us, Event::Skipped { count, first_us });
+        }
+        for i in 0..OUT_SLOTS {
+            let o = &mut self.outs[i];
+            if o.count > 0 {
+                let (e, t) = (Event::Repeated { ep: o.ep, count: o.count, first_us: o.first_us }, o.last_us);
+                o.count = 0;
+                self.put_event(t, e);
+            }
         }
     }
 
-    /// A new entry: the stream run first. `false`: no more entries.
+    /// A new entry: the runs first. `false`: no more entries.
     fn open(&mut self) -> bool {
         if self.stopped {
             return false;
@@ -415,8 +581,9 @@ impl<const N: usize> Recorder<N> {
         }
         if e == Event::Reset {
             self.kept = 0;
+            self.outs = [OutSlot::FREE; OUT_SLOTS];
         }
-        let mut p = [0u8; 9];
+        let mut p = [0u8; EVENT_LEN];
         let n = e.encode(&mut p);
         self.put(KIND_EVENT, t_us, [&p[..n], &[]]);
     }
@@ -428,21 +595,49 @@ impl<const N: usize> Recorder<N> {
     }
 
     /// A packet from the host on endpoint `ep` (EP0's data stage:
-    /// [`EP0_OUT`]). At most [`MAX_PACKET`] bytes are kept.
+    /// [`EP0_OUT`]). At most [`MAX_PACKET`] bytes are kept. A packet on
+    /// another endpoint that is the same as the last one there is only
+    /// counted.
     pub fn out(&mut self, t_us: u32, ep: u8, data: &[u8]) {
-        if self.open() {
-            self.packet(KIND_OUT, t_us, ep, data);
+        if self.stopped {
+            return;
         }
+        let data = &data[..data.len().min(MAX_PACKET)];
+        if ep != EP0_OUT
+            && let Some(o) = self.outs.iter_mut().find(|o| o.ep == ep && o.same(data))
+        {
+            if o.count == 0 {
+                o.first_us = t_us;
+            }
+            o.count = o.count.saturating_add(1);
+            o.last_us = t_us;
+            self.repeated = self.repeated.saturating_add(1);
+            return;
+        }
+        self.flush_run();
+        if ep != EP0_OUT {
+            // The endpoint's slot, or a free one. With none free the
+            // packets of that endpoint are all in full.
+            let at = self.outs.iter().position(|o| o.ep == ep).or_else(|| self.outs.iter().position(|o| o.ep == 0));
+            if let Some(o) = at.map(|i| &mut self.outs[i]) {
+                o.ep = ep;
+                // At most MAX_PACKET (64): it fits.
+                o.len = u8::try_from(data.len()).unwrap_or(u8::MAX);
+                o.data[..data.len()].copy_from_slice(data);
+            }
+        }
+        self.packet(KIND_OUT, t_us, ep, data);
     }
 
     /// A packet to the host on endpoint `ep`, as the pad armed it. A
-    /// stream report after the first [`STREAM_KEPT`] since the bus reset
-    /// is only counted. At most [`MAX_PACKET`] bytes are kept.
+    /// stream report ([`Self::set_streams`]) after the first
+    /// [`STREAM_KEPT`] since the bus reset is only counted. At most
+    /// [`MAX_PACKET`] bytes are kept.
     pub fn input(&mut self, t_us: u32, ep: u8, data: &[u8]) {
         if self.stopped {
             return;
         }
-        if ep != EP0_IN && data.first() == Some(&STREAM_REPORT) {
+        if self.streams.iter().any(|s| s.matches(ep, data)) {
             if self.kept >= STREAM_KEPT {
                 self.skipped = self.skipped.saturating_add(1);
                 self.run = Some(match self.run {
@@ -492,6 +687,7 @@ impl<const N: usize> Recorder<N> {
         h[0..4].copy_from_slice(&MAGIC);
         h[4] = VERSION;
         h[5] = stop.code();
+        h[6] = self.flags;
         // At most N: the RAM of a pad.
         let len = u32::try_from(self.len).unwrap_or(u32::MAX);
         h[8..12].copy_from_slice(&len.to_le_bytes());
@@ -563,6 +759,8 @@ pub struct Capture<'a> {
     pub dropped: u32,
     /// The stream reports not in full.
     pub skipped: u32,
+    /// Header byte 6: [`FLAG_XSM3`].
+    pub flags: u8,
     body: &'a [u8],
 }
 
@@ -594,6 +792,7 @@ impl<'a> Capture<'a> {
             entries: word(12),
             dropped: word(16),
             skipped: word(20),
+            flags: bytes[6],
             body,
         })
     }
@@ -609,6 +808,22 @@ impl<'a> Capture<'a> {
 
     pub fn iter(&self) -> Entries<'a> {
         Entries { rest: self.body }
+    }
+
+    /// A firmware with the XSM3 responder made the log ([`FLAG_XSM3`]).
+    pub fn is_xsm3(&self) -> bool {
+        self.flags & FLAG_XSM3 != 0
+    }
+
+    /// The repeated OUT packets not in full: the sum of the `repeated`
+    /// events, up to a broken entry.
+    pub fn repeated(&self) -> u32 {
+        self.iter()
+            .map_while(Result::ok)
+            .filter_map(
+                |e| if let EntryKind::Event(Event::Repeated { count, .. }) = e.kind { Some(count) } else { None },
+            )
+            .fold(0, u32::saturating_add)
     }
 }
 
@@ -720,6 +935,9 @@ impl fmt::Display for Entry<'_> {
                 match e {
                     Event::Address(a) => write!(f, " {a}"),
                     Event::Skipped { count, first_us } => write!(f, " count={count} first={first_us}"),
+                    Event::Repeated { ep, count, first_us } => {
+                        write!(f, " ep={ep:02x} count={count} first={first_us}")
+                    }
                     Event::Attach
                     | Event::Detach
                     | Event::Reset

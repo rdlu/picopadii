@@ -241,7 +241,10 @@ fn the_largest_messages_fit_a_frame() {
                 config_gen: u32::MAX,
             })),
         ),
-        ("CaptureData", len_rep(Reply::GetCapture(CaptureData { total: u32::MAX, offset: u32::MAX, bytes: &bytes }))),
+        (
+            "CaptureData",
+            len_rep(Reply::GetCapture(CaptureData { total: u32::MAX, offset: u32::MAX, bytes: &bytes, armed: true })),
+        ),
         ("GetCapture", len_req(Request::GetCapture(GetCapture { offset: u32::MAX }))),
         (
             "Done",

@@ -137,6 +137,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::HostSwitch(HostSwitch::default()),
         Request::GetCapture(GetCapture::default()),
         Request::ClearCapture(ClearCapture {}),
+        Request::ArmCapture(ArmCapture {}),
     ]
 }
 
@@ -521,7 +522,7 @@ fn full_relay() -> pad_proto::HostRelay {
 
 #[test]
 fn capture_data() {
-    let full = CaptureData { total: 0, offset: 0, bytes: &[] };
+    let full = CaptureData { total: 0, offset: 0, bytes: &[], armed: true };
     assert_eq!(index_names("## CaptureData"), fields(&full));
 }
 

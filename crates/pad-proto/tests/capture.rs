@@ -4,6 +4,10 @@
 
 use pad_proto::capture::*;
 
+/// The Switch Pro's stream reports: `0x30` on IN 1.
+const SWITCH_PRO: [Stream; 1] = [Stream { ep: 0x81, id: Some(0x30) }];
+const STREAM_REPORT: u8 = 0x30;
+
 /// The log of the format table, by hand: an attach at 10 000 µs, a
 /// GET_DESCRIPTOR of the device descriptor, its IN data stage (18 bytes,
 /// the length only), an OUT report `80 02` padded to 64 bytes, the
@@ -60,6 +64,7 @@ fn a_log_reads_as_the_format_table_says() {
 #[test]
 fn the_recorder_writes_the_same_bytes() {
     let mut r = Recorder::<256>::new();
+    r.set_streams(&SWITCH_PRO);
     r.event(10_000, Event::Attach);
     r.setup(20_000, &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00]);
     r.input_len(20_100, EP0_IN, 18);
@@ -92,6 +97,7 @@ fn the_recorder_writes_the_same_bytes() {
 #[test]
 fn a_bus_reset_keeps_four_stream_reports_again() {
     let mut r = Recorder::<4096>::new();
+    r.set_streams(&SWITCH_PRO);
     let stream = [STREAM_REPORT, 1, 2];
     for t in 0..10 {
         r.input(t, 0x81, &stream);
@@ -128,6 +134,7 @@ fn a_bus_reset_keeps_four_stream_reports_again() {
     assert_eq!(c.skipped, 12);
     // The stop writes the count that waits.
     let mut r = Recorder::<4096>::new();
+    r.set_streams(&SWITCH_PRO);
     for t in 0..6 {
         r.input(t, 0x81, &stream);
     }
@@ -196,8 +203,176 @@ fn the_codes_are_fixed() {
         Event::Stall,
         Event::Abort,
         Event::Skipped { count: 0, first_us: 0 },
+        Event::Repeated { ep: 0, count: 0, first_us: 0 },
     ];
     for (i, e) in events.iter().enumerate() {
         assert_eq!(usize::from(e.code()), i, "{e:?}");
     }
+}
+
+/// The lines of a finished log.
+fn lines<const N: usize>(r: &mut Recorder<N>) -> Vec<String> {
+    let bytes = r.finish(Stop::Time, 1_000_000).to_vec();
+    let c = Capture::parse(&bytes).unwrap();
+    c.iter().map(|e| e.unwrap().to_string()).collect()
+}
+
+/// A mode whose stream is every report on its endpoint (the HID
+/// gamepad): any first byte counts; another endpoint does not.
+#[test]
+fn a_stream_of_every_report_on_an_endpoint() {
+    let mut r = Recorder::<4096>::new();
+    r.set_streams(&[Stream { ep: 0x81, id: None }]);
+    for t in 0..6u32 {
+        r.input(t, 0x81, &[t as u8, 0x80, 0x80]);
+    }
+    // The channel's vendor IN endpoint is not a stream.
+    r.input(10, 0x82, &[0x01, 0x02]);
+    assert_eq!(
+        lines(&mut r),
+        [
+            "0 in 81 3 008080",
+            "1 in 81 3 018080",
+            "2 in 81 3 028080",
+            "3 in 81 3 038080",
+            "5 event - - skipped count=2 first=4",
+            "10 in 82 2 0102",
+        ]
+    );
+}
+
+/// XInput's stream is the input report (type 0x00); its LED report
+/// (type 0x01) stays in full. No stream set: all in full.
+#[test]
+fn a_stream_of_one_report_type() {
+    let mut r = Recorder::<4096>::new();
+    r.set_streams(&[Stream { ep: 0x81, id: Some(0x00) }]);
+    let input = [0x00, 0x14, 0x10];
+    for t in 0..5 {
+        r.input(t, 0x81, &input);
+    }
+    r.input(5, 0x81, &[0x01, 0x03, 0x06]);
+    let l = lines(&mut r);
+    assert_eq!(l[4], "4 event - - skipped count=1 first=4");
+    assert_eq!(l[5], "5 in 81 3 010306");
+    let mut r = Recorder::<4096>::new();
+    for t in 0..6 {
+        r.input(t, 0x81, &input);
+    }
+    assert_eq!(lines(&mut r).len(), 6);
+    assert!(!Stream { ep: 0x81, id: Some(0x30) }.matches(0x81, &[0x21]));
+    assert!(!Stream { ep: EP0_IN, id: None }.matches(EP0_IN, &[]), "EP0 is never a stream");
+}
+
+/// An OUT packet the same as the last one on its endpoint is counted;
+/// the first is in full; another packet ends the run; EP0 is never
+/// counted; a bus reset starts again.
+#[test]
+fn repeated_out_packets_are_counted() {
+    let mut r = Recorder::<4096>::new();
+    let rumble = [0x00, 0x08, 0x00, 0x40, 0x40];
+    for t in 0..5 {
+        r.out(t, 0x02, &rumble);
+    }
+    // Another endpoint keeps its own last packet.
+    r.out(10, 0x01, &rumble);
+    r.out(11, 0x02, &rumble);
+    // The same bytes with more zeros after them are another packet.
+    r.out(12, 0x02, &[0x00, 0x08, 0x00, 0x40, 0x40, 0x00]);
+    // EP0's data stages are always in full.
+    r.out(20, EP0_OUT, &[0x01]);
+    r.out(21, EP0_OUT, &[0x01]);
+    r.event(30, Event::Reset);
+    r.out(31, 0x02, &[0x00, 0x08, 0x00, 0x40, 0x40, 0x00]);
+    assert_eq!(r.repeated(), 5);
+    let bytes = r.finish(Stop::Time, 40).to_vec();
+    let c = Capture::parse(&bytes).unwrap();
+    let l: Vec<String> = c.iter().map(|e| e.unwrap().to_string()).collect();
+    assert_eq!(
+        l,
+        [
+            "0 out 02 5 0008004040",
+            "4 event - - repeated ep=02 count=4 first=1",
+            "10 out 01 5 0008004040",
+            "11 event - - repeated ep=02 count=1 first=11",
+            "12 out 02 6 000800404000",
+            "20 out 00 1 01",
+            "21 out 00 1 01",
+            "30 event - - reset",
+            "31 out 02 6 000800404000",
+        ]
+    );
+    assert_eq!(c.repeated(), 5);
+}
+
+/// The Switch's `21 21` subcommands differ in their counter byte: each
+/// is in full (the round of 2026-11-11 had one each 16 ms).
+#[test]
+fn the_switch_subcommands_with_a_counter_stay() {
+    let mut r = Recorder::<4096>::new();
+    r.set_streams(&SWITCH_PRO);
+    for n in 0..4u8 {
+        r.out(u32::from(n) * 16_000, 0x01, &[0x01, n, 0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40, 0x21, 0x21]);
+    }
+    assert_eq!(r.repeated(), 0);
+    assert_eq!(lines(&mut r).len(), 4);
+}
+
+/// With every slot taken, a new endpoint's packets are all in full.
+#[test]
+fn more_out_endpoints_than_slots() {
+    let mut r = Recorder::<4096>::new();
+    for ep in 1..=(OUT_SLOTS as u8 + 1) {
+        r.out(0, ep, &[ep]);
+        r.out(1, ep, &[ep]);
+    }
+    assert_eq!(r.repeated(), OUT_SLOTS as u32);
+}
+
+/// The XSM3 flag is header byte 6; a log with no flag reads as before.
+#[test]
+fn the_xsm3_flag() {
+    let mut r = Recorder::<256>::new();
+    r.set_flags(FLAG_XSM3);
+    r.event(0, Event::Attach);
+    let bytes = r.finish(Stop::Time, 1).to_vec();
+    assert_eq!(bytes[6], 0x01);
+    let c = Capture::parse(&bytes).unwrap();
+    assert!(c.is_xsm3());
+    assert!(!Capture::parse(&log()).unwrap().is_xsm3());
+    // `clear` keeps the flags and the streams.
+    r.clear();
+    r.event(0, Event::Attach);
+    assert!(Capture::parse(r.finish(Stop::Time, 1)).unwrap().is_xsm3());
+}
+
+/// The `repeated` event's bytes: code 14, the endpoint, the count, the
+/// first time.
+#[test]
+fn the_repeated_event_bytes() {
+    let mut r = Recorder::<256>::new();
+    r.out(0x10, 0x02, &[0x05]);
+    r.out(0x20, 0x02, &[0x05]);
+    r.out(0x30, 0x02, &[0x05]);
+    let bytes = r.finish(Stop::Time, 0x40).to_vec();
+    let body = &bytes[HEADER_LEN..];
+    assert_eq!(
+        body,
+        [
+            &[0x02, 0x03, 0x10, 0x00, 0x00, 0x00, 0x02, 0x01, 0x05][..],
+            &[0x00, 0x0A, 0x30, 0x00, 0x00, 0x00, 0x0E, 0x02, 0x02, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00],
+        ]
+        .concat()
+    );
+}
+
+/// The arm marker: 16 bytes; the erased flash is no marker.
+#[test]
+fn the_arm_marker() {
+    assert_eq!(&ARM_MARKER, b"USBA\x01\0\0\0arm-next");
+    let mut page = [0xFF; MARKER_PAGE_LEN];
+    assert!(!is_arm_marker(&page));
+    page[..16].copy_from_slice(&ARM_MARKER);
+    assert!(is_arm_marker(&page));
+    assert!(!is_arm_marker(&ARM_MARKER[..15]));
 }

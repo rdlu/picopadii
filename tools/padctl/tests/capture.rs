@@ -14,6 +14,26 @@ fn a_capture_reads_as_its_lines() {
     assert_eq!(text(&fixture("capture.bin")).unwrap(), want);
 }
 
+/// A log of the xsm3 build (header byte 6, bit 0) has the warning
+/// line after the first header line; the rest is the same.
+#[test]
+fn an_xsm3_capture_has_the_warning() {
+    use pad_proto::capture::{HEAD_LEN, HEADER_LEN, crc_start};
+    let mut bytes = fixture("capture.bin");
+    assert!(!padctl::capture::is_xsm3(&bytes));
+    bytes[6] = 0x01;
+    let mut head = [0u8; HEAD_LEN];
+    head.copy_from_slice(&bytes[..HEAD_LEN]);
+    let mut c = crc_start(&head);
+    c.update(&bytes[HEADER_LEN..]);
+    bytes[HEAD_LEN..HEADER_LEN].copy_from_slice(&c.finish().to_le_bytes());
+    assert!(padctl::capture::is_xsm3(&bytes));
+    let want = String::from_utf8(fixture("capture.txt")).unwrap();
+    let (first, rest) = want.split_once('\n').unwrap();
+    let want = format!("{first}\n# warning: made with the xsm3 build: keep it private\n{rest}");
+    assert_eq!(text(&bytes).unwrap(), want);
+}
+
 #[test]
 fn a_bad_capture_is_an_error() {
     let mut bytes = fixture("capture.bin");

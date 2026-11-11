@@ -53,7 +53,7 @@ pub mod secret;
 pub mod session;
 pub mod usb;
 
-pub use capture::{CaptureData, ClearCapture, GetCapture};
+pub use capture::{ArmCapture, CaptureData, ClearCapture, GetCapture};
 pub use envelope::{EncodeError, Incoming, Reply, Request, decode_reply_frame, decode_request_frame};
 pub use error::{Code, Error, FieldPath, Group};
 pub use frame::{FrameError, HOST_READ_LEN, Header, MAX_FRAME_LEN};

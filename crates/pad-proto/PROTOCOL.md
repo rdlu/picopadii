@@ -152,6 +152,7 @@ token of the error in brackets.
 | 28 | `HostSwitch { rumble, auto }` | `HostSwitchReply` | submit | |
 | 29 | `GetCapture { offset }` | `CaptureData` | submit | |
 | 30 | `ClearCapture {}` | `Done` | submit | |
+| 31 | `ArmCapture {}` | `Done` | submit | |
 
 Notes on the requests:
 
@@ -256,7 +257,16 @@ Notes on the requests:
   parts and checks the whole log (its magic, version and CRC-32,
   pad-proto's `capture::Capture::parse`); the format is in pad-proto's
   `capture.rs`. A new capture overwrites the log. `ClearCapture` erases
-  it (a flash write, about 0.4 s); `GetCapture` then gives `total` 0.
+  it and the arm marker (a flash write, about 0.4 s); `GetCapture` then
+  gives `total` 0.
+- **The arm marker** (2026-11-11, capability `CaptureArm`):
+  `ArmCapture` writes a marker to the last flash page of the capture
+  area. At the next plug-in the pad records a capture in the mode of
+  that boot (not in learn mode, not after a restart or a crash), and
+  the arming erases the marker. `CaptureData.armed` is true while the
+  marker is on the flash. The last log stays readable until then, but
+  a log that reaches the marker's page (a log of a firmware before
+  2026-11-11) is erased by the arm.
   The config, `Save` and `FactoryReset` do not touch the log.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
@@ -815,10 +825,11 @@ An open code. A code is never used again.
 | 0 | `total` | `u32` | The log's length with its header, in bytes; 0: no log on the pad. |
 | 1 | `offset` | `u32` | Where `bytes` start in the log. |
 | 2 | `bytes` | `bstr` | At most `CHUNK_LEN` bytes of the log. |
+| 3 | `armed` | `bool` | The arm marker is on the flash: the next plug-in records a capture (2026-11-11). Not set: false. |
 
 ## Done
 
-The reply to IDs 7–19, 22, 23 and 30. A field is set only when it means something.
+The reply to IDs 7–19, 22, 23, 30 and 31. A field is set only when it means something.
 
 | Index | Field | Type | Set by |
 |---|---|---|---|
@@ -917,6 +928,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 20 | `HostSwitch` | `HostSwitch`. |
 | 21 | `Macros` | Sections `[0x70, n]` and `[0x71]`, their hashes in `ProfileEntry` and `StatusReply`, the key action `[11, i]`. |
 | 22 | `Capture` | `GetCapture`, `ClearCapture`. |
+| 23 | `CaptureArm` | `ArmCapture`, `CaptureData.armed`. |
 
 ## Events
 

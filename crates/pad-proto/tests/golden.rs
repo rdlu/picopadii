@@ -74,7 +74,7 @@ fn every_message_id_has_a_sample() {
             Rule::ModelData | Rule::LedPreset | Rule::Labels | Rule::Screen | Rule::Macros => {}
         }
     }
-    let all: std::collections::BTreeSet<u8> = (1..=30).collect();
+    let all: std::collections::BTreeSet<u8> = (1..=31).collect();
     assert_eq!(reqs, all, "a request without a sample");
     let mut with_error = all.clone();
     with_error.insert(0);

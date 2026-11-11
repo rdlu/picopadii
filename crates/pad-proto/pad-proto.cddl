@@ -31,7 +31,7 @@ request = hello / status / list-profiles / events / input-state /
           clear-led-preset / list-led-presets / list-choices /
           put-secret / erase-secret / secret-status / host-port /
           host-send / host-control / host-switch / get-capture /
-          clear-capture
+          clear-capture / arm-capture
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
@@ -79,6 +79,8 @@ host-switch = [28, host-switch-body]
 ; The capture log (2026-11-11): submit, then collect.
 get-capture = [29, get-capture-body]
 clear-capture = [30, clear-capture-body]
+; The arm marker (2026-11-11): submit, then collect.
+arm-capture = [31, arm-capture-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -96,8 +98,9 @@ host-control-reply = [27, host-control-reply-body]
 host-switch-reply = [28, host-switch-reply-body]
 capture-data = [29, capture-data-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), to
-; 22 (put-secret) and 23 (erase-secret), and to 30 (clear-capture).
-done = [7..19 / 22..23 / 30, done-body]
+; 22 (put-secret) and 23 (erase-secret), and to 30 (clear-capture) and
+; 31 (arm-capture).
+done = [7..19 / 22..23 / 30..31, done-body]
 
 ; --- common types ---------------------------------------------------------
 
@@ -569,9 +572,11 @@ capture-data-body = {
   0: u32,                     ; total: the log's length; 0: no log
   1: u32,                     ; offset
   2: bstr .size (0..448),     ; bytes
+  ? 3: bool,                  ; armed: the arm marker is on the flash (2026-11-11)
   extra
 }
 clear-capture-body = { extra }
+arm-capture-body = { extra }
 ; The attach trace (2026-11-09): the first steps since the boot. The
 ; codes are open.
 host-line = &(empty: 0, full: 1, low: 2)

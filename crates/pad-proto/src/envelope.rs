@@ -3,7 +3,7 @@
 //! request, or 0 for an [`Error`]. A Pending reply has no message at all
 //! (the header's `FLAG_PENDING`).
 
-use crate::capture::{CaptureData, ClearCapture, GetCapture};
+use crate::capture::{ArmCapture, CaptureData, ClearCapture, GetCapture};
 use crate::error::{Code, Error};
 use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
 use crate::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
@@ -47,6 +47,7 @@ pub mod id {
     pub const HOST_SWITCH: u8 = 28;
     pub const GET_CAPTURE: u8 = 29;
     pub const CLEAR_CAPTURE: u8 = 30;
+    pub const ARM_CAPTURE: u8 = 31;
 }
 
 /// A request, host to pad.
@@ -82,6 +83,7 @@ pub enum Request<'a> {
     HostSwitch(HostSwitch),
     GetCapture(GetCapture),
     ClearCapture(ClearCapture),
+    ArmCapture(ArmCapture),
 }
 
 /// A reply, pad to host.
@@ -191,6 +193,7 @@ impl<'a> Request<'a> {
             Self::HostSwitch(_) => id::HOST_SWITCH,
             Self::GetCapture(_) => id::GET_CAPTURE,
             Self::ClearCapture(_) => id::CLEAR_CAPTURE,
+            Self::ArmCapture(_) => id::ARM_CAPTURE,
         }
     }
 
@@ -242,6 +245,7 @@ impl<'a> Request<'a> {
             Self::HostSwitch(b) => write(self.id(), b, buf),
             Self::GetCapture(b) => write(self.id(), b, buf),
             Self::ClearCapture(b) => write(self.id(), b, buf),
+            Self::ArmCapture(b) => write(self.id(), b, buf),
         }
     }
 
@@ -281,6 +285,7 @@ impl<'a> Request<'a> {
             id::HOST_SWITCH => Self::HostSwitch(body(d)?),
             id::GET_CAPTURE => Self::GetCapture(body(d)?),
             id::CLEAR_CAPTURE => Self::ClearCapture(body(d)?),
+            id::ARM_CAPTURE => Self::ArmCapture(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -327,7 +332,10 @@ impl<'a> Reply<'a> {
 
     /// The requests whose reply is a [`Done`].
     pub const fn takes_done(id: u8) -> bool {
-        matches!(id, id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET | id::CLEAR_CAPTURE)
+        matches!(
+            id,
+            id::BEGIN..=id::CLEAR_LED_PRESET | id::PUT_SECRET | id::ERASE_SECRET | id::CLEAR_CAPTURE | id::ARM_CAPTURE
+        )
     }
 
     pub fn encode(&self, buf: &mut [u8]) -> Result<usize, EncodeError> {

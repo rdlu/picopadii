@@ -86,6 +86,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::HostSwitch(_) => "host-switch",
         Request::GetCapture(_) => "get-capture",
         Request::ClearCapture(_) => "clear-capture",
+        Request::ArmCapture(_) => "arm-capture",
     }
 }
 
@@ -157,6 +158,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ("GetCapture", "get-capture-body"),
     ("CaptureData", "capture-data-body"),
     ("ClearCapture", "clear-capture-body"),
+    ("ArmCapture", "arm-capture-body"),
     ("HostRelay", "host-relay"),
     ("HostTrace", "host-trace"),
     ("HostStep", "host-step"),
@@ -366,6 +368,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::HostSwitch
                         | Cap::Macros
                         | Cap::Capture
+                        | Cap::CaptureArm
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -1021,9 +1024,18 @@ pub fn samples() -> Vec<Sample> {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC3, 0xC9, 0x01, 0x11, 0x22, 0x33, 0x44,
                     0x00, 0x01, 0x10, 0x27, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x40, 0x9C, 0x00, 0x00, 0x02,
                 ],
+                armed: false,
             }),
         ),
-        rep("get-capture-none", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[] })),
+        rep("get-capture-none", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: false })),
+        // The arm marker (2026-11-11): no log, armed for the next plug-in;
+        // the arm.
+        rep("get-capture-armed", Reply::GetCapture(CaptureData { total: 0, offset: 0, bytes: &[], armed: true })),
+        req("arm-capture", Request::ArmCapture(ArmCapture {})),
+        rep(
+            "arm-capture",
+            Reply::Done { to: envelope::id::ARM_CAPTURE, done: Done { effect: Some(Effect::Live), ..Done::default() } },
+        ),
         req("clear-capture", Request::ClearCapture(ClearCapture {})),
         rep(
             "clear-capture",

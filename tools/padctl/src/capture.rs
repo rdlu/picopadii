@@ -10,6 +10,10 @@
 use pad_proto::capture::Capture;
 use std::fmt::Write as _;
 
+/// The warning line of a log from the `xsm3` build: it can hold the
+/// console's XSM3 challenges.
+pub const XSM3_WARNING: &str = "made with the xsm3 build: keep it private";
+
 /// The log as text: the header lines, then one line for each entry.
 pub fn text(bytes: &[u8]) -> Result<String, String> {
     let c = Capture::parse(bytes).map_err(|e| e.to_string())?;
@@ -17,7 +21,11 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
     let mut s = String::new();
     let _ =
         writeln!(s, "# capture: {} bytes, {} entries, {} dropped when the log was full", c.len(), c.entries, c.dropped);
-    let _ = writeln!(s, "# stream reports (0x30) not in full: {}", c.skipped);
+    if c.is_xsm3() {
+        let _ = writeln!(s, "# warning: {XSM3_WARNING}");
+    }
+    let _ = writeln!(s, "# stream reports not in full: {}", c.skipped);
+    let _ = writeln!(s, "# repeated OUT packets not in full: {}", c.repeated());
     let _ = writeln!(s, "# stopped: {stop}, at {} us", c.stop_us);
     let _ = writeln!(s, "# t_us dir ep len hex (t_us: since the pad's boot)");
     for e in c.iter() {
@@ -32,4 +40,10 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
         }
     }
     Ok(s)
+}
+
+/// The log came from the `xsm3` build (header byte 6). False for a log
+/// that does not read.
+pub fn is_xsm3(bytes: &[u8]) -> bool {
+    Capture::parse(bytes).is_ok_and(|c| c.is_xsm3())
 }

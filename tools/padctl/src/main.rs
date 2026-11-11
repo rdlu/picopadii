@@ -33,7 +33,8 @@
 //! padctl host control T R V I L [DATA]  one control transfer to the device on the host port, on EP0
 //! padctl host --watch [S]    read the record each 200 ms for S seconds; print only what changed
 //! padctl capture get [--out FILE]  the capture log of the device side, one line for each entry
-//! padctl capture clear       erase the capture log on the pad's flash
+//! padctl capture clear       erase the capture log and the arm marker on the pad's flash
+//! padctl capture arm         arm a capture for the next plug-in, in any mode
 //! ```
 //!
 //! `backup` and `restore` are the config backup over the channel, not the
@@ -188,12 +189,16 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               sends, failures, and each new report's bytes; with a Switch Pro
                               controller, its handshake state and a line when its input moves
                               (buttons, sticks, gyro, accel)
-  capture get [--out FILE]    the capture log on the pad's flash: what a USB host (a Switch) did to the
-                              pad's device side after a plug-in with B1 + L3 held (GetCapture; only
-                              reads). One line for each entry: t_us dir ep len hex (t_us since the
-                              pad's boot; dir setup, out, in or event). --out: the text into a new
-                              FILE, and the log's bytes into FILE.bin
-  capture clear               erase the capture log on the pad's flash (ClearCapture)";
+  capture get [--out FILE]    the capture log on the pad's flash: what a USB host did to the pad's
+                              device side after a plug-in with L3 (the key above X) held, or after
+                              `capture arm` (GetCapture; only reads). One line for each entry: t_us
+                              dir ep len hex (t_us since the pad's boot; dir setup, out, in or
+                              event). --out: the text into a new FILE, and the log's bytes into
+                              FILE.bin. Says when a capture is armed for the next plug-in
+  capture clear               erase the capture log and the arm marker on the pad's flash
+                              (ClearCapture)
+  capture arm                 arm a capture for the next plug-in, in the mode of that boot (ArmCapture):
+                              for the modes with no boot key (Switch 2 Pro, PS3)";
 
 struct Found {
     candidate: Candidate,
@@ -1069,6 +1074,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["host", "handshake", word] => host_handshake(&sys, word),
         ["capture", "get"] => capture_get(&sys, out.as_deref()),
         ["capture", "clear"] => capture_clear(&sys),
+        ["capture", "arm"] => capture_arm(&sys),
         _ => Err(USAGE.into()),
     }
 }
@@ -1078,9 +1084,19 @@ fn run(args: &[String]) -> Result<(), String> {
 fn capture_get(sys: &Path, out: Option<&Path>) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     let bytes = f.client.read_capture(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
+    let armed =
+        f.client.capture_armed(&f.info, &mut seq).map_err(|e| format!("GetCapture: {}", global::explain(&e)))?;
+    if armed {
+        println!("a capture is armed for the next plug-in");
+    }
     if bytes.is_empty() {
-        println!("no capture on the pad: plug it in with B1 + L3 (the key above X) held to arm one");
+        if !armed {
+            println!("no capture on the pad: plug it in with L3 (the key above X) held, or use `padctl capture arm`");
+        }
         return Ok(());
+    }
+    if capture::is_xsm3(&bytes) {
+        eprintln!("warning: {}", capture::XSM3_WARNING);
     }
     let text = capture::text(&bytes)?;
     let Some(out) = out else {
@@ -1111,6 +1127,15 @@ fn capture_clear(sys: &Path) -> Result<(), String> {
     let (mut f, mut seq) = open_config(sys)?;
     f.client.clear_capture(&f.info, &mut seq).map_err(|e| format!("ClearCapture: {}", global::explain(&e)))?;
     println!("the capture log is erased from the pad's flash");
+    Ok(())
+}
+
+/// `capture arm`: the next plug-in records a capture (the `CaptureArm`
+/// capability, 2026-11-11).
+fn capture_arm(sys: &Path) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    f.client.arm_capture(&f.info, &mut seq).map_err(|e| format!("ArmCapture: {}", global::explain(&e)))?;
+    println!("a capture is armed for the next plug-in: unplug the pad, then plug it into the host");
     Ok(())
 }
 

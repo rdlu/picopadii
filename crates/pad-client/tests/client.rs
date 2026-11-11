@@ -667,3 +667,31 @@ fn capture_uses_the_golden_messages() {
     assert!(matches!(c.read_capture(&info(), &mut seq), Err(ClientError::NoCap(Cap::Capture))));
     assert!(matches!(c.clear_capture(&info(), &mut seq), Err(ClientError::NoCap(Cap::Capture))));
 }
+
+/// The arm marker (2026-11-11): `ArmCapture` sends the golden request
+/// and reads its `Done`; `capture_armed` reads `armed` from the golden
+/// `CaptureData`; a pad without the capability is never armed and is
+/// not asked.
+#[test]
+fn capture_arm_uses_the_golden_messages() {
+    let i = PadInfo { caps: [info().caps, vec![Cap::Capture as u16, Cap::CaptureArm as u16]].concat(), ..info() };
+    let pad = Pad {
+        collect: [
+            Step::Reply("31-arm-capture.rep.cbor"),
+            Step::Reply("29-get-capture-armed.rep.cbor"),
+            Step::Reply("29-get-capture-none.rep.cbor"),
+        ]
+        .into(),
+        ..Pad::default()
+    };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(95);
+    c.arm_capture(&i, &mut seq).unwrap();
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 95), &fixture("31-arm-capture.req.cbor")));
+    assert!(c.capture_armed(&i, &mut seq).unwrap());
+    assert!(!c.capture_armed(&i, &mut seq).unwrap());
+    let old = PadInfo { caps: [info().caps, vec![Cap::Capture as u16]].concat(), ..info() };
+    assert!(matches!(c.arm_capture(&old, &mut seq), Err(ClientError::NoCap(Cap::CaptureArm))));
+    assert!(!c.capture_armed(&old, &mut seq).unwrap());
+    assert_eq!(c.dev.submitted.len(), 3);
+}
