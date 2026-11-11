@@ -555,6 +555,13 @@ profile, and 16 profiles are not enough for a large cast.
   variant, "macro-0" shows as "Spear". RAM: 16 × 12 bytes for the active
   variant. Room stays in the step and the macro maps for the trainer's
   time windows (M10).
+- **The profile's name: 24 characters** (owner, 2026-11-11; now 16
+  bytes). It comes with this work: at most 24 Unicode characters and 96
+  bytes of UTF-8, as the pad's name. A profile name is often a game's
+  title ("Ultimate Mortal Kombat 3" is 24). The old 16-byte field stays
+  readable; the build step decides how the longer name is stored (a new
+  meta field, append-only, §7.1). Both limits count characters, not
+  bytes.
 - **A variant ID** is a number from 0 to 255 (owner, 2026-11-11: the
   storage, not the IDs, sets the limit). gamepadii gives the IDs and
   keeps them in its library file, so every pad of a pad set gets the
