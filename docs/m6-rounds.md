@@ -1818,7 +1818,7 @@ sends it).
 
 
 
-## The capture round, every mode (2026-11-11, to do)
+## The capture round, every mode (2026-11-11: pass)
 
 What it tests: the capture in every device mode, its filters, and its
 two ways to arm ([configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11);
@@ -1869,3 +1869,17 @@ at the left of Up.
 ### Results
 
 Not yet run.
+
+### Results (2026-11-11, host-port build `b934c57`)
+
+| Step | Result |
+|---|---|
+| K1 | Pass. The settings are the same after the flash. The stage 1 log still reads (1710 entries). |
+| K2 | Pass. XInput on the PC (B2 + L3): `REC`, then `REC saved`. The next capture erased its log (only the last capture stays). |
+| K4 | Pass. HID on the PC (Linux): the whole enumeration, `SET_IDLE`, the report descriptor; 2 input reports (HID sends on a change only). |
+| K5 | Pass. The menu arm: `Armed`, `REC next`; `padctl capture get` says armed and still prints the last log. Finding: after the menu's Save of the default mode, the pad still had `unsaved: global`; a second Save cleared it. To find. |
+| K6, K7 | Pass. Switch 2 Pro on the Switch 2: the enumeration, every bulk command on `02` and its reply on `82` in full, 4 input reports in full, 7499 counted, 13 repeated OUT packets on `01` counted. 2527 bytes for 30 s. The marker was gone after the arm. The log holds the console's pairing data: it stays on the owner's PC. |
+| K8 | Pass. `padctl capture arm`: armed, the last log still prints, `REC next`. `capture clear` erases the log and the marker. |
+| K9 | Pass, as stage 1. Switch Pro on the Switch 1 (B1 + L3): the `0x21` replies in full, 686 `0x30` reports counted. The log is full at 12 s: the Switch sent `21 21` 489 times (each with a new counter, so each in full). The fix is a real `21 21` reply (stage 2). |
+| K10 | Pass. Learn mode (R3 + L3) does not arm and shows `REC next`; the next plug-in records (78 entries) and removes the marker. Finding: while a capture records, `padctl capture get` says `no capture on the pad`; it must say that a capture is recording. |
+| K11 | Pass. The default mode is XInput++ again, saved; the settings are the same as at K1; no crash record. |
