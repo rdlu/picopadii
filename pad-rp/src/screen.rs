@@ -507,12 +507,21 @@ impl Main {
             let leds = crate::lights::frame_rate();
             let oled = OLED_RATE.load(Ordering::Relaxed);
             let _ = write!(line, "{}/{} {}/{}", window, boot, leds, oled);
+            // The unsaved changes as a `*` at the end (2026-11-12): the
+            // floppy icon took the room of the numbers, and the owner
+            // read the bar with unsaved changes in a gates round.
+            if s.config.unsaved {
+                line.push('*');
+            }
             line
         };
         #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]
         let (profile_name, unsaved) = (lights_line.as_str(), s.config.unsaved);
         #[cfg(not(any(feature = "storage-test", feature = "lights-time")))]
         let (profile_name, unsaved) = (s.config.name.as_str(), s.config.unsaved);
+        // The profile bar's unsaved icon: none in the lights-time build (its
+        // `*` above); the menu and the relay screen keep theirs.
+        let bar_unsaved = unsaved && !cfg!(all(feature = "lights-time", not(feature = "storage-test")));
         // The capture (2026-11-11): its state in place of the profile
         // name, while a capture runs in this boot (`capture::line`).
         let capture_line = crate::capture::line();
@@ -538,12 +547,12 @@ impl Main {
         // bar (2026-11-11, configuration §7.1.2).
         let profile = s.config.slot + 1;
         let screen = &self.screen;
-        let turn = |n: &str| screen.bar_name_ms(profile, n, unsaved, usb);
+        let turn = |n: &str| screen.bar_name_ms(profile, n, bar_unsaved, usb);
         let (bar_name, name_ms) = self.name_turns.frame(game_ms, profile_name, vnames.active.as_str(), turn);
         let view = View {
             profile,
             profile_name: bar_name,
-            unsaved,
+            unsaved: bar_unsaved,
             mode: self.mode.name(),
             pending: s.config.pending_mode.is_some(),
             socd: settings.socd,
