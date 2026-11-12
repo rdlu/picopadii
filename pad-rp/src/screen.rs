@@ -506,7 +506,7 @@ impl Main {
             let mut line = StrBuf::<24>::new();
             let leds = crate::lights::frame_rate();
             let oled = OLED_RATE.load(Ordering::Relaxed);
-            let _ = write!(line, "LED {}/{}us {}/{}Hz", window, boot, leds, oled);
+            let _ = write!(line, "{}/{} {}/{}", window, boot, leds, oled);
             line
         };
         #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]

@@ -2112,7 +2112,7 @@ What changed for it (2026-11-12):
   build's), `pad-rp-rp2040-m1-host-port-inject.uf2` and
   `-host-port-lights-time.uf2` (the same features with `host-port`).
   `mise run uf2` builds them too.
-- **The lights-time bar shows the rates**: `LED a/bus l/oHz`. `a` and
+- **The lights-time bar shows the rates**: `a/b l/o` (2026-11-12: short, so it does not scroll; was `LED a/bus l/oHz`). `a` and
   `b` are the lights' frame time as before (the most µs in the last
   second, since the boot); `l` is the lights' frames in the last second
   (40 at the normal 25 ms; more with turbo or a fast effect), `o` the
@@ -2193,7 +2193,7 @@ uses the effect it has (write it down); press no key during a reading:
 
 | Step | What to do | What to expect |
 |---|---|---|
-| B1 | Flash `pad-rp-rp2040-m1-lights-time.uf2`. Read the profile bar for 10 s. | The baseline: `LED a/bus 40/50Hz` (write down `a`, `b`, both rates). |
+| B1 | Flash `pad-rp-rp2040-m1-lights-time.uf2`. Read the profile bar for 10 s. | The baseline: `a/b 40/50` (write down `a`, `b`, both rates). |
 | B2 | Run `bash -c 'TIMEFORMAT=%R; for i in {1..10}; do time target/debug/padctl get global > /dev/null; done'`. | Ten times in seconds. Write down the largest. |
 | B3 | Flash `pad-rp-rp2040-m1-host-port-lights-time.uf2`. `mise run pad:set --no-save added=merge`. Nothing on the port. Read the bar for 10 s. | As B1: the rates 40/50, `a` within 10 % of B1. |
 | B4 | The genuine Pro Controller on the host port (`streaming` in `pad:host`). Read the bar for 10 s while you move the sticks. | **Gate 2.** The rates 40/50 Hz; `a` within 10 % of B1. |
