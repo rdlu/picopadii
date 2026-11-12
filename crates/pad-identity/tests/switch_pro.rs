@@ -226,6 +226,36 @@ fn the_other_handshake_replies() {
     assert_eq!(r[13..16], [0x80, 0x11, 0x01]);
 }
 
+/// The MCU's CRC-8 (polynomial `0x07`, start 0), as the RE notes give it
+/// (the MCU data). Written here, not taken from the code under test.
+fn crc8(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0u8, |mut c, b| {
+        c ^= b;
+        for _ in 0..8 {
+            c = if c & 0x80 != 0 { (c << 1) ^ 0x07 } else { c << 1 };
+        }
+        c
+    })
+}
+
+/// The reply to `21 21` (the MCU configuration). Provisional, to check
+/// with the stage 2 capture: the bytes of joycontrol's
+/// `_command_set_nfc_ir_mcu_config` (written from its `data[16]`, which
+/// is report byte 15: its `data[0]` is the Bluetooth header `0xA1`).
+#[test]
+fn the_mcu_configuration_reply() {
+    let mut p = SwitchPro::new(MAC);
+    // The Switch 1's `21 21` (the capture round, stage 1): argument `21`,
+    // the rest zeros.
+    let r = ask(&mut p, 0x21, &[0x21]);
+    assert_eq!(r[13], 0xA0, "ACK 0xA0 (RE notes)");
+    assert_eq!(r[15..23], [0x01, 0x00, 0xFF, 0x00, 0x08, 0x00, 0x1B, 0x01]);
+    assert!(r[23..48].iter().all(|b| *b == 0));
+    assert_eq!(r[48], 0xC8);
+    assert_eq!(crc8(&r[15..48]), r[48], "byte 48 is the CRC-8 of bytes 15 to 47");
+    assert!(r[49..].iter().all(|b| *b == 0));
+}
+
 #[test]
 fn a_reply_carries_the_state() {
     let mut p = SwitchPro::new(MAC);

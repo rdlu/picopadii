@@ -36,9 +36,10 @@
 //! (2, 49 or 10 bytes), the rumble bytes 2 to 9 of a subcommand, the
 //! 4-bit counter (it jumps from 0 to 6 after the first `03 30`; the
 //! capture does not show why) and the time from the step before
-//! ([`Step::gap_ms`]). The Switch keeps sending `21 21` because the
-//! S16's own device side answers it with zeros; the host sends it once
-//! and needs no reply.
+//! ([`Step::gap_ms`]). In the stage 1 capture the Switch kept sending
+//! `21 21`, because the S16's device side answered it with zeros (since
+//! 2026-11-11 a provisional reply, `MCU_CONFIG_REPLY`); the host sends
+//! it once and needs no reply.
 //!
 //! Each step waits for its reply with a timeout. A step with no reply is
 //! sent again ([`Step::tries`] at most); then an optional step is skipped

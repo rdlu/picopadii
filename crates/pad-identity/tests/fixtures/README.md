@@ -68,6 +68,7 @@ specs:
 | The calibration parse | the kernel, `joycon_read_stick_calibration` |
 | The other ACK bytes (`83`, `B0`, `D0`, `80 xx 03`) | `bluetooth_hid_subcommands_notes.md` |
 | The rumble bytes and the amplitude steps | `bluetooth_hid_notes.md` ("Rumble data"), `rumble_data_table.md` (its example and its amplitude table) |
+| The MCU configuration reply (`21 21`), provisional | joycontrol (`mart1nro/joycontrol`, `joycontrol/protocol.py`, `_command_set_nfc_ir_mcu_config`, read 2026-11-11): the data `01 00 FF 00 08 00 1B 01`, zeros, `C8` at report byte 48. The test checks the CRC-8 of the RE notes against byte 48 |
 
 The RE notes are dekuNukem et al.,
 `github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering` (read
@@ -82,7 +83,8 @@ Ultimate in Switch mode will replace or confirm them
 - the battery and connection byte (`0x81`) and the vibrator byte (`0x70`);
 - the firmware version in the device info (`03 48`);
 - the ACK bytes `0x83` (trigger times) and `0xA0` (MCU config), and
-  the MCU config's 34 data bytes (zeros here);
+  the MCU config's 34 data bytes (joycontrol's since 2026-11-11; the
+  capture round, stage 2, gets a genuine Pro Controller's);
 - the pairing replies (subcommand `01`);
 - the SPI write and erase status (1, write protected);
 - the IMU calibration, the IMU horizontal offsets and the stick

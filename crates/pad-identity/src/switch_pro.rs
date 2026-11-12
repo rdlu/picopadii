@@ -394,6 +394,24 @@ pub enum Source<'a> {
     Relay { report: Option<&'a [u8; REPORT_LEN]>, cal: &'a Calibration },
 }
 
+/// The reply data to subcommand `21` (the MCU configuration), bytes
+/// 15–48 of the `0x21` report: the MCU's state `01 00 FF 00 08 00 1B
+/// 01`, zeros, and at byte 48 the CRC-8 (polynomial `0x07`) of bytes
+/// 15–47.
+///
+/// **Provisional, to check with the stage 2 capture** (2026-11-11,
+/// `docs/m6-plan.md`, "Stage 2"). No capture of a genuine Pro
+/// Controller has these bytes yet. Source: the joycontrol project
+/// (`protocol.py`, `_command_set_nfc_ir_mcu_config`), a Switch
+/// controller emulator that a Switch accepts. The RE notes give the
+/// ACK `0xA0`, the length 34 and the CRC-8 of the MCU data. Before
+/// 2026-11-11 the pad sent 34 zero bytes, and a Switch 1 sent `21 21`
+/// again each 16 ms (the capture round, stage 1).
+pub const MCU_CONFIG_REPLY: [u8; 34] = [
+    0x01, 0x00, 0xFF, 0x00, 0x08, 0x00, 0x1B, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0xC8,
+];
+
 /// The subcommand reply data, bytes 15–49 of a `0x21` report.
 pub const SUBCMD_DATA_LEN: usize = 35;
 const SUBCMD_DATA_AT: usize = 15;
@@ -587,10 +605,10 @@ impl SwitchPro {
                 }
             }
             subcmd::MCU_CONFIG => {
-                // "Replies with ACK xA0 and 34 bytes of data"; the RE
-                // notes do not give the data. Zeros until a capture.
-                // Spec: RE notes, to check against a capture.
-                (0xA0, 34)
+                // ACK `0xA0` and 34 bytes ([`MCU_CONFIG_REPLY`]).
+                // Provisional: to check with the stage 2 capture.
+                data[..MCU_CONFIG_REPLY.len()].copy_from_slice(&MCU_CONFIG_REPLY);
+                (0xA0, MCU_CONFIG_REPLY.len())
             }
             subcmd::PLAYER_LIGHTS => {
                 self.lights = PlayerLights(arg);
