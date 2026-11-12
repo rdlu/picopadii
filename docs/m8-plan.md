@@ -4,7 +4,8 @@ weight: 3
 ---
 
 The plan for M8, **the WebUSB page** ([roadmap](roadmap.md)). Open,
-2026-11-05. The goal: a web page in Chrome reads, changes and saves the
+2026-11-05. **The firmware's part is done (2026-11-12): the page and its
+exit test are gamepadii's (owner, [decisions](decisions.md#2026-11-12)).** The goal: a web page in Chrome reads, changes and saves the
 pad's config through WebUSB, while the user plays. The exit test: the
 page reads, changes and saves the S16 config in Chrome on Linux and
 Windows, in HID mode and in the XInput++ mode.

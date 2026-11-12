@@ -22,6 +22,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **The WebUSB page is a gamepadii concern** (owner, 2026-11-12). The
+  firmware's part of M8 is done: the channel works from Chrome with no
+  change, pad-client builds for `wasm32`, and the guide page exists.
+  The page, its hosting and its exit test (Chrome on Linux and Windows,
+  HID and XInput++) belong to gamepadii. picopadii keeps the channel
+  and the descriptors that the page needs.
+  ([M8 plan](m8-plan.md))
 - **A capture and the merge never run in the same boot** (owner,
   2026-11-12). The capture is for tests of the relay and of the modes
   before a relay. So the merge (M6 part 3, step 2) can use the RAM of
