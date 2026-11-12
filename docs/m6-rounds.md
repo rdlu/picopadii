@@ -2309,6 +2309,33 @@ in RAM and core 0's free stack. Never save on the pad.
 | D4, D5 (the Adapter 2, the Pro over Bluetooth) | To endpoint mean under 2 ms (it waits for the IN buffer at times: faster than 8 ms); to host mean about 4 to 5 ms (was 7.3). |
 | S1 to S3 | Not run yet: as written, with the Pro 3 receiver. |
 
+### Rerun results (2026-11-12, `12fccce`, on the PC, plain XInput for one boot)
+
+| Step | Build, port | Passes in 60 s | Pass mean, max | Injected p50 / p99 / max | Result |
+|---|---|---|---|---|---|
+| A1 | default inject, empty | 1,197,212 | 14.1, 119 µs | 0.64 / 1.09 / 1.78 ms | The new baseline (was 396,522 passes, p50 0.96 ms). The boot from RAM works. |
+| A3 | host-port inject, off | 1,198,051 | 13.2, 79 µs | 0.58 / 1.09 / 1.09 ms | Pass. |
+| A5 | merge, empty | 1,197,634 | 13.8, 84 µs | 0.58 / 1.09 / 2.75 ms | **Pass (gate 3).** |
+| A6 | merge, keyboard | 1,196,233 | 13.9, 86 µs | 0.64 / 1.09 / 1.10 ms | **Pass (gate 1).** Core 1 wait 24.4 ms; longest frame gap 14.8 ms (likely the attach). |
+| A7 | merge, the Pro 3 receiver streaming | 1,181,210 | 14.0, **210 µs** | 0.58 / 1.09 / 1.18 ms | Pass but for the pass max: +91 µs against A1 (limit +50). Core 1 wait 20.5 ms; longest frame gap 1.3 ms. |
+| A8 | `added=off`, the keyboard on the port | | | | Pass: a restart, no attach. |
+| A9 | | | | | Not run again (passed; its code did not change). |
+| B1, B2 | default lights-time | | | | `600/1300 41/51` (was 890/1711). `padctl get`: 20 to 22 ms (was 34 to 49). |
+| B3 | host-port lights-time, merge, empty | | | | **Pass:** `540/1400 41/51`. The 1400 came at the keyboard's unplug. |
+| B4 | the same, the Pro 3 receiver streaming | | | | `700/1400 41/51`: +17 % against B1 (limit 10 %; was +100 %). Narrow fail. |
+| B5 | the same | | | | **Pass:** `padctl get` 20 to 29 ms; core 1 wait 15.4 ms (was 57 to 100); longest frame gap 4.0 ms. |
+| D1 | host-port, relay, the Pro 3 receiver | | | | Pass. |
+| D2 | the same, sticks moving | | | | 3,524 copies in 42.3 s (83/s, was 53/s). To endpoint: mean 0.27 ms, max 0.43 ms (was 1.83). **To host: mean 5.0 ms, max 8.5 ms** (was 6.3 and 11.0). |
+| D3 | the same, untouched | | | | 5,013 copies in 60 s (83/s). To endpoint mean 0.26 ms. **To host: mean 4.4 ms, max 8.5 ms.** |
+| D4 | host-port, relay, the Adapter 2 with the Pro over Bluetooth | | | | 9,724 copies in 77.8 s (125/s: each read of the host). To endpoint: mean 3.7 ms, max 7.8 ms. **To host: mean 11.6 ms, max 15.7 ms** (was 7.3 and 15.9). **Finding:** the Adapter 2 sends faster than the host reads (8 ms), so each copy waits behind the one in the IN buffer: a queue of one report. The newest report must take the place of a copy that waits. |
+| D5 | `added=off` | | | | Pass. No crash record. The default UF2 (`12fccce`): the settings as before the round. |
+
+**What it shows:** the code in RAM fixed the most: core 0's loop is 3
+times faster in every build, gate 3 passes, gate 1 passes but for one
+pass max (A7), gate 2 passes but for B4's +17 %. The relay with the
+Pro 3 adds 4.4 to 5 ms in the mean, 8.5 ms at most. With the Adapter 2
+a queue of one report adds a full read: the next fix.
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
