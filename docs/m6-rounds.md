@@ -2264,7 +2264,7 @@ passes in 60 s give the loop's speed in its place.
 | D3 | the same, untouched | | | | 3,163 copies in 60 s (53/s). To endpoint: mean 1.82 ms, max 2.7 ms. **To host: mean 5.9 ms**, max 10.9 ms. |
 | D4 | host-port, relay, the **Adapter 2** with the Pro over Bluetooth (in place of the wired Pro) | | | | 15,282 copies in 170 s (90/s). To endpoint: mean 2.13 ms, p99 ≤ 8 ms, max 8.3 ms. **To host: mean 7.3 ms**, max 15.9 ms. |
 | D5 | `added=off` | | | | Pass: a restart in XInput++ (the boot mode), no attach. No crash record. |
-| End | the default UF2 (`2df7560`) | | | | **Finding:** `added` is `merge` **saved**. Only `--no-save` sets and the menu were used; one of the restarts or flashes saved it (between B3 and D1). To find. |
+| End | the default UF2 (`2df7560`) | | | | `added` was `merge` **saved**: not a bug. The owner saved on the pad in the B steps, while merge was in RAM, because the unsaved mark hid the lights-time numbers. `added=off` saved again (the owner's OK). |
 
 **The relay delay** (the number for the owner's Mario test): the S16
 adds about 6 to 7 ms in the mean, up to 11 ms (the Pro 3 receiver) and
