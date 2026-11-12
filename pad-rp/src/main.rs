@@ -64,6 +64,7 @@ mod oled_flush;
 mod pace;
 mod profile;
 mod proxy;
+mod ram_text;
 mod relay;
 mod relay_delay;
 mod restart;
@@ -121,9 +122,20 @@ bind_interrupts!(struct Irqs {
 /// to BOOTSEL right after boot, no crash record).
 static CORE1_STACK: StaticCell<Stack<32768>> = StaticCell::new();
 static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
+static EXECUTOR0: StaticCell<Executor> = StaticCell::new();
 
-#[embassy_executor::main]
-async fn main(spawner: Spawner) {
+/// The entry, as `embassy_executor::main` makes it, with one step first:
+/// the copy of the code in RAM (`ram_text.rs`). Core 0's executor runs
+/// from RAM, so the copy goes before it.
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    ram_text::load();
+    EXECUTOR0.init(Executor::new()).run(|spawner| spawner.spawn(start(spawner).expect("each task is spawned once")))
+}
+
+/// The boot on core 0: the config, core 1, the USB device, core 0's tasks.
+#[embassy_executor::task]
+async fn start(spawner: Spawner) {
     // The host port's build runs the system clock at 132 MHz on the
     // RP2040 and 150 MHz on the RP2350 (`host_port.rs`, owner
     // 2026-11-08), the `clk-144` test build at 144 MHz on the RP2040;
@@ -696,7 +708,8 @@ async fn input_task(
         }
         timing.pass_end();
 
-        if since.elapsed().as_secs() >= 5 {
+        // A compare of ticks: no 64-bit division in each pass.
+        if since.elapsed() >= embassy_time::Duration::from_secs(5) {
             info!("{} reports/s", reports / 5);
             reports = 0;
             since = embassy_time::Instant::now();

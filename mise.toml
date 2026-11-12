@@ -94,8 +94,11 @@ run = [
   # binary info below.
   "cargo build --release --features host-port",
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs --top 3",
+  # The code in RAM (src/ram_text.rs): the hot functions are there, and core 0's stack fits.
+  "python3 -I ../tools/ram-text.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "cargo build --release",
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
+  "python3 -I ../tools/ram-text.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "cargo clippy --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf -- -D warnings",
   "cargo build --release --no-default-features --features rp235x,core1-watch --target thumbv8m.main-none-eabihf",
   # The binary info of both images (design §10.11; picotool reads the files only).
@@ -156,6 +159,8 @@ description = "Build only the default RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp204
 dir = "pad-rp"
 run = [
   "cargo build --release",
+  # The code in RAM: the hot functions are there, and core 0's stack fits.
+  "python3 -I ../tools/ram-text.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "mkdir -p target/uf2",
   "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1.uf2",
   # The binary info: the version is this tree's build ID (design §10.11).
@@ -169,6 +174,7 @@ run = [
   "cargo build --release --features host-port",
   # Core 1's frames and deepest chain fit its stack (round M).
   "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs --top 3",
+  "python3 -I ../tools/ram-text.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "mkdir -p target/uf2",
   "picotool uf2 convert target/thumbv6m-none-eabi/release/pad-rp -t elf target/uf2/pad-rp-rp2040-m1-host-port.uf2",
   "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1-host-port.uf2 --chip rp2040",

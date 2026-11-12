@@ -28,7 +28,9 @@ A frame is what the function's code takes from sp, read from
 - `ldr rX, [pc, #..] @ (ADDR ...)` then `add sp, rX`: the literal at ADDR
   (a negative word: -literal bytes), for frames past 508 bytes.
 
-The call graph has the `bl` calls only. A `blx` (a call through a
+The call graph has the `bl` calls only, and a call through the
+linker's long-branch thunk (flash to RAM and back) counts as a call of
+its target. A `blx` (a call through a
 pointer: a `dyn`, a function pointer) is not in it: the margin is for
 those. A cycle (recursion) counts one time.
 """
@@ -60,6 +62,8 @@ EXECUTOR_POLL = "<embassy_executor::raw::Executor>::poll"
 # The task of core 1 that every build has: if the check does not find
 # it, a name changed.
 ALWAYS_TASK = "pad_rp::config_service::__run_task"
+# The linker's long-branch thunk between the flash and the RAM.
+THUNK = "__Thumbv6MABSLongThunk_"
 # An interrupt handler: a vector name (`PIO0_IRQ_0`, `TIMER_IRQ_1`).
 HANDLER = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -84,6 +88,17 @@ class Graph:
             elif funcs:
                 funcs[-1][2].append((op, args))
         names = {addr: name for addr, name, _ in funcs}
+        # A long-branch thunk of the linker (a call between the flash and
+        # the code in RAM, src/ram_text.rs): a `bl` to it is a call of
+        # its target, the literal word in it.
+        starts = sorted(names)
+        for i, addr in enumerate(starts):
+            if not names[addr].startswith(THUNK):
+                continue
+            end = starts[i + 1] if i + 1 < len(starts) else addr + 16
+            target = next((words[w] & ~1 for w in range(addr, end, 2) if w in words), None)
+            if target in names:
+                names[addr] = names[target]
         self.frame: dict[str, int] = {}
         self.pushed: dict[str, int] = {}
         self.calls: dict[str, set[str]] = {}

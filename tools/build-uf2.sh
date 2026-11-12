@@ -100,6 +100,8 @@ for ((i = 0; i < ${#variants[@]}; i += 2)); do
   (cd "$firmware" && cargo build --release ${features:+--features "$features"} "${extra[@]}")
   # Core 1's frames and deepest call chain fit its stack (round M).
   python3 -I "$root/tools/stack-frames.py" "$elf" --main "$firmware/src/main.rs" --top 0
+  # The code in RAM: the hot functions are there, and core 0's stack fits.
+  python3 -I "$root/tools/ram-text.py" "$elf" --main "$firmware/src/main.rs"
   cp "$elf" "$out/$name.elf"
   picotool uf2 convert "$out/$name.elf" -t elf "$out/$name.uf2"
   # The binary info: the version is this tree's build ID (design §10.11).

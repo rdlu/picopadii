@@ -49,8 +49,100 @@ SECTIONS {
     } > FLASH
 } INSERT AFTER .vector_table;
 
-/* Aligned as cortex-m-rt aligns its default _stext. */
-_stext = ALIGN(ADDR(.boot_info) + SIZEOF(.boot_info), ALIGNOF(.text));
+/* The code in RAM (src/ram_text.rs, 2026-11-12; design §10.3.5): core
+   0's input pass and USB send, the executor, the timer queue, the time
+   driver's interrupt, the critical section, the memory copies, and the
+   host port's 1 ms paths on core 1. The boot2 reads the flash with
+   command 03h, one bit at a time: an XIP cache miss costs about 1.5 µs,
+   and core 1's work evicts core 0's lines from the one 16 KB cache.
+
+   Before .text in the script: the linker gives each input section to the
+   first output section that names it, and .text takes `.text.*`. The
+   load image is in the flash after the binary info header; .text starts
+   after it. `main` (src/main.rs) copies it before any of it runs.
+   Section names are `.text.` and the symbol; Rust symbols use the v0
+   mangling (`_R...`), with the crate and the path in the name.
+   tools/ram-text.py checks the result at each build. */
+SECTIONS {
+    .ram_text : ALIGN(4)
+    {
+        __sram_text = .;
+        /* Core 0: the input task, the injected presses (inject builds),
+           the report encode, the self-timing, the IN endpoint's write. */
+        *(.text._R*TaskStorage*___input_task_task*)
+        *(.text._R*TaskStorage*___inject_task_task*)
+        *(.text._R*6pad_rp4mode*4Mode6encode*)
+        *(.text._R*6pad_rp7measure3imp*6Timing*)
+        *(.text._R*6pad_rp7capture6driver*EndpointIn*5write*)
+        *(.text._R*8pad_core8pipeline*)
+        *(.text._R*8pad_core6macros*)
+        *(.text._R*8pad_core7latency*)
+        /* Core 0's Switch Pro identity and the relay's handoff; core 1's
+           Switch host decode. */
+        *(.text._R*12pad_identity10switch_pro*)
+        *(.text._R*12pad_identity3hid3hat*)
+        *(.text._R*12pad_identity11switch2_pro12encode_state*)
+        *(.text._R*9pad_proto11relay_delay*6Delays6record*)
+        *(.text._R*6pad_rp10switch_pro*)
+        *(.text._R*6pad_rp5relay*)
+        *(.text._R*6pad_rp11relay_delay*)
+        /* Both cores: the executor, the timers, the wakers, the critical
+           section (embassy-rp: hardware spinlock 31). */
+        *(.text._R*16embassy_executor3raw*8Executor4poll*)
+        *(.text._R*16embassy_executor3raw*12SyncExecutor*)
+        *(.text._R*16embassy_executor3raw*9wake_task*)
+        *(.text._R*16embassy_executor8platform6thread*)
+        *(.text.__pender)
+        *(.text._R*12embassy_time7instant*)
+        *(.text._R*12embassy_time5timer*)
+        *(.text._R*24embassy_time_queue_utils*)
+        *(.text._embassy_time_schedule_wake)
+        *(.text.__embassy_time_queue_item_from_waker)
+        *(.text._embassy_time_now)
+        *(.text._R*10embassy_rp11time_driver*)
+        *(.text._R*10embassy_rp21critical_section_impl*)
+        *(.text._critical_section_1_0_*)
+        *(.text._R*12embassy_sync9waitqueue12atomic_waker*)
+        *(.text._R*12embassy_sync6signal*)
+        *(.text.TIMER_IRQ_0)
+        *(.text.USBCTRL_IRQ)
+        /* Core 1's host port: the frame interrupt and the frame start,
+           the 1 ms line sample and the host task's poll. */
+        *(.text.TIMER_IRQ_1)
+        *(.text._R*15rp_pio_usb_host3bus*9frame_due*)
+        *(.text._R*15rp_pio_usb_host3bus*11frame_guard*)
+        *(.text._R*15rp_pio_usb_host8encoding*)
+        *(.text._R*12embassy_sync5mutex*)
+        *(.text._R*15rp_pio_usb_host3bus*17poll_device_event*)
+        *(.text._R*TaskStorage*6pad_rp9host_port10___run_task*)
+        *(.text._R*6pad_rp9host_port14watch_executor*)
+        *(.text._R*6pad_rp11host_switch*10SwitchHost5input*)
+        *(.text._R*15embassy_usb_host*13BusController*21wait_for_device_event*)
+        /* The memory copies, the divisions (the RP2040 has no divide
+           instruction), the 64-bit shifts and products. */
+        *(.text._R*17compiler_builtins3mem6memcpy)
+        *(.text.__aeabi_memc*)
+        *(.text.__aeabi_memset*)
+        *(.text.memcmp)
+        *(.text.__aeabi_lmul)
+        *(.text.__aeabi_llsl)
+        *(.text.__aeabi_llsr)
+        *(.text.__aeabi_uidiv*)
+        *(.text.__aeabi_idiv*)
+        *(.text.__aeabi_uldivmod)
+        *(.text.__udivmoddi4)
+        *(.text.__udivmodsi4)
+        *(.text.__clzsi2)
+        *(.text._R*17compiler_builtins3int19specialized_div_rem*)
+        . = ALIGN(4);
+        __eram_text = .;
+    } > RAM AT> FLASH
+    __siram_text = LOADADDR(.ram_text);
+} INSERT BEFORE .text;
+
+/* Aligned as cortex-m-rt aligns its default _stext; after the load image
+   of the code in RAM. */
+_stext = ALIGN(LOADADDR(.ram_text) + SIZEOF(.ram_text), ALIGNOF(.text));
 
 SECTIONS {
     .bi_entries : ALIGN(4)
