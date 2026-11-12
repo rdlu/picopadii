@@ -22,6 +22,11 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **Gate 2 passes with B4's +12 %** (owner, 2026-11-12). With the Pro 3
+  receiver streaming, the LED frame took 210 µs against 188 µs in the
+  default build: 22 µs over a 10 % limit that was set for an 890 µs
+  frame. The LED and OLED rates hold. Gates 1 to 4 pass; the soak (gate
+  5) is the last one. ([M6 rounds](m6-rounds.md#second-rerun-results-2026-11-12-b08d700-on-the-pc-plain-xinput-for-one-boot))
 - **The longest frame gap counts only the keep-alives that a device
   sees** (builder, the frame gaps of the gates rerun). The driver noted
   the gaps of an empty port too (the frame clock off, frames only from

@@ -2388,8 +2388,8 @@ session first).
 | D4 | host-port, relay, the Adapter 2 with the Pro over Bluetooth | | | | 14,761 copies in 75.7 s (195/s); 5,377 replaced (latest wins works on the S16's chip); 9,383 read. To endpoint: mean 0.18 ms, max 0.44 ms. **To host: mean 2.5 ms, max 8.3 ms** (was 11.6 and 15.7). Longest frame gap 1.32 ms; core 1 wait 14.3 ms. |
 | D5 | `added=off` | | | | Pass. No crash record. The default UF2 (`b08d700`): the settings as before the round. |
 
-**What it shows:** gates 1, 3 and 4 pass. Gate 2 passes but for B4's
-+12 % (22 µs on a 188 µs frame; the rates hold). The relay adds 4.1 to
+**What it shows:** gates 1, 3 and 4 pass. Gate 2 passes: the owner
+accepted B4's +12 % (22 µs on a 188 µs frame; the rates hold). The relay adds 4.1 to
 4.5 ms in the mean with the Pro 3 receiver and 2.5 ms with the
 Adapter 2, 8.4 ms at most: the wait for the host's read (`bInterval`
 8). The soak (gate 5) is next.
