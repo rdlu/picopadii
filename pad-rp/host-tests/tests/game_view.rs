@@ -354,3 +354,28 @@ fn the_names_take_turns() {
     assert_eq!(t.frame(16_000, "SF6", "", turn), ("SF6", 0));
     assert_eq!(t.frame(30_000, "SF6", "", turn), ("SF6", 14_000));
 }
+
+/// The owner's case (2026-11-11): a switch to a profile with variants
+/// shows the profile's name first, also when both names change in one
+/// frame or the variant's name comes a frame later.
+#[test]
+fn a_new_profile_shows_its_name_before_its_variant() {
+    let turn = |_: &str| 3000;
+    let mut t = NameTurns::new();
+    assert_eq!(t.frame(0, "P1 game", "", turn), ("P1 game", 0));
+    // Both names change in one frame.
+    assert_eq!(t.frame(5000, "Variant test", "Scorpion", turn), ("Variant test", 0));
+    assert_eq!(t.frame(8000, "Variant test", "Scorpion", turn), ("Scorpion", 0));
+    // Back to a profile with no variant, then the variant's name a frame
+    // after the profile's.
+    assert_eq!(t.frame(9000, "P1 game", "", turn), ("P1 game", 0));
+    assert_eq!(t.frame(20_000, "Variant test", "", turn), ("Variant test", 0));
+    assert_eq!(t.frame(20_016, "Variant test", "Scorpion", turn), ("Variant test", 16));
+    assert_eq!(t.frame(23_000, "Variant test", "Scorpion", turn), ("Scorpion", 0));
+    // After the profile's turn, a new pick shows at once.
+    assert_eq!(t.frame(24_000, "Variant test", "Sub-Zero", turn), ("Sub-Zero", 0));
+    // A profile with no variant: its turn ends, then a pick shows at once.
+    assert_eq!(t.frame(30_000, "Other", "", turn), ("Other", 0));
+    assert_eq!(t.frame(33_000, "Other", "", turn), ("Other", 3000));
+    assert_eq!(t.frame(33_016, "Other", "Kitana", turn), ("Kitana", 0));
+}

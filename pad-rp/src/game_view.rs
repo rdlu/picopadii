@@ -284,8 +284,9 @@ impl<M: Copy + PartialEq> BannerHold<M> {
 /// place. Each name stays for its turn (the screen's
 /// `MainScreen::bar_name_ms`: about 3 s, or one whole scroll of a long
 /// name), then the other one shows. A new variant shows at once; a new
-/// profile shows its name first. With no variant, the profile's name
-/// stays.
+/// profile shows its name first, also when its variant's name comes a
+/// frame later (owner, 2026-11-11: "the profile name should be shown
+/// before the variant name"). With no variant, the profile's name stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NameTurns {
     /// The variant's name shows now.
@@ -295,6 +296,9 @@ pub struct NameTurns {
     /// A hash of each name at the last frame: a change starts a turn.
     /// `None` before the first frame.
     names: Option<(u32, u32)>,
+    /// The profile's first turn after a profile change runs: a new
+    /// variant name in it does not cut it.
+    profile_first: bool,
 }
 
 impl Default for NameTurns {
@@ -310,7 +314,7 @@ fn name_hash(s: &str) -> u32 {
 
 impl NameTurns {
     pub const fn new() -> Self {
-        Self { variant: false, since: 0, names: None }
+        Self { variant: false, since: 0, names: None, profile_first: false }
     }
 
     /// One frame at `now` (ms): the name to show and the time since it
@@ -324,10 +328,17 @@ impl NameTurns {
     ) -> (&'a str, u32) {
         let names = (name_hash(profile), name_hash(variant));
         if Some(names) != self.names {
-            // A new variant shows at once; else (a new profile, the first
-            // frame) the profile's name first.
-            self.variant = self.names.is_some_and(|n| n.1 != names.1) && !variant.is_empty();
-            self.since = now;
+            let new_profile = self.names.is_none_or(|n| n.0 != names.0);
+            if new_profile {
+                // A new profile (or the first frame): its name first.
+                self.variant = false;
+                self.since = now;
+                self.profile_first = true;
+            } else if !self.profile_first {
+                // A new variant of the same profile: at once.
+                self.variant = !variant.is_empty();
+                self.since = now;
+            }
             self.names = Some(names);
         }
         if variant.is_empty() {
@@ -335,9 +346,14 @@ impl NameTurns {
         }
         let shown = |v: bool| if v { variant } else { profile };
         let elapsed = now.saturating_sub(self.since);
+        if variant.is_empty() && self.profile_first && elapsed >= u64::from(turn_ms(profile)) {
+            // No variant: the profile's turn ends with no switch.
+            self.profile_first = false;
+        }
         if !variant.is_empty() && elapsed >= u64::from(turn_ms(shown(self.variant))) {
             self.variant = !self.variant;
             self.since = now;
+            self.profile_first = false;
         }
         let ms = u32::try_from(now.saturating_sub(self.since)).unwrap_or(u32::MAX);
         (shown(self.variant), ms)
