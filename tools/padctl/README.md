@@ -489,7 +489,7 @@ part 3). `padctl host` then shows a `switch host:` part:
 
 | Line | Meaning |
 |---|---|
-| `handshake` | the state (`strings`, `status`, `usb`, `subcommands`, `wait-stream`, `streaming`, `stopped`, `off`, `idle`); for `stopped` the reason (`no-reply`, `no-stream`, `detached`) and the step |
+| `handshake` | the state (`strings`, `status`, `usb`, `subcommands`, `wait-stream`, `streaming`, `stopped`, `waiting`, `off`, `idle`); for `stopped` the reason (`no-reply`, `no-stream`, `detached`) and the step; `waiting`: the device does not answer the first commands yet, and the host tries the step again each 1 s |
 | `attempts` | the handshakes since the attach (3 at most), the steps sent again, the OUT reports not taken |
 | `product`, `MAC`, `firmware` | string 2, the MAC of the `81 01` reply, the device info |
 | `IMU cal` | the IMU calibration as read (SPI `0x6020`); the pad does not apply it |

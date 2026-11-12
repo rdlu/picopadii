@@ -33,6 +33,10 @@ pub fn step_text(code: u16) -> String {
 fn state_text(r: &HostSwitchReply) -> String {
     let state = r.state.map_or("(a newer state)", SwitchState::name);
     let mut s = state.to_string();
+    // 2026-11-12: the host waits for a device that does not answer yet.
+    if r.state == Some(SwitchState::Waiting) {
+        s += ": the device does not answer yet (a try each 1 s)";
+    }
     if let Some(stop) = r.stop {
         s += &format!(": {}", stop.name());
     } else if r.state == Some(SwitchState::Stopped) {

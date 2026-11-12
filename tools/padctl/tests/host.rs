@@ -285,6 +285,28 @@ fn switch_watch() {
     assert!(lines[0].contains("buttons 000008"), "{lines:?}");
 }
 
+/// The wait for a device that does not answer yet (2026-11-12): one line
+/// for the state, with its step; the tries each second change nothing.
+#[test]
+fn switch_waiting() {
+    use padctl::host_switch::{changes, state_line};
+    let r = pad_proto::HostSwitchReply {
+        state: Some(pad_proto::SwitchState::Waiting),
+        step: Some(0x0000),
+        attempts: 1,
+        ..pad_proto::HostSwitchReply::new(true)
+    };
+    let line = state_line(&r);
+    assert!(line.starts_with("waiting: the device does not answer yet (a try each 1 s), at "), "{line}");
+    let lines = changes(None, &r);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(!lines[0].contains("attempt"), "{lines:?}");
+    let mut later = r.clone();
+    later.resends = 9;
+    later.send_failures = 10;
+    assert!(changes(Some(&r), &later).is_empty());
+}
+
 #[test]
 fn rumble_words() {
     use padctl::host_switch::{parse_handshake, parse_rumble};

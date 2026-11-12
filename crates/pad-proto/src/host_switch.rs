@@ -86,10 +86,16 @@ pub enum SwitchState {
     /// older firmware.
     #[n(10)]
     Placeholder,
+    /// The device took no OUT report of the first commands (up to
+    /// `80 02`), or gave no reply to one (2026-11-12): the host waits for
+    /// the device and sends the step (`step`) again each 1 s, with no
+    /// attempt limit. The 8BitDo USB Adapter 2 with no linked controller.
+    #[n(11)]
+    Waiting,
 }
 
 impl SwitchState {
-    pub const ALL: [SwitchState; 11] = [
+    pub const ALL: [SwitchState; 12] = [
         Self::Idle,
         Self::Off,
         Self::Strings,
@@ -101,6 +107,7 @@ impl SwitchState {
         Self::Stopped,
         Self::Listen,
         Self::Placeholder,
+        Self::Waiting,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -116,6 +123,7 @@ impl SwitchState {
             Self::Stopped => "stopped",
             Self::Listen => "listen",
             Self::Placeholder => "placeholder",
+            Self::Waiting => "waiting",
         }
     }
 }
@@ -169,7 +177,8 @@ pub struct HostSwitchReply {
     #[n(2)]
     pub step: Option<u16>,
     /// The handshakes that started since the attach (a stopped one starts
-    /// again after 1 s, 3 at most).
+    /// again after 1 s, 3 at most). A wait (`waiting`) is not a new
+    /// handshake.
     #[n(3)]
     #[cbor(default)]
     pub attempts: u8,

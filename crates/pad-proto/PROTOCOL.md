@@ -703,7 +703,7 @@ The counts are since the device's attach.
 | 0 | `state` | switch-state | Where the Switch host is. |
 | 1 | `stop` | switch-stop, optional | Why the handshake stopped (`stopped` only). |
 | 2 | `step` | `u16`, optional | The step that the handshake is at, or where it stopped: `0x03nn` the read of string `nn`, `0x0000` the empty report `00 00`, `0x80cc` a USB command, `0x01ii` a subcommand, `0x1000` the rumble report, `0x3000` the wait for the first full report; `0x8101` the wait for the status reply (not sent since 2026-11-11). Not set: streaming, or no handshake. |
-| 3 | `attempts` | `u8` | The handshakes that started. A stopped one starts again after 1 s, 3 at most. |
+| 3 | `attempts` | `u8` | The handshakes that started. A stopped one starts again after 1 s, 3 at most. A wait (`waiting`) is not a new handshake. |
 | 4 | `auto` | `bool` | The automatic handshake is on. |
 | 5 | `mac` | `bstr`, optional | The MAC address of the status reply `81 01`, 6 bytes in the order of the reply. |
 | 6 | `firmware` | `bstr`, optional | The device info's firmware version: major, minor. |
@@ -872,6 +872,7 @@ An open code. A code is never used again.
 | 8 | `stopped` | The handshake stopped. |
 | 9 | `listen` | The first second after the enumeration: the host sends nothing and listens. Not sent since 2026-11-09 (the placeholder rule is gone). |
 | 10 | `placeholder` | A status reply `81 01` came in that second: a placeholder of the USB Adapter 2. Not sent since 2026-11-09: a genuine Pro Controller sends that reply too. |
+| 11 | `waiting` | The device took no OUT report of the first commands (up to `80 02`), or gave no reply to one (2026-11-12). The host waits for the device: it sends the step (`step`) again each 1 s, with no attempt limit, until the device answers or detaches. The 8BitDo USB Adapter 2 with no linked controller. |
 
 ### Switch stops
 

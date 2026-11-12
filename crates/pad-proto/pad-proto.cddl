@@ -559,7 +559,7 @@ host-send-reply-body = {
 ; The Switch host (2026-11-07). The state and the stop are open codes.
 switch-state = &(idle: 0, off: 1, strings: 2, status: 3, usb: 4,
                  subcommands: 5, wait-stream: 6, streaming: 7, stopped: 8,
-                 listen: 9, placeholder: 10)
+                 listen: 9, placeholder: 10, waiting: 11)
 switch-stop = &(no-reply: 0, no-stream: 1, detached: 2)
 host-switch-body = {
   ? 0: bstr .size 8,          ; rumble: the 8 bytes of a report 0x10
