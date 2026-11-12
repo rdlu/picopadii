@@ -22,6 +22,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **A capture and the merge never run in the same boot** (owner,
+  2026-11-12). The capture is for tests of the relay and of the modes
+  before a relay. So the merge (M6 part 3, step 2) can use the RAM of
+  the capture log (`capture::LOG`, 32.9 KB) in a boot with no capture:
+  a capture boot does not merge. The merge's design takes this into
+  account. ([M6 plan](m6-plan.md#step-2-the-merge-and-the-relay-design-for-the-owners-review))
 - **Gate 2 passes with B4's +12 %** (owner, 2026-11-12). With the Pro 3
   receiver streaming, the LED frame took 210 µs against 188 µs in the
   default build: 22 µs over a 10 % limit that was set for an 890 µs
