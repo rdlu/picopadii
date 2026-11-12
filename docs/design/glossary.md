@@ -94,6 +94,9 @@ weight: 11
 | host port entry | An entry of the capture log for the pad's host port: bit 7 of its kind, `h-` in `padctl capture get` (configuration §7.2.3). |
 | capture log | The log of a capture: each SETUP packet, each data stage, each packet on the other endpoints and each bus event, with its time in µs since the boot. 32 KB in RAM, then on the flash (configuration §7.2.3). `padctl capture get` prints it. |
 | empty report | The two bytes `00 00` that a Switch 1 sends on a Switch Pro device's OUT endpoint before its USB commands (three times; no reply). The host port sends them too (§10.3.2). |
+| first commands | In the Switch host's handshake: the steps up to the USB command `80 02` (the empty reports, `80 05`, `80 01`, `80 02`). A device that does not take or answer one makes the host wait, not stop (§10.3.2, 2026-11-12). |
+| wait (the Switch host) | The state `waiting` of the Switch host: a device took no OUT report of the first commands, or gave no reply to one. The host sends the step again each 1 s, with no attempt limit, until the device answers or detaches (§10.3.2, 2026-11-12). |
+| relay note | The relay screen's line in the product's place: the capture's mark (`REC 123`), or `Wait for link` or `Press a button` for a device that does not answer yet (§6.8.9, 2026-11-12). |
 | step gap | In the Switch host's handshake: the least time from the first send of the step before to the first send of a step. Each gap is the time of a Switch 1 in the capture (§10.3.2). |
 | Switch 1 order | The enumeration and the handshake of a real Switch 1 with a Switch Pro device, as the capture round, stage 1 logged them (2026-11-11). The host port copies them (§10.3.1, §10.3.2). |
 | arm (a capture) | To start a capture for one boot: L3 (the key above X) held at plug-in, with a boot key or alone, or the arm marker on the flash. The OLED shows `REC` and the entry count in place of the profile name. |

@@ -19,6 +19,46 @@ decision. Each line links to the section that has the details.
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-12
+
+- **The proxy passes a host-port detach to the Switch** (finding T8 of
+  the stage 2 capture round). In a proxy boot, a detach on the host port
+  takes the device side off the bus: its USB pull-up goes off, so the
+  Switch sees a detach. It comes back when the host port has a
+  configured device again, after at least 0.5 s off, with no time limit.
+  The Switch then enumerates the S16 again and sends a new handshake, as
+  with a real device. The queues are cleared at the detach. Why: the
+  8BitDo USB Adapter 2 detaches and attaches again at each link of its
+  controller; with the device side kept on the bus, the Switch got no
+  new handshake after the second sync. **The relay boot (no capture)
+  does not do this**: there the S16 is the Switch's controller itself
+  (its own identity and handshake), and a controller that goes gives
+  neutral reports (the relay's step 2 design, decision 6). A detach of the S16 at each sync
+  would make the Switch drop the S16 and run a new handshake for no
+  gain, and the carried session across the relay's restart does not
+  need it. ([M6 plan](m6-plan.md#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16),
+  [configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11))
+- **The relay screen shows the capture's mark** (finding T8: the relay
+  screen hid `REC N`). A note goes in the product's place: the capture's
+  mark while a capture runs, else the state of a device that does not
+  answer yet. One font for every note in each theme (Tiny8 in DOS and
+  Commodore). pad-screen's `RelayView` has the new field `note`.
+  ([screen §6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16))
+- **The Switch host waits for a device that does not answer yet** (the
+  stage 2 round's desk tests and T8). In the first commands (up to
+  `80 02`), an OUT report that the device does not take, or a needed
+  step with no reply, puts the host in `waiting` at that step: one try
+  each 1 s, no attempt limit, no bus reset, no new enumeration, until
+  the device answers or detaches. A Switch 1 does the same: in T8 it
+  sent each first command once to the unlinked Adapter 2 and waited.
+  After `80 02` a stop and 3 attempts stay. The enumeration's tries do
+  not give up on a timeout: after 6 tries, one try each 2 s while the
+  device stays attached (a Pro Controller that sleeps on USB answers
+  only after a button press). The OLED says `Wait for link` and `Press
+  a button` (the Device page and the relay screen). **Wire change**:
+  the Switch state `waiting` (code 11) in `HostSwitchReply`.
+  ([rust stack §10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07))
+
 ## 2026-11-11
 
 - **padctl sets a profile's name** (owner's request, 2026-11-11).

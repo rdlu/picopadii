@@ -521,9 +521,20 @@ the detach).
   first request. The time between the device's configuration and the
   Switch's first OUT report is about 0.8 s longer than on a real Switch:
   the Switch's own enumeration of the S16 comes in between.
-- **A detach on the host port** does not reach the Switch: the device
-  side stays on the bus. The log shows the detach and the new
-  enumeration; the forwarding goes on with the new device.
+- **A detach on the host port** reaches the Switch (2026-11-12, finding
+  T8): the device side leaves the bus (its USB pull-up off) and comes
+  back when the host port has a configured device again, after at least
+  0.5 s off (`proxy::leave_bus`, `queue::may_return`). The Switch then
+  enumerates the S16 again and sends a new handshake, as with a real
+  device. The queues are cleared at the detach. The log shows the
+  host port's `h-event detach`, the device side's `event detach`, the
+  new enumeration, then `event attach` and the Switch's enumeration.
+  Before 2026-11-12 the device side stayed on the bus: the 8BitDo USB
+  Adapter 2 detaches and attaches again at each link of its
+  controller, and after the second sync in T8 the Switch got no new
+  handshake (steady player lights, no input). The relay boot (no
+  capture) keeps its device side on the bus: there the S16 is the
+  Switch's controller itself (decisions 2026-11-12).
 - **The timing.** Each report waits for the next poll on the other
   side: up to one `bInterval` (8 ms for the Pro Controller) and one input
   pass (1 ms). The OUT report goes after a poll of the device, or at

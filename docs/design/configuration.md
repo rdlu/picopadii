@@ -1166,6 +1166,14 @@ entries of both sides on one clock:
   sent back (`0x80`: an EP0 data stage, with its bytes). `h-event`:
   the attach, the detach, the bus reset, a failed request (`stall`,
   `abort`).
+- *A detach on the host port* (2026-11-12): the device side leaves the
+  bus too, so the Switch sees a detach, and comes back when the host
+  port has a configured device again (at least 0.5 s later). The log
+  has `h-event detach`, then the device side's `event detach`; after
+  the new enumeration (`h-event attach`, the `h-setup` lines), the
+  device side's `event attach` and the Switch's new enumeration and
+  handshake. The OLED's relay screen shows the capture's mark in the
+  product's place (design §6.8.9).
 - *The header*: byte 6, bit 1 (`FLAG_PROXY`). The version stays 1.
 - *The filters* run for each side apart: the device's `0x30` reports
   on IN 1 (4 in full after each attach or reset, then a count), and

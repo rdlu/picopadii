@@ -1347,6 +1347,17 @@ menu.
 - The main part, left of the status column: the live view (below),
   as large as it fits. Under it, the product (cut to fit; "Controller"
   before it is read).
+- **The note** (2026-11-12, finding T8 of the stage 2 capture round:
+  the relay screen hid the capture's mark). A line in the product's
+  place: the capture's mark while a capture runs (`REC 123`, `REC saved
+  123`, as on the main screen's bar), else `Wait for link` (a device
+  that takes no command yet: the 8BitDo USB Adapter 2 waits for its
+  controller's link) or `Press a button` (a device that does not answer
+  its enumeration: a sleeping Pro Controller). Its font is the theme's
+  small font when `REC saved 99999`, `Wait for link` and `Press a
+  button` fit the main part, else a narrower one (DOS, Commodore: Tiny8).
+  The menu's Device page shows the same two states, and the host mark
+  blinks for them as for a controller that links.
 - The status column on the right, 27 px wide after a rule, three rows:
   the link (`Live` while a fresh report comes, else `Wait`), the
   battery (four cells, `-` when not known), and the report rate. Its
@@ -1357,7 +1368,7 @@ menu.
 
 A test checks every theme, both bars, both sidebar styles and three
 models: each part fits, and every lit pixel under the bar is in the
-live view's area, the product line or the column.
+live view's area, the product line or the column. A second test checks the note (2026-11-12) in every theme.
 
 **The live view** (owner, 2026-11-09: "the button marks should follow
 the pad's real layout"). The relay screen and the Test page draw it

@@ -886,6 +886,40 @@ stops the attempt (`no-reply`); no full report in 1 s stops it with
 attempts for each enumeration. A full report that comes later still
 starts the stream. A re-enumeration starts a new handshake from step 1.
 
+**A device that does not answer yet** (2026-11-12, the stage 2 capture
+round, T8 and the desk tests; decisions 2026-11-12). The 8BitDo USB
+Adapter 2 with no linked controller answers the enumeration and
+(sometimes) strings 1 to 3, and sends `81 01` by itself. It takes no
+OUT report (each try gets a NAK, then the send's 100 ms window ends)
+until a controller links; then it detaches and attaches again. A Switch
+1 does not reset it: in T8 it sent each first command once and sent
+nothing more for 19 s. Before, the S16 stopped at `80 02` after 3
+attempts (`stopped: no-reply`). Now, in the first commands (the steps
+up to `80 02`, `host::FIRST_COMMANDS`):
+
+- an OUT report that the device does not take, or a needed step with no
+  reply after its tries, puts the host in `waiting` at that step;
+- the step goes again each 1 s (`host::WAIT_RETRY_MS`), one try; a report
+  of the device makes the next try go at once; the step's reply ends
+  the wait and the handshake goes on;
+- no attempt limit, no bus reset, no new enumeration: the wait ends
+  with the reply or with the detach. The adapter's new attach after a
+  sync gets a new handshake from step 1.
+
+After `80 02` the rule is as before (a stop, 3 attempts). The channel's
+state is `waiting` (code 11) with the step; the menu's Device page and
+the relay screen show "Wait for link".
+
+**A device that does not answer its enumeration** (2026-11-12). A
+genuine Pro Controller that sleeps on USB does not answer before a
+button press (the desk test after T6). The enumeration's tries
+(`host_record::Tries`) gave up after 6 tries (about 6 s). Now a timeout
+does not give up: after the 6 tries, each next try comes 2 s
+(`ASLEEP_RETRY_MS`) after the last, with a bus reset, while the device
+stays attached. The other failures give up as before. The Device page
+and the relay screen show "Press a button" after a timeout, until the
+device enumerates or goes.
+
 **The order of `hid-nintendo`** (2026-11-09 to 2026-11-11). The strings,
 then a wait of up to 200 ms for the unprompted `81 01`, `80 02`, `80
 03`, `80 02`, `80 04`, `02`, SPI `0x603D` and `0x6020`, `40 01`, `03

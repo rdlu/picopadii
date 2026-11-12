@@ -1993,6 +1993,11 @@ log.
 
 Findings for the next build: the proxy passes a host-port detach to the Switch (the device side leaves the bus and comes back); `REC` on the relay screen; the S16's own handshake waits for a device that does not answer yet (a sleeping Pro, an adapter with no link) with no reset storm, and the OLED says so.
 
+- The proxy passes a host-port detach to the Switch: fixed in `b8ce276` (the device side leaves the bus and comes back with the device; the relay boot keeps its device side).
+- `REC` on the relay screen: fixed in `b8ce276` (the note in the product's place).
+- The S16's own handshake waits for a device that does not answer yet: fixed in `b930cc8` (the state `waiting`, code 11) and `b8ce276` (the wait, the enumeration's tries each 2 s after a timeout, `Wait for link` and `Press a button` on the OLED).
+- To test: [the stage 2 fixes round](#the-stage-2-fixes-round-to-do).
+
 ### When it fails: what to read
 
 - **No `REC` in T6 or T8:** L3b was held, not L3; or `added` is not
@@ -2009,3 +2014,60 @@ Findings for the next build: the proxy passes a host-port detach to the Switch (
 - **`# stopped: full` early:** the rumble reports fill the log (each
   has a new counter, on both sides). The start of the log is the
   point; write down the time of the last entry.
+
+## The stage 2 fixes round (to do)
+
+What it tests: the three fixes of 2026-11-12 (decisions 2026-11-12)
+for the findings of the stage 2 round:
+
+- **The proxy passes a host-port detach to the Switch**: the device
+  side leaves the bus and comes back with the device
+  ([M6 plan](m6-plan.md#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16)).
+- **`REC` on the relay screen**: the capture's mark in the product's
+  place ([screen §6.8.9](design/screen.md#689-the-added-controller-built-2026-11-08-not-tested-on-the-s16)).
+- **The Switch host waits for a device that does not answer yet**: the
+  state `waiting`, no reset storm; the enumeration of a sleeping Pro
+  Controller tries again each 2 s with no stop
+  ([rust stack §10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07)).
+
+**Writes need the owner's OK:** `pad:set` (R1, R9). **The dongle
+steps (R4, R8) need the heads-up** to the 8bitdo-switch-investigation
+session. **The logs are private** (as in the stage 2 round).
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- The gamepadii session is not in a live test on the pad.
+- A Switch 1 on its Home screen, "Pro Controller Wired Communication"
+  on. A **powered USB hub** for the Switch side (T6: the dock's port
+  did not give the power for the S16 and the genuine Pro Controller).
+- The genuine wired Pro Controller, the 8BitDo USB Adapter 2 and its
+  controller.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| R1 | Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. If `added` is not `relay`: `mise run pad:set added=relay` (the owner's OK). | The settings are the same as before the flash. |
+| R2 | **T6 again, with the powered hub.** The pad on the hub, the hub on the Switch 1. The genuine Pro Controller on the pad's host port. Hold L3 and plug the hub's cable into the pad. Play about 30 s (sticks, buttons, the controller menu's rumble). | The relay screen shows `REC N` under the live view (not the product), then `REC saved N`. The Switch takes the Pro Controller; player light 1; the buttons work. The S16 stays on. |
+| R3 | Plug the pad into the PC (no key). `padctl capture get --out r2.txt`. | **The key line:** the `h-in 81 64 21…` after the `h-out 01 … 2121`: bytes 13 to 48 are the genuine reply. Compare them with the provisional `a0 21 01 00 ff 00 08 00 1b 01 … c8`. |
+| R4 | **T8 again, two syncs** (the heads-up sent). The Adapter 2 on the host port, its controller not linked. Hold L3 and plug the pad into the Switch 1. Sync the controller and the adapter. Play 10 s. Sync again. Play 10 s. | `REC N` on the relay screen. After each sync: the Switch shows a controller that connects again (the player lights blink, then light 1), and the buttons work. **The second sync works too.** |
+| R5 | `padctl capture get --out r4.txt` on the PC. | For each sync: `h-event detach`, then `event detach` (the device side leaves), the new enumeration (`h-event attach`, `h-setup` lines), then `event attach`, `event reset` and the Switch's enumeration, and a new handshake (`out 01 2 8001` … `8002`, `0330`). At least 0.5 s between `event detach` and `event attach`. |
+| R6 | **The sleeping Pro Controller** (relay boot, no capture, on the PC). Unplug. Plug the pad into the PC with no key. Plug the genuine Pro Controller into the host port with no button press. Wait 10 s. Then press a button. `mise run pad:host` before and after the press. | Before the press: the relay screen says `Press a button`; the Controller → Device page says `Press a button`; `pad:host` shows the failed tries, one each 2 s, and no stop. After the press: it enumerates and streams (`streaming`); the relay screen shows the live view. |
+| R7 | **The Adapter 2 on the S16's own handshake** (relay, no capture, on the PC; the heads-up sent). Plug the Adapter 2 into the host port, its controller not linked. Wait 15 s. `mise run pad:host-watch` in a second terminal. Then sync. | Before the sync: `switch: waiting: the device does not answer yet (a try each 1 s), at …`, attempts 1, no new enumeration in the attach trace and no bus reset; the relay screen says `Wait for link`. After the sync: the adapter detaches and attaches; `switch: streaming`, about 155/s. |
+| R8 | The same as R7, sync a second time. | The adapter detaches and attaches again; it streams again. |
+| R9 | If the round ends there: `mise run pad:set added=off` (the owner's OK). `mise run pad:crash`. Flash the default UF2. `mise run pad:get`. | No crash record. The settings are the same as at R1. |
+
+### When it fails: what to read
+
+- **No `event detach` after the `h-event detach` (R5):** the build is
+  not the host-port build, or the proxy did not run (no `# the capture
+  proxy` line).
+- **The Switch does not take the controller after a sync (R4):** look
+  at the time between `event detach` and `event attach`, and at the
+  Switch's lines after `event attach` (`setup …`, `out 01 …`).
+- **`stopped` in R7 in place of `waiting`:** write down the step; a
+  stop after `80 02` is the old rule (a device that answered `80 02`).
+- **No `Press a button` in R6:** the enumeration did not time out
+  (another failure); write down the failure in `pad:host`.
