@@ -1099,7 +1099,25 @@ channel, on a change of `added` only:
 - relay off (off or merge) in a relay boot: a restart in the mode to go
   back to;
 - at plug-in with relay saved and no boot key: a Switch Pro, back to
-  the plug-in mode. A boot key wins; the relay then waits.
+  the plug-in mode. A boot key wins; the relay then waits;
+- off while the host port runs (2026-11-12, gate 4): a restart in this
+  boot's mode, or in the mode to go back to. The restart carries no
+  session: the port does not run after it (`relay::carries`).
+
+**The way off** (2026-11-12, host-port gate 4 of the decision
+2026-11-07; `pad-rp/src/host_port/power.rs`). With `added` at off the
+host port costs nothing on core 1. The host task waits before it takes
+PIO0 and GPIO 23 and 24: no PIO program runs, the driver samples no
+line, the 1 ms task of the frame clock does not run, and the frame
+interrupt stays off. `main` says at the boot if the port runs
+(`relay::port_runs`: merge and relay). Off to merge or relay starts the
+task with no restart (the config service, after the change). Merge or
+relay to off restarts the pad (`relay::restart_for` with `port_on`):
+the driver's bus is in a static and its task never ends, so only a
+reset stops the PIO programs. A carry record counts only for a port that
+runs from the boot. While the port is off, `HostSend` and `HostControl`
+answer `no-device`, and `HostPort` shows no attach. The Controller
+menu's Mode page applies it the same way: Off is the way off.
 
 The restart is the existing one (`restart::restart`). Since 2026-11-09
 it comes when the channel is quiet: no served request for 300 ms
@@ -1363,6 +1381,59 @@ relay and fresh) for the screen of step 2b.
 report period (about 8 to 12 ms) come first. Then the host port's poll
 (at most one `bInterval`), the handoff (the next core 0 pass, 1 ms),
 and the S16's IN endpoint (`bInterval` 8 ms, the capture's).
+
+**The relay delay** (2026-11-12; `pad-rp/src/relay_delay.rs`). The
+host-port build times each copy, with no feature: one timer read for
+each copy on each core, and a seqlock write of 25 words on core 0.
+
+- The host task notes the timer's low word (µs) when a full report
+  comes in; it goes into `REPORT` with the report (a third time word).
+- **To endpoint:** core 0 gives the copy to its IN endpoint
+  (`switch_pro::next_report`; the input loop arms it at once).
+- **To host:** the input loop sees the IN packet taken
+  (`switch_pro::taken`), at most one pass (50 µs) late.
+- A neutral report or a `0x21` reply in flight is no copy: its take is
+  not timed.
+
+Core 0 keeps a histogram of each (pad-proto's `Delays`: the count, the
+sum, the longest, 8 buckets with the edges 250, 500, 1000, 2000, 4000,
+8000 and 16000 µs) and writes it to a seqlock after each change. The
+channel's `RelayDelay` (34, capability 25) reads it; `reset` asks core
+0 to start again (a request number, so core 1 never writes core 0's
+counts). `padctl host` and `padctl host delay` show the copies, the
+mean, p50 and p99 (the upper edge of their bucket), the longest and the
+buckets. `HostSwitchReply` had no room (496 of 504 bytes).
+
+**How stale a copy can be, by design.** Three clocks meet: the
+controller's report period (the Pro 3 receiver about 12 ms, 83/s; the
+genuine Pro about 16 ms, 63/s on the S16; the Adapter 2 about 7 ms,
+135 to 155/s), the host port's poll (the device's `bInterval`, plus the
+poll's own time), and the S16's IN endpoint (`bInterval` 8 ms: the
+console or the PC reads at most one report each 8 ms).
+
+- **To endpoint:** a new copy goes at the next core 0 pass when the IN
+  buffer is free: some µs. The buffer is busy while the copy before
+  waits for the host's read: then up to 8 ms. With a controller slower
+  than 8 ms (the Pro 3, the genuine Pro), the copy before is nearly
+  always taken: expect p50 under 250 µs. A controller faster than 8 ms
+  (the Adapter 2) often finds the buffer busy: up to 8 ms. Each report
+  goes at most once; the picker sends the newest, so a report between
+  two reads is dropped, never sent late.
+- **To host:** to endpoint, then the wait for the host's next read: 0
+  to 8 ms, about 4 ms in the mean when the two clocks drift. The
+  worst case is about 16 ms (a busy buffer, then a full poll).
+- **The added delay.** A controller on the console directly also waits
+  for the console's poll (its `bInterval`, 8 ms for a Pro Controller).
+  In the relay the host port's poll takes that place (the same
+  `bInterval`, USB 2.0 §5.7.4), and the console's poll of the S16 comes
+  on top. So to host is about the delay that the relay adds: about 4 ms
+  in the mean, 8 ms at most when the buffer is free. A report older than
+  100 ms is not sent (`FRESH_MS`): neutral reports.
+- **The lever, if the round shows too much:** a 1 ms `bInterval` on the
+  S16's Switch Pro IN endpoint (decision 4 of the M4 plan names it as
+  the alternative). The Switch then reads each 1 ms, and to host drops
+  to about 0.5 ms in the mean. Not done: the capture's 8 ms is what the
+  Switch knows, and the round decides.
 
 **Sizes** (release, text, against `main` `c7d95fc`): the RP2040 default
 build 479,176 bytes (+992) and 118,268 bytes of RAM (+96); the RP2350

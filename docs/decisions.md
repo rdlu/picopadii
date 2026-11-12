@@ -27,6 +27,29 @@ decision. Each line links to the section that has the details.
   on the 8BitDo USB Adapter 2. The Adapter 2's `21 21` reply (R4 of the
   stage 2 fixes round) has the layout of the provisional reply, so the
   provisional reply stays. No powered hub is needed.
+- **`added` at off stops the host port** (builder, for host-port gate 4
+  of the decision 2026-11-07). With off, the host task does not take
+  PIO0: no PIO program, no line sample, no frame clock on core 1. Off to
+  merge or relay starts the port with no restart. Merge or relay to off
+  restarts the pad in the same mode (a relay boot: in the mode to go
+  back to), with no carried session: the driver's bus and task cannot
+  stop otherwise. While off, `padctl host` shows no device; `merge` now
+  runs the port (it reads the controller, the merge does nothing yet).
+  ([rust stack §10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
+- **The relay delay on the channel: `RelayDelay` (34, capability 25)**
+  (builder, for the owner's Super Mario All-Stars test). The host-port
+  build times each copy from its arrival on the host port to the IN
+  endpoint and to the host's read: a histogram with fixed edges (250 µs
+  to 16 ms), the mean and the longest. `reset` starts it again. A new
+  request, as `HostSwitchReply` has 8 bytes left. `padctl host` and
+  `padctl host delay` show it. By design a copy waits 0 to 8 ms for the
+  host's read (the S16's `bInterval` 8): about 4 ms added in the mean.
+  ([rust stack §10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
+- **The host-port gates round has its own builds**: the inject and
+  lights-time builds with `host-port` (`mise run uf2:host-port-gates`
+  builds those two and the default inject and lights-time builds). The
+  round runs on the PC only. ([M6 rounds](m6-rounds.md#the-host-port-gates-round-to-do))
+
 - **A proxy capture stops 30 s after the Switch's last configuration**
   (R4 of the stage 2 fixes round). In a proxy boot each new
   `SET_CONFIGURATION` starts the 30 s again; other boots keep the first
