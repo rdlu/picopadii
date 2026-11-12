@@ -201,6 +201,11 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   host handshake on|off       the automatic Switch handshake after a Switch Pro device (057e:2009)
                               enumerates (HostSwitch; on at the boot). Off leaves the device to
                               host send and host control by hand
+  host delay [reset]          the relay's added delay (RelayDelay): for each copy of the controller's
+                              report, the time from its arrival on the host port to the pad's IN
+                              endpoint, and to the host's read; copies, mean, p50, p99, max and the
+                              buckets in µs. reset: the counts start again after this read. `host`
+                              prints it too
   host --watch [SECONDS]      read the record each 200 ms (until Ctrl-C, or for SECONDS) and print only
                               the changes, with the pad's times: attaches, detaches, the first report,
                               sends, failures, and each new report's bytes; with a Switch Pro
@@ -1132,6 +1137,32 @@ fn host_port(sys: &Path) -> Result<(), String> {
             .map_err(|e| format!("HostSwitch: {}", global::explain(&e)))?;
         print!("{}", host_switch::show(&s));
     }
+    // The relay's delays (2026-11-12).
+    if f.info.has(Cap::RelayDelay) {
+        let d = f
+            .client
+            .relay_delay(&f.info, &mut seq, false)
+            .map_err(|e| format!("RelayDelay: {}", global::explain(&e)))?;
+        print!("{}", host_switch::delay_text(&d));
+    }
+    Ok(())
+}
+
+/// `host delay [reset]`: the relay's delays; `reset` starts them again
+/// after this read (the `RelayDelay` capability, 2026-11-12).
+fn host_delay(sys: &Path, reset: bool) -> Result<(), String> {
+    let (mut f, mut seq) = open_config(sys)?;
+    if !f.info.has(Cap::RelayDelay) {
+        return Err(
+            "this firmware does not time the relay (no RelayDelay capability): flash the host-port build".into()
+        );
+    }
+    let d =
+        f.client.relay_delay(&f.info, &mut seq, reset).map_err(|e| format!("RelayDelay: {}", global::explain(&e)))?;
+    print!("{}", host_switch::delay_text(&d));
+    if reset {
+        println!("the counts start again now");
+    }
     Ok(())
 }
 
@@ -1227,6 +1258,8 @@ fn run(args: &[String]) -> Result<(), String> {
         ["host", "control", words @ ..] => host_control(&sys, words),
         ["host", "rumble", words @ ..] => host_rumble(&sys, words),
         ["host", "handshake", word] => host_handshake(&sys, word),
+        ["host", "delay"] => host_delay(&sys, false),
+        ["host", "delay", "reset"] => host_delay(&sys, true),
         ["capture", "get"] => capture_get(&sys, out.as_deref()),
         ["capture", "clear"] => capture_clear(&sys),
         ["capture", "arm"] => capture_arm(&sys),

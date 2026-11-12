@@ -12,8 +12,8 @@ use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::handoff::{self, Handoff, LEN};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::relay::{
-    CAL_WAIT_MS, CalBox, CalRead, FRESH_MS, Pick, Picker, ReportBox, RumbleBox, SeqLock, carry_back, hold_spi, plug_in,
-    restart_for,
+    CAL_WAIT_MS, CalBox, CalRead, FRESH_MS, Pick, Picker, ReportBox, RumbleBox, SeqLock, carries, carry_back, hold_spi,
+    plug_in, port_runs, restart_for,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,7 +56,7 @@ fn no_mixed_read_under_load() {
             let mut n = 0u8;
             while !stop.load(Ordering::Relaxed) {
                 n = n.wrapping_add(1);
-                b.put(&[n; 64], u32::from(n));
+                b.put(&[n; 64], u32::from(n), u32::from(n));
             }
         })
     };
@@ -85,13 +85,14 @@ fn no_mixed_read_under_load() {
 fn the_report_box() {
     let b = ReportBox::new();
     assert_eq!(b.get().unwrap().report, None, "no report at boot");
-    b.put(&report(0x11), 1000);
+    b.put(&report(0x11), 1000, 1_000_123);
     let h = b.get().unwrap();
     assert_eq!(h.report, Some(report(0x11)));
+    assert_eq!((h.time_ms, h.time_us), (1000, 1_000_123), "both times of the arrival");
     assert!(h.fresh(1000 + FRESH_MS - 1).is_some());
     assert!(h.fresh(1000 + FRESH_MS).is_none());
     // A short report: zeros after it.
-    b.put(&[0x30, 1, 2], 1010);
+    b.put(&[0x30, 1, 2], 1010, 1_010_456);
     let r = b.get().unwrap().report.unwrap();
     assert_eq!(&r[..4], &[0x30, 1, 2, 0]);
     b.clear(1020);
@@ -132,12 +133,12 @@ fn the_calibration_and_rumble_boxes() {
 fn each_report_goes_once() {
     let b = ReportBox::new();
     let mut p = Picker::new();
-    b.put(&report(1), 100);
+    b.put(&report(1), 100, 100_000);
     let pick = p.pick(b.get(), 101, false);
     assert!(matches!(pick, Pick::Copy(_, r) if r == report(1)));
     p.sent(pick);
     assert_eq!(p.pick(b.get(), 102, true), Pick::Nothing, "sent already, even when stale");
-    b.put(&report(2), 112);
+    b.put(&report(2), 112, 112_000);
     assert!(matches!(p.pick(b.get(), 113, false), Pick::Copy(_, r) if r == report(2)));
     assert_eq!(p.pick(None, 113, true), Pick::Nothing, "a torn read");
     // Old: neutral when stale, else nothing.
@@ -167,16 +168,38 @@ fn the_spi_hold() {
 #[test]
 fn the_restart_rules() {
     // Relay on: as a Switch Pro, back to the running mode.
-    assert_eq!(restart_for(Added::Relay, Mode::XInput, None), Some((Mode::SwitchPro, Some(Mode::XInput))));
+    assert_eq!(restart_for(Added::Relay, Mode::XInput, None, false), Some((Mode::SwitchPro, Some(Mode::XInput))));
+    assert_eq!(restart_for(Added::Relay, Mode::XInput, None, true), Some((Mode::SwitchPro, Some(Mode::XInput))));
     // A Switch Pro already: the relay starts now.
-    assert_eq!(restart_for(Added::Relay, Mode::SwitchPro, None), None);
-    assert_eq!(restart_for(Added::Relay, Mode::SwitchPro, Some(Mode::Hid)), None);
+    assert_eq!(restart_for(Added::Relay, Mode::SwitchPro, None, false), None);
+    assert_eq!(restart_for(Added::Relay, Mode::SwitchPro, Some(Mode::Hid), true), None);
     // Relay off in a relay boot: back.
-    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, Some(Mode::XInput)), Some((Mode::XInput, None)));
-    assert_eq!(restart_for(Added::Merge, Mode::SwitchPro, Some(Mode::Hid)), Some((Mode::Hid, None)));
-    // Off in a normal boot: nothing; merge does nothing yet.
-    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, None), None);
-    assert_eq!(restart_for(Added::Merge, Mode::XInput, None), None);
+    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, Some(Mode::XInput), true), Some((Mode::XInput, None)));
+    assert_eq!(restart_for(Added::Merge, Mode::SwitchPro, Some(Mode::Hid), true), Some((Mode::Hid, None)));
+    // Off with the port off: nothing; merge starts the port with no restart.
+    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, None, false), None);
+    assert_eq!(restart_for(Added::Merge, Mode::XInput, None, false), None);
+    assert_eq!(restart_for(Added::Merge, Mode::XInput, None, true), None);
+}
+
+/// Gate 4 of the host port's default build (2026-11-12): off stops the
+/// port. Only a restart stops its task and frees its PIO.
+#[test]
+fn off_stops_the_port() {
+    assert!(!port_runs(Added::Off));
+    assert!(port_runs(Added::Merge));
+    assert!(port_runs(Added::Relay));
+    // Merge to off in a normal boot: a restart in the same mode.
+    assert_eq!(restart_for(Added::Off, Mode::XInput, None, true), Some((Mode::XInput, None)));
+    // A boot key's Switch Pro (no relay boot) with merge, then off.
+    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, None, true), Some((Mode::SwitchPro, None)));
+    // A relay boot goes back to its mode, not to the Switch Pro.
+    assert_eq!(restart_for(Added::Off, Mode::SwitchPro, Some(Mode::Hid), true), Some((Mode::Hid, None)));
+    // No carry to off: the port does not run after the restart.
+    assert!(!carries(Added::Off, true));
+    assert!(carries(Added::Merge, true));
+    assert!(carries(Added::Relay, true));
+    assert!(!carries(Added::Relay, false));
 }
 
 #[test]

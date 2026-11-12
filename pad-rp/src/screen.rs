@@ -113,6 +113,11 @@ bind_interrupts!(struct Irqs {
 /// [`MAX_ERRORS`] failed frames in a row.
 pub static DETECTED: AtomicU32 = AtomicU32::new(0);
 
+/// The OLED frames of the last whole second (the `lights-time` build,
+/// 2026-11-12, host-port gate 2): 50 at [`FRAME_MS`].
+#[cfg(feature = "lights-time")]
+static OLED_RATE: AtomicU32 = AtomicU32::new(0);
+
 /// One frame each 20 ms, 50 Hz (design §6.5 asks 33–50 ms; the history
 /// samples at this rate, so faster is better while core 1 keeps up).
 const FRAME_MS: u64 = 20;
@@ -492,12 +497,16 @@ impl Main {
         #[cfg(feature = "storage-test")]
         let (profile_name, unsaved) = (storage_line.as_str(), crate::storage::busy());
         // `lights-time` (M3 part C): the lights' frame time in place of
-        // the profile name, the most µs in the last second / since boot.
+        // the profile name, the most µs in the last second / since boot;
+        // since 2026-11-12 (host-port gate 2) the frames of the last
+        // second, the lights' / the OLED's.
         #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]
         let lights_line = {
             let (window, boot) = crate::lights::frame_time();
             let mut line = StrBuf::<24>::new();
-            let _ = write!(line, "LED {}/{}us", window, boot);
+            let leds = crate::lights::frame_rate();
+            let oled = OLED_RATE.load(Ordering::Relaxed);
+            let _ = write!(line, "LED {}/{}us {}/{}Hz", window, boot, leds, oled);
             line
         };
         #[cfg(all(feature = "lights-time", not(feature = "storage-test")))]
@@ -1230,6 +1239,9 @@ pub async fn run(
     // back to back. A late frame now drops the ticks it missed and waits
     // once, so the host port's task and the lights get core 1.
     let mut pace = Pace::new(Instant::now().as_micros(), FRAME_MS * 1000);
+    // The frames of this second, for the rate (`lights-time`).
+    #[cfg(feature = "lights-time")]
+    let mut rate = (Instant::now(), 0u32);
     loop {
         OLED.next(oled::FRAME);
         let result = async {
@@ -1289,6 +1301,14 @@ pub async fn run(
             }
         }
         frame = frame.wrapping_add(1);
+        #[cfg(feature = "lights-time")]
+        {
+            rate.1 += 1;
+            if rate.0.elapsed() >= Duration::from_secs(1) {
+                OLED_RATE.store(rate.1, Ordering::Relaxed);
+                rate = (Instant::now(), 0);
+            }
+        }
         OLED.at(oled::WAIT, 0);
         Timer::at(Instant::from_micros(pace.next(Instant::now().as_micros()))).await;
     }

@@ -20,14 +20,19 @@
 #   pad-rp-rp2040-m1-panic-test.uf2  S1 + S2 + A2 held for 2 s panics (the crash record)
 #   pad-rp-rp2040-m1-storage-test.uf2  the settings storage: S2 + A2 held for 1 s saves a counter (docs/m2-plan.md)
 #   pad-rp-rp2040-m1-lights-time.uf2  the profile bar shows the lights' frame time in µs (docs/m3-plan.md part C)
-#   pad-rp-rp2040-m1-host-port.uf2  the USB host port on GPIO 23/24 (core 1, 120 MHz); `padctl host`
+#   pad-rp-rp2040-m1-host-port.uf2  the USB host port on GPIO 23/24 (core 1, 132 MHz); `padctl host`
 #                                  shows what it saw (docs/m6-rounds.md)
+#   pad-rp-rp2040-m1-host-port-inject.uf2  the inject build with the host port: gate 1 of the
+#                                  host-port gates round (docs/m6-rounds.md)
+#   pad-rp-rp2040-m1-host-port-lights-time.uf2  the lights-time build with the host port: gate 2
 #   pad-rp-rp2040-m1-xsm3.uf2      + the XSM3 responder (docs/m6-rounds.md). Only when the xsm3
 #                                  checkout is there: ../xsm3 next to this repository, or
 #                                  XSM3_CRATE. Do not share this file: it is a build of the
 #                                  xsm3 crate, which is not published. The keys are not in it.
 #
-# Needs picotool. Usage: tools/build-uf2.sh
+# Needs picotool. Usage: tools/build-uf2.sh [SUFFIX...]
+# With suffixes (`-inject`, `-host-port-inject`; `default` for the
+# default build), only those files (`mise run uf2:host-port-gates`).
 
 set -euo pipefail
 
@@ -52,6 +57,8 @@ variants=(
   "-storage-test" "storage-test"
   "-lights-time" "lights-time"
   "-host-port" "host-port"
+  "-host-port-inject" "host-port,inject"
+  "-host-port-lights-time" "host-port,lights-time"
   "-no-channel" "no-channel-interface"
 )
 
@@ -62,6 +69,23 @@ if [[ -f "$xsm3/Cargo.toml" ]]; then
   variants+=("-xsm3" "xsm3")
 else
   echo "== no xsm3 checkout at $xsm3: no xsm3 UF2" >&2
+fi
+
+# Only the files that the arguments name, in the order of the arguments.
+if (($# > 0)); then
+  picked=()
+  for want in "$@"; do
+    [[ $want == default ]] && want=""
+    found=0
+    for ((i = 0; i < ${#variants[@]}; i += 2)); do
+      if [[ ${variants[i]} == "$want" ]]; then
+        picked+=("${variants[i]}" "${variants[i + 1]}")
+        found=1
+      fi
+    done
+    ((found)) || { echo "no UF2 with the suffix '$want'" >&2; exit 1; }
+  done
+  variants=("${picked[@]}")
 fi
 
 for ((i = 0; i < ${#variants[@]}; i += 2)); do

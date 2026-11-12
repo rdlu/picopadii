@@ -83,7 +83,12 @@ pub fn capabilities(env: &Env) -> CapSet {
     // The host port (2026-11-06): a build with the `host-port` feature.
     #[cfg(feature = "host-port")]
     {
-        c = c.with_cap(Cap::HostPort).with_cap(Cap::HostSend).with_cap(Cap::HostControl).with_cap(Cap::HostSwitch);
+        c = c
+            .with_cap(Cap::HostPort)
+            .with_cap(Cap::HostSend)
+            .with_cap(Cap::HostControl)
+            .with_cap(Cap::HostSwitch)
+            .with_cap(Cap::RelayDelay);
     }
     c
 }

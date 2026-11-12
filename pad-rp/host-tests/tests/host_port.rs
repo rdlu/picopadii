@@ -597,6 +597,11 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
     fn switch(&self, req: &pad_proto::HostSwitch) -> pad_proto::HostSwitchReply {
         SWITCH.lock().unwrap().request(req, 13)
     }
+
+    /// The pure part of the firmware's reply, at 5000 ms.
+    fn relay_delay(&self, reset: bool) -> pad_proto::RelayDelayReply {
+        pad_rp_host_tests::relay_delay::reply(reset, 5_000)
+    }
 }
 
 /// The fake host task's Switch host.
@@ -633,6 +638,34 @@ fn the_channel_runs_the_switch_host() {
     let Reply::HostSwitch(r) = reply(&f) else { panic!() };
     assert!(r.auto);
     // No banner, no config change.
+    assert!(pad.pcs.is_empty(), "{:?}", pad.pcs);
+}
+
+/// `RelayDelay` (2026-11-12): the capability, `500` with no host task, a
+/// read with no copy yet, and the reset's time.
+#[cfg(feature = "host-port")]
+#[test]
+fn the_channel_reads_the_relay_delays() {
+    use pad_proto::RelayDelay;
+    use pad_rp_host_tests::host_record::SendBox;
+    static LINK: std::sync::LazyLock<FakeLink> =
+        std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
+    let Reply::Hello(h) = reply(&f) else { panic!() };
+    assert!(h.capabilities.has(Cap::RelayDelay));
+    let read = Request::RelayDelay(RelayDelay { reset: false });
+    assert_eq!(code(&pad.error(t, 1, &read)), Code::NotSupported, "no host task");
+    pad.svc.set_host_link(&*LINK);
+    let f = pad.request(t, 2, &Request::RelayDelay(RelayDelay { reset: true }));
+    let Reply::RelayDelay(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
+    assert_eq!((r.to_endpoint.count, r.to_host.count), (0, 0));
+    // The fake's clock stays at 5000 ms: 0 ms since that reset.
+    let f = pad.request(t, 3, &read);
+    let Reply::RelayDelay(r) = reply(&f) else { panic!() };
+    assert_eq!((r.to_endpoint.count, r.since_ms), (0, 0));
     assert!(pad.pcs.is_empty(), "{:?}", pad.pcs);
 }
 

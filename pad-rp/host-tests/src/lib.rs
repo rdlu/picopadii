@@ -54,6 +54,8 @@ pub mod profile;
 pub mod proxy_queue;
 #[path = "../../src/relay.rs"]
 pub mod relay;
+#[path = "../../src/relay_delay.rs"]
+pub mod relay_delay;
 #[path = "../../src/stall.rs"]
 pub mod stall;
 #[path = "../../src/sticks.rs"]

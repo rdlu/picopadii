@@ -122,9 +122,9 @@ fn the_menu_path() {
 fn both_directions_carry() {
     // Relay on in an XInput++ boot, relay off in a relay boot: each one a
     // restart, each one with the carry when a session streams.
-    let on = restart_for(Added::Relay, Mode::XInputPlus, None);
+    let on = restart_for(Added::Relay, Mode::XInputPlus, None, true);
     assert_eq!(on, Some((Mode::SwitchPro, Some(Mode::XInputPlus))));
-    let off = restart_for(Added::Off, Mode::SwitchPro, Some(Mode::XInputPlus));
+    let off = restart_for(Added::Off, Mode::SwitchPro, Some(Mode::XInputPlus), true);
     assert_eq!(off, Some((Mode::XInputPlus, None)));
     for _ in [on, off] {
         let (asked, restart) = run(5_000, &[5_002], true, Some(8));
@@ -135,7 +135,9 @@ fn both_directions_carry() {
 
 #[test]
 fn a_change_back_after_the_ask_still_restarts() {
-    let back = restart_for(Added::Off, Mode::XInputPlus, None);
+    // Relay asked in an XInput++ boot with the port off: the port did not
+    // start (a restart waited), so off needs no restart.
+    let back = restart_for(Added::Off, Mode::XInputPlus, None, false);
     assert_eq!(back, None);
     assert_eq!(restart_after_change(back, CarryState::NotAsked, Mode::XInputPlus, None), None);
     assert_eq!(
@@ -146,7 +148,7 @@ fn a_change_back_after_the_ask_still_restarts() {
         restart_after_change(None, CarryState::Done, Mode::SwitchPro, Some(Mode::Hid)),
         Some((Mode::SwitchPro, Some(Mode::Hid)))
     );
-    let on = restart_for(Added::Relay, Mode::Hid, None);
+    let on = restart_for(Added::Relay, Mode::Hid, None, false);
     assert_eq!(restart_after_change(on, CarryState::Asked(10), Mode::Hid, None), on);
 }
 

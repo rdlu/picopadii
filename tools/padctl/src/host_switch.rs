@@ -277,6 +277,45 @@ pub fn relay_text(rl: &HostRelay) -> String {
     s
 }
 
+/// The relay's delays (2026-11-12, `RelayDelay`): for each interval the
+/// copies, the mean, p50 and p99 (the upper edge of their bucket), the
+/// longest, and the buckets.
+pub fn delay_text(r: &pad_proto::RelayDelayReply) -> String {
+    let secs = f64::from(r.since_ms) / 1000.0;
+    let mut s = format!("relay delay (the last {secs:.1} s):\n");
+    for (name, d) in [("to endpoint", &r.to_endpoint), ("to host", &r.to_host)] {
+        if d.count == 0 {
+            s += &format!("  {name:<12} no copy\n");
+            continue;
+        }
+        let pct = |p: u8| d.percentile_us(p).map_or("-".to_string(), |us| format!("<= {us}"));
+        s += &format!(
+            "  {name:<12} {} copies, mean {} µs, p50 {} µs, p99 {} µs, max {} µs\n",
+            d.count,
+            d.mean_us(),
+            pct(50),
+            pct(99),
+            d.max_us
+        );
+        let mut lower = 0;
+        let parts: Vec<String> = d
+            .buckets
+            .iter()
+            .enumerate()
+            .map(|(i, n)| match pad_proto::DELAY_EDGES_US.get(i) {
+                Some(&e) => {
+                    let p = format!("{lower}-{e}:{n}");
+                    lower = e;
+                    p
+                }
+                None => format!("{lower}+:{n}"),
+            })
+            .collect();
+        s += &format!("  {:<12} µs {}\n", "", parts.join(" "));
+    }
+    s
+}
+
 /// The decoded input in one line: the buttons, the sticks, the gyro and
 /// the accelerometer.
 pub fn input_text(r: &HostSwitchReply) -> String {

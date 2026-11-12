@@ -510,6 +510,15 @@ control` by hand); `on` turns it on again. It is on at the boot.
 changes, and a line when the controller's input moves (the buttons, the
 sticks, the gyro; the IMU's noise alone prints nothing).
 
+`padctl host delay` (2026-11-12; `padctl host` prints it too) shows the
+relay's added delay: for each copy of the controller's report, the time
+from its arrival on the host port to the pad's IN endpoint (`to
+endpoint`), and to the host's read (`to host`). Each line has the
+copies, the mean, p50 and p99 (the upper edge of the bucket), the
+longest delay, then the count in each bucket in µs. `padctl host delay
+reset` starts the counts again after the read. `mise run
+pad:host-delay` runs it.
+
 ## The variants
 
 | Command | What it does |

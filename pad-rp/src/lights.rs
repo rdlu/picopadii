@@ -37,7 +37,8 @@
 //!   each 40 ms and the ripple ring 16 mm a frame, below its width.
 //! - **The frame time** ([`frame_time`]): the time to build the input and
 //!   compose one frame, in µs, the most in the last second and since
-//!   boot. The `lights-time` build shows both on the OLED's profile bar.
+//!   boot. The `lights-time` build shows both on the OLED's profile bar,
+//!   with the frames of the last second (2026-11-12).
 //! - **A bus suspend** (`suspend.rs`, 2026-11-04): dark after the grace
 //!   time, one dark frame and then no writes; the wake sign's white
 //!   blinks of the Home keys over everything ([`wake_sign`]).
@@ -117,12 +118,22 @@ fn take_config() -> Option<LightsConfig> {
 
 static WINDOW_MAX_US: AtomicU32 = AtomicU32::new(0);
 static BOOT_MAX_US: AtomicU32 = AtomicU32::new(0);
+/// The frames in the last whole second (2026-11-12, host-port gate 2).
+static WINDOW_FRAMES: AtomicU32 = AtomicU32::new(0);
 
 /// The frame time, in µs: (the most in the last whole second, the most
 /// since boot).
 #[cfg_attr(not(feature = "lights-time"), allow(dead_code, reason = "the lights-time build shows it"))]
 pub fn frame_time() -> (u32, u32) {
     (WINDOW_MAX_US.load(Ordering::Relaxed), BOOT_MAX_US.load(Ordering::Relaxed))
+}
+
+/// The frames composed in the last whole second: the lights' rate
+/// (2026-11-12, host-port gate 2). 40 at the normal 25 ms, more with the
+/// fast frames (turbo, a fast effect).
+#[cfg_attr(not(feature = "lights-time"), allow(dead_code, reason = "the lights-time build shows it"))]
+pub fn frame_rate() -> u32 {
+    WINDOW_FRAMES.load(Ordering::Relaxed)
 }
 
 /// The lights' own state. A static: the layout and the theme are about
@@ -188,7 +199,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
     });
     let mut out = [RGB8::default(); LED_COUNT];
     let mut next = Instant::now();
-    let mut window = (Instant::now(), 0u32);
+    let mut window = (Instant::now(), 0u32, 0u32);
     let mut suspended = SuspendView::new();
     // The LEDs got the dark frame of a suspend.
     let mut dark = false;
@@ -265,15 +276,17 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
     }
 }
 
-/// Keeps the frame time: `window` is the start of the second and its
-/// most so far.
-fn record(window: &mut (Instant, u32), us: u32) {
+/// Keeps the frame time: `window` is the start of the second, its most
+/// so far and its frames.
+fn record(window: &mut (Instant, u32, u32), us: u32) {
     window.1 = window.1.max(us);
+    window.2 += 1;
     if us > BOOT_MAX_US.load(Ordering::Relaxed) {
         BOOT_MAX_US.store(us, Ordering::Relaxed);
     }
     if window.0.elapsed() >= Duration::from_secs(1) {
         WINDOW_MAX_US.store(window.1, Ordering::Relaxed);
-        *window = (Instant::now(), 0);
+        WINDOW_FRAMES.store(window.2, Ordering::Relaxed);
+        *window = (Instant::now(), 0, 0);
     }
 }

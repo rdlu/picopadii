@@ -74,12 +74,14 @@ the settings map, but in a flash area of its own (see "Variant").
 
 - `zen_tap` true: a Fn tap whose action is `turbo` cycles the zen mode.
 - `added`: what the pad does with a controller on its host port (the
-  host-port build; M6 part 3). `off`: nothing; the pad reads the
-  controller and reports it only. `relay`: the pad restarts as a
+  host-port build; M6 part 3). `off`: the host port is off (since
+  2026-11-12: no device is read; a change to `off` while the port runs
+  restarts the pad). `relay`: the pad restarts as a
   Switch Pro Controller for that boot and sends a copy of the
   controller's reports; `off` again goes back to the boot mode.
-  `merge` is accepted and stored, but does nothing yet. A build with
-  no host port stores the field and ignores it.
+  `merge` is accepted and stored; it runs the host port, which reads
+  the controller and reports it only (the merge itself does nothing
+  yet). A build with no host port stores the field and ignores it.
 - `name`: the pad's name, at most 24 bytes of UTF-8 (a longer one is
   refused, never cut). Not set, or empty: the default name, the model's
   name, a space and the short serial (`Haute42 S16 9AB9`). The short

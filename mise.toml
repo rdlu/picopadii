@@ -174,6 +174,10 @@ run = [
   "python3 -I ../tools/check-binary-info.py target/uf2/pad-rp-rp2040-m1-host-port.uf2 --chip rp2040",
 ]
 
+[tasks."uf2:host-port-gates"]
+description = "Build only the four UF2 files of the host-port gates round: inject and lights-time, without and with the host port (docs/m6-rounds.md)"
+run = "bash tools/build-uf2.sh -inject -lights-time -host-port-inject -host-port-lights-time"
+
 [tasks."uf2:host-port-144"]
 description = "Build only the 144 MHz host-port RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1-host-port-144.uf2): a test build of the PIO clock (design §10.3.1)"
 dir = "pad-rp"
@@ -239,6 +243,11 @@ run = "cargo run -q -p padctl -- host"
 description = "Read the host port's record each 200 ms and print only the changes, with the pad's times: attaches, detaches, sends, reports (padctl host --watch; the host-port build; read-only)"
 usage = 'arg "[seconds]" help="stop after this many seconds (default: until Ctrl-C)"'
 run = "cargo run -q -p padctl -- host --watch ${usage_seconds:-}"
+
+[tasks."pad:host-delay"]
+description = "Show the relay's added delay: arrival on the host port to the IN endpoint and to the host's read (padctl host delay; the host-port build; reset starts the counts again, in RAM only)"
+usage = 'arg "[reset]" help="reset: start the counts again after this read"'
+run = "cargo run -q -p padctl -- host delay ${usage_reset:-}"
 
 [tasks."pad:host-send"]
 description = "Send hex bytes to the device on the pad's host port as one interrupt OUT transaction (padctl host send; the host-port build). Writes nothing to the pad's flash"

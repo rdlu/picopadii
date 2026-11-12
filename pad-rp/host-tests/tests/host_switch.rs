@@ -253,7 +253,7 @@ fn the_relays_rumble_goes_forward() {
 fn the_relay_record_of_a_handed_report() {
     let s = SwitchHost::new();
     let b = ReportBox::new();
-    b.put(&FULL, 1000);
+    b.put(&FULL, 1000, 1_000_000);
     let facts = RelayFacts { added: Added::Relay, switch_pro: false, handed: b.get(), sent: (0, 0) };
     let rl = s.relay_record(&facts, 1050);
     assert_eq!((rl.added, rl.active, rl.fresh, rl.age_ms), (Some(Added::Relay), false, true, Some(50)));

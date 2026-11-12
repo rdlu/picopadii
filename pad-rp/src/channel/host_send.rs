@@ -1,10 +1,11 @@
 //! The host port's requests (design §10.3.1): `HostPort` (2026-11-06),
 //! `HostSend` and `HostControl` (2026-11-07), and `HostSwitch` (2026-11-07,
 //! M6 part 3): the channel's side of the record, of a send or a control
-//! transfer to the device on the host port, and of the Switch host. In the
-//! `host-port` build only.
+//! transfer to the device on the host port, and of the Switch host; and
+//! `RelayDelay` (2026-11-12), the relay's delays. In the `host-port` build
+//! only.
 
-use pad_proto::{Code, Error, HostControlReply, HostSendReply, HostSwitch, HostSwitchReply};
+use pad_proto::{Code, Error, HostControlReply, HostSendReply, HostSwitch, HostSwitchReply, RelayDelayReply};
 
 /// The host task's side of `HostSend` (2026-11-07; `host_port.rs` in the
 /// firmware, a fake in the host tests). The config service gives the bytes
@@ -28,6 +29,9 @@ pub trait HostLink: Sync {
     /// handshake that the request has, and gives the Switch host's record.
     /// At once: the host task sends the rumble on its own time.
     fn switch(&self, req: &HostSwitch) -> HostSwitchReply;
+    /// `RelayDelay` (2026-11-12): the relay's delays; with `reset`, the
+    /// counts start again after this reply.
+    fn relay_delay(&self, reset: bool) -> RelayDelayReply;
 }
 
 /// The host task's side, or `500` when the firmware did not set it.
@@ -60,4 +64,9 @@ pub(super) async fn control(link: &dyn HostLink, control: &pad_proto::HostContro
 /// `HostSwitch`: the Switch host's record, after the request's changes.
 pub(super) fn switch(link: Option<&'static dyn HostLink>, req: &HostSwitch) -> Result<HostSwitchReply, Error> {
     Ok(linked(link)?.switch(req))
+}
+
+/// `RelayDelay`: the relay's delays.
+pub(super) fn relay_delay(link: Option<&'static dyn HostLink>, reset: bool) -> Result<RelayDelayReply, Error> {
+    Ok(linked(link)?.relay_delay(reset))
 }

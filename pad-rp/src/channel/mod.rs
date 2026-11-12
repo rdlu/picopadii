@@ -272,6 +272,7 @@ pub fn pc_change(req: &Request<'_>) -> Option<Pc> {
         | Request::HostSend(_)
         | Request::HostControl(_)
         | Request::HostSwitch(_)
+        | Request::RelayDelay(_)
         | Request::GetCapture(_)
         | Request::ClearCapture(_)
         | Request::ArmCapture(_)
@@ -636,6 +637,8 @@ fn reply_frame(config_gen: u32, header: Header, r: Result<Reply2, Error>, out: &
         Ok(Reply2::HostControl(r)) => h.len = Reply::HostControl(r).to_frame(header, out).unwrap_or(0),
         #[cfg(feature = "host-port")]
         Ok(Reply2::HostSwitch(r)) => h.len = Reply::HostSwitch(r).to_frame(header, out).unwrap_or(0),
+        #[cfg(feature = "host-port")]
+        Ok(Reply2::RelayDelay(r)) => h.len = Reply::RelayDelay(r).to_frame(header, out).unwrap_or(0),
         Ok(Reply2::Capture(total, offset, start, n, armed, recording)) => {
             // As a section's part: out of `out` first.
             let mut part = [0u8; CHUNK_LEN];
@@ -803,10 +806,14 @@ impl Service {
             }
             #[cfg(feature = "host-port")]
             Request::HostSwitch(s) => host_send::switch(self.host_link, &s).map(Reply2::HostSwitch),
+            #[cfg(feature = "host-port")]
+            Request::RelayDelay(d) => host_send::relay_delay(self.host_link, d.reset).map(Reply2::RelayDelay),
             #[cfg(not(feature = "host-port"))]
-            Request::HostPort(_) | Request::HostSend(_) | Request::HostControl(_) | Request::HostSwitch(_) => {
-                Err(Error::with_text(Code::NotSupported))
-            }
+            Request::HostPort(_)
+            | Request::HostSend(_)
+            | Request::HostControl(_)
+            | Request::HostSwitch(_)
+            | Request::RelayDelay(_) => Err(Error::with_text(Code::NotSupported)),
             // The capture log (2026-11-11): the flash only, not the config.
             Request::GetCapture(g) => get_capture(storage, g.offset, out),
             Request::ClearCapture(_) => {
@@ -901,4 +908,6 @@ enum Reply2 {
     HostControl(pad_proto::HostControlReply),
     #[cfg(feature = "host-port")]
     HostSwitch(pad_proto::HostSwitchReply),
+    #[cfg(feature = "host-port")]
+    RelayDelay(pad_proto::RelayDelayReply),
 }

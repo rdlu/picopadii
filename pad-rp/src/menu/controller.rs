@@ -14,7 +14,9 @@
 //!   service's next pass): the same restart as a change from the PC. The
 //!   page's bottom line says so; as on the Input mode page, there is no
 //!   second confirmation. Merge is stored and does nothing yet: its line
-//!   is tagged "later". Off is "Stop the relay".
+//!   is tagged "later". Off is "Stop the relay". Off also stops the host
+//!   port (2026-11-12, `host_port/power.rs`): from merge it restarts the
+//!   pad in the same mode; merge or relay starts the port again.
 //! - **Device** ([`MenuPage::ControllerDevice`]): the product, the state,
 //!   the battery, the firmware and the report rate, read-only.
 //! - **Test** ([`MenuPage::ControllerTest`]): the live view of the sticks,

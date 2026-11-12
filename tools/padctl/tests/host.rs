@@ -374,3 +374,18 @@ fn carried_session_trace() {
     );
     assert!(s.contains("  9.020 s enumerated 310b\n"), "{s}");
 }
+
+/// The relay's delays (2026-11-12, `34-relay-delay*`).
+#[test]
+fn relay_delays() {
+    use padctl::host_switch::delay_text;
+    let Reply::RelayDelay(r) = reply("34-relay-delay.rep.cbor") else { panic!("not a RelayDelay reply") };
+    let s = delay_text(&r);
+    assert!(s.starts_with("relay delay (the last 12.0 s):\n"), "{s}");
+    assert!(s.contains("to endpoint  1000 copies, mean 412 µs, p50 <= 500 µs, p99 <= 4000 µs, max 7950 µs"), "{s}");
+    assert!(s.contains("0-250:180 250-500:420 500-1000:330"), "{s}");
+    assert!(s.contains("16000+:0"), "{s}");
+    assert!(s.contains("to host      998 copies, mean 5000 µs, p50 <= 8000 µs, p99 <= 9100 µs, max 9100 µs"), "{s}");
+    let Reply::RelayDelay(r) = reply("34-relay-delay-none.rep.cbor") else { panic!() };
+    assert_eq!(delay_text(&r), "relay delay (the last 0.0 s):\n  to endpoint  no copy\n  to host      no copy\n");
+}

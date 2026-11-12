@@ -158,8 +158,11 @@ fn to_bytes<const B: usize>(words: &[u32]) -> [u8; B] {
 // --- the report: core 1 → core 0 ---------------------------------------------
 
 const REPORT_WORDS: usize = REPORT_LEN / 4;
-/// The report's words, its time, a flag word (1: a report).
-pub struct ReportBox(SeqLock<{ REPORT_WORDS + 2 }>);
+/// The words after the report's: its time in ms, a flag word (1: a
+/// report), its time in µs (the relay's delays, `relay_delay.rs`).
+const REPORT_BOX_WORDS: usize = REPORT_WORDS + 3;
+/// The report's words, its time, a flag word (1: a report), its time in µs.
+pub struct ReportBox(SeqLock<REPORT_BOX_WORDS>);
 
 /// A read of [`ReportBox`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -170,11 +173,13 @@ pub struct Handed {
     pub report: Option<[u8; REPORT_LEN]>,
     /// When it came, in ms since the boot.
     pub time_ms: u32,
+    /// When it came, in µs: the timer's low word (it wraps).
+    pub time_us: u32,
 }
 
 impl Handed {
     /// No report: the relay pauses (a layer is open on the pad).
-    pub const NONE: Self = Self { seq: 0, report: None, time_ms: 0 };
+    pub const NONE: Self = Self { seq: 0, report: None, time_ms: 0, time_us: 0 };
 
     /// The report, if it came less than [`FRESH_MS`] before `now_ms`.
     pub fn fresh(&self, now_ms: u32) -> Option<&[u8; REPORT_LEN]> {
@@ -193,19 +198,20 @@ impl ReportBox {
         Self(SeqLock::new())
     }
 
-    /// Core 1: a full report came at `now_ms` (at most 64 bytes; a shorter
-    /// one is padded with zeros).
-    pub fn put(&self, report: &[u8], now_ms: u32) {
-        let mut w = [0u32; REPORT_WORDS + 2];
+    /// Core 1: a full report came at `now_ms`, or `now_us` in the timer's
+    /// low word (at most 64 bytes; a shorter one is padded with zeros).
+    pub fn put(&self, report: &[u8], now_ms: u32, now_us: u32) {
+        let mut w = [0u32; REPORT_BOX_WORDS];
         w[..REPORT_WORDS].copy_from_slice(&to_words::<REPORT_WORDS>(report));
         w[REPORT_WORDS] = now_ms;
         w[REPORT_WORDS + 1] = 1;
+        w[REPORT_WORDS + 2] = now_us;
         self.0.write(&w);
     }
 
     /// Core 1: no report any more (a detach, a new device).
     pub fn clear(&self, now_ms: u32) {
-        let mut w = [0u32; REPORT_WORDS + 2];
+        let mut w = [0u32; REPORT_BOX_WORDS];
         w[REPORT_WORDS] = now_ms;
         self.0.write(&w);
     }
@@ -214,12 +220,12 @@ impl ReportBox {
     pub fn get(&self) -> Option<Handed> {
         let (seq, w) = self.0.read()?;
         let report = (w[REPORT_WORDS + 1] & 1 != 0).then(|| to_bytes::<REPORT_LEN>(&w[..REPORT_WORDS]));
-        Some(Handed { seq, report, time_ms: w[REPORT_WORDS] })
+        Some(Handed { seq, report, time_ms: w[REPORT_WORDS], time_us: w[REPORT_WORDS + 2] })
     }
 
     /// The seqlock, for the tests of a torn read.
     #[allow(dead_code, reason = "the host tests of a torn read")]
-    pub const fn lock(&self) -> &SeqLock<{ REPORT_WORDS + 2 }> {
+    pub const fn lock(&self) -> &SeqLock<REPORT_BOX_WORDS> {
         &self.0
     }
 }
@@ -444,20 +450,42 @@ pub fn plug_in(added: Added, boot_key: Option<Mode>, profile: Option<Mode>, defa
     }
 }
 
+/// The host port runs with this setting (gate 4 of the host port's
+/// default build, 2026-11-12): off stops it. With off, the host task
+/// does not take its PIO, and core 1 samples no line and runs no frame
+/// clock. A build with no host port: never.
+pub const fn port_runs(added: Added) -> bool {
+    match effective(added) {
+        Added::Off => false,
+        Added::Merge | Added::Relay => true,
+    }
+}
+
 /// After `added` changed: the restart that the change needs, with the
 /// mode to go back to later. `running`: this boot's mode; `back`: the mode
-/// before the relay, if this boot is a relay boot.
+/// before the relay, if this boot is a relay boot; `port_on`: the host
+/// port runs in this boot.
 ///
 /// - Relay on, not a Switch Pro: restart as a Switch Pro, back to `running`.
 /// - Relay on, a Switch Pro already: no restart (the relay starts now).
 /// - Relay off (off or merge) in a relay boot: restart in `back`.
-/// - Else: no restart.
-pub fn restart_for(added: Added, running: Mode, back: Option<Mode>) -> Option<(Mode, Option<Mode>)> {
+/// - Off while the port runs (2026-11-12): restart in `running`. The
+///   restart stops the port: its task and PIO cannot stop otherwise.
+/// - Else: no restart. A port that does not run starts with no restart.
+pub fn restart_for(added: Added, running: Mode, back: Option<Mode>, port_on: bool) -> Option<(Mode, Option<Mode>)> {
     match effective(added) {
         Added::Relay if running != Mode::SwitchPro => Some((Mode::SwitchPro, Some(running))),
         Added::Relay => None,
-        Added::Off | Added::Merge => back.map(|m| (m, None)),
+        Added::Merge => back.map(|m| (m, None)),
+        Added::Off => back.or(port_on.then_some(running)).map(|m| (m, None)),
     }
+}
+
+/// The relay's restart carries the host port's session (2026-11-09) only
+/// when the port runs after the restart: not to off (2026-11-12).
+/// `session`: the port has a session to carry now.
+pub const fn carries(added: Added, session: bool) -> bool {
+    session && port_runs(added)
 }
 
 /// The relay's restart waits until the channel had no request for this

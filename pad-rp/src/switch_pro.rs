@@ -21,6 +21,10 @@
 //! is open on the pad (the Fn menu), the relay pauses: neutral reports
 //! (owner, 2026-11-08: "Fn opens the menu, which stops the relay").
 //!
+//! **The relay's delays** (2026-11-12, `relay_delay.rs`): each copy is
+//! timed from its arrival on the host port to the IN endpoint, and to the
+//! host's read ([`taken`]).
+//!
 //! **The capture proxy** (stage 2, 2026-11-11; `proxy/`). In a proxy
 //! boot the identity does not answer: each OUT report goes to the device
 //! on the host port as it came, and each report of that device goes to
@@ -29,6 +33,7 @@
 //! Each call takes the lock for one step of the state machine: a copy of
 //! at most 64 bytes, no wait. Nothing here blocks the 1 ms input path.
 
+use crate::relay_delay::{self, DelayClock};
 use crate::{proxy, relay, snapshot, zen};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -42,6 +47,10 @@ struct State {
     picker: relay::Picker,
     /// What [`wants_report`] picked for [`next_report`].
     pick: relay::Pick,
+    /// The arrival (µs) of the report in `pick`, if it is a copy.
+    pick_arrived_us: Option<u32>,
+    /// The relay's delays.
+    delays: DelayClock,
     /// When the SPI reply that waits was asked for (ms), for the hold.
     spi_since: Option<u32>,
 }
@@ -50,6 +59,8 @@ static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCel
     pro: SwitchPro::new([0x02, 0, 0, 0, 0, 0]),
     picker: relay::Picker::new(),
     pick: relay::Pick::Nothing,
+    pick_arrived_us: None,
+    delays: DelayClock::new(),
     spi_since: None,
 }));
 
@@ -97,6 +108,29 @@ pub fn relay_runs(mode: crate::mode::Mode) -> bool {
 #[allow(clippy::cast_possible_truncation, reason = "wraps after 49 days; the relay compares ages of 100 ms")]
 fn now_ms() -> u32 {
     embassy_time::Instant::now().as_millis() as u32
+}
+
+/// The time for the relay's delays: the timer's low word in µs (the same
+/// timer as core 1's host task).
+#[allow(clippy::cast_possible_truncation, reason = "the low word: the delays are differences that wrap")]
+fn now_us() -> u32 {
+    embassy_time::Instant::now().as_micros() as u32
+}
+
+/// The input loop saw the IN packet taken: the relay's copy in it reached
+/// the host (`relay_delay.rs`). Nothing outside the relay.
+pub fn taken() {
+    if !relaying() {
+        return;
+    }
+    let now = now_us();
+    let asked = relay_delay::asked();
+    STATE.lock(|s| {
+        let mut s = s.borrow_mut();
+        if s.delays.taken(now, asked) {
+            relay_delay::DELAYS.put(s.delays.reset(), &s.delays.to_endpoint, &s.delays.to_host);
+        }
+    });
 }
 
 /// An output report from the host (the ID first). Its rumble and player
@@ -184,6 +218,10 @@ pub fn wants_report(changed: bool, stale: bool) -> bool {
         }
         let pick = s.picker.pick(handed, now, stale);
         s.pick = pick;
+        s.pick_arrived_us = match pick {
+            relay::Pick::Copy(..) => handed.map(|h| h.time_us),
+            relay::Pick::Neutral | relay::Pick::Nothing => None,
+        };
         pick != relay::Pick::Nothing
     })
 }
@@ -200,10 +238,12 @@ pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
     }
     let cal = relay::CAL.get().map_or(Calibration::default(), |c| c.cal);
     let latest = if zen::layer_open() { None } else { relay::REPORT.get() };
+    let asked = relay_delay::asked();
     STATE.lock(|s| {
         let mut s = s.borrow_mut();
         let reply = s.pro.has_reply();
         let pick = core::mem::replace(&mut s.pick, relay::Pick::Nothing);
+        let arrived = s.pick_arrived_us.take();
         // The replies carry the controller's state: the latest report.
         let state = latest.and_then(|h| h.fresh(now_ms()).copied());
         let report = match pick {
@@ -215,6 +255,17 @@ pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
         if sent && !reply {
             s.picker.sent(pick);
             relay::count_sent(matches!(pick, relay::Pick::Copy(..)));
+        }
+        // The input loop arms the report at once: the copy's time to the
+        // endpoint (a reply or a neutral report: no copy waits).
+        if sent {
+            let copy = match pick {
+                relay::Pick::Copy(..) if !reply => arrived,
+                relay::Pick::Copy(..) | relay::Pick::Neutral | relay::Pick::Nothing => None,
+            };
+            if s.delays.armed(copy, now_us(), asked) {
+                relay_delay::DELAYS.put(s.delays.reset(), &s.delays.to_endpoint, &s.delays.to_host);
+            }
         }
         if !s.pro.has_reply() {
             s.spi_since = None;

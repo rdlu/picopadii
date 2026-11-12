@@ -509,9 +509,14 @@ impl State {
         self.post(cfg);
         // Once the carry is asked, the host task has stopped: a change
         // back still restarts (2026-11-09).
-        let next = relay::restart_for(added, self.running, self.relay_back);
+        let next = relay::restart_for(added, self.running, self.relay_back, port_on());
         self.relay_restart = relay::restart_after_change(next, self.relay_carry, self.running, self.relay_back)
             .map(|(mode, back)| (Handoff { picked: false, back, ..self.handoff(cfg, mode, false) }, now_ms));
+        // Off to merge or relay with no restart: the host port starts now
+        // (gate 4, 2026-11-12). With a restart, the next boot starts it.
+        if self.relay_restart.is_none() && relay::port_runs(added) {
+            start_port();
+        }
     }
 
     /// What the relay's restart does now, if one waits: the quiet channel,
@@ -523,7 +528,9 @@ impl State {
         {
             self.relay_carry = relay::CarryState::Done;
         }
-        let step = relay::restart_step(since, self.last_request_ms, can_carry(), self.relay_carry, now_ms);
+        // No carry into a boot with the port off (2026-11-12).
+        let session = relay::carries(relay::added(), can_carry());
+        let step = relay::restart_step(since, self.last_request_ms, session, self.relay_carry, now_ms);
         Some(step)
     }
 
@@ -896,6 +903,27 @@ fn can_carry() -> bool {
 fn can_carry() -> bool {
     false
 }
+
+/// The host port runs in this boot (gate 4, 2026-11-12).
+#[cfg(feature = "host-port")]
+fn port_on() -> bool {
+    crate::host_port::power::on()
+}
+
+/// A build with no host port: no port.
+#[cfg(not(feature = "host-port"))]
+fn port_on() -> bool {
+    false
+}
+
+/// Starts the host port of this boot, if it does not run.
+#[cfg(feature = "host-port")]
+fn start_port() {
+    crate::host_port::power::start();
+}
+
+#[cfg(not(feature = "host-port"))]
+fn start_port() {}
 
 #[cfg(feature = "host-port")]
 fn ask_carry() {

@@ -65,6 +65,7 @@ mod pace;
 mod profile;
 mod proxy;
 mod relay;
+mod relay_delay;
 mod restart;
 mod screen;
 mod snapshot;
@@ -196,6 +197,10 @@ async fn main(spawner: Spawner) {
     // The relay (2026-11-08, `relay.rs`): with `added` at relay and no
     // boot key, a Switch Pro for this boot.
     relay::set_added(cfg.global.added);
+    // The host port runs from the boot unless `added` is off (gate 4,
+    // 2026-11-12, `host_port/power.rs`).
+    #[cfg(feature = "host-port")]
+    host_port::power::boot(cfg.global.added);
     let (mode, relay_back) = match handoff {
         Some(h) => (h.mode, h.back),
         None => relay::plug_in(
@@ -629,6 +634,10 @@ async fn input_task(
             sticky_home.taken();
             taken_at = now;
             timing.taken(now);
+            // The relay's copy reached the host (`relay_delay.rs`).
+            if mode == Mode::SwitchPro {
+                switch_pro::taken();
+            }
             reports += 1;
         }
         // After the take: the pass that sees the Home report taken sends

@@ -84,7 +84,13 @@
 //! events). [`watch_executor`] starts the frame interrupt when the line
 //! shows a device (in the 100 ms debounce, before the attach event) and
 //! stops it when the line is empty again. An empty port costs no
-//! interrupt.
+//! interrupt. The 1 ms line sample of [`watch_executor`] and the driver's
+//! attach watch still run with an empty port.
+//!
+//! **The way off** (2026-11-12, gate 4; `power.rs`). With the global
+//! `added` at off, the task waits before it takes PIO0: no PIO program,
+//! no line sample, no frame clock. Off to merge or relay starts it with
+//! no restart; back to off restarts the pad (`relay::restart_for`).
 //!
 //! **The clock.** The driver runs its PIO programs at 48 MHz (send) and
 //! 96 MHz (receive). It needs a system clock of 96 MHz or more, ideally
@@ -93,6 +99,7 @@
 //! 1.5625), owner 2026-11-08. The `clk-144` test build sets 144 MHz on
 //! the RP2040 (dividers 3 and 1.5), 2026-11-09.
 
+pub mod power;
 mod proxy;
 
 use crate::carry::{self, Adopt, Carry, Watch, Watched};
@@ -320,6 +327,10 @@ impl crate::channel::HostLink for Link {
         }
         reply
     }
+
+    fn relay_delay(&self, reset: bool) -> pad_proto::RelayDelayReply {
+        crate::relay_delay::reply(reset, now_ms())
+    }
 }
 
 fn control_box<R>(f: impl FnOnce(&mut ControlBox) -> R) -> R {
@@ -404,6 +415,19 @@ fn now_us() -> u32 {
 /// the enumeration and the polls, on core 1. Never returns.
 #[embassy_executor::task]
 pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'static, PIN_24>) -> ! {
+    // The carried session of the boot before (2026-11-09), read and
+    // cleared at the boot: it counts only for a port that runs from the
+    // boot (`power.rs`).
+    let carry = crate::restart::take_carry();
+    // With `added` at off, the task waits here: no PIO, no line samples,
+    // no frame clock (gate 4, 2026-11-12).
+    let carry = match power::wait().await {
+        power::Start::Boot => carry,
+        power::Start::Later => {
+            info!("host port: on after a change of added");
+            None
+        }
+    };
     // On core 1: `Pio::new` enables the PIO interrupt on the core that
     // calls it. The internal pull-downs (about 50 kΩ): the S16's
     // pull-downs on the port are not checked.
@@ -411,9 +435,8 @@ pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'
     let bus: &'static Bus<'static, PIO0> = CELL.init(Bus::new(pio, dp, dm, Irqs, Pulldown::Internal));
     info!("host port: PIO0, D+ GPIO 23, D- GPIO 24");
     BUS.store(core::ptr::from_ref(bus).cast_mut(), Ordering::Release);
-    // The carried session of the boot before (2026-11-09): first in the
-    // trace. The next warm attach gets no reset.
-    let carry = crate::restart::take_carry();
+    // The carried session: first in the trace. The next warm attach gets
+    // no reset.
     if let Some(c) = &carry {
         info!("host port: a carried session: {:04x}:{:04x} on address {}", c.device.vid, c.device.pid, c.address);
         trace(|t| t.earlier(carry_saved(c.saved_ms, c.address, c.device.pid)));
@@ -1248,6 +1271,8 @@ async fn poll(
         }
         match polled {
             Ok(Some(n)) => {
+                // The arrival, for the relay's delays (`relay_delay.rs`).
+                let at_us = now_us();
                 let report = buf.get(..n).unwrap_or(&buf);
                 let now = now_ms();
                 record(|r| r.report(report, now));
@@ -1258,7 +1283,7 @@ async fn poll(
                 // A streaming controller's full report: to core 0 for the
                 // relay (always: core 0 reads it only in a relay boot).
                 if switch(|s| s.input(report, now)) {
-                    relay::REPORT.put(report, now);
+                    relay::REPORT.put(report, now, at_us);
                 }
             }
             // A NAK (no new report) or no answer: poll again after the wait.
