@@ -1275,16 +1275,19 @@ async fn poll(
                 let at_us = now_us();
                 let report = buf.get(..n).unwrap_or(&buf);
                 let now = now_ms();
-                record(|r| r.report(report, now));
+                // A streaming controller's full report: to core 0 for the
+                // relay (always: core 0 reads it only in a relay boot).
+                // First, before the record and the capture: core 0 can
+                // send the copy while core 1 does the rest (2026-11-12,
+                // the relay delay; design §10.3.5).
+                if switch(|s| s.input(report, now)) {
+                    relay::REPORT.put(report, now, at_us);
+                }
                 capture::host_input(ep.address, report);
                 if crate::proxy::on() {
                     crate::proxy::to_console(report);
                 }
-                // A streaming controller's full report: to core 0 for the
-                // relay (always: core 0 reads it only in a relay boot).
-                if switch(|s| s.input(report, now)) {
-                    relay::REPORT.put(report, now, at_us);
-                }
+                record(|r| r.report(report, now));
             }
             // A NAK (no new report) or no answer: poll again after the wait.
             Ok(None) => {}
