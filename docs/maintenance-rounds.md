@@ -916,3 +916,5 @@ build) and 6153 bytes free (the host-port build).
 | U10 | Press Up. Move to a variant. Press Start. | The pick: the layer closes, the banner names the variant. | |
 | U11 | Fn + Select, Start (the menu). Open the Variants entry. Press Back. | The menu's list, on Variants. | |
 | U12 | Fn + Capture, Up, then R1 (the next entry's page). Press Back. | The Variant page, then the menu's list (not the layer). Home closes. No unsaved mark. | |
+
+Results (2026-11-11, host-port build `9832e11`): U1 pass (the settings are the same after the flash). U2 to U12 pass (owner). Nothing unsaved at the end.
