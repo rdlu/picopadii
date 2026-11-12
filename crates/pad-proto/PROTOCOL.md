@@ -155,6 +155,7 @@ token of the error in brackets.
 | 31 | `ArmCapture {}` | `Done` | submit | |
 | 32 | `ListVariants { first }` | `VariantList { entries: [[id, len, hash]], next, storage }` | submit | |
 | 33 | `SelectVariant { id }` | `Done` | submit | |
+| 34 | `RelayDelay { reset }` | `RelayDelayReply` | submit | |
 
 Notes on the requests:
 
@@ -353,6 +354,14 @@ Notes on the requests:
   `200`); not set: no variant. A profile switch, a new game slot,
   `Revert` and a plug-in start with the profile's default variant: the
   first of its list. `Status` fields 19 and 20 show the pick.
+- **The relay's delays** (2026-11-12, capability `RelayDelay`): a
+  build with the host port times each copy that the relay sends, from
+  the arrival of the controller's report on the host port. `to_endpoint`
+  ends when the device side gives the copy to its IN endpoint;
+  `to_host` ends when the host took it (the pad sees that at its next
+  input pass, at most one pass late). `reset` starts both again before
+  the reply; the reply then has the counts before the reset. A pad with
+  no relay running answers with zero counts.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
   A preset's hash, an image section's hash, a macros section's hash and
   a variant's hash are the CRC-32 of the section bytes. A host stores the pad's hash and never computes one
@@ -904,6 +913,32 @@ The reply to `ListVariants` (2026-11-11).
 | 1 | `next` | `u8`, optional | The ID to ask from for the rest. Not set: no more. |
 | 2 | `storage` | variant-use, optional | The use of the variants area (`StatusReply`). Not set: the pad does not know it now. |
 
+## RelayDelayReply
+
+The reply to `RelayDelay` (2026-11-12): the counts since the boot or the
+last `reset`.
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `to_endpoint` | delays | From the report's arrival on the host port to the copy on the IN endpoint. |
+| 1 | `to_host` | delays | From the report's arrival on the host port to the host's read of the copy. |
+| 2 | `since_ms` | `u32` | The time since the reset or the boot. |
+
+### Delays
+
+A histogram with fixed edges. Bucket *i* counts the delays below the
+*i*-th edge and at or over the edge before it: 250, 500, 1000, 2000,
+4000, 8000, 16000 µs; the last bucket counts 16000 µs and over. A
+percentile is the upper edge of its bucket (pad-proto's
+`Delays::percentile_us`).
+
+| Index | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `count` | `u32` | The copies timed. |
+| 1 | `sum_us` | `u64` | The sum of the delays, in µs. |
+| 2 | `max_us` | `u32` | The longest delay, in µs. |
+| 3 | `buckets` | `[u32]` | 8 counts, one for each bucket. |
+
 ## Done
 
 The reply to IDs 7–19, 22, 23, 30, 31 and 33. A field is set only when it means something.
@@ -1007,6 +1042,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 22 | `Capture` | `GetCapture`, `ClearCapture`. |
 | 23 | `CaptureArm` | `ArmCapture`, `CaptureData.armed`. |
 | 24 | `Variants` | Section `[0x72, id]`, `ListVariants`, `SelectVariant`, `StatusReply` fields 19 to 21, `HelloReply` fields 22 to 24, a profile's fields 18 and 19. |
+| 25 | `RelayDelay` | `RelayDelay`. |
 
 ## Events
 

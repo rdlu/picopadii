@@ -9,6 +9,7 @@ use crate::frame::{FrameError, HEADER_LEN, Header, MAX_FRAME_LEN};
 use crate::host::{HostControl, HostControlReply, HostPort, HostPortReply, HostSend, HostSendReply};
 use crate::host_switch::{HostSwitch, HostSwitchReply};
 use crate::msg::*;
+use crate::relay_delay::{RelayDelay, RelayDelayReply};
 use crate::secret::{EraseSecret, PutSecret, SecretStatus, SecretStatusReply};
 use crate::variant::{ListVariants, SelectVariant, VariantList};
 use minicbor::decode::Decoder;
@@ -51,6 +52,7 @@ pub mod id {
     pub const ARM_CAPTURE: u8 = 31;
     pub const LIST_VARIANTS: u8 = 32;
     pub const SELECT_VARIANT: u8 = 33;
+    pub const RELAY_DELAY: u8 = 34;
 }
 
 /// A request, host to pad.
@@ -89,6 +91,7 @@ pub enum Request<'a> {
     ArmCapture(ArmCapture),
     ListVariants(ListVariants),
     SelectVariant(SelectVariant),
+    RelayDelay(RelayDelay),
 }
 
 /// A reply, pad to host.
@@ -114,6 +117,7 @@ pub enum Reply<'a> {
     HostSwitch(HostSwitchReply),
     GetCapture(CaptureData<'a>),
     ListVariants(VariantList),
+    RelayDelay(RelayDelayReply),
     /// The reply to the request with ID `to` (one that changes something).
     Done {
         to: u8,
@@ -202,6 +206,7 @@ impl<'a> Request<'a> {
             Self::ArmCapture(_) => id::ARM_CAPTURE,
             Self::ListVariants(_) => id::LIST_VARIANTS,
             Self::SelectVariant(_) => id::SELECT_VARIANT,
+            Self::RelayDelay(_) => id::RELAY_DELAY,
         }
     }
 
@@ -256,6 +261,7 @@ impl<'a> Request<'a> {
             Self::ArmCapture(b) => write(self.id(), b, buf),
             Self::ListVariants(b) => write(self.id(), b, buf),
             Self::SelectVariant(b) => write(self.id(), b, buf),
+            Self::RelayDelay(b) => write(self.id(), b, buf),
         }
     }
 
@@ -298,6 +304,7 @@ impl<'a> Request<'a> {
             id::ARM_CAPTURE => Self::ArmCapture(body(d)?),
             id::LIST_VARIANTS => Self::ListVariants(body(d)?),
             id::SELECT_VARIANT => Self::SelectVariant(body(d)?),
+            id::RELAY_DELAY => Self::RelayDelay(body(d)?),
             _ => return Err(Code::UnknownMessage),
         })
     }
@@ -339,6 +346,7 @@ impl<'a> Reply<'a> {
             Self::HostSwitch(_) => id::HOST_SWITCH,
             Self::GetCapture(_) => id::GET_CAPTURE,
             Self::ListVariants(_) => id::LIST_VARIANTS,
+            Self::RelayDelay(_) => id::RELAY_DELAY,
             Self::Done { to, .. } => *to,
         }
     }
@@ -375,6 +383,7 @@ impl<'a> Reply<'a> {
             Self::HostSwitch(b) => write(self.id(), b, buf),
             Self::GetCapture(b) => write(self.id(), b, buf),
             Self::ListVariants(b) => write(self.id(), b, buf),
+            Self::RelayDelay(b) => write(self.id(), b, buf),
             Self::Done { to, done } if Self::takes_done(*to) => write(*to, done, buf),
             Self::Done { .. } => Err(EncodeError::Invalid),
         }
@@ -401,6 +410,7 @@ impl<'a> Reply<'a> {
             id::HOST_SWITCH => Self::HostSwitch(body(d)?),
             id::GET_CAPTURE => Self::GetCapture(body(d)?),
             id::LIST_VARIANTS => Self::ListVariants(body(d)?),
+            id::RELAY_DELAY => Self::RelayDelay(body(d)?),
             to if Self::takes_done(to) => Self::Done { to, done: body(d)? },
             _ => return Err(Code::UnknownMessage),
         })

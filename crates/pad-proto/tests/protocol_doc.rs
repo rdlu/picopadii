@@ -140,6 +140,7 @@ fn requests() -> Vec<Request<'static>> {
         Request::ArmCapture(ArmCapture {}),
         Request::ListVariants(ListVariants::default()),
         Request::SelectVariant(SelectVariant::default()),
+        Request::RelayDelay(RelayDelay::default()),
     ]
 }
 
@@ -398,6 +399,16 @@ fn host_send_reply() {
         bad_pid: Some(0),
     };
     assert_eq!(index_names("## HostSendReply"), fields(&full));
+}
+
+#[test]
+fn relay_delay_reply() {
+    let full = RelayDelayReply::default();
+    assert_eq!(index_names("## RelayDelayReply"), fields(&full));
+    assert_eq!(index_names("### Delays"), fields(&Delays::default()));
+    let edges: Vec<String> = DELAY_EDGES_US.iter().map(u32::to_string).collect();
+    let text = page().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains(&format!("{}, {} µs", edges[..6].join(", "), edges[6])), "the edges");
 }
 
 #[test]

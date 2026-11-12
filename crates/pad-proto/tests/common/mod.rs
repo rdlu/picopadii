@@ -97,6 +97,7 @@ pub fn request_rule(r: &Request) -> &'static str {
         Request::ArmCapture(_) => "arm-capture",
         Request::ListVariants(_) => "list-variants",
         Request::SelectVariant(_) => "select-variant",
+        Request::RelayDelay(_) => "relay-delay",
     }
 }
 
@@ -118,6 +119,7 @@ pub fn reply_rule(r: &Reply) -> &'static str {
         Reply::HostSwitch(_) => "host-switch-reply",
         Reply::GetCapture(_) => "capture-data",
         Reply::ListVariants(_) => "variant-list",
+        Reply::RelayDelay(_) => "relay-delay-reply",
         Reply::Done { .. } => "done",
     }
 }
@@ -175,6 +177,9 @@ pub const TYPES: &[(&str, &str)] = &[
     ("VariantEntry", "variant-entry"),
     ("VariantUse", "variant-use"),
     ("SelectVariant", "select-variant-body"),
+    ("RelayDelay", "relay-delay-body"),
+    ("RelayDelayReply", "relay-delay-reply-body"),
+    ("Delays", "delays"),
     ("NameLimit", "name-limit"),
     ("HostRelay", "host-relay"),
     ("HostTrace", "host-trace"),
@@ -387,6 +392,7 @@ pub fn hello_reply() -> HelloReply<'static> {
                         | Cap::Capture
                         | Cap::CaptureArm
                         | Cap::Variants
+                        | Cap::RelayDelay
                 )
             })
             .fold(CapSet::new(), |s, c| s.with_cap(*c)),
@@ -1479,6 +1485,31 @@ pub fn samples() -> Vec<Sample> {
     v.push(Sample { name: "macros-fireball.cbor".into(), rule: Rule::Macros, bytes: fireball.to_vec() });
     v.push(Sample { name: "variant-scorpion.cbor".into(), rule: Rule::Variant, bytes: variant_scorpion() });
     v.extend(variant_samples());
+    // The relay's delays (2026-11-12): a read, a read with the reset, and
+    // a reply of 1000 copies over 12 s (made-up counts: the layout only).
+    v.extend([
+        req("relay-delay", Request::RelayDelay(RelayDelay { reset: false })),
+        req("relay-delay-reset", Request::RelayDelay(RelayDelay { reset: true })),
+        rep(
+            "relay-delay",
+            Reply::RelayDelay(RelayDelayReply {
+                to_endpoint: Delays {
+                    count: 1000,
+                    sum_us: 412_000,
+                    max_us: 7_950,
+                    buckets: [180, 420, 330, 40, 20, 10, 0, 0],
+                },
+                to_host: Delays {
+                    count: 998,
+                    sum_us: 4_990_000,
+                    max_us: 9_100,
+                    buckets: [0, 10, 60, 130, 260, 500, 38, 0],
+                },
+                since_ms: 12_040,
+            }),
+        ),
+        rep("relay-delay-none", Reply::RelayDelay(RelayDelayReply::default())),
+    ]);
     v
 }
 

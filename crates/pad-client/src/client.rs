@@ -40,6 +40,7 @@ use pad_proto::msg::{
     Hello, HelloHead, InputStateReply, LedPresetList, ListChoices, ListLedPresets, ListProfiles, ProfileList, Put,
     Restart, RestartTarget, Revert, Save, SectionRef, SetMode,
 };
+use pad_proto::relay_delay::{RelayDelay, RelayDelayReply};
 use pad_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply};
 use pad_proto::session::Seq;
 use pad_proto::{
@@ -735,6 +736,19 @@ impl<T: Ep0> Client<T> {
         match decode_reply_frame(&f) {
             Ok(Incoming::Reply(_, Reply::HostSwitch(r))) => Ok(r),
             other => Err(unexpected("HostSwitch", &other)),
+        }
+    }
+
+    /// `RelayDelay` (2026-11-12): the relay's added delay; with `reset`,
+    /// the pad starts the counts again after this reply.
+    pub fn relay_delay(&mut self, info: &PadInfo, seq: &mut Seq, reset: bool) -> Result<RelayDelayReply, ClientError> {
+        if !info.has(Cap::RelayDelay) {
+            return Err(ClientError::NoCap(Cap::RelayDelay));
+        }
+        let f = self.call(info.token, seq, &Request::RelayDelay(RelayDelay { reset }))?;
+        match decode_reply_frame(&f) {
+            Ok(Incoming::Reply(_, Reply::RelayDelay(r))) => Ok(r),
+            other => Err(unexpected("RelayDelay", &other)),
         }
     }
 

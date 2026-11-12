@@ -709,10 +709,13 @@ pub enum Cap {
     /// `SelectVariant`, the variant fields of `StatusReply` (19 to 21),
     /// and a profile's fields 18 and 19.
     Variants = 24,
+    /// `RelayDelay` (2026-11-12): a build with the host port times the
+    /// relay's copies.
+    RelayDelay = 25,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 25] = [
+    pub const ALL: [Cap; 26] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -738,6 +741,7 @@ impl Cap {
         Self::Capture,
         Self::CaptureArm,
         Self::Variants,
+        Self::RelayDelay,
     ];
 }
 

@@ -650,6 +650,21 @@ fn host_switch_uses_the_golden_messages() {
     assert!(matches!(c.host_switch(&old, &mut seq, &req), Err(ClientError::NoCap(Cap::HostSwitch))));
 }
 
+/// The relay's delays (2026-11-12): `RelayDelay` sends the golden request
+/// and reads the golden reply; no request without the capability.
+#[test]
+fn relay_delay_uses_the_golden_messages() {
+    let i = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16, Cap::RelayDelay as u16]].concat(), ..info() };
+    let pad = Pad { collect: [Step::Pending, Step::Reply("34-relay-delay.rep.cbor")].into(), ..Pad::default() };
+    let mut c = Client::new(pad);
+    let mut seq = Seq::new(90);
+    let r = c.relay_delay(&i, &mut seq, true).unwrap();
+    assert_eq!((r.to_endpoint.count, r.to_host.max_us, r.since_ms), (1000, 9_100, 12_040));
+    assert_eq!(c.dev.submitted[0], frame(Header::request(TOKEN, 90), &fixture("34-relay-delay-reset.req.cbor")));
+    let old = PadInfo { caps: [info().caps, vec![Cap::HostPort as u16]].concat(), ..info() };
+    assert!(matches!(c.relay_delay(&old, &mut seq, false), Err(ClientError::NoCap(Cap::RelayDelay))));
+}
+
 /// The capture log (2026-11-11): `GetCapture` and `ClearCapture` send the
 /// golden requests and read the golden replies; no log is an empty log;
 /// no request without the capability.

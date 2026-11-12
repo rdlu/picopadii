@@ -18,6 +18,7 @@
 //! - [`secret`]: the secrets that a local signer needs (write only).
 //! - [`host`]: the host port's record (read only).
 //! - [`capture`]: the capture log of the device side (read only).
+//! - [`relay_delay`]: the relay's added delay (read only).
 //!
 //! pad-config is re-exported ([`pad_config`]), with its CRC-32 and the
 //! code enums that messages carry, so a host needs one dependency.
@@ -49,6 +50,7 @@ pub mod list;
 pub mod model;
 pub mod msg;
 pub mod reader;
+pub mod relay_delay;
 pub mod secret;
 pub mod session;
 pub mod usb;
@@ -68,6 +70,7 @@ pub use list::{CapSet, List};
 pub use model::{ModelData, ModelView, ShapeCode, ShapeData, model_hash};
 pub use msg::*;
 pub use reader::{ReadError, SectionReader};
+pub use relay_delay::{DELAY_BUCKETS, DELAY_EDGES_US, Delays, RelayDelay, RelayDelayReply};
 pub use secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply};
 pub use session::Seq;
 pub use variant::{ListVariants, SelectVariant, VariantEntry, VariantList, VariantUse};

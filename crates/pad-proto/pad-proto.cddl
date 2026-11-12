@@ -31,13 +31,14 @@ request = hello / status / list-profiles / events / input-state /
           clear-led-preset / list-led-presets / list-choices /
           put-secret / erase-secret / secret-status / host-port /
           host-send / host-control / host-switch / get-capture /
-          clear-capture / arm-capture / list-variants / select-variant
+          clear-capture / arm-capture / list-variants / select-variant /
+          relay-delay
 
 reply = error / hello-reply / status-reply / profile-list / event-batch /
         input-state-reply / section-data / led-preset-list / choice-list /
         secret-status-reply / host-port-reply / host-send-reply /
         host-control-reply / host-switch-reply / capture-data /
-        variant-list / done
+        variant-list / relay-delay-reply / done
 
 ; Direct reads: on EP0 one IN transfer, the argument in wValue.
 hello = [1, hello-body]
@@ -85,6 +86,8 @@ arm-capture = [31, arm-capture-body]
 ; The variants (2026-11-11): submit, then collect.
 list-variants = [32, list-variants-body]
 select-variant = [33, select-variant-body]
+; The relay's delays (2026-11-12): submit, then collect. Read only.
+relay-delay = [34, relay-delay-body]
 
 error = [0, error-body]
 hello-reply = [1, hello-reply-body]
@@ -102,6 +105,7 @@ host-control-reply = [27, host-control-reply-body]
 host-switch-reply = [28, host-switch-reply-body]
 capture-data = [29, capture-data-body]
 variant-list = [32, variant-list-body]
+relay-delay-reply = [34, relay-delay-reply-body]
 ; The reply to each request from 7 (begin) to 19 (clear-led-preset), to
 ; 22 (put-secret) and 23 (erase-secret), to 30 (clear-capture) and
 ; 31 (arm-capture), and to 33 (select-variant).
@@ -623,6 +627,23 @@ variant-list-body = {
 }
 ; id not set: no variant (no macros).
 select-variant-body = { ? 0: u8, extra }            ; id
+; The relay's delays (2026-11-12): a histogram of each interval, the
+; buckets' upper edges 250, 500, 1000, 2000, 4000, 8000 and 16000 us;
+; the last bucket is 16000 us and over.
+relay-delay-body = { ? 0: bool, extra }             ; reset: start again first
+delays = {
+  ? 0: u32,                   ; count: copies timed
+  ? 1: u64,                   ; sum_us
+  ? 2: u32,                   ; max_us
+  ? 3: [8*8 u32],             ; buckets
+  extra
+}
+relay-delay-reply-body = {
+  ? 0: delays,                ; to_endpoint: arrival to the IN endpoint
+  ? 1: delays,                ; to_host: arrival to the host's read
+  ? 2: u32,                   ; since_ms: since the reset or the boot
+  extra
+}
 ; The attach trace (2026-11-09): the first steps since the boot. The
 ; codes are open.
 host-line = &(empty: 0, full: 1, low: 2)

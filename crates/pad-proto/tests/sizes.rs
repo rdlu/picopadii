@@ -441,6 +441,25 @@ fn the_largest_messages_fit_a_frame() {
                 trace: Some(largest_host_trace()),
             })),
         ),
+        ("RelayDelay", len_req(Request::RelayDelay(RelayDelay { reset: true }))),
+        (
+            "RelayDelay reply",
+            len_rep(Reply::RelayDelay(RelayDelayReply {
+                to_endpoint: Delays {
+                    count: u32::MAX,
+                    sum_us: u64::MAX,
+                    max_us: u32::MAX,
+                    buckets: [u32::MAX; DELAY_BUCKETS],
+                },
+                to_host: Delays {
+                    count: u32::MAX,
+                    sum_us: u64::MAX,
+                    max_us: u32::MAX,
+                    buckets: [u32::MAX; DELAY_BUCKETS],
+                },
+                since_ms: u32::MAX,
+            })),
+        ),
         (
             "SetProfileMeta",
             len_req(Request::SetProfileMeta(SetProfileMeta { slot: 255, name: Some(text()), enabled: Some(true) })),
