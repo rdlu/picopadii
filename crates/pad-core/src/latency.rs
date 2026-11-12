@@ -6,7 +6,9 @@
 //! [`Stats::page`]. A change to the layout bumps [`VERSION`].
 
 /// The layout version, the first byte of page 0. 2: the skipped edges.
-pub const VERSION: u8 = 2;
+/// 3: the pass mean with a scale (byte 3), so a long mean does not
+/// saturate at 65.535 µs (2026-11-12).
+pub const VERSION: u8 = 3;
 
 /// An edge whose report waited longer than this to be armed, or to be
 /// taken once armed, is skipped: the host was not polling (no program had
@@ -191,11 +193,12 @@ impl Stats {
         match index {
             0 => {
                 let sat16 = |v: u64| u16::try_from(v).unwrap_or(u16::MAX);
+                let (pass_mean, pass_shift) = scaled16(self.pass.mean(1000));
                 let mut w = Le { out: &mut out, at: 0 };
                 w.u8(VERSION);
                 w.u8(self.flags);
                 w.u8(self.interfaces);
-                w.u8(0);
+                w.u8(pass_shift);
                 w.u16(self.debounce_us);
                 #[allow(clippy::cast_possible_truncation, reason = "BUCKET_US is 64")]
                 let bucket_us = BUCKET_US as u16;
@@ -203,7 +206,7 @@ impl Stats {
                 w.u32(uptime_ms);
                 w.u32(self.reports);
                 w.u32(self.pass.count);
-                w.u16(sat16(self.pass.mean(1000)));
+                w.u16(pass_mean);
                 w.u16(sat16(self.pass.max as u64));
                 for e in [&self.keys, &self.injected] {
                     let t = &e.to_taken;
@@ -232,6 +235,17 @@ impl Stats {
         }
         Some(out)
     }
+}
+
+/// `v` as a u16 and a shift: the smallest `shift` for which `v >> shift`
+/// fits in 16 bits. The reader gets `value << shift`, at most `2^shift - 1`
+/// below `v` (a relative error under 1/32768).
+fn scaled16(v: u64) -> (u16, u8) {
+    let shift = (u64::BITS - v.leading_zeros()).saturating_sub(16);
+    // The shift leaves at most 16 significant bits; a u64 has at most 64
+    // bits, so the shift is at most 48.
+    #[allow(clippy::cast_possible_truncation, reason = "at most 16 bits after the shift; the shift is at most 48")]
+    ((v >> shift) as u16, shift as u8)
 }
 
 /// A little-endian writer over a page.
@@ -271,7 +285,7 @@ mod tests {
     #[test]
     fn an_empty_summary_page() {
         let p = Stats::new(FLAG_INJECT, 4, 5000).page(0, 1234).unwrap();
-        assert_eq!(p[..4], [2, FLAG_INJECT, 4, 0]);
+        assert_eq!(p[..4], [3, FLAG_INJECT, 4, 0]);
         assert_eq!(u16_at(&p, 4), 5000);
         assert_eq!(u16_at(&p, 6), 64);
         assert_eq!(u32_at(&p, 8), 1234);
@@ -307,6 +321,35 @@ mod tests {
         assert_eq!(j[3], 1536); // 1490 is the 50th sample, in [1472, 1536)
         assert_eq!(j[4], 1984); // 1980 is the 99th sample, in [1920, 1984)
         assert_eq!(j[5..], [549, 599]);
+    }
+
+    /// docs/spike-m0.md, "Measure stats request", version 3: byte 3 is the
+    /// shift of the pass mean; the mean in ns is the u16 at 20 shifted
+    /// left by it. The bytes are from the spec's own examples.
+    #[test]
+    fn a_long_pass_mean_takes_a_shift() {
+        let mut s = Stats::new(0, 4, 5000);
+        // The spec's example: a mean of 150 µs, 150 000 ns: shift 2,
+        // 37 500 (37 500 << 2 = 150 000).
+        s.pass.record(150);
+        let p = s.page(0, 0).unwrap();
+        assert_eq!(p[3], 2);
+        assert_eq!(p[20..22], [0x7C, 0x92]); // 37 500, little-endian
+        assert_eq!(p[22..24], [150, 0]); // pass_max_us
+        // The v2 cap, 65 535 ns, fits with no shift; a mean of 65 500 ns
+        // too. 66 000 ns takes shift 1: 33 000.
+        let mut s = Stats::new(0, 4, 5000);
+        for us in [65, 66, 66, 65] {
+            s.pass.record(us);
+        }
+        let p = s.page(0, 0).unwrap();
+        assert_eq!((p[3], &p[20..22]), (0, &[0xDC, 0xFF][..])); // 65 500
+        let mut s = Stats::new(0, 4, 5000);
+        for us in [65, 67] {
+            s.pass.record(us);
+        }
+        let p = s.page(0, 0).unwrap();
+        assert_eq!((p[3], &p[20..22]), (1, &[0xE8, 0x80][..])); // 33 000 << 1 = 66 000
     }
 
     #[test]

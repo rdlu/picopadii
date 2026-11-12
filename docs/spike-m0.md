@@ -282,16 +282,16 @@ fields saturate at 65535.
 
 | Offset | Type | Field |
 |---|---|---|
-| 0 | u8 | `version`: 2. A new layout bumps it. |
+| 0 | u8 | `version`: 3. A new layout bumps it. |
 | 1 | u8 | `flags`: bit 0 = an `inject` build. Other bits 0. |
 | 2 | u8 | `interfaces`: the XInput set of this build, as bNumInterfaces (4, 2 or 1) |
-| 3 | u8 | reserved, 0 |
+| 3 | u8 | `pass_mean_shift`: the scale of `pass_mean` (version 3; 0 in version 2) |
 | 4 | u16 | `debounce_us`: the debounce window (5000) |
 | 6 | u16 | `bucket_us`: the histogram bucket width (64) |
 | 8 | u32 | `uptime_ms`: time since boot, in ms (wraps) |
 | 12 | u32 | `reports`: reports the host took (wraps) |
 | 16 | u32 | `pass_count`: input passes timed |
-| 20 | u16 | `pass_mean_ns`: the mean input pass, in **ns** |
+| 20 | u16 | `pass_mean`: the mean input pass in **ns**, shifted right by `pass_mean_shift` |
 | 22 | u16 | `pass_max_us` |
 | 24 | 20 bytes | `keys`: the key edges, layout below |
 | 44 | 20 bytes | `injected`: the injected presses, same layout (all 0 without `inject`) |
@@ -312,6 +312,17 @@ Each of the two edge blocks, offsets from the start of the block:
 
 `taken_*` is edge → taken, `armed_*` is edge → armed. With `count` 0,
 all the fields of the block but `skipped` are 0.
+
+**The pass mean** (version 3, 2026-11-12). The mean in ns is
+`pass_mean << pass_mean_shift`. The firmware takes the smallest shift
+for which the mean fits in 16 bits, so the value is at most
+`2^shift - 1` ns below the true mean. Example: a mean of 150 µs is
+150 000 ns; shift 2 gives 37 500 (`7C 92`), and 37 500 << 2 = 150 000.
+A mean up to 65 535 ns has shift 0, as in version 2.
+
+Changes from version 2: byte 3 is `pass_mean_shift` (it was reserved, 0).
+In version 2, `pass_mean_ns` saturated at 65 535 ns: the host-port gates
+round (2026-11-12) had longer means.
 
 Changes from version 1: `pass_min_us` (offset 22) and the reserved u16
 (offset 26) are gone, and each edge block has `skipped` at offset 4, so

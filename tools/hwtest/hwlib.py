@@ -382,12 +382,16 @@ def decode_edges(block, version=2):
             "taken_p50": p50, "taken_p99": p99, "armed_mean": armed_mean, "armed_max": armed_max}
 
 
-MEASURE_VERSIONS = (1, 2)
+MEASURE_VERSIONS = (1, 2, 3)
+# Version 2's pass mean saturates at this many ns (a u16).
+PASS_MEAN_CAP_V2 = 65535
 
 
 def decode_summary(page):
-    """Decodes page 0 of the measure request (layout versions 1 and 2,
-    docs/spike-m0.md "Measure stats request").
+    """Decodes page 0 of the measure request (layout versions 1, 2 and 3,
+    docs/spike-m0.md "Measure stats request"). Version 3 has the pass
+    mean's shift in byte 3; `pass_mean_capped` is true for a version 2
+    mean at its cap (the true mean may be longer).
 
     Returns None for a short page or a version it does not know; the
     caller then shows a hex dump.
@@ -399,13 +403,16 @@ def decode_summary(page):
          pass_count, pass_mean_ns, pass_min_us, pass_max_us, _) = _SUMMARY_V1.unpack_from(page)
         keys, injected = decode_edges(page[28:46], 1), decode_edges(page[46:64], 1)
     else:
-        (version, flags, interfaces, _, debounce_us, bucket_us, uptime_ms, reports,
-         pass_count, pass_mean_ns, pass_max_us) = _SUMMARY_V2.unpack_from(page)
+        (version, flags, interfaces, shift, debounce_us, bucket_us, uptime_ms, reports,
+         pass_count, pass_mean, pass_max_us) = _SUMMARY_V2.unpack_from(page)
+        # Version 2 has 0 in byte 3.
+        pass_mean_ns = pass_mean << shift if version >= 3 else pass_mean
         pass_min_us = None
         keys, injected = decode_edges(page[24:44]), decode_edges(page[44:64])
     return {"version": version, "inject": bool(flags & 1), "interfaces": interfaces,
             "debounce_us": debounce_us, "bucket_us": bucket_us, "uptime_ms": uptime_ms,
             "reports": reports, "pass_count": pass_count, "pass_mean_ns": pass_mean_ns,
+            "pass_mean_capped": version == 2 and pass_mean_ns == PASS_MEAN_CAP_V2,
             "pass_min_us": pass_min_us, "pass_max_us": pass_max_us,
             "keys": keys, "injected": injected}
 
@@ -430,7 +437,10 @@ def decode_measure(pages):
     lines = [f"layout v{s['version']}, {s['interfaces']} interface(s), "
              f"{'inject build' if s['inject'] else 'measure build'}, debounce {s['debounce_us']} us",
              f"uptime {s['uptime_ms'] / 1000:.1f} s, reports {s['reports']}",
-             f"input pass: {s['pass_count']} timed, mean {s['pass_mean_ns'] / 1000:.2f} us, "
+             f"input pass: {s['pass_count']} timed, mean "
+             + (">= " if s["pass_mean_capped"] else "")
+             + f"{s['pass_mean_ns'] / 1000:.2f} us"
+             + (" (the v2 cap)" if s["pass_mean_capped"] else "") + ", "
              + (f"min {s['pass_min_us']} us, " if s["pass_min_us"] is not None else "")
              + f"max {s['pass_max_us']} us"]
     for name, page_lo in (("keys", 1), ("injected", 3)):

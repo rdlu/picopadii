@@ -269,6 +269,28 @@ class Measure(unittest.TestCase):
         self.assertIn("keys: 10 edges (3 skipped", text)
         self.assertIn("mean 6.10 us, max 203 us", text)
 
+    def test_version_2_at_its_cap(self):
+        # Version 2's pass mean stops at 65535 ns: shown as a lower bound.
+        summary = struct.pack("<4B2H3I2H", 2, 1, 4, 0, 5000, 64, 12345, 999, 1000, 65535, 872)
+        page0 = summary + bytes(40)
+        s = hwlib.decode_summary(page0)
+        self.assertTrue(s["pass_mean_capped"])
+        text = "\n".join(hwlib.decode_measure([page0] + [bytes(64)] * 4))
+        self.assertIn("mean >= 65.53 us (the v2 cap), max 872 us", text)
+
+    def test_version_3_shift(self):
+        # docs/spike-m0.md, version 3: byte 3 is the shift; the spec's
+        # example is 150 us as 37 500 (7C 92) with shift 2.
+        page0 = bytes([3, 1, 4, 2]) + struct.pack("<2H3I", 5000, 64, 12345, 999, 1000)
+        page0 += bytes([0x7C, 0x92]) + struct.pack("<H", 977) + bytes(40)
+        self.assertEqual(len(page0), 64)
+        s = hwlib.decode_summary(page0)
+        self.assertEqual(s["version"], 3)
+        self.assertEqual(s["pass_mean_ns"], 150_000)
+        self.assertFalse(s["pass_mean_capped"])
+        text = "\n".join(hwlib.decode_measure([page0] + [bytes(64)] * 4))
+        self.assertIn("mean 150.00 us, max 977 us", text)
+
     def test_unknown_version(self):
         # An unknown version: a hex dump of every page, no guess.
         pages = self.pages()
