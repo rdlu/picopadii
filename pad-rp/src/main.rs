@@ -63,6 +63,7 @@ mod mode;
 mod oled_flush;
 mod pace;
 mod profile;
+mod proxy;
 mod relay;
 mod restart;
 mod screen;
@@ -214,7 +215,13 @@ async fn main(spawner: Spawner) {
     if capturing {
         info!("capture: armed by {}", if arming == profile::CaptureArm::Key { "the key" } else { "the marker" });
         capture::erase_at_boot(store.flash()).await;
-        capture::arm(mode);
+        // Stage 2 (2026-11-11, `proxy/`): with relay saved, the Switch
+        // Pro passes the reports between the Switch and the host port.
+        let proxy = proxy::queue::runs(capturing, cfg!(feature = "host-port"), mode, relay::added());
+        if proxy {
+            proxy::start();
+        }
+        capture::arm(mode, proxy);
     }
     switch_pro::init(storage::unique_id());
     let [r0, r1, r2, r3] = embassy_rp::clocks::RoscRng.next_u32().to_le_bytes();
@@ -351,6 +358,8 @@ fn read_pins() -> PinSample {
 #[embassy_executor::task]
 async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
     use embassy_futures::select::{Either, select};
+    // The capture proxy: the device side waits for the host port's device.
+    proxy::wait_ready().await;
     loop {
         usb.run_until_suspend().await;
         let suspended_at = embassy_time::Instant::now();

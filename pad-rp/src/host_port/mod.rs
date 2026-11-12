@@ -93,6 +93,8 @@
 //! 1.5625), owner 2026-11-08. The `clk-144` test build sets 144 MHz on
 //! the RP2040 (dividers 3 and 1.5), 2026-11-09.
 
+mod proxy;
+
 use crate::carry::{self, Adopt, Carry, Watch, Watched};
 use crate::host_enum::{ADDRESS, ENUMERATION, EnumFacts, EnumStep, FIRST_READ_LEN, hid_report};
 use crate::host_record::{
@@ -101,7 +103,7 @@ use crate::host_record::{
 };
 use crate::host_switch::{RelayFacts, SwitchHost};
 use crate::host_trace::{Fault, OLD_ADDRESS, OLD_ADDRESS_MS, Trace, carry_saved};
-use crate::{host_view, mode, relay, snapshot, stall};
+use crate::{capture, host_view, mode, relay, snapshot, stall};
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -122,6 +124,7 @@ use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHos
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusState};
 use pad_identity::switch_pro::host::{Out as SwitchOut, STRING_LEN};
+use pad_proto::capture::{EP0_IN, Event as LogEvent};
 use pad_proto::host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostFailure, HostPortReply, HostSendReply,
     HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT, MAX_LATE_PLACES,
@@ -208,6 +211,12 @@ pub fn ask_carry() {
 /// nothing to carry); the restart can go.
 pub fn carry_done() -> bool {
     CARRY_DONE.load(Ordering::Relaxed)
+}
+
+/// Wakes the host task's wait between two polls (core 0, the capture
+/// proxy: a report of the Switch waits for the device).
+pub fn wake() {
+    QUEUED.signal(());
 }
 
 fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
@@ -567,6 +576,7 @@ async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
         let speed = match ctrl.wait_for_device_event().await {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
+                capture::host_event(LogEvent::Detach);
                 record(|r| r.detach(now_ms()));
                 trace(|t| t.detach(now_ms()));
                 switch(SwitchHost::detach);
@@ -588,6 +598,7 @@ async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
             continue;
         };
         record(|r| r.attach(s, now_ms()));
+        capture::host_event(LogEvent::Attach);
         // A warm attach: the driver resumed the device (before its reset,
         // or with no reset for a carried session).
         let warm = rp_pio_usb_host::warm_resumes() != resumes;
@@ -617,6 +628,14 @@ async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
         }
         free_addresses(&handle);
         info!("host port: detach");
+        if crate::proxy::on() {
+            let ((to_device, lost_out), (to_console, lost_in)) = crate::proxy::counts();
+            info!(
+                "proxy: {} reports to the device ({} lost), {} to the Switch ({} lost)",
+                to_device, lost_out, to_console, lost_in
+            );
+        }
+        capture::host_event(LogEvent::Detach);
         record(|r| r.detach(now_ms()));
         trace(|t| t.detach(now_ms()));
         switch(SwitchHost::detach);
@@ -693,6 +712,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
         }
         stall::HOST.at(stall::host::RESET, 0);
         ctrl.controller_mut().bus_reset().await;
+        capture::host_event(LogEvent::Reset);
         stall::HOST.at(stall::host::ENUM, 0);
         let failure = match enumerate(handle, speed, config).await {
             Ok((device, n)) => {
@@ -703,7 +723,12 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
                     // The device is configured (`enumerate` sent
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
-                        switch(|sw| sw.enumerated(device.vid, device.pid, now_ms()));
+                        // The capture proxy runs no handshake of its own.
+                        if crate::proxy::on() {
+                            proxy::enumerated();
+                        } else {
+                            switch(|sw| sw.enumerated(device.vid, device.pid, now_ms()));
+                        }
                         let target = Target { addr: ADDRESS, speed: s, device, config: bytes };
                         match serve(ctrl, handle, &target, None).await {
                             Served::Stopped(_) | Served::NoData => {
@@ -807,6 +832,7 @@ async fn enumerate(
     let mut scratch = [0u8; SCRATCH_LEN];
     for step in ENUMERATION {
         let Some(setup) = step.setup(&facts) else { continue };
+        capture::host_setup(&setup);
         let done: Result<(), HostFailure> = match step {
             EnumStep::Device8 => {
                 let n = control_in_tries(&mut p, &setup, &mut dev[..8], step.tries()).await?;
@@ -817,6 +843,7 @@ async fn enumerate(
             }
             EnumStep::Device18 => {
                 let n = control_in_tries(&mut p, &setup, &mut dev, step.tries()).await?;
+                capture::host_input(EP0_IN, dev.get(..n).unwrap_or(&[]));
                 device = Some(Device::parse(dev.get(..n).unwrap_or(&[])).ok_or(HostFailure::BadDescriptor)?);
                 Ok(())
             }
@@ -839,6 +866,8 @@ async fn enumerate(
             EnumStep::Config => {
                 let total = usize::from(facts.total_len);
                 let n = control_in_tries(&mut p, &setup, &mut config[..total], step.tries()).await?;
+                // The first 64 bytes into the capture log.
+                capture::host_input(EP0_IN, config.get(..n).unwrap_or(&[]));
                 // USB 2.0 §9.4.3: all `wTotalLength` bytes.
                 if n != total {
                     return Err(HostFailure::BadDescriptor);
@@ -859,6 +888,7 @@ async fn enumerate(
             }
         };
         if let Err(f) = done {
+            capture::host_event(if f == HostFailure::Stall { LogEvent::Stall } else { LogEvent::Abort });
             if step.needed() {
                 return Err(f);
             }
@@ -1214,6 +1244,10 @@ async fn poll(
                 let report = buf.get(..n).unwrap_or(&buf);
                 let now = now_ms();
                 record(|r| r.report(report, now));
+                capture::host_input(ep.address, report);
+                if crate::proxy::on() {
+                    crate::proxy::to_console(report);
+                }
                 // A streaming controller's full report: to core 0 for the
                 // relay (always: core 0 reads it only in a relay boot).
                 if switch(|s| s.input(report, now)) {
@@ -1276,6 +1310,10 @@ const SWITCH_STEPS_AT_ONCE: usize = 4;
 /// logged: the Switch record counts them). A device with no OUT endpoint
 /// or no EP0 pipe: the step fails, and the handshake's timeout handles it.
 async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option<&mut ControlPipe>) {
+    if crate::proxy::on() {
+        proxy::drive(out, ep0).await;
+        return;
+    }
     // The relay (2026-11-08): the host's rumble from core 0, and the
     // controller's calibration to core 0 once it is read.
     let rumble = relay::RUMBLE.get();

@@ -28,6 +28,11 @@
 //! input loop runs between two steps. The OLED shows the state
 //! ([`line`]).
 //!
+//! **The proxy** (stage 2, 2026-11-11; `crate::proxy`): in a proxy boot
+//! core 1's host task also records the host port ([`host_event`],
+//! [`host_setup`], [`host_out`], [`host_input`]), on the same clock. The
+//! log has `FLAG_PROXY`.
+//!
 //! **Reading** ([`saved`]): the channel's `GetCapture` reads the log from
 //! the memory-mapped flash; `ClearCapture` erases it ([`run_erase`]).
 //! While the capture of this boot is not saved yet, the flash has no
@@ -48,7 +53,7 @@ use defmt::{info, warn};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Instant, Timer};
 use embedded_storage_async::nor_flash::NorFlash;
-use pad_proto::capture::{self as log, Event, HEADER_LEN, MARKER_PAGE_LEN, Recorder, Stop};
+use pad_proto::capture::{self as log, Event, HEADER_LEN, MARKER_PAGE_LEN, Recorder, Side, Stop, Stream};
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU64};
 
 /// The RAM log and its flash area: 32 KB. The enumeration and the Switch
@@ -121,6 +126,9 @@ static CONFIGURED_AT: AtomicU64 = AtomicU64::new(0);
 static ERASED: AtomicBool = AtomicBool::new(false);
 /// The arm marker is on the flash: the next plug-in records.
 static ARMED_NEXT: AtomicBool = AtomicBool::new(false);
+/// The capture proxy runs (stage 2): the host port's entries go into the
+/// log too.
+static HOST_SIDE: AtomicBool = AtomicBool::new(false);
 
 /// The arm marker is on the flash (the channel's `CaptureData.armed`,
 /// the menu, the OLED).
@@ -170,17 +178,27 @@ fn now_us() -> u32 {
     Instant::now().as_micros() as u32
 }
 
+/// The host port's stream reports in a capture of the proxy: the full
+/// reports `0x30` of a Switch Pro device on IN 1.
+const HOST_STREAMS: [Stream; 1] = [Stream { ep: 0x81, id: Some(0x30) }];
+
 /// Starts the recording (core 0, before the USB starts), with `mode`'s
 /// stream reports. The log of the `xsm3` build has its flag: it can hold
-/// the console's XSM3 challenges.
-pub fn arm(mode: crate::mode::Mode) {
-    info!("capture: armed in {}", mode.name());
-    let flags = if cfg!(feature = "xsm3") { log::FLAG_XSM3 } else { 0 };
+/// the console's XSM3 challenges. With `proxy` (stage 2) the host port's
+/// entries go in too, and the log has [`log::FLAG_PROXY`].
+pub fn arm(mode: crate::mode::Mode, proxy: bool) {
+    info!("capture: armed in {}, proxy {}", mode.name(), proxy);
+    let mut flags = if cfg!(feature = "xsm3") { log::FLAG_XSM3 } else { 0 };
+    if proxy {
+        flags |= log::FLAG_PROXY;
+    }
     LOG.lock(|l| {
         let mut l = l.borrow_mut();
         l.set_streams(mode.streams());
+        l.set_side_streams(Side::Host, if proxy { &HOST_STREAMS } else { &[] });
         l.set_flags(flags);
     });
+    HOST_SIDE.store(proxy, Ordering::Relaxed);
     set_state(State::Recording);
 }
 
@@ -230,6 +248,52 @@ pub fn input_len(ep: u8, len: usize) {
     if recording() {
         let t = now_us();
         LOG.lock(|l| l.borrow_mut().input_len(t, ep, len));
+    }
+}
+
+// --- the host port (core 1, the proxy) -----------------------------------------
+
+/// The host port's entries are recorded: a capture of the proxy records.
+#[inline(always)]
+fn host_recording() -> bool {
+    HOST_SIDE.load(Ordering::Relaxed) && recording()
+}
+
+/// An event of the host port: the attach, the detach, a bus reset, a
+/// failed request (`stall`, `abort`).
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task calls it"))]
+pub fn host_event(e: Event) {
+    if host_recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().side_event(Side::Host, t, e));
+    }
+}
+
+/// A SETUP packet that the pad sent on the host port.
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task calls it"))]
+pub fn host_setup(packet: &[u8; 8]) {
+    if host_recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().side_setup(Side::Host, t, packet));
+    }
+}
+
+/// A packet that the pad sent to the device on the host port.
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task calls it"))]
+pub fn host_out(ep: u8, data: &[u8]) {
+    if host_recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().side_out(Side::Host, t, ep, data));
+    }
+}
+
+/// A packet that the pad took from the device on the host port (EP0's
+/// IN data stage: `0x80`).
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task calls it"))]
+pub fn host_input(ep: u8, data: &[u8]) {
+    if host_recording() {
+        let t = now_us();
+        LOG.lock(|l| l.borrow_mut().side_input(Side::Host, t, ep, data));
     }
 }
 

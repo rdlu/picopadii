@@ -424,7 +424,7 @@ log survives the move from the Switch to the PC.
 Stage 1 is the S16 alone in Switch Pro mode, plugged into a Switch 1:
 the log of what the Switch does to a Switch Pro Controller's device
 side (decisions 2026-11-11). Stage 2 adds the dongle on the host port,
-on the same clock.
+on the same clock ([below](#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16)).
 
 - **Arm:** hold B1 + L3 at plug-in. B1 gives the Switch Pro; L3 arms
   the capture. Both keys wait for their release. A restart or a crash
@@ -464,6 +464,101 @@ arm marker (`padctl capture arm`, the menu's Maintenance → Capture)
 arms the next plug-in. Each mode names its stream reports; a repeated
 OUT packet is counted. Details: configuration §7.2.3 and decisions
 2026-11-11. The round: [the capture round, every mode](m6-rounds.md#the-capture-round-every-mode-2026-11-11-pass) (passed).
+
+#### Stage 2: the proxy (owner, 2026-11-11; built, not tested on the S16)
+
+The S16 on a Switch 1 (its device side) with a Switch Pro device on its
+host port: a genuine Pro Controller, or the 8BitDo USB Adapter 2 with
+its controller. The S16 passes the reports between the two, and the
+capture log keeps both sides on one clock. Two goals:
+
+- **(a) The genuine Pro Controller's reply to `21 21`** (the MCU
+  configuration). The S16's own reply was 34 zero bytes, and a Switch 1
+  sent `21 21` again each 16 ms until the log was full (stage 1, K9).
+  No record on main has the genuine reply: the host record keeps only
+  the last report, and the attach trace keeps no report bytes. So the
+  identity now has a **provisional** reply from joycontrol
+  (`MCU_CONFIG_REPLY` in `pad_identity::switch_pro`: `01 00 FF 00 08 00
+  1B 01`, zeros, and the CRC-8 `C8` at byte 48), tested. The round's
+  first capture gives the genuine bytes, and the round compares them.
+- **(b) What the Adapter 2 needs from a host.** On the S16's host port
+  it sends `81 01`, answers no string read and never answers `80 02`
+  (O6). On a real Switch it works. The proxy shows what the Switch sends
+  it, in which order and with which times, and what it answers.
+
+**What the proxy forwards (as it came):**
+
+| Direction | What | How |
+|---|---|---|
+| Switch → device | Each OUT report on the device side's EP 1 OUT (`80 xx`, `01 …`, `10 …`), with its length (2, 49 or 10 bytes) | Core 0's OUT task puts it in a queue; core 1's host task sends it on the device's OUT endpoint after the next poll (the task wakes at once) |
+| Device → Switch | Each IN report that the host port's poll gets (`81 xx`, `21 …`, `30 …`) | Core 1 puts it in a queue; core 0's input loop sends it at the next free IN packet, padded to 64 bytes |
+
+Two queues of 8 reports, one for each direction (`pad-rp/src/proxy/`).
+A full queue drops the oldest report and counts it (the defmt log at
+the detach).
+
+**What the S16 does itself (it cannot be transparent on the RP2040):**
+
+- **The enumeration, on both sides.** The RP2040 is not a hub. Its host
+  port enumerates the device first, in the order of a Switch 1
+  (`host_enum.rs`). Its device side gives the Switch the S16's own
+  Switch Pro descriptors and strings: those of a genuine Pro Controller
+  (the tmk capture). The device's own descriptors go into the log (the
+  device descriptor and the first 64 bytes of the configuration), so a
+  difference shows.
+- **The string reads on the host port.** The Switch reads strings 1 to
+  3 after its enumeration. embassy-usb answers a string read inside its
+  stack, with no wait, so the device side cannot pass it on. The host
+  port reads strings 1 to 3 itself (`wLength` 0x40) after its
+  enumeration, as the Switch does, and logs the result (the bytes, or a
+  stall or a timeout).
+- **EP0.** The Switch 1 sent no class request in stage 1 (no
+  `SET_IDLE`, no `SET_REPORT`). The S16 answers EP0 as before and does
+  not pass EP0 requests on.
+- **The start.** The device side comes on the bus only when the host
+  port has a configured device, at most 10 s after the boot
+  (`proxy::READY_WAIT_MS`). So the device is there before the Switch's
+  first request. The time between the device's configuration and the
+  Switch's first OUT report is about 0.8 s longer than on a real Switch:
+  the Switch's own enumeration of the S16 comes in between.
+- **A detach on the host port** does not reach the Switch: the device
+  side stays on the bus. The log shows the detach and the new
+  enumeration; the forwarding goes on with the new device.
+- **The timing.** Each report waits for the next poll on the other
+  side: up to one `bInterval` (8 ms for the Pro Controller) and one input
+  pass (1 ms). The OUT report goes after a poll of the device, or at
+  once when the host task waits.
+- **The packets.** At most 64 bytes, full speed. An IN report to the
+  Switch is always 64 bytes (the Pro Controller's are).
+- **No own replies.** The S16's Switch Pro state machine does not run,
+  and the host port's handshake does not run. The rumble does not reach
+  the S16's lights.
+
+**The log** (configuration §7.2.3): each entry of the host port has bit
+7 of its kind (`h-setup`, `h-out`, `h-in`, `h-event` in `padctl capture
+get`), and the header has the flag `FLAG_PROXY`. The host port side has
+its own stream filter (the device's `0x30` reports on IN 1: 4 in full
+after each attach, then a count) and its own repeated-OUT filter. A
+Switch 1 sends a rumble report each 64 ms with a new counter, so both
+sides log each one: the log can be full before 30 s. Its start is the
+point.
+
+**The arming.** No new setting and no new boot key:
+
+1. The host-port build.
+2. The global `added` at `relay`, saved: the plug-in is then a Switch
+   Pro (the relay boot). B1 with relay saved gives the same mode.
+3. A capture armed at that plug-in: L3 (the key above X) held, or the
+   arm marker.
+
+All three: the proxy. A relay boot with no capture is the relay, as
+before. A capture with `added` off is stage 1 (the S16 alone).
+
+**The code:** `pad-rp/src/proxy/` (the queues, the start; the pure part
+`queue.rs` with host tests), `pad-rp/src/host_port/proxy.rs` (the string
+reads, the sends), `pad-rp/src/switch_pro.rs` (the device side's path),
+`crates/pad-proto/src/capture.rs` (the host port entries). The round:
+[the capture round, stage 2](m6-rounds.md#the-capture-round-stage-2-to-do).
 
 ### The Adapter 2's placeholder (input for the next step, 2026-11-07)
 

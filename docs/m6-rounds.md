@@ -1920,3 +1920,77 @@ Results (2026-11-11, build `ec78056`):
 | M3 | Pass. After the arm: no `unsaved` flag. The default mode is XInput++ again, saved; the settings are the same as before the round. |
 
 The K5 finding did not occur again. gamepadii sent no write during K5. The cause stays unknown; the likely cause is a Save press that did not reach the save. If it occurs again: read the banner and run `padctl status` at once.
+
+## The capture round, stage 2 (to do)
+
+What it tests: the capture proxy, stage 2
+([M6 plan](m6-plan.md#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16),
+[configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11)).
+The S16 on a Switch 1 passes each report between the Switch and a
+Switch Pro device on its host port, and logs both sides on one clock.
+Two goals:
+
+- **(a)** The genuine Pro Controller's reply to `21 21` (the MCU
+  configuration). The S16 now sends a provisional reply (joycontrol's:
+  `a0 21 01 00 ff 00 08 00 1b 01`, zeros, `c8` at byte 48). The round
+  compares it with the genuine reply.
+- **(b)** What a real Switch sends to the 8BitDo USB Adapter 2, in
+  which order and with which times, and what the adapter answers (it
+  does not answer `80 02` on the S16's own host: O6).
+
+**Writes need the owner's OK:** T5 and T11 (`added`, saved), and
+`padctl capture clear`. The capture writes only its own flash area.
+
+**The dongle steps (T8, T9) need the heads-up** to the
+8bitdo-switch-investigation session before the round (the manager
+sends it).
+
+**The logs are private.** A proxy log has the controller's Bluetooth
+address and the console's (the Switch sends its address in `01 04`).
+Keep the files in `~/.local/share/picopadii/captures/`, not in the
+repository. `padctl capture get` says `keep it private` for a proxy
+log.
+
+### Before the round (host)
+
+- `mise run check:changed`, `mise run firmware`, `mise run uf2:host-port`.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- The gamepadii session is not in a live test on the pad.
+- A Switch 1 on its Home screen, with "Pro Controller Wired
+  Communication" on (System Settings, Controllers and Sensors).
+- The genuine wired Switch Pro Controller with its USB cable. The
+  8BitDo USB Adapter 2 with a controller that is linked to it.
+- **The key:** L3 is the key above X (B3), not L3b.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| T1 | Flash `pad-rp-rp2040-m1-host-port.uf2`. `mise run pad:hello`, `mise run pad:get`. | The settings are the same as before the flash; `added` is `off`. |
+| T2 | **The Switch Pro as before, on the Switch** (no capture). Unplug. Hold B1, plug the pad into the Switch 1. Press keys in the controller menu; open a game for 1 minute. | The Switch takes the pad as a Pro Controller; each key works; the pad plays as before. |
+| T3 | **The Switch Pro on the PC** (no capture). Unplug. Hold B1, plug the pad into the PC. A gamepad test (`jstest` or Steam) for 30 s. Then plug in again with no key. | The PC sees a Pro Controller; the keys and the sticks work. The next plug-in is the default mode. |
+| T4 | **The S16 alone, with the provisional reply** (stage 1). Unplug. Hold B1 + L3, plug the pad into the Switch 1. Play about 30 s. Plug the pad into the PC. `padctl capture get --out t4.txt`. | `REC`, then `REC saved N`. The header: `# stopped: time` (not `full` at 12 s as in K9). Count the `2121` lines on `out 01`: a few, not hundreds. If the Switch still repeats `21 21` each 16 ms, write down the count: the provisional reply is wrong. |
+| T5 | `mise run pad:set added=relay` (a save: the owner's OK). | The pad restarts as a Switch Pro (the relay boot). `added` is `relay`. |
+| T6 | **(a) The genuine Pro Controller.** Unplug the pad. Plug the Pro Controller into the pad's host port. Hold L3 and plug the pad into the Switch 1. Release L3 when the screen shows. Play about 30 s with the Pro Controller (sticks, buttons, the controller menu's rumble). | The OLED shows `REC N`. Within about 2 s the Switch shows a Pro Controller; the Pro Controller's player light 1 comes on and its buttons work on the Switch. Then `REC saved N` (or `REC full N`). |
+| T7 | Plug the pad into the PC (no key: a relay boot, no capture). `padctl capture get --out t6.txt`. | The line `# the capture proxy: …`. The order: `h-event attach`, the `h-setup` lines of the enumeration with the `h-in 80` descriptors, the strings (`h-setup 00 8 800601030904…`), then `event attach` of the device side and the Switch's enumeration. Then each `out 01 …` of the Switch with its `h-out 01 …` a few ms later, and each `h-in 81 …` with its `in 81 …`. **The key line:** the `h-in 81 64 21…` after the `h-out 01 49 01..…2121`: bytes 13 to 48 are the genuine reply. Compare them with `a0 21 01 00 ff 00 08 00 1b 01 … c8`. Count the `2121` OUT lines. |
+| T8 | **(b) The Adapter 2** (the heads-up sent). Unplug the pad. Plug the Adapter 2 into the pad's host port, its controller on and linked. Hold L3 and plug the pad into the Switch 1. Wait 30 s; press buttons on the controller. | `REC N`. The device side starts within 10 s even with no device. Write down: does the Switch take the controller? Does it play? `REC saved N` at the end. |
+| T9 | `padctl capture get --out t8.txt` on the PC. | What to look for: (1) the adapter's descriptors (`h-in 80` after the device descriptor SETUP) against the Pro Controller's in `t6.txt`; (2) the string reads: bytes, or `h-event stall` / `abort`; (3) the times from `h-event attach` to the first `h-out`; (4) for each of the Switch's `80 01`, `80 02`, `03 30`, `02`, …: the adapter's `h-in` reply and its delay; (5) the first `h-in 81 64 30…` (a full report) and its time; (6) each `h-event detach` and the new enumeration after it. |
+| T10 | Optional (item 5 of the list): T8 and T9 again with the controller off at the plug-in; turn it on after `REC` shows. `--out t10.txt`. | As T8. The log shows when the adapter starts to answer. |
+| T11 | `mise run pad:set added=off` (a save: the owner's OK). `mise run pad:crash`. Flash the default UF2 if the round ends there. `mise run pad:get`. | No crash record. The settings are the same as at T1. |
+
+### When it fails: what to read
+
+- **No `REC` in T6 or T8:** L3b was held, not L3; or `added` is not
+  `relay` (`mise run pad:get`).
+- **No `# the capture proxy` line:** the build is not the host-port
+  build, or `added` was not `relay` at the plug-in.
+- **The Switch shows nothing for 10 s, then the pad:** the host port
+  had no configured device. The log's `h-` lines show where the
+  enumeration stopped.
+- **The Switch takes the genuine Pro Controller in T6 but no button
+  works:** look for `h-in 81 64 30…` lines (the device streams) and
+  `in 81 64 30…` lines after them (the pad passes them). Write down
+  the counts on the defmt log (`proxy: … lost`) if a probe is on.
+- **`# stopped: full` early:** the rumble reports fill the log (each
+  has a new counter, on both sides). The start of the log is the
+  point; write down the time of the last entry.

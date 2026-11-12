@@ -1154,6 +1154,25 @@ restart or a crash) and never in learn mode:
   log; a log of the first firmware that reaches the page is erased by
   the arm.
 
+**The proxy** (stage 2, 2026-11-11; [M6 plan](../m6-plan.md#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16)).
+In the host-port build, a Switch Pro boot with `added` at `relay` and
+an armed capture runs the proxy: the pad passes each report between
+its device side and the device on its host port. The log then has the
+entries of both sides on one clock:
+
+- *A host port entry* has bit 7 of its kind (`0x80` to `0x84`;
+  `capture::HOST_PORT`). There the pad is the host: `h-setup` and
+  `h-out` are what the pad sent to the device, `h-in` what the device
+  sent back (`0x80`: an EP0 data stage, with its bytes). `h-event`:
+  the attach, the detach, the bus reset, a failed request (`stall`,
+  `abort`).
+- *The header*: byte 6, bit 1 (`FLAG_PROXY`). The version stays 1.
+- *The filters* run for each side apart: the device's `0x30` reports
+  on IN 1 (4 in full after each attach or reset, then a count), and
+  the repeated OUT packets of each side.
+- *Private data*: the log can hold the device's Bluetooth address and
+  the console's. It stays on the owner's PC.
+
 **The XSM3 build.** A capture of the `xsm3` build in XInput can hold
 the console's XSM3 challenges (EP0 OUT data stages; the pad's answers
 are EP0 IN data stages, which the log keeps as a length only). No key

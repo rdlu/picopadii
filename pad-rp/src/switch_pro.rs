@@ -21,10 +21,15 @@
 //! is open on the pad (the Fn menu), the relay pauses: neutral reports
 //! (owner, 2026-11-08: "Fn opens the menu, which stops the relay").
 //!
+//! **The capture proxy** (stage 2, 2026-11-11; `proxy/`). In a proxy
+//! boot the identity does not answer: each OUT report goes to the device
+//! on the host port as it came, and each report of that device goes to
+//! the host. The relay's path does not run.
+//!
 //! Each call takes the lock for one step of the state machine: a copy of
 //! at most 64 bytes, no wait. Nothing here blocks the 1 ms input path.
 
-use crate::{relay, snapshot, zen};
+use crate::{proxy, relay, snapshot, zen};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_config::Added;
@@ -98,6 +103,10 @@ fn now_ms() -> u32 {
 /// lights go into the snapshot; its reply waits for [`next_report`]. In
 /// the relay the rumble bytes also go to core 1 for the controller.
 pub fn output(report: &[u8]) {
+    if proxy::on() {
+        proxy::from_console(report);
+        return;
+    }
     let (fb, vibration) = STATE.lock(|s| {
         let mut s = s.borrow_mut();
         let fb = s.pro.output(report);
@@ -132,6 +141,9 @@ pub fn output(report: &[u8]) {
 /// SPI read of the calibration may wait for it), or a new report of the
 /// controller came, or no fresh one and `stale`.
 pub fn wants_report(changed: bool, stale: bool) -> bool {
+    if proxy::on() {
+        return proxy::has_report();
+    }
     if !relaying() {
         return STATE.lock(|s| {
             let s = s.borrow();
@@ -180,6 +192,9 @@ pub fn wants_report(changed: bool, stale: bool) -> bool {
 /// report while the host streams. `false`: nothing to send. In the relay
 /// the reports carry the controller (see [`wants_report`]).
 pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
+    if proxy::on() {
+        return proxy::take_report(out);
+    }
     if !relaying() {
         return STATE.lock(|s| s.borrow_mut().pro.next_report(f, out));
     }

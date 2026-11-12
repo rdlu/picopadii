@@ -41,6 +41,32 @@ decision. Each line links to the section that has the details.
   R3, P15 UP2, P16 L3B), and P12 has no key: it is on the Profiles page
   only. A player keeps the keys that they know.
   ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
+- **The capture proxy, stage 2** (owner's task; builder, 2026-11-11;
+  [M6 plan](m6-plan.md#stage-2-the-proxy-owner-2026-11-11-built-not-tested-on-the-s16),
+  [§7.2.3](design/configuration.md#723-the-capture-log-2026-11-11)).
+  - **The proxy:** the S16 on a Switch with a Switch Pro device on its
+    host port passes each OUT report of the Switch to the device and
+    each IN report of the device to the Switch, as they came. Two
+    queues of 8 reports between the cores; a full queue drops the
+    oldest. The S16's own replies and its own host handshake do not
+    run.
+  - **Not transparent:** the enumeration on both sides (the Switch
+    gets the S16's Switch Pro descriptors, a genuine Pro Controller's),
+    the string reads (the host port reads strings 1 to 3 itself, as a
+    Switch does), EP0 (the Switch sends no class request). The device
+    side waits for a configured device on the host port, at most 10 s.
+    A detach on the host port does not reach the Switch.
+  - **The arming:** no new setting and no new boot key. The host-port
+    build, `added` at `relay` (saved), and a capture armed at the
+    plug-in (L3, or the arm marker).
+  - **The log:** bit 7 of an entry's kind marks the host port (`h-` in
+    `padctl capture get`); header byte 6, bit 1 marks a proxy log. The
+    version stays 1. A wire change in pad-proto (`capture::Side`,
+    `Entry::side`, `HOST_PORT`, `FLAG_PROXY`, `Recorder::side_*`).
+  - **The `21 21` reply is provisional:** joycontrol's MCU state (`01
+    00 FF 00 08 00 1B 01`, zeros, the CRC-8 `C8` at byte 48) in place
+    of 34 zeros. No capture on main has a genuine Pro Controller's
+    reply. The stage 2 round captures it and confirms or replaces it.
 - **The variants as built** (builder, 2026-11-11, the variants plan,
   stage E). §7.1.2 is no longer a proposal: its anchor is now
   `#712-variants-2026-11-11`, with a list of the points where the build

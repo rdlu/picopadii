@@ -49,6 +49,9 @@ pub mod oled_flush;
 pub mod pace;
 #[path = "../../src/profile.rs"]
 pub mod profile;
+/// The capture proxy's queue and its rule (stage 2, 2026-11-11).
+#[path = "../../src/proxy/queue.rs"]
+pub mod proxy_queue;
 #[path = "../../src/relay.rs"]
 pub mod relay;
 #[path = "../../src/stall.rs"]
