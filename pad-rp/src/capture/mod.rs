@@ -21,7 +21,7 @@
 //!
 //! **The stop and the save** ([`run`], core 1): the recording stops when
 //! the log is full, [`STOP_AFTER_CONFIGURED_MS`] after the host's first
-//! `SET_CONFIGURATION`, or [`STOP_UNCONFIGURED_MS`] after the boot with
+//! `SET_CONFIGURATION` (in a proxy boot: its last one), or [`STOP_UNCONFIGURED_MS`] after the boot with
 //! no configuration. Core 1 then computes the CRC in steps and asks core
 //! 0's storage task to program the log ([`run_write`], one flash page a
 //! step, page 0 with the header last), as every settings save does: the
@@ -118,8 +118,8 @@ pub enum State {
 }
 
 static STATE: AtomicU8 = AtomicU8::new(State::Off as u8);
-/// When the host first configured the pad: ms since the boot, plus 1.
-/// 0: not yet.
+/// When the host first configured the pad (in a proxy boot: last
+/// configured it): ms since the boot, plus 1. 0: not yet.
 static CONFIGURED_AT: AtomicU64 = AtomicU64::new(0);
 /// The capture area is erased (at the arming, or by a clear). The
 /// marker's page may hold the marker.
@@ -217,7 +217,14 @@ pub fn event(e: Event) {
         return;
     }
     if e == Event::Configured {
-        let _ = CONFIGURED_AT.compare_exchange(0, Instant::now().as_millis() + 1, Ordering::Relaxed, Ordering::Relaxed);
+        let now = Instant::now().as_millis() + 1;
+        if HOST_SIDE.load(Ordering::Relaxed) {
+            // The proxy: each new configuration (a sync on the host port
+            // makes the Switch enumerate again) gets its own time.
+            CONFIGURED_AT.store(now, Ordering::Relaxed);
+        } else {
+            let _ = CONFIGURED_AT.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
+        }
     }
     let t = now_us();
     LOG.lock(|l| l.borrow_mut().event(t, e));

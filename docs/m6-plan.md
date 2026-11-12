@@ -441,7 +441,8 @@ on the same clock ([below](#stage-2-the-proxy-owner-2026-11-11-built-not-tested-
   `skipped` event counts the run before the next entry. The clock is
   µs since the boot; `attach` marks the device side on the bus
   (item 1).
-- **The stop:** 30 s after the first `SET_CONFIGURATION`, a full log
+- **The stop:** 30 s after the first `SET_CONFIGURATION` (a proxy
+  capture: the last one, 2026-11-12), a full log
   (32 KB), or 60 s after the boot with no configuration. Then the save
   (about 0.2 s of page programs).
 - **On the PC:** `padctl capture get` prints the header and one line a

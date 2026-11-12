@@ -21,6 +21,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **A proxy capture stops 30 s after the Switch's last configuration**
+  (R4 of the stage 2 fixes round). In a proxy boot each new
+  `SET_CONFIGURATION` starts the 30 s again; other boots keep the first
+  one. Why: on the dock the Switch configured the S16 8 s after the boot.
+  The Adapter 2 came back 13 s after its sync. The capture stopped at
+  38.4 s, before a second sync. The log has room: the R4 log used 4.8 KB
+  of 32 KB. ([configuration §7.2.3](design/configuration.md#723-the-capture-log-2026-11-11))
 - **The proxy passes a host-port detach to the Switch** (finding T8 of
   the stage 2 capture round). In a proxy boot, a detach on the host port
   takes the device side off the bus: its USB pull-up goes off, so the
