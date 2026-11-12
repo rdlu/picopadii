@@ -210,7 +210,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
                               device side after a plug-in with L3 (the key above X) held, or after
                               `capture arm` (GetCapture; only reads). One line for each entry: t_us
                               dir ep len hex (t_us since the pad's boot; dir setup, out, in or
-                              event). --out: the text into a new FILE, and the log's bytes into
+                              event; h-setup, h-out, h-in, h-event: the host port, in a capture
+                              of the proxy). --out: the text into a new FILE, and the log's bytes into
                               FILE.bin. Says when a capture is armed for the next plug-in, and
                               when a capture of this boot records and is not saved yet
   capture clear               erase the capture log and the arm marker on the pad's flash

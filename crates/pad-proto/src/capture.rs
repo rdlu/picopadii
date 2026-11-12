@@ -20,7 +20,7 @@
 //! | 0–3 | magic `"USBL"` |
 //! | 4 | version (1) |
 //! | 5 | why the recording stopped: a [`Stop`] code |
-//! | 6 | the flags: bit 0 [`FLAG_XSM3`]; the other bits are 0 |
+//! | 6 | the flags: bit 0 [`FLAG_XSM3`], bit 1 [`FLAG_PROXY`]; the other bits are 0 |
 //! | 7 | 0 |
 //! | 8–11 | the length of the entries, in bytes |
 //! | 12–15 | the entries |
@@ -40,6 +40,14 @@
 //! | 2 | out | the endpoint address, the packet's length, its bytes |
 //! | 3 | in | the endpoint address, the packet's length, its bytes |
 //! | 4 | in length | the endpoint address, the packet's length (no bytes) |
+//!
+//! **The host port** (2026-11-11, the capture proxy's stage 2). Bit 7 of
+//! the kind ([`HOST_PORT`]) marks an entry of the pad's host port: there
+//! the pad is the host, so `setup` and `out` are what the pad sent to
+//! the device on that port, and `in` is what the device sent back. The
+//! entries of both sides share the clock. A log with host port entries
+//! has [`FLAG_PROXY`] when the pad ran the proxy. A reader that does not
+//! know the bit shows these entries as kinds `0x80` to `0x84`.
 //!
 //! An `out` or `in` packet keeps its bytes up to the last byte that is
 //! not zero: the zeros after it are not in the log, and the length says
@@ -149,6 +157,12 @@ pub const OUT_SLOTS: usize = 4;
 /// build). The log can hold the console's XSM3 challenges: keep it
 /// private.
 pub const FLAG_XSM3: u8 = 0x01;
+/// Header byte 6, bit 1 (2026-11-11): the pad ran the capture proxy. It
+/// passed the reports between its device side and the device on its
+/// host port, and the log has the entries of both sides
+/// ([`HOST_PORT`]). The log can hold Bluetooth addresses (the device's,
+/// the console's): keep it private.
+pub const FLAG_PROXY: u8 = 0x02;
 
 /// The arm marker: at the start of the capture area's last flash page.
 pub const ARM_MARKER: [u8; 16] = *b"USBA\x01\0\0\0arm-next";
@@ -193,11 +207,13 @@ impl StreamSlot {
     }
 }
 
-/// The last OUT packet on one endpoint, and the run of the same packet
-/// after it. All zeros when free (`ep` 0: EP0 is never here).
+/// The last OUT packet on one endpoint of one side, and the run of the
+/// same packet after it. All zeros when free (`ep` 0: EP0 is never here).
 #[derive(Clone, Copy)]
 struct OutSlot {
     ep: u8,
+    /// The host port's endpoint, not the device side's.
+    host: bool,
     len: u8,
     data: [u8; MAX_PACKET],
     /// The packets the same as `data` since the last entry: the count,
@@ -208,12 +224,47 @@ struct OutSlot {
 }
 
 impl OutSlot {
-    const FREE: Self = Self { ep: 0, len: 0, data: [0; MAX_PACKET], count: 0, first_us: 0, last_us: 0 };
+    const FREE: Self = Self { ep: 0, host: false, len: 0, data: [0; MAX_PACKET], count: 0, first_us: 0, last_us: 0 };
 
     fn same(&self, data: &[u8]) -> bool {
         usize::from(self.len) == data.len() && self.data[..data.len()] == *data
     }
+
+    fn is(&self, side: Side, ep: u8) -> bool {
+        self.ep == ep && self.host == (side == Side::Host)
+    }
 }
+
+/// Which USB link an entry is of (2026-11-11, the capture proxy's stage
+/// 2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// The pad's device side: the host is the console or the PC.
+    Device,
+    /// The pad's host port: the pad is the host of the device there. The
+    /// entry's kind has bit 7 ([`HOST_PORT`]).
+    Host,
+}
+
+impl Side {
+    const fn index(self) -> usize {
+        match self {
+            Self::Device => 0,
+            Self::Host => 1,
+        }
+    }
+
+    /// The bit of the entry's kind.
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Device => 0,
+            Self::Host => HOST_PORT,
+        }
+    }
+}
+
+/// Bit 7 of an entry's kind: the entry is of the host port ([`Side::Host`]).
+pub const HOST_PORT: u8 = 0x80;
 
 /// The endpoint address of EP0's OUT data stage and of a SETUP packet.
 pub const EP0_OUT: u8 = 0x00;
@@ -411,6 +462,10 @@ fn trimmed(data: &[u8]) -> &[u8] {
 
 /// The log in RAM, `N` bytes with the header's room. A bounded copy for
 /// each entry; nothing blocks.
+///
+/// Each side ([`Side`]) has its own stream reports, its own count of the
+/// stream reports kept, its own stream run and its own OUT slots. The
+/// methods without `side` in their name are the device side's.
 pub struct Recorder<const N: usize> {
     buf: [u8; N],
     /// The entries' bytes (after the header's room). All the fields
@@ -419,20 +474,21 @@ pub struct Recorder<const N: usize> {
     entries: u32,
     dropped: u32,
     skipped: u32,
-    /// The stream reports kept in full since the last bus reset.
-    kept: u8,
+    /// The stream reports kept in full since the last bus reset (the
+    /// device side) or the last attach or bus reset (the host port).
+    kept: [u8; 2],
     /// The stream reports not kept since the last entry: the count, the
     /// first's time, the last's time.
-    run: Option<(u32, u32, u32)>,
+    run: [Option<(u32, u32, u32)>; 2],
     full: bool,
     stopped: bool,
-    /// The identity's stream reports ([`Self::set_streams`]).
-    streams: [StreamSlot; MAX_STREAMS],
+    /// The stream reports of each side ([`Self::set_side_streams`]).
+    streams: [[StreamSlot; MAX_STREAMS]; 2],
     /// The last OUT packet of each endpoint, and its run.
     outs: [OutSlot; OUT_SLOTS],
     /// The OUT packets counted, not in full.
     repeated: u32,
-    /// Header byte 6 ([`FLAG_XSM3`]).
+    /// Header byte 6 ([`FLAG_XSM3`], [`FLAG_PROXY`]).
     flags: u8,
 }
 
@@ -453,27 +509,34 @@ impl<const N: usize> Recorder<N> {
             entries: 0,
             dropped: 0,
             skipped: 0,
-            kept: 0,
-            run: None,
+            kept: [0; 2],
+            run: [None; 2],
             full: false,
             stopped: false,
-            streams: [StreamSlot::NONE; MAX_STREAMS],
+            streams: [[StreamSlot::NONE; MAX_STREAMS]; 2],
             outs: [OutSlot::FREE; OUT_SLOTS],
             repeated: 0,
             flags: 0,
         }
     }
 
-    /// The identity's stream reports: at most [`MAX_STREAMS`] (the rest
-    /// do not count). None: every IN packet is in full.
+    /// The device side's stream reports: at most [`MAX_STREAMS`] (the
+    /// rest do not count). None: every IN packet is in full.
     pub fn set_streams(&mut self, streams: &[Stream]) {
-        self.streams = [StreamSlot::NONE; MAX_STREAMS];
-        for (slot, s) in self.streams.iter_mut().zip(streams) {
+        self.set_side_streams(Side::Device, streams);
+    }
+
+    /// The stream reports of `side`, as [`Self::set_streams`]. On the
+    /// host port they are IN packets of the device there (2026-11-11).
+    pub fn set_side_streams(&mut self, side: Side, streams: &[Stream]) {
+        let slots = &mut self.streams[side.index()];
+        *slots = [StreamSlot::NONE; MAX_STREAMS];
+        for (slot, s) in slots.iter_mut().zip(streams) {
             *slot = StreamSlot { ep: s.ep, id: s.id.unwrap_or(0), every: s.id.is_none() };
         }
     }
 
-    /// Header byte 6: [`FLAG_XSM3`].
+    /// Header byte 6: [`FLAG_XSM3`], [`FLAG_PROXY`].
     pub fn set_flags(&mut self, flags: u8) {
         self.flags = flags;
     }
@@ -485,8 +548,8 @@ impl<const N: usize> Recorder<N> {
         self.entries = 0;
         self.dropped = 0;
         self.skipped = 0;
-        self.kept = 0;
-        self.run = None;
+        self.kept = [0; 2];
+        self.run = [None; 2];
         self.full = false;
         self.stopped = false;
         self.outs = [OutSlot::FREE; OUT_SLOTS];
@@ -549,24 +612,27 @@ impl<const N: usize> Recorder<N> {
         self.entries += 1;
     }
 
-    fn put_event(&mut self, t_us: u32, e: Event) {
+    fn put_event(&mut self, side: Side, t_us: u32, e: Event) {
         let mut p = [0u8; EVENT_LEN];
         let n = e.encode(&mut p);
-        self.put(KIND_EVENT, t_us, [&p[..n], &[]]);
+        self.put(KIND_EVENT | side.bit(), t_us, [&p[..n], &[]]);
     }
 
-    /// The `skipped` event of the stream reports since the last entry,
-    /// then a `repeated` event for each endpoint with a run.
+    /// The `skipped` event of each side's stream reports since the last
+    /// entry, then a `repeated` event for each endpoint with a run.
     fn flush_run(&mut self) {
-        if let Some((count, first_us, last_us)) = self.run.take() {
-            self.put_event(last_us, Event::Skipped { count, first_us });
+        for side in [Side::Device, Side::Host] {
+            if let Some((count, first_us, last_us)) = self.run[side.index()].take() {
+                self.put_event(side, last_us, Event::Skipped { count, first_us });
+            }
         }
         for i in 0..OUT_SLOTS {
             let o = &mut self.outs[i];
             if o.count > 0 {
+                let side = if o.host { Side::Host } else { Side::Device };
                 let (e, t) = (Event::Repeated { ep: o.ep, count: o.count, first_us: o.first_us }, o.last_us);
                 o.count = 0;
-                self.put_event(t, e);
+                self.put_event(side, t, e);
             }
         }
     }
@@ -580,22 +646,43 @@ impl<const N: usize> Recorder<N> {
         true
     }
 
+    /// The runs of `side` start again: its stream count and its OUT slots.
+    fn restart_side(&mut self, side: Side) {
+        self.kept[side.index()] = 0;
+        for o in self.outs.iter_mut().filter(|o| o.ep != 0 && o.host == (side == Side::Host)) {
+            *o = OutSlot::FREE;
+        }
+    }
+
+    /// An event of the device side. A bus reset starts its runs again.
     pub fn event(&mut self, t_us: u32, e: Event) {
+        self.side_event(Side::Device, t_us, e);
+    }
+
+    /// An event of `side`. On the device side a bus reset, on the host
+    /// port an attach or a bus reset, starts the side's runs again.
+    pub fn side_event(&mut self, side: Side, t_us: u32, e: Event) {
         if !self.open() {
             return;
         }
-        if e == Event::Reset {
-            self.kept = 0;
-            self.outs = [OutSlot::FREE; OUT_SLOTS];
+        let restart = match side {
+            Side::Device => e == Event::Reset,
+            Side::Host => matches!(e, Event::Reset | Event::Attach),
+        };
+        if restart {
+            self.restart_side(side);
         }
-        let mut p = [0u8; EVENT_LEN];
-        let n = e.encode(&mut p);
-        self.put(KIND_EVENT, t_us, [&p[..n], &[]]);
+        self.put_event(side, t_us, e);
     }
 
     pub fn setup(&mut self, t_us: u32, packet: &[u8; 8]) {
+        self.side_setup(Side::Device, t_us, packet);
+    }
+
+    /// A SETUP packet of `side`: on the host port, one that the pad sent.
+    pub fn side_setup(&mut self, side: Side, t_us: u32, packet: &[u8; 8]) {
         if self.open() {
-            self.put(KIND_SETUP, t_us, [packet, &[]]);
+            self.put(KIND_SETUP | side.bit(), t_us, [packet, &[]]);
         }
     }
 
@@ -604,12 +691,18 @@ impl<const N: usize> Recorder<N> {
     /// another endpoint that is the same as the last one there is only
     /// counted.
     pub fn out(&mut self, t_us: u32, ep: u8, data: &[u8]) {
+        self.side_out(Side::Device, t_us, ep, data);
+    }
+
+    /// An OUT packet of `side`, as [`Self::out`]: on the host port, one
+    /// that the pad sent to the device there.
+    pub fn side_out(&mut self, side: Side, t_us: u32, ep: u8, data: &[u8]) {
         if self.stopped {
             return;
         }
         let data = &data[..data.len().min(MAX_PACKET)];
         if ep != EP0_OUT
-            && let Some(o) = self.outs.iter_mut().find(|o| o.ep == ep && o.same(data))
+            && let Some(o) = self.outs.iter_mut().find(|o| o.is(side, ep) && o.same(data))
         {
             if o.count == 0 {
                 o.first_us = t_us;
@@ -623,15 +716,16 @@ impl<const N: usize> Recorder<N> {
         if ep != EP0_OUT {
             // The endpoint's slot, or a free one. With none free the
             // packets of that endpoint are all in full.
-            let at = self.outs.iter().position(|o| o.ep == ep).or_else(|| self.outs.iter().position(|o| o.ep == 0));
+            let at = self.outs.iter().position(|o| o.is(side, ep)).or_else(|| self.outs.iter().position(|o| o.ep == 0));
             if let Some(o) = at.map(|i| &mut self.outs[i]) {
                 o.ep = ep;
+                o.host = side == Side::Host;
                 // At most MAX_PACKET (64): it fits.
                 o.len = u8::try_from(data.len()).unwrap_or(u8::MAX);
                 o.data[..data.len()].copy_from_slice(data);
             }
         }
-        self.packet(KIND_OUT, t_us, ep, data);
+        self.packet(KIND_OUT | side.bit(), t_us, ep, data);
     }
 
     /// A packet to the host on endpoint `ep`, as the pad armed it. A
@@ -639,22 +733,29 @@ impl<const N: usize> Recorder<N> {
     /// [`STREAM_KEPT`] since the bus reset is only counted. At most
     /// [`MAX_PACKET`] bytes are kept.
     pub fn input(&mut self, t_us: u32, ep: u8, data: &[u8]) {
+        self.side_input(Side::Device, t_us, ep, data);
+    }
+
+    /// An IN packet of `side`, as [`Self::input`]: on the host port, one
+    /// that the pad took from the device there.
+    pub fn side_input(&mut self, side: Side, t_us: u32, ep: u8, data: &[u8]) {
         if self.stopped {
             return;
         }
-        if self.streams.iter().any(|s| s.matches(ep, data)) {
-            if self.kept >= STREAM_KEPT {
+        let i = side.index();
+        if self.streams[i].iter().any(|s| s.matches(ep, data)) {
+            if self.kept[i] >= STREAM_KEPT {
                 self.skipped = self.skipped.saturating_add(1);
-                self.run = Some(match self.run {
+                self.run[i] = Some(match self.run[i] {
                     Some((count, first, _)) => (count.saturating_add(1), first, t_us),
                     None => (1, t_us, t_us),
                 });
                 return;
             }
-            self.kept += 1;
+            self.kept[i] += 1;
         }
         self.flush_run();
-        self.packet(KIND_IN, t_us, ep, data);
+        self.packet(KIND_IN | side.bit(), t_us, ep, data);
     }
 
     /// A packet to the host on endpoint `ep`, its length only (EP0's IN
@@ -820,6 +921,11 @@ impl<'a> Capture<'a> {
         self.flags & FLAG_XSM3 != 0
     }
 
+    /// The pad ran the capture proxy ([`FLAG_PROXY`]).
+    pub fn is_proxy(&self) -> bool {
+        self.flags & FLAG_PROXY != 0
+    }
+
     /// The repeated OUT packets not in full: the sum of the `repeated`
     /// events, up to a broken entry.
     pub fn repeated(&self) -> u32 {
@@ -865,6 +971,8 @@ pub enum EntryKind<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Entry<'a> {
     pub t_us: u32,
+    /// The device side, or the host port ([`HOST_PORT`] in the kind).
+    pub side: Side,
     pub kind: EntryKind<'a>,
 }
 
@@ -892,7 +1000,9 @@ impl<'a> Iterator for Entries<'a> {
         self.rest = rest;
         let t_us = u32::from_le_bytes([head[2], head[3], head[4], head[5]]);
         let packet = || -> Option<(u8, u8, &'a [u8])> { Some((*p.first()?, *p.get(1)?, &p[2..])) };
-        let kind = match head[0] {
+        let side = if head[0] & HOST_PORT != 0 { Side::Host } else { Side::Device };
+        let kind_code = head[0] & !HOST_PORT;
+        let kind = match kind_code {
             KIND_EVENT => match Event::decode(p) {
                 Some(e) => EntryKind::Event(e),
                 None => EntryKind::OtherEvent(p.first().copied().unwrap_or(u8::MAX)),
@@ -903,20 +1013,32 @@ impl<'a> Iterator for Entries<'a> {
             },
             KIND_OUT | KIND_IN | KIND_IN_LEN => {
                 let Some((ep, len, data)) = packet() else { return Some(Err(CaptureError::TooShort)) };
-                match head[0] {
+                match kind_code {
                     KIND_OUT => EntryKind::Out { ep, len, data },
                     KIND_IN => EntryKind::In { ep, len, data },
                     _ => EntryKind::InLen { ep, len },
                 }
             }
-            other => EntryKind::Other(other),
+            _ => EntryKind::Other(head[0]),
         };
-        Some(Ok(Entry { t_us, kind }))
+        Some(Ok(Entry { t_us, side, kind }))
     }
 }
 
 /// The bytes in hex with no spaces, and `len - data.len()` zeros after
 /// them.
+/// The start of a line: the time, a space, and `h-` for the host port.
+struct Mark(u32, Side);
+
+impl fmt::Display for Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.1 {
+            Side::Device => write!(f, "{} ", self.0),
+            Side::Host => write!(f, "{} h-", self.0),
+        }
+    }
+}
+
 fn hex(f: &mut fmt::Formatter<'_>, data: &[u8], len: u8) -> fmt::Result {
     for b in data {
         write!(f, "{b:02x}")?;
@@ -928,15 +1050,18 @@ fn hex(f: &mut fmt::Formatter<'_>, data: &[u8], len: u8) -> fmt::Result {
 }
 
 /// One line: `t_us dir ep len hex`. `dir` is `setup`, `out`, `in` or
-/// `event`; `ep` the endpoint address in hex; the hex has no spaces. A
-/// packet with its length only has `-` for its bytes. An event has `-`
-/// for `ep` and `len`, and its name (and its arguments) for the hex.
+/// `event`; on the host port `h-setup`, `h-out`, `h-in` or `h-event`
+/// (2026-11-11). `ep` is the endpoint address in hex; the hex has no
+/// spaces. A packet with its length only has `-` for its bytes. An
+/// event has `-` for `ep` and `len`, and its name (and its arguments)
+/// for the hex.
 impl fmt::Display for Entry<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let t = self.t_us;
+        // The time and the host port's mark: `t h-`.
+        let t = Mark(self.t_us, self.side);
         match self.kind {
             EntryKind::Event(e) => {
-                write!(f, "{t} event - - {}", e.name())?;
+                write!(f, "{t}event - - {}", e.name())?;
                 match e {
                     Event::Address(a) => write!(f, " {a}"),
                     Event::Skipped { count, first_us } => write!(f, " count={count} first={first_us}"),
@@ -957,21 +1082,21 @@ impl fmt::Display for Entry<'_> {
                     | Event::Abort => Ok(()),
                 }
             }
-            EntryKind::OtherEvent(code) => write!(f, "{t} event - - event-{code}"),
+            EntryKind::OtherEvent(code) => write!(f, "{t}event - - event-{code}"),
             EntryKind::Setup(s) => {
-                write!(f, "{t} setup 00 8 ")?;
+                write!(f, "{t}setup 00 8 ")?;
                 hex(f, &s, 8)
             }
             EntryKind::Out { ep, len, data } => {
-                write!(f, "{t} out {ep:02x} {len} ")?;
+                write!(f, "{t}out {ep:02x} {len} ")?;
                 hex(f, data, len)
             }
             EntryKind::In { ep, len, data } => {
-                write!(f, "{t} in {ep:02x} {len} ")?;
+                write!(f, "{t}in {ep:02x} {len} ")?;
                 hex(f, data, len)
             }
-            EntryKind::InLen { ep, len } => write!(f, "{t} in {ep:02x} {len} -"),
-            EntryKind::Other(kind) => write!(f, "{t} kind-{kind} - - -"),
+            EntryKind::InLen { ep, len } => write!(f, "{t}in {ep:02x} {len} -"),
+            EntryKind::Other(kind) => write!(f, "{t}kind-{kind} - - -"),
         }
     }
 }

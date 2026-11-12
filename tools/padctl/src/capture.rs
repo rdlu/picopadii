@@ -5,7 +5,8 @@
 //! µs since the pad's boot, `dir` `setup`, `out`, `in` or `event`, `ep`
 //! the endpoint address in hex, `len` the packet's length, the bytes in
 //! hex with no spaces (`-`: the length only). An event has `-` for `ep`
-//! and `len`, and its name for the hex.
+//! and `len`, and its name for the hex. A `dir` with `h-` is an entry of
+//! the host port (the capture proxy, stage 2).
 
 use pad_proto::capture::Capture;
 use std::fmt::Write as _;
@@ -13,6 +14,10 @@ use std::fmt::Write as _;
 /// The warning line of a log from the `xsm3` build: it can hold the
 /// console's XSM3 challenges.
 pub const XSM3_WARNING: &str = "made with the xsm3 build: keep it private";
+
+/// The note of a log of the capture proxy (2026-11-11, stage 2).
+pub const PROXY_NOTE: &str =
+    "the capture proxy: `h-` lines are the host port (the pad sent `h-setup` and `h-out`); keep it private";
 
 /// The log as text: the header lines, then one line for each entry.
 pub fn text(bytes: &[u8]) -> Result<String, String> {
@@ -23,6 +28,9 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
         writeln!(s, "# capture: {} bytes, {} entries, {} dropped when the log was full", c.len(), c.entries, c.dropped);
     if c.is_xsm3() {
         let _ = writeln!(s, "# warning: {XSM3_WARNING}");
+    }
+    if c.is_proxy() {
+        let _ = writeln!(s, "# {PROXY_NOTE}");
     }
     let _ = writeln!(s, "# stream reports not in full: {}", c.skipped);
     let _ = writeln!(s, "# repeated OUT packets not in full: {}", c.repeated());

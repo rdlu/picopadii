@@ -273,6 +273,12 @@ Notes on the requests:
   `total` is 0 and `CaptureData.recording` gives its entries so far.
   The pad saves it about 30 s after the host configures it.
   The config, `Save` and `FactoryReset` do not touch the log.
+- **The capture proxy's log** (2026-11-11, stage 2): the host-port
+  build, a Switch Pro boot with `added` at relay and an armed capture.
+  The log then also has the entries of the pad's host port: bit 7 of
+  an entry's kind (`capture::HOST_PORT`), and header byte 6, bit 1
+  (`capture::FLAG_PROXY`). The version stays 1: a log with no host
+  port entries is as before. `capture::Entry` has a field `side`.
 - **The game screen's sections** (2026-11-06, capability
   `GameScreen`): the labels, the icons and the zen logo, and the splash
   of each slot and of the game slot (pad-config's `FIELDS.md`, "Game

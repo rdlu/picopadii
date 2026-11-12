@@ -376,3 +376,94 @@ fn the_arm_marker() {
     assert!(is_arm_marker(&page));
     assert!(!is_arm_marker(&ARM_MARKER[..15]));
 }
+
+// --- the host port (2026-11-11, the capture proxy's stage 2) ---------------------
+
+/// The host port's entries by hand: bit 7 of the kind. An attach at
+/// 1 000 µs, a SETUP of the device descriptor, an OUT report `80 02` of 2
+/// bytes on `01`, an IN reply `81 02` of 64 bytes on `81`.
+#[test]
+fn a_host_port_entry_has_bit_7_of_its_kind() {
+    let body = [
+        &[0x80, 0x01, 0xE8, 0x03, 0x00, 0x00, 0x00][..],
+        &[0x81, 0x08, 0xD0, 0x07, 0x00, 0x00, 0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00],
+        &[0x82, 0x04, 0xB8, 0x0B, 0x00, 0x00, 0x01, 0x02, 0x80, 0x02],
+        &[0x83, 0x04, 0xA0, 0x0F, 0x00, 0x00, 0x81, 0x40, 0x81, 0x02],
+    ]
+    .concat();
+    let mut r = Recorder::<256>::new();
+    r.set_flags(FLAG_PROXY);
+    r.side_event(Side::Host, 1_000, Event::Attach);
+    r.side_setup(Side::Host, 2_000, &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
+    r.side_out(Side::Host, 3_000, 0x01, &[0x80, 0x02]);
+    let mut reply = [0u8; 64];
+    reply[..2].copy_from_slice(&[0x81, 0x02]);
+    r.side_input(Side::Host, 4_000, 0x81, &reply);
+    let bytes = r.finish(Stop::Time, 5_000).to_vec();
+    assert_eq!(&bytes[HEADER_LEN..], &body[..]);
+    assert_eq!(bytes[6], 0x02, "header byte 6, bit 1: the proxy");
+    let c = Capture::parse(&bytes).unwrap();
+    assert!(c.is_proxy() && !c.is_xsm3());
+    let lines: Vec<String> = c.iter().map(|e| e.unwrap().to_string()).collect();
+    let zeros = "00".repeat(62);
+    assert_eq!(
+        lines,
+        [
+            "1000 h-event - - attach".to_string(),
+            "2000 h-setup 00 8 8006000100001200".to_string(),
+            "3000 h-out 01 2 8002".to_string(),
+            format!("4000 h-in 81 64 8102{zeros}"),
+        ]
+    );
+    assert!(c.iter().all(|e| e.unwrap().side == Side::Host));
+}
+
+/// Each side counts its own stream reports and its own repeated OUT
+/// packets; the counts go out with the side's mark.
+#[test]
+fn each_side_has_its_own_runs() {
+    let mut r = Recorder::<4096>::new();
+    r.set_streams(&SWITCH_PRO);
+    r.set_side_streams(Side::Host, &SWITCH_PRO);
+    let stream = [STREAM_REPORT, 1];
+    // The proxy: each report of the device goes to the console.
+    for t in 0..6 {
+        r.side_input(Side::Host, 10 * t, 0x81, &stream);
+        r.input(10 * t + 1, 0x81, &stream);
+    }
+    // The same rumble report on both sides, twice.
+    for t in [100, 200] {
+        r.out(t, 0x01, &[0x10, 0x00]);
+        r.side_out(Side::Host, t + 1, 0x01, &[0x10, 0x00]);
+    }
+    // A host port attach starts its runs again, not the device side's.
+    r.side_event(Side::Host, 300, Event::Attach);
+    r.side_input(Side::Host, 310, 0x81, &stream);
+    r.input(311, 0x81, &stream);
+    let bytes = r.finish(Stop::Time, 400).to_vec();
+    let c = Capture::parse(&bytes).unwrap();
+    let lines: Vec<String> = c.iter().map(|e| e.unwrap().to_string()).collect();
+    assert_eq!(
+        lines,
+        [
+            "0 h-in 81 2 3001",
+            "1 in 81 2 3001",
+            "10 h-in 81 2 3001",
+            "11 in 81 2 3001",
+            "20 h-in 81 2 3001",
+            "21 in 81 2 3001",
+            "30 h-in 81 2 3001",
+            "31 in 81 2 3001",
+            "51 event - - skipped count=2 first=41",
+            "50 h-event - - skipped count=2 first=40",
+            "100 out 01 2 1000",
+            "101 h-out 01 2 1000",
+            "200 event - - repeated ep=01 count=1 first=200",
+            "201 h-event - - repeated ep=01 count=1 first=201",
+            "300 h-event - - attach",
+            "310 h-in 81 2 3001",
+            "311 event - - skipped count=1 first=311",
+        ]
+    );
+    assert_eq!(c.skipped, 5);
+}
