@@ -123,7 +123,7 @@ use embassy_rp::interrupt;
 use embassy_rp::interrupt::InterruptExt;
 use embassy_rp::peripherals::{PIN_23, PIN_24, PIO0};
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Instant, Timer};
@@ -157,9 +157,23 @@ const CONFIG_LEN: usize = 512;
 /// alarm 0.
 const ALARM: usize = 1;
 
+/// The lock of the state that only core 1's tasks use (2026-11-12, gate 1
+/// of the gates rerun): the record, the Switch host, the trace, the send
+/// and the control transfer. A critical section takes hardware spinlock 31
+/// and turns this core's interrupts off. Core 0 then waits at each of its
+/// own critical sections (each input pass has one) while core 1 holds it,
+/// and core 1's code here runs from the flash, with a cold cache after the
+/// host task's other work: a rare 90 µs on core 0's pass with a device
+/// streaming (A7). The frame interrupt waited too. These need no lock
+/// between the cores: only core 1's thread mode uses them (the host task
+/// and the config service), never an interrupt or core 0. A
+/// `ThreadModeRawMutex` takes no spinlock and turns no interrupt off; it
+/// panics in an interrupt.
+type Core1 = ThreadModeRawMutex;
+
 /// The record. The host task writes it, the config service reads it
 /// (both on core 1, thread mode).
-static RECORD: Mutex<CriticalSectionRawMutex, RefCell<Record>> = Mutex::new(RefCell::new(Record::new()));
+static RECORD: Mutex<Core1, RefCell<Record>> = Mutex::new(RefCell::new(Record::new()));
 
 /// The bus, for the frame interrupt (set once in [`run`], before the
 /// interrupt is enabled).
@@ -178,19 +192,19 @@ static RETRIES: AtomicU8 = AtomicU8::new(0);
 
 /// The send's hand-off (2026-11-07): the config service (through
 /// [`LINK`]) and the host task, both on core 1, thread mode.
-static SEND: Mutex<CriticalSectionRawMutex, RefCell<SendBox>> = Mutex::new(RefCell::new(SendBox::new()));
+static SEND: Mutex<Core1, RefCell<SendBox>> = Mutex::new(RefCell::new(SendBox::new()));
 /// Wakes the host task's wait between two polls: a send or a control
 /// transfer is queued.
 static QUEUED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Wakes the config service: a send ended.
 static SEND_DONE: AtomicWaker = AtomicWaker::new();
 /// The control transfer's hand-off (2026-11-07), as [`SEND`].
-static CONTROL: Mutex<CriticalSectionRawMutex, RefCell<ControlBox>> = Mutex::new(RefCell::new(ControlBox::new()));
+static CONTROL: Mutex<Core1, RefCell<ControlBox>> = Mutex::new(RefCell::new(ControlBox::new()));
 /// Wakes the config service: a control transfer ended.
 static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
 /// The Switch host (2026-11-07): the host task drives it; the config
 /// service reads it and sets its rumble (both on core 1, thread mode).
-static SWITCH: Mutex<CriticalSectionRawMutex, RefCell<SwitchHost>> = Mutex::new(RefCell::new(SwitchHost::new()));
+static SWITCH: Mutex<Core1, RefCell<SwitchHost>> = Mutex::new(RefCell::new(SwitchHost::new()));
 
 /// The carried session (2026-11-09): the config service asks for the
 /// carry ([`ask_carry`]); the host task says when it stopped
@@ -232,7 +246,7 @@ fn switch<R>(f: impl FnOnce(&mut SwitchHost) -> R) -> R {
 
 /// The attach trace (2026-11-09): the host task writes it, the config
 /// service reads it (both on core 1, thread mode).
-static TRACE: Mutex<CriticalSectionRawMutex, RefCell<Trace>> = Mutex::new(RefCell::new(Trace::new()));
+static TRACE: Mutex<Core1, RefCell<Trace>> = Mutex::new(RefCell::new(Trace::new()));
 
 fn trace(f: impl FnOnce(&mut Trace)) {
     TRACE.lock(|t| f(&mut t.borrow_mut()));
