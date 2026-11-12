@@ -2071,6 +2071,7 @@ session. **The logs are private** (as in the stage 2 round).
 | R6 | Pass. The genuine Pro was awake: enumerated 0.2 s after the plug-in, 63 reports a second. The slow retry also ran: after the flash a device on the host port did not answer; the S16 tried each 2 to 3 s for about 40 minutes (927 tries, no stop) and connected at once when it answered. |
 | R7 | Pass. The Adapter 2 with no link: "Wait for link", no new enumeration failure. After the sync: a detach, an attach 2 s later, the handshake at the first attempt with no resend, 135 reports a second, no gap over 50 ms. 86 IN packets with a bad CRC since the boot (the noisy link, not explained). |
 | R8 | Pass. The second sync: a detach and an attach, the handshake at the first attempt, 139 reports a second. The owner felt the two pulses of the connection (the rumble twice). |
+| R9 | Done. `added=off` (the owner's OK), no crash record, the default UF2 (`7cb3249`). The settings are the same as at R1, except `added` (now off, its default). R2 and R3 wait for a powered hub. |
 
 ### When it fails: what to read
 
