@@ -2257,6 +2257,22 @@ passes in 60 s give the loop's speed in its place.
 | B4 | the same, the genuine Pro on the port | | | | **Fail:** the Pro does not enumerate: 23 failed tries (setup stage, no answer), longest frame gap 55.9 ms; the OLED blinks the merge mark. |
 | B5 | the same, while the Pro fails | | | | `padctl get`: 34 to 47 ms. Pass. No crash record. |
 
+| B4 again | host-port lights-time, merge, the **Pro 3 receiver** streaming | | | | **Fail:** `1800/2601 41/51`: the frame time twice B1's; the rates hold. The receiver enumerated at once; longest frame gap 1.77 ms. So the genuine Pro's B4 failure was mostly the Pro (it charges over the cable). |
+| B5 again | the same | | | | `padctl get`: 35 to 45 ms. Pass. Core 1 wait 57 ms. |
+| A7 again | host-port inject, merge, the Pro 3 receiver | 200,115 (300) | ≥65.5, 973 µs | 1.09 / 1.86 / 2.21 ms | **Fail**, as with the genuine Pro: the load on core 1, not the device. Core 1 wait 100 ms; one detach in the test. |
+| D1 | host-port, relay, the Pro 3 receiver | | | | Pass: a relay boot, fresh copies. |
+| D2 | the same, sticks moving | | | | 2,068 copies in 38.6 s (53/s). To endpoint: mean 1.83 ms, max 2.5 ms. **To host: mean 6.3 ms**, p50 ≤ 8 ms, max 11.0 ms. |
+| D3 | the same, untouched | | | | 3,163 copies in 60 s (53/s). To endpoint: mean 1.82 ms, max 2.7 ms. **To host: mean 5.9 ms**, max 10.9 ms. |
+| D4 | host-port, relay, the **Adapter 2** with the Pro over Bluetooth (in place of the wired Pro) | | | | 15,282 copies in 170 s (90/s). To endpoint: mean 2.13 ms, p99 ≤ 8 ms, max 8.3 ms. **To host: mean 7.3 ms**, max 15.9 ms. |
+| D5 | `added=off` | | | | Pass: a restart in XInput++ (the boot mode), no attach. No crash record. |
+| End | the default UF2 (`2df7560`) | | | | **Finding:** `added` is `merge` **saved**. Only `--no-save` sets and the menu were used; one of the restarts or flashes saved it (between B3 and D1). To find. |
+
+**The relay delay** (the number for the owner's Mario test): the S16
+adds about 6 to 7 ms in the mean, up to 11 ms (the Pro 3 receiver) and
+16 ms (the Adapter 2). Two parts: about 2 ms from the host port to the
+IN endpoint (the design: ≤ 0.25 ms; core 1's load again), and 4 to 8 ms
+of wait for the host's read (`bInterval` 8).
+
 **What it shows:** core 0's loop slows with each load on core 1 (an
 empty port with merge, a keyboard, a Pro), and core 1's frames and the
 host port's frame clock get long gaps. Both cores run their code from
