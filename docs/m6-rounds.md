@@ -1978,6 +1978,21 @@ log.
 | T10 | Optional (item 5 of the list): T8 and T9 again with the controller off at the plug-in; turn it on after `REC` shows. `--out t10.txt`. | As T8. The log shows when the adapter starts to answer. |
 | T11 | `mise run pad:set added=off` (a save: the owner's OK). `mise run pad:crash`. Flash the default UF2 if the round ends there. `mise run pad:get`. | No crash record. The settings are the same as at T1. |
 
+### Results so far (2026-11-12, host-port build `8af8d66`)
+
+| Step | Result |
+|---|---|
+| T1 | Pass. The settings are the same after the flash; `added` off. |
+| T2, T3 | Pass. The Switch Pro without a capture works on the Switch 1 and on the PC. |
+| T4 | Pass. With the provisional `21 21` reply (`a0 21 01 00 ff 00 08 00 1b 01`), the Switch sent `21 21` once and went on (`30 01`, the rumble reports). The log stopped by time at 30.9 s, not full (K9: full at 12 s, 489 × `21 21`). The reply stays provisional until T6. |
+| T5 | Done. `added` = `relay`, saved. |
+| T6 | Not done. On the dock's USB port, the S16 turned off when the genuine Pro Controller (on its host port) came on: no crash record, no saved log. On the PC the same set stayed on (the PC test below). Cause: the dock port's power, most likely. Next: a powered USB hub. |
+| — | **The PC test** (relay boot, no capture): the genuine Pro streams on the host port (75/s, no gap over 50 ms). After a replug it did not enumerate (timeouts) until a button press (L+R): a Pro Controller that sleeps on USB does not answer before a press. |
+| — | **The Adapter 2 on the PC** (relay boot, the S16's own handshake): it streams (155/s, no gap over 50 ms) after a sync on both the adapter and the controller. With no linked controller it answers no string read and no `80 02` (`stopped: no-reply, at USB command 80 02`). A replug without a sync does not link again. |
+| T8 | Done; the relay screen did not show `REC` (a finding), but the log ran (205 entries, stopped by time at 38.5 s). The owner pressed sync on both, twice. (1) With no link: the adapter answers the enumeration and strings 1–3 (wLength 0x40), sends `81 01` by itself, and takes no OUT report (each `h-out` ends with `abort`). The Switch does not reset it; it waits. (2) After the first sync (20.6 s) the adapter detaches and attaches again (27.3 s); then `81 01`, the Switch's `80 02` → `81 02`, `03 30`, `02`, `08 00`, the SPI reads: the stream runs. (3) After the second sync the adapter detached again; the proxy does not pass a host-port detach to the Switch, so the Switch sent no new handshake: steady LEDs, no input. |
+
+Findings for the next build: the proxy passes a host-port detach to the Switch (the device side leaves the bus and comes back); `REC` on the relay screen; the S16's own handshake waits for a device that does not answer yet (a sleeping Pro, an adapter with no link) with no reset storm, and the OLED says so.
+
 ### When it fails: what to read
 
 - **No `REC` in T6 or T8:** L3b was held, not L3; or `added` is not
