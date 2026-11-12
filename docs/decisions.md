@@ -30,6 +30,17 @@ decision. Each line links to the section that has the details.
   field 21, else field 15 on an older pad, and refuses a longer name
   before it sends anything. `get profile` shows the name. No firmware
   change and no wire change. ([padctl](advanced/padctl.md#change-a-profile))
+- **Up opens the Profiles page in the profiles layer** (owner,
+  2026-11-11: "Up opens Profiles page"). The profiles layer now works as
+  the variant layer: the big thumb Up is the list key
+  (`layer::LIST_KEY`, labelled "List" in both layers) and opens the
+  menu's page of the same items. Back on that page goes back to the
+  layer when the list key opened it, else to the menu's list. A pick on
+  the page works as before (a go key; the keep-open rule). **No shift**
+  (manager, 2026-11-11): the other slots keep their keys (P13 L3, P14
+  R3, P15 UP2, P16 L3B), and P12 has no key: it is on the Profiles page
+  only. A player keeps the keys that they know.
+  ([§7.4](design/configuration.md#74-hotkeys-and-the-fn-key))
 - **The variants as built** (builder, 2026-11-11, the variants plan,
   stage E). §7.1.2 is no longer a proposal: its anchor is now
   `#712-variants-2026-11-11`, with a list of the points where the build

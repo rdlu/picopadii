@@ -880,3 +880,39 @@ Results (2026-11-11, host-port build `8001dd4`):
 | V16 | Pass. Format 4, variants 1 2 3. |
 | V17 | Pass. Variant 2 deleted; the restore wrote it back (`wrote the variants: 2`), the config hash is the same, nothing unsaved. |
 | V18 | Pass. P1 to P6 are the same as before the round. No crash record. Slot 6 and the three variants stay on the pad as test data. |
+
+## Round 16: Up opens the Profiles page in the profiles layer (not run yet)
+
+Build: the default UF2 of `main` with this change (`mise run
+uf2:default`). The change: in the profiles layer (Fn + Capture), the
+big thumb Up shows `List` and opens the menu's Profiles page, as Up
+opens the Variant page in the variant layer. Back on a page that Up
+opened goes back to its layer; Back on a page that the menu's list
+opened goes back to the list. P12 (slot 11) has no key now: it is on
+the Profiles page only. The other slots keep their keys (owner and
+manager, 2026-11-11;
+[§7.4](design/configuration.md#74-hotkeys-and-the-fn-key),
+[decisions](decisions.md), 2026-11-11). No step writes the settings.
+
+Use the test slots only: P6 and up (slot 5 and up). P12 can be empty:
+then the page shows it `empty`, and a pick shows the banner. The steps
+on the variant layer need a profile with variants: P7 (slot 6, the
+test data of round 15).
+
+Core 1's deepest chain fits its stack with 8249 bytes free (the default
+build) and 6153 bytes free (the host-port build).
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| U1 | Flash the UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build; the settings are the same. | |
+| U2 | Fn + Capture. | The profiles layer: `List` on Up (never a dash), P13 on L3, P14 on R3, P15 on UP2, P16 on L3B. No `P12` label. | |
+| U3 | Press Up. | The menu's Profiles page, the cursor on the active profile. | |
+| U4 | Press Back. | The profiles layer again (not the menu's list). | |
+| U5 | Press Up. Move the cursor to P12. Press Start. | P12 with a profile: the switch, the layer closes. P12 empty: the banner `P12: empty`, the page stays. | |
+| U6 | Fn + Capture, Up. Move the cursor to P7. Press Start. | The switch to P7 (or the unsaved-changes prompt first). The layer closes. | |
+| U7 | Fn + Capture, then L3. Do the same with R3, then with UP2. | Each key switches to its slot as before: L3 P13, R3 P14, UP2 P15. An empty slot shows its banner. | |
+| U8 | Fn + Capture, Start (the menu). Open the Profiles entry. Press Back. | The menu's list, on Profiles. Back again: the profiles layer. | |
+| U9 | On P7: Fn + Select (the variant layer). Press Up, then Back. | The Variant page, then the variant layer again. | |
+| U10 | Press Up. Move to a variant. Press Start. | The pick: the layer closes, the banner names the variant. | |
+| U11 | Fn + Select, Start (the menu). Open the Variants entry. Press Back. | The menu's list, on Variants. | |
+| U12 | Fn + Capture, Up, then R1 (the next entry's page). Press Back. | The Variant page, then the menu's list (not the layer). Home closes. No unsaved mark. | |

@@ -177,6 +177,7 @@ weight: 11
 | recent variant | One of the two variants that were active before the active one, in RAM since the plug-in: R2 and L2 in the variant layer. A change of the running profile clears them (configuration §7.1.2). |
 | Variant page | The menu's page with the running profile's variants by name: Start picks one, Y adds a favourite or takes it out. Up in the variant layer and the menu's Variants entry open it (configuration §7.1.2). |
 | variant layer | The layer that Fn + S1 opens (2026-11-11): the favourite and the recent variants on their keys, and Up for the Variant page (configuration §7.1.2). |
+| list key | The big thumb Up in the profiles layer and the variant layer, labelled "List" (2026-11-11). It opens the menu's Profiles page or Variant page; Back on that page goes back to the layer (configuration §7.4). |
 | mode at plug-in | The input mode a boot starts in when no boot key is held: the active profile's mode, else the global `default_mode`. It is never learn mode. |
 | menu order | The order in which a list shows the input modes to the user: the best supported and recommended first (`InputMode::MENU_ORDER`, §7.4). Learn mode is not in it. The codes do not follow it. |
 | one-boot mode | A mode that a `SetMode { one_boot: true }` sets for the next boot only. The boot after that uses the mode at plug-in again. |

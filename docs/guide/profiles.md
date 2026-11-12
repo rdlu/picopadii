@@ -39,20 +39,31 @@ Hold <kbd>TURBO</kbd> (the Fn key) and press <kbd>A2</kbd>. The
 | P1 P2 P3 P4 | <kbd>B3</kbd> <kbd>B4</kbd> <kbd>R1</kbd> <kbd>L1</kbd> |
 | P5 P6 P7 P8 | <kbd>B1</kbd> <kbd>B2</kbd> <kbd>R2</kbd> <kbd>L2</kbd> |
 | P9 P10 P11 | <kbd>LEFT</kbd> <kbd>DOWN</kbd> <kbd>RIGHT</kbd> |
-| P12 | <kbd>UP</kbd> (the thumb key) |
+| P12 | no key: on the Profiles page only (below) |
 | P13 P14 | <kbd>L3</kbd> <kbd>R3</kbd> |
 | P15 | <kbd>UP2</kbd> |
 | P16 | <kbd>L3B</kbd> |
+| `List` | <kbd>UP</kbd> (the thumb key): opens the Profiles page |
 
-- The screen shows `P1` to `P16` at the keys. The active profile is
-  underlined. An empty slot shows a short dash.
+- The screen shows `P1` to `P16` at the keys, and `List` on
+  <kbd>UP</kbd>. The active profile is underlined. An empty slot shows
+  a short dash.
 - Press a slot's key to switch to it. The layer closes.
 - An empty slot shows `Profiles` / `P5: empty`, and the layer stays.
 - <kbd>A1</kbd> closes the layer, <kbd>S2</kbd> opens the menu,
   <kbd>A2</kbd> saves.
 
-The menu's **Profiles** page does the same: it lists P1 to P16 with
-their names, and marks the active one with a check.
+### The Profiles page
+
+The menu's **Profiles** page lists P1 to P16 with their names, and
+marks the active one with a check. <kbd>UP</kbd> in the profiles layer
+opens it, and the menu's **Profiles** entry opens it too. It is the
+only way to P12 on the pad.
+
+- Up and Down move the cursor. <kbd>B1</kbd> or <kbd>S2</kbd> (OK)
+  switches to the slot, as its key does in the layer.
+- Back goes back to the profiles layer when <kbd>UP</kbd> opened the
+  page. It goes back to the menu's list when the list opened it.
 
 ![The Profiles page of the menu](images/oled/menu-profiles.png)
 

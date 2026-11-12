@@ -520,7 +520,9 @@ design. **As built**, it differs in these points (`docs/decisions.md`,
 - **The favourite keys** in order: B3, B4, R1, L1, B1, B2 (the profiles
   layer's reading order: the top row, then the bottom row).
 - **The Variant page:** Start or A picks; Y (B4) adds the variant to
-  the favourites or takes it out; Back goes to the menu's list.
+  the favourites or takes it out; Back goes to the menu's list, or to
+  the variant layer when its Up key opened the page (2026-11-11, §7.4,
+  "The list key").
 - **The recent variants** are in RAM since the plug-in. A restart in
   another mode keeps the pick (the hand-off, version 3) but not the
   recent list.
@@ -1235,7 +1237,7 @@ The Fn key is a tap-hold key:
 | Fn + Home (A1) | the main menu, at once | global |
 | Fn + Start (S2) | the **quick settings** layer, at once: LEDs, SOCD, D-pad, the input mode | global |
 | Fn + Select (S1) | the **variant layer**, at once: the running profile's favourite and recent variants, and the Variant page (§7.1.2; it replaced the user layer, 2026-11-11) | global |
-| Fn + Capture (A2) | the **profiles** layer, at once: P1–P16, one slot per key (round 9) | global |
+| Fn + Capture (A2) | the **profiles** layer, at once: P1–P16, one slot per key (round 9; P12 on the Profiles page only since 2026-11-11), and the Profiles page | global |
 | Hold for less, with other keys | **Fn + key**: turbo on that key, on or off (since round 12); a key with a shift entry keeps it (SOCD, LEDs, a button…) | each profile |
 | Tap alone (within about 300 ms) | the **zen mode** cycle by default (round 12); a button or a direction if the profile sets one | each profile |
 
@@ -1269,8 +1271,18 @@ model has these keys):
 |---|---|---|
 | S2 | Start / Options | confirm: on a layer's keys page it opens the menu; in the list it opens the entry; in an entry it keeps the choice; on BOOTSEL its hold of 2 s confirms; on Factory reset its hold of 5 s confirms |
 | A1 | Home / Guide / PS | exit, from any page, dropping a choice not kept |
-| S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); in Maintenance, an entry → the Maintenance list → the list; on a layer's keys page, out (or back to the menu, when the menu opened it) |
+| S1 | Select / Back / Share | back one level: an entry → the list → the layer it came from (or out); the Profiles or the Variant page that a layer's list key opened → that layer; in Maintenance, an entry → the Maintenance list → the list; on a layer's keys page, out (or back to the menu, when the menu opened it) |
 | A2 | Capture / Touchpad | save: write the current settings to flash (a layer's keys page) |
+
+*The list key* (owner, 2026-11-11): in the profiles layer and in the
+variant layer, the big thumb Up (`layer::LIST_KEY`) is labelled "List".
+It opens the menu's page of the same items: the Profiles page, the
+Variant page. Back on that page goes back to the layer, as Back on the
+list goes back to the layer that opened the menu. When the menu's list
+opened the page, Back goes to the list. L1/R1 on that page go to
+another entry's page; Back there goes to the list. A pick on the page
+is a go key, as before. The two layers work the same way, so the
+profiles layer has no key for P12 (below).
 
 The BOOTSEL hotkey (S1 + S2 + A1 held 2 s) works from anywhere, a layer
 open or not: core 0 checks it on the raw keys. In a layer, a press of one
@@ -1760,13 +1772,15 @@ the next round). Owner feedback from the round 9 hardware round.
   | P1–P4 | B3, B4, R1, L1 | right hand, top row, left to right |
   | P5–P8 | B1, B2, R2, L2 | right hand, bottom row |
   | P9–P11 | Left, Down, Right | left hand |
-  | P12 | Up (the big thumb key) | |
+  | P12 | none (Up until 2026-11-11) | the Profiles page only; Up is the list key |
   | P13, P14 | L3, R3 | the small keys |
   | P15 | the second Up | above the left hand |
   | P16 | the second L3 | S16 only |
 
   The same key is the same slot on every model; a model without the key
-  has no key for that slot (the S13: P1–P15). The active slot is
+  has no key for that slot (the S13: no P16). Since 2026-11-11, P12 has
+  no key: Up opens the Profiles page (above, "The list key"). The other
+  slots kept their keys. The active slot is
   underlined, an empty one (no stored profile) a short dash. A slot with a
   profile switches (the unsaved-changes prompt as before; its key again
   discards); an empty one shows "P5: empty" and the layer stays.

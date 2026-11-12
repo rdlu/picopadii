@@ -33,7 +33,7 @@ menu's **Turbo** page, from 0.5 to 10 seconds.
 | <kbd>LEFT</kbd> <kbd>RIGHT</kbd> | <kbd>RIGHT</kbd> opens the entry | change the value of the row | |
 | <kbd>B1</kbd> (OK) | open the entry | open the value list of the row, or keep | pick the value and keep it |
 | <kbd>S2</kbd> (OK) | open the entry | keep the choice | pick the value and keep it |
-| <kbd>S1</kbd> <kbd>B2</kbd> <kbd>L3</kbd> <kbd>L3B</kbd> <kbd>R3</kbd> (Back) | back, or close | back to the list, the change not kept | back to the row, no change |
+| <kbd>S1</kbd> <kbd>B2</kbd> <kbd>L3</kbd> <kbd>L3B</kbd> <kbd>R3</kbd> (Back) | back, or close | back to the list, the change not kept (from the Profiles or the Variant page: back to the layer, when its `List` key opened the page) | back to the row, no change |
 | <kbd>L1</kbd> <kbd>R1</kbd> | | the page of the previous or next entry | |
 | <kbd>L2</kbd> <kbd>R2</kbd> | a page up or down | a page up or down in a list | a page up or down |
 | <kbd>A1</kbd> (Exit) | close | close, the change not kept | close, no change |

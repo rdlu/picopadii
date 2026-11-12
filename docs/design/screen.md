@@ -364,7 +364,9 @@ rule.
 
 *The profiles layer* (round 9): P1–P16 on the 16 keys that are not
 Start, Back, Home, Capture or Fn (configuration §7.4, "As built (round
-9)", for the order): all 16 on the S16, P1–P15 on the S13. A dash, not
+9)", for the order): all 16 on the S16, P1–P15 on the S13. Since
+2026-11-11, Up shows `List` (it opens the Profiles page) and P12 has no
+key: 15 slots on the S16, 14 on the S13. A dash, not
 left out, for an empty slot: the page then shows where each slot is
 before gamepadii fills it. Dotted text was tried first and looked
 garbled on the panel (owner, round 10).

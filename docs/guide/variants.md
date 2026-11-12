@@ -61,7 +61,7 @@ underlined.
 | <kbd>B3</kbd>, <kbd>B4</kbd>, <kbd>R1</kbd>, <kbd>L1</kbd>, <kbd>B1</kbd>, <kbd>B2</kbd> | The favourites 1 to 6: a press picks that variant. |
 | <kbd>R2</kbd> | The last variant before the active one. |
 | <kbd>L2</kbd> | The variant before that one. |
-| Up | Opens the **Variant page**: all the profile's variants. |
+| Up (`List`) | Opens the **Variant page**: all the profile's variants. |
 | <kbd>S2</kbd> | Opens the [menu](menu.md). |
 | <kbd>S1</kbd>, <kbd>A1</kbd> | Close the layer. |
 
@@ -81,8 +81,10 @@ also opens it.
 - Y (<kbd>B4</kbd>) adds the variant to the favourites or takes it out.
   At most 6 favourites. A favourite is a profile setting: save it as
   the other settings.
-- A Back key (<kbd>S1</kbd>, <kbd>B2</kbd>) goes back to the menu's
-  list. See [the keys in the menu](menu.md#the-keys-in-the-menu).
+- A Back key (<kbd>S1</kbd>, <kbd>B2</kbd>) goes back to the variant
+  layer when Up opened the page. It goes back to the menu's list when
+  the list opened it. See
+  [the keys in the menu](menu.md#the-keys-in-the-menu).
 
 ## On the screen
 
