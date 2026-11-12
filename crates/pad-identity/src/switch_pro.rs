@@ -708,11 +708,7 @@ impl SwitchPro {
             None if self.streaming => {
                 match src {
                     Source::Relay { report: Some(r), .. } => {
-                        // The controller's report as it came, with this
-                        // identity's timer.
-                        *out = *r;
-                        out[0] = input::FULL;
-                        out[1] = self.timer;
+                        *out = relay_copy(r, self.timer);
                         self.timer = self.timer.wrapping_add(1);
                     }
                     // The IMU, bytes 13–48, stays zeros.
@@ -797,6 +793,17 @@ pub fn axis12(v: u16) -> u16 {
     } else {
         centre - (u32::from(0x8000 - v) * range / 0x8000) as u16
     }
+}
+
+/// The relay's copy of a controller's full report: the report as it came,
+/// with the ID `0x30` and this identity's `timer`. A copy that takes the
+/// place of one that waits on the IN endpoint (latest wins, 2026-11-12)
+/// keeps the timer of the one it replaces: the host sees no gap.
+pub fn relay_copy(report: &[u8; REPORT_LEN], timer: u8) -> [u8; REPORT_LEN] {
+    let mut out = *report;
+    out[0] = input::FULL;
+    out[1] = timer;
+    out
 }
 
 /// An input report from [`SwitchPro::next_report`] has the buttons in it:

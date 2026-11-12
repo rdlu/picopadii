@@ -108,6 +108,8 @@ weight: 11
 | end command | The USB command of the session end: `80 05`, the end of the USB-only mode (`80 06` in the fallback build) (§10.3.3). |
 | end note | The steps of the session end, kept in the hand-off region through the restart. The next boot puts them first in the attach trace (§10.3.3). Not in the build since the carried session. |
 | relay delay | The time that a report of the added controller waits in the pad from its arrival on the host port: to the IN endpoint (to endpoint) and to the host's read (to host). `RelayDelay`, `padctl host delay` (§10.3.3, 2026-11-12). |
+| latest wins | The relay's rule for the IN endpoint (§10.3.3, 2026-11-12): a newer copy of the controller's report takes the place of a full report that waits in the buffer, so the host reads the newest. A reply never gives its place. |
+| revoke | To take back an IN buffer that is armed and not read yet (the RP2040's `EP_ABORT`), so that another report goes in its place (§10.3.3). |
 | host-port gate | One of the six conditions for the host port in the default build (decision 2026-11-07): the input latency, core 1's rates, no cost with an empty port, a way off, a soak, the clock. The host-port gates round measures them (§10.3.3). |
 | carried session | The USB session of the device on the host port, kept across the relay's restart: no reset and no enumeration after it. The device suspends in the restart and resumes after it (§10.3.4, 2026-11-09). |
 | carry record | What the host task keeps in the hand-off region for the carried session: the address, the speed, the descriptors, the data toggles and what the Switch host learned (§10.3.4). |

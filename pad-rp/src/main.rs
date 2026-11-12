@@ -652,6 +652,30 @@ async fn input_task(
             }
             reports += 1;
         }
+        // Latest wins (2026-11-12, the relay; design §10.3.3): a newer copy
+        // of the controller's report takes the place of the full report
+        // that waits on the IN endpoint, so that the host reads the newest.
+        if in_flight
+            && mode == Mode::SwitchPro
+            && usb::can_revoke()
+            && let Some(r) = switch_pro::replacement(&mut report)
+        {
+            match usb::revoke_in() {
+                usb::Revoke::Revoked => {
+                    // The buffer is free under the abort: the write arms at once.
+                    let armed = ep_in.write(&report).await.is_ok();
+                    usb::end_revoke();
+                    if armed {
+                        switch_pro::replaced(r);
+                        usb::set_last_report(&report, report.len());
+                    } else {
+                        in_flight = false;
+                    }
+                }
+                // Taken: the next pass sees the take.
+                usb::Revoke::Taken | usb::Revoke::Busy | usb::Revoke::NotSupported => {}
+            }
+        }
         // After the take: the pass that sees the Home report taken sends
         // the real state at once.
         if sticky_home.holds() {

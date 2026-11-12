@@ -25,6 +25,11 @@
 //! timed from its arrival on the host port to the IN endpoint, and to the
 //! host's read ([`taken`]).
 //!
+//! **Latest wins** (2026-11-12, design §10.3.3): while a full report waits
+//! on the IN endpoint, a newer copy of the controller's report takes its
+//! place ([`replacement`], `usb::revoke_in`). A reply never gives its
+//! place (`relay::replaces`).
+//!
 //! **The capture proxy** (stage 2, 2026-11-11; `proxy/`). In a proxy
 //! boot the identity does not answer: each OUT report goes to the device
 //! on the host port as it came, and each report of that device goes to
@@ -53,6 +58,9 @@ struct State {
     delays: DelayClock,
     /// When the SPI reply that waits was asked for (ms), for the hold.
     spi_since: Option<u32>,
+    /// The report that waits on the IN endpoint in the relay: its ID and
+    /// its timer byte. `None`: none, or the host took it.
+    waiting: Option<(u8, u8)>,
 }
 
 static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
@@ -62,6 +70,7 @@ static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCel
     pick_arrived_us: None,
     delays: DelayClock::new(),
     spi_since: None,
+    waiting: None,
 }));
 
 /// The poll interval of the report IN endpoint, in ms: the descriptor's
@@ -87,7 +96,11 @@ pub fn init(uid: [u8; 8]) {
 /// The handshake, the report mode and the player lights stay
 /// ([`SwitchPro::bus_reset`]).
 pub fn bus_reset() {
-    STATE.lock(|s| s.borrow_mut().pro.bus_reset());
+    STATE.lock(|s| {
+        let mut s = s.borrow_mut();
+        s.pro.bus_reset();
+        s.waiting = None;
+    });
 }
 
 /// The relay runs: the host-port build, and the setting is relay. This
@@ -127,8 +140,9 @@ pub fn taken() {
     let asked = relay_delay::asked();
     STATE.lock(|s| {
         let mut s = s.borrow_mut();
+        s.waiting = None;
         if s.delays.taken(now, asked) {
-            relay_delay::DELAYS.put(s.delays.reset(), &s.delays.to_endpoint, &s.delays.to_host);
+            relay_delay::DELAYS.put(&s.delays);
         }
     });
 }
@@ -264,14 +278,68 @@ pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
                 relay::Pick::Copy(..) | relay::Pick::Neutral | relay::Pick::Nothing => None,
             };
             if s.delays.armed(copy, now_us(), asked) {
-                relay_delay::DELAYS.put(s.delays.reset(), &s.delays.to_endpoint, &s.delays.to_host);
+                relay_delay::DELAYS.put(&s.delays);
             }
+            s.waiting = Some((out[0], out[1]));
         }
         if !s.pro.has_reply() {
             s.spi_since = None;
         }
         sent
     })
+}
+
+/// A copy that takes the place of the report that waits on the IN
+/// endpoint ([`replacement`]), until it is armed ([`replaced`]).
+pub struct Replacement {
+    pick: relay::Pick,
+    /// The arrival (µs) of the controller's report.
+    arrived_us: u32,
+}
+
+/// Latest wins (2026-11-12): while a report waits on the IN endpoint in
+/// the relay, a newer copy of the controller's report for its place, in
+/// `out`, with the timer of the one that waits. `None`: the one that
+/// waits stays (no newer report, a reply, the relay paused, not the relay;
+/// `relay::replaces`). The input loop then revokes the one that waits and
+/// arms `out` (`usb::revoke_in`), and calls [`replaced`].
+pub fn replacement(out: &mut [u8; REPORT_LEN]) -> Option<Replacement> {
+    if !relaying() || proxy::on() || zen::layer_open() {
+        return None;
+    }
+    // The seqlock only when a full report waits: few loads in each pass.
+    let full = STATE.lock(|s| s.borrow().waiting.is_some_and(|(id, _)| id == switch_pro::input::FULL));
+    if !full {
+        return None;
+    }
+    let handed = relay::REPORT.get();
+    let now = now_ms();
+    STATE.lock(|s| {
+        let s = s.borrow();
+        let (id, timer) = s.waiting?;
+        let pick = s.picker.pick(handed, now, false);
+        if !s.pro.streaming() || !relay::replaces(Some(id), s.pro.has_reply(), pick) {
+            return None;
+        }
+        let relay::Pick::Copy(_, r) = pick else { return None };
+        *out = switch_pro::relay_copy(&r, timer);
+        Some(Replacement { pick, arrived_us: handed.map_or(0, |h| h.time_us) })
+    })
+}
+
+/// The copy of `r` is on the IN endpoint in the place of the one that
+/// waited: it counts as sent, with its delays (`relay_delay.rs`).
+pub fn replaced(r: Replacement) {
+    let asked = relay_delay::asked();
+    let now = now_us();
+    STATE.lock(|s| {
+        let mut s = s.borrow_mut();
+        s.picker.sent(r.pick);
+        relay::count_sent(true);
+        if s.delays.replaced(r.arrived_us, now, asked) {
+            relay_delay::DELAYS.put(&s.delays);
+        }
+    });
 }
 
 /// The report has the buttons in it (not the `81` reply).

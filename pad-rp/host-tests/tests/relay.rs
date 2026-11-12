@@ -13,7 +13,7 @@ use pad_rp_host_tests::handoff::{self, Handoff, LEN};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::relay::{
     CAL_WAIT_MS, CalBox, CalRead, FRESH_MS, Pick, Picker, ReportBox, RumbleBox, SeqLock, carries, carry_back, hold_spi,
-    plug_in, port_runs, restart_for,
+    plug_in, port_runs, replaces, restart_for,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -146,6 +146,42 @@ fn each_report_goes_once() {
     assert_eq!(p.pick(b.get(), 112 + FRESH_MS, true), Pick::Neutral);
     b.clear(300);
     assert_eq!(p.pick(b.get(), 301, true), Pick::Neutral);
+}
+
+/// Latest wins (2026-11-12): a newer copy takes the place of a full report
+/// (`0x30`) that waits on the IN endpoint; never of a reply (`0x21`,
+/// `0x81`), and not while a reply waits to go next. The host then reads
+/// the newest copy at each read: with the 8BitDo USB Adapter 2 (about 135
+/// reports a second, read each 8 ms) a copy waited a full read before.
+#[test]
+fn latest_wins() {
+    let b = ReportBox::new();
+    let mut p = Picker::new();
+    b.put(&report(1), 100, 100_000);
+    let first = p.pick(b.get(), 101, false);
+    p.sent(first);
+    // The first copy waits on the endpoint; nothing newer: no replacement.
+    let again = p.pick(b.get(), 104, false);
+    assert!(!replaces(Some(0x30), false, again));
+    // A newer report came: it takes the place of the copy that waits.
+    b.put(&report(2), 107, 107_000);
+    let newer = p.pick(b.get(), 107, false);
+    assert!(matches!(newer, Pick::Copy(_, r) if r == report(2)));
+    // (A neutral report that waits is a 0x30 too: it gives its place.)
+    assert!(replaces(Some(0x30), false, newer));
+    // Never a subcommand reply or a USB reply.
+    assert!(!replaces(Some(0x21), false, newer));
+    assert!(!replaces(Some(0x81), false, newer));
+    // Not while a reply waits to go next, and not with nothing armed.
+    assert!(!replaces(Some(0x30), true, newer));
+    assert!(!replaces(None, false, newer));
+    // A neutral pick never replaces: only a fresh copy does.
+    assert!(!replaces(Some(0x30), false, Pick::Neutral));
+    assert!(!replaces(Some(0x30), false, Pick::Nothing));
+    // After the replacement the newer copy counts as sent: no third copy
+    // of the same report.
+    p.sent(newer);
+    assert_eq!(p.pick(b.get(), 108, false), Pick::Nothing);
 }
 
 /// The SPI reply of the calibration waits for it, at most `CAL_WAIT_MS`,

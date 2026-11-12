@@ -458,6 +458,7 @@ fn the_largest_messages_fit_a_frame() {
                     buckets: [u32::MAX; DELAY_BUCKETS],
                 },
                 since_ms: u32::MAX,
+                replaced: Some(u32::MAX),
             })),
         ),
         (

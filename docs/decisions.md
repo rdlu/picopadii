@@ -22,6 +22,17 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **Latest wins on the relay's IN endpoint** (builder, D4 of the gates
+  rerun). With the 8BitDo USB Adapter 2 each copy waited a full read of
+  the host in the IN buffer (to host 11.6 ms in the mean = to endpoint
+  3.7 ms + 8 ms): the buffer was a queue of one report. Now a newer copy
+  takes the place of a full report (`0x30`) that waits: the input loop
+  revokes the armed buffer with the RP2040's `EP_ABORT` (B2 and later)
+  and arms the newer copy with the same PID and timer byte. A reply
+  (`0x21`, `0x81`) never gives its place. **Wire change** (additive):
+  `RelayDelayReply` field 3, `replaced` (optional `u32`): the copies
+  replaced. Expect to host about 4 ms in the mean with the Adapter 2.
+  ([rust stack §10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
 - **Core 0's hot path and the 1 ms paths run from RAM** (builder, for
   gates 1 and 2 of the host-port gates round). The cause of the slow
   loop: boot2 reads the flash with command 03h, one bit at a time, so an

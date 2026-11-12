@@ -53,6 +53,12 @@ pub struct RelayDelayReply {
     #[n(2)]
     #[cbor(default)]
     pub since_ms: u32,
+    /// The copies that a newer copy replaced on the IN endpoint before the
+    /// host read them (2026-11-12, latest wins). Each one is in
+    /// `to_endpoint`, not in `to_host`. Not set: a pad that does not
+    /// replace copies.
+    #[n(3)]
+    pub replaced: Option<u32>,
 }
 
 /// The delays of one interval.

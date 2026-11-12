@@ -1506,9 +1506,30 @@ pub fn samples() -> Vec<Sample> {
                     buckets: [0, 10, 60, 130, 260, 500, 38, 0],
                 },
                 since_ms: 12_040,
+                replaced: None,
             }),
         ),
         rep("relay-delay-none", Reply::RelayDelay(RelayDelayReply::default())),
+        // Latest wins (2026-11-12): 120 copies replaced on the IN endpoint.
+        rep(
+            "relay-delay-replaced",
+            Reply::RelayDelay(RelayDelayReply {
+                to_endpoint: Delays {
+                    count: 1120,
+                    sum_us: 2_240_000,
+                    max_us: 7_900,
+                    buckets: [300, 200, 220, 200, 120, 80, 0, 0],
+                },
+                to_host: Delays {
+                    count: 1000,
+                    sum_us: 4_100_000,
+                    max_us: 8_400,
+                    buckets: [0, 5, 60, 180, 300, 440, 15, 0],
+                },
+                since_ms: 8_000,
+                replaced: Some(120),
+            }),
+        ),
     ]);
     v
 }

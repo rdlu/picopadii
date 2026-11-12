@@ -361,7 +361,9 @@ Notes on the requests:
   `to_host` ends when the host took it (the pad sees that at its next
   input pass, at most one pass late). `reset` starts both again before
   the reply; the reply then has the counts before the reset. A pad with
-  no relay running answers with zero counts.
+  no relay running answers with zero counts. Latest wins (2026-11-12):
+  a newer copy takes the place of a copy that waits on the IN endpoint;
+  `replaced` counts them.
 - **Hashes.** A profile's hash is pad-config's `Profile::content_hash`.
   A preset's hash, an image section's hash, a macros section's hash and
   a variant's hash are the CRC-32 of the section bytes. A host stores the pad's hash and never computes one
@@ -923,6 +925,7 @@ last `reset`.
 | 0 | `to_endpoint` | delays | From the report's arrival on the host port to the copy on the IN endpoint. |
 | 1 | `to_host` | delays | From the report's arrival on the host port to the host's read of the copy. |
 | 2 | `since_ms` | `u32` | The time since the reset or the boot. |
+| 3 | `replaced` | `u32`, optional | The copies that a newer copy replaced on the IN endpoint before the host read them (2026-11-12, latest wins). Each one counts in `to_endpoint`, not in `to_host`. Not set: the pad does not replace copies. |
 
 ### Delays
 

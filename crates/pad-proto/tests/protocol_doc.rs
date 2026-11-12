@@ -403,7 +403,7 @@ fn host_send_reply() {
 
 #[test]
 fn relay_delay_reply() {
-    let full = RelayDelayReply::default();
+    let full = RelayDelayReply { replaced: Some(0), ..RelayDelayReply::default() };
     assert_eq!(index_names("## RelayDelayReply"), fields(&full));
     assert_eq!(index_names("### Delays"), fields(&Delays::default()));
     let edges: Vec<String> = DELAY_EDGES_US.iter().map(u32::to_string).collect();

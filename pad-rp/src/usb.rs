@@ -194,6 +194,89 @@ pub fn in_free() -> bool {
     !embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().available(0)
 }
 
+/// What [`revoke_in`] found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Revoke {
+    /// The armed report is back: the endpoint NAKs until [`end_revoke`]. A
+    /// `write` now arms a new report with the same data PID.
+    Revoked,
+    /// The host took the armed report in the meantime: nothing to revoke.
+    Taken,
+    /// A transaction on the endpoint did not end in time: nothing changed.
+    Busy,
+    /// The chip cannot revoke a buffer (an RP2040 before B2).
+    NotSupported,
+}
+
+/// The chip can revoke an armed IN buffer: `EP_ABORT` works on the RP2040
+/// from B2 on (erratum RP2040-E2) and on the RP2350.
+pub fn can_revoke() -> bool {
+    #[cfg(feature = "rp2040")]
+    return embassy_rp::pac::SYSINFO.chip_id().read().revision() >= 2;
+    #[cfg(feature = "rp235x")]
+    return true;
+}
+
+/// The bit of the report IN endpoint in `EP_ABORT` and `EP_ABORT_DONE`.
+const ABORT_BIT: u32 = 1 << (2 * REPORT_IN);
+/// The most register reads that [`revoke_in`] waits for `EP_ABORT_DONE`:
+/// some 100 µs at 132 MHz, longer than one transaction of 64 bytes at full
+/// speed (about 50 µs). An idle endpoint is done at once.
+const ABORT_WAIT_READS: u32 = 2000;
+
+/// Writes `bits` to the register at `reg` through its atomic set (`0x2000`)
+/// or clear (`0x3000`) alias (RP2040 datasheet §2.1.2).
+fn write_alias(reg: *mut u32, alias: usize, bits: u32) {
+    // SAFETY: `reg` is a USB register; its atomic aliases are at these
+    // offsets, and a write there changes only `bits`.
+    unsafe { reg.byte_add(alias).write_volatile(bits) };
+}
+
+/// Latest wins (2026-11-12, the relay; design §10.3.3): takes back the
+/// report armed on the IN endpoint, so that a newer one goes in its place.
+/// The core 0 input loop only, between two passes' writes; no wait but for
+/// a transaction that runs on the endpoint now (at most some 100 µs, rare).
+///
+/// The way of the RP2040 datasheet (the USB register `EP_ABORT`): set the abort
+/// bit, so the endpoint NAKs, and wait for `EP_ABORT_DONE`. Then the buffer
+/// control register is safe to change. If the host took the report in the
+/// meantime, `AVAILABLE` is off: [`Revoke::Taken`]. Else the buffer is
+/// given back with the PID before the armed one, so that the next `write`
+/// arms with the armed report's PID (the driver toggles the register's
+/// PID). After [`Revoke::Revoked`], arm the new report, then call
+/// [`end_revoke`]; after the other results, nothing is left to undo.
+pub fn revoke_in() -> Revoke {
+    if !can_revoke() {
+        return Revoke::NotSupported;
+    }
+    let usb = embassy_rp::pac::USB;
+    let abort = usb.ep_abort().as_ptr().cast::<u32>();
+    let done = usb.ep_abort_done().as_ptr().cast::<u32>();
+    write_alias(done, 0x3000, ABORT_BIT);
+    write_alias(abort, 0x2000, ABORT_BIT);
+    let idle = (0..ABORT_WAIT_READS).any(|_| usb.ep_abort_done().read().ep_in(REPORT_IN));
+    if !idle {
+        end_revoke();
+        return Revoke::Busy;
+    }
+    let ctrl = embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN);
+    let armed = ctrl.read();
+    if !armed.available(0) {
+        end_revoke();
+        return Revoke::Taken;
+    }
+    let pid = armed.pid(0);
+    ctrl.write(|w| w.set_pid(0, !pid));
+    Revoke::Revoked
+}
+
+/// Ends a [`revoke_in`]: the endpoint answers the host again.
+pub fn end_revoke() {
+    let usb = embassy_rp::pac::USB;
+    write_alias(usb.ep_abort_done().as_ptr().cast::<u32>(), 0x3000, ABORT_BIT);
+    write_alias(usb.ep_abort().as_ptr().cast::<u32>(), 0x3000, ABORT_BIT);
+}
+
 /// The input report sent last, for the HID GET_REPORT request: the bytes
 /// and the length.
 static LAST_REPORT: Mutex<CriticalSectionRawMutex, Cell<([u8; MAX_REPORT], usize)>> =

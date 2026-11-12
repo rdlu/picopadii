@@ -388,4 +388,11 @@ fn relay_delays() {
     assert!(s.contains("to host      998 copies, mean 5000 µs, p50 <= 8000 µs, p99 <= 9100 µs, max 9100 µs"), "{s}");
     let Reply::RelayDelay(r) = reply("34-relay-delay-none.rep.cbor") else { panic!() };
     assert_eq!(delay_text(&r), "relay delay (the last 0.0 s):\n  to endpoint  no copy\n  to host      no copy\n");
+    assert!(!delay_text(&r).contains("replaced"));
+    // Latest wins: the replaced copies.
+    let Reply::RelayDelay(r) = reply("34-relay-delay-replaced.rep.cbor") else { panic!() };
+    let s = delay_text(&r);
+    assert!(s.contains("to endpoint  1120 copies"), "{s}");
+    assert!(s.contains("to host      1000 copies, mean 4100 µs"), "{s}");
+    assert!(s.ends_with("  replaced     120 copies (a newer copy took their place before the host read)\n"), "{s}");
 }

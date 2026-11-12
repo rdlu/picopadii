@@ -433,6 +433,32 @@ impl Picker {
     }
 }
 
+// --- core 0: latest wins on the IN endpoint ------------------------------------------
+
+/// Whether a newer copy takes the place of the report that waits on the IN
+/// endpoint (latest wins, 2026-11-12; design §10.3.3, "Latest wins").
+///
+/// The S16's IN endpoint holds one report, and the host reads it each
+/// `bInterval` (8 ms). A controller that sends faster (the 8BitDo USB
+/// Adapter 2: about 135 reports a second) had each copy wait behind the
+/// one in the buffer: a full read added. Now the newest copy goes:
+///
+/// - `waiting`: the ID of the report that waits (`None`: none waits). Only
+///   a full report (`0x30`, a copy or a neutral report) gives its place.
+///   A subcommand reply (`0x21`) or a USB reply (`0x81`) never does: the
+///   host waits for it.
+/// - `reply`: the identity has a reply that waits to go next. It goes
+///   after the one in the buffer; no copy goes in its place.
+/// - `pick`: [`Picker::pick`] with no refresh (`stale` false): a fresh
+///   report not sent yet.
+pub fn replaces(waiting: Option<u8>, reply: bool, pick: Pick) -> bool {
+    let full = waiting == Some(pad_identity::switch_pro::input::FULL);
+    match pick {
+        Pick::Copy(..) => full && !reply,
+        Pick::Neutral | Pick::Nothing => false,
+    }
+}
+
 // --- the mode ----------------------------------------------------------------------
 
 /// The mode at a plug-in, and the mode to go back to when the relay goes

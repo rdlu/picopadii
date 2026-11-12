@@ -642,6 +642,7 @@ relay-delay-reply-body = {
   ? 0: delays,                ; to_endpoint: arrival to the IN endpoint
   ? 1: delays,                ; to_host: arrival to the host's read
   ? 2: u32,                   ; since_ms: since the reset or the boot
+  ? 3: u32,                   ; replaced: copies a newer copy replaced
   extra
 }
 ; The attach trace (2026-11-09): the first steps since the boot. The

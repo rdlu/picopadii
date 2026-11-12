@@ -1418,7 +1418,9 @@ console or the PC reads at most one report each 8 ms).
   always taken: expect p50 under 250 µs. A controller faster than 8 ms
   (the Adapter 2) often finds the buffer busy: up to 8 ms. Each report
   goes at most once; the picker sends the newest, so a report between
-  two reads is dropped, never sent late.
+  two reads is dropped, never sent late. Since 2026-11-12 a newer copy
+  also takes the place of the one that waits in the buffer ("Latest
+  wins" below).
 - **To host:** to endpoint, then the wait for the host's next read: 0
   to 8 ms, about 4 ms in the mean when the two clocks drift. The
   worst case is about 16 ms (a busy buffer, then a full poll).
@@ -1435,6 +1437,45 @@ console or the PC reads at most one report each 8 ms).
   to about 0.5 ms in the mean. Not done: the capture's 8 ms is what the
   Switch knows, and the round decides. What it would change and the
   console test: [§10.3.5](#1035-the-xip-cache-and-the-code-in-ram-2026-11-12).
+
+**Latest wins** (2026-11-12, the gates rerun's D4). With the 8BitDo USB
+Adapter 2 the rerun measured 125 copies a second (one for each read of
+the host), to endpoint 3.7 ms in the mean (7.8 ms at most) and to host
+11.6 ms (15.7 ms at most). To host is to endpoint plus 8 ms: each copy
+went into the IN buffer at once after the host's read, the moment the
+buffer was free, and waited there for the next read 8 ms later. Newer
+reports came in that time, but the buffer was the queue: one report,
+not replaced. `REPORT` itself holds only the newest report (a seqlock);
+the picker always took the newest. With the Pro 3 receiver (83/s,
+slower than the reads) the buffer is nearly always free: to host 4.4 to
+5.0 ms.
+
+- **The rule** (`relay::replaces`, pure, host tests in
+  `pad-rp/host-tests/tests/relay.rs`). While a full report (`0x30`: a
+  copy or a neutral report) waits on the IN endpoint, a newer copy takes
+  its place. A subcommand reply (`0x21`) or a USB reply (`0x81`) never
+  gives its place, and no copy goes in while a reply waits to go next:
+  the host waits for those. The copy keeps the timer byte of the one it
+  replaces (`switch_pro::relay_copy`), so the host sees no gap in the
+  timer. A replaced copy never reaches the host: the controller's report
+  in it is dropped, as the picker drops a report between two reads.
+- **The revoke** (`usb::revoke_in`). The RP2040's `EP_ABORT` takes an
+  armed buffer back: the endpoint NAKs, `EP_ABORT_DONE` says when the
+  buffer control is safe to change (at once on an idle endpoint; after
+  the transaction that runs, at most about 50 µs). If the host took the
+  report in the meantime, `AVAILABLE` is off and nothing is replaced.
+  Else the buffer control gets the PID before the armed one, the driver's
+  `write` arms the newer copy with the armed one's PID, and the abort
+  ends. The endpoint NAKs for some µs only. `EP_ABORT` works from the
+  RP2040 B2 on (erratum RP2040-E2; TinyUSB checks the same); on an older
+  chip the relay keeps the old way (`usb::can_revoke`).
+- **The count.** `RelayDelayReply` field 3, `replaced`: the copies that
+  a newer one replaced (each in `to endpoint`, none in `to host`).
+  `padctl host delay` prints it.
+- **Expect** with the Adapter 2: to host about 4 ms in the mean (the age
+  of the newest report at the host's read, 0 to about 7 ms), 8 ms at
+  most; to endpoint as before for the copies that replace. With the Pro
+  3 no change (few replacements).
 
 **Sizes** (release, text, against `main` `c7d95fc`): the RP2040 default
 build 479,176 bytes (+992) and 118,268 bytes of RAM (+96); the RP2350

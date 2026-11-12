@@ -313,6 +313,11 @@ pub fn delay_text(r: &pad_proto::RelayDelayReply) -> String {
             .collect();
         s += &format!("  {:<12} µs {}\n", "", parts.join(" "));
     }
+    // Latest wins (2026-11-12): copies that a newer one replaced on the
+    // IN endpoint before the host read them.
+    if let Some(n) = r.replaced {
+        s += &format!("  replaced     {n} copies (a newer copy took their place before the host read)\n");
+    }
     s
 }
 
