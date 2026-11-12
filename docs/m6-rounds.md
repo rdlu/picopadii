@@ -2238,13 +2238,15 @@ Gate 5 (the soak), with the host-port build:
 
 ### Gate 6 (132 MHz): what is still open
 
-- **The flash's SPI clock.** The `rp2040-boot2` 0.3.0 blob that the
-  build uses divides by 2 (`pad-rp/src/boot2.rs`), not by 4: the flash
-  runs at 66 MHz at 132 MHz (62.5 MHz in the default build), not the
-  33 MHz that the decision names. Command `03h` is often rated at
-  50 MHz only. Read the S16's flash part (its marking, or the JEDEC ID)
-  and its `03h` rating. If 66 MHz is over the rating, the `clk-144`
-  build's boot2 code (÷ 4) can give 33 MHz at 132 MHz.
+- **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
+  boot2 divides by 2 (the built firmware's boot2 writes 2 to the SSI's
+  `BAUDR`): 66 MHz at 132 MHz, 62.5 MHz in the default build. The
+  default build has run at 62.5 MHz since the first build with no flash
+  failure; the host-port build ran at 66 MHz for days of rounds with no
+  crash record. The chip's part and `03h` rating are not read. A marginal
+  flash gives crashes, so the soak (S1 to S3) checks it. An unexplained
+  crash record in the soak: check the flash clock first (the `clk-144`
+  build's boot2 code, ÷ 4, gives 33 MHz at 132 MHz).
 - **The WS2812 timing.** The PIO program takes its divider from the
   clock at init. B1 to B4 show the colours; a logic analyser on GPIO 28
   would give the bit times (T0H 0.4 µs, T1H 0.8 µs, ±150 ns).

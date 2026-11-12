@@ -21,6 +21,13 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **No flash chip check for gate 6; the soak covers it** (owner,
+  2026-11-12). boot2 reads the flash at `clk_sys` ÷ 2: 62.5 MHz in the
+  default build since the first build, 66 MHz at 132 MHz, with no flash
+  failure in either. The S16's chip and its `03h` rating stay unknown. A
+  too fast flash clock shows as crashes; the soak (gate 5) would show
+  them. An unexplained crash in the soak: check the flash clock first.
+  ([M6 rounds](m6-rounds.md#gate-6-132-mhz-what-is-still-open))
 - **No round with the wired genuine Pro through the proxy** (owner,
   2026-11-12). The wired Pro was only a reference: it showed that the
   S16 talks to Switch devices. The main case is the Pro over Bluetooth
