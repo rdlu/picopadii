@@ -2256,7 +2256,6 @@ passes in 60 s give the loop's speed in its place.
 | B3 | host-port lights-time, merge, empty | | | | **Fail:** `1400/2060 41/51`: the frame time +57 %. The rates hold. |
 | B4 | the same, the genuine Pro on the port | | | | **Fail:** the Pro does not enumerate: 23 failed tries (setup stage, no answer), longest frame gap 55.9 ms; the OLED blinks the merge mark. |
 | B5 | the same, while the Pro fails | | | | `padctl get`: 34 to 47 ms. Pass. No crash record. |
-
 | B4 again | host-port lights-time, merge, the **Pro 3 receiver** streaming | | | | **Fail:** `1800/2601 41/51`: the frame time twice B1's; the rates hold. The receiver enumerated at once; longest frame gap 1.77 ms. So the genuine Pro's B4 failure was mostly the Pro (it charges over the cable). |
 | B5 again | the same | | | | `padctl get`: 35 to 45 ms. Pass. Core 1 wait 57 ms. |
 | A7 again | host-port inject, merge, the Pro 3 receiver | 200,115 (300) | ≥65.5, 973 µs | 1.09 / 1.86 / 2.21 ms | **Fail**, as with the genuine Pro: the load on core 1, not the device. Core 1 wait 100 ms; one detach in the test. |
