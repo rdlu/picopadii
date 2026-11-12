@@ -2375,6 +2375,25 @@ session first).
 - **A `longest gap` over 3 ms with a device:** write down whether a save
   ran (core 1 pauses during a flash erase) and `core 1 wait`.
 
+### Second rerun results (2026-11-12, `b08d700`, on the PC, plain XInput for one boot)
+
+| Step | Build, port | Passes in 60 s | Pass mean, max | Injected p50 / p99 / max | Result |
+|---|---|---|---|---|---|
+| A1 | default inject, empty | 1,197,316 | 13.9, 91 µs | 0.58 / 1.09 / 3.52 ms | The baseline. |
+| A7 | host-port inject, merge, the Pro 3 receiver streaming | 1,196,413 | 13.7, 83 µs | 0.58 / 1.08 / 1.08 ms | **Pass (gate 1).** Longest frame gap 1.26 ms; core 1 wait 13.1 ms. |
+| B1 | default lights-time | | | | `188/328 41/51` (was 600/1300): the LED frame in RAM. |
+| B4 | host-port lights-time, merge, the Pro 3 receiver streaming | | | | `210/356 41/51`: +12 % against B1 (limit 10 %), 22 µs. |
+| B5 | the same | | | | **Pass:** `padctl get` 20 to 22 ms; core 1 wait 15.6 ms; longest frame gap 1.3 ms. |
+| D1 to D3 | host-port, relay, the Pro 3 receiver | | | | 83 copies/s. To endpoint: mean 0.25 ms, max 0.47 ms. **To host: mean 4.1 to 4.5 ms, max 8.4 ms.** Replaced 0 (the receiver sends slower than the reads). |
+| D4 | host-port, relay, the Adapter 2 with the Pro over Bluetooth | | | | 14,761 copies in 75.7 s (195/s); 5,377 replaced (latest wins works on the S16's chip); 9,383 read. To endpoint: mean 0.18 ms, max 0.44 ms. **To host: mean 2.5 ms, max 8.3 ms** (was 11.6 and 15.7). Longest frame gap 1.32 ms; core 1 wait 14.3 ms. |
+| D5 | `added=off` | | | | Pass. No crash record. The default UF2 (`b08d700`): the settings as before the round. |
+
+**What it shows:** gates 1, 3 and 4 pass. Gate 2 passes but for B4's
++12 % (22 µs on a 188 µs frame; the rates hold). The relay adds 4.1 to
+4.5 ms in the mean with the Pro 3 receiver and 2.5 ms with the
+Adapter 2, 8.4 ms at most: the wait for the host's read (`bInterval`
+8). The soak (gate 5) is next.
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
