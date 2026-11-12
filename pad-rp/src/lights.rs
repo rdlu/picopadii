@@ -46,7 +46,7 @@
 use crate::board::{self, LED_COUNT};
 use crate::lights_input::{KeyActions, rumble_level, wake_sign};
 use crate::mode::Mode;
-use crate::suspend::SuspendView;
+use crate::suspend::{Shown, SuspendView};
 use crate::{snapshot, stall, wake, zen};
 use core::cell::RefCell;
 use core::sync::atomic::Ordering;
@@ -177,6 +177,53 @@ impl State {
     }
 }
 
+impl State {
+    /// One frame at `now_ms`: the input from the newest snapshot, the
+    /// motion and the composer. Also: the next frame comes fast (a held
+    /// turbo key, a blink or a fast effect).
+    ///
+    /// Its own function, never inlined, so that the linker can put it in
+    /// RAM with the composer (`memory-rp2040.x`; 2026-11-12, host-port gate
+    /// 2 and design §10.3.5): with a device streaming, the host task's code
+    /// evicted the composer's lines from the XIP cache between two frames.
+    /// The task's poll (the config apply, the suspend, the waits) stays in
+    /// the flash.
+    #[inline(never)]
+    fn frame(&mut self, now_ms: u32, suspended: bool, shown: Shown) -> ([Rgb8; LED_COUNT], bool) {
+        let s = snapshot::read();
+        let calm = zen::shown();
+        let setting = s.config.led_brightness.min(MAX_LED_BRIGHTNESS);
+        let level = calm.led_level(setting);
+        let quiet = suspended || calm != zen::Calm::Normal;
+        let (sign, sign_off, level) = wake_sign(
+            KeySet(self.keys.with_button(Buttons::MODE).0 & self.layout.lit().0),
+            self.keys.all(),
+            shown,
+            quiet,
+            setting,
+            level,
+        );
+        let pressed = self.layout.keys_from_pins(s.pins.0);
+        let mut input = Input::new(now_ms, pressed, level);
+        // Zen keeps its fixed level: no key brightness steps (field 17).
+        input.key_steps = match calm {
+            zen::Calm::Normal => true,
+            zen::Calm::Zen | zen::Calm::Off => false,
+        };
+        if s.host_leds & CAPS_LOCK != 0 {
+            input.caps = self.caps;
+        }
+        input.off = self.keys.turbo_off(s.pins.0, s.turbo, (s.buttons, s.dpad), (s.out_buttons, s.out_dpad));
+        input.off = KeySet(input.off.0 | sign_off.0);
+        input.sign = sign;
+        input.rumble = rumble_level(s.rumble, self.rumble_preview);
+        self.motion.update(&self.layout, &self.theme, &input);
+        let frame = compose(&self.layout, &self.theme, &self.motion, &input);
+        let fast = s.pins.0 & s.turbo != 0 || self.theme.fast_frames(input.rumble);
+        (frame, fast)
+    }
+}
+
 #[embassy_executor::task]
 pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode) {
     let st = STATE.init_with(|| {
@@ -226,37 +273,8 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
             continue;
         }
         dark = false;
-        let s = snapshot::read();
-        let calm = zen::shown();
-        let setting = s.config.led_brightness.min(MAX_LED_BRIGHTNESS);
-        let level = calm.led_level(setting);
-        let quiet = bus.suspended || calm != zen::Calm::Normal;
-        let (sign, sign_off, level) = wake_sign(
-            KeySet(st.keys.with_button(Buttons::MODE).0 & st.layout.lit().0),
-            st.keys.all(),
-            shown,
-            quiet,
-            setting,
-            level,
-        );
         // The animations wrap after 49 days (`u32` ms).
-        let now_ms = start.as_millis() as u32;
-        let pressed = st.layout.keys_from_pins(s.pins.0);
-        let mut input = Input::new(now_ms, pressed, level);
-        // Zen keeps its fixed level: no key brightness steps (field 17).
-        input.key_steps = match calm {
-            zen::Calm::Normal => true,
-            zen::Calm::Zen | zen::Calm::Off => false,
-        };
-        if s.host_leds & CAPS_LOCK != 0 {
-            input.caps = st.caps;
-        }
-        input.off = st.keys.turbo_off(s.pins.0, s.turbo, (s.buttons, s.dpad), (s.out_buttons, s.out_dpad));
-        input.off = KeySet(input.off.0 | sign_off.0);
-        input.sign = sign;
-        input.rumble = rumble_level(s.rumble, st.rumble_preview);
-        st.motion.update(&st.layout, &st.theme, &input);
-        let frame: [Rgb8; LED_COUNT] = compose(&st.layout, &st.theme, &st.motion, &input);
+        let (frame, fast) = st.frame(start.as_millis() as u32, bus.suspended, shown);
         let us = start.elapsed().as_micros() as u32;
         record(&mut window, us);
         for (o, c) in out.iter_mut().zip(frame) {
@@ -264,7 +282,6 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         }
         stall::LIGHTS.at(stall::lights::WRITE, 0);
         ws.write(&out).await;
-        let fast = s.pins.0 & s.turbo != 0 || st.theme.fast_frames(input.rumble);
         let every = if fast { TURBO_FRAME_MS } else { FRAME_MS };
         next += Duration::from_millis(every);
         let now = Instant::now();

@@ -198,9 +198,14 @@ fn first_interrupt(bytes: &[u8], input: bool, take: impl Fn(&[u8]) -> bool) -> O
 }
 
 /// The frame interrupt comes this many µs before the frame's time, and
-/// waits for it in a busy loop: room for the interrupt's entry (XIP cache
-/// misses included).
-pub const LEAD_US: u32 = 30;
+/// waits for it in a busy loop: room for the interrupt's entry. 2026-11-12
+/// (host-port gate 2): was 30 µs, for the XIP cache misses of an
+/// interrupt in the flash. The interrupt and the frame start run from RAM
+/// now (design §10.3.5): the entry takes some cycles, and the busy loop
+/// took 30 µs of core 1 in each 1 ms (and of an LED frame that it
+/// interrupts). A late entry (a critical section of core 1) only makes
+/// that SOF a few µs late.
+pub const LEAD_US: u32 = 10;
 /// A transfer holds the bus at the frame's time: the interrupt looks again
 /// after this many µs, at most [`MAX_RETRIES`] times for one frame …
 ///
@@ -235,9 +240,9 @@ pub struct FrameAlarm {
 /// the step did nothing; `retries`: [`FrameAlarm::retries`] of the last
 /// call.
 ///
-/// The alarm is always after `now`: a look again [`RETRY_US`] later, or 30
-/// µs before the first frame start on the grid whose alarm time is still
-/// ahead. The step 2 rule gave `next_frame` + 970 µs after a give-up. When
+/// The alarm is always after `now`: a look again [`RETRY_US`] later, or
+/// [`LEAD_US`] before the first frame start on the grid whose alarm time is
+/// still ahead. The step 2 rule gave `next_frame` + 970 µs after a give-up. When
 /// the interrupt itself came at that time and the bus was still held, the
 /// same alarm was in the past again, for ever: the interrupt ran with no
 /// end, and the transfer that held the bus never ran again.

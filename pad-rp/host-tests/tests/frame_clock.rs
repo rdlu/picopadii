@@ -16,37 +16,37 @@ use pad_rp_host_tests::host_record::{
 /// low word.
 #[test]
 fn the_frame_alarm() {
-    assert_eq!((LEAD_US, RETRY_US, MAX_RETRIES, GIVE_UP_US, FRAME_US), (30, 20, 4, 50, 1000));
+    assert_eq!((LEAD_US, RETRY_US, MAX_RETRIES, GIVE_UP_US, FRAME_US), (10, 20, 4, 50, 1000));
     for base in [0u32, 1_000_000, u32::MAX - 500, u32::MAX - 1500] {
         let at = |dt: u32| base.wrapping_add(dt);
         let next = |dt: u32| FrameAlarm { at: at(dt), retries: 0 };
         let again = |dt: u32, retries: u8| FrameAlarm { at: at(dt), retries };
         // The step started the frame: the next one is 1 ms later.
-        assert_eq!(frame_alarm(at(10), at(1000), false, 0), next(970));
+        assert_eq!(frame_alarm(at(10), at(1000), false, 0), next(990));
         // Early (the step did nothing): the same frame.
-        assert_eq!(frame_alarm(at(900), at(1000), false, 0), next(970));
-        assert_eq!(frame_alarm(at(969), at(1000), false, 0), next(970));
+        assert_eq!(frame_alarm(at(900), at(1000), false, 0), next(990));
+        assert_eq!(frame_alarm(at(989), at(1000), false, 0), next(990));
         // Held, the frame far away: its time minus the lead.
-        assert_eq!(frame_alarm(at(500), at(1000), true, 0), next(970));
+        assert_eq!(frame_alarm(at(500), at(1000), true, 0), next(990));
         // Held at the frame's time, before and after it: again 20 µs later.
-        assert_eq!(frame_alarm(at(975), at(1000), true, 0), again(995, 1));
+        assert_eq!(frame_alarm(at(995), at(1000), true, 0), again(1015, 1));
         assert_eq!(frame_alarm(at(1030), at(1000), true, 2), again(1050, 3));
         // The fifth look: no more. The next frame on the grid.
-        assert_eq!(frame_alarm(at(1040), at(1000), true, MAX_RETRIES), next(1970));
+        assert_eq!(frame_alarm(at(1040), at(1000), true, MAX_RETRIES), next(1990));
         // Held 50 µs past the frame: the next frame on the grid.
-        assert_eq!(frame_alarm(at(1050), at(1000), true, 1), next(1970));
+        assert_eq!(frame_alarm(at(1050), at(1000), true, 1), next(1990));
         // The transfer started the frame already (the next frame moved).
-        assert_eq!(frame_alarm(at(1003), at(2000), true, 3), next(1970));
+        assert_eq!(frame_alarm(at(1003), at(2000), true, 3), next(1990));
         // Not held, the step did nothing although the frame was due (it
         // cannot, but the rule must not give the past).
-        assert_eq!(frame_alarm(at(1005), at(1000), false, 0), next(1970));
-        // The step 2 stall: the interrupt came at the give-up alarm, 975 µs
+        assert_eq!(frame_alarm(at(1005), at(1000), false, 0), next(1990));
+        // The step 2 stall: the interrupt came at the give-up alarm, 995 µs
         // past the frame, and the bus is still held. The step 2 rule gave
-        // 1970 again, in the past; now it is the next frame's alarm.
-        assert_eq!(frame_alarm(at(1975), at(1000), true, 0), next(2970));
+        // 1990 again, in the past; now it is the next frame's alarm.
+        assert_eq!(frame_alarm(at(1995), at(1000), true, 0), next(2990));
         // Far behind (core 1 paused by a flash erase, 45 ms).
-        assert_eq!(frame_alarm(at(46_100), at(1000), true, 0), next(46_970));
-        assert_eq!(frame_alarm(at(46_970), at(1000), false, 0), next(47_970));
+        assert_eq!(frame_alarm(at(46_100), at(1000), true, 0), next(46_990));
+        assert_eq!(frame_alarm(at(46_990), at(1000), false, 0), next(47_990));
     }
 }
 

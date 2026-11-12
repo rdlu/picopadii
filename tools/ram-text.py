@@ -52,6 +52,8 @@ MUST = [
     r"^compiler_builtins::mem::memcpy$",
     r"^__aeabi_memcpy4$",
     r"^__aeabi_memclr4$",
+    # Core 1's LED frame (2026-11-12, host-port gate 2).
+    r"^<pad_rp::lights::State>::frame$",
 ]
 # Only in the host-port build.
 MUST_HOST_PORT = [

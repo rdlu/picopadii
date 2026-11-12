@@ -118,6 +118,14 @@ SECTIONS {
         *(.text._R*6pad_rp9host_port14watch_executor*)
         *(.text._R*6pad_rp11host_switch*10SwitchHost5input*)
         *(.text._R*15embassy_usb_host*13BusController*21wait_for_device_event*)
+        /* Core 1's LED frame (2026-11-12, host-port gate 2): the input
+           from the snapshot and the composer, and the colour and motion
+           functions it calls. Not the task's poll (the config apply, the
+           waits). */
+        *(.text._R*6pad_rp6lights*5State5frame*)
+        *(.text._R*10pad_lights6colour*)
+        *(.text._R*10pad_lights6motion*)
+        *(.text._R*6pad_rp8snapshot4read*)
         /* The memory copies, the divisions (the RP2040 has no divide
            instruction), the 64-bit shifts and products. */
         *(.text._R*17compiler_builtins3mem6memcpy)
