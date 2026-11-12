@@ -14,7 +14,7 @@
 //! | Fn held alone ([`pad_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
 //! | Fn + Start | the **quick settings** layer: LEDs, SOCD, D-pad, the input mode, the theme |
 //! | Fn + Select (S1) | the **variant layer** (2026-11-11, configuration §7.1.2; it replaced the user layer): the favourite and recent variants, the Variant page |
-//! | Fn + Capture (A2) | the **profiles** layer: P1–P16, one slot per key ([`PROFILE_KEYS`]) |
+//! | Fn + Capture (A2) | the **profiles** layer: P1–P16, one slot per key ([`PROFILE_KEYS`]), and the Profiles page |
 //!
 //! Pages:
 //!
@@ -23,11 +23,13 @@
 //!   level (to the menu when the layer came from it; else it exits),
 //!   Capture (A2) saves. In the quick settings layer the other keys are
 //!   the quick functions of the global settings; in the profiles layer
-//!   the 16 keys of [`PROFILE_KEYS`] are the slots P1–P16 (round 9; the
+//!   the keys of [`PROFILE_KEYS`] are the slots P1–P16 (round 9; the
 //!   quick table's favourites are ignored since); in the variant layer
 //!   the keys of [`FAVOURITE_KEYS`] pick the profile's favourite
-//!   variants, the keys of [`RECENT_KEYS`] the two recent ones, and
-//!   [`VARIANT_PAGE_KEY`] opens the menu's Variant page. The *adjust* keys
+//!   variants, the keys of [`RECENT_KEYS`] the two recent ones. In the
+//!   profiles and the variant layer, [`LIST_KEY`] opens the menu's page
+//!   of the same items (the Profiles page, the Variant page;
+//!   2026-11-11), and Back on that page goes back to the layer. The *adjust* keys
 //!   (brightness, colour, the SOCD, D-pad, LED effect and theme cycles,
 //!   the LEDs on/off) keep the layer open, the banner showing the new
 //!   value; the *go* keys (a profile, a mode in the picker, save) close
@@ -114,26 +116,29 @@ pub const HOTKEY: [KeyId; 3] = [keys::S1, keys::S2, keys::A1];
 /// that are not Start, Back, Home, Capture or Fn), slot 0 first, in a
 /// reading order of the pad: the right hand's top row left to right
 /// (P1–P4), its bottom row (P5–P8), the left hand's Left, Down, Right
-/// (P9–P11), the thumb Up (P12), then L3, R3 (P13, P14), the second Up
-/// (P15) and the S16's second L3 (P16). A model without one of them
-/// skips that slot: the S13, with no second L3, shows P1–P15.
-pub const PROFILE_KEYS: [KeyId; MAX_PROFILES] = [
-    keys::B3,
-    keys::B4,
-    keys::R1,
-    keys::L1,
-    keys::B1,
-    keys::B2,
-    keys::R2,
-    keys::L2,
-    keys::LEFT,
-    keys::DOWN,
-    keys::RIGHT,
-    keys::UP,
-    keys::L3,
-    keys::R3,
-    keys::UP2,
-    keys::L3B,
+/// (P9–P11), then L3, R3 (P13, P14), the second Up (P15) and the S16's
+/// second L3 (P16). A model without one of them skips that slot: the
+/// S13, with no second L3, has no key for P16.
+///
+/// P12 has no key (2026-11-11): the thumb Up is [`LIST_KEY`], and P12 is
+/// on the Profiles page only. The other slots keep their keys (no shift).
+pub const PROFILE_KEYS: [Option<KeyId>; MAX_PROFILES] = [
+    Some(keys::B3),
+    Some(keys::B4),
+    Some(keys::R1),
+    Some(keys::L1),
+    Some(keys::B1),
+    Some(keys::B2),
+    Some(keys::R2),
+    Some(keys::L2),
+    Some(keys::LEFT),
+    Some(keys::DOWN),
+    Some(keys::RIGHT),
+    None,
+    Some(keys::L3),
+    Some(keys::R3),
+    Some(keys::UP2),
+    Some(keys::L3B),
 ];
 
 /// The variant layer's favourite keys (2026-11-11, configuration
@@ -147,9 +152,11 @@ pub const FAVOURITE_KEYS: [KeyId; pad_config::MAX_FAVOURITES] =
 /// active one, L2 the one before it.
 pub const RECENT_KEYS: [KeyId; 2] = [keys::R2, keys::L2];
 
-/// The variant layer's key for the menu's Variant page: the big thumb
-/// Up.
-pub const VARIANT_PAGE_KEY: KeyId = keys::UP;
+/// The list key of the profiles and the variant layer (2026-11-11): the
+/// big thumb Up, labelled "List". It opens the menu's page of the same
+/// items: the Profiles page, the Variant page. Back on that page goes
+/// back to the layer (configuration §7.4).
+pub const LIST_KEY: KeyId = keys::UP;
 
 /// The running profile's variants, as the variant layer and the
 /// Variant page use them (2026-11-11). The config service sets them
@@ -198,7 +205,8 @@ impl VariantKeys {
 /// The slot of a key in the profiles layer, on `model`.
 pub fn profile_slot(model: &Model, key: KeyId) -> Option<u8> {
     model.key(key)?;
-    PROFILE_KEYS.iter().position(|k| *k == key).map(|i| i as u8)
+    // At most MAX_PROFILES (16): the index fits in a u8.
+    PROFILE_KEYS.iter().position(|k| *k == Some(key)).map(|i| i as u8)
 }
 
 /// The layer closes by itself this long after the last key (owner,
@@ -641,6 +649,10 @@ pub struct Layer {
     /// The layer came from the menu (the menu's layer entries, on a
     /// model with no Fn key): Back goes back to the menu.
     pub(crate) from_menu: bool,
+    /// The layer whose [`LIST_KEY`] opened the menu's page (the Profiles
+    /// or the Variant page): Back on that page goes back to the layer,
+    /// not to the menu's list (2026-11-11).
+    pub(crate) page_from: Option<Which>,
     /// The menu key that repeats while held ([`crate::menu::Repeat`]).
     pub(crate) repeat: Option<crate::menu::Repeat>,
     /// The running profile's variants (2026-11-11): the config service
@@ -663,6 +675,7 @@ impl Layer {
             last_ms: 0,
             menu_from: None,
             from_menu: false,
+            page_from: None,
             repeat: None,
             variants: VariantKeys::NONE,
         }
@@ -677,6 +690,7 @@ impl Layer {
         self.menu.back_to_list();
         self.menu_from = None;
         self.from_menu = false;
+        self.page_from = None;
         self.repeat = None;
         self.last_ms = now_ms;
     }
@@ -798,17 +812,22 @@ impl Layer {
                 self.menu.back_to_list();
                 self.menu_from = Some(which);
                 self.from_menu = false;
+                self.page_from = None;
                 return Outcome::default();
             }
             SAVE => return self.go(cfg, Outcome { save: true, ..Outcome::default() }),
             _ => {}
         }
-        // The profiles layer: a slot per key; the variant layer: a
-        // variant per key and the Variant page; the quick settings layer:
-        // the quick functions.
+        // The profiles layer: a slot per key and the Profiles page; the
+        // variant layer: a variant per key and the Variant page; the
+        // quick settings layer: the quick functions.
         match which {
-            Which::Variants => return self.on_variant_key(key, cfg),
+            Which::Variants => return self.on_variant_key(key, cfg, ctx),
             Which::Profiles => {
+                if key == LIST_KEY {
+                    self.open_from_layer(Which::Profiles, crate::menu::Entry::Profiles, cfg, ctx);
+                    return Outcome::default();
+                }
                 return match profile_slot(ctx.model, key) {
                     Some(slot) => self.switch_to(slot, false, cfg, ctx),
                     None => Outcome::default(),
@@ -936,16 +955,19 @@ impl Layer {
             }
             Some(Page::Keys(Which::Profiles)) => {
                 for (slot, k) in PROFILE_KEYS.iter().enumerate() {
+                    let Some(k) = *k else { continue };
+                    // At most MAX_PROFILES (16): the slot fits in a u8.
                     let slot = slot as u8;
-                    set(&mut l, ctx.model, *k, slot_label(slot));
+                    set(&mut l, ctx.model, k, slot_label(slot));
                     if slot == cfg.slot {
-                        mark(&mut l, ctx.model, *k);
+                        mark(&mut l, ctx.model, k);
                     } else if !ctx.has_profile(slot)
-                        && let Some(i) = index(ctx.model, *k)
+                        && let Some(i) = index(ctx.model, k)
                     {
                         l.dim |= 1 << i;
                     }
                 }
+                set(&mut l, ctx.model, LIST_KEY, "List");
                 fixed(&mut l, "Back");
                 set(&mut l, ctx.model, OK, "Menu");
                 set(&mut l, ctx.model, SAVE, "Save");
@@ -964,7 +986,7 @@ impl Layer {
                     }
                 }
                 if v.count > 0 {
-                    set(&mut l, ctx.model, VARIANT_PAGE_KEY, "List");
+                    set(&mut l, ctx.model, LIST_KEY, "List");
                 }
                 fixed(&mut l, "Back");
                 set(&mut l, ctx.model, OK, "Menu");
@@ -1000,16 +1022,11 @@ pub const VARIANT_KEY_LABELS: [&str; 8] = ["F1", "F2", "F3", "F4", "F5", "F6", "
 
 impl Layer {
     /// A key of the variant layer (2026-11-11): a favourite or a recent
-    /// variant is a pick (a go key), [`VARIANT_PAGE_KEY`] opens the
-    /// menu's Variant page. Other keys, and keys with no variant, do
-    /// nothing.
-    fn on_variant_key(&mut self, key: KeyId, cfg: &Config) -> Outcome {
-        if key == VARIANT_PAGE_KEY && self.variants.count > 0 {
-            self.page = Some(Page::Menu);
-            self.menu.page = crate::menu::variant_page(&self.variants);
-            self.menu.pick = None;
-            self.menu_from = Some(Which::Variants);
-            self.from_menu = false;
+    /// variant is a pick (a go key), [`LIST_KEY`] opens the menu's
+    /// Variant page. Other keys, and keys with no variant, do nothing.
+    fn on_variant_key(&mut self, key: KeyId, cfg: &Config, ctx: &Ctx) -> Outcome {
+        if key == LIST_KEY && self.variants.count > 0 {
+            self.open_from_layer(Which::Variants, crate::menu::Entry::Variants, cfg, ctx);
             return Outcome::default();
         }
         match self.variants.on_key(key) {

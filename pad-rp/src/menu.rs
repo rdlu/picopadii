@@ -59,7 +59,8 @@
 //!     ones tagged `empty`, the active one checked. Confirm switches (a
 //!     go key: the layer closes, unless "keep open"), with the
 //!     unsaved-changes prompt when the active profile has changes; on an
-//!     empty slot a banner says so.
+//!     empty slot a banner says so. The profiles layer's Up key opens
+//!     it too (2026-11-11); then Back goes back to that layer.
 //!   - *Input mode*: XInput, HID, Keyboard, Switch, the running one
 //!     tagged `now`. Confirm on another one restarts the pad in it (and
 //!     makes it the default in RAM), as the quick settings' picker; on
@@ -1206,7 +1207,7 @@ impl Layer {
             | MenuPage::ControllerDevice
             | MenuPage::ControllerTest => return self.on_controller(key, cfg),
             MenuPage::Variants { at, top } => return self.on_variants(key, at, top, cfg),
-            _ if back => m.back_to_list(),
+            _ if back => self.page_back(),
             MenuPage::Profiles { at, top } => {
                 if vertical {
                     let at = step(at, MAX_PROFILES, forward);
@@ -1425,6 +1426,8 @@ impl Layer {
     /// not kept is dropped, as with Back.
     fn go_to_group(&mut self, forward: bool, cfg: &Config, ctx: &Ctx) {
         let list = entries(ctx.model);
+        // Another page: Back goes to the list again.
+        self.page_from = None;
         let m = &mut self.menu;
         m.pick = None;
         let mut at = m.cursor;
@@ -1440,6 +1443,35 @@ impl Layer {
                 m.page = page;
                 return;
             }
+        }
+    }
+
+    /// The list key in the layer `which` ([`crate::layer::LIST_KEY`],
+    /// 2026-11-11): the menu opens on `entry`'s page, the cursor of the
+    /// list on `entry`. Back on that page goes back to `which`
+    /// ([`Layer::page_back`]); Back on the list after it too.
+    pub(crate) fn open_from_layer(&mut self, which: Which, entry: Entry, cfg: &Config, ctx: &Ctx) {
+        let Opens::Page(page) = opens(entry, cfg, ctx, &self.variants) else { return };
+        let list = entries(ctx.model);
+        let m = &mut self.menu;
+        if let Some(at) = list.iter().position(|e| *e == entry).and_then(|i| u8::try_from(i).ok()) {
+            m.cursor = at;
+            m.top = scroll(m.top, at, list.len());
+        }
+        m.page = page;
+        m.pick = None;
+        self.page = Some(Page::Menu);
+        self.menu_from = Some(which);
+        self.from_menu = false;
+        self.page_from = Some(which);
+    }
+
+    /// Back on a page of the menu: to the layer whose list key opened it
+    /// (2026-11-11), else to the list.
+    pub(crate) fn page_back(&mut self) {
+        self.menu.back_to_list();
+        if let Some(w) = self.page_from.take() {
+            self.page = Some(Page::Keys(w));
         }
     }
 

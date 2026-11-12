@@ -2,8 +2,7 @@
 //! running profile's variants by name, in the list's order, in a list
 //! that scrolls with the navigation of the main menu. It is the main way
 //! to pick from a full cast. The variant layer's Up key
-//! ([`crate::layer::VARIANT_PAGE_KEY`]) and the menu's Variants entry
-//! open it.
+//! ([`crate::layer::LIST_KEY`]) and the menu's Variants entry open it.
 //!
 //! - Up/Down move (around the ends, with the auto-repeat), L2/R2 a page.
 //! - Confirm (Start or A) picks the variant under the cursor: RAM only,
@@ -12,7 +11,8 @@
 //! - [`FAVOURITE_KEY`] (Y, B4) adds the variant to the profile's
 //!   favourites or takes it out (a profile setting: unsaved until a
 //!   save). Not while the game slot runs: its favourites are the host's.
-//! - A back key goes back to the list.
+//! - A back key goes back to the variant layer when its Up key opened
+//!   the page, else to the list (2026-11-11).
 //!
 //! The page opens with the cursor on the active variant. The screen
 //! shows the names: core 1 reads them from the variants area
@@ -45,7 +45,7 @@ impl Layer {
         let d = dir(key);
         let forward = matches!(d, Some(Dir::Down));
         if goes_back(key) {
-            self.menu.back_to_list();
+            self.page_back();
             return Outcome::default();
         }
         if n == 0 {

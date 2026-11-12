@@ -265,8 +265,10 @@ pub const KEYS_PAGE: [(&str, &str); 14] = [
 pub const PICKER_PAGE: [(&str, &str); 7] =
     [("b1", "Switch"), ("b2", "Xbox"), ("b3", "HID"), ("r2", "Kbd"), ("up2", "Now"), ("s1", "Back"), ("a1", "Exit")];
 
-/// The profiles layer (round 9): P1–P16 on the 16 keys that are not the
-/// fixed four or Fn, in pad-rp's `PROFILE_KEYS` order; P1 active.
+/// The profiles layer (round 9): P1–P11 and P13–P16 on the 15 keys that
+/// are not the fixed four, Fn or Up, in pad-rp's `PROFILE_KEYS` order;
+/// "List" on Up (2026-11-11: P12 is on the Profiles page only); P1
+/// active.
 pub const PROFILES_PAGE: [(&str, &str); 20] = [
     ("b3", "P1"),
     ("b4", "P2"),
@@ -279,7 +281,7 @@ pub const PROFILES_PAGE: [(&str, &str); 20] = [
     ("left", "P9"),
     ("down", "P10"),
     ("right", "P11"),
-    ("up", "P12"),
+    ("up", "List"),
     ("l3", "P13"),
     ("r3", "P14"),
     ("up2", "P15"),
@@ -292,7 +294,7 @@ pub const PROFILES_PAGE: [(&str, &str); 20] = [
 
 /// The empty slots of the profiles preview (drawn dim): all but P1, P2,
 /// P3 and P9.
-pub const EMPTY_SLOTS: [&str; 12] = ["l1", "b1", "b2", "r2", "l2", "down", "right", "up", "l3", "r3", "up2", "l3b"];
+pub const EMPTY_SLOTS: [&str; 11] = ["l1", "b1", "b2", "r2", "l2", "down", "right", "l3", "r3", "up2", "l3b"];
 
 /// The variant layer (2026-11-11): four favourites, the two recent
 /// variants, the Variant page's key, the fixed keys. The active one is

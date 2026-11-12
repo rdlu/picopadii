@@ -383,8 +383,9 @@ mod tests {
 
     /// The pages of the layers (the firmware's `layer.rs` labels): the quick
     /// settings with the factory quick functions, the profiles layer
-    /// (P1–P16 on the 16 keys that are not the fixed four or Fn, in
-    /// the firmware's `PROFILE_KEYS` order), the picker with "apply now".
+    /// (P1–P11 and P13–P16 on the 15 keys that are not the fixed four,
+    /// Fn or Up, in the firmware's `PROFILE_KEYS` order; "List" on Up),
+    /// the picker with "apply now".
     const QUICK: [(&str, &str); 13] = [
         ("b1", "Col-"),
         ("b2", "Col+"),
@@ -421,7 +422,7 @@ mod tests {
         ("left", "P9"),
         ("down", "P10"),
         ("right", "P11"),
-        ("up", "P12"),
+        ("up", "List"),
         ("l3", "P13"),
         ("r3", "P14"),
         ("up2", "P15"),
@@ -447,7 +448,7 @@ mod tests {
     }
 
     /// The empty slots of the tests: all but P1, P3 and P9.
-    const EMPTY: [&str; 13] = ["b4", "l1", "b1", "b2", "r2", "l2", "down", "right", "up", "l3", "r3", "up2", "l3b"];
+    const EMPTY: [&str; 12] = ["b4", "l1", "b1", "b2", "r2", "l2", "down", "right", "l3", "r3", "up2", "l3b"];
 
     fn overlap(a: Rectangle, b: Rectangle) -> bool {
         let (ar, br) = (a.bottom_right().unwrap(), b.bottom_right().unwrap());
@@ -513,14 +514,14 @@ mod tests {
         }
     }
 
-    /// The S13 has 15 of the 16 profile keys (no second L3): P1–P15.
+    /// The S13 has 14 of the 15 profile keys (no second L3): no P16.
     #[test]
-    fn the_s13_shows_p1_to_p15() {
+    fn the_s13_shows_no_p16() {
         let l = labels(&S13, &PROFILES);
-        assert_eq!(l.iter().filter(|s| s.starts_with('P')).count(), 15);
-        assert!(!l.contains(&"P16"));
+        assert_eq!(l.iter().filter(|s| s.starts_with('P')).count(), 14);
+        assert!(!l.contains(&"P16") && l.contains(&"List"));
         let l = labels(&S16, &PROFILES);
-        assert_eq!(l.iter().filter(|s| s.starts_with('P')).count(), 16);
+        assert_eq!(l.iter().filter(|s| s.starts_with('P')).count(), 15);
     }
 
     /// A dim label is a 3-pixel dash in its box; a normal one its text.

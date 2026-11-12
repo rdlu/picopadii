@@ -308,7 +308,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
                 "profiles" => "Fn + Capture, profiles, S16".into(),
                 "profiles-otherbar" => "profiles, the other bar".into(),
                 "keys-otherbar" => "quick settings, the other bar".into(),
-                "profiles-s13" => "profiles, S13 (P1-P15)".into(),
+                "profiles-s13" => "profiles, S13 (no P16)".into(),
                 _ => "quick settings, S13".into(),
             };
             system.push((label, big));

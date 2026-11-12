@@ -146,7 +146,7 @@ fn pick(id: u8) -> Outcome {
 #[test]
 fn the_variant_layer() {
     assert_eq!(FAVOURITE_KEYS, [keys::B3, keys::B4, keys::R1, keys::L1, keys::B1, keys::B2]);
-    assert_eq!((RECENT_KEYS, VARIANT_PAGE_KEY), ([keys::R2, keys::L2], keys::UP));
+    assert_eq!((RECENT_KEYS, LIST_KEY), ([keys::R2, keys::L2], keys::UP));
     for (k, id) in [(keys::B3, 11), (keys::B4, 12), (keys::R1, 15), (keys::R2, 13), (keys::L2, 14)] {
         let (mut l, mut cfg) = variants(variant_keys());
         assert_eq!(press(&mut l, &mut cfg, k), pick(id), "{k:?}");
@@ -195,7 +195,8 @@ fn the_variant_layer() {
 
 /// The Variant page (2026-11-11): Up/Down move around the ends, L2/R2 a
 /// page, confirm picks, Y (B4) marks a favourite in the profile, back
-/// goes to the list.
+/// goes to the variant layer when its Up key opened the page, else to
+/// the list.
 #[test]
 fn the_variant_page() {
     let mut v = variant_keys();
@@ -229,7 +230,83 @@ fn the_variant_page() {
     let (mut l, mut cfg) = variants(v);
     press(&mut l, &mut cfg, keys::UP);
     assert_eq!(press(&mut l, &mut cfg, keys::B4), Outcome::default());
-    // Back: the list.
+    // Back: the variant layer, as its Up key opened the page; the menu's
+    // cursor is on the Variants entry.
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+    assert_eq!(l.menu.entry(&MODEL), Entry::Variants);
+    // From the menu's list: Back goes to the list.
+    press(&mut l, &mut cfg, OK);
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
+    press(&mut l, &mut cfg, OK);
+    assert!(matches!(l.menu.page, MenuPage::Variants { .. }));
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
+    // Back on the list: the layer the menu came from.
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(Page::Keys(Which::Variants)));
+}
+
+/// The profiles layer's Up key (2026-11-11): "List", it opens the
+/// menu's Profiles page on the active slot; Back goes back to the
+/// layer. A pick is a go key, as on the page from the menu. P12 (slot
+/// 11) is on the page only.
+#[test]
+fn up_opens_the_profiles_page_from_the_profiles_layer() {
+    let (mut l, mut cfg) = profiles();
+    assert_eq!(label(&l, &cfg, Mode::XInput, keys::UP), ("List", false));
+    assert_eq!(press(&mut l, &mut cfg, LIST_KEY), Outcome::default());
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::Profiles { at: 0, top: 0 }));
+    assert_eq!(l.menu.entry(&MODEL), Entry::Profiles);
+    // Back: the profiles layer.
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(PROFILES));
+    // P12 from the page: an empty slot says so, the page stays.
+    press(&mut l, &mut cfg, keys::UP);
+    for _ in 0..11 {
+        press(&mut l, &mut cfg, keys::DOWN);
+    }
+    assert!(matches!(l.menu.page, MenuPage::Profiles { at: 11, .. }));
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { message: Some(Message::Empty(11)), ..Outcome::default() });
+    assert_eq!(Message::Empty(11).text().1.as_str(), "P12: empty");
+    // A stored P12: a go key.
+    let c = Ctx { present: 1 << 11 | 1, ..ctx(Mode::XInput) };
+    assert_eq!(l.press(OK, &mut cfg, &c), Outcome { switch: Some(11), close: true, ..Outcome::default() });
+    assert!(!l.is_open());
+    // Keep open: the page stays after a pick, and Back still goes to the
+    // layer.
+    let (mut l, mut cfg) = profiles();
+    cfg.global.keep_layer_open = true;
+    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, keys::DOWN);
+    assert_eq!(press(&mut l, &mut cfg, OK), Outcome { switch: Some(1), ..Outcome::default() });
+    assert!(matches!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::Profiles { at: 1, .. })));
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(PROFILES));
+    // The prompt (unsaved changes): another key cancels to the page;
+    // Back from there goes to the layer.
+    let (mut l, mut cfg) = profiles();
+    cfg.edit_profile(|p| p.settings.socd = SocdMode::Neutral);
+    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, keys::DOWN);
+    press(&mut l, &mut cfg, OK);
+    assert_eq!(l.page, Some(Page::Prompt { slot: 1, from_menu: true }));
+    press(&mut l, &mut cfg, keys::DOWN);
+    assert!(matches!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::Profiles { .. })));
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!(l.page, Some(PROFILES));
+    // A group key goes to another page: Back there goes to the list.
+    press(&mut l, &mut cfg, keys::UP);
+    press(&mut l, &mut cfg, keys::R1);
+    assert!(matches!(l.menu.page, MenuPage::Variants { .. }));
+    press(&mut l, &mut cfg, BACK);
+    assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
+    // From the menu's list: Back on the page goes to the list.
+    let (mut l, mut cfg) = profiles();
+    press(&mut l, &mut cfg, OK);
+    l.menu.cursor = pad_rp_host_tests::menu::entries(&MODEL).iter().position(|e| *e == Entry::Profiles).unwrap() as u8;
+    press(&mut l, &mut cfg, OK);
+    assert!(matches!(l.menu.page, MenuPage::Profiles { .. }));
     press(&mut l, &mut cfg, BACK);
     assert_eq!((l.page, l.menu.page), (Some(Page::Menu), MenuPage::List));
 }
@@ -426,9 +503,10 @@ fn a_profile_key_switches_and_asks_first_when_the_profile_has_unsaved_changes() 
     assert_eq!(l.page, Some(PROFILES));
 }
 
-/// P1–P16 on the 16 keys that are not the fixed four or Fn, in the
-/// order of `PROFILE_KEYS`; the active one marked, the empty ones dim;
-/// an empty one says so and stays; the S13 has P1–P15.
+/// P1–P11 and P13–P16 on the 15 keys that are not the fixed four, Fn
+/// or Up, in the order of `PROFILE_KEYS`; Up is "List" (2026-11-11: P12
+/// is on the Profiles page only); the active one marked, the empty ones
+/// dim; an empty one says so and stays; the S13 has no P16.
 #[test]
 fn the_profiles_layer_has_every_slot() {
     let (mut l, mut cfg) = profiles();
@@ -442,33 +520,41 @@ fn the_profiles_layer_has_every_slot() {
             assert!(!t.starts_with('P'), "{k:?}");
             continue;
         }
+        if k.id == LIST_KEY {
+            assert_eq!(t, "List");
+            assert_eq!(profile_slot(&MODEL, k.id), None);
+            assert_eq!(labels.dim >> i & 1, 0, "the list key is never dim");
+            continue;
+        }
         seen.push(t);
         let slot = profile_slot(&MODEL, k.id).unwrap();
         assert_eq!(t, slot_label(slot));
         assert_eq!(labels.marked >> i & 1 == 1, slot == 0, "{t}");
         assert_eq!(labels.dim >> i & 1 == 1, slot > 2, "{t}: empty slots dim");
     }
-    assert_eq!(seen.len(), 16);
-    let order: Vec<_> = PROFILE_KEYS.iter().map(|k| MODEL.keys.iter().find(|x| x.id == *k).unwrap().id).collect();
+    assert_eq!(seen.len(), 15);
+    assert!(!seen.contains(&"P12"));
+    let order: Vec<_> =
+        PROFILE_KEYS.iter().map(|k| k.map(|k| MODEL.keys.iter().find(|x| x.id == k).unwrap().id)).collect();
     assert_eq!(
         order,
         [
-            keys::B3,
-            keys::B4,
-            keys::R1,
-            keys::L1,
-            keys::B1,
-            keys::B2,
-            keys::R2,
-            keys::L2,
-            keys::LEFT,
-            keys::DOWN,
-            keys::RIGHT,
-            keys::UP,
-            keys::L3,
-            keys::R3,
-            keys::UP2,
-            keys::L3B
+            Some(keys::B3),
+            Some(keys::B4),
+            Some(keys::R1),
+            Some(keys::L1),
+            Some(keys::B1),
+            Some(keys::B2),
+            Some(keys::R2),
+            Some(keys::L2),
+            Some(keys::LEFT),
+            Some(keys::DOWN),
+            Some(keys::RIGHT),
+            None,
+            Some(keys::L3),
+            Some(keys::R3),
+            Some(keys::UP2),
+            Some(keys::L3B)
         ]
     );
     // An empty slot: a banner, the layer stays, nothing changes.
@@ -478,13 +564,14 @@ fn the_profiles_layer_has_every_slot() {
     // A stored slot on a left-hand key.
     let c = Ctx { present: 1 << 8 | 1, ..c };
     assert_eq!(l.press(keys::LEFT, &mut cfg, &c), Outcome { switch: Some(8), close: true, ..Outcome::default() });
-    // The S13: no second L3, so P1–P15.
+    // The S13: no second L3, so P1–P11 and P13–P15.
     let s13 = Ctx { model: &S13, ..ctx(Mode::XInput) };
     let mut l = Layer::new();
     l.open(Open::Layer(Which::Profiles), 0);
     let t = l.labels(&cfg, &s13).text;
     let shown: Vec<_> = t.iter().filter(|x| x.starts_with('P')).collect();
-    assert_eq!(shown.len(), 15);
+    assert_eq!(shown.len(), 14);
+    assert!(t.contains(&"List"));
     assert!(!t.contains(&"P16"));
     assert_eq!(profile_slot(&S13, keys::L3B), None);
 }
