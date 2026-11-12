@@ -388,7 +388,8 @@ How the frame clock works (`pad-rp/src/host_port.rs` and the patched
 driver):
 
 - The timer's alarm 1 (embassy's time driver has alarm 0) interrupts
-  core 1 30 µs before each frame start. Only core 1's NVIC enables that
+  core 1 10 µs before each frame start (`LEAD_US`; 30 µs until
+  2026-11-12, §10.3.5). Only core 1's NVIC enables that
   interrupt; core 0 never takes it. The interrupt waits for the frame's
   time in a busy loop, then sends the SOF (at low speed, the EOP) and
   sets the alarm for the next frame. The grid is fixed: frame n starts at
@@ -421,8 +422,9 @@ driver):
   transfer, so far from a frame start), a short critical section, or a
   flash step of core 0 (core 1 is paused: up to 45 ms for an erase, only
   during a save). Two frames 2 ms apart show a frame that a lock missed.
-- **The cost:** about 1000 interrupts each second, each about 30 µs of
-  wait and a few µs of work: about 3–4 % of core 1. Nothing on core 0.
+- **The cost:** about 1000 interrupts each second, each about 10 µs of
+  wait (30 µs until 2026-11-12) and a few µs of work: about 1–2 % of
+  core 1. Nothing on core 0.
   At most 1 + 4 runs for each frame (step 2b).
 
 **The keyboard's timeout** (finding 2). Two causes in the driver can
@@ -534,7 +536,7 @@ right).
 
 - `frame_alarm` gives an alarm that is always ahead: a look again after
   20 µs (`RETRY_US`), at most 4 times for a frame (`MAX_RETRIES`) and
-  only until 50 µs past the frame; else 30 µs before the first frame on
+  only until 50 µs past the frame; else `LEAD_US` before the first frame on
   the grid whose alarm time is still ahead. So the interrupt runs at
   most 1 + 4 times in a frame, and between two looks the holder has
   about three quarters of the core. Host tests: every offset, held or
@@ -1910,6 +1912,82 @@ added).
   mean near 0.5 ms (the Switch reads each 1 ms) or near 4 ms (it keeps
   8 ms). Then the owner's Super Mario test against the wired Pro. The
   default stays 8 until that test passes.
+
+**The rerun's open items** (2026-11-12, after the rerun at `12fccce`;
+[M6 rounds](../m6-rounds.md#rerun-results-2026-11-12-12fccce-on-the-pc-plain-xinput-for-one-boot)).
+The code in RAM fixed the most. Four items stayed open: D4 (the relay
+queue, in §10.3.3, "Latest wins"), the frame gaps, A7's pass max and
+B4's LED frame. From the code and the builds; no measure on the S16
+yet.
+
+- **The frame gaps (4 to 15 ms): mostly the measure, not the bus.** The
+  driver noted a gap between any two frame starts, also with no device
+  on the port. With an empty port the frame clock is off; then only the
+  thread-mode line samples start frames (`Held`'s drop), as late as
+  core 1's executor: the rerun had core 1 waits of 15 to 24 ms. The
+  frame interrupt reported that gap at its first run, after the next
+  attach (`take_longest_gap`), and the record keeps the longest since
+  the boot. So the 14.8 ms of A6 (the keyboard) is the attach path: a
+  gap of the empty port before it, not one that the keyboard saw. B5's
+  4.0 ms (the Pro 3 attached in B4 after the keyboard's unplug in B3)
+  and D4's 4.85 ms (the Adapter 2 detaches and attaches at each link)
+  fit the same cause. In steady state, A7 had 1.3 ms. **The fix:** the
+  driver counts a gap only between two frames in a row that both sent a
+  keep-alive (a device attached, no reset, no resume): the gaps that a
+  device sees (`HostPortReply` field 16, same field, this meaning now).
+  Real gaps that stay: core 1 paused by a flash erase of a save (up to
+  45 ms, §10.3.1; no save in the round), and a critical section on core
+  1 at the frame's time (now shorter, next item).
+- **A7's pass max (210 µs against 119): core 1's critical sections.**
+  Core 0's code is in RAM (`tools/ram-text.py --calls`: from core 0's
+  pass only `defmt` and the panics go to the flash). Its interrupts are
+  in RAM but two small ones that `main` enables on core 0 for the LEDs
+  (`DMA_IRQ_0` and `PIO1_IRQ_0`, some 40 bytes each, a few cold lines at
+  40 frames a second): not 90 µs.
+  But each input pass takes a critical section (`snapshot::publish`),
+  and embassy-rp's critical section is hardware spinlock 31 on both
+  cores, with the interrupts of the core off. The host task held one at
+  each report of a streaming device and around each Switch step (the
+  record, the Switch host, the trace: `blocking_mutex` with
+  `CriticalSectionRawMutex`), and ran from the flash in it, with a cold
+  cache after its own 9 KB of poll code: some 60 lines, about 90 µs.
+  Core 0 then waited at its next critical section. The keyboard (no
+  reports) did not show it (A6: 86 µs). **The fix:** the state that only
+  core 1's thread mode uses (the record, the Switch host, the trace, the
+  send, the control transfer) takes a `ThreadModeRawMutex`: no spinlock,
+  no interrupt off. `QUEUED` (core 0 signals it in a proxy boot) keeps
+  the critical section. The frame interrupt no longer waits for those
+  either.
+- **B4's LED frame (700 µs against 600): the composer's cache misses
+  and the frame interrupt.** The LED frame time (`a`) is the most of a
+  second: with a device it nearly always has one frame interrupt in it,
+  and with a device streaming the host task's code evicts the
+  composer's lines between two frames. **The fix:** (1) the frame's
+  input and the composer are one function that the linker puts in RAM
+  (`lights::State::frame`, with `pad_lights`' colour and motion
+  functions and `snapshot::read`): 5.4 KB of RAM; the task's poll (the
+  config apply, the waits) stays in the flash. (2) The frame interrupt
+  comes 10 µs before the frame in place of 30 µs (`LEAD_US`): its busy
+  wait took 30 µs of core 1 in each 1 ms and of each LED frame that it
+  met. In RAM the entry needs no 30 µs; an entry late by a critical
+  section only makes that SOF a few µs late. Both builds get the frame
+  in RAM, so B1 drops too; the gate compares B4 with B1 of the same
+  commit.
+
+**Cost** (release, RP2040, `tools/ram-text.py`, after the four fixes):
+
+| Build | `.ram_text` | Core 0's stack free after the deepest chain |
+|---|---|---|
+| default | 27,644 (+6,040) | 34,292 |
+| default with `inject` | 29,220 | 31,852 |
+| host-port | 38,720 (+6,584) | 14,992 |
+| host-port with `inject` | 40,224 (+6,496) | 12,608 |
+
+Flash (text) and RAM (bss): the default build 547,684 and 177,462, the
+host-port build 610,220 and 182,538.
+
+Core 1's deepest chain (host-port): 26,631 bytes of 32,768, 6,137 free
+(`tools/stack-frames.py`).
 
 ### 10.4 Config transport
 

@@ -2336,6 +2336,45 @@ pass max (A7), gate 2 passes but for B4's +17 %. The relay with the
 Pro 3 adds 4.4 to 5 ms in the mean, 8.5 ms at most. With the Adapter 2
 a queue of one report adds a full read: the next fix.
 
+### Second rerun (after the fixes of 2026-11-12, part 2)
+
+The fixes: latest wins on the relay's IN endpoint
+([rust stack §10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08));
+the longest gap counts only the keep-alives that a device sees; the
+host port's core 1 state takes no critical section; the LED frame runs
+from RAM and the frame interrupt's lead is 10 µs
+([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12)).
+Build all four timing UF2s and the host-port UF2 again from the merged
+commit. Only the steps below; the others passed and their code did not
+change. Never save on the pad. No wired genuine Pro: the Pro 3 receiver
+and the Adapter 2 only (the heads-up to the 8bitdo-switch-investigation
+session first).
+
+| Step | What to do | What to expect now |
+|---|---|---|
+| A1 | As before: `pad-rp-rp2040-m1-inject.uf2`, nothing on the port, `hwtest gates-default-inject`. | The baseline of this commit. About 1,200,000 passes, pass mean about 14 µs, pass max about 120 µs. Write down the pass max. |
+| A7 | As before: `pad-rp-rp2040-m1-host-port-inject.uf2`, `added=merge` (`--no-save`), the Pro 3 receiver streaming, `hwtest gates-hp-inject-pro`. Then `mise run pad:host`. | **Gate 1.** Pass max at most A1's +50 µs (was 210 µs). The other numbers as A1. `longest gap` under 2 ms (it counts only while the receiver is attached now). |
+| B1 | As before: `pad-rp-rp2040-m1-lights-time.uf2`. Read the bar for 10 s. | The new baseline: `a` lower than 600 µs (the LED frame is in RAM now). Write down `a`. |
+| B4 | As before: `pad-rp-rp2040-m1-host-port-lights-time.uf2`, `added=merge` (`--no-save`), the Pro 3 receiver streaming. Read the bar for 10 s while you move the sticks. Then `mise run pad:host`. | **Gate 2.** `a` within 10 % of this B1 (was +17 %); the rates 40/50. `longest gap` under 2 ms. |
+| D2, D3 | As before: `pad-rp-rp2040-m1-host-port.uf2`, the Pro 3 receiver, `added=relay` (`--no-save`). `mise run pad:host-delay reset`, 60 s moving, `mise run pad:host-delay`; then 60 s untouched. | As the rerun: about 83 copies a second; to endpoint mean under 0.5 ms; to host mean 4 to 5 ms, max under 9 ms. `replaced`: few (the receiver is slower than the host's reads). |
+| D4 | As before: unplug the S16, plug it in, the Adapter 2 with the Pro over Bluetooth on the port, `added=relay` (`--no-save`), then D2's 60 s. `mise run pad:host`. | **Latest wins.** To host: mean about 4 ms (was 11.6 ms), max under 9 ms. `replaced`: many (about the copies over 125 a second). To endpoint: mean as before. `longest gap` under 2 ms. No crash record. |
+| S1 | The Pro 3 receiver on the port, the Pro 3 on. `mise run pad:set --no-save added=merge`. 1 hour streaming; play or move it now and then. Then `mise run pad:host` and `mise run pad:crash`. | **Gate 5.** `switch: streaming`; the attaches still 1; `longest gap` under 2 ms; no crash record. |
+| S2 | The owner's OK: `mise run pad:set added=merge` (a save). Nothing on the port. A day of normal play on the host-port build. Then `mise run pad:crash`; with the OK `mise run pad:set added=off`. | **Gate 5.** No crash record. |
+| S3 | `mise run pad:crash`. Flash the default UF2 (`pad-rp-rp2040-m1.uf2`). `mise run pad:get`. | No crash record. The settings as before the round. |
+
+**When it fails:**
+
+- **A7's pass max still over A1 + 50 µs:** run A7 again with the Pro 3
+  idle (it still streams) and with no device; write down both. The cause
+  is then not the host task's locks: tell the builder.
+- **B4 over 10 %:** write down B3's `a` (an empty port) as well: B3 to
+  B4 is the device's cost, B1 to B3 the build's.
+- **D4's `replaced` is 0** with the Adapter 2: the chip has no working
+  `EP_ABORT` (an RP2040 before B2; the marking on the chip names the
+  revision). The relay then works as before the fix.
+- **A `longest gap` over 3 ms with a device:** write down whether a save
+  ran (core 1 pauses during a flash erase) and `core 1 wait`.
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**

@@ -22,6 +22,27 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **The longest frame gap counts only the keep-alives that a device
+  sees** (builder, the frame gaps of the gates rerun). The driver noted
+  the gaps of an empty port too (the frame clock off, frames only from
+  the line samples, as late as core 1's executor) and reported them at
+  the next attach: the 14.8 ms of A6 is that, not a gap that the
+  keyboard saw. `HostPortReply` field 16 keeps its place and type; its
+  meaning is now the longest time between two keep-alives in a row.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
+- **The host port's core 1 state takes no critical section** (builder,
+  A7's pass max). The record, the Switch host, the trace, the send and
+  the control transfer are used by core 1's thread mode only; their
+  lock is now a `ThreadModeRawMutex`. The critical section (spinlock 31,
+  both cores) made core 0's input pass wait while the host task ran
+  cold flash code in it, at each report of a streaming device.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
+- **The LED frame runs from RAM; the frame interrupt's lead is 10 µs**
+  (builder, B4's LED frame). `lights::State::frame` (the input and the
+  composer) and `pad_lights`' colour and motion functions go to
+  `.ram_text` (5.4 KB). `LEAD_US` goes from 30 to 10 µs: the interrupt
+  is in RAM, and its busy wait cost core 1 30 µs each 1 ms.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
 - **Latest wins on the relay's IN endpoint** (builder, D4 of the gates
   rerun). With the 8BitDo USB Adapter 2 each copy waited a full read of
   the host in the IN buffer (to host 11.6 ms in the mean = to endpoint
