@@ -33,7 +33,7 @@ decision. Each line links to the section that has the details.
   merge or relay starts the port with no restart. Merge or relay to off
   restarts the pad in the same mode (a relay boot: in the mode to go
   back to), with no carried session: the driver's bus and task cannot
-  stop otherwise. While off, `padctl host` shows no device; `merge` now
+  stop otherwise (the owner OKed the restart, 2026-11-12). While off, `padctl host` shows no device; `merge` now
   runs the port (it reads the controller, the merge does nothing yet).
   ([rust stack §10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08))
 - **The relay delay on the channel: `RelayDelay` (34, capability 25)**
