@@ -21,6 +21,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-12
 
+- **No round with the wired genuine Pro through the proxy** (owner,
+  2026-11-12). The wired Pro was only a reference: it showed that the
+  S16 talks to Switch devices. The main case is the Pro over Bluetooth
+  on the 8BitDo USB Adapter 2. The Adapter 2's `21 21` reply (R4 of the
+  stage 2 fixes round) has the layout of the provisional reply, so the
+  provisional reply stays. No powered hub is needed.
 - **A proxy capture stops 30 s after the Switch's last configuration**
   (R4 of the stage 2 fixes round). In a proxy boot each new
   `SET_CONFIGURATION` starts the 30 s again; other boots keep the first
