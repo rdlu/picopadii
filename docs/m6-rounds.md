@@ -2088,6 +2088,14 @@ session. **The logs are private** (as in the stage 2 round).
 
 ## The host-port gates round (to do)
 
+**Before the round: a play test** (owner, 2026-11-12, host-port build
+`68ccd91`, relay boot on the Switch 1 dock). The genuine Pro over
+Bluetooth on the 8BitDo USB Adapter 2, on the S16's host port, then the
+Adapter 2 directly on the dock. Super Mario World, Yoshi's Island 2 and 3
+(levels the owner knows well). Both played fine; the relay felt maybe
+one or two frames later, not sure. The wired genuine Pro on the dock
+still felt the best. The relay delay measure (D1 to D5) gives the number.
+
 What it decides: whether the `host-port` feature goes into the default
 build. The owner's decision of 2026-11-07
 ([decisions](decisions.md#2026-11-07), "The host port goes into the
