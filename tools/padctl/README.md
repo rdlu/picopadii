@@ -429,7 +429,7 @@ pad:host`) shows what it saw since the boot (`HostPort`; only reads):
 | `attached` | a device is on the port now |
 | `attaches` | the attaches, the enumeration tries that enumerated and failed, the retries (each after a bus reset), and the detaches |
 | `last error` | why the last enumeration try or poll failed: `timeout`, `stall`, `bad-packet`, `disconnected`, `bad-descriptor`, `too-large`, `no-pipe`, `other` |
-| `longest gap` | the longest time between two frames of the host port; over 3 ms, a full-speed device can suspend |
+| `longest gap` | the longest time between two keep-alives in a row of the host port (a device attached); over 3 ms, a full-speed device can suspend |
 | `core 1 wait` | the longest delay of core 1's tasks, and their place markers then (`places`: the OLED, the lights, the config service, the input events; `pad-rp/src/stall.rs` has the codes) |
 | `the device` | the last device: speed, `VID:PID`, class, USB version, EP0 size, the configuration's length, and each interface's class |
 | `input` | the interface and endpoint whose input reports the pad reads |

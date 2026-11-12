@@ -289,11 +289,17 @@ pub struct Bus<'a, PIO: UsbPioInstance> {
     /// device's last answer in the last stage call that made no progress.
     pub(crate) answer: Answer,
 
-    /// When the last frame started, in µs of [`now_us`] (`None`: none yet).
+    /// When the last keep-alive went, in µs of [`now_us`] (`None`: the last
+    /// frame had none: no device, or a reset or a resume).
     last_frame_at: Option<u32>,
 
-    /// The longest time between two frame starts since the last
-    /// [`Self::take_longest_gap`], in µs (0: none).
+    /// The longest time between two keep-alives in a row since the last
+    /// [`Self::take_longest_gap`], in µs (0: none). picopadii patch
+    /// (2026-11-12, the gates rerun): only the gaps that a device sees.
+    /// Before, the frames with no device counted too: with an empty port
+    /// the frame clock is off and only the thread-mode line samples start
+    /// frames (as late as core 1's executor), and the frame interrupt
+    /// reported that gap at its first run after an attach (14.8 ms).
     longest_gap: u32,
 
     /// Scratch buffer for the NRZI/bit-stuff encoder.
@@ -448,11 +454,11 @@ impl<'a, PIO: UsbPioInstance> Bus<'a, PIO> {
                 Speed::Low => self.ls_keepalive(),
                 _ => self.tx.transmit(&sof),
             }
+            if let Some(last) = self.last_frame_at {
+                self.longest_gap = self.longest_gap.max(now.wrapping_sub(last));
+            }
         }
-        if let Some(last) = self.last_frame_at {
-            self.longest_gap = self.longest_gap.max(now.wrapping_sub(last));
-        }
-        self.last_frame_at = Some(now);
+        self.last_frame_at = send.then_some(now);
         // The frames missed since `next_frame` (0 normally).
         let missed = now.wrapping_sub(self.next_frame) / FRAME_INTERVAL_US;
         self.next_frame = self.next_frame.wrapping_add((missed + 1) * FRAME_INTERVAL_US);

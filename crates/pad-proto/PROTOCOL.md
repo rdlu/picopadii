@@ -575,7 +575,7 @@ device since the boot, or the enumeration stopped before it.
 | 13 | `max_packet0` | `u8`, optional | `bMaxPacketSize0`. |
 | 14 | `config_len` | `u16`, optional | `wTotalLength` of the configuration descriptor. |
 | 15 | `interfaces` | `[HostInterface]` | At most 8, alternate setting 0, in the descriptor's order. Empty: no configuration descriptor yet. |
-| 16 | `longest_gap_us` | `u32`, optional | The longest time in µs between two frame starts of the host port since the boot. While a device is attached, each frame start sends its keep-alive. A full-speed device wants one each 1 ms; with none for 3 ms it suspends. Not set: no frame yet. |
+| 16 | `longest_gap_us` | `u32`, optional | The longest time in µs between two frame starts of the host port in a row that both sent a keep-alive, since the boot: the gaps that an attached device sees. A full-speed device wants a keep-alive each 1 ms; with none for 3 ms it suspends. Since 2026-11-12 the frames with no device, a reset or a resume do not count (before, an empty port's frames counted too). Not set: no gap yet. |
 | 17 | `retries` | `u32` | The enumeration tries after the first of an attach since the boot. Each comes after a back-off and a bus reset. |
 | 18 | `report_interface` | `u8`, optional | The interface whose input reports the pad reads (`bInterfaceNumber`): the first HID interface or Xbox 360 input interface (`ff/5d/01`) with an interrupt IN endpoint. Not set: none, or no enumeration yet. |
 | 19 | `report_endpoint` | `u8`, optional | That interface's IN endpoint (`bEndpointAddress`, bit 7 set). |

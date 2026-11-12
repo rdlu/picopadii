@@ -154,8 +154,9 @@ pub fn in_bad_packets() -> u32 {
 pub struct FrameTick {
     /// A frame started in this call.
     pub started: bool,
-    /// The longest time between two frame starts since the last call, in µs
-    /// (0: fewer than two frames).
+    /// The longest time between two keep-alives in a row since the last
+    /// call, in µs (0: fewer than two). picopadii patch (2026-11-12): only
+    /// while a device is attached and no reset or resume runs.
     pub longest_gap_us: u32,
 }
 
