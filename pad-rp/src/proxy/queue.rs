@@ -18,6 +18,20 @@ pub const QUEUE_LEN: usize = 8;
 /// host port; then it starts with none (the log shows that).
 pub const READY_WAIT_MS: u64 = 10_000;
 
+/// After a detach on the host port, the device side stays off the bus at
+/// least this long (2026-11-12): a host sees a detach only after its own
+/// debounce (USB 2.0 §7.1.7.3: 100 ms for an attach), so a short time
+/// off could pass with no new enumeration.
+pub const OFF_MIN_MS: u64 = 500;
+
+/// The device side comes back on the bus after a detach on the host port
+/// (2026-11-12): the host port has a configured device again (`ready`),
+/// and the side was off for [`OFF_MIN_MS`] or more. No time limit: with
+/// no device, the Switch sees none, as with a real device that went.
+pub const fn may_return(ready: bool, off_ms: u64) -> bool {
+    ready && off_ms >= OFF_MIN_MS
+}
+
 /// One report with its length.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Packet {
@@ -106,6 +120,14 @@ impl Queue {
     /// The reports put and dropped since the boot.
     pub const fn counts(&self) -> (u32, u32) {
         (self.put, self.dropped)
+    }
+
+    /// Drops every report that waits (a detach on the host port: no
+    /// report of the old device goes to the next session). The counts
+    /// stay.
+    pub fn clear(&mut self) {
+        self.head = 0;
+        self.len = 0;
     }
 }
 

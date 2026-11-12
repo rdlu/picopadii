@@ -4,7 +4,36 @@
 
 use pad_config::Added;
 use pad_rp_host_tests::mode::Mode;
-use pad_rp_host_tests::proxy_queue::{PACKET_LEN, Packet, QUEUE_LEN, Queue, runs};
+use pad_rp_host_tests::proxy_queue::{OFF_MIN_MS, PACKET_LEN, Packet, QUEUE_LEN, Queue, may_return, runs};
+
+/// A detach on the host port (2026-11-12, finding T8): the queues drop
+/// what waits, so no report of the old device goes to the next session;
+/// the counts stay.
+#[test]
+fn a_detach_clears_the_queue() {
+    let mut q = Queue::new();
+    q.put(&[0x81, 0x01]);
+    q.put(&[0x81, 0x02]);
+    q.clear();
+    assert!(q.is_empty() && q.take().is_none());
+    assert_eq!(q.counts(), (2, 0));
+    q.put(&[0x81, 0x01]);
+    assert_eq!(q.take().unwrap().as_slice(), &[0x81, 0x01]);
+}
+
+/// The device side comes back on the bus after a detach on the host port
+/// only when the host port has a configured device again, and after it
+/// was off for at least `OFF_MIN_MS`: the Switch sees the detach. In the
+/// stage 2 capture (T8) the Adapter 2 was away 6.6 s after a sync.
+#[test]
+fn the_device_side_comes_back_with_the_device() {
+    assert_eq!(OFF_MIN_MS, 500);
+    assert!(!may_return(false, 0));
+    assert!(!may_return(false, 60_000), "no device: the side stays off, no time limit");
+    assert!(!may_return(true, OFF_MIN_MS - 1), "too short for the Switch to see");
+    assert!(may_return(true, OFF_MIN_MS));
+    assert!(may_return(true, 6_634));
+}
 
 /// The Switch's reports keep their length: `80 02` is 2 bytes, a
 /// subcommand 49, a rumble report 10 (the stage 1 capture).

@@ -25,8 +25,8 @@
 
 use pad_identity::switch_pro::decode::{self, DEFAULT_STICK_CAL, ImuCal, ImuSample, StickCal};
 use pad_identity::switch_pro::host::{
-    BACK_OFF_MS, CONNECT_BUZZ, CONNECT_BUZZ_RIGHT, GAP_MS, Host, MAX_ATTEMPTS, Out, Phase, RUMBLE_PERIOD_MS, STEPS,
-    STREAM_MS, Stop,
+    BACK_OFF_MS, CONNECT_BUZZ, CONNECT_BUZZ_RIGHT, FIRST_COMMANDS, GAP_MS, Host, MAX_ATTEMPTS, Out, Phase, REPLY_MS,
+    RUMBLE_PERIOD_MS, STEPS, STREAM_MS, Stop, WAIT_RETRY_MS,
 };
 use pad_identity::switch_pro::{NEUTRAL_RUMBLE, REPORT_LEN, button, rumble_bytes};
 
@@ -331,7 +331,7 @@ fn the_switch_1_order() {
                     host.string_read(n, Some(&product_string()), now);
                 }
                 Out::Report(r) => {
-                    host.sent(true);
+                    host.sent(true, now);
                     let k = got.len();
                     got.push((now, r.to_vec()));
                     if let Some((_, w, reply)) = want.get(k) {
@@ -404,6 +404,9 @@ struct Receiver {
     /// It sends an unprompted status reply at the first poll: the
     /// Adapter 2's placeholder, and a genuine Pro Controller (2026-11-09).
     status_at_attach: bool,
+    /// It takes no OUT report: each try gets a NAK (the Adapter 2 with no
+    /// linked controller, the stage 2 capture T8, 2026-11-12).
+    naks_out: bool,
 }
 
 const PRO3: Receiver = Receiver {
@@ -415,6 +418,7 @@ const PRO3: Receiver = Receiver {
     status_on_serial: true,
     placeholder: false,
     status_at_attach: false,
+    naks_out: false,
 };
 const ULTIMATE: Receiver = Receiver { status: ULTIMATE_STATUS, info: ULTIMATE_INFO, streams: false, ..PRO3 };
 /// The status reply of the Adapter 2's placeholder: the adapter's own MAC
@@ -444,6 +448,10 @@ const GENUINE_PRO: Receiver = Receiver {
 /// gets its reply.
 const ADAPTER2_LINKED: Receiver =
     Receiver { status: ADAPTER2_STATUS, gate_open: true, status_on_serial: false, ..PRO3 };
+/// The Adapter 2 with no linked controller, as the stage 2 capture (T8,
+/// 2026-11-12) shows it: it answers the string reads, sends `81 01` by
+/// itself, and takes no OUT report (NAK).
+const ADAPTER2_UNLINKED: Receiver = Receiver { naks_out: true, ..ADAPTER2_PLACEHOLDER };
 
 /// A subcommand's ack with no data: `21`, a timer, the battery, then the
 /// ack byte and the ID at bytes 13 and 14.
@@ -478,6 +486,8 @@ struct Bench {
     serial_at: Option<u32>,
     /// The serial read fails (the gate never opens).
     serial_fails: bool,
+    /// Each OUT report that the device did not take, with its time.
+    refused: Vec<(u32, Vec<u8>)>,
 }
 
 impl Bench {
@@ -494,6 +504,7 @@ impl Bench {
             strings: Vec::new(),
             serial_at: None,
             serial_fails: false,
+            refused: Vec::new(),
         }
     }
 
@@ -571,9 +582,13 @@ impl Bench {
                         let s = product_string();
                         self.host.string_read(n, Some(&s), self.now);
                     }
+                    Out::Report(r) if self.dev.naks_out => {
+                        self.refused.push((self.now, r.to_vec()));
+                        self.host.sent(false, self.now);
+                    }
                     Out::Report(r) => {
                         self.sent.push((self.now, r.to_vec()));
-                        self.host.sent(true);
+                        self.host.sent(true, self.now);
                         self.reply(&r);
                     }
                 }
@@ -683,14 +698,14 @@ fn a_receiver_that_never_streams() {
 }
 
 /// No serial read, no replies (both receivers hold them): `80 01` goes 3
-/// times and is skipped, `80 02` goes 3 times, then the handshake stops
-/// at it.
+/// times and is skipped, `80 02` goes 3 times, then the host waits at it
+/// (2026-11-12: a first command does not stop the handshake).
 #[test]
 fn the_held_replies() {
     let mut b = Bench::new(PRO3);
     b.serial_fails = true;
     b.run(3500);
-    assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
+    assert_eq!(b.host.phase(), Phase::Waiting);
     assert_eq!(b.host.step().unwrap().code(), 0x8002);
     assert_eq!(b.strings, [1, 2, 3, 3], "the serial read goes twice");
     let want: Vec<Vec<u8>> = ["00 00", "00 00", "80 05", "00 00", "80 01", "80 01", "80 01", "80 02", "80 02", "80 02"]
@@ -860,19 +875,100 @@ fn a_genuine_pro_controller_streams() {
     assert_eq!((c.attempts, c.resends), (1, 0));
 }
 
-/// The Adapter 2's placeholder (no controller linked; it answers
-/// nothing): the handshake runs and stops at `80 02` with no reply. On
-/// Linux it drops at once after an `80 02`; the detach then ends it.
+/// The Adapter 2's placeholder (no controller linked; it takes the OUT
+/// reports and answers nothing): the host waits at `80 02` and sends it
+/// again, one try each [`WAIT_RETRY_MS`] after its timeout, with no
+/// attempt limit and no new string reads (2026-11-12). The detach ends
+/// it.
 #[test]
-fn the_adapter2_placeholder_gets_the_handshake() {
+fn the_adapter2_placeholder_waits_at_80_02() {
     let mut b = Bench::new(ADAPTER2_PLACEHOLDER);
     b.run(3500);
-    assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
+    assert_eq!(b.host.phase(), Phase::Waiting);
     assert_eq!(b.host.step().unwrap().code(), 0x8002);
     assert_eq!(b.strings, [1, 2, 3]);
     assert_eq!(b.host.learned().mac, Some([0x98, 0xB6, 0xE9, 0x12, 0x34, 0x56]), "the adapter's own MAC");
+    let tries = |b: &Bench| b.sent.iter().filter(|(_, r)| r[..2] == [0x80, 0x02]).map(|(t, _)| *t).collect::<Vec<_>>();
+    assert_eq!(tries(&b).len(), 3);
+    b.run(60_000);
+    let t = tries(&b);
+    // After the first three: one try each 1 s after the reply's timeout.
+    let pace = WAIT_RETRY_MS + REPLY_MS;
+    assert!(t[2..].windows(2).all(|w| (pace..=pace + 8).contains(&(w[1] - w[0]))), "{t:?}");
+    assert!(t.len() >= 3 + 45, "{}", t.len());
+    assert_eq!(b.host.phase(), Phase::Waiting);
+    assert_eq!(b.host.counts().attempts, 1, "no restart");
+    assert_eq!(b.strings, [1, 2, 3], "no new string reads");
     b.host.detach();
     assert_eq!(b.host.phase(), Phase::Stopped(Stop::Detached));
+    assert_eq!(b.host.next(70_000), None);
+}
+
+/// The Adapter 2 with no linked controller, as in the stage 2 capture
+/// (T8): it takes no OUT report. The first `00 00` is not taken: the host
+/// waits at it and tries it once each [`WAIT_RETRY_MS`], for as long as
+/// the adapter stays. A sync makes the adapter detach and attach again:
+/// the new attach's host runs the whole handshake and streams.
+#[test]
+fn the_adapter2_with_no_link_waits_then_streams_after_its_new_attach() {
+    let mut b = Bench::new(ADAPTER2_UNLINKED);
+    b.run(1600);
+    assert_eq!(b.host.phase(), Phase::Waiting);
+    assert_eq!(b.host.step().unwrap().code(), 0x0000);
+    assert_eq!(b.refused.len(), 1, "one try, then the wait");
+    b.run(30_000);
+    assert_eq!(b.host.phase(), Phase::Waiting);
+    assert!(b.sent.is_empty());
+    let t: Vec<u32> = b.refused.iter().map(|(t, _)| *t).collect();
+    assert!(t.windows(2).all(|w| (WAIT_RETRY_MS..=WAIT_RETRY_MS + 8).contains(&(w[1] - w[0]))), "{t:?}");
+    assert!(b.refused.iter().all(|(_, r)| r[..] == [0, 0]), "the same step");
+    let c = *b.host.counts();
+    assert_eq!(c.attempts, 1);
+    assert_eq!(c.send_failures as usize, b.refused.len());
+    assert_eq!(b.strings, [1, 2, 3]);
+    // The sync: the adapter detaches, then attaches with its controller.
+    b.host.detach();
+    let mut b = Bench::new(ADAPTER2_LINKED);
+    b.run(4000);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    let heads: Vec<Vec<u8>> = b.handshake().iter().map(|r| head(r)).collect();
+    assert_eq!(heads, handshake_heads());
+}
+
+/// The wait ends when the device answers: the placeholder starts to
+/// answer while the host waits at `80 02`; the next try gets `81 02` and
+/// the handshake goes on to the stream. A report of the device in the
+/// wait (an unprompted `81 01`) makes the next try go at once.
+#[test]
+fn the_wait_ends_when_the_device_answers() {
+    let mut b = Bench::new(ADAPTER2_PLACEHOLDER);
+    b.run(3500);
+    assert_eq!(b.host.phase(), Phase::Waiting);
+    assert_eq!(b.host.next(b.now), None, "the next try waits");
+    b.host.input(&r64(&hex(ADAPTER2_STATUS)), b.now);
+    b.dev.placeholder = false;
+    b.dev.streams = true;
+    let before = b.sent.len();
+    b.run(b.now + 8);
+    assert_eq!(b.heads(2)[before..], [vec![0x80, 0x02]], "at once");
+    b.run(b.now + 5000);
+    assert_eq!(b.host.phase(), Phase::Streaming);
+    assert_eq!(b.host.counts().attempts, 1);
+    // The subcommands went once each.
+    let after: Vec<Vec<u8>> = b.handshake().iter().map(|r| head(r)).filter(|h| h[0] == 0x01).collect();
+    let want: Vec<Vec<u8>> = handshake_heads().into_iter().filter(|h| h[0] == 0x01).collect();
+    assert_eq!(after, want);
+    assert!(FIRST_COMMANDS < STEPS.len() && STEPS[FIRST_COMMANDS].code() == 0x8002);
+}
+
+/// After `80 02`, a needed step with no reply stops the handshake as
+/// before: the wait is for the first commands only.
+#[test]
+fn a_later_step_still_stops() {
+    let mut b = Bench::new(Receiver { ignore_report_mode: 9, ..PRO3 });
+    b.run(3000);
+    assert_eq!(b.host.phase(), Phase::Stopped(Stop::NoReply));
+    assert_eq!(b.host.step().unwrap().code(), 0x0103);
 }
 
 /// The Adapter 2 with a linked controller: silent after the serial read;

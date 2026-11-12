@@ -56,6 +56,23 @@ fn the_mark_of_each_state() {
     assert_eq!(mark(&HostView::NONE, 0), None);
 }
 
+/// A device that does not answer yet (2026-11-12): its mark blinks as a
+/// controller that links; the Device page and the relay screen say what
+/// to do.
+#[test]
+fn a_device_that_does_not_answer_yet() {
+    for (state, text) in [(HostState::Waiting, "Wait for link"), (HostState::Asleep, "Press a button")] {
+        let v = view(state, Added::Relay, true, None);
+        assert_eq!(mark(&v, 0), lit(HostKind::Relay, None));
+        assert_eq!(mark(&v, BLINK_MS).map(|m| m.lit), Some(false));
+        assert_eq!(state_text(state), text);
+        assert_eq!(relay_note(state), Some(text));
+    }
+    for s in [HostState::None, HostState::Device, HostState::Linking, HostState::Streaming, HostState::Stopped] {
+        assert_eq!(relay_note(s), None, "{s:?}: the product shows");
+    }
+}
+
 #[test]
 fn the_battery_and_the_texts() {
     let cells: Vec<u8> = (0..=9).map(battery_cells).collect();

@@ -18,7 +18,10 @@
 //!   the bar `RELAY`; the relayed controller's live view, large, in the
 //!   main part, with the product under it; a narrow status column on the
 //!   right with the link, the battery and the report rate. No key map:
-//!   the pad's keys are not in the report.
+//!   the pad's keys are not in the report. A note ([`RelayView::note`],
+//!   2026-11-12) goes in the product's place: the capture's mark
+//!   (`REC 123`), or [`WAIT_FOR_LINK`] or [`PRESS_A_BUTTON`] for a device
+//!   that does not answer yet.
 //!
 //! The caller gives plain values and the shape: no controller type is
 //! known here.
@@ -179,7 +182,27 @@ pub struct RelayView<'a> {
     pub shape: PadShape,
     /// The unsaved icon after the title, as on the main screen.
     pub unsaved: bool,
+    /// A line in the product's place (2026-11-12): the capture's mark
+    /// while a capture runs (`REC 123`, `REC saved 123`), else the state
+    /// of a device that does not answer yet ([`WAIT_FOR_LINK`],
+    /// [`PRESS_A_BUTTON`]). At most as wide as [`NOTE_SAMPLES`] in every
+    /// font; a wider note is cut. `None`: the product.
+    pub note: Option<&'a str>,
 }
+
+/// The note for a device that takes no command yet (2026-11-12): the
+/// 8BitDo USB Adapter 2 waits for its controller's link (a sync). The
+/// menu's Device page shows it too.
+pub const WAIT_FOR_LINK: &str = "Wait for link";
+/// The note for a device that does not answer its enumeration
+/// (2026-11-12): a Pro Controller that sleeps until a button press. The
+/// menu's Device page shows it too.
+pub const PRESS_A_BUTTON: &str = "Press a button";
+/// The widest notes that the note's font is picked for: the capture's
+/// widest mark (its entry count has at most 5 digits) and the two states.
+/// The font is the same for every note, so it never changes while the
+/// count changes.
+pub const NOTE_SAMPLES: [&str; 3] = ["REC saved 99999", WAIT_FOR_LINK, PRESS_A_BUTTON];
 
 /// The relay screen's bar title.
 pub const RELAY: &str = "RELAY";
@@ -216,6 +239,13 @@ impl MainScreen {
         HEIGHT - 1 - i32::from(self.theme.small.descent)
     }
 
+    /// The note's font (2026-11-12): the theme's small font if every
+    /// sample of [`NOTE_SAMPLES`] fits the main part's width, else a
+    /// narrower one (DOS, Commodore: Tiny8).
+    pub fn relay_note_font(&self) -> &'static Font {
+        font_for(&self.theme, &NOTE_SAMPLES, self.relay_rule_x() - 2)
+    }
+
     /// The live view's area on the relay screen: the main part, left of
     /// the status column, between the bar and the product line.
     pub fn relay_area(&self) -> Rectangle {
@@ -243,11 +273,15 @@ impl MainScreen {
         let title = Title::new(Some(&PAD_LINK_BAR), RELAY, view.unsaved);
         draw_bar_lead(target, &self.theme, (l.bar_h, l.bar_baseline), title)?;
         let live_fits = live::draw_on(target, &self.relay_live_layout(view.shape), view.shape, view.live.as_ref())?;
-        // The product, under the live view, cut to the main part.
-        let small = self.theme.small;
-        let product = if view.product.is_empty() { NO_PRODUCT } else { view.product };
-        let shown = cut_to(small, product, self.relay_rule_x() - 2);
-        small.draw(target, shown, Point::new(1, self.relay_product_baseline()), BinaryColor::On)?;
+        // The product (or the note), under the live view, cut to the main
+        // part.
+        let (font, line) = match view.note {
+            Some(note) => (self.relay_note_font(), note),
+            None if view.product.is_empty() => (self.theme.small, NO_PRODUCT),
+            None => (self.theme.small, view.product),
+        };
+        let shown = cut_to(font, line, self.relay_rule_x() - 2);
+        font.draw(target, shown, Point::new(1, self.relay_product_baseline()), BinaryColor::On)?;
         let status_fits = self.draw_relay_status(target, view)?;
         let bar_fits = self.theme.bar.width(RELAY) + 2 * PAD_LINK_BAR.max_w() + 8 <= WIDTH;
         Ok(live_fits && status_fits && bar_fits)

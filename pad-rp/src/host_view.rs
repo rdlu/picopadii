@@ -12,7 +12,9 @@
 //! a controller, `USB`; a controller that links, the word of the setting,
 //! blinking ([`BLINK_MS`]); a controller that streams, the word and its
 //! battery: `Pad` (`added` off: the controller is ready), `Pad+` (merge),
-//! `RLY` (the relay runs); a handshake that stopped, `Pad!`.
+//! `RLY` (the relay runs); a handshake that stopped, `Pad!`. A device that
+//! does not answer yet (asleep, or waiting for its controller, 2026-11-12)
+//! blinks as a controller that links.
 //!
 //! **The banners**: "<product> linked" when a controller starts to
 //! stream, "Controller lost" when it stops, "Relay on" and "Relay off"
@@ -217,7 +219,7 @@ pub fn mark(v: &HostView, now_ms: u64) -> Option<HostMark> {
     match v.state {
         HostState::None => None,
         HostState::Device => Some(HostMark { kind: HostKind::Usb, battery: None, lit }),
-        HostState::Linking => {
+        HostState::Linking | HostState::Waiting | HostState::Asleep => {
             Some(HostMark { kind: kind_of(v), battery: None, lit: (now_ms / BLINK_MS).is_multiple_of(2) })
         }
         HostState::Streaming => Some(HostMark { kind: kind_of(v), battery: v.battery.map(battery_cells), lit }),
@@ -323,6 +325,24 @@ pub const fn state_text(s: HostState) -> &'static str {
         HostState::Linking => "Linking",
         HostState::Streaming => "Linked",
         HostState::Stopped => "Stopped",
+        HostState::Waiting => WAIT_FOR_LINK,
+        HostState::Asleep => PRESS_A_BUTTON,
+    }
+}
+
+/// The texts of a device that does not answer yet (2026-11-12): the
+/// Device page and the relay screen show them. pad-screen's tests check
+/// that they fit every theme.
+pub use pad_screen::host::{PRESS_A_BUTTON, WAIT_FOR_LINK};
+
+/// The relay screen's line under the live view in place of the product
+/// (2026-11-12): the state of a device that does not answer yet. `None`:
+/// the product shows. The capture's mark goes before it.
+pub const fn relay_note(s: HostState) -> Option<&'static str> {
+    match s {
+        HostState::Waiting => Some(WAIT_FOR_LINK),
+        HostState::Asleep => Some(PRESS_A_BUTTON),
+        HostState::None | HostState::Device | HostState::Linking | HostState::Streaming | HostState::Stopped => None,
     }
 }
 

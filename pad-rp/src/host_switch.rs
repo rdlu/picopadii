@@ -58,6 +58,10 @@ pub struct SwitchHost {
     /// view, and the screen's bar (2026-11-09).
     gyro_peak: u32,
     gyro_bar: GyroBar,
+    /// A device is on the port, but its enumeration timed out
+    /// (2026-11-12, a sleeping Pro Controller): until it enumerates or
+    /// goes.
+    asleep: bool,
 }
 
 /// The menu's Test page: a short buzz on A (owner, 2026-11-08), at 60 of
@@ -107,7 +111,15 @@ impl SwitchHost {
             buzz_until: None,
             gyro_peak: 0,
             gyro_bar: GyroBar::new(),
+            asleep: false,
         }
+    }
+
+    /// The enumeration of the device on the port timed out (`true`), or
+    /// another try starts after a different failure (`false`). The screen
+    /// shows [`HostState::Asleep`] until the device enumerates or goes.
+    pub fn set_asleep(&mut self, asleep: bool) {
+        self.asleep = asleep;
     }
 
     /// A device enumerated at `now`: a Switch Pro device starts the
@@ -116,6 +128,7 @@ impl SwitchHost {
     pub fn enumerated(&mut self, vid: u16, pid: u16, now: u32) {
         self.switch_device = is_switch_pro(vid, pid);
         self.attached = true;
+        self.asleep = false;
         self.host = None;
         self.cal_given = false;
         if self.switch_device && self.auto {
@@ -192,7 +205,7 @@ impl SwitchHost {
         let past = match h.phase() {
             Phase::Streaming | Phase::Stopped(Stop::NoReply | Stop::NoStream) | Phase::WaitStream => true,
             Phase::Subcommands => l.imu_cal.is_some() && l.stick_cal_raw.is_some(),
-            Phase::Strings | Phase::Usb | Phase::Stopped(Stop::Detached) => false,
+            Phase::Strings | Phase::Usb | Phase::Waiting | Phase::Stopped(Stop::Detached) => false,
         };
         if self.cal_given || !past {
             return None;
@@ -205,6 +218,9 @@ impl SwitchHost {
     /// product, the battery (the high nibble of byte 2: 0 to 8), the rate,
     /// the firmware, and the last full report's input while it streams.
     pub fn view(&self, now: u32) -> ScreenRead<'_> {
+        if self.asleep {
+            return ScreenRead { state: HostState::Asleep, ..ScreenRead::NONE };
+        }
         if !self.attached {
             return ScreenRead::NONE;
         }
@@ -213,6 +229,7 @@ impl SwitchHost {
             Phase::Streaming => HostState::Streaming,
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => HostState::Stopped,
             Phase::Stopped(Stop::Detached) => HostState::None,
+            Phase::Waiting => HostState::Waiting,
             Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => HostState::Linking,
         };
         let l = h.learned();
@@ -229,6 +246,7 @@ impl SwitchHost {
     /// The device went away. Its record stays until the next enumeration.
     pub fn detach(&mut self) {
         self.attached = false;
+        self.asleep = false;
         if let Some(h) = self.host.as_mut() {
             h.detach();
         }
@@ -241,7 +259,12 @@ impl SwitchHost {
         let h = self.host.as_ref().filter(|_| self.switch_device && self.attached)?;
         match h.phase() {
             Phase::Streaming => Some(SwitchCarry { learned: *h.learned(), counter: h.counter() }),
-            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream | Phase::Stopped(_) => None,
+            Phase::Strings
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::WaitStream
+            | Phase::Waiting
+            | Phase::Stopped(_) => None,
         }
     }
 
@@ -305,10 +328,10 @@ impl SwitchHost {
         }
     }
 
-    /// The OUT report of `Out::Report` went, or not.
-    pub fn sent(&mut self, ok: bool) {
+    /// The OUT report of `Out::Report` went, or not, at `now`.
+    pub fn sent(&mut self, ok: bool, now: u32) {
         if let Some(h) = self.host.as_mut() {
-            h.sent(ok);
+            h.sent(ok, now);
         }
     }
 
@@ -417,6 +440,7 @@ fn state_of(p: Phase) -> (SwitchState, Option<SwitchStop>) {
         Phase::Subcommands => (SwitchState::Subcommands, None),
         Phase::WaitStream => (SwitchState::WaitStream, None),
         Phase::Streaming => (SwitchState::Streaming, None),
+        Phase::Waiting => (SwitchState::Waiting, None),
         Phase::Stopped(s) => (
             SwitchState::Stopped,
             Some(match s {

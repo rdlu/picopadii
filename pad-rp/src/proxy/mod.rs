@@ -21,6 +21,16 @@
 //!   the host port has a configured device ([`set_ready`]), at most
 //!   [`READY_WAIT_MS`] after the boot. So the device on the host port is
 //!   there before the Switch's first request.
+//! - **A detach on the host port** (2026-11-12, finding T8 of the stage 2
+//!   round): the device side leaves the bus too ([`host_detached`],
+//!   [`wait_gone`], [`leave_bus`]): the USB pull-up goes off, so the
+//!   Switch sees a detach, as with a real device. It comes back when the
+//!   host port has a configured device again, after at least
+//!   [`queue::OFF_MIN_MS`]: the Switch then enumerates the pad again and
+//!   sends a new handshake. The 8BitDo USB Adapter 2 detaches and
+//!   attaches again at each link of its controller; before this, the
+//!   Switch kept the old session and got no new handshake (steady player
+//!   lights, no input). The queues are cleared at the detach.
 //!
 //! Each call takes a lock for one copy of at most 64 bytes: nothing here
 //! blocks the 1 ms input path. The queues drop the oldest report when
@@ -32,13 +42,18 @@ pub use queue::READY_WAIT_MS;
 use queue::{PACKET_LEN, Packet, Queue};
 
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
 
 /// The proxy runs in this boot (`main`, before core 1 and the USB start).
 static ON: AtomicBool = AtomicBool::new(false);
 /// The host port has a configured device: the device side may start.
 static READY: AtomicBool = AtomicBool::new(false);
+/// The detaches on the host port since the boot (core 1 counts them).
+static DETACHES: AtomicU32 = AtomicU32::new(0);
+/// Wakes core 0's USB task: a detach on the host port.
+static GONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The Switch's OUT reports for the device (core 0 puts, core 1 takes).
 static TO_DEVICE: Mutex<CriticalSectionRawMutex, RefCell<Queue>> = Mutex::new(RefCell::new(Queue::new()));
@@ -74,6 +89,73 @@ pub async fn wait_ready() {
         embassy_time::Timer::after_millis(5).await;
     }
     defmt::info!("proxy: the device side starts, host port ready {}", READY.load(Ordering::Relaxed));
+}
+
+/// Core 1: the device on the host port went away. The device side leaves
+/// the bus ([`wait_gone`]); the reports that wait go nowhere.
+#[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task calls it"))]
+pub fn host_detached() {
+    if !on() {
+        return;
+    }
+    READY.store(false, Ordering::Relaxed);
+    TO_DEVICE.lock(|q| q.borrow_mut().clear());
+    TO_CONSOLE.lock(|q| q.borrow_mut().clear());
+    // One writer (core 1's host task): a load and a store (the RP2040
+    // has no atomic add).
+    DETACHES.store(DETACHES.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
+    GONE.signal(());
+}
+
+/// The detaches on the host port so far: core 0's USB task notes the
+/// count when the device side comes on the bus.
+pub fn detaches() -> u32 {
+    DETACHES.load(Ordering::Relaxed)
+}
+
+/// Core 0's USB task: returns when the host port had a detach since the
+/// count `since` ([`detaches`]). Never when the proxy does not run.
+pub async fn wait_gone(since: u32) {
+    if !on() {
+        core::future::pending::<()>().await;
+    }
+    while detaches() == since {
+        GONE.wait().await;
+    }
+}
+
+/// Core 0's USB task, after [`wait_gone`]: the device side leaves the bus
+/// (the pull-up off), and comes back when the host port has a configured
+/// device again ([`queue::may_return`]). The caller called
+/// `UsbDevice::disable` first: embassy-usb's state starts again, and the
+/// Switch resets the bus after the attach. The capture logs `detach` and
+/// `attach` (the driver wrapper logs the `disable`). Returns the count of
+/// detaches ([`detaches`]) that the side came back with: a detach after
+/// it makes [`wait_gone`] return at once.
+pub async fn leave_bus() -> u32 {
+    pull_up(false);
+    let off = embassy_time::Instant::now();
+    defmt::info!("proxy: the device side leaves the bus");
+    let seen = loop {
+        // The count first: `host_detached` clears READY before it counts.
+        let seen = detaches();
+        if queue::may_return(READY.load(Ordering::Relaxed), off.elapsed().as_millis()) {
+            break seen;
+        }
+        embassy_time::Timer::after_millis(5).await;
+    };
+    pull_up(true);
+    crate::capture::event(pad_proto::capture::Event::Attach);
+    defmt::info!("proxy: the device side is on the bus again after {} ms", off.elapsed().as_millis());
+    seen
+}
+
+/// The device side's pull-up on D+ (SIE_CTRL.PULLUP_EN, RP2040 and RP2350
+/// datasheets, the USB registers): off, the host sees a detach. A
+/// read-modify-write with the interrupts off: the USB driver's interrupt
+/// (core 0) does not write the register between the read and the write.
+fn pull_up(on: bool) {
+    cortex_m::interrupt::free(|_| embassy_rp::pac::USB.sie_ctrl().modify(|w| w.set_pullup_en(on)));
 }
 
 // --- core 0 ---------------------------------------------------------------------

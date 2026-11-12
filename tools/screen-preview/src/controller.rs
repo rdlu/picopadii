@@ -89,6 +89,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
                 live,
                 shape,
                 unsaved: false,
+                note: None,
             };
             let m = render(|f| assert!(s.draw_relay(f, &view).unwrap(), "{id}: the relay screen fits"));
             relay.push((label, save_pair(out, &format!("{id}-{name}"), &m)?));
@@ -157,6 +158,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
                     live: Some(LIVE),
                     shape: PadShape::Symmetric,
                     unsaved: false,
+                    note: None,
                 };
                 s.draw_relay(f, &view).unwrap();
                 pad_screen::draw_banner_marked(f, &theme, "Relay", "on", Some(&PAD_LINK_BAR)).unwrap();

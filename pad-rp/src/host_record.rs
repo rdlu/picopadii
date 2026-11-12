@@ -278,6 +278,11 @@ pub const MAX_TRIES: u8 = 6;
 pub const FIRST_BACK_OFF_MS: u64 = 250;
 /// The longest wait before a retry (2026-11-09).
 pub const MAX_BACK_OFF_MS: u64 = 2000;
+/// The wait before each retry of a device that does not answer, after
+/// [`MAX_TRIES`] (2026-11-12): a Pro Controller that sleeps on USB
+/// answers only after a button press, so the tries go on at this pace
+/// while it is attached.
+pub const ASLEEP_RETRY_MS: u64 = 2000;
 
 /// What the host task does after a failed enumeration try.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -292,6 +297,9 @@ pub enum Next {
 /// 2026-11-07): at most [`MAX_TRIES`] tries, each retry after a back-off
 /// that doubles from [`FIRST_BACK_OFF_MS`] up to [`MAX_BACK_OFF_MS`] (250,
 /// 500, 1000, 2000, 2000 ms) and a bus reset. A failure that a retry cannot fix gives up at once.
+/// A timeout does not give up (2026-11-12, the sleeping Pro Controller):
+/// after [`MAX_TRIES`], a timeout gets a retry each [`ASLEEP_RETRY_MS`]
+/// while the device stays attached.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Tries {
     failed: u8,
@@ -315,8 +323,20 @@ impl Tries {
             // pad's limits: the same again.
             HostFailure::Disconnected | HostFailure::TooLarge | HostFailure::NoPipe => false,
         };
-        if !retry || self.failed >= MAX_TRIES {
+        if !retry {
             return Next::GiveUp;
+        }
+        if self.failed >= MAX_TRIES {
+            return match failure {
+                HostFailure::Timeout => Next::Retry { after_ms: ASLEEP_RETRY_MS },
+                HostFailure::Stall
+                | HostFailure::BadPacket
+                | HostFailure::BadDescriptor
+                | HostFailure::Other
+                | HostFailure::Disconnected
+                | HostFailure::TooLarge
+                | HostFailure::NoPipe => Next::GiveUp,
+            };
         }
         let after_ms = FIRST_BACK_OFF_MS.saturating_mul(1 << (self.failed - 1).min(8)).min(MAX_BACK_OFF_MS);
         Next::Retry { after_ms }

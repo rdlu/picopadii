@@ -52,6 +52,25 @@
 //! [`MAX_ATTEMPTS`] times for one attach. A new attach makes a new
 //! [`Host`].
 //!
+//! # A device that does not answer yet ([`Phase::Waiting`], 2026-11-12)
+//!
+//! The 8BitDo USB Adapter 2 with no linked controller answers the
+//! enumeration and sends `81 01`, but takes no OUT report (each try gets
+//! a NAK) until a controller links; then it detaches and attaches again.
+//! A Switch 1 does not reset it: it sends each first command once and
+//! waits (the stage 2 capture, T8: 19 s with no new report from the
+//! Switch). So in the first commands (up to `80 02`, [`FIRST_COMMANDS`])
+//! the host does not stop:
+//!
+//! - an OUT report that the device did not take ([`Host::sent`] with
+//!   `false`), or a needed step with no reply after its tries, puts the
+//!   host in [`Phase::Waiting`] at that step;
+//! - each [`WAIT_RETRY_MS`] the step goes again, one try; any report of
+//!   the device makes the next try go at once, and the step's reply ends
+//!   the wait;
+//! - there is no attempt limit: the wait ends with the device's answer or
+//!   with its detach (a new attach makes a new [`Host`]).
+//!
 //! # The stream
 //!
 //! Each full report is decoded ([`super::decode::full`]); the sticks get
@@ -75,6 +94,10 @@ pub const STREAM_MS: u32 = 1000;
 pub const MAX_ATTEMPTS: u8 = 3;
 /// The wait before a stopped handshake starts again.
 pub const BACK_OFF_MS: u32 = 1000;
+/// In [`Phase::Waiting`]: the time from a try of the step to the next
+/// (2026-11-12). A Switch 1 sends each first command once and waits; one
+/// try a second keeps the cost on the bus low.
+pub const WAIT_RETRY_MS: u32 = 1000;
 /// While streaming, a rumble report goes after this many ms (the capture:
 /// the Switch sends one each 64 ms).
 pub const RUMBLE_PERIOD_MS: u32 = 64;
@@ -283,6 +306,20 @@ pub const STEPS: [Step; 31] = [
     Step { action: Action::WaitStream, expect: Expect::Full, tries: 1, timeout_ms: STREAM_MS, needed: true, gap_ms: 0 },
 ];
 
+/// The index in [`STEPS`] of `80 02`, the last of the first commands:
+/// up to it, a device that does not answer makes the host wait
+/// ([`Phase::Waiting`]), not stop.
+pub const FIRST_COMMANDS: usize = {
+    let mut i = 0;
+    while i < STEPS.len() {
+        if let Action::Usb(usb_cmd::HANDSHAKE) = STEPS[i].action {
+            break;
+        }
+        i += 1;
+    }
+    i
+};
+
 impl Step {
     /// The step as two bytes, for the record: `03 nn` the read of string
     /// `nn`, `00 00` the empty report, `80 cc` a USB command, `01 ii` a
@@ -316,6 +353,11 @@ pub enum Phase {
     Streaming,
     /// The handshake stopped; it may start again after the back-off.
     Stopped(Stop),
+    /// A first command that the device did not take, or did not answer:
+    /// the host waits for the device and sends the step again each
+    /// [`WAIT_RETRY_MS`] (2026-11-12, module comment). [`Host::step`] has
+    /// the step.
+    Waiting,
 }
 
 /// Why a handshake stopped.
@@ -422,6 +464,9 @@ pub struct Host {
     /// The first send of the last step that went (the start of the
     /// handshake before the first): the gaps count from it.
     last_send: u32,
+    /// The index in [`STEPS`] of the last report that went (for
+    /// [`Host::sent`]).
+    last_out: usize,
     /// The 4-bit counter of reports `0x01` and `0x10`.
     counter: u8,
     /// When the handshake stopped (for the back-off).
@@ -455,6 +500,7 @@ impl Host {
             deadline: now,
             sent: 0,
             last_send: now,
+            last_out: 0,
             counter: 0,
             stopped_at: now,
             learned: Learned::default(),
@@ -517,9 +563,12 @@ impl Host {
     pub fn step(&self) -> Option<&'static Step> {
         match self.phase {
             Phase::Streaming => None,
-            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream | Phase::Stopped(_) => {
-                STEPS.get(self.at)
-            }
+            Phase::Strings
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::WaitStream
+            | Phase::Stopped(_)
+            | Phase::Waiting => STEPS.get(self.at),
         }
     }
 
@@ -586,6 +635,17 @@ impl Host {
         self.rumble_now = false;
     }
 
+    /// The device did not take or did not answer the step at `at`: the
+    /// host waits ([`Phase::Waiting`]); the next try goes after
+    /// [`WAIT_RETRY_MS`].
+    fn wait_at(&mut self, at: usize, now: u32) {
+        self.at = at;
+        self.phase = Phase::Waiting;
+        self.waiting = false;
+        self.sent = 0;
+        self.deadline = now.wrapping_add(WAIT_RETRY_MS);
+    }
+
     fn stop(&mut self, why: Stop, now: u32) {
         self.phase = Phase::Stopped(why);
         self.waiting = false;
@@ -636,13 +696,24 @@ impl Host {
                 self.restart(now);
             }
             Phase::Streaming => return self.next_rumble(now),
+            Phase::Waiting => {
+                if !reached(now, self.deadline) {
+                    return None;
+                }
+                // One try of the step, with no gap.
+                let s = STEPS.get(self.at)?;
+                self.phase = phase_of(s);
+                self.sent = s.tries.saturating_sub(1);
+                self.last_send = now.wrapping_sub(s.gap_ms);
+                self.counts.resends = self.counts.resends.saturating_add(1);
+            }
             Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
         }
         // The steps whose try ended with no reply go on at once.
         for _ in 0..=STEPS.len() {
             match self.phase {
                 Phase::Streaming => return self.next_rumble(now),
-                Phase::Stopped(_) => return None,
+                Phase::Stopped(_) | Phase::Waiting => return None,
                 Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => {}
             }
             let s = *STEPS.get(self.at)?;
@@ -652,6 +723,11 @@ impl Host {
                 }
                 self.waiting = false;
                 if self.sent >= s.tries {
+                    // A first command with no reply: wait for the device.
+                    if s.needed && self.at <= FIRST_COMMANDS {
+                        self.wait_at(self.at, now);
+                        return None;
+                    }
                     if s.needed {
                         let why = if s.expect == Expect::Full { Stop::NoStream } else { Stop::NoReply };
                         self.stop(why, now);
@@ -671,6 +747,7 @@ impl Host {
             self.sent = self.sent.saturating_add(1);
             self.waiting = true;
             self.deadline = now.wrapping_add(s.timeout_ms);
+            self.last_out = self.at;
             let out = self.out(&s);
             if s.expect == Expect::Nothing {
                 self.advance(now);
@@ -756,12 +833,21 @@ impl Host {
     }
 
     /// The OUT report of [`Out::Report`] went (`true`) or the device did
-    /// not take it. A report that did not go waits for its timeout, then
-    /// goes again as any try (a report with no reply due does not go
-    /// again).
-    pub fn sent(&mut self, ok: bool) {
-        if !ok {
-            self.counts.send_failures = self.counts.send_failures.saturating_add(1);
+    /// not take it, at `now`. A first command that did not go makes the
+    /// host wait for the device ([`Phase::Waiting`]). A later report that
+    /// did not go waits for its timeout, then goes again as any try (a
+    /// report with no reply due does not go again).
+    pub fn sent(&mut self, ok: bool, now: u32) {
+        if ok {
+            return;
+        }
+        self.counts.send_failures = self.counts.send_failures.saturating_add(1);
+        let handshake = match self.phase {
+            Phase::Strings | Phase::Usb | Phase::Subcommands | Phase::WaitStream => true,
+            Phase::Streaming | Phase::Stopped(_) | Phase::Waiting => false,
+        };
+        if handshake && self.last_out <= FIRST_COMMANDS {
+            self.wait_at(self.last_out, now);
         }
     }
 
@@ -777,6 +863,7 @@ impl Host {
             return;
         }
         let Some(s) = STEPS.get(self.at) else { return };
+        let waits = self.phase == Phase::Waiting;
         // A status reply at any time in the handshake gives the MAC (a
         // genuine Pro Controller sends one at the attach).
         if let Some(mac) = decode::status_mac(report) {
@@ -791,9 +878,15 @@ impl Host {
                 .is_some_and(|d| d.addr == addr),
             Expect::String | Expect::Nothing | Expect::Full => false,
         };
+        // The device that the host waits for sends a report: its step's
+        // reply ends the wait, any other report makes the next try go now.
+        if waits && !done {
+            self.deadline = now;
+            return;
+        }
         // A reply that came before its request went does not count: only
         // a step that waits ends.
-        if !done || !self.waiting {
+        if !done || !(self.waiting || waits) {
             return;
         }
         if let Some(r) = decode::subcmd_reply(report) {
@@ -848,7 +941,14 @@ impl Host {
             // A stopped handshake whose device streams after all (a lost
             // reply): it streams.
             Phase::Stopped(Stop::NoReply | Stop::NoStream) => self.stream(now),
-            Phase::Stopped(Stop::Detached) | Phase::Streaming | Phase::Strings | Phase::Usb | Phase::Subcommands => {}
+            // The host waits in the first commands: the stream needs the
+            // rest of the handshake (`03 30` and later).
+            Phase::Stopped(Stop::Detached)
+            | Phase::Streaming
+            | Phase::Strings
+            | Phase::Usb
+            | Phase::Subcommands
+            | Phase::Waiting => {}
         }
     }
 }

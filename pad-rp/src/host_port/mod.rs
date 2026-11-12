@@ -576,11 +576,7 @@ async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
         let speed = match ctrl.wait_for_device_event().await {
             DeviceEvent::Connected(speed) => speed,
             DeviceEvent::Disconnected => {
-                capture::host_event(LogEvent::Detach);
-                record(|r| r.detach(now_ms()));
-                trace(|t| t.detach(now_ms()));
-                switch(SwitchHost::detach);
-                relay_reset();
+                detached();
                 continue;
             }
             // Overcurrent: the S16's port has no sense line.
@@ -635,12 +631,20 @@ async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<Carry>) {
                 to_device, lost_out, to_console, lost_in
             );
         }
-        capture::host_event(LogEvent::Detach);
-        record(|r| r.detach(now_ms()));
-        trace(|t| t.detach(now_ms()));
-        switch(SwitchHost::detach);
-        relay_reset();
+        detached();
     }
+}
+
+/// The device went away: the log, the record, the trace, the Switch host
+/// and the relay. In a proxy boot the device side leaves the bus too
+/// (2026-11-12, `proxy::host_detached`).
+fn detached() {
+    capture::host_event(LogEvent::Detach);
+    record(|r| r.detach(now_ms()));
+    trace(|t| t.detach(now_ms()));
+    switch(SwitchHost::detach);
+    relay_reset();
+    crate::proxy::host_detached();
 }
 
 /// The host port's view for the screen, into the snapshot when it changed.
@@ -705,6 +709,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
                 let result = read_old_address(handle, speed).await.map_err(|f| (f, take_fault()));
                 trace(|t| t.old_address(now_ms(), result));
             }
+            switch(|s| s.set_asleep(f == HostFailure::Timeout));
             if retry(ctrl, &mut tries, f).await {
                 continue;
             }
@@ -723,6 +728,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
                     // The device is configured (`enumerate` sent
                     // SET_CONFIGURATION): read its reports until it goes.
                     Ok(()) => {
+                        switch(|sw| sw.set_asleep(false));
                         // The capture proxy runs no handshake of its own.
                         if crate::proxy::on() {
                             proxy::enumerated();
@@ -751,6 +757,7 @@ async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, c
         let now = now_ms();
         trace(|t| t.failed(false, now, now.wrapping_sub(start), failure, fault));
         warn!("host port: the enumeration failed: {}", failure.name());
+        switch(|s| s.set_asleep(failure == HostFailure::Timeout));
         if !retry(ctrl, &mut tries, failure).await {
             return;
         }
@@ -1355,7 +1362,7 @@ async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut ep0: Option
                     Some((p, o)) => send_bytes(p, o, &r).await.0 == HostSendResult::Sent,
                     None => false,
                 };
-                switch(|s| s.sent(ok));
+                switch(|s| s.sent(ok, now_ms()));
             }
         }
     }

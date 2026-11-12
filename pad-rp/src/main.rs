@@ -355,13 +355,23 @@ fn read_pins() -> PinSample {
 /// Runs the USB device, as embassy-usb's `run`, and sends the resume
 /// signal while the bus is suspended when the input task asks
 /// (`wake.rs`, design §5). A resume from the host ends the wait too.
+/// In a capture proxy boot, a detach on the host port takes the device
+/// side off the bus until the host port has a device again (2026-11-12,
+/// `proxy::leave_bus`).
 #[embassy_executor::task]
 async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
     use embassy_futures::select::{Either, select};
     // The capture proxy: the device side waits for the host port's device.
     proxy::wait_ready().await;
+    let mut on_bus = proxy::detaches();
     loop {
-        usb.run_until_suspend().await;
+        if let Either::Second(()) = select(usb.run_until_suspend(), proxy::wait_gone(on_bus)).await {
+            // embassy-usb: after a dropped run, `disable` before any other
+            // call.
+            usb.disable().await;
+            on_bus = proxy::leave_bus().await;
+            continue;
+        }
         let suspended_at = embassy_time::Instant::now();
         // A press from before this suspend asks for nothing.
         usb::WAKE.reset();

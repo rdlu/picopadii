@@ -613,7 +613,7 @@ impl Main {
             None if game_drawn => {}
             None if relay => {
                 OLED.at(oled::BODY, 1);
-                controller::draw_relay(&self.screen, fb, &s.host, unsaved);
+                controller::draw_relay(&self.screen, fb, &s.host, unsaved, capture_line.as_deref());
             }
             None => {
                 // In two parts, with the other tasks between them.

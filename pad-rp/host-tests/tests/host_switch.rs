@@ -183,6 +183,52 @@ fn only_the_streams_full_reports_go_to_the_relay() {
     assert_eq!(SwitchHost::new().view(0).state, HostState::None);
 }
 
+/// A device that takes no OUT report of the first commands (the Adapter 2
+/// with no linked controller, finding T8, 2026-11-12): the host waits,
+/// the screen shows `Waiting` and the channel `waiting` at `00 00`, with
+/// one attempt; the step goes again each second. A detach ends it.
+#[test]
+fn a_device_that_takes_no_command_waits() {
+    let mut s = SwitchHost::new();
+    s.enumerated(0x057E, 0x2009, 0);
+    let mut refused = 0;
+    for now in (0..10_000).step_by(8) {
+        while let Some(out) = s.next(now) {
+            match out {
+                Out::ReadString(n) => s.string_read(n, Some(&[0x02, 0x03]), now),
+                Out::Report(_) => {
+                    refused += 1;
+                    s.sent(false, now);
+                }
+            }
+        }
+    }
+    assert_eq!(s.view(10_000).state, HostState::Waiting);
+    let r = s.reply(10_000);
+    assert_eq!((r.state, r.stop, r.step, r.attempts), (Some(SwitchState::Waiting), None, Some(0x0000), 1));
+    assert!((8..=9).contains(&refused), "one try a second after the pause: {refused}");
+    assert_eq!(r.send_failures, refused);
+    s.detach();
+    assert_eq!(s.view(10_000).state, HostState::None);
+}
+
+/// A device whose enumeration times out (a sleeping Pro Controller,
+/// 2026-11-12): the screen shows `Asleep` until it enumerates or goes.
+#[test]
+fn a_sleeping_device() {
+    let mut s = SwitchHost::new();
+    s.set_asleep(true);
+    assert_eq!(s.view(0).state, HostState::Asleep);
+    s.enumerated(0x057E, 0x2009, 10);
+    assert_eq!(s.view(10).state, HostState::Linking);
+    s.set_asleep(true);
+    s.detach();
+    assert_eq!(s.view(20).state, HostState::None);
+    s.set_asleep(true);
+    s.set_asleep(false);
+    assert_eq!(s.view(30).state, HostState::None, "another failure: not asleep");
+}
+
 /// The host's rumble through the relay: a change counts; the channel's
 /// rumble wins while it is not neutral.
 #[test]
@@ -234,7 +280,7 @@ fn the_calibration_goes_before_the_end() {
             match out {
                 Out::ReadString(n) => s.string_read(n, Some(&[0x02, 0x03]), now),
                 Out::Report(r) => {
-                    s.sent(true);
+                    s.sent(true, now);
                     let reply = match (r[0], r[1]) {
                         (0x80, 0x01) => Some(STATUS.to_vec()),
                         (0x80, 0x02) => Some(vec![0x81, 0x02]),

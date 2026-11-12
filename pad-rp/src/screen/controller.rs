@@ -52,8 +52,17 @@ impl Shown {
     }
 }
 
-/// The relay screen of `host` on `screen`'s layout.
-pub(super) fn draw_relay(screen: &MainScreen, fb: &mut FrameBuffer, host: &HostView, unsaved: bool) {
+/// The relay screen of `host` on `screen`'s layout. `capture`: the
+/// capture's mark while a capture runs (2026-11-12, finding T8 of the
+/// stage 2 round); it shows in the product's place, before the state of
+/// a device that does not answer yet.
+pub(super) fn draw_relay(
+    screen: &MainScreen,
+    fb: &mut FrameBuffer,
+    host: &HostView,
+    unsaved: bool,
+    capture: Option<&str>,
+) {
     let rate = host_view::report_rate_text(host.rate);
     let view = RelayView {
         product: host.product(),
@@ -62,6 +71,7 @@ pub(super) fn draw_relay(screen: &MainScreen, fb: &mut FrameBuffer, host: &HostV
         live: host.live,
         shape: SHAPE,
         unsaved,
+        note: capture.or(host_view::relay_note(host.state)),
     };
     // pad-screen's tests check that it fits in every theme.
     let _ = screen.draw_relay(fb, &view);

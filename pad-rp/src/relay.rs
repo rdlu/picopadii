@@ -62,6 +62,14 @@ pub enum HostState {
     Streaming,
     /// The handshake stopped (no reply, no stream).
     Stopped,
+    /// The device enumerated, but it takes no first command or does not
+    /// answer one (2026-11-12): the host waits for it (the 8BitDo USB
+    /// Adapter 2 with no linked controller).
+    Waiting,
+    /// A device is on the port, but it does not answer its enumeration
+    /// (2026-11-12): a genuine Pro Controller that sleeps until a button
+    /// press. The host tries again at a slow pace.
+    Asleep,
 }
 
 // --- the seqlock -------------------------------------------------------------

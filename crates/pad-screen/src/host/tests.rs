@@ -155,7 +155,7 @@ fn the_relay_screen_fits_in_every_theme() {
             ("", None, None, "0/s", PadShape::Offset),
             ("8BitDo Ultimate 2 Wireless Controller", Some(0), Some(Live::default()), "999/s", PadShape::Symmetric),
         ] {
-            let v = RelayView { product, battery, rate, live, shape, unsaved: true };
+            let v = RelayView { product, battery, rate, live, shape, unsaved: true, note: None };
             let mut fb = FrameBuffer::new();
             assert!(s.draw_relay(&mut fb, &v).unwrap(), "{who:?} {product}");
             let layout = s.relay_live_layout(shape);
@@ -197,6 +197,7 @@ fn the_status_column_follows_the_link() {
             live: None,
             shape: PadShape::Symmetric,
             unsaved: false,
+            note: None,
         };
         let live = RelayView { rate: "83/s", live: Some(Live::default()), battery: Some(4), ..wait };
         let (mut a, mut b) = (FrameBuffer::new(), FrameBuffer::new());
@@ -207,6 +208,51 @@ fn the_status_column_follows_the_link() {
         assert!(column(&a) > 0 && column(&b) > 0, "{}", s.theme.id);
         let differs = (s.layout.bar_h + 1..HEIGHT).any(|y| (rule + 1..WIDTH).any(|x| a.get(x, y) != b.get(x, y)));
         assert!(differs, "{}: the column does not change", s.theme.id);
+    }
+}
+
+/// The note in the product's place (2026-11-12, finding T8 of the stage 2
+/// round: the relay screen hid the capture's mark): each note shows whole
+/// in every theme, bar and sidebar style, in one font for every note, on
+/// the product's line; the product does not show with it.
+#[test]
+fn the_relay_screens_note_fits_in_every_theme() {
+    let notes = ["REC 1", "REC 4075", "REC full 8191", "REC save 8191", "REC fail", "REC next"];
+    for s in screens() {
+        let who = (s.theme.id, s.model.id, s.theme.inverted_bar, s.theme.sidebar);
+        let f = s.relay_note_font();
+        let width = s.relay_rule_x() - 2;
+        for n in NOTE_SAMPLES {
+            assert!(f.width(n) <= width, "{who:?}: {n}");
+        }
+        // The note's font is not taller than the product's: the line keeps
+        // its place under the live view.
+        assert!(f.ascent <= s.theme.small.ascent, "{who:?}");
+        let product_top = s.relay_product_baseline() - i32::from(s.theme.small.ascent);
+        let line = |fb: &FrameBuffer| {
+            lit(fb).into_iter().filter(|&(x, y)| y >= product_top && x < s.relay_rule_x()).collect::<Vec<_>>()
+        };
+        let plain = RelayView {
+            product: "Pro Controller",
+            battery: Some(4),
+            rate: "83/s",
+            live: None,
+            shape: PadShape::Symmetric,
+            unsaved: false,
+            note: None,
+        };
+        let mut a = FrameBuffer::new();
+        assert!(s.draw_relay(&mut a, &plain).unwrap(), "{who:?}");
+        for n in notes.iter().chain(NOTE_SAMPLES.iter()) {
+            let mut b = FrameBuffer::new();
+            assert!(s.draw_relay(&mut b, &RelayView { note: Some(n), ..plain }).unwrap(), "{who:?} {n}");
+            assert_ne!(line(&a), line(&b), "{who:?}: {n} in the product's place");
+            // The note whole: the last pixel of its text is where the font
+            // ends it.
+            let right = line(&b).iter().map(|&(x, _)| x).max().unwrap();
+            assert!(right < 1 + f.width(n), "{who:?}: {n}");
+            assert!(right >= f.width(n) - 4, "{who:?}: {n} is cut");
+        }
     }
 }
 
@@ -336,17 +382,20 @@ fn the_controller_pages_fit_in_every_theme() {
             assert!(draw_test_page(&mut fb, &theme, title, shape, Some(&live), &footer).unwrap(), "{who:?}");
             assert!(live_layout(test_area(&theme, &footer), shape).d >= 15, "{who:?}");
         }
-        for product in ["Pro Controller", "8BitDo Ultimate 2 Wireless Controller"] {
+        let states = ["Not a controller", WAIT_FOR_LINK, PRESS_A_BUTTON];
+        for (product, state) in
+            ["Pro Controller", "8BitDo Ultimate 2 Wireless Controller"].into_iter().flat_map(|p| states.map(|s| (p, s)))
+        {
             let rows = [
                 InfoRow { label: PRODUCT, value: product },
-                InfoRow { label: STATE, value: "Not a controller" },
+                InfoRow { label: STATE, value: state },
                 InfoRow { label: BATTERY, value: "Charging" },
                 InfoRow { label: FIRMWARE, value: "3.72" },
                 InfoRow { label: RATE_LABEL, value: "125/s" },
             ];
             let title = Title::new(Some(&PAD_LINK_BAR), DEVICE, false);
             let mut fb = FrameBuffer::new();
-            assert!(draw_info_page(&mut fb, &theme, title, &rows, &[]).unwrap(), "{who:?} {product}");
+            assert!(draw_info_page(&mut fb, &theme, title, &rows, &[]).unwrap(), "{who:?} {product} {state}");
         }
     }
 }
@@ -388,18 +437,23 @@ fn the_controller_lists_fit_in_every_theme() {
     use crate::icons::{DPAD, INFO, PAD_LINK};
     use crate::menu::controller::{MODE, MODE_VALUES};
     use crate::menu::{Item, Row, draw_list_page, draw_titled_menu_list};
-    let items = [
-        Item { icon: &PAD_LINK, label: MODE, value: "Relay" },
-        Item { icon: &INFO, label: DEVICE, value: "Not a controller" },
-        Item { icon: &DPAD, label: TEST, value: "" },
-    ];
+    let items = |state| {
+        [
+            Item { icon: &PAD_LINK, label: MODE, value: "Relay" },
+            Item { icon: &INFO, label: DEVICE, value: state },
+            Item { icon: &DPAD, label: TEST, value: "" },
+        ]
+    };
     let note = [Part::Text("Relay on or off restarts")];
     for theme in theme_variants() {
         let who = (theme.id, theme.inverted_bar, theme.sidebar);
         for at in 0..3 {
-            let mut fb = FrameBuffer::new();
-            let title = Title::new(Some(&PAD_LINK_BAR), "Controller", true);
-            assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, at, 0).unwrap(), "{who:?}");
+            for state in ["Not a controller", WAIT_FOR_LINK, PRESS_A_BUTTON] {
+                let mut fb = FrameBuffer::new();
+                let title = Title::new(Some(&PAD_LINK_BAR), "Controller", true);
+                let items = items(state);
+                assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, at, 0).unwrap(), "{who:?} {state}");
+            }
             let rows = MODE_VALUES.map(|v| Row {
                 text: v,
                 font: None,

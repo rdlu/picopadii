@@ -236,28 +236,34 @@ fn no_input_endpoint() {
 
 /// The retries of one attach: six tries at most (2026-11-09), the
 /// back-off doubles from 250 ms up to 2 s; a failure that a retry cannot
-/// fix gives up at once.
+/// fix gives up at once. A timeout after the six tries (a sleeping Pro
+/// Controller, 2026-11-12) gets a retry each 2 s, with no end.
 #[test]
 fn the_retries() {
-    use pad_rp_host_tests::host_record::{MAX_TRIES, Next, Tries};
+    use pad_rp_host_tests::host_record::{ASLEEP_RETRY_MS, MAX_TRIES, Next, Tries};
     assert_eq!(MAX_TRIES, 6);
+    assert_eq!(ASLEEP_RETRY_MS, 2000);
     let mut t = Tries::new();
     assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 250 });
     assert_eq!(t.failed(HostFailure::Stall), Next::Retry { after_ms: 500 });
     assert_eq!(t.failed(HostFailure::BadPacket), Next::Retry { after_ms: 1000 });
     assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 2000 });
     assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: 2000 });
-    assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp);
-    assert_eq!(t.failed(HostFailure::Timeout), Next::GiveUp, "still given up");
+    let mut late = t;
+    assert_eq!(t.failed(HostFailure::Stall), Next::GiveUp, "the sixth stall");
+    assert_eq!(t.failed(HostFailure::Timeout), Next::Retry { after_ms: ASLEEP_RETRY_MS }, "a timeout goes on");
+    for _ in 0..300 {
+        assert_eq!(late.failed(HostFailure::Timeout), Next::Retry { after_ms: ASLEEP_RETRY_MS });
+    }
     for f in HostFailure::ALL {
         let retry = !matches!(f, HostFailure::Disconnected | HostFailure::TooLarge | HostFailure::NoPipe);
         let want = if retry { Next::Retry { after_ms: 250 } } else { Next::GiveUp };
         assert_eq!(Tries::new().failed(f), want, "{f:?}");
     }
-    // The worst case of an attach: five back-offs, 5.75 s.
+    // The worst case of an attach that gives up: five back-offs, 5.75 s.
     let mut t = Tries::new();
     let mut waits = 0;
-    while let Next::Retry { after_ms } = t.failed(HostFailure::Timeout) {
+    while let Next::Retry { after_ms } = t.failed(HostFailure::Stall) {
         waits += after_ms;
     }
     assert_eq!(waits, 5750);
