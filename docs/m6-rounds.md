@@ -2059,6 +2059,16 @@ session. **The logs are private** (as in the stage 2 round).
 | R8 | The same as R7, sync a second time. | The adapter detaches and attaches again; it streams again. |
 | R9 | If the round ends there: `mise run pad:set added=off` (the owner's OK). `mise run pad:crash`. Flash the default UF2. `mise run pad:get`. | No crash record. The settings are the same as at R1. |
 
+### Results so far (2026-11-12, host-port build `dc0b87f`)
+
+| Step | Result |
+|---|---|
+| R1 | Pass. The settings are the same after the flash; `added` is `relay`. |
+| R2 to R5 | To do: they need the powered hub (the dock port turns the S16 off with the genuine Pro on its host port). |
+| R6 | Pass. The genuine Pro was awake: enumerated 0.2 s after the plug-in, 63 reports a second. The slow retry also ran: after the flash a device on the host port did not answer; the S16 tried each 2 to 3 s for about 40 minutes (927 tries, no stop) and connected at once when it answered. |
+| R7 | Pass. The Adapter 2 with no link: "Wait for link", no new enumeration failure. After the sync: a detach, an attach 2 s later, the handshake at the first attempt with no resend, 135 reports a second, no gap over 50 ms. 86 IN packets with a bad CRC since the boot (the noisy link, not explained). |
+| R8 | Pass. The second sync: a detach and an attach, the handshake at the first attempt, 139 reports a second. The owner felt the two pulses of the connection (the rumble twice). |
+
 ### When it fails: what to read
 
 - **No `event detach` after the `h-event detach` (R5):** the build is
