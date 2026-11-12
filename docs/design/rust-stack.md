@@ -1433,7 +1433,8 @@ console or the PC reads at most one report each 8 ms).
   S16's Switch Pro IN endpoint (decision 4 of the M4 plan names it as
   the alternative). The Switch then reads each 1 ms, and to host drops
   to about 0.5 ms in the mean. Not done: the capture's 8 ms is what the
-  Switch knows, and the round decides.
+  Switch knows, and the round decides. What it would change and the
+  console test: [§10.3.5](#1035-the-xip-cache-and-the-code-in-ram-2026-11-12).
 
 **Sizes** (release, text, against `main` `c7d95fc`): the RP2040 default
 build 479,176 bytes (+992) and 118,268 bytes of RAM (+96); the RP2350
@@ -1689,6 +1690,186 @@ carry.
   must take the detach and the new device). The 1 ms input path stops
   for the change (about 100 ms), as it does for a restart now.
 
+#### 10.3.5 The XIP cache and the code in RAM (2026-11-12)
+
+The host-port gates round (2026-11-12) failed gates 1 and 2. Core 0's
+loop got slower with each load on core 1, in passes of the input loop
+in 60 s (inject builds, plain XInput): the default build 396k (151 µs a
+loop), the host-port build with `added` off 892k (67 µs), with merge and
+an empty port 469k, with a USB keyboard 169k, with a Pro 3 receiver
+streaming 200k. The lights' frame time went from 890 µs to 1400 µs with
+an empty port and 1800 µs with a Pro 3 streaming, and the relay's copy
+took about 2 ms from the host port to the IN endpoint
+([M6 rounds](../m6-rounds.md#the-host-port-gates-round-to-do)).
+
+**The cause: the flash reads, one bit at a time** (from the build, the
+linker map and the chip's data; the next round confirms it).
+
+- **The read is slow.** The RP2040 build uses embassy-rp's
+  `boot2-generic-03h` (`pad-rp/Cargo.toml`): the XIP interface reads
+  with command 03h on one data line, at `clk_sys` ÷ 2. A miss of the
+  XIP cache fills one 8-byte line: 8 bits of command, 24 of address and
+  64 of data, at least 96 SPI clocks. That is about 1.5 µs at 66 MHz, or
+  some 190 cycles of the core, for 4 Thumb instructions. A hit takes one
+  cycle.
+- **The cache is shared and small.** The RP2040 has one XIP cache of
+  16 KB (2 ways, 8-byte lines) for both cores (RP2040 datasheet §2.6.3).
+- **Core 0's hot code** (the release host-port inject build, `main`
+  `1e37626`, read with `arm-none-eabi-objdump`): the input task's poll
+  is 12,376 bytes, and with what it calls (the report encode, the
+  pipeline, the EP write, the timer queue, the critical section,
+  `memcpy`, the u64 division of `elapsed().as_secs()` at each pass) about
+  20 KB. **Core 1's** code that runs in each second is many times larger
+  than 16 KB: the lights' task poll (9.5 KB) and the LED composer, the
+  OLED's draw (the screen task's closure 13 KB, the menu 10 KB, the
+  pad-screen functions), the config service (19 KB), the host task.
+  So core 1 evicts core 0's lines, and each pass of core 0 loads them
+  again at 1.5 µs a line. A pass that loads 40 lines costs 60 µs: the
+  pass mean of the round was 33 µs (off) to at least 65 µs (the v2
+  cap), against 6.5 µs in M3 T2.
+- **Why more load on core 1 costs more.** With `added` off, core 1 runs
+  the LEDs at 40 Hz and the OLED at 50 Hz. Merge adds two 1 ms tasks
+  (the line sample and `watch_executor`); a device adds the frame
+  interrupt each 1 ms and the polls. Each run of core 1 evicts lines.
+  Core 0 also takes the time driver's interrupt for core 1's timers
+  (alarm 0 is enabled on core 0's NVIC), so each 1 ms timer of core 1
+  runs `TIMER_IRQ_0` and the timer queue on core 0, from the flash.
+- **The same cause on core 1.** The lights' frame (B3: +57 % with an
+  empty port) has no frame interrupt in it: only the 1 ms tasks between
+  two frames, which evict the composer's lines. The frame interrupt and
+  its `frame_due` are about 580 bytes: up to 72 cold lines, about 100 µs,
+  against its lead of 30 µs (`LEAD_US`).
+- **Not the critical sections.** The host-port driver's transactions
+  take no critical section (`ram::irq_save`, the vendored driver), and
+  core 1's locks hold copies only. But a copy from the flash with a cold
+  cache is slow too: each critical section of core 1 (spinlock 31, both
+  cores) holds core 0 for longer than its few instructions.
+- **Not proven: the default build's 151 µs against 67 µs with off.**
+  Both builds run the same tasks then. The placement differs (the
+  functions' addresses decide which of them share a cache set) and the
+  clock (125 against 132 MHz, 62.5 against 66 MHz on the flash). The
+  code in RAM removes both from core 0's pass.
+
+**The fix: the hot paths run from RAM** (`pad-rp/src/ram_text.rs`;
+`memory-rp2040.x`, `.ram_text`). The linker puts these functions in RAM,
+with their load image in the flash after the binary info header, and
+`main` copies them before the executor starts (an entry of our own in
+place of `embassy_executor::main`):
+
+- core 0: the input task, the report encode, the IN endpoint's write,
+  the pipeline and the self-timing, the Switch Pro identity and the
+  relay's handoff, `USBCTRL_IRQ`;
+- both cores: the executor's poll and run loop, the timer queue and the
+  time driver's interrupt (`TIMER_IRQ_0`), the critical section, the
+  wakers and signals, `memcpy`, `memset`, `memcmp`, the divisions (the
+  RP2040 has no divide instruction; the SIO divider is not used by the
+  compiler's calls), the 64-bit shifts and products;
+- core 1's host port: the frame interrupt (`TIMER_IRQ_1`) and the frame
+  start (`frame_due`, the SOF encode), the host task's poll with the 1 ms
+  `watch_executor` and the line sample, the Switch host's decode of a
+  report.
+
+A section goes to RAM by its name (`.text.` and the symbol, v0
+mangling, with the crate and the path in it). A rename moves a function
+back to the flash with no linker error, so `tools/ram-text.py` (in
+`mise run firmware`, `mise run uf2:*` and `tools/build-uf2.sh`) fails
+when one of the hot functions is not in RAM. It also checks core 0's
+stack, which loses the room: the RAM from the end of `.uninit` to the
+top, against core 0's deepest task chain, an interrupt and the margin.
+`--calls` lists the calls from RAM into the flash. The calls between the
+flash and RAM go through the linker's long-branch thunks (12 bytes, a
+few cycles); `tools/stack-frames.py` follows them.
+
+Also: the input loop's 5 s count compares ticks (`Duration`) in place of
+`elapsed().as_secs()`, a u64 division at each pass.
+
+The RP2350 build has no `.ram_text`: the S16 has an RP2040, and only the
+RP2040 was measured.
+
+**Cost** (release, `arm-none-eabi-size -A`):
+
+| Build | `.ram_text` | Core 0's stack (free after the deepest chain) |
+|---|---|---|
+| default | 21,604 | 59,296 (40,100) |
+| host-port | 32,136 | 40,628 (21,232) |
+| host-port with `inject` | 33,728 | 38,148 (18,752) |
+
+The flash grows by the thunks only (some hundred bytes): the code moves,
+it is not copied twice.
+
+**The other way, not taken: a faster flash read.** A boot2 with a quad
+read (`EBh`, as the W25Q080's) costs about a quarter of the clocks for a
+line. It needs the S16's flash chip to support it, and the chip is not
+known (the decision of 2026-11-12 on gate 6). The code in RAM needs
+nothing from the chip.
+
+**The relay's copy** (finding 4). The host task stamps the arrival, then
+did the record, the capture, the proxy and the Switch host's decode
+before it put the report in `REPORT`. Core 0 could send the copy only
+after all of that, run from the flash. The relay delay's `to endpoint`
+was 1.8 to 2.1 ms in the mean with a narrow spread (max 2.5 ms with the
+Pro 3 receiver), so a fixed time between the stamp and the arm, not a
+wait for the IN buffer. Now the decode and the put come first, and the
+decode, the put, core 0's pick and arm and the timer queue are in RAM.
+Expect `to endpoint` p50 at or under 250 µs (the next pass of core 0).
+
+**Core 1's waits** (finding 3: 57 to 100 ms between two runs of the
+1 ms `watch_executor`; 17 to 18 ms in the step 2 rounds). The round has
+no `places` for them, so the task that held core 1 is not known. Every
+task of core 1 ran slower by the same cause, by as much as the cache
+misses of its code: a step of 17 ms that runs 3 to 6 times slower gives
+the round's figures. The code in RAM gives the cache to core 1's large
+tasks (the LEDs, the OLED, the config service) alone. If the waits stay
+over 20 ms in the rerun, `places` names the task, and that task needs a
+yield.
+
+**A Pro Controller that stays powered through a restart** (finding 6).
+The host port already resets the bus at its start: a device on the line
+at the first sample (a warm attach) gets a resume and then a 60 ms
+reset, unless it is a carried session (`wait_for_device_event` and
+`reset_port` in the vendored driver; `RESET_SE0_US`). So the A9 Pro had
+a reset, enumerated, and still stopped at `03 30`. A bus reset resets
+the USB device, not the controller's own state from its last session
+(the `80 04` of the last handshake, its report mode). The S16 cannot
+cut the port's VBUS: its board file reserves only GPIO 23 and 24 for
+the port, and GP2040-CE's `Haute42COSMOX` config has no 5 V enable pin
+for it (checked 2026-11-12). Not changed: the rounds use the Pro 3
+receiver and the Adapter 2 (owner, 2026-11-12), and the rerun checks
+them across a restart. A replug of the controller is the way out.
+
+**The read interval of the S16's Switch Pro identity** (finding 7; the
+owner decides). The identity declares `bInterval` 8 on its report IN
+endpoint, as the genuine Pro Controller (the capture). The host reads
+at most once each 8 ms, so each relayed copy waits 0 to 8 ms in the IN
+buffer: about 4 ms in the mean (the round: 4 to 5 ms of the 6 to 7 ms
+added).
+
+- **What 1 ms would change.** The console reads each 1 ms, so a copy
+  waits 0 to 1 ms: about 0.5 ms in the mean. The relay would add about
+  1 ms in all (with the RAM fix), in place of about 4 to 5 ms. The pad's
+  own reports in Switch Pro mode would go out each 1 ms too, and the
+  refresh rule (`REFRESH_US`, 6 ms with 8) becomes 0: a report at each
+  poll, 8 times as many reports on the bus. Core 0 arms one each pass at
+  most; the encode is in RAM.
+- **What could break on a Switch.** The Switch's driver may assume the
+  genuine timing: 8 ms reads, a report each 8 ms or more, the IMU's
+  three samples 5 ms apart in each report. With 1 ms reads and the
+  relay's one copy per controller report, most reads get a NAK: no
+  change for the Switch in the data, but a different rhythm on the bus.
+  A console can also refuse a device whose descriptor differs from the
+  product it claims (`057e:2009`), or treat it as another product. No
+  capture shows a Switch with a 1 ms Pro Controller. The pad's own
+  Switch Pro mode would change for every user, not only in the relay.
+- **The console test that decides.** On a Switch 1 (dock and handheld
+  with a USB-C hub) and a Switch 2: a build with `bInterval` 1 in the
+  Switch Pro identity only. Check: the handshake ends and the pad plays
+  (the controller test of the Switch's settings: sticks, gyro); a usbmon
+  or Beagle capture shows the Switch's read rhythm (1 ms or still 8 ms);
+  10 minutes of play with no disconnect; the relay delay's `to host`
+  mean near 0.5 ms (the Switch reads each 1 ms) or near 4 ms (it keeps
+  8 ms). Then the owner's Super Mario test against the wired Pro. The
+  default stays 8 until that test passes.
+
 ### 10.4 Config transport
 
 - One framing for both transports, ours, in `pad-proto` (§8.2). On EP0
@@ -1782,6 +1963,12 @@ flash footprint for executor + USB + HID + defmt is tens of KB, against
 USB buffers, the 100-LED frame, the 1 KB OLED buffer, the config
 records, and the host stack. No `alloc` is needed for the plan; `rsa`
 would be the only exception.
+
+Since 2026-11-12 the RP2040 build also keeps its hot code in RAM
+(`.ram_text`, 21.6 KB in the default build, 32.1 KB with the host
+port; [§10.3.5](#1035-the-xip-cache-and-the-code-in-ram-2026-11-12)).
+That RAM comes from core 0's stack; `tools/ram-text.py` checks that
+core 0's deepest chain still fits.
 
 #### 10.9.1 Core 1's stack (2026-11-10)
 

@@ -17,9 +17,48 @@ decision. Each line links to the section that has the details.
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
 | Variants (owner's request, 2026-11-11) | Named variants of up to 16 macros in their own 128 KB flash area; a profile lists the variants it can use and the player changes the variant (the character) during play. The word is "variant" (owner, 2026-11-11): "set" is gamepadii's pad set. gamepadii reviewed it (2026-11-11): no `game` field, a macro name, missing sets allowed, one `Apply` for a profile and its sets. The screen (owner, 2026-11-11): the profile's name and the set's name take turns in the name's place, long names scroll. The switch (owner, 2026-11-11): the variant layer on Fn + Select (in place of the user layer): the favourites (up to 6) on B1–B4, R1, L1, the two recent ones on R2 and L2, Up opens the Variant page; Fn + Left and Right keep their turbo toggle. Names (owner, 2026-11-11): a variant's name up to 20 characters, a profile's name up to 24 characters (now 16 bytes), both counted in characters. The owner's idea: a profile is a game or a class of games, and a variant can later hold a key map overlay too (the wire name is `Variant(id)`). Every question is answered; it waits for the plan. | [§7.1.2](design/configuration.md#712-variants-2026-11-11) |
 | SOCD default | Neutral in the compiled profile (M1); "off" becomes neutral on the Switch. | [M1 rounds](m1-rounds.md) |
+| Switch Pro `bInterval` 1 (builder, 2026-11-12) | The S16's Switch Pro identity keeps `bInterval` 8 (the genuine Pro's). 1 ms would cut the relay's added delay by about 3.5 ms in the mean; it changes the pad's own Switch Pro mode for every user too, and no capture shows a Switch with it. A console test decides; the owner decides. | [§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-12
+
+- **Core 0's hot path and the 1 ms paths run from RAM** (builder, for
+  gates 1 and 2 of the host-port gates round). The cause of the slow
+  loop: boot2 reads the flash with command 03h, one bit at a time, so an
+  XIP cache miss costs about 1.5 µs, and core 1's work evicts core 0's
+  lines from the one 16 KB cache. The linker puts core 0's input pass,
+  the USB send, the executor, the timer queue and its interrupt, the
+  critical section, the memory copies, the divisions and the host port's
+  frame interrupt and 1 ms tasks in RAM (21.6 KB in the default build,
+  32.1 KB with the host port); `main` copies them at the boot.
+  `tools/ram-text.py` fails a build when a hot function is in the flash
+  or core 0's stack does not fit. RP2040 only. Not taken: a quad-read
+  boot2 (the S16's flash chip is not known).
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
+- **The relay's report goes to core 0 first** (builder, finding 4 of the
+  gates round). The host task decodes a report and puts it in `REPORT`
+  before the record and the capture.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
+- **The measure page, version 3** (builder, finding 2). Byte 3 is the
+  shift of the pass mean: the mean in ns is `pass_mean << shift`, so a
+  mean over 65.535 µs no longer saturates. hwtest reads versions 1 to 3
+  and shows a version 2 mean at its cap as a lower bound.
+  ([spike M0](spike-m0.md#measure-stats-request))
+- **The lights-time bar shows `*` for unsaved changes** (owner,
+  2026-11-12). The floppy icon took the room of the frame times. The
+  normal build's bar does not change. During a gates round the owner
+  does not save on the pad: a save wrote `added=merge` to the flash in
+  the round. ([M6 rounds](m6-rounds.md#the-host-port-gates-round-to-do))
+- **The rounds use no wired genuine Pro** (owner, 2026-11-12): it
+  charges over the cable and draws too much power. The 8BitDo Pro 3
+  receiver and the 8BitDo USB Adapter 2 with the Pro over Bluetooth take
+  its place. ([M6 rounds](m6-rounds.md#the-host-port-gates-round-to-do))
+- **No VBUS switch on the S16's host port** (builder, finding 6). The
+  port already resets the bus at its start (a resume, then 60 ms of
+  reset, for a device that was on the line). The board file and
+  GP2040-CE's COSMOX config have no 5 V enable pin. A powered Pro that
+  does not answer after a restart needs a replug.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
 
 - **No flash chip check for gate 6; the soak covers it** (owner,
   2026-11-12). boot2 reads the flash at `clk_sys` ÷ 2: 62.5 MHz in the

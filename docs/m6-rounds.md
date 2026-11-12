@@ -2112,7 +2112,7 @@ What changed for it (2026-11-12):
   build's), `pad-rp-rp2040-m1-host-port-inject.uf2` and
   `-host-port-lights-time.uf2` (the same features with `host-port`).
   `mise run uf2` builds them too.
-- **The lights-time bar shows the rates**: `a/b l/o` (2026-11-12: short, so it does not scroll; was `LED a/bus l/oHz`). `a` and
+- **The lights-time bar shows the rates**: `a/b l/o` (2026-11-12: short, so it does not scroll; was `LED a/bus l/oHz`), and `*` at the end with unsaved changes (2026-11-12: the floppy icon hid the numbers). `a` and
   `b` are the lights' frame time as before (the most µs in the last
   second, since the boot); `l` is the lights' frames in the last second
   (40 at the normal 25 ms; more with turbo or a fast effect), `o` the
@@ -2147,10 +2147,17 @@ over the default build. Core 1's largest frame does not change
 **Writes.** The steps set `added` with `pad:set --no-save`: RAM only, no
 flash write (a flash or a power cycle loses it). Ask the owner first all
 the same, as for every `pad:set`. Only S2 saves (`added=merge` for the
-day, then `off` again): the owner's OK for each.
+day, then `off` again): the owner's OK for each. **Never save on the
+pad in this round** (the menu's Save, the unsaved prompt): it writes
+the RAM `added` to the flash. The first run ended with `added=merge`
+saved that way (owner, 2026-11-12).
 
-**The 8BitDo steps (D1 to D4) need the heads-up** to the
-8bitdo-switch-investigation session (the Pro 3 receiver is a dongle).
+**No wired genuine Pro** (owner, 2026-11-12): it charges over the cable
+and draws too much power. The steps use the 8BitDo Pro 3 receiver, and
+the 8BitDo USB Adapter 2 with the Pro over Bluetooth.
+
+**The 8BitDo steps (A7 to A9, B4, B5, D1 to D5, S1) need the heads-up** to the
+8bitdo-switch-investigation session (the Pro 3 receiver and the Adapter 2 are dongles).
 
 ### Before the round (host)
 
@@ -2162,8 +2169,8 @@ day, then `off` again): the owner's OK for each.
   `cargo run`).
 - `mise run pad:crash`, `mise run pad:get` (keep the output).
 - The gamepadii session is not in a live test on the pad.
-- On the desk: a USB keyboard, the genuine wired Pro Controller with its
-  cable, the 8BitDo Pro 3 with its receiver. The S16 on the PC directly
+- On the desk: a USB keyboard, the 8BitDo Pro 3 with its receiver, the
+  8BitDo USB Adapter 2 and the genuine Pro linked to it over Bluetooth. The S16 on the PC directly
   (no hub).
 - Each `hwtest` below: `mise run hwtest LABEL --measure --skip keys
   --duration 60`. It resets the measure stats, captures usbmon for 60 s
@@ -2184,9 +2191,9 @@ port), with the inject builds, in XInput (no key at plug-in):
 | A4 | The keyboard on the host port. Wait 5 s. `mise run pad:host`. | **Gate 4.** Still no attach: the port is off. |
 | A5 | Keyboard out. `mise run pad:set --no-save added=merge`. Wait 2 s. `mise run pad:host`. Then `hwtest gates-hp-inject-empty`. | **Gate 3.** No restart (the PC sees no re-plug). `pad:host`: no attach, no `longest gap` and no `core 1 wait` (the frame clock runs only with a device). The numbers as A1 (p50 ±0.1 ms, p99 at most +0.25 ms, pass max at most +50 µs). |
 | A6 | The keyboard on the host port. `mise run pad:host` (it enumerates). `hwtest gates-hp-inject-kbd`. Press no key on the keyboard. | **Gate 1.** The keyboard enumerated. The numbers as A1. |
-| A7 | Keyboard out. The genuine Pro Controller on the host port. `mise run pad:host`: `switch: streaming`, about 63/s. `hwtest gates-hp-inject-pro`. Move both sticks now and then. | **Gate 1.** The numbers as A1: no new tail (p99 and the pass max as A1). |
-| A8 | `mise run pad:set --no-save added=off`. | **Gate 4.** The pad restarts in XInput (the PC sees a re-plug) within 2 s. `pad:host`: no attach, no `longest gap`, although the Pro Controller is still on the port. The Controller → Device page shows no device. |
-| A9 | The Controller menu (Fn held 3 s, Controller, Mode): pick Merge. Leave the menu. `mise run pad:host` after 2 s. Then the menu again: pick Off. | **Gate 4 from the menu.** Merge: no restart; the Pro Controller enumerates and streams. Off: the pad restarts in XInput; `pad:host` shows no attach again. |
+| A7 | Keyboard out. The Pro 3 receiver on the host port, the Pro 3 on and linked. `mise run pad:host`: `switch: streaming`, about 83/s. `hwtest gates-hp-inject-pro`. Move both sticks now and then. | **Gate 1.** The numbers as A1: no new tail (p99 and the pass max as A1). |
+| A8 | `mise run pad:set --no-save added=off`. | **Gate 4.** The pad restarts in XInput (the PC sees a re-plug) within 2 s. `pad:host`: no attach, no `longest gap`, although the receiver is still on the port. The Controller → Device page shows no device. |
+| A9 | The Controller menu (Fn held 3 s, Controller, Mode): pick Merge. Leave the menu. `mise run pad:host` after 2 s. Then the menu again: pick Off. | **Gate 4 from the menu.** Merge: no restart; the receiver enumerates and streams. Off: the pad restarts in XInput; `pad:host` shows no attach again. |
 
 Gate 2 (core 1), with the lights-time builds, in XInput. The profile
 uses the effect it has (write it down); press no key during a reading:
@@ -2196,8 +2203,8 @@ uses the effect it has (write it down); press no key during a reading:
 | B1 | Flash `pad-rp-rp2040-m1-lights-time.uf2`. Read the profile bar for 10 s. | The baseline: `a/b 40/50` (write down `a`, `b`, both rates). |
 | B2 | Run `bash -c 'TIMEFORMAT=%R; for i in {1..10}; do time target/debug/padctl get global > /dev/null; done'`. | Ten times in seconds. Write down the largest. |
 | B3 | Flash `pad-rp-rp2040-m1-host-port-lights-time.uf2`. `mise run pad:set --no-save added=merge`. Nothing on the port. Read the bar for 10 s. | As B1: the rates 40/50, `a` within 10 % of B1. |
-| B4 | The genuine Pro Controller on the host port (`streaming` in `pad:host`). Read the bar for 10 s while you move the sticks. | **Gate 2.** The rates 40/50 Hz; `a` within 10 % of B1. |
-| B5 | The Pro Controller still streams: the B2 loop again. Then `mise run pad:host`. | **Gate 2.** Each time at most twice B2's largest, none over 0.5 s; no `padctl: HostPort` timeout. Write down `core 1 wait` and `places` (earlier rounds: about 17 to 18 ms). |
+| B4 | The Pro 3 receiver on the host port (`streaming` in `pad:host`). Read the bar for 10 s while you move the sticks. | **Gate 2.** The rates 40/50 Hz; `a` within 10 % of B1. |
+| B5 | The Pro 3 still streams: the B2 loop again. Then `mise run pad:host`. | **Gate 2.** Each time at most twice B2's largest, none over 0.5 s; no `padctl: HostPort` timeout. Write down `core 1 wait` and `places` (earlier rounds: about 17 to 18 ms). |
 
 The relay delay, with the host-port build (`pad-rp-rp2040-m1-host-port.uf2`),
 on the PC (Linux reads the Switch Pro endpoint each 8 ms, as the Switch):
@@ -2205,16 +2212,16 @@ on the PC (Linux reads the Switch Pro endpoint each 8 ms, as the Switch):
 | Step | What to do | What to expect |
 |---|---|---|
 | D1 | Flash `pad-rp-rp2040-m1-host-port.uf2`. The Pro 3 receiver on the host port, the Pro 3 on and linked. `mise run pad:set --no-save added=relay`. | The pad restarts as a Switch Pro (the relay boot); the relay screen shows the live view. `pad:host`: `relay: active, fresh: copies`. |
-| D2 | `mise run pad:host-delay reset`. Move both sticks and press buttons for 60 s (`evtest` on the Pro Controller device, or a game). `mise run pad:host-delay`. | About 83 copies a second (about 5000). **To endpoint:** p50 ≤ 250 µs, max under 8 ms. **To host:** mean about 4 ms (2 to 6 ms), p99 ≤ 8 ms, max under 16 ms. Write down every line. |
+| D2 | `mise run pad:host-delay reset`. Move both sticks and press buttons for 60 s (`evtest` on the S16's Pro Controller device, or a game). `mise run pad:host-delay`. | About 83 copies a second (about 5000). **To endpoint:** p50 ≤ 250 µs, max under 8 ms. **To host:** mean about 4 ms (2 to 6 ms), p99 ≤ 8 ms, max under 16 ms. Write down every line. |
 | D3 | `mise run pad:host-delay reset`. Leave the Pro 3 untouched for 60 s. `mise run pad:host-delay`. | The same distribution: the controller streams with no input too. |
-| D4 | Unplug the S16 (the RAM `added` goes). Plug it in again. The genuine Pro Controller on the host port in place of the receiver. `mise run pad:set --no-save added=relay`. Then D2 again. | About 63 copies a second. The same limits as D2. |
-| D5 | `mise run pad:set --no-save added=off`. | The pad restarts in XInput (its mode before the relay). `pad:host`: no attach, although the Pro Controller is on the port (the port is off, and no session was carried). |
+| D4 | Unplug the S16 (the RAM `added` goes). Plug it in again. The Adapter 2 on the host port in place of the receiver, the genuine Pro linked to it over Bluetooth. `mise run pad:set --no-save added=relay`. Then D2 again. | About 135 to 155 copies a second. The same limits as D2; to endpoint can wait for the IN buffer (the Adapter 2 is faster than 8 ms). |
+| D5 | `mise run pad:set --no-save added=off`. | The pad restarts in XInput (its mode before the relay). `pad:host`: no attach, although the Adapter 2 is on the port (the port is off, and no session was carried). |
 
 Gate 5 (the soak), with the host-port build:
 
 | Step | What to do | What to expect |
 |---|---|---|
-| S1 | The genuine Pro Controller on the port. `mise run pad:set --no-save added=merge`. Leave it streaming for 1 hour; play or move it now and then. Then `mise run pad:host` and `mise run pad:crash`. | `switch: streaming`; the attaches are still 1; no crash record. |
+| S1 | The Pro 3 receiver on the port, the Pro 3 on. `mise run pad:set --no-save added=merge`. Leave it streaming for 1 hour; play or move it now and then. Then `mise run pad:host` and `mise run pad:crash`. | `switch: streaming`; the attaches are still 1; no crash record. |
 | S2 | The owner's OK: `mise run pad:set added=merge` (a save: the port then runs at each plug-in). Nothing on the port. A day of normal play on the host-port build. Then `mise run pad:crash`, and with the OK `mise run pad:set added=off`. | No crash record. |
 | S3 | `mise run pad:crash`. Flash the default UF2 (`pad-rp-rp2040-m1.uf2`). `mise run pad:get`. | No crash record. The settings as before the round. |
 
@@ -2278,6 +2285,30 @@ host port's frame clock get long gaps. Both cores run their code from
 the flash through one XIP cache: the likely cause (not proven). Gate 1
 and gate 2 fail; the host port does not go into the default build yet.
 
+### Rerun (after the fixes of 2026-11-12)
+
+The fixes ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12)):
+core 0's input pass, the executor, the timers and the host port's 1 ms
+paths run from RAM; the relay's report goes to core 0 before the record;
+the measure page (version 3) carries a pass mean over 65.5 µs; the
+lights-time bar shows `*` for unsaved changes. Build all four timing
+UF2s and the host-port UF2 again from the merged commit. `mise run
+uf2:host-port-gates` also runs `tools/ram-text.py`: it prints the code
+in RAM and core 0's free stack. Never save on the pad.
+
+| Steps | What to expect now |
+|---|---|
+| A1, A2 | The new baseline. Passes in 60 s about 900,000 to 1,200,000 (a loop of 50 to 67 µs, against 151 µs); the pass mean now shows (no cap), under 15 µs. Injected p50 under 0.9 ms. |
+| A3 to A5 | Passes as A1 (within 10 %), also with merge and an empty port (A5; was 892k with off and 469k with merge). The pass max as A1 (+50 µs at most). |
+| A6, A7 (keyboard, then the Pro 3 receiver) | **Gate 1:** passes within 10 % of A1, pass mean within 1 µs, pass max at most +50 µs, injected p50 within 0.1 ms, p99 at most +0.25 ms. Write down `core 1 wait` and `places` from `pad:host`. |
+| A8, A9 (the receiver on the port) | As before (they passed). In A9, Merge after A8's restart: the receiver enumerates and streams (a powered Pro did not; it needs a replug, finding 6). |
+| B1 | The new baseline: `a` lower than 890 µs (the composer's lines stay in the cache). |
+| B3, B4 (the Pro 3 receiver) | **Gate 2:** `a` within 10 % of B1 (was +57 % and +100 %), the rates 40/50. |
+| B5 | `padctl get` as B2. `core 1 wait` under 20 ms (was 57 to 100 ms). Over 20 ms: write down `places`, it names the task to fix. |
+| D1 to D3 (the Pro 3 receiver) | **To endpoint:** p50 ≤ 250 µs, mean under 0.5 ms (was 1.8 ms). **To host:** mean about 4 ms (was 5.9 to 6.3). Copies about 83/s (was 53/s). |
+| D4, D5 (the Adapter 2, the Pro over Bluetooth) | To endpoint mean under 2 ms (it waits for the IN buffer at times: faster than 8 ms); to host mean about 4 to 5 ms (was 7.3). |
+| S1 to S3 | Not run yet: as written, with the Pro 3 receiver. |
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
@@ -2303,8 +2334,8 @@ and gate 2 fail; the host port does not go into the default build yet.
   (`pad:get`), or the build is not this commit's.
 - **A5 restarts the pad:** a restart from off to merge is wrong; write
   down the mode after the restart.
-- **A gate 1 tail (p99 or the pass max) only with the Pro Controller:**
-  run A7 again with the Pro Controller idle, and write down `pad:host`'s
+- **A gate 1 tail (p99 or the pass max) only with the controller:**
+  run A7 again with the Pro 3 idle, and write down `pad:host`'s
   `core 1 wait`: core 0 shares only the flash and the RAM with core 1.
 - **The OLED rate under 50 in B4:** write down `core 1 wait` and
   `places` (the task that holds core 1).
