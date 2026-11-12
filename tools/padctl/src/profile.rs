@@ -24,22 +24,34 @@
 //! layer (`key=b1:macro-0`, `shift=b2:south`, `shift=b2:default`; M7
 //! phase 2, for the macro round); it shows every field, and the map's and
 //! the shift layer's entries.
+//!
+//! **The name** (2026-11-11) is not in the profile record: it is in the
+//! slot's meta record (`[1, n]`, with the cycle flag). `name=TEXT` reads
+//! that record and writes it again with the new name, in the same
+//! transaction as the profile record (one `Apply`). `name=` and
+//! `name=default` clear it. The limit comes from `Hello`
+//! ([`name_limit`]); padctl refuses a longer name before it sends
+//! anything.
 
-use crate::global::{Saved, SetOptions, bool_of, explain, model_of, stored_mode, write_and_save};
+use crate::global::{Line, Saved, SetOptions, bool_of, explain, model_of, stored_mode, write_all_and_save};
 use crate::leds;
 use pad_boards::{Board, Model};
 use pad_client::{Client, Ep0, PadInfo};
+use pad_proto::NameLimit;
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
     DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, Rumble, SocdCode,
     decode_section, encode_section, factory_default,
 };
 use pad_proto::pad_config::{IdList, KeySet, MAX_MAP_KEYS};
-use pad_proto::pad_config::{OldLedRef, SectionId, Slot};
+use pad_proto::pad_config::{MAX_META_LEN, PROFILE_NAME_CHARS, PROFILE_NAME_LEN, ProfileMeta, ProfileMetaRecord};
+use pad_proto::pad_config::{OldLedRef, SectionId, Slot, WireText, char_count};
 use pad_proto::session::Seq;
 
-/// The fields `set profile` changes.
-pub const FIELDS: [&str; 19] = [
+/// The fields `set profile` changes. `name` is in the meta record, the
+/// others in the profile record.
+pub const FIELDS: [&str; 20] = [
+    "name",
     "socd",
     "dpad_mode",
     "four_way",
@@ -248,6 +260,7 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
         // list.
         "variants" => rec.variants = id_list(value, clear).map_err(bad)?,
         "favourites" => rec.favourites = id_list(value, clear).map_err(bad)?,
+        "name" => return Err(bad("not in the profile record: set_profile writes it to the meta record".into())),
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
     Ok(())
@@ -268,7 +281,7 @@ pub fn show_list(entries: &[pad_proto::msg::ProfileEntry]) -> String {
         };
         let cycle = if e.enabled { "in cycle" } else { "not in cycle" };
         out.push_str(&format!(
-            "slot {:>2}  {name:<16}  {cycle:<12}  hash {:#010x}  labels {}  screen {}  splash {}  macros {}\n",
+            "slot {:>2}  {name:<24}  {cycle:<12}  hash {:#010x}  labels {}  screen {}  splash {}  macros {}\n",
             e.slot,
             e.hash,
             h(e.labels_hash),
@@ -347,7 +360,108 @@ pub fn check_edits(edits: &[String]) -> Result<(), String> {
         return Err(format!("nothing to set: give field=value (fields: {})", FIELDS.join(", ")));
     }
     let mut probe = ProfileRecord::default();
-    edits.iter().try_for_each(|e| set(&mut probe, e))
+    // padctl's own limit here; `set_profile` checks the pad's.
+    edits.iter().try_for_each(|e| match name_of(e) {
+        Some(name) => check_name(name, OWN_LIMIT),
+        None => set(&mut probe, e),
+    })
+}
+
+/// The value of a `name=` edit; `None` for another field. `name=` and
+/// `name=default` give `""`: no name. The value is trimmed, so a name
+/// never starts or ends with a space.
+pub fn name_of(assignment: &str) -> Option<&str> {
+    let (field, value) = assignment.split_once('=')?;
+    if field.trim() != "name" {
+        return None;
+    }
+    let value = value.trim();
+    Some(if value == "default" { "" } else { value })
+}
+
+/// The longest profile name of the pad: `Hello` field 21 (characters and
+/// bytes), else field 15 (`name_len`, bytes, an older pad: 16). Never
+/// more than padctl's own record holds.
+pub fn name_limit(info: &PadInfo) -> NameLimit {
+    let l = info.profile_name.unwrap_or(NameLimit { chars: info.name_len, bytes: info.name_len });
+    NameLimit { chars: l.chars.min(OWN_LIMIT.chars), bytes: l.bytes.min(OWN_LIMIT.bytes) }
+}
+
+/// padctl's own limit: what its meta record holds (24 characters, 96
+/// bytes).
+#[allow(clippy::cast_possible_truncation, reason = "PROFILE_NAME_CHARS is 24 and PROFILE_NAME_LEN is 96")]
+pub const OWN_LIMIT: NameLimit = NameLimit { chars: PROFILE_NAME_CHARS as u8, bytes: PROFILE_NAME_LEN as u8 };
+
+/// Refuses a name over `limit`. The characters are counted as the pad
+/// counts them (`char_count`).
+pub fn check_name(name: &str, limit: NameLimit) -> Result<(), String> {
+    let max = format!("a profile name is at most {} characters ({} bytes of UTF-8)", limit.chars, limit.bytes);
+    let chars = char_count(name);
+    if chars > usize::from(limit.chars) {
+        return Err(format!("name: {name:?} has {chars} characters: {max}. Nothing sent"));
+    }
+    if name.len() > usize::from(limit.bytes) {
+        return Err(format!("name: {name:?} has {} bytes of UTF-8: {max}. Nothing sent", name.len()));
+    }
+    Ok(())
+}
+
+/// The last `name=` edit of `edits`, and the other edits.
+fn split_name(edits: &[String]) -> (Option<&str>, Vec<&str>) {
+    let name = edits.iter().filter_map(|e| name_of(e)).next_back();
+    let rest = edits.iter().map(String::as_str).filter(|e| name_of(e).is_none()).collect();
+    (name, rest)
+}
+
+/// The slot's name as `get profile` shows it, from the meta record
+/// (`None`: no record, no name).
+pub fn name_line(meta: Option<&ProfileMetaRecord>) -> Line {
+    let none = "no name".to_string();
+    let (value, set) = match meta.and_then(|m| m.name.as_ref()) {
+        None => (none, false),
+        Some(WireText::Ok(n)) if n.is_empty() => (none, false),
+        Some(WireText::Ok(n)) => (format!("{:?}", n.as_str()), true),
+        Some(WireText::TooLong(n)) => (format!("(a name of {n} bytes: too long)"), true),
+    };
+    Line { field: "name", value, set: set.then(|| "no name".to_string()) }
+}
+
+/// The text of the meta record's name: `""` for no record or no name,
+/// `None` for a name that came in too long.
+fn name_text(meta: Option<&ProfileMetaRecord>) -> Option<&str> {
+    match meta.and_then(|m| m.name.as_ref()) {
+        None => Some(""),
+        Some(t) => t.as_str(),
+    }
+}
+
+/// Slot `n`'s meta record (`[1, n]`) and the `config_gen` it was read at;
+/// `None` for an empty slot.
+pub fn read_meta<T: Ep0>(
+    c: &mut Client<T>,
+    info: &PadInfo,
+    seq: &mut Seq,
+    n: u8,
+) -> Result<(Option<ProfileMetaRecord>, u32), String> {
+    let s = c
+        .get_section(info, seq, SectionRef::ProfileMeta(n))
+        .map_err(|e| format!("GetSection(ProfileMeta({n})): {}", explain(&e)))?;
+    if s.bytes.is_empty() {
+        return Ok((None, s.config_gen));
+    }
+    let rec = decode_section(&s.bytes).map_err(|e| format!("the ProfileMeta section does not decode: {e}"))?;
+    Ok((Some(rec), s.config_gen))
+}
+
+/// The meta record with `name`: the full record (the pad resolves it
+/// over no name and in the cycle), so the cycle flag of `old` stays.
+fn meta_with(old: Option<&ProfileMetaRecord>, name: &str) -> Result<Vec<u8>, String> {
+    let name = name.try_into().map_err(|_| format!("name: {name:?} is longer than {PROFILE_NAME_LEN} bytes"))?;
+    let enabled = old.and_then(|m| m.enabled).unwrap_or(ProfileMeta::default().enabled);
+    let rec = ProfileMeta { name, enabled }.to_record();
+    let mut b = [0u8; MAX_META_LEN];
+    let n = encode_section(&rec, &mut b).map_err(|e| format!("the ProfileMeta record does not encode: {e}"))?;
+    Ok(b[..n].to_vec())
 }
 
 /// Slot `n`'s record and the `config_gen` it was read at; `None` for an
@@ -376,6 +490,18 @@ pub struct SetOutcome {
     /// The slot was empty: it holds a profile now.
     pub created: bool,
     pub saved: Saved,
+    /// The name edit: `None` when the edits have no `name=`.
+    pub name: Option<NameOutcome>,
+}
+
+/// What a `name=` edit did: the meta record before and after (`None`:
+/// no record).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct NameOutcome {
+    pub before: Option<ProfileMetaRecord>,
+    pub after: Option<ProfileMetaRecord>,
+    /// The name changed: the meta record was written.
+    pub written: bool,
 }
 
 /// `set profile`: read slot `n`, apply `edits`, validate with pad-config,
@@ -383,7 +509,8 @@ pub struct SetOutcome {
 /// is sent when an edit or the validation fails. An empty slot is
 /// refused unless `create` (`--new`): then the model's factory profile
 /// with the edits goes into it, and the slot holds a profile from then
-/// on (the menu's list shows it).
+/// on (the menu's list shows it). A `name=` edit reads and writes the
+/// slot's meta record too, in the same transaction.
 #[allow(clippy::too_many_arguments, reason = "the flow's inputs, as set_global's plus the slot and --new")]
 pub fn set_profile<T: Ep0>(
     c: &mut Client<T>,
@@ -396,6 +523,10 @@ pub fn set_profile<T: Ep0>(
     log: &mut dyn FnMut(String),
 ) -> Result<SetOutcome, String> {
     check_edits(edits)?;
+    let (name, fields) = split_name(edits);
+    if let Some(name) = name {
+        check_name(name, name_limit(info))?;
+    }
     let (board, model) = model_of(&info.board, &info.model_id)?;
     let (before, config_gen) = read(c, info, seq, n)?;
     let created = before.is_none();
@@ -413,16 +544,45 @@ pub fn set_profile<T: Ep0>(
             ));
         }
     };
+    // The meta record, read at the same config_gen: else the write could
+    // drop a change made between the two reads.
+    let meta = match name {
+        Some(_) => {
+            let (m, g) = read_meta(c, info, seq, n)?;
+            if g != config_gen {
+                return Err(format!("the config changed while padctl read slot {n}: nothing sent. Try again"));
+            }
+            Some(m)
+        }
+        None => None,
+    };
     let mut rec = before.clone();
-    for e in edits {
+    for e in fields {
         set(&mut rec, e)?;
     }
     let new = validate(&rec, n, board, model).map_err(|e| format!("not sent: {e}"))?;
     let written = created || validate(&before, n, board, model).ok() != Some(new);
     let bytes = if written { Some(encode(&rec)?) } else { None };
-    let write = bytes.as_deref().map(|b| (SectionRef::Profile(n), b));
-    let saved = write_and_save(c, info, seq, config_gen, write, opts, log)?;
+    let meta_bytes = match (name, &meta) {
+        (Some(name), Some(old)) if name_text(old.as_ref()) != Some(name) => Some(meta_with(old.as_ref(), name)?),
+        (Some(_) | None, _) => None,
+    };
+    let mut write = Vec::new();
+    if let Some(b) = &bytes {
+        write.push((SectionRef::Profile(n), b.as_slice()));
+    }
+    if let Some(b) = &meta_bytes {
+        write.push((SectionRef::ProfileMeta(n), b.as_slice()));
+    }
+    let saved = write_all_and_save(c, info, seq, config_gen, &write, opts, log)?;
     let (after, _) = read(c, info, seq, n)?;
     let after = after.ok_or_else(|| format!("slot {n} reads empty after the write"))?;
-    Ok(SetOutcome { before, after, written, created, saved })
+    let name = match meta {
+        Some(before) => {
+            let (after, _) = read_meta(c, info, seq, n)?;
+            Some(NameOutcome { before, after, written: meta_bytes.is_some() })
+        }
+        None => None,
+    };
+    Ok(SetOutcome { before, after, written, created, saved, name })
 }

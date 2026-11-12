@@ -18,8 +18,8 @@ use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
 use pad_proto::msg::*;
 use pad_proto::pad_config::{
     BlinkBy, ColourSet, DpadModeCode, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord, OldLedRef,
-    OldLedSetting, ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId, Slot, SocdCode,
-    SolidColour, decode_section, encode_section, factory_default,
+    OldLedSetting, ProfileMetaRecord, ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId,
+    Slot, SocdCode, SolidColour, decode_section, encode_section, factory_default,
 };
 use pad_proto::session::Seq;
 use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
@@ -445,6 +445,10 @@ impl Sim {
         decode_section(self.ram.get(&SectionId::Profile(n)).unwrap()).unwrap()
     }
 
+    fn meta(&self, n: u8) -> Option<ProfileMetaRecord> {
+        self.ram.get(&SectionId::ProfileMeta(n)).map(|b| decode_section(b).unwrap())
+    }
+
     fn work(&mut self, req: Request<'_>) -> Result<Reply<'static>, Error> {
         let (_, model) = s16();
         let id = req.id();
@@ -497,6 +501,15 @@ impl Sim {
                                 .resolve(n, model)
                                 .map_err(|e| Error::from_config(&e))?;
                             enc(&p.to_record())
+                        }
+                        // The full record replaces the old one (pad-rp's
+                        // `apply_sections`).
+                        SectionRef::ProfileMeta(n) => {
+                            let m = decode_section::<ProfileMetaRecord>(&bytes)
+                                .unwrap()
+                                .resolve(n)
+                                .map_err(|e| Error::from_config(&e))?;
+                            enc(&m.to_record())
                         }
                         other => panic!("the scripted pad does not write {other:?}"),
                     };
@@ -1072,4 +1085,154 @@ fn the_profiles_list() {
     assert!(out.starts_with("slot  3  Fighter "), "{out}");
     assert!(out.contains("hash 0x12345678") && out.contains("labels -") && out.contains("macros 0xcafef00d"), "{out}");
     assert_eq!(profile::show_list(&[]), "no profiles\n");
+}
+
+// --- the profile's name (2026-11-11) ----------------------------------------------
+
+/// A pad that gives the name's limit in `Hello` field 21: 24 characters,
+/// 96 bytes.
+fn info_named() -> PadInfo {
+    PadInfo { name_len: 96, profile_name: Some(pad_proto::NameLimit { chars: 24, bytes: 96 }), ..info() }
+}
+
+fn set_named(sim: Sim, info: &PadInfo, n: u8, e: &[&str], create: bool) -> (Sim, Result<profile::SetOutcome, String>) {
+    let mut c = Client::new(sim);
+    let r = profile::set_profile(&mut c, info, &mut Seq::new(100), n, &edits(e), SAVE, create, &mut |_| {});
+    (c.dev, r)
+}
+
+/// The meta record `{0: 1, 1: name, 2: enabled}` as CBOR, written by
+/// hand from the CDDL (a name of fewer than 24 bytes).
+fn meta_cbor(name: &str, enabled: bool) -> Vec<u8> {
+    assert!(name.len() < 24, "a one-byte text head");
+    let mut b = vec![0xA3, 0x00, 0x01, 0x01, 0x60 + name.len() as u8];
+    b.extend_from_slice(name.as_bytes());
+    b.extend_from_slice(&[0x02, if enabled { 0xF5 } else { 0xF4 }]);
+    b
+}
+
+fn name_of(m: Option<&ProfileMetaRecord>) -> Option<String> {
+    m.and_then(|m| m.name.as_ref()).and_then(|t| t.as_str()).map(String::from)
+}
+
+/// `name=Default` on a slot with no meta record: the bytes sent are
+/// pad-config's golden `factory-meta.cbor`, and only the meta record goes.
+#[test]
+fn set_profile_name_sends_the_golden_meta_record() {
+    let (sim, r) = set_named(Sim::new(), &info_named(), 0, &["name=Default"], false);
+    let out = r.unwrap();
+    assert_eq!(sim.requests, ["GetSection", "GetSection", "Begin", "Put", "Apply", "Save", "GetSection", "GetSection"]);
+    assert_eq!(sim.puts, [(SectionRef::ProfileMeta(0), config_fixture("factory-meta.cbor"))]);
+    assert!(!out.written, "the profile record did not change");
+    let name = out.name.unwrap();
+    assert!(name.written);
+    assert_eq!(name_of(name.before.as_ref()), None);
+    assert_eq!(name_of(name.after.as_ref()).as_deref(), Some("Default"));
+    assert_eq!(profile::name_line(name.after.as_ref()).value, "\"Default\"");
+}
+
+/// A name and a profile field: one transaction (one `Apply`) with both
+/// records. The cycle flag of the old meta record stays.
+#[test]
+fn set_profile_name_and_a_field_in_one_transaction() {
+    let mut sim = Sim::new();
+    sim.ram.insert(SectionId::ProfileMeta(0), meta_cbor("Old", false));
+    let (sim, r) = set_named(sim, &info_named(), 0, &["socd=neutral", "name=Street Fighter 6"], false);
+    let out = r.unwrap();
+    assert_eq!(sim.requests.iter().filter(|r| *r == "Apply").count(), 1, "{:?}", sim.requests);
+    assert_eq!(sim.puts.len(), 2);
+    assert_eq!(sim.puts[0].0, SectionRef::Profile(0));
+    assert_eq!(sim.puts[1], (SectionRef::ProfileMeta(0), meta_cbor("Street Fighter 6", false)));
+    assert!(out.written && out.name.as_ref().unwrap().written);
+    assert_eq!(sim.profile(0).socd, Some(SocdCode::Neutral));
+    assert_eq!(sim.meta(0).unwrap().enabled, Some(false));
+    assert_eq!(name_of(sim.meta(0).as_ref()).as_deref(), Some("Street Fighter 6"));
+}
+
+/// `name=` and `name=default` clear the name; a clear of no name writes
+/// nothing.
+#[test]
+fn set_profile_name_clears() {
+    for clear in ["name=", "name=default", " name = default "] {
+        let mut sim = Sim::new();
+        sim.ram.insert(SectionId::ProfileMeta(0), meta_cbor("Old", true));
+        let (sim, r) = set_named(sim, &info_named(), 0, &[clear], false);
+        let name = r.unwrap().name.unwrap();
+        assert!(name.written, "{clear}");
+        assert_eq!(sim.puts, [(SectionRef::ProfileMeta(0), meta_cbor("", true))], "{clear}");
+        assert_eq!(name_of(name.after.as_ref()).as_deref(), Some(""));
+        let line = profile::name_line(name.after.as_ref());
+        assert_eq!((line.value.as_str(), line.set), ("no name", None));
+        assert_eq!(profile::name_line(name.before.as_ref()).set.as_deref(), Some("no name"));
+    }
+    let (sim, r) = set_named(Sim::new(), &info_named(), 0, &["name="], false);
+    assert!(!r.unwrap().name.unwrap().written);
+    assert!(!sim.requests.iter().any(|r| r == "Begin"), "{:?}", sim.requests);
+}
+
+/// The limit in characters, counted as the pad counts them; a multibyte
+/// name. Nothing is sent for a name over the limit.
+#[test]
+fn set_profile_name_too_long_sends_nothing() {
+    // 24 characters of 4 bytes: 96 bytes, at the limit.
+    let full = "😀".repeat(24);
+    let (sim, r) = set_named(Sim::new(), &info_named(), 0, &[&format!("name={full}")], false);
+    assert!(r.unwrap().name.unwrap().written);
+    assert_eq!(name_of(sim.meta(0).as_ref()), Some(full));
+    // 25 characters of 2 bytes: 50 bytes, but one character too many.
+    let (sim, r) = set_named(Sim::new(), &info_named(), 0, &[&format!("name={}", "é".repeat(25))], false);
+    let e = r.unwrap_err();
+    assert!(e.contains("25 characters") && e.contains("at most 24 characters"), "{e}");
+    assert!(sim.requests.is_empty(), "{:?}", sim.requests);
+    // padctl's own check, before it opens the pad.
+    let e = profile::check_edits(&edits(&[&format!("name={}", "a".repeat(25))])).unwrap_err();
+    assert!(e.contains("at most 24 characters"), "{e}");
+    // An older pad: no field 21, `name_len` 16 bytes. 14 characters in 20
+    // bytes are too long there.
+    let (sim, r) = set_named(Sim::new(), &info(), 0, &["name=Ação Ação Ação"], false);
+    let e = r.unwrap_err();
+    assert!(e.contains("20 bytes") && e.contains("at most 16 characters (16 bytes"), "{e}");
+    assert!(sim.requests.is_empty(), "{:?}", sim.requests);
+    let (_, r) = set_named(Sim::new(), &info(), 0, &["name=Ação Ação"], false);
+    assert!(r.is_ok(), "{r:?}");
+}
+
+/// `--new` with a name only: the factory profile and the meta record go
+/// in one transaction.
+#[test]
+fn set_profile_new_with_a_name() {
+    let (_, model) = s16();
+    let (sim, r) = set_named(Sim::new(), &info_named(), 3, &["name=Street Fighter 6"], true);
+    let out = r.unwrap();
+    assert!(out.created && out.written);
+    assert_eq!(
+        sim.requests,
+        ["GetSection", "GetSection", "Begin", "Put", "Put", "Apply", "Save", "GetSection", "GetSection"]
+    );
+    assert_eq!(
+        sim.puts,
+        [
+            (SectionRef::Profile(3), enc(&factory_default(model).to_record())),
+            (SectionRef::ProfileMeta(3), meta_cbor("Street Fighter 6", true)),
+        ]
+    );
+    assert_eq!(name_of(out.name.unwrap().after.as_ref()).as_deref(), Some("Street Fighter 6"));
+    // Without --new an empty slot is refused before the meta read.
+    let (sim, r) = set_named(Sim::new(), &info_named(), 4, &["name=X"], false);
+    assert!(r.unwrap_err().contains("--new"));
+    assert_eq!(sim.requests, ["GetSection"]);
+}
+
+/// `get profile`'s name line, from the meta record read back.
+#[test]
+fn get_profile_shows_the_name() {
+    let mut sim = Sim::new();
+    sim.ram.insert(SectionId::ProfileMeta(0), meta_cbor("Fighter", true));
+    let mut c = Client::new(sim);
+    let (meta, _) = profile::read_meta(&mut c, &info(), &mut Seq::new(1), 0).unwrap();
+    let line = profile::name_line(meta.as_ref());
+    assert_eq!((line.field, line.value.as_str(), line.set.as_deref()), ("name", "\"Fighter\"", Some("no name")));
+    let (meta, _) = profile::read_meta(&mut c, &info(), &mut Seq::new(5), 5).unwrap();
+    assert_eq!(meta, None);
+    assert_eq!(profile::name_line(None).value, "no name");
 }

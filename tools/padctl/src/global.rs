@@ -425,7 +425,7 @@ pub struct SetOutcome {
     pub saved: Saved,
 }
 
-/// The tail of every `set`: the one transaction that writes `write` (a
+/// The tail of every `set`: the one transaction that writes `write` (one
 /// section and its bytes; `None`: nothing to write), then `Save` per
 /// `opts`. One `Apply` for the whole change, so the pad's "unsaved" mark
 /// stays right. The save runs with nothing written too (so a change made
@@ -439,19 +439,35 @@ pub fn write_and_save<T: Ep0>(
     opts: SetOptions,
     log: &mut dyn FnMut(String),
 ) -> Result<Saved, String> {
-    match write {
-        Some((section, bytes)) => {
-            let done = c
-                .write(info, seq, config_gen, &[(section, bytes)])
-                .map_err(|e| format!("the write (Begin, Put, Apply): {}", explain(&e)))?;
-            let g = done.config_gen.map_or("?".into(), |g| g.to_string());
-            log(format!("applied ({} bytes, config_gen {g}): live in RAM", bytes.len()));
-            if let Some(paths) = &done.ignored {
-                let p: Vec<String> = paths.iter().map(|p| format!("{p:?}")).collect();
-                log(format!("the pad ignored fields it does not know: {}", p.join(", ")));
-            }
+    write_all_and_save(c, info, seq, config_gen, write.as_slice(), opts, log)
+}
+
+/// [`write_and_save`] for zero or more sections. All of them go in one
+/// transaction (one `Apply`): the pad takes all or none (`set profile`
+/// with a name: the profile record and the meta record).
+pub fn write_all_and_save<T: Ep0>(
+    c: &mut Client<T>,
+    info: &PadInfo,
+    seq: &mut Seq,
+    config_gen: u32,
+    write: &[(SectionRef, &[u8])],
+    opts: SetOptions,
+    log: &mut dyn FnMut(String),
+) -> Result<Saved, String> {
+    if write.is_empty() {
+        log("the pad already has these values: nothing to write".into());
+    } else {
+        let done = c
+            .write(info, seq, config_gen, write)
+            .map_err(|e| format!("the write (Begin, Put, Apply): {}", explain(&e)))?;
+        let g = done.config_gen.map_or("?".into(), |g| g.to_string());
+        let len: usize = write.iter().map(|(_, b)| b.len()).sum();
+        let parts = if write.len() > 1 { format!(" in {} sections", write.len()) } else { String::new() };
+        log(format!("applied ({len} bytes{parts}, config_gen {g}): live in RAM"));
+        if let Some(paths) = &done.ignored {
+            let p: Vec<String> = paths.iter().map(|p| format!("{p:?}")).collect();
+            log(format!("the pad ignored fields it does not know: {}", p.join(", ")));
         }
-        None => log("the pad already has these values: nothing to write".into()),
     }
     save_per(c, info, seq, opts, log)
 }

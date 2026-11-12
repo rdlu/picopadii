@@ -10,7 +10,7 @@
 //! padctl set global F=V ... change global fields (V `default` clears one), then save;
 //!                           --no-save: RAM only; --force: save over a newer firmware's record
 //! padctl get profile N      profile slot N's fields (0-based), set or default
-//! padctl set profile N F=V  change slot N's settings (V `default` clears one), then save; --new: an
+//! padctl set profile N F=V  change slot N's settings and name (V `default` clears one), then save; --new: an
 //!                           empty slot gets the factory profile with the changes
 //! padctl choices KIND       the choices the pad has: rumble-effects, rumble-colours
 //! padctl preset list        the custom LED presets: slot, name, hash
@@ -91,9 +91,12 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   get profile SLOT            a profile's fields, and which are set (SLOT 0-15: the screen shows SLOT+1)
   set profile SLOT FIELD=VALUE ...  change a profile, then save and read back [--no-save] [--force]
       [--new]                 --new: an empty slot gets the factory profile with these changes
-      fields: socd dpad_mode four_way invert_x invert_y fn_tap mode turbo led_effect led_colours
+      fields: name socd dpad_mode four_way invert_x invert_y fn_tap mode turbo led_effect led_colours
               rumble_effect rumble_colour rumble_blink_by rumble_speed key_colours key shift
               variants favourites; VALUE `default` clears one (the factory value)
+      name=TEXT|default              the profile's name (quote it in the shell: \"name=Street Fighter
+                                     6\"), at most the pad's limit (24 characters, 96 bytes); name=
+                                     or name=default: no name
       socd=neutral|last-wins|up-priority|first-wins|off|default  (default: last-wins)
       dpad_mode=digital|left-stick|right-stick|default  the D-pad as a D-pad or a stick (default:
                                      digital)
@@ -456,7 +459,11 @@ fn get_profile(sys: &Path, slot: &str) -> Result<(), String> {
          profile, a save keeps it):",
         n + 1
     );
-    print!("{}", global::show(&profile::lines(&rec, n, board, model)?));
+    // The name is in the meta record (`[1, n]`), not in the profile record.
+    let (meta, _) = profile::read_meta(&mut f.client, &f.info, &mut seq, n)?;
+    let mut lines = vec![profile::name_line(meta.as_ref())];
+    lines.extend(profile::lines(&rec, n, board, model)?);
+    print!("{}", global::show(&lines));
     for l in profile::key_lines(&rec) {
         println!("  {l}");
     }
@@ -470,8 +477,12 @@ fn set_profile(sys: &Path, slot: &str, edits: &[String], opts: global::SetOption
     let (mut f, mut seq) = open_config(sys)?;
     let (board, model) = global::model_of(&f.info.board, &f.info.model_id)?;
     let out = profile::set_profile(&mut f.client, &f.info, &mut seq, n, edits, opts, create, &mut |s| println!("{s}"))?;
-    let before = profile::lines(&out.before, n, board, model)?;
-    let after = profile::lines(&out.after, n, board, model)?;
+    let mut before = profile::lines(&out.before, n, board, model)?;
+    let mut after = profile::lines(&out.after, n, board, model)?;
+    if let Some(name) = &out.name {
+        before.insert(0, profile::name_line(name.before.as_ref()));
+        after.insert(0, profile::name_line(name.after.as_ref()));
+    }
     println!("profile slot {n}, read back:");
     print_changes(&before, &after);
     for (b, a) in profile::key_lines(&out.before).iter().zip(profile::key_lines(&out.after)) {

@@ -21,6 +21,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-11
 
+- **padctl sets a profile's name** (owner's request, 2026-11-11).
+  `padctl set profile SLOT "name=TEXT"` reads the slot's meta record
+  (`[1, n]`) and puts it again with the new name and the same cycle
+  flag. With other fields in the same command, the profile record and
+  the meta record go in one transaction (one `Apply`). `name=` or
+  `name=default` clears the name. padctl takes the limit from `Hello`
+  field 21, else field 15 on an older pad, and refuses a longer name
+  before it sends anything. `get profile` shows the name. No firmware
+  change and no wire change. ([padctl](advanced/padctl.md#change-a-profile))
 - **The variants as built** (builder, 2026-11-11, the variants plan,
   stage E). §7.1.2 is no longer a proposal: its anchor is now
   `#712-variants-2026-11-11`, with a list of the points where the build

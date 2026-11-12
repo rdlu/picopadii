@@ -192,6 +192,18 @@ it).
 **The slot is 0-based**, as on the wire and in `default_profile`: the
 screen's "profile 1" is slot 0. padctl prints both.
 
+**The name** (2026-11-11) is in the slot's meta record (`[1, n]`, with
+the cycle flag), not in `Profile(SLOT)`. `get profile` reads both
+sections and shows the name first. `set profile SLOT "name=Street
+Fighter 6"` reads the meta record and puts it again with the new name
+and the same cycle flag. When the command has other fields too, both
+records go in the same transaction (one `Apply`). `--new` with a name
+puts the factory profile and the meta record into the empty slot. `name=`
+or `name=default` clears the name. The limit is `Hello` field 21 (24
+characters and 96 bytes of UTF-8), or field 15 `name_len` (16 bytes) on
+an older pad. padctl counts the characters as the pad does and refuses a
+longer name before it sends anything.
+
 The values of `socd`, `dpad_mode`, `fn_tap` and `mode` are the stable
 keys of pad-config (`crates/pad-config/FIELDS.md`), the same text that
 `get profile` shows. A bad value is refused with the list of the good
@@ -199,6 +211,7 @@ ones, and nothing goes to the pad.
 
 | Field | Values |
 |---|---|
+| `name` | the profile's name: text, at most 24 characters (quote it in the shell). `name=` or `name=default`: no name |
 | `socd` | `neutral`, `last-wins`, `up-priority`, `first-wins`, `off`, or `default` (`last-wins`) |
 | `dpad_mode` | `digital`, `left-stick`, `right-stick`, or `default` (`digital`) |
 | `four_way` | no diagonals (the newest direction wins): `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`), or `default` (`false`) |

@@ -153,7 +153,7 @@ These commands only read. They change nothing on the pad.
 | `events [--seconds N]` | Reads the input events for N seconds (10 by default) and prints each one. Then it gives the count, the median, the 95th percentile and the maximum of `queued_us` for the down and the up edges. |
 | `get global` | Every global setting, with `set` or `default`. |
 | `profiles` | The slots that hold a profile: the name, the cycle flag, the content hash, and the hashes of the game screen's images and of the macros (`-`: none). |
-| `get profile SLOT` | Every field of a profile slot, with `set` or `default`, and the entries of its key map and shift layer. |
+| `get profile SLOT` | The name and every field of a profile slot, with `set` or `default`, and the entries of its key map and shift layer. |
 | `choices KIND` | The choices the pad has, with their codes and keys. KIND is `rumble-effects` or `rumble-colours`. |
 | `preset list` | The custom LED presets: slot, name, hash. |
 | `preset get SLOT` | A preset's fields and the colour of each key. |
@@ -231,6 +231,7 @@ pad.
 
 | Field | Values (the factory value is first or named) |
 |---|---|
+| `name` | the profile's name: at most 24 characters. Quote it in the shell: `"name=Street Fighter 6"`. `name=` or `name=default`: no name |
 | `socd` | `last-wins`, `neutral`, `up-priority`, `first-wins`, `off` |
 | `dpad_mode` | `digital`, `left-stick`, `right-stick`: the D-pad keys as the D-pad or as a stick |
 | `four_way` | `false`, `true`: no diagonals; the newest direction wins |
@@ -260,7 +261,12 @@ An empty slot is refused. Add `--new` to put the model's factory profile
 with your changes into an empty slot. From then on, the slot holds a
 profile: the menu and the profile cycle show it.
 
+A name that is too long is refused, and nothing goes to the pad. An
+older firmware takes 16 bytes only: padctl uses the limit that the pad
+gives. The name and the other fields of one command change together.
+
 ```sh
+padctl set profile 6 "name=Street Fighter 6" socd=neutral
 padctl set profile 0 led_effect=rainbow
 padctl set profile 2 dpad_mode=left-stick
 padctl set profile 1 led_colours=four-colours --new
