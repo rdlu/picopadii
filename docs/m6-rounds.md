@@ -2236,6 +2236,33 @@ Gate 5 (the soak), with the host-port build:
    give the delay that the relay adds. The design's figure: about 4 ms
    in the mean, 8 ms at most with a free buffer.
 
+### Results (2026-11-12, `f7ebffe` and `c8d93d9`, on the PC, plain XInput for one boot)
+
+**A measure bug:** the pass mean goes as a u16 of ns
+(`pad-core/src/latency.rs`, page 0), so it stops at 65.53 µs. The
+passes in 60 s give the loop's speed in its place.
+
+| Step | Build, port | Passes in 60 s (µs a loop) | Pass mean, max | Injected p50 / p99 / max | Result |
+|---|---|---|---|---|---|
+| A1 | default inject, empty | 396,522 (151) | ≥65.5 µs (the cap), 872 µs | 0.96 / 1.73 / 2.01 ms | The baseline. |
+| A2 | default inject, keyboard (not wired) | 396,575 (151) | ≥65.5, 901 µs | 0.96 / 1.79 / 2.45 ms | Pass. |
+| A3, A4 | host-port inject, off, keyboard on the port | 892,551 (67) | 33.2, 667 µs | 0.77 / 1.54 / 1.90 ms | Pass (gate 4): no attach. The loop is twice as fast as the default build's. |
+| A5 | host-port inject, merge, empty | 469,155 (128) | 65.2, 821 µs | 0.90 / 1.73 / 1.98 ms | Pass against A1; against A3 the empty port costs half of core 0's speed. |
+| A6 | host-port inject, merge, keyboard | 169,462 (354) | ≥65.5, 843 µs | 1.09 / 1.86 / 2.09 ms | **Fail:** p50 +0.13 ms. Core 1 wait 90.6 ms. |
+| A7 | host-port inject, merge, genuine Pro streaming | 193,984 (309) | ≥65.5, 977 µs | 1.09 / 1.92 / 2.16 ms | **Fail:** p50 +0.13 ms, pass max +105 µs. Longest frame gap 28 ms. |
+| A8 | `added=off`, the Pro on the port | | | | Pass: a restart in XInput, no attach. |
+| A9 | the menu: Merge, then Off | | | | Pass: Merge with no restart, the Pro enumerated; Off restarted. **Finding:** the Pro's handshake stopped at subcommand 03 (no reply): the Pro stayed powered through A8's restart. |
+| B1, B2 | default lights-time | | | | `890/1711 41/51`. `padctl get`: 34 to 49 ms. |
+| B3 | host-port lights-time, merge, empty | | | | **Fail:** `1400/2060 41/51`: the frame time +57 %. The rates hold. |
+| B4 | the same, the genuine Pro on the port | | | | **Fail:** the Pro does not enumerate: 23 failed tries (setup stage, no answer), longest frame gap 55.9 ms; the OLED blinks the merge mark. |
+| B5 | the same, while the Pro fails | | | | `padctl get`: 34 to 47 ms. Pass. No crash record. |
+
+**What it shows:** core 0's loop slows with each load on core 1 (an
+empty port with merge, a keyboard, a Pro), and core 1's frames and the
+host port's frame clock get long gaps. Both cores run their code from
+the flash through one XIP cache: the likely cause (not proven). Gate 1
+and gate 2 fail; the host port does not go into the default build yet.
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
