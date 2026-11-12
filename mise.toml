@@ -459,7 +459,7 @@ bus=""
 for d in /sys/bus/usb/devices/*; do
   [ -f "$d/idVendor" ] || continue
   case "$(cat "$d/idVendor"):$(cat "$d/idProduct")" in
-    045e:028e|1209:000[1-4]|10c4:82c0|0f0d:0092|cafe:*) bus=$(cat "$d/busnum"); break ;;
+    045e:028e|1209:000[1-5]|10c4:82c0|0f0d:0092|cafe:*) bus=$(cat "$d/busnum"); break ;;
   esac
 done
 [ -n "$bus" ] || { echo "no pad found; plug it in (not in BOOTSEL)"; exit 1; }
