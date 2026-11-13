@@ -2577,11 +2577,63 @@ was not running, so no heads-up was sent.
 | M8 | Pass: the menu opens; the Pro 3 does not move it. |
 | M9 | Pass: profile 7, variant Scorpion: Fn + B1 plays no fireball. |
 | M10 | Pass on the PC (`hid-nintendo`): the accelerometer at rest 0.97 g (3,990 of 4,096 per g): the IMU scale is right. Gyro peaks about 500 °/s; noise at rest about 2 °/s. The rumble buzzes both motors. Gyro Off: every motion value goes to zero, the accelerometer too (a game sees no gravity). Rumble Off: no buzz; the S16's own rumble light still blinks. |
-| M10a | **Finding (to fix).** After each restart with the Pro 3 receiver streaming (a mode change, `padctl restart`): a warm attach, then the receiver NAKs each data stage of GET_DESCRIPTOR at address 0, 11 to 12 tries over 25 s, until a replug. Seen 2 of 2 times. The relay carries the session across its own restart (§10.3.4); a restart with the merge does not. The Adapter 2 came back at once (enumerated 0.13 s after the warm attach). Likely fix: carry the session for every restart while a Switch Pro device streams. |
+| M10a | **Finding (fixed, to test: "The merge carry round").** After each restart with the Pro 3 receiver streaming (a mode change, `padctl restart`): a warm attach, then the receiver NAKs each data stage of GET_DESCRIPTOR at address 0, 11 to 12 tries over 25 s, until a replug. Seen 2 of 2 times. The relay carries the session across its own restart (§10.3.4); a restart with the merge does not. The Adapter 2 came back at once (enumerated 0.13 s after the warm attach). Likely fix: carry the session for every restart while a Switch Pro device streams. |
 | M10b | **Finding.** Once, after a flash and a restart, the receiver enumerated as `057e:2009` and dropped at 1.3 s by itself, before the handshake, then came back as `2dc8:310b` (its XInput identity) with the Pro 3 linked. A replug fixed it. After the last flash the receiver went `310b` (0.6 s), `2009` (2.9 s), `3109` (5.4 s), then `2009` at 12.4 s and streamed with no replug: after it loses its host, it tries its identities for about 12 s. So M10b is likely this cycle, seen before its end; not a fault of the pad. |
 | M11 | Pass: in XInput the Pro 3 buzzes both motors. |
 | M12 | PC part pass with the Adapter 2 and the genuine Pro: 203 reports/s; the buttons by position, the D-pad, the full stick range; motion at rest 1.00 g, gyro peaks about 560 °/s, an offset of about 4.5 °/s at rest on one axis (the PC uses the S16's IMU calibration); the rumble buzzes. **The Switch 1 dock part: to do** (the Switch was not there). |
 | M13 | Pass: no crash record; the settings the same as at M1; nothing unsaved. The `added=off` write skipped (owner: the soak keeps `added=merge`). |
+
+## The merge carry round (to do)
+
+What it decides: the fix of M10a. Each restart into the firmware now
+carries the host port's session, not only the relay's
+([rust stack §10.3.4](design/rust-stack.md#1034-the-carried-session-2026-11-09),
+"Every restart carries"). Nothing in this round is tested on the S16
+yet.
+
+The devices: the Pro 3 receiver with the Pro 3, and the 8BitDo USB
+Adapter 2 with the genuine Pro linked. **Never the wired genuine Pro
+Controller.** The dongle steps need the heads-up to the
+8bitdo-switch-investigation session. `added=merge` is saved already
+(the soak); no step writes the settings. The mode picker's default
+mode stays unsaved.
+
+### Before the round (host)
+
+- `mise run uf2:host-port`.
+- `mise run pad:crash`, `mise run pad:get` (keep the outputs).
+- The gamepadii session is not in a live test on the pad.
+
+### Steps
+
+Each restart step: the Pro 3 streams before it (`mise run pad:host`:
+`streaming`). After it, run `mise run pad:host` within 2 s.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| MC1 | Flash the host-port UF2. Plug the Pro 3 receiver in, the Pro 3 on. Then replug the receiver once. | `streaming`. |
+| MC2 | `padctl mode xinput --one-boot`, then `padctl restart`. | The Pro 3 moves the pad again within about 1 s, with no replug. The attach trace: `carry-saved` (`2009`), `attach (warm: a resume first)`, `adopted`, `first-report`. No failed first read, no `adopt-failed`. |
+| MC3 | `padctl mode switch-pro --one-boot`, then `padctl restart`. `evtest` on the IMU device. | As MC2. The IMU device moves with the Pro 3. |
+| MC4 | The quick settings' mode picker (<kbd>UP2</kbd>), then <kbd>R1</kbd> (XIn++). | As MC2. The default mode is unsaved: put it back with the picker, or restart with no save. |
+| MC5 | Flash the host-port UF2 again (`mise run pad:flash`: it goes through BOOTSEL). | No carry (BOOTSEL and a flash carry nothing): a reset and the enumeration. The receiver may cycle its identities for about 12 s (M10b), then streams with no replug. |
+| MC6 | The Adapter 2 with the genuine Pro: MC2 and MC4. | As MC2. |
+| MC7 | `mise run pad:crash`, `mise run pad:get`. | No crash record; the settings the same as before the round. |
+
+### What each result means
+
+- **`adopt-failed` with `check`:** the device did not answer on the old
+  address. Read the fault's fields in the trace. If it is `cold`, the
+  driver reset the port: `keep_warm_session` did not run (no carry
+  record, or the record was not valid).
+- **No `carry-saved` in the trace:** the restart did not carry. Look at
+  the defmt log for "the host port's session is carried over the
+  restart". If it is not there, `host_port::can_carry` was false: the
+  device did not stream, or the handshake did not end.
+- **`adopted` but no `first-report` (`no-data`):** the receiver kept the
+  address but sends no report in 300 ms. Then a reset and the
+  enumeration follow; note the time to `streaming`.
+- **MC5 does not stream after 15 s:** the identity cycle of M10b did not
+  end. A replug is the workaround; it is not this fix.
 
 ## The Stats memory round (2026-11-13)
 

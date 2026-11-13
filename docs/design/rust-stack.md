@@ -1589,6 +1589,44 @@ is gone from the build.
   answers at once after the resume, or NAKs as after the reset. The
   round ("The carried session round") shows it in the trace.
 
+**Every restart carries (2026-11-13, finding M10a of the merge round).**
+With `added=merge`, a mode change (`padctl mode X --one-boot`, then
+`padctl restart`) lost the Pro 3 receiver: a warm attach, then NAKs on
+each data stage at address 0, until a replug. The Adapter 2 came back at
+once. The cause: only the relay's restart asked for the carry
+(`relay::restart_step`). The menu's restart and the channel's
+`After::Restart` went to `restart::restart` with no carry. So the next
+boot reset a device that was in a Switch session, as before 2026-11-09.
+
+- **The fix.** Before each restart into the firmware, the config service
+  runs `State::carry_first`: the carry when the host port has a session
+  to carry and runs after the restart (`relay::carries`), then the
+  restart, at most `relay::CARRY_MAX_MS` later (`relay::carry_step`).
+  There is no quiet wait: the channel's reply went already, and the menu
+  has no client. The relay's restart uses the same step after its quiet
+  wait. A carry that the relay's restart asked first is not asked again.
+- **Any mode after the restart.** The host port talks Switch Pro to the
+  device in each mode of the pad. So the Switch host's state, the
+  address and the toggles do not depend on the next boot's mode. The
+  carry record has no mode in it. The merge's record starts again with
+  the first report of the adopted session.
+- **What does not carry.** BOOTSEL (the hotkey, the menu, the channel,
+  a flash): the ROM's bootloader runs, with no frames on the host port,
+  and the boot after it has no hand-off record. The factory reset
+  (`restart::reboot`: no hand-off record), a crash and a power-up carry
+  nothing either. Then the next boot resets and enumerates, as before.
+- **A proxy boot does not adopt** (`host_port::run`): the proxy runs no
+  handshake of its own, and an adopt starts the Switch host's. The
+  restart into a capture boot can now carry, so the boot drops the
+  record there.
+- **The decision table does not change.** Another device, a failed check,
+  another speed or a cold attach: a reset and the enumeration. The
+  receiver's identity cycle after it loses its host (M10b: `310b`,
+  `2009`, `3109`, `2009` for about 12 s) comes only when the carry is
+  not used; then the enumeration's retries take it as before.
+- **Core 0.** Nothing changes on core 0. The carry's ask, its wait and
+  the restart run in the config service and the host task, on core 1.
+
 **The reset in the restart (an audit, 2026-11-09, after the carried
 session round).** C2 failed: after the restart the receiver gave no
 answer on address 1, and on address 0 it NAKed the data stage as after a
@@ -2131,6 +2169,12 @@ The host-port build only: the default build has no merge.
 
 A detach clears the record (`attach.rs`, `relay_reset`). Core 0 never
 waits for core 1, and core 1 never waits for core 0.
+
+**A restart with the merge** (2026-11-13, finding M10a). A mode change,
+`padctl restart` or the menu's restart carries the session of a
+streaming controller, as the relay's restart does (§10.3.4, "Every
+restart carries"). The controller streams again in the next boot's mode
+with no reset and no enumeration.
 
 **The sticks after the analog combine** (builder, a change from step 2's
 text, which put the stage before it). A board's analog sticks
