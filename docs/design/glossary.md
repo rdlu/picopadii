@@ -125,6 +125,9 @@ weight: 11
 | long-branch thunk | A few instructions that the linker adds for a call between the flash and RAM, which a Thumb `bl` cannot reach. `tools/stack-frames.py` counts a call through it as a call of its target (§10.3.5). |
 | fractional divider | A PIO clock divider with fraction bits (16.8 fixed point): 2.75 makes PIO cycles of 3, 3, 3 and 2 clk_sys cycles. The mean rate is exact, each cycle has a jitter of one clk_sys cycle (§10.3.1). |
 | whole divider | A PIO clock divider with no fraction: each PIO cycle is the same number of clk_sys cycles. 144 MHz gives the host port's send program a whole divider, 3 (§10.3.1). |
+| skew (D+ and D-) | The time between an edge of D+ and the edge of D- that goes with it, at the RP2040's pins. The host port's receive programs follow the edges of D- and read D+: a D+ edge about 17 ns early at 132 MHz gives a wrong bit (§10.3.7). |
+| early EOP | An EOP that the host port's edge detector finds inside a packet: a short SE0 at an edge, when D+ and D- do not change at the same time. The packet ends there and fails its CRC16 (§10.3.7). |
+| drain timeout | The receive loop's limit of 7 µs with no byte and no EOP after a byte; the packet then counts as bad (§10.3.7). |
 | old-address probe | One device-descriptor read at address 1 after a warm attach's first read gets no answer at address 0: it shows whether the device kept the address of the last boot (§10.3.3). |
 | cut transfer | An I2C write to the OLED that stopped before its end, with no STOP: a timeout dropped it. The screen task aborts it and sends every page again (§6.8.6). |
 | live view | The added controller drawn in its layout: the shoulders, the D-pad and face-button diamonds, two stick circles with a dot each, the small buttons and the gyro bar, from its last full report. On the relay screen and the menu's Test page (§6.8.9). |

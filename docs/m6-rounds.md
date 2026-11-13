@@ -2426,3 +2426,69 @@ Adapter 2, 8.4 ms at most: the wait for the host's read (`bInterval`
   `places` (the task that holds core 1).
 - **No `relay delay` lines in D2:** the build has no `RelayDelay`
   capability (an old UF2).
+
+## The bad CRC round (to do)
+
+What it decides: why the Adapter 2 and the genuine Pro Controller give
+IN packets with a bad CRC on the host port (R7: 86 since the boot; O3:
+29 in about 20 s). The code drops each one and the device sends it
+again, so no bad data goes to the relay. The model of the receive
+programs points to the line's timing margin: the decoder reads each bit
+late, at 0.65 to 0.81 of the bit at 132 MHz and at 0.59 to 0.73 at 144
+MHz
+([rust stack §10.3.7](design/rust-stack.md#1037-the-bad-crc-of-an-in-packet-2026-11-13)).
+This round compares the clocks and the cables.
+
+**Never the wired genuine Pro Controller** (owner, 2026-11-12). The
+devices: the 8BitDo USB Adapter 2 with the genuine Pro linked over
+Bluetooth, and the Pro 3 receiver with the Pro 3.
+
+**The dongle steps need the heads-up** to the
+8bitdo-switch-investigation session before the round (the manager
+sends it). **No write to the settings:** `added` stays as it is (merge
+or relay; the port must run). Run the round after the soak.
+
+### Before the round (host)
+
+- `mise run uf2:host-port` and `mise run uf2:host-port-144`, from the
+  same commit.
+- `mise run pad:crash`, `mise run pad:get` (keep the output).
+- The gamepadii session is not in a live test on the pad.
+- A short passive USB extension cable (USB-A, 0.5 to 1 m). A powered
+  USB hub if there is one.
+
+### Steps
+
+"The rate" is the bad CRCs for each 10,000 reports: from two `mise run
+pad:host` outputs 5 minutes apart, the change of `IN dropped: N with a
+bad CRC` and of `reports`. Write down `bad packets` and `of the wrong
+toggle` too.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| B1 | Flash `pad-rp-rp2040-m1-host-port.uf2` (132 MHz). The pad on the PC, no key. `mise run pad:hello`, `mise run pad:get`. | The settings are the same as before. |
+| B2 | **The Adapter 2, direct.** Plug it into the host port, the genuine Pro on and linked. Wait for `streaming` (`mise run pad:host`). `mise run pad:host` now and 5 minutes later; move the sticks now and then. | `streaming`, about 135 reports a second. Write down the rate. |
+| B3 | **The Pro 3 receiver, direct.** The same as B2 with the Pro 3 receiver and the Pro 3. | Write down the rate (the earlier rounds saw none). |
+| B4 | **The Adapter 2 on the extension cable.** The same as B2, the cable between the host port and the Adapter 2. | Write down the rate. |
+| B5 | **The Adapter 2 on the powered hub** (if there is one). The same as B2, the hub between the host port and the Adapter 2. | Write down the rate. The hub drives the line to the pad itself. |
+| B6 | Flash `pad-rp-rp2040-m1-host-port-144.uf2` (144 MHz). `mise run pad:hello`. Do B2 and B3 again. | The pad boots at 144 MHz (`picotool info` names it). Write down both rates. |
+| B7 | Flash `pad-rp-rp2040-m1-host-port.uf2` again. `mise run pad:crash`, `mise run pad:get`. | No crash record; the settings are the same as at B1. |
+
+### What each result means
+
+- **B6 cuts the Adapter 2's rate by half or more against B2:** the
+  timing margin is the cause. The options go to the owner: 144 MHz for
+  the host-port build, or a change of the receive program so that the
+  decoder reads in the middle of the bit (first in the model,
+  `pad-rp/host-tests/tests/pio_rx.rs`, then a round).
+- **B6 is about the same as B2:** not the margin of the read. Then B4
+  and B5 decide: a change with the cable or the hub points to the
+  Adapter 2's edges or the line's noise (a logic analyser on D+ and D-
+  at 100 MS/s or more shows the skew and the early SE0). No change: the
+  device sends bad CRCs itself.
+- **B5 (the hub) has no bad CRC:** the hub's driver gives clean edges;
+  the Adapter 2's own driver is weak. A hub is then a workaround.
+- **B3 has bad CRCs too:** not one device; check the S16's port (its
+  cable to the board, the pull-downs).
+- **`bad packets` grows with the bad CRCs:** the edges also move inside
+  the SYNC or the PID; the same cause.

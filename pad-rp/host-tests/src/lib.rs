@@ -92,7 +92,8 @@ mod pid;
 #[path = "../../vendor/rp-pio-usb-host/src/line.rs"]
 mod line;
 
-/// The host port driver's packet encoder, for the tests (`tests/pio_usb.rs`).
+/// The host port driver's packet encoder and CRC16, for the tests
+/// (`tests/pio_usb.rs`, `tests/pio_rx.rs`).
 pub mod pio_usb {
     use crate::pid;
 
@@ -182,6 +183,16 @@ pub mod pio_usb {
     pub const fn crc16(data: &[u8]) -> u16 {
         crate::crc::calc_crc16(data)
     }
+
+    /// The receive path's running CRC16 (`rx_driver.rs`, `receive`): one
+    /// more byte, with no final XOR.
+    pub const fn crc16_update(crc: u16, byte: u8) -> u16 {
+        crate::crc::crc16_update(crc, byte)
+    }
+
+    /// The value that the receive path's running CRC16 must have at the
+    /// EOP, after the payload and its CRC16 bytes.
+    pub const CRC16_RESIDUE: u16 = crate::crc::USB_CRC16_RESIDUE;
 
     /// The CRC5 of a token's 11 bits (USB 2.0 §8.3.5).
     pub const fn crc5(bits: u16) -> u8 {

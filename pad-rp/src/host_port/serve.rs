@@ -6,6 +6,13 @@
 //! [`relay::REPORT`], and its calibration through [`relay::CAL`]. A detach
 //! clears them. The host's rumble from core 0 ([`relay::RUMBLE`]) goes to
 //! the controller after each poll.
+//!
+//! **Only good packets are data** (2026-11-13; design §10.3.7). The
+//! driver gives [`poll`] a report only for a DATA packet with a good
+//! CRC16 and the expected data toggle. It does not ACK a packet with a
+//! bad CRC16 and copies none of it: the poll gets `Ok(None)`, as for a
+//! NAK, and the device sends the same data again. Nothing of it goes to
+//! the relay, the decode, the capture or the record.
 
 use super::adopt::{CARRY_ASKED, POLLING, carry_session};
 use super::attach::{Ctrl, Handle, pipe_failure, wait_detach};

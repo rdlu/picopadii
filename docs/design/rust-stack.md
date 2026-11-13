@@ -2014,6 +2014,102 @@ bytes, the same; `.rodata` 97,416 and 97,536 (the panic locations name
 more files). `tools/ram-text.py --calls` shows the same functions in RAM
 and the same calls into the flash.
 
+#### 10.3.7 The bad CRC of an IN packet (2026-11-13)
+
+The stage 2 rounds counted IN packets with a bad CRC on two devices:
+29 in about 20 s on the genuine wired Pro Controller (O3), and 86 since
+the boot on the 8BitDo USB Adapter 2 (R7). The Pro 3 receiver and the
+Ultimate showed no such count. This section has what the code and a
+model show. The cause is not certain: the round below decides it.
+
+**What the count is.** `in_bad_crc` (`HostPortReply`, `padctl host`,
+"IN dropped") counts the polls of the input endpoint only
+(`bus.rs`, `in_once`). It counts a reply with a DATA0 or DATA1 PID that
+the receive loop did not take as good data (`rx_driver.rs`, `receive`):
+
+- the running CRC16 at the EOP is not the residue (`0xB001`), or
+- the packet has fewer than 4 bytes, or
+- no byte and no EOP came for 7 µs after a byte (the drain timeout).
+
+A bad CRC in a control transfer is not in this count: the transfer
+polls again, and a transfer that fails can show `bad-crc` as its fault
+in the trace.
+
+**What the driver does with it: it drops it.** The host sends no ACK.
+`in_once` copies nothing and returns `Ok(None)`, as for a NAK. The data
+toggle does not change. The poll (`host_port::serve::poll`) gets no
+report: nothing goes to the relay, the Switch host's decode, the capture
+or the record. The device did not get an ACK, so it sends the same data
+again at the next poll (USB 2.0 §8.6.4). The cost is one `bInterval` of
+delay for that report. A wrong PID or more than 68 bytes is
+`in_bad_packets`, also dropped.
+
+**What it is not** (the code, the release ELF, `tests/pio_rx.rs`):
+
+| Candidate | Finding |
+|---|---|
+| The CRC16 check | Correct. The table and the running CRC16 give the CRC catalogue's CRC-16/USB values (check `0xB4C8`, residue `0xB001`) and the captures' bytes. Each one-bit error and each lost last byte fails. |
+| The fractional divider (1.375 at 132 MHz) | Not alone. The model of the two receive programs reads every packet (64 bytes of IMU-like data, all zeros, all ones, a short one) at every phase, at 96, 120, 132 and 144 MHz, with a clean line and a device clock off by ±2500 ppm. 8 PIO cycles are always 11 clk_sys cycles. |
+| A late start of the receive | No. `start_receive` after the device's SOP: in the SYNC's first K the packet is still good; later the decoder loses SYNC bits and the PID is wrong, a bad packet. Never a bad CRC. |
+| A packet over 64 bytes | No. The buffer has 68 bytes (SYNC, PID, 64, CRC16). More bytes are an overflow: `in_bad_packets`. |
+| Bit stuffing | No. The decoder drops the bit after six ones with no check. The model reads all-ones packets. A stuff error of the device is not found, but the host cannot make one. |
+| Core 1 late | No. The whole IN transaction runs with core 1's interrupts off, after the frame guard (`in_reply`). The receive loop and the CRC table are in RAM, with no call into the flash (the disassembly). The RX FIFO holds 8 bytes, about 5 µs. |
+| The EOP before the last byte | No. The decoder pushes the last byte at least about 1 bit time before the detector raises the EOP, and the loop reads the FIFO before it reads the EOP flag (3 instructions apart). |
+
+**The likely cause: the line's timing margin.** The receive programs
+come from Pico-PIO-USB. The edge detector (SM1, 96 MHz) follows only
+the K-to-J edges of D- (`pin_went_high`); at a J-to-K edge it keeps its
+8-cycle step. The decoder (SM2) reads D+ about 3 clk_sys cycles after
+each trigger. So each bit is read late in the bit:
+
+| clk_sys | The decoder's reads, as a part of the bit | D+ edge early by this much reads a wrong bit |
+|---|---|---|
+| 96 MHz | 0.78 to 0.87 | 13 ns |
+| 120 MHz | 0.60 to 0.78 | 17 ns |
+| 132 MHz | 0.65 to 0.81 | 17 ns |
+| 144 MHz | 0.59 to 0.73 | 22 ns |
+
+A second way: the detector finds the EOP from one read of D+ and one of
+D- (`in pins`, then `jmp pin`). At a J-to-K or K-to-J edge, if D+ and
+D- do not change at the same time, the two reads can see a short SE0:
+the packet ends early. Both ways give a bad CRC on a long packet: its
+payload is most of its bits. A constant skew loses all packets or none;
+a count of a few in a thousand needs a jitter of the edges. With a
+random jitter of each edge of each line (the model's survey,
+`cargo test --release -p pad-rp-host-tests --test pio_rx -- --ignored
+--nocapture`), the packets that are not good:
+
+| Jitter | 120 MHz | 132 MHz | 144 MHz |
+|---|---|---|---|
+| ±8 ns | 0 | 0 | 0 |
+| ±10 ns | 14 % | 14 % | 0 |
+| ±12 ns | 52 % | 32 % | 14 % |
+
+(Of 1200 to 1440 packets; 80 to 95 % of the lost ones are bad CRCs, the
+rest bad packets and no replies.) A uniform jitter is a coarse model of
+a real line: the numbers show the order, not the rate. USB 2.0 gives a
+full-speed source ±3.5 ns of jitter (TDJ1), and the cable and the pins'
+thresholds add skew. Why only two devices: their edges (the Adapter 2's
+driver, the genuine Pro's cable) are worse than those of the Pro 3
+receiver and the Ultimate. This is not measured.
+
+**The residual risk of the CRC16.** An early EOP just after two zero
+bytes at the start of a payload gives a good packet of no bytes (the
+CRC16 of no bytes is `00 00`); the host ACKs it and the report is lost.
+The Switch Pro reports start with a report ID (`21`, `30`, `81`), so
+this cannot happen there. Other bytes pass the CRC16 at a rate of about
+1 in 65,536 early EOPs.
+
+**The round that decides it** ([M6 rounds](../m6-rounds.md), "The bad
+CRC round"): the Adapter 2 and the Pro 3 receiver, at 132 and at 144
+MHz (the `clk-144` build), with and without a short USB extension
+cable. If 144 MHz cuts the rate by half or more, the margin is the
+cause. Then the fix is the clock (the owner's decision) or a receive
+program that reads in the middle of the bit (the model checks it before
+a round). If the rate does not change with the clock, the cause is on
+the device's side or in the line's noise: a logic analyser on D+ and D-
+decides.
+
 ### 10.4 Config transport
 
 - One framing for both transports, ours, in `pad-proto` (§8.2). On EP0
