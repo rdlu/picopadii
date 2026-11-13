@@ -563,7 +563,7 @@ async fn input_task(
         // The merge: the controller's newest record, if it is fresh. The
         // timer's low word: no division in the pass.
         let merged = if host_port && mode != Mode::Learn && merge::runs() {
-            merge_reader.read(merge::RECORD.get(), now as u32).copied()
+            merge_reader.poll(&merge::RECORD, now as u32).copied()
         } else {
             None
         };

@@ -59,6 +59,37 @@ fn the_reader_keeps_the_last_copy_and_drops_a_stale_one() {
     assert_eq!(r.read(b.get(), t), None);
 }
 
+/// A poll reads the box only when its sequence number changed: with no
+/// write, it keeps its copy, also through a torn write; a new write or a
+/// detach shows at the next poll.
+#[test]
+fn a_poll_reads_only_a_changed_record() {
+    let b = MergeBox::new();
+    let mut r = Reader::new();
+    assert_eq!(r.poll(&b, 0), None, "nothing written: no input");
+    let (a, imu) = sample();
+    b.put(&a, &imu, 10);
+    assert_eq!(r.poll(&b, 10).map(|x| x.added), Some(a));
+    // The same number: the copy, not the box.
+    let seq = b.lock().seq();
+    assert_eq!(r.poll(&b, 11).map(|x| (x.added, x.seq)), Some((a, seq)));
+    // A write in progress: the last good copy.
+    b.lock().begin();
+    assert_eq!(r.poll(&b, 12).map(|x| x.added), Some(a));
+    b.lock().end();
+    // A new record shows at once.
+    let a2 = Added { buttons: Buttons::SOUTH, ..a };
+    b.put(&a2, &imu, 20);
+    assert_eq!(r.poll(&b, 20).map(|x| x.added), Some(a2));
+    // A detach clears it at once.
+    b.clear(30);
+    assert_eq!(r.poll(&b, 30), None);
+    // A stale copy drops with no new write.
+    b.put(&a, &imu, 40);
+    assert!(r.poll(&b, 40).is_some());
+    assert_eq!(r.poll(&b, 40 + FRESH_US), None);
+}
+
 /// The buttons go by position (`decode::logical`): the controller's A
 /// (east) is the pad's east button.
 #[test]

@@ -120,6 +120,14 @@ impl<const N: usize> SeqLock<N> {
         self.end();
     }
 
+    /// The sequence number now: one load. A reader compares it with the
+    /// number of its last copy and skips [`Self::read`] when they are the
+    /// same (the merge, 2026-11-13: core 0 runs 1000 passes a second, the
+    /// controller sends 60 to 250 reports).
+    pub fn seq(&self) -> u32 {
+        self.seq.load(Ordering::Acquire)
+    }
+
     /// The words and their sequence number (even, +2 for each write), or
     /// `None` for a torn read.
     pub fn read(&self) -> Option<(u32, [u32; N])> {

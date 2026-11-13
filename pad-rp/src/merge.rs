@@ -7,7 +7,7 @@
 //! buttons by position, the D-pad, the four calibrated stick axes, the
 //! three IMU samples as they came, and the time in µs (the timer's low
 //! word: core 0 compares it with its pass time, with no division). 56
-//! bytes. Core 0 reads only the newest record at each pass ([`Reader`]):
+//! bytes. Core 0 reads only the newest record, and only when it changed ([`Reader::poll`]):
 //! a torn read keeps the last good copy, and core 0 never waits.
 //!
 //! **The drop.** A record [`FRESH_US`] (the relay's [`FRESH_MS`]) old or
@@ -142,14 +142,40 @@ impl MergeBox {
 }
 
 /// Core 0's view of [`RECORD`]: the last good copy.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Reader {
     last: Option<Record>,
+    /// The sequence number of the last good read. Odd at the start: a
+    /// written record's number is even, so the first poll reads.
+    seen: u32,
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Reader {
     pub const fn new() -> Self {
-        Self { last: None }
+        Self { last: None, seen: 1 }
+    }
+
+    /// Core 0, at each pass: the record that counts at `now_us`. It reads
+    /// `b` only when its sequence number changed since the last good read;
+    /// otherwise it keeps its copy (one load, no copy). The merge round
+    /// (2026-11-13) measured a pass mean of 21.5 µs with a full read at
+    /// each pass, against 14 µs with no merge.
+    #[inline]
+    pub fn poll(&mut self, b: &MergeBox, now_us: u32) -> Option<&Record> {
+        let s = b.0.seq();
+        let got = if s == self.seen { None } else { b.get() };
+        if got.is_some() {
+            // A write between the two loads gives a newer record with the
+            // older number: the next poll reads it again, which is safe.
+            self.seen = s;
+        }
+        self.read(got, now_us)
     }
 
     /// The record that counts at `now_us` (the timer's low word), from the
