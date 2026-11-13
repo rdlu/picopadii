@@ -162,15 +162,15 @@ this repository (MIT).
 | nb | 1.1.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | num-traits | 0.2.19 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | num_enum | 0.7.6 | `BSD-3-Clause OR MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| pad-rp | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-boards | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-config | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-core | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-identity | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-lights | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-proto | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| padii-screen | 2026.44.0 | `MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND OFL-1.1-RFN AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2 AND LicenseRef-misc-fixed-public-domain` | RP2040, RP2350 | this project |
-| padii-store | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| pad-rp | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-boards | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-config | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-core | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-identity | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-lights | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-proto | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-screen | 2026.46.0 | `MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND OFL-1.1-RFN AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2 AND LicenseRef-misc-fixed-public-domain` | RP2040, RP2350 | this project |
+| padii-store | 2026.46.0 | `MIT` | RP2040, RP2350 | this project |
 | pio | 0.3.0 | `MIT` | RP2040, RP2350 | crates.io |
 | pio-core | 0.3.0 | `MIT` | RP2040, RP2350 | crates.io |
 | portable-atomic | 1.15.0 | `Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |

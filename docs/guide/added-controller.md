@@ -1,8 +1,8 @@
 ---
 title: "An added controller"
 weight: 16
-description: "A Switch Pro controller or an 8BitDo receiver on the S16's second USB port: the relay sends that controller to the console or PC through the pad, and the merge adds it to the S16's keys. The host-port build only."
-keywords: [added controller, host port, relay, merge, 8BitDo, Pro 3, USB Adapter 2, Switch Pro Controller, gyro, rumble, host-port build]
+description: "A Switch Pro controller or an 8BitDo receiver on the S16's second USB port: the relay sends that controller to the console or PC through the pad, and the merge adds it to the S16's keys. Firmware 2026.46 or later."
+keywords: [added controller, host port, relay, merge, 8BitDo, Pro 3, USB Adapter 2, Switch Pro Controller, gyro, rumble]
 ---
 
 The S16 has a second USB port, the **host port**. You can connect a
@@ -12,10 +12,9 @@ the PC sees one Switch Pro Controller: the controller on the host port,
 with its sticks, its buttons, its gyro and its rumble.
 
 {{< callout type="warning" >}}
-The added controller needs the **host-port build** of the firmware.
-The normal firmware has no host port: it has no Controller entry in
-the menu, and the pad ignores a controller on the port. See
-[get the host-port build](#get-the-host-port-build).
+The added controller needs firmware 2026.46 or later. An older
+firmware has no host port: it has no Controller entry in the menu, and
+the pad ignores a controller on the port.
 {{< /callout >}}
 
 ## What the relay does
@@ -240,38 +239,18 @@ Bluetooth.
 
 ### The pad has no Controller entry
 
-The firmware is the normal build. The menu has the Controller entry in
-the host-port build only. See [get the host-port build](#get-the-host-port-build).
+The firmware is older than 2026.46, or it is the `-no-port` test
+build. Update the firmware ([a firmware update](set-up.md#a-firmware-update-bootsel)).
 
 ### The S16's keys do nothing in the game
 
 The relay sends only the added controller. Turn the relay off (Mode
 Off) to use the S16's keys.
 
-## Get the host-port build
+## The firmware
 
-The host port is not in the normal firmware yet. It goes in when its
-last test, a long run with no crash, passes. Until then, use the
-**host-port build**:
-
-{{% steps %}}
-
-### Build the file
-
-In the repository, run `mise run uf2:host-port`. The file is
-`pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`. See
-[build and flash](../developers/build-and-flash.md) for the tools.
-
-### Copy it to the pad
-
-Put the pad into BOOTSEL and copy the file, as for a
-[firmware update](set-up.md#a-firmware-update-bootsel). The settings
-stay.
-
-{{% /steps %}}
-
-The host-port build runs the chip at 132 MHz in place of 125 MHz. The
-host port is off until you pick Merge or Relay: with Mode Off, the build
-works as the normal firmware. To go back, copy the normal UF2 file.
+The host port is in the normal firmware since release 2026.46. The
+chip runs at 132 MHz in place of 125 MHz. The host port is off until
+you pick Merge or Relay: with Mode Off, the pad works as before.
 
 More for power users: [the host port with padctl](../advanced/host-port.md).

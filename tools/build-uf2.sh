@@ -44,9 +44,12 @@ out="$firmware/target/uf2"
 command -v picotool >/dev/null || { echo "picotool not found" >&2; exit 1; }
 mkdir -p "$out"
 
-# name suffix, then the cargo features ("" for the default build)
+# name suffix, then the cargo features. The default build has the host
+# port since release 2026.46 (owner, 2026-11-13); "-no-port" is the build
+# without it.
 variants=(
-  ""         ""
+  ""         "host-port"
+  "-no-port" ""
   "-measure" "measure"
   "-inject"  "inject"
   "-inject-key" "inject-key"

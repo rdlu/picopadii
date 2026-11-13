@@ -26,6 +26,6 @@ settings while you play: see
   {{< card link="/advanced/game-slot/" title="The game slot" subtitle="A profile in RAM for one game." icon="puzzle" >}}
   {{< card link="/advanced/key-colours/" title="Key colours and custom LED presets" subtitle="A colour for each key, and your own presets." icon="color-swatch" >}}
   {{< card link="/advanced/web-page/" title="Settings from a web page" subtitle="WebUSB in Chrome: the systems and the modes that work." icon="globe-alt" >}}
-  {{< card link="/advanced/host-port/" title="The host port" subtitle="padctl host, the relay delay and a capture through the proxy. The host-port build." icon="switch-horizontal" >}}
+  {{< card link="/advanced/host-port/" title="The host port" subtitle="padctl host, the relay delay and a capture through the proxy." icon="switch-horizontal" >}}
   {{< card link="/advanced/console-details/" title="The console details" subtitle="What each mode reports to the host." icon="chip" >}}
 {{< /cards >}}

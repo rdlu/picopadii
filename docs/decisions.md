@@ -22,6 +22,14 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-13
 
+- **The host port is in the default build, from release 2026.46**
+  (owner, 2026-11-13: "release with everything we did. So far I feel
+  that the pad is very stable."). This replaces the wait for the soak
+  in the 2026-11-07 decision: the owner decides on the merge round, the
+  carry round, the Stats round and an afternoon of the soak S3 with no
+  fault. The soak goes on with the release build. The default UF2 is
+  built with `host-port`; `-no-port` is the build without it.
+
 - **The crates are padii-\*** (owner, 2026-11-13). The ten library
   crates under `crates/` change their names from `pad-*` to `padii-*`
   (`pad-core` is now `padii-core`, `pad_core` is now `padii_core`).

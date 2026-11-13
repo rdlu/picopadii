@@ -37,7 +37,7 @@ first.
   {{< card link="/guide/turbo-and-zen/" title="Turbo and the zen mode" subtitle="Turbo on a key; less light and a quiet screen." icon="lightning-bolt" >}}
   {{< card link="/guide/leds/" title="The LEDs" subtitle="The effects, the colours and the brightness." icon="light-bulb" >}}
   {{< card link="/guide/oled/" title="The OLED screens" subtitle="The main screen, the themes and the pages." icon="photograph" >}}
-  {{< card link="/guide/added-controller/" title="An added controller" subtitle="A controller on the host port, sent to the console with gyro and rumble. The host-port build." icon="link" >}}
+  {{< card link="/guide/added-controller/" title="An added controller" subtitle="A controller on the host port, sent to the console with gyro and rumble." icon="link" >}}
 {{< /cards >}}
 
 ## Help

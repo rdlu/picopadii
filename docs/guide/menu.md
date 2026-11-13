@@ -77,7 +77,7 @@ the saved settings".
 | **Turbo** | **Rate**: the turbo speed, 2 to 30 presses a second. **Menu hold**: the time to hold Fn for the menu. See [turbo](turbo-and-zen.md). | the global settings |
 | **LEDs** | The effect, the colours and the brightness. See [the LEDs](leds.md). | the global settings |
 | **Rumble** | How the LEDs show rumble. See [the LEDs](leds.md#rumble). | the profile |
-| **Controller** | Only in the host-port build. **Mode**: Off, Merge or Relay; Relay on or off restarts the pad. **Device** and **Test**: the controller on the host port. See [an added controller](added-controller.md). | the global settings (the mode) |
+| **Controller** | **Mode**: Off, Merge or Relay; Relay on or off restarts the pad. **Device** and **Test**: the controller on the host port. See [an added controller](added-controller.md). | the global settings (the mode) |
 | **Zen** | The zen state now, and the Fn tap. See [the zen mode](turbo-and-zen.md#the-zen-mode). | the global settings (the tap) |
 | **Theme** | The look of the screen: the theme, the title bar and the sidebar. See [the OLED](oled.md#themes). | the global settings |
 | **Default mode** | The mode for a plug-in with no boot key. It applies at the next plug-in. | the global settings |

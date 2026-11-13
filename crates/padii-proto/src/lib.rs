@@ -89,9 +89,10 @@ pub const HELLO_MAGIC: u32 = 0x5041_4450;
 /// does not know the major reads `Hello` at most.
 pub const MAJOR: u16 = 2;
 
-/// The minor version: goes up with each new message or field. A host
+/// The minor version: goes up by one at a release with wire changes
+/// (2026-11-13: minor 1 is release 2026.46). A host
 /// uses a feature by its capability, not by the minor (§8.7).
-pub const MINOR: u16 = 0;
+pub const MINOR: u16 = 1;
 
 /// The CDDL spec of every message.
 pub const CDDL: &str = include_str!("../padii-proto.cddl");

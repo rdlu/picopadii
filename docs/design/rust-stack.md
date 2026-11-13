@@ -110,7 +110,9 @@ then the embassy host stack will have had a release or two.
 #### 10.3.1 The choice (M6, 2026-11-06)
 
 Option 1, built behind the `host-port` Cargo feature (a test build:
-`mise run uf2:host-port`). The default build has no host port.
+`mise run uf2:host-port`). The default build has no host port. Since
+release 2026.46 (owner, 2026-11-13) the default UF2 is built with
+`host-port`; `-no-port` is the build without it.
 
 | Part | Crate | Read on 2026-11-06 |
 |---|---|---|

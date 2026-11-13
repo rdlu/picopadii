@@ -1,8 +1,8 @@
 ---
 title: "The host port"
 weight: 7
-description: "The S16's host port with padctl: the host-port build, padctl host and its lines, the relay delay (to endpoint, to host, replaced), and a capture through the proxy, which holds private pairing data."
-keywords: [host port, host-port build, padctl host, padctl host delay, relay delay, to endpoint, to host, replaced, capture proxy, proxy boot, L3, capture get, added, relay, merge]
+description: "The S16's host port with padctl: the firmware, padctl host and its lines, the relay delay (to endpoint, to host, replaced), and a capture through the proxy, which holds private pairing data."
+keywords: [host port, padctl host, padctl host delay, relay delay, to endpoint, to host, replaced, capture proxy, proxy boot, L3, capture get, added, relay, merge]
 ---
 
 This page is for power users. It tells you how to read the host port
@@ -11,35 +11,14 @@ console and a controller through the pad. For the added controller and
 the relay themselves, read the guide first:
 [an added controller](../guide/added-controller.md).
 
-## The host-port build
+## The firmware
 
-The host port works only in the **host-port build** of the firmware. The
-normal build has no host port: `padctl host` says `no host port`, and the
-menu has no Controller entry.
-
-```sh
-mise run uf2:host-port
-```
-
-This makes `pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2` (RP2040
-only). Copy it in BOOTSEL, or use `mise run pad:flash
-pad-rp/target/uf2/pad-rp-rp2040-m1-host-port.uf2`. The settings stay.
-`mise run uf2` also builds it, with the other test builds.
-
-What is different in this build:
-
-- The chip runs at 132 MHz (the normal build: 125 MHz).
-- One task on core 1 owns the host port (GPIO 23 and 24, on PIO0).
-- The global `added` starts and stops the port. With `off` the port is
-  off and costs nothing on core 1. `merge` or `relay` starts it with no
-  restart. A change back to `off` restarts the pad in the same mode
-  (from a relay boot: in the mode before the relay).
-- About 63 KB more flash and 5 KB more RAM.
-
-The host port goes into the normal build when its last gate, the soak,
-passes. Gates 1 to 4 (core 0's latency, core 1's time, no cost with an
-empty port, the way off) passed on 2026-11-12
-([M6 rounds](../m6-rounds.md#the-host-port-gates-round-to-do)).
+The host port is in the default build since release 2026.46 (owner,
+2026-11-13). `mise run uf2:default` builds it
+(`pad-rp/target/uf2/pad-rp-rp2040-m1.uf2`). `mise run uf2:host-port`
+builds the same firmware under its old name, and `mise run uf2` also
+builds `-no-port`, a test build with no host port: there `padctl host`
+says `no host port`, and the menu has no Controller entry.
 
 ## The setting `added`
 
@@ -167,7 +146,7 @@ capture get` prints `keep it private` for a proxy log.
 
 All three are necessary:
 
-1. The host-port build.
+1. Firmware 2026.46 or later.
 2. `added` at `relay`, **saved** (`padctl set global added=relay`). Then
    the plug-in is a Switch Pro.
 3. A capture armed at that plug-in: hold <kbd>L3</kbd> (the key above

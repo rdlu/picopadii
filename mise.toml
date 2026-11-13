@@ -155,10 +155,12 @@ cargo test "${args[@]}"
 '''
 
 [tasks."uf2:default"]
-description = "Build only the default RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1.uf2), for a flash between milestones"
+description = "Build only the default RP2040 UF2 (pad-rp/target/uf2/pad-rp-rp2040-m1.uf2), for a flash between milestones. It has the host port (release 2026.46)"
 dir = "pad-rp"
 run = [
-  "cargo build --release",
+  "cargo build --release --features host-port",
+  # Core 1's frames and deepest chain fit its stack (round M).
+  "python3 -I ../tools/stack-frames.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs --top 3",
   # The code in RAM: the hot functions are there, and core 0's stack fits.
   "python3 -I ../tools/ram-text.py target/thumbv6m-none-eabi/release/pad-rp --main src/main.rs",
   "mkdir -p target/uf2",
