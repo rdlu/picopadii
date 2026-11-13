@@ -342,6 +342,73 @@ HID gamepads): each needs its own decoder. A second added controller
 6. The drop's 100 ms timeout.
 
 
+### Step 3: the merge, updated (proposal, 2026-11-13, for the owner's review)
+
+What the relay and the gates rounds (2026-11-08 to 2026-11-12) changed
+in step 2's design. Its open decisions are at the end.
+
+**Already built, and the merge reuses it:**
+
+| Part | Where | State |
+|---|---|---|
+| The handoff (option A, a seqlock) | `relay::REPORT` (`ReportBox`, `SeqLock`) | Built and measured: 0.25 ms from the host port to core 0. |
+| The drop after 100 ms | `relay::FRESH_MS` | Built for the relay; the merge uses the same rule (a neutral record). |
+| The controller's calibration | `relay::CalBox` | Read in the Switch host handshake. |
+| The rumble back to the controller | `relay::RumbleBox` | Built for the relay. |
+| The Switch host and its decode | `host_port`, `pad_identity::switch_pro::host` | Streams with the Pro 3 receiver and the Adapter 2. |
+| `added=merge` | the global setting | Runs the port and the handshake; does nothing else yet. |
+| Turning the port off | `host_port/power.rs` | Gate 4 passes. |
+
+**What is new for the merge:**
+
+1. **pad-core's `merge` stage** (step 2, item 2): the buttons by
+   position, an OR with the S16's keys, the D-pad's SOCD after the OR;
+   the sticks of the controller win out of the dead zone; the IMU as it
+   came. It runs in core 0's pass, so **its code goes into `.ram_text`**,
+   with a name on `tools/ram-text.py`'s list (design §10.3.5). The
+   latency check (process, "Tests") shows its cost.
+2. **The record for core 0**: the decoded input (about 48 bytes), not
+   the raw report: core 1 decodes and calibrates once; core 0 only
+   combines. A second seqlock next to `relay::REPORT`.
+3. **The identities.** The merge works in every S16 mode. The IMU goes
+   out only where the identity carries it: Switch Pro (as it came);
+   Switch 2 Pro after a capture; the PS3 (the DualShock 3's axes) is
+   an open question; XInput, HID and the keyboard have none.
+4. **The settings** (step 2, item 4): five profile fields, a wire
+   change. Menu rows on the Controller page.
+5. **RAM.** The merge needs little: the record and a few counters.
+   If it needs more, it shares the capture log's 32.9 KB (owner,
+   2026-11-12: a capture boot does not merge).
+
+**What the relay taught, for the merge:**
+
+- **The latency is better than the relay's in the PC modes.** The relay
+  waits for the host's read of the Switch Pro endpoint (`bInterval` 8:
+  4 to 4.5 ms in the mean). The merge goes out in the S16's own mode,
+  read each 1 ms in XInput, XInput++ and HID. So the merge adds about
+  0.25 ms (the handoff) plus at most one core 0 pass (1 ms). In Switch
+  Pro mode it waits for the 8 ms read as the relay does.
+- **The newest input wins** at each step, as in the relay's IN endpoint
+  (2026-11-12). Core 0 reads only the newest record.
+- **Use the dongles for its rounds** (the Pro 3 receiver, the
+  Adapter 2), not the wired genuine Pro (owner, 2026-11-12).
+- A Pro that stays powered over a restart of the S16 may not answer a
+  new handshake; a replug clears it (finding 6, 2026-11-12).
+
+**The owner's decisions (open):**
+
+1. The button map by position (step 2, item 2), and an OR with the
+   S16's keys.
+2. The sticks: the controller wins out of a 10 % dead zone; or a fixed
+   choice per profile (`added_sticks`: on, off, swap).
+3. The five profile settings and their defaults (step 2, item 4).
+4. The IMU in the PS3 mode: send the controller's motion as the
+   DualShock 3's axes, or zeros.
+5. The macros stay off in the merge (decision of 2026-11-10); the
+   tournament mode (M9) turns the merge off, or keeps it with the
+   controller's buttons only.
+6. The S16's Fn key opens the menu during the merge, as in the relay.
+
 ### The user's view: the screen and the menu (proposal, 2026-11-07)
 
 **Accepted (owner, 2026-11-08): all four parts.** Relay switches the USB identity to Switch Pro for the boot by itself; the default mode is Off; the relay is an exact copy (no S16 keys added). See [decisions](decisions.md), 2026-11-08.
