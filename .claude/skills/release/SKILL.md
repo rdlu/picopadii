@@ -42,4 +42,7 @@ push (no pushes without the owner's OK).
 8. **Flash** the release's default UF2 (the owner's OK covers it), and
    check that the Info page shows the version.
 9. **Tell gamepadii:** the tag and its commit (pin the tag), the channel
-   version, and the notes' list of visible changes.
+   version, and the notes' list of visible changes. gamepadii vendors
+   `docs/guide/` at its pin (`mise run guide:sync`, since 2026-11-13):
+   list the guide pages that changed since the last tag
+   (`git diff --stat <last tag> -- docs/guide/`).
