@@ -2500,7 +2500,7 @@ toggle` too.
 - **`bad packets` grows with the bad CRCs:** the edges also move inside
   the SYNC or the PID; the same cause.
 
-## The merge round (2026-11-13, M12's Switch part to do)
+## The merge round (2026-11-13, the Switch part to do)
 
 What it decides: the merge works on the S16 with a controller on the
 host port, in the S16's own modes

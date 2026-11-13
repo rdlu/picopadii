@@ -345,7 +345,7 @@ HID gamepads): each needs its own decoder. A second added controller
 ### Step 3: the merge, updated (decided 2026-11-13)
 
 **Built 2026-11-13** (builder): [rust stack §10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13).
-Not tested on the S16: the [merge round](m6-rounds.md#the-merge-round-to-do)
+Not tested on the S16: the [merge round](m6-rounds.md#the-merge-round-2026-11-13-the-switch-part-to-do)
 decides.
 
 What the relay and the gates rounds (2026-11-08 to 2026-11-12) changed

@@ -52,7 +52,7 @@ decision. Each line links to the section that has the details.
   the Controller submenu, changed in place with Left/Right. **Wire
   change:** profile fields 20 to 24.
   ([rust stack §10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13),
-  [M6 rounds](m6-rounds.md#the-merge-round-to-do))
+  [M6 rounds](m6-rounds.md#the-merge-round-2026-11-13-the-switch-part-to-do))
 - **The merge: the six decisions** (owner, 2026-11-13: the
   recommendations). Buttons by position, an OR with the S16's keys, the
   SOCD after the OR; the controller's sticks win out of a 10 % dead
