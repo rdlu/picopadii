@@ -693,8 +693,8 @@ pub enum Added {
     #[default]
     #[n(0)]
     Off,
-    /// The controller's input joins the pad's keys. Stored, but it does
-    /// nothing yet (a later step).
+    /// The controller's input joins the pad's keys, in the pad's own mode
+    /// (2026-11-13; the profile's `added_*` fields).
     #[n(1)]
     Merge,
     /// The pad sends a copy of the controller's report, as a Switch Pro
@@ -726,6 +726,61 @@ impl Added {
             Self::Off => "Off",
             Self::Merge => "Merge",
             Self::Relay => "Relay",
+        }
+    }
+}
+
+/// What the merge does with the added controller's sticks (owner,
+/// 2026-11-13): a profile's `added_sticks`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Encode, Decode)]
+#[cbor(index_only)]
+pub enum AddedSticks {
+    /// The controller's sticks do nothing.
+    #[n(0)]
+    Off,
+    /// The controller's left stick is the left stick, its right stick the
+    /// right stick.
+    #[default]
+    #[n(1)]
+    On,
+    /// The controller's left stick is the right stick, and its right
+    /// stick the left stick.
+    #[n(2)]
+    Swap,
+}
+
+impl AddedSticks {
+    pub const ALL: [AddedSticks; 3] = [Self::Off, Self::On, Self::Swap];
+
+    /// The stable key ([`crate::keyed`]).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::On => "on",
+            Self::Swap => "swap",
+        }
+    }
+
+    /// The value of a [`Self::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        <Self as Keyed>::from_key(key)
+    }
+
+    /// The name for a person.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::On => "On",
+            Self::Swap => "Swap",
+        }
+    }
+
+    /// The setting of pad-core's merge stage.
+    pub const fn to_core(self) -> pad_core::merge::Sticks {
+        match self {
+            Self::Off => pad_core::merge::Sticks::Off,
+            Self::On => pad_core::merge::Sticks::On,
+            Self::Swap => pad_core::merge::Sticks::Swap,
         }
     }
 }

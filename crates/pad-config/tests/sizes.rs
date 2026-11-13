@@ -62,6 +62,12 @@ fn max_profile() -> ProfileRecord {
         // Every ID: a byte each in the byte string.
         variants: Some(IdList((0..MAX_PROFILE_VARIANTS).map(|i| 255 - i as u8).collect())),
         favourites: Some(IdList((0..MAX_FAVOURITES).map(|i| 255 - i as u8).collect())),
+        // The merge (2026-11-13): the widest values.
+        added_buttons: Some(false),
+        added_sticks: Some(AddedSticks::Swap),
+        added_dead_zone: Some(u8::MAX),
+        added_gyro: Some(false),
+        added_rumble: Some(false),
     }
 }
 

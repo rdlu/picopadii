@@ -34,6 +34,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod added;
 pub mod codes;
 pub mod crc;
 pub mod error;
@@ -51,7 +52,10 @@ pub mod step;
 pub mod text;
 pub mod variant;
 
-pub use codes::{Added, Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+pub use added::{AddedSettings, DEFAULT_ADDED_DEAD_ZONE, MAX_ADDED_DEAD_ZONE};
+pub use codes::{
+    Added, AddedSticks, Button, Direction, DpadModeCode, Host, InputMode, KeyAction, QuickFn, Sidebar, SocdCode,
+};
 pub use error::{ConfigError, ErrorKind};
 pub use factory::{factory_default, factory_global, factory_meta};
 pub use images::{ImagePart, LabelsRecord, ScreenRecord};

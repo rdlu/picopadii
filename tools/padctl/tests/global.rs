@@ -439,7 +439,7 @@ fn added_relay_merge_and_back() {
     let (c, r, _) = set(c.dev, &["added=merge"], SAVE);
     let lines = global::lines(&r.unwrap().after, board, model).unwrap();
     let line = lines.iter().find(|l| l.field == "added").unwrap();
-    assert!(line.value.contains("does nothing yet"), "{line:?}");
+    assert_eq!(line.value, "merge", "{line:?}");
     let (c, r, _) = set(c.dev, &["added=default"], SAVE);
     r.unwrap();
     assert_eq!(c.dev.flash().added, None);

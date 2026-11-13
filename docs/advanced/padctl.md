@@ -192,7 +192,7 @@ step, saves, and reads them back. The changed lines are marked.
 | `inverted_bar`, `keep_layer_open` | `true` or `false` (also `on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true` or `false` (default `true`): a Fn tap alone cycles the zen mode |
 | `sidebar` | `text` or `icons` |
-| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge` is stored, but does nothing yet |
+| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge`: the controller's input joins the pad's keys in the pad's own mode (the profile's `added_*` fields) |
 | `led_effect` | `from-profile` (each profile's own effect), or an effect with its speed for every profile ([key colours](key-colours.md)) |
 | `led_colours` | `from-profile` (each profile's own colours), or colours for every profile |
 | `effect_fallback` | the effect of a profile that names none (default `pressed:50`) |
@@ -245,6 +245,13 @@ The LED and rumble fields are `led_effect`, `led_colours`,
 `rumble_effect`, `rumble_colour`, `rumble_blink_by`, `rumble_speed` and
 `key_colours`. The [key colours](key-colours.md) page gives their
 values.
+
+The merge's fields are `added_buttons` (`true`, `false`),
+`added_sticks` (`on`, `off`, `swap`), `added_dead_zone` (0–50 %),
+`added_gyro` and `added_rumble` (`true`, `false`). They act only with
+the global `added` at `merge`. The
+[added controller](../guide/added-controller.md) page tells what each
+one does.
 
 Two more fields change one key: `key=KEY:ACTION` in the key map, and
 `shift=KEY:ACTION` in the shift layer (Fn + the key). KEY is a key name

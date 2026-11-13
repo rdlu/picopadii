@@ -40,8 +40,8 @@ use pad_client::{Client, Ep0, PadInfo};
 use pad_proto::NameLimit;
 use pad_proto::msg::SectionRef;
 use pad_proto::pad_config::{
-    DpadModeCode, KeyAction, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED, Profile, ProfileRecord, Rumble, SocdCode,
-    decode_section, encode_section, factory_default,
+    AddedSticks, DpadModeCode, KeyAction, MAX_ADDED_DEAD_ZONE, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED,
+    Profile, ProfileRecord, Rumble, SocdCode, decode_section, encode_section, factory_default,
 };
 use pad_proto::pad_config::{IdList, KeySet, MAX_MAP_KEYS};
 use pad_proto::pad_config::{MAX_META_LEN, PROFILE_NAME_CHARS, PROFILE_NAME_LEN, ProfileMeta, ProfileMetaRecord};
@@ -50,7 +50,7 @@ use pad_proto::session::Seq;
 
 /// The fields `set profile` changes. `name` is in the meta record, the
 /// others in the profile record.
-pub const FIELDS: [&str; 20] = [
+pub const FIELDS: [&str; 25] = [
     "name",
     "socd",
     "dpad_mode",
@@ -71,6 +71,11 @@ pub const FIELDS: [&str; 20] = [
     "shift",
     "variants",
     "favourites",
+    "added_buttons",
+    "added_sticks",
+    "added_dead_zone",
+    "added_gyro",
+    "added_rumble",
 ];
 
 /// A profile slot, 0-based.
@@ -122,6 +127,8 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
     };
     let s = &p.settings;
     let ds = &d.settings;
+    let (a, da) = (&p.added, &d.added);
+    let pct = |v: u8| format!("{v} %");
     Ok(vec![
         line("map", keys(p.map.len()), sparse.map.is_some(), keys(d.map.len())),
         line("socd", socd(&p), sparse.socd.is_some(), socd(&d)),
@@ -162,6 +169,12 @@ pub fn lines(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result
         ),
         line("variants", ids(&p.variants), sparse.variants.is_some(), ids(&d.variants)),
         line("favourites", ids(&p.favourites), sparse.favourites.is_some(), ids(&d.favourites)),
+        // The merge (2026-11-13): with the global `added` at merge.
+        line("added_buttons", (a.buttons).to_string(), sparse.added_buttons.is_some(), da.buttons.to_string()),
+        line("added_sticks", a.sticks.key().into(), sparse.added_sticks.is_some(), da.sticks.key().into()),
+        line("added_dead_zone", pct(a.dead_zone), sparse.added_dead_zone.is_some(), pct(da.dead_zone)),
+        line("added_gyro", a.gyro.to_string(), sparse.added_gyro.is_some(), da.gyro.to_string()),
+        line("added_rumble", a.rumble.to_string(), sparse.added_rumble.is_some(), da.rumble.to_string()),
     ])
 }
 
@@ -260,6 +273,18 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
         // list.
         "variants" => rec.variants = id_list(value, clear).map_err(bad)?,
         "favourites" => rec.favourites = id_list(value, clear).map_err(bad)?,
+        // The merge (2026-11-13).
+        "added_buttons" => rec.added_buttons = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "added_sticks" => {
+            rec.added_sticks = if clear {
+                None
+            } else {
+                Some(AddedSticks::from_key(value).ok_or_else(|| bad(format!("{value:?}: on, off, swap or default")))?)
+            }
+        }
+        "added_dead_zone" => rec.added_dead_zone = if clear { None } else { Some(dead_zone(value).map_err(bad)?) },
+        "added_gyro" => rec.added_gyro = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
+        "added_rumble" => rec.added_rumble = if clear { None } else { Some(bool_of(value).map_err(bad)?) },
         "name" => return Err(bad("not in the profile record: set_profile writes it to the meta record".into())),
         _ => return Err(format!("{field:?}: not a profile field padctl sets ({})", FIELDS.join(", "))),
     }
@@ -350,6 +375,16 @@ fn rumble_speed(v: &str) -> Result<u8, String> {
     let n: u8 = v.parse().map_err(|_| format!("{v:?}: not a number (0-{MAX_RUMBLE_SPEED})"))?;
     if n > MAX_RUMBLE_SPEED {
         return Err(format!("{n}: the rumble speed is 0 to {MAX_RUMBLE_SPEED}"));
+    }
+    Ok(n)
+}
+
+/// The merge's dead zone, in percent (a `%` after it is fine).
+fn dead_zone(v: &str) -> Result<u8, String> {
+    let t = v.trim_end_matches('%').trim();
+    let n: u8 = t.parse().map_err(|_| format!("{v:?}: not a number (0-{MAX_ADDED_DEAD_ZONE})"))?;
+    if n > MAX_ADDED_DEAD_ZONE {
+        return Err(format!("{n}: the dead zone is 0 to {MAX_ADDED_DEAD_ZONE} %"));
     }
     Ok(n)
 }

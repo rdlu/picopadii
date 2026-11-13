@@ -17,6 +17,7 @@
 //! The full record stays what the channel reads and what the profile
 //! hash covers ([`Profile::content_hash`]).
 
+use crate::added::{AddedSettings, MAX_ADDED_DEAD_ZONE};
 use crate::codes::{Added, InputMode, KeyAction, QuickFn, Sidebar};
 use crate::crc::Crc32;
 use crate::error::{ConfigError, ErrorKind};
@@ -130,6 +131,8 @@ pub struct Profile {
     /// The variant layer's favourites (field 19), each one in
     /// `variants`.
     pub favourites: heapless::Vec<u8, MAX_FAVOURITES>,
+    /// The merge's settings (fields 20 to 24, owner 2026-11-13).
+    pub added: AddedSettings,
 }
 
 /// The four special keys (round 12, owner 2026-10-26): Start, Select
@@ -587,7 +590,32 @@ impl ProfileRecord {
             }
             p.favourites = f.0.clone();
         }
+        self.resolve_added(s, &mut p.added)?;
         Ok(p)
+    }
+
+    /// Fields 20 to 24, the merge (owner, 2026-11-13), over `a`.
+    fn resolve_added(&self, s: SectionId, a: &mut AddedSettings) -> Result<(), ConfigError> {
+        if let Some(v) = self.added_buttons {
+            a.buttons = v;
+        }
+        if let Some(v) = self.added_sticks {
+            a.sticks = v;
+        }
+        if let Some(v) = self.added_dead_zone {
+            if v > MAX_ADDED_DEAD_ZONE {
+                let max = u32::from(MAX_ADDED_DEAD_ZONE);
+                return Err(ConfigError::new(s, "added_dead_zone", ErrorKind::OutOfRange { min: 0, max }));
+            }
+            a.dead_zone = v;
+        }
+        if let Some(v) = self.added_gyro {
+            a.gyro = v;
+        }
+        if let Some(v) = self.added_rumble {
+            a.rumble = v;
+        }
+        Ok(())
     }
 }
 
@@ -726,6 +754,22 @@ impl Profile {
             // hash are as before the fields.
             variants: self.variants_field(),
             favourites: self.favourites_field(),
+            // Unset at the default (2026-11-13): the factory record and its
+            // hash are as before the fields.
+            ..self.added_fields(&AddedSettings::DEFAULT)
+        }
+    }
+
+    /// Fields 20 to 24: each one set only where it differs from `d`.
+    fn added_fields(&self, d: &AddedSettings) -> ProfileRecord {
+        let a = &self.added;
+        ProfileRecord {
+            added_buttons: differs(a.buttons, d.buttons),
+            added_sticks: differs(a.sticks, d.sticks),
+            added_dead_zone: differs(a.dead_zone, d.dead_zone),
+            added_gyro: differs(a.gyro, d.gyro),
+            added_rumble: differs(a.rumble, d.rumble),
+            ..ProfileRecord::default()
         }
     }
 
@@ -793,6 +837,7 @@ impl Profile {
             key_colours: self.key_colours.clone(),
             variants: self.variants_field(),
             favourites: self.favourites_field(),
+            ..self.added_fields(&d.added)
         }
     }
 

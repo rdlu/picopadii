@@ -152,6 +152,11 @@ fn full_profile() -> ProfileRecord {
         key_colours: Some(KeyColours::default()),
         variants: Some(IdList::new()),
         favourites: Some(IdList::new()),
+        added_buttons: Some(true),
+        added_sticks: Some(AddedSticks::On),
+        added_dead_zone: Some(10),
+        added_gyro: Some(true),
+        added_rumble: Some(true),
     }
 }
 
@@ -191,6 +196,11 @@ fn profile() {
         (6, diag_of(&p.settings.invert_y)),
         (7, diag_of(&p.fn_tap)),
         (15, diag_of(&p.rumble_speed)),
+        (20, diag_of(&p.added.buttons)),
+        (21, diag_of(&p.added.sticks)),
+        (22, diag_of(&p.added.dead_zone)),
+        (23, diag_of(&p.added.gyro)),
+        (24, diag_of(&p.added.rumble)),
     ];
     check_record("## Profile", fields(&full_profile()), &defaults);
 }
@@ -380,6 +390,7 @@ fn enums() {
     check_codes::<DpadModeCode>("### DpadModeCode");
     check_codes::<Sidebar>("### Sidebar");
     check_codes::<Added>("### Added");
+    check_codes::<AddedSticks>("### AddedSticks");
     check_codes::<Button>("### Button");
     check_codes::<Direction>("### Direction");
     check_codes::<LedEffect>("### LedEffect");
@@ -438,6 +449,7 @@ fn keys() {
     check_keys::<DpadModeCode>("### DpadModeCode");
     check_keys::<Sidebar>("### Sidebar");
     check_keys::<Added>("### Added");
+    check_keys::<AddedSticks>("### AddedSticks");
     check_keys::<Button>("### Button");
     check_keys::<Direction>("### Direction");
     check_keys::<KeyAction>("### KeyAction");

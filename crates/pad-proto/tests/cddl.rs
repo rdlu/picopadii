@@ -121,6 +121,12 @@ fn the_spec_refuses_bad_messages() {
     assert!(validate("rumble-speed", &[0x18, 0x50]).is_ok());
     assert!(validate("rumble-speed", &[0x18, 0x64]).is_ok());
     assert!(validate("rumble-speed", &[0x18, 0x65]).is_err());
+    // The merge's dead zone (2026-11-13): 0 and 50 are fine, 51 is refused.
+    assert!(validate("added-dead-zone", &[0x00]).is_ok());
+    assert!(validate("added-dead-zone", &[0x18, 0x32]).is_ok());
+    assert!(validate("added-dead-zone", &[0x18, 0x33]).is_err());
+    assert!(validate("added-sticks", &[0x02]).is_ok());
+    assert!(validate("added-sticks", &[0x03]).is_err());
     // [19, {0: 16}]: preset slot 16 does not exist.
     assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x10]).is_err());
     assert!(validate("request", &[0x82, 0x13, 0xA1, 0x00, 0x0F]).is_ok());

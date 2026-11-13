@@ -47,7 +47,7 @@ fn unset_is_off_and_not_encoded() {
     }
     let relay = Global { added: Added::Relay, ..factory_global(&S16) };
     assert_eq!(relay.to_sparse_record(&S16).added, Some(Added::Relay));
-    // Merge is stored as it is (it does nothing yet in the firmware).
+    // Merge is stored as it is.
     let merge = Global { added: Added::Merge, ..factory_global(&S16) };
     assert_eq!(merge.to_record().added, Some(Added::Merge));
 }

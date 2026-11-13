@@ -207,8 +207,9 @@ pad-name = tstr .size (0..24)
 ; record's field 20 is added (not set: 0, off). 2 relay: the pad
 ; restarts as a Switch Pro Controller for that boot and sends a copy of
 ; the controller's reports; off again goes back to the boot mode. 1
-; merge is stored and does nothing yet. A build with no host port
-; ignores it.
+; merge (2026-11-13): the controller's input joins the pad's keys in the
+; pad's own mode, as the profile's fields 20 to 24 set. A build with no
+; host port ignores it.
 added = 0..2                      ; off, merge, relay
 ;
 ; Rumble as light (2026-10-29: the effect and the colour as two
@@ -268,6 +269,20 @@ rumble-leds = [0] / [1] / [2, rgb] / [3, blink-by] / [4, blink-by] /
 ; A fast effect runs at the effect speed 100 + 150 * speed / 100 (100 at
 ; 0, 175 at 50, 250 at 100: faster than any normal effect).
 rumble-speed = uint .le 100
+;
+; The merge (owner, 2026-11-13): the profile record's fields 20 to 24
+; set what a controller on the host port does when the global added is
+; 1 (merge). Each one is not written at its default. 20 added_buttons
+; (bool, not set: true): its buttons and D-pad join the keys. 21
+; added_sticks (not set: 1): its sticks; swap puts its left stick on the
+; pad's right stick and its right stick on the left. 22 added_dead_zone
+; in percent of a full deflection (not set: 10): in it the pad's own
+; stick stays. 23 added_gyro (bool, not set: true): its motion goes to
+; the host in the Switch Pro mode. 24 added_rumble (bool, not set: true):
+; the host's rumble goes to it. A dead zone over 50 is 203. An unknown
+; added-sticks code reads as not set.
+added-sticks = &(off: 0, on: 1, swap: 2)
+added-dead-zone = uint .le 50
 ;
 ; A profile's own key colours (owner, 2026-10-29): the profile record's
 ; field 17 is key-colours (not set: field 14's colours only). It paints

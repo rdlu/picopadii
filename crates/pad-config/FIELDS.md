@@ -79,9 +79,9 @@ the settings map, but in a flash area of its own (see "Variant").
   restarts the pad). `relay`: the pad restarts as a
   Switch Pro Controller for that boot and sends a copy of the
   controller's reports; `off` again goes back to the boot mode.
-  `merge` is accepted and stored; it runs the host port, which reads
-  the controller and reports it only (the merge itself does nothing
-  yet). A build with no host port stores the field and ignores it.
+  `merge` (2026-11-13): the controller's input joins the pad's keys in
+  the pad's own mode; the profile's fields 20 to 24 set how. No restart.
+  A build with no host port stores the field and ignores it.
 - `name`: the pad's name, at most 24 bytes of UTF-8 (a longer one is
   refused, never cut). Not set, or empty: the default name, the model's
   name, a space and the short serial (`Haute42 S16 9AB9`). The short
@@ -129,6 +129,11 @@ The same record for a stored slot and for the game slot.
 | 17 | `key_colours` | the parts below | ≤ 24 keys | field 14's colours only | 2026-10-29 |
 | 18 | `variants` | bytes: variant IDs | ≤ 128, each once | no list: the profile's own macros | 2026-11-11 |
 | 19 | `favourites` | bytes: variant IDs | ≤ 6, each in field 18 | no favourites | 2026-11-11 |
+| 20 | `added_buttons` | `bool` | | `true` | 2026-11-13 |
+| 21 | `added_sticks` | AddedSticks | | `1` (On) | 2026-11-13 |
+| 22 | `added_dead_zone` | `u8` | 0–50 % | `10` | 2026-11-13 |
+| 23 | `added_gyro` | `bool` | | `true` | 2026-11-13 |
+| 24 | `added_rumble` | `bool` | | `true` | 2026-11-13 |
 
 - `mode` is read only at plug-in, when no boot key is held.
 - `shift`: Fn + a key with no entry, or with `[3]`, toggles that key's
@@ -147,6 +152,23 @@ The same record for a stored slot and for the game slot.
 - `favourites` (2026-11-11): up to 6 IDs of `variants`, on the variant
   layer's keys B1, B2, B3, B4, R1 and L1 (Fn + Select). An ID that is
   not in `variants` is `200`; an ID twice is `202`.
+- Fields 20 to 24 (2026-11-13) are the merge: what a controller on the
+  host port does when the global `added` is `1` (Merge). With another
+  `added` they do nothing.
+  - `added_buttons`: the controller's buttons and D-pad join the pad's
+    keys, by position (B is South, A East, Y West, X North). A press on
+    either side counts. SOCD runs after, on the one D-pad.
+  - `added_sticks`: the controller's sticks. A stick out of the dead
+    zone takes the place of the pad's stick on that side (the D-pad as a
+    stick, an analog stick); in it, the pad's stick stays. Swap puts the
+    controller's left stick on the right stick and its right stick on
+    the left.
+  - `added_dead_zone`: the radius of the dead zone, in percent of a
+    full deflection. Over 50 is `203`.
+  - `added_gyro`: the controller's motion goes to the host. Only the
+    Switch Pro mode carries it now; the other modes send no motion or
+    zeros.
+  - `added_rumble`: the host's rumble goes to the controller.
 
 ## Profile field 16: rumble
 
@@ -336,8 +358,9 @@ fourth. The combo trainer (M10) will read the same step type
   code 17–31, a direction bit 4–7) and a hold of 0 (`203`). The path is
   the step: `macros[3][2].steps[5]`; the text names the field.
 - The pad presses the steps' inputs as logical inputs of the pad: an
-  added controller (merge or relay) never starts a macro and never gets
-  its inputs.
+  added controller never starts a macro and never gets its inputs. No
+  macro plays while the global `added` is merge or relay (decision of
+  2026-11-10).
 
 Example (`macros-fireball.cbor` in pad-proto's `tests/fixtures/`):
 macro 0 is a quarter circle: Down, Down + Right, Right + West, 17 ms
@@ -635,6 +658,14 @@ on the PS3 mode, none in learn mode.
 | 0 | `Off` | `off` |
 | 1 | `Merge` | `merge` |
 | 2 | `Relay` | `relay` |
+
+### AddedSticks
+
+| Code | Name | Key |
+|---|---|---|
+| 0 | `Off` | `off` |
+| 1 | `On` | `on` |
+| 2 | `Swap` | `swap` |
 
 ### Button
 

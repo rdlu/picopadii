@@ -255,8 +255,7 @@ fn show_switch(r: &HostSwitchReply) -> String {
 /// of the last report, the counts and the PC's rumble.
 pub fn relay_text(rl: &HostRelay) -> String {
     let added = match rl.added {
-        Some(a @ (Added::Off | Added::Relay)) => a.key().to_string(),
-        Some(Added::Merge) => "merge (stored; it does nothing yet)".to_string(),
+        Some(a) => a.key().to_string(),
         None => "(a newer value)".to_string(),
     };
     let mut s = format!("  added:     {added}\n");

@@ -679,6 +679,34 @@ fn set_profile_rumble_sends_the_golden_record() {
     assert_eq!(sim.profile(0).rumble, None, "the default blink is not in the full record");
 }
 
+/// 2026-11-13: the merge's five fields. The bytes sent are pad-config's
+/// golden `profile-added-s16` (fields 20 to 24 by hand from RFC 8949).
+#[test]
+fn set_profile_merge_sends_the_golden_record() {
+    let edits =
+        ["added_buttons=false", "added_sticks=swap", "added_dead_zone=25", "added_gyro=false", "added_rumble=false"];
+    let (sim, r, _) = set_profile(Sim::new(), 0, &edits);
+    let out = r.unwrap();
+    assert_eq!(sim.puts, [(SectionRef::Profile(0), config_fixture("profile-added-s16.cbor"))]);
+    let (board, model) = s16();
+    let lines = profile::lines(&out.after, 0, board, model).unwrap();
+    let line = |f: &str| {
+        let l = lines.iter().find(|l| l.field == f).unwrap();
+        (l.value.clone(), l.set.clone())
+    };
+    assert_eq!(line("added_sticks"), ("swap".into(), Some("on".into())));
+    assert_eq!(line("added_dead_zone"), ("25 %".into(), Some("10 %".into())));
+    assert_eq!(line("added_rumble"), ("false".into(), Some("true".into())));
+    // Refused before anything goes to the pad.
+    let mut rec = pad_proto::pad_config::ProfileRecord::default();
+    assert!(profile::set(&mut rec, "added_dead_zone=51").is_err());
+    assert!(profile::set(&mut rec, "added_sticks=left").is_err());
+    profile::set(&mut rec, "added_dead_zone=0%").unwrap();
+    assert_eq!(rec.added_dead_zone, Some(0));
+    profile::set(&mut rec, "added_dead_zone=default").unwrap();
+    assert_eq!(rec.added_dead_zone, None);
+}
+
 /// 2026-10-29: a profile's own key colours (field 17) in padctl's text
 /// form. The bytes sent are pad-config's golden
 /// `profile-key-colours-s16` (bytes by hand from the CDDL).
@@ -889,7 +917,12 @@ fn get_profile_shows_every_field() {
             "rumble_speed",
             "key_colours",
             "variants",
-            "favourites"
+            "favourites",
+            "added_buttons",
+            "added_sticks",
+            "added_dead_zone",
+            "added_gyro",
+            "added_rumble"
         ]
     );
     assert!(lines.iter().all(|l| l.set.is_none()), "the factory profile: {lines:?}");

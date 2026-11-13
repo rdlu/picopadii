@@ -110,6 +110,7 @@ pub fn factory_default(model: &Model) -> Profile {
         key_colours: None,
         variants: heapless::Vec::new(),
         favourites: heapless::Vec::new(),
+        added: crate::AddedSettings::DEFAULT,
     }
 }
 

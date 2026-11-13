@@ -79,7 +79,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
               effect_fallback colours_fallback name added; VALUE `default` clears one
       added=off|merge|relay                     the host port's controller (host-port build): relay
                                                 restarts the pad as a Switch Pro and copies the
-                                                controller; off goes back; merge does nothing yet
+                                                controller; off goes back; merge joins it to the
+                                                keys (the profile's added_* fields)
       name=TEXT                                 the pad's name, at most 24 bytes; `name=` or
                                                 `name=default`: the default (model + short serial)
       led_effect=EFFECT[:SPEED]|from-profile    EFFECT: pressed static rainbow chase ripple (or 0-4);
@@ -93,7 +94,8 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       [--new]                 --new: an empty slot gets the factory profile with these changes
       fields: name socd dpad_mode four_way invert_x invert_y fn_tap mode turbo led_effect led_colours
               rumble_effect rumble_colour rumble_blink_by rumble_speed key_colours key shift
-              variants favourites; VALUE `default` clears one (the factory value)
+              variants favourites added_buttons added_sticks added_dead_zone added_gyro added_rumble;
+              VALUE `default` clears one (the factory value)
       name=TEXT|default              the profile's name (quote it in the shell: \"name=Street Fighter
                                      6\"), at most the pad's limit (24 characters, 96 bytes); name=
                                      or name=default: no name
@@ -124,6 +126,14 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
       variants=ID,...|none           the profile's variants (at most 128); the first is the
                                      default. With a list, the variant's macros replace the slot's
       favourites=ID,...|none         the menu's favourite variants (at most 6, from the list)
+      added_buttons=true|false|default  the merge: the controller's buttons join the keys (default:
+                                     true)
+      added_sticks=on|off|swap|default  the merge: the controller's sticks; swap: left on right
+                                     (default: on)
+      added_dead_zone=0-50|default   the merge: the sticks' dead zone in percent (default: 10)
+      added_gyro=true|false|default  the merge: the controller's motion to the host (default: true)
+      added_rumble=true|false|default  the merge: the host's rumble to the controller (default:
+                                     true)
   choices KIND                the choices the pad has, with their codes and keys: rumble-effects,
                               rumble-colours
   preset list                the custom LED presets: slot, name, hash

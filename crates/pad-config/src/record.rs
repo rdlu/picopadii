@@ -12,7 +12,7 @@
 //! Records are not validated by decoding: [`crate::resolve`] checks them
 //! against the model.
 
-use crate::codes::{Added, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+use crate::codes::{Added, AddedSticks, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
 use crate::keymap::{KeyMap, KeySet};
 use crate::leds::{
     EffectSpeed, KeyColours, LedColours, LedEffect, OldLedRef, OldLedSetting, Rgb, RumbleLeds, RumbleRecord,
@@ -236,6 +236,25 @@ pub struct ProfileRecord {
     /// `variants`, on B1, B2, B3, B4, R1 and L1.
     #[n(19)]
     pub favourites: Option<IdList<MAX_FAVOURITES>>,
+    /// The merge (owner, 2026-11-13): the added controller's buttons and
+    /// D-pad join the keys. Not set: on.
+    #[n(20)]
+    pub added_buttons: Option<bool>,
+    /// The merge: the added controller's sticks on, off or swapped. Not
+    /// set: on.
+    #[n(21)]
+    #[cbor(decode_with = "crate::codes::lenient")]
+    pub added_sticks: Option<AddedSticks>,
+    /// The merge: the dead zone of the added controller's sticks, percent,
+    /// 0–50. Not set: 10.
+    #[n(22)]
+    pub added_dead_zone: Option<u8>,
+    /// The merge: the added controller's motion to the host. Not set: on.
+    #[n(23)]
+    pub added_gyro: Option<bool>,
+    /// The merge: the host's rumble to the added controller. Not set: on.
+    #[n(24)]
+    pub added_rumble: Option<bool>,
 }
 
 /// A custom LED preset: a section of its own per slot (M2 part H). Since
@@ -298,7 +317,8 @@ impl ProfileRecord {
     /// replaces the whole map.
     pub fn merge_from(&mut self, other: &Self) {
         merge!(self, other; schema, map, socd, dpad_mode, four_way, invert_x, invert_y, fn_tap, shift, mode, leds,
-            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble, key_colours, variants, favourites);
+            turbo, rumble_leds, led_effect, led_colours, rumble_speed, rumble, key_colours, variants, favourites,
+            added_buttons, added_sticks, added_dead_zone, added_gyro, added_rumble);
     }
 }
 

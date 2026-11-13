@@ -87,7 +87,7 @@ pad-config, not read from the pad.
 | `inverted_bar`, `keep_layer_open` | `true`/`false` (`on`/`off`, `yes`/`no`, `1`/`0`) |
 | `zen_tap` | `true`/`false` (default `true`): a Fn tap alone cycles the zen mode (with the profile's tap `turbo`) |
 | `sidebar` | `text`, `icons` |
-| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge` is stored, but does nothing yet |
+| `added` | `off`, `merge`, `relay` (default `off`): a controller on the host port (the host-port build). `relay`: the pad restarts as a Switch Pro Controller for that boot and sends a copy of the controller's reports; `off` goes back to the boot mode. `merge`: the controller's input joins the pad's keys in the pad's own mode (the profile's `added_*` fields) |
 | `led_effect` | `from-profile` (each profile's own effect; also `default`), or an effect with its speed: one effect for every profile |
 | `led_colours` | `from-profile` (each profile's own colours; also `default`), or colours: the same colours for every profile |
 | `effect_fallback` | an effect with its speed: the effect of a profile that names none (default `pressed:50`) |
@@ -229,6 +229,11 @@ ones, and nothing goes to the pad.
 | `rumble_blink_by` | `both`, `rate`, `depth`, or `default` (`both`) |
 | `rumble_speed` | 0–100: how fast the rumble effects go, or `default` (50) |
 | `key_colours` | the profile's own key colours (below), or `default` (not set) |
+| `added_buttons` | the merge: `true` (the controller's buttons join the keys), `false`, or `default` (`true`) |
+| `added_sticks` | the merge: `on`, `off`, `swap` (the controller's left stick on the right), or `default` (`on`) |
+| `added_dead_zone` | the merge: the sticks' dead zone, 0–50 %, or `default` (10) |
+| `added_gyro` | the merge: `true` (the controller's motion to the host), `false`, or `default` (`true`) |
+| `added_rumble` | the merge: `true` (the host's rumble to the controller), `false`, or `default` (`true`) |
 
 **An effect** is its name or its code, with case, spaces, `-` and `_`
 ignored, and a speed (0–100 percent, 50 if not given) after a colon:

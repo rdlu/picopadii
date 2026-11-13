@@ -130,6 +130,11 @@ fn known_fields_match_the_records() {
         key_colours: Some(KeyColours::default()),
         variants: Some(pad_proto::pad_config::IdList::new()),
         favourites: Some(pad_proto::pad_config::IdList::new()),
+        added_buttons: Some(false),
+        added_sticks: Some(pad_proto::pad_config::AddedSticks::Swap),
+        added_dead_zone: Some(20),
+        added_gyro: Some(false),
+        added_rumble: Some(false),
         ..factory_default(&S16).to_record()
     };
     assert_eq!(keys_of(&profile), known_fields(SectionRef::Profile(0)));

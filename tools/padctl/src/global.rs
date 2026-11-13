@@ -157,13 +157,10 @@ pub fn lines(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Vec<Lin
     ])
 }
 
-/// The host port's controller setting (2026-11-08). Merge is stored but
-/// does nothing yet: the line says so.
+/// The host port's controller setting (2026-11-08; the merge works since
+/// 2026-11-13).
 fn show_added(a: Added) -> String {
-    match a {
-        Added::Off | Added::Relay => a.key().to_string(),
-        Added::Merge => "merge (stored; it does nothing yet)".to_string(),
-    }
+    a.key().to_string()
 }
 
 /// The pad's name: not set is the default name (model + short serial,

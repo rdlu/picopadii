@@ -20,7 +20,9 @@
 //! caller with no import) and implements [`Keyed`] (for generic code:
 //! one test covers every enum).
 
-use crate::codes::{Added, Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode};
+use crate::codes::{
+    Added, AddedSticks, Button, Direction, DpadModeCode, InputMode, KeyAction, QuickFn, Sidebar, SocdCode,
+};
 use crate::leds::{BlinkBy, ColourSet, LedEffect, RumbleEffect, SolidColour};
 use crate::macros::Again;
 
@@ -58,6 +60,7 @@ keyed!(
     InputMode,
     Sidebar,
     Added,
+    AddedSticks,
     Button,
     Direction,
     KeyAction,
@@ -129,6 +132,7 @@ mod tests {
         check_names::<InputMode>(&[("XInput", "xinput"), ("XInputPlus", "xinput-plus")]);
         check_names::<Sidebar>(&[]);
         check_names::<Added>(&[]);
+        check_names::<AddedSticks>(&[]);
         check_names::<Button>(&[]);
         check_names::<Direction>(&[]);
         check_names::<LedEffect>(&[]);
@@ -209,6 +213,7 @@ mod tests {
         );
         assert_eq!(keys(check::<Sidebar>()), "text icons");
         assert_eq!(keys(check::<Added>()), "off merge relay");
+        assert_eq!(keys(check::<AddedSticks>()), "off on swap");
         assert_eq!(
             keys(check::<Button>()),
             "south east west north tl tr tl2 tr2 select start thumbl thumbr mode misc1 c gripl gripr"
