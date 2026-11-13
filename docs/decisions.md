@@ -23,7 +23,7 @@ decision. Each line links to the section that has the details.
 ## 2026-11-13
 
 - **A latency check starts each maintenance round and each milestone**
-  (owner, 2026-11-13). The inject build and `hwtest --measure` for
+  (proposal, 2026-11-13; waits for the owner's OK). The inject build and `hwtest --measure` for
   60 s, against the baseline of `b08d700`. Why: core 0's loop got 10
   times slower between M3 and M6 and no round saw it.
   ([process](process.md#tests))

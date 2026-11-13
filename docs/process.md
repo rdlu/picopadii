@@ -60,7 +60,7 @@ and `mise run uf2`) at each milestone (owner, 2026-10-28),
 in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
 [M1 rounds](m1-rounds.md#round-4-step-by-step) and [M2 rounds](m2-rounds.md) pages.
 
-**The latency check (owner, 2026-11-13).** Each maintenance round and
+**The latency check (proposal, 2026-11-13; waits for the owner's OK).** Each maintenance round and
 each milestone starts with a timing check, so a slowdown is seen when it
 comes. Flash `pad-rp-rp2040-m1-inject.uf2` (`mise run uf2:host-port-gates`
 builds it), restart in XInput for one boot (`padctl mode xinput
