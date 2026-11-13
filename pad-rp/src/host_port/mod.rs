@@ -134,8 +134,10 @@ fn record(f: impl FnOnce(&mut Record)) {
 pub async fn run(pio: Peri<'static, PIO0>, dp: Peri<'static, PIN_23>, dm: Peri<'static, PIN_24>) -> ! {
     // The carried session of the boot before (2026-11-09), read and
     // cleared at the boot: it counts only for a port that runs from the
-    // boot (`power.rs`).
-    let carry = crate::restart::take_carry();
+    // boot (`power.rs`). Not in a proxy boot (2026-11-13): the proxy runs
+    // no handshake of its own, and an adopt starts the Switch host's.
+    // Since 2026-11-13 any restart carries, also into a capture boot.
+    let carry = crate::restart::take_carry().filter(|_| !crate::proxy::on());
     // With `added` at off, the task waits here: no PIO, no line samples,
     // no frame clock (gate 4, 2026-11-12).
     let carry = match power::wait().await {

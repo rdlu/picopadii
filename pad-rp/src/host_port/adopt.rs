@@ -1,9 +1,11 @@
-//! The carried session: its carry before the relay's restart, and its
-//! adopt at the next boot.
+//! The carried session: its carry before a restart, and its adopt at the
+//! next boot.
 //!
 //! **The carried session** (2026-11-09; `carry.rs`, design §10.3.4).
-//! Before the relay's restart, the config service asks the task to carry
-//! the session of a streaming Switch Pro device ([`ask_carry`]). Between
+//! Before a restart into the firmware (the relay's; since 2026-11-13 also
+//! the menu's and the channel's, in any mode), the config service asks
+//! the task to carry the session of a streaming Switch Pro device
+//! ([`ask_carry`]). Between
 //! two polls, the task stops, reads the data toggles of its pipes, writes
 //! the carry record for the next boot, and waits for the restart. The
 //! frames go on until then. At the next boot, a warm attach gets its
@@ -33,7 +35,7 @@ pub(super) static CARRY_DONE: AtomicBool = AtomicBool::new(false);
 /// The host task polls a device: it can take the carry between two polls.
 pub(super) static POLLING: AtomicBool = AtomicBool::new(false);
 
-/// The relay's restart carries the session first: a Switch Pro device that
+/// A restart carries the session first: a Switch Pro device that
 /// the task polls and that streams (2026-11-09). An idle receiver
 /// (`2dc8:310b`), another device, a handshake that did not end or an
 /// empty port: no carry.
@@ -146,7 +148,7 @@ async fn check_old_address(handle: &Handle, c: &Carry, buf: &mut [u8; 18]) -> Re
     p.control_in(&setup, buf).await.map_err(pipe_failure)
 }
 
-/// The carry before the relay's restart (2026-11-09): the polls stopped
+/// The carry before a restart (2026-11-09): the polls stopped
 /// with the data toggles `(IN, OUT)`. Writes the carry record and waits
 /// for the restart; the frame interrupt keeps the frames until then.
 pub(super) async fn carry_session(t: &Target<'_>, toggles: (bool, bool)) -> ! {

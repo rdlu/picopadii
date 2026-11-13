@@ -1,6 +1,10 @@
 //! The carried session (2026-11-09; design §10.3.4): the relay's restart
 //! keeps the USB session of the device on the host port. No reset and no
-//! enumeration after the restart.
+//! enumeration after the restart. Since 2026-11-13 (finding M10a of the
+//! merge round) each restart into the firmware does this: the relay's,
+//! the menu's and the channel's. The Switch host's state does not depend
+//! on the pad's mode, so the next boot's mode can be another. A BOOTSEL,
+//! a flash, a factory reset, a crash and a power-up carry nothing.
 //!
 //! **Why.** A USB reset in a Switch session puts the 8BitDo Pro 3 receiver
 //! into a state where it NAKs each data stage for about 8 s, until it

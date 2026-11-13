@@ -45,7 +45,7 @@ pub(super) enum Served {
 }
 
 /// The polls of a configured device until they stop or the device goes;
-/// or the carry before the relay's restart, which does not return.
+/// or the carry before a restart, which does not return.
 /// `start`: an adopted session's toggles and watch.
 pub(super) async fn serve(ctrl: &mut Ctrl, handle: &Handle, t: &Target<'_>, start: Option<Start>) -> Served {
     let endpoint = input_endpoint(t.config);

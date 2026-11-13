@@ -538,6 +538,36 @@ impl State {
         Some(step)
     }
 
+    /// The carry before a restart into the firmware for another reason
+    /// (the menu, the channel; 2026-11-13, finding M10a of the merge
+    /// round): the host port's session goes over the restart as over the
+    /// relay's (design §10.3.4). After a reset in a Switch session the
+    /// Pro 3 receiver NAKs each data stage at address 0, so a restart with
+    /// no carry lost it until a replug. No session (no streaming Switch Pro
+    /// device, or the port is off): no wait. The wait is at most
+    /// `relay::CARRY_MAX_MS`; the host task runs on this core in the waits.
+    async fn carry_first(&mut self) {
+        loop {
+            let now_ms = Instant::now().as_millis();
+            if let relay::CarryState::Asked(_) = self.relay_carry
+                && carry_done()
+            {
+                self.relay_carry = relay::CarryState::Done;
+            }
+            let session = relay::carries(relay::added(), can_carry());
+            match relay::carry_step(session, self.relay_carry, now_ms) {
+                relay::RestartStep::Restart => return,
+                relay::RestartStep::Carry => {
+                    info!("config: the host port's session is carried over the restart");
+                    ask_carry();
+                    self.relay_carry = relay::CarryState::Asked(now_ms);
+                }
+                // The host task stops at its next poll: one poll interval.
+                relay::RestartStep::Wait(_) => Timer::after_millis(1).await,
+            }
+        }
+    }
+
     /// The wait in ms before the relay's restart looks again, if one waits.
     fn relay_wait(&mut self, now_ms: u64) -> Option<u64> {
         match self.relay_step(now_ms)? {
@@ -709,6 +739,7 @@ impl State {
             self.switch(cfg, slot).await;
         }
         if let Some(r) = out.restart {
+            self.carry_first().await;
             idle().await;
             info!("config: restart in {}", r.mode.name());
             restart::restart(cfg, self.svc.game(), self.handoff(cfg, r.mode, r.picked));
@@ -886,6 +917,8 @@ impl State {
         idle().await;
         match after {
             After::Restart(mode) => {
+                self.carry_first().await;
+                idle().await;
                 info!("config: restart in {} (channel)", mode.name());
                 restart::restart(cfg, self.svc.game(), self.handoff(cfg, mode, false));
             }

@@ -195,7 +195,7 @@ pub mod host {
     /// A step of the Switch host (2026-11-07): a string read or an OUT
     /// report.
     pub const SWITCH: u8 = 0x0B;
-    /// The carried session before the relay's restart (2026-11-09): the
+    /// The carried session before a restart (2026-11-09): the
     /// polls stop, the carry record goes, then the wait for the restart
     /// (normal there). The session end of the same day had this code.
     pub const CARRY: u8 = 0x0C;

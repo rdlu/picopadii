@@ -30,7 +30,8 @@ fn record() -> &'static [u8; LEN] {
 
 /// The carry record (2026-11-09, `carry.rs`): in the same region, after
 /// the hand-off record. The host task (core 1) writes it before the
-/// relay's restart and reads it once at its start.
+/// restart into the firmware (the relay's, the menu's, the channel's) and
+/// reads it once at its start.
 #[cfg(feature = "host-port")]
 #[unsafe(link_section = ".handoff")]
 static mut CARRY: MaybeUninit<[u8; crate::carry::LEN]> = MaybeUninit::uninit();
