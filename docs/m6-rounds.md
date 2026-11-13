@@ -2398,7 +2398,7 @@ Adapter 2, 8.4 ms at most: the wait for the host's read (`bInterval`
 
 | Step | Result |
 |---|---|
-| S3 | **Running** since 2026-11-13 14:03. Build `280ec57` (host-port: the merge, the Stats rows, the latency fix, the carry for every restart), `added=merge` saved, the Adapter 2 with the genuine Pro streaming. 1 hour with the merge streaming, then a day of normal play. At the end: `pad:crash`, `pad:host` (attaches, failed, longest gap, core 1 wait), the Stats page's `Stack 0` and `Stack 1` (start: 15.9 and 16.5 KB). |
+| S3 | **Running** since 2026-11-13 14:03; from 17:00 on the release `v2026.46` (`3cb063e`, the same code with the version, the rename and the host port in the default build). Build `280ec57` (host-port: the merge, the Stats rows, the latency fix, the carry for every restart), `added=merge` saved, the Adapter 2 with the genuine Pro streaming. 1 hour with the merge streaming, then a day of normal play. At the end: `pad:crash`, `pad:host` (attaches, failed, longest gap, core 1 wait), the Stats page's `Stack 0` and `Stack 1` (start: 15.9 and 16.5 KB). |
 | S2 | **Stopped early, pass so far** (owner, 2026-11-13: the soak runs again on the final build, after the merge). 08:45 to 11:01 with `added=merge` saved: no crash record; 21 attaches, 20 detaches (the Pro 3's sleeps), no failed enumeration; longest frame gap 2.34 ms; core 1 wait 14.7 ms. |
 | S1 | **Pass.** 07:22 to 08:23, `added=merge` in RAM, the Pro 3 receiver on the host port. At the end: `streaming`, no failed enumeration, longest frame gap 1.30 ms, core 1 wait 14.7 ms, no crash record. 9 attaches and 8 detaches: the receiver shows `2dc8:3109` while the Pro 3 sleeps, and comes back as `057e:2009` when it wakes (each a clean enumeration and handshake). |
 
