@@ -2394,6 +2394,12 @@ accepted B4's +12 % (22 µs on a 188 µs frame; the rates hold). The relay adds 
 Adapter 2, 8.4 ms at most: the wait for the host's read (`bInterval`
 8). The soak (gate 5) is next.
 
+### The soak (2026-11-13, host-port build `03e12ad`)
+
+| Step | Result |
+|---|---|
+| S1 | **Pass.** 07:22 to 08:23, `added=merge` in RAM, the Pro 3 receiver on the host port. At the end: `streaming`, no failed enumeration, longest frame gap 1.30 ms, core 1 wait 14.7 ms, no crash record. 9 attaches and 8 detaches: the receiver shows `2dc8:3109` while the Pro 3 sleeps, and comes back as `057e:2009` when it wakes (each a clean enumeration and handshake). |
+
 ### Gate 6 (132 MHz): what is still open
 
 - **The flash's SPI clock: covered by the soak (owner, 2026-11-12).**
