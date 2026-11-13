@@ -27,6 +27,13 @@
 //! as it changes what a direction is: a latched direction keeps the
 //! invert it went down with.
 //!
+//! **The merge** (owner, 2026-11-13): the buttons and the D-pad of an
+//! added controller ([`Pipeline::merge`], [`crate::merge`]) are added
+//! with the macro's inputs, after the map: the direction stages act on
+//! them as on a key (SOCD sees one D-pad), and turbo does not. Its sticks
+//! go into the frame later, after the analog sticks
+//! ([`Merge::sticks`](crate::merge::Merge::sticks)): the caller calls it.
+//!
 //! **Macros** (design §6.4, owner 2026-11-10): the inputs of the macro
 //! that plays are added after the map, as the Fn tap's action is. So the
 //! direction modifiers, SOCD and the D-pad mode act on them as on a key,
@@ -46,6 +53,7 @@ use crate::fnkey::KeyPass;
 use crate::macros::MacroPlayer;
 use crate::map::PINS;
 use crate::map::{Action, map_layered};
+use crate::merge::Merge;
 use crate::socd::{Socd, SocdMode};
 use crate::turbo::Turbo;
 use crate::{Buttons, Debouncer, Dpad, Frame, PinMap, PinSample};
@@ -88,6 +96,9 @@ pub struct Pipeline {
     /// The macros of the running profile and the one that plays
     /// ([`MacroPlayer::load`], [`MacroPlayer::set_keys`] between passes).
     pub macros: MacroPlayer,
+    /// The added controller's input and the profile's merge settings
+    /// ([`Merge::set`], `setup` between passes).
+    pub merge: Merge,
     debouncer: Debouncer,
     four_way: FourWay,
     socd: Socd,
@@ -113,6 +124,7 @@ impl Pipeline {
             settings,
             turbo: Turbo::new(),
             macros: MacroPlayer::new(),
+            merge: Merge::new(),
             debouncer: Debouncer::new(debounce_us),
             four_way: FourWay::new(),
             socd: Socd::new(),
@@ -230,9 +242,9 @@ impl Pipeline {
     ///
     /// A latched key ([`latch`](Self::latch)) gives its kept action.
     ///
-    /// The macro's inputs ([`Self::macros`]) are added with the tap
-    /// action: after the map, before the direction stages, and outside
-    /// turbo.
+    /// The macro's inputs ([`Self::macros`]) and the added controller's
+    /// buttons and D-pad ([`Self::merge`]) are added with the tap action:
+    /// after the map, before the direction stages, and outside turbo.
     pub fn map_keys(&mut self, pass: &KeyPass, now_us: u64, pins: &PinMap, shift: &PinMap, frame: &mut Frame) {
         self.track(pass.game.0, pass.shifted.0);
         self.map_pass(pass.game.0, pass.shifted.0, pins, shift, frame);
@@ -251,8 +263,11 @@ impl Pipeline {
         let only_dpad = macro_dpad & !(frame.raw_dpad | tap_dpad);
         self.macro_only =
             (Buttons(macro_buttons.0 & !(frame.buttons.0 | tap_buttons.0)), invert(only_dpad, s.invert_x, s.invert_y));
-        tap_buttons |= macro_buttons;
-        tap_dpad |= macro_dpad;
+        // The added controller's buttons and D-pad (the merge): with the
+        // macro's, outside turbo, before the direction stages.
+        let (added_buttons, added_dpad) = self.merge.keys();
+        tap_buttons |= macro_buttons | added_buttons;
+        tap_dpad |= macro_dpad | added_dpad;
         frame.buttons |= tap_buttons;
         frame.dpad |= tap_dpad;
         frame.raw_dpad |= tap_dpad;
