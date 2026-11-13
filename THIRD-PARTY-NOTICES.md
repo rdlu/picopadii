@@ -2,10 +2,10 @@
 
 The firmware is MIT (see `LICENSE`), except the bitmap fonts of the
 screen themes. Each font is a table in its own file under
-`crates/pad-screen/src/fonts/`, stays under its own licence (named in
+`crates/padii-screen/src/fonts/`, stays under its own licence (named in
 the file's header), and is built only when a theme that uses it is on
-(a cargo feature of `pad-screen`). The full licence texts are in
-`crates/pad-screen/fonts-licences/`.
+(a cargo feature of `padii-screen`). The full licence texts are in
+`crates/padii-screen/fonts-licences/`.
 
 Each table was converted from the font: rendered or read at its native
 pixel size, only the printable ASCII glyphs (and, for some, the eight

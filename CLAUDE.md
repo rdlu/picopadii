@@ -20,12 +20,13 @@ Read before a change:
 ## Layout
 
 - `crates/`: library crates with no hardware types. They run and test
-  on the host. `no_std`: `pad-core` (the input pipeline), `pad-identity`
-  (USB identities as bytes), `pad-boards` (boards and models, from
-  `boards/`), `pad-config` (the config schema, CBOR), `pad-proto` (the
-  control channel), `pad-store` (the settings storage), `pad-screen`
-  (the OLED), `pad-lights` (the LED composer). Host only: `pad-learn`
-  (the learn wizard's logic), `pad-client` (the host client of the
+  on the host. Their names are `padii-*` (2026-11-13). `no_std`:
+  `padii-core` (the input pipeline), `padii-identity` (USB identities
+  as bytes), `padii-boards` (boards and models, from `boards/`),
+  `padii-config` (the config schema, CBOR), `padii-proto` (the control
+  channel), `padii-store` (the settings storage), `padii-screen` (the
+  OLED), `padii-lights` (the LED composer). Host only: `padii-learn`
+  (the learn wizard's logic), `padii-client` (the host client of the
   control channel and the probe policy; padctl and gamepadii use it).
 - `pad-rp/`: the firmware binary. It is its own workspace (the root
   excludes it) and builds only for the thumb targets.
@@ -41,13 +42,13 @@ Read before a change:
   project pages go under Developers. Write a link relative to the file
   in the repository.
 
-**Shared crates.** gamepadii uses `pad-proto`, `pad-config`,
-`pad-boards`, `pad-core`, `pad-client`, `pad-screen` and `pad-lights` as
-a git dependency fixed to a commit. In these seven: do not name this
+**Shared crates.** gamepadii uses `padii-proto`, `padii-config`,
+`padii-boards`, `padii-core`, `padii-client`, `padii-screen` and
+`padii-lights` as a git dependency fixed to a commit. In these seven: do not name this
 project or `pad-rp`, write no local paths, and depend only on each other
 and crates.io. `tools/check-shared-crates.sh` checks this.
 A test string in these crates that stands for a path must keep its
-length (`pad-core/src/crash.rs`).
+length (`padii-core/src/crash.rs`).
 
 ## Commands
 
@@ -105,7 +106,7 @@ lint warning fails the build.
   `clippy::unwrap_used` is on at each crate root (`#![warn(…)]`, not in
   `[workspace.lints]`: Cargo cannot set a lint per target), and the root
   `clippy.toml` allows unwrap in unit tests.
-- Convert a number for the wire (`pad-proto`, `pad-config`) with
+- Convert a number for the wire (`padii-proto`, `padii-config`) with
   `try_from`, not `as`, unless the value always fits. Then write why in a
   comment.
 - Every `#[allow(…)]` has a `reason = "…"`.
@@ -123,7 +124,7 @@ comments, commit messages, tool messages, and messages to the owner.
 - Use each word with one meaning only. A new technical word goes into
   `docs/design/glossary.md` in the same change.
 - Commit subjects: `<area>: <what is true now>`, where the area is a
-  crate (`pad-rp:`, `pad-config:`), a tool (`padctl:`) or `Docs:`.
+  crate (`pad-rp:`, `padii-config:`), a tool (`padctl:`) or `Docs:`.
   Example: `pad-rp: XInput without the channel's vendor interface`.
 
 ## Gotchas
@@ -138,10 +139,10 @@ These cost a round or a bug before. Check them in each change.
   firmware`) fails on a frame larger than half of it. Keep big buffers
   in statics.
 - **A new config field** goes into all of these in the same change: the
-  schema in `pad-config`, the CDDL, `known_fields` in
-  `crates/pad-proto/src/ignored.rs` (otherwise the pad reports the field
+  schema in `padii-config`, the CDDL, `known_fields` in
+  `crates/padii-proto/src/ignored.rs` (otherwise the pad reports the field
   as ignored), padctl's `get`/`set global`, a golden fixture, and
-  `crates/pad-config/FIELDS.md`.
+  `crates/padii-config/FIELDS.md`.
 - **Global settings change in one `edit_global`.** Two edits in a row
   leave a wrong "unsaved" mark. "Unsaved" means "differs from the copy
   of the flash".

@@ -57,7 +57,7 @@ padctl get global                        # shows added
 
 The restart comes when the channel is quiet: 300 ms with no request, at
 most 2 s after the change. A build with no host port keeps the field and
-ignores it. Field details: [FIELDS.md](../../crates/pad-config/FIELDS.md).
+ignores it. Field details: [FIELDS.md](../../crates/padii-config/FIELDS.md).
 
 ### The merge's profile fields
 

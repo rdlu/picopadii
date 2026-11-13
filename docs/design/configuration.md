@@ -5,7 +5,7 @@ weight: 7
 
 ## 7. Configuration
 
-**The field reference is `crates/pad-config/FIELDS.md`**: each
+**The field reference is `crates/padii-config/FIELDS.md`**: each
 section's fields, types, ranges, defaults and codes. This page holds
 the design and its history. Where it and the code disagree, the code
 is correct (decisions, 2026-10-29).
@@ -29,7 +29,7 @@ A Rust struct tree, derived from today's `Config` but cleaned:
   (this keeps a typical config under 4 KB)
 - per-identity sections only for the identities we build
 
-**As built (M2 part A, `crates/pad-config`, 2026-10-26).** The config is
+**As built (M2 part A, `crates/padii-config`, 2026-10-26).** The config is
 a set of sections, each one CBOR map on its own, so a change rewrites
 one small record. Every field is optional on the wire; field 0 of each
 record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
@@ -108,16 +108,16 @@ record is the schema version that wrote it (`SCHEMA_VERSION = 1`).
   chip. A CRC-16 finds every burst of 16 bits or less, so two IDs that
   differ in one byte, or in two bytes side by side, always give two
   short serials. The RP2350 reads no unique ID: its short serial is
-  always `313E`. One function, `pad_config::effective_name`, makes it
+  always `313E`. One function, `padii_config::effective_name`, makes it
   for the firmware, padctl and gamepadii. The pad shows it in `Hello`
   (§8.10, field 20) at once after a rename, and on the boot splash
   (§6.8.1) and as the USB product string of its own identities (§8.6)
   from the next plug-in.
 
-**The LED theme (M2 part H, `pad-config`'s `leds` module, 2026-10-26).**
+**The LED theme (M2 part H, `padii-config`'s `leds` module, 2026-10-26).**
 Since round 18 the effect and the colours are two choices (below,
 "As built, the effect and the colours"); this part is the M2 schema,
-whose values still decode. Data only. The light engine is `pad-lights` (M3, architecture §6.5):
+whose values still decode. Data only. The light engine is `padii-lights` (M3, architecture §6.5):
 it has the rules and the colours of each effect.
 
 | Built-in effect | Code | Kind | Since |
@@ -178,9 +178,9 @@ it has the rules and the colours of each effect.
   factory settings.
 
 **As built (M3 part E, the schema, 2026-10-28): rumble as light.** The
-profile's field 12, `rumble_leds` (`pad_config::RumbleLeds`), says what
+profile's field 12, `rumble_leds` (`padii_config::RumbleLeds`), says what
 the lights do while the host asks for rumble. Owner decisions of
-2026-10-28. The lights side (`pad-lights`, the firmware) is wave 2.
+2026-10-28. The lights side (`padii-lights`, the firmware) is wave 2.
 
 | Value | CBOR | The lights |
 |---|---|---|
@@ -240,7 +240,7 @@ colours. A custom preset is colours only.
 - **Only a moving effect uses its speed** (2026-11-03):
   `LedEffect::uses_speed` is true for `Rainbow`, `Chase` and `Ripple`,
   false for `Pressed` and `Static`. A host can hide the speed for a
-  still effect. A pad-lights test (`effect_speed`) draws each effect at
+  still effect. A padii-lights test (`effect_speed`) draws each effect at
   two speeds: the frames differ only where `uses_speed` is true.
 - **The old fields still decode, with the same look.** The profile's
   10 and the global 11 and 12 (`OldLedRef`, `OldLedSetting`) map to an
@@ -274,7 +274,7 @@ colours. A custom preset is colours only.
   `global-s16-old-leds-pressed.cbor` (an old global, `{11: [1, 0], 12:
   [0, 0]}`: the owner's S16), `profile-rumble-blink-s16.cbor` (below).
 
-The effects with colours (`pad-lights`, `theme.rs`):
+The effects with colours (`padii-lights`, `theme.rs`):
 
 | Effect | With the colours |
 |---|---|
@@ -332,7 +332,7 @@ and the fast effects too slow (round 20 R2 and R3). The profile's field
   than any normal effect (the normal scale stops at 100). At 250 the
   chase moves a key each 40 ms, the rainbow crosses its palette in
   0.8 s, and the ripple ring grows 2 mm a ms. A fast `Ripple` starts a
-  ring each 250 ms × 100 / the effect speed (`pad_lights::rumble_ring_ms`).
+  ring each 250 ms × 100 / the effect speed (`padii_lights::rumble_ring_ms`).
 - **The frames.** While a blink or a fast effect runs, a frame comes
   each 8 ms. The fastest blink (30/s) has halves of 16.7 ms, two frames
   or more each, so it shows; the frame time stays 8 ms (no more WS2812
@@ -363,7 +363,7 @@ should separate in two groups. One is the effect, and another is the
 color set. The special console colors are not really needed here. A
 set of solid colors are." And: "these effects can change in the
 future. so the protocol and fields must contemplate it."
-pad-config's `FIELDS.md` has the codes and the parts; it is the
+padii-config's `FIELDS.md` has the codes and the parts; it is the
 authority.
 
 - **Field 16, `rumble`** (`RumbleRecord`, resolved to `Rumble`): a map
@@ -388,7 +388,7 @@ authority.
   colour (Colour: teal; Lightning: white; the others none). Fire and
   Glacier melt have their own palettes and ignore the colour. The
   strength (the host's level) and `rumble_speed` change each effect
-  (`pad_lights::rumble`): a stronger rumble blinks faster, shakes
+  (`padii_lights::rumble`): a stronger rumble blinks faster, shakes
   deeper, strikes more often, burns higher and hotter, melts faster.
   Earthquake (changed after the round of 2026-10-29, where 15 % and
   100 % looked "similar"): the strength sets the ripple's speed (about
@@ -402,7 +402,7 @@ authority.
 - **Keys.** Each effect and colour has a stable kebab-case key
   (`glacier-melt`, `teal`): gamepadii's profile files and padctl use
   it. A key never changes; the name can. Since 2026-10-29 every
-  settings enum has keys (pad-config `Keyed`, `FIELDS.md`).
+  settings enum has keys (padii-config `Keyed`, `FIELDS.md`).
 - **Field 12, read only.** A record with field 12 and no field 16 is
   mapped when it loads: `Off`, `Dim`, `Colour(rgb)` stay; a blink off
   is Blink, blink dim is Blink dim, blink colour is Blink with the
@@ -425,7 +425,7 @@ on the S16 ([M3 rounds](../m3-rounds.md#profile-key-colours-for-the-next-round))
 The owner set the format: a game profile (the RAM-only game slot) must
 carry its own colours. A game slot cannot use a stored preset: a preset
 that is not saved is gone after a restart, and the game slot then drops
-(`216`). pad-config's `FIELDS.md` has the parts; it is the authority.
+(`216`). padii-config's `FIELDS.md` has the parts; it is the authority.
 
 - **Field 17, `key_colours`** (`KeyColours`): part `0` is the default
   entry (every key that is not listed), part `1` a map from key ID to
@@ -441,7 +441,7 @@ that is not saved is gone after a restart, and the game slot then drops
   default colours, a preset's pressed colour, a clear shell's glow, or
   a tint of the key's new colour). The effect still comes from field 13.
 - **The global setting.** The global field 16 (colours for every
-  profile) hides field 17, as it hides field 14 (`pad_config::key_colours`).
+  profile) hides field 17, as it hides field 14 (`padii_config::key_colours`).
   With "From profile" (the default, and in the menu's preview), field
   17 shows.
 - **Off.** A key off at rest stays dark in every animation (the
@@ -451,7 +451,7 @@ that is not saved is gone after a restart, and the game slot then drops
   the brightness stage). Rumble is a stage over all of this, as for the
   Caps Lock mark.
 - **The brightness steps** move along the brightness ladder
-  (`pad_lights::LADDER`: 0, 1, 7, 10, 15, 20, 30 … 100 %, the steps of
+  (`padii_lights::LADDER`: 0, 1, 7, 10, 15, 20, 30 … 100 %, the steps of
   the brightness keys) from the global `led_brightness`. Up starts at
   the highest ladder step at or below the level, down at the lowest at
   or above it (67 + 1 is 70, 67 − 1 is 60). A step stops at 1 and at
@@ -489,8 +489,8 @@ A macro is a list of steps that the pad plays when a key with the
 action `Macro(n)` (code 11) is pressed. Phase 1 (2026-11-10) is the
 wire and the storage. Phase 2 (2026-11-10) is the player: the rules,
 the time, the route to core 0 and the cost are in
-[architecture §6.4](architecture.md#64-the-pipeline-pad-core)
-("Macros"). The fields are in `crates/pad-config/FIELDS.md`.
+[architecture §6.4](architecture.md#64-the-pipeline-padii-core)
+("Macros"). The fields are in `crates/padii-config/FIELDS.md`.
 
 - **The section** `{0: schema, 1: [* macro / null]}`: index *n* of the
   list is `macro-n`. The pad trims the `null`s at the end and leaves
@@ -506,7 +506,7 @@ the time, the route to core 0 and the cost are in
   skips the items after the fourth.
 - **Limits:** 16 macros, 128 steps in a section, 512 bytes. A key map
   or a shift layer refuses `Macro(n)` with *n* of 16 or more.
-- **The budget** (pad-store's `budget` test): every key of the schema at
+- **The budget** (padii-store's `budget` test): every key of the schema at
   its largest, with the secret, is about 31 KB of values. The map then
   has room for 18 more values of 1 KB, after any number of saves.
 
@@ -668,7 +668,7 @@ has now. A 1 KB variant needs about 3 KB of statics (now about 1.6 KB for
   profile and two full variants, or more small ones. A larger push sends
   the variants first, then the profile (a missing variant is no error, above).
 - A read of the variant list: for each variant, its ID, its name, its size and
-  its CRC-32. The CRC-32 is over the exact section bytes of pad-config's
+  its CRC-32. The CRC-32 is over the exact section bytes of padii-config's
   encoder, so gamepadii compares with no read (as for profiles). A
   profile's hash covers its `variants` list.
 - `Status`: the active variant ID and its hash, and the variant area in
@@ -745,7 +745,7 @@ flash write during play (gamepadii's select request covers "play as");
   slots with a generation counter; it is simpler to reason about, but it
   rewrites everything on each save and it is more code to test. The
   draft takes the crate.
-- Built (M2 part B, 2026-10-26): `crates/pad-store` over
+- Built (M2 part B, 2026-10-26): `crates/padii-store` over
   `sequential-storage` 8.0.2, and `pad-rp/src/storage.rs`. The details
   below.
 - The PS4 key material (if a user has it) is a separate record, never
@@ -754,7 +754,7 @@ flash write during play (gamepadii's select request covers "play as");
 **The region.** The last 64 KB of the flash, as the memory layout's
 `STORAGE` region (the image region of §7.2.1 is right below it, and the
 firmware image ends below that; the linker and a build-time
-check in `storage.rs` hold the layout and `pad-store` to the same
+check in `storage.rs` hold the layout and `padii-store` to the same
 range):
 
 | Build | Flash | Region (XIP addresses) |
@@ -778,7 +778,7 @@ header is written only by a format, so it does not wear; it is the one
 place whose damage costs every value (then the pad starts from the
 factory default).
 
-**The host tests** (`crates/pad-store/tests`) use a mock flash that
+**The host tests** (`crates/padii-store/tests`) use a mock flash that
 behaves as the RP2040's (byte writes that only clear bits, 4 KB sector
 erases) and panics on any access outside the region. A power cut is
 injected at every write and every sector erase of a save, four ways
@@ -829,7 +829,7 @@ a few hundred times every page is full of its old records, and the
 channel's boot index (48 loads, most of missing keys) took about 14 s
 on the S16 (round 16b).
 
-Now `pad-store` keeps the set of stored keys:
+Now `padii-store` keeps the set of stored keys:
 
 - The open builds it with one pass over the map, and never keeps it
   across a reset: it always comes from the flash.
@@ -954,7 +954,7 @@ writes them, and a UF2 update keeps the images. The full-flash backup
 **The sector.** A header, then three opaque parts at fixed places. The
 firmware does not read the parts; the wire sections (`labels[n]`,
 `screen[n]`, `splash[n]`, step 3, built 2026-11-06) give them their
-meaning (pad-config's `images` module, screen §6.8.8).
+meaning (padii-config's `images` module, screen §6.8.8).
 
 | Bytes | Field |
 |---|---|
@@ -1035,7 +1035,7 @@ each slot in RAM (16 × 3 × `Option<u32>`, read at boot and after each
 write) for `ListProfiles`. The `Save` of a cleared slot clears its
 images, and a `Revert` clears the images of a slot that it empties.
 
-**The host tests** (`pad-rp/host-tests/tests/images.rs`, on pad-store's
+**The host tests** (`pad-rp/host-tests/tests/images.rs`, on padii-store's
 mock flash): the header bytes against a CRC-32 written bit by bit from
 the spec; parts too long; erased, zero and foreign sectors; each field
 of the header damaged; every part size from empty to the maximum; the
@@ -1047,8 +1047,8 @@ factory reset (16 erases, every slot empty).
 
 #### 7.2.2 The storage use (2026-11-10)
 
-The owner asked for a measure of the storage (2026-11-10). pad-store
-gives it (`Store::usage`, `pad_store::Usage`) from its key set: the
+The owner asked for a measure of the storage (2026-11-10). padii-store
+gives it (`Store::usage`, `padii_store::Usage`) from its key set: the
 store keeps the length of each key's newest value (from the open, each
 save and each load). It reads no flash.
 
@@ -1068,7 +1068,7 @@ save and each load). It reads no flash.
   the fewest live records has at most `used / 14`. So a record fits
   when *r* ≤ 4094 − ⌈`used` / 14⌉, and `largest` is that less 10, at
   most 1024. A longer value can fit too when the pages are not equal.
-  A test (`crates/pad-store/tests/budget.rs`) saves and removes values
+  A test (`crates/padii-store/tests/budget.rs`) saves and removes values
   at random until the map is full, again and again: no save of up to
   `largest` bytes failed.
 - **image_slots**: the slots with images in the image region (§7.2.1).
@@ -1099,7 +1099,7 @@ checks the region against its constant at build time.
 |---|---|---|
 | `0x101D8000`–`0x101E0000` | `0x103D8000`–`0x103E0000` | 32 KB: 8 sectors |
 
-**The format** is pad-proto's (`crates/pad-proto/src/capture.rs`): a
+**The format** is padii-proto's (`crates/padii-proto/src/capture.rs`): a
 32-byte header (magic `"USBL"`, version 1, the stop, the flags, the
 length, the counts, a CRC-32) and the entries. A log with no magic,
 another version or a bad CRC is no log: the erased flash and the
@@ -1498,7 +1498,7 @@ recommended to the least:
 8. PS3 (`ps3`; unverified, M6 part 1)
 
 Learn mode is not in the lists: it is a tool mode. The source is
-`InputMode::MENU_ORDER` in `pad-config`. The menu's Input mode and
+`InputMode::MENU_ORDER` in `padii-config`. The menu's Input mode and
 Default mode lists, padctl's help and its messages, and gamepadii use
 it. The codes on the wire do not change (`InputMode::ALL` is in the
 order of the codes). The boot keys do not change. The Switch 2 Pro
@@ -1507,7 +1507,7 @@ PS3 mode (M6 part 1, 2026-11-06) goes last until a PS3 takes it; it has
 no boot key (§5.4).
 
 **The texts and the host of each mode** (2026-11-03). One table in
-`pad-config`, beside the codes, for the OLED, the menu, padctl and
+`padii-config`, beside the codes, for the OLED, the menu, padctl and
 gamepadii. It is not on the wire.
 
 | Mode | `name` (the lists) | `short_name` (the sidebar) | `host` | `button_names` |
@@ -1530,8 +1530,8 @@ gamepadii. It is not on the wire.
 - `host` is the host the mode is made for (`Host`: PC, Switch,
   Switch 2, PS3). Another host can take it too: the HORI pad and the Switch
   Pro work on a Switch 2.
-- The table is in `pad-config`, not `pad-proto` or `pad-screen`: the
-  codes are there (`pad-proto` takes `InputMode` from it), and the
+- The table is in `padii-config`, not `padii-proto` or `padii-screen`: the
+  codes are there (`padii-proto` takes `InputMode` from it), and the
   firmware's logs and a host tool need the texts with no display code.
 - Two or more boot keys held at once: the default mode. Other keys held
   do not count.
@@ -1554,7 +1554,7 @@ which wins where the two differ.
   fallback combo: S1 + S2 and no other key, held 1 s. The BOOTSEL hotkey
   (S1 + S2 + A1, 2 s) never opens the layer: with A1 held the sample is
   not the combo. The combo opens again only after it is let go.
-- *The engine* (`pad_core::SystemKeys`, pure, host-tested): the Fn key
+- *The engine* (`padii_core::SystemKeys`, pure, host-tested): the Fn key
   is down from its press edge. Held alone (no other key at any pass of
   the hold) for `fn_hold_ms` (default 3 s), it opens the menu. S2
   pressed while Fn is held opens it at once (S2 first, then Fn, does
@@ -1674,7 +1674,7 @@ another input mode, the pad restarts, and the game slot stays.
 **As built (M2 part G, 2026-10-26): the small menu.** Not yet tried on
 the S16. Superseded in round 8 (below): the picker line became
 full-screen pages, and the keys changed. A1 in the system layer opened it (`pad-rp/src/menu.rs`, pure,
-host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
+host-tested; the screens in padii-screen's `menu.rs`, design §6.8.3).
 
 - *The list*: Theme, Default mode, LEDs, BOOTSEL, each with its icon.
   Up/Down move (both Up keys of the S16; around the ends), A1 or Right
@@ -1713,9 +1713,9 @@ host-tested; the screens in pad-screen's `menu.rs`, design §6.8.3).
 
 **As built (round 8, 2026-10-26): the entry points, the layers, the
 menu pages.** Not yet tried on the S16 (`docs/m2-rounds.md`, the next
-round). Code: `pad-core/src/fnkey.rs` (the entry), `pad-rp/src/layer.rs`
+round). Code: `padii-core/src/fnkey.rs` (the entry), `pad-rp/src/layer.rs`
 (the layers), `pad-rp/src/menu.rs` (the menu), the screens in
-pad-screen's `system.rs` and `menu.rs` (design §6.8.3).
+padii-screen's `system.rs` and `menu.rs` (design §6.8.3).
 
 *Entry points* (core 0's `Opened`, core 1's `layer::Open`):
 
@@ -1918,7 +1918,7 @@ decisions of 2026-10-26 (`decisions.md`). It wins over the round 8
 table where they differ (the rows "Fn + any other key" and "Fn tapped
 alone").
 
-- *The turbo engine* (`pad-core/src/turbo.rs`, pure, host-tested).
+- *The turbo engine* (`padii-core/src/turbo.rs`, pure, host-tested).
   While a key with turbo on is held, its output goes on and off at the
   rate, the on half first: the press itself is never delayed. Each key
   has its own phase, kept from the pass timestamps (no timer): the next
@@ -1940,7 +1940,7 @@ alone").
   key (Fn + key) and a neutral pass (a layer open) never do.
 - *Which keys*: every key but the four special keys (Start, Select,
   Home, Capture: only the layers and the menu) and the Fn key
-  (`pad_config::turbo_able`, `SPECIAL_KEYS`). The directions too (the
+  (`padii_config::turbo_able`, `SPECIAL_KEYS`). The directions too (the
   fork turbos buttons only; the owner's rule is "any key but the four
   special ones").
 - *The schema*: the profile's turbo keys are field 11 of the profile
@@ -1973,7 +1973,7 @@ alone").
   OLED shows only the profile name (the bar font, the small font when
   too wide; `P3` for a profile with no name) and the mode's icon and
   name (the hourglass while the mode is pending), centred
-  (`pad_screen::draw_zen`); the LEDs at a fixed 10 % (below; until
+  (`padii_screen::draw_zen`); the LEDs at a fixed 10 % (below; until
   2026-10-28 a tenth of the brightness). Off: the OLED blank, the LEDs off. Not saved: a plug-in
   starts normal. The layers and the menu open from zen and off as
   always; while one is open the OLED and the LEDs are as in normal (the
@@ -1984,8 +1984,8 @@ alone").
   the screen and the lights read it.
 - *The brightness* (owner, round 18, 2026-10-28: 10 % was too bright).
   `led_brightness` is a percent of the perceived brightness: 10 looks
-  like a tenth of full. `pad-lights` puts it through the CIE L* curve
-  (`crates/pad-lights/src/brightness.rs`, a table of 101 entries,
+  like a tenth of full. `padii-lights` puts it through the CIE L* curve
+  (`crates/padii-lights/src/brightness.rs`, a table of 101 entries,
   integer math): L* up to 8 gives `L / 903.3` of the light, above it
   `((L + 16) / 116)³`. 10 % gives 1.1 % of the light (before, 10 %),
   50 % gives 18 %, 67 % gives 37 %. Each channel is `v × share`,
@@ -2027,7 +2027,7 @@ alone").
   set a button tap keeps it.
 - *The key map's turbo marks*: a turbo key gets the inner ring of the
   four key states (design §6.8.1), pressed or not, in every theme and
-  sidebar (a fit test in pad-screen); the input loop puts the running
+  sidebar (a fit test in padii-screen); the input loop puts the running
   turbo keys in the snapshot when it takes a runtime. The history adds
   back what the off half took, so a held turbo key is one entry.
 - *Cost and stack*: core 0 pays two compares a pass for turbo with no
@@ -2082,7 +2082,7 @@ From the owner's round 13 feedback.
   rule (sized to the capitals, centred on them, clear of the rule).
 - *Five lines*: the menu's list and its list pages show five lines
   (four before); the list scrolls by five (`menu::VISIBLE`, the same
-  number in pad-screen). SOCD's five modes fit without scrolling.
+  number in padii-screen). SOCD's five modes fit without scrolling.
 - *Auto-repeat*: a held Up/Down in the menu's lists and a held
   Left/Right on a value row (Turbo, the LEDs' two rows, the Theme
   page's three) step at the press, after 400 ms, then each 80 ms, until
@@ -2112,7 +2112,7 @@ in the menu and the quick settings.** Not yet tried on the S16
   rate does (`Runtime::fn_setup`, applied between two passes): after
   keeping 1.5 s, Fn held alone opens the menu at 1.5 s (host-tested
   through the input loop). The shortest hold is longer than the tap
-  window (300 ms, `pad_core::fnkey::TAP_MAX_US`), so a quick press
+  window (300 ms, `padii_core::fnkey::TAP_MAX_US`), so a quick press
   stays a tap: a compile-time assert in `menu.rs`.
 - *Zen in the menu* (owner): an entry *Zen* after LEDs (a crescent moon,
   after Cozette U+F186), two rows: `Now ◀ Normal ▶` (Normal, Zen, Off,
@@ -2128,7 +2128,7 @@ in the menu and the quick settings.** Not yet tried on the S16
   `turbo` (the factory one) still means "the zen cycle, when enabled";
   a button or direction tap still pulses (`Runtime::zen_tap` is
   `fn_tap == turbo && global.zen_tap`). padctl gets and sets it
-  (`zen_tap=off`); pad-proto knows field 14; the CDDL notes it.
+  (`zen_tap=off`); padii-proto knows field 14; the CDDL notes it.
 - *The ZEN key* in the quick settings (owner): R3 on the S16 and the
   S13, label `ZEN`, a new quick function (`QuickFn::ZenCycle`, code 12)
   in the factory quick table. R3 never had a factory quick function, so

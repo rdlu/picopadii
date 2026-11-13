@@ -259,4 +259,4 @@ More: [design §5, remote wakeup](../design/platforms.md#remote-wakeup-2026-11-0
 [design §5.2](../design/switch2-pro-notes.md#the-firmware-version-2026-10-30-after-the-first-switch-2-round),
 [design §5.3, the XSM3 responder](../design/console-auth.md#441-as-built-m6-2026-11-04),
 [design §8.6 and §8.11](../design/control-channel.md),
-[the protocol reference](../../crates/pad-proto/PROTOCOL.md).
+[the protocol reference](../../crates/padii-proto/PROTOCOL.md).

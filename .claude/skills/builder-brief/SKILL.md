@@ -18,8 +18,8 @@ Frame:
 - End each commit message with
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never add a
   Claude-Session trailer.
-- Read CLAUDE.md (rules, gotchas, style). Shared crates (pad-proto,
-  pad-config, pad-boards, pad-core, pad-client, pad-screen, pad-lights)
+- Read CLAUDE.md (rules, gotchas, style). Shared crates (padii-proto,
+  padii-config, padii-boards, padii-core, padii-client, padii-screen, padii-lights)
   never name the firmware or paths.
 - Before you report: `mise run check:changed` passes in your worktree
   (the changed crates and their users; the RP2040 firmware if it is

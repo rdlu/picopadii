@@ -330,7 +330,7 @@ then `SET_CONFIGURATION`: `embassy-usb-host`'s `enumerate` sends it)
 and keeps a record: the counts, the last failure, the last device's
 ID, class, speed and interfaces (`pad-rp/src/host_record.rs`, pure and
 tested on the host). The channel answers `HostPort` with it (`padctl
-host`; `crates/pad-proto/PROTOCOL.md`). Step 2 (2026-11-07): the frame
+host`; `crates/padii-proto/PROTOCOL.md`). Step 2 (2026-11-07): the frame
 clock, the retries, and the polls of the input endpoint (below).
 
 **The 15 ms gap: the cause** (step 2, from the round of 2026-11-07,
@@ -815,14 +815,14 @@ stays a plain HID device with polls only.
 
 **The parts:**
 
-- **The state machine** (`pad_identity::switch_pro::host::Host`, in a
+- **The state machine** (`padii_identity::switch_pro::host::Host`, in a
   shared crate, pure). The caller gives the time and the bytes; it
   makes no USB call. It says what to do next (`Host::next`): a string
   read on EP0, or an OUT report as long as the Switch sends it (2, 49
   or 10 bytes). It reads each input report (`Host::input`). Tested on
   the host against the capture of a Switch 1 (each report byte for
   byte, each time to one poll), and with a model of each 8BitDo
-  receiver (`crates/pad-identity/tests/switch_host.rs`).
+  receiver (`crates/padii-identity/tests/switch_host.rs`).
 - **The decoder** (`switch_pro::decode`). A full report (`0x30`) gives
   the timer byte, the battery and connection byte, the buttons (bytes 3
   to 5), the two sticks (12 bits for each axis), and three IMU samples
@@ -946,7 +946,7 @@ handshake off or on. The reply (fields 0 to 26, at most 250 of 504
 bytes) has the state and the stop, the step code, the attempts, the
 MAC, the device info, the product string, the full-report count, the
 rate and the gaps over 50 ms, the decoded input, both calibrations,
-and the rumble counts ([PROTOCOL.md](../../crates/pad-proto/PROTOCOL.md)).
+and the rumble counts ([PROTOCOL.md](../../crates/padii-proto/PROTOCOL.md)).
 A separate request, because `HostPortReply` is already 466 bytes.
 
 **The Ultimate receiver** with the order of `hid-nintendo` stopped at
@@ -1052,7 +1052,7 @@ number is a torn read, and the reader drops it. Core 0 never waits.
 | `ADDED` | core 1 (`main` once) → both | The setting |
 
 **Core 0** (`pad-rp/src/switch_pro.rs`, the device side in
-`pad_identity::switch_pro`). The relay runs when `added` is relay in a
+`padii_identity::switch_pro`). The relay runs when `added` is relay in a
 Switch Pro boot.
 
 - **Each report once.** A new report of the controller goes once, at
@@ -1397,7 +1397,7 @@ each copy on each core, and a seqlock write of 25 words on core 0.
 - A neutral report or a `0x21` reply in flight is no copy: its take is
   not timed.
 
-Core 0 keeps a histogram of each (pad-proto's `Delays`: the count, the
+Core 0 keeps a histogram of each (padii-proto's `Delays`: the count, the
 sum, the longest, 8 buckets with the edges 250, 500, 1000, 2000, 4000,
 8000 and 16000 µs) and writes it to a seqlock after each change. The
 channel's `RelayDelay` (34, capability 25) reads it; `reset` asks core
@@ -1549,7 +1549,7 @@ is gone from the build.
   device as after an enumeration. A failed poll of an adopted session
   (`poll`), or no report on trial (`no-data`): a reset and the
   enumeration, with the retries of before.
-- **The Switch host** (`Host::resume` in `pad-identity`). It goes on
+- **The Switch host** (`Host::resume` in `padii-identity`). It goes on
   with what the host before it learned, in the last step of the
   handshake: the wait for the first full report. So the calibration goes
   to core 0 at once, and the relay boot's SPI reads do not wait. No `80
@@ -1803,7 +1803,7 @@ linker map and the chip's data; the next round confirms it).
   20 KB. **Core 1's** code that runs in each second is many times larger
   than 16 KB: the lights' task poll (9.5 KB) and the LED composer, the
   OLED's draw (the screen task's closure 13 KB, the menu 10 KB, the
-  pad-screen functions), the config service (19 KB), the host task.
+  padii-screen functions), the config service (19 KB), the host task.
   So core 1 evicts core 0's lines, and each pass of core 0 loads them
   again at 1.5 µs a line. A pass that loads 40 lines costs 60 µs: the
   pass mean of the round was 33 µs (off) to at least 65 µs (the v2
@@ -2002,7 +2002,7 @@ yet.
   and with a device streaming the host task's code evicts the
   composer's lines between two frames. **The fix:** (1) the frame's
   input and the composer are one function that the linker puts in RAM
-  (`lights::State::frame`, with `pad_lights`' colour and motion
+  (`lights::State::frame`, with `padii_lights`' colour and motion
   functions and `snapshot::read`): 5.4 KB of RAM; the task's poll (the
   config apply, the waits) stays in the flash. (2) The frame interrupt
   comes 10 µs before the frame in place of 30 µs (`LEAD_US`): its busy
@@ -2164,7 +2164,7 @@ The host-port build only: the default build has no merge.
 | 3 | 1 | `merge::RECORD.put` | The record: 14 words in a `SeqLock` (the relay's type): buttons, D-pad and a valid bit, two words of sticks, the 36 IMU bytes as they came, the time in µs. |
 | 4 | 0 | `input_task`, `merge::Reader` | At each pass, the newest record. A torn read keeps the last good copy. A record 100 ms old or older is no input (the relay's `FRESH_MS`). |
 | 5 | 0 | `Pipeline::map_keys` | The buttons and the D-pad OR into the keys, before turbo, the direction stages and the SOCD. |
-| 6 | 0 | `Merge::sticks` | After the analog sticks: a controller stick out of its dead zone takes that stick's place (pad-core's `merge.rs`). |
+| 6 | 0 | `Merge::sticks` | After the analog sticks: a controller stick out of its dead zone takes that stick's place (padii-core's `merge.rs`). |
 | 7 | 0 | `switch_pro::next_report` | The Switch Pro mode only: `Source::Merge` puts the IMU bytes into the full report, when the host turned the IMU on and the profile's gyro is on. |
 
 A detach clears the record (`attach.rs`, `relay_reset`). Core 0 never
@@ -2204,9 +2204,9 @@ copy on core 0's stack.
 motion. The Switch 2 Pro and the PS3 get zeros for now (decision 4):
 the Switch 2 Pro's motion layout is not known from a capture yet.
 
-**The settings** are the profile's fields 20 to 24 (`pad-config`,
+**The settings** are the profile's fields 20 to 24 (`padii-config`,
 `AddedSettings`; `FIELDS.md`). The runtime (`config::Runtime`) holds
-pad-core's part (`merge::Setup`) and the gyro and rumble bits. Learn
+padii-core's part (`merge::Setup`) and the gyro and rumble bits. Learn
 mode does not merge.
 
 **The cost.** The default build: the stage is behind
@@ -2214,14 +2214,14 @@ mode does not merge.
 code; `Merge::keys` would be one `Option` test, and nothing sets the
 input. `.ram_text` grows by 496 bytes: `SwitchPro::state` and
 `spi::read_with` are now functions (they were inlined), with the same
-code. The host-port build: `.ram_text` +1,608 bytes (pad-core's
+code. The host-port build: `.ram_text` +1,608 bytes (padii-core's
 `merge`, `pad_rp::merge`, `decode::logical`); core 0's stack has 12,952
 bytes free (14,992 before). `tools/ram-text.py` checks `decode::logical`
 and `merge::position` in RAM.
 
 ### 10.4 Config transport
 
-- One framing for both transports, ours, in `pad-proto` (§8.2). On EP0
+- One framing for both transports, ours, in `padii-proto` (§8.2). On EP0
   it rides on vendor control transfers; on the config identity, on the
   bulk endpoints. `postcard-rpc` was the first choice for the bulk side;
   it needs postcard, so it does not fit the CBOR decision of §8.4.
@@ -2233,7 +2233,7 @@ and `merge::position` in RAM.
 
 ### 10.5 Storage and codec
 
-- `sequential-storage` 8 (2026-10; 8.0.2 in `crates/pad-store`, M2): a
+- `sequential-storage` 8 (2026-10; 8.0.2 in `crates/padii-store`, M2): a
   key-value map over flash with wear levelling, CRC, power-fail safety,
   on `embedded-storage-async`. It
   replaces the hand-written two-slot design of §7.2 with less code and
@@ -2242,10 +2242,10 @@ and `merge::position` in RAM.
 - `minicbor` 2.3 with `minicbor-derive` 0.19 (no_std, no alloc,
   derive; licence BlueOak-1.0.0) for the record payloads and the
   channel messages (§8.4), with `heapless` 0.9 for the bounded strings
-  and maps. minicbor has no `heapless` support, so `pad-config` encodes
+  and maps. minicbor has no `heapless` support, so `padii-config` encodes
   those types by hand (`WireText`, `KeyMap`). minicbor-derive 0.19.5
   loses the next field after an unknown `index_only` enum code in an
-  `Option` field; `pad-config` decodes its enum fields with its own
+  `Option` field; `padii-config` decodes its enum fields with its own
   `lenient` function (a test covers it).
 - No protobuf crate in the firmware: the GP2040-CE import is in
   gamepadii (§7.3).
@@ -2263,7 +2263,7 @@ and `merge::position` in RAM.
 | Need | Crate | Status |
 |---|---|---|
 | WS2812 chain | `embassy_rp::pio_programs::ws2812` with DMA, `smart-leds` 0.4 | ready; colour order configurable |
-| SSD1306 / SH1106 OLED | `embedded-graphics` 0.8 and our own driver (`pad-rp/src/screen.rs`: one page-write path for both, init bytes and the SH1106 column offset apart, only the changed columns sent; embassy-rp async I2C); `pad-screen` draws | the M1 main screen on the S16; `ssd1306` 0.10 was not used: it covers one of the two controllers and adds `display-interface` |
+| SSD1306 / SH1106 OLED | `embedded-graphics` 0.8 and our own driver (`pad-rp/src/screen.rs`: one page-write path for both, init bytes and the SH1106 column offset apart, only the changed columns sent; embassy-rp async I2C); `padii-screen` draws | the M1 main screen on the S16; `ssd1306` 0.10 was not used: it covers one of the two controllers and adds `display-interface` |
 | ADC sticks | embassy-rp `Adc::read_many_multichannel` (DMA round-robin) | ready |
 | PWM (buzzer, player LEDs, rumble) | embassy-rp `pwm` | ready |
 | Rotary encoder | `pio_programs::rotary_encoder` | ready |
@@ -2350,7 +2350,7 @@ record (1 576 bytes, upward from sp + 216) wrote into the top of
 the guard: the fault. Core 0 has no such guard, and its tasks do not
 decode macros.
 
-The fix: `pad_config::decode_macros_into` decodes into the channel
+The fix: `padii_config::decode_macros_into` decodes into the channel
 service's record (in its static), `Service::change` writes the overlay
 entry in place (it moved a 1 KB `Change`), and core 1 gets the boot
 config by a reference to a static (`config_service::Boot`). The chain
@@ -2434,7 +2434,7 @@ The entries (tag `RP` for all), as `picotool info -a` shows them:
   `key=value` tokens, in this order, one space between them. A later
   version can add a token at the end. A reader ignores a key that it
   does not know.
-- `board` is `Board.id` and `model` is `Model.id` of `pad-boards`: the
+- `board` is `Board.id` and `model` is `Model.id` of `padii-boards`: the
   same text as `Hello.board` and `Hello.model_id`. `chip` is `rp2040`
   or `rp2350`, the chip of the image (not the board file's chip: the
   RP2350 test build uses the COSMOX board).

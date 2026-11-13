@@ -34,31 +34,31 @@ weight: 4
 
 ### 6.2 Crates
 
-The target layout. Built so far (M1): `pad-core`, `pad-identity`,
-`pad-boards`, `pad-screen` and `pad-rp` (in the repository root, not
-under `firmware/`); the M1 learn wizard adds `pad-learn`. The others come
+The target layout. Built so far (M1): `padii-core`, `padii-identity`,
+`padii-boards`, `padii-screen` and `pad-rp` (in the repository root, not
+under `firmware/`); the M1 learn wizard adds `padii-learn`. The others come
 with their milestones.
 
 ```
 firmware/                          (workspace)
-  pad-core/        no_std, no alloc   the pipeline: pin sample → frame
-  pad-identity/    no_std             USB identities: descriptors, report
+  padii-core/        no_std, no alloc   the pipeline: pin sample → frame
+  padii-identity/    no_std             USB identities: descriptors, report
                                       encode, feedback decode (no USB stack
                                       types; byte arrays in and out)
-  pad-config/      no_std + std feat  the config schema, defaults, codec,
+  padii-config/      no_std + std feat  the config schema, defaults, codec,
                                       validation, import of the old format
-  pad-proto/       no_std + std feat  the control channel: messages, framing,
+  padii-proto/       no_std + std feat  the control channel: messages, framing,
                                       capability table (shared with gamepadii)
-  pad-lights/      no_std             lights layout + effects → RGB frame
-  pad-screen/      no_std             OLED screens on embedded-graphics
-  pad-boards/      build-time data    one file per board; generates Rust
+  padii-lights/      no_std             lights layout + effects → RGB frame
+  padii-screen/      no_std             OLED screens on embedded-graphics
+  padii-boards/      build-time data    one file per board; generates Rust
   pad-rp/          the binary         embassy-rp (or rp-hal), tasks, storage,
                                       USB stack glue, PIO drivers
-  pad-sim/         std binary         runs pad-core + pad-identity + pad-proto
+  pad-sim/         std binary         runs padii-core + padii-identity + padii-proto
                                       on Linux as a fake pad for gamepadii
 ```
 
-gamepadii-core adds `pad-config` and `pad-proto` as dependencies with the
+gamepadii-core adds `padii-config` and `padii-proto` as dependencies with the
 `std` feature. The two projects then agree on every byte by construction.
 
 ### 6.3 The data types that everything agrees on
@@ -77,7 +77,7 @@ gamepadii-core adds `pad-config` and `pad-proto` as dependencies with the
 - **`Snapshot`**: `Frame` plus `Feedback` plus the active profile number
   and the mode, published from core 0 to core 1.
 
-### 6.4 The pipeline (pad-core)
+### 6.4 The pipeline (padii-core)
 
 A `Stage` is a function `fn(&mut Frame, &Ctx)`. The pipeline is a fixed
 array of stages, in this order:
@@ -112,7 +112,7 @@ Each stage is pure given a `Ctx` (the config, the clock, the stage's own
 small state). This is what makes the pipeline testable on Linux and
 re-usable in `pad-sim`.
 
-As built in M1 (`pad_core::Pipeline`), the debounce runs inside the
+As built in M1 (`padii_core::Pipeline`), the debounce runs inside the
 pipeline, before `map`, and the stages are plain functions and small
 state structs (`FourWay`, `Socd`) called in a fixed order with a
 `Settings` value, not an array of `fn(&mut Frame, &Ctx)`: with so few
@@ -165,7 +165,7 @@ of a key names the action of its down edge (§8.10).
 **Macros** (M7 phase 2, owner's rules of 2026-11-10;
 [configuration §7.1.1](configuration.md#711-macros-2026-11-10)). A key
 with the action `Macro(n)` plays macro *n* of the running profile.
-`pad_core::macros::MacroPlayer` is in the pipeline
+`padii_core::macros::MacroPlayer` is in the pipeline
 (`Pipeline::macros`), and `Pipeline::map_keys` runs it right after
 the map (stage 2 of `pipeline.rs`): its inputs are an OR with the live keys and the Fn
 tap's action. So invert, 4-way, SOCD and the D-pad mode act on them as
@@ -244,7 +244,7 @@ the frame that turbo keeps.
   1480 bytes more `.bss` (2026-11-10).
 
 **The analog sticks** (M4 part F, 2026-11-03; builder's choices that
-wait for the owner). Step 2 is `pad_core::analog`. It runs after the
+wait for the owner). Step 2 is `padii_core::analog`. It runs after the
 D-pad mode, not before it, because it must know which axes the D-pad
 mode took. No board with sticks is built or tested on hardware yet:
 the C-AS and the X Series Analog stay `unverified`.
@@ -290,7 +290,7 @@ the C-AS and the X Series Analog stay `unverified`.
   drops it. The S16 image has no ADC code: the RP2040 text is the
   same size, the RP2350 text 8 bytes more (register order in the
   input task). The pure parts are host-tested
-  (`pad-core`, `pad-identity/tests/analog_sticks.rs`,
+  (`padii-core`, `padii-identity/tests/analog_sticks.rs`,
   `pad-rp/host-tests/tests/sticks.rs` with the two stick boards);
   `adc.rs` is checked by the firmware's clippy and build on both
   chips.
@@ -326,9 +326,9 @@ that interrupt.
 **Core 1, the service core.** An async executor with these tasks:
 
 - `lights`: each 25 ms, read the newest `Snapshot`, compose the RGB frame
-  (pad-lights), push it to the WS2812 PIO program through DMA.
+  (padii-lights), push it to the WS2812 PIO program through DMA.
 - `screen`: each 33–50 ms, read the `Snapshot`, draw the current screen
-  (pad-screen), send the 1 KB framebuffer over I2C with DMA. Only when
+  (padii-screen), send the 1 KB framebuffer over I2C with DMA. Only when
   something changed.
 - `feedback`: rumble PWM, player LEDs PWM, the on-board LED, the buzzer.
 - `storage`: receives "save this config" from a queue, serialises, and
@@ -339,7 +339,7 @@ that interrupt.
 
 Core 0 never waits for core 1. Core 1 only reads what core 0 published.
 
-**The LED composer (pad-lights, M3).** Three parts, each made at a
+**The LED composer (padii-lights, M3).** Three parts, each made at a
 different time. Integer math only, no allocation, no hardware types.
 
 - `Layout`, once per model: each key's LEDs, its place in the rainbow
@@ -460,7 +460,7 @@ tasks.
   core 1 in a busy loop (a beat stall); A1 + A2 held for 2 s stops the
   config service, and the next channel request makes a channel stall.
 
-### 6.6 Identities (pad-identity)
+### 6.6 Identities (padii-identity)
 
 One trait, one struct per platform:
 

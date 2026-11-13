@@ -13,3 +13,8 @@ control channel's version, and what changed. A release is a local tag
 After the soak S3 passes ([M6 rounds](m6-rounds.md)). The notes come
 from `git log` since the first commit: the version `2026.44.0` and the
 channel `2.0` were never changed before this release.
+
+- The library crates are renamed from `pad-*` to `padii-*` (for
+  example `pad-proto` is now `padii-proto`;
+  [decisions 2026-11-13](decisions.md#2026-11-13)). gamepadii changes
+  its imports and its `[dependencies]`. The wire does not change.

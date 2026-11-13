@@ -25,7 +25,7 @@ the wire. picopadii has none of its code (see
 [the fork assessment](fork-assessment.md) and `CLAUDE.md`: a reference
 for console quirks only).
 
-The board data in `crates/pad-boards/boards/` names its source: the
+The board data in `crates/padii-boards/boards/` names its source: the
 GPIO map, the LED order and the key positions of each Haute42 board
 come from GP2040-CE's `configs/*/BoardConfig.h` (MIT licence), and the
 S16's data was checked on the pad. The XInput descriptors are the bytes
@@ -36,28 +36,28 @@ code.
 ## Fonts
 
 The fonts of the screen themes. Each font file in
-`crates/pad-screen/src/fonts/` is under its own licence; the full texts
-are in `crates/pad-screen/fonts-licences/`, and `THIRD-PARTY-NOTICES.md`
+`crates/padii-screen/src/fonts/` is under its own licence; the full texts
+are in `crates/padii-screen/fonts-licences/`, and `THIRD-PARTY-NOTICES.md`
 has a summary. CC-BY and CC-BY-SA ask for credit: the Credits page and
 this page give it.
 
 <!-- credits:fonts -->
 | Font file | Credit | Licence | Source | Licence text |
 |---|---|---|---|---|
-| `arcade` | Arcade (derived from Press Start 2P, OFL, Reserved Font Name: Press Start 2P) by CodeMan38 (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net) | `OFL-1.1-RFN` | <https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p> | `crates/pad-screen/fonts-licences/Arcade-OFL.txt` |
-| `bescii_mono` | BESCII Mono by Damian Vila (Copyright (c) 2025 by Damian Vila) | `CC0-1.0` | <https://codeberg.org/Dmian/font-bescii/src/commit/fc8604e7147891d60c2b57ce70e2e4647905a382> | `crates/pad-screen/fonts-licences/BESCII-LICENCE.txt` |
-| `chikarego2` | ChiKareGo2 by Giles Booth | `LicenseRef-CC-BY-ChiKareGo2` | <https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780> | `crates/pad-screen/fonts-licences/ChiKareGo2-NOTICE.txt` |
-| `cozette` | Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>) | `MIT` | <https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf> | `crates/pad-screen/fonts-licences/Cozette-LICENSE.txt` |
-| `departure_mono_11` | Departure Mono 1.500 by Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com) | `OFL-1.1` | <https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip> | `crates/pad-screen/fonts-licences/DepartureMono-OFL.txt` |
-| `ibm_bios_8x8` | BmPlus IBM BIOS 8x8 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR) | `CC-BY-SA-4.0` | <https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip> | `crates/pad-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt` |
-| `ibm_vga_8x14` | BmPlus IBM VGA 8x14 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR) | `CC-BY-SA-4.0` | <https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip> | `crates/pad-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt` |
-| `misc_fixed_5x8` | misc-fixed 5x8 by the X.Org misc-fixed authors (font-misc-misc 1.1.3) | `LicenseRef-misc-fixed-public-domain` | <https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz> | `crates/pad-screen/fonts-licences/misc-fixed-COPYING.txt` |
-| `misc_fixed_6x13b` | misc-fixed 6x13B by the X.Org misc-fixed authors (font-misc-misc 1.1.3) | `LicenseRef-misc-fixed-public-domain` | <https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz> | `crates/pad-screen/fonts-licences/misc-fixed-COPYING.txt` |
-| `pixel_operator_8` | Pixel Operator 8 by Jayvee Enaguas (HarvettFox96) | `CC0-1.0` | <https://dl.dafont.com/dl/?f=pixel_operator> | `crates/pad-screen/fonts-licences/PixelOperator-LICENSE.txt` |
-| `spleen_5x8` | Spleen 5x8 2.2.0 by Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus) | `BSD-2-Clause` | <https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz> | `crates/pad-screen/fonts-licences/Spleen-LICENSE.txt` |
-| `tiny5` | Tiny5 by The Tiny5 Project Authors (Copyright 2022-2024, https://github.com/Gissio/font_tiny5) | `OFL-1.1` | <https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/tiny5> | `crates/pad-screen/fonts-licences/Tiny5-OFL.txt` |
-| `tiny8` | Tiny8 (the PICO-8 font) by Lexaloffle Games (Joseph White, "zep"), the PICO-8 font | `CC0-1.0` | <https://www.lexaloffle.com/gfx/pico-8_font_022.png> | `crates/pad-screen/fonts-licences/PICO-8-NOTICE.txt` |
-| `tiny8_x2` | Tiny8 x2 (the PICO-8 font, each pixel drawn 2x2) by Lexaloffle Games (Joseph White, "zep"), the PICO-8 font | `CC0-1.0` | <https://www.lexaloffle.com/gfx/pico-8_font_022.png> | `crates/pad-screen/fonts-licences/PICO-8-NOTICE.txt` |
+| `arcade` | Arcade (derived from Press Start 2P, OFL, Reserved Font Name: Press Start 2P) by CodeMan38 (Copyright 2012 The Press Start 2P Project Authors, cody@zone38.net) | `OFL-1.1-RFN` | <https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/pressstart2p> | `crates/padii-screen/fonts-licences/Arcade-OFL.txt` |
+| `bescii_mono` | BESCII Mono by Damian Vila (Copyright (c) 2025 by Damian Vila) | `CC0-1.0` | <https://codeberg.org/Dmian/font-bescii/src/commit/fc8604e7147891d60c2b57ce70e2e4647905a382> | `crates/padii-screen/fonts-licences/BESCII-LICENCE.txt` |
+| `chikarego2` | ChiKareGo2 by Giles Booth | `LicenseRef-CC-BY-ChiKareGo2` | <https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?action=dl&id=3780> | `crates/padii-screen/fonts-licences/ChiKareGo2-NOTICE.txt` |
+| `cozette` | Cozette 1.30.0 by Ines (Copyright (c) 2020, Ines <ines@moonwit.ch>) | `MIT` | <https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf> | `crates/padii-screen/fonts-licences/Cozette-LICENSE.txt` |
+| `departure_mono_11` | Departure Mono 1.500 by Helena Zhang (Copyright 2022-2024 Helena Zhang, helenazhang.com) | `OFL-1.1` | <https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip> | `crates/padii-screen/fonts-licences/DepartureMono-OFL.txt` |
+| `ibm_bios_8x8` | BmPlus IBM BIOS 8x8 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR) | `CC-BY-SA-4.0` | <https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip> | `crates/padii-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt` |
+| `ibm_vga_8x14` | BmPlus IBM VGA 8x14 by VileR (The Ultimate Oldschool PC Font Pack v2.2, (c) 2016-2020 VileR) | `CC-BY-SA-4.0` | <https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip> | `crates/padii-screen/fonts-licences/OldschoolPCFontPack-LICENSE.txt` |
+| `misc_fixed_5x8` | misc-fixed 5x8 by the X.Org misc-fixed authors (font-misc-misc 1.1.3) | `LicenseRef-misc-fixed-public-domain` | <https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz> | `crates/padii-screen/fonts-licences/misc-fixed-COPYING.txt` |
+| `misc_fixed_6x13b` | misc-fixed 6x13B by the X.Org misc-fixed authors (font-misc-misc 1.1.3) | `LicenseRef-misc-fixed-public-domain` | <https://www.x.org/releases/individual/font/font-misc-misc-1.1.3.tar.xz> | `crates/padii-screen/fonts-licences/misc-fixed-COPYING.txt` |
+| `pixel_operator_8` | Pixel Operator 8 by Jayvee Enaguas (HarvettFox96) | `CC0-1.0` | <https://dl.dafont.com/dl/?f=pixel_operator> | `crates/padii-screen/fonts-licences/PixelOperator-LICENSE.txt` |
+| `spleen_5x8` | Spleen 5x8 2.2.0 by Frederic Cambus (Copyright (c) 2018-2026, Frederic Cambus) | `BSD-2-Clause` | <https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz> | `crates/padii-screen/fonts-licences/Spleen-LICENSE.txt` |
+| `tiny5` | Tiny5 by The Tiny5 Project Authors (Copyright 2022-2024, https://github.com/Gissio/font_tiny5) | `OFL-1.1` | <https://github.com/google/fonts/tree/e7db6ca603fd4862010383ff17ffd6cc4ffac1c0/ofl/tiny5> | `crates/padii-screen/fonts-licences/Tiny5-OFL.txt` |
+| `tiny8` | Tiny8 (the PICO-8 font) by Lexaloffle Games (Joseph White, "zep"), the PICO-8 font | `CC0-1.0` | <https://www.lexaloffle.com/gfx/pico-8_font_022.png> | `crates/padii-screen/fonts-licences/PICO-8-NOTICE.txt` |
+| `tiny8_x2` | Tiny8 x2 (the PICO-8 font, each pixel drawn 2x2) by Lexaloffle Games (Joseph White, "zep"), the PICO-8 font | `CC0-1.0` | <https://www.lexaloffle.com/gfx/pico-8_font_022.png> | `crates/padii-screen/fonts-licences/PICO-8-NOTICE.txt` |
 <!-- /credits:fonts -->
 
 ## Main libraries
@@ -162,15 +162,15 @@ this repository (MIT).
 | nb | 1.1.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | num-traits | 0.2.19 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | num_enum | 0.7.6 | `BSD-3-Clause OR MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| pad-boards | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-config | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-core | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-identity | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-lights | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-proto | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
 | pad-rp | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
-| pad-screen | 2026.44.0 | `MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND OFL-1.1-RFN AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2 AND LicenseRef-misc-fixed-public-domain` | RP2040, RP2350 | this project |
-| pad-store | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-boards | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-config | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-core | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-identity | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-lights | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-proto | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
+| padii-screen | 2026.44.0 | `MIT AND CC-BY-SA-4.0 AND OFL-1.1 AND OFL-1.1-RFN AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-CC-BY-ChiKareGo2 AND LicenseRef-misc-fixed-public-domain` | RP2040, RP2350 | this project |
+| padii-store | 2026.44.0 | `MIT` | RP2040, RP2350 | this project |
 | pio | 0.3.0 | `MIT` | RP2040, RP2350 | crates.io |
 | pio-core | 0.3.0 | `MIT` | RP2040, RP2350 | crates.io |
 | portable-atomic | 1.15.0 | `Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |

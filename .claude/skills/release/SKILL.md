@@ -18,9 +18,9 @@ push (no pushes without the owner's OK).
    - `version` in `pad-rp/Cargo.toml` (its own workspace).
    Then `cargo update -w` in the root and in `pad-rp/`, for the lock
    files.
-3. **The channel minor.** `git diff <last tag> -- crates/pad-proto/pad-proto.cddl
-   crates/pad-config/` shows the wire changes since the last release. If
-   there are any, `MINOR` in `crates/pad-proto/src/lib.rs` goes up by one,
+3. **The channel minor.** `git diff <last tag> -- crates/padii-proto/padii-proto.cddl
+   crates/padii-config/` shows the wire changes since the last release. If
+   there are any, `MINOR` in `crates/padii-proto/src/lib.rs` goes up by one,
    with `PROTOCOL.md` (its table) and the fixtures that hold the minor
    (`Hello`). One step for each release, not for each field. A changed
    meaning or a removed field: `MAJOR` goes up, and that is the owner's

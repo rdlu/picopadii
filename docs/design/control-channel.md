@@ -5,14 +5,14 @@ weight: 8
 
 ## 8. The control channel, version 2
 
-**The reference is `crates/pad-proto/PROTOCOL.md`** (and the config
-fields: `crates/pad-config/FIELDS.md`). This page holds the design, its
+**The reference is `crates/padii-proto/PROTOCOL.md`** (and the config
+fields: `crates/padii-config/FIELDS.md`). This page holds the design, its
 drafts and its history. Where it and the code disagree, the code is
 correct (decisions, 2026-10-29).
 
 gamepadii is ours, so the protocol is ours. gamepadii is a sister
 project: the two repositories agree on changes in a joint session, and
-`pad-proto` is the shared spec. What gamepadii asks for is in its
+`padii-proto` is the shared spec. What gamepadii asks for is in its
 `docs/research/new-firmware-wishlist.md`. The rules that stay:
 
 - In a console mode, the console sees the identity byte for byte. No new
@@ -98,7 +98,7 @@ endpoints, with no 512-byte limit.
 
 ### 8.3 Messages
 
-Rust types in `pad-proto`, encoded as CBOR with `minicbor`. The groups:
+Rust types in `padii-proto`, encoded as CBOR with `minicbor`. The groups:
 
 - `Hello { nonce } → { magic, major, minor, capabilities, build_id,
   token, board, model_id, model_hash, modes }`. `build_id` is the git
@@ -157,17 +157,17 @@ Rules:
 - Every list and string has a fixed maximum length (`heapless`), so each
   buffer has a size known at build time and the firmware needs no
   allocator.
-- `pad-proto` ships golden byte fixtures for each message. Both
+- `padii-proto` ships golden byte fixtures for each message. Both
   repositories test against them.
 
 **The CDDL spec (decided 2026-10-25).** A client in another language
 (a Python script, a web page, a third-party tool) must be possible. CBOR
 has a library in every common language; what such a client needs is the
-schema. `pad-proto` ships a CDDL file (RFC 8610) that lists every
+schema. `padii-proto` ships a CDDL file (RFC 8610) that lists every
 message, field index and type. The Rust types stay the source of truth:
 CI checks that each golden fixture validates against the CDDL, and that
 the CDDL covers each Rust type, so the spec cannot drift from the code.
-A browser page can also use `pad-proto` compiled to WebAssembly.
+A browser page can also use `padii-proto` compiled to WebAssembly.
 
 We considered postcard (no field tags, so each schema change needs
 versioned decoders) and protobuf (tagged, but a `.proto` file, generated
@@ -235,11 +235,11 @@ keyboards says what the device is (at most 49 bytes, far below the 126
 UTF-16 units of a string descriptor). The learn identity keeps
 `picopadii (S16) Learn` (2026-10-27): it is the learn tool's identity,
 not the user's pad. The config identity (not used by the firmware yet)
-keeps `picopadii Config` in pad-identity. The borrowed identities
+keeps `picopadii Config` in padii-identity. The borrowed identities
 (XInput, the Switch Pro, the Switch 2 Pro, HORI) keep the strings of
 the product they copy. The firmware reads the name at boot, before the
 USB starts, so a rename shows in the product string after the next
-plug-in. The host probe (`pad_client::probe`) never reads the product
+plug-in. The host probe (`padii_client::probe`) never reads the product
 string: a user's name cannot break the detection.
 
 For comparison, GP2040-CE has no ID of its own: each mode borrows a real
@@ -312,7 +312,7 @@ The firmware never depends on a check that only the host does.
 8. **Checks before a write** are for a better message only. The firmware
    checks again.
 
-**Shared (`pad-proto`):** the golden fixtures of each released minor stay
+**Shared (`padii-proto`):** the golden fixtures of each released minor stay
 in the crate. CI tests the current gamepadii against the fixtures of
 every released firmware minor, and the current firmware against records
 and messages from older minors.
@@ -321,9 +321,9 @@ and messages from older minors.
 
 Draft from the joint session with gamepadii, with its review of the same day. It refines §8.2 and §8.3;
 where they differ, this section wins. Field indexes are fixed when the
-`pad-proto` fixtures are committed.
+`padii-proto` fixtures are committed.
 
-**Where it lives.** `pad-proto` is a crate in this repository.
+**Where it lives.** `padii-proto` is a crate in this repository.
 gamepadii uses it as a path dependency while both are local. Its MSRV
 is gamepadii's `rust-version` (1.99). No public gamepadii text names this
 repository until it is public.
@@ -336,14 +336,14 @@ repository until it is public.
 | `Status` | – | mode, active profile slot, flags (unsaved, system layer open, newer config, game slot active), uptime, `config_gen`, `profiles_gen`, last result; since 2026-10-28 the unsaved sections, the next restart's mode, the default mode, `presets_gen` and `channel_gen` (see "Status for syncing") |
 | `ListProfiles` | first slot | up to 16 × `{ slot, name, enabled, hash }`, empty slots left out; the pad keeps the hashes in RAM (computed at boot and after each write) |
 | `Events` | `since` seq | a batch of events (§8.5): input edges (the key ID and the logical result), and profile changed, mode changed, system layer opened or closed, `config_gen` changed, game slot cleared |
-| `InputState` | – | keys held (a `u64` mask by key ID), logical buttons (a `u64` mask; the bit-to-name table is fixed in `pad-proto`, no strings on the wire), D-pad. The field indexes of the sticks and triggers are reserved now; the S16 sends none. A model with more than 64 keys gets a list form in a new field |
+| `InputState` | – | keys held (a `u64` mask by key ID), logical buttons (a `u64` mask; the bit-to-name table is fixed in `padii-proto`, no strings on the wire), D-pad. The field indexes of the sticks and triggers are reserved now; the S16 sends none. A model with more than 64 keys gets a list form in a new field |
 
 **Names and hashes.** A profile name is at most 16 bytes of UTF-8. The
 pad refuses a longer name (2xx) and never truncates it; gamepadii
 shortens on a character boundary and keeps the full name in its
 library. The profile hash covers the encoded profile content **without**
 the name and the `enabled` flag, so a host can tell "content changed"
-from "renamed or enabled only". `pad-proto` defines the hash (CRC-32 of
+from "renamed or enabled only". `padii-proto` defines the hash (CRC-32 of
 those bytes) and has fixtures for it. There is no modified time: the
 pad has no clock.
 
@@ -402,7 +402,7 @@ in the gamepadii session):
 - Our flash tool refuses, or warns, until gamepadii has a backup that it
   can import.
 
-#### As built (M2 part C, host side, `crates/pad-proto`, 2026-10-26)
+#### As built (M2 part C, host side, `crates/padii-proto`, 2026-10-26)
 
 Updated the same day with gamepadii's review of the crate (clients and
 replies, the 5xx group, the LED preset messages, `SectionReader`,
@@ -418,7 +418,7 @@ codes, the session state machines, the CDDL spec and the golden
 fixtures. The firmware side is below ("As built (M2 part C, firmware)"). MSRV
 1.99, the workspace's `rust-version`, the same as gamepadii's.
 
-**Constants** (`pad_proto::usb`, `pad_proto`):
+**Constants** (`padii_proto::usb`, `padii_proto`):
 
 | What | Value | Why |
 |---|---|---|
@@ -445,7 +445,7 @@ class `0x03` only. On Windows, xusb22 matches
 xboxgip matches subclass `0x47`. WinUSB binds our interface through its
 MS OS 2.0 compatible ID.
 
-**EP0** (`pad_proto::ep0`): `bmRequestType 0xC0` (IN) or `0x40` (OUT),
+**EP0** (`padii_proto::ep0`): `bmRequestType 0xC0` (IN) or `0x40` (OUT),
 `bRequest 0x70`.
 
 | `wIndex` | Direction | `wValue` | What |
@@ -460,7 +460,7 @@ MS OS 2.0 compatible ID.
 | `0x7020` | OUT | 0 | Submit: one request frame |
 | `0x7021` | IN | seq | Collect: the reply, or a Pending frame |
 
-**Framing** (`pad_proto::frame`): an 8-byte header (token `u32`, seq
+**Framing** (`padii_proto::frame`): an 8-byte header (token `u32`, seq
 `u16`, flags `u16`, all little-endian), then one CBOR message
 `[id, body]`. A frame is at most 512 bytes on both transports, so the
 firmware's buffers have a fixed size (a new capability can raise this on
@@ -488,16 +488,16 @@ A read longer than any frame always ends on the short packet, so one
 read is one frame. A host still ignores an empty read (a zero-length
 packet left over from a resync, or from a host that read 512).
 
-**USB IDs for a host** (`pad_proto::usb::IDENTITIES`): `(VID, PID, name,
+**USB IDs for a host** (`padii_proto::usb::IDENTITIES`): `(VID, PID, name,
 has the vendor interface)` for each identity: `045E:028E` xinput,
 `1209:0001` hid, `1209:0002` keyboard (these two have the vendor
 interface), `0F0D:0092` switch, `1209:0003` learn, `1209:0004` config
 (M4; its bulk interface is not the vendor interface of §8.11),
 `057E:2009` switch-pro, `1209:0005` xinput-plus (M4, with the vendor
 interface). A test
-checks them against pad-identity's descriptors.
+checks them against padii-identity's descriptors.
 
-**Session, clients and safe retries** (`pad_proto::session`). Each
+**Session, clients and safe retries** (`padii_proto::session`). Each
 `Hello` starts a new **client** and returns a token of its own (never
 0, never handed out twice in a USB session). Every token stays valid
 until a bus reset, so waybar's `Hello` does not end the TUI's session,
@@ -549,7 +549,7 @@ key again gets the cached reply (`Replay`) or, while the work runs,
   (`config_gen`) and the section, do not resend blindly". `103` stays
   "no request with this seq" (never sent, or a marker that has gone).
   A host sends a `Collect` only after the pad took its Submit, so
-  pad-client reports a `103` on a `Collect` as `306` (2026-11-02):
+  padii-client reports a `103` on a `Collect` as `306` (2026-11-02):
   with more than 6 clients at once, the marker can go.
 
 Why this is safe:
@@ -576,7 +576,7 @@ Why this is safe:
 The firmware builds the reply frame with `ReplyCache::reply_header()`;
 `finish` refuses a reply whose header is not the request in work's.
 
-**Messages** (`pad_proto::msg`, `pad_proto::envelope`). A reply has the
+**Messages** (`padii_proto::msg`, `padii_proto::envelope`). A reply has the
 ID of its request; `0` is `Error`.
 
 | ID | Request (body fields) | Reply | Kind |
@@ -636,7 +636,7 @@ ID of its request; `0` is `Error`.
   and, by kind, `params` (what the effect uses), `colour` (its own
   colour) or `rgb`. A kind that the pad does not have gives `total` 0,
   not an error. Capability 14 (`Choices`) covers it. The USB side
-  writes the reply with its small CBOR writer from pad-proto's
+  writes the reply with its small CBOR writer from padii-proto's
   `choices` tables (no minicbor on core 0); a host test checks that it
   is minicbor's bytes. PROTOCOL.md has the fields.
 - **Hello: the firmware's limits** (2026-10-29): optional fields 18
@@ -647,13 +647,13 @@ ID of its request; `0` is `Error`.
 - **Hello: the pad's name** (owner, 2026-11-02): optional field 20
   `name`, the pad's effective name (§7.1, at most 40 bytes): the global
   `name`, or the default name (`Haute42 S16 9AB9`). gamepadii lists the
-  pads by it; pad-client's `PadInfo::name` carries it. Core 1 encodes
+  pads by it; padii-client's `PadInfo::name` carries it. Core 1 encodes
   the Hello reply again when the global name changes
   (`channel::HelloName`, after each served request and each loop of
   the config service), so a rename (`Apply`, `Revert`, a factory reset)
   shows in the next `Hello` with no restart. An older pad leaves the
   field out; a host then makes the default name itself
-  (`pad_config::pad_name::default_name`).
+  (`padii_config::pad_name::default_name`).
 - **Hashes:** the host stores the pad's hash (a profile's, a preset's)
   and never computes it. A different hash means the content changed.
 - **Status for syncing** (owner decisions B, C and D, 2026-10-28). New
@@ -731,7 +731,7 @@ ID of its request; `0` is `Error`.
   `[used, capacity, largest, image_slots]` (configuration §7.2.2):
   a host warns before a `Save` of a section longer than `largest`.
   The
-  bytes of a config section are its pad-config record
+  bytes of a config section are its padii-config record
   (§7.1). A `Put` or a `SectionData` carries at most 448 bytes. The
   largest profile measures 268 B and the largest LED preset 261 B, so
   one `Put` holds either. An empty preset slot reads with total 0.
@@ -754,20 +754,20 @@ ID of its request; `0` is `Error`.
   none), and for each key its ID, board name, face, position, size, LED
   indexes, printed labels and key shape (field 8, not set: round; a pill
   has its length and angle). The firmware encodes it straight from
-  pad-boards with `ModelView`, with no list in RAM. The S16's is 732
+  padii-boards with `ModelView`, with no list in RAM. The S16's is 732
   bytes (two parts). `model_hash` in `Hello` is its CRC-32.
 - Events (`EventKind`, `[code]` or `[code, arg]`): 0 input edge
-  `{ key, down, action (the logical result, a pad-config key action),
+  `{ key, down, action (the logical result, a padii-config key action),
   queued_us }`, 1 profile changed (slot), 2 mode changed, 3 system layer
   (open), 4 config changed (`config_gen`), 5 game slot set, 6 game slot
   cleared, 7 restart pending. At most 16 in a batch; an unknown kind
   decodes as "not set" and keeps its seq. The pad pushes the same
   `EventBatch` on the vendor interface with flag 4.
-- `InputStateReply`: `buttons` bit *n* is pad-config's `Button` code
+- `InputStateReply`: `buttons` bit *n* is padii-config's `Button` code
   *n* (0 `south` … 13 `misc1`, 14 `c`, 15 `gripl`, 16 `gripr`); `dpad`
   bit *n* is `Direction` *n* (0 up, 1 down, 2 left, 3 right).
 - `Done.ignored`: what a write holds that this firmware does not know,
-  the first 8 (`pad_proto::ignored`): an unknown field index
+  the first 8 (`padii_proto::ignored`): an unknown field index
   (`profile[3].#9`); a key-map entry whose value is an unknown code,
   which the decode drops so the key keeps its default
   (`profile[3].map[18]`, the key ID as in a validation error; also
@@ -790,7 +790,7 @@ ID of its request; `0` is `Error`.
   and `Save` keeps it (no flash write as a side effect). `Save { force }`
   takes the confirm token from the `302` error, and `FactoryReset` takes
   the one from `305`. The game slot has **no name**. It would need a
-  section that pad-config does not have (`Slot::Game.meta()` is
+  section that padii-config does not have (`Slot::Game.meta()` is
   `None`), and the host that wrote the slot knows its name. If the OLED
   should show it, a `GameSlotMeta` section is a new section code later.
 - The largest messages: `SectionData` 480 B, `ProfileList` with 16 full
@@ -798,13 +798,13 @@ ID of its request; `0` is `Error`.
   edges 459 B, `LedPresetList` 440 B, `HelloReply` 326 B, `StatusReply`
   68 B. All are under
   the 504 bytes after the header (`tests/sizes.rs`).
-- **Re-exports for a host:** `pad_proto::pad_config`, `crc32`, and the
+- **Re-exports for a host:** `padii_proto::padii_config`, `crc32`, and the
   code enums that messages carry (`InputMode`, `Button`, `Direction`,
   `KeyAction`, `LedEffect`, `EffectSpeed`, `ColourSet`, `LedColours`,
   `Rgb`; round 18 removed `LedRef` and `LedSetting`). `Error`,
   `FrameError` and `ReadError` implement `core::error::Error`.
 
-**Errors** (`pad_proto::error`): `Error { code, text, path,
+**Errors** (`padii_proto::error`): `Error { code, text, path,
 confirm_token }`. The text is at most 48 bytes and the path at most 32.
 A code is never reused. A host that does not know a code uses its
 group: 1xx transport and framing, 2xx validation, 3xx state, 4xx
@@ -821,8 +821,8 @@ do). 104 and 108 moved to 5xx before the first release and stay unused.
 | 106 | `UnknownFlags` | an unknown header flag |
 | 107 | `BadMessage` | the body does not decode |
 | 109 | `BadSeq` | seq 0 in a submitted request |
-| 200 | `Invalid` | not valid; the text says why. Also learn mode as a mode at plug-in (pad-config `ErrorKind::LearnAtPlugIn`; path `global.default_mode` or `profile[n].mode`) |
-| 201 | `KeyNotOnModel` | pad-config `ErrorKind::KeyNotOnModel` |
+| 200 | `Invalid` | not valid; the text says why. Also learn mode as a mode at plug-in (padii-config `ErrorKind::LearnAtPlugIn`; path `global.default_mode` or `profile[n].mode`) |
+| 201 | `KeyNotOnModel` | padii-config `ErrorKind::KeyNotOnModel` |
 | 202 | `KeySetTwice` | `ErrorKind::KeySetTwice` |
 | 203 | `OutOfRange` | `ErrorKind::OutOfRange`; the text has the range |
 | 204 | `TooLong` | `ErrorKind::TooLong` (a name over 16 bytes) |
@@ -858,21 +858,21 @@ slot that an effect or colours field names (a profile's `led_effect`
 and `led_colours`, the game slot's, the global ones and the global
 fallbacks; an old field reads into these, configuration §7.1) must
 hold a preset, counting a preset staged in the same transaction
-(pad-config's `check_presets`). Otherwise `Apply` fails with `216` and
+(padii-config's `check_presets`). Otherwise `Apply` fails with `216` and
 the path of the first such field (`profile[1].led_colours`), and
 changes nothing. `ClearLedPreset` refuses the same way while any field
 names the slot, so no request reaches a state that `Apply` would refuse.
 The global fallbacks cover only a preset that is gone for another
 reason (a flash record that could not be read).
 
-**The spec and the fixtures.** `crates/pad-proto/pad-proto.cddl`
+**The spec and the fixtures.** `crates/padii-proto/padii-proto.cddl`
 (RFC 8610) has every message, body, field index and code.
-`crates/pad-proto/tests/fixtures/` has the golden bytes (68 files). There are 60
+`crates/padii-proto/tests/fixtures/` has the golden bytes (68 files). There are 60
 messages, at least one request and one reply for each ID
 (`NN-name.req.cbor`, `NN-name.rep.cbor`), the S16's model data and its
 hash, four whole frames, and the EP0 setup packets. A deliberate change
-rewrites them with `PAD_PROTO_BLESS=1 cargo test -p pad-proto --test
-golden`, the same mechanism as pad-config. The `cddl` crate (0.10.7, a
+rewrites them with `PAD_PROTO_BLESS=1 cargo test -p padii-proto --test
+golden`, the same mechanism as padii-config. The `cddl` crate (0.10.7, a
 dev-dependency) validates every fixture against the CDDL in the tests.
 The tests also check that the CDDL has a rule for each Rust message type
 (an exhaustive match: a new message does not build without one). The
@@ -923,7 +923,7 @@ bit for core 1, nothing more.
   `last_result` says 300. The same frame again is a retry: taken, and it
   changes nothing. The vendor OUT task reads no packet while its inbox
   is full, so the host's next write waits (NAK).
-- **The reply cache** is pad-proto's (2 clients, `306` for an evicted
+- **The reply cache** is padii-proto's (2 clients, `306` for an evicted
   reply). `Collect` for the seq in the EP0 inbox answers `Pending`
   before it looks in the cache, from the `Submit` until core 1 puts the
   reply in the cache (also while core 1 has taken the request and not
@@ -958,10 +958,10 @@ bit for core 1, nothing more.
   padctl's 10 s wait on a well-used store, since each key the store
   lacks is a scan of the whole map).
 - **`Apply`** checks the length and the CRC-32, then decodes, resolves
-  and validates every staged section (pad-config's checks, the LED
-  presets with pad-config's `check_presets`, `216`) before it changes
+  and validates every staged section (padii-config's checks, the LED
+  presets with padii-config's `check_presets`, `216`) before it changes
   anything. `Done.ignored` and `ignored_more` come from
-  `pad_proto::ignored`. The staging buffer is 4096 bytes (Hello's
+  `padii_proto::ignored`. The staging buffer is 4096 bytes (Hello's
   `staging_len`), at most 40 sections.
 - **Tokens:** `302` (`Save` over a newer record), `307` (a host's
   `SetProfile` over unsaved changes) and `305` (`FactoryReset`) each
@@ -1025,14 +1025,14 @@ bit for core 1, nothing more.
   changes), `board_uid` the flash chip's unique ID (zeros on the RP2350,
   whose flash driver has no read for it).
 
-**The shift layer's system actions** (pad-config codes 4–10, in the
+**The shift layer's system actions** (padii-config codes 4–10, in the
 CDDL): SOCD cycle, D-pad mode cycle, brightness up and down, LED effect
 cycle, profile next and previous. Core 0 passes the press; core 1 runs
 it on the RAM config, as the system layer's quick functions do (the
 change is unsaved; a profile switch over unsaved changes shows "Unsaved
 changes, save first" and does not switch).
 
-**Descriptors** (`pad-identity`): the HID and keyboard identities have
+**Descriptors** (`padii-identity`): the HID and keyboard identities have
 two interfaces (the vendor one is 1, on EP `0x87`/`0x07`), bcdUSB
 `0x0210`, a BOS with the MS OS 2.0 platform capability, and a
 descriptor set with a function subset for interface 1: the `WINUSB`
@@ -1046,15 +1046,15 @@ have neither; XInput and the Switch keep the channel on EP0.
 (bcdUSB 2.10, and a set with the CCGP device feature, as the device
 class is `0xFF`). Windows refused it (§8.11, "Windows result"), so
 XInput is the capture's four interfaces again, byte for byte, and the
-CCGP feature is gone from `pad-identity`. Its serial number string is
-now the passive mark `PADP` (`pad_proto::usb::SERIAL_MARK`) instead of
+CCGP feature is gone from `padii-identity`. Its serial number string is
+now the passive mark `PADP` (`padii_proto::usb::SERIAL_MARK`) instead of
 the capture's `035362E`; `iSerialNumber`, bcdDevice, VID:PID and the
 other strings are the capture's.
 
 **Sizes** (RP2040, release, default build, `arm-none-eabi-size`, against
-part G): flash 171 272 → 261 192 bytes (+89 920: pad-proto's messages and
+part G): flash 171 272 → 261 192 bytes (+89 920: padii-proto's messages and
 their minicbor code about 20 KB, the work in `channel/` about 25 KB,
-pad-config's encoders the firmware did not have yet, the front); static
+padii-config's encoders the firmware did not have yet, the front); static
 RAM 30 744 → 60 176 bytes (+29 432: the config service's task now holds
 the channel's service, its 4 KB staging buffer, the overlay and the
 2 KB reply buffer, about 20 KB; the `Front` 6.9 KB; the vendor tasks).
@@ -1113,7 +1113,7 @@ Windows the channel in M2, with no restart into the config identity.
 One HELLO that finds both firmwares was the only reason to keep it.
 gamepadii probes the new firmware first and the fork second; an unknown
 vendor request stalls at once, so the second probe costs about 1 ms.
-The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
+The values are fixed in `padii-proto`, next to the MS OS 2.0 vendor code
 (they must differ).
 
 **Notes from gamepadii's review (2026-10-26):**
@@ -1121,7 +1121,7 @@ The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
 - The vendor interface uses a subclass and a protocol that no driver
   matches: not `0x5D` (xpad's Xbox 360 match, protocols `0x01`, `0x03`,
   `0x81`) and not `0x47` (the Xbox One path, with `0xD0`). The values
-  are in `pad-proto`, and a vpad test checks that xpad binds only its
+  are in `padii-proto`, and a vpad test checks that xpad binds only its
   own interfaces with the fifth one present.
 - gamepadii probes only devices that are candidates by VID:PID (our test
   PIDs `1209:0001`–`0004`, the borrowed IDs, the fork's). On shared or
@@ -1130,9 +1130,9 @@ The values are fixed in `pad-proto`, next to the MS OS 2.0 vendor code
   proves the pad (XInput and the console identities borrow real IDs).
   In HID and keyboard gamepadii reads sysfs: the vendor interface's
   class, subclass, protocol and its interface string (a fixed text in
-  `pad-proto`). In XInput (no vendor interface since 2026-10-27) it
+  `padii-proto`). In XInput (no vendor interface since 2026-10-27) it
   reads the device's serial number: it starts with `PADP`
-  (`pad_proto::usb::SERIAL_MARK`, the `Hello` magic), where a real 360
+  (`padii_proto::usb::SERIAL_MARK`, the `Hello` magic), where a real 360
   pad has its own serial. Then it sends `Hello` only to confirm and to
   read the version. A real Xbox 360 pad never gets a vendor request. In
   the Switch identity (no vendor interface) gamepadii sends one EP0
@@ -1212,7 +1212,7 @@ set global FIELD=VALUE` (`tools/padctl/README.md`) does the §8.10
 transaction on EP0, each request a Submit and Collect as above:
 `GetSection(Global)` in parts (`SectionReader`), the edit on the record
 read (`default` clears the field to `None`, so the pad's `resolve`
-gives the firmware default and the sparse save drops it), pad-config's
+gives the firmware default and the sparse save drops it), padii-config's
 `resolve` on the host before anything is sent, `Begin {
 expect_config_gen }` with the `config_gen` of the read, the `Put`s in
 `CHUNK_LEN` parts, `Apply { len, crc }`, `Save` (on `302`, with the
@@ -1233,10 +1233,10 @@ the preset slots on `Apply` and on `ClearLedPreset` (`216 NoPreset`,
 with the path of the field that names the slot); padctl shows that
 path and what to change.
 
-#### As built (the host client, `crates/pad-client`, 2026-10-29)
+#### As built (the host client, `crates/padii-client`, 2026-10-29)
 
 The EP0 flow above (the restart, the write of a section, the preset
-requests) and the probe policy are in `crates/pad-client`, the host
+requests) and the probe policy are in `crates/padii-client`, the host
 client. padctl and gamepadii use the same code. padctl keeps only
 sysfs, usbfs, its command line and its text.
 
@@ -1277,7 +1277,7 @@ channel reads and writes. It is not a flash backup: `mise run
 pad:backup` copies the whole flash with picotool in BOOTSEL, and
 `pad:restore` writes it back with no check. A config backup goes over
 the channel while the pad runs, and the restore goes through the pad's
-own checks. The logic is in pad-client (`backup.rs`, `restore.rs`), so
+own checks. The logic is in padii-client (`backup.rs`, `restore.rs`), so
 padctl (`padctl backup FILE`, `padctl restore FILE`) and gamepadii use
 the same calls. No protocol change: the existing requests are enough.
 
@@ -1305,8 +1305,8 @@ from the global `default_profile`, which is in the file.
 
 **The file** (format 1, format 2 when it holds image sections, format
 3 when it holds the macros; the spec is
-`crates/pad-client/config-backup.cddl`, the golden fixtures
-`crates/pad-client/tests/fixtures/config-backup-v1.cbor` and
+`crates/padii-client/config-backup.cddl`, the golden fixtures
+`crates/padii-client/tests/fixtures/config-backup-v1.cbor` and
 `config-backup-v3.cbor`):
 a CBOR map with `0` the magic `"PADP config"`, `1` the format, `2` the
 board, `3` the model ID, `4` the model data's CRC-32, `5` the firmware
@@ -1391,11 +1391,11 @@ pad has not saved it: RAM can hold the new sections (as unsaved
 changes), the flash holds the old config. A `Revert`, a restart or a
 plug-out brings the old config back.
 
-**Tests.** pad-client: the file against the golden fixture (written by
+**Tests.** padii-client: the file against the golden fixture (written by
 hand from the CDDL) and the CDDL, a damaged file, another format, the
 sections a backup cannot hold, the plan. vpad (`tests/config_backup.rs`,
 in the process, no kernel modules): the firmware's channel code with
-pad-client: a backup, a factory reset, a restore, the same hash (and
+padii-client: a backup, a factory reset, a restore, the same hash (and
 again after `Revert`, from the flash); the clears; another model;
 unsaved changes; a restore in two batches; a restore cut off at a
 `Put`, at the `Apply` and at the `Save`; the images of a backup back
@@ -1420,5 +1420,5 @@ gamepadii is Linux-only today, and the Tauri GUI comes later. Until it
 exists, a Windows or macOS user of our firmware can only use the hotkeys
 and the OLED menu. A tiny WebUSB page (served from gamepadii.dlu.one,
 not from the pad) is the cheapest cross-platform fallback and reuses
-`pad-proto` compiled to WebAssembly. Keep it in mind; do not build it
+`padii-proto` compiled to WebAssembly. Keep it in mind; do not build it
 first.

@@ -240,7 +240,7 @@ board goes in the release UF2 set.
 The board files, the model files, the pill shape and the analog stick
 format are in `pad-boards`; the firmware does not change (it builds
 the COSMOX and the S16 only). The details are in design
-[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards).
+[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-padii-boards).
 
 **Sources.** GP2040-CE's six Haute42 configs at commit `0e33f08`
 (read 2026-10-30): `configs/Haute42COSMOX`, `Haute42COSMOXCAS`,
@@ -349,7 +349,7 @@ four states, in every theme, at the key's place, length and angle
 
 The ADC sticks of the C-AS and the X Series Analog, in `pad-core` and
 `pad-rp`. The details are in design
-[§6.4](design/architecture.md#64-the-pipeline-pad-core), "The analog
+[§6.4](design/architecture.md#64-the-pipeline-padii-core), "The analog
 sticks". **No board with sticks is built or tested on hardware**: the
 firmware builds the COSMOX only, and the stick boards stay
 `unverified`.

@@ -132,7 +132,7 @@ mise run hwtest gp2040 --skip keys,usbmon  # the descriptors only
 ```
 
 The task gives hwtest the XInput fixture of the S16
-(`crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin`) and writes
+(`crates/padii-identity/tests/fixtures/xinput-s16-gp2040.bin`) and writes
 the report to `~/.local/share/picopadii/hwtest/`. The other options:
 
 | Option | What it does |

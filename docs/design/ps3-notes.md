@@ -29,7 +29,7 @@ source to read later.
 ### What is known
 
 **The device** (S4; the fixture
-`crates/pad-identity/tests/fixtures/ds3-gimx-lsusb.bin`):
+`crates/padii-identity/tests/fixtures/ds3-gimx-lsusb.bin`):
 
 - USB 2.00, class 0, EP0 64 bytes, `054C:0268`, `bcdDevice` 1.00.
 - The strings "Sony" and "PLAYSTATION(R)3 Controller" (S2). **No serial
@@ -39,7 +39,7 @@ source to read later.
   bytes; interrupt OUT `0x02`, then IN `0x81`, 64 bytes, 1 ms.
 - The report descriptor is S2's. GP2040-CE has the same 148 bytes. S1's
   checks on a real pad's descriptor pass (the tests in
-  `crates/pad-identity/tests/ps3.rs`).
+  `crates/padii-identity/tests/ps3.rs`).
 
 **The input report, 49 bytes, report ID 1** (S1, S2, S3 agree):
 
@@ -84,7 +84,7 @@ this table stalls.
   Pro's does (`switch_pro::address_from_uid`). So it is the same at each
   plug-in, and the console sees the same pad.
 - **The state** (the host's address, the selector) is RAM in
-  `pad_identity::ps3::Features`, on core 0's EP0 handler. No flash
+  `padii_identity::ps3::Features`, on core 0's EP0 handler. No flash
   write. A bus reset keeps it; a power-on clears it, as on a real pad.
 
 **The output report.** It comes as SET_REPORT type 2 on EP0, with no
@@ -107,7 +107,7 @@ in the Switch (HORI) identity. hid-sony on a PC stays bound.
 
 **No passive mark.** The real pad has no serial, so the pad has none:
 a serial string is a difference that the console can see. So
-`pad-client`'s probe verdict for `054C:0268` is `Probe`, as for the
+`padii-client`'s probe verdict for `054C:0268` is `Probe`, as for the
 HORI ID: a program sends one `Hello`, and a real DualShock 3 stalls the
 vendor request.
 
@@ -147,7 +147,7 @@ checks both.
 
 ### The tests
 
-- `crates/pad-identity/tests/ps3.rs`: the descriptors against the
+- `crates/padii-identity/tests/ps3.rs`: the descriptors against the
   fixture; S1's checks on the report descriptor; the report lengths;
   the neutral report against S2's default; the buttons, the D-pad, the
   pressures, the sticks and the triggers; each feature reply against S2

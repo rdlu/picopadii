@@ -102,7 +102,7 @@ keeps its input.
 - **Backup and restore:** `padctl backup` copies all the settings to a
   file, and `padctl restore` puts them back.
 - **Your own program:** the protocol is open. The
-  [protocol reference](../../crates/pad-proto/PROTOCOL.md) gives every
+  [protocol reference](../../crates/padii-proto/PROTOCOL.md) gives every
   message.
 
 The channel answers in every mode but learn mode. On Windows, use the

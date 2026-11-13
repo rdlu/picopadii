@@ -109,4 +109,4 @@ option.
 
 More: [design §8.10, the game slot](../design/control-channel.md),
 [design §7.4](../design/configuration.md#74-hotkeys-and-the-fn-key),
-[the protocol reference](../../crates/pad-proto/PROTOCOL.md).
+[the protocol reference](../../crates/padii-proto/PROTOCOL.md).

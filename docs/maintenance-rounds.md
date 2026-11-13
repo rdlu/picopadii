@@ -91,7 +91,7 @@ The changes ([decisions](decisions.md), 2026-11-02):
 - A key held when the profile changes is a latched key: it keeps its
   old action (button or direction, turbo, invert) until it is released.
   Its next press takes the new profile. SOCD, 4-way and the D-pad mode
-  are the new profile's at once ([§6.4](design/architecture.md#64-the-pipeline-pad-core)).
+  are the new profile's at once ([§6.4](design/architecture.md#64-the-pipeline-padii-core)).
   An open layer (the menu, the profiles layer) already releases the
   held keys, so a switch from a layer latches nothing.
 - `InputState` gives the latched key's old button. The up edge of an

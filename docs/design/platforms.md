@@ -64,7 +64,7 @@ What each platform gets:
 
 ### The HID identities (M1)
 
-The three HID identities are in `crates/pad-identity` (`hid_gamepad`,
+The three HID identities are in `crates/padii-identity` (`hid_gamepad`,
 `keyboard`, `hori`); each module comment gives the report layout and the
 source of each byte. In short:
 
@@ -314,7 +314,7 @@ their Bluetooth maturity is not checked yet.
 Wired USB gives a report each 1 ms, so a fighting-game pad stays wired
 first. The design keeps room at no cost:
 
-- identities are free of any transport: `pad-identity` turns a frame
+- identities are free of any transport: `padii-identity` turns a frame
   into bytes, so a Bluetooth HID transport can reuse the report encoders;
 - the board file can declare a radio later, as it declares the LED pin
   or the host port.

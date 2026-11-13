@@ -421,9 +421,9 @@ see in normal use:
 | `302` | the flash has a record from a newer firmware | padctl stops. The change is live in RAM and unsaved. `padctl save --force` saves over the record |
 | `216` | a profile or a global setting names an empty preset slot, or a preset in use | write the preset first, or change the setting that names it |
 
-The [protocol reference](../../crates/pad-proto/PROTOCOL.md) has every
+The [protocol reference](../../crates/padii-proto/PROTOCOL.md) has every
 code.
 
 More: [design §8.10 and §8.11](../design/control-channel.md),
-[the protocol reference](../../crates/pad-proto/PROTOCOL.md),
-[the field reference](../../crates/pad-config/FIELDS.md).
+[the protocol reference](../../crates/padii-proto/PROTOCOL.md),
+[the field reference](../../crates/padii-config/FIELDS.md).

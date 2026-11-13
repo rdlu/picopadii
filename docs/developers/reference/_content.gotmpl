@@ -6,8 +6,8 @@
   link render hook sends a link to that file to this page.
 */ -}}
 {{- $refs := slice
-  (dict "file" "PROTOCOL.md" "source" "crates/pad-proto/PROTOCOL.md" "path" "protocol" "weight" 1)
-  (dict "file" "FIELDS.md" "source" "crates/pad-config/FIELDS.md" "path" "fields" "weight" 2)
+  (dict "file" "PROTOCOL.md" "source" "crates/padii-proto/PROTOCOL.md" "path" "protocol" "weight" 1)
+  (dict "file" "FIELDS.md" "source" "crates/padii-config/FIELDS.md" "path" "fields" "weight" 2)
 -}}
 {{- range $ref := $refs -}}
   {{- with resources.Get (printf "reference/%s" $ref.file) -}}

@@ -19,7 +19,7 @@ proposal.
 - Everything is local for now: local branches, local merges into `main`.
   No GitHub pushes, issues or pull requests.
 - At most two or three builders at a time, and only on independent work
-  (for example: a `pad-core` stage, an identity in `pad-identity`, the
+  (for example: a `padii-core` stage, an identity in `padii-identity`, the
   board files). The manager does small changes itself.
 - A builder's "done" is a claim. The manager reads the diff and runs the
   tests, clippy and both firmware builds before a merge.
@@ -39,7 +39,7 @@ Three layers. Only the last one needs the owner.
    - clippy, and the firmware builds for the RP2040 and the RP2350.
 2. **The virtual pad (to build).** The Linux modules `dummy_hcd` and
    `raw_gadget` let the PC present a USB device to itself. The owner's
-   kernel has them (checked 2026-10-25). A test runs `pad-identity` as
+   kernel has them (checked 2026-10-25). A test runs `padii-identity` as
    a gadget, the real kernel driver (xpad, usbhid) binds to it, and the
    test reads the result through evdev. This tests the host drivers with
    no board and no shared hardware. Loading the modules needs root

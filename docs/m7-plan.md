@@ -17,19 +17,19 @@ A key plays a list of steps (owner, 2026-11-10;
 | Phase | What | Status |
 |---|---|---|
 | 1 | The wire and the storage: the sections `[0x70, n]` and `[0x71]`, the action `Macro(n)`, the hashes, padctl `macros get\|put\|clear` | Built 2026-11-10. Passed on the S16 2026-11-10 (Round M) |
-| 2 | The player in pad-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10. Passed on the S16 2026-11-10 (Round M) |
+| 2 | The player in padii-core, at pipeline stage 2: it ORs the step's inputs with the live keys before the direction modifiers and SOCD, with no turbo, timed from the input pass timestamps. One macro at a time; a switch stops it | Built 2026-11-10. Passed on the S16 2026-11-10 (Round M) |
 | 3 | The hardware round (Round M, below), and the macros in a config backup (format 3) | Round M passed 2026-11-10. Format 3 built and tested on the S16 2026-11-10 (Round B passed) |
 
 ### Phase 2 as built
 
 The rules, the time, the route to core 0 and the cost are in
-[architecture §6.4](design/architecture.md#64-the-pipeline-pad-core)
+[architecture §6.4](design/architecture.md#64-the-pipeline-padii-core)
 ("Macros"). In short:
 
-- **The player** is `pad_core::macros`, in the pipeline: its inputs go
+- **The player** is `padii_core::macros`, in the pipeline: its inputs go
   in after the map, so invert, 4-way, SOCD and the D-pad mode act on
   them, and turbo does not. Golden tests by hand from the owner's rules
-  (`crates/pad-core/src/macros/tests.rs`).
+  (`crates/padii-core/src/macros/tests.rs`).
 - **The time.** A play keeps the schedule of its first pass. A late pass
   moves to the step that its time is in: no step plays again, and the
   macro does not get longer.
@@ -150,7 +150,7 @@ and in [decisions](decisions.md#2026-11-10). In short:
   they were`.
 - **A pad with no macros** gives format 1 or 2. It refuses a file with
   macros, before anything is sent.
-- **Tests**: pad-client, the format 3 golden fixture
+- **Tests**: padii-client, the format 3 golden fixture
   (`tests/fixtures/config-backup-v3.cbor`, written by hand) and the
   plan; vpad (`tests/config_backup.rs`), backup, restore, backup gives
   the same file, and the format 2, older pad and cleared slot cases.
@@ -254,7 +254,7 @@ input history, a zen logo and a splash. The owner approved it on
 
 | Step | What | Status |
 |---|---|---|
-| 1 | pad-screen: the checks, the placement, the drawing, `render_game` for gamepadii's simulator | Built 2026-11-06 |
+| 1 | padii-screen: the checks, the placement, the drawing, `render_game` for gamepadii's simulator | Built 2026-11-06 |
 | 2 | The image region: 64 KB below the settings, one 4 KB sector for each slot ([configuration §7.2.1](design/configuration.md#721-the-image-region-2026-11-06)) | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |
 | 3 | The wire sections `labels[n]`, `screen[n]`, `splash[n]` and the game slot's, at `Apply` ([control channel §8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26)) | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |
 | 4 | The firmware shows it: the game screen, the pressed boxes, the long labels in the history, the name scroll, the splash, the zen logo | Built 2026-11-06. Passed on the S16 2026-11-06 (rounds 1 and 2) |

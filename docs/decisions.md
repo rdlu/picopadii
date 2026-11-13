@@ -11,7 +11,7 @@ decision. Each line links to the section that has the details.
 | Topic | Proposal | Section |
 |---|---|---|
 | Windows | A WinUSB vendor interface in the PC identities, never in console identities. Decide in M4. | [§8.1](design/control-channel.md#81-two-transports-one-protocol) |
-| WebUSB page | M6 (owner, 2026-10-27). A static page on gamepadii.dlu.one, not on the pad, uses `pad-proto` compiled to WebAssembly over the existing channel. The firmware adds only the WebUSB BOS capability (vendor code `0x72`, kept). The pad gets no network stack: a CDC-NCM web-config costs flash, RAM and time in core 0's USB task, and adds a network on each plug-in. The page works while the user plays: HID and keyboard through the vendor interface; Xbox on Linux through EP0 (to test); Windows in XInput only with XInput++ (M4). Limits: Chromium browsers only; Linux needs gamepadii's udev rule. To test: EP0 requests from Chrome while xpad holds the interfaces, and Chrome's WebUSB blocklist against our IDs. If the gamepadii GUI uses Tauri, the page shares its front end. **Android** (owner, 2026-10-27): first test the page in Chrome on Android, which has WebUSB; then no app is necessary. Make a native app only for a function a page cannot give: start on plug-in, use offline, an overlay during play. If an app is necessary, it is the Tauri gamepadii (Tauri 2 builds for Android) with a small Kotlin plugin. The plugin gets the USB permission from `UsbManager` and gives the device's file descriptor to Rust (libusb `libusb_wrap_sys_device`), so the gamepadii backend and `pad-proto` stay the same. Rules on Android: claim only the vendor interface, with `force = false` (`true` detaches usbhid or xpad); in Xbox mode use EP0 with no claim. The plug-in filter matches the vendor interface (`FF`/`70`), never `045e:028e` (that matches every real Xbox pad). Android 10 and later give the serial only after the permission, so in Xbox mode the user selects the pad and the `PADP` check comes after the permission. Android maps 045e:028e with no change, but a generic HID gamepad often badly, so Xbox is the likely play mode (EP0, no pushed events; `Status` polls are enough). A phone gives little current to USB, so a brightness limit for a phone host can be necessary (a profile setting: the pad cannot identify the host). To test on a phone: an EP0 `Hello` while xpad holds the pad, and usbhid still works with the vendor interface claimed. | [§8.9](design/control-channel.md#89-the-platforms-gamepadii-runs-on) |
+| WebUSB page | M6 (owner, 2026-10-27). A static page on gamepadii.dlu.one, not on the pad, uses `padii-proto` compiled to WebAssembly over the existing channel. The firmware adds only the WebUSB BOS capability (vendor code `0x72`, kept). The pad gets no network stack: a CDC-NCM web-config costs flash, RAM and time in core 0's USB task, and adds a network on each plug-in. The page works while the user plays: HID and keyboard through the vendor interface; Xbox on Linux through EP0 (to test); Windows in XInput only with XInput++ (M4). Limits: Chromium browsers only; Linux needs gamepadii's udev rule. To test: EP0 requests from Chrome while xpad holds the interfaces, and Chrome's WebUSB blocklist against our IDs. If the gamepadii GUI uses Tauri, the page shares its front end. **Android** (owner, 2026-10-27): first test the page in Chrome on Android, which has WebUSB; then no app is necessary. Make a native app only for a function a page cannot give: start on plug-in, use offline, an overlay during play. If an app is necessary, it is the Tauri gamepadii (Tauri 2 builds for Android) with a small Kotlin plugin. The plugin gets the USB permission from `UsbManager` and gives the device's file descriptor to Rust (libusb `libusb_wrap_sys_device`), so the gamepadii backend and `padii-proto` stay the same. Rules on Android: claim only the vendor interface, with `force = false` (`true` detaches usbhid or xpad); in Xbox mode use EP0 with no claim. The plug-in filter matches the vendor interface (`FF`/`70`), never `045e:028e` (that matches every real Xbox pad). Android 10 and later give the serial only after the permission, so in Xbox mode the user selects the pad and the `PADP` check comes after the permission. Android maps 045e:028e with no change, but a generic HID gamepad often badly, so Xbox is the likely play mode (EP0, no pushed events; `Status` polls are enough). A phone gives little current to USB, so a brightness limit for a phone host can be necessary (a profile setting: the pad cannot identify the host). To test on a phone: an EP0 `Hello` while xpad holds the pad, and usbhid still works with the vendor interface claimed. | [§8.9](design/control-channel.md#89-the-platforms-gamepadii-runs-on) |
 | Profile set | The name of the set on the pad, and a split by input mode (gamepadii side). | [§7.1](design/configuration.md#71-schema) |
 | PICO-8 name | Write to Lexaloffle (the PICO-8 FAQ asks for it before a product uses the name); until then the theme is Tiny8. | [§6.8.2](design/screen.md#682-themes) |
 | Hardware lease | A lease file for the S16, shared with the gamepadii session. | [How we work](process.md#sharing-the-s16-proposal) |
@@ -21,6 +21,20 @@ decision. Each line links to the section that has the details.
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
 ## 2026-11-13
+
+- **The crates are padii-\*** (owner, 2026-11-13). The ten library
+  crates under `crates/` change their names from `pad-*` to `padii-*`
+  (`pad-core` is now `padii-core`, `pad_core` is now `padii_core`).
+  `pad-*` is too generic: on crates.io, in a search, and in
+  gamepadii's code. `padii` is the family name of gamepadii and
+  picopadii, and it names neither project, so the shared-crate rule
+  stays true. Only the names change: no behaviour, wire byte, fixture
+  or other public API. The firmware (`pad-rp`), its host tests and the
+  tools keep their names. A wire string keeps its text: the interface
+  strings `pad-proto control channel` and `pad-proto config channel`,
+  the `PADP` mark and the record magics. gamepadii changes its
+  `[dependencies]` and its imports. Older entries on this page keep
+  the old names.
 
 - **One version for the whole repository, set at each release** (owner,
   2026-11-13: "not only picopadii but the shared crates as well"). The
@@ -1731,7 +1745,7 @@ decision. Each line links to the section that has the details.
   The tuning is a constant until a profile field (a wire change). No
   board with sticks is built or tested on hardware; the boards stay
   `unverified`.
-  ([§6.4](design/architecture.md#64-the-pipeline-pad-core))
+  ([§6.4](design/architecture.md#64-the-pipeline-padii-core))
 
 - **One table for the mode texts, and `LedEffect::uses_speed`** (owner
   OK, for gamepadii). `InputMode` in pad-config has `name` (the lists:
@@ -1954,7 +1968,7 @@ until it is released; its next press takes the new profile. SOCD,
 already releases the held keys, so a switch from a layer latches
 nothing. `InputState` and the input events agree with the report: the
 up edge names its down edge's action.
-([§6.4](design/architecture.md#64-the-pipeline-pad-core))
+([§6.4](design/architecture.md#64-the-pipeline-padii-core))
 
 **`queued_us` is the time an input edge waits in the pad** (owner)
 
@@ -2203,7 +2217,7 @@ its descriptors** (builder;
 
 **The other Haute42 boards, pill keys and analog sticks** (builder;
 [M4 plan](m4-plan.md#as-built-part-f-boards-and-pills-host-side-2026-10-30),
-[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards))
+[§6.7](design/boards-and-models.md#67-boards-models-and-profiles-padii-boards))
 
 - One board for each GP2040-CE Haute42 config, one model for each of
   its OLED layouts. The COSMOX gets the T16, T13, R16 and E16; the new

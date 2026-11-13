@@ -192,7 +192,7 @@ factory settings (brightness 67 %, the Xbox mode), and no presets.
 ## The file format
 
 The config backup is a CBOR file. Its first field is the text
-`PADP config`. The spec is `crates/pad-client/config-backup.cddl`.
+`PADP config`. The spec is `crates/padii-client/config-backup.cddl`.
 
 | Key | Value |
 |---|---|
@@ -265,4 +265,4 @@ The task asks for a confirmation, then runs
 write, and starts the pad.
 
 More: [design §8.12](../design/control-channel.md#812-config-backup-and-restore-m4-part-d-2026-11-03),
-[the field reference](../../crates/pad-config/FIELDS.md).
+[the field reference](../../crates/padii-config/FIELDS.md).

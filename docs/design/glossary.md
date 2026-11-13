@@ -157,7 +157,7 @@ weight: 11
 | feature report | A HID report that the host reads with GET_REPORT or writes with SET_REPORT (type 3) on EP0, not on an endpoint. The PS3 reads and writes the DualShock 3's feature reports by ID: 0x01, 0xEF, 0xF2, 0xF4, 0xF5, 0xF7, 0xF8 (§5.4). |
 | pressure (PS3) | A DualShock 3 byte for each button and D-pad direction that tells how hard it is pressed, 0 to 0xFF. The pad sends 0 or 0xFF (§5.4). |
 | tier | A group of identities with the same cost and the same hardware need (§5). |
-| LED composer | The pure code (`pad-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
+| LED composer | The pure code (`padii-lights`) that makes one LED frame from the model, the pressed keys, the time and the LED choice (M3). |
 | rumble as light | The lights show the host's rumble level: a profile's rumble effect is off, dim (the LEDs go darker), a colour, a rumble blink, a fast effect, or an effect with a look of its own (configuration §7.1). |
 | rumble blink | The lights blink while the host rumbles: in the other half of each blink they go off, dim, or to a colour. The rumble strength sets the blink rate, the depth, or both. |
 | blink depth | How far a rumble blink goes from the lights' colour toward its other state, 0 to 255: 255 is all the way. |
@@ -168,7 +168,7 @@ weight: 11
 | own colour | The colour a rumble effect has when the profile names none: teal for Colour, white for Lightning; the blink has none (it goes dark). |
 | open code | A code of the wire that can get new values in a later firmware. A code is never used again for another thing. A pad keeps a stored code that it does not know, and refuses a write with one (configuration §7.1). |
 | choice list | The pad's list of the values of an open code, with each code, key, name and parameters: `ListChoices` (control channel §8.10). A host builds its menus from it. |
-| choice key | The stable kebab-case string of a choice or of any value of a settings enum (`glacier-melt`, `last-wins`, `dpad-up`): a host's files and padctl use it. It never changes once it is out; the name can (pad-config `Keyed`). |
+| choice key | The stable kebab-case string of a choice or of any value of a settings enum (`glacier-melt`, `last-wins`, `dpad-up`): a host's files and padctl use it. It never changes once it is out; the name can (padii-config `Keyed`). |
 | frame time | The time that core 1 takes to make one LED frame: the composer's input and the composer, not the write to the LEDs. In µs (architecture §6.5). |
 | off half | The half of a turbo period in which the report does not have the turbo key's button. The key's LED is dark then (the turbo blink). |
 | golden frame | An LED frame in a test, written from the effect's rule by hand, not from the composer's output. |
@@ -190,7 +190,7 @@ weight: 11
 | tint | The colour of a pressed key with a colour set or a preset with no pressed colour: each channel halfway from the key's colour to 255. |
 | ripple ring | The circle that a key press starts in the `Ripple` effect (at most the newest 8; a ring goes when it has passed every key). It grows from the key at the effect's speed, and a key lights while the ring passes it. |
 | chase order | The keys with an LED, by x, then y: the order in which the `Chase` effect lights them. |
-| stored keys | The keys that have a value in the settings storage. `pad-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
+| stored keys | The keys that have a value in the settings storage. `padii-store` finds them with one pass over the map at each open; a load of any other key answers "none" with no flash read (configuration §7.2). |
 | perceived brightness | The brightness as the eye sees it, in percent: 10 looks like a tenth of full. `led_brightness` is a perceived brightness; a curve (CIE L*) gives the share of the LED light for it (configuration §7.4). |
 | unsaved section | A config section in RAM that differs from the flash: the globals, the model ID, a profile slot (name, cycle flag or content) or an LED preset slot. `Status` names each one (§8.10). |
 | variant | A named list of up to 16 macros that a profile can use; the player changes the variant (for example the character) during play (configuration §7.1.2). The **favourites** are up to 6 of a profile's variants on the variant layer's keys (Fn + Select). Not a "pad set" (gamepadii: the profiles of a pad's slots). |
@@ -207,16 +207,17 @@ weight: 11
 | theme list | The value list of the Theme row: a font picker. Each theme's name is in that theme's bar font, four lines at a time (screen §6.8.3). |
 | value list | The vertical list that A (B1) opens on a menu row with many values (the LEDs' effect and colours, the rumble effect and colour, the theme). It shows every value of the row; A or Start picks one and keeps it at once (2026-10-29; screen §6.8.3). |
 | group | A menu entry that opens a page. L1 and R1 go from one group's page to the previous or next one; Save, Maintenance and the layers' entries are not groups. |
-| canvas | A target that pad-screen draws on (the trait `Canvas`): an embedded-graphics draw target that also takes bitmaps of rows or columns. The frame buffer writes them a page byte at a time (screen §6.8.6). |
+| canvas | A target that padii-screen draws on (the trait `Canvas`): an embedded-graphics draw target that also takes bitmaps of rows or columns. The frame buffer writes them a page byte at a time (screen §6.8.6). |
 | blit | To draw a small bitmap on a canvas in one call: its set bits get one colour, the others stay as they are (screen §6.8.6). |
 | column table | The columns of each glyph of a shipped font, made at compile time, bit 0 on the glyph's top row. The frame buffer draws a glyph from it (screen §6.8.6). |
-| golden frames | The hashes of the frames that the pad-screen tests draw, made by the code before a change. A change of the drawing must give the same frames (screen §6.8.6). |
+| golden frames | The hashes of the frames that the padii-screen tests draw, made by the code before a change. A change of the drawing must give the same frames (screen §6.8.6). |
 | dim warning | A triangle with a "!" that the OLED shows before an LED brightness of 1 % to 19 %: on the LEDs page and in the brightness banner, not in zen (configuration §7.4). |
 | rumble style | Old: the profile's `rumble_leds` (field 12, read only since 2026-10-29), now the rumble effect and its colour. |
 | rumble preview | The lights show the Rumble page's effect, colour and speed as under a rumble of 75 %, while the page shows. No host rumble is faked (configuration §7.4). |
-| shared crate | A crate that gamepadii uses as a git dependency fixed to a commit: `pad-proto`, `pad-config`, `pad-boards`, `pad-core`, `pad-client`. It does not name this project and depends only on the other shared crates and crates.io. |
-| host client | `pad-client`: the code that a host tool uses to talk to the pad over EP0 (Hello, Submit and Collect, the section read and write) and to choose which device gets a request. It is blocking and does no printing (§8.11). |
-| probe policy | The rule that decides, before any request, which device gets the channel's `Hello`: from the identity, the vendor interface and the serial number mark (`pad_client::verdict`, §8.11). |
+| padii | The family name of gamepadii and picopadii. The library crates under `crates/` are `padii-*` (`padii-core`, `padii-proto`, ...); the name does not name either project (2026-11-13). |
+| shared crate | A crate that gamepadii uses as a git dependency fixed to a commit: `padii-proto`, `padii-config`, `padii-boards`, `padii-core`, `padii-client`. It does not name this project and depends only on the other shared crates and crates.io. |
+| host client | `padii-client`: the code that a host tool uses to talk to the pad over EP0 (Hello, Submit and Collect, the section read and write) and to choose which device gets a request. It is blocking and does no printing (§8.11). |
+| probe policy | The rule that decides, before any request, which device gets the channel's `Hello`: from the identity, the vendor interface and the serial number mark (`padii_client::verdict`, §8.11). |
 | transport error | How a control transfer failed, in the host client's own terms: a stall, a timeout, a device that left the bus, or another failure of the host's USB layer (§8.11). |
 | menu page (L2/R2) | The lines that a vertical list shows at once (five). L2 and R2 move the cursor and the window by this number and stop at the ends. |
 | handshake | The requests that a host sends before it uses a pad, and the pad's replies. On the Switch Pro identity: the `0x80` USB commands, then the subcommands (§5). |

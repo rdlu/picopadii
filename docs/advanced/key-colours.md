@@ -256,4 +256,4 @@ python3 tools/rumble.py /dev/input/eventN STRONG [WEAK] [--ms 3000]
 ```
 
 More: [design §7.1, the profile fields](../design/configuration.md#71-schema),
-[the field reference](../../crates/pad-config/FIELDS.md).
+[the field reference](../../crates/padii-config/FIELDS.md).

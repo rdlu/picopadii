@@ -309,7 +309,7 @@ change: Cargo resolves the optional dependency to a stub
 - **The key material** is a [secret](glossary.md): the user loads it
   with `padctl xsm3 load FILE` (the channel's `PutSecret`). It is 448
   bytes in this order: `k_1d`, `k_1e`, `k_root_23`, `k_root_24` (16
-  each), the S-box (256), the table (128) (`pad-proto/PROTOCOL.md`,
+  each), the S-box (256), the table (128) (`padii-proto/PROTOCOL.md`,
   "The XSM3 secret"). It is one value of the settings storage, key
   `0x0100`. A firmware flash keeps it. It is not config: no section,
   no config backup, no `config_gen`, no unsaved mark. A factory reset

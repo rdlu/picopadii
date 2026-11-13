@@ -329,7 +329,7 @@ draw and flush times the log prints, idle and while pressing keys.
 ## Round 6: the learn mode and the wizard
 
 A fifth input mode, **learn**, and the learn wizard that reads it
-([design §6.7](design/boards-and-models.md#67-boards-models-and-profiles-pad-boards),
+([design §6.7](design/boards-and-models.md#67-boards-models-and-profiles-padii-boards),
 "Learn mode and the wizard today"). The other modes are the round 5
 firmware.
 

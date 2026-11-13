@@ -3,7 +3,7 @@ title: "Boards, models and profiles"
 weight: 5
 ---
 
-## 6.7 Boards, models and profiles (pad-boards)
+## 6.7 Boards, models and profiles (padii-boards)
 
 One PCB is sold in many cases. The GP2040-CE `Haute42COSMOX` config is one
 UF2 for the G13/S13, T13/M13, G16/S16, T16/M16, R16 and E16. The S16 has
@@ -80,11 +80,11 @@ A model change reinitialises the pins (digital or ADC), the LED chain and
 the screen. It needs no restart.
 
 **The files today (M1, proposal).** TOML under
-`crates/pad-boards/boards/<board>/`: `board.toml` and
+`crates/padii-boards/boards/<board>/`: `board.toml` and
 `models/<model>.toml`, the models listed in the board file. `build.rs`
 parses them with serde (unknown fields are errors), checks them, and
 writes Rust consts; the crate itself is `no_std` with no TOML parser.
-Each board is a module (`pad_boards::haute42_cosmox`) with `BOARD`, one
+Each board is a module (`padii_boards::haute42_cosmox`) with `BOARD`, one
 const per model (`S16`, `S13`), `keys::*` (the key IDs by name),
 `INPUT_GPIOS` and `LED_COUNT`. Positions and sizes are stored in tenths
 of a mm (`u16`), so the firmware needs no floats.
@@ -142,12 +142,12 @@ shape = { pill = { length = 39.0, angle = 120 } }
 - The plate check uses the turned pill's extent: half the length less
   the radius, times |cos| (x) or |sin| (y) of the angle, plus the
   radius.
-- In Rust: `pad_boards::Shape::{Round, Pill { length, angle }}`, in
+- In Rust: `padii_boards::Shape::{Round, Pill { length, angle }}`, in
   `Key::shape`.
 - The OLED draws a pill as a round key of its size for now. A pill
-  bitmap per size and angle is a later step in `pad-screen`. The model
+  bitmap per size and angle is a later step in `padii-screen`. The model
   data on the wire (design §8.10) does not carry the shape yet:
-  gamepadii reads it from `pad-boards`.
+  gamepadii reads it from `padii-boards`.
 - The first pills are the C16-S's four (GP2040-CE data). The Haute42
   Emotion-17 is not in GP2040-CE; its file needs the owner's data.
 
@@ -176,7 +176,7 @@ y = { gpio = 27, invert = true }
 - The firmware reads the sticks since 2026-11-03 (§6.4, "The analog
   sticks"); no board with sticks is built or tested on hardware yet.
   The dead zone, the calibration and how a stick shares the D-pad
-  mode are `pad-core` settings, not board facts; their profile fields
+  mode are `padii-core` settings, not board facts; their profile fields
   come later.
 - The model has no place for a stick yet. On the two boards with
   sticks, the L3 and R3 keys sit where the stick is; they are probably
@@ -276,7 +276,7 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
   XInput++; B4 and L1 are free for modes to come). It is a thumb key
   on the S16 and a top-row key on the S13, so it is not held by accident,
   and it is a common key of the board.
-- **The learn identity** (`pad_identity::learn`): `1209:0003`, "picopadii
+- **The learn identity** (`padii_identity::learn`): `1209:0003`, "picopadii
   Learn", one HID interface, a Game Pad application of 48 one-bit
   buttons, a 6-byte report with no report ID: bit *n* (byte *n* / 8, bit
   *n* % 8) is GPIO *n*, 1 = pressed. 48 bits are the GPIOs of the
@@ -291,7 +291,7 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
   pins change, the OLED shows the main screen with `Learn` in the
   sidebar and every pressed key by name in the history, and the LEDs
   work as in the other modes. The BOOTSEL keys and hotkey work.
-- **The wizard** is `crates/pad-learn` (the logic, std, no terminal:
+- **The wizard** is `crates/padii-learn` (the logic, std, no terminal:
   gamepadii can embed it) and `tools/learn` (a crossterm TUI). Run it
   with `mise run learn`, or `mise run learn -- --base s16` to start from
   the S16 file (its id, name, cells, sizes, LEDs and labels, and a
@@ -305,8 +305,8 @@ on the S16 (round 6, [M1 rounds](../m1-rounds.md#round-6-the-learn-mode-and-the-
   key pressed twice, a pin that the board file does not have, and at the
   end the board inputs never pressed. `d` shows the summary, `w` writes
   the model file (`target/learn/<id>.toml` by default). The file is in
-  the `pad-boards` format and is checked with `pad-boards`' own checks
-  (`pad_boards::spec`, feature `spec`) before it can be written: keys
+  the `padii-boards` format and is checked with `padii-boards`' own checks
+  (`padii_boards::spec`, feature `spec`) before it can be written: keys
   and positions `measured`, LEDs and labels from the base model or
   `unverified`.
 - **The grid:** 20 × 13 cells of 12 mm by default (`--grid`, `--pitch`),
@@ -330,6 +330,6 @@ and One) are out of scope.
 
 **What gamepadii gets.** `Hello` reports `model_id` and a hash of the
 model. `GetSection(Model)` returns the full model. gamepadii can also read
-the model files through `pad-boards`, but the pad's answer wins. A profile
+the model files through `padii-boards`, but the pad's answer wins. A profile
 from the gamepadii library that names a key the model does not have is
 applied without that key, with a warning.

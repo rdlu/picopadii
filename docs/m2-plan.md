@@ -124,7 +124,7 @@ the new firmware on it.
   (new ones added); pad-config's factory global fixture gained the two
   fields, and its old bytes are kept as a fixture that still decodes.
 - Decided with gamepadii's review of pad-proto (2026-10-26, see
-  [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespad-proto-2026-10-26)):
+  [§8.10 as built](design/control-channel.md#as-built-m2-part-c-host-side-cratespadii-proto-2026-10-26)):
   `ClearLedPreset { slot }` (message 19), the direct read
   `ListLedPresets { first }` (message 20, paged like `ListProfiles`:
   slot, name, hash), `Hello`'s `led_preset_count` (16), and capability

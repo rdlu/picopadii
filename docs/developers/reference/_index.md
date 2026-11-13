@@ -9,8 +9,8 @@ the tests of each crate check their tables against the code. Where a
 page and the code disagree, the code is correct.
 
 {{< cards >}}
-  {{< card link="/developers/reference/protocol/" title="The control channel" subtitle="Version 2: the constants, the messages and the codes (crates/pad-proto/PROTOCOL.md)." icon="switch-horizontal" >}}
-  {{< card link="/developers/reference/fields/" title="The config fields" subtitle="The sections, the field indexes and the defaults (crates/pad-config/FIELDS.md)." icon="table" >}}
+  {{< card link="/developers/reference/protocol/" title="The control channel" subtitle="Version 2: the constants, the messages and the codes (crates/padii-proto/PROTOCOL.md)." icon="switch-horizontal" >}}
+  {{< card link="/developers/reference/fields/" title="The config fields" subtitle="The sections, the field indexes and the defaults (crates/padii-config/FIELDS.md)." icon="table" >}}
 {{< /cards >}}
 
 The design behind them is in [design §7](../../design/configuration.md)
@@ -22,7 +22,7 @@ Each of these is the source for its subject. Link to it. Do not copy it.
 
 | Subject | Where |
 |---|---|
-| The board and model files, and their checks | [design §6.7](../../design/boards-and-models.md), `crates/pad-boards/boards/` |
+| The board and model files, and their checks | [design §6.7](../../design/boards-and-models.md), `crates/padii-boards/boards/` |
 | The binary info of a UF2 file, and the target entry | [design §10.11](../../design/rust-stack.md) |
 | The crash record: its place in RAM, its layout, the two ways to read it | [M0 spike](../../spike-m0.md), `tools/crash.py` |
 | The platforms and their priorities | [design §5](../../design/platforms.md) |

@@ -3,7 +3,7 @@ title: "The screen"
 weight: 6
 ---
 
-## 6.8 The screen (pad-screen)
+## 6.8 The screen (padii-screen)
 
 The S16 has a 128 × 64 monochrome OLED on I2C. The screen is a service on
 core 1: it reads the snapshot and never touches the input path (§6.5).
@@ -67,7 +67,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     when its centre is near enough the long axis. So a pill as long as
     it is wide is the round shape, and its turbo ring is the pill two
     pixels narrower, less every pixel next to the outline (the gap).
-  - pad-screen makes the bitmap when the layout is made
+  - padii-screen makes the bitmap when the layout is made
     (`keys::pill`), not from tables made at compile time: a model can
     give any angle and length. Keys with the same width, length and
     angle share one bitmap; a layout keeps at most 4 different pills
@@ -104,7 +104,7 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     profile's map sends, after the pipeline. Two keys mapped to one
     button (the S16's L3 and L3B) show the same name, and a remapped key
     shows its new action. The key map above keeps showing the physical
-    keys. The names are pad-screen's (`names.rs`), by logical button
+    keys. The names are padii-screen's (`names.rs`), by logical button
     (§4.1), in the fonts' ASCII:
 
     | Platform | B1 B2 B3 B4 | L1 R1 L2 R2 | S1 S2 | L3 R3 | A1 A2 |
@@ -189,12 +189,12 @@ labels. Decided 2026-10-25, except the parts marked proposal or open.
     is full, a new event takes the place of the newest, so the last
     entry shows the macro's state now.
 
-    *The route.* `Pipeline::macro_only` (pad-core) is what only the
+    *The route.* `Pipeline::macro_only` (padii-core) is what only the
     macro gave in the pass: its buttons, and its directions after
     invert. Core 0 ORs it into the snapshot (`Snapshot::macro_seen`,
     sticky over a screen frame, as the buttons are): two ANDs, an
     invert and two ORs a pass. Core 0 also logs the step events
-    (`Snapshot::macro_steps`, a `pad_screen::MacroSteps`): one compare a
+    (`Snapshot::macro_steps`, a `padii_screen::MacroSteps`): one compare a
     pass while the macro's inputs do not change. The screen feeds both
     to `History::update_with_steps` and clears the log
     (`snapshot::take`); the entry has `from_macro`.
@@ -247,7 +247,7 @@ sidebar style that works with every theme; the default in Tiny8.
 The default theme is **Modern B** (owner, 2026-10-25): it reads well
 and has the simplest licences (MIT, BSD).
 
-**The mockups.** Drawn by `pad-screen` itself, the code the firmware
+**The mockups.** Drawn by `padii-screen` itself, the code the firmware
 runs, so they show what the panel shows (at 4×, one square per pixel).
 `mise run screen-preview` writes them to `target/screen-preview/`; `mise
 run screen-preview:docs` copies these into the docs.
@@ -267,10 +267,10 @@ Preview only (no licence that allows them in the firmware):
 Fonts list and licence quotes: `tools/screen-preview/FONTS.md`.
 
 **Licence data in the font** (2026-11-03, gamepadii C18): each shipped
-`pad_screen::Font` has `licence` (an SPDX ID, or a `LicenseRef-` ID when
+`padii_screen::Font` has `licence` (an SPDX ID, or a `LicenseRef-` ID when
 none fits), `credit` (the header's "Font:" line without its period),
 `source` (the URL only) and `licence_file` (a file in
-`crates/pad-screen/fonts-licences/`). `tools/screen-fonts` writes them
+`crates/padii-screen/fonts-licences/`). `tools/screen-fonts` writes them
 with the header lines, and a host test checks that the two agree.
 
 **All the shipping themes are in the firmware** (M2 part E): the theme,
@@ -319,7 +319,7 @@ the model's positions to 128 × 64. The main screen's key circles are too
 small for text, and the keys are too close for labels at their exact
 places, so the labels move apart where they would touch: labels whose
 rows overlap form a band, and in a band they keep their left-to-right
-order and are pushed apart by a pixel (`pad-screen`'s `system.rs`). The
+order and are pushed apart by a pixel (`padii-screen`'s `system.rs`). The
 theme's small font is tried first, then Tiny8's 3 × 5 (most themes need
 it for the quick settings' thirteen labels and the profiles' twenty);
 the bar is the title bar of every layer and menu page (round 14, see
@@ -516,7 +516,7 @@ part G is gone):
   every effect name, every colour text and `100` (N15). While the page
   (or its list) shows, the lights show the chosen effect, colour and
   speed as under a rumble of 75 %.
-- *Maintenance* (owner, 2026-11-05; pad-screen's
+- *Maintenance* (owner, 2026-11-05; padii-screen's
   `draw_titled_menu_list`): the list's lines under the wrench and the
   title "Maintenance": Stats and Credits (the information sign; owner,
   2026-11-10), BOOTSEL (the chip) and Factory reset (the warning sign).
@@ -526,7 +526,7 @@ part G is gone):
   each cursor.
 - *BOOTSEL*: the title, "Hold Start 2 s" in the bar font where it fits,
   a 100 × 6 bar that fills while Start is held, and "Back to leave".
-- *Factory reset* (owner, 2026-11-05; pad-screen's
+- *Factory reset* (owner, 2026-11-05; padii-screen's
   `draw_warning_hold_page`): the title with the warning sign, three
   lines that say what the reset erases (`menu::RESET_LINES`: "Erases
   profiles, images, / the settings, presets, / game slot, XSM3 keys";
@@ -539,7 +539,7 @@ part G is gone):
   before, one About page on the main list, owner, 2026-11-03: "a new
   info page on the main menu will be useful. it's like the About on
   several apps, with version and other minimal information about the
-  firmware and the device"; pad-screen's `menu/about.rs`, pad-rp's
+  firmware and the device"; padii-screen's `menu/about.rs`, pad-rp's
   `about.rs`): the first two lines of the Maintenance submenu. Each is
   a read-only page of short rows that scrolls, in groups, each under a
   heading with a rule after it. Its title bar has the information sign
@@ -560,7 +560,7 @@ part G is gone):
       the linker's `__flash_binary_end`) against the flash below the
       variants area (1760 KB on the RP2040, 3808 KB on the RP2350).
     - `Variants`: the variants map's live records against what the map
-      holds (`pad_store::Usage`, 120 KB of the 128 KB area).
+      holds (`padii_store::Usage`, 120 KB of the 128 KB area).
     - `Capture`: `recording` while this boot's capture is not on the
       flash yet; else the saved log against the 32 KB area
       (`4.8/32 KB`); else `armed` (the next plug-in records); else
@@ -578,7 +578,7 @@ part G is gone):
       the boot (its high-water mark) against the stack. See "The stack
       high-water mark" below.
   - *Now*: the mode, `Host` `USB` or `no USB` (as the main screen), the
-    channel's version (`2.0`, pad-proto's `MAJOR.MINOR`), the uptime
+    channel's version (`2.0`, padii-proto's `MAJOR.MINOR`), the uptime
     (`h:mm:ss`, to `9999:59:59`), the wake rows (§5). The page is drawn
     each frame, so the uptime moves.
 
@@ -639,7 +639,7 @@ The other pages keep their rows (Theme 3, LEDs 3, Rumble 3, Turbo 2, Zen 2, the
 lists of 3 or 4 with a note) and centre them in the extra rows the
 small bar leaves; nothing is stretched. In the 3 × 5 font a list page
 could show six lines, but every list scrolls by the same five (pad-rp's
-`menu::VISIBLE` equals pad-screen's; a host test checks it).
+`menu::VISIBLE` equals padii-screen's; a host test checks it).
 
 *Auto-repeat* (round 14, owner: like a keyboard): in the menu a held
 Up/Down (the list, Profiles, Input mode, SOCD, D-pad, Default mode) or
@@ -723,7 +723,7 @@ screen keeps it after Back (`pad-rp/src/menu/pick.rs`).
   list). The cursor and the window move by that many and stop at the ends (ES-DE's `IList::scroll`
   stops there too when it moves more than one line). No repeat.
 
-Tests of the Stats and Credits pages: pad-screen's
+Tests of the Stats and Credits pages: padii-screen's
 `menu/about_tests.rs` (every theme, both bars: every row of each page
 fits, no ink at the right edge in every window, each page's groups,
 the Stats page's font and row count the same for every mode, USB
@@ -748,14 +748,14 @@ Tests: `pad-rp/host-tests/tests/menu_rumble.rs` (the Rumble page: the
 rows, keep and drop, one profile edit, the effect and colour lists, an
 exact colour and an unknown code kept, the preview, the
 speed steps and repeat, a mode with no rumble; the dim warning),
-pad-screen's `menu/rumble_tests.rs` (the Rumble page, the two lists,
+padii-screen's `menu/rumble_tests.rs` (the Rumble page, the two lists,
 the warning on the LEDs page and in the banner, every theme),
 `pad-rp/host-tests/tests/menu_lists.rs` (the keys, the preview,
 the ends, the groups on both list kinds, the repeat in a list),
 `pad-rp/host-tests/tests/menu_pick.rs` (a pick keeps, for each list:
 one edit, the unsaved part, a later back key, B in the list, a pick of
 the value now, only the picked row) and
-pad-screen's `the_value_lists_fit_in_every_theme` (every list, every
+padii-screen's `the_value_lists_fit_in_every_theme` (every list, every
 cursor, every theme, both bars: it fits, the font stays, the scroll
 mark shows) and `a_list_with_own_fonts_scrolls_in_every_theme` (the
 theme list around every theme, every checked theme, every cursor: four
@@ -834,7 +834,7 @@ have their icons (8 × 8 in the menu's list, `BarIcon` in a bar).
 **Turbo marks and the zen screen** (round 12, configuration §7.4 "As
 built (round 12)"). A key with turbo on (Fn + the key) has the inner
 ring of the key states above, pressed or not, in every theme and
-sidebar (`View::turbo`, from the running turbo keys; a pad-screen test
+sidebar (`View::turbo`, from the running turbo keys; a padii-screen test
 checks that each key's ring shows and stays inside its shape). A held
 turbo key is one history entry, not a run of presses. Fn + a key shows
 the banner "Turbo / B1: on".
@@ -847,14 +847,14 @@ it is drawn, centred on the capitals, 5 × 5 where they are at least 7
 rows tall, else 3 × 3, a pixel each side. The pulses are faster than
 the screen's frames (30 a second), so core 0 counts them: per button
 and direction, a wrapping count of the times the output went on again
-while the input stayed held (`pad_screen::Presses`, in the snapshot);
+while the input stayed held (`padii_screen::Presses`, in the snapshot);
 the history adds what each held entry's inputs gained since the last
 frame (`History::update_counted`). The band keeps room for the digits.
 Tests: the counting (core 0's side and the history's), and in every
 theme and held mark `B`, `A×12`, `↓+RB×50` fit in the band with the ×
 drawn.
 
-The zen screen (a Fn tap; `pad_screen::draw_zen`): only the profile
+The zen screen (a Fn tap; `padii_screen::draw_zen`): only the profile
 name, in the bar font (the small font when too wide; `P3` with no
 name), and under it the mode's icon and name (the hourglass while the
 mode is pending), centred, nothing else lit; no pixel shift. A second
@@ -882,7 +882,7 @@ is read before core 1 starts, so the splash has the saved name; a
 rename shows at the next plug-in. The name's font comes from the
 longest name that the model can show (24 bytes on the S16, a set name;
 up to 35 bytes for a default name of a model with a long name), never
-from the name itself (`pad_screen::splash`): the theme's bar font,
+from the name itself (`padii_screen::splash`): the theme's bar font,
 else its small font, else Tiny8, the first in which half that length
 of the font's widest glyph fits 128 px. A name that does not fit one
 line breaks in two, at a space where both halves fit, else where the
@@ -905,7 +905,7 @@ main screen. M4: the full menu, splash, saver ([roadmap](../roadmap.md)).
 ### 6.8.6 How the frame buffer is drawn (2026-11-02)
 
 The frame buffer has the panel's layout: 8 pages of 128 bytes, each
-byte one column of 8 rows. pad-screen draws on a **canvas** (the trait
+byte one column of 8 rows. padii-screen draws on a **canvas** (the trait
 `Canvas`): an embedded-graphics draw target with two blits.
 
 - `blit` draws rows of up to 16 bits: the icons, the marks.
@@ -1005,7 +1005,7 @@ columns. After `0x40` the panel takes every byte to the STOP as data.
 ### 6.8.7 The crash page (2026-11-04)
 
 After a crash the pad resets, and the next boot finds the crash record
-(`pad_core::crash`). A host reads it with the crash record request, or
+(`padii_core::crash`). A host reads it with the crash record request, or
 `picotool` reads it in BOOTSEL. At a console there is no host, and a
 power loss clears the record. So at boot the screen shows the record
 for 8 s in place of the boot splash: the **crash page**.
@@ -1016,7 +1016,7 @@ for 8 s in place of the boot splash: the **crash page**.
   at the last character that fits a row, so all of its 108 bytes show.
   A byte that is not printable ASCII shows as `?`.
 - **The font** comes from the largest record, never from the record
-  (`pad_screen::crash`): the theme's small font, else Tiny8, the first
+  (`padii_screen::crash`): the theme's small font, else Tiny8, the first
   in which a hard fault's head and 108 of the font's widest characters
   fit. Unix, Modern A and Modern B keep their small font; the others
   use Tiny8 (capitals only: a lowercase letter shows as its capital).
@@ -1038,7 +1038,7 @@ for 8 s in place of the boot splash: the **crash page**.
 
 ### 6.8.8 The game screen (2026-11-06)
 
-**Built (step 4, 2026-11-06). Passed on the S16 2026-11-06 (step 5).** pad-screen
+**Built (step 4, 2026-11-06). Passed on the S16 2026-11-06 (step 5).** padii-screen
 has it (step 1), the image region (step 2) and the wire sections (step
 3) are built, and the firmware shows it (step 4, "The firmware" below).
 The hardware rounds are step 5 ([M7 plan](../m7-plan.md#the-game-screen)).
@@ -1046,8 +1046,8 @@ This is the design of gamepadii W1 and D16. The owner approved it on
 2026-11-06, in the joint session with gamepadii (W1.8, W1.9 and W1.12;
 [decisions](../decisions.md)). The points marked *W1.8*
 came from the joint session. `mise run screen-preview:game` draws the
-images below with pad-screen (`tools/screen-preview/src/bin/game.rs`).
-pad-screen's tests check each theme: no box touches another box, the
+images below with padii-screen (`tools/screen-preview/src/bin/game.rs`).
+padii-screen's tests check each theme: no box touches another box, the
 bar or the history band.
 
 ![The game screen of four games in Modern B, idle and pressed](screen-images/game-screen-games.png)
@@ -1209,8 +1209,8 @@ settings, 0x101E0000 on the RP2040). The section codes are in
 0x40–0x6F, on the wire only: they are not keys of the settings map.
 The game slot keeps its three sections in RAM (about 2.4 KB), and a
 mode restart loses them. The wire part is built (step 3, 2026-11-06):
-pad-config's `images` module has the schema, and
-[FIELDS.md](../../crates/pad-config/FIELDS.md) and
+padii-config's `images` module has the schema, and
+[FIELDS.md](../../crates/padii-config/FIELDS.md) and
 [the control channel §8.10](control-channel.md) have the codes.
 
 | Section | Contents | Size |
@@ -1238,13 +1238,13 @@ splash; the game slot's are `[0x41]`, `[0x51]` and `[0x61]`.
   and no unsaved mark. The slot must hold a profile. The `Save` of a
   cleared slot clears its images; a profile write keeps them.
 
-**The API** (built in pad-screen, step 1, 2026-11-06). pad-screen is
+**The API** (built in padii-screen, step 1, 2026-11-06). padii-screen is
 `no_std`, and it builds for `wasm32-unknown-unknown`: gamepadii's page
 calls the same checks as the pad, and draws its simulator with the
 same code as the pad.
 
 ```rust
-// pad_screen::game (the main names are at the crate root too)
+// padii_screen::game (the main names are at the crate root too)
 pub enum LabelFont { Tiny8, Spleen5x8, Cozette }   // .cell(), .font(), .max_width(n)
 pub struct Grid { pub cols: u8, pub rows: u8, pub cell_w: u8, pub cell_h: u8 }
 pub const fn label_area() -> (u8, u8);              // (128, 34)
@@ -1321,7 +1321,7 @@ font. `InputSet` is a set of the input numbers 0 to 255.
 - **The zen screen** of a profile with a zen logo is `draw_zen_logo`.
 - **The game slot's name** is `Game`: the game slot has no name
   (§8.10).
-- **The cost.** On the host (`bench_game_screen` in pad-screen) the
+- **The cost.** On the host (`bench_game_screen` in padii-screen) the
   game screen takes 3.2 µs with 28 labels and 2.0 µs with 9, the main
   screen 1.2 µs. The firmware draws it in three parts (the bar, the
   labels, the history) with core 1's other tasks between them, as the
@@ -1355,7 +1355,7 @@ the host port. Every build has the code. The default build has no host
 port: its view stays empty, so no mark, no banner and no relay screen
 show, and its menu has no Controller entry. The firmware's part is
 `pad-rp/src/host_view.rs` (pure, with host tests) and
-`pad-rp/src/screen/controller.rs`; the drawing is pad-screen's `host`
+`pad-rp/src/screen/controller.rs`; the drawing is padii-screen's `host`
 module and `menu::controller`.
 
 **The host mark.** It takes the sidebar's last row: the LED row when
@@ -1389,7 +1389,7 @@ the row shows the gamepad-with-a-link icon and the word.
 
 - "<product> linked" when a controller starts to stream. A long
   product string is cut to the banner's width in its narrowest font
-  (`pad_screen::banner_title`). With no product string: "Controller
+  (`padii_screen::banner_title`). With no product string: "Controller
   linked".
 - "Controller lost" when it stops.
 - "Relay on" and "Relay off" when the relay starts or stops. A relay
@@ -1437,7 +1437,7 @@ live view's area, the product line or the column. A second test checks the note 
 
 **The live view** (owner, 2026-11-09: "the button marks should follow
 the pad's real layout"). The relay screen and the Test page draw it
-(pad-screen's `host::live`). It draws the controller in its layout:
+(padii-screen's `host::live`). It draws the controller in its layout:
 
 - **Four places** of one size (odd, 11 to 25 px; at least 15 px on
   the relay screen and the Test page in every theme): two at the top,
@@ -1489,7 +1489,7 @@ length of the gyro vector of each IMU sample, not the sum of the axes.
 - The old bar was the sum of the axes / 128, full at about 2300 dps for
   a turn on one axis; a hard shake filled a fifth of it.
 
-The scale is the firmware's (`pad-rp/src/host_view.rs`); pad-screen
+The scale is the firmware's (`pad-rp/src/host_view.rs`); padii-screen
 draws the level (0 to 255) that it gets.
 
 ![The relay screen in each theme (2026-11-09): live in the Pro 3's shape; the other bar with the Pro Controller's shape and a long product; before the first report](screen-images/overview-relay.png)
@@ -1520,6 +1520,6 @@ list's groups skip the entry.
   Left/Right change the value in the line (confirm goes forward), with
   one profile edit; the unsaved mark shows it. Where a long Device state
   would hide every value of the list (`list_layout`), the Device line
-  shows no value, so the merge's values show (pad-screen's test).
+  shows no value, so the merge's values show (padii-screen's test).
 
 ![The Controller entry in each theme: the list, the submenu, Mode, Device, Test, and the Relay on banner](screen-images/overview-controller.png)

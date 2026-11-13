@@ -28,7 +28,7 @@ after the host tests, before a hardware round.
 
 vpad runs the firmware's own code, not a copy:
 
-- the identities of `pad-identity`, with the same descriptors;
+- the identities of `padii-identity`, with the same descriptors;
 - the control channel (`pad-rp/src/channel/`, through
   `pad-rp-host-tests`), on a RAM store that is empty at each start;
 - the input pass on the pad's keys (`key-b1`, `key-fn`): the debounce,
@@ -116,7 +116,7 @@ virtual pad is on the dummy bus at a time. One test:
 cargo test -p vpad --test xpad -- --nocapture
 ```
 
-The `config_backup` test needs no kernel module. It runs pad-client's
+The `config_backup` test needs no kernel module. It runs padii-client's
 config backup and restore against the channel code in the process. The
 host tests run it (`cargo test --workspace`).
 

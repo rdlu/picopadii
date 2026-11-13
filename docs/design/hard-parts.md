@@ -121,7 +121,7 @@ same input mode and the same host.
    GP2040-CE, so this part compares the two firmwares directly.
 4. **Pipeline cost.** The time of one pipeline pass on the chip (the
    RP2040 timer, or the cycle counter on the RP2350), and host
-   benchmarks of the `pad-core` stages.
+   benchmarks of the `padii-core` stages.
 5. **The virtual pad** ([how we work](../process.md)) adds the Linux
    driver path, with no board.
 
