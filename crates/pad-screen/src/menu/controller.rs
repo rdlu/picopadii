@@ -2,7 +2,9 @@
 //! Device page ([`draw_info_page`]: read-only rows, `label  value`) and
 //! the Test page ([`draw_test_page`]: the live view of the added
 //! controller). The Controller submenu is a [`super::draw_titled_menu_list`]
-//! and its Mode page a [`super::draw_list_page`].
+//! and its Mode page a [`super::draw_list_page`]. The submenu also holds
+//! the merge's five settings of the profile (2026-11-13), each one changed
+//! in its line.
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
@@ -21,6 +23,19 @@ use crate::{HEIGHT, WIDTH};
 pub const MODE: &str = "Mode";
 pub const DEVICE: &str = "Device";
 pub const TEST: &str = "Test";
+/// The merge's lines (2026-11-13): the profile's settings.
+pub const BUTTONS: &str = "Buttons";
+pub const STICKS: &str = "Sticks";
+pub const DEAD_ZONE: &str = "Dead zone";
+pub const GYRO: &str = "Gyro";
+pub const RUMBLE: &str = "Rumble";
+/// The Sticks line's values, in the order of the profile's `added_sticks`.
+pub const STICKS_VALUES: [&str; 3] = ["Off", "On", "Swap"];
+/// The values of the On/Off lines.
+pub const ON: &str = "On";
+pub const OFF: &str = "Off";
+/// The widest value of the Dead zone line.
+pub const DEAD_ZONE_SAMPLE: &str = "50%";
 /// The Mode page's values, in the order of the global `added`.
 pub const MODE_VALUES: [&str; 3] = ["Off", "Merge", "Relay"];
 

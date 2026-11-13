@@ -435,31 +435,40 @@ fn cut_on_a_boundary() {
 #[test]
 fn the_controller_lists_fit_in_every_theme() {
     use crate::icons::{DPAD, INFO, PAD_LINK};
-    use crate::menu::controller::{MODE, MODE_VALUES};
+    use crate::menu::controller::{
+        BUTTONS, DEAD_ZONE, DEAD_ZONE_SAMPLE, GYRO, MODE, MODE_VALUES, OFF, RUMBLE, STICKS, STICKS_VALUES,
+    };
     use crate::menu::{Item, Row, draw_list_page, draw_titled_menu_list};
     let items = |state| {
         [
             Item { icon: &PAD_LINK, label: MODE, value: "Relay" },
             Item { icon: &INFO, label: DEVICE, value: state },
             Item { icon: &DPAD, label: TEST, value: "" },
+            Item { icon: &DPAD, label: BUTTONS, value: OFF },
+            Item { icon: &DPAD, label: STICKS, value: STICKS_VALUES[2] },
+            Item { icon: &DPAD, label: DEAD_ZONE, value: DEAD_ZONE_SAMPLE },
+            Item { icon: &DPAD, label: GYRO, value: OFF },
+            Item { icon: &DPAD, label: RUMBLE, value: OFF },
         ]
     };
     let note = [Part::Text("Relay on or off restarts")];
     for theme in theme_variants() {
         let who = (theme.id, theme.inverted_bar, theme.sidebar);
-        for at in 0..3 {
+        // The merge's lines scroll: the top keeps the cursor in view.
+        for at in 0..8usize {
             for state in ["Not a controller", WAIT_FOR_LINK, PRESS_A_BUTTON] {
                 let mut fb = FrameBuffer::new();
                 let title = Title::new(Some(&PAD_LINK_BAR), "Controller", true);
                 let items = items(state);
-                assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, at, 0).unwrap(), "{who:?} {state}");
+                let top = at.saturating_sub(crate::menu::VISIBLE - 1);
+                assert!(draw_titled_menu_list(&mut fb, &theme, title, &items, at, top).unwrap(), "{who:?} {state}");
             }
-            let rows = MODE_VALUES.map(|v| Row {
-                text: v,
-                font: None,
-                tag: if v == "Merge" { "later" } else { "" },
-                checked: v == "Off",
-            });
+            // The merge's values show when the Device line has no value:
+            // the firmware drops a long state where it hides them.
+            assert!(crate::menu::list_layout(&theme, &items("")).values, "{who:?}");
+        }
+        for at in 0..3 {
+            let rows = MODE_VALUES.map(|v| Row { text: v, font: None, tag: "", checked: v == "Off" });
             let mut fb = FrameBuffer::new();
             let title = Title::new(Some(&PAD_LINK_BAR), MODE, true);
             assert!(draw_list_page(&mut fb, &theme, title, &rows, at, 0, &note).unwrap(), "{who:?}");
