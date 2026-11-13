@@ -22,6 +22,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-13
 
+- **The merge: the six decisions** (owner, 2026-11-13: the
+  recommendations). Buttons by position, an OR with the S16's keys, the
+  SOCD after the OR; the controller's sticks win out of a 10 % dead
+  zone; five profile settings (`added_buttons`, `added_sticks` on, off,
+  swap, `added_dead_zone` 10 %, `added_gyro`, `added_rumble`, all on);
+  zeros for the motion in the PS3 mode for now; the merge is allowed in
+  tournament mode with no macros; Fn opens the menu. The builder starts
+  now, in parallel with the soak.
+  ([M6 plan](m6-plan.md#step-3-the-merge-updated-decided-2026-11-13))
 - **A latency check starts each maintenance round and each milestone**
   (owner, 2026-11-13). The inject build and `hwtest --measure` for
   60 s, against the baseline of `b08d700`. Why: core 0's loop got 10

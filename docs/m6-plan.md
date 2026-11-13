@@ -342,7 +342,7 @@ HID gamepads): each needs its own decoder. A second added controller
 6. The drop's 100 ms timeout.
 
 
-### Step 3: the merge, updated (proposal, 2026-11-13, for the owner's review)
+### Step 3: the merge, updated (decided 2026-11-13)
 
 What the relay and the gates rounds (2026-11-08 to 2026-11-12) changed
 in step 2's design. Its open decisions are at the end.
@@ -395,7 +395,23 @@ in step 2's design. Its open decisions are at the end.
 - A Pro that stays powered over a restart of the S16 may not answer a
   new handshake; a replug clears it (finding 6, 2026-11-12).
 
-**The owner's decisions (open):**
+**The owner's decisions (taken 2026-11-13: the recommendations):**
+
+1. Buttons: by position (B to South, A to East, Y to West, X to North,
+   …); a press on either counts (OR); the SOCD runs after the OR on the
+   one D-pad.
+2. Sticks: the controller wins out of a 10 % dead zone; else the S16's
+   own sticks or D-pad-as-stick.
+3. All five profile settings: `added_buttons` on, `added_sticks` on
+   (off, swap), `added_dead_zone` 10 %, `added_gyro` on, `added_rumble`
+   on.
+4. Motion in the PS3 mode: zeros for now; the DualShock 3's axes after
+   a PS3 test.
+5. Tournament mode (M9): the merge is allowed, with no macros; M9 may
+   decide more.
+6. Fn opens the menu during the merge, as in the relay.
+
+The questions as they were:
 
 1. The button map by position (step 2, item 2), and an OR with the
    S16's keys.
