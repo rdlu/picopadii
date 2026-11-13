@@ -14,6 +14,8 @@ Read before a change:
   WebUSB page, open), `docs/m7-plan.md` (M7, the game screen) and
   `docs/maintenance-rounds.md` (the rounds between milestones). The M1 to M5 pages are history.
 - `docs/process.md`: roles, tests, hardware rules.
+- `docs/releases.md`: the releases. One year.week version for the
+  firmware and every crate, set only at a release (the `release` skill).
 
 ## Layout
 

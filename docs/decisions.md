@@ -22,6 +22,19 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-13
 
+- **One version for the whole repository, set at each release** (owner,
+  2026-11-13: "not only picopadii but the shared crates as well"). The
+  firmware and every crate (the shared crates too) carry the same
+  year.week version (the 2026-10-27 rule), set at a release, not at
+  each change. A release is a local tag `vYYYY.W` on `main`, with
+  notes in [releases](releases.md); gamepadii pins the tag. The
+  channel's `MINOR` goes up by one at a release that has wire changes
+  (not for each field), and the golden fixtures of that minor stay. The
+  first release is `2026.46` with channel `2.1`, after the soak S3:
+  the version was `2026.44.0` and the minor `0` since October, through
+  the host port, the merge, the variants and the macros. The steps are
+  the `release` skill (`.claude/skills/release/SKILL.md`).
+
 - **The memory rows on the Stats page** (owner, 2026-11-13: the other
   storage areas and the memory use, with the real stack use of both
   cores). A new group, Memory, between Device and Now: `Firmware`,
