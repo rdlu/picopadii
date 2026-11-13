@@ -5,7 +5,7 @@
 [vars]
 backups = "{{env.HOME}}/.local/share/picopadii/backups"
 reports = "{{env.HOME}}/.local/share/picopadii/hwtest"
-fixture = "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin"
+fixture = "crates/padii-identity/tests/fixtures/xinput-s16-gp2040.bin"
 
 # --- code ---------------------------------------------------------------
 
@@ -26,13 +26,13 @@ run = [
   "cargo test -q -p pad-rp-host-tests --no-default-features --test secret",
   # The menu of the default build: no Controller entry (2026-11-08).
   "cargo test -q -p pad-rp-host-tests --no-default-features --test menu_no_port",
-  # pad-config, pad-proto and pad-lights are not all in the firmware yet:
+  # padii-config, padii-proto and padii-lights are not all in the firmware yet:
   # build them for the RP2040 here, so they stay no_std and no alloc.
-  "cargo build -q -p pad-config -p pad-proto -p pad-lights --target thumbv6m-none-eabi",
-  # gamepadii's web page runs pad-client in a browser (M8): no clock, no sleep.
-  "cargo clippy -q -p pad-client --target wasm32-unknown-unknown -- -D warnings",
-  # gamepadii can draw the game screen's preview with pad-screen in the browser.
-  "cargo clippy -q -p pad-screen --target wasm32-unknown-unknown -- -D warnings",
+  "cargo build -q -p padii-config -p padii-proto -p padii-lights --target thumbv6m-none-eabi",
+  # gamepadii's web page runs padii-client in a browser (M8): no clock, no sleep.
+  "cargo clippy -q -p padii-client --target wasm32-unknown-unknown -- -D warnings",
+  # gamepadii can draw the game screen's preview with padii-screen in the browser.
+  "cargo clippy -q -p padii-screen --target wasm32-unknown-unknown -- -D warnings",
   "cd tools/hwtest && python3 -I -m unittest -q",
   # gamepadii (public) uses these five crates as a git dependency fixed
   # to a commit: no firmware name or local paths in them, and no other
@@ -40,7 +40,7 @@ run = [
   "bash tools/check-shared-crates.sh",
   # docs/credits.md and the Credits page's libraries match the build.
   "python3 -I tools/credits.py --check",
-  # crash.py reads the USB identities from pad-proto: the parse holds.
+  # crash.py reads the USB identities from padii-proto: the parse holds.
   "python3 -I tools/crash.py --ids",
   # The udev rule lists each of those identities and the boot ROMs.
   "python3 -I tools/udev/check-rule.py",
@@ -61,7 +61,7 @@ description = "Render the OLED main-screen mockups to target/screen-preview/ (th
 run = "cargo run -p screen-preview"
 
 [tasks.screen-fonts]
-description = "Regenerate pad-screen's font tables and licence copies from the BDF files (needs screen-preview:fonts)"
+description = "Regenerate padii-screen's font tables and licence copies from the BDF files (needs screen-preview:fonts)"
 run = "cargo run -p screen-fonts"
 
 [tasks."screen-preview:docs"]

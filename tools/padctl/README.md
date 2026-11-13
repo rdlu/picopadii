@@ -1,7 +1,7 @@
 # padctl: the pad from the PC
 
 A small CLI for the control channel on EP0 (design §8.10, §8.11),
-through Linux usbfs, with no library. All the encoding is `pad-proto`'s.
+through Linux usbfs, with no library. All the encoding is `padii-proto`'s.
 
 ```sh
 mise run pad:hello     # padctl hello: model, firmware build, mode, unsaved sections, next mode
@@ -72,7 +72,7 @@ and prints each field with its value. A field is **set** when it
 differs from the model's factory default, which is what a save keeps in
 the flash (the sparse record, round 9); otherwise it says `default`.
 The pad sends the full record, so "set" is computed on the PC with
-pad-config, not read from the pad.
+padii-config, not read from the pad.
 
 `set global FIELD=VALUE ...` changes these fields:
 
@@ -108,11 +108,11 @@ pad lays it over the factory defaults, so the firmware's default runs and
 a save no longer stores the field. The other global fields (`quick`,
 `boot_keys`) are shown and written back as read.
 
-The steps (`src/global.rs`, and pad-client's `Client`):
+The steps (`src/global.rs`, and padii-client's `Client`):
 
 1. The edits parse before padctl looks for the pad: a typo sends nothing.
 2. `GetSection(Global)` and its `config_gen`.
-3. The edits on that record, then pad-config's `GlobalRecord::resolve`
+3. The edits on that record, then padii-config's `GlobalRecord::resolve`
    against the model from `Hello`: an out-of-range value is refused
    here, with nothing sent.
 4. One transaction: `Begin { expect_config_gen }` (`301` when the pad's
@@ -146,9 +146,9 @@ ours. In the PC identities padctl first looks in sysfs for a passive
 signature: in HID and keyboard the vendor interface (class `ff`,
 subclass `70`, the string "pad-proto control channel"); in XInput, which
 has no vendor interface (Windows refused it), the serial number
-(`serial`) starting with `PADP` (pad-proto's `SERIAL_MARK`; a real 360
+(`serial`) starting with `PADP` (padii-proto's `SERIAL_MARK`; a real 360
 pad has its own serial). A device without it gets no request at all.
-The rule is pad-client's `verdict`; padctl reads its inputs in sysfs.
+The rule is padii-client's `verdict`; padctl reads its inputs in sysfs.
 Then `Hello`
 must answer with the magic `PADP` and major 2; a device that stalls the
 request or answers otherwise is reported and left alone.
@@ -160,13 +160,13 @@ keeps interface 0, and no driver is detached.
 
 **Access.** The usbfs node (`/dev/bus/usb/BBB/DDD`) must be writable.
 `tools/udev/70-picopadii.rules` gives `uaccess` to every identity of
-`pad_proto::usb::IDENTITIES` and to the boot ROMs (`2e8a:0003`,
+`padii_proto::usb::IDENTITIES` and to the boot ROMs (`2e8a:0003`,
 `2e8a:000f`); `mise run host:udev` installs it, and
 `tools/udev/check-rule.py` (a gate) checks the list. gamepadii's
 `70-gamepadii.rules` covers the same IDs: one of the two is enough.
 Without a rule, padctl prints the `pkexec setfacl` line for the node.
 
-**The restart flow** (pad-client's `Client::restart`): `Hello` for a session token, a
+**The restart flow** (padii-client's `Client::restart`): `Hello` for a session token, a
 Submit of `Restart { into }` with that token and a random seq, then
 Collect until the reply. `Restart` needs no confirm token. The pad
 restarts once the reply is collected, so a failed Collect after the
@@ -205,7 +205,7 @@ an older pad. padctl counts the characters as the pad does and refuses a
 longer name before it sends anything.
 
 The values of `socd`, `dpad_mode`, `fn_tap` and `mode` are the stable
-keys of pad-config (`crates/pad-config/FIELDS.md`), the same text that
+keys of padii-config (`crates/padii-config/FIELDS.md`), the same text that
 `get profile` shows. A bad value is refused with the list of the good
 ones, and nothing goes to the pad.
 
@@ -337,7 +337,7 @@ channel gives: the global settings, each profile slot (its name and
 cycle flag, its content, its game screen, its macros), each custom
 LED preset, and each variant. It is **not** the
 flash backup of `mise run pad:backup` (picotool, the whole 2 MB flash,
-in BOOTSEL). pad-client does the work (`Client::backup`,
+in BOOTSEL). padii-client does the work (`Client::backup`,
 `Client::restore`; design §8.12); padctl keeps the file and the text.
 
 | Command | What it does |
@@ -376,7 +376,7 @@ padctl factory-reset --yes
 padctl restore ~/s16-config.cbor
 ```
 
-The file is CBOR; its spec is pad-client's `config-backup.cddl`.
+The file is CBOR; its spec is padii-client's `config-backup.cddl`.
 
 ## The XSM3 key material
 
@@ -416,12 +416,12 @@ line or the part, never a value.
   keys. The console's check then fails, and `xsm3 status` shows a `mac`
   refusal. Compare with `xsm3 status FILE`.
 
-The host tests: pad-client's `tests/key_file.rs` parses made-up key
-files (the parser is `pad_client::secret`: errors, no value in a
+The host tests: padii-client's `tests/key_file.rs` parses made-up key
+files (the parser is `padii_client::secret`: errors, no value in a
 message, the CRC-32); padctl's `tests/secret.rs` checks the status
-text. pad-client's
+text. padii-client's
 `secrets_use_the_golden_messages` sends the three requests against
-pad-proto's fixtures 22 to 24.
+padii-proto's fixtures 22 to 24.
 
 ## The host port
 
@@ -550,7 +550,7 @@ variant's macros replace the slot's macros. `favourites=9` names up to
 `padctl capture get [--out FILE]` reads the pad's capture log
 (`GetCapture`, request 29) in parts, checks its CRC and prints it:
 the header as `#` lines, then one line for each entry, `t_us dir ep
-len hex` (pad-proto's `capture::Entry`). An event is `t event - -
+len hex` (padii-proto's `capture::Entry`). An event is `t event - -
 name [args]`; an EP0 IN data stage has its length and `-`. With
 `--out FILE`, the text goes to FILE and the raw log to FILE.bin; both
 must be new files. `padctl capture clear` erases the log
@@ -591,7 +591,7 @@ saved before keeps its old effect and speed (`preset get` shows them as
 **A key** is the board's input name, case ignored: on the S16 `left`,
 `down`, `right`, `up`, `b1`–`b4`, `r1`, `r2`, `l1`, `l2`, `s1` (Select),
 `s2` (Start), `l3`, `l3b`, `r3`, `up2`, `a1` (Home), `a2` (Capture) and
-`turbo` (`preset get` lists the keys of the model). pad-config's errors
+`turbo` (`preset get` lists the keys of the model). padii-config's errors
 name keys the same way.
 
 The key names are checked against the model from `Hello`, so a typo in
@@ -611,13 +611,13 @@ padctl preset get 0
 padctl preset clear 0
 ```
 
-The config backup and restore are tested in pad-client (the file, the
+The config backup and restore are tested in padii-client (the file, the
 plan) and in vpad (`tests/config_backup.rs`: the firmware's channel
 code, a backup, a factory reset, a restore, the same hash; the images
 and the macros).
 
 The host tests (`cargo test -p padctl`, part of `mise run check`) run
-the client on a scripted EP0 against pad-proto's golden fixtures, and
+the client on a scripted EP0 against padii-proto's golden fixtures, and
 the sysfs search on a tree in a temporary directory. `tests/global.rs`
 runs the config commands on a scripted pad that keeps a Global record
 in RAM and flash as the firmware does: `fn_hold_ms` back to the
@@ -625,10 +625,10 @@ default, several fields, `--no-save`, values refused before sending,
 a refused `Apply`, Busy and Pending, `302` with and without `--force`,
 `301`, chunked reads and writes, `Revert`. `tests/leds.rs` parses the
 LED values, and runs `set profile` and `preset` on a scripted pad with
-profile and preset sections: the bytes sent are pad-config's golden
+profile and preset sections: the bytes sent are padii-config's golden
 records (`profile-rumble-split-s16`; an older firmware's
 `profile-rumble-blink-s16` is read and mapped),
 `profile-colours-custom-s16`, `profile-leds-split-s16`,
-`led-preset-s16`) and pad-proto's (`19-clear-led-preset`). A profile
+`led-preset-s16`) and padii-proto's (`19-clear-led-preset`). A profile
 from before round 18 is `profile-leds-s16`. The list and the "in use"
-refusal are pad-proto's fixtures.
+refusal are padii-proto's fixtures.

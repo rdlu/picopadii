@@ -1,6 +1,6 @@
 # vpad: the virtual pad
 
-`vpad` presents a `pad-identity` identity to this PC as a real USB
+`vpad` presents a `padii-identity` identity to this PC as a real USB
 device. It uses two Linux modules: `dummy_hcd` (a USB host and device
 controller in software, connected to each other) and `raw_gadget` (a
 USB device written in user space, through `/dev/raw-gadget`). The real
@@ -15,9 +15,9 @@ gamepad, 1209:0001), `keyboard` (1209:0002, the default keymap), `hori`
 Switch Pro Controller, 057e:2009) through hid-nintendo, which does the
 USB handshake of a real Pro Controller first. `switch-pro` has its
 state machine on both endpoints, as the firmware has
-(`pad_identity::switch_pro`). `ps3` (a DualShock 3, 054c:0268) goes
+(`padii_identity::switch_pro`). `ps3` (a DualShock 3, 054c:0268) goes
 through hid-sony, which reads the feature reports 0xF2 and 0xF5 before
-it takes the pad; EP0 answers them from `pad_identity::ps3::Features`. `xinput-plus` (XInput++, 1209:0005) is
+it takes the pad; EP0 answers them from `padii_identity::ps3::Features`. `xinput-plus` (XInput++, 1209:0005) is
 the gamepad interface of `xinput` and the vendor interface; xpad binds
 its interface 0 (xpad matches vendor 1209 with class ff/5d/01).
 
@@ -29,12 +29,12 @@ requests in every identity but `learn`, the BOS, and (`hid`, `keyboard`,
 `xinput-plus`) the MS OS 2.0 set. `xinput` has the four interfaces of a wired 360 pad
 only (Windows refused a fifth: Code 10, 2026-10-27): its channel is EP0
 only, and its serial number is the passive mark `PADP`
-(`pad_proto::usb::SERIAL_MARK`). The `channel_xinput` test checks that
+(`padii_proto::usb::SERIAL_MARK`). The `channel_xinput` test checks that
 (four interfaces, xpad on interface 0, the serial, `Hello`, `Status` and
 `ListProfiles` on EP0); `channel_hid` checks the vendor interface;
 `channel_xinput_plus` checks XInput++: xpad on interface 0 only, no
 driver on interface 1, the channel, then a press through xpad.
-`config_backup` needs no kernel module: it runs pad-client's config
+`config_backup` needs no kernel module: it runs padii-client's config
 backup and restore against the same channel code in the process
 (`Channel` behind an `Ep0`): a backup, a factory reset, a restore, the
 same config hash; another model, unsaved changes, two batches, and a
@@ -222,7 +222,7 @@ for the presses and passes.
 
 The learn test checks all 48 pins through evdev, then reads the
 masks through hidraw with the learn wizard's own reader
-(`pad_learn::hidraw`). hidraw nodes are root-only unless a rule opens
+(`padii_learn::hidraw`). hidraw nodes are root-only unless a rule opens
 them: without access it says `SKIP the hidraw part` with the `setfacl`
 line, and passes. For good, a udev rule
 (`KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", TAG+="uaccess"`).
@@ -246,7 +246,7 @@ example Steam) can also hide the events.
   `vpad` then logs it and patches the configuration descriptor, but not
   the addresses inside the XInput class descriptor.
 - xpad's vendor request (`0xC1 0x01 0x0100`) gets the XInput input
-  capabilities, as from the firmware (`pad_identity::xinput::capabilities`).
+  capabilities, as from the firmware (`padii_identity::xinput::capabilities`).
   A first-party wired pad stalls it.
 - `vpad` sends a report each time the host polls, not only on change.
 - The channel: a refused `Submit` on EP0 is logged, not stalled

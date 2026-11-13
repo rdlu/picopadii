@@ -2,7 +2,7 @@
 # crash.py) and to the learn identity's hidraw node (tools/learn).
 # Install with `mise run host:udev`.
 #
-# One line for each identity of pad_proto::usb::IDENTITIES, and the boot
+# One line for each identity of padii_proto::usb::IDENTITIES, and the boot
 # ROMs. tools/udev/check-rule.py checks this list (a gate runs it).
 # gamepadii's 70-gamepadii.rules covers the same IDs: one of the two is
 # enough.

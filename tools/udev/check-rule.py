@@ -3,7 +3,7 @@
 
     check-rule.py [RULE]
 
-The identities come from pad_proto::usb::IDENTITIES, with the parse of
+The identities come from padii_proto::usb::IDENTITIES, with the parse of
 tools/crash.py (`running_ids`). The rule must give `uaccess` to the USB
 device node of each identity and of the two boot ROMs (BOOTSEL), and to
 no other ID. The check fails on a missing ID and on an extra one.

@@ -18,7 +18,7 @@ bits are 1 up, 2 down, 4 left, 8 right.
   - macro-2, queue: South 300 ms, wait 300; Down 300. Once; a press
     while it plays queues one more play. 0.9 s.
   - macro-3, fireball: Down, Down + Right, Right + West, 17 ms each
-    (pad-proto's fixture `macros-fireball.cbor`). 51 ms.
+    (padii-proto's fixture `macros-fireball.cbor`). 51 ms.
   - macro-4, Right 1000 ms: the SOCD step.
   - macro-5, long: South 300 ms, wait 300, eight times. 4.8 s.
 - `other.cbor`: macro-0 only, North 300 ms: the edit that stops a

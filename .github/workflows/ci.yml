@@ -19,7 +19,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - name: The library crates build for the RP2040
-        run: cargo build -p pad-core -p pad-identity --target thumbv6m-none-eabi
+        run: cargo build -p padii-core -p padii-identity --target thumbv6m-none-eabi
 
   firmware:
     name: Firmware (${{ matrix.chip }})

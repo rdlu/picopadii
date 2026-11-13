@@ -5,7 +5,7 @@ writes a Markdown report for the manager. See [how we work](../../docs/process.m
 
 ```sh
 tools/hwtest/hwtest.py --label picopadii-m0 \
-    --fixture crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin
+    --fixture crates/padii-identity/tests/fixtures/xinput-s16-gp2040.bin
 ```
 
 Steps:

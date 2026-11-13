@@ -7,7 +7,7 @@ from pathlib import Path
 import hwlib
 
 FIXTURE = (Path(__file__).resolve().parents[2]
-           / "crates/pad-identity/tests/fixtures/xinput-s16-gp2040.bin")
+           / "crates/padii-identity/tests/fixtures/xinput-s16-gp2040.bin")
 
 
 def mon_hdr(etype="C", xfer=hwlib.XFER_INT, epnum=0x81, devnum=13, busnum=3,

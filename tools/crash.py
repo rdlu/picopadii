@@ -2,7 +2,7 @@
 """Read and print the crash record of the pad (docs/spike-m0.md, "Crash record").
 
 The pad running, in any USB identity of this firmware (`IDENTITIES` in
-crates/pad-proto/src/usb.rs, read at each run, so a new identity cannot be
+crates/padii-proto/src/usb.rs, read at each run, so a new identity cannot be
 missed): the crash record request, which also clears the record. The pad in
 BOOTSEL (2e8a:0003): `picotool save -r` of the record's RAM, which leaves it
 in place.
@@ -26,15 +26,15 @@ from pathlib import Path
 
 SYS_USB = Path("/sys/bus/usb/devices")
 
-# pad-rp/memory-rp2040.x and pad_core::crash
+# pad-rp/memory-rp2040.x and padii_core::crash
 RECORD_ADDR = 0x20040000
 RECORD_LEN = 128
 MAGIC = b"PCRA"
 VERSION = 1
 KINDS = {1: "panic", 2: "HardFault"}
 
-# The USB identities of the firmware: pad_proto::usb::IDENTITIES.
-USB_RS = Path(__file__).resolve().parent.parent / "crates/pad-proto/src/usb.rs"
+# The USB identities of the firmware: padii_proto::usb::IDENTITIES.
+USB_RS = Path(__file__).resolve().parent.parent / "crates/padii-proto/src/usb.rs"
 
 
 def running_ids(source=None):

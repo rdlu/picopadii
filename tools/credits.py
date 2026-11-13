@@ -7,7 +7,7 @@
 The parts (between the `<!-- credits:NAME -->` and `<!-- /credits:NAME -->`
 marks):
 
-- `fonts`: each font of pad-screen (crates/pad-screen/src/fonts/*.rs): its
+- `fonts`: each font of padii-screen (crates/padii-screen/src/fonts/*.rs): its
   credit, licence, source and licence file.
 - `main`: the main libraries of the About page (pad-rp/src/about.rs, `CODE`).
 - `crates`: every crate that the firmware links, for the RP2040 and the
@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "credits.md"
-FONTS = ROOT / "crates" / "pad-screen" / "src" / "fonts"
+FONTS = ROOT / "crates" / "padii-screen" / "src" / "fonts"
 ABOUT = ROOT / "pad-rp" / "src" / "about.rs"
 FIRMWARE = ROOT / "pad-rp" / "Cargo.toml"
 
@@ -60,7 +60,7 @@ def fonts() -> str:
         source, text = rust_str(t, "source"), rust_str(t, "licence_file")
         rows.append(
             f"| `{f.stem}` | {cell(credit)} | `{licence}` | <{source}> | "
-            f"`crates/pad-screen/fonts-licences/{text}` |"
+            f"`crates/padii-screen/fonts-licences/{text}` |"
         )
     return "\n".join(rows)
 

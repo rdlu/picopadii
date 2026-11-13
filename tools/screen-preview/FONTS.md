@@ -1,11 +1,11 @@
 # screen-preview fonts
 
 The preview draws the §6.8.1 main screen in each §6.8.2 theme through
-`crates/pad-screen`, the firmware's own drawing code. The fonts of the
+`crates/padii-screen`, the firmware's own drawing code. The fonts of the
 shipping themes are in the repository as generated Rust tables
-(`crates/pad-screen/src/fonts/`, each under its font's licence; see
+(`crates/padii-screen/src/fonts/`, each under its font's licence; see
 `THIRD-PARTY-NOTICES.md` at the root and
-`crates/pad-screen/fonts-licences/`), so `mise run screen-preview` needs
+`crates/padii-screen/fonts-licences/`), so `mise run screen-preview` needs
 no download for them. The preview-only fonts are **not** in the
 repository: `fetch-fonts.sh` downloads every font into `fonts/`
 (gitignored), checks the sha256 sums, and converts them to BDF; the
@@ -19,8 +19,8 @@ reading, not legal advice.
 icon sidebar) and `overview-preview-only.png` (the rest).
 
 Arrows: when a small font lacks any of the eight history arrows
-(`←↑→↓↖↗↘↙`), pad-screen draws all eight from built-in 5×5 bitmaps
-(`crates/pad-screen/src/font.rs`), so one line never mixes two arrow
+(`←↑→↓↖↗↘↙`), padii-screen draws all eight from built-in 5×5 bitmaps
+(`crates/padii-screen/src/font.rs`), so one line never mixes two arrow
 styles. Today that is the case for Pixel Operator 8, FindersKeepers, IBM
 BIOS and Spleen 5x8. Tiny5 is stored without its arrows, so `modern-a`
 uses the built-in ones too (owner feedback: Tiny5's look odd).
@@ -122,12 +122,12 @@ uses the built-in ones too (owner feedback: Tiny5's look odd).
 - Run them with `python3 -I`; the downloads are treated as data, each in
   its own directory, and archives are extracted only by member name.
 - `tools/screen-fonts` (`mise run screen-fonts`) turns the BDF files of
-  the shipping themes into `crates/pad-screen/src/fonts/<font>.rs`: only
+  the shipping themes into `crates/padii-screen/src/fonts/<font>.rs`: only
   printable ASCII (and, for misc-fixed 5x8 and BESCII, their arrows),
   glyph boxes trimmed to the ink, 1 bit per pixel; a glyph a font lacks
   is stored as its `?`. Each file's header names the source, the author,
   the licence and the changes. It also copies each licence text to
-  `crates/pad-screen/fonts-licences/`. A preview-only font must never be
+  `crates/padii-screen/fonts-licences/`. A preview-only font must never be
   added there.
 
 ## The held history entry

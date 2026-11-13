@@ -178,11 +178,11 @@ refLinksErrorLevel = "ERROR"
 # The protocol and field references stay in their crates (their tests read
 # them); docs/developers/reference/_content.gotmpl makes pages of them.
 [[module.mounts]]
-  source = "../crates/pad-proto"
+  source = "../crates/padii-proto"
   target = "assets/reference"
   files = ["PROTOCOL.md"]
 [[module.mounts]]
-  source = "../crates/pad-config"
+  source = "../crates/padii-config"
   target = "assets/reference"
   files = ["FIELDS.md"]
 # The firmware's version (the home page's badge).

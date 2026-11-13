@@ -1,7 +1,7 @@
 # pad-layout
 
 pad-layout draws the key layout of a pad as SVG, for the player guide.
-It reads the model files (`crates/pad-boards/boards/`) and the
+It reads the model files (`crates/padii-boards/boards/`) and the
 firmware's own tables (`pad-rp/src`, through `pad-rp-host-tests`). It
 does not talk to a pad.
 

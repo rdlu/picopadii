@@ -25,7 +25,7 @@ change can break:
 - the docs site and its links (`mise run docs:check`) when a file in
   `docs/` or `site/`, or a file that the site reads, changed;
 - the shared-crate check, `tools/crash.py --ids` (it reads the USB
-  identities from pad-proto) and `tools/udev/check-rule.py` (the udev
+  identities from padii-proto) and `tools/udev/check-rule.py` (the udev
   rule lists them), always (they are fast).
 
 vpad's test files (the virtual pad on the dummy UDC) wait for `mise run
@@ -42,13 +42,13 @@ ROOT = Path(__file__).resolve().parent.parent
 FIRMWARE = ROOT / "pad-rp"
 # Files outside docs/ and site/ that the docs site reads.
 DOCS_INPUTS = {
-    "crates/pad-proto/PROTOCOL.md",
-    "crates/pad-config/FIELDS.md",
+    "crates/padii-proto/PROTOCOL.md",
+    "crates/padii-config/FIELDS.md",
     "pad-rp/Cargo.toml",
     "tools/docs-check.py",
 }
 # Built for the RP2040 by the full `check` too: they stay no_std, no alloc.
-THUMB_CRATES = {"pad-config", "pad-proto", "pad-lights"}
+THUMB_CRATES = {"padii-config", "padii-proto", "padii-lights"}
 
 
 def git(*args: str) -> str:
@@ -149,14 +149,14 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
         if thumb:
             cmd = ["cargo", "build", "-q", *(f"-p{p}" for p in thumb), "--target", "thumbv6m-none-eabi"]
             steps.append(("no_std build", cmd, ROOT))
-        if "pad-client" in affected:
-            # gamepadii's web page runs pad-client in a browser (M8).
-            cmd = ["cargo", "clippy", "-q", "-ppad-client", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
+        if "padii-client" in affected:
+            # gamepadii's web page runs padii-client in a browser (M8).
+            cmd = ["cargo", "clippy", "-q", "-ppadii-client", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
             steps.append(("wasm32 build", cmd, ROOT))
-        if "pad-screen" in affected:
-            # gamepadii's web page draws the game screen's preview with pad-screen.
-            cmd = ["cargo", "clippy", "-q", "-ppad-screen", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
-            steps.append(("wasm32 build (pad-screen)", cmd, ROOT))
+        if "padii-screen" in affected:
+            # gamepadii's web page draws the game screen's preview with padii-screen.
+            cmd = ["cargo", "clippy", "-q", "-ppadii-screen", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]
+            steps.append(("wasm32 build (padii-screen)", cmd, ROOT))
     if firmware:
         steps.append(("firmware rustfmt", ["cargo", "fmt", "--check"], FIRMWARE))
         steps.append(("firmware clippy", ["cargo", "clippy", "--release", "--", "-D", "warnings"], FIRMWARE))
@@ -176,7 +176,7 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
     if hwtest:
         steps.append(("hwtest", ["python3", "-I", "-m", "unittest", "-q"], ROOT / "tools/hwtest"))
     steps.append(("shared crates", ["bash", "tools/check-shared-crates.sh"], ROOT))
-    # crash.py reads the USB identities from pad-proto: the parse holds.
+    # crash.py reads the USB identities from padii-proto: the parse holds.
     steps.append(("crash.py ids", ["python3", "-I", "tools/crash.py", "--ids"], ROOT))
     # The udev rule lists each of those identities and the boot ROMs.
     steps.append(("udev rule", ["python3", "-I", "tools/udev/check-rule.py"], ROOT))
