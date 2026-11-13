@@ -22,6 +22,22 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-13
 
+- **The memory rows on the Stats page** (owner, 2026-11-13: the other
+  storage areas and the memory use, with the real stack use of both
+  cores). A new group, Memory, between Device and Now: `Firmware`,
+  `Variants`, `Capture`, `Images`, `Storage` (from Device), `RAM`,
+  `Stack 0`, `Stack 1`, each `used/size KB`. The stacks show their
+  high-water mark: the boot paints the free part of each stack, and the
+  Stats page's draw on core 1 scans 4 KB of each stack a frame from the
+  bottom for the first changed word. Nothing runs on core 0 after the
+  boot. The memory rows never change a theme's font: in a font where a
+  row's widest value does not fit beside its label, the value is always
+  on the row under it (Mac: `Firmware`, `Variants`, `Stack 0`). The
+  control channel does not carry the numbers: that needs a new
+  `Status` field. pad-screen: new `Stats` fields (a change of its
+  public API). See
+  [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks).
+
 - **The merge is built** (builder, M6 part 3 step 3, from the six
   decisions below). Not tested on the S16: the merge round decides.
   The builder's choices: the controller's sticks go in after the

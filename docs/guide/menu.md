@@ -169,10 +169,25 @@ Maintenance list.
 ### Stats
 
 The Stats page (in **Maintenance**) shows the firmware version and
-build, the name of the pad, its model, its chip, its unique ID and the
-use of the settings storage. Then come the mode, the USB state, the
-time since the pad started and the wake counts. Use <kbd>UP</kbd> and
-<kbd>DOWN</kbd> to scroll. The page changes nothing.
+build, the name of the pad, its model, its chip and its unique ID.
+Then come the memory rows and the state now: the mode, the USB state,
+the time since the pad started and the wake counts. Use <kbd>UP</kbd>
+and <kbd>DOWN</kbd> to scroll. The page changes nothing.
+
+The **Memory** group shows how much of each area is in use, as
+`used/size KB`:
+
+- **Firmware**: the firmware in the flash.
+- **Variants**, **Images** and **Storage**: the variants, the game
+  screen images and the settings.
+- **Capture**: the saved capture log, or `empty`, `armed` (the next
+  plug-in records) or `recording`.
+- **RAM**: the RAM that the firmware keeps for itself.
+- **Stack 0** and **Stack 1**: the most of each core's stack that the
+  pad used since it started. The value shows `?` for a moment when the
+  page opens.
+
+![The Stats page, the memory rows](images/oled/menu-stats-memory.png)
 
 ![The Stats page, the state now](images/oled/menu-stats-now.png)
 

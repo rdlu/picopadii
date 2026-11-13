@@ -2556,3 +2556,50 @@ saved settings back at the end (M12).
 - **The latency check is worse than the baseline by more than one pass
   (1 ms):** the merge's code is in the flash; read `tools/ram-text.py
   --calls`.
+
+## The Stats memory round (to do)
+
+What it decides: the Stats page's Memory group (2026-11-13,
+[§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks))
+agrees with the build's numbers, and the stack marks are near the
+build's estimates. Nothing in this round is tested on the S16 yet. No
+step writes the settings, but S5 needs a save: do it with the owner's
+OK, or skip it. Run it with the merge round (S6), on the same
+host-port build.
+
+### Before the round (host)
+
+- `mise run uf2:host-port`.
+- The build's numbers, from `pad-rp/target/thumbv6m-none-eabi/release/pad-rp`:
+  `arm-none-eabi-nm` for `__flash_binary_end` (the program's end) and
+  `__euninit` (the static RAM's end); `tools/ram-text.py` (core 0's
+  stack and its deepest chain) and `tools/stack-frames.py` (core 1's
+  deepest chain).
+- The builder's numbers of `uf2:host-port` (2026-11-13): the program
+  618 340 bytes (`604/1760 KB`); the static RAM 229 700 bytes
+  (`224/256 KB`); core 0's stack 32 444 bytes, its deepest chain 19 492
+  bytes; core 1's stack 32 768 bytes (32 736 scanned), its deepest
+  chain with the margin 26 767 bytes. The default build: the program
+  `541/1760 KB`, the RAM `205/256 KB`, core 0's stack 52 728 bytes
+  (deepest chain 19 292), core 1's deepest chain 24 671 bytes.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| SM1 | Flash the host-port UF2. Menu, Maintenance, Stats. Scroll to Memory. | `Firmware` and `RAM` as the build's numbers. `Storage` as the storage use of `mise run pad:info`. `Variants` and `Images` above 0 when the pad has variants or images. `Capture`: `empty`, or the saved log's size. |
+| SM2 | Wait on the page for 1 s. | `Stack 0` and `Stack 1` show a value, not `?`. Each is at most its size. |
+| SM3 | Compare the stacks with the build's estimates. | `Stack 0` below core 0's deepest chain plus about 1 KB (the interrupts); `Stack 1` below core 1's deepest chain. Much less is normal: the estimate is the worst chain. More than the estimate: the estimate misses a path; write it down. |
+| SM4 | Leave the page, use the menu (the LEDs page, the Theme page), open the Stats page again. | The stack values stay the same or go up, never down. |
+| SM5 | With the owner's OK: a save (a change in the menu, then save). Open the Stats page. | `Storage` changes with the save. `Stack 0` and `Stack 1` stay or go up. |
+| SM6 | After the merge round's steps (the merge streams, M2 to M11), open the Stats page. | The stacks go up, if at all, and stay below their sizes. A value near the size is a finding. |
+| SM7 | `mise run pad:crash`. | No crash record. |
+
+### What each result means
+
+- **A stack value above its build estimate:** a path that
+  `tools/stack-frames.py` or `tools/ram-text.py` does not see (a call
+  through a pointer, an interrupt). Find it before a stack grows.
+- **`Stack 1` near 32 KB:** core 1's stack is too small for this build.
+- **`?` that stays:** the scan does not end; check `memory::step`.
+

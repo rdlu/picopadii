@@ -551,8 +551,32 @@ part G is gone):
   - *Device*: the name (the effective name: Hello's `name`, the
     splash's), the model, the chip (RP2040 or RP2350, from the build's
     feature), `UID` (the board's unique ID, 16 lower-case hex digits, as
-    `padctl hello` prints `uid`), `Storage` (the storage use,
-    `31.2/56 KB`, 2026-11-10).
+    `padctl hello` prints `uid`).
+  - *Memory* (owner, 2026-11-13): the flash areas in address order,
+    then the RAM. Each value is `used/size KB`: the used KB with one
+    decimal below 100 KB, else whole; `?` while the pad does not know
+    it.
+    - `Firmware`: the program in the flash (boot2 and the image, to
+      the linker's `__flash_binary_end`) against the flash below the
+      variants area (1760 KB on the RP2040, 3808 KB on the RP2350).
+    - `Variants`: the variants map's live records against what the map
+      holds (`pad_store::Usage`, 120 KB of the 128 KB area).
+    - `Capture`: `recording` while this boot's capture is not on the
+      flash yet; else the saved log against the 32 KB area
+      (`4.8/32 KB`); else `armed` (the next plug-in records); else
+      `empty`.
+    - `Images`: the header and the parts of each slot with good images
+      against the 64 KB region.
+    - `Storage`: the settings map's use (`31.2/56 KB`, 2026-11-10).
+    - `RAM`: the static RAM against the RAM (256 KB on the RP2040, 512
+      KB on the RP2350; the 8 KB of the crash record and the hand-off
+      are not in it). The static RAM is everything below the end of
+      `.uninit` (cortex-m-rt's `__euninit`): the code in RAM, `.data`, `.bss` (with core 1's
+      32 KB stack, a static) and `.uninit`. The rest of the RAM is core
+      0's stack.
+    - `Stack 0` and `Stack 1`: the most of each core's stack used since
+      the boot (its high-water mark) against the stack. See "The stack
+      high-water mark" below.
   - *Now*: the mode, `Host` `USB` or `no USB` (as the main screen), the
     channel's version (`2.0`, pad-proto's `MAJOR.MINOR`), the uptime
     (`h:mm:ss`, to `9999:59:59`), the wake rows (§5). The page is drawn
@@ -583,7 +607,12 @@ part G is gone):
   Tiny8, the first in which every heading of the page and each value of
   the page that changes while it shows fits on its row at its widest.
   On the Stats page those are every mode name, `no USB`, the longest
-  uptime, the storage use and the wake counts. The build ID, the name,
+  uptime, the storage use and the wake counts. The other memory rows
+  (2026-11-13) never change the font: where all their widest values
+  fit beside the label, the value is there, else it is always on the
+  row under the label (`Fit::Stable`), so the row count does not
+  change either. Only Mac puts values under their labels: `Firmware`,
+  `Variants` and `Stack 0`. The build ID, the name,
   the UID and the credits do not change while the page shows; they
   wrap where they do not fit, so they never decide the font. On the
   Stats page DOS and Commodore use Tiny8 (`Mode` with `Switch 2 Pro`
@@ -698,7 +727,8 @@ Tests of the Stats and Credits pages: pad-screen's
 `menu/about_tests.rs` (every theme, both bars: every row of each page
 fits, no ink at the right edge in every window, each page's groups,
 the Stats page's font and row count the same for every mode, USB
-state, uptime and wake count, the font the same for every name and
+state, uptime, wake count and memory value, only Mac with memory
+values under their labels, the font the same for every name and
 build ID, DOS and Commodore in Tiny8 on the Stats page only, every
 word of every credit on a row of the Credits page in order, the last
 window ends at the last row, at most 255 windows) and
@@ -707,7 +737,9 @@ of both models, Stats and Credits the first lines of the submenu, the
 scroll and its ends on each page, Back to the submenu on the page's
 line, Home exits, no config change and no unsaved mark, a window past
 the end comes back, the repeat stops at the end, no idle close, the
-uptime and UID texts, the libraries against `Cargo.lock`).
+uptime, UID and memory texts, the libraries against `Cargo.lock`)
+and `stack_mark.rs` (the scan finds the lowest changed word in steps
+of its budget, the mark only goes down).
 `menu_reset.rs` checks the submenu's order, that it opens on Stats,
 the cursor after Back from each page, and that no two key presses
 from the list reach the reset.
@@ -743,13 +775,46 @@ and inverted.
 
 ![The Theme page in each theme: its own look, the other bar, the other sidebar style, both](screen-images/overview-menu-theme.png)
 
-The Device group's `Storage` row (2026-11-10) shows the settings
+The `Storage` row (2026-11-10; in the Memory group since 2026-11-13) shows the settings
 map's use, `31.2/56 KB` (configuration §7.2.2). A save can change it
 while the page shows, so the font fits its widest value, `99.9/99 KB`.
 It changes the font of no theme: DOS and Commodore use Tiny8 on the
 Stats page already.
 
-![The Stats page in each theme (2026-11-10): the top, Device with the storage row, Now, the end](screen-images/overview-menu-stats.png)
+**The stack high-water mark** (2026-11-13, pad-rp's `memory.rs` and
+`stack_mark.rs`). The boot paints the free part of each stack with
+the word `0xC1C1C1C1`. Core 0: the first step of `main` after the copy
+of the code in RAM paints from the end of `.uninit` up to the stack
+pointer (not from cortex-m-rt's `_stack_end`: in the RP2350's layout
+`.end_block` follows `.uninit`, so `_stack_end` is in the flash there)
+to 256 bytes under the stack pointer (the function can push its own
+registers after it reads the stack pointer; the RP2350 build does);
+no interrupt is on yet, and nothing is below `main`'s frame. Core 1:
+`main` paints its whole stack before `spawn_core1` (the stall watch
+reads the same paint). A stack grows down, so the lowest word that
+does not hold the paint is the mark. The Stats page's draw (core 1,
+the screen task, each 20 ms frame while the page shows) reads at most
+1024 words (4 KB) of each stack from the bottom up. A pass ends at the
+first changed word, or at the last pass's mark; the next pass starts
+at the bottom again. The row shows the last whole pass's mark, `?`
+before the first pass ends (at most 9 frames on the RP2040, about 70
+on the RP2350). Nothing of this runs on core 0 after the boot, and no
+step takes a lock. A frame that skips words (a buffer it never wrote)
+leaves paint above the mark: the scan from the bottom still finds the
+lowest word. A word that a core wrote with the paint's own value
+reads as free: that can make the mark a few words too high, not more.
+
+Core 1's stack has a guard: on the RP2040 an MPU region of core 1 with
+no access over its lowest 32 bytes (embassy-rp's `spawn_core1`), on
+the RP2350 the MSPLIM register. A read of the RP2040's guard from core
+1 faults, so the scan of core 1's stack starts 32 bytes above its
+bottom on both chips, and `Stack 1` shows a size of 32 736 bytes.
+Core 0's stack has no guard (`main` does not install one, and the
+build has no flip-link). The build's own estimates are the deepest
+chains of `tools/ram-text.py` (core 0) and `tools/stack-frames.py`
+(core 1): the marks on the pad should come out near them.
+
+![The Stats page in each theme (2026-11-13): the top, Device, Memory, Now, the end](screen-images/overview-menu-stats.png)
 
 ![The Credits page in each theme (2026-11-10): the top with the fonts, Code, the end with the thanks](screen-images/overview-menu-credits.png)
 
