@@ -16,6 +16,7 @@ fn no_controller_entry() {
         let at = list.iter().position(|e| *e == Entry::Rumble).expect("every list has Rumble");
         assert_eq!(list[at + 1], Entry::Zen, "the list of before 2026-11-08");
     }
-    assert_eq!(entries(&MODEL).len(), 12);
+    // 13 since the Variants entry (2026-11-11, `fda1919`).
+    assert_eq!(entries(&MODEL).len(), 13);
     assert_eq!(entries(&S13).len(), 14);
 }
