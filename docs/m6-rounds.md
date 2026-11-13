@@ -2498,3 +2498,61 @@ toggle` too.
   cable to the board, the pull-downs).
 - **`bad packets` grows with the bad CRCs:** the edges also move inside
   the SYNC or the PID; the same cause.
+
+## The merge round (to do)
+
+What it decides: the merge works on the S16 with a controller on the
+host port, in the S16's own modes
+([rust stack §10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13)).
+Nothing in this round is tested on the S16 yet.
+
+**Never the wired genuine Pro Controller** (owner, 2026-11-12). The
+devices: the Pro 3 receiver with the Pro 3, and the 8BitDo USB Adapter
+2 with the genuine Pro linked over Bluetooth. **The dongle steps need
+the heads-up** to the 8bitdo-switch-investigation session (the manager
+sends it).
+
+**Settings writes** (`added=merge`, the profile's `added_*` fields)
+need the owner's OK. Use `--no-save` where the step allows, and put the
+saved settings back at the end (M12).
+
+### Before the round (host)
+
+- `mise run uf2:host-port`.
+- `mise run pad:crash`, `mise run pad:get`, `mise run pad:config-backup`
+  (keep the outputs).
+- The gamepadii session is not in a live test on the pad.
+- The latency check of `docs/process.md` ("Tests") with the merge on
+  and the Pro 3 streaming, against the baseline of `b08d700`.
+
+### Steps
+
+| Step | What to do | What to expect |
+|---|---|---|
+| M1 | Flash the host-port UF2. The pad on the PC in XInput++ (R1 at plug-in). `mise run pad:hello`. | The settings are the same as before. |
+| M2 | `padctl set global --no-save added=merge`. Plug the Pro 3 receiver into the host port, the Pro 3 on. | No restart. The sidebar shows `Pad+` and the battery. `mise run pad:host`: `streaming`. |
+| M3 | `evtest` on the pad. Press each face button of the Pro 3, then the same place on the S16. | By position: the Pro 3's B is south (BTN_SOUTH), A east, Y west, X north. L, R, ZL, ZR, −, +, Home, Capture, L3, R3 as on the S16. Both together: one press. |
+| M4 | The Pro 3's D-pad left and the S16's right at once (SOCD neutral). | The SOCD runs after the OR: neutral. |
+| M5 | Move each Pro 3 stick slowly from the centre, then to each edge. | Nothing inside about 10 %, then the stick moves; the full range at the edges; up is up. |
+| M6 | Menu, Controller: Sticks Swap, then Off; Dead zone 0 % and 50 %; Buttons Off. Check M3 and M5 after each. | Swap: the left stick is the right one. Off: no stick. The dead zone changes. Buttons Off: no Pro 3 button and no D-pad. Each change shows the unsaved mark. |
+| M7 | Unplug the Pro 3 receiver while a stick and a button are held. | Within 0.1 s: no press, the sticks at the centre. The S16's keys work. |
+| M8 | Hold Fn 3 s with the merge on. | The menu opens. The Pro 3 does not move the menu. |
+| M9 | A macro key of the active profile. | No macro plays. |
+| M10 | Restart in the Switch Pro mode (B1 at plug-in). `hid-nintendo` on the PC; `evtest` on its IMU device. Turn the Pro 3. Then `fftest` on the pad. | The IMU device moves with the Pro 3. The rumble effects buzz the Pro 3. Gyro Off and Rumble Off in the menu stop each. |
+| M11 | XInput (B2 at plug-in): a rumble test (`tools/rumble.py`, or `fftest`). | The Pro 3 buzzes. |
+| M12 | The Adapter 2 with the genuine Pro: M2, M3, M5 and M10 again. Then a Switch 1 in its dock in the Switch Pro mode: the buttons, the sticks, the gyro (a game with motion), the rumble. | As with the Pro 3. Write down what the Switch 1 does with the motion. |
+| M13 | `padctl set global --no-save added=off`. `mise run pad:crash`, `mise run pad:get`. | The pad restarts in the same mode. No crash record; the settings are the same as at M1. |
+
+### What each result means
+
+- **M3 wrong by name, not by position:** `decode::logical` or the
+  table in `switch_pro.rs` is wrong; the RE notes decide.
+- **M5 moves inside the dead zone, or the range is short:** the Switch
+  host's calibration (§10.3.2) or the dead zone's radius.
+- **M10: the IMU device does not move:** the host did not turn the IMU
+  on (subcommand `0x40`), or the gyro setting is off. The S16 sends its
+  own IMU calibration in the SPI reads, not the controller's: a scale
+  error on the PC points to it.
+- **The latency check is worse than the baseline by more than one pass
+  (1 ms):** the merge's code is in the flash; read `tools/ram-text.py
+  --calls`.

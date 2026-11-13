@@ -46,7 +46,7 @@ empty port, the way off) passed on 2026-11-12
 | Value | What the pad does |
 |---|---|
 | `off` (default) | The host port is off. No device is read. |
-| `merge` | The port runs. The pad reads the controller and shows it, but the merge itself does nothing yet. |
+| `merge` | The port runs. The controller's buttons, sticks, gyro and rumble join the pad's own keys, in the pad's own mode. The profile's `added_*` fields set what joins. |
 | `relay` | The pad restarts as a Switch Pro Controller for that boot and sends a copy of each report of the controller. `off` again goes back to the mode before. |
 
 ```sh
@@ -58,6 +58,29 @@ padctl get global                        # shows added
 The restart comes when the channel is quiet: 300 ms with no request, at
 most 2 s after the change. A build with no host port keeps the field and
 ignores it. Field details: [FIELDS.md](../../crates/pad-config/FIELDS.md).
+
+### The merge's profile fields
+
+Each profile has five fields for the merge (2026-11-13). They count
+only while `added` is `merge`.
+
+| Field | Values | Not set |
+|---|---|---|
+| `added_buttons` | `true`, `false`: the controller's buttons and D-pad join the keys | `true` |
+| `added_sticks` | `off`, `on`, `swap` (the left stick goes to the right and back) | `on` |
+| `added_dead_zone` | 0 to 50 (%): a stick inside it leaves the pad's own stick | `10` |
+| `added_gyro` | `true`, `false`: the motion in the Switch Pro mode | `true` |
+| `added_rumble` | `true`, `false`: the game's rumble goes to the controller | `true` |
+
+```sh
+padctl set profile 1 added_sticks=swap added_dead_zone=15
+padctl get profile 1                     # shows the five fields
+```
+
+The buttons go by position: the controller's B is the pad's south
+button, A east, Y west, X north. A press on either counts, and the SOCD
+runs after. No macro plays while `added` is `merge`. A boot that
+captures does not merge.
 
 ## padctl host
 

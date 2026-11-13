@@ -1430,14 +1430,15 @@ draws the level (0 to 255) that it gets.
 ![The relay screen in each theme (2026-11-09): live in the Pro 3's shape; the other bar with the Pro Controller's shape and a long product; before the first report](screen-images/overview-relay.png)
 
 **The Controller entry** is after Rumble, with the same icon. It is a
-submenu in the Maintenance style, with three lines:
+submenu in the Maintenance style, with eight lines (five of them for
+the merge, 2026-11-13). It scrolls: the cursor stays on the lines shown.
 
 - **Mode**: Off, Merge, Relay (the global `added`), the current one
   checked. Confirm makes one global edit, and the unsaved mark shows
   it. Relay on restarts the pad as a Switch Pro for this boot; off
   goes back to the mode before. The bottom line says "Relay on or off
-  restarts". Off is "Stop the relay". Merge is tagged "later": it is
-  stored and does nothing yet.
+  restarts". Off is "Stop the relay". Merge has no tag (2026-11-13: it
+  works).
 - **Device**: the product, the state, the battery, the firmware and
   the report rate, read-only. With no device: the state "None" and
   `-`.
@@ -1446,7 +1447,14 @@ submenu in the Maintenance style, with three lines:
 
 The Device and Test pages stay open with no key: the user holds the
 controller, not the pad. L1/R1 do nothing in the submenu, and the
-list's groups skip the entry. The merge's rows (Buttons, Sticks, Gyro,
-Rumble) are not on the menu yet: those settings do not exist.
+list's groups skip the entry.
+
+- **The merge's lines** (2026-11-13): Buttons (On, Off), Sticks (Off,
+  On, Swap), Dead zone (0 to 50 %, steps of 5), Gyro and Rumble (On,
+  Off): the active profile's `added_*` fields. They have no page.
+  Left/Right change the value in the line (confirm goes forward), with
+  one profile edit; the unsaved mark shows it. Where a long Device state
+  would hide every value of the list (`list_layout`), the Device line
+  shows no value, so the merge's values show (pad-screen's test).
 
 ![The Controller entry in each theme: the list, the submenu, Mode, Device, Test, and the Relay on banner](screen-images/overview-controller.png)

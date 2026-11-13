@@ -37,7 +37,7 @@ weight: 11
 | pill | A key shape: two half circles joined by straight sides (a capsule). It has a length and an angle of its long axis (§6.7). |
 | pill trim | On the OLED: how much shorter than the model's length a pill is drawn, in steps of 2 px. The layout's last resort when keys touch (§6.8.1). |
 | analog stick | A stick on two ADC pins of the board, one for each axis, which gives a position, not a press. It is not a key (§6.7). |
-| dead zone | The area around an analog stick's centre where the stick sends the centre. Here a circle of a radius in ADC counts (§6.4). |
+| dead zone | The area around an analog stick's centre where the stick sends the centre. Here a circle of a radius in ADC counts (§6.4). In the merge, a circle of a radius in % of the full scale (`added_dead_zone`): inside it the added controller's stick sends nothing, and the pad's own stick counts (§10.3.8). |
 | burst | One round-robin pass of the ADC over the stick channels, one value for each, read from its FIFO in channel order (§6.4). |
 | hysteresis | On an analog stick axis: the value changes only when the ADC moves more than a number of counts away from it, so noise does not move the stick (§6.4). |
 | boot centre | The centre of an analog stick that the firmware finds at boot: the mean of its first values (§6.4). |
@@ -73,7 +73,9 @@ weight: 11
 | input endpoint | The interrupt IN endpoint that the host port polls for input reports: the first one of the first HID or Xbox 360 input interface (`ff/5d/01`) at alternate setting 0. |
 | busy stage | A control transfer's data or status stage that the device answers with NAK. The patched host driver polls it again after a USB frame, with no new SETUP (§10.3.1). |
 | added controller | A controller on the host port (M6 part 3). The global `added` sets what the pad does with it: off, merge or relay. Not a passthrough: the pad reads the controller and sends its own report. The guide page "An added controller" is for players (2026-11-13). |
-| merge (added controller) | The value `merge` of `added`: the added controller's buttons, sticks, gyro and rumble join the pad's own keys in one report. Stored; the port runs and reads the controller, but the merge itself does nothing yet (2026-11-13). |
+| merge (added controller) | The value `merge` of `added`: the added controller's buttons, sticks, gyro and rumble join the pad's own keys in one report, in the pad's own mode. The profile's `added_*` fields set what joins (§10.3.8, 2026-11-13). |
+| merge record | The added controller's decoded input that core 1 writes for core 0 in the merge: the buttons by position, the D-pad, the calibrated sticks, the IMU bytes and the time. A seqlock of 14 words (§10.3.8). |
+| buttons by position | The merge's button map: a controller button goes to the pad's button at the same place in the diamond (B south, A east, Y west, X north), not to the button with the same name. |
 | host-port build | The firmware with the Cargo feature `host-port`: the host port, the Switch host, the relay and the Controller menu entry, at 132 MHz. `mise run uf2:host-port` makes `pad-rp-rp2040-m1-host-port.uf2`. Not the default build until the host-port gates pass. |
 | sync button | The button on an 8BitDo receiver or adapter, and on a controller, that starts a new Bluetooth link between the two. The 8BitDo USB Adapter 2 needs a press on both at each connection. |
 | Switch host | The part of the host-port build that runs the Switch Pro USB handshake with a `057e:2009` device on the host port by itself, decodes its full reports and sends it rumble (§10.3.2, 2026-11-07). The pad acts as a Switch toward the device. |

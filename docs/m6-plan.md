@@ -30,7 +30,7 @@ The owner's order (2026-10-30, [decisions](decisions.md)):
 | The XSM3 responder (Xbox 360, local signer) | Built 2026-11-04. Waits for the owner's console test | [§5.3, 4.4.1](design/console-auth.md#441-as-built-m6-2026-11-04); the [XSM3 round](m6-rounds.md#the-xsm3-responder-round-xbox-360-to-do) |
 | Part 1: the PS3 mode | Built 2026-11-06. Not tested on a PS3 | [§5.4](design/ps3-notes.md); the [PS3 round](m6-rounds.md#the-ps3-round-to-do) |
 | Part 2: the host port (PIO USB host) | Step 1 built 2026-11-06, desk round 2026-11-07 (three findings). Step 2 built 2026-11-07: the frame clock, the retries, the polls. Its round failed: core 1 stalls with a device attached. Step 2b built 2026-11-07: the cause (a livelock of the frame interrupt) and its fix. Every relay needs it | [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06); the [host port round](m6-rounds.md#the-host-port-round-at-the-desk-2026-11-07-partly-done-findings), the [step 2 round](m6-rounds.md#the-host-port-step-2-round-failed-core-1-stalls), the [step 2b round](m6-rounds.md#the-host-port-step-2b-round-partly-done-the-stall-is-fixed) |
-| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2a, the relay, built 2026-11-08 (not tested on the S16); the merge and the screen come later | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates); [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08); the [relay round](m6-rounds.md#the-relay-round-done-2026-11-09) |
+| Part 3: an added controller (owner 2026-11-07) | Step 1 built 2026-11-07: the S16 runs the Switch Pro handshake on its host port and decodes the input (record only). Step 2a, the relay, built 2026-11-08 (not tested on the S16); the screen built 2026-11-08; step 3, the merge, built 2026-11-13 (not tested on the S16; [§10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13)) | [Part 3](#part-3-an-added-controller-step-1-built-2026-11-07); [§10.3.2](design/rust-stack.md#1032-the-switch-host-m6-part-3-step-1-2026-11-07); the [Switch host round](m6-rounds.md#the-switch-host-round-done-the-pro-3-streams-the-adapter-2-enumerates); [§10.3.3](design/rust-stack.md#1033-the-relay-m6-part-3-step-2a-2026-11-08); the [relay round](m6-rounds.md#the-relay-round-done-2026-11-09) |
 
 ## Part 1: the PS3 mode (built 2026-11-06, not tested on a console)
 
@@ -211,7 +211,7 @@ off; no S16 keys in the copy; 132 MHz and 150 MHz.
 
 | Part | Status |
 |---|---|
-| The global `added` (field 20: `off`, `merge`, `relay`; default `off`): the schema, the CDDL, `known_fields`, padctl `get`/`set global`, a golden fixture, `FIELDS.md`. Merge is stored and does nothing yet | Built. A wire change in every build |
+| The global `added` (field 20: `off`, `merge`, `relay`; default `off`): the schema, the CDDL, `known_fields`, padctl `get`/`set global`, a golden fixture, `FIELDS.md`. Merge is stored; the merge runs since 2026-11-13 | Built. A wire change in every build |
 | The seqlock handoffs (`pad-rp/src/relay.rs`): the report, the calibration, the rumble back | Built; host tests of a torn read and of a writer and a reader at full speed (`pad-rp/host-tests/tests/relay.rs`) |
 | The device side (`pad_identity::switch_pro`): the copy with the S16's timer, the neutral report, the replies with the controller's state, the SPI reads with the controller's calibration; the S16's own MAC | Built; golden tests on the Pro 3's capture (`crates/pad-identity/tests/switch_relay.rs`) |
 | Core 0 (`pad-rp/src/switch_pro.rs`): each report once, neutral after 100 ms, the calibration reads wait up to 800 ms, the rumble to core 1, a pause while a layer is open | Built |
@@ -343,6 +343,10 @@ HID gamepads): each needs its own decoder. A second added controller
 
 
 ### Step 3: the merge, updated (decided 2026-11-13)
+
+**Built 2026-11-13** (builder): [rust stack §10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13).
+Not tested on the S16: the [merge round](m6-rounds.md#the-merge-round-to-do)
+decides.
 
 What the relay and the gates rounds (2026-11-08 to 2026-11-12) changed
 in step 2's design. Its open decisions are at the end.

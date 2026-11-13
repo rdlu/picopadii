@@ -22,6 +22,21 @@ decision. Each line links to the section that has the details.
 
 ## 2026-11-13
 
+- **The merge is built** (builder, M6 part 3 step 3, from the six
+  decisions below). Not tested on the S16: the merge round decides.
+  The builder's choices: the controller's sticks go in after the
+  analog sticks, not before the analog combine (else a board's analog
+  sticks lose them); the macros are off while `added` is merge, checked
+  at each pass; the Switch Pro reports repeat the controller's newest
+  three IMU samples at each report, only after the host turns the IMU on
+  and with the profile's gyro on; the S16 keeps its own IMU calibration
+  in its SPI reads; the Switch 2 Pro and the PS3 send zeros for the
+  motion; in the modes with rumble levels, the host's level (0-255)
+  goes to the controller as a step 0-100. The five settings are lines of
+  the Controller submenu, changed in place with Left/Right. **Wire
+  change:** profile fields 20 to 24.
+  ([rust stack §10.3.8](design/rust-stack.md#1038-the-merge-m6-part-3-step-3-2026-11-13),
+  [M6 rounds](m6-rounds.md#the-merge-round-to-do))
 - **The merge: the six decisions** (owner, 2026-11-13: the
   recommendations). Buttons by position, an OR with the S16's keys, the
   SOCD after the OR; the controller's sticks win out of a 10 % dead

@@ -1,7 +1,7 @@
 ---
 title: "An added controller"
 weight: 16
-description: "A Switch Pro controller or an 8BitDo receiver on the S16's second USB port: the relay sends that controller to the console or PC through the pad, with gyro and rumble. The host-port build only."
+description: "A Switch Pro controller or an 8BitDo receiver on the S16's second USB port: the relay sends that controller to the console or PC through the pad, and the merge adds it to the S16's keys. The host-port build only."
 keywords: [added controller, host port, relay, merge, 8BitDo, Pro 3, USB Adapter 2, Switch Pro Controller, gyro, rumble, host-port build]
 ---
 
@@ -33,9 +33,9 @@ the menu, and the pad ignores a controller on the port. See
 The pad is not a USB hub. The console or the PC never sees the added
 controller itself, only the S16 as a Pro Controller.
 
-**Merge** is the other mode: the added controller's sticks, gyro and
-rumble go together with the S16's keys. Merge is not ready. The pad
-keeps the setting, but the merge does nothing yet.
+**Merge** is the other mode: the added controller's buttons, sticks,
+gyro and rumble go together with the S16's keys, in the S16's own mode.
+See [Merge](#merge) below.
 
 ## The controllers that work
 
@@ -117,6 +117,42 @@ The Controller entry has two more lines:
 
 The Device and Test pages stay open while you use the controller. Press
 <kbd>S1</kbd> (Back) to go back.
+
+## Merge
+
+With Mode **Merge**, the S16 stays in its own mode (XInput, Switch Pro,
+HID and the others). The added controller joins the S16's keys:
+
+- **The buttons go by position.** The controller's B is the S16's south
+  button, A east, Y west, X north. A press on the S16 or on the
+  controller counts. The S16's SOCD setting applies to both.
+- **The sticks.** Out of the dead zone, the controller's stick wins.
+  Inside it, the S16's own stick or D-pad-as-stick counts.
+- **The gyro** goes to the console or the PC in the Switch Pro mode only.
+  The other modes have no motion.
+- **Rumble** from the game goes to the controller.
+- **No macro plays** while Mode is Merge.
+
+Merge needs no restart: pick it on the Mode page. If the controller
+stops for 0.1 seconds, its input goes. The S16's keys keep working.
+
+### The merge's settings
+
+The Controller entry has five more lines, after Test. They are the
+active profile's settings, so each profile can have its own:
+
+| Line | Values | At first |
+|---|---|---|
+| **Buttons** | On, Off: the controller's buttons and D-pad | On |
+| **Sticks** | On, Off, Swap (the left stick goes to the right and back) | On |
+| **Dead zone** | 0 % to 50 %, in steps of 5 % | 10 % |
+| **Gyro** | On, Off | On |
+| **Rumble** | On, Off | On |
+
+Select a line, then press <kbd>LEFT</kbd> or <kbd>RIGHT</kbd> (or
+<kbd>S2</kbd>, <kbd>B1</kbd>) to change it. The change counts at once.
+It is unsaved: save it with **Save** in the menu. From the PC:
+`padctl set profile 1 added_sticks=swap` ([host port](../advanced/host-port.md#the-merges-profile-fields)).
 
 ## The screen
 

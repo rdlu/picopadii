@@ -1034,7 +1034,7 @@ identity. Relay on restarts the S16 as a Switch Pro for that boot; off
 goes back to the mode before. No S16 key goes into the copy.
 
 **The setting.** The global `added` (field 20): `off` (the default),
-`merge`, `relay`. Merge is stored and does nothing yet. A build with no
+`merge`, `relay`. Merge: §10.3.8 (2026-11-13). A build with no
 host port treats every value as `off` (`relay::effective`).
 
 **The handoffs** (`pad-rp/src/relay.rs`, pure, host tests in
@@ -2109,6 +2109,71 @@ program that reads in the middle of the bit (the model checks it before
 a round). If the rate does not change with the clock, the cause is on
 the device's side or in the line's noise: a logic analyser on D+ and D-
 decides.
+
+#### 10.3.8 The merge (M6 part 3 step 3, 2026-11-13)
+
+With the global `added` at `merge`, the added controller's input joins
+the S16's keys in the S16's own mode. The owner's six decisions are in
+the [M6 plan](../m6-plan.md#step-3-the-merge-updated-decided-2026-11-13).
+The host-port build only: the default build has no merge.
+
+**The path of one report.**
+
+| Step | Core | Where | What |
+|---|---|---|---|
+| 1 | 1 | `host_port/serve.rs` | A full report (`0x30`) of a streaming controller: the Switch host decodes it (§10.3.2). |
+| 2 | 1 | `merge::added_of`, `decode::logical` | The buttons by position; the calibrated sticks of the Switch host. Once for each report. |
+| 3 | 1 | `merge::RECORD.put` | The record: 14 words in a `SeqLock` (the relay's type): buttons, D-pad and a valid bit, two words of sticks, the 36 IMU bytes as they came, the time in µs. |
+| 4 | 0 | `input_task`, `merge::Reader` | At each pass, the newest record. A torn read keeps the last good copy. A record 100 ms old or older is no input (the relay's `FRESH_MS`). |
+| 5 | 0 | `Pipeline::map_keys` | The buttons and the D-pad OR into the keys, before turbo, the direction stages and the SOCD. |
+| 6 | 0 | `Merge::sticks` | After the analog sticks: a controller stick out of its dead zone takes that stick's place (pad-core's `merge.rs`). |
+| 7 | 0 | `switch_pro::next_report` | The Switch Pro mode only: `Source::Merge` puts the IMU bytes into the full report, when the host turned the IMU on and the profile's gyro is on. |
+
+A detach clears the record (`attach.rs`, `relay_reset`). Core 0 never
+waits for core 1, and core 1 never waits for core 0.
+
+**The sticks after the analog combine** (builder, a change from step 2's
+text, which put the stage before it). A board's analog sticks
+(`sticks.rs`; the COSMOX has none) write the frame after `map_keys`, so
+after the D-pad-as-stick stages too. A stage before them would lose the
+controller's sticks on a board with analog sticks. After them, the
+controller wins out of its dead zone on every board, as decision 2 says.
+
+**The rumble back.** Core 0 puts the host's rumble into
+`relay::RUMBLE` while the merge runs: in the Switch Pro mode the host's
+8 bytes (as in the relay), in XInput, the Switch 2 Pro and the PS3 the
+two levels as `switch_pro::rumble_bytes` steps (`merge::host_rumble`).
+Core 1 sends them with the next subcommand (`switch_steps.rs`); with the
+profile's `added_rumble` off it sends neutral bytes
+(`merge::for_controller`).
+
+**The macros.** None plays while the merge runs (decision 2026-11-10).
+Core 0 checks `macros_play` at each pass, so a change of `added` from
+the menu or the PC counts with no restart.
+
+**A capture boot does not merge** (owner, 2026-11-12):
+`merge::set_capture_boot` at the boot. The merge does not use the
+capture log's RAM: it needs only its record (56 bytes) and the reader's
+copy on core 0's stack.
+
+**The motion in the other modes.** XInput, HID and the keyboard have no
+motion. The Switch 2 Pro and the PS3 get zeros for now (decision 4):
+the Switch 2 Pro's motion layout is not known from a capture yet.
+
+**The settings** are the profile's fields 20 to 24 (`pad-config`,
+`AddedSettings`; `FIELDS.md`). The runtime (`config::Runtime`) holds
+pad-core's part (`merge::Setup`) and the gyro and rumble bits. Learn
+mode does not merge.
+
+**The cost.** The default build: the stage is behind
+`cfg!(feature = "host-port")` in `input_task`, so its pass has no merge
+code; `Merge::keys` would be one `Option` test, and nothing sets the
+input. `.ram_text` grows by 496 bytes: `SwitchPro::state` and
+`spi::read_with` are now functions (they were inlined), with the same
+code. The host-port build: `.ram_text` +1,608 bytes (pad-core's
+`merge`, `pad_rp::merge`, `decode::logical`); core 0's stack has 12,952
+bytes free (14,992 before). `tools/ram-text.py` checks `decode::logical`
+and `merge::position` in RAM.
 
 ### 10.4 Config transport
 
