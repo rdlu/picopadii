@@ -11,9 +11,11 @@
 //!
 //! Each SETUP, each string, each OUT report and each failure goes into
 //! the capture log as a host port entry. The polls give the device's IN
-//! reports to core 0 (`super::poll`).
+//! reports to core 0 (`super::serve`).
 
-use super::{ControlPipe, OutPipe, run_control, send_bytes, string_request};
+use super::link::{run_control, send_bytes};
+use super::serve::{ControlPipe, OutPipe};
+use super::switch_steps::string_request;
 use crate::host_record::Endpoint;
 use crate::{capture, proxy, stall};
 use core::sync::atomic::{AtomicBool, Ordering};

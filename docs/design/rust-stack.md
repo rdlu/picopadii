@@ -167,7 +167,7 @@ owner's OK.
 input path). The busy loops above would stop core 0's input loop, which
 scans the keys each 50 µs. On core 1 they delay only the lights, the
 OLED and the config service, which run each 25–50 ms. One task owns the
-port (`pad-rp/src/host_port.rs`): it makes the bus on core 1 (the PIO
+port (`pad-rp/src/host_port/`): it makes the bus on core 1 (the PIO
 interrupt is then core 1's), and runs the keep-alives, the attach and
 detach events and the enumeration. A relay on core 0 sends it messages
 (console authentication §7). Step 1 ran the keep-alive on core 1's
@@ -384,7 +384,7 @@ executor, the keep-alive must not wait for it. The options:
 | A frame clock: a hardware alarm of the timer, its interrupt on core 1 only (chosen) | A fixed 1 ms grid with no executor in the path; no cross-core wake; the transfers stay in thread mode | A source patch of the vendored driver: the transfers must start the frame themselves when they hold the bus |
 | SOF from a PIO program | No CPU at all | The driver's three state machines use all 32 instructions of PIO0; the SOF must not collide with a transaction, which only the CPU knows |
 
-How the frame clock works (`pad-rp/src/host_port.rs` and the patched
+How the frame clock works (`pad-rp/src/host_port/clock.rs` and the patched
 driver):
 
 - The timer's alarm 1 (embassy's time driver has alarm 0) interrupts
@@ -719,7 +719,7 @@ on a root port:
 | The recovery after the reset | 15 frames | 50 frames | T_RSTRCY is at least 10 ms; Linux waits about 50 ms |
 | The first request | `embassy-usb-host` reads 8 bytes of the device descriptor | a 64-byte read of the device descriptor on address 0, then a second reset, then the enumeration (since 2026-11-11: an 18-byte read, as a Switch 1) | Linux; USB 2.0 §9.1.2 |
 
-The first read (`host_port::first_read`) takes the short reply of 18
+The first read (`host_port::attach::first_read`) takes the short reply of 18
 bytes or the first packet; `host_record::first_descriptor` checks it
 and gives `bMaxPacketSize0` (host tests on the captures of both 8BitDo
 receivers and on a keyboard descriptor). A failure there goes to the
@@ -769,7 +769,7 @@ logged what a Switch 1 does to the S16 in Switch Pro mode. The 8BitDo
 USB Adapter 2 left at the S16's `SET_CONFIGURATION` (2026-11-09): the
 S16 read no string and no HID report descriptor before it. The root
 port now does its own enumeration (`pad-rp/src/host_enum.rs`, the table
-`ENUMERATION`; `host_port::enumerate` runs it on EP0) in place of
+`ENUMERATION`; `host_port::attach::enumerate` runs it on EP0) in place of
 `embassy-usb-host`'s `enumerate`:
 
 | Step | The Switch 1 (capture) | The S16 before | The S16 now |
@@ -833,7 +833,7 @@ stays a plain HID device with polls only.
 - **The glue** (`host_switch::SwitchHost`, in a static of the host
   task). It starts a new handshake at each enumeration, keeps the
   rumble across the attaches, and makes the channel's record.
-- **The host task** (`host_port.rs`). After each poll it asks the
+- **The host task** (`host_port/switch_steps.rs`). After each poll it asks the
   state machine for at most 4 steps: a string read goes on EP0 (logged
   as a control transfer), an OUT report goes on the OUT endpoint with
   the send's NAK retries.
@@ -989,7 +989,7 @@ cause):
 
 - A poll's reply that the driver's receiver ended with more than 68
   bytes (SYNC, PID, 64 bytes, CRC16: no EOP in time) was `Babble`, and
-  **one** `Babble` ended the polls of the device for good (`host_port::poll`
+  **one** `Babble` ended the polls of the device for good (`host_port::serve::poll`
   returns at a poll error; the session waits for the detach). From
   outside, the controller "stopped". A bad CRC16 or a wrong PID was
   already dropped and polled again; an overflow was not.
@@ -1085,7 +1085,7 @@ Switch Pro boot.
 - **A layer open** (the Fn menu): neutral reports (owner: "Fn opens the
   menu, which stops the relay"). The copies go on when it closes.
 
-**Core 1** (`host_port.rs`, `host_switch.rs`). Each full report of a
+**Core 1** (`host_port/serve.rs`, `host_switch.rs`). Each full report of a
 streaming controller goes into `REPORT`, in every boot (a copy of 64
 bytes). The calibration goes into `CAL` once for each attach, when the
 handshake is past its SPI reads. The host task reads `RUMBLE` after each
@@ -1501,7 +1501,7 @@ is gone from the build.
   resume (K for at least 20 ms, then a low-speed EOP, then SOFs in 3 ms)
   wakes it in the state that it had (§7.1.7.7). A suspend does not
   change the data toggles: they change only with a transaction (§8.6).
-- **Before the restart** (`host_port.rs`, `carry.rs`). The restart's
+- **Before the restart** (`host_port/adopt.rs`, `carry.rs`). The restart's
   order is the same as for the session end (`relay::restart_step`): the
   quiet channel, then the carry when the host task polls a
   `057e:2009` device that streams (`host_port::can_carry`), then the
@@ -1988,6 +1988,31 @@ host-port build 610,220 and 182,538.
 
 Core 1's deepest chain (host-port): 26,631 bytes of 32,768, 6,137 free
 (`tools/stack-frames.py`).
+
+#### 10.3.6 The host port's files (2026-11-13)
+
+`pad-rp/src/host_port/mod.rs` came near the module limit (1500 lines)
+before the merge (M6 part 3). It is now one file for each part, in the
+same directory. The code did not change.
+
+| File | What it has |
+|---|---|
+| `mod.rs` | The task (`run`), the state that the parts share (the record, the Switch host, the trace, the `QUEUED` signal), the screen's view. |
+| `clock.rs` | The frame clock (the alarm's interrupt, the 1 ms line watch) and the system clock (`hal_config`); §10.3.1. |
+| `attach.rs` | The attach and detach events, the first read, the enumeration and its retries; §10.3.1. |
+| `serve.rs` | The polls of a configured device and the relay's report; §10.3.3. |
+| `switch_steps.rs` | The Switch host's steps after each poll; §10.3.2. |
+| `link.rs` | The channel's send, control transfer and record (`reply`). |
+| `adopt.rs` | The carried session: the carry and the adopt; §10.3.4. |
+| `proxy.rs`, `power.rs` | The capture proxy and the way off (no change). |
+
+**The code in RAM** (§10.3.5) did not change: the linker script names
+the functions by their path, so the line watch's pattern is now
+`host_port5clock14watch_executor`. The release build (RP2040,
+host-port) before and after: `.text` 464,104 and `.ram_text` 38,720
+bytes, the same; `.rodata` 97,416 and 97,536 (the panic locations name
+more files). `tools/ram-text.py --calls` shows the same functions in RAM
+and the same calls into the flash.
 
 ### 10.4 Config transport
 

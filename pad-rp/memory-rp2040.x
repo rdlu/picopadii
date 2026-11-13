@@ -115,7 +115,7 @@ SECTIONS {
         *(.text._R*12embassy_sync5mutex*)
         *(.text._R*15rp_pio_usb_host3bus*17poll_device_event*)
         *(.text._R*TaskStorage*6pad_rp9host_port10___run_task*)
-        *(.text._R*6pad_rp9host_port14watch_executor*)
+        *(.text._R*6pad_rp9host_port5clock14watch_executor*)
         *(.text._R*6pad_rp11host_switch*10SwitchHost5input*)
         *(.text._R*15embassy_usb_host*13BusController*21wait_for_device_event*)
         /* Core 1's LED frame (2026-11-12, host-port gate 2): the input
