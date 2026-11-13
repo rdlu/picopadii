@@ -461,12 +461,12 @@ fn unknown_fields_are_listed_as_ignored() {
     let mut pad = Pad::boot(&mut flash);
     let t = pad.hello();
     let mut seq = 0;
-    // A profile with fields 20..30 that this firmware does not know.
+    // A profile with fields 25..35 that this firmware does not know.
     let mut buf = [0u8; 64];
     let mut c = minicbor::encode::write::Cursor::new(&mut buf[..]);
     let mut e = minicbor::Encoder::new(&mut c);
     e.map(11).unwrap().u8(0).unwrap().u8(1).unwrap();
-    for k in 20..30u8 {
+    for k in 25..35u8 {
         e.u8(k).unwrap().u8(1).unwrap();
     }
     let n = c.position();

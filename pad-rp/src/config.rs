@@ -105,6 +105,11 @@ pub struct Runtime {
     /// The keys that start a macro (decision 2026-11-10), in the map and
     /// in the shift layer.
     pub macro_keys: MacroKeys,
+    /// The profile's merge settings (2026-11-13): pad-core's part, the
+    /// motion and the rumble back. Learn mode does not merge.
+    pub merge: pad_core::merge::Setup,
+    pub merge_gyro: bool,
+    pub merge_rumble: bool,
 }
 
 impl Runtime {
@@ -128,6 +133,9 @@ impl Runtime {
                 turbo_rate: global.turbo_rate,
                 zen_tap: false,
                 macro_keys: MacroKeys::NONE,
+                merge: NO_MERGE,
+                merge_gyro: false,
+                merge_rumble: false,
             };
         }
         let shift_map = profile.shift_map(model, &pin_map);
@@ -148,6 +156,9 @@ impl Runtime {
             turbo_rate: global.turbo_rate,
             zen_tap: profile.fn_tap == KeyAction::Turbo && global.zen_tap,
             macro_keys: profile.macro_keys(model),
+            merge: profile.added.to_core(),
+            merge_gyro: profile.added.gyro,
+            merge_rumble: profile.added.rumble,
         }
     }
 
@@ -173,9 +184,14 @@ impl Runtime {
         *shift_map = self.shift_map;
         pipeline.settings = self.settings;
         pipeline.turbo.set(self.turbo_pins, self.turbo_rate);
+        pipeline.merge.setup = self.merge;
         keys.setup = self.fn_setup;
     }
 }
+
+/// The merge's setup of learn mode: nothing joins.
+const NO_MERGE: pad_core::merge::Setup =
+    pad_core::merge::Setup { buttons: false, sticks: pad_core::merge::Sticks::Off, dead_zone: 0 };
 
 /// The Fn key's setup in a game mode: the model's Fn key, or on a model
 /// with none the fallback combo S1 + S2; the entry keys Start (S2), Home

@@ -315,3 +315,77 @@ fn no_group_keys_in_the_submenu() {
         assert_eq!(l.menu.page, MenuPage::Controller { at: 0 });
     }
 }
+
+/// The merge's lines (2026-11-13): the active profile's settings, each
+/// changed in its line with one profile edit. Left goes back, Right and
+/// confirm go forward; no line opens a page.
+#[test]
+fn the_merge_lines_edit_the_profile() {
+    use pad_config::{AddedSettings, AddedSticks};
+    fn at(l: &Layer) -> u8 {
+        let MenuPage::Controller { at } = l.menu.page else { panic!("{:?}", l.menu.page) };
+        at
+    }
+    fn to(l: &mut Layer, cfg: &mut Config, line: ControllerLine) {
+        while pad_rp_host_tests::menu::CONTROLLER[usize::from(at(l))] != line {
+            press(l, cfg, keys::DOWN);
+        }
+    }
+    fn edit(l: &mut Layer, cfg: &mut Config, k: pad_boards::KeyId) {
+        let before = cfg.generation();
+        assert_eq!(press(l, cfg, k), Outcome { changed: true, ..Outcome::default() });
+        assert_eq!(cfg.generation(), before.wrapping_add(1), "one edit");
+        assert!(matches!(l.menu.page, MenuPage::Controller { .. }), "no page");
+    }
+    let (mut l, mut cfg) = controller();
+    assert_eq!(cfg.profile.added, AddedSettings::DEFAULT);
+    to(&mut l, &mut cfg, ControllerLine::Buttons);
+    edit(&mut l, &mut cfg, OK);
+    assert!(!cfg.profile.added.buttons);
+    assert!(cfg.unsaved());
+    edit(&mut l, &mut cfg, keys::RIGHT);
+    assert!(cfg.profile.added.buttons);
+    to(&mut l, &mut cfg, ControllerLine::Sticks);
+    edit(&mut l, &mut cfg, keys::RIGHT);
+    assert_eq!(cfg.profile.added.sticks, AddedSticks::Swap);
+    edit(&mut l, &mut cfg, keys::RIGHT);
+    assert_eq!(cfg.profile.added.sticks, AddedSticks::Off);
+    edit(&mut l, &mut cfg, keys::LEFT);
+    assert_eq!(cfg.profile.added.sticks, AddedSticks::Swap);
+    to(&mut l, &mut cfg, ControllerLine::DeadZone);
+    edit(&mut l, &mut cfg, keys::LEFT);
+    assert_eq!(cfg.profile.added.dead_zone, 5);
+    edit(&mut l, &mut cfg, keys::LEFT);
+    assert_eq!(cfg.profile.added.dead_zone, 0);
+    // At an end: no edit.
+    assert_eq!(press(&mut l, &mut cfg, keys::LEFT), Outcome::default());
+    for _ in 0..10 {
+        edit(&mut l, &mut cfg, keys::RIGHT);
+    }
+    assert_eq!(cfg.profile.added.dead_zone, pad_config::MAX_ADDED_DEAD_ZONE);
+    assert_eq!(press(&mut l, &mut cfg, keys::RIGHT), Outcome::default());
+    to(&mut l, &mut cfg, ControllerLine::Gyro);
+    edit(&mut l, &mut cfg, OK);
+    to(&mut l, &mut cfg, ControllerLine::Rumble);
+    edit(&mut l, &mut cfg, OK);
+    let want = AddedSettings { buttons: true, sticks: AddedSticks::Swap, dead_zone: 50, gyro: false, rumble: false };
+    assert_eq!(cfg.profile.added, want);
+    // The global `added` did not change.
+    assert_eq!(cfg.global.added, Added::Off);
+    // Left on a line with a page does nothing.
+    while at(&l) != 0 {
+        press(&mut l, &mut cfg, keys::UP);
+    }
+    assert_eq!(press(&mut l, &mut cfg, keys::LEFT), Outcome::default());
+    assert_eq!(l.menu.page, MenuPage::Controller { at: 0 });
+}
+
+/// The submenu scrolls: the cursor stays on the lines shown.
+#[test]
+fn the_submenu_scrolls_with_the_cursor() {
+    for at in 0..u8::try_from(pad_rp_host_tests::menu::CONTROLLER.len()).unwrap() {
+        let top = controller_top(at);
+        assert!(top <= at && at < top + VISIBLE, "{at}");
+        assert!(usize::from(top + VISIBLE) <= pad_rp_host_tests::menu::CONTROLLER.len(), "{at}");
+    }
+}

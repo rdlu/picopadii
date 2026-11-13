@@ -50,6 +50,8 @@ pub fn output(report: &[u8]) {
     let fb = STATE.lock(|s| s.borrow_mut().output(report));
     if let Some(r) = fb.rumble {
         snapshot::publish(|s| s.rumble = r);
+        // The merge: to the added controller (`merge.rs`).
+        crate::merge::host_rumble(r);
     }
 }
 

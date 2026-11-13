@@ -587,6 +587,8 @@ impl embassy_usb::Handler for Requests {
                     && let Some(r) = fb.rumble
                 {
                     snapshot::publish(|s| s.rumble = r);
+                    // The merge: to the added controller (`merge.rs`).
+                    crate::merge::host_rumble(r);
                 }
                 OutResponse::Accepted
             }

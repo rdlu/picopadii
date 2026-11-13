@@ -263,6 +263,9 @@ pub struct LayerView {
     pub settings: pad_core::Settings,
     /// The active profile's rumble (the menu list's Rumble value: the effect).
     pub rumble: Rumble,
+    /// The active profile's merge settings (2026-11-13): the Controller
+    /// submenu's values.
+    pub added: pad_config::AddedSettings,
     /// The pad's effective name now (the Stats page; Hello's `name`).
     pub pad_name: Text<{ pad_config::EFFECTIVE_NAME_LEN }>,
     /// The running profile's variants (2026-11-11): the variant layer
@@ -327,6 +330,7 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     names: [Name::EMPTY; pad_config::MAX_PROFILES],
     settings: pad_core::Settings::new(),
     rumble: Rumble::DEFAULT,
+    added: pad_config::AddedSettings::DEFAULT,
     pad_name: Text::EMPTY,
     variants: layer::VariantKeys::NONE,
 }));
@@ -756,6 +760,7 @@ impl State {
             names: core::array::from_fn(|s| Name::new(self.svc.slot_name(cfg, s as u8))),
             settings: cfg.profile.settings,
             rumble: cfg.profile.rumble,
+            added: cfg.profile.added,
             pad_name: Text::new(&pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())),
             variants: self.layer.variants,
         };

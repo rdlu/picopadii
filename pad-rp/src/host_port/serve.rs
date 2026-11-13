@@ -22,7 +22,7 @@ use super::switch_steps::drive_switch;
 use super::{QUEUED, now_ms, record, switch, trace};
 use crate::carry::{Watch, Watched};
 use crate::host_record::{ControlBox, Device, Endpoint, input_endpoint, output_endpoint, poll_wait_us};
-use crate::{capture, relay, stall};
+use crate::{capture, merge, relay, stall};
 use core::sync::atomic::Ordering;
 use defmt::{info, warn};
 use embassy_futures::select::{Either, select};
@@ -194,6 +194,14 @@ async fn poll(
                 // the relay delay; design §10.3.5).
                 if switch(|s| s.input(report, now)) {
                     relay::REPORT.put(report, now, at_us);
+                    // The merge (2026-11-13): decoded and calibrated once,
+                    // here; core 0 only combines (`merge.rs`).
+                    if merge::runs()
+                        && let Some((buttons, sticks)) = switch(|s| s.input_now())
+                    {
+                        let imu = report.get(merge::IMU_FROM..).unwrap_or(&[]);
+                        merge::RECORD.put(&merge::added_of(buttons, sticks), imu, at_us);
+                    }
                 }
                 capture::host_input(ep.address, report);
                 if crate::proxy::on() {

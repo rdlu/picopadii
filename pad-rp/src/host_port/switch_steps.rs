@@ -32,9 +32,10 @@ pub(super) async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut 
         proxy::drive(out, ep0).await;
         return;
     }
-    // The relay (2026-11-08): the host's rumble from core 0, and the
-    // controller's calibration to core 0 once it is read.
-    let rumble = relay::RUMBLE.get();
+    // The relay (2026-11-08) and the merge (2026-11-13): the host's rumble
+    // from core 0 (neutral in the merge with the profile's `added_rumble`
+    // off), and the controller's calibration to core 0 once it is read.
+    let rumble = relay::RUMBLE.get().map(|(b, n)| (crate::merge::for_controller(b), n));
     let cal = switch(|s| {
         if let Some((bytes, _)) = rumble {
             s.relay_rumble(bytes);

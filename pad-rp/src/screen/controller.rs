@@ -8,9 +8,11 @@ use crate::layer::Message;
 use crate::menu::{self, CONTROLLER, ControllerLine, MenuPage};
 use crate::zen::Calm;
 use core::convert::Infallible;
+use core::fmt::Write as _;
+use pad_config::{AddedSettings, AddedSticks};
 use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR, WARN_BAR};
-use pad_screen::menu::controller::{BATTERY, FIRMWARE, PRODUCT, RATE_LABEL, STATE};
-use pad_screen::{FrameBuffer, InfoRow, Item, MainScreen, Part, RelayView, Row, Theme, Title};
+use pad_screen::menu::controller::{BATTERY, FIRMWARE, OFF, ON, PRODUCT, RATE_LABEL, STATE, STICKS_VALUES};
+use pad_screen::{FrameBuffer, InfoRow, Item, MainScreen, Part, RelayView, Row, StrBuf, Theme, Title};
 
 /// A banner on the screen: a layer's message, or the host port's. A
 /// layer's message comes first: it answers a key the user just pressed.
@@ -83,29 +85,39 @@ pub(super) fn draw_page(
     theme: &Theme,
     page: MenuPage,
     host: &HostView,
+    added: &AddedSettings,
     unsaved: bool,
 ) -> Result<bool, Infallible> {
     let title = |text: &'static str| Title::new(Some(&PAD_LINK_BAR), text, unsaved);
     match page {
         MenuPage::Controller { at } => {
-            let items = CONTROLLER.map(|l| {
+            let mut dead_zone: StrBuf<4> = StrBuf::new();
+            let _ = write!(dead_zone, "{}%", added.dead_zone);
+            let on_off = |on: bool| if on { ON } else { OFF };
+            let mut items = CONTROLLER.map(|l| {
                 let (icon, value) = match l {
                     ControllerLine::Mode => (&PAD_LINK, host_view::mode_label(host.added)),
                     ControllerLine::Device => (&INFO, host_view::state_text(host.state)),
                     ControllerLine::Test => (&DPAD, ""),
+                    ControllerLine::Buttons => (&DPAD, on_off(added.buttons)),
+                    ControllerLine::Sticks => (&DPAD, sticks_label(added.sticks)),
+                    ControllerLine::DeadZone => (&DPAD, dead_zone.as_str()),
+                    ControllerLine::Gyro => (&DPAD, on_off(added.gyro)),
+                    ControllerLine::Rumble => (&DPAD, on_off(added.rumble)),
                 };
                 Item { icon, label: l.label(), value }
             });
-            pad_screen::draw_titled_menu_list(fb, theme, title("Controller"), &items, usize::from(at), 0)
+            // A long state hides every value in some themes: it goes, so
+            // the merge's values show (pad-screen's tests).
+            if !pad_screen::menu::list_layout(theme, &items).values {
+                items[1].value = "";
+            }
+            let top = usize::from(menu::controller_top(at));
+            pad_screen::draw_titled_menu_list(fb, theme, title("Controller"), &items, usize::from(at), top)
         }
         MenuPage::ControllerMode { at } => {
-            // Merge is stored and does nothing yet (2026-11-08).
-            let rows = MODES.map(|a| Row {
-                text: host_view::mode_label(a),
-                font: None,
-                tag: if a == pad_config::Added::Merge { "later" } else { "" },
-                checked: a == host.added,
-            });
+            let rows =
+                MODES.map(|a| Row { text: host_view::mode_label(a), font: None, tag: "", checked: a == host.added });
             let note = [Part::Text(menu::MODE_NOTE)];
             pad_screen::draw_list_page(fb, theme, title(ControllerLine::Mode.label()), &rows, usize::from(at), 0, &note)
         }
@@ -144,5 +156,14 @@ pub(super) fn draw_page(
         | MenuPage::Capture
         | MenuPage::Stats { .. }
         | MenuPage::Credits { .. } => Ok(false),
+    }
+}
+
+/// The Sticks line's value.
+const fn sticks_label(s: AddedSticks) -> &'static str {
+    match s {
+        AddedSticks::Off => STICKS_VALUES[0],
+        AddedSticks::On => STICKS_VALUES[1],
+        AddedSticks::Swap => STICKS_VALUES[2],
     }
 }

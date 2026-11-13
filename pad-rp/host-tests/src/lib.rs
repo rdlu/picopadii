@@ -41,6 +41,8 @@ pub mod layer;
 pub mod lights_input;
 #[path = "../../src/menu.rs"]
 pub mod menu;
+#[path = "../../src/merge.rs"]
+pub mod merge;
 #[path = "../../src/mode.rs"]
 pub mod mode;
 #[path = "../../src/oled_flush.rs"]

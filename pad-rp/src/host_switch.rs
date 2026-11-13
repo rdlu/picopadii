@@ -313,6 +313,15 @@ impl SwitchHost {
         full
     }
 
+    /// The last full report's buttons (bytes 3 to 5) and calibrated sticks
+    /// (left X, Y, right X, Y), for the merge (2026-11-13). `None`: no
+    /// full report yet.
+    pub fn input_now(&self) -> Option<(u32, [i16; 4])> {
+        let h = self.host.as_ref()?;
+        let (f, _) = h.last()?;
+        Some((f.buttons, h.sticks()?))
+    }
+
     /// The gyro bar's level for one view of the screen (each 50 ms): the
     /// peak rate since the last view, held and falling
     /// ([`GyroBar`]).

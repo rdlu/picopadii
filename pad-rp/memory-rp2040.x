@@ -75,6 +75,7 @@ SECTIONS {
         *(.text._R*6pad_rp7measure3imp*6Timing*)
         *(.text._R*6pad_rp7capture6driver*EndpointIn*5write*)
         *(.text._R*8pad_core8pipeline*)
+        *(.text._R*8pad_core5merge*)
         *(.text._R*8pad_core6macros*)
         *(.text._R*8pad_core7latency*)
         /* Core 0's Switch Pro identity and the relay's handoff; core 1's
@@ -85,6 +86,8 @@ SECTIONS {
         *(.text._R*9pad_proto11relay_delay*6Delays6record*)
         *(.text._R*6pad_rp10switch_pro*)
         *(.text._R*6pad_rp5relay*)
+        /* The merge's handoff (2026-11-13): core 0's read, core 1's write. */
+        *(.text._R*6pad_rp5merge*)
         *(.text._R*6pad_rp11relay_delay*)
         /* Both cores: the executor, the timers, the wakers, the critical
            section (embassy-rp: hardware spinlock 31). */

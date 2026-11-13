@@ -954,7 +954,7 @@ impl Main {
             MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
             | MenuPage::ControllerDevice
-            | MenuPage::ControllerTest => controller::draw_page(fb, theme, lv.menu.page, host, unsaved),
+            | MenuPage::ControllerTest => controller::draw_page(fb, theme, lv.menu.page, host, &lv.added, unsaved),
             MenuPage::Stats { top } => Self::draw_stats(fb, theme, title(&INFO_BAR, "Stats"), lv, self.mode, top),
             MenuPage::Credits { top } => {
                 let page = AboutPage::Credits(&Credits { code: &about::CODE, thanks: &about::THANKS });

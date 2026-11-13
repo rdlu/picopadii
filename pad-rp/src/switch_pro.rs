@@ -21,6 +21,11 @@
 //! is open on the pad (the Fn menu), the relay pauses: neutral reports
 //! (owner, 2026-11-08: "Fn opens the menu, which stops the relay").
 //!
+//! **The merge** (2026-11-13, `merge.rs`): the reports carry the pad's
+//! frame with the added controller in it, and the controller's IMU
+//! samples as they came ([`Source::Merge`]). The host's rumble goes to
+//! core 1 as in the relay.
+//!
 //! **The relay's delays** (2026-11-12, `relay_delay.rs`): each copy is
 //! timed from its arrival on the host port to the IN endpoint, and to the
 //! host's read ([`taken`]).
@@ -39,12 +44,14 @@
 //! at most 64 bytes, no wait. Nothing here blocks the 1 ms input path.
 
 use crate::relay_delay::{self, DelayClock};
-use crate::{proxy, relay, snapshot, zen};
+use crate::{merge, proxy, relay, snapshot, zen};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use pad_config::Added;
 use pad_core::Frame;
-use pad_identity::switch_pro::{self, Calibration, DESCRIPTORS, REPORT_LEN, Source, SwitchPro, output as out_id};
+use pad_identity::switch_pro::{
+    self, Calibration, DESCRIPTORS, IMU_LEN, REPORT_LEN, Source, SwitchPro, output as out_id,
+};
 
 /// The identity and the relay's state on core 0.
 struct State {
@@ -149,7 +156,8 @@ pub fn taken() {
 
 /// An output report from the host (the ID first). Its rumble and player
 /// lights go into the snapshot; its reply waits for [`next_report`]. In
-/// the relay the rumble bytes also go to core 1 for the controller.
+/// the relay and in the merge the rumble bytes also go to core 1 for the
+/// controller.
 pub fn output(report: &[u8]) {
     if proxy::on() {
         proxy::from_console(report);
@@ -163,7 +171,7 @@ pub fn output(report: &[u8]) {
         }
         (fb, s.pro.vibration_enabled())
     });
-    if relaying()
+    if (relaying() || merge::runs())
         && matches!(report.first(), Some(&(out_id::RUMBLE | out_id::RUMBLE_AND_SUBCMD)))
         && let Some(bytes) = report.get(2..10).and_then(|b| <[u8; 8]>::try_from(b).ok())
     {
@@ -242,13 +250,18 @@ pub fn wants_report(changed: bool, stale: bool) -> bool {
 
 /// The next report for `f` in `out`: the waiting reply, else a full
 /// report while the host streams. `false`: nothing to send. In the relay
-/// the reports carry the controller (see [`wants_report`]).
-pub fn next_report(f: &Frame, out: &mut [u8; REPORT_LEN]) -> bool {
+/// the reports carry the controller (see [`wants_report`]). `imu`: the
+/// merge's IMU samples for a full report (`None`: zeros).
+pub fn next_report(f: &Frame, imu: Option<&[u8; IMU_LEN]>, out: &mut [u8; REPORT_LEN]) -> bool {
     if proxy::on() {
         return proxy::take_report(out);
     }
     if !relaying() {
-        return STATE.lock(|s| s.borrow_mut().pro.next_report(f, out));
+        // The default build has no merge: its pass stays as it was.
+        if !cfg!(feature = "host-port") {
+            return STATE.lock(|s| s.borrow_mut().pro.next_report(f, out));
+        }
+        return STATE.lock(|s| s.borrow_mut().pro.next_report_from(Source::Merge { frame: f, imu }, out));
     }
     let cal = relay::CAL.get().map_or(Calibration::default(), |c| c.cal);
     let latest = if zen::layer_open() { None } else { relay::REPORT.get() };

@@ -120,9 +120,10 @@ fn detached() {
 }
 
 /// A detach: the relay has no report and no calibration (core 0 then
-/// sends neutral reports).
+/// sends neutral reports), and the merge no input.
 pub(super) fn relay_reset() {
     relay::REPORT.clear(now_ms());
+    crate::merge::RECORD.clear(super::clock::now_us());
     relay::CAL.put(&pad_identity::switch_pro::Calibration::default(), false);
 }
 

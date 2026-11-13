@@ -59,6 +59,7 @@ mod lights_input;
 mod link;
 mod measure;
 mod menu;
+mod merge;
 mod mode;
 mod oled_flush;
 mod pace;
@@ -230,6 +231,8 @@ async fn start(spawner: Spawner) {
     let arming = profile::capture_armed(held, mode, after_reset, marker);
     let capturing = arming != profile::CaptureArm::Off;
     if capturing {
+        // A capture boot does not merge (owner, 2026-11-12).
+        merge::set_capture_boot();
         info!("capture: armed by {}", if arming == profile::CaptureArm::Key { "the key" } else { "the marker" });
         capture::erase_at_boot(store.flash()).await;
         // Stage 2 (2026-11-11, `proxy/`): with relay saved, the Switch
@@ -452,6 +455,12 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// the pad's frame, so a macro there would show only on the pad's
 /// screen. The history gets the frame after the macro, so it shows the
 /// macro's inputs; turbo never drops them, so they get no turbo count.
+///
+/// The merge (2026-11-13, `merge.rs`): while it runs, each pass reads
+/// the added controller's newest record (a seqlock: no wait) and gives it
+/// to the pipeline. Its buttons and D-pad join in `map_keys`; its sticks
+/// go in after the analog sticks. In the Switch Pro mode its IMU goes into
+/// the full reports. No macro plays while the merge runs.
 #[embassy_executor::task]
 async fn input_task(
     // Held to keep the pins configured; `read_pins` reads the bank.
@@ -479,7 +488,11 @@ async fn input_task(
     let mut zen_tap = runtime.zen_tap;
     pipeline.turbo.set(runtime.turbo_pins, runtime.turbo_rate);
     pipeline.macros.set_keys(runtime.macro_keys);
-    pipeline.macros.set_enabled(!switch_pro::relay_runs(mode));
+    pipeline.macros.set_enabled(macros_play(mode));
+    pipeline.merge.setup = runtime.merge;
+    let mut merge_gyro = runtime.merge_gyro;
+    merge::set_rumble_back(runtime.merge_rumble);
+    let mut merge_reader = merge::Reader::new();
     snapshot::publish(|s| s.turbo = runtime.turbo_pins);
     let mut layer_open = false;
     let mut last = (PinSample(0), PinSample(0), PinSample(0));
@@ -527,11 +540,32 @@ async fn input_task(
             shift_system = rt.shift_system | rt.shift_turbo;
             zen_tap = rt.zen_tap;
             snapshot::publish(|s| s.turbo = rt.turbo_pins);
-            pipeline.macros.set_enabled(!switch_pro::relay_runs(mode));
+            merge_gyro = rt.merge_gyro;
+            merge::set_rumble_back(rt.merge_rumble);
         }
         // The running profile's macros, between two passes.
         config_service::take_macros(&mut pipeline.macros);
+        // The relay and the merge turn them off (`added` changes with no
+        // restart from off to merge and back). The default build has
+        // neither: none of this is in its pass.
+        let host_port = cfg!(feature = "host-port");
+        if host_port {
+            let macros_on = macros_play(mode);
+            if pipeline.macros.enabled() != macros_on {
+                pipeline.macros.set_enabled(macros_on);
+            }
+        }
         let now = embassy_time::Instant::now().as_micros();
+        // The merge: the controller's newest record, if it is fresh. The
+        // timer's low word: no division in the pass.
+        let merged = if host_port && mode != Mode::Learn && merge::runs() {
+            merge_reader.read(merge::RECORD.get(), now as u32).copied()
+        } else {
+            None
+        };
+        if host_port {
+            pipeline.merge.set(merged.map(|r| r.added));
+        }
         timing.start(now);
         for s in &mut stick_passes {
             s.read();
@@ -542,6 +576,10 @@ async fn input_task(
         pipeline.map_keys(&pass, now, &pin_map, &shift_map, &mut frame);
         for s in &mut stick_passes {
             s.apply(&mut frame, pipeline.settings.dpad_mode, pass.neutral);
+        }
+        // The added controller's sticks win out of their dead zone.
+        if host_port {
+            pipeline.merge.sticks(&mut frame, pass.neutral);
         }
         config_service::layer_pass(&pass);
         if pass.tapped && zen_tap {
@@ -701,7 +739,12 @@ async fn input_task(
         if want {
             frame.counter = frame.counter.wrapping_add(1);
             let next = match mode {
-                Mode::SwitchPro => Some(switch_pro::next_report(&frame, &mut report)),
+                Mode::SwitchPro => {
+                    // The merge's IMU: with the profile's gyro on, not while a
+                    // layer is open (a neutral report).
+                    let imu = merged.filter(|_| merge_gyro && !pass.neutral).map(|r| r.imu);
+                    Some(switch_pro::next_report(&frame, imu.as_ref(), &mut report))
+                }
                 Mode::Switch2Pro => Some(switch2_pro::next_report(&frame, &mut report)),
                 Mode::XInput
                 | Mode::Hid
@@ -741,6 +784,12 @@ async fn input_task(
     }
 }
 
+/// The macros play in this boot of `mode` now: not in the relay, and not
+/// while the merge runs (decision of 2026-11-10).
+fn macros_play(mode: Mode) -> bool {
+    !switch_pro::relay_runs(mode) && !merge::runs()
+}
+
 /// The identity's OUT endpoint. XInput and XInput++: rumble and the
 /// player LED. The
 /// Switch Pro: the handshake, the rumble and the player lights
@@ -772,6 +821,8 @@ async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
         if let Some(fb) = pad_identity::xinput::feedback(&buf[..n]) {
             if let Some(r) = fb.rumble {
                 snapshot::publish(|s| s.rumble = r);
+                // The merge: to the added controller (`merge.rs`).
+                merge::host_rumble(r);
             }
             if let Some(led) = fb.led {
                 info!("player LED pattern {}", led);
