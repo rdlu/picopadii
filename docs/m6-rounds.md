@@ -2500,7 +2500,7 @@ toggle` too.
 - **`bad packets` grows with the bad CRCs:** the edges also move inside
   the SYNC or the PID; the same cause.
 
-## The merge round (to do)
+## The merge round (2026-11-13, M12's Switch part to do)
 
 What it decides: the merge works on the S16 with a controller on the
 host port, in the S16's own modes
@@ -2532,8 +2532,8 @@ saved settings back at the end (M12).
 |---|---|---|
 | M1 | Flash the host-port UF2. The pad on the PC in XInput++ (R1 at plug-in). `mise run pad:hello`. | The settings are the same as before. |
 | M2 | `padctl set global --no-save added=merge`. Plug the Pro 3 receiver into the host port, the Pro 3 on. | No restart. The sidebar shows `Pad+` and the battery. `mise run pad:host`: `streaming`. |
-| M3 | `evtest` on the pad. Press each face button of the Pro 3, then the same place on the S16. | By position: the Pro 3's B is south (BTN_SOUTH), A east, Y west, X north. L, R, ZL, ZR, −, +, Home, Capture, L3, R3 as on the S16. Both together: one press. |
-| M4 | The Pro 3's D-pad left and the S16's right at once (SOCD neutral). | The SOCD runs after the OR: neutral. |
+| M3 | `evtest` on the pad. Press each face button of the Pro 3, then the same place on the S16. Name each button with its layout and position ("Nintendo B, south"). | By position: Nintendo B (south) is BTN_SOUTH, Nintendo A (east) BTN_EAST, Nintendo Y (west) the Xbox X, Nintendo X (north) the Xbox Y. xpad names the Xbox X `BTN_NORTH` and the Xbox Y `BTN_WEST`: an old fault of its names, not of the pad. L, R, ZL, ZR, −, +, Home, Capture, L3, R3 as on the S16. Both together: one press. |
+| M4 | The Pro 3's D-pad left and the S16's right at once. | The SOCD runs after the OR: the profile's SOCD decides (neutral gives neutral; last-wins gives the last press). |
 | M5 | Move each Pro 3 stick slowly from the centre, then to each edge. | Nothing inside about 10 %, then the stick moves; the full range at the edges; up is up. |
 | M6 | Menu, Controller: Sticks Swap, then Off; Dead zone 0 % and 50 %; Buttons Off. Check M3 and M5 after each. | Swap: the left stick is the right one. Off: no stick. The dead zone changes. Buttons Off: no Pro 3 button and no D-pad. Each change shows the unsaved mark. |
 | M7 | Unplug the Pro 3 receiver while a stick and a button are held. | Within 0.1 s: no press, the sticks at the centre. The S16's keys work. |
@@ -2557,6 +2557,31 @@ saved settings back at the end (M12).
 - **The latency check is worse than the baseline by more than one pass
   (1 ms):** the merge's code is in the flash; read `tools/ram-text.py
   --calls`.
+
+### Results (2026-11-13)
+
+Build `2bb9b6a` (host-port, with the Stats rows), the pad on the PC,
+`added=merge` saved since S2. The 8bitdo-switch-investigation session
+was not running, so no heads-up was sent.
+
+| Step | Result |
+|---|---|
+| Latency check | **Finding, fixed.** The measuring build of `2bb9b6a` with the Pro 3 streaming: 1,194,149 passes, pass mean **21.5 µs** (over the 20 µs limit), max 82 µs, injected p50 ≤ 576 µs, p99 ≤ 1088 µs. With the port empty: mean 16.4 µs. Cause: core 0 copied the whole merge record at each pass. Fix `85cfdad` (`Reader::poll`: the seqlock's number first). After the fix, streaming: 1,197,154 passes, mean **16.6 µs**, max 75 µs, p50 ≤ 576 µs, p99 ≤ 1088 µs; one injected edge of 2,927 at 3.4 ms (armed after 1.4 ms), a single outlier. The 2.5 µs above the `b08d700` baseline is there with the port empty too. |
+| M1 | Pass: the settings the same after the flash. |
+| M2 | Pass: the Pro 3 streams at 83/s with no restart. |
+| M3 | Pass: each button by position; both triggers at 255; Capture sends nothing in XInput (no such button). A press on both: one press. |
+| M4 | Pass for profile 1 (SOCD last-wins): the last press wins after the OR. |
+| M5 | Pass: the first value out of the centre 3,837 (11.7 %); the full range on all four axes; right positive, up negative (xpad). |
+| M6 | Pass: Swap, Off, dead zone 50 % (first value 57 %), 5 % (9 %), 0 % (241), Buttons Off (the S16's keys still work). |
+| M7 | Pass: at the unplug, the held button and the stick went to rest in the same report; the S16's keys work; the attach after the plug-in clean. |
+| M8 | Pass: the menu opens; the Pro 3 does not move it. |
+| M9 | Pass: profile 7, variant Scorpion: Fn + B1 plays no fireball. |
+| M10 | Pass on the PC (`hid-nintendo`): the accelerometer at rest 0.97 g (3,990 of 4,096 per g): the IMU scale is right. Gyro peaks about 500 °/s; noise at rest about 2 °/s. The rumble buzzes both motors. Gyro Off: every motion value goes to zero, the accelerometer too (a game sees no gravity). Rumble Off: no buzz; the S16's own rumble light still blinks. |
+| M10a | **Finding (to fix).** After each restart with the Pro 3 receiver streaming (a mode change, `padctl restart`): a warm attach, then the receiver NAKs each data stage of GET_DESCRIPTOR at address 0, 11 to 12 tries over 25 s, until a replug. Seen 2 of 2 times. The relay carries the session across its own restart (§10.3.4); a restart with the merge does not. The Adapter 2 came back at once (enumerated 0.13 s after the warm attach). Likely fix: carry the session for every restart while a Switch Pro device streams. |
+| M10b | **Finding.** Once, after a flash and a restart, the receiver enumerated as `057e:2009` and dropped at 1.3 s by itself, before the handshake, then came back as `2dc8:310b` (its XInput identity) with the Pro 3 linked. A replug fixed it. |
+| M11 | Pass: in XInput the Pro 3 buzzes both motors. |
+| M12 | PC part pass with the Adapter 2 and the genuine Pro: 203 reports/s; the buttons by position, the D-pad, the full stick range; motion at rest 1.00 g, gyro peaks about 560 °/s, an offset of about 4.5 °/s at rest on one axis (the PC uses the S16's IMU calibration); the rumble buzzes. **The Switch 1 dock part: to do** (the Switch was not there). |
+| M13 | Pass: no crash record; the settings the same as at M1; nothing unsaved. The `added=off` write skipped (owner: the soak keeps `added=merge`). |
 
 ## The Stats memory round (to do)
 
