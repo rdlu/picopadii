@@ -72,7 +72,10 @@ weight: 11
 | back-off | The wait before a retry: 250 ms, then 500 ms, then 1000 ms. |
 | input endpoint | The interrupt IN endpoint that the host port polls for input reports: the first one of the first HID or Xbox 360 input interface (`ff/5d/01`) at alternate setting 0. |
 | busy stage | A control transfer's data or status stage that the device answers with NAK. The patched host driver polls it again after a USB frame, with no new SETUP (§10.3.1). |
-| added controller | A controller on the host port whose buttons, sticks, triggers, gyro and rumble join the pad's own keys (an idea, M6 part 3). Not a passthrough: the pad reads the controller and sends one merged report. |
+| added controller | A controller on the host port (M6 part 3). The global `added` sets what the pad does with it: off, merge or relay. Not a passthrough: the pad reads the controller and sends its own report. The guide page "An added controller" is for players (2026-11-13). |
+| merge (added controller) | The value `merge` of `added`: the added controller's buttons, sticks, gyro and rumble join the pad's own keys in one report. Stored; the port runs and reads the controller, but the merge itself does nothing yet (2026-11-13). |
+| host-port build | The firmware with the Cargo feature `host-port`: the host port, the Switch host, the relay and the Controller menu entry, at 132 MHz. `mise run uf2:host-port` makes `pad-rp-rp2040-m1-host-port.uf2`. Not the default build until the host-port gates pass. |
+| sync button | The button on an 8BitDo receiver or adapter, and on a controller, that starts a new Bluetooth link between the two. The 8BitDo USB Adapter 2 needs a press on both at each connection. |
 | Switch host | The part of the host-port build that runs the Switch Pro USB handshake with a `057e:2009` device on the host port by itself, decodes its full reports and sends it rumble (§10.3.2, 2026-11-07). The pad acts as a Switch toward the device. |
 | full report | The Switch Pro input report `0x30`: the timer, the battery, the buttons, both sticks and three IMU samples (§10.3.2). |
 | automatic handshake | The Switch host starts the handshake by itself after a `057e:2009` device enumerates. On at the boot; `padctl host handshake off` turns it off (§10.3.2). |

@@ -24,6 +24,9 @@ description: "Fixes for the pad: the console or PC does not see it, a setting do
 - Is the screen dark? The zen off state turns off the screen and the
   LEDs, but the keys still work. Tap <kbd>TURBO</kbd> to go back to
   normal.
+- Does the screen show `RELAY`? The relay sends only the controller on
+  the host port, not the S16's keys. See
+  [an added controller](added-controller.md#common-problems).
 
 ### The pad starts in the wrong mode
 
