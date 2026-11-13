@@ -13,36 +13,23 @@
 //!   from core 1: it writes the record and resets the whole chip with
 //!   the watchdog, or with the ROM's BOOTSEL call after
 //!   `crash::BOOTSEL_AFTER` crashes.
-//! - [`paint`] fills core 1's stack before it starts, so the report
-//!   tells how much of it was never used.
+//! - `memory::paint_core1` fills core 1's stack before it starts (in
+//!   every build, for the Stats page too), so the report tells how much
+//!   of it was never used.
 //!
 //! The `stall-test` feature adds the triggers ([`beat`]): see
 //! `profile::STALL_TEST_KEYS`.
 
 use crate::link::FRONT;
-use crate::stall::{self, Judge, Report, STACK_PAINT, Seen};
-use core::sync::atomic::{AtomicUsize, Ordering};
+use crate::stall::{self, Judge, Report, Seen};
+use core::sync::atomic::Ordering;
 use embassy_time::{Instant, Timer};
-
-/// Core 1's stack: its lowest address and its length in words (0: not
-/// painted).
-static STACK_AT: AtomicUsize = AtomicUsize::new(0);
-static STACK_WORDS: AtomicUsize = AtomicUsize::new(0);
-
-/// Fills core 1's stack with [`STACK_PAINT`], before core 1 starts.
-pub fn paint(stack: &mut [u8]) {
-    for b in stack.as_chunks_mut::<4>().0 {
-        *b = STACK_PAINT.to_ne_bytes();
-    }
-    STACK_AT.store(stack.as_ptr() as usize, Ordering::Relaxed);
-    STACK_WORDS.store(stack.len() / 4, Ordering::Relaxed);
-}
 
 /// The bytes at the bottom of core 1's stack that it never used.
 fn stack_free() -> u32 {
-    let (at, words) = (STACK_AT.load(Ordering::Relaxed), STACK_WORDS.load(Ordering::Relaxed));
+    let (at, words) = crate::memory::core1_stack();
     let words = (0..words).map(|i| {
-        // SAFETY: `paint` stored a static stack of `words` aligned words
+        // SAFETY: `paint_core1` stored a static stack of `words` aligned words
         // (`Stack` is 32-byte aligned). Core 1 may write it meanwhile: a
         // volatile read of a word, used as a number only.
         unsafe { core::ptr::read_volatile((at as *const u32).add(i)) }

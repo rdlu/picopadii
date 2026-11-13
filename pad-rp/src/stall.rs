@@ -331,8 +331,10 @@ impl fmt::Display for Report {
     }
 }
 
-/// The word that fills core 1's stack before it starts: the watch
-/// counts the words at the stack's bottom that still hold it.
+/// The word that fills the free part of each core's stack at the boot
+/// (`memory.rs`): the watch counts the words at core 1's stack bottom
+/// that still hold it, and the Stats page finds each stack's high-water
+/// mark (`stack_mark.rs`).
 pub const STACK_PAINT: u32 = 0xC1C1_C1C1;
 
 /// The bytes at the start of `words` (the stack's lowest addresses)

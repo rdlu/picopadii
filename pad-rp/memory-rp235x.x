@@ -94,5 +94,9 @@ ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region mus
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
 ASSERT(__end_block_addr + SIZEOF(.end_block) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
 
-/* The end of the image: the binary info's binary end. */
+/* The RAM's first byte: the Stats page's RAM row (src/memory.rs). */
+__ram_origin = ORIGIN(RAM);
+
+/* The end of the image: the binary info's binary end; the Stats page's
+   Firmware row too (src/memory.rs). */
 __flash_binary_end = __end_block_addr + SIZEOF(.end_block);

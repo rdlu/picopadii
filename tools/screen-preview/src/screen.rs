@@ -738,8 +738,18 @@ pub fn stats_page() -> pad_screen::AboutPage<'static> {
         model: "Haute42 COSMOX S16",
         chip: "RP2040",
         uid: "e6614103e7452d2f",
+        // The memory rows (2026-11-13): the RP2040's default build of
+        // 2026-11-13 (`arm-none-eabi-size`, tools/ram-text.py), two
+        // variants, one profile with images, a saved capture.
+        program: "541/1760 KB",
+        variants: "1.2/120 KB",
+        capture: "4.8/32 KB",
+        images: "2.4/64 KB",
         // pad-store's worst case of the schema (its budget test).
         storage: "31.2/56 KB",
+        ram: "205/256 KB",
+        stack0: "20.1/51 KB",
+        stack1: "23.6/32 KB",
         mode: "Xbox",
         modes: &ABOUT_MODES,
         usb: true,
@@ -763,7 +773,7 @@ pub fn credits_page() -> pad_screen::AboutPage<'static> {
 }
 
 /// The Stats page from the row of heading `group` (0 Firmware, the top;
-/// 1 Device; 2 Now); past the last heading, the last window.
+/// 1 Device; 2 Memory; 3 Now); past the last heading, the last window.
 pub fn draw_menu_stats<D: Canvas>(target: &mut D, theme: Theme, group: usize) -> Result<(), D::Error> {
     draw_about(target, theme, &stats_page(), "Stats", group)
 }

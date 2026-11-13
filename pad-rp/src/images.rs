@@ -157,6 +157,22 @@ pub fn scan() {
     info!("images: valid slots {:#06x}", valid);
 }
 
+/// The region's use (the Stats page's `Images` row, 2026-11-13): the
+/// bytes of each slot with good images (its header and its parts), and
+/// the region's length. Any core, no flash step: a header decode of each
+/// good slot (`read`).
+pub fn usage() -> (u32, u32) {
+    let used: usize = (0..SLOTS)
+        .filter_map(read)
+        .map(|s| {
+            let p = s.parts();
+            image_sector::HEADER_LEN + p.labels.len() + p.screen.len() + p.splash.map_or(0, <[u8]>::len)
+        })
+        .sum();
+    // At most 16 slots of 2.4 KB.
+    (used as u32, REGION.end - REGION.start)
+}
+
 /// Writes `parts` as `slot`'s images and waits until they are on the
 /// flash (core 1). Empty parts clear the slot. The input loop runs
 /// between the flash steps: one erase (about 45 ms) and up to 10 page

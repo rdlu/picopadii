@@ -80,7 +80,7 @@ use crate::snapshot::ScreenStyle;
 use crate::stall::{OLED, oled};
 use crate::suspend::{Sign, SuspendView};
 use crate::zen::{self, Calm, Panel};
-use crate::{about, board, build_info, host_view, mode, snapshot, storage, usb, wake};
+use crate::{about, board, build_info, capture, host_view, images, memory, mode, snapshot, storage, usb, wake};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU32, Ordering};
 use defmt::{info, warn};
@@ -978,6 +978,21 @@ impl Main {
         let uptime = about::uptime_text(Instant::now().as_millis());
         let uid = about::uid_text(&storage::unique_id());
         let store = about::storage_text(storage::usage().map(|u| (u.used, u.capacity)));
+        // The memory rows (2026-11-13, `memory.rs`): one step of each
+        // stack's scan in each frame of the page.
+        let (program, ram) = (memory::program(), memory::ram());
+        let program = about::kb_text(program.0, program.1);
+        let ram = about::kb_text(ram.0, ram.1);
+        let variants = about::kb_or_unknown(storage::variant_usage().map(|u| (u.used, u.capacity)));
+        let (image_bytes, image_area) = images::usage();
+        let image_row = about::kb_text(image_bytes, image_area);
+        let recording = matches!(capture::state(), capture::State::Recording | capture::State::Saving);
+        // The log's length is below 32 KB.
+        let saved = capture::saved().len() as u32;
+        let capture_row = about::capture_text(recording, saved, capture::armed_next(), capture::LOG_LEN as u32);
+        let [s0, s1] = memory::step();
+        let stack0 = about::kb_or_unknown(s0.0.map(|u| (u, s0.1)));
+        let stack1 = about::kb_or_unknown(s1.0.map(|u| (u, s1.1)));
         let mut channel = StrBuf::<12>::new();
         let _ = write!(channel, "{}.{}", pad_proto::MAJOR, pad_proto::MINOR);
         let w = wake::counts();
@@ -996,7 +1011,14 @@ impl Main {
             model: board::MODEL.name,
             chip: CHIP_NAME,
             uid: &uid,
+            program: &program,
+            variants: &variants,
+            capture: &capture_row,
+            images: &image_row,
             storage: &store,
+            ram: &ram,
+            stack0: &stack0,
+            stack1: &stack1,
             mode: menu::mode_label(running),
             modes: &ABOUT_MODES,
             usb: usb::in_enabled(),

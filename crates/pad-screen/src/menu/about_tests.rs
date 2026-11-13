@@ -42,7 +42,14 @@ fn longest() -> Stats<'static> {
         model: "Haute42 COSMOX S16",
         chip: "RP2350",
         uid: "e6614103e7452d2f",
+        program: "3808/3808 KB",
+        variants: "99.9/115 KB",
+        capture: CAPTURE_RECORDING,
+        images: "64.0/64 KB",
         storage: "88.8/56 KB",
+        ram: "498/512 KB",
+        stack0: "288/290 KB",
+        stack1: "31.9/32 KB",
         mode: "Switch 2 Pro",
         modes: &MODES,
         usb: false,
@@ -66,6 +73,11 @@ fn shortest() -> Stats<'static> {
         mode: "HID",
         usb: true,
         uptime: "0:00:00",
+        variants: "0.0/115 KB",
+        capture: CAPTURE_EMPTY,
+        images: "0.0/64 KB",
+        stack0: STORAGE_UNKNOWN,
+        stack1: "1.0/32 KB",
         sleep: "0/0",
         wakeup: "On 0",
         home: "0/0",
@@ -180,14 +192,85 @@ fn every_row_fits_in_every_theme() {
     }
 }
 
-/// Each page has its own groups: Firmware, Device and Now on the Stats
-/// page; Fonts, Code and Thanks on the Credits page.
+/// The memory rows (2026-11-13) keep the font and the row count for each
+/// value they can show: a save, the capture and the stacks change them
+/// while the page shows. Each value is on its label's row.
+#[test]
+fn the_memory_rows_keep_the_font_and_the_rows() {
+    // The values of each fit: short, wide digits, at the widest.
+    const PROGRAMS: [&str; 4] = ["?", "100/1760 KB", "888/3808 KB", "9999/9999 KB"];
+    const KBS: [&str; 5] = ["?", "0.0/115 KB", "88.8/290 KB", "100/128 KB", "999/999 KB"];
+    const SMALLS: [&str; 4] = ["?", "0.0/32 KB", "64.0/64 KB", "99.9/99 KB"];
+    const CAPTURES: [&str; 6] =
+        ["0.1/32 KB", "32.0/32 KB", "99.9/99 KB", CAPTURE_EMPTY, CAPTURE_ARMED, CAPTURE_RECORDING];
+    for theme in each_theme() {
+        let base = longest();
+        let font = about_layout(&theme, &stats_of(base)).font;
+        let n = rows(font, &stats_of(base)).len();
+        for (i, kb) in KBS.into_iter().enumerate() {
+            let (program, small) = (PROGRAMS[i % PROGRAMS.len()], SMALLS[i % SMALLS.len()]);
+            for capture in CAPTURES {
+                let a = stats_of(Stats {
+                    program,
+                    variants: kb,
+                    capture,
+                    images: small,
+                    storage: small,
+                    ram: kb,
+                    stack0: kb,
+                    stack1: small,
+                    ..base
+                });
+                let l = about_layout(&theme, &a);
+                assert!(core::ptr::eq(l.font, font) && l.fits, "{} {kb} {capture}", theme.id);
+                let all = rows(font, &a);
+                assert_eq!(all.len(), n, "{} {kb} {capture}", theme.id);
+                let pairs = [
+                    (PROGRAM, program),
+                    (VARIANTS, kb),
+                    (CAPTURE, capture),
+                    (IMAGES, small),
+                    (STORAGE, small),
+                    (RAM, kb),
+                    (STACK_0, kb),
+                    (STACK_1, small),
+                ];
+                for (label, value) in pairs {
+                    let at = all.iter().position(|r| r.text == label && !r.heading).unwrap();
+                    let (row, next) = (all[at], all[at + 1]);
+                    let under = next.text == value && next.x == INDENT && row.value.is_empty();
+                    assert!(row.value == value || under, "{} {label} {value}", theme.id);
+                }
+            }
+        }
+    }
+}
+
+/// The memory rows that take two rows (their widest value does not fit
+/// beside the label): `Firmware`, `Variants` and `Stack 0` in Mac's 7 px
+/// font only.
+#[test]
+fn only_mac_puts_memory_values_under_their_labels() {
+    for theme in each_theme() {
+        let page = stats_of(longest());
+        let all = rows(about_layout(&theme, &page).font, &page);
+        let under: Vec<&str> = [PROGRAM, VARIANTS, CAPTURE, IMAGES, STORAGE, RAM, STACK_0, STACK_1]
+            .into_iter()
+            .filter(|l| all.iter().any(|r| r.text == *l && !r.heading && r.value.is_empty()))
+            .collect();
+        let expect: &[&str] = if theme.id == "mac" { &[PROGRAM, VARIANTS, STACK_0] } else { &[] };
+        assert_eq!(under, expect, "{}", theme.id);
+    }
+}
+
+/// Each page has its own groups: Firmware, Device, Memory and Now on the
+/// Stats page; Fonts, Code and Thanks on the Credits page.
 #[test]
 fn each_page_has_its_groups() {
     let headings = |page: &AboutPage<'static>| -> Vec<&'static str> {
         rows(narrow_font().unwrap(), page).iter().filter(|r| r.heading).map(|r| r.text).collect()
     };
-    assert_eq!(headings(&stats_of(longest())), [FIRMWARE, DEVICE, NOW]);
+    assert_eq!(headings(&stats_of(longest())), [FIRMWARE, DEVICE, MEMORY, NOW]);
     assert_eq!(headings(&credits()), [FONTS, CODE_HEADING, THANKS]);
     // No thanks: no Thanks heading.
     assert_eq!(headings(&AboutPage::Credits(&Credits { code: &CODE, thanks: &[] })), [FONTS, CODE_HEADING]);

@@ -58,6 +58,7 @@ mod lights;
 mod lights_input;
 mod link;
 mod measure;
+mod memory;
 mod menu;
 mod merge;
 mod mode;
@@ -71,6 +72,7 @@ mod relay_delay;
 mod restart;
 mod screen;
 mod snapshot;
+mod stack_mark;
 mod stall;
 mod sticks;
 mod storage;
@@ -125,12 +127,14 @@ static CORE1_STACK: StaticCell<Stack<32768>> = StaticCell::new();
 static EXECUTOR1: StaticCell<Executor> = StaticCell::new();
 static EXECUTOR0: StaticCell<Executor> = StaticCell::new();
 
-/// The entry, as `embassy_executor::main` makes it, with one step first:
-/// the copy of the code in RAM (`ram_text.rs`). Core 0's executor runs
-/// from RAM, so the copy goes before it.
+/// The entry, as `embassy_executor::main` makes it, with two steps first:
+/// the copy of the code in RAM (`ram_text.rs`), then the paint of core
+/// 0's free stack for the Stats page (`memory.rs`). Core 0's executor
+/// runs from RAM, so the copy goes before it.
 #[cortex_m_rt::entry]
 fn main() -> ! {
     ram_text::load();
+    memory::paint_core0();
     EXECUTOR0.init(Executor::new()).run(|spawner| spawner.spawn(start(spawner).expect("each task is spawned once")))
 }
 
@@ -267,9 +271,9 @@ async fn start(spawner: Spawner) {
     static CORE1_BOOT: StaticCell<config_service::Boot> = StaticCell::new();
     let boot = CORE1_BOOT.init(config_service::Boot { cfg, game, variant_pick: handoff.and_then(|h| h.variant_pick) });
     let core1_stack = CORE1_STACK.init(Stack::new());
-    // The stall watch counts the stack that core 1 never used.
-    #[cfg(feature = "core1-watch")]
-    watch::paint(&mut core1_stack.mem);
+    // The stall watch counts the stack that core 1 never used; the Stats
+    // page shows the most it used (`memory.rs`).
+    memory::paint_core1(&mut core1_stack.mem);
     spawn_core1(p.CORE1, core1_stack, move || {
         let executor = EXECUTOR1.init(Executor::new());
         executor.run(|spawner| {

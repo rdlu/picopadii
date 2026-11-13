@@ -23,8 +23,8 @@
 //! (round 11: the Theme page of each theme, each row selected, both
 //! bars, both sidebar styles; it does not depend on the model) and
 //! `overview-menu-stats.png` and `overview-menu-credits.png`
-//! (2026-11-10: the Stats page of each theme at the top, Device with the
-//! storage row, Now and the end; the Credits page at the top with the
+//! (2026-11-10: the Stats page of each theme at the top, Device, Memory
+//! (2026-11-13), Now and the end; the Credits page at the top with the
 //! fonts, Code and the end; one About page before, 2026-11-03),
 //! `overview-crash.png`
 //! (2026-11-04: the crash page at boot of each theme, a stall and a hard
@@ -362,9 +362,10 @@ fn run() -> Result<Vec<PathBuf>, String> {
         let theme = **theme;
         for (name, group, label) in [
             ("stats", 0, format!("{}: Stats, the top", theme.id)),
-            ("stats-device", 1, "Stats: Device, Storage".to_string()),
-            ("stats-now", 2, "Stats: Now".to_string()),
-            ("stats-end", 3, "Stats: the end".to_string()),
+            ("stats-device", 1, "Stats: Device".to_string()),
+            ("stats-memory", 2, "Stats: Memory".to_string()),
+            ("stats-now", 3, "Stats: Now".to_string()),
+            ("stats-end", 4, "Stats: the end".to_string()),
         ] {
             let m = render(|m| screen::draw_menu_stats(m, theme, group).unwrap());
             let big = save_pair(&out, &format!("{}-menu-{name}", theme.id), &m)?;

@@ -1,8 +1,9 @@
 //! The data of the menu's Stats and Credits pages (owner, 2026-11-03
 //! as one About page, split 2026-11-10; design §6.8.3) that is not read
 //! from the pad: the main libraries of the firmware and the thanks (the
-//! Credits page), and the text of the uptime, the board's ID and the
-//! wake counters (`wake.rs`; the Stats page).
+//! Credits page), and the text of the uptime, the board's ID, the wake
+//! counters (`wake.rs`) and the memory rows (`memory.rs`; the Stats
+//! page).
 //! `pad_screen::menu::about` draws the pages; `screen.rs` gathers the
 //! values.
 //!
@@ -95,20 +96,62 @@ pub fn wakeup_text(enabled: bool, enables: u32) -> String<8> {
     t
 }
 
+/// A memory row's value (2026-11-13): `used/size KB`, the used KB with
+/// one decimal below 100 KB (`31.2/56 KB`), else whole (`608/1760 KB`);
+/// the size whole. Each is rounded and at most 9999 KB, so the text is
+/// at most 12 bytes (`pad_screen::menu::about::PROGRAM_FIT`).
+pub fn kb_text(used: u32, size: u32) -> String<12> {
+    const MAX: u32 = 9999 * 1024;
+    let mut t = String::new();
+    let tenths = (used.min(MAX) * 10 + 512) / 1024;
+    let size = (size.min(MAX) + 512) / 1024;
+    if tenths < 1000 {
+        write!(t, "{}.{}/{size} KB", tenths / 10, tenths % 10).unwrap_or_default();
+    } else {
+        write!(t, "{}/{size} KB", (used.min(MAX) + 512) / 1024).unwrap_or_default();
+    }
+    t
+}
+
+/// [`kb_text`], or `?` (`STORAGE_UNKNOWN`) when the pad does not know the
+/// use: `use_` is the used bytes and the size.
+pub fn kb_or_unknown(use_: Option<(u32, u32)>) -> String<12> {
+    match use_ {
+        Some((used, size)) => kb_text(used, size),
+        None => {
+            let mut t = String::new();
+            t.push_str(pad_screen::menu::about::STORAGE_UNKNOWN).unwrap_or_default();
+            t
+        }
+    }
+}
+
 /// The settings storage's use (2026-11-10): the KB of the live records
 /// with one decimal and the KB that the map holds, `31.2/56 KB`; `?`
 /// when the store does not know it. `use_`: the used bytes and the
-/// capacity (`pad_store::Usage`).
-pub fn storage_text(use_: Option<(u32, u32)>) -> String<10> {
-    let mut t = String::new();
-    let Some((used, capacity)) = use_ else {
-        t.push_str(pad_screen::menu::about::STORAGE_UNKNOWN).unwrap_or_default();
-        return t;
+/// capacity (`pad_store::Usage`). Each is clamped to 99 999 bytes, so the
+/// text fits `STORAGE_FIT`; the map holds at most 57 316 bytes.
+pub fn storage_text(use_: Option<(u32, u32)>) -> String<12> {
+    kb_or_unknown(use_.map(|(used, capacity)| (used.min(99_999), capacity.min(99_999))))
+}
+
+/// The capture row (2026-11-13): `recording` while this boot's capture
+/// is not on the flash yet; else the saved log's size against the area
+/// (`4.8/32 KB`); else `armed` when the next plug-in records; else
+/// `empty`.
+pub fn capture_text(recording: bool, saved: u32, armed: bool, area: u32) -> String<12> {
+    use pad_screen::menu::about::{CAPTURE_ARMED, CAPTURE_EMPTY, CAPTURE_RECORDING};
+    let word = if recording {
+        CAPTURE_RECORDING
+    } else if saved > 0 {
+        return kb_text(saved, area);
+    } else if armed {
+        CAPTURE_ARMED
+    } else {
+        CAPTURE_EMPTY
     };
-    // Tenths of a KB, rounded; the map holds at most 57 316 bytes.
-    let tenths = (used.min(99_999) * 10 + 512) / 1024;
-    let cap = (capacity.min(99_999) + 512) / 1024;
-    write!(t, "{}.{}/{cap} KB", tenths / 10, tenths % 10).unwrap_or_default();
+    let mut t = String::new();
+    t.push_str(word).unwrap_or_default();
     t
 }
 

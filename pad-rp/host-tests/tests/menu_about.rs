@@ -272,3 +272,25 @@ fn the_libraries_match_cargo_lock() {
     // as code in the build.
     assert_eq!(about::THANKS, ["GP2040-CE, the inspiration"]);
 }
+
+/// The memory rows (2026-11-13): `used/size KB`, the used KB with one
+/// decimal below 100 KB, else whole; each inside the page's patterns.
+#[test]
+fn the_memory_texts() {
+    use pad_screen::menu::about::{CAPTURE_ARMED, CAPTURE_EMPTY, CAPTURE_RECORDING};
+    let k = |u, s| about::kb_text(u, s).as_str().to_owned();
+    assert_eq!(k(0, 32 * 1024), "0.0/32 KB");
+    assert_eq!(k(19_900, 52_728), "19.4/51 KB");
+    assert_eq!(k(102_348, 131_072), "99.9/128 KB", "the last value with a decimal");
+    assert_eq!(k(102_400, 131_072), "100/128 KB");
+    assert_eq!(k(553_952, 1_802_240), "541/1760 KB", "the RP2040's program area");
+    assert_eq!(k(u32::MAX, u32::MAX), "9999/9999 KB", "clamped: fits the pattern");
+    let u = |x| about::kb_or_unknown(x).as_str().to_owned();
+    assert_eq!(u(None), "?");
+    assert_eq!(u(Some((2048, 4096))), "2.0/4 KB");
+    let c = |rec, saved, armed| about::capture_text(rec, saved, armed, 32 * 1024).as_str().to_owned();
+    assert_eq!(c(false, 0, false), CAPTURE_EMPTY);
+    assert_eq!(c(false, 0, true), CAPTURE_ARMED);
+    assert_eq!(c(false, 4_915, true), "4.8/32 KB", "a saved log before the marker");
+    assert_eq!(c(true, 4_915, false), CAPTURE_RECORDING, "this boot's capture before the last one's log");
+}

@@ -197,6 +197,10 @@ ASSERT(ORIGIN(CAPTURE) + LENGTH(CAPTURE) == ORIGIN(IMAGES), "the capture log mus
 ASSERT(ORIGIN(IMAGES) + LENGTH(IMAGES) == ORIGIN(STORAGE), "the image region must end where the storage starts");
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(VARIANTS), "the image reaches into the variants area");
 
-/* The end of the image: the binary info's binary end. */
+/* The RAM's first byte: the Stats page's RAM row (src/memory.rs). */
+__ram_origin = ORIGIN(RAM);
+
+/* The end of the image: the binary info's binary end; the Stats page's
+   Firmware row too (src/memory.rs). */
 __flash_binary_end = LOADADDR(.data) + SIZEOF(.data);
 ASSERT(ADDR(.boot_info) + SIZEOF(.boot_info) <= ORIGIN(FLASH) + 0x100, "picotool finds the binary info header only in the first 256 bytes after boot2");

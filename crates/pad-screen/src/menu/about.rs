@@ -9,8 +9,12 @@
 //! - The Stats page ([`Stats`]):
 //!   - **Firmware**: the firmware's name and version, the build ID.
 //!   - **Device**: the pad's name, the model, the chip, the board's
-//!     unique ID (`UID`), and the settings storage's use ([`STORAGE`],
-//!     2026-11-10).
+//!     unique ID (`UID`).
+//!   - **Memory** (2026-11-13): the flash areas in address order (the
+//!     program [`PROGRAM`], [`VARIANTS`], [`CAPTURE`], [`IMAGES`], the
+//!     settings [`STORAGE`], 2026-11-10), then the RAM: the static use
+//!     ([`RAM`]) and each core's stack high-water mark ([`STACK_0`],
+//!     [`STACK_1`]).
 //!   - **Now**: the input mode, the USB state, the control channel's
 //!     version, the uptime, and the wake rows since power-on ([`SLEEP`],
 //!     [`WAKEUP`], [`HOME`], [`SIGNAL`], [`RESET`], [`CONFIG`],
@@ -38,6 +42,13 @@
 //! UID) and the credits do not change while the page shows: they wrap
 //! where they do not fit, so they never change the font.
 //!
+//! **The memory rows** (2026-11-13) but `Storage` never change the font
+//! either. Each has its widest values ([`PROGRAM_FIT`], [`KB_FIT`],
+//! [`SMALL_FIT`], [`CAPTURE_FIT`]). Where all of them fit on the label's
+//! row, the value is there; else the value is always on the row under
+//! the label, whatever it is now. So the row count does not change with
+//! the value. In Mac's 7 px font `Firmware` and `Variants` take two rows.
+//!
 //! The 8 px small fonts of DOS and Commodore do not fit `Mode` with
 //! `Switch 2 Pro` (nor `Uptime` with the longest uptime), so those
 //! themes use Tiny8 on the Stats page. The Credits page has only its
@@ -57,6 +68,7 @@ use crate::{HEIGHT, WIDTH};
 /// The headings.
 pub const FIRMWARE: &str = "Firmware";
 pub const DEVICE: &str = "Device";
+pub const MEMORY: &str = "Memory";
 pub const NOW: &str = "Now";
 pub const FONTS: &str = "Fonts";
 pub const CODE: &str = "Code";
@@ -76,7 +88,52 @@ pub const STORAGE: &str = "Storage";
 pub const STORAGE_UNKNOWN: &str = "?";
 /// The storage's value at its widest: a save changes it while the page
 /// shows.
-pub const STORAGE_FIT: [&str; 1] = ["99.9/99 KB"];
+pub const STORAGE_FIT: [&str; 2] = ["99.9/99 KB", STORAGE_UNKNOWN];
+
+/// The memory rows (2026-11-13). Each value is `used/size KB`: the used
+/// KB with one decimal below 100 KB, else whole (`31.2/56 KB`,
+/// `608/1760 KB`), or [`STORAGE_UNKNOWN`] while the pad does not know
+/// it.
+///
+/// The program in the flash against the flash before the variants
+/// area.
+pub const PROGRAM: &str = "Firmware";
+/// The variants area's use: the live records against what its map
+/// holds.
+pub const VARIANTS: &str = "Variants";
+/// The capture log: the saved log against the area, or one of
+/// [`CAPTURE_WORDS`].
+pub const CAPTURE: &str = "Capture";
+/// The game screen images: the bytes of the good slots against the
+/// area.
+pub const IMAGES: &str = "Images";
+/// The static RAM (the code in RAM, `.data`, `.bss`, `.uninit`, core 1's
+/// stack too) against the RAM.
+pub const RAM: &str = "RAM";
+/// The most of each core's stack used since the boot (its high-water
+/// mark) against the stack.
+pub const STACK_0: &str = "Stack 0";
+pub const STACK_1: &str = "Stack 1";
+
+/// The capture row's words: no log on the flash, the next plug-in
+/// records, a capture of this boot that is not on the flash yet.
+pub const CAPTURE_EMPTY: &str = "empty";
+pub const CAPTURE_ARMED: &str = "armed";
+pub const CAPTURE_RECORDING: &str = "recording";
+pub const CAPTURE_WORDS: [&str; 3] = [CAPTURE_EMPTY, CAPTURE_ARMED, CAPTURE_RECORDING];
+
+/// The memory rows' values at their widest. The stack rows change while
+/// the page shows; a save changes the variants, the images and the
+/// storage; the capture's save changes the capture. The program is at
+/// least 100 KB in an area of four digits (the RP2350's flash is 4 MB).
+pub const PROGRAM_FIT: [&str; 2] = ["9999/9999 KB", STORAGE_UNKNOWN];
+/// An area below 1000 KB: the variants (128 KB), the RAM (512 KB at
+/// most), core 0's stack (the RAM's rest).
+pub const KB_FIT: [&str; 3] = ["99.9/999 KB", "999/999 KB", STORAGE_UNKNOWN];
+/// An area below 100 KB: the images (64 KB), core 1's stack (32 KB).
+pub const SMALL_FIT: [&str; 2] = ["99.9/99 KB", STORAGE_UNKNOWN];
+/// The capture row's values at their widest: the log is at most 32 KB.
+pub const CAPTURE_FIT: [&str; 4] = ["99.9/99 KB", CAPTURE_EMPTY, CAPTURE_ARMED, CAPTURE_RECORDING];
 pub const MODE: &str = "Mode";
 /// The USB state's label: `Host  USB` or `Host  no USB`.
 pub const HOST: &str = "Host";
@@ -161,9 +218,18 @@ pub struct Stats<'a> {
     pub chip: &'a str,
     /// The board's unique ID, 16 lower-case hex digits.
     pub uid: &'a str,
+    /// The memory rows (see [`PROGRAM`]): `608/1760 KB`, at most
+    /// [`KB_FIT`] wide; the capture at most [`CAPTURE_FIT`] wide.
+    pub program: &'a str,
+    pub variants: &'a str,
+    pub capture: &'a str,
+    pub images: &'a str,
     /// The settings storage's use, `31.2/56 KB` (at most
     /// [`STORAGE_FIT`] wide), or [`STORAGE_UNKNOWN`].
     pub storage: &'a str,
+    pub ram: &'a str,
+    pub stack0: &'a str,
+    pub stack1: &'a str,
     /// The input mode now, and every mode name the page can show.
     pub mode: &'a str,
     pub modes: &'a [&'a str],
@@ -210,6 +276,11 @@ enum Fit<'a> {
     Texts(&'a [&'a str]),
     /// Each of these patterns (`9`: any digit).
     Patterns(&'a [&'a str]),
+    /// On the label's row when each of these patterns fits there in the
+    /// font, else always on the row under it: the row count does not
+    /// change with the value, and the row never changes the font
+    /// (2026-11-13, the memory rows).
+    Stable(&'a [&'a str]),
 }
 
 /// One line of the page, before the wrap.
@@ -242,7 +313,15 @@ fn stats_lines<'a>(s: &Stats<'a>, mut f: impl FnMut(Line<'a>)) {
     f(Pair(MODEL, s.model, Fit::Wrap));
     f(Pair(CHIP, s.chip, Fit::Wrap));
     f(Pair(UID, s.uid, Fit::Wrap));
+    f(Heading(MEMORY));
+    f(Pair(PROGRAM, s.program, Fit::Stable(&PROGRAM_FIT)));
+    f(Pair(VARIANTS, s.variants, Fit::Stable(&KB_FIT)));
+    f(Pair(CAPTURE, s.capture, Fit::Stable(&CAPTURE_FIT)));
+    f(Pair(IMAGES, s.images, Fit::Stable(&SMALL_FIT)));
     f(Pair(STORAGE, s.storage, Fit::Patterns(&STORAGE_FIT)));
+    f(Pair(RAM, s.ram, Fit::Stable(&KB_FIT)));
+    f(Pair(STACK_0, s.stack0, Fit::Stable(&KB_FIT)));
+    f(Pair(STACK_1, s.stack1, Fit::Stable(&SMALL_FIT)));
     f(Heading(NOW));
     f(Pair(MODE, s.mode, Fit::Texts(s.modes)));
     f(Pair(HOST, USB_VALUES[usize::from(!s.usb)], Fit::Texts(&USB_VALUES)));
@@ -281,7 +360,7 @@ fn credits_lines<'a>(c: &Credits<'a>, mut f: impl FnMut(Line<'a>)) {
     }
 }
 
-/// The width of a [`Fit::Pattern`].
+/// The width of a pattern of [`Fit::Patterns`] or [`Fit::Stable`].
 fn pattern_width(font: &Font, pattern: &str) -> i32 {
     let advance = |c: char| i32::from(font.glyph(c).glyph.advance);
     let digit = ('0'..='9').map(advance).max().unwrap_or(0);
@@ -293,19 +372,21 @@ fn pair_fits(font: &Font, label: &str, w: i32) -> bool {
     ICON_X + font.width(label) + VALUE_GAP + w <= RIGHT
 }
 
+/// Whether `label` and every pattern of `all` fit on one row.
+fn patterns_fit(font: &Font, label: &str, all: &[&str]) -> bool {
+    all.iter().all(|p| pair_fits(font, label, pattern_width(font, p)))
+}
+
 /// Whether a line fits `font` without a wrap where it must.
 fn line_fits(font: &Font, line: Line) -> bool {
     match line {
         Line::Heading(h) => ICON_X + font.width(h) + RULE_GAP + RULE_MIN <= RIGHT,
         Line::Pair(label, value, fit) => match fit {
-            Fit::Wrap => true,
+            Fit::Wrap | Fit::Stable(_) => true,
             Fit::Texts(all) => {
                 pair_fits(font, label, font.width(value)) && all.iter().all(|v| pair_fits(font, label, font.width(v)))
             }
-            Fit::Patterns(all) => {
-                pair_fits(font, label, font.width(value))
-                    && all.iter().all(|p| pair_fits(font, label, pattern_width(font, p)))
-            }
+            Fit::Patterns(all) => pair_fits(font, label, font.width(value)) && patterns_fit(font, label, all),
         },
         Line::Text(_) | Line::Indented(_) => true,
     }
@@ -409,8 +490,12 @@ pub struct AboutRow<'a> {
 pub fn for_each_row<'a>(font: &Font, page: &AboutPage<'a>, mut f: impl FnMut(AboutRow<'a>)) {
     for_each_line(page, |line| match line {
         Line::Heading(h) => f(AboutRow { x: ICON_X, text: h, value: "", heading: true }),
-        Line::Pair(label, value, _) => {
-            if pair_fits(font, label, font.width(value)) {
+        Line::Pair(label, value, fit) => {
+            let one_row = match fit {
+                Fit::Stable(all) => patterns_fit(font, label, all) && pair_fits(font, label, font.width(value)),
+                Fit::Wrap | Fit::Texts(_) | Fit::Patterns(_) => pair_fits(font, label, font.width(value)),
+            };
+            if one_row {
                 f(AboutRow { x: ICON_X, text: label, value, heading: false });
             } else {
                 // A long label (a library's name in an 8 px font) wraps too.
