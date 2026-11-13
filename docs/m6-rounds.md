@@ -2583,7 +2583,7 @@ was not running, so no heads-up was sent.
 | M12 | PC part pass with the Adapter 2 and the genuine Pro: 203 reports/s; the buttons by position, the D-pad, the full stick range; motion at rest 1.00 g, gyro peaks about 560 °/s, an offset of about 4.5 °/s at rest on one axis (the PC uses the S16's IMU calibration); the rumble buzzes. **The Switch 1 dock part: to do** (the Switch was not there). |
 | M13 | Pass: no crash record; the settings the same as at M1; nothing unsaved. The `added=off` write skipped (owner: the soak keeps `added=merge`). |
 
-## The Stats memory round (to do)
+## The Stats memory round (2026-11-13)
 
 What it decides: the Stats page's Memory group (2026-11-13,
 [§6.8.3](design/screen.md#683-the-fn-keys-layers-the-menu-and-the-status-marks))
@@ -2620,6 +2620,24 @@ host-port build.
 | SM5 | With the owner's OK: a save (a change in the menu, then save). Open the Stats page. | `Storage` changes with the save. `Stack 0` and `Stack 1` stay or go up. |
 | SM6 | After the merge round's steps (the merge streams, M2 to M11), open the Stats page. | The stacks go up, if at all, and stay below their sizes. A value near the size is a finding. |
 | SM7 | `mise run pad:crash`. | No crash record. |
+
+### Results (2026-11-13)
+
+Build `ee8437d` (host-port), the Pro 3 streaming with `added=merge`
+since the boot (about 10 minutes): so SM6 is in SM1 to SM3. The build's
+numbers: the program 616 908 bytes, the static RAM 229 636 bytes,
+core 0's stack 32 508 bytes (deepest chain 19 492), core 1's deepest
+chain 26 767 bytes.
+
+| Step | Result |
+|---|---|
+| SM1 | Pass: the rows as the build's numbers (the owner). |
+| SM2 | Pass: both stacks show a value after 1 s. |
+| SM3 | Pass: `Stack 0` 15.9 KB (the estimate 19.0 KB plus the interrupts); `Stack 1` 16.5 KB (the estimate 26.1 KB). The real margin of core 1: about 15.5 KB. |
+| SM4 | Pass (the owner: the values as expected). |
+| SM5 | Skipped: no save in this round. |
+| SM6 | Pass: in SM1 to SM3, with the merge streaming. |
+| SM7 | Pass: no crash record. |
 
 ### What each result means
 
