@@ -515,9 +515,10 @@ pub fn restart_for(added: Added, running: Mode, back: Option<Mode>, port_on: boo
     }
 }
 
-/// The relay's restart carries the host port's session (2026-11-09) only
-/// when the port runs after the restart: not to off (2026-11-12).
-/// `session`: the port has a session to carry now.
+/// A restart carries the host port's session (2026-11-09; every restart
+/// into the firmware since 2026-11-13) only when the port runs after the
+/// restart: not to off (2026-11-12). `session`: the port has a session to
+/// carry now.
 pub const fn carries(added: Added, session: bool) -> bool {
     session && port_runs(added)
 }
@@ -582,16 +583,29 @@ pub fn restart_step(
     now_ms: u64,
 ) -> RestartStep {
     match carry {
+        CarryState::NotAsked => match restart_wait(changed_ms, last_request_ms, now_ms) {
+            0 => carry_step(session, carry, now_ms),
+            ms => RestartStep::Wait(ms),
+        },
+        CarryState::Asked(_) | CarryState::Done => carry_step(session, carry, now_ms),
+    }
+}
+
+/// The carry before any restart into the firmware (2026-11-13, finding
+/// M10a of the merge round; design §10.3.4): the carry when the host port
+/// has a session to carry (`session`), then the restart. The restart
+/// waits at most [`CARRY_MAX_MS`] for the carry. The relay's restart
+/// comes here after its quiet channel ([`restart_step`]); the menu's and
+/// the channel's restarts come here at once.
+pub fn carry_step(session: bool, carry: CarryState, now_ms: u64) -> RestartStep {
+    match carry {
         CarryState::Done => RestartStep::Restart,
         CarryState::Asked(at) => match at.saturating_add(CARRY_MAX_MS).saturating_sub(now_ms) {
             0 => RestartStep::Restart,
             ms => RestartStep::Wait(ms),
         },
-        CarryState::NotAsked => match restart_wait(changed_ms, last_request_ms, now_ms) {
-            0 if session => RestartStep::Carry,
-            0 => RestartStep::Restart,
-            ms => RestartStep::Wait(ms),
-        },
+        CarryState::NotAsked if session => RestartStep::Carry,
+        CarryState::NotAsked => RestartStep::Restart,
     }
 }
 

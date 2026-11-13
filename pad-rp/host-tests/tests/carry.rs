@@ -23,8 +23,8 @@ use pad_rp_host_tests::host_record::{Device, input_endpoint, output_endpoint};
 use pad_rp_host_tests::host_trace::{Fault, Trace, carry_saved};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::relay::{
-    CARRY_MAX_MS, CarryState, RESTART_MAX_MS, RESTART_QUIET_MS, RestartStep, restart_after_change, restart_for,
-    restart_step,
+    CARRY_MAX_MS, CarryState, RESTART_MAX_MS, RESTART_QUIET_MS, RestartStep, carries, carry_step, restart_after_change,
+    restart_for, restart_step,
 };
 
 // --- the order of the restart ------------------------------------------------
@@ -150,6 +150,92 @@ fn a_change_back_after_the_ask_still_restarts() {
     );
     let on = restart_for(Added::Relay, Mode::Hid, None, false);
     assert_eq!(restart_after_change(on, CarryState::Asked(10), Mode::Hid, None), on);
+}
+
+// --- every restart carries (2026-11-13, finding M10a) -----------------------
+
+/// The config service's `carry_first` before a restart of the menu or the
+/// channel, from `start` (ms) with the carry in state `carry`: the times
+/// of the carry's ask and of the restart. `added`: the setting that runs;
+/// `session`: a streaming Switch Pro device is polled; `done_after`: the
+/// host task stops this long after the ask (`None`: never).
+fn run_first(
+    start: u64,
+    added: Added,
+    session: bool,
+    mut carry: CarryState,
+    done_after: Option<u64>,
+) -> (Option<u64>, u64) {
+    let mut asked = None;
+    let mut now = start;
+    loop {
+        if let (CarryState::Asked(at), Some(d)) = (carry, done_after)
+            && now >= at + d
+        {
+            carry = CarryState::Done;
+        }
+        match carry_step(carries(added, session), carry, now) {
+            RestartStep::Restart => return (asked, now),
+            RestartStep::Carry => {
+                asked = Some(now);
+                carry = CarryState::Asked(now);
+            }
+            RestartStep::Wait(ms) => {
+                assert!(ms > 0);
+                now += 1;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mode_change_with_the_merge_carries_at_once() {
+    // `padctl mode xinput --one-boot` + `padctl restart`, or the menu's
+    // restart: no quiet wait (the reply went already), the carry, then the
+    // restart one poll interval later.
+    let (asked, restart) = run_first(7_000, Added::Merge, true, CarryState::NotAsked, Some(8));
+    assert_eq!(asked, Some(7_000));
+    assert_eq!(restart, 7_008);
+    // In a relay boot too (a menu restart while the relay runs).
+    let (asked, restart) = run_first(7_000, Added::Relay, true, CarryState::NotAsked, Some(8));
+    assert_eq!((asked, restart), (Some(7_000), 7_008));
+}
+
+#[test]
+fn a_restart_with_nothing_to_carry_goes_at_once() {
+    // An idle receiver, a keyboard, an empty port.
+    assert_eq!(run_first(7_000, Added::Merge, false, CarryState::NotAsked, None), (None, 7_000));
+    // The port does not run after the restart (off).
+    assert_eq!(run_first(7_000, Added::Off, true, CarryState::NotAsked, None), (None, 7_000));
+}
+
+#[test]
+fn the_restarts_carry_has_the_same_time_limit() {
+    let (asked, restart) = run_first(7_000, Added::Merge, true, CarryState::NotAsked, None);
+    assert_eq!(asked, Some(7_000));
+    assert_eq!(restart, 7_000 + CARRY_MAX_MS);
+}
+
+#[test]
+fn a_carry_asked_already_is_not_asked_again() {
+    // The relay's restart asked first, then a channel restart came: the
+    // host task has stopped; wait for it, ask no second time.
+    let (asked, restart) = run_first(7_000, Added::Merge, true, CarryState::Asked(6_990), Some(30));
+    assert_eq!(asked, None);
+    assert_eq!(restart, 7_020);
+    assert_eq!(run_first(7_000, Added::Merge, true, CarryState::Done, None), (None, 7_000));
+}
+
+#[test]
+fn the_relays_restart_is_the_quiet_wait_then_the_same_step() {
+    for now in [300, 301, 1_299, 1_300] {
+        for carry in [CarryState::NotAsked, CarryState::Asked(300), CarryState::Done] {
+            for session in [false, true] {
+                let relay = restart_step(0, 0, session, carry, now);
+                assert_eq!(relay, carry_step(session, carry, now), "{now} {carry:?} {session}");
+            }
+        }
+    }
 }
 
 // --- the record ----------------------------------------------------------------
