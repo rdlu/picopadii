@@ -2583,7 +2583,7 @@ was not running, so no heads-up was sent.
 | M12 | PC part pass with the Adapter 2 and the genuine Pro: 203 reports/s; the buttons by position, the D-pad, the full stick range; motion at rest 1.00 g, gyro peaks about 560 °/s, an offset of about 4.5 °/s at rest on one axis (the PC uses the S16's IMU calibration); the rumble buzzes. **The Switch 1 dock part: to do** (the Switch was not there). |
 | M13 | Pass: no crash record; the settings the same as at M1; nothing unsaved. The `added=off` write skipped (owner: the soak keeps `added=merge`). |
 
-## The merge carry round (to do)
+## The merge carry round (2026-11-13)
 
 What it decides: the fix of M10a. Each restart into the firmware now
 carries the host port's session, not only the relay's
@@ -2634,6 +2634,21 @@ Each restart step: the Pro 3 streams before it (`mise run pad:host`:
   enumeration follow; note the time to `streaming`.
 - **MC5 does not stream after 15 s:** the identity cycle of M10b did not
   end. A replug is the workaround; it is not this fix.
+
+### Results (2026-11-13)
+
+Build `280ec57` (host-port), `added=merge` saved. The
+8bitdo-switch-investigation session was not running (no heads-up).
+
+| Step | Result |
+|---|---|
+| MC1 | Pass after one replug: after the flash the receiver stayed at `3109` for over 60 s with the Pro 3 linked; a replug gave `streaming`. |
+| MC2 | **Pass: M10a fixed.** `carry-saved 2009`, `attach (warm: a resume first)` 0.347 s, `adopted 2009 on address 1: no reset, no enumeration` 0.548 s, `first-report` 0.550 s. No failed read, no replug. |
+| MC3 | Pass: the same trace (adopted 0.548 s); the IMU device moves on all axes. |
+| MC4 | Pass: the menu's mode picker (R1): the same trace (adopted 0.548 s); nothing unsaved. |
+| MC5 | Seen at MC1, not repeated: a flash does not carry, and the receiver's identity cycle ended at `3109`, not streaming; a replug is needed. A limit of the receiver after a flash. |
+| MC6 | Pass by the fallback: the Adapter 2 does not keep its address over a restart (`adopt-failed (check)`: no answer on address 1), then the reset and the enumeration: `enumerated 2009` at 0.821 s, streaming. MC4 with the Adapter 2 not repeated (the same path). |
+| MC7 | Pass: no crash record; the settings the same as before the merge round. |
 
 ## The Stats memory round (2026-11-13)
 
