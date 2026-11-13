@@ -8,7 +8,10 @@ use std::path::Path;
 
 use pad_boards::haute42_cosmox::{BOARD, S16};
 use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR};
-use pad_screen::menu::controller::{BATTERY, DEVICE, FIRMWARE, MODE, PRODUCT, RATE_LABEL, STATE, TEST};
+use pad_screen::menu::controller::{
+    BATTERY, BUTTONS, DEAD_ZONE, DEVICE, FIRMWARE, GYRO, MODE, OFF, ON, PRODUCT, RATE_LABEL, RUMBLE, STATE, STICKS,
+    TEST,
+};
 use pad_screen::themes::{self, Theme};
 use pad_screen::{
     HostKind, HostMark, InfoRow, Item, Live, MainScreen, PadButton, PadShape, Part, RelayView, Row, SidebarStyle,
@@ -107,6 +110,11 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
             Item { icon: &PAD_LINK, label: MODE, value: "Relay" },
             Item { icon: &INFO, label: DEVICE, value: "Linked" },
             Item { icon: &DPAD, label: TEST, value: "" },
+            Item { icon: &DPAD, label: BUTTONS, value: ON },
+            Item { icon: &DPAD, label: STICKS, value: "Swap" },
+            Item { icon: &DPAD, label: DEAD_ZONE, value: "10%" },
+            Item { icon: &DPAD, label: GYRO, value: ON },
+            Item { icon: &DPAD, label: RUMBLE, value: OFF },
         ];
         drawn.push((
             "menu-controller",
@@ -115,17 +123,20 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
             }),
             "Controller: the submenu".into(),
         ));
-        let rows = ["Off", "Merge", "Relay"].map(|t| Row {
-            text: t,
-            font: None,
-            tag: if t == "Merge" { "later" } else { "" },
-            checked: t == "Relay",
-        });
+        // The merge's lines (2026-11-13): the cursor on Dead zone scrolls.
+        drawn.push((
+            "menu-controller-merge",
+            render(|f| {
+                assert!(pad_screen::draw_titled_menu_list(f, &theme, title("Controller"), &items, 5, 1).unwrap())
+            }),
+            "Controller: the merge's lines".into(),
+        ));
+        let rows = ["Off", "Merge", "Relay"].map(|t| Row { text: t, font: None, tag: "", checked: t == "Relay" });
         let note = [Part::Text("Relay on or off restarts")];
         drawn.push((
             "menu-controller-mode",
             render(|f| assert!(pad_screen::draw_list_page(f, &theme, title(MODE), &rows, 0, 0, &note).unwrap())),
-            "Mode: Off; Merge later".into(),
+            "Mode: Relay".into(),
         ));
         let info = [
             InfoRow { label: PRODUCT, value: PRODUCT_NAME },
